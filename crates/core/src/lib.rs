@@ -1,7 +1,7 @@
-//! The bench: engines, the nets between them, and the power on each pin.
+//! The bench: engines, the circuit between them, and the power in every part.
 
 mod bench;
-mod net;
+mod solver;
 
-pub use bench::{Bench, BenchError, EngineId, NetId, PinEnergy};
-pub use net::{Solved, solve};
+pub use bench::{Bench, BenchError, EngineId, NetId, PartId, PinEnergy, Usage};
+pub use solver::Resistive;

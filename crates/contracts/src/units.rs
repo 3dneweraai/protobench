@@ -48,6 +48,15 @@ unit!(
     Joule
 );
 
+unit!(
+    /// Electric charge.
+    Coulomb
+);
+unit!(
+    /// Capacitance.
+    Farad
+);
+
 /// A clock frequency, in whole hertz. An integer, so cycle counts convert to
 /// time without rounding drift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -93,5 +102,12 @@ impl Mul<Span> for Watt {
     type Output = Joule;
     fn mul(self, span: Span) -> Joule {
         Joule(self.0 * span.as_secs_f64())
+    }
+}
+
+impl Mul<Span> for Ampere {
+    type Output = Coulomb;
+    fn mul(self, span: Span) -> Coulomb {
+        Coulomb(self.0 * span.as_secs_f64())
     }
 }

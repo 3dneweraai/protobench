@@ -1,7 +1,9 @@
 //! The AVR engine against the contracts, and on a bench with parts.
 
 use protobench_conformance::{Scenario, check};
-use protobench_contracts::{Hertz, Input, Ohm, PinId, Span, Time, Volt};
+use protobench_contracts::{
+    Ampere, DiodeModel, Element, Hertz, Input, NodeId, Ohm, PinId, Span, Time, Volt,
+};
 use protobench_core::{Bench, BenchError};
 use protobench_engine_avr::Atmega328p;
 use protobench_parts::{Button, Load};
@@ -119,4 +121,47 @@ fn an_unknown_instruction_stops_the_run() {
         error.to_string(),
         "atmega328p: not simulated: instruction 0x9508 at 0x0000"
     );
+}
+
+#[test]
+fn an_led_lights_at_the_rate_it_blinks() {
+    let mut bench = Bench::new();
+    let chip = bench.add(uno(&BLINK));
+    let supply = bench.add(Load::new(Volt(0.0), Ohm(0.01)));
+    let (pin, anode, ground) = (bench.net("PB5"), bench.net("anode"), bench.net("ground"));
+    bench.connect(pin, chip, PB5).unwrap();
+    bench.connect(ground, supply, Load::PIN).unwrap();
+    let nowhere = NodeId(0);
+    let resistor = Element::Resistor {
+        a: nowhere,
+        b: nowhere,
+        resistance: Ohm(220.0),
+    };
+    let diode = Element::Diode {
+        anode: nowhere,
+        cathode: nowhere,
+        model: DiodeModel {
+            saturation: Ampere(1.5e-17),
+            emission: 2.0,
+            series: Ohm(5.0),
+        },
+    };
+    let resistor = bench.part(resistor, pin, anode).unwrap();
+    let led = bench.part(diode, anode, ground).unwrap();
+
+    bench.run_until(cycles(FIRST_FLIP)).unwrap();
+    let lit = bench.part_current(led).unwrap().0;
+    assert!((0.012..0.014).contains(&lit), "{lit} A");
+    bench
+        .run_until(cycles(FIRST_FLIP + 100 * HALF_PERIOD))
+        .unwrap();
+    let time = (bench.now() - cycles(FIRST_FLIP)).as_secs_f64();
+    let average = bench.usage(led).unwrap().charge.0 / time;
+    assert!((average / (lit / 2.0) - 1.0).abs() < 1e-6, "{average} A");
+
+    // What the pin and the ground gave is what the parts took.
+    let taken = bench.usage(led).unwrap().energy.0 + bench.usage(resistor).unwrap().energy.0;
+    let given = bench.energy(chip, PB5).unwrap().delivered.0
+        + bench.energy(supply, Load::PIN).unwrap().delivered.0;
+    assert!((taken / given - 1.0).abs() < 1e-6, "{taken} J of {given} J");
 }
