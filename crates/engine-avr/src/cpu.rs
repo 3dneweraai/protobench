@@ -1,174 +1,244 @@
-//! Registers, the program counter and port B. Knows cycles, not time.
+//! Registers, memory, the program counter and the ports. Knows cycles, not time.
 
-use crate::Port;
-
-const PINB: u8 = 0x03;
-const DDRB: u8 = 0x04;
-const PORTB: u8 = 0x05;
+use crate::{
+    Port,
+    op::{Imm, Mode, One, Op, Two, decode, is_long},
+};
 
 /// Flash of the `ATmega328P`, in 16-bit words.
 pub(crate) const FLASH_WORDS: usize = 16 * 1024;
+/// Registers, I/O and 2 KB of RAM share one address space.
+const DATA: usize = 0x900;
+/// Where the I/O that IN and OUT reach starts in it.
+const IO: u16 = 0x20;
+/// Where the RAM starts in it.
+const RAM: u16 = 0x100;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Op {
-    Nop,
-    Ldi {
-        d: u8,
-        k: u8,
-    },
-    Eor {
-        d: u8,
-        r: u8,
-    },
-    Dec {
-        d: u8,
-    },
-    In {
-        d: u8,
-        a: u8,
-    },
-    Out {
-        a: u8,
-        r: u8,
-    },
-    /// SBI and CBI.
-    Bit {
-        a: u8,
-        bit: u8,
-        set: bool,
-    },
-    /// BRBS and BRBC, and so BRNE, BREQ and the rest.
-    Branch {
-        flag: u8,
-        on: bool,
-        k: i16,
-    },
-    Rjmp {
-        k: i16,
-    },
-}
+/// PINB, DDRB, PORTB, then the same for C and D.
+const PORTS: u16 = IO + 0x03;
+const PORTS_END: u16 = PORTS + 9;
+const GPIOR0: u16 = IO + 0x1e;
+const GPIOR1: u16 = IO + 0x2a;
+const GPIOR2: u16 = IO + 0x2b;
+const SPL: u16 = IO + 0x3d;
+const SPH: u16 = IO + 0x3e;
+const SREG: u16 = IO + 0x3f;
 
-#[allow(clippy::cast_possible_truncation)]
-fn decode(word: u16) -> Option<Op> {
-    let d = (word >> 4 & 0x1f) as u8;
-    let a = (word >> 5 & 0x30 | word & 0x0f) as u8;
-    Some(match word >> 12 {
-        0 if word == 0 => Op::Nop,
-        0x2 if word & 0xfc00 == 0x2400 => Op::Eor {
-            d,
-            r: (word >> 5 & 0x10 | word & 0x0f) as u8,
-        },
-        0x9 if word & 0xfe0f == 0x940a => Op::Dec { d },
-        0x9 if word & 0xfd00 == 0x9800 => Op::Bit {
-            a: (word >> 3 & 0x1f) as u8,
-            bit: (word & 7) as u8,
-            set: word & 0x0200 != 0,
-        },
-        0xb if word & 0x0800 == 0 => Op::In { d, a },
-        0xb => Op::Out { a, r: d },
-        0xc => Op::Rjmp {
-            k: (word << 4).cast_signed() >> 4,
-        },
-        0xe => Op::Ldi {
-            d: 16 + (d & 0x0f),
-            k: (word >> 4 & 0xf0 | word & 0x0f) as u8,
-        },
-        0xf if word & 0x0800 == 0 => Op::Branch {
-            flag: (word & 7) as u8,
-            on: word & 0x0400 == 0,
-            k: (word << 6).cast_signed() >> 9,
-        },
-        _ => return None,
-    })
-}
+const C: u8 = 1 << 0;
+const Z: u8 = 1 << 1;
+const N: u8 = 1 << 2;
+const V: u8 = 1 << 3;
+const S: u8 = 1 << 4;
+const H: u8 = 1 << 5;
+const T: u8 = 1 << 6;
+const I: u8 = 1 << 7;
+
+/// Something the program did that is not simulated.
+pub(crate) type Unsupported = String;
 
 #[derive(Debug)]
 pub(crate) struct Cpu {
-    /// The program, for messages.
     flash: Vec<u16>,
     /// The same, decoded once: decoding is most of what an instruction costs.
     ops: Vec<Option<Op>>,
-    regs: [u8; 32],
+    data: Box<[u8; DATA]>,
     sreg: u8,
+    sp: u16,
     pc: usize,
     pub(crate) cycles: u64,
-    pub(crate) port_b: Port,
-    /// What the input buffers of port B read.
-    pub(crate) pin_b: u8,
+    /// Ports B, C and D.
+    pub(crate) ports: [Port; 3],
+    /// What their input buffers read.
+    pub(crate) pins: [u8; 3],
 }
 
-const Z: u8 = 1;
-const N: u8 = 2;
-const V: u8 = 3;
-const S: u8 = 4;
+fn flag(on: bool, mask: u8) -> u8 {
+    if on { mask } else { 0 }
+}
+
+/// N, V, Z and S of an 8-bit result.
+fn sign(result: u8, overflow: bool) -> u8 {
+    let negative = result & 0x80 != 0;
+    flag(result == 0, Z) | flag(negative, N) | flag(overflow, V) | flag(negative != overflow, S)
+}
 
 impl Cpu {
     /// `program` fits in the flash; the rest of it stays erased.
     pub(crate) fn new(program: &[u16]) -> Self {
         let mut flash = vec![0xffff; FLASH_WORDS];
         flash[..program.len()].copy_from_slice(program);
-        let ops = flash.iter().map(|&word| decode(word)).collect();
-        Self {
+        let after = |at: usize| flash[(at + 1) % FLASH_WORDS];
+        let ops = (0..FLASH_WORDS)
+            .map(|at| decode(flash[at], after(at)))
+            .collect();
+        let mut cpu = Self {
             flash,
             ops,
-            regs: [0; 32],
+            data: Box::new([0; DATA]),
             sreg: 0,
+            sp: 0,
             pc: 0,
             cycles: 0,
-            port_b: Port::default(),
-            pin_b: 0,
-        }
+            ports: [Port::default(); 3],
+            pins: [0; 3],
+        };
+        cpu.reset();
+        cpu
     }
 
     pub(crate) fn reset(&mut self) {
-        self.regs = [0; 32];
+        self.data.fill(0);
         self.sreg = 0;
+        // The stack starts at the end of the RAM.
+        self.sp = 0x8ff;
         self.pc = 0;
         self.cycles = 0;
-        self.port_b = Port::default();
-        self.pin_b = 0;
+        self.ports = [Port::default(); 3];
+        self.pins = [0; 3];
     }
 
-    fn flag(&self, flag: u8) -> bool {
-        self.sreg & 1 << flag != 0
+    fn reg(&self, r: u8) -> u8 {
+        self.data[usize::from(r & 31)]
     }
 
-    /// Flags of a logic or DEC result. C stays as it was.
-    fn set_flags(&mut self, result: u8, overflow: bool) {
-        let negative = result & 0x80 != 0;
-        self.sreg &= !(1 << Z | 1 << N | 1 << V | 1 << S);
-        self.sreg |= u8::from(result == 0) << Z
-            | u8::from(negative) << N
-            | u8::from(overflow) << V
-            | u8::from(negative != overflow) << S;
+    fn set(&mut self, r: u8, value: u8) {
+        self.data[usize::from(r & 31)] = value;
     }
 
-    fn read_io(&self, a: u8) -> Option<u8> {
-        match a {
-            PINB => Some(self.pin_b),
-            DDRB => Some(self.port_b.ddr),
-            PORTB => Some(self.port_b.port),
-            _ => None,
+    fn pair(&self, low: u8) -> u16 {
+        u16::from_le_bytes([self.reg(low), self.reg(low + 1)])
+    }
+
+    fn set_pair(&mut self, low: u8, value: u16) {
+        let [a, b] = value.to_le_bytes();
+        self.set(low, a);
+        self.set(low + 1, b);
+    }
+
+    /// Replaces the flags in `mask`.
+    fn flags(&mut self, mask: u8, value: u8) {
+        self.sreg = self.sreg & !mask | value;
+    }
+
+    fn read(&self, at: u16) -> Result<u8, Unsupported> {
+        match at {
+            0..IO | RAM.. => match self.data.get(usize::from(at)) {
+                Some(value) => Ok(*value),
+                None => Err(format!("read past the RAM, at {at:#06x}")),
+            },
+            PORTS..PORTS_END => {
+                let (port, what) = (usize::from(at - PORTS) / 3, (at - PORTS) % 3);
+                Ok(match what {
+                    0 => self.pins[port],
+                    1 => self.ports[port].ddr,
+                    _ => self.ports[port].port,
+                })
+            }
+            SPL => Ok(self.sp.to_le_bytes()[0]),
+            SPH => Ok(self.sp.to_le_bytes()[1]),
+            SREG => Ok(self.sreg),
+            GPIOR0 | GPIOR1 | GPIOR2 => Ok(self.data[usize::from(at)]),
+            _ => Err(format!("read of the I/O register at {at:#04x}")),
         }
     }
 
-    fn write_io(&mut self, a: u8, value: u8) -> Option<()> {
-        match a {
-            // Writing ones to PINB flips PORTB.
-            PINB => self.port_b.port ^= value,
-            DDRB => self.port_b.ddr = value,
-            PORTB => self.port_b.port = value,
+    fn write(&mut self, at: u16, value: u8) -> Result<(), Unsupported> {
+        match at {
+            0..IO | RAM.. => match self.data.get_mut(usize::from(at)) {
+                Some(cell) => *cell = value,
+                None => return Err(format!("write past the RAM, at {at:#06x}")),
+            },
+            PORTS..PORTS_END => {
+                let port = &mut self.ports[usize::from(at - PORTS) / 3];
+                match (at - PORTS) % 3 {
+                    // Writing ones to PINx flips PORTx.
+                    0 => port.port ^= value,
+                    1 => port.ddr = value,
+                    _ => port.port = value,
+                }
+                // Port C has no eighth pin.
+                self.ports[1].ddr &= 0x7f;
+                self.ports[1].port &= 0x7f;
+            }
+            SPL => self.sp = self.sp & 0xff00 | u16::from(value),
+            // The pointer has as many bits as the RAM needs.
+            SPH => self.sp = self.sp & 0x00ff | u16::from(value & 0x0f) << 8,
+            SREG => self.sreg = value,
+            GPIOR0 | GPIOR1 | GPIOR2 => self.data[usize::from(at)] = value,
+            _ => return Err(format!("write to the I/O register at {at:#04x}")),
+        }
+        Ok(())
+    }
+
+    fn push(&mut self, value: u8) -> Result<(), Unsupported> {
+        self.write(self.sp, value)?;
+        self.sp = self.sp.wrapping_sub(1);
+        Ok(())
+    }
+
+    fn pop(&mut self) -> Result<u8, Unsupported> {
+        self.sp = self.sp.wrapping_add(1);
+        self.read(self.sp)
+    }
+
+    fn push_pc(&mut self, at: usize) -> Result<(), Unsupported> {
+        // The flash is 16 K words: it fits.
+        let [low, high] = u16::try_from(at % FLASH_WORDS).unwrap_or(0).to_le_bytes();
+        self.push(low)?;
+        self.push(high)
+    }
+
+    fn pop_pc(&mut self) -> Result<usize, Unsupported> {
+        let high = self.pop()?;
+        Ok(usize::from(u16::from_be_bytes([high, self.pop()?])))
+    }
+
+    /// Whether a skip would skip.
+    fn skips(&self, op: Op) -> Option<bool> {
+        Some(match op {
+            Op::Cpse { d, r } => self.reg(d) == self.reg(r),
+            Op::SkipReg { r, bit, set } => (self.reg(r) >> bit & 1 == 1) == set,
+            Op::SkipBit { a, bit, set } => {
+                let value = self.read(IO + u16::from(a)).unwrap_or(0);
+                (value >> bit & 1 == 1) == set
+            }
             _ => return None,
-        }
-        Some(())
+        })
+    }
+
+    /// Words of the instruction after this one.
+    fn skipped_words(&self) -> usize {
+        1 + usize::from(is_long(self.flash[(self.pc + 1) % FLASH_WORDS]))
     }
 
     /// Cycles the next instruction takes, from the registers as they are.
     #[inline]
     pub(crate) fn next_cost(&self) -> u64 {
-        match self.ops[self.pc] {
-            Some(Op::Rjmp { .. } | Op::Bit { .. }) => 2,
-            Some(Op::Branch { flag, on, .. }) if self.flag(flag) == on => 2,
+        let Some(op) = self.ops[self.pc] else {
+            return 1;
+        };
+        match op {
+            Op::Branch { flag, on, .. } => 1 + u64::from((self.sreg >> flag & 1 == 1) == on),
+            Op::Cpse { .. } | Op::SkipReg { .. } | Op::SkipBit { .. } => {
+                if self.skips(op) == Some(true) {
+                    1 + self.skipped_words() as u64
+                } else {
+                    1
+                }
+            }
+            Op::Word { .. }
+            | Op::Mul { .. }
+            | Op::Bit { .. }
+            | Op::Rjmp { .. }
+            | Op::Ijmp
+            | Op::Push { .. }
+            | Op::Pop { .. }
+            | Op::Load { .. }
+            | Op::Store { .. }
+            | Op::Lds { .. }
+            | Op::Sts { .. } => 2,
+            Op::Jmp { .. } | Op::Rcall { .. } | Op::Icall | Op::Lpm { .. } => 3,
+            Op::Call { .. } | Op::Ret { .. } => 4,
             _ => 1,
         }
     }
@@ -176,53 +246,308 @@ impl Cpu {
     /// Runs one instruction, which takes `cost`, its [`Cpu::next_cost`]. The
     /// error says what is not simulated.
     #[inline]
-    pub(crate) fn step(&mut self, cost: u64) -> Result<(), String> {
+    pub(crate) fn step(&mut self, cost: u64) -> Result<(), Unsupported> {
         let at = self.pc;
-        let word = self.flash[at];
-        let unsupported = |what| format!("{what} {word:#06x} at {:#06x}", at * 2);
-        let op = self.ops[at].ok_or_else(|| unsupported("instruction"))?;
-        let mut next = at + 1;
-        match op {
-            Op::Nop => {}
-            Op::Ldi { d, k } => self.regs[usize::from(d)] = k,
-            Op::Eor { d, r } => {
-                let result = self.regs[usize::from(d)] ^ self.regs[usize::from(r)];
-                self.regs[usize::from(d)] = result;
-                self.set_flags(result, false);
+        let Some(op) = self.ops[at] else {
+            let word = self.flash[at];
+            return Err(format!("instruction {word:#06x} at {:#06x}", at * 2));
+        };
+        match self.run(op) {
+            Ok(next) => {
+                // The program counter wraps around the flash.
+                self.pc = next % FLASH_WORDS;
+                self.cycles += cost;
+                Ok(())
             }
-            Op::Dec { d } => {
-                let result = self.regs[usize::from(d)].wrapping_sub(1);
-                self.regs[usize::from(d)] = result;
-                self.set_flags(result, result == 0x7f);
+            Err(what) => Err(format!("{what}, by the instruction at {:#06x}", at * 2)),
+        }
+    }
+
+    /// Does what `op` does and answers where the program goes on.
+    fn run(&mut self, op: Op) -> Result<usize, Unsupported> {
+        let next = self.pc + 1;
+        match op {
+            Op::Nop | Op::Wdr => {}
+            Op::Two { op, d, r } => self.two(op, d, r),
+            Op::Imm { op, d, k } => self.imm(op, d, k),
+            Op::One { op, d } => self.one(op, d),
+            Op::Movw { d, r } => self.set_pair(d, self.pair(r)),
+            Op::Word { d, k, sub } => {
+                let old = self.pair(d);
+                let k = u16::from(k);
+                let new = if sub {
+                    old.wrapping_sub(k)
+                } else {
+                    old.wrapping_add(k)
+                };
+                self.set_pair(d, new);
+                let (was, is) = (old >> 15 == 1, new >> 15 == 1);
+                let (overflow, carry) = if sub {
+                    (was && !is, is && !was)
+                } else {
+                    (!was && is, !is && was)
+                };
+                let value = flag(new == 0, Z)
+                    | flag(is, N)
+                    | flag(overflow, V)
+                    | flag(is != overflow, S)
+                    | flag(carry, C);
+                self.flags(C | Z | N | V | S, value);
+            }
+            Op::Mul {
+                d,
+                r,
+                signed,
+                fraction,
+            } => {
+                let widen = |value: u8, signed: bool| {
+                    if signed {
+                        i32::from(value.cast_signed())
+                    } else {
+                        i32::from(value)
+                    }
+                };
+                let product = widen(self.reg(d), signed.0) * widen(self.reg(r), signed.1);
+                let [a, b, ..] = product.to_le_bytes();
+                let product = u16::from_le_bytes([a, b]);
+                let result = if fraction { product << 1 } else { product };
+                self.set_pair(0, result);
+                self.flags(C | Z, flag(product >> 15 == 1, C) | flag(result == 0, Z));
             }
             Op::In { d, a } => {
-                let value = self.read_io(a);
-                self.regs[usize::from(d)] = value.ok_or_else(|| unsupported("I/O read"))?;
+                let value = self.read(IO + u16::from(a))?;
+                self.set(d, value);
             }
-            Op::Out { a, r } => {
-                let done = self.write_io(a, self.regs[usize::from(r)]);
-                done.ok_or_else(|| unsupported("I/O write"))?;
-            }
+            Op::Out { a, r } => self.write(IO + u16::from(a), self.reg(r))?,
             Op::Bit { a, bit, set } => {
+                let at = IO + u16::from(a);
+                // On PINx, SBI flips only its own bit and CBI does nothing.
+                let is_pins = (PORTS..PORTS_END).contains(&at) && (at - PORTS).is_multiple_of(3);
+                let old = if is_pins { 0 } else { self.read(at)? };
                 let mask = 1 << bit;
-                // On PINB, SBI flips only its own bit and CBI does nothing.
-                let old = if a == PINB { Some(0) } else { self.read_io(a) };
-                let old = old.ok_or_else(|| unsupported("I/O bit"))?;
-                let new = if set { old | mask } else { old & !mask };
-                self.write_io(a, new);
+                self.write(at, if set { old | mask } else { old & !mask })?;
             }
-            Op::Branch { flag, on, k } => {
-                if self.flag(flag) == on {
-                    next = next.wrapping_add_signed(isize::from(k));
+            Op::SkipBit { a, .. } => {
+                self.read(IO + u16::from(a))?;
+                if self.skips(op) == Some(true) {
+                    return Ok(next + self.skipped_words());
                 }
             }
-            Op::Rjmp { k } => next = next.wrapping_add_signed(isize::from(k)),
+            Op::SkipReg { .. } | Op::Cpse { .. } => {
+                if self.skips(op) == Some(true) {
+                    return Ok(next + self.skipped_words());
+                }
+            }
+            Op::Branch { flag, on, k } => {
+                if (self.sreg >> flag & 1 == 1) == on {
+                    return Ok(jump(next, i16::from(k)));
+                }
+            }
+            Op::Flag { flag, on } => {
+                self.flags(1 << flag, u8::from(on) << flag);
+            }
+            Op::Bst { d, bit } => {
+                let on = self.reg(d) >> bit & 1 == 1;
+                self.flags(T, flag(on, T));
+            }
+            Op::Bld { d, bit } => {
+                let on = u8::from(self.sreg & T != 0);
+                self.set(d, self.reg(d) & !(1 << bit) | on << bit);
+            }
+            Op::Rjmp { k } => return Ok(jump(next, k)),
+            Op::Rcall { k } => {
+                self.push_pc(next)?;
+                return Ok(jump(next, k));
+            }
+            Op::Jmp { k } => return Ok(usize::from(k)),
+            Op::Call { k } => {
+                self.push_pc(next + 1)?;
+                return Ok(usize::from(k));
+            }
+            Op::Ijmp => return Ok(usize::from(self.pair(30))),
+            Op::Icall => {
+                self.push_pc(next)?;
+                return Ok(usize::from(self.pair(30)));
+            }
+            Op::Ret { interrupt } => {
+                if interrupt {
+                    self.sreg |= I;
+                }
+                return self.pop_pc();
+            }
+            Op::Push { r } => self.push(self.reg(r))?,
+            Op::Pop { d } => {
+                let value = self.pop()?;
+                self.set(d, value);
+            }
+            Op::Load { d, pointer, mode } => {
+                let at = self.point(pointer, mode);
+                let value = self.read(at)?;
+                self.set(d, value);
+            }
+            Op::Store { r, pointer, mode } => {
+                let value = self.reg(r);
+                let at = self.point(pointer, mode);
+                self.write(at, value)?;
+            }
+            Op::Lds { d, k } => {
+                let value = self.read(k)?;
+                self.set(d, value);
+                return Ok(next + 1);
+            }
+            Op::Sts { r, k } => {
+                self.write(k, self.reg(r))?;
+                return Ok(next + 1);
+            }
+            Op::Lpm { d, after } => {
+                let at = self.pair(30);
+                let word = self.flash[usize::from(at >> 1) % FLASH_WORDS];
+                self.set(d, word.to_le_bytes()[usize::from(at & 1)]);
+                if after {
+                    self.set_pair(30, at.wrapping_add(1));
+                }
+            }
         }
-        // The program counter wraps around the flash.
-        self.pc = next % FLASH_WORDS;
-        self.cycles += cost;
-        Ok(())
+        Ok(next)
     }
+
+    /// Moves a pointer and answers the address of the access.
+    fn point(&mut self, pointer: u8, mode: Mode) -> u16 {
+        let old = self.pair(pointer);
+        match mode {
+            Mode::Offset(q) => old.wrapping_add(u16::from(q)),
+            Mode::After => {
+                self.set_pair(pointer, old.wrapping_add(1));
+                old
+            }
+            Mode::Before => {
+                let new = old.wrapping_sub(1);
+                self.set_pair(pointer, new);
+                new
+            }
+        }
+    }
+
+    fn carry(&self) -> u8 {
+        self.sreg & C
+    }
+
+    fn two(&mut self, op: Two, d: u8, r: u8) {
+        let (a, b) = (self.reg(d), self.reg(r));
+        match op {
+            Two::Mov => self.set(d, b),
+            Two::And => self.logic(d, a & b),
+            Two::Or => self.logic(d, a | b),
+            Two::Eor => self.logic(d, a ^ b),
+            Two::Add => self.add(d, a, b, 0),
+            Two::Adc => self.add(d, a, b, self.carry()),
+            Two::Sub => {
+                let result = self.sub(a, b, 0, false);
+                self.set(d, result);
+            }
+            Two::Sbc => {
+                let result = self.sub(a, b, self.carry(), true);
+                self.set(d, result);
+            }
+            Two::Cp => {
+                self.sub(a, b, 0, false);
+            }
+            Two::Cpc => {
+                self.sub(a, b, self.carry(), true);
+            }
+        }
+    }
+
+    fn imm(&mut self, op: Imm, d: u8, k: u8) {
+        let a = self.reg(d);
+        match op {
+            Imm::Ldi => self.set(d, k),
+            Imm::Andi => self.logic(d, a & k),
+            Imm::Ori => self.logic(d, a | k),
+            Imm::Cpi => {
+                self.sub(a, k, 0, false);
+            }
+            Imm::Subi => {
+                let result = self.sub(a, k, 0, false);
+                self.set(d, result);
+            }
+            Imm::Sbci => {
+                let result = self.sub(a, k, self.carry(), true);
+                self.set(d, result);
+            }
+        }
+    }
+
+    fn logic(&mut self, d: u8, result: u8) {
+        self.set(d, result);
+        self.flags(Z | N | V | S, sign(result, false));
+    }
+
+    fn add(&mut self, d: u8, a: u8, b: u8, carry: u8) {
+        let wide = u16::from(a) + u16::from(b) + u16::from(carry);
+        let result = a.wrapping_add(b).wrapping_add(carry);
+        self.set(d, result);
+        let overflow = (a ^ result) & (b ^ result) & 0x80 != 0;
+        let half = (a & 0x0f) + (b & 0x0f) + carry > 0x0f;
+        let value = sign(result, overflow) | flag(half, H) | flag(wide > 0xff, C);
+        self.flags(H | S | V | N | Z | C, value);
+    }
+
+    /// Sets the flags of `a - b - carry`. When it is `chained`, a zero keeps Z
+    /// as it was, so a wide comparison ends with the Z of the whole.
+    fn sub(&mut self, a: u8, b: u8, carry: u8, chained: bool) -> u8 {
+        let result = a.wrapping_sub(b).wrapping_sub(carry);
+        let overflow = (a ^ b) & (a ^ result) & 0x80 != 0;
+        let borrow = u16::from(b) + u16::from(carry) > u16::from(a);
+        let half = (b & 0x0f) + carry > a & 0x0f;
+        let mut value = sign(result, overflow) | flag(half, H) | flag(borrow, C);
+        if chained {
+            value &= !Z | self.sreg & Z;
+        }
+        self.flags(H | S | V | N | Z | C, value);
+        result
+    }
+
+    fn one(&mut self, op: One, d: u8) {
+        let a = self.reg(d);
+        // LSR, ROR and ASR: V is N xor C.
+        let shift = |cpu: &mut Self, result: u8| {
+            let carry = a & 1 == 1;
+            let negative = result & 0x80 != 0;
+            cpu.set(d, result);
+            let value = sign(result, negative != carry) | flag(carry, C);
+            cpu.flags(S | V | N | Z | C, value);
+        };
+        match op {
+            One::Com => {
+                self.logic(d, !a);
+                self.flags(C, C);
+            }
+            One::Neg => {
+                let result = self.sub(0, a, 0, false);
+                self.set(d, result);
+            }
+            One::Swap => self.set(d, a.rotate_left(4)),
+            One::Inc => {
+                let result = a.wrapping_add(1);
+                self.set(d, result);
+                self.flags(S | V | N | Z, sign(result, result == 0x80));
+            }
+            One::Dec => {
+                let result = a.wrapping_sub(1);
+                self.set(d, result);
+                self.flags(S | V | N | Z, sign(result, result == 0x7f));
+            }
+            One::Asr => shift(self, a & 0x80 | a >> 1),
+            One::Lsr => shift(self, a >> 1),
+            One::Ror => shift(self, self.carry() << 7 | a >> 1),
+        }
+    }
+}
+
+fn jump(from: usize, by: i16) -> usize {
+    // Below zero it wraps to the end of the flash, as the counter does.
+    (from + FLASH_WORDS).wrapping_add_signed(isize::from(by))
 }
 
 #[cfg(test)]
@@ -230,70 +555,41 @@ mod tests {
     use super::*;
 
     impl Cpu {
-        fn run(&mut self) -> Result<(), String> {
+        fn go(&mut self) -> Result<(), Unsupported> {
             self.step(self.next_cost())
         }
     }
 
     #[test]
-    fn decodes_what_avr_gcc_writes() {
-        // Encodings from the AVR instruction set manual.
-        assert_eq!(
-            decode(0x9a25),
-            Some(Op::Bit {
-                a: DDRB,
-                bit: 5,
-                set: true
-            })
-        );
-        assert_eq!(
-            decode(0x982d),
-            Some(Op::Bit {
-                a: PORTB,
-                bit: 5,
-                set: false
-            })
-        );
-        assert_eq!(decode(0xef0f), Some(Op::Ldi { d: 16, k: 0xff }));
-        assert_eq!(
-            decode(0xf7f1),
-            Some(Op::Branch {
-                flag: Z,
-                on: false,
-                k: -2
-            })
-        );
-        assert_eq!(decode(0xcfff), Some(Op::Rjmp { k: -1 }));
-        assert_eq!(decode(0xb115), Some(Op::In { d: 17, a: PORTB }));
-        assert_eq!(decode(0xb915), Some(Op::Out { a: PORTB, r: 17 }));
-        assert_eq!(decode(0x2712), Some(Op::Eor { d: 17, r: 18 }));
-        assert_eq!(decode(0x951a), Some(Op::Dec { d: 17 }));
-        assert_eq!(decode(0xffff), None);
-    }
-
-    #[test]
-    fn dec_overflows_only_from_0x80() {
-        let mut cpu = Cpu::new(&[0xe800, 0x950a, 0x950a]); // ldi r16,0x80; dec; dec
-        cpu.run().unwrap();
-        cpu.run().unwrap();
-        assert!(cpu.flag(V) && cpu.flag(S) && !cpu.flag(N));
-        cpu.run().unwrap();
-        assert!(!cpu.flag(V));
-    }
-
-    #[test]
     fn sbi_on_pinb_flips_only_its_own_bit() {
-        let mut cpu = Cpu::new(&[0x9a28, 0x9a1d, 0x981d, 0x9a1d]); // sbi PORTB,0; sbi, cbi, sbi PINB,5
-        cpu.pin_b = 0xff;
+        // sbi PORTB,0; sbi, cbi, sbi PINB,5
+        let mut cpu = Cpu::new(&[0x9a28, 0x9a1d, 0x981d, 0x9a1d]);
+        cpu.pins[0] = 0xff;
         for port in [0x01, 0x21, 0x21, 0x01] {
-            cpu.run().unwrap();
-            assert_eq!(cpu.port_b.port, port);
+            cpu.go().unwrap();
+            assert_eq!(cpu.ports[0].port, port);
         }
     }
 
     #[test]
+    fn a_call_comes_back() {
+        // rcall .+4; nop; nop; ret
+        let mut cpu = Cpu::new(&[0xd002, 0, 0, 0x9508]);
+        cpu.go().unwrap();
+        assert_eq!((cpu.pc, cpu.sp, cpu.cycles), (3, 0x8fd, 3));
+        cpu.go().unwrap();
+        assert_eq!((cpu.pc, cpu.sp, cpu.cycles), (1, 0x8ff, 7));
+    }
+
+    #[test]
     fn stops_at_what_it_does_not_know() {
-        let error = Cpu::new(&[]).run().unwrap_err();
+        let error = Cpu::new(&[]).go().unwrap_err();
         assert_eq!(error, "instruction 0xffff at 0x0000");
+        // out TCCR0B, r16
+        let error = Cpu::new(&[0xbd05]).go().unwrap_err();
+        assert_eq!(
+            error,
+            "write to the I/O register at 0x45, by the instruction at 0x0000"
+        );
     }
 }

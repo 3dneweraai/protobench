@@ -1,0 +1,183 @@
+//! A project on file, and the bench it describes.
+//!
+//! Every project made with Protobench is open: the file names an open license,
+//! and one without it does not open. Who made it may be told or not.
+
+mod build;
+mod terminal;
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+pub use build::{Built, Problem, build};
+pub use terminal::{COLUMNS, Terminal};
+
+/// The version of the file format this crate writes.
+pub const FORMAT: u32 = 1;
+
+/// The licenses a project may carry. All let anyone use, study, change and
+/// share it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum License {
+    /// For hardware, permissive.
+    #[serde(rename = "CERN-OHL-P-2.0")]
+    CernOhlP,
+    /// For hardware, weakly reciprocal.
+    #[serde(rename = "CERN-OHL-W-2.0")]
+    CernOhlW,
+    /// For hardware, reciprocal: what is made from it stays open.
+    #[serde(rename = "CERN-OHL-S-2.0")]
+    CernOhlS,
+    /// Permissive.
+    #[serde(rename = "MIT")]
+    Mit,
+    /// Permissive, with a patent grant.
+    #[serde(rename = "Apache-2.0")]
+    Apache,
+    /// Creative Commons, by attribution.
+    #[serde(rename = "CC-BY-4.0")]
+    CcBy,
+    /// Creative Commons, by attribution, share alike.
+    #[serde(rename = "CC-BY-SA-4.0")]
+    CcBySa,
+    /// Public domain.
+    #[serde(rename = "CC0-1.0")]
+    Cc0,
+}
+
+impl License {
+    /// Its SPDX identifier.
+    pub fn spdx(self) -> &'static str {
+        match self {
+            Self::CernOhlP => "CERN-OHL-P-2.0",
+            Self::CernOhlW => "CERN-OHL-W-2.0",
+            Self::CernOhlS => "CERN-OHL-S-2.0",
+            Self::Mit => "MIT",
+            Self::Apache => "Apache-2.0",
+            Self::CcBy => "CC-BY-4.0",
+            Self::CcBySa => "CC-BY-SA-4.0",
+            Self::Cc0 => "CC0-1.0",
+        }
+    }
+}
+
+/// A project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Project {
+    /// Version of the format, [`FORMAT`].
+    pub format: u32,
+    /// Its name.
+    pub name: String,
+    /// The open license it is under. Required.
+    pub license: License,
+    /// Who made it. Left out, the project is anonymous, and just as open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// The program, an Intel HEX file next to this one.
+    pub firmware: String,
+    /// What is on the breadboard.
+    pub parts: Vec<Part>,
+    /// What joins it.
+    pub wires: Vec<Wire>,
+}
+
+/// A part with two legs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Part {
+    /// Its name on the schematic, such as `R1`.
+    pub id: String,
+    /// What it is.
+    #[serde(flatten)]
+    pub kind: Kind,
+    /// Where its legs go. An LED's first leg is the anode.
+    pub legs: [Terminal; 2],
+}
+
+/// What a part is.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Kind {
+    /// A resistor.
+    Resistor {
+        /// Its resistance.
+        ohms: f64,
+    },
+    /// An LED.
+    Led {
+        /// Its color, which also sets its voltage.
+        color: LedColor,
+    },
+    /// A push button.
+    Button,
+}
+
+/// The color of an LED.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LedColor {
+    /// About 1.8 V.
+    Red,
+    /// About 2 V.
+    Yellow,
+    /// About 2.1 V.
+    Green,
+    /// About 3 V.
+    Blue,
+}
+
+/// A jumper wire.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wire {
+    /// One end.
+    pub from: Terminal,
+    /// The other.
+    pub to: Terminal,
+    /// `#rrggbb`.
+    pub color: String,
+}
+
+/// A project file that could not be read.
+#[derive(Debug)]
+pub enum ReadError {
+    /// It names no license, so it is not an open project.
+    NoLicense,
+    /// It was written by a newer version.
+    Newer(u32),
+    /// Something else is wrong with it.
+    Invalid(serde_json::Error),
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoLicense => f.write_str(
+                "the project names no license, and every Protobench project is open: \
+                 add one, such as \"license\": \"CERN-OHL-P-2.0\"",
+            ),
+            Self::Newer(format) => write!(f, "format {format} needs a newer Protobench"),
+            Self::Invalid(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for ReadError {}
+
+impl Project {
+    /// Reads a project file.
+    pub fn read(text: &str) -> Result<Self, ReadError> {
+        let value: serde_json::Value = serde_json::from_str(text).map_err(ReadError::Invalid)?;
+        let format = value.get("format").and_then(serde_json::Value::as_u64);
+        if let Some(format) = format.and_then(|f| u32::try_from(f).ok())
+            && format > FORMAT
+        {
+            return Err(ReadError::Newer(format));
+        }
+        if value.get("license").is_none_or(serde_json::Value::is_null) {
+            return Err(ReadError::NoLicense);
+        }
+        serde_json::from_value(value).map_err(ReadError::Invalid)
+    }
+}

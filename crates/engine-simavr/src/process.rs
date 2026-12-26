@@ -13,7 +13,7 @@ use protobench_engine_avr::Port;
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct State {
     pub(crate) cycle: u64,
-    pub(crate) port: Port,
+    pub(crate) ports: [Port; 3],
     /// It crashed or finished, and will not go on.
     pub(crate) stopped: bool,
 }
@@ -43,7 +43,7 @@ impl Bridge {
             input,
             output,
         };
-        let mut hello = b"PBS1".to_vec();
+        let mut hello = b"PBS2".to_vec();
         hello.extend(hertz.to_le_bytes());
         hello.extend(size.to_le_bytes());
         hello.extend(program);
@@ -51,21 +51,23 @@ impl Bridge {
         Ok(bridge)
     }
 
-    pub(crate) fn run(&mut self, until: u64, levels: u8) -> io::Result<State> {
+    pub(crate) fn run(&mut self, until: u64, levels: [u8; 3]) -> io::Result<State> {
         let mut request = [0; 16];
         request[..8].copy_from_slice(&until.to_le_bytes());
-        request[8] = levels;
+        request[8..11].copy_from_slice(&levels);
         self.input.write_all(&request)?;
 
         let mut cycle = [0; 8];
         let mut rest = [0; 8];
         self.output.read_exact(&mut cycle)?;
         self.output.read_exact(&mut rest)?;
-        let [ddr, port, status, ..] = rest;
         Ok(State {
             cycle: u64::from_le_bytes(cycle),
-            port: Port { ddr, port },
-            stopped: status != 0,
+            ports: [0, 1, 2].map(|n| Port {
+                ddr: rest[n],
+                port: rest[3 + n],
+            }),
+            stopped: rest[6] != 0,
         })
     }
 }

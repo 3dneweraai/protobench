@@ -13,7 +13,7 @@ use process::{Bridge, State};
 use protobench_contracts::{
     Clock, Descriptor, Engine, EngineError, Hertz, Input, Output, Stop, Time, Volt,
 };
-use protobench_engine_avr::{PORT_B_PINS, Pads, Port};
+use protobench_engine_avr::{PINS, Pads, Port};
 
 /// The `ATmega328P` of an Arduino Uno, run by simavr.
 #[derive(Debug)]
@@ -26,9 +26,9 @@ pub struct Simavr {
     bridge: io::Result<Bridge>,
     /// Where simavr is: often past `now`, inside an instruction.
     state: State,
-    /// The port as the pins outside have seen it.
-    shown: Port,
-    levels: u8,
+    /// The ports as the pins outside have seen it.
+    shown: [Port; 3],
+    levels: [u8; 3],
     now: Time,
 }
 
@@ -51,8 +51,8 @@ impl Simavr {
             program,
             path,
             state: State::default(),
-            shown: Port::default(),
-            levels: 0,
+            shown: [Port::default(); 3],
+            levels: [0; 3],
             now: Time::ZERO,
         })
     }
@@ -81,19 +81,19 @@ impl Engine for Simavr {
 
     fn next_event(&self) -> Option<Time> {
         // simavr only knows how long an instruction takes after running it.
-        let changed = self.state.port != self.shown;
+        let changed = self.state.ports != self.shown;
         Some(self.clock.time_of(self.state.cycle + u64::from(!changed)))
     }
 
     fn advance(&mut self, deadline: Time, out: &mut Vec<Output>) -> Result<Stop, EngineError> {
         let last = self.clock.cycles_at(deadline);
         loop {
-            if self.state.port != self.shown {
+            if self.state.ports != self.shown {
                 if self.state.cycle > last {
                     break;
                 }
-                self.pads.changes(self.shown, self.state.port, out);
-                self.shown = self.state.port;
+                self.pads.changes(self.shown, self.state.ports, out);
+                self.shown = self.state.ports;
                 if !out.is_empty() {
                     self.now = self.clock.time_of(self.state.cycle);
                     return Ok(Stop::Output);
@@ -117,8 +117,8 @@ impl Engine for Simavr {
         }
         self.now = at;
         match input {
-            Input::Pin { pin, voltage } if pin.0 < PORT_B_PINS => {
-                self.levels = self.pads.read(self.levels, pin, voltage);
+            Input::Pin { pin, voltage } if pin.0 < PINS => {
+                self.pads.read(&mut self.levels, pin, voltage);
                 Ok(())
             }
             other => Err(EngineError::Unsupported(format!("{other:?}"))),
@@ -128,8 +128,8 @@ impl Engine for Simavr {
     fn reset(&mut self) {
         self.bridge = Bridge::start(&self.path, &self.program, self.clock.frequency());
         self.state = State::default();
-        self.shown = Port::default();
-        self.levels = 0;
+        self.shown = [Port::default(); 3];
+        self.levels = [0; 3];
         self.now = Time::ZERO;
     }
 }

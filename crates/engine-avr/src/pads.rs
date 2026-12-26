@@ -2,24 +2,50 @@ use protobench_contracts::{
     Capability, Descriptor, Drive, Fidelity, Level, Ohm, Output, PinId, PinInfo, Thresholds, Volt,
 };
 
-/// Pins of port B: `PinId(n)` is `PBn`.
-pub const PORT_B_PINS: u16 = 8;
+/// The pins of the chip's three ports: `PB0` to `PB7`, `PC0` to `PC6`, then
+/// `PD0` to `PD7`.
+pub const PINS: u16 = 23;
 
 /// Typical resistance of an output, from the datasheet's drive curves at 5 V.
 const OUTPUT: Ohm = Ohm(25.0);
 /// The pull-up, 20 to 50 kΩ on the datasheet.
 const PULL_UP: Ohm = Ohm(35_000.0);
 
-/// The registers that decide what port B does to its pins.
+/// Port B pin `n`. Pins 8 to 13 of an Arduino Uno are `pb(0)` to `pb(5)`.
+pub const fn pb(n: u16) -> PinId {
+    PinId(n)
+}
+
+/// Port C pin `n`. A0 to A5 of an Arduino Uno are `pc(0)` to `pc(5)`.
+pub const fn pc(n: u16) -> PinId {
+    PinId(8 + n)
+}
+
+/// Port D pin `n`. Pins 0 to 7 of an Arduino Uno are `pd(0)` to `pd(7)`.
+pub const fn pd(n: u16) -> PinId {
+    PinId(15 + n)
+}
+
+/// The port of a pin (0 for B, 1 for C, 2 for D) and its bit there.
+fn place(pin: u16) -> (usize, u16) {
+    match pin {
+        0..8 => (0, pin),
+        8..15 => (1, pin - 8),
+        _ => (2, pin - 15),
+    }
+}
+
+/// The registers that decide what a port does to its pins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Port {
-    /// `DDRB`: ones are outputs.
+    /// `DDRx`: ones are outputs.
     pub ddr: u8,
-    /// `PORTB`: the level of an output, the pull-up of an input.
+    /// `PORTx`: the level of an output, the pull-up of an input.
     pub port: u8,
 }
 
-/// The electrical side of port B, the same whichever engine runs the program.
+/// The electrical side of the ports, the same whichever engine runs the
+/// program.
 #[derive(Debug, Clone, Copy)]
 pub struct Pads {
     supply: Volt,
@@ -40,20 +66,22 @@ impl Pads {
 
     /// Describes an `ATmega328P` engine with these pads.
     pub fn descriptor(name: &str) -> Descriptor {
+        let pin = |n| {
+            let (port, bit) = place(n);
+            PinInfo {
+                name: format!("P{}{bit}", ['B', 'C', 'D'][port]),
+            }
+        };
         Descriptor {
             name: name.into(),
             fidelity: Fidelity::Cycle,
             capabilities: vec![Capability::Gpio],
-            pins: (0..PORT_B_PINS)
-                .map(|n| PinInfo {
-                    name: format!("PB{n}"),
-                })
-                .collect(),
+            pins: (0..PINS).map(pin).collect(),
         }
     }
 
-    fn drive(self, port: Port, pin: u16) -> Drive {
-        let (output, high) = (port.ddr >> pin & 1 == 1, port.port >> pin & 1 == 1);
+    fn drive(self, port: Port, bit: u16) -> Drive {
+        let (output, high) = (port.ddr >> bit & 1 == 1, port.port >> bit & 1 == 1);
         let (voltage, resistance) = match (output, high) {
             (true, true) => (self.supply, OUTPUT),
             (true, false) => (Volt(0.0), OUTPUT),
@@ -68,10 +96,11 @@ impl Pads {
 
     /// Appends what changes on the pins when the registers go from `before` to
     /// `after`.
-    pub fn changes(self, before: Port, after: Port, out: &mut Vec<Output>) {
-        for pin in 0..PORT_B_PINS {
-            let drive = self.drive(after, pin);
-            if drive != self.drive(before, pin) {
+    pub fn changes(self, before: [Port; 3], after: [Port; 3], out: &mut Vec<Output>) {
+        for pin in 0..PINS {
+            let (port, bit) = place(pin);
+            let drive = self.drive(after[port], bit);
+            if drive != self.drive(before[port], bit) {
                 out.push(Output::Drive {
                     pin: PinId(pin),
                     drive,
@@ -80,14 +109,14 @@ impl Pads {
         }
     }
 
-    /// The levels on the port once `pin` is at `voltage`. Between the
+    /// Updates the levels on the ports once `pin` is at `voltage`. Between the
     /// thresholds it keeps the last one, as the input's hysteresis does.
-    pub fn read(self, levels: u8, pin: PinId, voltage: Option<Volt>) -> u8 {
-        let mask = 1 << pin.0;
+    pub fn read(self, levels: &mut [u8; 3], pin: PinId, voltage: Option<Volt>) {
+        let (port, bit) = place(pin.0);
         match self.thresholds.read(voltage) {
-            Level::High => levels | mask,
-            Level::Low => levels & !mask,
-            Level::Undefined => levels,
+            Level::High => levels[port] |= 1 << bit,
+            Level::Low => levels[port] &= !(1 << bit),
+            Level::Undefined => {}
         }
     }
 }

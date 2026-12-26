@@ -5,9 +5,76 @@ use protobench_contracts::{
 };
 
 use crate::{
-    PORT_B_PINS, Pads,
+    PINS, Pads,
     cpu::{Cpu, FLASH_WORDS},
 };
+
+/// Reads a program in Intel HEX, what avr-gcc and the Arduino IDE write, into
+/// 16-bit words from address 0.
+pub fn parse_hex(text: &str) -> Result<Vec<u16>, HexError> {
+    let mut bytes: Vec<u8> = Vec::new();
+    for (index, line) in text.lines().map(str::trim).enumerate() {
+        let error = HexError { line: index + 1 };
+        if line.is_empty() {
+            continue;
+        }
+        let digits = line.strip_prefix(':').ok_or(error)?;
+        let record: Option<Vec<u8>> = digits
+            .as_bytes()
+            .chunks(2)
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+            .collect();
+        let record = record.ok_or(error)?;
+        let sum = record
+            .iter()
+            .fold(0_u8, |sum, byte| sum.wrapping_add(*byte));
+        let [count, high, low, kind, data @ .., _] = &record[..] else {
+            return Err(error);
+        };
+        if sum != 0 || data.len() != usize::from(*count) {
+            return Err(error);
+        }
+        match kind {
+            0 => {
+                let at = usize::from(u16::from_be_bytes([*high, *low]));
+                if bytes.len() < at + data.len() {
+                    bytes.resize(at + data.len(), 0xff);
+                }
+                bytes[at..at + data.len()].copy_from_slice(data);
+            }
+            1 => break,
+            // Where to start, which is always the reset vector here, and a
+            // base address, which 32 KB of flash never needs unless it is 0.
+            2 | 4 if data.iter().any(|byte| *byte != 0) => return Err(error),
+            2..=5 => {}
+            _ => return Err(error),
+        }
+    }
+    if bytes.len() % 2 == 1 {
+        bytes.push(0xff);
+    }
+    Ok(bytes
+        .as_chunks()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
+        .collect())
+}
+
+/// A program in Intel HEX that could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HexError {
+    /// The line, from 1.
+    pub line: usize,
+}
+
+impl fmt::Display for HexError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "line {} of the HEX file cannot be read", self.line)
+    }
+}
+
+impl std::error::Error for HexError {}
 
 /// The program does not fit in the flash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +99,7 @@ pub struct Atmega328p {
     pads: Pads,
     cpu: Cpu,
     /// Levels on the pins. An instruction sees them as they were when it began.
-    levels: u8,
+    levels: [u8; 3],
     now: Time,
 }
 
@@ -49,7 +116,7 @@ impl Atmega328p {
             clock: Clock::new(clock),
             pads: Pads::new(supply),
             cpu: Cpu::new(program),
-            levels: 0,
+            levels: [0; 3],
             now: Time::ZERO,
         })
     }
@@ -77,13 +144,13 @@ impl Engine for Atmega328p {
                 self.now = deadline;
                 return Ok(Stop::Deadline);
             }
-            let before = self.cpu.port_b;
+            let before = self.cpu.ports;
             self.cpu.step(cost).map_err(EngineError::Unsupported)?;
-            self.cpu.pin_b = self.levels;
-            if before == self.cpu.port_b {
+            self.cpu.pins = self.levels;
+            if before == self.cpu.ports {
                 continue;
             }
-            self.pads.changes(before, self.cpu.port_b, out);
+            self.pads.changes(before, self.cpu.ports, out);
             if out.is_empty() {
                 continue;
             }
@@ -95,11 +162,11 @@ impl Engine for Atmega328p {
     fn apply(&mut self, at: Time, input: Input) -> Result<(), EngineError> {
         self.now = at;
         match input {
-            Input::Pin { pin, voltage } if pin.0 < PORT_B_PINS => {
-                self.levels = self.pads.read(self.levels, pin, voltage);
+            Input::Pin { pin, voltage } if pin.0 < PINS => {
+                self.pads.read(&mut self.levels, pin, voltage);
                 // Otherwise the instruction has begun, and the next one sees it.
                 if self.clock.cycles_at(at) <= self.cpu.cycles {
-                    self.cpu.pin_b = self.levels;
+                    self.cpu.pins = self.levels;
                 }
                 Ok(())
             }
@@ -109,7 +176,7 @@ impl Engine for Atmega328p {
 
     fn reset(&mut self) {
         self.cpu.reset();
-        self.levels = 0;
+        self.levels = [0; 3];
         self.now = Time::ZERO;
     }
 }
