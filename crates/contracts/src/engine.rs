@@ -179,8 +179,10 @@ pub trait Engine: Send {
     fn now(&self) -> Time;
 
     /// The earliest instant at which it may do something by itself; `None` when
-    /// it is only waiting for input. Never before [`Engine::now`]. For a
-    /// processor, the instant the next instruction completes.
+    /// it is only waiting for input. Never before [`Engine::now`].
+    ///
+    /// A lower bound is enough: an engine that cannot tell how long its next
+    /// step takes answers the shortest it could be.
     fn next_event(&self) -> Option<Time>;
 
     /// Runs until `deadline`, inclusive, or until the first output, whichever

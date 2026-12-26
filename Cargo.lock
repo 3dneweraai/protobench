@@ -31,6 +31,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-engine-simavr"
+version = "0.0.1"
+dependencies = [
+ "protobench-conformance",
+ "protobench-contracts",
+ "protobench-core",
+ "protobench-engine-avr",
+ "protobench-parts",
+]
+
+[[package]]
 name = "protobench-parts"
 version = "0.0.1"
 dependencies = [

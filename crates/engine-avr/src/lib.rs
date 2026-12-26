@@ -8,5 +8,7 @@
 
 mod cpu;
 mod engine;
+mod pads;
 
-pub use engine::{Atmega328p, FlashError, PORT_B_PINS};
+pub use engine::{Atmega328p, FlashError};
+pub use pads::{PORT_B_PINS, Pads, Port};

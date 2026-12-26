@@ -1,0 +1,22 @@
+[package]
+name = "protobench-engine-simavr"
+description = "ATmega328P engine backed by simavr, in a process of its own"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+protobench-contracts.workspace = true
+protobench-engine-avr.workspace = true
+
+[dev-dependencies]
+protobench-conformance.workspace = true
+protobench-core.workspace = true
+protobench-parts.workspace = true
+
+[lints]
+workspace = true

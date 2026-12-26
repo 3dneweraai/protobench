@@ -38,9 +38,23 @@ Each engine declares how close to the chip it is (`Behaviour`, `Instruction` or
 An engine that meets something it does not simulate stops with an error. It
 never guesses.
 
+## Checking the AVR
+
+The nightly build runs 1,000 random programs on the Rust engine and on simavr,
+and compares the voltage on every pin of port B at each of 1,000 cycles. Where
+simavr 1.6 strays from the datasheet, the test leaves the case out and says why:
+`SBI PINB,n` flips every pin that reads high, not only the one named.
+
+Neither engine models the input synchronizer yet. On the chip, a pin written by
+one instruction is not seen by an `IN` right after it.
+
 ## Not decided yet
+
+- What the analog engine is. `Engine` receives the voltage of a net that is
+  already solved, but ngspice has to solve that net together with the circuit.
+  It probably needs a trait of its own: the core hands it what every pin does
+  and gets voltages and currents back.
 
 - How a separate process exchanges data in batches. One round trip took about
   25 µs in a prototype, too slow for one per pin change.
-- How an analog net joins two pins that are not on the same net.
 - Radio is planned by packet. The wave will not be simulated.

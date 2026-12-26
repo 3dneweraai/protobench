@@ -15,6 +15,7 @@ Rust, running on your machine.
 | `core` | The bench: event scheduler, nets, and the power on each pin. |
 | `conformance` | The checks every engine has to pass. |
 | `engine-avr` | `ATmega328P` in Rust. So far port B and the instructions a blink needs. |
+| `engine-simavr` | The same chip run by simavr, in a separate process. Checks the Rust one. |
 | `parts` | A resistor to a fixed voltage and a push button. |
 
 [docs/architecture.md](docs/architecture.md) explains how they fit together.
@@ -24,8 +25,8 @@ Rust, running on your machine.
 - [x] Contracts, scheduler, nets and power
 - [x] Conformance checks
 - [x] An AVR engine in Rust that passes them
-- [ ] ngspice, a C library, behind the same trait
-- [ ] simavr, a separate process, behind the same trait
+- [x] simavr, a separate process, behind the same trait
+- [ ] ngspice, a C library
 - [ ] Contracts 1.0
 
 The contracts stay open to change until all three kinds of engine pass.
@@ -37,6 +38,16 @@ cargo test --workspace
 cargo run --release -p protobench-engine-avr --example speed
 ```
 
+Checking the AVR against simavr needs its library (`libsimavr-dev` and
+`libelf-dev` on Debian and Ubuntu):
+
+```sh
+make -C tools/simavr-bridge
+cargo test -p protobench-engine-simavr -- --ignored
+```
+
 ## License
 
-[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The exception is
+`tools/simavr-bridge`, a separate program under the GPL-3.0-or-later because it
+links simavr.

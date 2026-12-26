@@ -250,6 +250,7 @@ impl Bench {
     fn deliver(&mut self, index: usize, out: &[Output]) -> Result<(), BenchError> {
         // Every pin first, then the nets: the pins of a port change together.
         let mut touched = Vec::new();
+        let mut loose = Vec::new();
         for output in out {
             let Output::Drive { pin, drive } = *output else {
                 return Err(self.broke(index, "an output this bench does not know"));
@@ -266,8 +267,14 @@ impl Bench {
                 if !touched.contains(&net) {
                     touched.push(net);
                 }
+            } else {
+                // Wired to nothing, a pin still reads what it drives.
+                loose.push((pin, solve(&[drive]).voltage));
             }
             self.slots[index].pins[pin].drive = drive;
+        }
+        for (pin, voltage) in loose {
+            self.tell(index, pin, voltage)?;
         }
         touched.into_iter().try_for_each(|net| self.settle(net))
     }

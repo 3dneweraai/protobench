@@ -15,6 +15,7 @@ publish = false
 protobench-contracts = { path = "crates/contracts" }
 protobench-core = { path = "crates/core" }
 protobench-conformance = { path = "crates/conformance" }
+protobench-engine-avr = { path = "crates/engine-avr" }
 protobench-parts = { path = "crates/parts" }
 
 # A crate that has to call C (ngspice) opts out of the `unsafe_code` lint on

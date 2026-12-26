@@ -1,5 +1,7 @@
 //! Registers, the program counter and port B. Knows cycles, not time.
 
+use crate::Port;
+
 const PINB: u8 = 0x03;
 const DDRB: u8 = 0x04;
 const PORTB: u8 = 0x05;
@@ -78,13 +80,6 @@ fn decode(word: u16) -> Option<Op> {
         },
         _ => return None,
     })
-}
-
-/// Port B, as the pins see it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct Port {
-    pub(crate) ddr: u8,
-    pub(crate) port: u8,
 }
 
 #[derive(Debug)]
@@ -284,6 +279,16 @@ mod tests {
         assert!(cpu.flag(V) && cpu.flag(S) && !cpu.flag(N));
         cpu.run().unwrap();
         assert!(!cpu.flag(V));
+    }
+
+    #[test]
+    fn sbi_on_pinb_flips_only_its_own_bit() {
+        let mut cpu = Cpu::new(&[0x9a28, 0x9a1d, 0x981d, 0x9a1d]); // sbi PORTB,0; sbi, cbi, sbi PINB,5
+        cpu.pin_b = 0xff;
+        for port in [0x01, 0x21, 0x21, 0x01] {
+            cpu.run().unwrap();
+            assert_eq!(cpu.port_b.port, port);
+        }
     }
 
     #[test]
