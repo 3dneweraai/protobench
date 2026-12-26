@@ -249,7 +249,7 @@ impl Bench {
         if !self.wired {
             return Ok(());
         }
-        self.meter();
+        self.meter()?;
         let change = Change::Resistance {
             element: element_id(part.0),
             resistance: to,
@@ -310,29 +310,26 @@ impl Bench {
         let mut instant = self.now;
         loop {
             let turn = self.turn(deadline);
-            if self.circuit.is_moving() {
-                // The circuit goes first, up to the first event of any engine.
-                let until = turn.map_or(deadline, |(_, at, _)| at);
-                if self.circuit.now() < until {
-                    let stop = self.circuit.advance(until).map_err(BenchError::Circuit)?;
-                    self.now = self.circuit.now();
-                    self.meter();
-                    self.tell_all()?;
-                    if stop == Stop::Output {
-                        continue;
-                    }
+            let moves = self.circuit.next_event().filter(|at| *at <= deadline);
+            if let Some(at) = moves
+                && turn.is_none_or(|(_, first, _)| at <= first)
+            {
+                self.now = at;
+                if at > instant {
+                    (instant, rounds) = (at, 0);
                 }
+                rounds += 1;
+                if rounds > MAX_ROUNDS_PER_INSTANT {
+                    return Err(BenchError::Loop { at });
+                }
+                self.meter()?;
+                self.tell_all()?;
+                continue;
             }
             let Some((index, _, limit)) = turn else {
                 break;
             };
-            // A moving circuit cannot be left behind by an engine that runs on.
-            let limit = if self.circuit.is_moving() {
-                self.now
-                    .max(self.slots[index].engine.next_event().unwrap_or(limit))
-            } else {
-                limit
-            };
+            let limit = moves.map_or(limit, |at| limit.min(at));
             out.clear();
             let stop = self.slots[index].engine.advance(limit, &mut out);
             let stop = stop.map_err(|error| self.failed(index, error))?;
@@ -356,8 +353,7 @@ impl Bench {
             }
         }
         self.now = self.now.max(deadline);
-        self.meter();
-        Ok(())
+        self.meter()
     }
 
     /// Who goes next, when, and how far: the engine with the earliest event, up
@@ -414,7 +410,7 @@ impl Bench {
     }
 
     fn deliver(&mut self, index: usize, out: &[Output]) -> Result<(), BenchError> {
-        self.meter();
+        self.meter()?;
         // Every pin first, then the circuit: the pins of a port change together.
         for output in out {
             let Output::Drive { pin, drive } = *output else {
@@ -443,24 +439,27 @@ impl Bench {
         self.tell_all()
     }
 
-    /// Counts the energy since the last change. A circuit at rest kept its
-    /// currents until now; a moving one is taken as a straight line between.
-    fn meter(&mut self) {
+    /// Brings the circuit to now and counts the energy since the last time. At
+    /// rest the currents held until now; on the move they went, near enough,
+    /// in a straight line.
+    fn meter(&mut self) -> Result<(), BenchError> {
         let span = self.now - self.metered;
-        self.metered = self.now;
-        let moving = self.circuit.is_moving();
-        if !moving && self.circuit.now() < self.now {
-            self.circuit.skip(self.now);
-        }
         if span.as_ps() == 0 {
-            return;
+            return Ok(());
         }
-        let half = if moving { 0.5 } else { 1.0 };
-        self.count(span, half);
+        self.metered = self.now;
+        let moving = self.circuit.next_event().is_some();
+        self.circuit
+            .advance(self.now)
+            .map_err(BenchError::Circuit)?;
         if moving {
+            self.count(span, 0.5);
             self.measure();
-            self.count(span, half);
+            self.count(span, 0.5);
+        } else {
+            self.count(span, 1.0);
         }
+        Ok(())
     }
 
     fn count(&mut self, span: protobench_contracts::Span, share: f64) {

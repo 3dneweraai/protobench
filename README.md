@@ -36,6 +36,7 @@ be served as it is.
 | `conformance` | The checks every engine has to pass. |
 | `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction but SLEEP, BREAK and SPM. No timers, interrupts, ADC or serial yet. |
 | `engine-simavr` | The same chip run by simavr, in a separate process. Checks the Rust one. |
+| `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
 | `parts` | A supply and a push button on a timer, for tests. |
 | `project` | The project file, and the bench it describes. |
 | `view` | The bench in 3D, with wgpu. |
@@ -50,7 +51,7 @@ be served as it is.
 - [x] An AVR engine in Rust that passes them
 - [x] simavr, a separate process, behind the same trait
 - [x] A contract for circuit solvers, and one in Rust for resistors and diodes
-- [ ] ngspice, a C library, behind that contract
+- [x] ngspice, a C library, behind that contract
 - [ ] Contracts 1.0
 
 The contracts stay open to change until all three kinds of engine pass.
@@ -68,6 +69,12 @@ Checking the AVR against simavr needs its library (`libsimavr-dev` and
 ```sh
 make -C tools/simavr-bridge
 cargo test -p protobench-engine-simavr -- --ignored
+```
+
+And ngspice, its own (`libngspice0`):
+
+```sh
+cargo test -p protobench-circuit-ngspice -- --ignored
 ```
 
 ## License

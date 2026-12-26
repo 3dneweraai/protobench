@@ -77,6 +77,8 @@ pub struct Renderer {
 #[derive(Debug)]
 struct Target {
     size: (u32, u32),
+    /// Read back only without a window.
+    #[cfg(not(target_arch = "wasm32"))]
     picture: wgpu::Texture,
     picture_view: wgpu::TextureView,
     smooth: wgpu::TextureView,
@@ -328,6 +330,7 @@ impl Target {
         Self {
             size,
             picture_view: view(&picture),
+            #[cfg(not(target_arch = "wasm32"))]
             picture,
             smooth: view(&texture(device, "smooth", size, SAMPLES, COLOR, attach)),
             depth: view(&texture(device, "depth", size, SAMPLES, DEPTH, attach)),

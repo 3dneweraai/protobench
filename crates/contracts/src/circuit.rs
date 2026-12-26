@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::{Ampere, Drive, EngineError, Farad, Ohm, Stop, Time, Volt};
+use crate::{Ampere, Drive, EngineError, Farad, Ohm, Time, Volt};
 
 /// A node of a circuit, by index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -116,22 +116,20 @@ pub trait Circuit: Send {
     /// The instant of the solution.
     fn now(&self) -> Time;
 
-    /// Takes a change, without solving yet: several may come together.
+    /// The next instant at which some voltage will have moved enough to be worth
+    /// telling, if nothing changes from outside. `None` when all is at rest.
+    fn next_event(&self) -> Option<Time>;
+
+    /// Moves to `to`, neither before [`Circuit::now`] nor after
+    /// [`Circuit::next_event`].
+    fn advance(&mut self, to: Time) -> Result<(), EngineError>;
+
+    /// Takes a change at the current instant, without solving yet: several may
+    /// come together.
     fn change(&mut self, change: Change) -> Result<(), EngineError>;
 
     /// Solves the circuit at the current instant, after its changes.
     fn settle(&mut self) -> Result<(), EngineError>;
-
-    /// Whether voltages move by themselves between changes. The core never
-    /// calls [`Circuit::advance`] on one at rest, only [`Circuit::skip`].
-    fn is_moving(&self) -> bool;
-
-    /// Moves a circuit at rest to `at`.
-    fn skip(&mut self, at: Time);
-
-    /// Runs a moving circuit until `deadline`, or returns [`Stop::Output`]
-    /// earlier, once some voltage moved enough to be worth telling.
-    fn advance(&mut self, deadline: Time) -> Result<Stop, EngineError>;
 
     /// The voltage of a node; `None` when nothing holds it.
     fn voltage(&self, node: NodeId) -> Option<Volt>;

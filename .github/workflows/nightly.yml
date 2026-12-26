@@ -23,3 +23,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: make -C tools/simavr-bridge
       - run: cargo test -p protobench-engine-simavr --locked -- --ignored
+
+  ngspice:
+    name: Circuits solved by ngspice
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libngspice0
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p protobench-circuit-ngspice --locked -- --ignored

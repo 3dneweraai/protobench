@@ -4,7 +4,7 @@
 
 use protobench_contracts::{
     Ampere, Change, Circuit, DiodeModel, Drive, Element, ElementId, EngineError, Netlist, NodeId,
-    PortId, Stop, Time, Volt,
+    PortId, Time, Volt,
 };
 
 /// kT/q at 27 °C.
@@ -280,6 +280,15 @@ impl Circuit for Resistive {
         self.now
     }
 
+    fn next_event(&self) -> Option<Time> {
+        None
+    }
+
+    fn advance(&mut self, to: Time) -> Result<(), EngineError> {
+        self.now = to;
+        Ok(())
+    }
+
     fn change(&mut self, change: Change) -> Result<(), EngineError> {
         let node = match change {
             Change::Drive { port, drive } => {
@@ -310,19 +319,6 @@ impl Circuit for Resistive {
             }
         }
         Ok(())
-    }
-
-    fn is_moving(&self) -> bool {
-        false
-    }
-
-    fn skip(&mut self, at: Time) {
-        self.now = at;
-    }
-
-    fn advance(&mut self, deadline: Time) -> Result<Stop, EngineError> {
-        self.now = deadline;
-        Ok(Stop::Deadline)
     }
 
     fn voltage(&self, node: NodeId) -> Option<Volt> {

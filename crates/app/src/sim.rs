@@ -146,7 +146,8 @@ impl Sim {
         self.look(&before, done);
     }
 
-    /// Runs for a while, however long it takes.
+    /// Runs for a while, however long it takes: for a picture with no window.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn run_for(&mut self, span: Span) {
         let before = self.charges();
         let mut left = span.as_ps();

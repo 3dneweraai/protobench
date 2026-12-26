@@ -18,8 +18,13 @@ voltage and current. It is a contract of its own, apart from `Engine`: an engine
 is told the voltage of a net, and this is what finds it.
 
 `Resistive`, in `core`, is the one the bench uses: nodal analysis, with Newton's
-method for diodes. It has no memory, so it refuses a capacitor. ngspice will go
-behind the same trait for circuits that need time.
+method for diodes. It has no memory, so it refuses a capacitor.
+
+`circuit-ngspice` is for circuits that need time. After a change it runs ngspice
+ahead and keeps what it saw, so the core knows when a voltage will next move by
+20 mV and lets the engines run until then. Tests check a capacitor's charge
+against the formula, and an AVR program that waits for one to charge. ngspice is
+loaded while running and nothing links it: without it, the rest still works.
 
 The core adds up charge and energy at every pin and part, so power is measured
 the same way for all. Volts, amperes, ohms, watts and joules are separate types:
@@ -61,12 +66,15 @@ The same window compiles to WebAssembly, and CI opens it in Chrome and watches
 it blink. That holds because the path a project takes, from file to picture, is
 all Rust, with no threads, processes or C.
 
-What is not: simavr is only for checking, and ngspice is a C library. In a
+What stays out: simavr is only for checking, and ngspice is a C library. In a
 browser ngspice would have to be compiled to WebAssembly by itself and called
 through the same `Circuit` trait. Until then a browser has the built-in solver.
 
 ## Not decided yet
 
+- When the window should reach for ngspice, and how it gets installed.
+- What freezes contracts 1.0. All three kinds of engine now pass; timers,
+  interrupts and a bus such as I²C have not been tried yet.
 - How a separate process exchanges data in batches. One round trip took about
   25 µs in a prototype, too slow for one per pin change.
 - Radio is planned by packet. The wave will not be simulated.
