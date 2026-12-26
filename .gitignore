@@ -1,0 +1,8 @@
+/target
+.claude/
+.env
+.env.local
+*.swp
+.DS_Store
+.idea/
+.vscode/

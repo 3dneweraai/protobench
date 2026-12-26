@@ -1,0 +1,19 @@
+[package]
+name = "protobench-parts"
+description = "Behaviour of the parts on the bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+protobench-contracts.workspace = true
+
+[dev-dependencies]
+protobench-conformance.workspace = true
+
+[lints]
+workspace = true
