@@ -184,12 +184,7 @@ fn board(c: &mut Canvas) {
     }
 
     // Holes for screws, with their rings.
-    for (x, y) in [
-        (550.0, 100.0),
-        (600.0, 2_000.0),
-        (2_600.0, 1_400.0),
-        (2_600.0, 300.0),
-    ] {
+    for (x, y) in crate::scene::SCREWS {
         c.disc(mils(x, y), 2.6, MASK_LIGHT);
         c.disc(mils(x, y), 1.6, DARK);
     }

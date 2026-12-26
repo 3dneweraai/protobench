@@ -105,6 +105,14 @@ pub struct Scene {
     pub buttons: usize,
 }
 
+/// Where screws go through the board, in mils.
+pub(crate) const SCREWS: [(f32, f32); 4] = [
+    (550.0, 100.0),
+    (600.0, 2_000.0),
+    (2_600.0, 1_400.0),
+    (2_600.0, 300.0),
+];
+
 /// The board's LED is a lamp of every scene.
 const BOARD_LED: usize = 0;
 
@@ -232,12 +240,7 @@ impl Scene {
             0.38,
         );
         // Feet.
-        for (x, y) in [
-            (550.0, 100.0),
-            (600.0, 2_000.0),
-            (2_600.0, 1_400.0),
-            (2_600.0, 300.0),
-        ] {
+        for (x, y) in SCREWS {
             let foot = board(x, y).with_y(0.0);
             self.mesh
                 .post(foot, 2.6, low, 0.2, &Paint::new(0xd8_d6_d0, 0.6));
@@ -368,7 +371,7 @@ impl Scene {
         self.mesh
             .block_at(crystal + Vec3::Y * 1.7, half, 1.2, Quat::IDENTITY, &steel);
         // Two electrolytic capacitors.
-        for y in [560.0, 300.0] {
+        for y in [600.0, 340.0] {
             let at = board(690.0, y);
             let can = Paint::metal(0xc9_cb_ce, 0.4);
             self.mesh.block(
@@ -381,7 +384,7 @@ impl Scene {
         }
         // The regulator, the USB chip.
         for (x, y, size) in [
-            (930.0, 440.0, Vec3::new(3.2, 0.85, 1.8)),
+            (970.0, 440.0, Vec3::new(3.2, 0.85, 1.8)),
             (840.0, 1_600.0, Vec3::new(3.0, 0.5, 3.0)),
         ] {
             let at = board(x, y) + Vec3::Y * size.y;
@@ -397,8 +400,8 @@ impl Scene {
             (1_110.0, 1_060.0),
             (2_420.0, 1_640.0),
             (2_420.0, 1_570.0),
-            (640.0, 1_180.0),
-            (640.0, 1_110.0),
+            (580.0, 1_180.0),
+            (580.0, 1_110.0),
         ]
         .into_iter()
         .enumerate()
@@ -415,8 +418,8 @@ impl Scene {
         // The programming pins.
         for n in 0..6_u8 {
             let at = board(
-                2_550.0 - f32::from(n % 2) * 100.0,
-                1_020.0 - f32::from(n / 2) * 100.0,
+                2_600.0 - f32::from(n % 2) * 100.0,
+                1_200.0 - f32::from(n / 2) * 100.0,
             );
             self.mesh.block_at(
                 at + Vec3::Y * 1.25,
@@ -677,14 +680,14 @@ fn fixed() -> Vec<(Thing, Body)> {
         (Thing::PowerJack, 193.0, 300.0, 6.7, 10.8, 4.5),
         (Thing::Chip, 1_830.0, 730.0, 18.0, 7.7, 4.6),
         (Thing::Crystal, 850.0, 1_230.0, 5.0, 3.4, 2.1),
-        (Thing::Capacitor, 690.0, 430.0, 3.3, 5.9, 6.5),
-        (Thing::Regulator, 930.0, 440.0, 3.2, 1.7, 1.8),
+        (Thing::Capacitor, 690.0, 470.0, 3.3, 5.9, 6.5),
+        (Thing::Regulator, 970.0, 440.0, 3.2, 1.7, 1.8),
         (Thing::UsbChip, 840.0, 1_600.0, 3.0, 1.0, 3.0),
         (Thing::Passive, 1_060.0, 1_500.0, 1.2, 0.8, 2.3),
         (Thing::Passive, 1_110.0, 1_020.0, 1.2, 0.8, 1.7),
         (Thing::Passive, 2_420.0, 1_605.0, 1.2, 0.8, 1.6),
-        (Thing::Passive, 640.0, 1_145.0, 1.2, 0.8, 1.6),
-        (Thing::Programming, 2_500.0, 920.0, 2.6, 8.4, 3.9),
+        (Thing::Passive, 580.0, 1_145.0, 1.2, 0.8, 1.6),
+        (Thing::Programming, 2_550.0, 1_100.0, 2.6, 8.4, 3.9),
         (Thing::Reset, 230.0, 1_950.0, 3.0, 4.4, 3.0),
         (Thing::BoardLed, 1_100.0, 1_660.0, 1.1, 1.0, 0.8),
         (Thing::PowerLed, 2_640.0, 1_640.0, 1.1, 1.0, 0.8),
@@ -775,6 +778,32 @@ mod tests {
         assert_eq!(bands(47_000.0), [YELLOW, VIOLET, 0xe0_7b_24]);
         assert_eq!(bands(10.0), [BROWN, BLACK, BLACK]);
         assert_eq!(bands(4.7), [YELLOW, VIOLET, GOLD]);
+    }
+
+    #[test]
+    fn nothing_on_the_board_is_inside_something_else() {
+        let on_board: Vec<_> = fixed()
+            .into_iter()
+            .filter(|(thing, _)| !matches!(thing, Thing::Board | Thing::Breadboard))
+            .collect();
+        let mut clashes = Vec::new();
+        for (n, (one, a)) in on_board.iter().enumerate() {
+            for (other, b) in &on_board[n + 1..] {
+                // Pins of a header touch, and rounding makes that a hair more.
+                let shared = a.max.min(b.max) - a.min.max(b.min);
+                if shared.min_element() > 0.01 {
+                    clashes.push((*one, *other, shared));
+                }
+            }
+            for screw in SCREWS {
+                let at = board(screw.0, screw.1);
+                let near = at.clamp(a.min.with_y(at.y), a.max.with_y(at.y));
+                if near.distance(at) < 1.6 {
+                    clashes.push((*one, Thing::Board, at));
+                }
+            }
+        }
+        assert!(clashes.is_empty(), "{clashes:#?}");
     }
 
     #[test]

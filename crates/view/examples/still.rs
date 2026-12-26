@@ -15,6 +15,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         camera.distance = 95.0;
         camera.pitch = 0.6;
     }
+    if args.iter().any(|a| a == "board") {
+        camera.target = glam::Vec3::new(36.0, 5.0, 25.0);
+        camera.distance = 118.0;
+        camera.pitch = 1.05;
+        camera.yaw = 0.0;
+    }
+    if args.iter().any(|a| a == "corner") {
+        camera.target = glam::Vec3::new(58.0, 6.0, 24.0);
+        camera.distance = 62.0;
+        camera.pitch = 0.6;
+        camera.yaw = 0.7;
+    }
     let frame = Frame {
         camera: &camera,
         look: if args.iter().any(|a| a == "day") {
