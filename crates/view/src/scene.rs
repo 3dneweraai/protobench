@@ -8,7 +8,8 @@ use crate::{
     decal::{BOARD_SHEET, BREADBOARD_SHEET},
     mesh::{Mesh, Paint, bezier},
     place::{
-        BOARD, BOARD_TOP, BREADBOARD, BREADBOARD_SIZE, BREADBOARD_TOP, HEADER_TOP, board, terminal,
+        BOARD, BOARD_TOP, BREADBOARD, BREADBOARD_SIZE, BREADBOARD_TOP, HEADER_TOP, board, hole_at,
+        terminal,
     },
 };
 
@@ -21,6 +22,49 @@ pub struct Lamp {
     pub color: Vec3,
     /// How far its glow reaches, in millimeters.
     pub reach: f32,
+}
+
+/// Anything on the desk that can be pointed at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Thing {
+    /// A part of the project, by index.
+    Part(usize),
+    /// A wire of the project, by index.
+    Wire(usize),
+    /// A pin of the board a project can use.
+    Pin(Terminal),
+    /// One of its other pins, by the name printed beside it.
+    OtherPin(&'static str),
+    /// A hole of the breadboard.
+    Hole(Terminal),
+    /// The breadboard, away from its holes.
+    Breadboard,
+    /// The board, where it has nothing on it.
+    Board,
+    /// The USB socket.
+    Usb,
+    /// The power jack.
+    PowerJack,
+    /// The microcontroller.
+    Chip,
+    /// The crystal.
+    Crystal,
+    /// The large capacitors.
+    Capacitor,
+    /// The voltage regulator.
+    Regulator,
+    /// The chip that speaks USB.
+    UsbChip,
+    /// The tiny resistors and capacitors.
+    Passive,
+    /// The six programming pins.
+    Programming,
+    /// The reset button.
+    Reset,
+    /// The LED on pin 13.
+    BoardLed,
+    /// The LED that shows there is power.
+    PowerLed,
 }
 
 /// The space a part takes, to point at it.
@@ -53,6 +97,10 @@ pub struct Scene {
     pub lamp_of: Vec<Option<usize>>,
     /// The space of each part of the project.
     pub bodies: Vec<Body>,
+    /// The space of everything on the board.
+    fixed: Vec<(Thing, Body)>,
+    /// The path of each wire.
+    wires: Vec<Vec<Vec3>>,
     /// How many buttons there are; they count from 0 in the project's order.
     pub buttons: usize,
 }
@@ -71,6 +119,8 @@ impl Scene {
             lamps: Vec::new(),
             lamp_of: Vec::new(),
             bodies: Vec::new(),
+            fixed: fixed(),
+            wires: Vec::new(),
             buttons: 0,
         };
         scene.board();
@@ -84,6 +134,66 @@ impl Scene {
             scene.wire(index, terminal(wire.from), terminal(wire.to), color);
         }
         scene
+    }
+
+    /// What a ray meets first, and where.
+    pub fn pick(&self, ray: &Ray) -> Option<(Thing, Vec3)> {
+        let parts = self.bodies.iter().enumerate();
+        let parts = parts.map(|(n, body)| (Thing::Part(n), body));
+        let fixed = self.fixed.iter().map(|(thing, body)| (*thing, body));
+        let solid = parts
+            .chain(fixed)
+            .filter_map(|(thing, body)| Some((thing, body.hit(ray)?)));
+        let wires = self.wires.iter().enumerate().filter_map(|(n, path)| {
+            // Points along it are close together: the nearest is good enough.
+            let near = path.iter().filter_map(|point| {
+                let along = (*point - ray.origin).dot(ray.direction);
+                let aside = (*point - ray.origin - ray.direction * along).length();
+                (aside < 0.95).then_some(along)
+            });
+            Some((Thing::Wire(n), near.min_by(f32::total_cmp)?))
+        });
+        let (thing, along) = solid.chain(wires).min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let point = ray.origin + ray.direction * along;
+        let hole = (thing == Thing::Breadboard && point.y > BREADBOARD_TOP - 0.1)
+            .then(|| hole_at(point))
+            .flatten();
+        Some((hole.map_or(thing, Thing::Hole), point))
+    }
+
+    /// The space something takes. `None` for a wire, which has a path instead.
+    pub fn body(&self, thing: Thing) -> Option<Body> {
+        match thing {
+            Thing::Part(n) => self.bodies.get(n).copied(),
+            Thing::Wire(_) => None,
+            Thing::Hole(hole) => {
+                let at = terminal(hole);
+                Some(Body {
+                    min: at - Vec3::new(1.0, 0.0, 1.0),
+                    max: at + Vec3::new(1.0, 0.0, 1.0),
+                })
+            }
+            _ => self
+                .fixed
+                .iter()
+                .find(|(t, _)| *t == thing)
+                .map(|(_, b)| *b),
+        }
+    }
+
+    /// The path of a wire.
+    pub fn wire_path(&self, wire: usize) -> Option<&[Vec3]> {
+        self.wires.get(wire).map(Vec::as_slice)
+    }
+
+    /// The highest point of something, to hang its name from.
+    pub fn top(&self, thing: Thing) -> Option<Vec3> {
+        if let Thing::Wire(n) = thing {
+            let path = self.wires.get(n)?.iter().copied();
+            return path.max_by(|a, b| a.y.total_cmp(&b.y));
+        }
+        let body = self.body(thing)?;
+        Some(((body.min + body.max) / 2.0).with_y(body.max.y))
     }
 
     /// A flat sheet of the decals, face up, over a rectangle of the desk.
@@ -532,7 +642,78 @@ impl Scene {
             44,
         );
         self.mesh.tube(&curve, 0.62, 12, &paint);
+        // The plugs belong to it too.
+        let ends = [from, to].map(|end| (0..=7_u8).map(move |n| end + Vec3::Y * f32::from(n)));
+        let ends = ends.into_iter().flatten().filter(|_| !short);
+        self.wires.push(curve.into_iter().chain(ends).collect());
     }
+}
+
+/// The space of everything on the board, and of the breadboard.
+fn fixed() -> Vec<(Thing, Body)> {
+    let around = |at: Vec3, half: Vec3| Body {
+        min: at - half.with_y(0.0),
+        max: at + half,
+    };
+    let mut all = vec![
+        (
+            Thing::Board,
+            Body {
+                min: Vec3::new(0.0, BOARD_TOP - 1.6, 0.0),
+                max: Vec3::new(BOARD.0, BOARD_TOP, BOARD.1),
+            },
+        ),
+        (
+            Thing::Breadboard,
+            Body {
+                min: BREADBOARD,
+                max: BREADBOARD + Vec3::new(BREADBOARD_SIZE.0, BREADBOARD_TOP, BREADBOARD_SIZE.1),
+            },
+        ),
+    ];
+    // Middle in mils, then half its width, its height and half its depth.
+    for (thing, x, y, w, h, d) in [
+        (Thing::Usb, 69.0, 1_500.0, 8.0, 10.9, 6.0),
+        (Thing::PowerJack, 193.0, 300.0, 6.7, 10.8, 4.5),
+        (Thing::Chip, 1_830.0, 730.0, 18.0, 7.7, 4.6),
+        (Thing::Crystal, 850.0, 1_230.0, 5.0, 3.4, 2.1),
+        (Thing::Capacitor, 690.0, 430.0, 3.3, 5.9, 6.5),
+        (Thing::Regulator, 930.0, 440.0, 3.2, 1.7, 1.8),
+        (Thing::UsbChip, 840.0, 1_600.0, 3.0, 1.0, 3.0),
+        (Thing::Passive, 1_060.0, 1_500.0, 1.2, 0.8, 2.3),
+        (Thing::Passive, 1_110.0, 1_020.0, 1.2, 0.8, 1.7),
+        (Thing::Passive, 2_420.0, 1_605.0, 1.2, 0.8, 1.6),
+        (Thing::Passive, 640.0, 1_145.0, 1.2, 0.8, 1.6),
+        (Thing::Programming, 2_500.0, 920.0, 2.6, 8.4, 3.9),
+        (Thing::Reset, 230.0, 1_950.0, 3.0, 4.4, 3.0),
+        (Thing::BoardLed, 1_100.0, 1_660.0, 1.1, 1.0, 0.8),
+        (Thing::PowerLed, 2_640.0, 1_640.0, 1.1, 1.0, 0.8),
+    ] {
+        all.push((thing, around(board(x, y), Vec3::new(w, h, d))));
+    }
+    let pin = Vec3::new(1.27, HEADER_TOP - BOARD_TOP, 1.27);
+    for (x, y, name) in [
+        (740.0, 2_000.0, "SCL"),
+        (840.0, 2_000.0, "SDA"),
+        (940.0, 2_000.0, "AREF"),
+        (1_040.0, 2_000.0, "GND"),
+        (1_100.0, 100.0, "NC"),
+        (1_200.0, 100.0, "IOREF"),
+        (1_300.0, 100.0, "RST"),
+        (1_400.0, 100.0, "3V3"),
+        (1_700.0, 100.0, "GND"),
+        (1_800.0, 100.0, "VIN"),
+    ] {
+        all.push((Thing::OtherPin(name), around(board(x, y), pin)));
+    }
+    let digital = (0..14).map(Terminal::Digital);
+    let analog = (0..6).map(Terminal::Analog);
+    let power = [Terminal::Five, Terminal::Ground];
+    for name in digital.chain(analog).chain(power) {
+        let foot = terminal(name).with_y(BOARD_TOP);
+        all.push((Thing::Pin(name), around(foot, pin)));
+    }
+    all
 }
 
 /// The light of an LED, linear.
@@ -594,6 +775,44 @@ mod tests {
         assert_eq!(bands(47_000.0), [YELLOW, VIOLET, 0xe0_7b_24]);
         assert_eq!(bands(10.0), [BROWN, BLACK, BLACK]);
         assert_eq!(bands(4.7), [YELLOW, VIOLET, GOLD]);
+    }
+
+    #[test]
+    fn everything_can_be_pointed_at() {
+        let project = include_str!("../../../examples/blink/blink.json");
+        let scene = Scene::new(&Project::read(project).unwrap());
+        let from_above = |at: Vec3| Ray {
+            origin: at.with_y(100.0),
+            direction: -Vec3::Y,
+        };
+        for (thing, body) in &scene.fixed {
+            // The middle of the board has the chip on it, and of the
+            // breadboard the gap; a wire hangs over some pins.
+            if matches!(thing, Thing::Board) {
+                continue;
+            }
+            let corner = body.min.lerp(body.max, 0.12);
+            let (found, _) = scene.pick(&from_above(corner)).unwrap();
+            assert!(
+                found == *thing || matches!(found, Thing::Wire(_) | Thing::Hole(_)),
+                "{found:?} instead of {thing:?}"
+            );
+        }
+        let at = |name| terminal(Terminal::parse(name).unwrap());
+        let hole = Terminal::parse("g27").unwrap();
+        assert_eq!(
+            scene.pick(&from_above(at("g27"))).unwrap().0,
+            Thing::Hole(hole)
+        );
+        for part in 0..3 {
+            let top = scene.top(Thing::Part(part)).unwrap();
+            let found = scene.pick(&from_above(top)).unwrap().0;
+            assert_eq!(found, Thing::Part(part));
+        }
+        let top = scene.top(Thing::Wire(1)).unwrap();
+        assert_eq!(scene.pick(&from_above(top)).unwrap().0, Thing::Wire(1));
+        let nowhere = from_above(Vec3::new(-50.0, 0.0, 0.0));
+        assert_eq!(scene.pick(&nowhere), None);
     }
 
     #[test]

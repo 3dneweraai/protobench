@@ -2,6 +2,8 @@
 
 use std::sync::OnceLock;
 
+use protobench_project::{Kind, LedColor};
+
 /// Picks the English or the Portuguese words.
 pub(crate) fn tr(english: &'static str, portuguese: &'static str) -> &'static str {
     static PORTUGUESE: OnceLock<bool> = OnceLock::new();
@@ -44,6 +46,21 @@ pub(crate) fn nominal(value: f64, unit: &str) -> String {
             format!("{number} {unit}")
         }
         _ => text,
+    }
+}
+
+/// What a part is, in a few words.
+pub(crate) fn describe(kind: Kind) -> String {
+    match kind {
+        Kind::Resistor { ohms } => format!("{} {}", tr("Resistor", "Resistor"), nominal(ohms, "Ω")),
+        Kind::Led { color } => match color {
+            LedColor::Red => tr("Red LED", "LED vermelho"),
+            LedColor::Yellow => tr("Yellow LED", "LED amarelo"),
+            LedColor::Green => tr("Green LED", "LED verde"),
+            LedColor::Blue => tr("Blue LED", "LED azul"),
+        }
+        .to_owned(),
+        Kind::Button => tr("Push button", "Botão").to_owned(),
     }
 }
 

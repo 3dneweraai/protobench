@@ -17,4 +17,4 @@ pub use camera::{Camera, Ray};
 #[cfg(not(target_arch = "wasm32"))]
 pub use render::headless;
 pub use render::{Frame, Look, Renderer};
-pub use scene::{Body, Lamp, Scene};
+pub use scene::{Body, Lamp, Scene, Thing};

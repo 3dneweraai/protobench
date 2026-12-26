@@ -1,6 +1,7 @@
 //! Protobench: the window, on a desktop or in a browser.
 
 mod app;
+mod explain;
 mod sim;
 mod text;
 mod theme;
@@ -93,6 +94,7 @@ mod web {
 
     /// Starts Protobench in the canvas with id `canvas`.
     #[wasm_bindgen]
+    #[allow(unreachable_pub)] // The page calls it, by way of the macro.
     pub async fn start(canvas: String) -> Result<(), JsValue> {
         console_error_panic_hook::set_once();
         let canvas = web_sys::window()

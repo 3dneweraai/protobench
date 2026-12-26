@@ -1,0 +1,540 @@
+//! What each thing on the desk is, what it does, and what goes on in it now.
+
+use protobench_project::{Kind, Terminal};
+use protobench_view::Thing;
+
+use crate::{
+    sim::Sim,
+    text::{describe, quantity, tr},
+};
+
+/// A thing, explained.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Explanation {
+    pub(crate) name: String,
+    /// What it is and what it does, for someone who has never seen one.
+    pub(crate) about: String,
+    /// What is measured there now, a name and a value each.
+    pub(crate) now: Vec<(&'static str, String)>,
+    /// It is only drawn: what happens in it is not simulated.
+    pub(crate) drawn_only: bool,
+}
+
+/// Only its name, for the pointer passing over it.
+pub(crate) fn name(thing: Thing, sim: &Sim) -> String {
+    let project = &sim.opened.project;
+    match thing {
+        Thing::Part(n) => project.parts.get(n).map_or_else(String::new, |part| {
+            format!("{} · {}", part.id, describe(part.kind))
+        }),
+        Thing::Wire(n) => project.wires.get(n).map_or_else(String::new, |wire| {
+            format!("{} {} – {}", tr("Wire", "Fio"), wire.from, wire.to)
+        }),
+        Thing::Pin(Terminal::Ground) => "GND".to_owned(),
+        Thing::Pin(Terminal::Five) => "5V".to_owned(),
+        Thing::Pin(pin) => format!("{} {pin}", tr("Pin", "Pino")),
+        Thing::OtherPin(name) => name.to_owned(),
+        Thing::Hole(hole) => format!("{} {hole}", tr("Hole", "Furo")),
+        _ => fixed(thing).0.to_owned(),
+    }
+}
+
+pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
+    let project = &sim.opened.project;
+    let (about, now) = match thing {
+        Thing::Part(n) => match project.parts.get(n) {
+            Some(part) => (
+                about_part(part.kind).to_owned(),
+                part_now(n, part.kind, sim),
+            ),
+            None => Default::default(),
+        },
+        Thing::Wire(n) => {
+            let about = tr(
+                "Joins two points as if they were one. Its color changes nothing: it is there for \
+                 people to follow.",
+                "Liga dois pontos como se fossem um só. A cor não muda nada: serve pra gente se \
+                 achar.",
+            );
+            let end = project.wires.get(n).map(|wire| wire.from);
+            (
+                about.to_owned(),
+                end.map(|end| net_now(end, sim)).unwrap_or_default(),
+            )
+        }
+        Thing::Pin(pin) => (about_pin(pin), net_now(pin, sim)),
+        Thing::OtherPin(name) => (about_other_pin(name).to_owned(), Vec::new()),
+        Thing::Hole(hole) => (about_hole(hole), net_now(hole, sim)),
+        Thing::BoardLed => {
+            let part = sim.built.board_led;
+            let bench = &sim.built.bench;
+            let current = bench.part_current(part).map_or(0.0, |i| i.0);
+            let now = vec![(tr("Current", "Corrente"), quantity(current, "A"))];
+            (fixed(thing).1.to_owned(), now)
+        }
+        Thing::Chip => {
+            let now = vec![(
+                tr("Running for", "Rodando há"),
+                format!("{:.2} s", sim.seconds()),
+            )];
+            (fixed(thing).1.to_owned(), now)
+        }
+        _ => (fixed(thing).1.to_owned(), Vec::new()),
+    };
+    Explanation {
+        name: name(thing, sim),
+        about,
+        now,
+        drawn_only: matches!(
+            thing,
+            Thing::OtherPin(_)
+                | Thing::Usb
+                | Thing::PowerJack
+                | Thing::Crystal
+                | Thing::Capacitor
+                | Thing::Regulator
+                | Thing::UsbChip
+                | Thing::Passive
+                | Thing::Programming
+                | Thing::Reset
+                | Thing::PowerLed
+        ),
+    }
+}
+
+fn about_part(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Resistor { .. } => tr(
+            "Holds the current back, and turns what it takes into heat. The higher its value, the \
+             less current goes through. Before an LED, it keeps the LED from burning. It works \
+             the same both ways around.",
+            "Segura a corrente, e o que ele segura vira calor. Quanto maior o valor, menos \
+             corrente passa. Antes de um LED, é ele que impede o LED de queimar. Funciona igual \
+             dos dois lados.",
+        ),
+        Kind::Led { .. } => tr(
+            "Shines when current goes through, and lets it through one way only: in by the longer \
+             leg, out by the shorter one. Once lit, it barely limits the current by itself, so it \
+             always goes with a resistor.",
+            "Acende quando passa corrente, e só deixa passar num sentido: entra pela perna mais \
+             comprida e sai pela mais curta. Aceso, ele quase não limita a corrente sozinho, por \
+             isso sempre vai com um resistor.",
+        ),
+        Kind::Button => tr(
+            "Joins its two sides while it is held, and parts them when let go. Hold it here to \
+             press it.",
+            "Liga os dois lados enquanto está apertado, e separa quando solta. Segure aqui na \
+             tela pra apertar.",
+        ),
+    }
+}
+
+fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
+    let Some(part) = sim.built.parts.get(n) else {
+        return Vec::new();
+    };
+    let bench = &sim.built.bench;
+    let current = bench.part_current(*part).map_or(0.0, |i| i.0);
+    let volts = bench.part_voltage(*part).map_or(0.0, |v| v.0);
+    let yes = |is, on, off| if is { on } else { off };
+    let mut now = match kind {
+        Kind::Led { .. } => vec![(
+            tr("State", "Estado"),
+            yes(current > 1e-4, tr("lit", "aceso"), tr("off", "apagado")).to_owned(),
+        )],
+        Kind::Button => vec![(
+            tr("State", "Estado"),
+            yes(
+                sim.is_held(n),
+                tr("pressed", "apertado"),
+                tr("released", "solto"),
+            )
+            .to_owned(),
+        )],
+        Kind::Resistor { .. } => Vec::new(),
+    };
+    now.push((tr("Current", "Corrente"), quantity(current, "A")));
+    now.push((tr("Across it", "Entre as pernas"), quantity(volts, "V")));
+    now.push((tr("Power", "Potência"), quantity(volts * current, "W")));
+    now
+}
+
+/// The voltage at a terminal, and the parts it reaches.
+fn net_now(terminal: Terminal, sim: &Sim) -> Vec<(&'static str, String)> {
+    let net = sim.built.net(terminal);
+    let volts = net.and_then(|net| sim.built.bench.voltage(net));
+    let volts = match (net, volts) {
+        (None, _) => tr("nothing plugged in", "nada ligado").to_owned(),
+        (_, None) => tr("floating: nothing holds it", "solto: nada segura").to_owned(),
+        (_, Some(volts)) => quantity(volts.0, "V"),
+    };
+    let mut now = vec![(tr("Voltage", "Tensão"), volts)];
+    let Some(net) = net else {
+        return now;
+    };
+    let reaches = |leg: &Terminal| sim.built.net(*leg) == Some(net);
+    let project = &sim.opened.project;
+    let parts = project.parts.iter().filter(|p| p.legs.iter().any(reaches));
+    let mut names: Vec<String> = parts.map(|p| p.id.clone()).collect();
+    let ends = project.wires.iter().flat_map(|w| [w.from, w.to]);
+    let mut pins: Vec<Terminal> = ends
+        .filter(|end| !matches!(end, Terminal::Hole { .. } | Terminal::Rail { .. }))
+        .filter(|end| *end != terminal && reaches(end))
+        .collect();
+    pins.sort_unstable();
+    pins.dedup();
+    names.extend(pins.iter().map(ToString::to_string));
+    if !names.is_empty() {
+        now.push((tr("Reaches", "Chega em"), names.join(", ")));
+    }
+    now
+}
+
+fn about_pin(pin: Terminal) -> String {
+    let general = tr(
+        "A pin the program controls. As an output it gives 5 V or 0 V, up to about 20 mA. As an \
+         input it tells whether what is on it is high or low.",
+        "Um pino que o programa controla. Como saída, dá 5 V ou 0 V, até uns 20 mA. Como \
+         entrada, diz se o que está ligado nele está em nível alto ou baixo.",
+    );
+    let special = match pin {
+        Terminal::Ground => {
+            return tr(
+                "The 0 V everything is measured from. Current comes out of 5 V or of a pin, goes \
+                 through the circuit and returns here: without this path, nothing works.",
+                "O 0 V, de onde tudo é medido. A corrente sai do 5 V ou de um pino, passa pelo \
+                 circuito e volta por aqui: sem esse caminho, nada funciona.",
+            )
+            .to_owned();
+        }
+        Terminal::Five => {
+            return tr(
+                "5 V all the time, to power what you plug in. Joined straight to GND, it is a \
+                 short circuit.",
+                "5 V o tempo todo, pra alimentar o que você ligar. Ligado direto no GND, é um \
+                 curto-circuito.",
+            )
+            .to_owned();
+        }
+        Terminal::Analog(n) => {
+            let bus = tr(
+                " This one is also part of the I²C bus, for sensors and displays.",
+                " Este também faz parte do barramento I²C, de sensores e displays.",
+            );
+            let analog = tr(
+                "Measures a voltage from 0 to 5 V, as a number from 0 to 1023: a knob, a light \
+                 sensor. It also works as a digital pin, and so far that is all that is simulated.",
+                "Mede uma tensão de 0 a 5 V, como um número de 0 a 1023: um potenciômetro, um \
+                 sensor de luz. Também funciona como pino digital, e por enquanto só isso é \
+                 simulado.",
+            );
+            return format!("{analog}{}", if n >= 4 { bus } else { "" });
+        }
+        Terminal::Digital(0 | 1) => tr(
+            " This one is also the serial port, which talks to the computer: best left free.",
+            " Este também é a porta serial, que conversa com o computador: melhor deixar livre.",
+        ),
+        Terminal::Digital(2) => tr(
+            " This one can also interrupt the program the moment something changes.",
+            " Este também pode interromper o programa na hora em que algo muda.",
+        ),
+        Terminal::Digital(3) => tr(
+            " This one can also interrupt the program, and dim an LED by switching very fast \
+             (PWM).",
+            " Este também pode interromper o programa, e regular o brilho de um LED ligando e \
+             desligando muito rápido (PWM).",
+        ),
+        Terminal::Digital(5 | 6 | 9) => tr(
+            " This one can also dim an LED or set the speed of a motor, by switching very fast \
+             (PWM).",
+            " Este também regula o brilho de um LED ou a velocidade de um motor, ligando e \
+             desligando muito rápido (PWM).",
+        ),
+        Terminal::Digital(10 | 11) => tr(
+            " This one also does PWM, and is part of the SPI bus, for memory cards and screens.",
+            " Este também faz PWM, e faz parte do barramento SPI, de cartões de memória e telas.",
+        ),
+        Terminal::Digital(12) => tr(
+            " This one is also part of the SPI bus, for memory cards and screens.",
+            " Este também faz parte do barramento SPI, de cartões de memória e telas.",
+        ),
+        Terminal::Digital(13) => tr(
+            " This one also has the board's own LED on it, marked L.",
+            " Neste também está o LED da própria placa, marcado com L.",
+        ),
+        _ => "",
+    };
+    format!("{general}{special}")
+}
+
+fn about_other_pin(name: &str) -> &'static str {
+    match name {
+        "GND" => tr(
+            "Another 0 V, joined to the other GND pins inside the board.",
+            "Outro 0 V, ligado por dentro da placa aos outros pinos GND.",
+        ),
+        "VIN" => tr(
+            "What comes in through the power jack, before the regulator. It can also be where \
+             power comes in, 7 to 12 V.",
+            "O que entra pelo conector de energia, antes do regulador. Também pode ser por onde a \
+             energia entra, de 7 a 12 V.",
+        ),
+        "3V3" => tr(
+            "3.3 V, for parts that 5 V would damage. It gives little current, about 50 mA.",
+            "3,3 V, pra peças que o 5 V estragaria. Dá pouca corrente, uns 50 mA.",
+        ),
+        "RST" => tr(
+            "Joined to GND, it restarts the program, as the button does.",
+            "Ligado no GND, reinicia o programa, igual ao botão.",
+        ),
+        "IOREF" => tr(
+            "Tells a board stacked on top which voltage the pins work at: 5 V here.",
+            "Diz a uma placa encaixada em cima em que tensão os pinos trabalham: aqui, 5 V.",
+        ),
+        "AREF" => tr(
+            "The voltage that counts as the highest for the analog pins, when 5 V is too much.",
+            "A tensão que vale como máximo pros pinos analógicos, quando 5 V é demais.",
+        ),
+        "SDA" => tr(
+            "The data line of the I²C bus, for sensors and displays. It is the same as A4.",
+            "A linha de dados do barramento I²C, de sensores e displays. É o mesmo que o A4.",
+        ),
+        "SCL" => tr(
+            "The clock line of the I²C bus, for sensors and displays. It is the same as A5.",
+            "A linha de relógio do barramento I²C, de sensores e displays. É o mesmo que o A5.",
+        ),
+        _ => tr(
+            "Goes nowhere: it is kept for later boards.",
+            "Não vai a lugar nenhum: é reservado pra placas futuras.",
+        ),
+    }
+}
+
+fn about_hole(hole: Terminal) -> String {
+    match hole {
+        Terminal::Rail { plus, .. } => {
+            let use_for = if plus {
+                tr(
+                    "The red line is for the positive side, such as 5 V.",
+                    "A linha vermelha é pro positivo, como o 5 V.",
+                )
+            } else {
+                tr("The blue line is for GND.", "A linha azul é pro GND.")
+            };
+            let joined = tr(
+                "All the holes along this line are joined inside, from end to end, to spread power \
+                 over the breadboard.",
+                "Todos os furos desta linha são ligados por dentro, de ponta a ponta, pra levar a \
+                 energia pela protoboard.",
+            );
+            format!("{joined} {use_for}")
+        }
+        Terminal::Hole { row, column } => {
+            let (first, last) = if row < 5 { ('a', 'e') } else { ('f', 'j') };
+            let joined = tr(
+                "are joined inside. What goes into one is connected to whatever is in the others. \
+                 The gap in the middle parts the two sides.",
+                "são ligados por dentro. O que entra num deles fica conectado ao que estiver nos \
+                 outros. O vão do meio separa os dois lados.",
+            );
+            let holes = tr("Holes", "Os furos");
+            let to = tr("to", "a");
+            format!("{holes} {first}{column} {to} {last}{column} {joined}")
+        }
+        _ => String::new(),
+    }
+}
+
+/// The name and the explanation of what is always on the desk.
+fn fixed(thing: Thing) -> (&'static str, &'static str) {
+    match thing {
+        Thing::Chip => (
+            tr("ATmega328P microcontroller", "Microcontrolador ATmega328P"),
+            tr(
+                "The brain. It runs your program, about 16 million steps a second, reading and \
+                 driving the pins. It holds 32 KB of program and 2 KB of memory. Here it runs the \
+                 same compiled program a real one would.",
+                "O cérebro. Roda o seu programa, uns 16 milhões de passos por segundo, lendo e \
+                 acionando os pinos. Guarda 32 KB de programa e 2 KB de memória. Aqui ele roda o \
+                 mesmo programa compilado que rodaria num de verdade.",
+            ),
+        ),
+        Thing::Breadboard => (
+            tr("Breadboard", "Protoboard"),
+            tr(
+                "For building circuits with no soldering: parts and wires just plug in. Click on a \
+                 hole to see which others it is joined to.",
+                "Pra montar circuito sem solda: é só encaixar peças e fios. Clique num furo pra \
+                 ver com quais outros ele é ligado.",
+            ),
+        ),
+        Thing::Board => (
+            tr("Board", "Placa"),
+            tr(
+                "Holds the microcontroller and what it needs to work: power, a clock, USB, and \
+                 pins to plug things into. The lines are the copper that joins them.",
+                "Reúne o microcontrolador e o que ele precisa pra funcionar: energia, relógio, USB \
+                 e pinos pra ligar coisas. Os traços são o cobre que liga tudo.",
+            ),
+        ),
+        Thing::Usb => (
+            "USB",
+            tr(
+                "Joins the board to a computer: it powers the board and brings in new programs.",
+                "Liga a placa no computador: alimenta a placa e recebe programas novos.",
+            ),
+        ),
+        Thing::PowerJack => (
+            tr("Power jack", "Conector de energia"),
+            tr(
+                "Powers the board from an adapter of 7 to 12 V, when there is no USB.",
+                "Alimenta a placa com uma fonte de 7 a 12 V, quando não há USB.",
+            ),
+        ),
+        Thing::Crystal => (
+            tr("Crystal", "Cristal"),
+            tr(
+                "Vibrates 16 million times a second, always at the same pace: it is the beat the \
+                 board works to, and what makes its timing exact.",
+                "Vibra 16 milhões de vezes por segundo, sempre no mesmo ritmo: é a batida que a \
+                 placa segue, e o que deixa a contagem de tempo exata.",
+            ),
+        ),
+        Thing::Capacitor => (
+            tr("Capacitors", "Capacitores"),
+            tr(
+                "Store a little energy and give it back in an instant, so the voltage stays steady \
+                 when something draws more current all of a sudden.",
+                "Guardam um pouco de energia e devolvem na hora, pra tensão ficar firme quando \
+                 algo puxa mais corrente de repente.",
+            ),
+        ),
+        Thing::Regulator => (
+            tr("Voltage regulator", "Regulador de tensão"),
+            tr(
+                "Brings what comes in through the power jack down to a steady 5 V. What is left \
+                 over becomes heat.",
+                "Baixa o que entra pelo conector de energia pra 5 V firmes. O que sobra vira calor.",
+            ),
+        ),
+        Thing::UsbChip => (
+            tr("USB chip", "Chip do USB"),
+            tr(
+                "Translates between the computer's USB and the serial port of the microcontroller.",
+                "Traduz entre o USB do computador e a porta serial do microcontrolador.",
+            ),
+        ),
+        Thing::Passive => (
+            tr(
+                "Tiny resistors and capacitors",
+                "Resistores e capacitores minúsculos",
+            ),
+            tr(
+                "They do what the large ones do: limit the current of the board's LEDs and keep \
+                 the chips' supply clean.",
+                "Fazem o mesmo que os grandes: limitam a corrente dos LEDs da placa e mantêm limpa \
+                 a energia dos chips.",
+            ),
+        ),
+        Thing::Programming => (
+            tr("Programming pins (ICSP)", "Pinos de gravação (ICSP)"),
+            tr(
+                "Write a program straight into the chip, with no USB. They are also the SPI bus.",
+                "Gravam um programa direto no chip, sem passar pelo USB. São também o barramento \
+                 SPI.",
+            ),
+        ),
+        Thing::Reset => (
+            tr("Reset button", "Botão de reset"),
+            tr(
+                "Restarts the program from the beginning. Here, use the round arrow at the top.",
+                "Recomeça o programa do início. Aqui, use a seta redonda lá em cima.",
+            ),
+        ),
+        Thing::BoardLed => (
+            tr("LED L, on pin 13", "LED L, no pino 13"),
+            tr(
+                "The board's own LED: it lights when the program raises pin 13, so you can test \
+                 something with nothing plugged in.",
+                "O LED da própria placa: acende quando o programa liga o pino 13, e dá pra testar \
+                 algo sem ligar nada.",
+            ),
+        ),
+        Thing::PowerLed => (
+            tr("LED ON", "LED ON"),
+            tr(
+                "Lit while the board has power.",
+                "Fica aceso enquanto a placa tem energia.",
+            ),
+        ),
+        Thing::Part(_) | Thing::Wire(_) | Thing::Pin(_) | Thing::OtherPin(_) | Thing::Hole(_) => {
+            ("", "")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use protobench_contracts::Span;
+
+    use super::*;
+    use crate::Opened;
+
+    fn terminal(name: &str) -> Terminal {
+        Terminal::parse(name).unwrap()
+    }
+
+    #[test]
+    fn everything_has_a_name_and_an_explanation() {
+        let sim = Sim::new(Opened::example().unwrap()).unwrap();
+        let mut things = vec![
+            Thing::Breadboard,
+            Thing::Board,
+            Thing::Usb,
+            Thing::PowerJack,
+            Thing::Chip,
+            Thing::Crystal,
+            Thing::Capacitor,
+            Thing::Regulator,
+            Thing::UsbChip,
+            Thing::Passive,
+            Thing::Programming,
+            Thing::Reset,
+            Thing::BoardLed,
+            Thing::PowerLed,
+        ];
+        things.extend((0..sim.opened.project.parts.len()).map(Thing::Part));
+        things.extend((0..sim.opened.project.wires.len()).map(Thing::Wire));
+        let pins = (0..14).map(Terminal::Digital);
+        let pins = pins.chain((0..6).map(Terminal::Analog));
+        things.extend(
+            pins.chain([Terminal::Ground, Terminal::Five])
+                .map(Thing::Pin),
+        );
+        let others = [
+            "SCL", "SDA", "AREF", "GND", "NC", "IOREF", "RST", "3V3", "VIN",
+        ];
+        things.extend(others.map(Thing::OtherPin));
+        things.extend(["a1", "j30", "T+3", "B-9"].map(|h| Thing::Hole(terminal(h))));
+        for thing in things {
+            let explained = explain(thing, &sim);
+            assert!(!explained.name.is_empty(), "{thing:?}");
+            assert!(explained.about.len() > 20, "{thing:?}");
+        }
+    }
+
+    #[test]
+    fn it_says_what_goes_on_right_now() {
+        let mut sim = Sim::new(Opened::example().unwrap()).unwrap();
+        sim.run_for(Span::from_ms(100));
+        let value = |thing, at: usize| explain(thing, &sim).now[at].1.clone();
+        assert_eq!(value(Thing::Part(1), 0), tr("lit", "aceso"));
+        // The anode's column: the LED and its resistor.
+        assert_eq!(value(Thing::Hole(terminal("a12")), 1), "R1, D1");
+        assert_eq!(value(Thing::Hole(terminal("a12")), 0), "1.75 V");
+        assert_eq!(value(Thing::Pin(terminal("D2")), 1), "S1");
+        assert_eq!(value(Thing::Hole(terminal("a8")), 1), "R1, D8");
+        let empty = value(Thing::Hole(terminal("a1")), 0);
+        assert_eq!(empty, tr("nothing plugged in", "nada ligado"));
+    }
+}

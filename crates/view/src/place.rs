@@ -65,6 +65,21 @@ pub(crate) fn terminal(terminal: Terminal) -> Vec3 {
     }
 }
 
+/// The hole of the breadboard nearest to a point on its top, if it is close.
+pub(crate) fn hole_at(point: Vec3) -> Option<Terminal> {
+    let at = point - BREADBOARD;
+    let rows = (0..10).map(|r| (self::row(r), None, r));
+    let rails = [(true, true), (true, false), (false, true), (false, false)]
+        .map(|side| (rail(side.0, side.1), Some(side), 0));
+    let near = |a: f32, b: f32| (a - b).abs() <= PITCH / 2.0;
+    let column = (1..=protobench_project::COLUMNS).find(|c| near(self::column(*c), at.x))?;
+    let (_, rail, row) = rows.chain(rails).find(|(z, ..)| near(*z, at.z))?;
+    Some(match rail {
+        Some((top, plus)) => Terminal::Rail { top, plus, column },
+        None => Terminal::Hole { row, column },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +91,10 @@ mod tests {
         assert!((at("a1").distance(at("b1")) - PITCH).abs() < 1e-3);
         assert!((at("e1").distance(at("f1")) - 3.0 * PITCH).abs() < 1e-3);
         assert!((at("D7").distance(at("D8")) - 1.6 * PITCH).abs() < 1e-3);
+        for name in ["a1", "e30", "f7", "j12", "T+4", "T-4", "B+30", "B-1"] {
+            let hole = Terminal::parse(name).unwrap();
+            assert_eq!(hole_at(terminal(hole)), Some(hole));
+        }
         // Row a is the one closest to the person.
         assert!(at("a1").z > at("j1").z && at("B-1").z > at("a1").z);
     }

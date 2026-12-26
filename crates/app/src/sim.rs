@@ -93,6 +93,11 @@ impl Sim {
         self.button_of.get(part).is_some_and(Option::is_some)
     }
 
+    pub(crate) fn is_held(&self, part: usize) -> bool {
+        let button = self.button_of.get(part).copied().flatten();
+        button.is_some_and(|button| self.pressed[button])
+    }
+
     /// Holds down one part, or none.
     pub(crate) fn hold(&mut self, held: Option<usize>) {
         for part in 0..self.button_of.len() {

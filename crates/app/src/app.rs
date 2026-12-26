@@ -7,12 +7,12 @@ use eframe::{
     wgpu,
 };
 use protobench_project::{Kind, LedColor};
-use protobench_view::{Camera, Frame, Look, Renderer};
+use protobench_view::{Camera, Frame, Look, Renderer, Thing};
 
 use crate::{
-    Opened,
+    Opened, explain,
     sim::Sim,
-    text::{nominal, quantity, tr},
+    text::{describe, quantity, tr},
     theme::{self, Tokens},
 };
 
@@ -32,8 +32,10 @@ pub struct App {
     camera: Option<Camera>,
     /// The part on the scope.
     chosen: usize,
-    /// The part under the pointer.
-    pointed: Option<usize>,
+    /// What is being explained.
+    asked: Option<Thing>,
+    /// What is under the pointer.
+    pointed: Option<Thing>,
     /// The part being held down.
     held: Option<usize>,
 }
@@ -63,6 +65,7 @@ impl App {
             renderer,
             picture: None,
             camera: None,
+            asked: None,
             pointed: None,
             held: None,
         })
@@ -88,11 +91,8 @@ impl App {
             glam::Vec2::new(at.x, at.y)
         };
         let under = |at: Pos2| {
-            let ray = camera.ray(flat(at), aspect);
-            let hits = self.sim.scene.bodies.iter().enumerate();
-            hits.filter_map(|(part, body)| Some((part, body.hit(&ray)?)))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(part, _)| part)
+            let picked = self.sim.scene.pick(&camera.ray(flat(at), aspect));
+            picked.map(|(thing, _)| thing)
         };
         self.pointed = response.hover_pos().and_then(under);
         let origin = ui.input(|i| i.pointer.press_origin());
@@ -100,14 +100,18 @@ impl App {
         if !down {
             self.held = None;
         } else if self.held.is_none() && ui.input(|i| i.pointer.any_pressed()) {
-            self.held = origin
-                .and_then(under)
-                .filter(|part| self.sim.is_button(*part));
+            self.held = origin.and_then(under).and_then(|thing| match thing {
+                Thing::Part(part) if self.sim.is_button(part) => Some(part),
+                _ => None,
+            });
         }
-        if response.clicked()
-            && let Some(part) = self.pointed
-        {
-            self.chosen = part;
+        let clicked = response.clicked() || self.held.is_some();
+        if clicked {
+            // A click on the empty desk asks nothing.
+            self.asked = self.held.map(Thing::Part).or(self.pointed);
+            if let Some(Thing::Part(part)) = self.asked {
+                self.chosen = part;
+            }
         }
 
         if self.held.is_none() {
@@ -125,7 +129,7 @@ impl App {
             let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
             camera.zoom((scroll * 0.0025).exp() * pinch);
         }
-        if self.held.is_some() || self.pointed.is_some_and(|part| self.sim.is_button(part)) {
+        if self.pointed.is_some() && !response.dragged() {
             ui.set_cursor_icon(CursorIcon::PointingHand);
         }
 
@@ -161,6 +165,128 @@ impl App {
         self.picture = Some(picture);
         let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         ui.painter().image(picture, rect, whole, Color32::WHITE);
+        drop(shown);
+
+        let t = theme::of(ui);
+        if let Some(thing) = self.asked {
+            self.outline(ui, thing, Stroke::new(1.8, t.accent));
+        }
+        let Some(thing) = self.pointed.filter(|_| !response.dragged()) else {
+            return;
+        };
+        if self.asked != Some(thing) {
+            self.outline(ui, thing, Stroke::new(1.2, t.accent.gamma_multiply(0.6)));
+        }
+        if let Some(at) = response.hover_pos().filter(|_| self.held.is_none()) {
+            // What it is called, beside the pointer.
+            let name = explain::name(thing, &self.sim);
+            let font = egui::FontId::proportional(12.5);
+            let text = ui.painter().layout_no_wrap(name, font, t.ink);
+            let size = text.size() + vec2(18.0, 10.0);
+            let mut corner = at + vec2(16.0, 18.0);
+            corner.x = corner.x.min(rect.right() - size.x - 8.0);
+            let label = Rect::from_min_size(corner, size);
+            ui.painter().rect(
+                label,
+                7.0,
+                t.surface,
+                Stroke::new(1.0, t.rule_strong),
+                StrokeKind::Inside,
+            );
+            ui.painter().galley(corner + vec2(9.0, 5.0), text, t.ink);
+        }
+    }
+
+    /// Draws around something on the bench.
+    fn outline(&self, ui: &Ui, thing: Thing, stroke: Stroke) {
+        let rect = ui.max_rect();
+        let aspect = rect.width() / rect.height().max(1.0);
+        let Some(camera) = &self.camera else {
+            return;
+        };
+        let project = |point: glam::Vec3| {
+            let at = camera.project(point, aspect)?;
+            Some(rect.min + vec2(at.x, at.y) * rect.size())
+        };
+        let painter = ui.painter();
+        if let Thing::Wire(wire) = thing {
+            let path = self.sim.scene.wire_path(wire).unwrap_or_default();
+            // The curve comes first, then the plugs, straight down.
+            let curve: Vec<Pos2> = path.iter().take(45).copied().filter_map(project).collect();
+            let wide = Stroke::new(stroke.width + 1.5, stroke.color);
+            painter.add(Shape::line(curve, wide));
+            return;
+        }
+        let Some(body) = self.sim.scene.body(thing) else {
+            return;
+        };
+        let corner = |n: u8| {
+            let pick = |bit: u8, low: f32, high: f32| if n >> bit & 1 == 0 { low } else { high };
+            project(glam::Vec3::new(
+                pick(0, body.min.x, body.max.x),
+                pick(1, body.min.y, body.max.y),
+                pick(2, body.min.z, body.max.z),
+            ))
+        };
+        for from in 0..8_u8 {
+            for bit in 0..3 {
+                let to = from | 1 << bit;
+                if to != from
+                    && let (Some(a), Some(b)) = (corner(from), corner(to))
+                {
+                    painter.line_segment([a, b], stroke);
+                }
+            }
+        }
+    }
+
+    /// What was clicked: what it is, what it does and what goes on in it.
+    fn explanation(&mut self, ui: &mut Ui, thing: Thing) {
+        let t = theme::of(ui);
+        let explained = explain::explain(thing, &self.sim);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(&explained.name).heading().color(t.ink));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let name = tr("Close", "Fechar");
+                let (rect, response) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+                let ink = if response.hovered() {
+                    t.ink
+                } else {
+                    t.ink_faint
+                };
+                for way in [-1.0, 1.0] {
+                    let arm = vec2(4.5, 4.5 * way);
+                    let ends = [rect.center() - arm, rect.center() + arm];
+                    ui.painter().line_segment(ends, Stroke::new(1.6, ink));
+                }
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                if response.on_hover_text(name).clicked() {
+                    self.asked = None;
+                }
+            });
+        });
+        ui.add_space(2.0);
+        ui.label(egui::RichText::new(&explained.about).color(t.ink_dim));
+        if explained.drawn_only {
+            ui.add_space(4.0);
+            let note = tr(
+                "Only drawn for now, not simulated.",
+                "Por enquanto só desenho, não é simulado.",
+            );
+            ui.label(egui::RichText::new(note).small().color(t.ink_faint));
+        }
+        if !explained.now.is_empty() {
+            ui.add_space(8.0);
+            ui.label(theme::note(t, tr("Right now", "Agora")));
+            for (name, value) in &explained.now {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(*name).color(t.ink_dim));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(theme::figure(value, 13.0, t.ink));
+                    });
+                });
+            }
+        }
     }
 
     /// Run, pause, start over, and how fast.
@@ -255,7 +381,7 @@ impl App {
                 ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
             let fill = if on {
                 t.accent_soft
-            } else if response.hovered() || self.pointed == Some(index) {
+            } else if response.hovered() || self.pointed == Some(Thing::Part(index)) {
                 t.raised
             } else {
                 Color32::TRANSPARENT
@@ -307,6 +433,7 @@ impl App {
                 .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &part.id));
             if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 self.chosen = index;
+                self.asked = Some(Thing::Part(index));
             }
         }
     }
@@ -475,7 +602,20 @@ impl eframe::App for App {
                 ui.label(egui::RichText::new(text).small().color(t.ink_dim));
             });
         }
-        if narrow {
+        if let Some(thing) = self.asked {
+            let (corner, offset, width) = if narrow {
+                let width = (whole.width() - 2.0 * EDGE - 30.0).max(200.0);
+                (Align2::CENTER_BOTTOM, vec2(0.0, -EDGE - 62.0), width)
+            } else {
+                (Align2::LEFT_TOP, vec2(EDGE, EDGE + 88.0), 288.0)
+            };
+            card("explanation", corner, offset).show(&ctx, |ui| {
+                theme::card(t).show(ui, |ui| {
+                    ui.set_width(width);
+                    self.explanation(ui, thing);
+                });
+            });
+        } else if narrow {
             card("chosen", Align2::CENTER_BOTTOM, vec2(0.0, -EDGE - 62.0)).show(&ctx, |ui| {
                 theme::card(t)
                     .inner_margin(egui::Margin::symmetric(14, 8))
@@ -485,8 +625,8 @@ impl eframe::App for App {
         if !narrow {
             card("hint", Align2::LEFT_BOTTOM, vec2(EDGE + 2.0, -EDGE)).show(&ctx, |ui| {
                 let text = tr(
-                    "Hold the button on the breadboard to press it. Drag to turn, scroll to come closer.",
-                    "Segure o botão da protoboard pra apertar. Arraste pra girar, role pra chegar perto.",
+                    "Click anything to learn what it is. Hold the push button to press it. Drag to turn, scroll to come closer.",
+                    "Clique em qualquer coisa pra saber o que é. Segure o botão pra apertar. Arraste pra girar, role pra chegar perto.",
                 );
                 ui.label(egui::RichText::new(text).small().color(t.ink_faint));
             });
@@ -494,20 +634,6 @@ impl eframe::App for App {
         if self.sim.running || self.held.is_some() {
             ctx.request_repaint();
         }
-    }
-}
-
-fn describe(kind: Kind) -> String {
-    match kind {
-        Kind::Resistor { ohms } => format!("{} {}", tr("Resistor", "Resistor"), nominal(ohms, "Ω")),
-        Kind::Led { color } => match color {
-            LedColor::Red => tr("Red LED", "LED vermelho"),
-            LedColor::Yellow => tr("Yellow LED", "LED amarelo"),
-            LedColor::Green => tr("Green LED", "LED verde"),
-            LedColor::Blue => tr("Blue LED", "LED azul"),
-        }
-        .to_owned(),
-        Kind::Button => tr("Push button", "Botão").to_owned(),
     }
 }
 
@@ -636,11 +762,62 @@ mod tests {
         assert!(harness.state().sim.seconds() < 1e-12);
     }
 
+    /// Where something is in a window of this size.
+    fn place(harness: &Harness<'static, App>, thing: Thing, size: Vec2) -> Pos2 {
+        let app = harness.state();
+        let mut top = app.sim.scene.top(thing).unwrap();
+        if thing == Thing::Chip {
+            // Clear of the wire that hangs over its middle.
+            top.x += 12.0;
+        }
+        let at = app.camera.unwrap().project(top, size.x / size.y).unwrap();
+        pos2(at.x * size.x, at.y * size.y)
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_click_on_anything_explains_it() {
+        let size = vec2(1360.0, 860.0);
+        let mut harness = window(size, egui::Theme::Dark);
+        harness.run_steps(4);
+        let pin = Thing::Pin(protobench_project::Terminal::Digital(9));
+        for (thing, picture_name) in [
+            (Thing::Chip, "chip.png"),
+            (Thing::Usb, "usb.png"),
+            (pin, "pin.png"),
+            (Thing::Part(1), "led.png"),
+            (Thing::Wire(0), "wire.png"),
+        ] {
+            let at = place(&harness, thing, size);
+            harness.hover_at(at);
+            harness.run_steps(1);
+            harness.drag_at(at);
+            harness.run_steps(1);
+            harness.drop_at(at);
+            harness.run_steps(2);
+            assert_eq!(harness.state().asked, Some(thing));
+            let name = explain::name(thing, &harness.state().sim);
+            assert!(harness.query_all_by_label(&name).next().is_some(), "{name}");
+            picture(&mut harness, picture_name);
+        }
+        harness.get_by_label(tr("Close", "Fechar")).click();
+        harness.run_steps(2);
+        assert_eq!(harness.state().asked, None);
+    }
+
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn it_fits_a_phone() {
         let mut harness = window(vec2(390.0, 760.0), egui::Theme::Dark);
         harness.run_steps(6);
         picture(&mut harness, "phone.png");
+        let at = place(&harness, Thing::Chip, vec2(390.0, 760.0));
+        harness.hover_at(at);
+        harness.drag_at(at);
+        harness.run_steps(1);
+        harness.drop_at(at);
+        harness.run_steps(2);
+        assert_eq!(harness.state().asked, Some(Thing::Chip));
+        picture(&mut harness, "phone-chip.png");
     }
 }
