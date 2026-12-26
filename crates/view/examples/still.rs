@@ -1,0 +1,31 @@
+//! Draws the blink example: `still out.png [night|day] [lit]`
+
+use protobench_project::Project;
+use protobench_view::{Camera, Frame, Look, Scene, headless};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().collect();
+    let project = Project::read(include_str!("../../../examples/blink/blink.json"))?;
+    let scene = Scene::new(&project);
+    let size = (1600, 1000);
+    let lit = args.iter().any(|a| a == "lit");
+    let mut camera = Camera::whole(1.6);
+    if args.iter().any(|a| a == "near") {
+        camera.target = glam::Vec3::new(122.0, 8.0, 26.0);
+        camera.distance = 95.0;
+        camera.pitch = 0.6;
+    }
+    let frame = Frame {
+        camera: &camera,
+        look: if args.iter().any(|a| a == "day") {
+            Look::Day
+        } else {
+            Look::Night
+        },
+        lamps: &[f32::from(u8::from(lit)), f32::from(u8::from(lit))],
+        pressed: &[lit],
+    };
+    let pixels = headless(&scene, size, &frame)?;
+    image::save_buffer(&args[1], &pixels, size.0, size.1, image::ColorType::Rgba8)?;
+    Ok(())
+}

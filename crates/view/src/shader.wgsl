@@ -1,0 +1,235 @@
+// One light from a window, the sky, and every LED that is lit.
+
+struct Globals {
+    view: mat4x4<f32>,
+    light: mat4x4<f32>,
+    eye: vec4<f32>,
+    // The desk, and what is behind it.
+    desk: vec4<f32>,
+    back: vec4<f32>,
+    // Where the sun is, and how strong; then the sky from above and below.
+    sun: vec4<f32>,
+    above: vec4<f32>,
+    below: vec4<f32>,
+    // Right and up of the picture, for halos.
+    right: vec4<f32>,
+    up: vec4<f32>,
+    // x: how many lamps are in use.
+    count: vec4<f32>,
+    // xyz: middle; w: reach.
+    lamp_at: array<vec4<f32>, 32>,
+    // rgb: light now; a: how lit, from 0 to 1.
+    lamp_light: array<vec4<f32>, 32>,
+    // How far down each button is, four to a vector.
+    pressed: array<vec4<f32>, 8>,
+}
+
+@group(0) @binding(0) var<uniform> g: Globals;
+@group(1) @binding(0) var decals: texture_2d<f32>;
+@group(1) @binding(1) var smooth_sampler: sampler;
+@group(1) @binding(2) var shadows: texture_depth_2d;
+@group(1) @binding(3) var shadow_sampler: sampler_comparison;
+
+struct Vertex {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) uv: vec2<f32>,
+    @location(4) extra: vec3<f32>,
+}
+
+struct Varying {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) uv: vec2<f32>,
+    @location(4) @interpolate(flat) extra: vec3<f32>,
+}
+
+fn placed(v: Vertex) -> vec3<f32> {
+    var at = v.position;
+    if v.extra.z >= 0.0 {
+        let n = u32(v.extra.z);
+        at.y -= g.pressed[n / 4u][n % 4u];
+    }
+    return at;
+}
+
+@vertex
+fn vs_main(v: Vertex) -> Varying {
+    var out: Varying;
+    out.world = placed(v);
+    out.clip = g.view * vec4(out.world, 1.0);
+    out.normal = v.normal;
+    out.color = v.color;
+    out.uv = v.uv;
+    out.extra = v.extra;
+    return out;
+}
+
+@vertex
+fn vs_shadow(v: Vertex) -> @builtin(position) vec4<f32> {
+    return g.light * vec4(placed(v), 1.0);
+}
+
+fn sunlit(world: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let clip = g.light * vec4(world + normal * 0.25, 1.0);
+    let at = vec2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5);
+    let step = 1.0 / f32(textureDimensions(shadows).x);
+    var sum = 0.0;
+    for (var y = -2; y <= 2; y++) {
+        for (var x = -2; x <= 2; x++) {
+            let offset = vec2(f32(x), f32(y)) * step * 1.3;
+            sum += textureSampleCompareLevel(shadows, shadow_sampler, at + offset, clip.z - 0.0008);
+        }
+    }
+    let inside = all(at > vec2(0.0)) && all(at < vec2(1.0));
+    return select(1.0, sum / 25.0, inside);
+}
+
+const PI = 3.14159265;
+
+/// Light coming off a surface toward the eye, from one direction.
+fn reflected(color: vec3<f32>, rough: f32, metal: f32, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+    let nl = max(dot(n, l), 0.0);
+    let nv = max(dot(n, v), 0.001);
+    let h = normalize(l + v);
+    let nh = max(dot(n, h), 0.0);
+    let a = rough * rough;
+    let d = nh * nh * (a * a - 1.0) + 1.0;
+    let spread = a * a / (PI * d * d);
+    let k = (rough + 1.0) * (rough + 1.0) / 8.0;
+    let hidden = 1.0 / ((nv * (1.0 - k) + k) * (nl * (1.0 - k) + k) * 4.0);
+    let base = mix(vec3(0.04), color, metal);
+    let edge = base + (1.0 - base) * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+    let diffuse = color * (1.0 - metal) / PI;
+    return (diffuse + edge * spread * hidden) * nl * PI;
+}
+
+fn sky(direction: vec3<f32>) -> vec3<f32> {
+    let height = smoothstep(-0.25, 0.7, direction.y);
+    // A wide soft window, for metal and glass to show.
+    let window = smoothstep(0.80, 0.95, dot(direction, normalize(vec3(-0.45, 0.75, -0.35))));
+    return mix(g.below.rgb, g.above.rgb, height) + window * g.above.rgb * 1.6;
+}
+
+fn lamps(world: vec3<f32>, color: vec3<f32>, rough: f32, metal: f32, n: vec3<f32>, v: vec3<f32>, own: i32) -> vec3<f32> {
+    var sum = vec3(0.0);
+    for (var i = 0; i < i32(g.count.x); i++) {
+        let lit = g.lamp_light[i];
+        if i == own || lit.a <= 0.001 {
+            continue;
+        }
+        let to = g.lamp_at[i].xyz - world;
+        let far = dot(to, to);
+        let reach = g.lamp_at[i].w;
+        let fall = reach * reach / (far + 6.0) * exp(-far / (reach * reach * 14.0));
+        sum += reflected(color, max(rough, 0.3), metal, n, v, normalize(to)) * lit.rgb * fall * 0.16;
+    }
+    return sum;
+}
+
+/// From light to the values of the picture: bright light rolls off instead of
+/// clipping, and the rest is encoded as sRGB.
+fn film(x: vec3<f32>) -> vec3<f32> {
+    let y = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), vec3(0.0), vec3(1.0));
+    return select(1.055 * pow(y, vec3(1.0 / 2.4)) - 0.055, y * 12.92, y <= vec3(0.0031308));
+}
+
+@fragment
+fn fs_main(in: Varying) -> @location(0) vec4<f32> {
+    let color = in.color.rgb * textureSample(decals, smooth_sampler, in.uv).rgb;
+    let rough = in.color.a;
+    let metal = in.extra.x;
+    let own = i32(in.extra.y);
+    let n = normalize(in.normal);
+    let v = normalize(g.eye.xyz - in.world);
+
+    // Less sky reaches down between things.
+    let open = mix(0.55, 1.0, smoothstep(0.0, 12.0, in.world.y));
+    let up = n.y * 0.5 + 0.5;
+    var light = color * (1.0 - metal) * mix(g.below.rgb, g.above.rgb, up) * open;
+    let base = mix(vec3(0.04), color, metal);
+    let edge = base + (max(vec3(1.0 - rough), base) - base) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    light += edge * mix(sky(reflect(-v, n)), g.above.rgb * 0.6, rough) * open;
+    light += reflected(color, rough, metal, n, v, g.sun.xyz) * g.sun.w * sunlit(in.world, n);
+    light += lamps(in.world, color, rough, metal, n, v, own);
+    if own >= 0 {
+        let lit = g.lamp_light[own];
+        // Brightest at its heart, and never flat.
+        let heart = 0.55 + 0.75 * pow(max(dot(n, v), 0.0), 1.5);
+        light += (lit.rgb * 1.15 + vec3(0.03) * lit.a) * heart * lit.a;
+        // Colored plastic lets some light through even when it is off.
+        light += color * g.above.rgb * 0.35 * (1.0 - lit.a);
+    }
+    return vec4(film(light), 1.0);
+}
+
+struct Desk {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+}
+
+@vertex
+fn vs_desk(@builtin(vertex_index) index: u32) -> Desk {
+    let corner = vec2(f32(index & 1u), f32(index >> 1u)) * 2.0 - 1.0;
+    var out: Desk;
+    out.world = vec3(84.0 + corner.x * 1500.0, 0.0, 28.0 + corner.y * 1500.0);
+    out.clip = g.view * vec4(out.world, 1.0);
+    return out;
+}
+
+@fragment
+fn fs_desk(in: Desk) -> @location(0) vec4<f32> {
+    let n = vec3(0.0, 1.0, 0.0);
+    let v = normalize(g.eye.xyz - in.world);
+    let away = in.world.xz - vec2(84.0, 28.0);
+
+    // A cutting mat: a line every centimeter, a stronger one every five.
+    let wide = fwidth(in.world.xz);
+    let small = abs(fract(in.world.xz / 10.0 + 0.5) - 0.5) * 10.0;
+    let large = abs(fract(in.world.xz / 50.0 + 0.5) - 0.5) * 50.0;
+    let thin = max(1.0 - small.x / (wide.x * 1.1 + 0.05), 1.0 - small.y / (wide.y * 1.1 + 0.05));
+    let strong = max(1.0 - large.x / (wide.x * 1.3 + 0.08), 1.0 - large.y / (wide.y * 1.3 + 0.08));
+    let lines = clamp(max(thin * 0.5, strong), 0.0, 1.0) * g.desk.a;
+    let color = mix(g.desk.rgb, g.above.rgb, lines);
+
+    // Darker where things stand close to it.
+    let near_board = max(abs(in.world.x - 34.3) - 34.3, abs(in.world.z - 26.6) - 26.6);
+    let near_bread = max(abs(in.world.x - 125.75) - 41.75, abs(in.world.z - 26.65) - 27.25);
+    let contact = min(smoothstep(-3.0, 9.0, near_board) * 0.35 + 0.65, smoothstep(-1.0, 8.0, near_bread) * 0.5 + 0.5);
+
+    var light = color * mix(g.below.rgb, g.above.rgb, 0.95) * contact;
+    light += color * g.sun.w * g.sun.y * sunlit(in.world, n);
+    light += lamps(in.world, color, 0.75, 0.0, n, v, -1);
+    let fade = smoothstep(90.0, 420.0, length(away * vec2(0.8, 1.0)));
+    return vec4(mix(film(light), g.back.rgb, fade), 1.0);
+}
+
+struct Halo {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) at: vec2<f32>,
+    @location(1) @interpolate(flat) light: vec4<f32>,
+}
+
+@vertex
+fn vs_halo(@builtin(vertex_index) index: u32, @builtin(instance_index) lamp: u32) -> Halo {
+    var out: Halo;
+    out.at = vec2(f32(index & 1u), f32(index >> 1u)) * 2.0 - 1.0;
+    out.light = g.lamp_light[lamp];
+    let size = g.lamp_at[lamp].w * 1.5;
+    // A little toward the eye, so the lamp does not cut its own halo.
+    let middle = g.lamp_at[lamp].xyz;
+    let toward = normalize(g.eye.xyz - middle) * g.lamp_at[lamp].w * 0.3;
+    let world = middle + toward + (g.right.xyz * out.at.x + g.up.xyz * out.at.y) * size;
+    out.clip = g.view * vec4(world, 1.0);
+    return out;
+}
+
+@fragment
+fn fs_halo(in: Halo) -> @location(0) vec4<f32> {
+    let r = length(in.at);
+    let soft = pow(max(1.0 - r, 0.0), 2.6);
+    return vec4(in.light.rgb * in.light.a * soft * 0.38, 0.0);
+}

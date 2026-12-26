@@ -1,0 +1,57 @@
+[package]
+name = "protobench"
+description = "Protobench: build a circuit, run its firmware and see it work, in 3D"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+eframe.workspace = true
+glam.workspace = true
+protobench-contracts.workspace = true
+protobench-core.workspace = true
+protobench-engine-avr.workspace = true
+protobench-project.workspace = true
+protobench-view.workspace = true
+sys-locale.workspace = true
+web-time.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+image.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook = "0.1"
+wasm-bindgen = "0.2.128"
+wasm-bindgen-futures = "0.4.78"
+web-sys = { version = "0.3", features = ["Document", "HtmlCanvasElement", "Window"] }
+# Not called from here: it turns on wgpu's WebGL backend, for a browser with no
+# WebGPU. egui prefers WebGPU and falls back to this on its own.
+wgpu = { workspace = true, features = ["webgl"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.0", features = ["eframe", "wgpu", "snapshot"] }
+image.workspace = true
+
+# `#[wasm_bindgen]` expands to unsafe glue, so this crate cannot forbid it like
+# the rest of the workspace; everything else matches it.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+similar_names = "allow"
+too_many_lines = "allow"

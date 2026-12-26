@@ -1,0 +1,112 @@
+//! Protobench: the window, on a desktop or in a browser.
+
+mod app;
+mod sim;
+mod text;
+mod theme;
+
+use protobench_engine_avr::parse_hex;
+use protobench_project::{Built, Project, build};
+
+pub use app::App;
+
+/// A project and its program, ready to be put on the bench.
+#[derive(Debug, Clone)]
+pub struct Opened {
+    /// The project.
+    pub project: Project,
+    /// Its firmware, in 16-bit words.
+    pub program: Vec<u16>,
+}
+
+impl Opened {
+    /// Reads a project; `firmware` answers the text of the HEX file it names.
+    pub fn read(
+        project: &str,
+        firmware: impl FnOnce(&str) -> Result<String, String>,
+    ) -> Result<Self, String> {
+        let project = Project::read(project).map_err(|e| e.to_string())?;
+        let hex = firmware(&project.firmware)?;
+        let program = parse_hex(&hex).map_err(|e| format!("{}: {e}", project.firmware))?;
+        Ok(Self { project, program })
+    }
+
+    /// The one that opens when none is named.
+    pub fn example() -> Result<Self, String> {
+        Self::read(include_str!("../../../examples/blink/blink.json"), |_| {
+            Ok(include_str!("../../../examples/blink/blink.hex").to_owned())
+        })
+    }
+
+    /// Puts it on a bench.
+    pub fn build(&self) -> Result<Built, String> {
+        build(&self.project, &self.program).map_err(|e| e.to_string())
+    }
+}
+
+/// Opens the window and blocks until it is closed.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run(opened: Opened) -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("Protobench")
+            .with_app_id("com.3dneweraai.protobench")
+            .with_inner_size([1360.0, 860.0])
+            .with_min_inner_size([480.0, 420.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Protobench",
+        options,
+        Box::new(move |cc| Ok(Box::new(App::new(cc, opened)?))),
+    )
+}
+
+/// Draws a project after it ran for `ms` milliseconds, and answers the pixels:
+/// RGBA, from the top left.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn shot(opened: Opened, ms: u64, size: (u32, u32), day: bool) -> Result<Vec<u8>, String> {
+    use protobench_view::{Camera, Frame, Look, headless};
+    let mut sim = sim::Sim::new(opened)?;
+    // What an eye would see at the end of it.
+    sim.run_for(protobench_contracts::Span::from_ms(ms.saturating_sub(20)));
+    sim.run_for(protobench_contracts::Span::from_ms(ms.min(20)));
+    if let Some(error) = &sim.error {
+        return Err(error.clone());
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let camera = Camera::whole(size.0 as f32 / size.1.max(1) as f32);
+    let frame = Frame {
+        camera: &camera,
+        look: if day { Look::Day } else { Look::Night },
+        lamps: &sim.lamps,
+        pressed: &sim.pressed,
+    };
+    headless(&sim.scene, size, &frame)
+}
+
+#[cfg(target_arch = "wasm32")]
+mod web {
+    use eframe::wasm_bindgen::{self, JsCast, JsValue, prelude::*};
+
+    use crate::{App, Opened};
+
+    /// Starts Protobench in the canvas with id `canvas`.
+    #[wasm_bindgen]
+    pub async fn start(canvas: String) -> Result<(), JsValue> {
+        console_error_panic_hook::set_once();
+        let canvas = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id(&canvas))
+            .ok_or_else(|| JsValue::from_str("canvas not found"))?
+            .dyn_into::<web_sys::HtmlCanvasElement>()?;
+        let opened = Opened::example().map_err(|e| JsValue::from_str(&e))?;
+        eframe::WebRunner::new()
+            .start(
+                canvas,
+                eframe::WebOptions::default(),
+                Box::new(move |cc| Ok(Box::new(App::new(cc, opened)?))),
+            )
+            .await
+    }
+}

@@ -7,3 +7,4 @@
 .idea/
 .vscode/
 /tools/simavr-bridge/simavr-bridge
+/web/pkg

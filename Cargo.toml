@@ -18,9 +18,20 @@ protobench-conformance = { path = "crates/conformance" }
 protobench-engine-avr = { path = "crates/engine-avr" }
 protobench-parts = { path = "crates/parts" }
 protobench-project = { path = "crates/project" }
+protobench-view = { path = "crates/view" }
 
+ab_glyph = "0.2.32"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+eframe = "0.38.0"
+epaint_default_fonts = "0.38.0"
+glam = { version = "0.34.1", features = ["bytemuck"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+pollster = "1.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
+sys-locale = "0.3"
+web-time = "1.1"
+wgpu = "30.0.2"
 
 # A crate that has to call C (ngspice) opts out of the `unsafe_code` lint on
 # its own; nothing else may.
@@ -43,3 +54,14 @@ too_many_lines = "allow"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Unoptimized, a second of simulated time takes minutes: the simulator and the
+# dependencies are always built to be fast.
+[profile.dev.package."*"]
+opt-level = 2
+[profile.dev.package.protobench-core]
+opt-level = 2
+[profile.dev.package.protobench-engine-avr]
+opt-level = 2
+[profile.dev.package.protobench-view]
+opt-level = 2

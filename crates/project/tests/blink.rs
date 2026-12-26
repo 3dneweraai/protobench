@@ -1,6 +1,6 @@
 //! The example project, with firmware compiled by avr-gcc, from file to light.
 
-use protobench_contracts::{Span, Time};
+use protobench_contracts::Span;
 use protobench_engine_avr::parse_hex;
 use protobench_project::{Built, Project, ReadError, Terminal, build};
 

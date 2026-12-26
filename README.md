@@ -4,19 +4,42 @@ Prototype electronics with AI: it builds the circuit, writes the firmware and
 tests everything in an emulator, in 3D, before any board exists. A native app in
 Rust, running on your machine.
 
-> **Status: phase 0.** There is no app yet. This repository holds the contracts
-> between the simulator and its engines, and the checks every engine has to pass.
+![A board and a breadboard on a desk, a red LED lit](docs/bench.png)
+
+> **Status: early.** One example project runs: firmware in C, compiled by
+> avr-gcc, on an emulated ATmega328P, lighting an LED you can see and measure.
+> You cannot build circuits in the window yet, and there is no AI in it yet.
+
+## Every project is open
+
+A project made with Protobench names an open license, or it does not open. Who
+made it may be told or stay anonymous. See
+[docs/open-projects.md](docs/open-projects.md).
+
+## Run it
+
+```sh
+cargo run --release                       # the window, with the blink example
+cargo run --release -- my-project.json    # with a project of yours
+cargo run --release -- shot bench.png     # a picture, with no window
+```
+
+In a browser, with WebGPU or WebGL 2: `scripts/web.sh` builds `web/`, ready to
+be served as it is.
 
 ## What is here
 
 | Crate | What it does |
 | --- | --- |
-| `contracts` | Time, signals, units and the `Engine` trait. No dependencies. |
-| `core` | The bench: event scheduler, nets, and the power on each pin. |
+| `contracts` | Time, signals, units, and the `Engine` and `Circuit` traits. No dependencies. |
+| `core` | The bench: event scheduler, a circuit solver, and the power in every part. |
 | `conformance` | The checks every engine has to pass. |
-| `engine-avr` | `ATmega328P` in Rust. So far port B and the instructions a blink needs. |
+| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction but SLEEP, BREAK and SPM. No timers, interrupts, ADC or serial yet. |
 | `engine-simavr` | The same chip run by simavr, in a separate process. Checks the Rust one. |
-| `parts` | A resistor to a fixed voltage and a push button. |
+| `parts` | A supply and a push button on a timer, for tests. |
+| `project` | The project file, and the bench it describes. |
+| `view` | The bench in 3D, with wgpu. |
+| `app` | The window, on a desktop and in a browser. |
 
 [docs/architecture.md](docs/architecture.md) explains how they fit together.
 
@@ -26,12 +49,13 @@ Rust, running on your machine.
 - [x] Conformance checks
 - [x] An AVR engine in Rust that passes them
 - [x] simavr, a separate process, behind the same trait
-- [ ] ngspice, a C library
+- [x] A contract for circuit solvers, and one in Rust for resistors and diodes
+- [ ] ngspice, a C library, behind that contract
 - [ ] Contracts 1.0
 
 The contracts stay open to change until all three kinds of engine pass.
 
-## Run it
+## Test it
 
 ```sh
 cargo test --workspace

@@ -1,13 +1,33 @@
 [advisories]
 version = 2
 yanked = "warn"
+ignore = [
+  # Unmaintained, not vulnerable, and only reached through the window: winit and
+  # its accessibility on Linux. Revisit when they move on.
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser: transitive via winit" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant: transitive via accesskit_unix" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names: transitive via accesskit_unix" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: transitive via accesskit_unix" },
+]
 
 [licenses]
 version = 2
 confidence-threshold = 0.8
 # Permissive only. GPL tools (simavr, arduino-cli) run as separate programs and
 # never enter the dependency tree.
-allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0"]
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  # The fonts that come with egui.
+  "OFL-1.1",
+  "Ubuntu-font-1.0",
+]
 
 [bans]
 multiple-versions = "allow"

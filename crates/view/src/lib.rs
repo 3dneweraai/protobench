@@ -1,0 +1,20 @@
+//! The bench in 3D.
+//!
+//! It only looks: it takes a project and how brightly each LED shines, and
+//! draws. What happens on the bench is the core's business.
+//!
+//! Lengths are in millimeters, with x to the right, y up and z toward the
+//! person.
+
+mod camera;
+mod decal;
+mod mesh;
+mod place;
+mod render;
+mod scene;
+
+pub use camera::{Camera, Ray};
+#[cfg(not(target_arch = "wasm32"))]
+pub use render::headless;
+pub use render::{Frame, Look, Renderer};
+pub use scene::{Body, Lamp, Scene};
