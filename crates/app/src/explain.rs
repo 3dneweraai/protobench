@@ -1,6 +1,6 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
-use protobench_project::{Kind, Terminal};
+use protobench_project::{Along, Kind, Terminal};
 use protobench_view::Thing;
 
 use crate::{
@@ -16,8 +16,79 @@ pub(crate) struct Explanation {
     pub(crate) about: String,
     /// What is measured there now, a name and a value each.
     pub(crate) now: Vec<(&'static str, String)>,
+    /// The way current takes through it, from pin to pin.
+    pub(crate) way: Option<String>,
     /// It is only drawn: what happens in it is not simulated.
     pub(crate) drawn_only: bool,
+}
+
+/// Where a circuit is entered from something on the desk. `None` when it is not
+/// on any.
+pub(crate) fn entry(thing: Thing, sim: &Sim) -> Option<(Along, Option<Terminal>)> {
+    match thing {
+        Thing::Part(n) => Some((Along::Part(n), None)),
+        Thing::Wire(n) => {
+            let wire = sim.opened.project.wires.get(n)?;
+            Some((Along::Wire(n), Some(wire.from)))
+        }
+        Thing::Pin(at) | Thing::Hole(at) => {
+            sim.built.net(at)?;
+            Some((Along::Strip, Some(at)))
+        }
+        _ => None,
+    }
+}
+
+fn way(thing: Thing, sim: &Sim) -> Option<String> {
+    let (at, terminal) = entry(thing, sim)?;
+    let route = sim.paths.route(&sim.paths.circuit(at, terminal))?;
+    let mut steps = vec![pin_name(route.from)];
+    let parts = &sim.opened.project.parts;
+    steps.extend(route.parts.iter().map(|n| parts[*n].id.clone()));
+    steps.push(pin_name(route.to));
+    Some(steps.join("  ›  "))
+}
+
+pub(crate) fn pin_name(pin: Terminal) -> String {
+    match pin {
+        Terminal::Ground => "GND".to_owned(),
+        Terminal::Five => "5V".to_owned(),
+        other => other.to_string(),
+    }
+}
+
+/// What a wire is for, in as few words as fit on it: the pin, and what is at
+/// the other end.
+pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
+    let from = sim.opened.project.wires.get(wire)?.from;
+    let parts = &sim.opened.project.parts;
+    let pin = sim.paths.pin(from);
+    if let Some(pin @ (Terminal::Ground | Terminal::Five)) = pin {
+        return Some(pin_name(pin));
+    }
+    // A resistor is on the way to something more interesting.
+    let is_resistor = |n: &usize| matches!(parts[*n].kind, Kind::Resistor { .. });
+    let near = sim.paths.parts_at(from);
+    let main = near.iter().copied().find(|n| !is_resistor(n));
+    let main = main.or_else(|| {
+        let legs = near.iter().flat_map(|n| parts[*n].legs);
+        let power = |leg| {
+            sim.paths
+                .pin(leg)
+                .is_some_and(|p| matches!(p, Terminal::Ground | Terminal::Five))
+        };
+        let mut beyond = legs
+            .filter(|leg| !power(*leg))
+            .flat_map(|leg| sim.paths.parts_at(leg));
+        beyond.find(|n| !is_resistor(n))
+    });
+    let name = main.or(near.first().copied()).map(|n| match parts[n].kind {
+        Kind::Resistor { .. } => parts[n].id.clone(),
+        Kind::Led { .. } => "LED".to_owned(),
+        Kind::Button => tr("button", "botão").to_owned(),
+    });
+    let words: Vec<String> = pin.map(pin_name).into_iter().chain(name).collect();
+    (!words.is_empty()).then(|| words.join(" – "))
 }
 
 /// Only its name, for the pointer passing over it.
@@ -51,16 +122,16 @@ pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
         },
         Thing::Wire(n) => {
             let about = tr(
-                "Joins two points as if they were one. Its color changes nothing: it is there for \
-                 people to follow.",
-                "Liga dois pontos como se fossem um só. A cor não muda nada: serve pra gente se \
-                 achar.",
+                "Joins two points as if they were one. The color is for people to follow: black is \
+                 ground, red is 5 V, and each signal has its own.",
+                "Liga dois pontos como se fossem um só. A cor é pra gente se achar: preto é GND, \
+                 vermelho é 5 V e cada sinal tem a sua.",
             );
             let end = project.wires.get(n).map(|wire| wire.from);
-            (
-                about.to_owned(),
-                end.map(|end| net_now(end, sim)).unwrap_or_default(),
-            )
+            let mut now = end.map(|end| net_now(end, sim)).unwrap_or_default();
+            let current = quantity(sim.wire_current(n).abs(), "A");
+            now.insert(0, (tr("Current", "Corrente"), current));
+            (about.to_owned(), now)
         }
         Thing::Pin(pin) => (about_pin(pin), net_now(pin, sim)),
         Thing::OtherPin(name) => (about_other_pin(name).to_owned(), Vec::new()),
@@ -85,6 +156,7 @@ pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
         name: name(thing, sim),
         about,
         now,
+        way: way(thing, sim),
         drawn_only: matches!(
             thing,
             Thing::OtherPin(_)
@@ -98,6 +170,10 @@ pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
                 | Thing::Programming
                 | Thing::Reset
                 | Thing::PowerLed
+                | Thing::SerialLeds
+                | Thing::Fuse
+                | Thing::Diode
+                | Thing::PowerSwitch
         ),
     }
 }
@@ -467,6 +543,40 @@ fn fixed(thing: Thing) -> (&'static str, &'static str) {
                 "Fica aceso enquanto a placa tem energia.",
             ),
         ),
+        Thing::SerialLeds => (
+            tr("LEDs TX and RX", "LEDs TX e RX"),
+            tr(
+                "Blink as data goes to the computer and comes from it, over USB.",
+                "Piscam quando dados vão pro computador e quando chegam dele, pelo USB.",
+            ),
+        ),
+        Thing::Fuse => (
+            tr("USB fuse", "Fusível do USB"),
+            tr(
+                "Cuts the power when something draws more than the computer can give, about \
+                 500 mA, and works again once it cools. It protects the USB port.",
+                "Corta a energia quando algo puxa mais do que o computador aguenta dar, uns \
+                 500 mA, e volta sozinho quando esfria. Protege a porta USB.",
+            ),
+        ),
+        Thing::Diode => (
+            tr("Diode", "Diodo"),
+            tr(
+                "Lets current in from the power jack one way only: an adapter with its poles \
+                 swapped does no harm.",
+                "Só deixa a corrente do conector de energia entrar num sentido: uma fonte com os \
+                 polos trocados não estraga nada.",
+            ),
+        ),
+        Thing::PowerSwitch => (
+            tr("Power selector", "Seletor de energia"),
+            tr(
+                "Picks where the board gets its power: from the jack when something is plugged in \
+                 there, from the USB when not.",
+                "Escolhe de onde vem a energia: do conector quando há uma fonte ligada nele, do \
+                 USB quando não há.",
+            ),
+        ),
         Thing::Part(_) | Thing::Wire(_) | Thing::Pin(_) | Thing::OtherPin(_) | Thing::Hole(_) => {
             ("", "")
         }
@@ -502,6 +612,10 @@ mod tests {
             Thing::Reset,
             Thing::BoardLed,
             Thing::PowerLed,
+            Thing::SerialLeds,
+            Thing::Fuse,
+            Thing::Diode,
+            Thing::PowerSwitch,
         ];
         things.extend((0..sim.opened.project.parts.len()).map(Thing::Part));
         things.extend((0..sim.opened.project.wires.len()).map(Thing::Wire));

@@ -15,6 +15,8 @@ pub(crate) struct Vertex {
     /// How much like metal; which lamp makes it glow, or -1; which button moves
     /// it, or -1.
     pub(crate) extra: [f32; 3],
+    /// Which thing it is part of, for what is not looked at to fade.
+    pub(crate) item: f32,
 }
 
 /// What a surface is like.
@@ -64,6 +66,8 @@ pub(crate) const WHITE: [f32; 2] = [0.999, 0.999];
 pub(crate) struct Mesh {
     pub(crate) vertices: Vec<Vertex>,
     pub(crate) indices: Vec<u32>,
+    /// The thing being drawn.
+    pub(crate) item: usize,
 }
 
 impl Mesh {
@@ -78,6 +82,7 @@ impl Mesh {
             color: paint.color.extend(paint.rough).into(),
             uv,
             extra: [paint.metal, id(paint.lamp), id(paint.button)],
+            item: id(Some(self.item)),
         });
         index
     }
@@ -226,6 +231,39 @@ impl Mesh {
         self.lathe(base, Vec3::Y, &profile, 28, paint);
     }
 
+    /// A solid standing on a convex outline, its top edge cut by `bevel`. The
+    /// outline is seen from above, clockwise as x goes right and z comes near.
+    pub(crate) fn prism(
+        &mut self,
+        outline: &[Vec2],
+        low: f32,
+        high: f32,
+        bevel: f32,
+        paint: &Paint,
+    ) {
+        let count = outline.len();
+        #[allow(clippy::cast_precision_loss)]
+        let center = outline.iter().sum::<Vec2>() / count as f32;
+        let shrink = |p: Vec2| p - (p - center).normalize_or_zero() * bevel;
+        let at = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+        for n in 0..count {
+            let (a, b) = (outline[n], outline[(n + 1) % count]);
+            let ledge = high - bevel;
+            self.face(&[at(b, low), at(a, low), at(a, ledge), at(b, ledge)], paint);
+            if bevel > 0.0 {
+                let (c, d) = (shrink(a), shrink(b));
+                self.face(
+                    &[at(b, ledge), at(a, ledge), at(c, high), at(d, high)],
+                    paint,
+                );
+            }
+        }
+        let top: Vec<Vec3> = outline.iter().rev().map(|p| at(shrink(*p), high)).collect();
+        self.face(&top, paint);
+        let bottom: Vec<Vec3> = outline.iter().map(|p| at(*p, low)).collect();
+        self.face(&bottom, paint);
+    }
+
     /// A tube along a path.
     pub(crate) fn tube(&mut self, path: &[Vec3], radius: f32, sides: u16, paint: &Paint) {
         let mut side = (path[1] - path[0]).any_orthonormal_vector();
@@ -255,21 +293,6 @@ impl Mesh {
     }
 }
 
-/// A smooth curve through control points, as a path for [`Mesh::tube`].
-pub(crate) fn bezier(points: [Vec3; 4], steps: u16) -> Vec<Vec3> {
-    let [from, lift, land, to] = points;
-    (0..=steps)
-        .map(|step| {
-            let t = f32::from(step) / f32::from(steps);
-            let s = 1.0 - t;
-            from * (s * s * s)
-                + lift * (3.0 * s * s * t)
-                + land * (3.0 * s * t * t)
-                + to * (t * t * t)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,6 +317,14 @@ mod tests {
 
         let mut mesh = Mesh::default();
         mesh.block(Vec3::ZERO, Vec3::new(2.0, 3.0, 4.0), 0.1, &paint);
+        assert!((23.0..24.0).contains(&volume(&mesh)), "{}", volume(&mesh));
+
+        let mut mesh = Mesh::default();
+        let square = [(0.0, 0.0), (2.0, 0.0), (2.0, 4.0), (0.0, 4.0)].map(Vec2::from);
+        mesh.prism(&square, 1.0, 4.0, 0.0, &paint);
+        assert!((volume(&mesh) - 24.0).abs() < 1e-3, "{}", volume(&mesh));
+        let mut mesh = Mesh::default();
+        mesh.prism(&square, 1.0, 4.0, 0.1, &paint);
         assert!((23.0..24.0).contains(&volume(&mesh)), "{}", volume(&mesh));
 
         let mut mesh = Mesh::default();

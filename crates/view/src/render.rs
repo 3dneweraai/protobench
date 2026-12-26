@@ -2,7 +2,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
-use crate::{Camera, Scene, decal, mesh::Vertex};
+use crate::{Camera, Scene, Thing, decal, mesh::Vertex};
 
 /// What the picture is drawn in. The shader writes sRGB values itself: egui
 /// takes a texture's values as they are, and would show a format that decodes
@@ -12,6 +12,8 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
 const SHADOW_SIZE: u32 = 3072;
 const MAX_LAMPS: usize = 32;
+/// Things past this many never fade.
+const MAX_ITEMS: usize = 256;
 /// How far a button goes down, in millimeters.
 const TRAVEL: f32 = 0.7;
 
@@ -35,6 +37,8 @@ pub struct Frame<'a> {
     pub lamps: &'a [f32],
     /// Which buttons of the scene are held down.
     pub pressed: &'a [bool],
+    /// What to look at: everything else fades. Nothing fades when empty.
+    pub focus: &'a [Thing],
 }
 
 #[repr(C)]
@@ -54,6 +58,7 @@ struct Globals {
     lamp_at: [Vec4; MAX_LAMPS],
     lamp_light: [Vec4; MAX_LAMPS],
     pressed: [Vec4; 8],
+    focus: [Vec4; MAX_ITEMS / 4],
 }
 
 /// Draws a scene into a texture of its own.
@@ -71,6 +76,8 @@ pub struct Renderer {
     indices: wgpu::Buffer,
     index_count: u32,
     lamps: Vec<crate::Lamp>,
+    /// How many parts the scene has: wires count after them.
+    parts: usize,
     target: Option<Target>,
 }
 
@@ -155,6 +162,7 @@ impl Renderer {
             }),
             index_count: u32::try_from(mesh.indices.len()).unwrap_or(u32::MAX),
             lamps: scene.lamps.iter().copied().take(MAX_LAMPS).collect(),
+            parts: scene.bodies.len(),
             target: None,
         }
     }
@@ -281,6 +289,14 @@ impl Renderer {
                 four[index % 4] = TRAVEL;
             }
         }
+        let mut focus = [Vec4::ZERO; MAX_ITEMS / 4];
+        for thing in frame.focus {
+            let item = item(*thing, self.parts);
+            if let Some(four) = focus.get_mut(item / 4) {
+                four[item % 4] = 1.0;
+            }
+        }
+        let fading = f32::from(u8::from(!frame.focus.is_empty()));
         #[allow(clippy::cast_precision_loss)]
         let count = self.lamps.len() as f32;
         Globals {
@@ -294,11 +310,23 @@ impl Renderer {
             below,
             right: right.extend(0.0),
             up: up.extend(0.0),
-            count: Vec4::new(count, 0.0, 0.0, 0.0),
+            count: Vec4::new(count, fading, 0.0, 0.0),
             lamp_at,
             lamp_light,
             pressed,
+            focus,
         }
+    }
+}
+
+/// The number of a thing in the mesh: the board and all on it, the breadboard,
+/// the parts, and the wires.
+pub(crate) fn item(thing: Thing, parts: usize) -> usize {
+    match thing {
+        Thing::Part(n) => 2 + n,
+        Thing::Wire(n) => 2 + parts + n,
+        Thing::Breadboard | Thing::Hole(_) => 1,
+        _ => 0,
     }
 }
 
@@ -498,7 +526,7 @@ impl Pipelines<'_> {
             array_stride: size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &wgpu::vertex_attr_array![
-                0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x3
+                0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x3, 5 => Float32
             ],
         })];
         let add = wgpu::BlendState {

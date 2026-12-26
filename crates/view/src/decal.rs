@@ -15,7 +15,8 @@ const SCALE: f32 = 18.0;
 type Rgb = [u8; 3];
 const BOARD_INK: Rgb = [0xe9, 0xee, 0xee];
 const MASK: Rgb = [0x10, 0x3f, 0x4b];
-const MASK_LIGHT: Rgb = [0x16, 0x4d, 0x5b];
+const MASK_LIGHT: Rgb = [0x14, 0x48, 0x55];
+const MASK_BRIGHT: Rgb = [0x1c, 0x5b, 0x6a];
 const GOLD: Rgb = [0xd2, 0xa8, 0x55];
 const DARK: Rgb = [0x14, 0x15, 0x17];
 const PLASTIC: Rgb = [0xec, 0xe9, 0xe2];
@@ -26,15 +27,86 @@ const BLUE: Rgb = [0x3f, 0x68, 0xb8];
 /// A sheet of the picture, measured in millimeters from its top left corner.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Sheet {
+    left: f32,
     top: f32,
 }
 
-pub(crate) const BOARD_SHEET: Sheet = Sheet { top: 0.0 };
-pub(crate) const BREADBOARD_SHEET: Sheet = Sheet { top: 55.0 };
+pub(crate) const BOARD_SHEET: Sheet = Sheet {
+    left: 0.0,
+    top: 0.0,
+};
+pub(crate) const BREADBOARD_SHEET: Sheet = Sheet {
+    left: 0.0,
+    top: 55.0,
+};
+
+/// What is printed on the things on the board, each on a sheet of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tag {
+    Chip,
+    Can,
+    Crystal,
+    UsbChip,
+    Regulator,
+    UsbTop,
+    PowerNames,
+    AnalogNames,
+}
+
+impl Tag {
+    const ALL: [Self; 8] = [
+        Self::Chip,
+        Self::Can,
+        Self::Crystal,
+        Self::UsbChip,
+        Self::Regulator,
+        Self::UsbTop,
+        Self::PowerNames,
+        Self::AnalogNames,
+    ];
+
+    /// Its left, top, width and height in the picture, beside the board.
+    fn place(self) -> [f32; 4] {
+        match self {
+            Self::Chip => [72.0, 0.5, 34.2, 6.0],
+            Self::Can => [72.0, 8.0, 5.5, 5.5],
+            Self::Crystal => [79.0, 8.0, 7.2, 2.2],
+            Self::UsbChip => [88.0, 8.0, 4.6, 4.6],
+            Self::Regulator => [94.0, 8.0, 6.0, 3.0],
+            Self::PowerNames => [72.0, 15.0, 20.32, 8.2],
+            Self::AnalogNames => [94.0, 15.0, 15.24, 8.2],
+            Self::UsbTop => [72.0, 25.0, 15.3, 12.0],
+        }
+    }
+
+    /// Its corners: top left, bottom left, bottom right, top right.
+    pub(crate) fn uvs(self) -> [[f32; 2]; 4] {
+        let [left, top, wide, tall] = self.place();
+        let sheet = Sheet { left, top };
+        [(0.0, 0.0), (0.0, tall), (wide, tall), (wide, 0.0)].map(|p| sheet.uv(Vec2::from(p)))
+    }
+}
+
+/// The tiny resistors and capacitors, in mils.
+pub(crate) const PASSIVES: [(f32, f32); 9] = [
+    (1_010.0, 1_660.0),
+    (1_010.0, 1_540.0),
+    (1_010.0, 1_470.0),
+    (1_050.0, 980.0),
+    (1_050.0, 1_060.0),
+    (2_285.0, 1_640.0),
+    (2_285.0, 1_570.0),
+    (580.0, 1_180.0),
+    (580.0, 1_110.0),
+];
 
 impl Sheet {
+    fn corner(self) -> Vec2 {
+        Vec2::new(self.left, self.top)
+    }
+
     pub(crate) fn uv(self, at: Vec2) -> [f32; 2] {
-        let pixel = (at + Vec2::new(0.0, self.top)) * SCALE;
+        let pixel = (at + self.corner()) * SCALE;
         (pixel / f32::from(SIZE)).into()
     }
 }
@@ -60,7 +132,7 @@ impl Canvas {
 
     /// Paints where `inside`, a signed distance in millimeters, is negative.
     fn shape(&mut self, center: Vec2, reach: f32, color: Rgb, inside: impl Fn(Vec2) -> f32) {
-        let middle = (center + Vec2::new(0.0, self.sheet.top)) * SCALE;
+        let middle = (center + self.sheet.corner()) * SCALE;
         let reach = (reach * SCALE).ceil() + 1.0;
         let (low, high) = (middle - reach, middle + reach);
         for y in low.y as i32..=high.y as i32 {
@@ -69,6 +141,33 @@ impl Canvas {
                 let pixel = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
                 let distance = inside((pixel - middle) / SCALE) * SCALE;
                 self.blend(x, y, color, 0.5 - distance);
+            }
+        }
+    }
+
+    /// Cuts away what is outside a circle, up to the square around it.
+    fn keep(&mut self, center: Vec2, radius: f32) {
+        self.carve(center, radius, radius + 0.4, |out| out);
+    }
+
+    /// Cuts a round hole through the board.
+    fn cut(&mut self, center: Vec2, radius: f32) {
+        self.carve(center, radius, radius + 0.1, |out| -out);
+    }
+
+    /// Cuts where `gone`, given how far a point is out of the circle, is
+    /// positive.
+    fn carve(&mut self, center: Vec2, radius: f32, reach: f32, gone: impl Fn(f32) -> f32) {
+        let middle = (center + self.sheet.corner()) * SCALE;
+        let reach = reach * SCALE;
+        let side = usize::from(SIZE);
+        for y in (middle.y - reach) as usize..=(middle.y + reach) as usize {
+            for x in (middle.x - reach) as usize..=(middle.x + reach) as usize {
+                #[allow(clippy::cast_precision_loss)]
+                let pixel = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                let out = gone(pixel.distance(middle) - radius * SCALE);
+                let cover = (0.5 - out).clamp(0.0, 1.0);
+                self.pixels[(y * side + x) * 4 + 3] = (cover * 255.0) as u8;
             }
         }
     }
@@ -109,7 +208,7 @@ impl Canvas {
         let scale = PxScale::from(height * SCALE * 1.35);
         let font = font.into_scaled(scale);
         let width: f32 = text.chars().map(|c| font.h_advance(font.glyph_id(c))).sum();
-        let middle = (center + Vec2::new(0.0, self.sheet.top)) * SCALE;
+        let middle = (center + self.sheet.corner()) * SCALE;
         let mut pen = -width / 2.0;
         for letter in text.chars() {
             let id = font.glyph_id(letter);
@@ -144,6 +243,11 @@ pub(crate) fn paint() -> Vec<u8> {
         sheet: BOARD_SHEET,
     };
     board(&mut canvas);
+    for tag in Tag::ALL {
+        let [left, top, wide, tall] = tag.place();
+        canvas.sheet = Sheet { left, top };
+        print(&mut canvas, tag, Vec2::new(wide, tall));
+    }
     canvas.sheet = BREADBOARD_SHEET;
     breadboard(&mut canvas);
     canvas.pixels
@@ -158,55 +262,215 @@ fn mils(x: f32, y: f32) -> Vec2 {
     flat(crate::place::board(x, y))
 }
 
+const PLATED: Rgb = [0xc9, 0xcb, 0xcc];
+const PLASTIC_BLACK: Rgb = [0x2a, 0x2b, 0x2e];
+const LASER: Rgb = [0x9c, 0x9e, 0xa2];
+const HOUSING: Rgb = [0x1d, 0x1e, 0x20];
+
+/// What is printed on one of the things on the board.
+fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
+    let middle = size / 2.0;
+    let ground = match tag {
+        Tag::Chip => PLASTIC_BLACK,
+        Tag::UsbChip | Tag::Regulator => [0x26, 0x27, 0x2a],
+        Tag::Can | Tag::Crystal | Tag::UsbTop => [0xd4, 0xd6, 0xd9],
+        Tag::PowerNames | Tag::AnalogNames => HOUSING,
+    };
+    c.plate(middle, middle + 0.4, 0.0, ground);
+    match tag {
+        Tag::Chip => {
+            // The notch at the end of pin 1, and the dot beside it.
+            c.disc(Vec2::new(0.0, 3.0), 1.3, [0x16, 0x17, 0x19]);
+            c.disc(Vec2::new(1.9, 5.0), 0.45, [0x18, 0x19, 0x1b]);
+            c.text("ATMEGA328P-PU", Vec2::new(17.6, 2.0), 1.5, false, LASER);
+            c.text(
+                "8-BIT  16 MHz  32 KB",
+                Vec2::new(17.6, 4.2),
+                1.05,
+                false,
+                LASER,
+            );
+        }
+        Tag::Can => {
+            c.plate(middle, middle + 0.4, 0.0, [0xd9, 0xdb, 0xdd]);
+            // The negative side is marked.
+            c.shape(middle, 2.8, [0x2c, 0x2d, 0x30], |p| {
+                (p.length() - 2.75).max(p.x + 1.15)
+            });
+            c.text("47", middle + Vec2::new(0.75, -0.75), 1.1, false, DARK);
+            c.text("25V", middle + Vec2::new(0.75, 0.8), 0.9, false, DARK);
+            c.keep(middle, 2.75);
+        }
+        Tag::Crystal => c.text("16.000", middle, 1.15, false, [0x4a, 0x4c, 0x50]),
+        Tag::UsbChip => {
+            c.disc(Vec2::new(0.6, 0.6), 0.22, LASER);
+            c.text("USB", middle - Vec2::new(0.0, 0.55), 0.95, false, LASER);
+            c.text("SERIAL", middle + Vec2::new(0.0, 0.8), 0.7, false, LASER);
+        }
+        Tag::Regulator => {
+            c.text("5.0 V", middle - Vec2::new(0.0, 0.5), 0.9, false, LASER);
+            c.text("REG", middle + Vec2::new(0.0, 0.8), 0.7, false, LASER);
+        }
+        Tag::UsbTop => {
+            // A seam down the middle, and two springs.
+            c.line(
+                Vec2::new(0.0, middle.y),
+                Vec2::new(size.x, middle.y),
+                0.12,
+                [0x70, 0x73, 0x77],
+            );
+            for z in [3.0, 9.0] {
+                let spring = Vec2::new(6.8, z);
+                c.plate(spring, Vec2::new(2.6, 0.85), 0.2, [0x35, 0x37, 0x3a]);
+                c.plate(
+                    spring + Vec2::new(0.25, 0.0),
+                    Vec2::new(2.2, 0.55),
+                    0.2,
+                    [0xc2, 0xc5, 0xc8],
+                );
+            }
+        }
+        Tag::PowerNames | Tag::AnalogNames => {
+            let names: &[&str] = if tag == Tag::PowerNames {
+                &["", "IOREF", "RESET", "3.3V", "5V", "GND", "GND", "VIN"]
+            } else {
+                &["A0", "A1", "A2", "A3", "A4", "A5"]
+            };
+            for (n, name) in (0_u8..).zip(names) {
+                let x = 1.27 + f32::from(n) * PITCH;
+                if n > 0 {
+                    let edge = x - PITCH / 2.0;
+                    c.line(
+                        Vec2::new(edge, 0.0),
+                        Vec2::new(edge, size.y),
+                        0.14,
+                        [0x0c, 0x0c, 0x0d],
+                    );
+                }
+                c.text(name, Vec2::new(x, middle.y), 1.3, true, BOARD_INK);
+            }
+        }
+    }
+}
+
 fn board(c: &mut Canvas) {
     let size = Vec2::from(BOARD);
     c.plate(size / 2.0, size / 2.0 + 0.5, 0.0, MASK);
 
-    // Copper under the mask: runs from the chip to the headers.
-    let track = |c: &mut Canvas, from: Vec2, to: Vec2| {
-        let bend = Vec2::new(
-            to.x,
-            from.y + (to.y - from.y).signum() * (to.x - from.x).abs(),
-        );
-        let straight = (to.y - from.y).abs() > (to.x - from.x).abs();
-        let bend = if straight { bend } else { to };
-        c.line(from, bend, 0.35, MASK_LIGHT);
-        c.line(bend, to, 0.35, MASK_LIGHT);
+    // Copper shows through the mask a little lighter. First the ground plane,
+    // then the runs, each with a dark gap around it.
+    c.plate(
+        mils(1_350.0, 1_050.0),
+        Vec2::new(33.0, 25.4),
+        0.6,
+        MASK_LIGHT,
+    );
+    let run = |c: &mut Canvas, points: &[Vec2], width: f32| {
+        for (wide, color) in [(width + 0.34, MASK), (width, MASK_BRIGHT)] {
+            for pair in points.windows(2) {
+                c.line(pair[0], pair[1], wide, color);
+            }
+        }
     };
+    let digital = |n: u8| flat(terminal(Terminal::Digital(n)));
+    let analog = |n: u8| flat(terminal(Terminal::Analog(n)));
+    // From each leg of the chip up to its pin: straight, a bend at 45°, and
+    // straight again, the bends in steps so the runs stay apart.
     for n in 0..14_u8 {
-        let x = 1_180.0 + f32::from(n) * 100.0;
-        let pin = Terminal::Digital(13 - n);
-        track(c, mils(x, 880.0), flat(terminal(pin)));
+        let from = mils(1_180.0 + f32::from(n) * 100.0, 880.0);
+        let to = digital(13 - n);
+        let across = (to.x - from.x).abs();
+        let level = from.y - 9.6 - f32::from(n % 7) * 0.75;
+        let bend = [Vec2::new(from.x, level), Vec2::new(to.x, level - across)];
+        run(c, &[from, bend[0], bend[1], to], 0.36);
     }
     for n in 0..6_u8 {
-        let x = 1_980.0 + f32::from(n) * 100.0;
-        track(c, mils(x, 580.0), flat(terminal(Terminal::Analog(n))));
+        let from = mils(1_980.0 + f32::from(n) * 100.0, 580.0);
+        let to = analog(n);
+        let across = (to.x - from.x).abs();
+        let level = from.y + 2.6;
+        run(
+            c,
+            &[
+                from,
+                Vec2::new(from.x, level),
+                Vec2::new(to.x, level + across),
+                to,
+            ],
+            0.36,
+        );
+    }
+    // Power, wide, and the USB pair, side by side.
+    for (points, width) in [
+        (&[(457.0, 380.0), (560.0, 380.0)][..], 1.4),
+        (&[(545.0, 800.0), (780.0, 800.0), (890.0, 650.0)], 1.0),
+        (&[(970.0, 510.0), (970.0, 575.0)], 1.0),
+        (&[(1_100.0, 440.0), (1_500.0, 440.0), (1_500.0, 100.0)], 1.0),
+        (&[(384.0, 1_540.0), (700.0, 1_540.0), (740.0, 1_580.0)], 0.3),
+        (&[(384.0, 1_510.0), (712.0, 1_510.0), (740.0, 1_540.0)], 0.3),
+        (&[(800.0, 1_480.0), (800.0, 1_310.0)], 0.3),
+        (&[(880.0, 1_480.0), (880.0, 1_310.0)], 0.3),
+        (&[(960.0, 1_640.0), (980.0, 1_660.0)], 0.3),
+        (&[(960.0, 1_540.0), (980.0, 1_540.0)], 0.3),
+    ] {
+        let points: Vec<Vec2> = points.iter().map(|(x, y)| mils(*x, *y)).collect();
+        run(c, &points, width);
+    }
+    // Vias, in the ground plane and at the ends of runs.
+    for (x, y) in [
+        (900.0, 1_020.0),
+        (770.0, 960.0),
+        (640.0, 960.0),
+        (480.0, 960.0),
+        (300.0, 900.0),
+        (300.0, 1_080.0),
+        (1_100.0, 780.0),
+        (880.0, 1_400.0),
+        (700.0, 1_400.0),
+        (2_640.0, 820.0),
+        (2_640.0, 620.0),
+        (430.0, 1_800.0),
+        (700.0, 1_800.0),
+    ] {
+        c.disc(mils(x, y), 0.42, GOLD);
+        c.disc(mils(x, y), 0.18, DARK);
     }
 
-    // Holes for screws, with their rings.
-    for (x, y) in crate::scene::SCREWS {
-        c.disc(mils(x, y), 2.6, MASK_LIGHT);
-        c.disc(mils(x, y), 1.6, DARK);
+    // Bare pads, tinned, under what is soldered on.
+    let pad = |c: &mut Canvas, x: f32, y: f32, dx: f32, half: (f32, f32)| {
+        for side in [-1.0, 1.0] {
+            let at = mils(x, y) + Vec2::new(side * dx, 0.0);
+            c.plate(at, Vec2::from(half), 0.15, PLATED);
+        }
+    };
+    for (x, y) in PASSIVES {
+        pad(c, x, y, 0.85, (0.42, 0.56));
     }
-    // Vias, here and there.
     for (x, y) in [
-        (900.0, 1_050.0),
-        (1_010.0, 760.0),
-        (1_320.0, 1_260.0),
-        (1_720.0, 1_190.0),
-        (2_210.0, 1_240.0),
-        (2_380.0, 1_020.0),
-        (880.0, 1_480.0),
+        (1_100.0, 1_660.0),
+        (1_100.0, 1_540.0),
+        (1_100.0, 1_470.0),
+        (2_480.0, 1_640.0),
     ] {
-        c.disc(mils(x, y), 0.45, GOLD);
-        c.disc(mils(x, y), 0.2, DARK);
+        pad(c, x, y, 0.9, (0.42, 0.56));
+    }
+    pad(c, 455.0, 800.0, 2.6, (0.6, 1.0));
+    pad(c, 485.0, 1_290.0, 2.15, (0.5, 1.75));
+    pad(c, 690.0, 600.0, 3.3, (0.9, 0.9));
+    pad(c, 690.0, 340.0, 3.3, (0.9, 0.9));
+
+    // Holes for screws, clear of copper.
+    for (x, y) in crate::scene::SCREWS {
+        c.disc(mils(x, y), 2.7, MASK);
+        c.cut(mils(x, y), crate::board::SCREW);
     }
 
     // The names of the pins, inside the headers.
-    let digital = |n: u8| flat(terminal(Terminal::Digital(n)));
     for n in 0..14 {
         let below = Vec2::new(0.0, 3.2);
-        c.text(&n.to_string(), digital(n) + below, 1.25, true, BOARD_INK);
+        let pwm = matches!(n, 3 | 5 | 6 | 9 | 10 | 11);
+        let name = if pwm { format!("~{n}") } else { n.to_string() };
+        c.text(&name, digital(n) + below, 1.25, true, BOARD_INK);
     }
     for (x, name) in [
         (1_040.0, "GND"),
@@ -214,60 +478,44 @@ fn board(c: &mut Canvas) {
         (840.0, "SDA"),
         (740.0, "SCL"),
     ] {
-        c.text(
-            name,
-            mils(x, 2_000.0) + Vec2::new(0.0, 3.6),
-            1.1,
-            true,
-            BOARD_INK,
-        );
+        let at = mils(x, 2_000.0) + Vec2::new(0.0, 3.6);
+        c.text(name, at, 1.1, true, BOARD_INK);
     }
-    c.text("DIGITAL", mils(1_900.0, 1_745.0), 1.5, false, BOARD_INK);
-    for n in 0..6 {
-        let at = flat(terminal(Terminal::Analog(n)));
-        c.text(
-            &format!("A{n}"),
-            at - Vec2::new(0.0, 3.2),
-            1.25,
-            true,
-            BOARD_INK,
-        );
-    }
-    for (x, name) in [
-        (1_200.0, "IOREF"),
-        (1_300.0, "RST"),
-        (1_400.0, "3V3"),
-        (1_500.0, "5V"),
-        (1_600.0, "GND"),
-        (1_700.0, "GND"),
-        (1_800.0, "VIN"),
-    ] {
-        c.text(
-            name,
-            mils(x, 100.0) - Vec2::new(0.0, 3.8),
-            1.1,
-            true,
-            BOARD_INK,
-        );
-    }
-    c.text("POWER", mils(1_450.0, 345.0), 1.2, false, BOARD_INK);
-    c.text("ANALOG IN", mils(2_250.0, 320.0), 1.2, false, BOARD_INK);
-
-    // Its own name, and that it is open.
-    c.text("PROTOBENCH", mils(1_830.0, 1_420.0), 2.9, false, BOARD_INK);
     c.text(
-        "R3 PINOUT  OPEN HARDWARE",
-        mils(1_760.0, 1_275.0),
-        1.0,
+        "DIGITAL (PWM ~)",
+        mils(1_860.0, 1_735.0),
+        1.35,
+        false,
+        BOARD_INK,
+    );
+    c.text("POWER", mils(1_450.0, 230.0), 1.2, false, BOARD_INK);
+    c.text("ANALOG IN", mils(2_250.0, 230.0), 1.2, false, BOARD_INK);
+
+    // Its own name, on a clear patch, and that it is open.
+    c.plate(mils(1_800.0, 1_390.0), Vec2::new(13.6, 3.9), 0.8, MASK);
+    c.text("PROTOBENCH", mils(1_800.0, 1_440.0), 2.9, false, BOARD_INK);
+    c.text(
+        "OPEN HARDWARE  R3 PINOUT",
+        mils(1_800.0, 1_315.0),
+        1.05,
         false,
         BOARD_INK,
     );
 
-    // Around the parts.
+    // Around the parts, and beside them.
     c.frame(mils(1_830.0, 730.0), Vec2::new(18.6, 5.0), 0.2, BOARD_INK);
-    c.text("L", mils(1_010.0, 1_660.0), 1.3, false, BOARD_INK);
-    c.text("ON", mils(2_560.0, 1_640.0), 1.2, false, BOARD_INK);
-    c.text("RESET", mils(410.0, 1_790.0), 1.0, false, BOARD_INK);
+    c.frame(mils(840.0, 1_600.0), Vec2::new(3.35, 3.35), 0.15, BOARD_INK);
+    for (x, y, name) in [
+        (1_190.0, 1_660.0, "L"),
+        (1_215.0, 1_540.0, "TX"),
+        (1_215.0, 1_470.0, "RX"),
+        (2_385.0, 1_640.0, "ON"),
+    ] {
+        c.text(name, mils(x, y), 1.15, false, BOARD_INK);
+    }
+    c.text("ICSP", mils(2_430.0, 1_100.0), 1.1, true, BOARD_INK);
+    c.text("RESET", mils(440.0, 1_950.0), 1.0, true, BOARD_INK);
+    c.disc(mils(2_440.0, 1_215.0), 0.35, BOARD_INK);
 }
 
 fn breadboard(c: &mut Canvas) {

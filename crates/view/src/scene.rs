@@ -1,16 +1,17 @@
 //! From a project to things on a desk.
 
 use glam::{Quat, Vec2, Vec3};
-use protobench_project::{Kind, LedColor, Project, Terminal};
+use protobench_project::{Kind, LedColor, Paths, Project, Terminal};
 
 use crate::{
     Ray,
-    decal::{BOARD_SHEET, BREADBOARD_SHEET},
-    mesh::{Mesh, Paint, bezier},
+    decal::BREADBOARD_SHEET,
+    mesh::{Mesh, Paint},
     place::{
         BOARD, BOARD_TOP, BREADBOARD, BREADBOARD_SIZE, BREADBOARD_TOP, HEADER_TOP, board, hole_at,
         terminal,
     },
+    route::{BARE, Ground, RADIUS, route},
 };
 
 /// Something that shines.
@@ -65,6 +66,14 @@ pub enum Thing {
     BoardLed,
     /// The LED that shows there is power.
     PowerLed,
+    /// The LEDs that blink as data goes to and from the computer.
+    SerialLeds,
+    /// The fuse of the USB socket.
+    Fuse,
+    /// The diode after the power jack.
+    Diode,
+    /// What picks between USB and the power jack.
+    PowerSwitch,
 }
 
 /// The space a part takes, to point at it.
@@ -99,8 +108,12 @@ pub struct Scene {
     pub bodies: Vec<Body>,
     /// The space of everything on the board.
     fixed: Vec<(Thing, Body)>,
+    /// The way current takes through each part.
+    through: Vec<Vec<Vec3>>,
     /// The path of each wire.
     wires: Vec<Vec<Vec3>>,
+    /// How many of them are in the mesh.
+    drawn: usize,
     /// How many buttons there are; they count from 0 in the project's order.
     pub buttons: usize,
 }
@@ -114,10 +127,10 @@ pub(crate) const SCREWS: [(f32, f32); 4] = [
 ];
 
 /// The board's LED is a lamp of every scene.
-const BOARD_LED: usize = 0;
+pub(crate) const BOARD_LED: usize = 0;
 
-const LEAD: u32 = 0xc9_cb_cd;
-const BLACK: u32 = 0x1d_1e_20;
+pub(crate) const LEAD: u32 = 0xc9_cb_cd;
+pub(crate) const BLACK: u32 = 0x1d_1e_20;
 
 impl Scene {
     /// Lays out a project.
@@ -128,18 +141,45 @@ impl Scene {
             lamp_of: Vec::new(),
             bodies: Vec::new(),
             fixed: fixed(),
+            through: Vec::new(),
             wires: Vec::new(),
+            drawn: 0,
             buttons: 0,
         };
         scene.board();
+        scene.mesh.item = 1;
         scene.breadboard();
         for part in &project.parts {
+            scene.mesh.item += 1;
             scene.part(part.kind, part.legs);
         }
-        for (index, wire) in project.wires.iter().enumerate() {
+        let mut ground = Ground::new();
+        for (thing, body) in &scene.fixed {
+            match thing {
+                Thing::Breadboard => {}
+                Thing::Board => ground.cover(body, 0.6, 2.8),
+                Thing::Pin(_) | Thing::OtherPin(_) => ground.cover(body, 0.0, 16.0),
+                _ => ground.cover(body, 0.6, 9.0),
+            }
+        }
+        for body in &scene.bodies {
+            ground.cover(body, 0.9, 30.0);
+        }
+        let ends = project.wires.iter();
+        let ends: Vec<_> = ends.map(|w| (terminal(w.from), terminal(w.to))).collect();
+        scene.wires = route(&mut ground, &ends);
+        let paths = Paths::new(project);
+        for (wire, ends) in project.wires.iter().zip(ends) {
+            scene.mesh.item += 1;
             let color = wire.color.strip_prefix('#').unwrap_or(&wire.color);
             let color = u32::from_str_radix(color, 16).unwrap_or(0x88_88_88) & 0xff_ff_ff;
-            scene.wire(index, terminal(wire.from), terminal(wire.to), color);
+            // Power has the colors everyone knows; signals keep their own.
+            let color = match paths.pin(wire.from) {
+                Some(Terminal::Ground) => 0x2b_2d_31,
+                Some(Terminal::Five) => 0xd8_3a_34,
+                _ => color,
+            };
+            scene.wire(ends, color);
         }
         scene
     }
@@ -194,6 +234,16 @@ impl Scene {
         self.wires.get(wire).map(Vec::as_slice)
     }
 
+    /// The way current takes through a part, from its first leg to the second.
+    pub fn part_path(&self, part: usize) -> Option<&[Vec3]> {
+        self.through.get(part).map(Vec::as_slice)
+    }
+
+    /// The top of the hole or the pin a terminal is.
+    pub fn place(terminal: Terminal) -> Vec3 {
+        crate::place::terminal(terminal)
+    }
+
     /// The highest point of something, to hang its name from.
     pub fn top(&self, thing: Thing) -> Option<Vec3> {
         if let Thing::Wire(n) = thing {
@@ -204,272 +254,19 @@ impl Scene {
         Some(((body.min + body.max) / 2.0).with_y(body.max.y))
     }
 
-    /// A flat sheet of the decals, face up, over a rectangle of the desk.
-    fn printed(&mut self, corner: Vec3, size: (f32, f32), breadboard: bool, rough: f32) {
-        let sheet = if breadboard {
-            BREADBOARD_SHEET
-        } else {
-            BOARD_SHEET
-        };
-        let flat = [
-            Vec2::ZERO,
-            Vec2::new(0.0, size.1),
-            Vec2::new(size.0, size.1),
-            Vec2::new(size.0, 0.0),
-        ];
-        let corners = flat.map(|p| corner + Vec3::new(p.x, 0.0, p.y));
-        let paint = Paint::new(0xff_ff_ff, rough);
-        self.mesh
-            .face_with(&corners, &flat.map(|p| sheet.uv(p)), &paint);
-    }
-
-    fn board(&mut self) {
-        let green = Paint::new(0x10_3f_4b, 0.45);
-        let (w, d) = BOARD;
-        let low = BOARD_TOP - 1.6;
-        self.mesh.block(
-            Vec3::new(0.0, low, 0.0),
-            Vec3::new(w, BOARD_TOP - 0.02, d),
-            0.12,
-            &green,
-        );
-        self.printed(
-            Vec3::new(0.1, BOARD_TOP, 0.1),
-            (w - 0.2, d - 0.2),
-            false,
-            0.38,
-        );
-        // Feet.
-        for (x, y) in SCREWS {
-            let foot = board(x, y).with_y(0.0);
-            self.mesh
-                .post(foot, 2.6, low, 0.2, &Paint::new(0xd8_d6_d0, 0.6));
-        }
-
-        for (from, count) in [(740.0, 10), (1_800.0, 8)] {
-            self.header(from, 2_000.0, count);
-        }
-        for (from, count) in [(1_100.0, 8), (2_000.0, 6)] {
-            self.header(from, 100.0, count);
-        }
-        self.connectors();
-        self.chip();
-        self.small_parts();
-    }
-
-    /// A row of sockets, the first at `x`, `y` mils.
-    fn header(&mut self, x: f32, y: f32, count: u16) {
-        let half = 1.27;
-        let first = board(x, y);
-        let last = board(x + f32::from(count - 1) * 100.0, y);
-        let black = Paint::new(BLACK, 0.55);
-        self.mesh.block(
-            first + Vec3::new(-half, 0.0, -half),
-            (last + Vec3::new(half, 0.0, half)).with_y(HEADER_TOP),
-            0.15,
-            &black,
-        );
-        for n in 0..count {
-            let at = board(x + f32::from(n) * 100.0, y).with_y(HEADER_TOP + 0.02);
-            for (half, color, lift) in [(0.75, 0x0b_0b_0c, 0.0), (0.42, 0x6f_5a_30, 0.01)] {
-                let h = Vec3::new(half, 0.0, half);
-                let corners = [
-                    at - h,
-                    at + h * Vec3::new(-1.0, 0.0, 1.0),
-                    at + h,
-                    at + h * Vec3::new(1.0, 0.0, -1.0),
-                ];
-                let corners = corners.map(|p| p + Vec3::Y * lift);
-                self.mesh.face(&corners, &Paint::new(color, 0.8));
-            }
-        }
-    }
-
-    fn connectors(&mut self) {
-        // USB, hanging over the edge.
-        let shell = Paint::metal(0xc4_c7_ca, 0.32);
-        let usb = board(0.0, 1_500.0);
-        let (min, max) = (Vec3::new(-6.3, 0.0, -6.0), Vec3::new(9.8, 10.9, 6.0));
-        self.mesh.block(usb + min, usb + max, 0.5, &shell);
-        let mouth = Paint::new(0x0c_0c_0d, 0.9);
-        let front = usb.x - 6.32;
-        let face = |x: f32, y0: f32, y1: f32, z: f32| {
-            [
-                Vec3::new(x, usb.y + y0, usb.z - z),
-                Vec3::new(x, usb.y + y0, usb.z + z),
-                Vec3::new(x, usb.y + y1, usb.z + z),
-                Vec3::new(x, usb.y + y1, usb.z - z),
-            ]
-        };
-        self.mesh.face(&face(front, 1.6, 9.3, 4.2), &mouth);
-        self.mesh.face(
-            &face(front - 0.02, 3.8, 7.0, 2.7),
-            &Paint::new(0xe4_e2_dc, 0.6),
-        );
-
-        // Power jack.
-        let jack = board(0.0, 300.0);
-        let black = Paint::new(BLACK, 0.5);
-        let (min, max) = (Vec3::new(-1.8, 0.0, -4.5), Vec3::new(11.6, 10.8, 4.5));
-        self.mesh.block(jack + min, jack + max, 0.6, &black);
-        let mouth = [(0.0, 3.3), (0.03, 3.3), (0.03, 0.0)];
-        let at = jack + Vec3::new(-1.8, 6.3, 0.0);
-        self.mesh
-            .lathe(at, -Vec3::X, &mouth, 28, &Paint::new(0x05_05_06, 0.9));
-        let pin = [(0.0, 0.0), (0.05, 1.0), (0.5, 0.9), (0.5, 0.0)];
-        self.mesh.lathe(at, -Vec3::X, &pin, 20, &shell);
-    }
-
-    fn chip(&mut self) {
-        let center = board(1_830.0, 730.0);
-        let black = Paint::new(0x22_23_26, 0.5);
-        let socket = Vec3::new(18.0, 2.0, 4.6);
-        self.mesh
-            .block_at(center + Vec3::Y * 2.0, socket, 0.2, Quat::IDENTITY, &black);
-        let body = Vec3::new(17.4, 1.7, 3.4);
-        let top = center + Vec3::Y * 6.0;
-        self.mesh.block_at(
-            top,
-            body,
-            0.35,
-            Quat::IDENTITY,
-            &Paint::new(0x2a_2b_2e, 0.62),
-        );
-        let lead = Paint::metal(LEAD, 0.35);
-        for n in 0..14_u8 {
-            let x = (f32::from(n) - 6.5) * 2.54;
-            for side in [-1.0, 1.0] {
-                let shoulder = top + Vec3::new(x, -0.4, side * 3.7);
-                self.mesh.block_at(
-                    shoulder,
-                    Vec3::new(0.65, 0.15, 0.5),
-                    0.05,
-                    Quat::IDENTITY,
-                    &lead,
-                );
-                let leg = shoulder + Vec3::new(0.0, -0.95, side * 0.4);
-                self.mesh
-                    .block_at(leg, Vec3::new(0.45, 1.0, 0.13), 0.05, Quat::IDENTITY, &lead);
-            }
-        }
-        // The dot by pin 1.
-        let dot = top + Vec3::new(-15.4, 1.7, 1.8);
-        self.mesh.lathe(
-            dot,
-            Vec3::Y,
-            &[(0.0, 0.8), (0.02, 0.0)],
-            20,
-            &Paint::new(0x15_16_18, 0.9),
-        );
-    }
-
-    fn small_parts(&mut self) {
-        let steel = Paint::metal(0xd0_d2_d4, 0.28);
-        // The crystal.
-        let crystal = board(850.0, 1_230.0);
-        let half = Vec3::new(5.0, 1.7, 2.1);
-        self.mesh
-            .block_at(crystal + Vec3::Y * 1.7, half, 1.2, Quat::IDENTITY, &steel);
-        // Two electrolytic capacitors.
-        for y in [600.0, 340.0] {
-            let at = board(690.0, y);
-            let can = Paint::metal(0xc9_cb_ce, 0.4);
-            self.mesh.block(
-                at + Vec3::new(-3.2, 0.0, -3.2),
-                at + Vec3::new(3.2, 0.8, 3.2),
-                0.2,
-                &Paint::new(BLACK, 0.6),
-            );
-            self.mesh.post(at + Vec3::Y * 0.8, 3.0, 5.0, 0.4, &can);
-        }
-        // The regulator, the USB chip.
-        for (x, y, size) in [
-            (970.0, 440.0, Vec3::new(3.2, 0.85, 1.8)),
-            (840.0, 1_600.0, Vec3::new(3.0, 0.5, 3.0)),
-        ] {
-            let at = board(x, y) + Vec3::Y * size.y;
-            let paint = Paint::new(0x26_27_2a, 0.6);
-            self.mesh.block_at(at, size, 0.15, Quat::IDENTITY, &paint);
-        }
-        // Chip resistors and capacitors.
-        for (n, (x, y)) in [
-            (1_060.0, 1_560.0),
-            (1_060.0, 1_500.0),
-            (1_060.0, 1_440.0),
-            (1_110.0, 980.0),
-            (1_110.0, 1_060.0),
-            (2_420.0, 1_640.0),
-            (2_420.0, 1_570.0),
-            (580.0, 1_180.0),
-            (580.0, 1_110.0),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let at = board(x, y) + Vec3::Y * 0.3;
-            let half = Vec3::new(0.8, 0.3, 0.42);
-            self.mesh
-                .block_at(at, half, 0.05, Quat::IDENTITY, &Paint::metal(LEAD, 0.4));
-            let middle = if n % 3 == 0 { 0xa8_8a_62 } else { 0x20_21_23 };
-            let half = Vec3::new(0.5, 0.32, 0.43);
-            self.mesh
-                .block_at(at, half, 0.02, Quat::IDENTITY, &Paint::new(middle, 0.6));
-        }
-        // The programming pins.
-        for n in 0..6_u8 {
-            let at = board(
-                2_600.0 - f32::from(n % 2) * 100.0,
-                1_200.0 - f32::from(n / 2) * 100.0,
-            );
-            self.mesh.block_at(
-                at + Vec3::Y * 1.25,
-                Vec3::new(1.27, 1.25, 1.27),
-                0.25,
-                Quat::IDENTITY,
-                &Paint::new(BLACK, 0.55),
-            );
-            let gold = Paint::metal(0xdc_b4_5e, 0.3);
-            let half = Vec3::new(0.32, 4.2, 0.32);
-            self.mesh
-                .block_at(at + Vec3::Y * 4.2, half, 0.1, Quat::IDENTITY, &gold);
-        }
-        // Reset.
-        let reset = board(230.0, 1_950.0);
-        let half = Vec3::new(3.0, 1.7, 3.0);
-        self.mesh
-            .block_at(reset + Vec3::Y * 1.7, half, 0.2, Quat::IDENTITY, &steel);
-        self.mesh.post(
-            reset + Vec3::Y * 3.4,
-            1.7,
-            1.0,
-            0.2,
-            &Paint::new(0xb4_3a_33, 0.5),
-        );
-
-        // The board's own LED, and the one that says it has power.
-        let led = |x: f32, y: f32| board(x, y) + Vec3::Y * 0.4;
-        let half = Vec3::new(0.8, 0.4, 0.5);
-        let at = led(1_100.0, 1_660.0);
-        let mut paint = Paint::new(0xe8_dc_a8, 0.35);
-        paint.lamp = Some(BOARD_LED);
-        self.mesh.block_at(at, half, 0.1, Quat::IDENTITY, &paint);
-        self.lamps.push(Lamp {
-            at: at + Vec3::Y * 0.4,
-            color: light(LedColor::Yellow),
-            reach: 4.0,
-        });
-        let power = Paint::new(0x7d_ff_9a, 0.35);
-        let at = led(2_640.0, 1_640.0);
-        self.mesh.block_at(at, half, 0.1, Quat::IDENTITY, &power);
-    }
-
     fn breadboard(&mut self) {
         let (w, d) = BREADBOARD_SIZE;
         let plastic = Paint::new(0xec_e9_e2, 0.55);
         let top = BREADBOARD + Vec3::new(w, BREADBOARD_TOP - 0.02, d);
         self.mesh.block(BREADBOARD, top, 0.35, &plastic);
-        let corner = BREADBOARD + Vec3::new(0.35, BREADBOARD_TOP, 0.35);
-        self.printed(corner, (w - 0.7, d - 0.7), true, 0.55);
+        // The print starts where the bevel ends. Each point takes what the
+        // sheet has for that very point: holes are where wires go in.
+        let (left, right, back, front) = (0.35, w - 0.35, 0.35, d - 0.35);
+        let flat = [(left, back), (left, front), (right, front), (right, back)].map(Vec2::from);
+        let corners = flat.map(|p| BREADBOARD + Vec3::new(p.x, BREADBOARD_TOP, p.y));
+        let uvs = flat.map(|p| BREADBOARD_SHEET.uv(p));
+        self.mesh
+            .face_with(&corners, &uvs, &Paint::new(0xff_ff_ff, 0.55));
     }
 
     fn part(&mut self, kind: Kind, legs: [Terminal; 2]) {
@@ -483,6 +280,12 @@ impl Scene {
             }
             Kind::Button => self.button(a, b),
         };
+        let up = |end: Vec3, height: f32| end + Vec3::Y * height;
+        self.through.push(match kind {
+            Kind::Resistor { .. } => vec![a, up(a, 1.5), up(b, 1.5), b],
+            Kind::Led { .. } => vec![a, up(a, 7.5), up(b, 7.5), b],
+            Kind::Button => vec![a, up(a, 1.6), up(b, 1.6), b],
+        });
         self.lamp_of.push(lamp);
         self.bodies.push(body);
     }
@@ -617,38 +420,23 @@ impl Scene {
         }
     }
 
-    fn wire(&mut self, index: usize, from: Vec3, to: Vec3, color: u32) {
-        let paint = Paint::new(color, 0.42);
+    /// Draws the next wire, whose path is known.
+    fn wire(&mut self, (from, to): (Vec3, Vec3), color: u32) {
         let pin = Paint::metal(LEAD, 0.35);
-        let plug = Paint::new(BLACK, 0.55);
-        let span = from.distance(to);
-        // Each a little higher than the last, so they pass over each other.
-        let level = f32::from(u8::try_from(index % 5).unwrap_or(0));
-        let short = span < 32.0;
-        let rise = if short {
-            span * 0.35 + 2.0
-        } else {
-            15.0 + span * 0.10 + level * 2.4
-        };
-        let start = if short { 0.8 } else { 7.0 };
         for end in [from, to] {
-            let path = [end - Vec3::Y * 2.0, end + Vec3::Y * (start + 0.2)];
-            self.mesh.tube(&path, 0.3, 8, &pin);
-            if !short {
-                self.mesh.post(end + Vec3::Y * 0.3, 1.12, 7.0, 0.3, &plug);
-            }
+            let path = [end - Vec3::Y * 2.0, end + Vec3::Y * (BARE + 0.1)];
+            self.mesh.tube(&path, 0.32, 10, &pin);
         }
-        let (a, b) = (from + Vec3::Y * start, to + Vec3::Y * start);
-        let lean = (b - a).with_y(0.0) * 0.12;
-        let curve = bezier(
-            [a, a + Vec3::Y * rise + lean, b + Vec3::Y * rise - lean, b],
-            44,
-        );
-        self.mesh.tube(&curve, 0.62, 12, &paint);
-        // The plugs belong to it too.
-        let ends = [from, to].map(|end| (0..=7_u8).map(move |n| end + Vec3::Y * f32::from(n)));
-        let ends = ends.into_iter().flatten().filter(|_| !short);
-        self.wires.push(curve.into_iter().chain(ends).collect());
+        let path = &self.wires[self.drawn];
+        self.mesh.tube(path, RADIUS, 14, &Paint::new(color, 0.42));
+        // The cut of the insulation, at both ends.
+        for (end, next) in [(0, 1), (path.len() - 1, path.len() - 2)] {
+            let out = (path[end] - path[next]).normalize_or(-Vec3::Y);
+            let cut = [(0.0, RADIUS), (0.01, 0.0)];
+            self.mesh
+                .lathe(path[end], out, &cut, 14, &Paint::new(color, 0.6));
+        }
+        self.drawn += 1;
     }
 }
 
@@ -676,21 +464,25 @@ fn fixed() -> Vec<(Thing, Body)> {
     ];
     // Middle in mils, then half its width, its height and half its depth.
     for (thing, x, y, w, h, d) in [
-        (Thing::Usb, 69.0, 1_500.0, 8.0, 10.9, 6.0),
+        (Thing::Usb, 69.0, 1_500.0, 8.0, 11.0, 6.1),
         (Thing::PowerJack, 193.0, 300.0, 6.7, 10.8, 4.5),
         (Thing::Chip, 1_830.0, 730.0, 18.0, 7.7, 4.6),
         (Thing::Crystal, 850.0, 1_230.0, 5.0, 3.4, 2.1),
         (Thing::Capacitor, 690.0, 470.0, 3.3, 5.9, 6.5),
         (Thing::Regulator, 970.0, 440.0, 3.2, 1.7, 1.8),
         (Thing::UsbChip, 840.0, 1_600.0, 3.0, 1.0, 3.0),
-        (Thing::Passive, 1_060.0, 1_500.0, 1.2, 0.8, 2.3),
-        (Thing::Passive, 1_110.0, 1_020.0, 1.2, 0.8, 1.7),
-        (Thing::Passive, 2_420.0, 1_605.0, 1.2, 0.8, 1.6),
+        (Thing::Passive, 1_010.0, 1_565.0, 1.0, 0.8, 3.0),
+        (Thing::SerialLeds, 1_100.0, 1_505.0, 1.0, 1.0, 1.6),
+        (Thing::Fuse, 485.0, 1_290.0, 2.3, 1.1, 1.7),
+        (Thing::Diode, 455.0, 800.0, 2.7, 2.2, 1.4),
+        (Thing::PowerSwitch, 980.0, 650.0, 2.5, 1.6, 3.1),
+        (Thing::Passive, 1_050.0, 1_020.0, 1.2, 0.8, 1.7),
+        (Thing::Passive, 2_285.0, 1_605.0, 1.2, 0.8, 1.6),
         (Thing::Passive, 580.0, 1_145.0, 1.2, 0.8, 1.6),
         (Thing::Programming, 2_550.0, 1_100.0, 2.6, 8.4, 3.9),
         (Thing::Reset, 230.0, 1_950.0, 3.0, 4.4, 3.0),
         (Thing::BoardLed, 1_100.0, 1_660.0, 1.1, 1.0, 0.8),
-        (Thing::PowerLed, 2_640.0, 1_640.0, 1.1, 1.0, 0.8),
+        (Thing::PowerLed, 2_480.0, 1_640.0, 1.1, 1.0, 0.8),
     ] {
         all.push((thing, around(board(x, y), Vec3::new(w, h, d))));
     }
@@ -720,7 +512,7 @@ fn fixed() -> Vec<(Thing, Body)> {
 }
 
 /// The light of an LED, linear.
-fn light(color: LedColor) -> Vec3 {
+pub(crate) fn light(color: LedColor) -> Vec3 {
     match color {
         LedColor::Red => Vec3::new(1.0, 0.05, 0.03),
         LedColor::Yellow => Vec3::new(1.0, 0.52, 0.05),
@@ -764,6 +556,23 @@ fn bands(ohms: f64) -> [u32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_holes_are_printed_where_wires_go_in() {
+        let mut scene =
+            Scene::new(&Project::read(include_str!("../../../examples/blink/blink.json")).unwrap());
+        scene.mesh = Mesh::default();
+        scene.breadboard();
+        let printed = scene.mesh.vertices.iter();
+        let printed: Vec<_> = printed.filter(|v| v.uv != crate::mesh::WHITE).collect();
+        assert_eq!(printed.len(), 4);
+        for vertex in printed {
+            let at = Vec3::from(vertex.position) - BREADBOARD;
+            let uv = BREADBOARD_SHEET.uv(Vec2::new(at.x, at.z));
+            assert!((uv[0] - vertex.uv[0]).abs() < 1e-5);
+            assert!((uv[1] - vertex.uv[1]).abs() < 1e-5);
+        }
+    }
 
     #[test]
     fn resistors_wear_their_colors() {

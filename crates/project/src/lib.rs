@@ -4,6 +4,7 @@
 //! and one without it does not open. Who made it may be told or not.
 
 mod build;
+mod paths;
 mod terminal;
 
 use std::fmt;
@@ -11,6 +12,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use build::{Built, Problem, build};
+pub use paths::{Along, Link, Paths, Route};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes.

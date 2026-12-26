@@ -1,7 +1,7 @@
 //! Draws the blink example: `still out.png [night|day] [lit]`
 
 use protobench_project::Project;
-use protobench_view::{Camera, Frame, Look, Scene, headless};
+use protobench_view::{Camera, Frame, Look, Scene, Thing, headless};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -36,6 +36,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         lamps: &[f32::from(u8::from(lit)), f32::from(u8::from(lit))],
         pressed: &[lit],
+        focus: if args.iter().any(|a| a == "focus") {
+            &[
+                Thing::Wire(0),
+                Thing::Part(0),
+                Thing::Part(1),
+                Thing::Wire(3),
+                Thing::Wire(2),
+            ]
+        } else {
+            &[]
+        },
     };
     let pixels = headless(&scene, size, &frame)?;
     image::save_buffer(&args[1], &pixels, size.0, size.1, image::ColorType::Rgba8)?;

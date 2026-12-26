@@ -6,11 +6,13 @@
 //! Lengths are in millimeters, with x to the right, y up and z toward the
 //! person.
 
+mod board;
 mod camera;
 mod decal;
 mod mesh;
 mod place;
 mod render;
+mod route;
 mod scene;
 
 pub use camera::{Camera, Ray};

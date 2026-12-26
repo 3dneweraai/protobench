@@ -77,7 +77,7 @@ impl From<BenchError> for Problem {
 
 /// The holes a breadboard joins inside, by the first of them: five in a column
 /// on each side of the gap, and each rail from end to end.
-fn strip(terminal: Terminal) -> Terminal {
+pub(crate) fn strip(terminal: Terminal) -> Terminal {
     match terminal {
         Terminal::Hole { row, column } => Terminal::Hole {
             row: row / 5 * 5,

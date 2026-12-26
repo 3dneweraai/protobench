@@ -82,6 +82,7 @@ pub fn shot(opened: Opened, ms: u64, size: (u32, u32), day: bool) -> Result<Vec<
         look: if day { Look::Day } else { Look::Night },
         lamps: &sim.lamps,
         pressed: &sim.pressed,
+        focus: &[],
     };
     headless(&sim.scene, size, &frame)
 }

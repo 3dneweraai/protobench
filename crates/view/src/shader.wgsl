@@ -14,7 +14,7 @@ struct Globals {
     // Right and up of the picture, for halos.
     right: vec4<f32>,
     up: vec4<f32>,
-    // x: how many lamps are in use.
+    // x: how many lamps are in use; y: 1 when what is not in focus fades.
     count: vec4<f32>,
     // xyz: middle; w: reach.
     lamp_at: array<vec4<f32>, 32>,
@@ -22,6 +22,8 @@ struct Globals {
     lamp_light: array<vec4<f32>, 32>,
     // How far down each button is, four to a vector.
     pressed: array<vec4<f32>, 8>,
+    // 1 for each thing in focus, four to a vector.
+    focus: array<vec4<f32>, 64>,
 }
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -36,6 +38,7 @@ struct Vertex {
     @location(2) color: vec4<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) extra: vec3<f32>,
+    @location(5) item: f32,
 }
 
 struct Varying {
@@ -45,6 +48,7 @@ struct Varying {
     @location(2) color: vec4<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) @interpolate(flat) extra: vec3<f32>,
+    @location(5) @interpolate(flat) item: f32,
 }
 
 fn placed(v: Vertex) -> vec3<f32> {
@@ -65,6 +69,7 @@ fn vs_main(v: Vertex) -> Varying {
     out.color = v.color;
     out.uv = v.uv;
     out.extra = v.extra;
+    out.item = v.item;
     return out;
 }
 
@@ -139,7 +144,12 @@ fn film(x: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(in: Varying) -> @location(0) vec4<f32> {
-    let color = in.color.rgb * textureSample(decals, smooth_sampler, in.uv).rgb;
+    let print = textureSample(decals, smooth_sampler, in.uv);
+    if print.a < 0.5 {
+        // A hole through the board.
+        discard;
+    }
+    let color = in.color.rgb * print.rgb;
     let rough = in.color.a;
     let metal = in.extra.x;
     let own = i32(in.extra.y);
@@ -163,7 +173,14 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
         // Colored plastic lets some light through even when it is off.
         light += color * g.above.rgb * 0.35 * (1.0 - lit.a);
     }
-    return vec4(film(light), 1.0);
+    var shown = film(light);
+    let item = u32(in.item);
+    if g.count.y > 0.0 && item < 256u && g.focus[item / 4u][item % 4u] < 0.5 {
+        // Still there, only far from what matters now.
+        let gray = vec3(dot(shown, vec3(0.3, 0.59, 0.11)));
+        shown = mix(mix(shown, gray, 0.75), g.back.rgb, 0.66);
+    }
+    return vec4(shown, 1.0);
 }
 
 struct Desk {

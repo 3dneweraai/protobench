@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use protobench_contracts::{Span, Time};
 use protobench_core::PartId;
-use protobench_project::{Built, Kind};
+use protobench_project::{Along, Built, Kind, Paths};
 use protobench_view::Scene;
 use web_time::Instant;
 
@@ -16,6 +16,10 @@ const BUDGET: f64 = 0.011;
 const STEP: Span = Span::from_ms(1);
 /// How many steps are remembered for the scope.
 const MEMORY: usize = 3_000;
+/// Between two of the dots that show current moving, in millimeters.
+pub(crate) const GAP: f32 = 6.0;
+/// Less current than this is not shown moving, in amperes.
+pub(crate) const STILL: f64 = 2e-5;
 /// Average current at which an LED looks fully lit, in amperes.
 const FULL: f64 = 0.013;
 
@@ -34,12 +38,30 @@ pub(crate) struct Sim {
     pub(crate) lamps: Vec<f32>,
     /// Which buttons of the scene are held down.
     pub(crate) pressed: Vec<bool>,
+    /// What joins what, for a person to follow.
+    pub(crate) paths: Paths,
+    /// The current along each stretch of them, in amperes, smoothed for the eye.
+    pub(crate) flow: Vec<f64>,
+    /// How far the current has moved along each, in millimeters.
+    pub(crate) moved: Vec<f32>,
     /// The current through each part, in milliamperes, step by step.
     pub(crate) traces: Vec<VecDeque<f32>>,
     /// Which button of the scene each part is.
     button_of: Vec<Option<usize>>,
     /// Simulated time owed to the screen, in seconds.
     owed: f64,
+}
+
+/// How fast current is shown moving, in millimeters a second. Real charge
+/// creeps and its push is almost as fast as light: neither can be watched. More
+/// current is faster, and that is what it says.
+fn pace(current: f64) -> f32 {
+    if current.abs() < STILL {
+        return 0.0;
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    let pace = (28.0 * (current.abs() / 0.01).sqrt()).clamp(5.0, 70.0) as f32;
+    if current < 0.0 { -pace } else { pace }
 }
 
 impl Sim {
@@ -54,7 +76,12 @@ impl Sim {
             })
         });
         let button_of = button_of.collect();
+        let paths = Paths::new(&opened.project);
+        let links = paths.links().len();
         Ok(Self {
+            paths,
+            flow: vec![0.0; links],
+            moved: vec![0.0; links],
             lamps: vec![0.0; scene.lamps.len()],
             pressed: vec![false; scene.buttons],
             traces: vec![VecDeque::new(); built.parts.len()],
@@ -149,6 +176,7 @@ impl Sim {
             self.reached = None;
         }
         self.look(&before, done);
+        self.follow(seconds);
     }
 
     /// Runs for a while, however long it takes: for a picture with no window.
@@ -162,6 +190,31 @@ impl Sim {
             left -= step;
         }
         self.look(&before, span.as_secs_f64());
+        self.follow(1.0);
+    }
+
+    /// The current along each stretch, and how far that moves what is drawn
+    /// going along it in `seconds` of the screen.
+    fn follow(&mut self, seconds: f64) {
+        let bench = &self.built.bench;
+        let current = |part| bench.part_current(part).map_or(0.0, |i| i.0);
+        let parts: Vec<f64> = self.built.parts.iter().map(|p| current(*p)).collect();
+        // A twentieth of a second to settle, as the eye does.
+        let keep = (-seconds * 20.0).exp();
+        let now = self.paths.flow(&parts);
+        for ((flow, moved), now) in self.flow.iter_mut().zip(&mut self.moved).zip(now) {
+            *flow = *flow * keep + now * (1.0 - keep);
+            #[allow(clippy::cast_possible_truncation)]
+            let step = pace(*flow) * seconds as f32;
+            *moved = (*moved + step).rem_euclid(GAP);
+        }
+    }
+
+    /// The current along a wire, from its start to its end.
+    pub(crate) fn wire_current(&self, wire: usize) -> f64 {
+        let mut links = self.paths.links().iter().zip(&self.flow);
+        let found = links.find(|(link, _)| link.along == Along::Wire(wire));
+        found.map_or(0.0, |(_, flow)| *flow)
     }
 
     fn step(&mut self, span: Span) {
@@ -235,6 +288,18 @@ mod tests {
         let stopped = sim.seconds();
         sim.frame(0.016);
         assert!((sim.seconds() - stopped).abs() < 1e-12);
+    }
+
+    #[test]
+    fn current_is_shown_going_around_the_circuit() {
+        let mut sim = sim();
+        sim.run_for(Span::from_ms(100));
+        // Out of D8 and back into GND, the same.
+        let (out, back) = (sim.wire_current(0), -sim.wire_current(2));
+        assert!(out > 0.005, "{out}");
+        assert!((out - back).abs() < out * 0.05, "{out} out and {back} back");
+        sim.run_for(Span::from_ms(200));
+        assert!(sim.wire_current(0).abs() < STILL);
     }
 
     #[test]
