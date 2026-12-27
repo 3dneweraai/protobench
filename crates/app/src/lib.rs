@@ -1,8 +1,13 @@
 //! Protobench: the window, on a desktop or in a browser.
 
 mod app;
+mod carry;
 mod explain;
+mod library;
+mod overlay;
+mod panels;
 mod sim;
+mod store;
 mod text;
 mod theme;
 
@@ -83,6 +88,7 @@ pub fn shot(opened: Opened, ms: u64, size: (u32, u32), day: bool) -> Result<Vec<
         lamps: &sim.lamps,
         pressed: &sim.pressed,
         focus: &[],
+        hidden: None,
     };
     headless(&sim.scene, size, &frame)
 }
@@ -90,6 +96,8 @@ pub fn shot(opened: Opened, ms: u64, size: (u32, u32), day: bool) -> Result<Vec<
 #[cfg(target_arch = "wasm32")]
 mod web {
     use eframe::wasm_bindgen::{self, JsCast, JsValue, prelude::*};
+
+    use protobench_project::Project;
 
     use crate::{App, Opened};
 
@@ -103,7 +111,18 @@ mod web {
             .and_then(|d| d.get_element_by_id(&canvas))
             .ok_or_else(|| JsValue::from_str("canvas not found"))?
             .dyn_into::<web_sys::HtmlCanvasElement>()?;
-        let opened = Opened::example().map_err(|e| JsValue::from_str(&e))?;
+        let mut opened = Opened::example().map_err(|e| JsValue::from_str(&e))?;
+        // What was on the bench last time, if it still opens.
+        let kept = crate::store::load().and_then(|text| Project::read(&text).ok());
+        if let Some(project) = kept {
+            let kept = Opened {
+                project,
+                program: opened.program.clone(),
+            };
+            if kept.build().is_ok() {
+                opened = kept;
+            }
+        }
         eframe::WebRunner::new()
             .start(
                 canvas,

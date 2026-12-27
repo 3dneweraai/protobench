@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use protobench_contracts::{Span, Time};
 use protobench_core::PartId;
-use protobench_project::{Along, Built, Kind, Paths};
+use protobench_project::{Along, Built, Kind, Paths, Project};
 use protobench_view::Scene;
 use web_time::Instant;
 
@@ -22,6 +22,22 @@ pub(crate) const GAP: f32 = 6.0;
 pub(crate) const STILL: f64 = 2e-5;
 /// Average current at which an LED looks fully lit, in amperes.
 const FULL: f64 = 0.013;
+
+/// What a real table would not forgive.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Danger {
+    /// 5 V straight into ground.
+    Short,
+    /// More current than a part takes, in amperes.
+    Burns {
+        /// Which.
+        part: usize,
+        /// How much went through it lately.
+        most: f64,
+        /// How much it takes.
+        limit: f64,
+    },
+}
 
 pub(crate) struct Sim {
     pub(crate) opened: Opened,
@@ -99,17 +115,54 @@ impl Sim {
 
     /// Back to power-on, keeping the pace.
     pub(crate) fn restart(&mut self) {
-        match Self::new(self.opened.clone()) {
-            Ok(fresh) => {
-                let (running, speed) = (self.running, self.speed);
-                *self = Self {
-                    running,
-                    speed,
-                    ..fresh
-                };
-            }
-            Err(error) => self.error = Some(error),
+        if let Err(error) = self.replace(self.opened.project.clone()) {
+            self.error = Some(error);
         }
+    }
+
+    /// Puts another project on the bench and turns it on, keeping the pace. One
+    /// that cannot be built changes nothing.
+    pub(crate) fn replace(&mut self, project: Project) -> Result<(), String> {
+        let fresh = Self::new(Opened {
+            project,
+            program: self.opened.program.clone(),
+        })?;
+        let (running, speed) = (self.running, self.speed);
+        *self = Self {
+            running,
+            speed,
+            ..fresh
+        };
+        Ok(())
+    }
+
+    /// Sets a switch or a light sensor with everything running.
+    pub(crate) fn set(&mut self, part: usize, kind: Kind) {
+        let Some(id) = self.built.parts.get(part) else {
+            return;
+        };
+        if let Err(error) = self.built.set(*id, kind) {
+            self.error = Some(error.to_string());
+        }
+        self.opened.project.parts[part].kind = kind;
+        if matches!(kind, Kind::Switch { .. }) {
+            // Its lever moves.
+            self.scene = Scene::new(&self.opened.project);
+        }
+    }
+
+    /// What would go wrong with this on a real table, if anything.
+    pub(crate) fn danger(&self) -> Option<Danger> {
+        if self.paths.is_shorted() {
+            return Some(Danger::Short);
+        }
+        let parts = self.opened.project.parts.iter().zip(&self.traces);
+        parts.enumerate().find_map(|(part, (what, trace))| {
+            let limit = what.kind.limit()?;
+            let recent = trace.iter().rev().take(700);
+            let most = f64::from(recent.fold(0.0_f32, |most, i| most.max(i.abs()))) / 1e3;
+            (most > limit).then_some(Danger::Burns { part, most, limit })
+        })
     }
 
     pub(crate) fn seconds(&self) -> f64 {

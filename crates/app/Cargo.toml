@@ -30,7 +30,7 @@ image.workspace = true
 console_error_panic_hook = "0.1"
 wasm-bindgen = "0.2.128"
 wasm-bindgen-futures = "0.4.78"
-web-sys = { version = "0.3", features = ["Document", "HtmlCanvasElement", "Window"] }
+web-sys = { version = "0.3", features = ["Document", "HtmlCanvasElement", "Storage", "Window"] }
 # Not called from here: it turns on wgpu's WebGL backend, for a browser with no
 # WebGPU. egui prefers WebGPU and falls back to this on its own.
 wgpu = { workspace = true, features = ["webgl"] }

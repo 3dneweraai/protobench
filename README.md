@@ -6,9 +6,11 @@ Rust, running on your machine.
 
 ![A board and a breadboard on a desk, a red LED lit](docs/bench.png)
 
-> **Status: early.** One example project runs: firmware in C, compiled by
-> avr-gcc, on an emulated ATmega328P, lighting an LED you can see and measure.
-> You cannot build circuits in the window yet, and there is no AI in it yet.
+> **Status: early.** You can build a circuit by hand: drag parts from the list
+> onto the breadboard, pull wires from hole to hole, and watch it run with every
+> current measured. The firmware is still fixed (one example, compiled by
+> avr-gcc, on an emulated ATmega328P), the desktop app does not save projects
+> yet, and there is no AI in it yet.
 
 ## Every project is open
 

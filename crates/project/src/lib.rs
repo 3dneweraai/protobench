@@ -4,6 +4,7 @@
 //! and one without it does not open. Who made it may be told or not.
 
 mod build;
+mod edit;
 mod paths;
 mod terminal;
 
@@ -12,6 +13,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use build::{Built, Problem, build};
+pub use edit::{Refusal, WIRE_COLORS};
 pub use paths::{Along, Link, Paths, Route};
 pub use terminal::{COLUMNS, Terminal};
 
@@ -113,6 +115,20 @@ pub enum Kind {
     },
     /// A push button.
     Button,
+    /// Lets current through one way only, from its first leg to its second.
+    Diode,
+    /// Stays as it was left.
+    Switch {
+        /// Whether its two sides are joined.
+        closed: bool,
+    },
+    /// Resists less the more light falls on it.
+    LightSensor {
+        /// From 0, darkness, to 1, full sun.
+        light: f64,
+    },
+    /// Sounds while it has power.
+    Buzzer,
 }
 
 /// The color of an LED.
@@ -127,6 +143,8 @@ pub enum LedColor {
     Green,
     /// About 3 V.
     Blue,
+    /// White.
+    White,
 }
 
 /// A jumper wire.

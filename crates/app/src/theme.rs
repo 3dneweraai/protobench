@@ -1,9 +1,14 @@
-//! Visual identity, shared with 3D New Era AI: warm neutrals, one blueprint
-//! blue to point with, and technical labels set in mono.
+//! How the window looks: panels of frosted glass over the bench, Inter for
+//! words, thin line icons, and one blue to point with.
+
+use std::sync::Arc;
 
 use eframe::egui::{
-    self, Color32, CornerRadius, FontFamily, FontId, Frame, Margin, RichText, Stroke, TextStyle,
-    Visuals, epaint::Shadow,
+    self, Color32, CornerRadius, CursorIcon, FontData, FontDefinitions, FontFamily, FontId, Frame,
+    Margin, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, TextStyle, TextureId, Ui,
+    Vec2, Visuals,
+    epaint::{RectShape, Shadow},
+    pos2, vec2,
 };
 
 /// The colors of a theme, named by the job they do.
@@ -12,87 +17,184 @@ pub(crate) struct Tokens {
     pub(crate) dark: bool,
     /// Behind everything.
     pub(crate) deep: Color32,
-    /// Cards over the bench.
+    /// Over the glass, for it to be read on.
+    tint: Color32,
+    /// Small things over the bench, with no glass.
     pub(crate) surface: Color32,
-    /// What lifts off a card.
+    /// What lifts off a panel: a row under the pointer, a button.
     pub(crate) raised: Color32,
-    /// What is carved into it.
+    /// What is carved into it: fields, tracks.
     pub(crate) inset: Color32,
+    /// The chosen one of a few.
+    knob: Color32,
     pub(crate) rule: Color32,
     pub(crate) rule_strong: Color32,
+    /// Light caught by the edge of the glass.
+    edge: Color32,
     pub(crate) ink: Color32,
     pub(crate) ink_dim: Color32,
     pub(crate) ink_faint: Color32,
     pub(crate) accent: Color32,
     pub(crate) accent_soft: Color32,
-    pub(crate) ok: Color32,
+    pub(crate) warn: Color32,
     pub(crate) danger: Color32,
 }
 
-const NIGHT: Tokens = Tokens {
-    dark: true,
-    deep: Color32::from_rgb(14, 13, 11),
-    surface: Color32::from_rgb(23, 22, 19),
-    raised: Color32::from_rgb(38, 36, 31),
-    inset: Color32::from_rgb(15, 14, 12),
-    rule: Color32::from_rgb(43, 41, 36),
-    rule_strong: Color32::from_rgb(61, 58, 51),
-    ink: Color32::from_rgb(241, 237, 228),
-    ink_dim: Color32::from_rgb(167, 162, 149),
-    ink_faint: Color32::from_rgb(126, 121, 110),
-    accent: Color32::from_rgb(125, 147, 255),
-    accent_soft: Color32::from_rgb(45, 48, 68),
-    ok: Color32::from_rgb(92, 196, 143),
-    danger: Color32::from_rgb(226, 112, 95),
-};
+fn veil(shade: u8, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(shade, shade, shade, alpha)
+}
 
-const DAY: Tokens = Tokens {
-    dark: false,
-    deep: Color32::from_rgb(228, 223, 212),
-    surface: Color32::from_rgb(251, 250, 246),
-    raised: Color32::from_rgb(238, 234, 225),
-    inset: Color32::from_rgb(243, 240, 232),
-    rule: Color32::from_rgb(222, 216, 203),
-    rule_strong: Color32::from_rgb(196, 189, 173),
-    ink: Color32::from_rgb(22, 21, 19),
-    ink_dim: Color32::from_rgb(86, 83, 76),
-    ink_faint: Color32::from_rgb(112, 108, 98),
-    accent: Color32::from_rgb(36, 70, 216),
-    accent_soft: Color32::from_rgb(219, 222, 240),
-    ok: Color32::from_rgb(31, 122, 77),
-    danger: Color32::from_rgb(176, 58, 43),
-};
+fn night() -> Tokens {
+    Tokens {
+        dark: true,
+        deep: Color32::from_rgb(14, 13, 11),
+        tint: Color32::from_rgba_unmultiplied(32, 32, 36, 160),
+        surface: Color32::from_rgb(38, 38, 41),
+        raised: veil(255, 20),
+        inset: Color32::from_black_alpha(70),
+        knob: Color32::from_rgb(99, 99, 104),
+        rule: veil(255, 22),
+        rule_strong: veil(255, 44),
+        edge: veil(255, 40),
+        ink: Color32::from_rgb(245, 245, 247),
+        ink_dim: Color32::from_rgb(174, 174, 180),
+        ink_faint: Color32::from_rgb(134, 134, 141),
+        accent: Color32::from_rgb(64, 156, 255),
+        accent_soft: Color32::from_rgba_unmultiplied(64, 156, 255, 56),
+        warn: Color32::from_rgb(255, 179, 64),
+        danger: Color32::from_rgb(255, 105, 97),
+    }
+}
+
+fn day() -> Tokens {
+    Tokens {
+        dark: false,
+        deep: Color32::from_rgb(228, 223, 212),
+        tint: Color32::from_rgba_unmultiplied(250, 250, 252, 176),
+        surface: Color32::from_rgb(252, 252, 253),
+        raised: veil(0, 14),
+        inset: veil(0, 16),
+        knob: Color32::WHITE,
+        rule: veil(0, 24),
+        rule_strong: veil(0, 48),
+        edge: veil(255, 210),
+        ink: Color32::from_rgb(29, 29, 31),
+        ink_dim: Color32::from_rgb(84, 84, 90),
+        ink_faint: Color32::from_rgb(108, 108, 114),
+        accent: Color32::from_rgb(0, 100, 224),
+        accent_soft: Color32::from_rgba_unmultiplied(0, 100, 224, 36),
+        warn: Color32::from_rgb(178, 96, 0),
+        danger: Color32::from_rgb(200, 40, 34),
+    }
+}
 
 /// The colors of whatever theme is on screen.
-pub(crate) fn of(ui: &egui::Ui) -> Tokens {
-    if ui.visuals().dark_mode { NIGHT } else { DAY }
+pub(crate) fn of(ui: &Ui) -> Tokens {
+    if ui.visuals().dark_mode {
+        night()
+    } else {
+        day()
+    }
+}
+
+/// The icons, by what they do. Phosphor, drawn as a font.
+pub(crate) mod icon {
+    pub(crate) const SIDEBAR: char = '\u{EC24}';
+    pub(crate) const INSPECTOR: char = '\u{E434}';
+    pub(crate) const PLAY: char = '\u{E3D0}';
+    pub(crate) const PAUSE: char = '\u{E39E}';
+    pub(crate) const RESTART: char = '\u{E038}';
+    pub(crate) const UNDO: char = '\u{E08A}';
+    pub(crate) const REDO: char = '\u{E08C}';
+    pub(crate) const SEARCH: char = '\u{E30C}';
+    pub(crate) const TRASH: char = '\u{E4A6}';
+    pub(crate) const TURN: char = '\u{E036}';
+    pub(crate) const CLOSE: char = '\u{E4F6}';
+    pub(crate) const PLUS: char = '\u{E3D4}';
+    pub(crate) const NEW: char = '\u{E236}';
+    pub(crate) const EXAMPLE: char = '\u{E2DC}';
+    pub(crate) const WIRE: char = '\u{E39C}';
+    pub(crate) const WARNING: char = '\u{E4E0}';
+    pub(crate) const INFO: char = '\u{E2CE}';
+    pub(crate) const NEXT: char = '\u{E13A}';
+}
+
+fn family(name: &str) -> FontFamily {
+    FontFamily::Name(name.into())
+}
+
+pub(crate) fn regular(size: f32) -> FontId {
+    FontId::proportional(size)
+}
+
+pub(crate) fn medium(size: f32) -> FontId {
+    FontId::new(size, family("medium"))
+}
+
+pub(crate) fn bold(size: f32) -> FontId {
+    FontId::new(size, family("semibold"))
+}
+
+pub(crate) fn icons(size: f32) -> FontId {
+    FontId::new(size, family("icons"))
+}
+
+fn fonts() -> FontDefinitions {
+    let mut fonts = FontDefinitions::default();
+    for (name, data) in [
+        ("inter", &include_bytes!("../assets/Inter-Regular.ttf")[..]),
+        ("inter-medium", include_bytes!("../assets/Inter-Medium.ttf")),
+        (
+            "inter-semibold",
+            include_bytes!("../assets/Inter-SemiBold.ttf"),
+        ),
+        (
+            "jetbrains",
+            include_bytes!("../assets/JetBrainsMono-Regular.ttf"),
+        ),
+        ("phosphor", include_bytes!("../assets/Phosphor.ttf")),
+    ] {
+        let data = Arc::new(FontData::from_static(data));
+        fonts.font_data.insert(name.to_owned(), data);
+    }
+    // What came with egui stays behind ours, for what ours has not.
+    let rest = fonts.families[&FontFamily::Proportional].clone();
+    let with = |first: &str| {
+        let mut all = vec![first.to_owned()];
+        all.extend(rest.iter().cloned());
+        all
+    };
+    let families = [
+        (FontFamily::Proportional, with("inter")),
+        (family("medium"), with("inter-medium")),
+        (family("semibold"), with("inter-semibold")),
+        (family("icons"), vec!["phosphor".to_owned()]),
+    ];
+    fonts.families.extend(families);
+    if let Some(mono) = fonts.families.get_mut(&FontFamily::Monospace) {
+        mono.insert(0, "jetbrains".to_owned());
+    }
+    fonts
 }
 
 pub(crate) fn apply(ctx: &egui::Context) {
-    ctx.set_visuals_of(egui::Theme::Dark, visuals(NIGHT));
-    ctx.set_visuals_of(egui::Theme::Light, visuals(DAY));
+    ctx.set_fonts(fonts());
+    ctx.set_visuals_of(egui::Theme::Dark, visuals(night()));
+    ctx.set_visuals_of(egui::Theme::Light, visuals(day()));
     ctx.all_styles_mut(|style| {
         style.text_styles = [
-            (
-                TextStyle::Heading,
-                FontId::new(15.0, FontFamily::Proportional),
-            ),
-            (TextStyle::Body, FontId::new(13.5, FontFamily::Proportional)),
-            (
-                TextStyle::Button,
-                FontId::new(13.5, FontFamily::Proportional),
-            ),
-            (
-                TextStyle::Small,
-                FontId::new(11.5, FontFamily::Proportional),
-            ),
+            (TextStyle::Heading, bold(15.0)),
+            (TextStyle::Body, regular(13.0)),
+            (TextStyle::Button, medium(12.5)),
+            (TextStyle::Small, regular(11.5)),
             (
                 TextStyle::Monospace,
-                FontId::new(12.5, FontFamily::Monospace),
+                FontId::new(12.0, FontFamily::Monospace),
             ),
         ]
         .into();
-        style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+        style.spacing.item_spacing = vec2(8.0, 6.0);
+        style.spacing.scroll = egui::style::ScrollStyle::floating();
         style.interaction.selectable_labels = false;
     });
 }
@@ -106,36 +208,82 @@ fn visuals(t: Tokens) -> Visuals {
     visuals.panel_fill = t.deep;
     visuals.window_fill = t.surface;
     visuals.window_stroke = Stroke::new(1.0, t.rule);
+    visuals.window_corner_radius = CornerRadius::same(10);
+    visuals.menu_corner_radius = CornerRadius::same(8);
     visuals.override_text_color = Some(t.ink);
     visuals.hyperlink_color = t.accent;
+    visuals.extreme_bg_color = t.inset;
+    visuals.selection.bg_fill = t.accent.gamma_multiply(0.45);
+    visuals.selection.stroke = Stroke::new(1.5, t.accent);
+    visuals.slider_trailing_fill = true;
+    for state in [
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+    ] {
+        state.corner_radius = CornerRadius::same(7);
+        state.bg_stroke = Stroke::NONE;
+        state.bg_fill = t.raised;
+        state.weak_bg_fill = t.raised;
+        state.expansion = 0.0;
+    }
     visuals
 }
 
-/// A card floating over the bench.
-pub(crate) fn card(t: Tokens) -> Frame {
-    Frame::new()
-        .fill(t.surface)
-        .stroke(Stroke::new(1.0, t.rule))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(14))
-        .shadow(Shadow {
-            offset: [0, 8],
-            blur: 28,
+/// The bench behind the panels, softened, and the window it fills.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Glass {
+    pub(crate) picture: TextureId,
+    pub(crate) whole: Rect,
+}
+
+impl Glass {
+    /// The shapes of a pane.
+    fn pane(self, t: Tokens, rect: Rect, radius: u8) -> Shape {
+        let round = CornerRadius::same(radius);
+        let shadow = Shadow {
+            offset: [0, 10],
+            blur: 34,
             spread: 0,
-            color: Color32::from_black_alpha(if t.dark { 110 } else { 28 }),
-        })
+            color: Color32::from_black_alpha(if t.dark { 105 } else { 38 }),
+        };
+        let part = |at: egui::Pos2| {
+            let at = (at - self.whole.min) / self.whole.size();
+            pos2(at.x, at.y)
+        };
+        let behind = Rect::from_min_max(part(rect.min), part(rect.max));
+        let outside = Color32::from_black_alpha(if t.dark { 120 } else { 26 });
+        Shape::Vec(vec![
+            shadow.as_shape(rect, round).into(),
+            RectShape::filled(rect, round, Color32::WHITE)
+                .with_texture(self.picture, behind)
+                .into(),
+            RectShape::filled(rect, round, t.tint).into(),
+            RectShape::stroke(rect, round, Stroke::new(1.0, t.edge), StrokeKind::Inside).into(),
+            RectShape::stroke(rect, round, Stroke::new(0.5, outside), StrokeKind::Outside).into(),
+        ])
+    }
+
+    /// A panel of glass as large as what is in it.
+    pub(crate) fn panel<R>(
+        self,
+        ui: &mut Ui,
+        radius: u8,
+        margin: impl Into<Margin>,
+        add: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
+        let t = of(ui);
+        let place = ui.painter().add(Shape::Noop);
+        let shown = Frame::new().inner_margin(margin).show(ui, add);
+        let pane = self.pane(t, shown.response.rect, radius);
+        ui.painter().set(place, pane);
+        shown.inner
+    }
 }
 
-/// A technical label: mono, upper case, quiet.
-pub(crate) fn note(t: Tokens, text: &str) -> RichText {
-    RichText::new(text.to_uppercase())
-        .font(FontId::new(10.5, FontFamily::Monospace))
-        .color(t.ink_faint)
-}
-
-/// The same, as it is written: for units, where `mA` is not `MA`.
-pub(crate) fn unit(t: Tokens, text: &str) -> RichText {
-    figure(text, 10.5, t.ink_faint)
+/// The title of a section.
+pub(crate) fn section(t: Tokens, text: &str) -> RichText {
+    RichText::new(text).font(bold(11.0)).color(t.ink_faint)
 }
 
 /// A number being read.
@@ -143,4 +291,137 @@ pub(crate) fn figure(text: impl Into<String>, size: f32, color: Color32) -> Rich
     RichText::new(text)
         .font(FontId::new(size, FontFamily::Monospace))
         .color(color)
+}
+
+/// A line across a panel.
+pub(crate) fn rule(ui: &mut Ui) {
+    let t = of(ui);
+    ui.add_space(5.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter()
+        .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, t.rule));
+    ui.add_space(5.0);
+}
+
+/// A button that is only an icon. `on` keeps it lit.
+pub(crate) fn icon_button(ui: &mut Ui, icon: char, name: &str, on: bool) -> Response {
+    let t = of(ui);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+    let enabled = ui.is_enabled();
+    let (fill, ink) = match (on, response.hovered() && enabled) {
+        (true, _) => (t.accent_soft, t.accent),
+        (false, true) => (t.raised, t.ink),
+        (false, false) => (Color32::TRANSPARENT, t.ink_dim),
+    };
+    let ink = if enabled {
+        ink
+    } else {
+        t.ink_faint.gamma_multiply(0.45)
+    };
+    let fill = if response.is_pointer_button_down_on() {
+        t.rule_strong
+    } else {
+        fill
+    };
+    ui.painter().rect_filled(rect, 8.0, fill);
+    if response.has_focus() {
+        let ring = Stroke::new(2.0, t.accent);
+        ui.painter()
+            .rect_stroke(rect, 8.0, ring, StrokeKind::Inside);
+    }
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        icon,
+        icons(17.0),
+        ink,
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+    response.on_hover_text(name)
+}
+
+/// A button with words, and an icon before them.
+pub(crate) fn button(ui: &mut Ui, icon: char, name: &str, ink: Color32) -> Response {
+    let t = of(ui);
+    let text = ui
+        .painter()
+        .layout_no_wrap(name.to_owned(), medium(12.5), ink);
+    let size = vec2(text.size().x + 40.0, 28.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let fill = if response.hovered() {
+        t.rule_strong
+    } else {
+        t.raised
+    };
+    ui.painter().rect_filled(rect, 7.0, fill);
+    if response.has_focus() {
+        let ring = Stroke::new(2.0, t.accent);
+        ui.painter()
+            .rect_stroke(rect, 7.0, ring, StrokeKind::Inside);
+    }
+    let left = rect.left_center() + vec2(18.0, 0.0);
+    let center = egui::Align2::CENTER_CENTER;
+    ui.painter().text(left, center, icon, icons(15.0), ink);
+    let at = pos2(rect.left() + 30.0, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, ink);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    response
+}
+
+/// A few choices in one track, one of them chosen. Answers the one clicked.
+pub(crate) fn segmented<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    choices: &[(T, &str)],
+    chosen: T,
+) -> Option<T> {
+    let t = of(ui);
+    let mut clicked = None;
+    let widths: Vec<f32> = choices
+        .iter()
+        .map(|(_, name)| {
+            let text = ui
+                .painter()
+                .layout_no_wrap((*name).to_owned(), medium(12.0), t.ink);
+            text.size().x + 18.0
+        })
+        .collect();
+    let size = vec2(widths.iter().sum::<f32>() + 4.0, 28.0);
+    let (track, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(track, 8.0, t.inset);
+    let mut left = track.left() + 2.0;
+    for ((value, name), width) in choices.iter().zip(widths) {
+        let place = Rect::from_min_size(pos2(left, track.top() + 2.0), vec2(width, 24.0));
+        left += width;
+        let id = ui.scope_id().with(("segment", *name));
+        let response = ui.interact(place, id, Sense::click());
+        let on = *value == chosen;
+        if on {
+            let shadow = Shadow {
+                offset: [0, 1],
+                blur: 4,
+                spread: 0,
+                color: Color32::from_black_alpha(60),
+            };
+            ui.painter().add(shadow.as_shape(place, 6.0));
+            ui.painter().rect_filled(place, 6.0, t.knob);
+        }
+        if response.has_focus() {
+            let ring = Stroke::new(2.0, t.accent);
+            ui.painter()
+                .rect_stroke(place, 6.0, ring, StrokeKind::Inside);
+        }
+        let ink = if on || response.hovered() {
+            t.ink
+        } else {
+            t.ink_dim
+        };
+        let center = egui::Align2::CENTER_CENTER;
+        ui.painter()
+            .text(place.center(), center, name, medium(12.0), ink);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, *name));
+        if response.on_hover_cursor(CursorIcon::Default).clicked() {
+            clicked = Some(*value);
+        }
+    }
+    clicked
 }

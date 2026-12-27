@@ -132,10 +132,50 @@ pub(crate) const BOARD_LED: usize = 0;
 pub(crate) const LEAD: u32 = 0xc9_cb_cd;
 pub(crate) const BLACK: u32 = 0x1d_1e_20;
 
+/// A part by itself: one being carried, or shown in a list.
+#[derive(Debug)]
+pub struct Ghost {
+    pub(crate) mesh: Mesh,
+    /// The space it takes.
+    pub body: Body,
+}
+
+impl Ghost {
+    /// A part as it would be with its legs there. What cannot stay there is
+    /// red.
+    pub fn new(kind: Kind, legs: [Terminal; 2], fits: bool) -> Self {
+        let mut scene = Scene::bare();
+        scene.part(kind, legs);
+        let mut mesh = scene.mesh;
+        for vertex in &mut mesh.vertices {
+            // It is no lamp and no button of the scene, and never fades.
+            vertex.extra[1] = -1.0;
+            vertex.extra[2] = -1.0;
+            vertex.item = 1_000.0;
+            if !fits {
+                vertex.color = [0.75, 0.035, 0.03, 0.5];
+                vertex.extra[0] = 0.0;
+            }
+        }
+        Self {
+            mesh,
+            body: scene.bodies[0],
+        }
+    }
+
+    /// Whether it would be inside one of these. Legs and skirts may touch.
+    pub fn is_inside<'a>(&self, others: impl IntoIterator<Item = &'a Body>) -> bool {
+        let own = self.body;
+        others.into_iter().any(|other| {
+            let deep = own.max.min(other.max) - own.min.max(other.min);
+            deep.x > 2.0 && deep.z > 2.0
+        })
+    }
+}
+
 impl Scene {
-    /// Lays out a project.
-    pub fn new(project: &Project) -> Self {
-        let mut scene = Self {
+    fn bare() -> Self {
+        Self {
             mesh: Mesh::default(),
             lamps: Vec::new(),
             lamp_of: Vec::new(),
@@ -145,7 +185,12 @@ impl Scene {
             wires: Vec::new(),
             drawn: 0,
             buttons: 0,
-        };
+        }
+    }
+
+    /// Lays out a project.
+    pub fn new(project: &Project) -> Self {
+        let mut scene = Self::bare();
         scene.board();
         scene.mesh.item = 1;
         scene.breadboard();
@@ -244,6 +289,11 @@ impl Scene {
         crate::place::terminal(terminal)
     }
 
+    /// The hole of the breadboard nearest to a point of its top, if it is close.
+    pub fn hole(point: Vec3) -> Option<Terminal> {
+        hole_at(point)
+    }
+
     /// The highest point of something, to hang its name from.
     pub fn top(&self, thing: Thing) -> Option<Vec3> {
         if let Thing::Wire(n) = thing {
@@ -279,32 +329,172 @@ impl Scene {
                 self.led(a, b, color)
             }
             Kind::Button => self.button(a, b),
+            Kind::Diode => self.diode(a, b),
+            Kind::Switch { closed } => self.switch(a, b, closed),
+            Kind::LightSensor { .. } => self.light_sensor(a, b),
+            Kind::Buzzer => self.buzzer(a, b),
         };
         let up = |end: Vec3, height: f32| end + Vec3::Y * height;
         self.through.push(match kind {
-            Kind::Resistor { .. } => vec![a, up(a, 1.5), up(b, 1.5), b],
+            Kind::Resistor { .. } | Kind::Diode => vec![a, up(a, 1.5), up(b, 1.5), b],
             Kind::Led { .. } => vec![a, up(a, 7.5), up(b, 7.5), b],
-            Kind::Button => vec![a, up(a, 1.6), up(b, 1.6), b],
+            Kind::Button | Kind::Switch { .. } | Kind::Buzzer => {
+                vec![a, up(a, 1.6), up(b, 1.6), b]
+            }
+            Kind::LightSensor { .. } => vec![a, up(a, 4.0), up(b, 4.0), b],
         });
         self.lamp_of.push(lamp);
         self.bodies.push(body);
     }
 
-    fn resistor(&mut self, a: Vec3, b: Vec3, ohms: f64) -> Body {
+    /// The two bent leads of a part that lies down, up to its body.
+    fn leads(&mut self, a: Vec3, b: Vec3, height: f32, half: f32) {
         let along = (b - a).normalize_or(Vec3::X);
-        let center = (a + b) / 2.0 + Vec3::Y * 1.5;
+        let center = ((a + b) / 2.0).with_y(height);
         let lead = Paint::metal(LEAD, 0.35);
         for (end, way) in [(a, 1.0), (b, -1.0)] {
-            let up = end.with_y(center.y);
             let path = [
                 end - Vec3::Y * 2.0,
                 end + Vec3::Y * 0.7,
                 end + Vec3::Y * 1.2 + along * way * 0.12,
-                up + along * way * 0.5,
-                center - along * way * 2.9,
+                end.with_y(height) + along * way * 0.5,
+                center - along * way * half,
             ];
             self.mesh.tube(&path, 0.27, 10, &lead);
         }
+    }
+
+    /// Two straight legs under a part that stands.
+    fn legs(&mut self, a: Vec3, b: Vec3, height: f32) {
+        let lead = Paint::metal(LEAD, 0.35);
+        for end in [a, b] {
+            let path = [end - Vec3::Y * 2.0, end + Vec3::Y * height];
+            self.mesh.tube(&path, 0.27, 10, &lead);
+        }
+    }
+
+    fn diode(&mut self, a: Vec3, b: Vec3) -> Body {
+        let along = (b - a).normalize_or(Vec3::X);
+        let center = (a + b) / 2.0 + Vec3::Y * 1.5;
+        self.leads(a, b, center.y, 1.9);
+        let glass = Paint::new(0xc2_57_2a, 0.18);
+        let shape = [
+            (0.0, 0.3),
+            (0.1, 0.85),
+            (0.35, 1.0),
+            (3.75, 1.0),
+            (4.0, 0.85),
+            (4.1, 0.3),
+        ];
+        let base = center - along * 2.05;
+        self.mesh.lathe(base, along, &shape, 24, &glass);
+        // The band is on the side current comes out of.
+        let band = [(2.75, 0.9), (2.75, 1.03), (3.5, 1.03), (3.5, 0.9)];
+        let black = Paint::new(BLACK, 0.4);
+        self.mesh.lathe(base, along, &band, 24, &black);
+        let reach = along.abs() * 2.2 + Vec3::splat(1.1);
+        Body {
+            min: center - reach,
+            max: center + reach,
+        }
+    }
+
+    fn switch(&mut self, a: Vec3, b: Vec3, closed: bool) -> Body {
+        let center = (a + b) / 2.0;
+        let along = (b - a).normalize_or(Vec3::X);
+        let turn = Quat::from_rotation_arc(Vec3::X, along);
+        self.legs(a, b, 1.2);
+        let steel = Paint::metal(0xcf_d2_d5, 0.28);
+        let half = Vec3::new(4.3, 1.7, 1.9);
+        self.mesh
+            .block_at(center + Vec3::Y * 2.7, half, 0.3, turn, &steel);
+        let slot = Vec3::new(2.6, 0.03, 0.95);
+        let dark = Paint::new(0x0c_0c_0d, 0.9);
+        self.mesh
+            .block_at(center + Vec3::Y * 4.4, slot, 0.0, turn, &dark);
+        let side = if closed { 1.25 } else { -1.25 };
+        let lever = center + along * side + Vec3::Y * 5.6;
+        let black = Paint::new(0x24_25_28, 0.45);
+        self.mesh
+            .block_at(lever, Vec3::new(1.1, 1.3, 0.85), 0.2, turn, &black);
+        // A dot on the side where it is on.
+        let green = Paint::new(0x35_c7_59, 0.4);
+        let dot = [(0.0, 0.42), (0.03, 0.0)];
+        self.mesh.lathe(
+            center + along * 3.5 + Vec3::Y * 4.4,
+            Vec3::Y,
+            &dot,
+            16,
+            &green,
+        );
+        let reach = along.abs() * 2.4 + Vec3::new(1.9, 0.0, 1.9);
+        Body {
+            min: center - reach,
+            max: center + reach + Vec3::Y * 6.9,
+        }
+    }
+
+    fn light_sensor(&mut self, a: Vec3, b: Vec3) -> Body {
+        let center = (a + b) / 2.0;
+        self.legs(a, b, 3.6);
+        let clay = Paint::new(0xd8_b9_85, 0.5);
+        self.mesh
+            .post(center + Vec3::Y * 3.5, 2.6, 1.9, 0.25, &clay);
+        let top = center + Vec3::Y * 5.42;
+        let film = [(0.0, 2.25), (0.02, 0.0)];
+        let orange = Paint::new(0xc4_52_1e, 0.3);
+        self.mesh.lathe(top, Vec3::Y, &film, 28, &orange);
+        // The track that feels the light, back and forth.
+        let cream = Paint::new(0xef_e3_c4, 0.45);
+        for line in -3..=3_i8 {
+            let z = f32::from(line) * 0.55;
+            let half = (1.9_f32 * 1.9 - z * z).max(0.1).sqrt() * 0.86;
+            let at = top + Vec3::new(0.0, 0.03, z);
+            self.mesh
+                .block_at(at, Vec3::new(half, 0.03, 0.11), 0.0, Quat::IDENTITY, &cream);
+        }
+        Body {
+            min: center - Vec3::new(2.6, 0.0, 2.6),
+            max: center + Vec3::new(2.6, 5.6, 2.6),
+        }
+    }
+
+    fn buzzer(&mut self, a: Vec3, b: Vec3) -> Body {
+        let center = (a + b) / 2.0;
+        self.legs(a, b, 1.0);
+        let black = Paint::new(0x1f_20_23, 0.42);
+        let shape = [
+            (0.0, 0.0),
+            (0.0, 5.0),
+            (0.4, 5.2),
+            (7.0, 5.2),
+            (7.5, 4.8),
+            (7.5, 1.35),
+            (6.4, 1.2),
+            (6.4, 0.0),
+        ];
+        let base = center + Vec3::Y * 0.6;
+        self.mesh.lathe(base, Vec3::Y, &shape, 40, &black);
+        let ring = [(7.52, 4.2), (7.54, 4.2), (7.54, 3.95), (7.52, 3.95)];
+        let gray = Paint::new(0x5b_5d_62, 0.5);
+        self.mesh.lathe(base, Vec3::Y, &ring, 40, &gray);
+        // Plus, over the leg it goes in by.
+        let along = (b - a).normalize_or(Vec3::X);
+        let mark = base - along * 3.0 + Vec3::Y * 7.52;
+        let white = Paint::new(0xe8_e8_ea, 0.5);
+        for half in [Vec3::new(0.6, 0.02, 0.13), Vec3::new(0.13, 0.02, 0.6)] {
+            self.mesh.block_at(mark, half, 0.0, Quat::IDENTITY, &white);
+        }
+        Body {
+            min: center - Vec3::new(5.2, 0.0, 5.2),
+            max: center + Vec3::new(5.2, 8.1, 5.2),
+        }
+    }
+
+    fn resistor(&mut self, a: Vec3, b: Vec3, ohms: f64) -> Body {
+        let along = (b - a).normalize_or(Vec3::X);
+        let center = (a + b) / 2.0 + Vec3::Y * 1.5;
+        self.leads(a, b, center.y, 2.9);
         // Thicker at both ends, over the caps.
         let shape = [
             (0.0, 0.3),
@@ -364,6 +554,7 @@ impl Scene {
                 LedColor::Yellow => 0xc9_9a_1c,
                 LedColor::Green => 0x2c_96_3e,
                 LedColor::Blue => 0x2a_52_c4,
+                LedColor::White => 0xd4_da_e2,
             },
             0.16,
         );
@@ -518,6 +709,7 @@ pub(crate) fn light(color: LedColor) -> Vec3 {
         LedColor::Yellow => Vec3::new(1.0, 0.52, 0.05),
         LedColor::Green => Vec3::new(0.12, 1.0, 0.16),
         LedColor::Blue => Vec3::new(0.10, 0.26, 1.0),
+        LedColor::White => Vec3::new(0.80, 0.90, 1.0),
     }
 }
 

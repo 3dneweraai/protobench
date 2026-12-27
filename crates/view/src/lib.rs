@@ -9,6 +9,7 @@
 mod board;
 mod camera;
 mod decal;
+mod glass;
 mod mesh;
 mod place;
 mod render;
@@ -16,7 +17,8 @@ mod route;
 mod scene;
 
 pub use camera::{Camera, Ray};
+pub use place::{legs, span};
 #[cfg(not(target_arch = "wasm32"))]
 pub use render::headless;
 pub use render::{Frame, Look, Renderer};
-pub use scene::{Body, Lamp, Scene, Thing};
+pub use scene::{Body, Ghost, Lamp, Scene, Thing};

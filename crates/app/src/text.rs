@@ -58,9 +58,14 @@ pub(crate) fn describe(kind: Kind) -> String {
             LedColor::Yellow => tr("Yellow LED", "LED amarelo"),
             LedColor::Green => tr("Green LED", "LED verde"),
             LedColor::Blue => tr("Blue LED", "LED azul"),
+            LedColor::White => tr("White LED", "LED branco"),
         }
         .to_owned(),
         Kind::Button => tr("Push button", "Botão").to_owned(),
+        Kind::Diode => tr("Diode", "Diodo").to_owned(),
+        Kind::Switch { .. } => tr("Switch", "Chave").to_owned(),
+        Kind::LightSensor { .. } => tr("Light sensor", "Sensor de luz").to_owned(),
+        Kind::Buzzer => "Buzzer".to_owned(),
     }
 }
 

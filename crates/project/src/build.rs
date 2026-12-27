@@ -44,6 +44,14 @@ impl Built {
         let to = if pressed { CLOSED } else { OPEN };
         self.bench.set_resistance(button, to)
     }
+
+    /// Sets a switch or a light sensor as it is now, with everything running.
+    pub fn set(&mut self, part: PartId, kind: Kind) -> Result<(), BenchError> {
+        match set_to(kind) {
+            Some(resistance) => self.bench.set_resistance(part, resistance),
+            None => Ok(()),
+        }
+    }
 }
 
 /// A project that does not make a circuit.
@@ -102,6 +110,27 @@ fn chip_pin(terminal: Terminal) -> Option<PinId> {
     }
 }
 
+/// A buzzer with its own oscillator takes about 25 mA at 5 V.
+const BUZZER: Ohm = Ohm(200.0);
+/// A 1N4148.
+const SMALL_SIGNAL: DiodeModel = DiodeModel {
+    saturation: Ampere(2.5e-9),
+    emission: 1.75,
+    series: Ohm(0.6),
+};
+
+/// The resistance of a part a person sets by hand.
+fn set_to(kind: Kind) -> Option<Ohm> {
+    match kind {
+        Kind::Switch { closed } => Some(if closed { CLOSED } else { OPEN }),
+        // 100 kΩ in the dark, 1 kΩ in the sun.
+        Kind::LightSensor { light } => (0.0..=1.0)
+            .contains(&light)
+            .then(|| Ohm(1e5 * 10_f64.powf(-2.0 * light))),
+        _ => None,
+    }
+}
+
 const EMISSION: f64 = 2.0;
 /// The current LEDs are rated at, in amperes.
 const TEST: f64 = 0.020;
@@ -112,7 +141,7 @@ fn led(color: LedColor) -> DiodeModel {
         LedColor::Red => (1.8, 5.0),
         LedColor::Yellow => (2.0, 5.0),
         LedColor::Green => (2.1, 6.0),
-        LedColor::Blue => (3.0, 8.0),
+        LedColor::Blue | LedColor::White => (3.0, 8.0),
     };
     let junction = volts - TEST * series;
     DiodeModel {
@@ -209,7 +238,16 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
             Kind::Resistor { ohms } if ohms.is_finite() && ohms > 0.0 => resistor(Ohm(ohms)),
             Kind::Resistor { .. } => return Err(Problem::Value(part.id.clone())),
             Kind::Led { color } => diode(color),
+            Kind::Diode => Element::Diode {
+                anode: NodeId(0),
+                cathode: NodeId(0),
+                model: SMALL_SIGNAL,
+            },
             Kind::Button => resistor(OPEN),
+            Kind::Buzzer => resistor(BUZZER),
+            Kind::Switch { .. } | Kind::LightSensor { .. } => {
+                resistor(set_to(part.kind).ok_or_else(|| Problem::Value(part.id.clone()))?)
+            }
         };
         let [from, to] = part.legs;
         parts.push(bench.part(element, on(from), on(to))?);

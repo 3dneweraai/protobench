@@ -1,0 +1,223 @@
+//! What is drawn over the bench for a person to follow: current, names, and
+//! what is pointed at.
+
+use eframe::egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, vec2};
+use protobench_project::{Along, Kind, Link, Terminal};
+use protobench_view::{Camera, Scene, Thing};
+
+use crate::{
+    app::{App, NARROW},
+    explain,
+    sim::{GAP, STILL},
+    theme,
+};
+
+impl App {
+    /// The way along a stretch, over the desk.
+    fn stretch(&self, link: &Link) -> Vec<glam::Vec3> {
+        let scene = &self.sim.scene;
+        let path = match link.along {
+            Along::Wire(n) => scene.wire_path(n).unwrap_or_default().to_vec(),
+            Along::Part(n) => scene.part_path(n).unwrap_or_default().to_vec(),
+            Along::Strip => Vec::new(),
+        };
+        let lift = glam::Vec3::Y * 0.2;
+        let mut whole = vec![Scene::place(link.from) + lift];
+        whole.extend(path);
+        whole.push(Scene::place(link.to) + lift);
+        whole
+    }
+
+    /// Where a point of the desk is in the window, and how many points a
+    /// millimeter is there.
+    pub(crate) fn projection(
+        &self,
+        rect: Rect,
+    ) -> impl Fn(glam::Vec3) -> Option<(Pos2, f32)> + use<> {
+        let camera = self.camera.unwrap_or_else(|| Camera::whole(1.0));
+        let aspect = rect.width() / rect.height().max(1.0);
+        move |point| {
+            let at = camera.project(point, aspect)?;
+            let above = camera.project(point + glam::Vec3::X, aspect)?;
+            let beside = camera.project(point + glam::Vec3::Z, aspect)?;
+            let size = glam::Vec2::new(rect.width(), rect.height());
+            let scale = ((above - at) * size).length();
+            let scale = scale.max(((beside - at) * size).length());
+            Some((rect.min + vec2(at.x, at.y) * rect.size(), scale))
+        }
+    }
+
+    /// Current moving along everything it goes through: wires, parts, and the
+    /// metal under the breadboard that nobody sees.
+    pub(crate) fn current(&self, ui: &Ui, circuit: Option<&[bool]>) {
+        let t = theme::of(ui);
+        let painter = ui.painter();
+        let project = self.projection(ui.max_rect());
+        for (n, link) in self.sim.paths.links().iter().enumerate() {
+            let on = circuit.map(|c| c[n]);
+            if on == Some(false) {
+                continue;
+            }
+            let path = self.stretch(link);
+            if link.along == Along::Strip {
+                // The joint under the plastic, always there to be seen.
+                let ends: Vec<_> = path.iter().filter_map(|p| project(*p)).collect();
+                if let [first, .., last] = ends[..] {
+                    let strength = if on.is_some() { 0.75 } else { 0.4 };
+                    let wide = first.1 * 1.1;
+                    let stroke = Stroke::new(wide, t.accent.gamma_multiply(strength));
+                    painter.line_segment([first.0, last.0], stroke);
+                }
+            }
+            if self.sim.flow[n].abs() < STILL {
+                continue;
+            }
+            // The first dot is as far in as the current has moved.
+            let mut next = self.sim.moved[n];
+            for pair in path.windows(2) {
+                let length = pair[0].distance(pair[1]);
+                while next < length {
+                    let at = pair[0].lerp(pair[1], next / length);
+                    if let Some((at, scale)) = project(at) {
+                        let radius = (scale * 0.55).clamp(1.4, 7.0);
+                        let rim = Color32::from_black_alpha(150);
+                        painter.circle_filled(at, radius * 1.35, rim);
+                        let spark = Color32::from_rgb(255, 238, 150);
+                        painter.circle_filled(at, radius, spark);
+                    }
+                    next += GAP;
+                }
+                next -= length;
+            }
+        }
+    }
+
+    /// Sound leaving the buzzers that have power.
+    pub(crate) fn sound(&self, ui: &Ui) {
+        let t = theme::of(ui);
+        let project = self.projection(ui.max_rect());
+        for (n, link) in self.sim.paths.links().iter().enumerate() {
+            let Along::Part(part) = link.along else {
+                continue;
+            };
+            let buzzer = matches!(self.sim.opened.project.parts[part].kind, Kind::Buzzer);
+            if !buzzer || self.sim.flow[n].abs() < explain::LOUD {
+                continue;
+            }
+            let Some((at, scale)) = self.sim.scene.top(Thing::Part(part)).and_then(&project) else {
+                continue;
+            };
+            let time = ui.input(|i| i.time);
+            for ring in 0..3_u8 {
+                #[allow(clippy::cast_possible_truncation)]
+                let age = (time * 1.4 + f64::from(ring) / 3.0).fract() as f32;
+                let ink = t.accent.gamma_multiply((1.0 - age) * 0.8);
+                let stroke = Stroke::new(2.0, ink);
+                ui.painter()
+                    .circle_stroke(at, scale * (2.0 + age * 14.0), stroke);
+            }
+        }
+    }
+
+    /// What each long wire is for, written on it.
+    pub(crate) fn tags(&self, ui: &Ui, circuit: Option<&[bool]>) {
+        let t = theme::of(ui);
+        let rect = ui.max_rect();
+        let project = self.projection(rect);
+        let mut taken: Vec<Rect> = Vec::new();
+        for (n, link) in self.sim.paths.links().iter().enumerate() {
+            let Along::Wire(wire) = link.along else {
+                continue;
+            };
+            if circuit.is_some_and(|c| !c[n]) {
+                continue;
+            }
+            let path = self.sim.scene.wire_path(wire).unwrap_or_default();
+            let length: f32 = path.windows(2).map(|p| p[0].distance(p[1])).sum();
+            // On a short one the text would hide what it is about.
+            let Some(text) = explain::tag(wire, &self.sim).filter(|_| length > 30.0) else {
+                continue;
+            };
+            let font = theme::medium(if rect.width() < NARROW { 10.0 } else { 11.5 });
+            let text = ui.painter().layout_no_wrap(text, font, t.ink);
+            let size = text.size() + vec2(14.0, 6.0);
+            // In the middle, or as near to it as there is room.
+            let spot = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]
+                .into_iter()
+                .find_map(|part| {
+                    #[allow(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_sign_loss,
+                        clippy::cast_precision_loss
+                    )]
+                    let at = path[(path.len() as f32 * part) as usize];
+                    let label = Rect::from_center_size(project(at)?.0, size);
+                    let free = taken
+                        .iter()
+                        .all(|other| !other.expand(3.0).intersects(label));
+                    (free && rect.contains_rect(label)).then_some(label)
+                });
+            let Some(label) = spot else { continue };
+            taken.push(label);
+            let color = match self.sim.paths.pin(link.from) {
+                Some(Terminal::Ground) => t.ink_dim,
+                Some(Terminal::Five) => Color32::from_rgb(216, 58, 52),
+                _ => {
+                    let color = &self.sim.opened.project.wires[wire].color;
+                    Color32::from_hex(color).unwrap_or(t.ink_dim)
+                }
+            };
+            let round = size.y / 2.0;
+            ui.painter().rect(
+                label,
+                round,
+                t.surface,
+                Stroke::new(1.6, color),
+                StrokeKind::Inside,
+            );
+            ui.painter().galley(label.min + vec2(7.0, 3.0), text, t.ink);
+        }
+    }
+
+    /// Draws around something on the bench.
+    pub(crate) fn outline(&self, ui: &Ui, thing: Thing, stroke: Stroke) {
+        let rect = ui.max_rect();
+        let aspect = rect.width() / rect.height().max(1.0);
+        let Some(camera) = &self.camera else {
+            return;
+        };
+        let project = |point: glam::Vec3| {
+            let at = camera.project(point, aspect)?;
+            Some(rect.min + vec2(at.x, at.y) * rect.size())
+        };
+        let painter = ui.painter();
+        if let Thing::Wire(wire) = thing {
+            let path = self.sim.scene.wire_path(wire).unwrap_or_default();
+            let curve: Vec<Pos2> = path.iter().copied().filter_map(project).collect();
+            let wide = Stroke::new(stroke.width + 1.5, stroke.color);
+            painter.add(Shape::line(curve, wide));
+            return;
+        }
+        let Some(body) = self.sim.scene.body(thing) else {
+            return;
+        };
+        let corner = |n: u8| {
+            let pick = |bit: u8, low: f32, high: f32| if n >> bit & 1 == 0 { low } else { high };
+            project(glam::Vec3::new(
+                pick(0, body.min.x, body.max.x),
+                pick(1, body.min.y, body.max.y),
+                pick(2, body.min.z, body.max.z),
+            ))
+        };
+        for from in 0..8_u8 {
+            for bit in 0..3 {
+                let to = from | 1 << bit;
+                if to != from
+                    && let (Some(a), Some(b)) = (corner(from), corner(to))
+                {
+                    painter.line_segment([a, b], stroke);
+                }
+            }
+        }
+    }
+}

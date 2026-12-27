@@ -14,7 +14,8 @@ struct Globals {
     // Right and up of the picture, for halos.
     right: vec4<f32>,
     up: vec4<f32>,
-    // x: how many lamps are in use; y: 1 when what is not in focus fades.
+    // x: how many lamps are in use; y: 1 when what is not in focus fades;
+    // z: the thing that is not drawn, or -1.
     count: vec4<f32>,
     // xyz: middle; w: reach.
     lamp_at: array<vec4<f32>, 32>,
@@ -52,6 +53,10 @@ struct Varying {
 }
 
 fn placed(v: Vertex) -> vec3<f32> {
+    if v.item == g.count.z {
+        // All in one point: no triangle is left.
+        return vec3(0.0, -900.0, 0.0);
+    }
     var at = v.position;
     if v.extra.z >= 0.0 {
         let n = u32(v.extra.z);
@@ -214,6 +219,7 @@ fn fs_desk(in: Desk) -> @location(0) vec4<f32> {
 
     // Darker where things stand close to it.
     let near_board = max(abs(in.world.x - 34.3) - 34.3, abs(in.world.z - 26.6) - 26.6);
+    // Only a thing drawn by itself has no desk, and this does not run for it.
     let near_bread = max(abs(in.world.x - 125.75) - 41.75, abs(in.world.z - 26.65) - 27.25);
     let contact = min(smoothstep(-3.0, 9.0, near_board) * 0.35 + 0.65, smoothstep(-1.0, 8.0, near_bread) * 0.5 + 0.5);
 

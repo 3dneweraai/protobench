@@ -2,7 +2,11 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
-use crate::{Camera, Scene, Thing, decal, mesh::Vertex};
+use crate::{
+    Camera, Ghost, Scene, Thing, decal,
+    glass::{Glass, Panes},
+    mesh::{Mesh, Vertex},
+};
 
 /// What the picture is drawn in. The shader writes sRGB values itself: egui
 /// takes a texture's values as they are, and would show a format that decodes
@@ -39,6 +43,8 @@ pub struct Frame<'a> {
     pub pressed: &'a [bool],
     /// What to look at: everything else fades. Nothing fades when empty.
     pub focus: &'a [Thing],
+    /// What not to draw: a part while it is being carried.
+    pub hidden: Option<Thing>,
 }
 
 #[repr(C)]
@@ -72,13 +78,47 @@ pub struct Renderer {
     globals_group: wgpu::BindGroup,
     look_group: wgpu::BindGroup,
     shadow_map: wgpu::TextureView,
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    index_count: u32,
+    solids: Solids,
+    /// What is being carried, if anything.
+    ghost: Option<Solids>,
+    glass: Glass,
     lamps: Vec<crate::Lamp>,
     /// How many parts the scene has: wires count after them.
     parts: usize,
     target: Option<Target>,
+}
+
+/// A mesh on the graphics card.
+#[derive(Debug)]
+struct Solids {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    count: u32,
+}
+
+impl Solids {
+    fn new(device: &wgpu::Device, mesh: &Mesh) -> Self {
+        let buffer = |label, contents, usage| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            })
+        };
+        let vertices = bytemuck::cast_slice(&mesh.vertices);
+        let indices = bytemuck::cast_slice(&mesh.indices);
+        Self {
+            vertices: buffer("vertices", vertices, wgpu::BufferUsages::VERTEX),
+            indices: buffer("indices", indices, wgpu::BufferUsages::INDEX),
+            count: u32::try_from(mesh.indices.len()).unwrap_or(u32::MAX),
+        }
+    }
+
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..self.count, 0, 0..1);
+    }
 }
 
 #[derive(Debug)]
@@ -90,6 +130,7 @@ struct Target {
     picture_view: wgpu::TextureView,
     smooth: wgpu::TextureView,
     depth: wgpu::TextureView,
+    panes: Panes,
 }
 
 impl Renderer {
@@ -140,7 +181,6 @@ impl Renderer {
             globals: &globals_layout,
             look: &look_layout,
         };
-        let mesh = &scene.mesh;
         Self {
             solid: pipelines.make("solid", Kind::Solid),
             desk: pipelines.make("desk", Kind::Desk),
@@ -150,21 +190,76 @@ impl Renderer {
             globals_group,
             look_group,
             shadow_map,
-            vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("vertices"),
-                contents: bytemuck::cast_slice(&mesh.vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-            indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("indices"),
-                contents: bytemuck::cast_slice(&mesh.indices),
-                usage: wgpu::BufferUsages::INDEX,
-            }),
-            index_count: u32::try_from(mesh.indices.len()).unwrap_or(u32::MAX),
+            solids: Solids::new(device, &scene.mesh),
+            ghost: None,
+            glass: Glass::new(device, COLOR),
             lamps: scene.lamps.iter().copied().take(MAX_LAMPS).collect(),
             parts: scene.bodies.len(),
             target: None,
         }
+    }
+
+    /// Takes another scene, or the same one after a change.
+    pub fn set_scene(&mut self, device: &wgpu::Device, scene: &Scene) {
+        self.solids = Solids::new(device, &scene.mesh);
+        self.lamps = scene.lamps.iter().copied().take(MAX_LAMPS).collect();
+        self.parts = scene.bodies.len();
+    }
+
+    /// What is being carried over the bench, or nothing.
+    pub fn set_ghost(&mut self, device: &wgpu::Device, ghost: Option<&Ghost>) {
+        self.ghost = ghost.map(|ghost| Solids::new(device, &ghost.mesh));
+    }
+
+    /// The last picture as seen through frosted glass, to put behind panels.
+    pub fn glass(&self) -> Option<&wgpu::TextureView> {
+        self.target.as_ref().map(|target| target.panes.last())
+    }
+
+    /// One part by itself, `side` pixels wide and tall, over nothing.
+    pub fn portrait(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        ghost: &Ghost,
+        side: u32,
+    ) -> wgpu::TextureView {
+        let size = (side, side);
+        let middle = (ghost.body.min + ghost.body.max) / 2.0;
+        let camera = Camera {
+            target: middle,
+            yaw: -0.5,
+            pitch: 0.55,
+            distance: (ghost.body.max - ghost.body.min).length() * 2.05,
+        };
+        let frame = Frame {
+            camera: &camera,
+            look: Look::Day,
+            lamps: &[],
+            pressed: &[],
+            focus: &[],
+            hidden: None,
+        };
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("portrait"),
+        });
+        queue.write_buffer(
+            &self.globals,
+            0,
+            bytemuck::bytes_of(&self.values(size, &frame)),
+        );
+        let solids = Solids::new(device, &ghost.mesh);
+        self.shadow_pass(&mut encoder, &[&solids]);
+        let target = Target::new(device, size, &self.glass);
+        self.picture_pass(
+            &mut encoder,
+            &target,
+            &[&solids],
+            wgpu::Color::TRANSPARENT,
+            false,
+        );
+        queue.submit([encoder.finish()]);
+        target.picture_view
     }
 
     /// Draws, `size` pixels large. The texture is a new one when the size
@@ -179,7 +274,7 @@ impl Renderer {
         let size = (size.0.max(1), size.1.max(1));
         let fresh = self.target.as_ref().is_none_or(|t| t.size != size);
         if fresh {
-            self.target = Some(Target::new(device, size));
+            self.target = Some(Target::new(device, size, &self.glass));
         }
         queue.write_buffer(
             &self.globals,
@@ -189,39 +284,59 @@ impl Renderer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("bench"),
         });
-        self.shadow_pass(&mut encoder);
-        let target = self.target.get_or_insert_with(|| Target::new(device, size));
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("bench"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.smooth,
-                    depth_slice: None,
-                    resolve_target: Some(&target.picture_view),
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(back(frame.look)),
-                        store: wgpu::StoreOp::Discard,
-                    },
-                })],
-                depth_stencil_attachment: Some(depth_attachment(&target.depth)),
-                ..Default::default()
-            });
-            pass.set_bind_group(0, &self.globals_group, &[]);
-            pass.set_bind_group(1, &self.look_group, &[]);
-            pass.set_pipeline(&self.solid);
-            pass.set_vertex_buffer(0, self.vertices.slice(..));
-            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.index_count, 0, 0..1);
+        let solids: Vec<&Solids> = [Some(&self.solids), self.ghost.as_ref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        self.shadow_pass(&mut encoder, &solids);
+        if let Some(target) = &self.target {
+            self.picture_pass(&mut encoder, target, &solids, back(frame.look), true);
+            self.glass.draw(&mut encoder, &target.panes);
+        }
+        queue.submit([encoder.finish()]);
+        let target = self
+            .target
+            .get_or_insert_with(|| Target::new(device, size, &self.glass));
+        (&target.picture_view, fresh)
+    }
+
+    fn picture_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &Target,
+        solids: &[&Solids],
+        back: wgpu::Color,
+        desk: bool,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("bench"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.smooth,
+                depth_slice: None,
+                resolve_target: Some(&target.picture_view),
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(back),
+                    store: wgpu::StoreOp::Discard,
+                },
+            })],
+            depth_stencil_attachment: Some(depth_attachment(&target.depth)),
+            ..Default::default()
+        });
+        pass.set_bind_group(0, &self.globals_group, &[]);
+        pass.set_bind_group(1, &self.look_group, &[]);
+        pass.set_pipeline(&self.solid);
+        for solids in solids {
+            solids.draw(&mut pass);
+        }
+        if desk {
             pass.set_pipeline(&self.desk);
             pass.draw(0..4, 0..1);
             pass.set_pipeline(&self.halo);
             pass.draw(0..4, 0..u32::try_from(self.lamps.len()).unwrap_or(0));
         }
-        queue.submit([encoder.finish()]);
-        (&target.picture_view, fresh)
     }
 
-    fn shadow_pass(&self, encoder: &mut wgpu::CommandEncoder) {
+    fn shadow_pass(&self, encoder: &mut wgpu::CommandEncoder, solids: &[&Solids]) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("shadows"),
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -236,9 +351,9 @@ impl Renderer {
         });
         pass.set_pipeline(&self.shadow);
         pass.set_bind_group(0, &self.globals_group, &[]);
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..self.index_count, 0, 0..1);
+        for solids in solids {
+            solids.draw(&mut pass);
+        }
     }
 
     fn values(&self, size: (u32, u32), frame: &Frame<'_>) -> Globals {
@@ -296,6 +411,9 @@ impl Renderer {
                 four[item % 4] = 1.0;
             }
         }
+        let parts = self.parts;
+        #[allow(clippy::cast_precision_loss)]
+        let hidden = frame.hidden.map_or(-1.0, |thing| item(thing, parts) as f32);
         let fading = f32::from(u8::from(!frame.focus.is_empty()));
         #[allow(clippy::cast_precision_loss)]
         let count = self.lamps.len() as f32;
@@ -310,7 +428,7 @@ impl Renderer {
             below,
             right: right.extend(0.0),
             up: up.extend(0.0),
-            count: Vec4::new(count, fading, 0.0, 0.0),
+            count: Vec4::new(count, fading, hidden, 0.0),
             lamp_at,
             lamp_light,
             pressed,
@@ -350,14 +468,16 @@ fn back(look: Look) -> wgpu::Color {
 }
 
 impl Target {
-    fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
+    fn new(device: &wgpu::Device, size: (u32, u32), glass: &Glass) -> Self {
         let attach = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let shown = attach | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
         let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
         let picture = texture(device, "picture", size, 1, COLOR, shown);
+        let picture_view = view(&picture);
         Self {
             size,
-            picture_view: view(&picture),
+            panes: glass.panes(device, &picture_view, size, COLOR),
+            picture_view,
             #[cfg(not(target_arch = "wasm32"))]
             picture,
             smooth: view(&texture(device, "smooth", size, SAMPLES, COLOR, attach)),

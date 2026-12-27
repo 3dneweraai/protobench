@@ -1,43 +1,74 @@
 use eframe::{
     egui::{
-        self, Align, Align2, Color32, CornerRadius, CursorIcon, Id, Layout, Pos2, Rect, Response,
-        Sense, Shape, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2, vec2,
+        self, Align2, Color32, CursorIcon, Id, Pos2, Rect, Sense, Stroke, StrokeKind, TextureId,
+        Ui, Vec2, pos2, vec2,
     },
     egui_wgpu::RenderState,
     wgpu,
 };
-use protobench_project::{Along, Kind, LedColor, Link, Terminal};
-use protobench_view::{Camera, Frame, Look, Renderer, Scene, Thing};
+use protobench_project::{Along, Kind, Project, Terminal};
+use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
+pub(crate) use crate::carry::Carry;
 use crate::{
-    Opened, explain,
-    sim::{GAP, STILL, Sim},
-    text::{describe, quantity, tr},
-    theme::{self, Tokens},
+    Opened, carry, explain, library,
+    sim::Sim,
+    theme::{self, Glass},
 };
 
-/// Between the cards and the edge of the window.
-const EDGE: f32 = 16.0;
-/// Narrower than this, the measurements go below instead of beside.
-const NARROW: f32 = 760.0;
+/// Between the panels and the edge of the window.
+const EDGE: f32 = 10.0;
+/// How tall the toolbar is, with its margins.
+const BAR: f32 = 46.0;
+const LIST: f32 = 246.0;
+const INSPECTOR: f32 = 292.0;
+/// Narrower than this, panels come from below instead of standing beside.
+pub(crate) const NARROW: f32 = 860.0;
 /// How much of the past the scope shows, in steps of a millisecond.
-const SCOPE: usize = 2_000;
+pub(crate) const SCOPE: usize = 2_000;
+/// The side of the picture of a part, in pixels.
+const PORTRAIT: u32 = 160;
 
 /// The window.
 pub struct App {
-    sim: Sim,
-    gpu: RenderState,
-    renderer: Renderer,
-    picture: Option<TextureId>,
-    camera: Option<Camera>,
+    pub(crate) sim: Sim,
+    pub(crate) gpu: RenderState,
+    pub(crate) renderer: Renderer,
+    /// The bench, and the bench through frosted glass.
+    picture: Option<(TextureId, TextureId)>,
+    /// One of each kind of part.
+    pub(crate) portraits: Vec<TextureId>,
+    pub(crate) camera: Option<Camera>,
     /// The part on the scope.
-    chosen: usize,
-    /// What is being explained.
-    asked: Option<Thing>,
+    pub(crate) chosen: usize,
+    /// What is selected.
+    pub(crate) asked: Option<Thing>,
     /// What is under the pointer.
-    pointed: Option<Thing>,
+    pub(crate) pointed: Option<Thing>,
     /// The part being held down.
-    held: Option<usize>,
+    pub(crate) held: Option<usize>,
+    /// What the pointer went down on, until it is known what for.
+    grabbed: Option<Thing>,
+    /// What is in hand.
+    pub(crate) carry: Option<Carry>,
+    pub(crate) past: Vec<Project>,
+    pub(crate) future: Vec<Project>,
+    /// What was just said, and until when.
+    pub(crate) said: Option<(String, f64)>,
+    pub(crate) now: f64,
+    /// What is being looked for.
+    pub(crate) query: String,
+    /// A value being typed.
+    pub(crate) typed: String,
+    /// Whether the list of parts shows.
+    pub(crate) listed: bool,
+    /// Whether what is selected was only just put there: nothing fades around
+    /// it, for the next thing to be put down.
+    pub(crate) fresh: bool,
+    /// And the inspector.
+    pub(crate) inspecting: bool,
+    /// Where the panels were last drawn.
+    panels: Vec<Rect>,
 }
 
 impl std::fmt::Debug for App {
@@ -54,6 +85,22 @@ impl App {
         theme::apply(&cc.egui_ctx);
         let sim = Sim::new(opened)?;
         let renderer = Renderer::new(&gpu.device, &gpu.queue, &sim.scene);
+        let hole = |row, column| Terminal::Hole { row, column };
+        let portraits = library::kinds()
+            .into_iter()
+            .map(|kind| {
+                let across = protobench_view::span(kind);
+                let legs = match kind {
+                    Kind::Button => [hole(4, 15), hole(5, 15)],
+                    _ => [hole(2, 15), hole(2, 15 + across)],
+                };
+                let ghost = Ghost::new(kind, legs, true);
+                let view = renderer.portrait(&gpu.device, &gpu.queue, &ghost, PORTRAIT);
+                let linear = wgpu::FilterMode::Linear;
+                let mut shown = gpu.renderer.write();
+                shown.register_native_texture(&gpu.device, &view, linear)
+            })
+            .collect();
         let parts = &sim.opened.project.parts;
         let led = parts
             .iter()
@@ -64,57 +111,117 @@ impl App {
             gpu,
             renderer,
             picture: None,
+            portraits,
             camera: None,
             asked: None,
             pointed: None,
             held: None,
+            grabbed: None,
+            carry: None,
+            past: Vec::new(),
+            future: Vec::new(),
+            said: None,
+            now: 0.0,
+            query: String::new(),
+            typed: String::new(),
+            listed: true,
+            fresh: false,
+            inspecting: true,
+            panels: Vec::new(),
         })
     }
 
-    /// The bench itself, filling the window.
-    fn bench(&mut self, ui: &mut Ui) {
+    /// Whether a panel is over that point.
+    pub(crate) fn is_covered(&self, at: Pos2) -> bool {
+        self.panels.iter().any(|panel| panel.contains(at))
+    }
+
+    /// The bench itself, filling the window. Answers its glass, for the panels.
+    fn bench(&mut self, ui: &mut Ui) -> Glass {
         let rect = ui.max_rect();
         let response = ui.interact(rect, Id::unique("bench"), Sense::click_and_drag());
         let aspect = rect.width() / rect.height().max(1.0);
-        let camera = self.camera.get_or_insert_with(|| {
-            let mut camera = Camera::whole(aspect);
+        let mut camera = *self.camera.get_or_insert_with(|| {
+            // It fits in what the panels leave free.
+            let free = if rect.width() < NARROW {
+                rect.width()
+            } else {
+                rect.width() - LIST - INSPECTOR - 4.0 * EDGE
+            };
+            let mut camera = Camera::whole(free / rect.height().max(1.0));
+            if rect.width() < NARROW {
+                // On a phone the list covers the bench: it is asked for.
+                self.listed = false;
+                camera.target.z += 38.0;
+            } else {
+                camera.zoom(1.08);
+            }
+            // Toward the middle of what is free.
             if rect.width() >= NARROW {
-                // Clear of the measurements, on the right.
-                camera.target.x += 14.0;
-                camera.zoom(0.88);
+                camera.target.x += 5.0;
             }
             camera
         });
-
-        let flat = |at: Pos2| {
+        let ray = move |camera: &Camera, at: Pos2| {
             let at = (at - rect.min) / rect.size();
-            glam::Vec2::new(at.x, at.y)
+            camera.ray(glam::Vec2::new(at.x, at.y), aspect)
         };
+
         let under = |at: Pos2| {
-            let picked = self.sim.scene.pick(&camera.ray(flat(at), aspect));
-            picked.map(|(thing, _)| thing)
+            self.sim
+                .scene
+                .pick(&ray(&camera, at))
+                .map(|(thing, _)| thing)
         };
         self.pointed = response.hover_pos().and_then(under);
         let origin = ui.input(|i| i.pointer.press_origin());
         let down = response.is_pointer_button_down_on();
+        let primary = ui.input(|i| i.pointer.primary_down());
+        let pressed = down && ui.input(|i| i.pointer.any_pressed());
+        if pressed && self.carry.is_none() {
+            self.grabbed = origin.and_then(under).filter(|_| primary);
+            self.held = match self.grabbed {
+                Some(Thing::Part(part)) if self.sim.is_button(part) => Some(part),
+                _ => None,
+            };
+        }
         if !down {
             self.held = None;
-        } else if self.held.is_none() && ui.input(|i| i.pointer.any_pressed()) {
-            self.held = origin.and_then(under).and_then(|thing| match thing {
-                Thing::Part(part) if self.sim.is_button(part) => Some(part),
-                _ => None,
-            });
+            self.grabbed = None;
         }
-        let clicked = response.clicked() || self.held.is_some();
-        if clicked {
+        let clicked = response.clicked() && self.carry.is_none();
+        if clicked || self.held.is_some() && pressed {
             // A click on the empty desk asks nothing.
+            self.fresh = false;
             self.asked = self.held.map(Thing::Part).or(self.pointed);
             if let Some(Thing::Part(part)) = self.asked {
                 self.chosen = part;
             }
+            if clicked
+                && let Some((part, kind)) = self.asked.and_then(|t| carry::flips(&self.sim, t))
+            {
+                self.set(part, kind);
+            }
         }
 
-        if self.held.is_none() {
+        // A hand that shakes is not moving anything yet.
+        let far = origin.zip(ui.ctx().pointer_latest_pos());
+        let far = far.is_some_and(|(from, to)| from.distance(to) > 7.0);
+        let taken = matches!(
+            self.grabbed,
+            Some(Thing::Part(_) | Thing::Pin(_) | Thing::Hole(_))
+        );
+        if down
+            && far
+            && taken
+            && let Some(thing) = self.grabbed.take()
+        {
+            self.held = None;
+            self.grab(thing);
+        }
+        self.carrying(ui, |at| ray(&camera, at));
+
+        if self.carry.is_none() && !taken {
             let drag = response.drag_delta();
             let drag = glam::Vec2::new(drag.x, drag.y);
             let slide = ui.input(|i| i.modifiers.shift)
@@ -125,14 +232,62 @@ impl App {
                 camera.orbit(drag);
             }
         }
-        if response.hovered() {
+        let over = ui
+            .ctx()
+            .pointer_latest_pos()
+            .is_some_and(|at| !self.is_covered(at));
+        if response.hovered() || self.carry.is_some() && over {
             let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
             camera.zoom((scroll * 0.0025).exp() * pinch);
         }
+        self.camera = Some(camera);
         if self.pointed.is_some() && !response.dragged() {
             ui.set_cursor_icon(CursorIcon::PointingHand);
         }
 
+        let glass = self.draw(ui, &camera);
+        let circuit = self.circuit();
+        let t = theme::of(ui);
+        self.current(ui, circuit.as_deref());
+        self.sound(ui);
+        // What fades around it already says what a circuit is.
+        if let Some(thing) = self.asked.filter(|_| circuit.is_none()) {
+            self.outline(ui, thing, Stroke::new(1.8, t.accent));
+        }
+        self.tags(ui, circuit.as_deref());
+        self.in_hand(ui, rect);
+        let quiet = self.carry.is_none() && !response.dragged();
+        if let Some(thing) = self.pointed.filter(|_| quiet) {
+            if self.asked != Some(thing) {
+                self.outline(ui, thing, Stroke::new(1.2, t.accent.gamma_multiply(0.7)));
+            }
+            if let Some(at) = response.hover_pos().filter(|_| self.held.is_none()) {
+                self.name(ui, thing, at);
+            }
+        }
+        glass
+    }
+
+    /// What something is called, beside the pointer.
+    fn name(&self, ui: &Ui, thing: Thing, at: Pos2) {
+        let t = theme::of(ui);
+        let name = explain::name(thing, &self.sim);
+        let text = ui
+            .painter()
+            .layout_no_wrap(name, theme::medium(12.0), t.ink);
+        let size = text.size() + vec2(18.0, 10.0);
+        let mut corner = at + vec2(16.0, 18.0);
+        corner.x = corner.x.min(ui.max_rect().right() - size.x - 8.0);
+        let label = Rect::from_min_size(corner, size);
+        let edge = Stroke::new(1.0, t.rule_strong);
+        ui.painter()
+            .rect(label, 7.0, t.surface, edge, StrokeKind::Inside);
+        ui.painter().galley(corner + vec2(9.0, 5.0), text, t.ink);
+    }
+
+    /// Draws the bench in 3D over the whole window.
+    fn draw(&mut self, ui: &Ui, camera: &Camera) -> Glass {
+        let rect = ui.max_rect();
         let scale = ui.pixels_per_point();
         // A window is a few thousand pixels wide at most, and never negative.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -142,12 +297,15 @@ impl App {
         } else {
             Look::Day
         };
-        let camera = *camera;
-        let circuit = self.circuit();
-        let focus = self.focus(circuit.as_deref());
+        let focus = self.focus(self.circuit().as_deref());
+        let hidden = match &self.carry {
+            Some(Carry::Part { moving, .. }) => moving.map(Thing::Part),
+            _ => None,
+        };
         let frame = Frame {
             focus: &focus,
-            camera: &camera,
+            hidden,
+            camera,
             look,
             lamps: &self.sim.lamps,
             pressed: &self.sim.pressed,
@@ -155,58 +313,34 @@ impl App {
         let size = (side(rect.width()), side(rect.height()));
         let RenderState { device, queue, .. } = &self.gpu;
         let (view, fresh) = self.renderer.draw(device, queue, size, &frame);
+        let view = view.clone();
+        let soft = self.renderer.glass().cloned();
+        let soft = soft.unwrap_or_else(|| view.clone());
         let mut shown = self.gpu.renderer.write();
         let filter = wgpu::FilterMode::Linear;
-        let picture = match self.picture {
-            Some(id) => {
-                if fresh {
-                    shown.update_egui_texture_from_wgpu_texture(device, view, filter, id);
-                }
-                id
-            }
-            None => shown.register_native_texture(device, view, filter),
-        };
-        self.picture = Some(picture);
+        let (picture, glass) = *self.picture.get_or_insert_with(|| {
+            (
+                shown.register_native_texture(device, &view, filter),
+                shown.register_native_texture(device, &soft, filter),
+            )
+        });
+        if fresh {
+            shown.update_egui_texture_from_wgpu_texture(device, &view, filter, picture);
+            shown.update_egui_texture_from_wgpu_texture(device, &soft, filter, glass);
+        }
+        drop(shown);
         let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         ui.painter().image(picture, rect, whole, Color32::WHITE);
-        drop(shown);
-
-        let t = theme::of(ui);
-        self.current(ui, circuit.as_deref());
-        self.tags(ui, circuit.as_deref());
-        // What fades around it already says what a circuit is.
-        if let Some(thing) = self.asked.filter(|_| circuit.is_none()) {
-            self.outline(ui, thing, Stroke::new(1.8, t.accent));
-        }
-        let Some(thing) = self.pointed.filter(|_| !response.dragged()) else {
-            return;
-        };
-        if self.asked != Some(thing) {
-            self.outline(ui, thing, Stroke::new(1.2, t.accent.gamma_multiply(0.6)));
-        }
-        if let Some(at) = response.hover_pos().filter(|_| self.held.is_none()) {
-            // What it is called, beside the pointer.
-            let name = explain::name(thing, &self.sim);
-            let font = egui::FontId::proportional(12.5);
-            let text = ui.painter().layout_no_wrap(name, font, t.ink);
-            let size = text.size() + vec2(18.0, 10.0);
-            let mut corner = at + vec2(16.0, 18.0);
-            corner.x = corner.x.min(rect.right() - size.x - 8.0);
-            let label = Rect::from_min_size(corner, size);
-            ui.painter().rect(
-                label,
-                7.0,
-                t.surface,
-                Stroke::new(1.0, t.rule_strong),
-                StrokeKind::Inside,
-            );
-            ui.painter().galley(corner + vec2(9.0, 5.0), text, t.ink);
+        Glass {
+            picture: glass,
+            whole: rect,
         }
     }
 
     /// Which stretches the circuit being asked about goes along.
     fn circuit(&self) -> Option<Vec<bool>> {
-        let (at, terminal) = explain::entry(self.asked?, &self.sim)?;
+        let asked = self.asked.filter(|_| !self.fresh)?;
+        let (at, terminal) = explain::entry(asked, &self.sim)?;
         Some(self.sim.paths.circuit(at, terminal))
     }
 
@@ -223,639 +357,100 @@ impl App {
         })
         .collect()
     }
-
-    /// The way along a stretch, over the desk.
-    fn stretch(&self, link: &Link) -> Vec<glam::Vec3> {
-        let scene = &self.sim.scene;
-        let path = match link.along {
-            Along::Wire(n) => scene.wire_path(n).unwrap_or_default().to_vec(),
-            Along::Part(n) => scene.part_path(n).unwrap_or_default().to_vec(),
-            Along::Strip => Vec::new(),
-        };
-        let lift = glam::Vec3::Y * 0.2;
-        let mut whole = vec![Scene::place(link.from) + lift];
-        whole.extend(path);
-        whole.push(Scene::place(link.to) + lift);
-        whole
-    }
-
-    /// Where a point of the desk is in the window, and how many points a
-    /// millimeter is there.
-    fn projection(&self, rect: Rect) -> impl Fn(glam::Vec3) -> Option<(Pos2, f32)> + use<> {
-        let camera = self.camera.unwrap_or_else(|| Camera::whole(1.0));
-        let aspect = rect.width() / rect.height().max(1.0);
-        move |point| {
-            let at = camera.project(point, aspect)?;
-            let above = camera.project(point + glam::Vec3::X, aspect)?;
-            let beside = camera.project(point + glam::Vec3::Z, aspect)?;
-            let size = glam::Vec2::new(rect.width(), rect.height());
-            let scale = ((above - at) * size).length();
-            let scale = scale.max(((beside - at) * size).length());
-            Some((rect.min + vec2(at.x, at.y) * rect.size(), scale))
-        }
-    }
-
-    /// Current moving along everything it goes through: wires, parts, and the
-    /// metal under the breadboard that nobody sees.
-    fn current(&self, ui: &Ui, circuit: Option<&[bool]>) {
-        let t = theme::of(ui);
-        let painter = ui.painter();
-        let project = self.projection(ui.max_rect());
-        for (n, link) in self.sim.paths.links().iter().enumerate() {
-            let on = circuit.map(|c| c[n]);
-            if on == Some(false) {
-                continue;
-            }
-            let path = self.stretch(link);
-            if link.along == Along::Strip {
-                // The joint under the plastic, always there to be seen.
-                let ends: Vec<_> = path.iter().filter_map(|p| project(*p)).collect();
-                if let [first, .., last] = ends[..] {
-                    let strength = if on.is_some() { 0.75 } else { 0.4 };
-                    let wide = first.1 * 1.1;
-                    let stroke = Stroke::new(wide, t.accent.gamma_multiply(strength));
-                    painter.line_segment([first.0, last.0], stroke);
-                }
-            }
-            if self.sim.flow[n].abs() < STILL {
-                continue;
-            }
-            // The first dot is as far in as the current has moved.
-            let mut next = self.sim.moved[n];
-            for pair in path.windows(2) {
-                let length = pair[0].distance(pair[1]);
-                while next < length {
-                    let at = pair[0].lerp(pair[1], next / length);
-                    if let Some((at, scale)) = project(at) {
-                        let radius = (scale * 0.55).clamp(1.4, 7.0);
-                        let rim = Color32::from_black_alpha(150);
-                        painter.circle_filled(at, radius * 1.35, rim);
-                        let spark = Color32::from_rgb(255, 238, 150);
-                        painter.circle_filled(at, radius, spark);
-                    }
-                    next += GAP;
-                }
-                next -= length;
-            }
-        }
-    }
-
-    /// What each long wire is for, written on it.
-    fn tags(&self, ui: &Ui, circuit: Option<&[bool]>) {
-        let t = theme::of(ui);
-        let rect = ui.max_rect();
-        let project = self.projection(rect);
-        let mut taken: Vec<Rect> = Vec::new();
-        for (n, link) in self.sim.paths.links().iter().enumerate() {
-            let Along::Wire(wire) = link.along else {
-                continue;
-            };
-            if circuit.is_some_and(|c| !c[n]) {
-                continue;
-            }
-            let path = self.sim.scene.wire_path(wire).unwrap_or_default();
-            let length: f32 = path.windows(2).map(|p| p[0].distance(p[1])).sum();
-            // On a short one the text would hide what it is about.
-            let Some(text) = explain::tag(wire, &self.sim).filter(|_| length > 30.0) else {
-                continue;
-            };
-            let font = egui::FontId::proportional(if rect.width() < NARROW { 10.5 } else { 12.0 });
-            let text = ui.painter().layout_no_wrap(text, font, t.ink);
-            let size = text.size() + vec2(14.0, 6.0);
-            // In the middle, or as near to it as there is room.
-            let spot = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]
-                .into_iter()
-                .find_map(|part| {
-                    #[allow(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        clippy::cast_precision_loss
-                    )]
-                    let at = path[(path.len() as f32 * part) as usize];
-                    let label = Rect::from_center_size(project(at)?.0, size);
-                    let free = taken
-                        .iter()
-                        .all(|other| !other.expand(3.0).intersects(label));
-                    (free && rect.contains_rect(label)).then_some(label)
-                });
-            let Some(label) = spot else { continue };
-            taken.push(label);
-            let color = match self.sim.paths.pin(link.from) {
-                Some(Terminal::Ground) => t.ink_dim,
-                Some(Terminal::Five) => Color32::from_rgb(216, 58, 52),
-                _ => {
-                    let color = &self.sim.opened.project.wires[wire].color;
-                    Color32::from_hex(color).unwrap_or(t.ink_dim)
-                }
-            };
-            let round = size.y / 2.0;
-            ui.painter().rect(
-                label,
-                round,
-                t.surface,
-                Stroke::new(1.6, color),
-                StrokeKind::Inside,
-            );
-            ui.painter().galley(label.min + vec2(7.0, 3.0), text, t.ink);
-        }
-    }
-
-    /// Draws around something on the bench.
-    fn outline(&self, ui: &Ui, thing: Thing, stroke: Stroke) {
-        let rect = ui.max_rect();
-        let aspect = rect.width() / rect.height().max(1.0);
-        let Some(camera) = &self.camera else {
-            return;
-        };
-        let project = |point: glam::Vec3| {
-            let at = camera.project(point, aspect)?;
-            Some(rect.min + vec2(at.x, at.y) * rect.size())
-        };
-        let painter = ui.painter();
-        if let Thing::Wire(wire) = thing {
-            let path = self.sim.scene.wire_path(wire).unwrap_or_default();
-            let curve: Vec<Pos2> = path.iter().copied().filter_map(project).collect();
-            let wide = Stroke::new(stroke.width + 1.5, stroke.color);
-            painter.add(Shape::line(curve, wide));
-            return;
-        }
-        let Some(body) = self.sim.scene.body(thing) else {
-            return;
-        };
-        let corner = |n: u8| {
-            let pick = |bit: u8, low: f32, high: f32| if n >> bit & 1 == 0 { low } else { high };
-            project(glam::Vec3::new(
-                pick(0, body.min.x, body.max.x),
-                pick(1, body.min.y, body.max.y),
-                pick(2, body.min.z, body.max.z),
-            ))
-        };
-        for from in 0..8_u8 {
-            for bit in 0..3 {
-                let to = from | 1 << bit;
-                if to != from
-                    && let (Some(a), Some(b)) = (corner(from), corner(to))
-                {
-                    painter.line_segment([a, b], stroke);
-                }
-            }
-        }
-    }
-
-    /// What was clicked: what it is, what it does and what goes on in it.
-    fn explanation(&mut self, ui: &mut Ui, thing: Thing) {
-        let t = theme::of(ui);
-        let explained = explain::explain(thing, &self.sim);
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(&explained.name).heading().color(t.ink));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let name = tr("Close", "Fechar");
-                let (rect, response) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
-                let ink = if response.hovered() {
-                    t.ink
-                } else {
-                    t.ink_faint
-                };
-                for way in [-1.0, 1.0] {
-                    let arm = vec2(4.5, 4.5 * way);
-                    let ends = [rect.center() - arm, rect.center() + arm];
-                    ui.painter().line_segment(ends, Stroke::new(1.6, ink));
-                }
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-                if response.on_hover_text(name).clicked() {
-                    self.asked = None;
-                }
-            });
-        });
-        ui.add_space(2.0);
-        ui.label(egui::RichText::new(&explained.about).color(t.ink_dim));
-        if explained.drawn_only {
-            ui.add_space(4.0);
-            let note = tr(
-                "Only drawn for now, not simulated.",
-                "Por enquanto só desenho, não é simulado.",
-            );
-            ui.label(egui::RichText::new(note).small().color(t.ink_faint));
-        }
-        if let Some(way) = &explained.way {
-            ui.add_space(8.0);
-            ui.label(theme::note(t, tr("The circuit", "O circuito")));
-            ui.label(egui::RichText::new(way).strong().color(t.accent));
-        }
-        if !explained.now.is_empty() {
-            ui.add_space(8.0);
-            ui.label(theme::note(t, tr("Right now", "Agora")));
-            for (name, value) in &explained.now {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(*name).color(t.ink_dim));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(theme::figure(value, 13.0, t.ink));
-                    });
-                });
-            }
-        }
-    }
-
-    /// Run, pause, start over, and how fast.
-    fn transport(&mut self, ui: &mut Ui) {
-        let t = theme::of(ui);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let running = self.sim.running && self.sim.error.is_none();
-            let name = if running {
-                tr("Pause", "Pausar")
-            } else {
-                tr("Run", "Rodar")
-            };
-            let button = round_button(ui, name, true, |painter, rect, ink| {
-                if running {
-                    for side in [-3.6, 3.6] {
-                        let bar = Rect::from_center_size(
-                            rect.center() + vec2(side, 0.0),
-                            vec2(3.4, 12.0),
-                        );
-                        painter.rect_filled(bar, 1.0, ink);
-                    }
-                } else {
-                    let c = rect.center() + vec2(1.2, 0.0);
-                    let corners = vec![
-                        c + vec2(-5.0, -6.5),
-                        c + vec2(6.5, 0.0),
-                        c + vec2(-5.0, 6.5),
-                    ];
-                    painter.add(Shape::convex_polygon(corners, ink, Stroke::NONE));
-                }
-            });
-            if button.clicked() {
-                self.sim.running = !self.sim.running;
-            }
-            let button = round_button(
-                ui,
-                tr("Start over", "Recomeçar"),
-                false,
-                |painter, rect, ink| {
-                    let c = rect.center();
-                    let arc = (0..=20_u8).map(|n| {
-                        let angle = -0.9 + f32::from(n) / 20.0 * 5.0;
-                        c + vec2(angle.cos(), angle.sin()) * 5.6
-                    });
-                    painter.add(Shape::line(arc.collect(), Stroke::new(1.7, ink)));
-                    let tip = c + vec2((-0.9_f32).cos(), (-0.9_f32).sin()) * 5.6;
-                    let head = vec![
-                        tip + vec2(-4.6, 0.6),
-                        tip + vec2(1.6, 2.0),
-                        tip + vec2(0.9, -4.4),
-                    ];
-                    painter.add(Shape::convex_polygon(head, ink, Stroke::NONE));
-                },
-            );
-            if button.clicked() {
-                self.sim.restart();
-            }
-
-            ui.add_space(6.0);
-            let clock = format!("{:8.3} s", self.sim.seconds());
-            ui.label(theme::figure(clock, 15.0, t.ink));
-            ui.add_space(6.0);
-
-            for (speed, name) in [(0.01, "1/100×"), (0.1, "1/10×"), (1.0, "1×")] {
-                let on = (self.sim.speed - speed).abs() < 1e-9;
-                if choice(ui, name, on).clicked() {
-                    self.sim.speed = speed;
-                }
-            }
-        });
-    }
-
-    fn measurements(&mut self, ui: &mut Ui) {
-        let t = theme::of(ui);
-        ui.label(theme::note(t, tr("Measurements", "Medidas")));
-        ui.add_space(4.0);
-        let bench = &self.sim.built.bench;
-        for (index, (part, id)) in self
-            .sim
-            .opened
-            .project
-            .parts
-            .iter()
-            .zip(&self.sim.built.parts)
-            .enumerate()
-        {
-            let current = bench.part_current(*id).map_or(0.0, |i| i.0);
-            let volts = bench.part_voltage(*id).map_or(0.0, |v| v.0);
-            let on = index == self.chosen;
-            let (rect, response) =
-                ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
-            let fill = if on {
-                t.accent_soft
-            } else if response.hovered() || self.pointed == Some(Thing::Part(index)) {
-                t.raised
-            } else {
-                Color32::TRANSPARENT
-            };
-            let painter = ui.painter_at(rect);
-            painter.rect_filled(rect, 8.0, fill);
-            let left = rect.left_center() + vec2(12.0, 0.0);
-            painter.circle_filled(left + vec2(4.0, 0.0), 4.0, swatch(part.kind, t));
-            let text = left + vec2(18.0, 0.0);
-            let body = egui::FontId::proportional(13.5);
-            let small = egui::FontId::proportional(11.5);
-            painter.text(
-                text - vec2(0.0, 1.0),
-                Align2::LEFT_BOTTOM,
-                &part.id,
-                body,
-                t.ink,
-            );
-            painter.text(
-                text + vec2(0.0, 2.0),
-                Align2::LEFT_TOP,
-                describe(part.kind),
-                small.clone(),
-                t.ink_dim,
-            );
-            let right = rect.right_center() - vec2(12.0, 0.0);
-            let figures = egui::FontId::monospace(14.0);
-            painter.text(
-                right - vec2(0.0, 1.0),
-                Align2::RIGHT_BOTTOM,
-                quantity(current, "A"),
-                figures,
-                t.ink,
-            );
-            let other = format!(
-                "{}  {}",
-                quantity(volts, "V"),
-                quantity(volts * current, "W")
-            );
-            let font = egui::FontId::monospace(10.5);
-            painter.text(
-                right + vec2(0.0, 2.0),
-                Align2::RIGHT_TOP,
-                other,
-                font,
-                t.ink_dim,
-            );
-            response
-                .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &part.id));
-            if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                self.chosen = index;
-                self.asked = Some(Thing::Part(index));
-            }
-        }
-    }
-
-    /// The chosen part in one line, where there is no room for all.
-    fn reading(&self, ui: &mut Ui) {
-        let t = theme::of(ui);
-        let part = self.sim.opened.project.parts.get(self.chosen);
-        let (Some(part), Some(id)) = (part, self.sim.built.parts.get(self.chosen)) else {
-            return;
-        };
-        let bench = &self.sim.built.bench;
-        let current = bench.part_current(*id).map_or(0.0, |i| i.0);
-        let volts = bench.part_voltage(*id).map_or(0.0, |v| v.0);
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(&part.id).strong());
-            ui.label(theme::figure(quantity(current, "A"), 14.0, t.ink));
-            ui.label(theme::figure(quantity(volts, "V"), 14.0, t.ink_dim));
-        });
-    }
-
-    /// The current through the chosen part, over the last two seconds.
-    fn scope(&self, ui: &mut Ui, height: f32) {
-        let t = theme::of(ui);
-        let Some(part) = self.sim.opened.project.parts.get(self.chosen) else {
-            return;
-        };
-        let trace = &self.sim.traces[self.chosen];
-        let top = trace.iter().fold(0.0_f32, |top, i| top.max(i.abs()));
-        // The next of 1, 2, 5, 10… above what it reached.
-        let ceiling = [0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0]
-            .into_iter()
-            .find(|c| *c >= top * 1.05)
-            .unwrap_or(top * 1.05);
-        ui.horizontal(|ui| {
-            let name = format!("{} {}", tr("Current in", "Corrente em"), part.id);
-            ui.label(theme::note(t, &name));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(theme::unit(t, &format!("{ceiling} mA")));
-            });
-        });
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 8.0, t.inset);
-        let plot = rect.shrink2(vec2(0.0, 10.0));
-        for line in 0..=4_u8 {
-            let x = plot.left() + plot.width() * f32::from(line) / 4.0;
-            painter.vline(x, rect.y_range(), Stroke::new(1.0, t.rule));
-        }
-        let base = plot.bottom();
-        painter.hline(rect.x_range(), base, Stroke::new(1.0, t.rule_strong));
-        #[allow(clippy::cast_precision_loss)]
-        let step = plot.width() / SCOPE as f32;
-        let mut line: Vec<Pos2> = Vec::new();
-        for (age, current) in trace.iter().rev().take(SCOPE).enumerate() {
-            #[allow(clippy::cast_precision_loss)]
-            let x = plot.right() - age as f32 * step;
-            let y = base - current.abs() / ceiling * plot.height();
-            // Only corners: a flat stretch is two points, not hundreds.
-            if let [.., a, b] = line[..]
-                && (a.y - b.y).abs() < 0.05
-                && (b.y - y).abs() < 0.05
-            {
-                line.pop();
-            }
-            line.push(pos2(x, y));
-        }
-        painter.add(Shape::line(line, Stroke::new(1.6, t.accent)));
-        painter.rect_stroke(rect, 8.0, Stroke::new(1.0, t.rule), StrokeKind::Inside);
-        ui.horizontal(|ui| {
-            ui.label(theme::unit(t, "−2 s"));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(theme::unit(t, tr("now", "agora")));
-            });
-        });
-    }
-
-    fn title(&self, ui: &mut Ui) {
-        let t = theme::of(ui);
-        let project = &self.sim.opened.project;
-        ui.label(egui::RichText::new(&project.name).heading().color(t.ink));
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let (rect, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
-            ui.painter().circle_filled(rect.center(), 3.5, t.ok);
-            let author = project.author.as_deref();
-            let author = author.unwrap_or(tr("anonymous", "anônimo"));
-            let open = tr("Open", "Aberto");
-            let text = format!("{open} · {} · {author}", project.license.spdx());
-            ui.label(egui::RichText::new(text).small().color(t.ink_dim))
-                .on_hover_text(tr(
-                    "Every Protobench project is open: anyone can use, study, change and share it.",
-                    "Todo projeto do Protobench é aberto: qualquer um pode usar, estudar, mudar e compartilhar.",
-                ));
-        });
-    }
-
-    fn trouble(&self, ui: &mut Ui) {
-        let t = theme::of(ui);
-        if let Some(error) = &self.sim.error {
-            ui.label(
-                egui::RichText::new(tr("It stopped", "Parou"))
-                    .strong()
-                    .color(t.danger),
-            );
-            ui.label(egui::RichText::new(error).color(t.ink_dim));
-        }
-    }
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
-        if ui.input(|i| i.key_pressed(egui::Key::Space)) {
-            self.sim.running = !self.sim.running;
-        }
+        self.now = ui.input(|i| i.time);
+        self.keys(ui);
         let seconds = ui.input(|i| i.stable_dt);
         self.sim.hold(self.held);
         self.sim.frame(f64::from(seconds));
 
         let whole = ui.max_rect();
-        self.bench(ui);
-        let t = theme::of(ui);
+        let glass = self.bench(ui);
         let ctx = ui.ctx().clone();
-        let card = |name: &str, corner: Align2, offset: Vec2| {
-            egui::Area::new(Id::unique(name))
+        let narrow = whole.width() < NARROW;
+        let mut panels = Vec::new();
+        let mut panel = |name: &str, corner: Align2, offset: Vec2, add: &mut dyn FnMut(&mut Ui)| {
+            let shown = egui::Area::new(Id::unique(name))
                 .anchor(corner, offset)
                 .constrain(true)
+                .show(&ctx, add);
+            panels.push(shown.response.rect);
         };
-        let narrow = whole.width() < NARROW;
 
-        card("title", Align2::LEFT_TOP, vec2(EDGE, EDGE)).show(&ctx, |ui| {
-            theme::card(t).show(ui, |ui| self.title(ui));
+        panel("title", Align2::LEFT_TOP, vec2(EDGE, EDGE), &mut |ui| {
+            self.title(ui, glass, narrow);
         });
         let place = if narrow {
             (Align2::CENTER_BOTTOM, vec2(0.0, -EDGE))
         } else {
             (Align2::CENTER_TOP, vec2(0.0, EDGE))
         };
-        card("transport", place.0, place.1).show(&ctx, |ui| {
-            theme::card(t)
-                .inner_margin(8)
-                .show(ui, |ui| self.transport(ui));
+        panel("transport", place.0, place.1, &mut |ui| {
+            self.transport(ui, glass);
         });
-        if !narrow {
-            card("measurements", Align2::RIGHT_TOP, vec2(-EDGE, EDGE)).show(&ctx, |ui| {
-                theme::card(t).show(ui, |ui| {
-                    ui.set_width(268.0);
-                    self.measurements(ui);
-                    ui.add_space(10.0);
-                    self.scope(ui, 96.0);
+        let place = if narrow {
+            vec2(-EDGE, EDGE + BAR + 8.0)
+        } else {
+            vec2(-EDGE, EDGE)
+        };
+        panel("tools", Align2::RIGHT_TOP, place, &mut |ui| {
+            self.tools(ui, glass, narrow);
+        });
+
+        let below = EDGE + BAR + 8.0;
+        let tall = whole.height() - below - EDGE;
+        if narrow {
+            let wide = whole.width() - 2.0 * EDGE;
+            let above = vec2(0.0, -EDGE - BAR - 8.0);
+            let part = matches!(self.carry, Some(Carry::Part { .. }));
+            if self.listed && !part {
+                let size = vec2(wide, whole.height() * 0.42);
+                panel("list", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.list(ui, glass, size);
                 });
-            });
-        }
-        if self.sim.error.is_some() {
-            card("trouble", Align2::CENTER_CENTER, Vec2::ZERO).show(&ctx, |ui| {
-                theme::card(t).show(ui, |ui| {
-                    ui.set_max_width(420.0);
-                    self.trouble(ui);
+            } else if self.asked.is_some() && self.carry.is_none() {
+                let size = vec2(wide, whole.height() * 0.40);
+                panel("inspector", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.inspector(ui, glass, size, true);
                 });
-            });
-        }
-        if let Some(reached) = self.sim.reached.filter(|_| !narrow) {
-            card("slow", Align2::CENTER_TOP, vec2(0.0, EDGE + 62.0)).show(&ctx, |ui| {
-                let text = tr("This computer reaches", "Este computador alcança");
-                let text = format!("{text} {reached:.2}×");
-                ui.label(egui::RichText::new(text).small().color(t.ink_dim));
-            });
-        }
-        if let Some(thing) = self.asked {
-            let (corner, offset, width) = if narrow {
-                let width = (whole.width() - 2.0 * EDGE - 30.0).max(200.0);
-                (Align2::CENTER_BOTTOM, vec2(0.0, -EDGE - 62.0), width)
-            } else {
-                (Align2::LEFT_TOP, vec2(EDGE, EDGE + 88.0), 288.0)
-            };
-            card("explanation", corner, offset).show(&ctx, |ui| {
-                theme::card(t).show(ui, |ui| {
-                    ui.set_width(width);
-                    self.explanation(ui, thing);
+            }
+        } else {
+            if self.listed {
+                let size = vec2(LIST, tall);
+                panel("list", Align2::LEFT_TOP, vec2(EDGE, below), &mut |ui| {
+                    self.list(ui, glass, size);
                 });
-            });
-        } else if narrow {
-            card("chosen", Align2::CENTER_BOTTOM, vec2(0.0, -EDGE - 62.0)).show(&ctx, |ui| {
-                theme::card(t)
-                    .inner_margin(egui::Margin::symmetric(14, 8))
-                    .show(ui, |ui| self.reading(ui));
-            });
-        }
-        if !narrow {
-            card("hint", Align2::LEFT_BOTTOM, vec2(EDGE + 2.0, -EDGE)).show(&ctx, |ui| {
-                let text = tr(
-                    "Click anything to learn what it is. Hold the push button to press it. Drag to turn, scroll to come closer.",
-                    "Clique em qualquer coisa pra saber o que é. Segure o botão pra apertar. Arraste pra girar, role pra chegar perto.",
+            }
+            if self.inspecting {
+                let size = vec2(INSPECTOR, tall);
+                panel(
+                    "inspector",
+                    Align2::RIGHT_TOP,
+                    vec2(-EDGE, below),
+                    &mut |ui| {
+                        self.inspector(ui, glass, size, false);
+                    },
                 );
-                ui.label(egui::RichText::new(text).small().color(t.ink_faint));
-            });
+            }
         }
-        if self.sim.running || self.held.is_some() {
+        let up = if narrow {
+            (Align2::CENTER_TOP, vec2(0.0, EDGE + 2.0 * BAR + 20.0))
+        } else {
+            (Align2::CENTER_BOTTOM, vec2(-22.0, -EDGE))
+        };
+        // Not among the panels: a part can be put down through it.
+        egui::Area::new(Id::unique("status"))
+            .anchor(up.0, up.1)
+            .interactable(false)
+            .show(&ctx, |ui| self.status(ui, glass));
+        self.panels = panels;
+        if self.sim.running || self.held.is_some() || self.said.is_some() || self.carry.is_some() {
             ctx.request_repaint();
         }
     }
-}
-
-fn swatch(kind: Kind, t: Tokens) -> Color32 {
-    match kind {
-        Kind::Resistor { .. } => Color32::from_rgb(217, 195, 154),
-        Kind::Led { color } => match color {
-            LedColor::Red => Color32::from_rgb(230, 72, 62),
-            LedColor::Yellow => Color32::from_rgb(232, 184, 52),
-            LedColor::Green => Color32::from_rgb(76, 190, 102),
-            LedColor::Blue => Color32::from_rgb(84, 128, 240),
-        },
-        Kind::Button => t.ink_faint,
-    }
-}
-
-/// A round button with a drawn icon, filled when it is the main one.
-fn round_button(
-    ui: &mut Ui,
-    name: &str,
-    main: bool,
-    icon: impl FnOnce(&egui::Painter, Rect, Color32),
-) -> Response {
-    let t = theme::of(ui);
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
-    let fill = match (main, response.hovered()) {
-        (true, false) => t.accent,
-        (true, true) => t.accent.gamma_multiply(0.88),
-        (false, true) => t.raised,
-        (false, false) => Color32::TRANSPARENT,
-    };
-    ui.painter().circle_filled(rect.center(), 18.0, fill);
-    if response.has_focus() {
-        let ring = Stroke::new(1.5, t.ink);
-        ui.painter().circle_stroke(rect.center(), 18.0, ring);
-    }
-    let ink = if main { t.surface } else { t.ink_dim };
-    icon(ui.painter(), rect, ink);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-    response.on_hover_text(name)
-}
-
-/// One of a few choices side by side.
-fn choice(ui: &mut Ui, name: &str, on: bool) -> Response {
-    let t = theme::of(ui);
-    let ink = if on { t.ink } else { t.ink_dim };
-    let fill = if on { t.raised } else { Color32::TRANSPARENT };
-    let text = theme::figure(name, 12.5, ink);
-    ui.add(
-        egui::Button::new(text)
-            .fill(fill)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(18))
-            .min_size(vec2(40.0, 36.0)),
-    )
 }
 
 #[cfg(test)]
@@ -863,6 +458,7 @@ mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
 
     use super::*;
+    use crate::text::{describe, tr};
 
     fn window(size: Vec2, theme: egui::Theme) -> Harness<'static, App> {
         Harness::builder()
@@ -983,6 +579,15 @@ mod tests {
         let mut harness = window(vec2(390.0, 760.0), egui::Theme::Dark);
         harness.run_steps(6);
         picture(&mut harness, "phone.png");
+        harness
+            .get_by_label(tr("List of parts", "Lista de componentes"))
+            .click();
+        harness.run_steps(2);
+        picture(&mut harness, "phone-list.png");
+        harness
+            .get_by_label(tr("List of parts", "Lista de componentes"))
+            .click();
+        harness.run_steps(2);
         let at = place(&harness, Thing::Chip, vec2(390.0, 760.0));
         harness.hover_at(at);
         harness.drag_at(at);
@@ -991,5 +596,111 @@ mod tests {
         harness.run_steps(2);
         assert_eq!(harness.state().asked, Some(Thing::Chip));
         picture(&mut harness, "phone-chip.png");
+    }
+
+    /// Where a hole or a pin is in the window.
+    fn at(harness: &Harness<'static, App>, name: &str, size: Vec2) -> Pos2 {
+        let hole = protobench_view::Scene::place(Terminal::parse(name).unwrap());
+        let camera = harness.state().camera.unwrap();
+        let at = camera.project(hole, size.x / size.y).unwrap();
+        pos2(at.x * size.x, at.y * size.y)
+    }
+
+    fn drag(harness: &mut Harness<'static, App>, from: Pos2, to: Pos2) {
+        harness.hover_at(from);
+        harness.run_steps(1);
+        harness.drag_at(from);
+        harness.run_steps(1);
+        harness.hover_at(from.lerp(to, 0.5));
+        harness.run_steps(1);
+        harness.hover_at(to);
+        harness.run_steps(2);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_circuit_can_be_built_by_hand() {
+        let size = vec2(1360.0, 860.0);
+        let mut harness = window(size, egui::Theme::Dark);
+        harness.run_steps(3);
+        harness
+            .get_by_label(tr("New project", "Projeto novo"))
+            .click();
+        harness.run_steps(2);
+        assert_eq!(harness.state().sim.opened.project.parts, []);
+        picture(&mut harness, "empty.png");
+
+        // An LED and a resistor from the list, each let go over its holes.
+        let green = describe(Kind::Led {
+            color: protobench_project::LedColor::Green,
+        });
+        for (name, one, other, shot) in [
+            (green.as_str(), "c12", "c13", "carry-led.png"),
+            ("Resistor", "b8", "b12", "carry-resistor.png"),
+        ] {
+            let from = harness.get_by_label(name).rect().center();
+            let middle = at(&harness, one, size).lerp(at(&harness, other, size), 0.5);
+            drag(&mut harness, from, middle);
+            picture(&mut harness, shot);
+            harness.drop_at(middle);
+            harness.run_steps(2);
+            let project = &harness.state().sim.opened.project;
+            let legs = project.parts.last().unwrap().legs.map(|l| l.to_string());
+            assert_eq!(legs, [one, other]);
+        }
+
+        // And wires, pulled from pin to hole.
+        for (from, to) in [("D8", "a8"), ("a13", "B-13"), ("GND", "B-5")] {
+            let (from, to) = (at(&harness, from, size), at(&harness, to, size));
+            drag(&mut harness, from, to);
+            picture(&mut harness, "carry-wire.png");
+            harness.drop_at(to);
+            harness.run_steps(2);
+        }
+        let app = harness.state();
+        assert_eq!(app.sim.opened.project.wires.len(), 3);
+        // It works: the program lights it.
+        harness.run_steps(8);
+        assert!(harness.state().sim.wire_current(0) > 0.005);
+        picture(&mut harness, "built.png");
+
+        // The last wire is selected, so this takes it away; and undo brings it
+        // back.
+        harness.key_press(egui::Key::Delete);
+        harness.run_steps(2);
+        assert_eq!(harness.state().sim.opened.project.wires.len(), 2);
+        harness.get_by_label(tr("Undo", "Desfazer")).click();
+        harness.run_steps(2);
+        assert_eq!(harness.state().sim.opened.project.wires.len(), 3);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_part_moves_and_does_not_go_where_there_is_no_room() {
+        let size = vec2(1360.0, 860.0);
+        let mut harness = window(size, egui::Theme::Light);
+        harness.run_steps(3);
+        let button = Thing::Part(2);
+        let legs = |harness: &Harness<'static, App>| {
+            let project = &harness.state().sim.opened.project;
+            project.parts[2].legs.map(|l| l.to_string())
+        };
+        let from = place(&harness, button, size);
+        let to = at(&harness, "e26", size).lerp(at(&harness, "f26", size), 0.5);
+        drag(&mut harness, from, to);
+        harness.drop_at(to);
+        harness.run_steps(2);
+        assert_eq!(legs(&harness), ["e26", "f26"]);
+        // Onto the legs of the LED: it goes back, and says why.
+        let from = place(&harness, Thing::Part(0), size);
+        let to = at(&harness, "d12", size).lerp(at(&harness, "d16", size), 0.5);
+        drag(&mut harness, from, to);
+        picture(&mut harness, "refused.png");
+        harness.drop_at(to);
+        harness.run_steps(2);
+        let resistor = harness.state().sim.opened.project.parts[0].legs;
+        assert_eq!(resistor.map(|l| l.to_string()), ["c8", "c12"]);
+        assert!(harness.state().said.is_some());
+        picture(&mut harness, "said.png");
     }
 }

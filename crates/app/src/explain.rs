@@ -8,6 +8,9 @@ use crate::{
     text::{describe, quantity, tr},
 };
 
+/// The current from which a buzzer is heard, in amperes.
+pub(crate) const LOUD: f64 = 0.008;
+
 /// A thing, explained.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Explanation {
@@ -17,7 +20,7 @@ pub(crate) struct Explanation {
     /// What is measured there now, a name and a value each.
     pub(crate) now: Vec<(&'static str, String)>,
     /// The way current takes through it, from pin to pin.
-    pub(crate) way: Option<String>,
+    pub(crate) way: Option<Vec<String>>,
     /// It is only drawn: what happens in it is not simulated.
     pub(crate) drawn_only: bool,
 }
@@ -39,14 +42,14 @@ pub(crate) fn entry(thing: Thing, sim: &Sim) -> Option<(Along, Option<Terminal>)
     }
 }
 
-fn way(thing: Thing, sim: &Sim) -> Option<String> {
+fn way(thing: Thing, sim: &Sim) -> Option<Vec<String>> {
     let (at, terminal) = entry(thing, sim)?;
     let route = sim.paths.route(&sim.paths.circuit(at, terminal))?;
     let mut steps = vec![pin_name(route.from)];
     let parts = &sim.opened.project.parts;
     steps.extend(route.parts.iter().map(|n| parts[*n].id.clone()));
     steps.push(pin_name(route.to));
-    Some(steps.join("  ›  "))
+    Some(steps)
 }
 
 pub(crate) fn pin_name(pin: Terminal) -> String {
@@ -86,6 +89,10 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         Kind::Resistor { .. } => parts[n].id.clone(),
         Kind::Led { .. } => "LED".to_owned(),
         Kind::Button => tr("button", "botão").to_owned(),
+        Kind::Switch { .. } => tr("switch", "chave").to_owned(),
+        Kind::LightSensor { .. } => tr("light", "luz").to_owned(),
+        Kind::Buzzer => "buzzer".to_owned(),
+        Kind::Diode => tr("diode", "diodo").to_owned(),
     });
     let words: Vec<String> = pin.map(pin_name).into_iter().chain(name).collect();
     (!words.is_empty()).then(|| words.join(" – "))
@@ -202,6 +209,28 @@ fn about_part(kind: Kind) -> &'static str {
             "Liga os dois lados enquanto está apertado, e separa quando solta. Segure aqui na \
              tela pra apertar.",
         ),
+        Kind::Diode => tr(
+            "Lets current through one way only: in by the plain side, out by the side with the \
+             band. It takes about 0.7 V for itself.",
+            "Só deixa a corrente passar num sentido: entra pelo lado liso e sai pelo lado da \
+             faixa. Ele fica com uns 0,7 V pra ele.",
+        ),
+        Kind::Switch { .. } => tr(
+            "Joins its two sides or parts them, and stays as you leave it. Click it to flip it.",
+            "Liga ou separa os dois lados, e fica do jeito que você deixar. Clique nela pra virar.",
+        ),
+        Kind::LightSensor { .. } => tr(
+            "Resists a lot in the dark, 100 kΩ, and little in strong light, 1 kΩ. Move the light \
+             below and watch the current.",
+            "Resiste muito no escuro, 100 kΩ, e pouco com luz forte, 1 kΩ. Mude a luz aqui embaixo \
+             e veja a corrente.",
+        ),
+        Kind::Buzzer => tr(
+            "Beeps while it has power. Here you see the sound rather than hear it. The plus goes \
+             to the positive side.",
+            "Apita enquanto tem energia. Aqui você vê o som em vez de ouvir. O + vai no lado \
+             positivo.",
+        ),
     }
 }
 
@@ -227,7 +256,20 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
             )
             .to_owned(),
         )],
-        Kind::Resistor { .. } => Vec::new(),
+        Kind::Switch { closed } => vec![(
+            tr("State", "Estado"),
+            yes(closed, tr("on", "ligada"), tr("off", "desligada")).to_owned(),
+        )],
+        Kind::Buzzer => vec![(
+            tr("State", "Estado"),
+            yes(
+                current > LOUD,
+                tr("beeping", "apitando"),
+                tr("quiet", "quieto"),
+            )
+            .to_owned(),
+        )],
+        Kind::Resistor { .. } | Kind::Diode | Kind::LightSensor { .. } => Vec::new(),
     };
     now.push((tr("Current", "Corrente"), quantity(current, "A")));
     now.push((tr("Across it", "Entre as pernas"), quantity(volts, "V")));

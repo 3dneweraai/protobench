@@ -1,0 +1,777 @@
+//! The panels: toolbar, list of parts, inspector.
+
+use eframe::egui::{
+    self, Align, Align2, Color32, CursorIcon, Id, Layout, Pos2, Rect, Sense, Shape, Stroke,
+    StrokeKind, TextureId, Ui, Vec2, pos2, vec2,
+};
+use protobench_project::{Kind, LedColor, Project, WIRE_COLORS};
+use protobench_view::Thing;
+
+use crate::{
+    Opened,
+    app::{App, Carry, SCOPE},
+    explain, library,
+    sim::Danger,
+    text::{describe, nominal, quantity, tr},
+    theme::{self, Glass, Tokens, icon},
+};
+
+const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
+
+impl App {
+    /// What is open, and starting another.
+    pub(crate) fn title(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
+        let t = theme::of(ui);
+        glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
+            ui.horizontal(|ui| {
+                ui.set_height(34.0);
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if !narrow {
+                    let name = tr("List of parts", "Lista de componentes");
+                    if theme::icon_button(ui, icon::SIDEBAR, name, self.listed).clicked() {
+                        self.listed = !self.listed;
+                    }
+                    ui.add_space(4.0);
+                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.add_space(1.0);
+                    let project = &self.sim.opened.project;
+                    let name = egui::RichText::new(&project.name).font(theme::bold(13.0));
+                    ui.label(name.color(t.ink));
+                    let author = project.author.as_deref();
+                    let author = author.unwrap_or(tr("anonymous", "anônimo"));
+                    let open = tr("Open", "Aberto");
+                    let text = format!("{open} · {} · {author}", project.license.spdx());
+                    let text = egui::RichText::new(text).font(theme::regular(11.0));
+                    ui.label(text.color(t.ink_dim)).on_hover_text(tr(
+                        "Every Protobench project is open: anyone can use, study, change and share it.",
+                        "Todo projeto do Protobench é aberto: qualquer um pode usar, estudar, mudar e compartilhar.",
+                    ));
+                });
+                ui.add_space(6.0);
+                let name = tr("New project", "Projeto novo");
+                if theme::icon_button(ui, icon::NEW, name, false).clicked() {
+                    let name = tr("Untitled", "Sem nome");
+                    let firmware = self.sim.opened.project.firmware.clone();
+                    self.swap(Project::empty(name, &firmware));
+                    self.tell(tr(
+                        "Empty bench. Drag a part from the list. Undo brings the last one back.",
+                        "Bancada vazia. Arraste um componente da lista. Desfazer traz o anterior de volta.",
+                    ));
+                }
+                let name = tr("Open the example", "Abrir o exemplo");
+                if theme::icon_button(ui, icon::EXAMPLE, name, false).clicked()
+                    && let Ok(example) = Opened::example()
+                {
+                    self.swap(example.project);
+                }
+            });
+        });
+    }
+
+    /// Run, pause, start over, and how fast.
+    pub(crate) fn transport(&mut self, ui: &mut Ui, glass: Glass) {
+        let t = theme::of(ui);
+        glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
+            ui.horizontal(|ui| {
+                ui.set_height(34.0);
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let name = tr("Start over", "Recomeçar");
+                if theme::icon_button(ui, icon::RESTART, name, false).clicked() {
+                    self.sim.restart();
+                }
+                let running = self.sim.running && self.sim.error.is_none();
+                let (name, picture) = if running {
+                    (tr("Pause", "Pausar"), icon::PAUSE)
+                } else {
+                    (tr("Run", "Rodar"), icon::PLAY)
+                };
+                if theme::icon_button(ui, picture, name, !running).clicked() {
+                    self.sim.running = !self.sim.running;
+                }
+                ui.add_space(4.0);
+                // The clock, in a screen of its own.
+                let (screen, _) = ui.allocate_exact_size(vec2(92.0, 28.0), Sense::hover());
+                ui.painter().rect_filled(screen, 8.0, t.inset);
+                let clock = format!("{:.3} s", self.sim.seconds());
+                ui.painter().text(
+                    screen.right_center() - vec2(10.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    clock,
+                    egui::FontId::monospace(13.0),
+                    if running { t.ink } else { t.ink_dim },
+                );
+                ui.add_space(4.0);
+                let speeds = [(0.01, "1/100×"), (0.1, "1/10×"), (1.0, "1×")];
+                if let Some(speed) = theme::segmented(ui, &speeds, self.sim.speed) {
+                    self.sim.speed = speed;
+                }
+            });
+        });
+    }
+
+    /// Undo, redo, and the inspector.
+    pub(crate) fn tools(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
+        glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
+            ui.horizontal(|ui| {
+                ui.set_height(34.0);
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.add_enabled_ui(!self.past.is_empty(), |ui| {
+                    if theme::icon_button(ui, icon::UNDO, tr("Undo", "Desfazer"), false).clicked() {
+                        self.undo();
+                    }
+                });
+                ui.add_enabled_ui(!self.future.is_empty(), |ui| {
+                    if theme::icon_button(ui, icon::REDO, tr("Redo", "Refazer"), false).clicked() {
+                        self.redo();
+                    }
+                });
+                if narrow {
+                    let name = tr("List of parts", "Lista de componentes");
+                    if theme::icon_button(ui, icon::PLUS, name, self.listed).clicked() {
+                        self.listed = !self.listed;
+                        self.asked = None;
+                    }
+                } else {
+                    let name = tr("Inspector", "Inspetor");
+                    if theme::icon_button(ui, icon::INSPECTOR, name, self.inspecting).clicked() {
+                        self.inspecting = !self.inspecting;
+                    }
+                }
+            });
+        });
+    }
+
+    /// The parts there are, to drag onto the breadboard.
+    pub(crate) fn list(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
+        let t = theme::of(ui);
+        glass.panel(ui, 16, 12, |ui| {
+            ui.set_width(size.x - 24.0);
+            ui.set_height(size.y - 24.0);
+            // The field, with its icon inside.
+            let (field, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+            ui.painter().rect_filled(field, 8.0, t.inset);
+            let at = field.left_center() + vec2(16.0, 0.0);
+            let center = Align2::CENTER_CENTER;
+            ui.painter()
+                .text(at, center, icon::SEARCH, theme::icons(15.0), t.ink_faint);
+            let mut inside = field;
+            inside.min.x += 28.0;
+            inside.max.x -= if self.query.is_empty() { 6.0 } else { 30.0 };
+            let hint = tr("Search: LED, 10k, button", "Buscar: LED, 10k, botão");
+            let text = egui::TextEdit::singleline(&mut self.query)
+                .hint_text(egui::RichText::new(hint).color(t.ink_faint))
+                .frame(egui::Frame::NONE)
+                .margin(egui::Margin::ZERO);
+            inside = inside.shrink2(vec2(0.0, 7.0));
+            let edit = ui.put(inside, text);
+            if edit.has_focus() {
+                let ring = Stroke::new(2.0, t.accent);
+                ui.painter()
+                    .rect_stroke(field, 8.0, ring, StrokeKind::Inside);
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    self.query.clear();
+                }
+            }
+            if !self.query.is_empty() {
+                let at = Rect::from_center_size(
+                    field.right_center() - vec2(16.0, 0.0),
+                    Vec2::splat(22.0),
+                );
+                let clear = ui.interact(at, Id::unique("clear"), Sense::click());
+                let ink = if clear.hovered() { t.ink } else { t.ink_faint };
+                ui.painter()
+                    .text(at.center(), center, icon::CLOSE, theme::icons(13.0), ink);
+                if clear.clicked() {
+                    self.query.clear();
+                }
+            }
+            ui.add_space(6.0);
+
+            let sections = library::find(&self.query);
+            let tip = 58.0;
+            let room = (ui.available_height() - tip).max(80.0);
+            egui::ScrollArea::vertical()
+                .max_height(room)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    if sections.is_empty() {
+                        ui.add_space(24.0);
+                        ui.vertical_centered(|ui| {
+                            let none = tr(
+                                "Nothing by that name yet.",
+                                "Ainda não tem nada com esse nome.",
+                            );
+                            ui.label(egui::RichText::new(none).color(t.ink_dim));
+                        });
+                    }
+                    for (title, entries) in sections {
+                        ui.add_space(8.0);
+                        ui.label(theme::section(t, title));
+                        ui.add_space(3.0);
+                        for entry in entries {
+                            self.entry(ui, &entry);
+                        }
+                    }
+                });
+
+            theme::rule(ui);
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(icon::WIRE)
+                        .font(theme::icons(18.0))
+                        .color(t.accent),
+                );
+                let tip = tr(
+                    "To add a wire, drag from any hole or pin to another.",
+                    "Pra ligar um fio, puxe de um furo ou pino até outro.",
+                );
+                ui.add(egui::Label::new(egui::RichText::new(tip).small().color(t.ink_dim)).wrap());
+            });
+        });
+    }
+
+    fn entry(&mut self, ui: &mut Ui, entry: &library::Entry) {
+        let t = theme::of(ui);
+        let size = vec2(ui.available_width(), 50.0);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let carried = matches!(&self.carry, Some(Carry::Part { kind, moving: None, .. })
+            if *kind == entry.kind);
+        let fill = if carried {
+            t.accent_soft
+        } else if response.hovered() {
+            t.raised
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(rect, 10.0, fill);
+        if response.has_focus() {
+            let ring = Stroke::new(2.0, t.accent);
+            ui.painter()
+                .rect_stroke(rect, 10.0, ring, StrokeKind::Inside);
+        }
+        let picture =
+            Rect::from_center_size(rect.left_center() + vec2(26.0, 0.0), Vec2::splat(44.0));
+        portrait(
+            ui.painter(),
+            self.portraits[entry.picture],
+            picture,
+            Color32::WHITE,
+        );
+        let left = rect.left_center() + vec2(56.0, 0.0);
+        ui.painter().text(
+            left - vec2(0.0, 0.5),
+            Align2::LEFT_BOTTOM,
+            &entry.name,
+            theme::medium(13.0),
+            t.ink,
+        );
+        ui.painter().text(
+            left + vec2(0.0, 1.5),
+            Align2::LEFT_TOP,
+            entry.hint,
+            theme::regular(11.0),
+            t.ink_dim,
+        );
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &entry.name));
+        let response = response.on_hover_cursor(CursorIcon::Grab);
+        // Dragged, it goes down where it is let go; clicked, it follows the
+        // pointer until the next click.
+        if response.drag_started() || response.clicked() {
+            self.pick_up(entry.kind, response.clicked());
+        }
+    }
+
+    /// What is selected, or everything there is to measure.
+    pub(crate) fn inspector(&mut self, ui: &mut Ui, glass: Glass, size: Vec2, narrow: bool) {
+        glass.panel(ui, 16, 14, |ui| {
+            ui.set_width(size.x - 28.0);
+            if !narrow {
+                ui.set_height(size.y - 28.0);
+            }
+            egui::ScrollArea::vertical()
+                .max_height(size.y - 28.0)
+                .auto_shrink([false, narrow])
+                .show(ui, |ui| match self.asked {
+                    Some(thing) => self.selected(ui, thing),
+                    None => self.measurements(ui),
+                });
+        });
+    }
+
+    /// What was clicked: what it is, how it is set, what goes on in it.
+    fn selected(&mut self, ui: &mut Ui, thing: Thing) {
+        let t = theme::of(ui);
+        let explained = explain::explain(thing, &self.sim);
+        ui.horizontal(|ui| {
+            if let Thing::Part(part) = thing
+                && let Some(part) = self.sim.opened.project.parts.get(part)
+                && let Some(picture) = picture_of(part.kind)
+            {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+                ui.painter().rect_filled(rect, 10.0, t.inset);
+                portrait(
+                    ui.painter(),
+                    self.portraits[picture],
+                    rect.shrink(1.0),
+                    Color32::WHITE,
+                );
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if theme::icon_button(ui, icon::CLOSE, tr("Close", "Fechar"), false).clicked() {
+                    self.asked = None;
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let name = egui::RichText::new(&explained.name).font(theme::bold(14.0));
+                    ui.add(egui::Label::new(name.color(t.ink)).wrap());
+                });
+            });
+        });
+        if let Some(way) = &explained.way {
+            ui.add_space(8.0);
+            ui.label(theme::section(t, tr("The circuit", "O circuito")));
+            ui.add_space(2.0);
+            chips(ui, t, way);
+        }
+        self.settings(ui, thing);
+        if !explained.now.is_empty() {
+            theme::rule(ui);
+            ui.label(theme::section(t, tr("Right now", "Agora")));
+            for (name, value) in &explained.now {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(*name).color(t.ink_dim));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(theme::figure(value, 12.5, t.ink));
+                    });
+                });
+            }
+        }
+        if matches!(thing, Thing::Part(_)) {
+            ui.add_space(10.0);
+            self.scope(ui, 84.0);
+        }
+        theme::rule(ui);
+        ui.label(theme::section(t, tr("What it is", "O que é")));
+        ui.label(egui::RichText::new(&explained.about).color(t.ink_dim));
+        if explained.drawn_only {
+            ui.add_space(4.0);
+            let note = tr(
+                "Only drawn for now, not simulated.",
+                "Por enquanto só desenho, não é simulado.",
+            );
+            ui.label(egui::RichText::new(note).small().color(t.ink_faint));
+        }
+    }
+
+    /// What can be changed about what is selected.
+    fn settings(&mut self, ui: &mut Ui, thing: Thing) {
+        let t = theme::of(ui);
+        let (Thing::Part(_) | Thing::Wire(_)) = thing else {
+            return;
+        };
+        theme::rule(ui);
+        ui.label(theme::section(t, tr("Settings", "Ajustes")));
+        ui.add_space(2.0);
+        if let Thing::Wire(n) = thing {
+            let Some(wire) = self.sim.opened.project.wires.get(n) else {
+                return;
+            };
+            let power = matches!(
+                self.sim.paths.pin(wire.from),
+                Some(protobench_project::Terminal::Ground | protobench_project::Terminal::Five)
+            );
+            if power {
+                let text = tr(
+                    "Its color comes from what it carries.",
+                    "A cor dele vem do que ele leva.",
+                );
+                ui.label(egui::RichText::new(text).small().color(t.ink_dim));
+            } else {
+                let now = wire.color.clone();
+                let colors = WIRE_COLORS.map(|c| (c, Color32::from_hex(c).unwrap_or(t.ink)));
+                if let Some(color) = swatches(ui, t, &colors, |c| *c == now) {
+                    self.change(|project| color.clone_into(&mut project.wires[n].color));
+                }
+            }
+        }
+        if let Thing::Part(n) = thing {
+            let Some(kind) = self.sim.opened.project.parts.get(n).map(|p| p.kind) else {
+                return;
+            };
+            match kind {
+                Kind::Resistor { ohms } => self.resistance(ui, n, ohms),
+                Kind::Led { color } => {
+                    let colors = LedColor::ALL.map(|c| (c, swatch(Kind::Led { color: c }, t)));
+                    if let Some(color) = swatches(ui, t, &colors, |c| *c == color) {
+                        self.change(|project| project.parts[n].kind = Kind::Led { color });
+                    }
+                }
+                Kind::Switch { closed } => {
+                    let choices = [(false, tr("Off", "Desligada")), (true, tr("On", "Ligada"))];
+                    if let Some(closed) = theme::segmented(ui, &choices, closed) {
+                        self.set(n, Kind::Switch { closed });
+                    }
+                }
+                Kind::LightSensor { mut light } => {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(tr("Dark", "Escuro"))
+                                .small()
+                                .color(t.ink_dim),
+                        );
+                        ui.spacing_mut().slider_width = ui.available_width() - 60.0;
+                        let slider = egui::Slider::new(&mut light, 0.0..=1.0).show_value(false);
+                        let moved = ui.add(slider).changed();
+                        ui.label(
+                            egui::RichText::new(tr("Bright", "Claro"))
+                                .small()
+                                .color(t.ink_dim),
+                        );
+                        if moved {
+                            self.set(n, Kind::LightSensor { light });
+                        }
+                    });
+                }
+                Kind::Button | Kind::Diode | Kind::Buzzer => {}
+            }
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if let Thing::Part(part) = thing {
+                let turn = theme::button(ui, icon::TURN, tr("Turn", "Girar"), t.ink);
+                if turn.on_hover_text(tr("Key R", "Tecla R")).clicked() {
+                    self.turn(part);
+                }
+            }
+            let remove = theme::button(ui, icon::TRASH, tr("Remove", "Apagar"), t.danger);
+            if remove
+                .on_hover_text(tr("Key Delete", "Tecla Delete"))
+                .clicked()
+            {
+                self.remove(thing);
+            }
+        });
+    }
+
+    fn resistance(&mut self, ui: &mut Ui, part: usize, ohms: f64) {
+        let t = theme::of(ui);
+        let mut wanted = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
+            for preset in PRESETS {
+                let on = (preset - ohms).abs() < 1e-9;
+                let name = nominal(preset, "Ω");
+                let (fill, ink) = if on {
+                    (t.accent_soft, t.accent)
+                } else {
+                    (t.raised, t.ink)
+                };
+                let text = egui::RichText::new(&name)
+                    .font(theme::medium(11.5))
+                    .color(ink);
+                let button = egui::Button::new(text).fill(fill).min_size(vec2(0.0, 24.0));
+                if ui.add(button).clicked() {
+                    wanted = Some(preset);
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(tr("Other", "Outro")).color(t.ink_dim));
+            let field = egui::TextEdit::singleline(&mut self.typed)
+                .hint_text(egui::RichText::new(nominal(ohms, "Ω")).color(t.ink_faint))
+                .desired_width(90.0)
+                .margin(egui::Margin::symmetric(8, 5));
+            let done = ui.add(field).lost_focus();
+            if done && let Some(value) = library::ohms(&self.typed) {
+                wanted = Some(value);
+            }
+            if done {
+                self.typed.clear();
+            }
+        });
+        if let Some(ohms) = wanted {
+            self.change(|project| project.parts[part].kind = Kind::Resistor { ohms });
+        }
+    }
+
+    fn measurements(&mut self, ui: &mut Ui) {
+        let t = theme::of(ui);
+        let name = egui::RichText::new(tr("Measurements", "Medidas")).font(theme::bold(14.0));
+        ui.label(name.color(t.ink));
+        ui.add_space(4.0);
+        if self.sim.opened.project.parts.is_empty() {
+            let text = tr(
+                "Nothing to measure yet. Drag a part onto the breadboard.",
+                "Nada pra medir ainda. Arraste um componente pra protoboard.",
+            );
+            ui.label(egui::RichText::new(text).color(t.ink_dim));
+            return;
+        }
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let bench = &self.sim.built.bench;
+        let parts = self.sim.opened.project.parts.iter();
+        let mut clicked = None;
+        for (index, (part, id)) in parts.zip(&self.sim.built.parts).enumerate() {
+            let current = bench.part_current(*id).map_or(0.0, |i| i.0);
+            let volts = bench.part_voltage(*id).map_or(0.0, |v| v.0);
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+            let fill = if response.hovered() || self.pointed == Some(Thing::Part(index)) {
+                t.raised
+            } else {
+                Color32::TRANSPARENT
+            };
+            let painter = ui.painter();
+            painter.rect_filled(rect, 9.0, fill);
+            if let Some(picture) = picture_of(part.kind) {
+                let at =
+                    Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), Vec2::splat(36.0));
+                portrait(painter, self.portraits[picture], at, Color32::WHITE);
+            }
+            let text = rect.left_center() + vec2(44.0, 0.0);
+            painter.text(
+                text - vec2(0.0, 0.5),
+                Align2::LEFT_BOTTOM,
+                &part.id,
+                theme::medium(13.0),
+                t.ink,
+            );
+            painter.text(
+                text + vec2(0.0, 1.5),
+                Align2::LEFT_TOP,
+                describe(part.kind),
+                theme::regular(11.0),
+                t.ink_dim,
+            );
+            let right = rect.right_center() - vec2(8.0, 0.0);
+            let over = part.kind.limit().is_some_and(|limit| current.abs() > limit);
+            painter.text(
+                right - vec2(0.0, 0.5),
+                Align2::RIGHT_BOTTOM,
+                quantity(current, "A"),
+                egui::FontId::monospace(13.0),
+                if over { t.danger } else { t.ink },
+            );
+            painter.text(
+                right + vec2(0.0, 2.0),
+                Align2::RIGHT_TOP,
+                quantity(volts, "V"),
+                egui::FontId::monospace(10.5),
+                t.ink_dim,
+            );
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &part.id));
+            if response.clicked() {
+                clicked = Some(index);
+            }
+        }
+        if let Some(index) = clicked {
+            self.chosen = index;
+            self.asked = Some(Thing::Part(index));
+        }
+        ui.add_space(12.0);
+        self.scope(ui, 96.0);
+    }
+
+    /// The current through the chosen part, over the last two seconds.
+    pub(crate) fn scope(&self, ui: &mut Ui, height: f32) {
+        let t = theme::of(ui);
+        let Some(part) = self.sim.opened.project.parts.get(self.chosen) else {
+            return;
+        };
+        let trace = &self.sim.traces[self.chosen];
+        let top = trace.iter().fold(0.0_f32, |top, i| top.max(i.abs()));
+        // The next of 1, 2, 5, 10… above what it reached.
+        let ceiling = [0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0]
+            .into_iter()
+            .find(|c| *c >= top * 1.05)
+            .unwrap_or(top * 1.05);
+        ui.horizontal(|ui| {
+            let name = format!("{} {}", tr("Current in", "Corrente em"), part.id);
+            ui.label(theme::section(t, &name));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(theme::figure(format!("{ceiling} mA"), 10.5, t.ink_faint));
+            });
+        });
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 8.0, t.inset);
+        let plot = rect.shrink2(vec2(0.0, 10.0));
+        for line in 0..=4_u8 {
+            let x = plot.left() + plot.width() * f32::from(line) / 4.0;
+            painter.vline(x, rect.y_range(), Stroke::new(1.0, t.rule));
+        }
+        let base = plot.bottom();
+        painter.hline(rect.x_range(), base, Stroke::new(1.0, t.rule_strong));
+        #[allow(clippy::cast_precision_loss)]
+        let step = plot.width() / SCOPE as f32;
+        let mut line: Vec<Pos2> = Vec::new();
+        for (age, current) in trace.iter().rev().take(SCOPE).enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            let x = plot.right() - age as f32 * step;
+            let y = base - current.abs() / ceiling * plot.height();
+            // Only corners: a flat stretch is two points, not hundreds.
+            if let [.., a, b] = line[..]
+                && (a.y - b.y).abs() < 0.05
+                && (b.y - y).abs() < 0.05
+            {
+                line.pop();
+            }
+            line.push(pos2(x, y));
+        }
+        painter.add(Shape::line(line, Stroke::new(1.6, t.accent)));
+        painter.rect_stroke(rect, 8.0, Stroke::new(1.0, t.rule), StrokeKind::Inside);
+        ui.horizontal(|ui| {
+            ui.label(theme::figure("−2 s", 10.5, t.ink_faint));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(theme::figure(tr("now", "agora"), 10.5, t.ink_faint));
+            });
+        });
+    }
+
+    /// A line at the bottom: what is wrong, what just happened, or what can be
+    /// done.
+    pub(crate) fn status(&mut self, ui: &mut Ui, glass: Glass) {
+        let t = theme::of(ui);
+        let now = ui.input(|i| i.time);
+        let parts = &self.sim.opened.project.parts;
+        let danger = self.sim.danger().map(|danger| match danger {
+            Danger::Short => tr(
+                "Short circuit: 5V goes straight into GND. On a real board this burns something.",
+                "Curto-circuito: o 5V vai direto pro GND. Numa placa de verdade isso queima alguma coisa.",
+            )
+            .to_owned(),
+            Danger::Burns { part, most, limit } => format!(
+                "{} {}: {} {}, {} {}. {}",
+                parts[part].id,
+                tr("would burn", "queimaria"),
+                quantity(most, "A"),
+                tr("go through it", "passando"),
+                tr("and it takes", "e aguenta"),
+                nominal(limit, "A"),
+                tr("Put a resistor on the way.", "Ponha um resistor no caminho."),
+            ),
+        });
+        let danger = self.sim.error.clone().or(danger);
+        let said = self.said.as_ref().filter(|(_, until)| *until > now);
+        let (sign, ink, text) = match (danger, said, &self.carry) {
+            (_, Some((text, _)), _) => (icon::INFO, t.accent, text.clone()),
+            (Some(text), ..) => (icon::WARNING, t.warn, text),
+            (_, _, Some(Carry::Part { .. })) => {
+                let text = tr(
+                    "Let go over the breadboard. R turns it, Esc puts it back.",
+                    "Solte em cima da protoboard. R gira, Esc cancela.",
+                );
+                (icon::INFO, t.accent, text.to_owned())
+            }
+            (_, _, Some(Carry::Wire { .. })) => {
+                let text = tr(
+                    "Let go on another hole or pin.",
+                    "Solte em outro furo ou pino.",
+                );
+                (icon::INFO, t.accent, text.to_owned())
+            }
+            _ => return,
+        };
+        let widest = (glass.whole.width() - 60.0).min(640.0);
+        glass.panel(ui, 14, egui::Margin::symmetric(14, 9), |ui| {
+            ui.set_max_width(widest);
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(sign)
+                        .font(theme::icons(17.0))
+                        .color(ink),
+                );
+                let text = egui::RichText::new(text)
+                    .font(theme::medium(12.5))
+                    .color(t.ink);
+                // Wrapped only when it has to be.
+                let wide =
+                    ui.painter()
+                        .layout_no_wrap(text.text().to_owned(), theme::medium(12.5), t.ink);
+                let width = wide.size().x.min(widest - 40.0) + 1.0;
+                ui.add_sized(vec2(width, 18.0), egui::Label::new(text).wrap());
+            });
+        });
+    }
+}
+
+/// Steps with an arrow between them.
+fn chips(ui: &mut Ui, t: Tokens, steps: &[String]) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+        for (n, step) in steps.iter().enumerate() {
+            if n > 0 {
+                let next = egui::RichText::new(icon::NEXT).font(theme::icons(11.0));
+                ui.label(next.color(t.ink_faint));
+            }
+            let text = ui
+                .painter()
+                .layout_no_wrap(step.clone(), theme::medium(12.0), t.accent);
+            let size = text.size() + vec2(14.0, 7.0);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+            ui.painter().rect_filled(rect, 7.0, t.accent_soft);
+            ui.painter()
+                .galley(rect.min + vec2(7.0, 3.5), text, t.accent);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, step));
+        }
+    });
+}
+
+/// Colors to pick from. Answers the one clicked.
+fn swatches<T: Copy>(
+    ui: &mut Ui,
+    t: Tokens,
+    colors: &[(T, Color32)],
+    chosen: impl Fn(&T) -> bool,
+) -> Option<T> {
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        for (value, color) in colors {
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+            let center = rect.center();
+            ui.painter().circle_filled(center, 9.0, *color);
+            ui.painter()
+                .circle_stroke(center, 9.0, Stroke::new(1.0, t.rule_strong));
+            if chosen(value) || response.has_focus() {
+                ui.painter()
+                    .circle_stroke(center, 12.0, Stroke::new(2.0, t.accent));
+            } else if response.hovered() {
+                ui.painter()
+                    .circle_stroke(center, 12.0, Stroke::new(1.0, t.rule_strong));
+            }
+            if response.clicked() {
+                clicked = Some(*value);
+            }
+        }
+    });
+    clicked
+}
+
+pub(crate) fn picture_of(kind: Kind) -> Option<usize> {
+    library::kinds().iter().position(|k| match (k, kind) {
+        (Kind::Led { color }, Kind::Led { color: other }) => *color == other,
+        (k, kind) => std::mem::discriminant(k) == std::mem::discriminant(&kind),
+    })
+}
+
+pub(crate) fn portrait(painter: &egui::Painter, id: TextureId, rect: Rect, tint: Color32) {
+    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    painter.image(id, rect, whole, tint);
+}
+
+fn swatch(kind: Kind, t: Tokens) -> Color32 {
+    match kind {
+        Kind::Led { color } => match color {
+            LedColor::Red => Color32::from_rgb(255, 69, 58),
+            LedColor::Yellow => Color32::from_rgb(255, 204, 0),
+            LedColor::Green => Color32::from_rgb(48, 209, 88),
+            LedColor::Blue => Color32::from_rgb(40, 110, 255),
+            LedColor::White => Color32::from_rgb(242, 244, 248),
+        },
+        _ => t.ink_faint,
+    }
+}

@@ -36,6 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         lamps: &[f32::from(u8::from(lit)), f32::from(u8::from(lit))],
         pressed: &[lit],
+        hidden: None,
         focus: if args.iter().any(|a| a == "focus") {
             &[
                 Thing::Wire(0),

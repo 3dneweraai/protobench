@@ -1,0 +1,193 @@
+//! The parts there are to build with, and how they are found.
+
+use protobench_project::{Kind, LedColor};
+
+use crate::text::{describe, nominal, tr};
+
+/// One line of the list.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Entry {
+    pub(crate) kind: Kind,
+    pub(crate) name: String,
+    /// What it is for, in a few words.
+    pub(crate) hint: &'static str,
+    /// Which picture shows it.
+    pub(crate) picture: usize,
+}
+
+/// A title and what is under it.
+pub(crate) type Section = (&'static str, Vec<Entry>);
+
+/// Every kind there is, as it comes out of the box. The index of each is the
+/// index of its picture.
+pub(crate) fn kinds() -> Vec<Kind> {
+    let mut all = vec![
+        Kind::Resistor { ohms: 220.0 },
+        Kind::Diode,
+        Kind::Button,
+        Kind::Switch { closed: false },
+        Kind::LightSensor { light: 0.5 },
+        Kind::Buzzer,
+    ];
+    all.extend(LedColor::ALL.map(|color| Kind::Led { color }));
+    all
+}
+
+fn hint(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Resistor { .. } => tr("Limits the current", "Limita a corrente"),
+        Kind::Diode => tr("One way only", "Só deixa passar num sentido"),
+        Kind::Button => tr("On while pressed", "Liga enquanto aperta"),
+        Kind::Switch { .. } => tr("Stays on or off", "Fica ligada ou desligada"),
+        Kind::LightSensor { .. } => tr("Feels the light", "Sente a luz do ambiente"),
+        Kind::Buzzer => tr("Beeps with 5 V", "Apita com 5 V"),
+        Kind::Led { .. } => tr("Use with a resistor", "Use com um resistor"),
+    }
+}
+
+/// More words someone may look for, in both languages.
+fn words(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Resistor { .. } => "resistor resistencia ohm r",
+        Kind::Diode => "diode diodo 1n4148 retificador",
+        Kind::Button => "button botao push tecla entrada input",
+        Kind::Switch { .. } => "switch chave interruptor slide entrada input",
+        Kind::LightSensor { .. } => "ldr light sensor luz fotoresistor claridade",
+        Kind::Buzzer => "buzzer beep som sound apito campainha",
+        Kind::Led { .. } => "led light luz diode diodo lampada",
+    }
+}
+
+fn section(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Resistor { .. } | Kind::Diode => tr("Basics", "Básicos"),
+        Kind::Button | Kind::Switch { .. } | Kind::LightSensor { .. } => {
+            tr("Inputs and sensors", "Entradas e sensores")
+        }
+        Kind::Led { .. } | Kind::Buzzer => tr("Light and sound", "Luz e som"),
+    }
+}
+
+/// Lower case with no accents, so `botao` finds `Botão`.
+fn plain(text: &str) -> String {
+    let bare = |c: char| match c {
+        'á' | 'à' | 'â' | 'ã' => 'a',
+        'é' | 'ê' => 'e',
+        'í' => 'i',
+        'ó' | 'ô' | 'õ' => 'o',
+        'ú' | 'ü' => 'u',
+        'ç' => 'c',
+        c => c,
+    };
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(bare)
+        .collect()
+}
+
+/// Reads a resistance as people write it: `220`, `4.7k`, `4k7`, `1M`, `10 kΩ`.
+pub(crate) fn ohms(text: &str) -> Option<f64> {
+    let text = text.trim().trim_end_matches(['Ω', 'Ω']).trim();
+    let text = plain(text)
+        .trim_end_matches("ohms")
+        .trim_end_matches("ohm")
+        .replace(' ', "")
+        .replace(',', ".");
+    let (digits, times) = match text.find(['k', 'm', 'r']) {
+        Some(at) => {
+            let times = match text.as_bytes()[at] {
+                b'k' => 1e3,
+                b'm' => 1e6,
+                _ => 1.0,
+            };
+            let (before, after) = (&text[..at], &text[at + 1..]);
+            // `4k7` is 4.7k.
+            let point = if after.is_empty() { "" } else { "." };
+            (format!("{before}{point}{after}"), times)
+        }
+        None => (text, 1.0),
+    };
+    let numeric = digits.starts_with(|c: char| c.is_ascii_digit())
+        && digits.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    let value = digits.parse::<f64>().ok().filter(|_| numeric)? * times;
+    (0.1..=100e6).contains(&value).then_some(value)
+}
+
+/// What a search finds, by section. Nothing typed finds everything, and a
+/// resistance finds a resistor of that value.
+pub(crate) fn find(query: &str) -> Vec<Section> {
+    let value = ohms(query);
+    let wanted = plain(query);
+    let wanted: Vec<&str> = wanted.split_whitespace().collect();
+    let mut sections: Vec<Section> = Vec::new();
+    for (picture, mut kind) in kinds().into_iter().enumerate() {
+        let name = describe(kind);
+        let all = format!("{} {}", plain(&name), words(kind));
+        let named = wanted.iter().all(|word| all.contains(word));
+        let valued = matches!(kind, Kind::Resistor { .. }) && value.is_some();
+        if !named && !valued {
+            continue;
+        }
+        if let (Kind::Resistor { ohms }, Some(value)) = (&mut kind, value) {
+            *ohms = value;
+        }
+        let entry = Entry {
+            name: match kind {
+                Kind::Resistor { ohms } if value.is_some() => {
+                    format!("Resistor {}", nominal(ohms, "Ω"))
+                }
+                Kind::Resistor { .. } => "Resistor".to_owned(),
+                _ => name,
+            },
+            hint: hint(kind),
+            kind,
+            picture,
+        };
+        let title = section(kind);
+        match sections.iter_mut().find(|(t, _)| *t == title) {
+            Some((_, entries)) => entries.push(entry),
+            None => sections.push((title, vec![entry])),
+        }
+    }
+    sections
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(query: &str) -> Vec<Kind> {
+        let sections = find(query);
+        sections
+            .into_iter()
+            .flat_map(|(_, all)| all)
+            .map(|e| e.kind)
+            .collect()
+    }
+
+    #[test]
+    fn parts_are_found_by_name_with_or_without_accents() {
+        assert_eq!(found("").len(), kinds().len());
+        assert_eq!(found("botão"), [Kind::Button]);
+        assert_eq!(found("BOTAO"), [Kind::Button]);
+        assert_eq!(found("ldr"), [Kind::LightSensor { light: 0.5 }]);
+        assert_eq!(found("led").len(), 5);
+        assert_eq!(found("xyz"), []);
+    }
+
+    #[test]
+    fn a_value_finds_that_resistor() {
+        for (query, ohms) in [
+            ("470", 470.0),
+            ("4k7", 4_700.0),
+            ("10 kΩ", 10e3),
+            ("1M", 1e6),
+        ] {
+            assert_eq!(found(query), [Kind::Resistor { ohms }], "{query}");
+        }
+        assert_eq!(ohms("4,7k"), Some(4_700.0));
+        for bad in ["", "k", "led", "0", "1e9", "-5", "4k7k"] {
+            assert_eq!(ohms(bad), None, "{bad}");
+        }
+    }
+}
