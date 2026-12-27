@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "name": "Parking sensor",
+  "license": "CERN-OHL-P-2.0",
+  "author": "3D New Era AI",
+  "firmware": "parking.hex",
+  "parts": [
+    {"id": "U1", "kind": "distance_sensor", "cm": 35, "legs": ["a3", "a4", "a5", "a6"]},
+    {"id": "B1", "kind": "buzzer", "legs": ["g8", "g11"]},
+    {"id": "D1", "kind": "seven_segment", "legs": ["d16", "d17", "d18", "d19", "d20", "h16", "h17", "h18", "h19", "h20"]},
+    {"id": "R1", "kind": "resistor", "ohms": 100, "legs": ["j18", "T-18"]},
+    {"id": "D2", "kind": "rgb_led", "legs": ["c24", "c25", "c26", "c27"]},
+    {"id": "R2", "kind": "resistor", "ohms": 220, "legs": ["f24", "e24"]},
+    {"id": "R3", "kind": "resistor", "ohms": 220, "legs": ["f26", "e26"]}
+  ],
+  "wires": [
+    {"from": "D2", "to": "b4", "color": "#e0a526"},
+    {"from": "D3", "to": "b5", "color": "#3f7fd9"},
+    {"from": "D4", "to": "j8", "color": "#b45bd0"},
+    {"from": "D5", "to": "j16", "color": "#3aa861"},
+    {"from": "D6", "to": "j17", "color": "#e8752f"},
+    {"from": "D7", "to": "j19", "color": "#2fb3b8"},
+    {"from": "D8", "to": "j20", "color": "#e36aa0"},
+    {"from": "D9", "to": "a16", "color": "#e0a526"},
+    {"from": "D10", "to": "a17", "color": "#3f7fd9"},
+    {"from": "D11", "to": "a19", "color": "#3aa861"},
+    {"from": "D12", "to": "j24", "color": "#e8752f"},
+    {"from": "D13", "to": "j26", "color": "#3aa861"},
+    {"from": "b3", "to": "B+15", "color": "#d83a34"},
+    {"from": "b6", "to": "B-14", "color": "#2b2d31"},
+    {"from": "j11", "to": "T-11", "color": "#2b2d31"},
+    {"from": "a25", "to": "B-25", "color": "#2b2d31"},
+    {"from": "GND", "to": "B-17", "color": "#2b2d31"},
+    {"from": "5V", "to": "B+18", "color": "#d83a34"},
+    {"from": "T-30", "to": "B-30", "color": "#2b2d31"}
+  ]
+}

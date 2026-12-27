@@ -1,11 +1,14 @@
 use std::{collections::HashMap, fmt};
 
-use protobench_contracts::{Ampere, DiodeModel, Element, Hertz, NodeId, Ohm, PinId, Volt};
+use protobench_contracts::{
+    Ampere, DiodeModel, Element, Farad, Hertz, NodeId, Ohm, PinId, Span, Time, TransistorModel,
+    Volt,
+};
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
-use protobench_parts::Load;
+use protobench_parts::{Dial, Load, Motion, Ranger, ServoEar};
 
-use crate::{Kind, LedColor, Project, Terminal};
+use crate::{Kind, LedColor, Part, Project, Terminal};
 
 /// The board's crystal.
 const CLOCK: u64 = 16_000_000;
@@ -26,12 +29,57 @@ pub struct Built {
     pub bench: Bench,
     /// The board's microcontroller.
     pub chip: EngineId,
-    /// Each part of the project, in its order.
-    pub parts: Vec<PartId>,
     /// The LED soldered to the board.
     pub board_led: PartId,
+    /// Each part of the project, in its order.
+    parts: Vec<Made>,
     nets: HashMap<Terminal, NetId>,
+    /// The pins of the chip something is plugged into.
+    pins: Vec<(Terminal, PinId)>,
 }
+
+/// A part on the bench.
+#[derive(Debug)]
+struct Made {
+    kind: Kind,
+    /// Each of its branches. A transistor is one, and its second branch is the
+    /// current into its base.
+    branches: Vec<PartId>,
+    /// What a person sets on a module, or what a servo was told.
+    dial: Option<Dial>,
+    moves: Moves,
+}
+
+/// What moves in a part, for whoever draws it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Moves {
+    /// Where a servo or a propeller is, in degrees. A propeller goes around.
+    pub angle: f64,
+    /// Between 0 and 1, how much of the voltage a motor makes against what
+    /// feeds it: how fast it turns.
+    spin: f64,
+    /// Whether a relay is pulled.
+    pub is_pulled: bool,
+}
+
+/// How often what moves is looked at.
+const TICK: Span = Span::from_ms(1);
+/// The windings of the motor, and how much of the voltage it gives back at full
+/// speed: 250 mA to start and 70 mA to go on, at 5 V.
+const WINDING: f64 = 20.0;
+const FULL_SPIN: f64 = 0.72;
+/// Seconds it takes to get up to speed, and turns a second at 5 V.
+const INERTIA: f64 = 0.12;
+const TURNS: f64 = 6.0;
+/// A servo holding still, and moving.
+const HOLDING: Ohm = Ohm(500.0);
+const SLEWING: Ohm = Ohm(28.0);
+/// Degrees a second: 60° in 0.12 s.
+const SLEW: f64 = 500.0;
+/// The coil of the relay, and the voltages it pulls and lets go at.
+const COIL: Ohm = Ohm(70.0);
+const PULLS: f64 = 3.5;
+const LETS_GO: f64 = 1.0;
 
 impl Built {
     /// The net a terminal is on. `None` when nothing is plugged in there.
@@ -39,18 +87,161 @@ impl Built {
         self.nets.get(&strip(terminal)).copied()
     }
 
-    /// Presses or lets go of a button.
-    pub fn press(&mut self, button: PartId, pressed: bool) -> Result<(), BenchError> {
-        let to = if pressed { CLOSED } else { OPEN };
-        self.bench.set_resistance(button, to)
+    /// Runs everything until `deadline`: the bench, and what moves on it.
+    pub fn run_until(&mut self, deadline: Time) -> Result<(), BenchError> {
+        let moves = |made: &Made| matches!(made.kind, Kind::Servo | Kind::Motor | Kind::Relay);
+        if !self.parts.iter().any(moves) {
+            return self.bench.run_until(deadline);
+        }
+        while self.bench.now() < deadline {
+            let from = self.bench.now();
+            let to = (from + TICK).min(deadline);
+            self.bench.run_until(to)?;
+            let seconds = (to - from).as_secs_f64();
+            for part in 0..self.parts.len() {
+                self.tick(part, seconds)?;
+            }
+        }
+        Ok(())
     }
 
-    /// Sets a switch or a light sensor as it is now, with everything running.
-    pub fn set(&mut self, part: PartId, kind: Kind) -> Result<(), BenchError> {
-        match set_to(kind) {
-            Some(resistance) => self.bench.set_resistance(part, resistance),
-            None => Ok(()),
+    fn tick(&mut self, part: usize, seconds: f64) -> Result<(), BenchError> {
+        let volts = self.voltage(part);
+        let made = &mut self.parts[part];
+        let first = made.branches[0];
+        match made.kind {
+            Kind::Servo => {
+                let told = made.dial.as_ref().map_or(0.0, Dial::get);
+                let way = told - made.moves.angle;
+                let is_moving = volts > 4.0 && way.abs() > 0.5;
+                if is_moving {
+                    made.moves.angle += way.clamp(-SLEW * seconds, SLEW * seconds);
+                }
+                let load = if is_moving { SLEWING } else { HOLDING };
+                self.bench.set_resistance(first, load)
+            }
+            Kind::Motor => {
+                let goal = if volts.abs() > 0.3 { FULL_SPIN } else { 0.0 };
+                let before = made.moves.spin;
+                let spin = before + (goal - before) * (seconds / INERTIA).min(1.0);
+                made.moves.spin = spin;
+                let turns = volts / 5.0 * spin / FULL_SPIN * TURNS;
+                made.moves.angle = (made.moves.angle + turns * seconds * 360.0).rem_euclid(360.0);
+                // Not for a hair of a change: each one solves the circuit.
+                if (spin - before).abs() < 1e-4 {
+                    return Ok(());
+                }
+                self.bench
+                    .set_resistance(first, Ohm(WINDING / (1.0 - spin)))
+            }
+            Kind::Relay => {
+                let pulls = if made.moves.is_pulled { LETS_GO } else { PULLS };
+                let is_pulled = volts.abs() > pulls;
+                if is_pulled == made.moves.is_pulled {
+                    return Ok(());
+                }
+                made.moves.is_pulled = is_pulled;
+                let [_, closed, open] = made.branches[..] else {
+                    return Ok(());
+                };
+                let contact = |on| if on { CLOSED } else { OPEN };
+                self.bench.set_resistance(closed, contact(!is_pulled))?;
+                self.bench.set_resistance(open, contact(is_pulled))
+            }
+            _ => Ok(()),
         }
+    }
+
+    /// The current of each way through a part now, in the order of
+    /// [`Kind::branches`].
+    pub fn currents(&self, part: usize) -> Vec<f64> {
+        let Some(made) = self.parts.get(part) else {
+            return Vec::new();
+        };
+        let amps = |id| self.bench.part_current(id).map_or(0.0, |i| i.0);
+        let mut all: Vec<f64> = made.branches.iter().map(|id| amps(*id)).collect();
+        if made.kind == Kind::Transistor {
+            let base = self.bench.base_current(made.branches[0]);
+            all.push(base.map_or(0.0, |i| i.0));
+        }
+        all
+    }
+
+    /// The current of a part now: that of its first branch, or of all its
+    /// lights.
+    pub fn current(&self, part: usize) -> f64 {
+        let all = self.currents(part);
+        match self.parts.get(part).map(|made| made.kind.lights()) {
+            Some(lights @ 1..) => all.iter().take(lights).sum(),
+            _ => all.first().copied().unwrap_or(0.0),
+        }
+    }
+
+    /// The most current any branch with a limit takes now.
+    pub fn worst(&self, part: usize) -> f64 {
+        let Some(made) = self.parts.get(part) else {
+            return 0.0;
+        };
+        let all = self.currents(part);
+        let count = made.kind.lights().max(1);
+        all.iter()
+            .take(count)
+            .fold(0.0, |most, i| most.max(i.abs()))
+    }
+
+    /// The voltage across a part now: across its first branch.
+    pub fn voltage(&self, part: usize) -> f64 {
+        let first = self.parts.get(part).map(|made| made.branches[0]);
+        let volts = first.and_then(|first| self.bench.part_voltage(first));
+        volts.map_or(0.0, |v| v.0)
+    }
+
+    /// The charge that went through each light of a part since the start.
+    pub fn charges(&self, part: usize) -> Vec<f64> {
+        let Some(made) = self.parts.get(part) else {
+            return Vec::new();
+        };
+        let lights = made.branches.iter().take(made.kind.lights());
+        let charge = |id: &PartId| self.bench.usage(*id).map_or(0.0, |u| u.charge.0);
+        lights.map(charge).collect()
+    }
+
+    /// What moves in a part.
+    pub fn moves(&self, part: usize) -> Moves {
+        self.parts
+            .get(part)
+            .map_or_else(Moves::default, |m| m.moves)
+    }
+
+    /// The pin of the chip that gives or takes the most current now.
+    pub fn busiest_pin(&self) -> Option<(Terminal, f64)> {
+        let pins = self.pins.iter().map(|&(terminal, pin)| {
+            let current = self.bench.current(self.chip, pin);
+            (terminal, current.map_or(0.0, |i| i.0.abs()))
+        });
+        pins.max_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// Presses or lets go of a button.
+    pub fn press(&mut self, button: usize, pressed: bool) -> Result<(), BenchError> {
+        let to = if pressed { CLOSED } else { OPEN };
+        let button = self.parts.get(button).ok_or(BenchError::UnknownPin)?;
+        self.bench.set_resistance(button.branches[0], to)
+    }
+
+    /// Sets what a person sets on a part, with everything running: a switch, a
+    /// knob, how warm or how far something is.
+    pub fn set(&mut self, part: usize, kind: Kind) -> Result<(), BenchError> {
+        let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
+        made.kind = kind;
+        if let (Some(dial), Some(value)) = (&made.dial, dialed(kind)) {
+            dial.set(value);
+        }
+        let branches = made.branches.clone();
+        for (branch, resistance) in branches.into_iter().zip(set_to(kind)) {
+            self.bench.set_resistance(branch, resistance)?;
+        }
+        Ok(())
     }
 }
 
@@ -61,6 +252,8 @@ pub enum Problem {
     Flash(FlashError),
     /// The value of a part makes no sense.
     Value(String),
+    /// A part has more legs than it should, or fewer.
+    Legs(String),
     /// The bench refused it.
     Bench(BenchError),
 }
@@ -70,6 +263,7 @@ impl fmt::Display for Problem {
         match self {
             Self::Flash(error) => write!(f, "{error}"),
             Self::Value(part) => write!(f, "{part} has an impossible value"),
+            Self::Legs(part) => write!(f, "{part} has the wrong number of legs"),
             Self::Bench(error) => write!(f, "{error}"),
         }
     }
@@ -119,14 +313,53 @@ const SMALL_SIGNAL: DiodeModel = DiodeModel {
     series: Ohm(0.6),
 };
 
-/// The resistance of a part a person sets by hand.
-fn set_to(kind: Kind) -> Option<Ohm> {
-    match kind {
-        Kind::Switch { closed } => Some(if closed { CLOSED } else { OPEN }),
+/// A 2N2222.
+const NPN: TransistorModel = TransistorModel {
+    saturation: Ampere(1e-14),
+    gain: 200.0,
+    reverse_gain: 3.0,
+};
+/// What modules take: the sensors, and the servo at rest.
+const SENSOR: Ohm = Ohm(1_000.0);
+/// The joint between two legs of the same metal.
+const JOINT: Ohm = Ohm(0.01);
+
+/// The resistance of each branch of a part a person sets by hand, or none when
+/// it is not one, or is set to nonsense.
+fn set_to(kind: Kind) -> Vec<Ohm> {
+    let all = match kind {
+        Kind::Switch { closed } => vec![if closed { CLOSED } else { OPEN }],
         // 100 kΩ in the dark, 1 kΩ in the sun.
-        Kind::LightSensor { light } => (0.0..=1.0)
-            .contains(&light)
-            .then(|| Ohm(1e5 * 10_f64.powf(-2.0 * light))),
+        Kind::LightSensor { light } if (0.0..=1.0).contains(&light) => {
+            vec![Ohm(1e5 * 10_f64.powf(-2.0 * light))]
+        }
+        Kind::Potentiometer { ohms, turn } if (0.0..=1.0).contains(&turn) => {
+            // The slider never quite gets to an end.
+            vec![
+                Ohm((ohms * turn).max(1.0)),
+                Ohm((ohms * (1.0 - turn)).max(1.0)),
+            ]
+        }
+        // 10 kΩ at 25 °C, with a B of 3950 K.
+        Kind::TemperatureSensor { celsius } if (-55.0..=150.0).contains(&celsius) => {
+            let kelvin = celsius + 273.15;
+            vec![Ohm(1e4 * (3_950.0 * (1.0 / kelvin - 1.0 / 298.15)).exp())]
+        }
+        _ => Vec::new(),
+    };
+    let makes_sense = |r: &Ohm| r.0.is_finite() && r.0 > 0.0;
+    if all.iter().all(makes_sense) {
+        all
+    } else {
+        Vec::new()
+    }
+}
+
+/// What a person sets on a module.
+fn dialed(kind: Kind) -> Option<f64> {
+    match kind {
+        Kind::DistanceSensor { cm } => Some(cm),
+        Kind::MotionSensor { moving } => Some(f64::from(u8::from(moving))),
         _ => None,
     }
 }
@@ -174,6 +407,11 @@ impl Joined {
 
 /// Builds the bench of a project, with `program` in the chip's flash.
 pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
+    for part in &project.parts {
+        if part.legs.len() != part.kind.legs().len() {
+            return Err(Problem::Legs(part.id.clone()));
+        }
+    }
     let mut joined = Joined::default();
     for terminal in [Terminal::Ground, Terminal::Five, Terminal::Digital(13)] {
         joined.of(terminal);
@@ -182,7 +420,7 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
         let (a, b) = (joined.of(wire.from), joined.of(wire.to));
         joined.parent[a] = b;
     }
-    for leg in project.parts.iter().flat_map(|p| p.legs) {
+    for leg in project.parts.iter().flat_map(|p| p.legs.iter().copied()) {
         joined.of(leg);
     }
 
@@ -208,55 +446,125 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
         let rail = bench.add(Load::new(volts, RAIL));
         bench.connect(on(terminal), rail, Load::PIN)?;
     }
+    let mut pins = Vec::new();
     for &terminal in &terminals {
         if let Some(pin) = chip_pin(terminal) {
             bench.connect(nets[&terminal], chip, pin)?;
+            pins.push((terminal, pin));
         }
     }
 
-    let resistor = |ohms| Element::Resistor {
-        a: NodeId(0),
-        b: NodeId(0),
-        resistance: ohms,
-    };
-    let diode = |color| Element::Diode {
-        anode: NodeId(0),
-        cathode: NodeId(0),
-        model: led(color),
-    };
     let between = bench.net("board LED");
     bench.part(
         resistor(BOARD_LED_RESISTOR),
         on(Terminal::Digital(13)),
         between,
     )?;
-    let board_led = bench.part(diode(BOARD_LED), between, on(Terminal::Ground))?;
+    let board_led = bench.part(diode(led(BOARD_LED)), between, on(Terminal::Ground))?;
 
     let mut parts = Vec::new();
     for part in &project.parts {
-        let element = match part.kind {
-            Kind::Resistor { ohms } if ohms.is_finite() && ohms > 0.0 => resistor(Ohm(ohms)),
-            Kind::Resistor { .. } => return Err(Problem::Value(part.id.clone())),
-            Kind::Led { color } => diode(color),
-            Kind::Diode => Element::Diode {
-                anode: NodeId(0),
-                cathode: NodeId(0),
-                model: SMALL_SIGNAL,
-            },
-            Kind::Button => resistor(OPEN),
-            Kind::Buzzer => resistor(BUZZER),
-            Kind::Switch { .. } | Kind::LightSensor { .. } => {
-                resistor(set_to(part.kind).ok_or_else(|| Problem::Value(part.id.clone()))?)
-            }
-        };
-        let [from, to] = part.legs;
-        parts.push(bench.part(element, on(from), on(to))?);
+        let legs: Vec<NetId> = part.legs.iter().map(|leg| on(*leg)).collect();
+        parts.push(make(&mut bench, part, &legs)?);
     }
     Ok(Built {
         bench,
         chip,
-        parts,
         board_led,
+        parts,
         nets,
+        pins,
+    })
+}
+
+fn resistor(resistance: Ohm) -> Element {
+    Element::Resistor {
+        a: NodeId(0),
+        b: NodeId(0),
+        resistance,
+    }
+}
+
+fn diode(model: DiodeModel) -> Element {
+    Element::Diode {
+        anode: NodeId(0),
+        cathode: NodeId(0),
+        model,
+    }
+}
+
+/// Puts a part on the bench, its legs on these nets.
+fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem> {
+    let kind = part.kind;
+    let nonsense = || Problem::Value(part.id.clone());
+    let sensible = |value: f64| Some(value).filter(|v| v.is_finite() && *v > 0.0);
+    let mut dial = dialed(kind).map(Dial::new);
+    let elements = match kind {
+        Kind::Resistor { ohms } => vec![resistor(Ohm(sensible(ohms).ok_or_else(nonsense)?))],
+        Kind::Led { color } => vec![diode(led(color))],
+        Kind::RgbLed => [LedColor::Red, LedColor::Green, LedColor::Blue]
+            .map(|color| diode(led(color)))
+            .to_vec(),
+        Kind::SevenSegment => {
+            let mut all = vec![diode(led(LedColor::Red)); 8];
+            all.push(resistor(JOINT));
+            all
+        }
+        Kind::Diode => vec![diode(SMALL_SIGNAL)],
+        Kind::Button => vec![resistor(OPEN)],
+        Kind::Buzzer => vec![resistor(BUZZER)],
+        Kind::Capacitor { farads } | Kind::Electrolytic { farads } => {
+            let capacitance = Farad(sensible(farads).ok_or_else(nonsense)?);
+            vec![Element::Capacitor {
+                a: NodeId(0),
+                b: NodeId(0),
+                capacitance,
+            }]
+        }
+        Kind::Switch { .. }
+        | Kind::LightSensor { .. }
+        | Kind::Potentiometer { .. }
+        | Kind::TemperatureSensor { .. } => {
+            let all: Vec<_> = set_to(kind).into_iter().map(resistor).collect();
+            if all.is_empty() {
+                return Err(nonsense());
+            }
+            all
+        }
+        Kind::DistanceSensor { .. } | Kind::MotionSensor { .. } => vec![resistor(SENSOR)],
+        Kind::Servo => vec![resistor(HOLDING)],
+        Kind::Motor => vec![resistor(Ohm(WINDING))],
+        Kind::Relay => vec![resistor(COIL), resistor(CLOSED), resistor(OPEN)],
+        Kind::Transistor => Vec::new(),
+    };
+    let mut branches = Vec::new();
+    for (element, &(from, to)) in elements.into_iter().zip(kind.branches()) {
+        branches.push(bench.part(element, legs[from], legs[to])?);
+    }
+    let engine = match (kind, &dial) {
+        (Kind::Transistor, _) => {
+            branches.push(bench.transistor(NPN, [legs[0], legs[1], legs[2]])?);
+            None
+        }
+        (Kind::DistanceSensor { .. }, Some(dial)) => Some(bench.add(Ranger::new(dial.clone()))),
+        (Kind::MotionSensor { .. }, Some(dial)) => Some(bench.add(Motion::new(dial.clone()))),
+        (Kind::Servo, _) => {
+            let told = Dial::new(0.0);
+            dial = Some(told.clone());
+            Some(bench.add(ServoEar::new(told)))
+        }
+        _ => None,
+    };
+    if let Some(engine) = engine {
+        // Its pins are its legs, in the same order.
+        for (pin, leg) in (0..).zip(legs) {
+            bench.connect(*leg, engine, PinId(pin))?;
+        }
+    }
+    Ok(Made {
+        kind,
+        branches,
+        dial,
+        moves: Moves::default(),
     })
 }

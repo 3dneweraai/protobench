@@ -15,7 +15,7 @@ pub enum Along {
     Wire(usize),
     /// The metal under the breadboard, from one used hole to the next.
     Strip,
-    /// A part of the project, by index, from its first leg to the second.
+    /// A way through a part of the project, by index.
     Part(usize),
 }
 
@@ -28,6 +28,8 @@ pub struct Link {
     pub to: Terminal,
     /// What it is.
     pub along: Along,
+    /// Which way through a part it is, in the order of [`Kind::branches`](crate::Kind::branches).
+    pub branch: usize,
 }
 
 /// The way through a circuit in words: out of a pin, through parts, into
@@ -48,7 +50,10 @@ pub struct Paths {
     links: Vec<Link>,
     /// The net of each terminal, counting from 0.
     net: HashMap<Terminal, usize>,
-    /// For each link, how much of each part's current goes along it.
+    /// The legs of each part.
+    legs: Vec<Vec<Terminal>>,
+    /// For each link, how much of the current of each way through a part goes
+    /// along it.
     share: Vec<Vec<f64>>,
 }
 
@@ -65,7 +70,7 @@ impl Paths {
     pub fn new(project: &Project) -> Self {
         let mut used: Vec<Terminal> = Vec::new();
         used.extend(project.wires.iter().flat_map(|w| [w.from, w.to]));
-        used.extend(project.parts.iter().flat_map(|p| p.legs));
+        used.extend(project.parts.iter().flat_map(|p| p.legs.iter().copied()));
         used.sort_unstable();
         used.dedup();
 
@@ -75,6 +80,7 @@ impl Paths {
                 from: wire.from,
                 to: wire.to,
                 along: Along::Wire(n),
+                branch: 0,
             });
         }
         // Sorted, so the holes of a strip are in the order they are in.
@@ -85,16 +91,20 @@ impl Paths {
                     from: before,
                     to: terminal,
                     along: Along::Strip,
+                    branch: 0,
                 });
             }
         }
         let joints = links.len();
         for (n, part) in project.parts.iter().enumerate() {
-            links.push(Link {
-                from: part.legs[0],
-                to: part.legs[1],
-                along: Along::Part(n),
-            });
+            for (branch, &(from, to)) in part.kind.branches().iter().enumerate() {
+                links.push(Link {
+                    from: part.legs[from],
+                    to: part.legs[to],
+                    along: Along::Part(n),
+                    branch,
+                });
+            }
         }
 
         let mut net = HashMap::new();
@@ -127,24 +137,30 @@ impl Paths {
                 fixed[index[anchor]] = true;
             }
         }
-        let share: Vec<Vec<f64>> = (0..project.parts.len())
-            .map(|part| {
-                let [from, to] = project.parts[part].legs;
+        let share: Vec<Vec<f64>> = (joints..links.len())
+            .map(|branch| {
+                let Link { from, to, .. } = links[branch];
                 let mut into = vec![0.0; used.len()];
                 into[index[&from]] -= 1.0;
                 into[index[&to]] += 1.0;
                 let level = levels(&links[..joints], &index, &fixed, &into);
-                let of = |link: &Link| match link.along {
-                    Along::Part(n) => f64::from(u8::from(n == part)),
+                let of = |(n, link): (usize, &Link)| match link.along {
+                    Along::Part(_) => f64::from(u8::from(n == branch)),
                     _ => level[index[&link.from]] - level[index[&link.to]],
                 };
-                links.iter().map(of).collect()
+                links.iter().enumerate().map(of).collect()
             })
             .collect();
         let share = (0..links.len())
             .map(|link| share.iter().map(|part| part[link]).collect())
             .collect();
-        Self { links, net, share }
+        let legs = project.parts.iter().map(|p| p.legs.clone()).collect();
+        Self {
+            links,
+            net,
+            legs,
+            share,
+        }
     }
 
     /// Every stretch.
@@ -153,10 +169,10 @@ impl Paths {
     }
 
     /// The current along each stretch, from its start to its end, given the
-    /// current through each part. Where it could split between two ways, it
+    /// current of every way through every part, in order. Where it could split between two ways, it
     /// does so as if they were alike.
-    pub fn flow(&self, parts: &[f64]) -> Vec<f64> {
-        let sum = |share: &Vec<f64>| share.iter().zip(parts).map(|(s, i)| s * i).sum();
+    pub fn flow(&self, branches: &[f64]) -> Vec<f64> {
+        let sum = |share: &Vec<f64>| share.iter().zip(branches).map(|(s, i)| s * i).sum();
         self.share.iter().map(sum).collect()
     }
 
@@ -180,11 +196,14 @@ impl Paths {
         let Some(net) = self.net_of(terminal) else {
             return Vec::new();
         };
-        let parts = self.links.iter().filter_map(|link| match link.along {
-            Along::Part(n) if self.net[&link.from] == net || self.net[&link.to] == net => Some(n),
-            _ => None,
-        });
-        parts.collect()
+        self.parts_on(net)
+    }
+
+    /// The parts with a leg on a net.
+    fn parts_on(&self, net: usize) -> Vec<usize> {
+        let on = |legs: &&Vec<Terminal>| legs.iter().any(|leg| self.net[leg] == net);
+        let parts = self.legs.iter().enumerate();
+        parts.filter(|(_, legs)| on(legs)).map(|(n, _)| n).collect()
     }
 
     /// The net of a terminal, or of the strip it is on.
@@ -211,6 +230,7 @@ impl Paths {
             _ => nets.extend(terminal.and_then(|t| self.net_of(t))),
         }
         let mut seen: Vec<usize> = nets.clone();
+        let mut done = vec![false; self.legs.len()];
         loop {
             if let Some(net) = nets.pop() {
                 for (link, marked) in self.links.iter().zip(&mut marked) {
@@ -218,24 +238,16 @@ impl Paths {
                     *marked |= joint && self.net[&link.from] == net;
                 }
                 if !self.has_power(net) {
-                    parts.extend(self.links.iter().filter_map(|link| match link.along {
-                        Along::Part(n) => {
-                            let ends = [link.from, link.to].map(|t| self.net[&t]);
-                            ends.contains(&net).then_some(n)
-                        }
-                        _ => None,
-                    }));
+                    parts.extend(self.parts_on(net));
                 }
             } else if let Some(part) = parts.pop() {
-                let place = |l: &Link| l.along == Along::Part(part);
-                let Some(index) = self.links.iter().position(place) else {
-                    continue;
-                };
-                if std::mem::replace(&mut marked[index], true) {
+                if std::mem::replace(&mut done[part], true) {
                     continue;
                 }
-                let link = self.links[index];
-                for leg in [link.from, link.to] {
+                for (link, marked) in self.links.iter().zip(&mut marked) {
+                    *marked |= link.along == Along::Part(part);
+                }
+                for &leg in &self.legs[part] {
                     let net = self.net[&leg];
                     if self.has_power(net) {
                         self.to_board(leg, &mut marked);

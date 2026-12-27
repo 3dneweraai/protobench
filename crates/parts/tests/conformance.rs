@@ -1,8 +1,8 @@
 //! Every part passes the engine checks.
 
 use protobench_conformance::{Scenario, check};
-use protobench_contracts::{Input, Ohm, PinId, Span, Time, Volt};
-use protobench_parts::{Button, Load};
+use protobench_contracts::{Engine, Input, Ohm, PinId, Span, Time, Volt};
+use protobench_parts::{Button, Dial, Load, Motion, Ranger, ServoEar};
 
 fn at_ms(ms: u64) -> Time {
     Time::ZERO + Span::from_ms(ms)
@@ -28,4 +28,52 @@ fn load() {
 fn button() {
     let make = || Box::new(Button::new(vec![at_ms(2), at_ms(4), at_ms(10)])) as Box<_>;
     check(make, &scenario()).unwrap();
+}
+
+fn volts(pin: PinId, at: Time, volts: f64) -> (Time, Input) {
+    let voltage = Some(Volt(volts));
+    (at, Input::Pin { pin, voltage })
+}
+
+#[test]
+fn ranger() {
+    let us = |us| Time::ZERO + Span::from_us(us);
+    let scenario = Scenario {
+        length: Span::from_ms(20),
+        inputs: vec![
+            volts(Ranger::VCC, us(10), 5.0),
+            volts(Ranger::TRIG, us(100), 5.0),
+            volts(Ranger::TRIG, us(110), 0.0),
+            volts(Ranger::TRIG, us(9_000), 5.0),
+            volts(Ranger::TRIG, us(9_020), 0.0),
+        ],
+    };
+    check(|| Box::new(Ranger::new(Dial::new(20.0))), &scenario).unwrap();
+}
+
+#[test]
+fn motion() {
+    let scenario = Scenario {
+        length: Span::from_ms(60),
+        inputs: vec![
+            volts(Motion::VCC, at_ms(5), 5.0),
+            volts(Motion::VCC, at_ms(40), 0.0),
+        ],
+    };
+    check(|| Box::new(Motion::new(Dial::new(1.0))), &scenario).unwrap();
+}
+
+#[test]
+fn a_pulse_says_where_a_servo_goes() {
+    // It says nothing on its pins, so there is no trace to compare.
+    let target = Dial::new(0.0);
+    let mut servo = ServoEar::new(target.clone());
+    for (at, input) in [
+        volts(ServoEar::VCC, at_ms(1), 5.0),
+        volts(ServoEar::SIGNAL, at_ms(2), 5.0),
+        volts(ServoEar::SIGNAL, at_ms(4), 0.0),
+    ] {
+        servo.apply(at, input).unwrap();
+    }
+    assert!((target.get() - 135.0).abs() < 1e-6);
 }

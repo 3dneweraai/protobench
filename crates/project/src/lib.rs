@@ -5,6 +5,7 @@
 
 mod build;
 mod edit;
+mod kind;
 mod paths;
 mod terminal;
 
@@ -12,7 +13,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-pub use build::{Built, Problem, build};
+pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use paths::{Along, Link, Paths, Route};
 pub use terminal::{COLUMNS, Terminal};
@@ -87,7 +88,7 @@ pub struct Project {
     pub wires: Vec<Wire>,
 }
 
-/// A part with two legs.
+/// A part.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Part {
     /// Its name on the schematic, such as `R1`.
@@ -95,8 +96,8 @@ pub struct Part {
     /// What it is.
     #[serde(flatten)]
     pub kind: Kind,
-    /// Where its legs go. An LED's first leg is the anode.
-    pub legs: [Terminal; 2],
+    /// Where its legs go, in the order of [`Kind::legs`].
+    pub legs: Vec<Terminal>,
 }
 
 /// What a part is.
@@ -129,6 +130,50 @@ pub enum Kind {
     },
     /// Sounds while it has power.
     Buzzer,
+    /// A resistor with a third leg that slides along it.
+    Potentiometer {
+        /// From end to end.
+        ohms: f64,
+        /// Where it is turned to, from 0, at its first leg, to 1.
+        turn: f64,
+    },
+    /// A ceramic capacitor, with no sides.
+    Capacitor {
+        /// Its capacitance.
+        farads: f64,
+    },
+    /// An electrolytic capacitor: larger, and its first leg is the positive.
+    Electrolytic {
+        /// Its capacitance.
+        farads: f64,
+    },
+    /// An NPN transistor, a 2N2222.
+    Transistor,
+    /// Resists less the warmer it is: an NTC of 10 kΩ.
+    TemperatureSensor {
+        /// How warm it is.
+        celsius: f64,
+    },
+    /// An ultrasonic distance sensor, an HC-SR04.
+    DistanceSensor {
+        /// How far the thing in front of it is, in centimeters.
+        cm: f64,
+    },
+    /// A motion sensor, an HC-SR501.
+    MotionSensor {
+        /// Whether something moves in front of it.
+        moving: bool,
+    },
+    /// Three LEDs in one, with the negative in common.
+    RgbLed,
+    /// A digit of seven segments and a point, with the negative in common.
+    SevenSegment,
+    /// A small servo motor.
+    Servo,
+    /// A small DC motor with a propeller.
+    Motor,
+    /// A relay with a coil of 5 V.
+    Relay,
 }
 
 /// The color of an LED.

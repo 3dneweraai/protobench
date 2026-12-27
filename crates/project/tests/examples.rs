@@ -1,0 +1,142 @@
+//! Every example does what it says, from its firmware to what a person sees.
+
+use protobench_contracts::Span;
+use protobench_engine_avr::parse_hex;
+use protobench_project::{Built, Kind, Project, Terminal, build};
+
+struct Table {
+    project: Project,
+    built: Built,
+}
+
+macro_rules! example {
+    ($name:literal) => {
+        Table::new(
+            include_str!(concat!("../../../examples/", $name, "/", $name, ".json")),
+            include_str!(concat!("../../../examples/", $name, "/", $name, ".hex")),
+        )
+    };
+}
+
+impl Table {
+    fn new(project: &str, firmware: &str) -> Self {
+        let project = Project::read(project).unwrap();
+        for part in &project.parts {
+            assert_eq!(part.legs.len(), part.kind.legs().len(), "{}", part.id);
+        }
+        // Every hole takes one thing.
+        let wires = project.wires.iter().flat_map(|w| [w.from, w.to]);
+        let legs = project.parts.iter().flat_map(|p| p.legs.iter().copied());
+        let mut holes: Vec<Terminal> = wires.chain(legs).collect();
+        holes.sort_unstable();
+        for pair in holes.windows(2) {
+            assert_ne!(pair[0], pair[1]);
+        }
+        let built = build(&project, &parse_hex(firmware).unwrap()).unwrap();
+        Self { project, built }
+    }
+
+    fn part(&self, id: &str) -> usize {
+        self.project.parts.iter().position(|p| p.id == id).unwrap()
+    }
+
+    fn wait(&mut self, ms: u64) {
+        let until = self.built.bench.now() + Span::from_ms(ms);
+        self.built.run_until(until).unwrap();
+    }
+
+    fn set(&mut self, id: &str, kind: Kind) {
+        self.built.set(self.part(id), kind).unwrap();
+    }
+
+    fn milliamps(&self, id: &str) -> Vec<f64> {
+        let all = self.built.currents(self.part(id));
+        all.into_iter().map(|i| i * 1e3).collect()
+    }
+
+    /// Nothing on the table is about to burn.
+    fn is_safe(&self) {
+        for (n, part) in self.project.parts.iter().enumerate() {
+            let (worst, limit) = (self.built.worst(n), part.kind.limit());
+            assert!(limit.is_none_or(|limit| worst < limit), "{}", part.id);
+        }
+        let (pin, current) = self.built.busiest_pin().unwrap();
+        assert!(current < 0.040, "{pin}: {current} A");
+    }
+}
+
+/// Which segments are lit, A in the lowest bit.
+fn digit(table: &Table) -> u8 {
+    let lit = table.milliamps("D1").into_iter().take(7);
+    (0..).zip(lit).map(|(n, i)| u8::from(i > 1.0) << n).sum()
+}
+
+#[test]
+fn the_parking_sensor_shows_how_far_it_is() {
+    let mut table = example!("parking");
+    for (cm, shown, red, green, noise) in [
+        (35.0, 0x4f, true, true, None),
+        (75.0, 0x07, false, true, Some(false)),
+        (12.0, 0x06, true, false, None),
+        (5.0, 0x3f, true, false, Some(true)),
+        (180.0, 0x40, false, true, Some(false)),
+    ] {
+        table.set("U1", Kind::DistanceSensor { cm });
+        table.wait(250);
+        table.is_safe();
+        assert_eq!(digit(&table), shown, "at {cm} cm");
+        let color = table.milliamps("D2");
+        assert_eq!((color[0] > 5.0, color[1] > 5.0), (red, green), "at {cm} cm");
+        if let Some(noise) = noise {
+            assert_eq!(table.milliamps("B1")[0] > 8.0, noise, "at {cm} cm");
+        }
+    }
+}
+
+#[test]
+fn the_fan_turns_when_it_is_warm_and_the_knob_turns_the_servo() {
+    let mut table = example!("fan");
+    let (motor, servo) = (table.part("M1"), table.part("M2"));
+    table.wait(900);
+    table.is_safe();
+    // 33 °C: it runs, on some 70 mA, which the pin alone could not give.
+    let running = table.milliamps("M1")[0];
+    assert!((50.0..90.0).contains(&running), "{running} mA");
+    let base = table.milliamps("Q1")[1];
+    assert!((3.0..5.0).contains(&base), "{base} mA into the base");
+    let before = table.built.moves(motor).angle;
+    table.wait(10);
+    assert!((table.built.moves(motor).angle - before).abs() > 5.0);
+
+    for (turn, degrees) in [(0.35, 63.0), (0.0, 0.0), (1.0, 180.0), (0.5, 90.0)] {
+        table.set("R1", Kind::Potentiometer { ohms: 10e3, turn });
+        table.wait(700);
+        let angle = table.built.moves(servo).angle;
+        assert!((angle - degrees).abs() < 6.0, "{angle}°, not {degrees}°");
+    }
+
+    table.set("R2", Kind::TemperatureSensor { celsius: 22.0 });
+    table.wait(200);
+    assert!(table.milliamps("M1")[0].abs() < 0.1);
+}
+
+#[test]
+fn the_light_turns_on_when_someone_walks_by() {
+    let mut table = example!("nightlight");
+    let relay = table.part("K1");
+    table.wait(300);
+    assert!(table.milliamps("D2")[0] < 0.1);
+    assert!(!table.built.moves(relay).is_pulled);
+    table.set("U1", Kind::MotionSensor { moving: true });
+    table.wait(400);
+    table.is_safe();
+    assert!(table.built.moves(relay).is_pulled);
+    assert!(table.milliamps("D2")[0] > 5.0);
+    assert!(table.milliamps("K1")[0] > 60.0);
+    // It stays a while, and goes off by itself.
+    table.set("U1", Kind::MotionSensor { moving: false });
+    table.wait(2_000);
+    assert!(table.milliamps("D2")[0] > 5.0);
+    table.wait(4_500);
+    assert!(table.milliamps("D2")[0] < 0.1);
+}

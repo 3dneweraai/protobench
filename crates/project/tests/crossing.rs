@@ -25,15 +25,12 @@ impl Crossing {
 
     fn wait(&mut self, ms: u64) {
         let until = self.built.bench.now() + Span::from_ms(ms);
-        self.built.bench.run_until(until).unwrap();
+        self.built.run_until(until).unwrap();
     }
 
     /// Which LEDs are lit, as `D1` to `D5`.
     fn lit(&self) -> Vec<&str> {
-        let on = |n: &usize| {
-            let current = self.built.bench.part_current(self.built.parts[*n]);
-            current.unwrap().0 > 0.005
-        };
+        let on = |n: &usize| self.built.current(*n) > 0.005;
         let parts = &self.project.parts;
         let leds = (0..parts.len()).filter(|n| matches!(parts[*n].kind, Kind::Led { .. }));
         leds.filter(on).map(|n| parts[n].id.as_str()).collect()
@@ -46,7 +43,7 @@ fn a_press_stops_the_cars() {
     crossing.wait(500);
     // Green for cars and red for people.
     assert_eq!(crossing.lit(), ["D3", "D4"]);
-    let button = crossing.built.parts[crossing.part("S1")];
+    let button = crossing.part("S1");
     crossing.built.press(button, true).unwrap();
     crossing.wait(100);
     crossing.built.press(button, false).unwrap();
@@ -58,8 +55,8 @@ fn a_press_stops_the_cars() {
     crossing.wait(550);
     assert_eq!(crossing.lit(), ["D1", "D5"]);
     // And no part takes more than it can.
-    for (part, id) in crossing.project.parts.iter().zip(&crossing.built.parts) {
-        let current = crossing.built.bench.part_current(*id).unwrap().0.abs();
+    for (n, part) in crossing.project.parts.iter().enumerate() {
+        let current = crossing.built.current(n).abs();
         assert!(current < part.kind.limit().unwrap_or(0.040), "{}", part.id);
     }
 }
@@ -67,7 +64,7 @@ fn a_press_stops_the_cars() {
 #[test]
 fn in_the_dark_yellow_flashes_alone() {
     let mut crossing = Crossing::new();
-    let sensor = crossing.built.parts[crossing.part("R6")];
+    let sensor = crossing.part("R6");
     crossing.wait(100);
     let dark = Kind::LightSensor { light: 0.1 };
     crossing.built.set(sensor, dark).unwrap();
@@ -82,7 +79,7 @@ fn nothing_shares_a_hole() {
     let project = Project::read(PROJECT).unwrap();
     let wires = project.wires.iter().flat_map(|w| [w.from, w.to]);
     let mut holes: Vec<_> = wires
-        .chain(project.parts.iter().flat_map(|p| p.legs))
+        .chain(project.parts.iter().flat_map(|p| p.legs.iter().copied()))
         .collect();
     let all = holes.len();
     holes.sort_unstable();

@@ -18,11 +18,11 @@ fn blink() -> Built {
 
 fn run(built: &mut Built, ms: u64) {
     let to = built.bench.now() + Span::from_ms(ms);
-    built.bench.run_until(to).unwrap();
+    built.run_until(to).unwrap();
 }
 
 fn milliamps(built: &Built, part: usize) -> f64 {
-    built.bench.part_current(built.parts[part]).unwrap().0 * 1e3
+    built.current(part) * 1e3
 }
 
 #[test]
@@ -50,15 +50,14 @@ fn the_button_holds_it_on() {
     let pin = built.net(Terminal::Digital(2)).unwrap();
     assert!(built.bench.voltage(pin).unwrap().0 > 4.9);
 
-    let button = built.parts[BUTTON];
-    built.press(button, true).unwrap();
+    built.press(BUTTON, true).unwrap();
     run(&mut built, 5);
     assert!(built.bench.voltage(pin).unwrap().0 < 0.01);
     assert!(milliamps(&built, LED) > 12.0);
     let board = built.bench.part_current(built.board_led).unwrap().0;
     assert!((0.002..0.004).contains(&board), "{board} A");
 
-    built.press(button, false).unwrap();
+    built.press(BUTTON, false).unwrap();
     run(&mut built, 5);
     assert!(milliamps(&built, LED).abs() < 0.001);
 }

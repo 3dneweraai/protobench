@@ -20,8 +20,11 @@ const LEAK: f64 = 1e-12;
 const AIR: f64 = 1e-9;
 /// A capacitor at an instant is a source: this is how stiff, in siemens.
 const STIFF: f64 = 1e4;
-/// Newton stops when no voltage moves more than this.
+/// Newton stops when no voltage moves more than this, or none that moves takes
+/// more current with it than this: behind an open contact a voltage is held by
+/// so little that rounding alone moves it.
 const TOLERANCE: f64 = 1e-9;
+const TOLERANCE_AMPERES: f64 = 1e-12;
 const MAX_ITERATIONS: usize = 200;
 /// A capacitor this close to where it is going, in volts, is there.
 const REST: f64 = 2e-3;
@@ -172,6 +175,7 @@ impl Resistive {
                     rows.current(a, b, &[(slope, a, b)], offset);
                 }
             }
+            let holds: Vec<f64> = (0..size).map(|at| rows.matrix[at][at]).collect();
             let Some(solution) = eliminate(rows.matrix) else {
                 return Err(EngineError::Failed("the circuit has no solution".into()));
             };
@@ -186,7 +190,7 @@ impl Resistive {
             let mut moved = false;
             for &element in &piece.elements {
                 let old = self.junctions[element];
-                let next = match &self.netlist.elements[element] {
+                let (width, saturation, wanted) = match &self.netlist.elements[element] {
                     Element::Diode {
                         anode,
                         cathode,
@@ -194,9 +198,8 @@ impl Resistive {
                     } => {
                         let across = volts(*anode) - volts(*cathode);
                         let (slope, offset) = self.line(element, capacitors);
-                        let wanted = across - (slope * across + offset) * model.series.0;
-                        let width = model.emission * THERMAL;
-                        [limit(width, model.saturation, old[0], wanted), 0.0]
+                        let inside = across - (slope * across + offset) * model.series.0;
+                        (model.emission * THERMAL, model.saturation, [inside, 0.0])
                     }
                     Element::Transistor {
                         collector,
@@ -204,24 +207,25 @@ impl Resistive {
                         emitter,
                         model,
                     } => {
-                        let to_emitter = volts(*base) - volts(*emitter);
-                        let to_collector = volts(*base) - volts(*collector);
-                        [
-                            limit(THERMAL, model.saturation, old[0], to_emitter),
-                            limit(THERMAL, model.saturation, old[1], to_collector),
-                        ]
+                        let base = volts(*base);
+                        let wanted = [base - volts(*emitter), base - volts(*collector)];
+                        (THERMAL, model.saturation, wanted)
                     }
                     _ => continue,
                 };
-                moved |= next
-                    .iter()
-                    .zip(old)
-                    .any(|(new, old)| (new - old).abs() > TOLERANCE);
+                let next = [0, 1].map(|n| limit(width, saturation, old[n], wanted[n]));
+                // By where it wants to be: a step cut short is no rest.
+                moved |= wanted.iter().zip(old).any(|(new, old)| {
+                    let highest = (new.max(old) / width).min(100.0);
+                    let slope = saturation.0 / width * highest.exp() + LEAK;
+                    let step = (new - old).abs();
+                    step > TOLERANCE && step * slope > TOLERANCE_AMPERES
+                });
                 self.junctions[element] = next;
             }
-            let pairs = solution.iter().zip(&last);
-            let is_still = pairs.fold(true, |still, (new, old)| {
-                still && (new - old).abs() <= TOLERANCE
+            let is_still = (0..size).all(|at| {
+                let step = (solution[at] - last[at]).abs();
+                step <= TOLERANCE || step * holds[at] <= TOLERANCE_AMPERES
             });
             if is_still && !moved {
                 return Ok(Some(solution));
