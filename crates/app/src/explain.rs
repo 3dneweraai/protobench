@@ -143,7 +143,7 @@ pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
         Thing::Pin(pin) => (about_pin(pin), net_now(pin, sim)),
         Thing::OtherPin(name) => (about_other_pin(name).to_owned(), Vec::new()),
         Thing::Hole(hole) => (about_hole(hole), net_now(hole, sim)),
-        Thing::BoardLed => {
+        Thing::BoardLed | Thing::Tiny(0) => {
             let part = sim.built.board_led;
             let bench = &sim.built.bench;
             let current = bench.part_current(part).map_or(0.0, |i| i.0);
@@ -170,14 +170,15 @@ pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
                 | Thing::Usb
                 | Thing::PowerJack
                 | Thing::Crystal
-                | Thing::Capacitor
+                | Thing::Capacitor { .. }
                 | Thing::Regulator
                 | Thing::UsbChip
-                | Thing::Passive
+                | Thing::Tiny(1..)
+                | Thing::Screw(_)
                 | Thing::Programming
                 | Thing::Reset
                 | Thing::PowerLed
-                | Thing::SerialLeds
+                | Thing::SerialLed { .. }
                 | Thing::Fuse
                 | Thing::Diode
                 | Thing::PowerSwitch
@@ -387,7 +388,7 @@ fn about_pin(pin: Terminal) -> String {
 
 fn about_other_pin(name: &str) -> &'static str {
     match name {
-        "GND" => tr(
+        "GND 2" | "GND 3" => tr(
             "Another 0 V, joined to the other GND pins inside the board.",
             "Outro 0 V, ligado por dentro da placa aos outros pinos GND.",
         ),
@@ -518,13 +519,22 @@ fn fixed(thing: Thing) -> (&'static str, &'static str) {
                  placa segue, e o que deixa a contagem de tempo exata.",
             ),
         ),
-        Thing::Capacitor => (
-            tr("Capacitors", "Capacitores"),
+        Thing::Capacitor { input: true } => (
+            tr("Input capacitor, 47 µF", "Capacitor de entrada, 47 µF"),
             tr(
-                "Store a little energy and give it back in an instant, so the voltage stays steady \
-                 when something draws more current all of a sudden.",
-                "Guardam um pouco de energia e devolvem na hora, pra tensão ficar firme quando \
-                 algo puxa mais corrente de repente.",
+                "Stores a little energy from the power jack and gives it back in an instant, so \
+                 the regulator gets a steady voltage. The dark side of its top is the negative.",
+                "Guarda um pouco da energia que vem do conector e devolve na hora, pro regulador \
+                 receber uma tensão firme. O lado escuro em cima é o negativo.",
+            ),
+        ),
+        Thing::Capacitor { input: false } => (
+            tr("Output capacitor, 47 µF", "Capacitor de saída, 47 µF"),
+            tr(
+                "Holds the 5 V steady when something draws more current all of a sudden, such as \
+                 a motor starting. The dark side of its top is the negative.",
+                "Segura o 5 V firme quando algo puxa mais corrente de repente, tipo um motor \
+                 ligando. O lado escuro em cima é o negativo.",
             ),
         ),
         Thing::Regulator => (
@@ -542,16 +552,13 @@ fn fixed(thing: Thing) -> (&'static str, &'static str) {
                 "Traduz entre o USB do computador e a porta serial do microcontrolador.",
             ),
         ),
-        Thing::Passive => (
+        Thing::Tiny(n) => tiny(n),
+        Thing::Screw(_) => (
+            tr("Screw hole", "Furo de parafuso"),
             tr(
-                "Tiny resistors and capacitors",
-                "Resistores e capacitores minúsculos",
-            ),
-            tr(
-                "They do what the large ones do: limit the current of the board's LEDs and keep \
-                 the chips' supply clean.",
-                "Fazem o mesmo que os grandes: limitam a corrente dos LEDs da placa e mantêm limpa \
-                 a energia dos chips.",
+                "Fixes the board to a box or a base with a 3 mm screw. No copper comes near it.",
+                "Prende a placa numa caixa ou base com um parafuso de 3 mm. Nenhum cobre passa \
+                 perto dele.",
             ),
         ),
         Thing::Programming => (
@@ -585,11 +592,18 @@ fn fixed(thing: Thing) -> (&'static str, &'static str) {
                 "Fica aceso enquanto a placa tem energia.",
             ),
         ),
-        Thing::SerialLeds => (
-            tr("LEDs TX and RX", "LEDs TX e RX"),
+        Thing::SerialLed { sends: true } => (
+            tr("LED TX", "LED TX"),
             tr(
-                "Blink as data goes to the computer and comes from it, over USB.",
-                "Piscam quando dados vão pro computador e quando chegam dele, pelo USB.",
+                "Blinks as the board sends data to the computer, over USB.",
+                "Pisca quando a placa manda dados pro computador, pelo USB.",
+            ),
+        ),
+        Thing::SerialLed { sends: false } => (
+            tr("LED RX", "LED RX"),
+            tr(
+                "Blinks as data comes from the computer, such as a new program.",
+                "Pisca quando chegam dados do computador, tipo um programa novo.",
             ),
         ),
         Thing::Fuse => (
@@ -625,6 +639,75 @@ fn fixed(thing: Thing) -> (&'static str, &'static str) {
     }
 }
 
+/// Each of the tiny resistors and capacitors, in the order the board has them.
+fn tiny(n: usize) -> (&'static str, &'static str) {
+    match n {
+        0 => (
+            tr("Resistor of LED L, 1 kΩ", "Resistor do LED L, 1 kΩ"),
+            tr(
+                "Limits the current of the LED on pin 13. Without it, that LED would burn.",
+                "Limita a corrente do LED do pino 13. Sem ele, esse LED queimaria.",
+            ),
+        ),
+        1 => (
+            tr("Resistor of LED TX, 1 kΩ", "Resistor do LED TX, 1 kΩ"),
+            tr(
+                "Limits the current of the LED that shows data leaving.",
+                "Limita a corrente do LED que mostra os dados saindo.",
+            ),
+        ),
+        2 => (
+            tr("Resistor of LED RX, 1 kΩ", "Resistor do LED RX, 1 kΩ"),
+            tr(
+                "Limits the current of the LED that shows data arriving.",
+                "Limita a corrente do LED que mostra os dados chegando.",
+            ),
+        ),
+        3 => (
+            tr("Chip capacitor, 100 nF", "Capacitor do chip, 100 nF"),
+            tr(
+                "A tiny reserve right beside the microcontroller. Each time the chip switches it \
+                 needs a gulp of current, and takes it from here, too fast for it to come from \
+                 far.",
+                "Uma reserva minúscula colada no microcontrolador. Cada vez que o chip chaveia, \
+                 ele precisa de um gole de corrente, e pega daqui, rápido demais pra vir de longe.",
+            ),
+        ),
+        4 => (
+            tr("Reset resistor, 10 kΩ", "Resistor do reset, 10 kΩ"),
+            tr(
+                "Keeps the reset pin at 5 V, so the chip does not restart by itself. The button \
+                 wins over it and pulls the pin to GND.",
+                "Mantém o pino de reset em 5 V, pro chip não reiniciar sozinho. O botão vence ele \
+                 e puxa o pino pro GND.",
+            ),
+        ),
+        5 => (
+            tr("Resistor of LED ON, 1 kΩ", "Resistor do LED ON, 1 kΩ"),
+            tr(
+                "Limits the current of the LED that shows the board has power.",
+                "Limita a corrente do LED que mostra que a placa tem energia.",
+            ),
+        ),
+        6 => (
+            tr("5 V capacitor, 100 nF", "Capacitor do 5 V, 100 nF"),
+            tr(
+                "Takes the fast noise out of the 5 V, which the large capacitors are too slow for.",
+                "Tira o ruído rápido do 5 V, pro qual os capacitores grandes são lentos demais.",
+            ),
+        ),
+        _ => (
+            tr("Crystal capacitor, 22 pF", "Capacitor do cristal, 22 pF"),
+            tr(
+                "There are two, one on each leg of the crystal. They help it start to vibrate and \
+                 keep it on the right pace.",
+                "São dois, um em cada perna do cristal. Ajudam ele a começar a vibrar e a ficar no \
+                 ritmo certo.",
+            ),
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use protobench_contracts::Span;
@@ -646,19 +729,22 @@ mod tests {
             Thing::PowerJack,
             Thing::Chip,
             Thing::Crystal,
-            Thing::Capacitor,
+            Thing::Capacitor { input: true },
+            Thing::Capacitor { input: false },
             Thing::Regulator,
             Thing::UsbChip,
-            Thing::Passive,
+            Thing::Screw(0),
             Thing::Programming,
             Thing::Reset,
             Thing::BoardLed,
             Thing::PowerLed,
-            Thing::SerialLeds,
+            Thing::SerialLed { sends: true },
+            Thing::SerialLed { sends: false },
             Thing::Fuse,
             Thing::Diode,
             Thing::PowerSwitch,
         ];
+        things.extend((0..9).map(Thing::Tiny));
         things.extend((0..sim.opened.project.parts.len()).map(Thing::Part));
         things.extend((0..sim.opened.project.wires.len()).map(Thing::Wire));
         let pins = (0..14).map(Terminal::Digital);
@@ -668,7 +754,7 @@ mod tests {
                 .map(Thing::Pin),
         );
         let others = [
-            "SCL", "SDA", "AREF", "GND", "NC", "IOREF", "RST", "3V3", "VIN",
+            "SCL", "SDA", "AREF", "GND 2", "GND 3", "NC", "IOREF", "RST", "3V3", "VIN",
         ];
         things.extend(others.map(Thing::OtherPin));
         things.extend(["a1", "j30", "T+3", "B-9"].map(|h| Thing::Hole(terminal(h))));

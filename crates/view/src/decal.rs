@@ -87,17 +87,22 @@ impl Tag {
     }
 }
 
-/// The tiny resistors and capacitors, in mils.
-pub(crate) const PASSIVES: [(f32, f32); 9] = [
-    (1_010.0, 1_660.0),
-    (1_010.0, 1_540.0),
-    (1_010.0, 1_470.0),
-    (1_050.0, 980.0),
-    (1_050.0, 1_060.0),
-    (2_285.0, 1_640.0),
-    (2_285.0, 1_570.0),
-    (580.0, 1_180.0),
-    (580.0, 1_110.0),
+/// The tiny resistors and capacitors: where, in mils, and whether it is a
+/// resistor. In the order of `Thing::Tiny`.
+pub(crate) const TINY: [(f32, f32, bool); 9] = [
+    // For the LEDs L, TX and RX.
+    (1_010.0, 1_660.0, true),
+    (1_010.0, 1_540.0, true),
+    (1_010.0, 1_470.0, true),
+    // Beside the microcontroller: its supply, and its reset.
+    (1_050.0, 980.0, false),
+    (1_050.0, 1_060.0, true),
+    // For the LED ON, and the 5 V.
+    (2_285.0, 1_640.0, true),
+    (2_285.0, 1_570.0, false),
+    // Beside the crystal.
+    (580.0, 1_180.0, false),
+    (580.0, 1_110.0, false),
 ];
 
 impl Sheet {
@@ -443,7 +448,7 @@ fn board(c: &mut Canvas) {
             c.plate(at, Vec2::from(half), 0.15, PLATED);
         }
     };
-    for (x, y) in PASSIVES {
+    for (x, y, _) in TINY {
         pad(c, x, y, 0.85, (0.42, 0.56));
     }
     for (x, y) in [

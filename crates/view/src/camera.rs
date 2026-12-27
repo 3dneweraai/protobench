@@ -23,6 +23,8 @@ pub struct Ray {
 }
 
 const FIELD: f32 = 0.55;
+/// Close enough to fill the window with a tiny part.
+const CLOSEST: f32 = 16.0;
 
 impl Camera {
     /// Takes in the whole bench, for a picture `aspect` times as wide as tall.
@@ -54,9 +56,39 @@ impl Camera {
         self.target.z = self.target.z.clamp(-70.0, 130.0);
     }
 
+    /// How wide so many points of a view `height` points tall are, for each
+    /// millimeter away.
+    pub fn spread(points: f32, height: f32) -> f32 {
+        2.0 * (FIELD / 2.0).tan() * points / height.max(1.0)
+    }
+
+    /// The same view, close to something.
+    #[must_use]
+    pub fn close_to(self, body: &crate::Body) -> Self {
+        let size = (body.max - body.min).length();
+        Self {
+            target: (body.min + body.max) / 2.0,
+            pitch: self.pitch.max(0.6),
+            distance: (size * 5.0).clamp(CLOSEST, 200.0),
+            ..self
+        }
+    }
+
+    /// Part of the way to another view: 0 is here and 1 is there.
+    #[must_use]
+    pub fn toward(self, other: Self, part: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * part;
+        Self {
+            target: self.target.lerp(other.target, part),
+            yaw: mix(self.yaw, other.yaw),
+            pitch: mix(self.pitch, other.pitch),
+            distance: mix(self.distance, other.distance),
+        }
+    }
+
     /// Comes closer by `factor` above 1, or backs away.
     pub fn zoom(&mut self, factor: f32) {
-        self.distance = (self.distance / factor).clamp(35.0, 600.0);
+        self.distance = (self.distance / factor).clamp(CLOSEST, 600.0);
     }
 
     pub(crate) fn eye(&self) -> Vec3 {
@@ -67,7 +99,7 @@ impl Camera {
 
     pub(crate) fn matrix(&self, aspect: f32) -> Mat4 {
         let view = glam::camera::rh::view::look_at_mat4(self.eye(), self.target, Vec3::Y);
-        glam::camera::rh::proj::directx::perspective(FIELD, aspect, 5.0, 2_000.0) * view
+        glam::camera::rh::proj::directx::perspective(FIELD, aspect, 3.0, 2_000.0) * view
     }
 
     /// The ray through a point of the picture, both coordinates from 0 at the

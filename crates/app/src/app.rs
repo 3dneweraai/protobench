@@ -39,6 +39,10 @@ pub struct App {
     /// One of each kind of part.
     pub(crate) portraits: Vec<TextureId>,
     pub(crate) camera: Option<Camera>,
+    /// Where the camera is on its way to.
+    flight: Option<Camera>,
+    /// The view that takes in everything.
+    whole: Option<Camera>,
     /// The part on the scope.
     pub(crate) chosen: usize,
     /// What is selected.
@@ -113,6 +117,8 @@ impl App {
             picture: None,
             portraits,
             camera: None,
+            flight: None,
+            whole: None,
             asked: None,
             pointed: None,
             held: None,
@@ -162,17 +168,17 @@ impl App {
             }
             camera
         });
+        if self.whole.is_none() {
+            self.whole = Some(camera);
+        }
         let ray = move |camera: &Camera, at: Pos2| {
             let at = (at - rect.min) / rect.size();
             camera.ray(glam::Vec2::new(at.x, at.y), aspect)
         };
 
-        let under = |at: Pos2| {
-            self.sim
-                .scene
-                .pick(&ray(&camera, at))
-                .map(|(thing, _)| thing)
-        };
+        // A finger, or a hand in a hurry, lands a little beside.
+        let slack = Camera::spread(11.0, rect.height());
+        let under = |at: Pos2| self.sim.scene.point(&ray(&camera, at), slack);
         self.pointed = response.hover_pos().and_then(under);
         let origin = ui.input(|i| i.pointer.press_origin());
         let down = response.is_pointer_button_down_on();
@@ -243,6 +249,30 @@ impl App {
         self.camera = Some(camera);
         if self.pointed.is_some() && !response.dragged() {
             ui.set_cursor_icon(CursorIcon::PointingHand);
+        }
+
+        if response.double_clicked()
+            && let Some(thing) = self.pointed
+            && let Some(body) = self.sim.scene.body(thing)
+        {
+            self.flight = Some(camera.close_to(&body));
+        } else if response.double_clicked() {
+            // On the empty desk: back to where everything shows.
+            self.flight = self.whole;
+        }
+        if response.dragged() || ui.input(|i| i.smooth_scroll_delta().y != 0.0) {
+            self.flight = None;
+        }
+        if let Some(there) = self.flight {
+            let step = 1.0 - (-ui.input(|i| i.stable_dt).min(0.1) * 11.0).exp();
+            camera = camera.toward(there, step);
+            if (camera.distance - there.distance).abs() < 0.2
+                && camera.target.distance(there.target) < 0.1
+            {
+                self.flight = None;
+            }
+            self.camera = Some(camera);
+            ui.ctx().request_repaint();
         }
 
         let glass = self.draw(ui, &camera);
@@ -552,6 +582,8 @@ mod tests {
         for (thing, picture_name) in [
             (Thing::Chip, "chip.png"),
             (Thing::Usb, "usb.png"),
+            (Thing::Tiny(0), "tiny.png"),
+            (Thing::Tiny(8), "tiny-capacitor.png"),
             (pin, "pin.png"),
             (Thing::Part(1), "led.png"),
             (Thing::Wire(0), "wire.png"),
@@ -702,5 +734,27 @@ mod tests {
         assert_eq!(resistor.map(|l| l.to_string()), ["c8", "c12"]);
         assert!(harness.state().said.is_some());
         picture(&mut harness, "said.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_double_click_comes_close() {
+        let size = vec2(1360.0, 860.0);
+        let mut harness = window(size, egui::Theme::Dark);
+        harness.run_steps(3);
+        let at = place(&harness, Thing::Tiny(3), size);
+        for _ in 0..2 {
+            harness.hover_at(at);
+            harness.drag_at(at);
+            harness.run_steps(1);
+            harness.drop_at(at);
+            harness.run_steps(1);
+        }
+        for _ in 0..12 {
+            harness.run_steps(4);
+        }
+        let camera = harness.state().camera.unwrap();
+        assert!(camera.distance < 40.0, "{camera:?}");
+        picture(&mut harness, "close.png");
     }
 }

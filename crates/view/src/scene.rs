@@ -5,7 +5,8 @@ use protobench_project::{Kind, LedColor, Paths, Project, Terminal};
 
 use crate::{
     Ray,
-    decal::BREADBOARD_SHEET,
+    board::SCREW,
+    decal::{BREADBOARD_SHEET, TINY},
     mesh::{Mesh, Paint},
     place::{
         BOARD, BOARD_TOP, BREADBOARD, BREADBOARD_SIZE, BREADBOARD_TOP, HEADER_TOP, board, hole_at,
@@ -50,14 +51,19 @@ pub enum Thing {
     Chip,
     /// The crystal.
     Crystal,
-    /// The large capacitors.
-    Capacitor,
+    /// A large capacitor: the one before the regulator, or the one after.
+    Capacitor {
+        /// Before the regulator.
+        input: bool,
+    },
     /// The voltage regulator.
     Regulator,
     /// The chip that speaks USB.
     UsbChip,
-    /// The tiny resistors and capacitors.
-    Passive,
+    /// One of the tiny resistors and capacitors, counting from 0.
+    Tiny(usize),
+    /// A hole for a screw, counting from 0.
+    Screw(usize),
     /// The six programming pins.
     Programming,
     /// The reset button.
@@ -66,8 +72,11 @@ pub enum Thing {
     BoardLed,
     /// The LED that shows there is power.
     PowerLed,
-    /// The LEDs that blink as data goes to and from the computer.
-    SerialLeds,
+    /// An LED that blinks as data goes to the computer, or comes from it.
+    SerialLed {
+        /// To the computer.
+        sends: bool,
+    },
     /// The fuse of the USB socket.
     Fuse,
     /// The diode after the power jack.
@@ -117,6 +126,9 @@ pub struct Scene {
     /// How many buttons there are; they count from 0 in the project's order.
     pub buttons: usize,
 }
+
+/// What is no larger than this, in millimeters, is hard to point at.
+const SMALL: f32 = 5.0;
 
 /// Where screws go through the board, in mils.
 pub(crate) const SCREWS: [(f32, f32); 4] = [
@@ -229,6 +241,29 @@ impl Scene {
         scene
     }
 
+    /// What a person means when they point along a ray: what it meets, or
+    /// something too small to hit that is right beside it. `slack` is how far
+    /// beside, in millimeters for each millimeter away.
+    pub fn point(&self, ray: &Ray, slack: f32) -> Option<Thing> {
+        let (thing, _) = self.pick(ray)?;
+        if thing != Thing::Board {
+            return Some(thing);
+        }
+        let small = self.fixed.iter().filter_map(|(thing, body)| {
+            let size = body.max - body.min;
+            if size.max_element() > SMALL {
+                return None;
+            }
+            let middle = (body.min + body.max) / 2.0;
+            let along = (middle - ray.origin).dot(ray.direction);
+            let nearest = ray.origin + ray.direction * along;
+            let aside = nearest.distance(nearest.clamp(body.min, body.max));
+            (aside < slack * along).then_some((*thing, aside))
+        });
+        let nearest = small.min_by(|a, b| a.1.total_cmp(&b.1));
+        Some(nearest.map_or(thing, |(thing, _)| thing))
+    }
+
     /// What a ray meets first, and where.
     pub fn pick(&self, ray: &Ray) -> Option<(Thing, Vec3)> {
         let parts = self.bodies.iter().enumerate();
@@ -251,7 +286,14 @@ impl Scene {
         let hole = (thing == Thing::Breadboard && point.y > BREADBOARD_TOP - 0.1)
             .then(|| hole_at(point))
             .flatten();
-        Some((hole.map_or(thing, Thing::Hole), point))
+        let screw = (thing == Thing::Board)
+            .then(|| {
+                let near = |(x, y): &(f32, f32)| board(*x, *y).distance(point) < SCREW;
+                SCREWS.iter().position(near)
+            })
+            .flatten();
+        let found = hole.map(Thing::Hole).or(screw.map(Thing::Screw));
+        Some((found.unwrap_or(thing), point))
     }
 
     /// The space something takes. `None` for a wire, which has a path instead.
@@ -259,6 +301,14 @@ impl Scene {
         match thing {
             Thing::Part(n) => self.bodies.get(n).copied(),
             Thing::Wire(_) => None,
+            Thing::Screw(n) => {
+                let (x, y) = *SCREWS.get(n)?;
+                let half = Vec3::new(SCREW, 0.0, SCREW);
+                Some(Body {
+                    min: board(x, y) - half - Vec3::Y * 1.6,
+                    max: board(x, y) + half,
+                })
+            }
             Thing::Hole(hole) => {
                 let at = terminal(hole);
                 Some(Body {
@@ -659,35 +709,67 @@ fn fixed() -> Vec<(Thing, Body)> {
         (Thing::PowerJack, 193.0, 300.0, 6.7, 10.8, 4.5),
         (Thing::Chip, 1_830.0, 730.0, 18.0, 7.7, 4.6),
         (Thing::Crystal, 850.0, 1_230.0, 5.0, 3.4, 2.1),
-        (Thing::Capacitor, 690.0, 470.0, 3.3, 5.9, 6.5),
+        (
+            Thing::Capacitor { input: true },
+            690.0,
+            600.0,
+            3.2,
+            5.9,
+            3.2,
+        ),
+        (
+            Thing::Capacitor { input: false },
+            690.0,
+            340.0,
+            3.2,
+            5.9,
+            3.2,
+        ),
         (Thing::Regulator, 970.0, 440.0, 3.2, 1.7, 1.8),
         (Thing::UsbChip, 840.0, 1_600.0, 3.0, 1.0, 3.0),
-        (Thing::Passive, 1_010.0, 1_565.0, 1.0, 0.8, 3.0),
-        (Thing::SerialLeds, 1_100.0, 1_505.0, 1.0, 1.0, 1.6),
+        (
+            Thing::SerialLed { sends: true },
+            1_100.0,
+            1_540.0,
+            1.0,
+            0.9,
+            0.5,
+        ),
+        (
+            Thing::SerialLed { sends: false },
+            1_100.0,
+            1_470.0,
+            1.0,
+            0.9,
+            0.5,
+        ),
         (Thing::Fuse, 485.0, 1_290.0, 2.3, 1.1, 1.7),
         (Thing::Diode, 455.0, 800.0, 2.7, 2.2, 1.4),
         (Thing::PowerSwitch, 980.0, 650.0, 2.5, 1.6, 3.1),
-        (Thing::Passive, 1_050.0, 1_020.0, 1.2, 0.8, 1.7),
-        (Thing::Passive, 2_285.0, 1_605.0, 1.2, 0.8, 1.6),
-        (Thing::Passive, 580.0, 1_145.0, 1.2, 0.8, 1.6),
         (Thing::Programming, 2_550.0, 1_100.0, 2.6, 8.4, 3.9),
         (Thing::Reset, 230.0, 1_950.0, 3.0, 4.4, 3.0),
-        (Thing::BoardLed, 1_100.0, 1_660.0, 1.1, 1.0, 0.8),
-        (Thing::PowerLed, 2_480.0, 1_640.0, 1.1, 1.0, 0.8),
+        (Thing::BoardLed, 1_100.0, 1_660.0, 1.0, 0.9, 0.5),
+        (Thing::PowerLed, 2_480.0, 1_640.0, 1.0, 0.9, 0.5),
     ] {
         all.push((thing, around(board(x, y), Vec3::new(w, h, d))));
+    }
+    for (n, (x, y, _)) in TINY.into_iter().enumerate() {
+        all.push((
+            Thing::Tiny(n),
+            around(board(x, y), Vec3::new(0.85, 0.75, 0.45)),
+        ));
     }
     let pin = Vec3::new(1.27, HEADER_TOP - BOARD_TOP, 1.27);
     for (x, y, name) in [
         (740.0, 2_000.0, "SCL"),
         (840.0, 2_000.0, "SDA"),
         (940.0, 2_000.0, "AREF"),
-        (1_040.0, 2_000.0, "GND"),
+        (1_040.0, 2_000.0, "GND 3"),
         (1_100.0, 100.0, "NC"),
         (1_200.0, 100.0, "IOREF"),
         (1_300.0, 100.0, "RST"),
         (1_400.0, 100.0, "3V3"),
-        (1_700.0, 100.0, "GND"),
+        (1_700.0, 100.0, "GND 2"),
         (1_800.0, 100.0, "VIN"),
     ] {
         all.push((Thing::OtherPin(name), around(board(x, y), pin)));
@@ -857,5 +939,34 @@ mod tests {
         };
         assert_eq!(body.hit(&down(0.5)), Some(4.0));
         assert_eq!(body.hit(&down(1.5)), None);
+    }
+
+    #[test]
+    fn every_tiny_thing_can_be_pointed_at() {
+        let scene =
+            Scene::new(&Project::read(include_str!("../../../examples/blink/blink.json")).unwrap());
+        for (thing, body) in fixed() {
+            let middle = (body.min + body.max) / 2.0;
+            let small = (body.max - body.min).max_element() < SMALL;
+            if !small || matches!(thing, Thing::Board) {
+                continue;
+            }
+            let eye = middle + Vec3::new(-40.0, 190.0, 120.0);
+            let toward = |at: Vec3| Ray {
+                origin: eye,
+                direction: (at - eye).normalize(),
+            };
+            let on = scene.point(&toward(middle.with_y(body.max.y)), 0.0);
+            assert_eq!(on, Some(thing));
+        }
+        // Beside a resistor, over the bare board: it is what was meant.
+        let body = scene.body(Thing::Tiny(6)).unwrap();
+        let beside = Vec3::new(body.min.x - 0.7, BOARD_TOP, body.max.z);
+        let ray = Ray {
+            origin: beside + Vec3::Y * 200.0,
+            direction: -Vec3::Y,
+        };
+        assert_eq!(scene.point(&ray, 0.0), Some(Thing::Board));
+        assert_eq!(scene.point(&ray, 0.006), Some(Thing::Tiny(6)));
     }
 }

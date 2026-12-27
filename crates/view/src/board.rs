@@ -355,12 +355,12 @@ impl Scene {
 
     fn small_parts(&mut self) {
         let lead = Paint::metal(LEAD, 0.36);
-        for (n, (x, y)) in decal::PASSIVES.into_iter().enumerate() {
+        for (x, y, resistor) in decal::TINY {
             let at = board(x, y);
-            let (body, height) = if n % 3 == 0 {
-                (Paint::new(0xb0_92_68, 0.55), 0.34)
-            } else {
+            let (body, height) = if resistor {
                 (Paint::new(0x1c_1d_1f, 0.5), 0.24)
+            } else {
+                (Paint::new(0xb0_92_68, 0.55), 0.34)
             };
             let half = Vec3::new(0.52, height, 0.40);
             self.block(at + Vec3::Y * (height + 0.05), half, 0.04, &body);
