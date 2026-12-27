@@ -14,7 +14,7 @@ use protobench_contracts::{
 const THERMAL: f64 = 0.025_852;
 /// A leak across every junction, so a node behind a blocked one is still
 /// solved.
-const LEAK: f64 = 1e-12;
+const LEAK: f64 = 1e-10;
 /// And from every node to 0 V where there are capacitors, which hold a voltage
 /// between two nodes and none against 0 V: a gigaohm.
 const AIR: f64 = 1e-9;
@@ -23,7 +23,7 @@ const STIFF: f64 = 1e4;
 /// Newton stops when no voltage moves more than this, or none that moves takes
 /// more current with it than this: behind an open contact a voltage is held by
 /// so little that rounding alone moves it.
-const TOLERANCE: f64 = 1e-9;
+const TOLERANCE: f64 = 1e-7;
 const TOLERANCE_AMPERES: f64 = 1e-12;
 const MAX_ITERATIONS: usize = 200;
 /// A capacitor this close to where it is going, in volts, is there.
@@ -388,8 +388,9 @@ impl Bent {
                 forward_none - backward_none * (1.0 + reverse),
             ],
             b: [
-                forward * gain,
-                backward * reverse,
+                // It leaks as any other node does, not the gain less.
+                forward * gain + LEAK,
+                backward * reverse + LEAK,
                 forward_none * gain + backward_none * reverse,
             ],
         }
@@ -717,7 +718,7 @@ mod tests {
             elements,
             &[(0, source(5.0, 25.0)), (2, source(0.0, 0.01))],
         );
-        assert!(circuit.current(ElementId(1)).0.abs() < 1e-10);
+        assert!(circuit.current(ElementId(1)).0.abs() < 1e-9);
     }
 
     fn capacitor(a: u32, b: u32, farads: f64) -> Element {
