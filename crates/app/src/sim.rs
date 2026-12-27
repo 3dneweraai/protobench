@@ -123,10 +123,13 @@ impl Sim {
     /// Puts another project on the bench and turns it on, keeping the pace. One
     /// that cannot be built changes nothing.
     pub(crate) fn replace(&mut self, project: Project) -> Result<(), String> {
-        let fresh = Self::new(Opened {
-            project,
-            program: self.opened.program.clone(),
-        })?;
+        let program = if project.firmware == self.opened.project.firmware {
+            self.opened.program.clone()
+        } else {
+            Opened::program_called(&project.firmware)
+                .ok_or_else(|| format!("{} is not here", project.firmware))?
+        };
+        let fresh = Self::new(Opened { project, program })?;
         let (running, speed) = (self.running, self.speed);
         *self = Self {
             running,
@@ -326,7 +329,7 @@ mod tests {
     use super::*;
 
     fn sim() -> Sim {
-        Sim::new(Opened::example().unwrap()).unwrap()
+        Sim::new(Opened::blink().unwrap()).unwrap()
     }
 
     #[test]

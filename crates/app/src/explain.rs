@@ -87,7 +87,7 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
     });
     let name = main.or(near.first().copied()).map(|n| match parts[n].kind {
         Kind::Resistor { .. } => parts[n].id.clone(),
-        Kind::Led { .. } => "LED".to_owned(),
+        Kind::Led { .. } => describe(parts[n].kind),
         Kind::Button => tr("button", "botão").to_owned(),
         Kind::Switch { .. } => tr("switch", "chave").to_owned(),
         Kind::LightSensor { .. } => tr("light", "luz").to_owned(),
@@ -721,7 +721,7 @@ mod tests {
 
     #[test]
     fn everything_has_a_name_and_an_explanation() {
-        let sim = Sim::new(Opened::example().unwrap()).unwrap();
+        let sim = Sim::new(Opened::blink().unwrap()).unwrap();
         let mut things = vec![
             Thing::Breadboard,
             Thing::Board,
@@ -767,7 +767,7 @@ mod tests {
 
     #[test]
     fn it_says_what_goes_on_right_now() {
-        let mut sim = Sim::new(Opened::example().unwrap()).unwrap();
+        let mut sim = Sim::new(Opened::blink().unwrap()).unwrap();
         sim.run_for(Span::from_ms(100));
         let value = |thing, at: usize| explain(thing, &sim).now[at].1.clone();
         assert_eq!(value(Thing::Part(1), 0), tr("lit", "aceso"));

@@ -21,7 +21,7 @@ made it may be told or stay anonymous. See
 ## Run it
 
 ```sh
-cargo run --release                       # the window, with the blink example
+cargo run --release                       # the window, with the crossing example
 cargo run --release -- my-project.json    # with a project of yours
 cargo run --release -- shot bench.png     # a picture, with no window
 ```

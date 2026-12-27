@@ -46,18 +46,25 @@ fn stadium(center: Vec3, half: f32, radius: f32) -> Vec<Vec2> {
 impl Scene {
     pub(crate) fn board(&mut self) {
         self.slab();
-        for (from, count) in [(740.0, 10), (1_800.0, 8)] {
-            self.header(from, 2_000.0, count);
-        }
-        for (from, count, tag) in [
-            (1_100.0, 8, Tag::PowerNames),
-            (2_000.0, 6, Tag::AnalogNames),
+        for (x, y, count, names) in [
+            (740.0, 2_000.0, 10, Tag::HighNames),
+            (1_800.0, 2_000.0, 8, Tag::LowNames),
+            (1_100.0, 100.0, 8, Tag::PowerNames),
+            (2_000.0, 100.0, 6, Tag::AnalogNames),
         ] {
-            self.header(from, 100.0, count);
-            // The names again on the side, where a person in front sees them.
-            let left = board(from, 100.0) + Vec3::new(-1.27, 0.15, 1.29);
-            let wide = Vec3::X * f32::from(count) * 2.54;
-            self.tag(tag, left + Vec3::Y * 8.2, wide, -Vec3::Y * 8.2, 0.55);
+            self.header(x, y, count);
+            // The names on both sides, for a person to read from either.
+            let white = Paint::new(0xff_ff_ff, 0.55);
+            for n in 0..count {
+                let foot = board(x + f32::from(n) * 100.0, y) + Vec3::Y * 0.15;
+                for side in [1.0, -1.0] {
+                    let left = foot + Vec3::new(-1.27 * side, 0.0, 1.29 * side);
+                    let right = left + Vec3::X * 2.54 * side;
+                    let up = Vec3::Y * 8.2;
+                    let corners = [left + up, left, right, right + up];
+                    self.mesh.face_with(&corners, &names.pin(n), &white);
+                }
+            }
         }
         self.usb();
         self.jack();

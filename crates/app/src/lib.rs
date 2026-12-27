@@ -16,6 +16,43 @@ use protobench_project::{Built, Project, build};
 
 pub use app::App;
 
+/// A project that comes with Protobench.
+#[derive(Debug)]
+pub(crate) struct Example {
+    /// What it is called, in English and in Portuguese.
+    pub(crate) name: [&'static str; 2],
+    /// And what it shows.
+    pub(crate) about: [&'static str; 2],
+    pub(crate) project: &'static str,
+    /// The name its project gives the program, and the program.
+    firmware: &'static str,
+    hex: &'static str,
+}
+
+/// The first is the one that opens by itself.
+pub(crate) const EXAMPLES: [Example; 2] = [
+    Example {
+        name: ["Crossing", "Semáforo com pedestre"],
+        about: [
+            "Lights for cars and people, a button to cross, a buzzer, and a night mode",
+            "Luzes pra carro e pedestre, botão pra atravessar, buzzer e modo noturno",
+        ],
+        project: include_str!("../../../examples/crossing/crossing.json"),
+        firmware: "crossing.hex",
+        hex: include_str!("../../../examples/crossing/crossing.hex"),
+    },
+    Example {
+        name: ["Blink with a button", "Pisca com botão"],
+        about: [
+            "The first program of everyone: an LED that blinks",
+            "O primeiro programa de todo mundo: um LED que pisca",
+        ],
+        project: include_str!("../../../examples/blink/blink.json"),
+        firmware: "blink.hex",
+        hex: include_str!("../../../examples/blink/blink.hex"),
+    },
+];
+
 /// A project and its program, ready to be put on the bench.
 #[derive(Debug, Clone)]
 pub struct Opened {
@@ -37,11 +74,24 @@ impl Opened {
         Ok(Self { project, program })
     }
 
+    /// The program of that name that comes with Protobench.
+    pub(crate) fn program_called(name: &str) -> Option<Vec<u16>> {
+        let hex = EXAMPLES.iter().find(|e| e.firmware == name)?.hex;
+        parse_hex(hex).ok()
+    }
+
     /// The one that opens when none is named.
     pub fn example() -> Result<Self, String> {
-        Self::read(include_str!("../../../examples/blink/blink.json"), |_| {
-            Ok(include_str!("../../../examples/blink/blink.hex").to_owned())
-        })
+        let [first, ..] = &EXAMPLES;
+        let mut opened = Self::read(first.project, |_| Ok(first.hex.to_owned()))?;
+        text::tr(first.name[0], first.name[1]).clone_into(&mut opened.project.name);
+        Ok(opened)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn blink() -> Result<Self, String> {
+        let [.., blink] = &EXAMPLES;
+        Self::read(blink.project, |_| Ok(blink.hex.to_owned()))
     }
 
     /// Puts it on a bench.
@@ -115,12 +165,11 @@ mod web {
         // What was on the bench last time, if it still opens.
         let kept = crate::store::load().and_then(|text| Project::read(&text).ok());
         if let Some(project) = kept {
-            let kept = Opened {
-                project,
-                program: opened.program.clone(),
-            };
-            if kept.build().is_ok() {
-                opened = kept;
+            if let Some(program) = Opened::program_called(&project.firmware) {
+                let kept = Opened { project, program };
+                if kept.build().is_ok() {
+                    opened = kept;
+                }
             }
         }
         eframe::WebRunner::new()

@@ -51,10 +51,12 @@ pub(crate) enum Tag {
     UsbTop,
     PowerNames,
     AnalogNames,
+    HighNames,
+    LowNames,
 }
 
 impl Tag {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Self::Chip,
         Self::Can,
         Self::Crystal,
@@ -63,6 +65,8 @@ impl Tag {
         Self::UsbTop,
         Self::PowerNames,
         Self::AnalogNames,
+        Self::HighNames,
+        Self::LowNames,
     ];
 
     /// Its left, top, width and height in the picture, beside the board.
@@ -75,8 +79,20 @@ impl Tag {
             Self::Regulator => [94.0, 8.0, 6.0, 3.0],
             Self::PowerNames => [72.0, 15.0, 20.32, 8.2],
             Self::AnalogNames => [94.0, 15.0, 15.24, 8.2],
+            Self::HighNames => [72.0, 38.0, 25.4, 8.2],
+            Self::LowNames => [72.0, 46.4, 20.32, 8.2],
             Self::UsbTop => [72.0, 25.0, 15.3, 12.0],
         }
+    }
+
+    /// The same corners of one pin's part of a row of names.
+    pub(crate) fn pin(self, n: u16) -> [[f32; 2]; 4] {
+        let [left, top, _, tall] = self.place();
+        let sheet = Sheet {
+            left: left + f32::from(n) * PITCH,
+            top,
+        };
+        [(0.0, 0.0), (0.0, tall), (PITCH, tall), (PITCH, 0.0)].map(|p| sheet.uv(Vec2::from(p)))
     }
 
     /// Its corners: top left, bottom left, bottom right, top right.
@@ -279,7 +295,7 @@ fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
         Tag::Chip => PLASTIC_BLACK,
         Tag::UsbChip | Tag::Regulator => [0x26, 0x27, 0x2a],
         Tag::Can | Tag::Crystal | Tag::UsbTop => [0xd4, 0xd6, 0xd9],
-        Tag::PowerNames | Tag::AnalogNames => HOUSING,
+        Tag::PowerNames | Tag::AnalogNames | Tag::HighNames | Tag::LowNames => HOUSING,
     };
     c.plate(middle, middle + 0.4, 0.0, ground);
     match tag {
@@ -335,11 +351,14 @@ fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
                 );
             }
         }
-        Tag::PowerNames | Tag::AnalogNames => {
-            let names: &[&str] = if tag == Tag::PowerNames {
-                &["", "IOREF", "RESET", "3.3V", "5V", "GND", "GND", "VIN"]
-            } else {
-                &["A0", "A1", "A2", "A3", "A4", "A5"]
+        Tag::PowerNames | Tag::AnalogNames | Tag::HighNames | Tag::LowNames => {
+            let names: &[&str] = match tag {
+                Tag::PowerNames => &["", "IOREF", "RESET", "3.3V", "5V", "GND", "GND", "VIN"],
+                Tag::AnalogNames => &["A0", "A1", "A2", "A3", "A4", "A5"],
+                Tag::HighNames => &[
+                    "SCL", "SDA", "AREF", "GND", "13", "12", "~11", "~10", "~9", "8",
+                ],
+                _ => &["7", "~6", "~5", "4", "~3", "2", "1", "0"],
             };
             for (n, name) in (0_u8..).zip(names) {
                 let x = 1.27 + f32::from(n) * PITCH;
@@ -352,7 +371,7 @@ fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
                         [0x0c, 0x0c, 0x0d],
                     );
                 }
-                c.text(name, Vec2::new(x, middle.y), 1.3, true, BOARD_INK);
+                c.text(name, Vec2::new(x, middle.y), 1.55, true, BOARD_INK);
             }
         }
     }

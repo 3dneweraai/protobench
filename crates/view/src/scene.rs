@@ -339,6 +339,15 @@ impl Scene {
         crate::place::terminal(terminal)
     }
 
+    /// Every pin of the board, and the top of each.
+    pub fn pins(&self) -> impl Iterator<Item = (Thing, Vec3)> {
+        self.fixed.iter().filter_map(|(thing, body)| {
+            let pin = matches!(thing, Thing::Pin(_) | Thing::OtherPin(_));
+            let middle = (body.min + body.max) / 2.0;
+            pin.then(|| (*thing, middle.with_y(body.max.y)))
+        })
+    }
+
     /// The hole of the breadboard nearest to a point of its top, if it is close.
     pub fn hole(point: Vec3) -> Option<Terminal> {
         hole_at(point)

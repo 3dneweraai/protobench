@@ -1,12 +1,14 @@
 //! What is drawn over the bench for a person to follow: current, names, and
 //! what is pointed at.
 
-use eframe::egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, vec2};
+use eframe::egui::{
+    Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, epaint::TextShape, pos2, vec2,
+};
 use protobench_project::{Along, Kind, Link, Terminal};
 use protobench_view::{Camera, Scene, Thing};
 
 use crate::{
-    app::{App, NARROW},
+    app::{App, Carry, NARROW},
     explain,
     sim::{GAP, STILL},
     theme,
@@ -116,6 +118,52 @@ impl App {
                 ui.painter()
                     .circle_stroke(at, scale * (2.0 + age * 14.0), stroke);
             }
+        }
+    }
+
+    /// The name of each pin, turned to whoever looks, when there is room to read
+    /// it: from close, or while a wire looks for one.
+    pub(crate) fn pin_names(&self, ui: &Ui) {
+        let t = theme::of(ui);
+        let project = self.projection(ui.max_rect());
+        let wiring = matches!(self.carry, Some(Carry::Wire { .. }));
+        let used: Vec<Terminal> = self.sim.paths.links().iter().map(|l| l.from).collect();
+        for (thing, top) in self.sim.scene.pins() {
+            let Some((at, scale)) = project(top + glam::Vec3::Y * 0.6) else {
+                continue;
+            };
+            let apart = scale * 2.54;
+            if apart < if wiring { 8.0 } else { 15.0 } {
+                continue;
+            }
+            let (name, taken) = match thing {
+                Thing::Pin(pin) => (explain::pin_name(pin), used.contains(&pin)),
+                Thing::OtherPin(name) => {
+                    let name = name.split(' ').next().unwrap_or(name);
+                    (name.to_owned(), true)
+                }
+                _ => continue,
+            };
+            let ink = match (wiring, taken) {
+                (true, false) => t.accent,
+                (true, true) => t.ink_faint,
+                (false, _) => t.ink,
+            };
+            let font = theme::bold((apart * 0.56).clamp(7.0, 12.5));
+            let text = ui.painter().layout_no_wrap(name, font, ink);
+            let (long, tall) = (text.size().x, text.size().y);
+            // Standing up, over its hole: a row of them fits side by side.
+            let gap = scale * 1.4 + 3.0;
+            let back = Rect::from_min_max(
+                pos2(at.x - tall / 2.0, at.y - gap - long - 4.0),
+                pos2(at.x + tall / 2.0, at.y - gap + 4.0),
+            );
+            ui.painter()
+                .rect_filled(back, 3.0, t.surface.gamma_multiply(0.86));
+            let corner = pos2(at.x - tall / 2.0, at.y - gap);
+            let quarter = -std::f32::consts::FRAC_PI_2;
+            let text = TextShape::new(corner, text, ink).with_angle(quarter);
+            ui.painter().add(text);
         }
     }
 

@@ -24,7 +24,7 @@ mod native {
 Protobench: build a circuit, run its firmware and see it work, in 3D.
 
     protobench [project.json]
-        Opens a project; the blink example when none is named.
+        Opens a project; the crossing example when none is named.
 
     protobench shot <out.png> [project.json] [--at MS] [--size WxH] [--day]
         Runs a project for MS milliseconds (100) with no window and draws it.

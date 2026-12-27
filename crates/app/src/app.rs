@@ -284,6 +284,7 @@ impl App {
         if let Some(thing) = self.asked.filter(|_| circuit.is_none()) {
             self.outline(ui, thing, Stroke::new(1.8, t.accent));
         }
+        self.pin_names(ui);
         self.tags(ui, circuit.as_deref());
         self.in_hand(ui, rect);
         let quiet = self.carry.is_none() && !response.dragged();
@@ -497,7 +498,7 @@ mod tests {
             .with_step_dt(1.0 / 60.0)
             .with_max_steps(2)
             .wgpu()
-            .build_eframe(|cc| App::new(cc, Opened::example().unwrap()).unwrap())
+            .build_eframe(|cc| App::new(cc, Opened::blink().unwrap()).unwrap())
     }
 
     /// Writes what the window looks like to `$PROTOBENCH_PICTURES`, if set.
@@ -762,5 +763,34 @@ mod tests {
         let camera = harness.state().camera.unwrap();
         assert!(camera.distance < 40.0, "{camera:?}");
         picture(&mut harness, "close.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn an_example_opens_from_the_menu_and_the_crossing_runs() {
+        let size = vec2(1360.0, 860.0);
+        let mut harness = window(size, egui::Theme::Dark);
+        harness.run_steps(3);
+        harness.get_by_label(tr("Examples", "Exemplos")).click();
+        harness.run_steps(3);
+        picture(&mut harness, "examples.png");
+        let name = crate::EXAMPLES[0].name;
+        harness.get_by_label(tr(name[0], name[1])).click();
+        harness.run_steps(12);
+        let app = harness.state();
+        assert_eq!(app.sim.opened.project.firmware, "crossing.hex");
+        assert_eq!(app.sim.error, None);
+        assert!(app.sim.lamps.iter().filter(|l| **l > 0.3).count() >= 2);
+        picture(&mut harness, "crossing.png");
+        // From behind and close, the pins still have names.
+        let app = harness.state_mut();
+        app.camera = Some(Camera {
+            target: glam::Vec3::new(45.0, 8.0, 0.0),
+            yaw: std::f32::consts::PI + 0.25,
+            pitch: 0.55,
+            distance: 95.0,
+        });
+        harness.run_steps(2);
+        picture(&mut harness, "pins-behind.png");
     }
 }

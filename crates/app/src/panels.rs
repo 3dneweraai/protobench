@@ -8,7 +8,7 @@ use protobench_project::{Kind, LedColor, Project, WIRE_COLORS};
 use protobench_view::Thing;
 
 use crate::{
-    Opened,
+    EXAMPLES,
     app::{App, Carry, SCOPE},
     explain, library,
     sim::Danger,
@@ -53,21 +53,57 @@ impl App {
                 let name = tr("New project", "Projeto novo");
                 if theme::icon_button(ui, icon::NEW, name, false).clicked() {
                     let name = tr("Untitled", "Sem nome");
-                    let firmware = self.sim.opened.project.firmware.clone();
-                    self.swap(Project::empty(name, &firmware));
+                    self.swap(Project::empty(name, "blink.hex"));
                     self.tell(tr(
                         "Empty bench. Drag a part from the list. Undo brings the last one back.",
                         "Bancada vazia. Arraste um componente da lista. Desfazer traz o anterior de volta.",
                     ));
                 }
-                let name = tr("Open the example", "Abrir o exemplo");
-                if theme::icon_button(ui, icon::EXAMPLE, name, false).clicked()
-                    && let Ok(example) = Opened::example()
-                {
-                    self.swap(example.project);
-                }
+                let name = tr("Examples", "Exemplos");
+                let open = theme::icon_button(ui, icon::EXAMPLE, name, false);
+                egui::Popup::menu(&open)
+                    .gap(14.0)
+                    .frame(egui::Frame::NONE)
+                    .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui)));
             });
         });
+    }
+
+    /// The projects that come with it.
+    fn examples(&mut self, ui: &mut Ui) {
+        let t = theme::of(ui);
+        ui.set_width(300.0);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for example in &EXAMPLES {
+            let size = vec2(ui.available_width(), 58.0);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+            if response.hovered() || response.has_focus() {
+                ui.painter().rect_filled(rect, 9.0, t.raised);
+            }
+            let name = tr(example.name[0], example.name[1]);
+            ui.painter().text(
+                rect.min + vec2(10.0, 8.0),
+                Align2::LEFT_TOP,
+                name,
+                theme::medium(13.0),
+                t.ink,
+            );
+            let about = tr(example.about[0], example.about[1]).to_owned();
+            let text = ui
+                .painter()
+                .layout(about, theme::regular(11.0), t.ink_dim, 280.0);
+            ui.painter()
+                .galley(rect.min + vec2(10.0, 26.0), text, t.ink_dim);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+            if response.clicked() {
+                if let Ok(mut project) = Project::read(example.project) {
+                    name.clone_into(&mut project.name);
+                    self.asked = None;
+                    self.swap(project);
+                }
+                ui.close();
+            }
+        }
     }
 
     /// Run, pause, start over, and how fast.
@@ -515,59 +551,71 @@ impl App {
         let bench = &self.sim.built.bench;
         let parts = self.sim.opened.project.parts.iter();
         let mut clicked = None;
-        for (index, (part, id)) in parts.zip(&self.sim.built.parts).enumerate() {
-            let current = bench.part_current(*id).map_or(0.0, |i| i.0);
-            let volts = bench.part_voltage(*id).map_or(0.0, |v| v.0);
-            let (rect, response) =
-                ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
-            let fill = if response.hovered() || self.pointed == Some(Thing::Part(index)) {
-                t.raised
-            } else {
-                Color32::TRANSPARENT
-            };
-            let painter = ui.painter();
-            painter.rect_filled(rect, 9.0, fill);
-            if let Some(picture) = picture_of(part.kind) {
-                let at =
-                    Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), Vec2::splat(36.0));
-                portrait(painter, self.portraits[picture], at, Color32::WHITE);
-            }
-            let text = rect.left_center() + vec2(44.0, 0.0);
-            painter.text(
-                text - vec2(0.0, 0.5),
-                Align2::LEFT_BOTTOM,
-                &part.id,
-                theme::medium(13.0),
-                t.ink,
-            );
-            painter.text(
-                text + vec2(0.0, 1.5),
-                Align2::LEFT_TOP,
-                describe(part.kind),
-                theme::regular(11.0),
-                t.ink_dim,
-            );
-            let right = rect.right_center() - vec2(8.0, 0.0);
-            let over = part.kind.limit().is_some_and(|limit| current.abs() > limit);
-            painter.text(
-                right - vec2(0.0, 0.5),
-                Align2::RIGHT_BOTTOM,
-                quantity(current, "A"),
-                egui::FontId::monospace(13.0),
-                if over { t.danger } else { t.ink },
-            );
-            painter.text(
-                right + vec2(0.0, 2.0),
-                Align2::RIGHT_TOP,
-                quantity(volts, "V"),
-                egui::FontId::monospace(10.5),
-                t.ink_dim,
-            );
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &part.id));
-            if response.clicked() {
-                clicked = Some(index);
-            }
-        }
+        // A long list scrolls by itself, and the half of a row at its end says
+        // that there is more.
+        egui::ScrollArea::vertical()
+            .id_salt("parts")
+            .max_height(5.5 * 46.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for (index, (part, id)) in parts.zip(&self.sim.built.parts).enumerate() {
+                    let current = bench.part_current(*id).map_or(0.0, |i| i.0);
+                    let volts = bench.part_voltage(*id).map_or(0.0, |v| v.0);
+                    let (rect, response) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+                    let fill = if response.hovered() || self.pointed == Some(Thing::Part(index)) {
+                        t.raised
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let painter = ui.painter();
+                    painter.rect_filled(rect, 9.0, fill);
+                    if let Some(picture) = picture_of(part.kind) {
+                        let at = Rect::from_center_size(
+                            rect.left_center() + vec2(20.0, 0.0),
+                            Vec2::splat(36.0),
+                        );
+                        portrait(painter, self.portraits[picture], at, Color32::WHITE);
+                    }
+                    let text = rect.left_center() + vec2(44.0, 0.0);
+                    painter.text(
+                        text - vec2(0.0, 0.5),
+                        Align2::LEFT_BOTTOM,
+                        &part.id,
+                        theme::medium(13.0),
+                        t.ink,
+                    );
+                    painter.text(
+                        text + vec2(0.0, 1.5),
+                        Align2::LEFT_TOP,
+                        describe(part.kind),
+                        theme::regular(11.0),
+                        t.ink_dim,
+                    );
+                    let right = rect.right_center() - vec2(8.0, 0.0);
+                    let over = part.kind.limit().is_some_and(|limit| current.abs() > limit);
+                    painter.text(
+                        right - vec2(0.0, 0.5),
+                        Align2::RIGHT_BOTTOM,
+                        quantity(current, "A"),
+                        egui::FontId::monospace(13.0),
+                        if over { t.danger } else { t.ink },
+                    );
+                    painter.text(
+                        right + vec2(0.0, 2.0),
+                        Align2::RIGHT_TOP,
+                        quantity(volts, "V"),
+                        egui::FontId::monospace(10.5),
+                        t.ink_dim,
+                    );
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, &part.id)
+                    });
+                    if response.clicked() {
+                        clicked = Some(index);
+                    }
+                }
+            });
         if let Some(index) = clicked {
             self.chosen = index;
             self.asked = Some(Thing::Part(index));
