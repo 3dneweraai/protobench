@@ -164,12 +164,12 @@ mod web {
         let mut opened = Opened::example().map_err(|e| JsValue::from_str(&e))?;
         // What was on the bench last time, if it still opens.
         let kept = crate::store::load().and_then(|text| Project::read(&text).ok());
-        if let Some(project) = kept {
-            if let Some(program) = Opened::program_called(&project.firmware) {
-                let kept = Opened { project, program };
-                if kept.build().is_ok() {
-                    opened = kept;
-                }
+        if let Some(project) = kept
+            && let Some(program) = Opened::program_called(&project.firmware)
+        {
+            let kept = Opened { project, program };
+            if kept.build().is_ok() {
+                opened = kept;
             }
         }
         eframe::WebRunner::new()
