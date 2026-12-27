@@ -196,6 +196,22 @@ impl Built {
         volts.map_or(0.0, |v| v.0)
     }
 
+    /// The charge that went through each branch of a part since the start: over a
+    /// stretch of time it gives the average current, with every pulse in it,
+    /// however short.
+    ///
+    /// `None` for the base of a transistor, which nobody counts: take its
+    /// current now.
+    pub fn branch_charges(&self, part: usize) -> Vec<Option<f64>> {
+        let Some(made) = self.parts.get(part) else {
+            return Vec::new();
+        };
+        let charge = |id: &PartId| self.bench.usage(*id).map(|u| u.charge.0);
+        let mut all: Vec<_> = made.branches.iter().map(charge).collect();
+        all.resize(made.kind.branches().len(), None);
+        all
+    }
+
     /// The charge that went through each light of a part since the start.
     pub fn charges(&self, part: usize) -> Vec<f64> {
         let Some(made) = self.parts.get(part) else {

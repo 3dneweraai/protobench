@@ -18,7 +18,7 @@ const MEMORY: usize = 3_000;
 /// Between two of the dots that show current moving, in millimeters.
 pub(crate) const GAP: f32 = 6.0;
 /// Less current than this is not shown moving, in amperes.
-pub(crate) const STILL: f64 = 2e-5;
+pub(crate) const STILL: f64 = 1e-5;
 /// Average current at which an LED looks fully lit, in amperes.
 const FULL: f64 = 0.013;
 
@@ -87,13 +87,15 @@ pub(crate) struct Sim {
 
 /// How fast current is shown moving, in millimeters a second. Real charge
 /// creeps and its push is almost as fast as light: neither can be watched. More
-/// current is faster, and that is what it says.
+/// current is faster, less is slower, down to a crawl: a capacitor starts with a
+/// rush and ends drop by drop. By the square root, so that a hundredth of the
+/// current is a tenth of the pace and both can be seen.
 fn pace(current: f64) -> f32 {
     if current.abs() < STILL {
         return 0.0;
     }
     #[allow(clippy::cast_possible_truncation)]
-    let pace = (28.0 * (current.abs() / 0.01).sqrt()).clamp(5.0, 70.0) as f32;
+    let pace = (28.0 * (current.abs() / 0.01).sqrt()).min(110.0) as f32;
     if current < 0.0 { -pace } else { pace }
 }
 
@@ -229,6 +231,7 @@ impl Sim {
         let wanted = self.owed;
         let started = Instant::now();
         let before = self.charges();
+        let passed = self.passed();
         let mut done = 0.0;
         while self.owed >= STEP.as_secs_f64() && self.error.is_none() {
             self.step(STEP);
@@ -254,13 +257,14 @@ impl Sim {
             self.reached = None;
         }
         self.look(&before, done);
-        self.follow(seconds);
+        self.follow(&passed, done, seconds);
     }
 
     /// Runs for a while, however long it takes: for a picture with no window.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn run_for(&mut self, span: Span) {
         let before = self.charges();
+        let passed = self.passed();
         let mut left = span.as_ps();
         while left > 0 && self.error.is_none() {
             let step = left.min(STEP.as_ps());
@@ -268,16 +272,37 @@ impl Sim {
             left -= step;
         }
         self.look(&before, span.as_secs_f64());
-        self.follow(1.0);
+        self.follow(&passed, span.as_secs_f64(), 1.0);
+    }
+
+    /// What went through every branch of every part since the start.
+    fn passed(&self) -> Vec<Option<f64>> {
+        let parts = 0..self.opened.project.parts.len();
+        parts.flat_map(|n| self.built.branch_charges(n)).collect()
     }
 
     /// The current along each stretch, and how far that moves what is drawn
     /// going along it in `seconds` of the screen.
-    fn follow(&mut self, seconds: f64) {
+    ///
+    /// It is the average of the `simulated` seconds since `before`, not what
+    /// there is at the end of them: a capacitor may fill between two pictures.
+    fn follow(&mut self, before: &[Option<f64>], simulated: f64, seconds: f64) {
+        if simulated <= 0.0 {
+            return;
+        }
         let parts = 0..self.opened.project.parts.len();
-        let branches: Vec<f64> = parts.flat_map(|n| self.built.currents(n)).collect();
-        // A twentieth of a second to settle, as the eye does.
-        let keep = (-seconds * 20.0).exp();
+        let now: Vec<f64> = parts.flat_map(|n| self.built.currents(n)).collect();
+        let passed = self.passed();
+        let branches: Vec<f64> = now
+            .into_iter()
+            .zip(before.iter().zip(passed))
+            .map(|(now, counted)| match counted {
+                (Some(before), Some(after)) => (after - before) / simulated,
+                _ => now,
+            })
+            .collect();
+        // A few hundredths of a second to settle, as the eye does.
+        let keep = (-seconds * 35.0).exp();
         let now = self.paths.flow(&branches);
         for ((flow, moved), now) in self.flow.iter_mut().zip(&mut self.moved).zip(now) {
             *flow = *flow * keep + now * (1.0 - keep);
@@ -398,6 +423,8 @@ mod tests {
         assert!(out > 0.005, "{out}");
         assert!((out - back).abs() < out * 0.05, "{out} out and {back} back");
         sim.run_for(Span::from_ms(200));
+        // What is shown is the average of each run: the LED went off in that one.
+        sim.run_for(Span::from_ms(20));
         assert!(sim.wire_current(0).abs() < STILL);
     }
 
@@ -415,5 +442,65 @@ mod tests {
         sim.run_for(Span::from_ms(20));
         assert!(sim.pressed[0] && sim.lamps[0] > 0.3, "{:?}", sim.lamps);
         assert!(sim.lamps[1] > 0.95, "{:?}", sim.lamps);
+    }
+
+    #[test]
+    fn a_capacitor_fills_with_a_rush_and_empties_ever_slower() {
+        let stored = crate::EXAMPLES
+            .iter()
+            .find(|e| e.project.contains("Stored"))
+            .unwrap();
+        let project = Project::read(stored.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let place = |id: &str| {
+            let parts = &sim.opened.project.parts;
+            parts.iter().position(|p| p.id == id).unwrap()
+        };
+        let (button, capacitor, led) = (place("S1"), place("C1"), place("D1"));
+        let along = |sim: &Sim, part: usize| {
+            let links = sim.paths.links().iter().zip(&sim.flow);
+            let mut links = links.filter(|(link, _)| link.along == Along::Part(part));
+            *links.next().unwrap().1
+        };
+        let run = |sim: &mut Sim, frames: u32| {
+            for _ in 0..frames {
+                sim.frame(1.0 / 60.0);
+            }
+        };
+        run(&mut sim, 5);
+        assert!(along(&sim, led).abs() < STILL);
+
+        sim.hold(Some(button));
+        run(&mut sim, 3);
+        let rush = along(&sim, capacitor);
+        run(&mut sim, 12);
+        let later = along(&sim, capacitor);
+        assert!(rush > 0.02 && later < rush / 3.0, "{rush} and then {later}");
+        run(&mut sim, 45);
+        assert!(sim.built.voltage(capacitor) > 4.3);
+
+        // Let go, it gives back what it took: the other way, and ever slower.
+        sim.hold(None);
+        let mut last = f64::INFINITY;
+        for _ in 0..5 {
+            run(&mut sim, 40);
+            let given = -along(&sim, capacitor);
+            assert!((given - along(&sim, led)).abs() < 2e-5);
+            assert!(given > STILL && given < last * 0.9, "{given} after {last}");
+            assert!(pace(given) > 0.0 && pace(given) < pace(last.min(1.0)));
+            last = given;
+        }
+    }
+
+    #[test]
+    fn a_pulse_shorter_than_a_picture_is_seen() {
+        // What moves is what passed, not what passes at the end.
+        let mut sim = sim();
+        sim.speed = 1.0;
+        sim.run_for(Span::from_ms(240));
+        // The LED went off in the middle of this stretch.
+        sim.run_for(Span::from_ms(20));
+        assert!(sim.wire_current(0) > 0.003, "{}", sim.wire_current(0));
     }
 }

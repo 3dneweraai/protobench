@@ -296,6 +296,7 @@ impl App {
         let circuit = self.circuit();
         let t = theme::of(ui);
         self.current(ui, circuit.as_deref());
+        self.stores(ui, circuit.as_deref());
         self.sound(ui);
         // What fades around it already says what a circuit is.
         if let Some(thing) = self.asked.filter(|_| circuit.is_none()) {
@@ -775,7 +776,7 @@ mod tests {
         let size = vec2(1360.0, 860.0);
         for example in &crate::EXAMPLES {
             let project = Project::read(example.project).unwrap();
-            let name = project.firmware.replace(".hex", "");
+            let name = example.name[0].replace(' ', "-").to_lowercase();
             let program = Opened::program_called(&project.firmware).unwrap();
             let mut harness = Harness::builder()
                 .with_size(size)
@@ -826,6 +827,32 @@ mod tests {
         harness.key_press(egui::Key::E);
         harness.run_steps(2);
         assert!(harness.state().shown.labels && harness.state().shown.current);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn stored_energy_goes_in_and_comes_back() {
+        let size = vec2(1360.0, 860.0);
+        let stored = crate::EXAMPLES
+            .iter()
+            .find(|e| e.name[0] == "Stored energy")
+            .unwrap();
+        let mut harness = window(size, egui::Theme::Dark);
+        harness.run_steps(2);
+        let project = Project::read(stored.project).unwrap();
+        harness.state_mut().swap(project);
+        harness.run_steps(3);
+        let at = place(&harness, Thing::Part(0), size);
+        harness.hover_at(at);
+        harness.drag_at(at);
+        harness.run_steps(10);
+        picture(&mut harness, "filling.png");
+        harness.run_steps(40);
+        harness.drop_at(at);
+        harness.run_steps(10);
+        assert!(harness.state().sim.built.voltage(2) > 4.0);
+        assert!(harness.state().sim.lamps[1] > 0.2);
+        picture(&mut harness, "giving.png");
     }
 
     #[test]

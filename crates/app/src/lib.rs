@@ -30,7 +30,7 @@ pub(crate) struct Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 5] = [
+pub(crate) const EXAMPLES: [Example; 6] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -70,6 +70,16 @@ pub(crate) const EXAMPLES: [Example; 5] = [
         project: include_str!("../../../examples/nightlight/nightlight.json"),
         firmware: "nightlight.hex",
         hex: include_str!("../../../examples/nightlight/nightlight.hex"),
+    },
+    Example {
+        name: ["Stored energy", "Energia guardada"],
+        about: [
+            "Hold the button to fill a capacitor, let go and it lights the LED by itself",
+            "Segure o botão pra encher o capacitor, solte e ele acende o LED sozinho",
+        ],
+        project: include_str!("../../../examples/stored/stored.json"),
+        firmware: "blink.hex",
+        hex: include_str!("../../../examples/blink/blink.hex"),
     },
     Example {
         name: ["Blink with a button", "Pisca com botão"],

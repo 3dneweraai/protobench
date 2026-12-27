@@ -4,7 +4,7 @@ use protobench_project::{Along, Kind, Terminal};
 use protobench_view::Thing;
 
 use crate::{
-    sim::Sim,
+    sim::{STILL, Sim},
     text::{describe, quantity, tr},
 };
 
@@ -392,13 +392,28 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
         | Kind::Diode
         | Kind::LightSensor { .. }
         | Kind::Potentiometer { .. }
-        | Kind::Capacitor { .. }
-        | Kind::Electrolytic { .. }
         | Kind::TemperatureSensor { .. }
         | Kind::DistanceSensor { .. }
         | Kind::MotionSensor { .. }
         | Kind::SevenSegment
         | Kind::Motor => Vec::new(),
+        Kind::Capacitor { farads } | Kind::Electrolytic { farads } => {
+            let taken = current * volts.signum();
+            let state = if taken > STILL {
+                tr("filling", "enchendo")
+            } else if taken < -STILL {
+                tr("giving back", "devolvendo")
+            } else {
+                tr("at rest", "parado")
+            };
+            vec![
+                (tr("State", "Estado"), state.to_owned()),
+                (
+                    tr("Energy stored", "Energia guardada"),
+                    quantity(farads * volts * volts / 2.0, "J"),
+                ),
+            ]
+        }
     };
     if matches!(kind, Kind::Transistor | Kind::RgbLed) {
         return now;

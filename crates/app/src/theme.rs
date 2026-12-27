@@ -36,6 +36,7 @@ pub(crate) struct Tokens {
     pub(crate) ink_faint: Color32,
     pub(crate) accent: Color32,
     pub(crate) accent_soft: Color32,
+    pub(crate) ok: Color32,
     pub(crate) warn: Color32,
     pub(crate) danger: Color32,
 }
@@ -61,6 +62,7 @@ fn night() -> Tokens {
         ink_faint: Color32::from_rgb(134, 134, 141),
         accent: Color32::from_rgb(64, 156, 255),
         accent_soft: Color32::from_rgba_unmultiplied(64, 156, 255, 56),
+        ok: Color32::from_rgb(50, 215, 75),
         warn: Color32::from_rgb(255, 179, 64),
         danger: Color32::from_rgb(255, 105, 97),
     }
@@ -83,6 +85,7 @@ fn day() -> Tokens {
         ink_faint: Color32::from_rgb(108, 108, 114),
         accent: Color32::from_rgb(0, 100, 224),
         accent_soft: Color32::from_rgba_unmultiplied(0, 100, 224, 36),
+        ok: Color32::from_rgb(28, 138, 52),
         warn: Color32::from_rgb(178, 96, 0),
         danger: Color32::from_rgb(200, 40, 34),
     }

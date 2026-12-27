@@ -74,6 +74,7 @@ impl App {
             if !self.shown.current || self.sim.flow[n].abs() < STILL {
                 continue;
             }
+            let (size, light) = strength(self.sim.flow[n]);
             // The first dot is as far in as the current has moved.
             let mut next = self.sim.moved[n];
             for pair in path.windows(2) {
@@ -81,16 +82,86 @@ impl App {
                 while next < length {
                     let at = pair[0].lerp(pair[1], next / length);
                     if let Some((at, scale)) = project(at) {
-                        let radius = (scale * 0.55).clamp(1.4, 7.0);
-                        let rim = Color32::from_black_alpha(150);
+                        // Less current is smaller and fainter, too.
+                        let radius = (scale * 0.55 * size).clamp(1.2, 9.0);
+                        let rim = Color32::from_black_alpha(150).gamma_multiply(light);
                         painter.circle_filled(at, radius * 1.35, rim);
-                        let spark = Color32::from_rgb(255, 238, 150);
+                        let spark = Color32::from_rgb(255, 238, 150).gamma_multiply(light);
                         painter.circle_filled(at, radius, spark);
                     }
                     next += GAP;
                 }
                 next -= length;
             }
+        }
+    }
+
+    /// How full each capacitor is: a gauge beside it, and an arrow for what it is
+    /// doing.
+    pub(crate) fn stores(&self, ui: &Ui, circuit: Option<&[bool]>) {
+        if !self.shown.current {
+            return;
+        }
+        let t = theme::of(ui);
+        let project = self.projection(ui.max_rect());
+        for (n, link) in self.sim.paths.links().iter().enumerate() {
+            let Along::Part(part) = link.along else {
+                continue;
+            };
+            let kind = self.sim.opened.project.parts[part].kind;
+            let stores = matches!(kind, Kind::Capacitor { .. } | Kind::Electrolytic { .. });
+            if !stores || circuit.is_some_and(|c| !c[n]) {
+                continue;
+            }
+            let Some(body) = self.sim.scene.body(Thing::Part(part)) else {
+                continue;
+            };
+            let middle = (body.min + body.max) / 2.0;
+            let ends = [middle.with_y(body.min.y + 1.0), middle.with_y(body.max.y)];
+            let [Some((low, scale)), Some((high, _))] = ends.map(&project) else {
+                continue;
+            };
+            let aside = vec2((body.max.x - body.min.x) * scale * 0.5 + 6.0, 0.0);
+            let tall = (low.y - high.y).max(26.0);
+            let wide = (scale * 1.5).clamp(5.0, 11.0);
+            let tube = Rect::from_min_max(
+                pos2(high.x + aside.x, low.y - tall),
+                pos2(high.x + aside.x + wide, low.y),
+            );
+            let volts = self.sim.built.voltage(part);
+            #[allow(clippy::cast_possible_truncation)]
+            let full = (volts.abs() / 5.0).clamp(0.0, 1.0) as f32;
+            let round = wide / 2.0;
+            let painter = ui.painter();
+            painter.rect_filled(tube.expand(1.5), round + 1.5, t.surface);
+            painter.rect_filled(tube, round, t.inset);
+            let mut level = tube;
+            level.min.y = tube.max.y - tall * full;
+            // From empty to full, from blue to the color of what moves.
+            let ink = t
+                .accent
+                .lerp_to_gamma(Color32::from_rgb(255, 214, 80), full);
+            painter.rect_filled(level, round.min(level.height() / 2.0), ink);
+            let edge = Stroke::new(1.0, t.rule_strong);
+            painter.rect_stroke(tube, round, edge, StrokeKind::Outside);
+
+            // Up while it takes, down while it gives, for the size of the current.
+            let taken = self.sim.flow[n] * volts.signum();
+            if taken.abs() < STILL {
+                continue;
+            }
+            let (size, light) = strength(taken);
+            let way = if taken > 0.0 { -1.0 } else { 1.0 };
+            let at = pos2(tube.center().x, tube.top() - 9.0);
+            let half = 5.0 * size;
+            let points = vec![
+                at + vec2(0.0, half * way),
+                at + vec2(-half * 0.8, -half * 0.6 * way),
+                at + vec2(half * 0.8, -half * 0.6 * way),
+            ];
+            let ink = if taken > 0.0 { t.ok } else { t.warn };
+            let ink = ink.gamma_multiply(light);
+            painter.add(Shape::convex_polygon(points, ink, Stroke::NONE));
         }
     }
 
@@ -304,4 +375,11 @@ impl App {
             }
         }
     }
+}
+
+/// How large and how bright a current is drawn: 1 at 10 mA.
+fn strength(current: f64) -> (f32, f32) {
+    #[allow(clippy::cast_possible_truncation)]
+    let share = (current.abs() / 0.01).sqrt() as f32;
+    (share.powf(0.35).clamp(0.6, 1.5), share.clamp(0.35, 1.0))
 }
