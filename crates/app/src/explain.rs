@@ -74,7 +74,7 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
     let near = sim.paths.parts_at(from);
     let main = near.iter().copied().find(|n| !is_resistor(n));
     let main = main.or_else(|| {
-        let legs = near.iter().flat_map(|n| parts[*n].legs);
+        let legs = near.iter().flat_map(|n| parts[*n].legs.iter().copied());
         let power = |leg| {
             sim.paths
                 .pin(leg)
@@ -93,9 +93,32 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         Kind::LightSensor { .. } => tr("light", "luz").to_owned(),
         Kind::Buzzer => "buzzer".to_owned(),
         Kind::Diode => tr("diode", "diodo").to_owned(),
+        Kind::Potentiometer { .. } => tr("knob", "potenciômetro").to_owned(),
+        Kind::Capacitor { .. } | Kind::Electrolytic { .. } => "capacitor".to_owned(),
+        Kind::Transistor => "transistor".to_owned(),
+        Kind::TemperatureSensor { .. } => tr("temperature", "temperatura").to_owned(),
+        Kind::DistanceSensor { .. } => tr("distance", "distância").to_owned(),
+        Kind::MotionSensor { .. } => tr("motion", "movimento").to_owned(),
+        Kind::RgbLed => "RGB".to_owned(),
+        Kind::SevenSegment => "display".to_owned(),
+        Kind::Servo => "servo".to_owned(),
+        Kind::Motor => "motor".to_owned(),
+        Kind::Relay => tr("relay", "relé").to_owned(),
     });
     let words: Vec<String> = pin.map(pin_name).into_iter().chain(name).collect();
     (!words.is_empty()).then(|| words.join(" – "))
+}
+
+/// What a sensor feels, to be read over it on the bench.
+pub(crate) fn reading(kind: Kind) -> Option<String> {
+    Some(match kind {
+        Kind::LightSensor { light } => format!("{:.0}%", light * 100.0),
+        Kind::TemperatureSensor { celsius } => format!("{celsius:.0} °C"),
+        Kind::DistanceSensor { cm } => format!("{cm:.0} cm"),
+        Kind::MotionSensor { moving: true } => tr("someone there", "tem gente").to_owned(),
+        Kind::Potentiometer { turn, .. } => format!("{:.0}%", turn * 100.0),
+        _ => return None,
+    })
 }
 
 /// Only its name, for the pointer passing over it.
@@ -232,16 +255,91 @@ fn about_part(kind: Kind) -> &'static str {
             "Apita enquanto tem energia. Aqui você vê o som em vez de ouvir. O + vai no lado \
              positivo.",
         ),
+        Kind::Potentiometer { .. } => tr(
+            "A resistor with a third leg that slides along it. With its ends on 5 V and GND, the \
+             middle gives any voltage in between: an analog pin reads how far it is turned.",
+            "Um resistor com uma terceira perna que desliza nele. Com as pontas no 5 V e no GND, a \
+             do meio dá qualquer tensão entre os dois: um pino analógico lê o quanto girou.",
+        ),
+        Kind::Capacitor { .. } => tr(
+            "Stores a little energy and gives it back in an instant. Beside a chip, between 5 V \
+             and GND, it takes fast noise out of the supply. It has no right way around.",
+            "Guarda um pouquinho de energia e devolve na hora. Perto de um chip, entre o 5 V e o \
+             GND, tira o ruído rápido da energia. Não tem lado certo.",
+        ),
+        Kind::Electrolytic { .. } => tr(
+            "Stores more energy than a ceramic one: it holds the supply when a motor starts, or \
+             makes a light fade. The stripe is the negative: the wrong way around it bursts.",
+            "Guarda mais energia que o cerâmico: segura a tensão quando um motor liga, ou faz uma \
+             luz apagar devagar. A faixa é o negativo: ao contrário, ele estoura.",
+        ),
+        Kind::Transistor => tr(
+            "A tap for current. A little into the base (B) lets a lot through from the collector \
+             (C) to the emitter (E): a pin that gives 40 mA can run a motor. A resistor goes on \
+             the base.",
+            "Uma torneira de corrente. Um pouquinho na base (B) libera muito do coletor (C) pro \
+             emissor (E): um pino que dá 40 mA consegue tocar um motor. Vai um resistor na base.",
+        ),
+        Kind::TemperatureSensor { .. } => tr(
+            "Its resistance falls as it gets warmer: 10 kΩ at 25 °C. With a resistor of 10 kΩ it \
+             makes a voltage an analog pin reads. Change the temperature above.",
+            "A resistência cai conforme esquenta: 10 kΩ a 25 °C. Com um resistor de 10 kΩ, vira \
+             uma tensão que um pino analógico lê. Mude a temperatura ali em cima.",
+        ),
+        Kind::DistanceSensor { .. } => tr(
+            "Shouts too high for us to hear and times the echo. The program gives TRIG a pulse of \
+             10 µs, and ECHO stays high 58 µs for each centimeter.",
+            "Grita num som que a gente não ouve e cronometra o eco. O programa dá um pulso de \
+             10 µs no TRIG, e o ECHO fica ligado 58 µs pra cada centímetro.",
+        ),
+        Kind::MotionSensor { .. } => tr(
+            "Sees the heat of whoever passes. Its output goes up as something moves, and stays \
+             so for a couple of seconds.",
+            "Enxerga o calor de quem passa. A saída liga quando algo se mexe e fica assim por uns \
+             dois segundos.",
+        ),
+        Kind::RgbLed => tr(
+            "Three LEDs in one: red, green and blue. Mixing how strong each is makes any color. \
+             The second leg is the negative of all; each of the others needs its resistor.",
+            "Três LEDs num só: vermelho, verde e azul. Misturando a força de cada um sai qualquer \
+             cor. A segunda perna é o negativo de todos; cada uma das outras precisa do seu \
+             resistor.",
+        ),
+        Kind::SevenSegment => tr(
+            "Seven LEDs in the shape of a digit, and one for the point. Each segment has a leg, \
+             and the two in the middle are the negative of all.",
+            "Sete LEDs no formato de um número, e mais um pro ponto. Cada segmento tem uma perna, \
+             e as duas do meio são o negativo de todos.",
+        ),
+        Kind::Servo => tr(
+            "A motor that goes to an angle and stays. It listens for a pulse every 20 ms: 0.5 ms \
+             long means 0°, and 2.5 ms means 180°.",
+            "Um motor que vai até um ângulo e fica lá. Ele espera um pulso a cada 20 ms: de \
+             0,5 ms é 0°, e de 2,5 ms é 180°.",
+        ),
+        Kind::Motor => tr(
+            "Turns while it has power, and backwards with its wires swapped. It takes much more \
+             than a pin can give, most of all to start: use a transistor, and a diode across it.",
+            "Gira enquanto tem energia, e ao contrário se trocar os fios. Puxa muito mais do que \
+             um pino aguenta, mais ainda pra arrancar: use um transistor, e um diodo junto dele.",
+        ),
+        Kind::Relay => tr(
+            "A switch moved by a magnet. With 5 V between S1 and S2 it clicks: COM leaves NC and \
+             joins NO. It turns on things of another circuit, even of the wall socket. Its coil \
+             takes 70 mA, so it needs a transistor.",
+            "Uma chave movida por um ímã. Com 5 V entre S1 e S2 ele faz clique: o COM larga o NC e \
+             encosta no NO. Liga coisas de outro circuito, até da tomada. A bobina puxa 70 mA, \
+             então precisa de um transistor.",
+        ),
     }
 }
 
 fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
-    let Some(part) = sim.built.parts.get(n) else {
-        return Vec::new();
-    };
-    let bench = &sim.built.bench;
-    let current = bench.part_current(*part).map_or(0.0, |i| i.0);
-    let volts = bench.part_voltage(*part).map_or(0.0, |v| v.0);
+    let current = sim.built.current(n);
+    let volts = sim.built.voltage(n);
+    let currents = sim.built.currents(n);
+    let moves = sim.built.moves(n);
+    let amps = |at: usize| quantity(currents.get(at).copied().unwrap_or(0.0), "A");
     let yes = |is, on, off| if is { on } else { off };
     let mut now = match kind {
         Kind::Led { .. } => vec![(
@@ -270,8 +368,41 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
             )
             .to_owned(),
         )],
-        Kind::Resistor { .. } | Kind::Diode | Kind::LightSensor { .. } => Vec::new(),
+        Kind::Relay => vec![(
+            tr("State", "Estado"),
+            yes(
+                moves.is_pulled,
+                tr("pulled: COM on NO", "acionado: COM no NO"),
+                tr("at rest: COM on NC", "solto: COM no NC"),
+            )
+            .to_owned(),
+        )],
+        Kind::Servo => vec![(tr("Angle", "Ângulo"), format!("{:.0}°", moves.angle))],
+        Kind::Transistor => vec![
+            (tr("Into the base", "Na base"), amps(1)),
+            (tr("Collector", "Coletor"), amps(0)),
+            (tr("From C to E", "De C a E"), quantity(volts, "V")),
+        ],
+        Kind::RgbLed => vec![
+            (tr("Red", "Vermelho"), amps(0)),
+            (tr("Green", "Verde"), amps(1)),
+            (tr("Blue", "Azul"), amps(2)),
+        ],
+        Kind::Resistor { .. }
+        | Kind::Diode
+        | Kind::LightSensor { .. }
+        | Kind::Potentiometer { .. }
+        | Kind::Capacitor { .. }
+        | Kind::Electrolytic { .. }
+        | Kind::TemperatureSensor { .. }
+        | Kind::DistanceSensor { .. }
+        | Kind::MotionSensor { .. }
+        | Kind::SevenSegment
+        | Kind::Motor => Vec::new(),
     };
+    if matches!(kind, Kind::Transistor | Kind::RgbLed) {
+        return now;
+    }
     now.push((tr("Current", "Corrente"), quantity(current, "A")));
     now.push((tr("Across it", "Entre as pernas"), quantity(volts, "V")));
     now.push((tr("Power", "Potência"), quantity(volts * current, "W")));

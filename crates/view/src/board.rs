@@ -76,7 +76,7 @@ impl Scene {
     }
 
     /// A printed label: `right` and `down` are its sides, from its top left.
-    fn tag(&mut self, tag: Tag, corner: Vec3, right: Vec3, down: Vec3, rough: f32) {
+    pub(crate) fn tag(&mut self, tag: Tag, corner: Vec3, right: Vec3, down: Vec3, rough: f32) {
         let corners = [corner, corner + down, corner + down + right, corner + right];
         let paint = Paint::new(0xff_ff_ff, rough);
         self.mesh.face_with(&corners, &tag.uvs(), &paint);

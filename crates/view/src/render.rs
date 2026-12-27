@@ -15,7 +15,8 @@ const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
 const SHADOW_SIZE: u32 = 3072;
-const MAX_LAMPS: usize = 32;
+const MAX_LAMPS: usize = 64;
+const MAX_SPINS: usize = 32;
 /// Things past this many never fade.
 const MAX_ITEMS: usize = 256;
 /// How far a button goes down, in millimeters.
@@ -41,6 +42,8 @@ pub struct Frame<'a> {
     pub lamps: &'a [f32],
     /// Which buttons of the scene are held down.
     pub pressed: &'a [bool],
+    /// How far each thing of the scene that turns is, in degrees.
+    pub spins: &'a [f32],
     /// What to look at: everything else fades. Nothing fades when empty.
     pub focus: &'a [Thing],
     /// What not to draw: a part while it is being carried.
@@ -64,6 +67,7 @@ struct Globals {
     lamp_at: [Vec4; MAX_LAMPS],
     lamp_light: [Vec4; MAX_LAMPS],
     pressed: [Vec4; 8],
+    spins: [Vec4; MAX_SPINS],
     focus: [Vec4; MAX_ITEMS / 4],
 }
 
@@ -83,6 +87,7 @@ pub struct Renderer {
     ghost: Option<Solids>,
     glass: Glass,
     lamps: Vec<crate::Lamp>,
+    spinners: Vec<Vec3>,
     /// How many parts the scene has: wires count after them.
     parts: usize,
     target: Option<Target>,
@@ -194,6 +199,7 @@ impl Renderer {
             ghost: None,
             glass: Glass::new(device, COLOR),
             lamps: scene.lamps.iter().copied().take(MAX_LAMPS).collect(),
+            spinners: scene.spinners.clone(),
             parts: scene.bodies.len(),
             target: None,
         }
@@ -203,6 +209,7 @@ impl Renderer {
     pub fn set_scene(&mut self, device: &wgpu::Device, scene: &Scene) {
         self.solids = Solids::new(device, &scene.mesh);
         self.lamps = scene.lamps.iter().copied().take(MAX_LAMPS).collect();
+        self.spinners.clone_from(&scene.spinners);
         self.parts = scene.bodies.len();
     }
 
@@ -237,6 +244,7 @@ impl Renderer {
             look: Look::Day,
             lamps: &[],
             pressed: &[],
+            spins: &[],
             focus: &[],
             hidden: None,
         };
@@ -404,6 +412,11 @@ impl Renderer {
                 four[index % 4] = TRAVEL;
             }
         }
+        let mut spins = [Vec4::ZERO; MAX_SPINS];
+        for (index, (spin, pivot)) in spins.iter_mut().zip(&self.spinners).enumerate() {
+            let degrees = frame.spins.get(index).copied().unwrap_or(0.0);
+            *spin = pivot.extend(degrees.to_radians());
+        }
         let mut focus = [Vec4::ZERO; MAX_ITEMS / 4];
         for thing in frame.focus {
             let item = item(*thing, self.parts);
@@ -432,6 +445,7 @@ impl Renderer {
             lamp_at,
             lamp_light,
             pressed,
+            spins,
             focus,
         }
     }

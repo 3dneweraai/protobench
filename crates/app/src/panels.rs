@@ -12,10 +12,12 @@ use crate::{
     app::{App, Carry, SCOPE},
     explain, library,
     sim::Danger,
-    text::{describe, nominal, quantity, tr},
+    text::{capacitance, describe, nominal, quantity, tr},
     theme::{self, Glass, Tokens, icon},
 };
 
+const CERAMICS: [f64; 5] = [22e-12, 1e-9, 10e-9, 100e-9, 1e-6];
+const ELECTROLYTICS: [f64; 6] = [1e-6, 10e-6, 47e-6, 100e-6, 470e-6, 1_000e-6];
 const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
 
 impl App {
@@ -100,6 +102,7 @@ impl App {
                     name.clone_into(&mut project.name);
                     self.asked = None;
                     self.swap(project);
+                    self.see_all();
                 }
                 ui.close();
             }
@@ -452,27 +455,56 @@ impl App {
                         self.set(n, Kind::Switch { closed });
                     }
                 }
-                Kind::LightSensor { mut light } => {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(tr("Dark", "Escuro"))
-                                .small()
-                                .color(t.ink_dim),
-                        );
-                        ui.spacing_mut().slider_width = ui.available_width() - 60.0;
-                        let slider = egui::Slider::new(&mut light, 0.0..=1.0).show_value(false);
-                        let moved = ui.add(slider).changed();
-                        ui.label(
-                            egui::RichText::new(tr("Bright", "Claro"))
-                                .small()
-                                .color(t.ink_dim),
-                        );
-                        if moved {
-                            self.set(n, Kind::LightSensor { light });
-                        }
-                    });
+                Kind::LightSensor { light } => {
+                    let ends = [tr("Dark", "Escuro"), tr("Bright", "Claro")];
+                    if let Some(light) = slider(ui, light, 0.0..=1.0, ends) {
+                        self.set(n, Kind::LightSensor { light });
+                    }
                 }
-                Kind::Button | Kind::Diode | Kind::Buzzer => {}
+                Kind::Potentiometer { ohms, turn } => {
+                    if let Some(turn) = slider(ui, turn, 0.0..=1.0, ["0%", "100%"]) {
+                        self.set(n, Kind::Potentiometer { ohms, turn });
+                    }
+                }
+                Kind::TemperatureSensor { celsius } => {
+                    let ends = ["-10 °C", "60 °C"];
+                    if let Some(celsius) = slider(ui, celsius, -10.0..=60.0, ends) {
+                        self.set(n, Kind::TemperatureSensor { celsius });
+                    }
+                }
+                Kind::DistanceSensor { cm } => {
+                    if let Some(cm) = slider(ui, cm, 2.0..=150.0, ["2 cm", "1,5 m"]) {
+                        self.set(n, Kind::DistanceSensor { cm });
+                    }
+                }
+                Kind::MotionSensor { moving } => {
+                    let choices = [
+                        (false, tr("Nobody", "Ninguém")),
+                        (true, tr("Someone moves", "Alguém passando")),
+                    ];
+                    if let Some(moving) = theme::segmented(ui, &choices, moving) {
+                        self.set(n, Kind::MotionSensor { moving });
+                    }
+                }
+                Kind::Capacitor { farads } => {
+                    if let Some(farads) = farads_of(ui, &CERAMICS, farads) {
+                        self.change(|p| p.parts[n].kind = Kind::Capacitor { farads });
+                    }
+                }
+                Kind::Electrolytic { farads } => {
+                    if let Some(farads) = farads_of(ui, &ELECTROLYTICS, farads) {
+                        self.change(|p| p.parts[n].kind = Kind::Electrolytic { farads });
+                    }
+                }
+                Kind::Button
+                | Kind::Diode
+                | Kind::Buzzer
+                | Kind::Transistor
+                | Kind::RgbLed
+                | Kind::SevenSegment
+                | Kind::Servo
+                | Kind::Motor
+                | Kind::Relay => {}
             }
         }
         ui.add_space(6.0);
@@ -495,26 +527,7 @@ impl App {
 
     fn resistance(&mut self, ui: &mut Ui, part: usize, ohms: f64) {
         let t = theme::of(ui);
-        let mut wanted = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
-            for preset in PRESETS {
-                let on = (preset - ohms).abs() < 1e-9;
-                let name = nominal(preset, "Ω");
-                let (fill, ink) = if on {
-                    (t.accent_soft, t.accent)
-                } else {
-                    (t.raised, t.ink)
-                };
-                let text = egui::RichText::new(&name)
-                    .font(theme::medium(11.5))
-                    .color(ink);
-                let button = egui::Button::new(text).fill(fill).min_size(vec2(0.0, 24.0));
-                if ui.add(button).clicked() {
-                    wanted = Some(preset);
-                }
-            }
-        });
+        let mut wanted = values(ui, &PRESETS, ohms, |ohms| nominal(ohms, "Ω"));
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(tr("Other", "Outro")).color(t.ink_dim));
             let field = egui::TextEdit::singleline(&mut self.typed)
@@ -548,7 +561,7 @@ impl App {
             return;
         }
         ui.spacing_mut().item_spacing.y = 2.0;
-        let bench = &self.sim.built.bench;
+        let built = &self.sim.built;
         let parts = self.sim.opened.project.parts.iter();
         let mut clicked = None;
         // A long list scrolls by itself, and the half of a row at its end says
@@ -558,9 +571,9 @@ impl App {
             .max_height(5.5 * 46.0)
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                for (index, (part, id)) in parts.zip(&self.sim.built.parts).enumerate() {
-                    let current = bench.part_current(*id).map_or(0.0, |i| i.0);
-                    let volts = bench.part_voltage(*id).map_or(0.0, |v| v.0);
+                for (index, part) in parts.enumerate() {
+                    let current = built.current(index);
+                    let volts = built.voltage(index);
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
                     let fill = if response.hovered() || self.pointed == Some(Thing::Part(index)) {
@@ -593,7 +606,8 @@ impl App {
                         t.ink_dim,
                     );
                     let right = rect.right_center() - vec2(8.0, 0.0);
-                    let over = part.kind.limit().is_some_and(|limit| current.abs() > limit);
+                    let worst = built.worst(index);
+                    let over = part.kind.limit().is_some_and(|limit| worst > limit);
                     painter.text(
                         right - vec2(0.0, 0.5),
                         Align2::RIGHT_BOTTOM,
@@ -702,6 +716,25 @@ impl App {
                 nominal(limit, "A"),
                 tr("Put a resistor on the way.", "Ponha um resistor no caminho."),
             ),
+            Danger::Pin { pin, most } => format!(
+                "{} {pin} {}: {} {}. {}",
+                tr("Pin", "O pino"),
+                tr("would burn", "queimaria"),
+                quantity(most, "A"),
+                tr("on it, and it takes 40 mA", "nele, e ele aguenta 40 mA"),
+                tr(
+                    "Use a transistor for something this strong.",
+                    "Use um transistor pra algo forte assim.",
+                ),
+            ),
+            Danger::Reversed { part } => format!(
+                "{} {}",
+                parts[part].id,
+                tr(
+                    "is the wrong way around, and would burst. The stripe goes to GND.",
+                    "está ao contrário, e estouraria. A faixa vai no GND.",
+                ),
+            ),
         });
         let danger = self.sim.error.clone().or(danger);
         let said = self.said.as_ref().filter(|(_, until)| *until > now);
@@ -745,6 +778,57 @@ impl App {
             });
         });
     }
+}
+
+/// The usual values of something, one of them chosen. Answers the one clicked.
+fn values(ui: &mut Ui, all: &[f64], chosen: f64, name: impl Fn(f64) -> String) -> Option<f64> {
+    let t = theme::of(ui);
+    let mut clicked = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
+        for &value in all {
+            let (fill, ink) = if (value / chosen - 1.0).abs() < 1e-6 {
+                (t.accent_soft, t.accent)
+            } else {
+                (t.raised, t.ink)
+            };
+            let text = egui::RichText::new(name(value)).font(theme::medium(11.5));
+            let button = egui::Button::new(text.color(ink)).fill(fill);
+            if ui.add(button.min_size(vec2(0.0, 24.0))).clicked() {
+                clicked = Some(value);
+            }
+        }
+    });
+    clicked
+}
+
+fn farads_of(ui: &mut Ui, all: &[f64], chosen: f64) -> Option<f64> {
+    values(ui, all, chosen, capacitance)
+}
+
+/// A slider between two words. Answers where it was moved to.
+fn slider(
+    ui: &mut Ui,
+    mut value: f64,
+    range: std::ops::RangeInclusive<f64>,
+    ends: [&str; 2],
+) -> Option<f64> {
+    let t = theme::of(ui);
+    let word = |text: &str| egui::RichText::new(text).small().color(t.ink_dim);
+    ui.horizontal(|ui| {
+        ui.label(word(ends[0]));
+        let last = ui
+            .painter()
+            .layout_no_wrap(ends[1].to_owned(), theme::regular(11.5), t.ink)
+            .size()
+            .x;
+        ui.spacing_mut().slider_width = ui.available_width() - last - 14.0;
+        let slider = egui::Slider::new(&mut value, range).show_value(false);
+        let moved = ui.add(slider).changed();
+        ui.label(word(ends[1]));
+        moved.then_some(value)
+    })
+    .inner
 }
 
 /// Steps with an arrow between them.

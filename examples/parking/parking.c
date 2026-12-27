@@ -4,7 +4,7 @@
 //
 //   2, 3      distance sensor: trigger, echo
 //   4         buzzer
-//   5 to 11   segments G F A B E D C of the digit
+//   5 to 11   segments C D E G F A B of the digit
 //   12, 13    red and green of the RGB LED
 //
 // avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL -Os -o parking.elf parking.c
@@ -23,16 +23,16 @@ static const unsigned char digits[] = {
 };
 #define DASH 0x40
 
-// Where each segment is: G F A are on port D, and B E D C on port B.
+// Where each segment is: C D E are on port D, and G F A B on port B.
 static void show(unsigned char segments) {
     unsigned char d = 0, b = 0;
-    if (segments & 1 << 6) d |= 1 << PD5;
-    if (segments & 1 << 5) d |= 1 << PD6;
-    if (segments & 1 << 0) d |= 1 << PD7;
-    if (segments & 1 << 1) b |= 1 << PB0;
-    if (segments & 1 << 4) b |= 1 << PB1;
-    if (segments & 1 << 3) b |= 1 << PB2;
-    if (segments & 1 << 2) b |= 1 << PB3;
+    if (segments & 1 << 2) d |= 1 << PD5;
+    if (segments & 1 << 3) d |= 1 << PD6;
+    if (segments & 1 << 4) d |= 1 << PD7;
+    if (segments & 1 << 6) b |= 1 << PB0;
+    if (segments & 1 << 5) b |= 1 << PB1;
+    if (segments & 1 << 0) b |= 1 << PB2;
+    if (segments & 1 << 1) b |= 1 << PB3;
     PORTD = (PORTD & 0x1f) | d;
     PORTB = (PORTB & 0x30) | b;
 }

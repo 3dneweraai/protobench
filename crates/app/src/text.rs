@@ -19,8 +19,8 @@ pub(crate) fn tr(english: &'static str, portuguese: &'static str) -> &'static st
 pub(crate) fn quantity(value: f64, unit: &str) -> String {
     let size = value.abs();
     let (scale, prefix) = match size {
-        // Less than this is what a solver leaves behind, not a measurement.
-        _ if size < 5e-9 => return format!("0 {unit}"),
+        // Less than this is what a solver leaves behind, or no meter shows.
+        _ if size < 5e-9 || unit == "V" && size < 5e-4 => return format!("0 {unit}"),
         _ if size < 1e-6 => (1e9, "n"),
         _ if size < 1e-3 => (1e6, "µ"),
         _ if size < 1.0 => (1e3, "m"),
@@ -49,6 +49,21 @@ pub(crate) fn nominal(value: f64, unit: &str) -> String {
     }
 }
 
+/// A capacitance as people write it: in farads there are only tiny ones, and
+/// nobody says millifarad.
+pub(crate) fn capacitance(farads: f64) -> String {
+    let (value, unit) = match farads {
+        f if f < 0.999e-9 => (f * 1e12, "pF"),
+        f if f < 0.999e-6 => (f * 1e9, "nF"),
+        f => (f * 1e6, "µF"),
+    };
+    let text = format!("{value:.1}");
+    format!(
+        "{} {unit}",
+        text.trim_end_matches('0').trim_end_matches('.')
+    )
+}
+
 /// What a part is, in a few words.
 pub(crate) fn describe(kind: Kind) -> String {
     match kind {
@@ -66,6 +81,29 @@ pub(crate) fn describe(kind: Kind) -> String {
         Kind::Switch { .. } => tr("Switch", "Chave").to_owned(),
         Kind::LightSensor { .. } => tr("Light sensor", "Sensor de luz").to_owned(),
         Kind::Buzzer => "Buzzer".to_owned(),
+        Kind::Potentiometer { ohms, .. } => {
+            let name = tr("Potentiometer", "Potenciômetro");
+            format!("{name} {}", nominal(ohms, "Ω"))
+        }
+        Kind::Capacitor { farads } => {
+            let name = tr("Ceramic capacitor", "Capacitor cerâmico");
+            format!("{name} {}", capacitance(farads))
+        }
+        Kind::Electrolytic { farads } => {
+            let name = tr("Electrolytic capacitor", "Capacitor eletrolítico");
+            format!("{name} {}", capacitance(farads))
+        }
+        Kind::Transistor => "Transistor NPN".to_owned(),
+        Kind::TemperatureSensor { .. } => {
+            tr("Temperature sensor", "Sensor de temperatura").to_owned()
+        }
+        Kind::DistanceSensor { .. } => tr("Distance sensor", "Sensor de distância").to_owned(),
+        Kind::MotionSensor { .. } => tr("Motion sensor", "Sensor de movimento").to_owned(),
+        Kind::RgbLed => "LED RGB".to_owned(),
+        Kind::SevenSegment => tr("7-segment display", "Display de 7 segmentos").to_owned(),
+        Kind::Servo => "Servo".to_owned(),
+        Kind::Motor => tr("DC motor", "Motor DC").to_owned(),
+        Kind::Relay => tr("Relay", "Relé").to_owned(),
     }
 }
 
@@ -83,5 +121,9 @@ mod tests {
         assert_eq!(nominal(220.0, "Ω"), "220 Ω");
         assert_eq!(nominal(4_700.0, "Ω"), "4.7 kΩ");
         assert_eq!(nominal(1_000.0, "Ω"), "1 kΩ");
+        assert_eq!(capacitance(100e-9), "100 nF");
+        assert_eq!(capacitance(22e-12), "22 pF");
+        assert_eq!(capacitance(4.7e-6), "4.7 µF");
+        assert_eq!(capacitance(1_000e-6), "1000 µF");
     }
 }

@@ -18,11 +18,13 @@ struct Globals {
     // z: the thing that is not drawn, or -1.
     count: vec4<f32>,
     // xyz: middle; w: reach.
-    lamp_at: array<vec4<f32>, 32>,
+    lamp_at: array<vec4<f32>, 64>,
     // rgb: light now; a: how lit, from 0 to 1.
-    lamp_light: array<vec4<f32>, 32>,
+    lamp_light: array<vec4<f32>, 64>,
     // How far down each button is, four to a vector.
     pressed: array<vec4<f32>, 8>,
+    // What turns around the vertical: xyz where, w how far, in radians.
+    spins: array<vec4<f32>, 32>,
     // 1 for each thing in focus, four to a vector.
     focus: array<vec4<f32>, 64>,
 }
@@ -52,12 +54,22 @@ struct Varying {
     @location(5) @interpolate(flat) item: f32,
 }
 
+fn spun(at: vec3<f32>, angle: f32) -> vec3<f32> {
+    let c = cos(angle);
+    let s = sin(angle);
+    return vec3(at.x * c + at.z * s, at.y, at.z * c - at.x * s);
+}
+
 fn placed(v: Vertex) -> vec3<f32> {
     if v.item == g.count.z {
         // All in one point: no triangle is left.
         return vec3(0.0, -900.0, 0.0);
     }
     var at = v.position;
+    if v.extra.z >= 99.5 {
+        let spin = g.spins[u32(v.extra.z - 99.5)];
+        return spin.xyz + spun(at - spin.xyz, spin.w);
+    }
     if v.extra.z >= 0.0 {
         let n = u32(v.extra.z);
         at.y -= g.pressed[n / 4u][n % 4u];
@@ -71,6 +83,9 @@ fn vs_main(v: Vertex) -> Varying {
     out.world = placed(v);
     out.clip = g.view * vec4(out.world, 1.0);
     out.normal = v.normal;
+    if v.extra.z >= 99.5 {
+        out.normal = spun(v.normal, g.spins[u32(v.extra.z - 99.5)].w);
+    }
     out.color = v.color;
     out.uv = v.uv;
     out.extra = v.extra;
@@ -124,11 +139,11 @@ fn sky(direction: vec3<f32>) -> vec3<f32> {
     return mix(g.below.rgb, g.above.rgb, height) + window * g.above.rgb * 1.6;
 }
 
-fn lamps(world: vec3<f32>, color: vec3<f32>, rough: f32, metal: f32, n: vec3<f32>, v: vec3<f32>, own: i32) -> vec3<f32> {
+fn lamps(world: vec3<f32>, color: vec3<f32>, rough: f32, metal: f32, n: vec3<f32>, v: vec3<f32>, own: vec2<i32>) -> vec3<f32> {
     var sum = vec3(0.0);
     for (var i = 0; i < i32(g.count.x); i++) {
         let lit = g.lamp_light[i];
-        if i == own || lit.a <= 0.001 {
+        if (i >= own.x && i <= own.y) || lit.a <= 0.001 {
             continue;
         }
         let to = g.lamp_at[i].xyz - world;
@@ -157,7 +172,9 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
     let color = in.color.rgb * print.rgb;
     let rough = in.color.a;
     let metal = in.extra.x;
-    let own = i32(in.extra.y);
+    // Its own lamps, from the first to the last: none when the first is -1.
+    let first = i32(floor(in.extra.y));
+    let own = vec2(first, select(-2, first + i32(round(fract(in.extra.y) * 16.0)), first >= 0));
     let n = normalize(in.normal);
     let v = normalize(g.eye.xyz - in.world);
 
@@ -170,8 +187,12 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
     light += edge * mix(sky(reflect(-v, n)), g.above.rgb * 0.6, rough) * open;
     light += reflected(color, rough, metal, n, v, g.sun.xyz) * g.sun.w * sunlit(in.world, n);
     light += lamps(in.world, color, rough, metal, n, v, own);
-    if own >= 0 {
-        let lit = g.lamp_light[own];
+    if own.x >= 0 {
+        var lit = vec4(0.0);
+        for (var i = own.x; i <= own.y; i++) {
+            let one = g.lamp_light[i];
+            lit = vec4(lit.rgb + one.rgb, max(lit.a, one.a));
+        }
         // Brightest at its heart, and never flat.
         let heart = 0.55 + 0.75 * pow(max(dot(n, v), 0.0), 1.5);
         light += (lit.rgb * 1.15 + vec3(0.03) * lit.a) * heart * lit.a;
@@ -225,7 +246,7 @@ fn fs_desk(in: Desk) -> @location(0) vec4<f32> {
 
     var light = color * mix(g.below.rgb, g.above.rgb, 0.95) * contact;
     light += color * g.sun.w * g.sun.y * sunlit(in.world, n);
-    light += lamps(in.world, color, 0.75, 0.0, n, v, -1);
+    light += lamps(in.world, color, 0.75, 0.0, n, v, vec2(-1, -2));
     let fade = smoothstep(90.0, 420.0, length(away * vec2(0.8, 1.0)));
     return vec4(mix(film(light), g.back.rgb, fade), 1.0);
 }

@@ -20,7 +20,7 @@ impl App {
         let scene = &self.sim.scene;
         let path = match link.along {
             Along::Wire(n) => scene.wire_path(n).unwrap_or_default().to_vec(),
-            Along::Part(n) => scene.part_path(n).unwrap_or_default().to_vec(),
+            Along::Part(n) => scene.part_path(n, link.branch).unwrap_or_default().to_vec(),
             Along::Strip => Vec::new(),
         };
         let lift = glam::Vec3::Y * 0.2;
@@ -128,7 +128,7 @@ impl App {
         let project = self.projection(ui.max_rect());
         let wiring = matches!(self.carry, Some(Carry::Wire { .. }));
         let used: Vec<Terminal> = self.sim.paths.links().iter().map(|l| l.from).collect();
-        for (thing, top) in self.sim.scene.pins() {
+        for (thing, top) in self.sim.scene.board_pins() {
             let Some((at, scale)) = project(top + glam::Vec3::Y * 0.6) else {
                 continue;
             };
@@ -173,6 +173,32 @@ impl App {
         let rect = ui.max_rect();
         let project = self.projection(rect);
         let mut taken: Vec<Rect> = Vec::new();
+        // What each sensor feels, over it.
+        for (n, part) in self.sim.opened.project.parts.iter().enumerate() {
+            let on = self
+                .sim
+                .paths
+                .links()
+                .iter()
+                .zip(circuit.unwrap_or_default());
+            let mut on = on.filter(|(link, on)| **on && link.along == Along::Part(n));
+            if circuit.is_some() && on.next().is_none() {
+                continue;
+            }
+            let above = |at: glam::Vec3| project(at + glam::Vec3::Y * 2.0);
+            let top = self.sim.scene.top(Thing::Part(n)).and_then(above);
+            let (Some(text), Some((at, _))) = (explain::reading(part.kind), top) else {
+                continue;
+            };
+            let font = theme::bold(if rect.width() < NARROW { 9.5 } else { 11.0 });
+            let text = ui.painter().layout_no_wrap(text, font, t.ink);
+            let size = text.size() + vec2(12.0, 6.0);
+            let label = Rect::from_center_size(at - vec2(0.0, size.y / 2.0 + 2.0), size);
+            taken.push(label);
+            let fill = t.surface.gamma_multiply(0.92);
+            ui.painter().rect_filled(label, 6.0, fill);
+            ui.painter().galley(label.min + vec2(6.0, 3.0), text, t.ink);
+        }
         for (n, link) in self.sim.paths.links().iter().enumerate() {
             let Along::Wire(wire) = link.along else {
                 continue;

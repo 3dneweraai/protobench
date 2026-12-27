@@ -33,15 +33,17 @@ pub(crate) const RADIUS: f32 = 0.62;
 pub(crate) const BARE: f32 = 1.6;
 /// How steeply a wire comes down or climbs.
 const SLOPE: f32 = 1.3;
-/// How many times every wire may look for a better way.
-const ROUNDS: usize = 5;
+/// How much of the cost of meeting another wire counts, each time every wire
+/// looks for a better way. Little at first: all take the way they would like,
+/// and those that can give way do as it grows.
+const ROUNDS: [f32; 8] = [0.05, 0.12, 0.25, 0.5, 1.0, 1.0, 1.0, 1.0];
 
 /// The four ways out of a cell, each a quarter turn from the last.
 const WAYS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
 const TURN: [f32; 3] = [0.0, 9.0, 400.0];
 const LIE_ON: f32 = 200.0;
-const CROSS: f32 = 90.0;
+const CROSS: f32 = 42.0;
 const TOO_CLOSE: f32 = 14.0;
 /// Beside another with only one cell between: it fits, but reads less well.
 const CLOSE: f32 = 1.2;
@@ -137,12 +139,15 @@ impl Ground {
 
 /// Which wires go through each cell, and which way.
 struct Traffic {
+    /// How much of the cost of meeting them counts.
+    weight: f32,
     cells: Vec<Vec<(usize, usize)>>,
 }
 
 impl Traffic {
     fn new() -> Self {
         Self {
+            weight: 1.0,
             cells: vec![Vec::new(); WIDE * DEEP],
         }
     }
@@ -234,7 +239,7 @@ fn search(ground: &Ground, traffic: &Traffic, from: usize, to: usize) -> (Vec<us
             }
             let mut cost = best[state] + here + TURN[turn(way, next_way)];
             if next != to {
-                cost += traffic.cost(next, next_way);
+                cost += traffic.cost(next, next_way) * traffic.weight;
                 if traffic.near(next) {
                     cost += TOO_CLOSE;
                 } else if traffic.beside(next, next_way, 2) {
@@ -279,7 +284,8 @@ pub(crate) fn route(ground: &mut Ground, ends: &[(Vec3, Vec3)]) -> Vec<Vec<Vec3>
 
     let mut traffic = Traffic::new();
     let mut paths = vec![Vec::new(); ends.len()];
-    for round in 0..ROUNDS {
+    for (round, weight) in ROUNDS.into_iter().enumerate() {
+        traffic.weight = weight;
         let mut settled = true;
         for &wire in &order {
             traffic.remove(wire);
@@ -289,7 +295,7 @@ pub(crate) fn route(ground: &mut Ground, ends: &[(Vec3, Vec3)]) -> Vec<Vec<Vec3>
             traffic.add(wire, &path);
             paths[wire] = path;
         }
-        if settled && round > 0 {
+        if settled && round > 0 && weight >= 1.0 {
             break;
         }
     }

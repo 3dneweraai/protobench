@@ -53,10 +53,13 @@ pub(crate) enum Tag {
     AnalogNames,
     HighNames,
     LowNames,
+    Ranger,
+    Relay,
+    Transistor,
 }
 
 impl Tag {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 13] = [
         Self::Chip,
         Self::Can,
         Self::Crystal,
@@ -67,6 +70,9 @@ impl Tag {
         Self::AnalogNames,
         Self::HighNames,
         Self::LowNames,
+        Self::Ranger,
+        Self::Relay,
+        Self::Transistor,
     ];
 
     /// Its left, top, width and height in the picture, beside the board.
@@ -81,6 +87,9 @@ impl Tag {
             Self::AnalogNames => [94.0, 15.0, 15.24, 8.2],
             Self::HighNames => [72.0, 38.0, 25.4, 8.2],
             Self::LowNames => [72.0, 46.4, 20.32, 8.2],
+            Self::Ranger => [89.0, 25.0, 9.2, 2.4],
+            Self::Relay => [89.0, 28.5, 16.0, 8.0],
+            Self::Transistor => [100.0, 25.0, 4.0, 2.6],
             Self::UsbTop => [72.0, 25.0, 15.3, 12.0],
         }
     }
@@ -293,6 +302,9 @@ fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
     let middle = size / 2.0;
     let ground = match tag {
         Tag::Chip => PLASTIC_BLACK,
+        Tag::Ranger => [0x1c, 0x58, 0xa8],
+        Tag::Relay => [0x1d, 0x5c, 0xb5],
+        Tag::Transistor => [0x22, 0x23, 0x26],
         Tag::UsbChip | Tag::Regulator => [0x26, 0x27, 0x2a],
         Tag::Can | Tag::Crystal | Tag::UsbTop => [0xd4, 0xd6, 0xd9],
         Tag::PowerNames | Tag::AnalogNames | Tag::HighNames | Tag::LowNames => HOUSING,
@@ -331,6 +343,22 @@ fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
         Tag::Regulator => {
             c.text("5.0 V", middle - Vec2::new(0.0, 0.5), 0.9, false, LASER);
             c.text("REG", middle + Vec2::new(0.0, 0.8), 0.7, false, LASER);
+        }
+        Tag::Ranger => c.text("HC-SR04", middle, 1.7, false, BOARD_INK),
+        Tag::Relay => {
+            c.frame(middle, middle - 0.4, 0.2, BOARD_INK);
+            c.text("RELAY", middle - Vec2::new(0.0, 1.3), 2.6, false, BOARD_INK);
+            c.text(
+                "COIL 5 VDC",
+                middle + Vec2::new(0.0, 1.9),
+                1.5,
+                false,
+                BOARD_INK,
+            );
+        }
+        Tag::Transistor => {
+            c.text("2N", middle - Vec2::new(0.0, 0.6), 1.0, false, LASER);
+            c.text("2222", middle + Vec2::new(0.0, 0.6), 1.0, false, LASER);
         }
         Tag::UsbTop => {
             // A seam down the middle, and two springs.

@@ -5,7 +5,7 @@
   "author": "3D New Era AI",
   "firmware": "nightlight.hex",
   "parts": [
-    {"id": "U1", "kind": "motion_sensor", "moving": false, "legs": ["a3", "a4", "a5"]},
+    {"id": "U1", "kind": "motion_sensor", "moving": false, "legs": ["c3", "c4", "c5"]},
     {"id": "K1", "kind": "relay", "legs": ["d14", "d20", "h14", "h17", "h20"]},
     {"id": "Q1", "kind": "transistor", "legs": ["c23", "c24", "c25"]},
     {"id": "R1", "kind": "resistor", "ohms": 1000, "legs": ["f24", "e24"]},
@@ -14,10 +14,10 @@
     {"id": "R2", "kind": "resistor", "ohms": 220, "legs": ["f28", "e28"]}
   ],
   "wires": [
-    {"from": "D2", "to": "b4", "color": "#e0a526"},
+    {"from": "D2", "to": "e4", "color": "#e0a526"},
     {"from": "D3", "to": "j24", "color": "#b45bd0"},
-    {"from": "b3", "to": "B+3", "color": "#d83a34"},
-    {"from": "b5", "to": "B-5", "color": "#2b2d31"},
+    {"from": "a3", "to": "B+3", "color": "#d83a34"},
+    {"from": "a5", "to": "B-5", "color": "#2b2d31"},
     {"from": "a14", "to": "B+14", "color": "#d83a34"},
     {"from": "a20", "to": "a23", "color": "#3f7fd9"},
     {"from": "a25", "to": "B-25", "color": "#2b2d31"},

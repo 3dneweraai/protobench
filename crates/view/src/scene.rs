@@ -111,14 +111,20 @@ pub struct Scene {
     pub(crate) mesh: Mesh,
     /// The board's own LED, on pin 13, then the LEDs of the project in order.
     pub lamps: Vec<Lamp>,
-    /// Which lamp each part of the project is, if any.
-    pub lamp_of: Vec<Option<usize>>,
+    /// Which lamps each part of the project has, in the order of its branches.
+    pub lamp_of: Vec<Vec<usize>>,
+    /// What turns, and around where.
+    pub(crate) spinners: Vec<Vec3>,
+    /// Which of them each part of the project has, if any.
+    pub spin_of: Vec<Option<usize>>,
+    /// The cables of what stands on the desk.
+    pub(crate) cables: Vec<Body>,
     /// The space of each part of the project.
     pub bodies: Vec<Body>,
     /// The space of everything on the board.
     fixed: Vec<(Thing, Body)>,
-    /// The way current takes through each part.
-    through: Vec<Vec<Vec3>>,
+    /// The way current takes through each branch of each part.
+    through: Vec<Vec<Vec<Vec3>>>,
     /// The path of each wire.
     wires: Vec<Vec<Vec3>>,
     /// How many of them are in the mesh.
@@ -155,7 +161,7 @@ pub struct Ghost {
 impl Ghost {
     /// A part as it would be with its legs there. What cannot stay there is
     /// red.
-    pub fn new(kind: Kind, legs: [Terminal; 2], fits: bool) -> Self {
+    pub fn new(kind: Kind, legs: &[Terminal], fits: bool) -> Self {
         let mut scene = Scene::bare();
         scene.part(kind, legs);
         let mut mesh = scene.mesh;
@@ -191,6 +197,9 @@ impl Scene {
             mesh: Mesh::default(),
             lamps: Vec::new(),
             lamp_of: Vec::new(),
+            spinners: Vec::new(),
+            spin_of: Vec::new(),
+            cables: Vec::new(),
             bodies: Vec::new(),
             fixed: fixed(),
             through: Vec::new(),
@@ -208,7 +217,7 @@ impl Scene {
         scene.breadboard();
         for part in &project.parts {
             scene.mesh.item += 1;
-            scene.part(part.kind, part.legs);
+            scene.part(part.kind, &part.legs);
         }
         let mut ground = Ground::new();
         for (thing, body) in &scene.fixed {
@@ -221,6 +230,9 @@ impl Scene {
         }
         for body in &scene.bodies {
             ground.cover(body, 0.9, 30.0);
+        }
+        for cable in &scene.cables {
+            ground.cover(cable, 0.4, 12.0);
         }
         let ends = project.wires.iter();
         let ends: Vec<_> = ends.map(|w| (terminal(w.from), terminal(w.to))).collect();
@@ -329,9 +341,9 @@ impl Scene {
         self.wires.get(wire).map(Vec::as_slice)
     }
 
-    /// The way current takes through a part, from its first leg to the second.
-    pub fn part_path(&self, part: usize) -> Option<&[Vec3]> {
-        self.through.get(part).map(Vec::as_slice)
+    /// The way current takes through a part, along one of its branches.
+    pub fn part_path(&self, part: usize, branch: usize) -> Option<&[Vec3]> {
+        self.through.get(part)?.get(branch).map(Vec::as_slice)
     }
 
     /// The top of the hole or the pin a terminal is.
@@ -340,12 +352,17 @@ impl Scene {
     }
 
     /// Every pin of the board, and the top of each.
-    pub fn pins(&self) -> impl Iterator<Item = (Thing, Vec3)> {
+    pub fn board_pins(&self) -> impl Iterator<Item = (Thing, Vec3)> {
         self.fixed.iter().filter_map(|(thing, body)| {
             let pin = matches!(thing, Thing::Pin(_) | Thing::OtherPin(_));
             let middle = (body.min + body.max) / 2.0;
             pin.then(|| (*thing, middle.with_y(body.max.y)))
         })
+    }
+
+    /// Whether something stands on the desk in front of the breadboard.
+    pub fn reaches_front(&self) -> bool {
+        !self.cables.is_empty()
     }
 
     /// The hole of the breadboard nearest to a point of its top, if it is close.
@@ -378,31 +395,61 @@ impl Scene {
             .face_with(&corners, &uvs, &Paint::new(0xff_ff_ff, 0.55));
     }
 
-    fn part(&mut self, kind: Kind, legs: [Terminal; 2]) {
-        let [a, b] = legs.map(terminal);
-        let mut lamp = None;
+    fn part(&mut self, kind: Kind, legs: &[Terminal]) {
+        let at: Vec<Vec3> = legs.iter().map(|leg| terminal(*leg)).collect();
+        let [a, b] = [at[0], at[at.len() - 1]];
+        let (lamps, spinners) = (self.lamps.len(), self.spinners.len());
         let body = match kind {
             Kind::Resistor { ohms } => self.resistor(a, b, ohms),
-            Kind::Led { color } => {
-                lamp = Some(self.lamps.len());
-                self.led(a, b, color)
-            }
+            Kind::Led { color } => self.led(a, b, color),
             Kind::Button => self.button(a, b),
             Kind::Diode => self.diode(a, b),
             Kind::Switch { closed } => self.switch(a, b, closed),
             Kind::LightSensor { .. } => self.light_sensor(a, b),
             Kind::Buzzer => self.buzzer(a, b),
+            Kind::Potentiometer { .. } => self.potentiometer(&at),
+            Kind::Capacitor { .. } => self.ceramic(&at),
+            Kind::Electrolytic { farads } => self.electrolytic(&at, farads),
+            Kind::Transistor => self.transistor(&at),
+            Kind::TemperatureSensor { .. } => self.thermistor(&at),
+            Kind::DistanceSensor { .. } => self.ranger(&at),
+            Kind::MotionSensor { .. } => self.motion(&at),
+            Kind::RgbLed => self.rgb(&at),
+            Kind::SevenSegment => self.digit(&at),
+            Kind::Servo => self.servo(&at),
+            Kind::Motor => self.motor(&at),
+            Kind::Relay => self.relay(&at),
         };
-        let up = |end: Vec3, height: f32| end + Vec3::Y * height;
-        self.through.push(match kind {
-            Kind::Resistor { .. } | Kind::Diode => vec![a, up(a, 1.5), up(b, 1.5), b],
-            Kind::Led { .. } => vec![a, up(a, 7.5), up(b, 7.5), b],
-            Kind::Button | Kind::Switch { .. } | Kind::Buzzer => {
-                vec![a, up(a, 1.6), up(b, 1.6), b]
+        let height = match kind {
+            Kind::Led { .. } | Kind::RgbLed => 7.5,
+            Kind::LightSensor { .. } | Kind::Capacitor { .. } | Kind::DistanceSensor { .. } => 4.0,
+            Kind::TemperatureSensor { .. } | Kind::Transistor => 5.5,
+            Kind::Potentiometer { .. } | Kind::Electrolytic { .. } => 2.0,
+            _ => 1.6,
+        };
+        let is_away = matches!(kind, Kind::Servo | Kind::Motor | Kind::MotionSensor { .. });
+        let inside = ((body.min + body.max) / 2.0).with_y(body.max.y * 0.5);
+        let way = |&(from, to): &(usize, usize)| {
+            let (from, to) = (at[from], at[to]);
+            let up = |end: Vec3, height: f32| end + Vec3::Y * height;
+            if is_away {
+                let edge = |end: Vec3| Vec3::new(end.x, 13.0, inside.z - 14.0);
+                return vec![
+                    from,
+                    up(from, 12.0),
+                    edge(from),
+                    inside,
+                    edge(to),
+                    up(to, 12.0),
+                    to,
+                ];
             }
-            Kind::LightSensor { .. } => vec![a, up(a, 4.0), up(b, 4.0), b],
-        });
-        self.lamp_of.push(lamp);
+            vec![from, up(from, height), up(to, height), to]
+        };
+        self.through.push(kind.branches().iter().map(way).collect());
+        self.lamp_of.push((lamps..self.lamps.len()).collect());
+        self.spin_of
+            .push((spinners < self.spinners.len()).then_some(spinners));
         self.bodies.push(body);
     }
 
@@ -419,15 +466,6 @@ impl Scene {
                 end.with_y(height) + along * way * 0.5,
                 center - along * way * half,
             ];
-            self.mesh.tube(&path, 0.27, 10, &lead);
-        }
-    }
-
-    /// Two straight legs under a part that stands.
-    fn legs(&mut self, a: Vec3, b: Vec3, height: f32) {
-        let lead = Paint::metal(LEAD, 0.35);
-        for end in [a, b] {
-            let path = [end - Vec3::Y * 2.0, end + Vec3::Y * height];
             self.mesh.tube(&path, 0.27, 10, &lead);
         }
     }
@@ -462,7 +500,7 @@ impl Scene {
         let center = (a + b) / 2.0;
         let along = (b - a).normalize_or(Vec3::X);
         let turn = Quat::from_rotation_arc(Vec3::X, along);
-        self.legs(a, b, 1.2);
+        self.pins(&[a, b], 1.2);
         let steel = Paint::metal(0xcf_d2_d5, 0.28);
         let half = Vec3::new(4.3, 1.7, 1.9);
         self.mesh
@@ -495,7 +533,7 @@ impl Scene {
 
     fn light_sensor(&mut self, a: Vec3, b: Vec3) -> Body {
         let center = (a + b) / 2.0;
-        self.legs(a, b, 3.6);
+        self.pins(&[a, b], 3.6);
         let clay = Paint::new(0xd8_b9_85, 0.5);
         self.mesh
             .post(center + Vec3::Y * 3.5, 2.6, 1.9, 0.25, &clay);
@@ -520,7 +558,7 @@ impl Scene {
 
     fn buzzer(&mut self, a: Vec3, b: Vec3) -> Body {
         let center = (a + b) / 2.0;
-        self.legs(a, b, 1.0);
+        self.pins(&[a, b], 1.0);
         let black = Paint::new(0x1f_20_23, 0.42);
         let shape = [
             (0.0, 0.0),
@@ -618,12 +656,7 @@ impl Scene {
             0.16,
         );
         paint.lamp = Some(self.lamps.len());
-        let mut shape = vec![(0.0, 0.0), (0.0, 2.9), (1.0, 2.9), (1.0, 2.5), (5.6, 2.5)];
-        for step in 1..=8_u8 {
-            let angle = f32::from(step) / 8.0 * std::f32::consts::FRAC_PI_2;
-            shape.push((5.6 + 2.5 * angle.sin(), 2.5 * angle.cos()));
-        }
-        self.mesh.lathe(base, Vec3::Y, &shape, 32, &paint);
+        self.dome(base, &paint);
         self.lamps.push(Lamp {
             at: base + Vec3::Y * 5.0,
             color: light(color),
@@ -800,7 +833,7 @@ pub(crate) fn light(color: LedColor) -> Vec3 {
         LedColor::Yellow => Vec3::new(1.0, 0.52, 0.05),
         LedColor::Green => Vec3::new(0.12, 1.0, 0.16),
         LedColor::Blue => Vec3::new(0.10, 0.26, 1.0),
-        LedColor::White => Vec3::new(0.80, 0.90, 1.0),
+        LedColor::White => Vec3::new(0.50, 0.56, 0.62),
     }
 }
 

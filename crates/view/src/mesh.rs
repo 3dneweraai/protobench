@@ -26,7 +26,11 @@ pub(crate) struct Paint {
     pub(crate) rough: f32,
     pub(crate) metal: f32,
     pub(crate) lamp: Option<usize>,
+    /// How many lamps in a row shine through it, from `lamp` on.
+    pub(crate) lamps: u8,
     pub(crate) button: Option<usize>,
+    /// What turns it.
+    pub(crate) spinner: Option<usize>,
 }
 
 impl Paint {
@@ -38,7 +42,9 @@ impl Paint {
             rough,
             metal: 0.0,
             lamp: None,
+            lamps: 1,
             button: None,
+            spinner: None,
         }
     }
 
@@ -58,6 +64,9 @@ fn linear(channel: u8) -> f32 {
         ((c + 0.055) / 1.055).powf(2.4)
     }
 }
+
+/// What turns is numbered from here, after everything that is pressed.
+const SPINNERS: usize = 100;
 
 /// The corner of the decals that is plain white.
 pub(crate) const WHITE: [f32; 2] = [0.999, 0.999];
@@ -81,7 +90,13 @@ impl Mesh {
             normal: normal.into(),
             color: paint.color.extend(paint.rough).into(),
             uv,
-            extra: [paint.metal, id(paint.lamp), id(paint.button)],
+            // The lamps after the first, in sixteenths; and what turns counts
+            // from 100, after every button.
+            extra: [
+                paint.metal,
+                id(paint.lamp) + f32::from(paint.lamps - 1) / 16.0,
+                id(paint.button.or(paint.spinner.map(|n| n + SPINNERS))),
+            ],
             item: id(Some(self.item)),
         });
         index

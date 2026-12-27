@@ -1,0 +1,475 @@
+//! The parts that are more than two legs and a body.
+
+use glam::{Quat, Vec2, Vec3};
+use protobench_project::LedColor;
+
+use crate::{
+    Body, Lamp, Scene,
+    decal::Tag,
+    mesh::Paint,
+    place::{BREADBOARD, BREADBOARD_SIZE},
+    scene::{BLACK, LEAD, light},
+};
+
+/// How far in front of the breadboard the things on a cable stand.
+const AWAY: f32 = 21.0;
+
+/// Which way a row of legs looks: to the front when it goes from left to right.
+struct Way {
+    along: Vec3,
+    front: Vec3,
+    turn: Quat,
+}
+
+impl Way {
+    fn of(from: Vec3, to: Vec3) -> Self {
+        let along = (to - from).with_y(0.0).normalize_or(Vec3::X);
+        Self {
+            along,
+            front: Vec3::new(-along.z, 0.0, along.x),
+            turn: Quat::from_rotation_y((-along.z).atan2(along.x)),
+        }
+    }
+
+    /// So much to the right, up and to the front of a point.
+    fn at(&self, from: Vec3, right: f32, up: f32, front: f32) -> Vec3 {
+        from + self.along * right + Vec3::Y * up + self.front * front
+    }
+
+    /// The space of a box around a point of the desk, whichever way it looks.
+    fn body(&self, center: Vec3, half: Vec3) -> Body {
+        let reach = self.along.abs() * half.x + self.front.abs() * half.z;
+        Body {
+            min: center - reach,
+            max: center + reach + Vec3::Y * half.y,
+        }
+    }
+}
+
+fn middle(legs: &[Vec3]) -> Vec3 {
+    (legs[0] + legs[legs.len() - 1]) / 2.0
+}
+
+impl Scene {
+    /// Straight legs, up to a height over the holes.
+    pub(crate) fn pins(&mut self, legs: &[Vec3], height: f32) {
+        let lead = Paint::metal(LEAD, 0.35);
+        for &leg in legs {
+            let path = [leg - Vec3::Y * 2.0, leg + Vec3::Y * height];
+            self.mesh.tube(&path, 0.27, 10, &lead);
+        }
+    }
+
+    pub(crate) fn potentiometer(&mut self, legs: &[Vec3]) -> Body {
+        let (way, center) = (Way::of(legs[0], legs[2]), middle(legs));
+        self.pins(legs, 1.2);
+        let blue = Paint::new(0x1f_5f_b4, 0.42);
+        let body = way.at(center, 0.0, 3.4, 0.0);
+        self.mesh
+            .block_at(body, Vec3::new(4.75, 2.4, 4.75), 0.35, way.turn, &blue);
+        // The knob, which turns, with a line that says where to.
+        let pivot = way.at(center, 0.0, 5.8, 0.0);
+        let spinner = self.spinner(pivot);
+        let mut white = Paint::new(0xe9_e7_e0, 0.5);
+        white.spinner = Some(spinner);
+        let mut dark = Paint::new(0x24_25_28, 0.5);
+        dark.spinner = Some(spinner);
+        self.mesh.post(pivot, 3.7, 1.3, 0.3, &white);
+        let line = pivot + Vec3::new(0.0, 1.33, -1.3);
+        let half = Vec3::new(0.38, 0.05, 2.0);
+        self.mesh.block_at(line, half, 0.0, Quat::IDENTITY, &dark);
+        way.body(center, Vec3::new(4.75, 7.3, 4.75))
+    }
+
+    pub(crate) fn ceramic(&mut self, legs: &[Vec3]) -> Body {
+        let (way, center) = (Way::of(legs[0], legs[1]), middle(legs));
+        let lead = Paint::metal(LEAD, 0.35);
+        for (leg, side) in [(legs[0], -1.0), (legs[1], 1.0)] {
+            let path = [
+                leg - Vec3::Y * 2.0,
+                leg + Vec3::Y * 1.4,
+                way.at(center, side * 1.5, 3.4, 0.0),
+            ];
+            self.mesh.tube(&path, 0.25, 10, &lead);
+        }
+        let clay = Paint::new(0xcf_85_33, 0.5);
+        let shape = [
+            (0.0, 0.0),
+            (0.05, 1.9),
+            (0.5, 2.7),
+            (1.5, 2.7),
+            (1.95, 1.9),
+            (2.0, 0.0),
+        ];
+        let back = way.at(center, 0.0, 5.2, -1.0);
+        self.mesh.lathe(back, way.front, &shape, 28, &clay);
+        way.body(center, Vec3::new(2.7, 7.9, 1.0))
+    }
+
+    pub(crate) fn electrolytic(&mut self, legs: &[Vec3], farads: f64) -> Body {
+        let (way, center) = (Way::of(legs[0], legs[1]), middle(legs));
+        // Ten times the capacitance takes about twice the room.
+        #[allow(clippy::cast_possible_truncation)]
+        let size = (farads * 1e6).max(1.0).log10() as f32;
+        let (radius, height) = (2.0 + size * 0.75, 6.0 + size * 1.7);
+        self.pins(legs, 1.0);
+        let foot = center + Vec3::Y * 0.9;
+        let sleeve = Paint::new(0x20_2b_4a, 0.38);
+        let shape = [
+            (0.0, 0.0),
+            (0.0, radius - 0.3),
+            (0.3, radius),
+            (0.9, radius),
+            (1.2, radius - 0.18),
+            (1.5, radius),
+            (height - 0.4, radius),
+            (height, radius - 0.35),
+        ];
+        self.mesh.lathe(foot, Vec3::Y, &shape, 32, &sleeve);
+        let lid = [(height - 0.02, radius - 0.35), (height - 0.12, 0.0)];
+        let steel = Paint::metal(0xcf_d2_d5, 0.34);
+        self.mesh.lathe(foot, Vec3::Y, &lid, 32, &steel);
+        // The stripe, with its minus signs, is on the negative side.
+        let pale = Paint::new(0xc9_d2_e2, 0.45);
+        let side = way.at(foot, radius - 0.02, height / 2.0 + 0.4, 0.0);
+        let half = Vec3::new(0.05, height / 2.0 - 1.1, 0.85);
+        self.mesh.block_at(side, half, 0.0, way.turn, &pale);
+        let marks = Paint::new(0x20_2b_4a, 0.5);
+        for n in [-0.5, 0.5] {
+            let at = way.at(side, 0.05, n * height * 0.4, 0.0);
+            let half = Vec3::new(0.03, 0.18, 0.5);
+            self.mesh.block_at(at, half, 0.0, way.turn, &marks);
+        }
+        way.body(center, Vec3::new(radius, height + 0.9, radius))
+    }
+
+    pub(crate) fn transistor(&mut self, legs: &[Vec3]) -> Body {
+        let (way, center) = (Way::of(legs[0], legs[2]), middle(legs));
+        let lead = Paint::metal(LEAD, 0.35);
+        for (leg, side) in legs.iter().zip([-1.0, 0.0, 1.0]) {
+            let path = [
+                *leg - Vec3::Y * 2.0,
+                *leg + Vec3::Y * 1.2,
+                way.at(center, side * 1.27, 3.4, 0.0),
+                way.at(center, side * 1.27, 4.2, 0.0),
+            ];
+            self.mesh.tube(&path, 0.24, 10, &lead);
+        }
+        // Half round behind, and flat in front.
+        let mut outline: Vec<Vec2> = Vec::new();
+        for n in 0..=16_u8 {
+            let angle = std::f32::consts::PI * (1.0 + f32::from(n) / 16.0);
+            outline.push(Vec2::new(angle.cos() * 2.35, angle.sin() * 2.35));
+        }
+        outline.push(Vec2::new(2.35, 1.1));
+        outline.push(Vec2::new(-2.35, 1.1));
+        let placed = outline.iter().map(|p| {
+            let at = way.at(center, p.x, 0.0, p.y);
+            Vec2::new(at.x, at.z)
+        });
+        let placed: Vec<Vec2> = placed.collect();
+        let black = Paint::new(0x22_23_26, 0.55);
+        let low = center.y + 3.8;
+        self.mesh.prism(&placed, low, low + 4.8, 0.2, &black);
+        let corner = way.at(center, -2.0, 8.0, 1.12);
+        let down = -Vec3::Y * 2.6;
+        self.tag(Tag::Transistor, corner, way.along * 4.0, down, 0.55);
+        way.body(center, Vec3::new(2.6, 8.6, 2.0))
+    }
+
+    pub(crate) fn thermistor(&mut self, legs: &[Vec3]) -> Body {
+        let (way, center) = (Way::of(legs[0], legs[1]), middle(legs));
+        let lead = Paint::metal(LEAD, 0.35);
+        for (leg, side) in [(legs[0], -1.0), (legs[1], 1.0)] {
+            let path = [
+                leg - Vec3::Y * 2.0,
+                leg + Vec3::Y * 1.0,
+                way.at(center, side * 0.7, 4.6, 0.0),
+            ];
+            self.mesh.tube(&path, 0.22, 10, &lead);
+        }
+        let green = Paint::new(0x1f_4d_3a, 0.3);
+        let shape = [
+            (0.0, 0.0),
+            (0.3, 1.2),
+            (1.3, 1.9),
+            (2.4, 1.9),
+            (3.5, 1.3),
+            (4.0, 0.0),
+        ];
+        let base = way.at(center, 0.0, 4.0, 0.0);
+        self.mesh.lathe(base, Vec3::Y, &shape, 24, &green);
+        way.body(center, Vec3::new(1.9, 8.0, 1.9))
+    }
+
+    pub(crate) fn ranger(&mut self, legs: &[Vec3]) -> Body {
+        let (way, center) = (Way::of(legs[0], legs[3]), middle(legs));
+        self.pins(legs, 4.0);
+        let board = Paint::new(0x1c_58_a8, 0.4);
+        let middle = way.at(center, 0.0, 13.0, 0.0);
+        self.mesh
+            .block_at(middle, Vec3::new(22.5, 10.0, 0.8), 0.1, way.turn, &board);
+        let black = Paint::new(BLACK, 0.55);
+        let strip = way.at(center, 0.0, 4.2, 0.6);
+        self.mesh
+            .block_at(strip, Vec3::new(5.1, 1.3, 1.3), 0.15, way.turn, &black);
+        // The mouth and the ear.
+        let steel = Paint::metal(0xd2_d5_d8, 0.28);
+        let mesh = Paint::metal(0x5a_5d_62, 0.6);
+        for side in [-13.0, 13.0] {
+            let base = way.at(middle, side, 0.0, 0.8);
+            let can = [
+                (0.0, 8.0),
+                (11.4, 8.0),
+                (12.0, 7.6),
+                (12.0, 6.7),
+                (11.2, 6.6),
+            ];
+            self.mesh.lathe(base, way.front, &can, 40, &steel);
+            self.mesh
+                .lathe(base, way.front, &[(11.2, 6.7), (11.25, 0.0)], 40, &mesh);
+            for ring in [1.8, 3.6, 5.4] {
+                let ridge = [(11.2, ring), (11.4, ring - 0.2), (11.2, ring - 0.4)];
+                self.mesh.lathe(base, way.front, &ridge, 32, &steel);
+            }
+        }
+        let corner = way.at(middle, -4.6, 8.6, 0.83);
+        let down = -Vec3::Y * 2.4;
+        self.tag(Tag::Ranger, corner, way.along * 9.2, down, 0.4);
+        let can = way.at(middle, 0.0, 2.2, 1.6);
+        self.mesh
+            .block_at(can, Vec3::new(3.6, 1.6, 1.0), 0.6, way.turn, &steel);
+        // Deeper in front, where the cans are.
+        let half = Vec3::new(22.5, 23.0, 7.0);
+        way.body(way.at(center, 0.0, 0.0, 6.0), half)
+    }
+
+    pub(crate) fn rgb(&mut self, legs: &[Vec3]) -> Body {
+        let (way, center) = (Way::of(legs[0], legs[3]), middle(legs));
+        let base = way.at(center, 0.0, 4.4, 0.0);
+        let lead = Paint::metal(LEAD, 0.35);
+        for (leg, side) in legs.iter().zip([-1.8, -0.6, 0.6, 1.8]) {
+            let path = [
+                *leg - Vec3::Y * 2.0,
+                *leg + Vec3::Y * 1.0,
+                way.at(base, side, -1.2, 0.0),
+                way.at(base, side, 0.2, 0.0),
+            ];
+            self.mesh.tube(&path, 0.25, 10, &lead);
+        }
+        let mut milk = Paint::new(0xdf_e2_e8, 0.3);
+        milk.lamp = Some(self.lamps.len());
+        milk.lamps = 3;
+        self.dome(base, &milk);
+        for color in [LedColor::Red, LedColor::Green, LedColor::Blue] {
+            self.lamps.push(Lamp {
+                at: base + Vec3::Y * 5.0,
+                // Three of them in one: each a part of the light.
+                color: light(color) * 0.6,
+                reach: 13.0,
+            });
+        }
+        way.body(center, Vec3::new(3.2, 12.6, 2.9))
+    }
+
+    /// The body of an LED of 5 mm, standing on its rim.
+    pub(crate) fn dome(&mut self, base: Vec3, paint: &Paint) {
+        let mut shape = vec![(0.0, 0.0), (0.0, 2.9), (1.0, 2.9), (1.0, 2.5), (5.6, 2.5)];
+        for step in 1..=8_u8 {
+            let angle = f32::from(step) / 8.0 * std::f32::consts::FRAC_PI_2;
+            shape.push((5.6 + 2.5 * angle.sin(), 2.5 * angle.cos()));
+        }
+        self.mesh.lathe(base, Vec3::Y, &shape, 32, paint);
+    }
+
+    /// Its legs are the five in front, from left to right, then the five behind.
+    pub(crate) fn digit(&mut self, legs: &[Vec3]) -> Body {
+        let way = Way::of(legs[0], legs[4]);
+        let center = (legs[2] + legs[7]) / 2.0;
+        self.pins(legs, 1.0);
+        let black = Paint::new(0x1d_1e_21, 0.45);
+        let body = way.at(center, 0.0, 4.6, 0.0);
+        self.mesh
+            .block_at(body, Vec3::new(6.35, 4.0, 9.5), 0.2, way.turn, &black);
+        let face = Paint::new(0x2b_2c_30, 0.6);
+        let top = way.at(center, 0.0, 8.6, 0.0);
+        self.mesh
+            .block_at(top, Vec3::new(6.0, 0.06, 9.1), 0.0, way.turn, &face);
+        let (flat, tall) = (Vec3::new(2.45, 0.08, 0.6), Vec3::new(0.6, 0.08, 2.3));
+        for (right, front, half) in [
+            (0.0, -5.6, flat),
+            (3.1, -2.8, tall),
+            (3.1, 2.8, tall),
+            (0.0, 5.6, flat),
+            (-3.1, 2.8, tall),
+            (-3.1, -2.8, tall),
+            (0.0, 0.0, flat),
+            (5.0, 6.0, Vec3::new(0.6, 0.08, 0.6)),
+        ] {
+            let mut paint = Paint::new(0x4c_30_2e, 0.35);
+            paint.lamp = Some(self.lamps.len());
+            let at = way.at(top, right, 0.1, front);
+            self.mesh.block_at(at, half, 0.0, way.turn, &paint);
+            self.lamps.push(Lamp {
+                at: at + Vec3::Y * 0.4,
+                color: light(LedColor::Red),
+                reach: 3.6,
+            });
+        }
+        way.body(center, Vec3::new(6.35, 8.8, 9.5))
+    }
+
+    pub(crate) fn relay(&mut self, legs: &[Vec3]) -> Body {
+        let way = Way::of(legs[0], legs[1]);
+        let center = (legs[0] + legs[4]) / 2.0;
+        self.pins(legs, 0.8);
+        let blue = Paint::new(0x1d_5c_b5, 0.36);
+        let body = way.at(center, 0.0, 8.2, 0.0);
+        self.mesh
+            .block_at(body, Vec3::new(9.5, 7.6, 7.8), 0.4, way.turn, &blue);
+        let corner = way.at(center, -8.0, 15.82, -4.0);
+        self.tag(Tag::Relay, corner, way.along * 16.0, way.front * 8.0, 0.36);
+        way.body(center, Vec3::new(9.5, 15.8, 7.8))
+    }
+
+    /// A thing that moves around the vertical at a point.
+    fn spinner(&mut self, pivot: Vec3) -> usize {
+        self.spinners.push(pivot);
+        self.spinners.len() - 1
+    }
+
+    /// A cable from a row of holes to something on the desk in front. Answers
+    /// where that stands.
+    fn cable(&mut self, legs: &[Vec3], colors: &[u32], reach: f32) -> Vec3 {
+        let center = middle(legs);
+        let edge = BREADBOARD.z + BREADBOARD_SIZE.1;
+        let stand = Vec3::new(center.x, 0.0, edge + AWAY);
+        let black = Paint::new(BLACK, 0.55);
+        for (leg, color) in legs.iter().zip(colors) {
+            self.pins(&[*leg], 1.0);
+            let plug = *leg + Vec3::Y * 4.6;
+            let half = Vec3::new(1.2, 3.6, 1.2);
+            self.mesh.block_at(plug, half, 0.15, Quat::IDENTITY, &black);
+            let start = *leg + Vec3::Y * 8.0;
+            let aside = (leg.x - center.x) * 0.55;
+            let end = Vec3::new(center.x + aside, 3.0, stand.z - reach);
+            let bends = [
+                start,
+                start + Vec3::new(0.0, 6.5, 2.0),
+                Vec3::new(end.x, 14.0, end.z - 5.0),
+                end,
+            ];
+            let path: Vec<Vec3> = (0..=20_u8)
+                .map(|n| {
+                    let t = f32::from(n) / 20.0;
+                    let mut points = bends;
+                    for left in (1..points.len()).rev() {
+                        for n in 0..left {
+                            points[n] = points[n].lerp(points[n + 1], t);
+                        }
+                    }
+                    points[0]
+                })
+                .collect();
+            self.mesh.tube(&path, 0.6, 10, &Paint::new(*color, 0.45));
+        }
+        let wide = Vec3::new(1.4, 0.0, 1.4);
+        self.cables.push(Body {
+            min: legs[0].min(legs[legs.len() - 1]) - wide,
+            max: (legs[0].max(legs[legs.len() - 1]) + wide)
+                .with_z(edge)
+                .with_y(center.y + 7.0),
+        });
+        stand
+    }
+
+    pub(crate) fn motion(&mut self, legs: &[Vec3]) -> Body {
+        let stand = self.cable(legs, &[0xd8_3a_34, 0xe0_a5_26, 0x2b_2d_31], 10.0);
+        let green = Paint::new(0x1f_6b_45, 0.45);
+        let half = Vec3::new(16.0, 0.8, 12.0);
+        self.mesh
+            .block_at(stand + Vec3::Y * 4.0, half, 0.1, Quat::IDENTITY, &green);
+        let black = Paint::new(BLACK, 0.55);
+        for (x, z) in [(-13.5, -9.5), (13.5, -9.5), (-13.5, 9.5), (13.5, 9.5)] {
+            self.mesh
+                .post(stand + Vec3::new(x, 0.0, z), 1.6, 3.2, 0.1, &black);
+        }
+        let white = Paint::new(0xee_ee_ea, 0.32);
+        let base = [(0.0, 11.6), (2.4, 11.6), (2.4, 11.0)];
+        let foot = stand + Vec3::Y * 4.8;
+        self.mesh.lathe(foot, Vec3::Y, &base, 40, &white);
+        // Many flat faces: each looks somewhere.
+        let mut shape = Vec::new();
+        for step in 0..=6_u8 {
+            let angle = f32::from(step) / 6.0 * std::f32::consts::FRAC_PI_2;
+            shape.push((2.4 + 9.4 * angle.sin(), 11.0 * angle.cos()));
+        }
+        self.mesh.lathe(foot, Vec3::Y, &shape, 14, &white);
+        Body {
+            min: stand - Vec3::new(16.0, 0.0, 12.0),
+            max: stand + Vec3::new(16.0, 17.0, 12.0),
+        }
+    }
+
+    pub(crate) fn servo(&mut self, legs: &[Vec3]) -> Body {
+        let stand = self.cable(legs, &[0x6b_3f_22, 0xd8_3a_34, 0xe8_85_2f], 6.0);
+        let blue = Paint::new(0x24_63_c4, 0.3);
+        let half = Vec3::new(11.4, 11.0, 6.0);
+        self.mesh
+            .block_at(stand + Vec3::Y * 11.0, half, 0.4, Quat::IDENTITY, &blue);
+        let ears = Vec3::new(16.2, 1.25, 6.0);
+        self.mesh
+            .block_at(stand + Vec3::Y * 17.0, ears, 0.2, Quat::IDENTITY, &blue);
+        let shaft = stand + Vec3::new(-5.4, 22.0, 0.0);
+        self.mesh.post(shaft, 5.9, 4.4, 0.4, &blue);
+        self.mesh
+            .post(shaft + Vec3::new(6.6, 0.0, 0.0), 2.8, 4.4, 0.3, &blue);
+        // The horn, which turns.
+        let pivot = shaft + Vec3::Y * 4.4;
+        let mut white = Paint::new(0xf0_ef_ea, 0.4);
+        white.spinner = Some(self.spinner(pivot));
+        self.mesh.post(pivot, 3.4, 3.6, 0.3, &white);
+        let arm = pivot + Vec3::new(8.0, 2.6, 0.0);
+        self.mesh
+            .block_at(arm, Vec3::new(8.6, 0.8, 1.9), 0.5, Quat::IDENTITY, &white);
+        let mut red = Paint::new(0xe0_40_36, 0.4);
+        red.spinner = white.spinner;
+        let tip = pivot + Vec3::new(14.6, 3.45, 0.0);
+        self.mesh.post(tip, 1.1, 0.3, 0.05, &red);
+        Body {
+            min: stand - Vec3::new(16.2, 0.0, 6.0),
+            max: stand + Vec3::new(16.2, 30.0, 6.0),
+        }
+    }
+
+    pub(crate) fn motor(&mut self, legs: &[Vec3]) -> Body {
+        let stand = self.cable(legs, &[0xd8_3a_34, 0x2b_2d_31], 9.0);
+        let white = Paint::new(0xe8_e6_df, 0.5);
+        self.mesh.post(stand, 9.4, 5.0, 0.5, &white);
+        let steel = Paint::metal(0xcd_d0_d4, 0.3);
+        self.mesh
+            .post(stand + Vec3::Y * 5.0, 9.7, 18.0, 0.9, &steel);
+        self.mesh
+            .post(stand + Vec3::Y * 23.0, 3.0, 1.6, 0.2, &steel);
+        let pivot = stand + Vec3::Y * 24.6;
+        let spinner = self.spinner(pivot);
+        let mut axle = Paint::metal(0xb8_bb_c0, 0.3);
+        axle.spinner = Some(spinner);
+        self.mesh.post(pivot, 0.9, 5.0, 0.1, &axle);
+        let mut orange = Paint::new(0xf0_7a_22, 0.35);
+        orange.spinner = Some(spinner);
+        let hub = pivot + Vec3::Y * 2.0;
+        self.mesh.post(hub, 2.7, 3.4, 0.6, &orange);
+        for blade in 0..3_u8 {
+            let turn = Quat::from_rotation_y(f32::from(blade) * std::f32::consts::TAU / 3.0);
+            let pitch = Quat::from_rotation_x(0.42);
+            let at = hub + Vec3::Y * 1.7 + turn * Vec3::X * 9.0;
+            let half = Vec3::new(7.4, 0.3, 2.9);
+            self.mesh.block_at(at, half, 0.25, turn * pitch, &orange);
+        }
+        Body {
+            min: stand - Vec3::new(11.0, 0.0, 11.0),
+            max: stand + Vec3::new(11.0, 30.5, 11.0),
+        }
+    }
+}

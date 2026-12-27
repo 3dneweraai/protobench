@@ -29,6 +29,17 @@ cargo run --release -- shot bench.png     # a picture, with no window
 In a browser, with WebGPU or WebGL 2: `scripts/web.sh` builds `web/`, ready to
 be served as it is.
 
+## Parts
+
+All of them work, not only look right: resistor, potentiometer, ceramic and
+electrolytic capacitors, diode, NPN transistor, push button, switch, light,
+temperature, distance (HC-SR04) and motion (HC-SR501) sensors, LEDs, RGB LED,
+7-segment display, buzzer, servo, DC motor and relay. The chip has its digital
+pins and its analog converter; timers, PWM and serial are not there yet, and a
+program that uses them stops and says so.
+
+`examples/` has a project for most of them, each with its firmware in C.
+
 ## What is here
 
 | Crate | What it does |

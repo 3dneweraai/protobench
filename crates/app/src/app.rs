@@ -22,6 +22,7 @@ const EDGE: f32 = 10.0;
 const BAR: f32 = 46.0;
 const LIST: f32 = 246.0;
 const INSPECTOR: f32 = 292.0;
+const TALLEST: f32 = 610.0;
 /// Narrower than this, panels come from below instead of standing beside.
 pub(crate) const NARROW: f32 = 860.0;
 /// How much of the past the scope shows, in steps of a millisecond.
@@ -43,6 +44,8 @@ pub struct App {
     flight: Option<Camera>,
     /// The view that takes in everything.
     whole: Option<Camera>,
+    /// The window.
+    whole_rect: Rect,
     /// The part on the scope.
     pub(crate) chosen: usize,
     /// What is selected.
@@ -93,12 +96,9 @@ impl App {
         let portraits = library::kinds()
             .into_iter()
             .map(|kind| {
-                let across = protobench_view::span(kind);
-                let legs = match kind {
-                    Kind::Button => [hole(4, 15), hole(5, 15)],
-                    _ => [hole(2, 15), hole(2, 15 + across)],
-                };
-                let ghost = Ghost::new(kind, legs, true);
+                let middle = protobench_view::Scene::place(hole(3, 15));
+                let legs = protobench_view::legs(kind, middle, 0).unwrap_or_default();
+                let ghost = Ghost::new(kind, &legs, true);
                 let view = renderer.portrait(&gpu.device, &gpu.queue, &ghost, PORTRAIT);
                 let linear = wgpu::FilterMode::Linear;
                 let mut shown = gpu.renderer.write();
@@ -119,6 +119,7 @@ impl App {
             camera: None,
             flight: None,
             whole: None,
+            whole_rect: Rect::from_min_size(Pos2::ZERO, vec2(1_360.0, 860.0)),
             asked: None,
             pointed: None,
             held: None,
@@ -137,6 +138,34 @@ impl App {
         })
     }
 
+    /// Everything on the bench, in what the panels leave free.
+    fn view_of_all(&self, rect: Rect) -> Camera {
+        let is_narrow = rect.width() < NARROW;
+        let free = if is_narrow {
+            rect.width()
+        } else {
+            rect.width() - LIST - INSPECTOR - 4.0 * EDGE
+        };
+        let mut camera = Camera::whole(free / rect.height().max(1.0));
+        if is_narrow {
+            camera.target.z += 38.0;
+        } else {
+            camera.target.x += 5.0;
+            camera.zoom(1.08);
+        }
+        if self.sim.scene.reaches_front() {
+            camera.target.z += 9.0;
+            camera.zoom(0.9);
+        }
+        camera
+    }
+
+    /// Goes back to where everything shows.
+    pub(crate) fn see_all(&mut self) {
+        let rect = self.whole_rect;
+        self.flight = Some(self.view_of_all(rect));
+    }
+
     /// Whether a panel is over that point.
     pub(crate) fn is_covered(&self, at: Pos2) -> bool {
         self.panels.iter().any(|panel| panel.contains(at))
@@ -147,30 +176,14 @@ impl App {
         let rect = ui.max_rect();
         let response = ui.interact(rect, Id::unique("bench"), Sense::click_and_drag());
         let aspect = rect.width() / rect.height().max(1.0);
-        let mut camera = *self.camera.get_or_insert_with(|| {
-            // It fits in what the panels leave free.
-            let free = if rect.width() < NARROW {
-                rect.width()
-            } else {
-                rect.width() - LIST - INSPECTOR - 4.0 * EDGE
-            };
-            let mut camera = Camera::whole(free / rect.height().max(1.0));
-            if rect.width() < NARROW {
-                // On a phone the list covers the bench: it is asked for.
-                self.listed = false;
-                camera.target.z += 38.0;
-            } else {
-                camera.zoom(1.08);
-            }
-            // Toward the middle of what is free.
-            if rect.width() >= NARROW {
-                camera.target.x += 5.0;
-            }
-            camera
-        });
-        if self.whole.is_none() {
-            self.whole = Some(camera);
+        if self.camera.is_none() {
+            // On a phone the list covers the bench: it is asked for.
+            self.listed &= rect.width() >= NARROW;
         }
+        let whole = self.view_of_all(rect);
+        let mut camera = *self.camera.get_or_insert(whole);
+        self.whole = Some(whole);
+        self.whole_rect = rect;
         let ray = move |camera: &Camera, at: Pos2| {
             let at = (at - rect.min) / rect.size();
             camera.ray(glam::Vec2::new(at.x, at.y), aspect)
@@ -333,7 +346,9 @@ impl App {
             Some(Carry::Part { moving, .. }) => moving.map(Thing::Part),
             _ => None,
         };
+        let spins = self.sim.spins();
         let frame = Frame {
+            spins: &spins,
             focus: &focus,
             hidden,
             camera,
@@ -450,7 +465,8 @@ impl eframe::App for App {
             }
         } else {
             if self.listed {
-                let size = vec2(LIST, tall);
+                // Never a tower: what does not fit scrolls.
+                let size = vec2(LIST, tall.min(TALLEST));
                 panel("list", Align2::LEFT_TOP, vec2(EDGE, below), &mut |ui| {
                     self.list(ui, glass, size);
                 });
@@ -640,6 +656,10 @@ mod tests {
         picture(&mut harness, "phone-chip.png");
     }
 
+    fn named(legs: &[Terminal]) -> Vec<String> {
+        legs.iter().map(ToString::to_string).collect()
+    }
+
     /// Where a hole or a pin is in the window.
     fn at(harness: &Harness<'static, App>, name: &str, size: Vec2) -> Pos2 {
         let hole = protobench_view::Scene::place(Terminal::parse(name).unwrap());
@@ -677,6 +697,8 @@ mod tests {
             ("LED", "c12", "c13", "carry-led.png"),
             ("Resistor", "b8", "b12", "carry-resistor.png"),
         ] {
+            harness.state_mut().query = name.to_owned();
+            harness.run_steps(3);
             let from = harness.get_by_label(name).rect().center();
             let middle = at(&harness, one, size).lerp(at(&harness, other, size), 0.5);
             drag(&mut harness, from, middle);
@@ -684,7 +706,7 @@ mod tests {
             harness.drop_at(middle);
             harness.run_steps(2);
             let project = &harness.state().sim.opened.project;
-            let legs = project.parts.last().unwrap().legs.map(|l| l.to_string());
+            let legs = named(&project.parts.last().unwrap().legs);
             assert_eq!(legs, [one, other]);
         }
 
@@ -722,7 +744,7 @@ mod tests {
         let button = Thing::Part(2);
         let legs = |harness: &Harness<'static, App>| {
             let project = &harness.state().sim.opened.project;
-            project.parts[2].legs.map(|l| l.to_string())
+            named(&project.parts[2].legs)
         };
         let from = place(&harness, button, size);
         let to = at(&harness, "e26", size).lerp(at(&harness, "f26", size), 0.5);
@@ -737,10 +759,49 @@ mod tests {
         picture(&mut harness, "refused.png");
         harness.drop_at(to);
         harness.run_steps(2);
-        let resistor = harness.state().sim.opened.project.parts[0].legs;
-        assert_eq!(resistor.map(|l| l.to_string()), ["c8", "c12"]);
+        let resistor = &harness.state().sim.opened.project.parts[0].legs;
+        assert_eq!(named(resistor), ["c8", "c12"]);
         assert!(harness.state().said.is_some());
         picture(&mut harness, "said.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn every_example_opens_and_runs() {
+        let size = vec2(1360.0, 860.0);
+        for example in &crate::EXAMPLES {
+            let project = Project::read(example.project).unwrap();
+            let name = project.firmware.replace(".hex", "");
+            let program = Opened::program_called(&project.firmware).unwrap();
+            let mut harness = Harness::builder()
+                .with_size(size)
+                .with_theme(egui::Theme::Dark)
+                .with_step_dt(1.0 / 60.0)
+                .with_max_steps(2)
+                .wgpu()
+                .build_eframe(move |cc| App::new(cc, Opened { project, program }).unwrap());
+            harness.run_steps(40);
+            let app = harness.state();
+            assert_eq!(app.sim.error, None, "{name}");
+            assert_eq!(app.sim.danger(), None, "{name}");
+            // No part of an example is inside another.
+            let parts = &app.sim.opened.project.parts;
+            for (n, part) in parts.iter().enumerate() {
+                let ghost = Ghost::new(part.kind, &part.legs, true);
+                let bodies = app.sim.scene.bodies.iter().enumerate();
+                let others = bodies.filter(|(other, _)| *other != n).map(|(_, b)| b);
+                assert!(!ghost.is_inside(others), "{name}: {}", part.id);
+            }
+            let first = parts
+                .iter()
+                .position(|p| explain::reading(p.kind).is_some());
+            picture(&mut harness, &format!("example-{name}.png"));
+            if let Some(first) = first {
+                harness.state_mut().asked = Some(Thing::Part(first));
+                harness.run_steps(3);
+                picture(&mut harness, &format!("example-{name}-sensor.png"));
+            }
+        }
     }
 
     #[test]

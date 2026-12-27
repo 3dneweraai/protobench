@@ -24,7 +24,7 @@ pub(crate) enum Carry {
         /// It follows the pointer until a click, instead of until it is let go.
         follows: bool,
         /// Where it would go now.
-        legs: Option<[Terminal; 2]>,
+        legs: Option<Vec<Terminal>>,
         /// Why it cannot, if it cannot.
         refused: Option<&'static str>,
     },
@@ -54,16 +54,31 @@ fn on_top(ray: &Ray) -> Option<glam::Vec3> {
     (along > 0.0 && along.is_finite()).then(|| ray.origin + ray.direction * along)
 }
 
+/// The middle of the legs of a part, where it is held.
+fn middle(legs: &[Terminal]) -> glam::Vec3 {
+    let places = legs.iter().map(|leg| Scene::place(*leg));
+    let (low, high) = places.fold(
+        (glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY),
+        |(low, high), at| (low.min(at), high.max(at)),
+    );
+    (low + high) / 2.0
+}
+
 /// Quarters a part is turned by, from its legs.
-fn turned(legs: [Terminal; 2]) -> u8 {
-    let way = Scene::place(legs[1]) - Scene::place(legs[0]);
-    if way.x.abs() > way.z.abs() {
-        if way.x > 0.0 { 0 } else { 2 }
-    } else if way.z < 0.0 {
-        1
-    } else {
-        3
-    }
+fn turned(kind: Kind, legs: &[Terminal]) -> u8 {
+    let middle = middle(legs);
+    let same = |turn: &u8| protobench_view::legs(kind, middle, *turn).as_deref() == Some(legs);
+    (0..4).find(same).unwrap_or_else(|| {
+        // Put there by hand, its legs farther apart than usual.
+        let way = Scene::place(legs[1]) - Scene::place(legs[0]);
+        let across = way.x.abs() > way.z.abs();
+        match (across, way.x > 0.0, way.z < 0.0) {
+            (true, true, _) => 0,
+            (true, false, _) => 2,
+            (false, _, true) => 1,
+            (false, _, false) => 3,
+        }
+    })
 }
 
 impl App {
@@ -152,13 +167,11 @@ impl App {
         let Some(what) = self.sim.opened.project.parts.get(part).cloned() else {
             return;
         };
-        let middle = (Scene::place(what.legs[0]) + Scene::place(what.legs[1])) / 2.0;
-        let now = turned(what.legs);
+        let middle = middle(&what.legs);
+        let now = turned(what.kind, &what.legs);
         let next = (1..4)
             .filter_map(|quarters| legs(what.kind, middle, now + quarters))
-            .find(|legs| {
-                *legs != what.legs && self.refusal(what.kind, *legs, Some(part)).is_none()
-            });
+            .find(|legs| *legs != what.legs && self.refusal(what.kind, legs, Some(part)).is_none());
         match next {
             Some(legs) => self.change(|project| project.parts[part].legs = legs),
             None => self.tell(tr(
@@ -189,10 +202,10 @@ impl App {
                 let part = &self.sim.opened.project.parts[n];
                 Some(Carry::Part {
                     kind: part.kind,
-                    turn: turned(part.legs),
+                    turn: turned(part.kind, &part.legs),
                     moving: Some(n),
                     follows: false,
-                    legs: Some(part.legs),
+                    legs: Some(part.legs.clone()),
                     refused: None,
                 })
             }
@@ -207,7 +220,7 @@ impl App {
     fn refusal(
         &self,
         kind: Kind,
-        legs: [Terminal; 2],
+        legs: &[Terminal],
         moving: Option<usize>,
     ) -> Option<&'static str> {
         if let Err(refusal) = self.sim.opened.project.allows(legs, moving) {
@@ -268,9 +281,15 @@ impl App {
                 }
                 let at = under.as_ref().and_then(on_top);
                 *place = at.and_then(|at| legs(*kind, at, *quarters));
-                if before != carry_with(*kind, *quarters, *moving, *follows, *place, *refused) {
-                    *refused = place.and_then(|legs| self.refusal(*kind, legs, *moving));
-                    let ghost = place.map(|legs| Ghost::new(*kind, legs, refused.is_none()));
+                if before
+                    != carry_with(*kind, *quarters, *moving, *follows, place.clone(), *refused)
+                {
+                    *refused = place
+                        .as_ref()
+                        .and_then(|legs| self.refusal(*kind, legs, *moving));
+                    let ghost = place
+                        .as_ref()
+                        .map(|legs| Ghost::new(*kind, legs, refused.is_none()));
                     self.renderer.set_ghost(&self.gpu.device, ghost.as_ref());
                 }
                 if *follows {
@@ -307,7 +326,7 @@ impl App {
     }
 
     fn put_down(&mut self, carry: &Carry) {
-        match *carry {
+        match carry.clone() {
             Carry::Part {
                 kind,
                 moving,
@@ -331,7 +350,7 @@ impl App {
                 self.asked = Some(Thing::Part(index));
             }
             Carry::Wire { from, to: Some(to) } => {
-                if let Err(refusal) = self.sim.opened.project.allows([from, to], None) {
+                if let Err(refusal) = self.sim.opened.project.allows(&[from, to], None) {
                     self.tell(reason(refusal));
                     return;
                 }
@@ -372,7 +391,7 @@ impl App {
                 let Some((start, scale)) = project(Scene::place(*from)) else {
                     return;
                 };
-                let fits = to.map(|to| self.sim.opened.project.allows([*from, to], None).is_ok());
+                let fits = to.map(|to| self.sim.opened.project.allows(&[*from, to], None).is_ok());
                 let ink = if fits == Some(false) {
                     t.danger
                 } else {
@@ -441,7 +460,7 @@ fn carry_with(
     turn: u8,
     moving: Option<usize>,
     follows: bool,
-    legs: Option<[Terminal; 2]>,
+    legs: Option<Vec<Terminal>>,
     refused: Option<&'static str>,
 ) -> Carry {
     Carry::Part {

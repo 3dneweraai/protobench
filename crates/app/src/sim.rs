@@ -3,8 +3,7 @@
 use std::collections::VecDeque;
 
 use protobench_contracts::{Span, Time};
-use protobench_core::PartId;
-use protobench_project::{Along, Built, Kind, Paths, Project};
+use protobench_project::{Along, Built, Kind, Paths, Project, Terminal};
 use protobench_view::Scene;
 use web_time::Instant;
 
@@ -37,7 +36,22 @@ pub(crate) enum Danger {
         /// How much it takes.
         limit: f64,
     },
+    /// More current than a pin of the chip takes, in amperes.
+    Pin {
+        /// Which.
+        pin: Terminal,
+        /// How much.
+        most: f64,
+    },
+    /// An electrolytic capacitor the wrong way around.
+    Reversed {
+        /// Which.
+        part: usize,
+    },
 }
+
+/// What a pin of the chip takes, in amperes.
+pub(crate) const PIN_LIMIT: f64 = 0.040;
 
 pub(crate) struct Sim {
     pub(crate) opened: Opened,
@@ -60,6 +74,9 @@ pub(crate) struct Sim {
     pub(crate) flow: Vec<f64>,
     /// How far the current has moved along each, in millimeters.
     pub(crate) moved: Vec<f32>,
+    /// The most each part had to take lately, and the busiest pin of the chip.
+    worst: Vec<f64>,
+    busiest: Option<(Terminal, f64)>,
     /// The current through each part, in milliamperes, step by step.
     pub(crate) traces: Vec<VecDeque<f32>>,
     /// Which button of the scene each part is.
@@ -100,7 +117,9 @@ impl Sim {
             moved: vec![0.0; links],
             lamps: vec![0.0; scene.lamps.len()],
             pressed: vec![false; scene.buttons],
-            traces: vec![VecDeque::new(); built.parts.len()],
+            worst: vec![0.0; opened.project.parts.len()],
+            busiest: None,
+            traces: vec![VecDeque::new(); opened.project.parts.len()],
             running: true,
             speed: 1.0,
             reached: None,
@@ -141,11 +160,9 @@ impl Sim {
 
     /// Sets a switch or a light sensor with everything running.
     pub(crate) fn set(&mut self, part: usize, kind: Kind) {
-        let Some(id) = self.built.parts.get(part) else {
-            return;
-        };
-        if let Err(error) = self.built.set(*id, kind) {
+        if let Err(error) = self.built.set(part, kind) {
             self.error = Some(error.to_string());
+            return;
         }
         self.opened.project.parts[part].kind = kind;
         if matches!(kind, Kind::Switch { .. }) {
@@ -159,11 +176,16 @@ impl Sim {
         if self.paths.is_shorted() {
             return Some(Danger::Short);
         }
-        let parts = self.opened.project.parts.iter().zip(&self.traces);
-        parts.enumerate().find_map(|(part, (what, trace))| {
+        if let Some((pin, most)) = self.busiest.filter(|(_, most)| *most > PIN_LIMIT) {
+            return Some(Danger::Pin { pin, most });
+        }
+        let parts = self.opened.project.parts.iter().zip(&self.worst);
+        parts.enumerate().find_map(|(part, (what, &most))| {
+            if matches!(what.kind, Kind::Electrolytic { .. }) {
+                let is_reversed = self.built.voltage(part) < -0.8;
+                return is_reversed.then_some(Danger::Reversed { part });
+            }
             let limit = what.kind.limit()?;
-            let recent = trace.iter().rev().take(700);
-            let most = f64::from(recent.fold(0.0_f32, |most, i| most.max(i.abs()))) / 1e3;
             (most > limit).then_some(Danger::Burns { part, most, limit })
         })
     }
@@ -190,7 +212,7 @@ impl Sim {
             let down = held == Some(part);
             if self.pressed[button] != down {
                 self.pressed[button] = down;
-                if let Err(error) = self.built.press(self.built.parts[part], down) {
+                if let Err(error) = self.built.press(part, down) {
                     self.error = Some(error.to_string());
                 }
             }
@@ -252,12 +274,11 @@ impl Sim {
     /// The current along each stretch, and how far that moves what is drawn
     /// going along it in `seconds` of the screen.
     fn follow(&mut self, seconds: f64) {
-        let bench = &self.built.bench;
-        let current = |part| bench.part_current(part).map_or(0.0, |i| i.0);
-        let parts: Vec<f64> = self.built.parts.iter().map(|p| current(*p)).collect();
+        let parts = 0..self.opened.project.parts.len();
+        let branches: Vec<f64> = parts.flat_map(|n| self.built.currents(n)).collect();
         // A twentieth of a second to settle, as the eye does.
         let keep = (-seconds * 20.0).exp();
-        let now = self.paths.flow(&parts);
+        let now = self.paths.flow(&branches);
         for ((flow, moved), now) in self.flow.iter_mut().zip(&mut self.moved).zip(now) {
             *flow = *flow * keep + now * (1.0 - keep);
             #[allow(clippy::cast_possible_truncation)]
@@ -275,37 +296,59 @@ impl Sim {
 
     fn step(&mut self, span: Span) {
         self.advance(span);
-        for (trace, &part) in self.traces.iter_mut().zip(&self.built.parts) {
-            let current = self.built.bench.part_current(part);
+        for (part, trace) in self.traces.iter_mut().enumerate() {
             #[allow(clippy::cast_possible_truncation)]
-            trace.push_back(current.map_or(0.0, |i| (i.0 * 1e3) as f32));
+            trace.push_back((self.built.current(part) * 1e3) as f32);
             if trace.len() > MEMORY {
                 trace.pop_front();
             }
+            // Forgotten in about a second.
+            let worst = &mut self.worst[part];
+            *worst = (*worst * 0.998).max(self.built.worst(part));
         }
+        let faded = self.busiest.map(|(pin, most)| (pin, most * 0.998));
+        let now = self.built.busiest_pin();
+        let most = |a: &(Terminal, f64), b: &(Terminal, f64)| a.1.total_cmp(&b.1);
+        self.busiest = [faded, now].into_iter().flatten().max_by(most);
     }
 
     fn advance(&mut self, span: Span) {
-        let bench = &mut self.built.bench;
-        if let Err(error) = bench.run_until(bench.now() + span) {
+        let until = self.built.bench.now() + span;
+        if let Err(error) = self.built.run_until(until) {
             self.error = Some(error.to_string());
         }
     }
 
-    /// The part behind each lamp of the scene.
-    fn lit(&self) -> Vec<PartId> {
-        let mut parts = vec![self.built.board_led; self.scene.lamps.len()];
-        for (part, lamp) in self.built.parts.iter().zip(&self.scene.lamp_of) {
-            if let Some(lamp) = lamp {
-                parts[*lamp] = *part;
+    /// What went through each lamp of the scene since the start.
+    fn charges(&self) -> Vec<f64> {
+        let board = self.built.bench.usage(self.built.board_led);
+        let mut all = vec![0.0; self.scene.lamps.len()];
+        all[0] = board.map_or(0.0, |usage| usage.charge.0);
+        for (part, lamps) in self.scene.lamp_of.iter().enumerate() {
+            for (lamp, charge) in lamps.iter().zip(self.built.charges(part)) {
+                all[*lamp] = charge;
             }
         }
-        parts
+        all
     }
 
-    fn charges(&self) -> Vec<f64> {
-        let charge = |part| self.built.bench.usage(part).map_or(0.0, |u| u.charge.0);
-        self.lit().into_iter().map(charge).collect()
+    /// How far each thing of the scene that turns is, in degrees.
+    pub(crate) fn spins(&self) -> Vec<f32> {
+        let mut all = Vec::new();
+        for (part, spinner) in self.scene.spin_of.iter().enumerate() {
+            let Some(spinner) = *spinner else { continue };
+            let degrees = match self.opened.project.parts[part].kind {
+                // Three quarters of a turn from end to end, clockwise.
+                Kind::Potentiometer { turn, .. } => 135.0 - turn * 270.0,
+                Kind::Servo => self.built.moves(part).angle,
+                _ => -self.built.moves(part).angle,
+            };
+            all.resize(all.len().max(spinner + 1), 0.0);
+            #[allow(clippy::cast_possible_truncation)]
+            let degrees = degrees as f32;
+            all[spinner] = degrees;
+        }
+        all
     }
 
     /// What the eye makes of the current since `before`: an average, so a pin

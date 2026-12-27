@@ -80,20 +80,43 @@ pub(crate) fn hole_at(point: Vec3) -> Option<Terminal> {
     })
 }
 
-/// How far apart the legs of a part go, in holes.
-pub fn span(kind: Kind) -> u8 {
+/// How the legs of a part go into a breadboard.
+enum Layout {
+    /// Two, so many holes apart, any way around.
+    Pair(u8),
+    /// Two, on both sides of the gap.
+    Gap,
+    /// So many, side by side.
+    Row(u8),
+    /// On both sides of the gap: the columns of those in front and of those
+    /// behind, counting from the left.
+    Across(&'static [u8], &'static [u8]),
+}
+
+fn layout(kind: Kind) -> Layout {
     match kind {
-        Kind::Led { .. } | Kind::LightSensor { .. } => 1,
-        Kind::Switch { .. } => 2,
-        Kind::Diode | Kind::Buzzer | Kind::Button => 3,
-        Kind::Resistor { .. } => 4,
+        Kind::Led { .. }
+        | Kind::LightSensor { .. }
+        | Kind::TemperatureSensor { .. }
+        | Kind::Electrolytic { .. } => Layout::Pair(1),
+        Kind::Switch { .. } | Kind::Capacitor { .. } => Layout::Pair(2),
+        Kind::Diode | Kind::Buzzer => Layout::Pair(3),
+        Kind::Resistor { .. } => Layout::Pair(4),
+        Kind::Button => Layout::Gap,
+        Kind::Motor => Layout::Row(2),
+        Kind::Potentiometer { .. } | Kind::Transistor | Kind::MotionSensor { .. } | Kind::Servo => {
+            Layout::Row(3)
+        }
+        Kind::DistanceSensor { .. } | Kind::RgbLed => Layout::Row(4),
+        Kind::SevenSegment => Layout::Across(&[0, 1, 2, 3, 4], &[0, 1, 2, 3, 4]),
+        Kind::Relay => Layout::Across(&[0, 6], &[0, 3, 6]),
     }
 }
 
 /// The holes for the legs of a part held over a point, turned by quarters: with
 /// 0 its second leg is to the right, with 1 it is at the back. `None` away from
 /// the breadboard.
-pub fn legs(kind: Kind, over: Vec3, turn: u8) -> Option<[Terminal; 2]> {
+pub fn legs(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
     let at = over - BREADBOARD;
     let edge = 3.0;
     let inside = (-edge..BREADBOARD_SIZE.0 + edge).contains(&at.x)
@@ -101,65 +124,89 @@ pub fn legs(kind: Kind, over: Vec3, turn: u8) -> Option<[Terminal; 2]> {
     if !inside {
         return None;
     }
-    let near_column = |x: f32, last: u8| {
-        // Clamped to the breadboard, so it fits.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let column = ((x - column(1)) / PITCH + 1.0)
-            .round()
-            .clamp(1.0, f32::from(last)) as u8;
-        column
+    let mut holes = match layout(kind) {
+        Layout::Pair(span) => pair(span, at, turn)?.to_vec(),
+        Layout::Gap => {
+            // Its legs only reach across the gap.
+            let column = near_column(at.x, COLUMNS - 1).max(2);
+            vec![hole(4, column), hole(5, column)]
+        }
+        Layout::Row(count) => {
+            let wide = f32::from(count - 1) * PITCH;
+            let first = near_column(at.x - wide / 2.0, COLUMNS + 1 - count);
+            let apart = |r: &u8| (row(*r) - at.z).abs();
+            let row = (0..10).min_by(|a, b| apart(a).total_cmp(&apart(b)))?;
+            (0..count).map(|n| hole(row, first + n)).collect()
+        }
+        Layout::Across(front, back) => {
+            let last = front.iter().chain(back).copied().max()?;
+            let wide = f32::from(last) * PITCH;
+            let first = near_column(at.x - wide / 2.0, COLUMNS - last);
+            let is_turned = turn % 4 >= 2;
+            let place = |n: &u8, is_front: bool| {
+                // Half a turn swaps the sides, and left and right.
+                let column = if is_turned { last - n } else { *n };
+                hole(if is_front == is_turned { 7 } else { 3 }, first + column)
+            };
+            let front = front.iter().map(|n| place(n, true));
+            return Some(front.chain(back.iter().map(|n| place(n, false))).collect());
+        }
     };
+    if turn % 4 >= 2 {
+        holes.reverse();
+    }
+    Some(holes)
+}
+
+fn hole(row: u8, column: u8) -> Terminal {
+    Terminal::Hole { row, column }
+}
+
+/// The column nearest to a point, up to `last`.
+fn near_column(x: f32, last: u8) -> u8 {
+    // Clamped to the breadboard, so it fits.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let column = ((x - column(1)) / PITCH + 1.0)
+        .round()
+        .clamp(1.0, f32::from(last)) as u8;
+    column
+}
+
+/// Two holes `span` apart, from left to right or from front to back.
+fn pair(span: u8, at: Vec3, turn: u8) -> Option<[Terminal; 2]> {
     let on = |line: Option<(bool, bool)>, row: u8, column: u8| match line {
         Some((top, plus)) => Terminal::Rail { top, plus, column },
-        None => Terminal::Hole { row, column },
+        None => hole(row, column),
     };
-    if matches!(kind, Kind::Button) {
-        // Its legs only reach across the gap.
-        let column = near_column(at.x, COLUMNS - 1).max(2);
-        let holes = [4, 5].map(|row| Terminal::Hole { row, column });
-        return Some(if turn % 4 < 2 {
-            holes
-        } else {
-            [holes[1], holes[0]]
-        });
-    }
     let rows = (0..10).map(|r| (row(r), None, r));
     let rails = [(true, true), (true, false), (false, true), (false, false)]
         .map(|side| (rail(side.0, side.1), Some(side), 0));
     let lines: Vec<_> = rows.chain(rails).collect();
-    let apart = f32::from(span(kind)) * PITCH;
-    let nearest = |z: f32| {
-        let by = |a: &&(f32, _, _), b: &&(f32, _, _)| (a.0 - z).abs().total_cmp(&(b.0 - z).abs());
-        lines.iter().min_by(by).copied()
+    let apart = f32::from(span) * PITCH;
+    if turn.is_multiple_of(2) {
+        let by =
+            |a: &&(f32, _, _), b: &&(f32, _, _)| (a.0 - at.z).abs().total_cmp(&(b.0 - at.z).abs());
+        let (_, line, row) = lines.iter().min_by(by).copied()?;
+        let first = near_column(at.x - apart / 2.0, COLUMNS - span);
+        return Some([on(line, row, first), on(line, row, first + span)]);
+    }
+    // From front to back only the gap and the way to a rail part two holes. The
+    // nearest such pair wins: legs bend a little.
+    let column = near_column(at.x, COLUMNS);
+    let pairs = lines
+        .iter()
+        .flat_map(|a| lines.iter().map(move |b| (*a, *b)));
+    let miss = |(a, b): &((f32, _, _), (f32, _, _))| {
+        let stretch = ((a.0 - b.0) - apart).abs();
+        stretch * 0.3 + (f32::midpoint(a.0, b.0) - at.z).abs()
     };
-    let holes = if turn.is_multiple_of(2) {
-        let (_, line, row) = nearest(at.z)?;
-        let first = near_column(at.x - apart / 2.0, COLUMNS - span(kind));
-        [on(line, row, first), on(line, row, first + span(kind))]
-    } else {
-        // From front to back only the gap and the way to a rail part two holes.
-        // The nearest such pair wins: legs bend a little.
-        let column = near_column(at.x, COLUMNS);
-        let pairs = lines
-            .iter()
-            .flat_map(|a| lines.iter().map(move |b| (*a, *b)));
-        let miss = |(a, b): &((f32, _, _), (f32, _, _))| {
-            let stretch = ((a.0 - b.0) - apart).abs();
-            stretch * 0.3 + (f32::midpoint(a.0, b.0) - at.z).abs()
-        };
-        let joined = |(a, b): &((f32, _, u8), (f32, _, u8))| {
-            on(a.1, a.2, column).is_joined_to(on(b.1, b.2, column))
-        };
-        let (a, b) = pairs
-            .filter(|pair| !joined(pair) && pair.0.0 - pair.1.0 > PITCH * 0.9)
-            .min_by(|a, b| miss(a).total_cmp(&miss(b)))?;
-        [on(a.1, a.2, column), on(b.1, b.2, column)]
+    let joined = |(a, b): &((f32, _, u8), (f32, _, u8))| {
+        on(a.1, a.2, column).is_joined_to(on(b.1, b.2, column))
     };
-    Some(if turn % 4 < 2 {
-        holes
-    } else {
-        [holes[1], holes[0]]
-    })
+    let (a, b) = pairs
+        .filter(|pair| !joined(pair) && pair.0.0 - pair.1.0 > PITCH * 0.9)
+        .min_by(|a, b| miss(a).total_cmp(&miss(b)))?;
+    Some([on(a.1, a.2, column), on(b.1, b.2, column)])
 }
 
 #[cfg(test)]
@@ -189,7 +236,10 @@ mod tests {
             (at(a) + at(b)) / 2.0 + Vec3::new(0.4, 0.0, -0.5)
         };
         let resistor = Kind::Resistor { ohms: 220.0 };
-        let snapped = |kind, at, turn| legs(kind, at, turn).unwrap().map(name);
+        let snapped = |kind, at, turn| {
+            let all = legs(kind, at, turn).unwrap();
+            all.into_iter().map(name).collect::<Vec<_>>()
+        };
         assert_eq!(snapped(resistor, over("c8", "c12"), 0), ["c8", "c12"]);
         assert_eq!(snapped(resistor, over("c8", "c12"), 2), ["c12", "c8"]);
         let led = Kind::Led {
@@ -198,6 +248,14 @@ mod tests {
         assert_eq!(snapped(led, over("d12", "d13"), 0), ["d12", "d13"]);
         assert_eq!(snapped(led, over("a12", "B+12"), 1), ["B+12", "a12"]);
         assert_eq!(snapped(Kind::Button, over("e20", "f20"), 0), ["e20", "f20"]);
+        assert_eq!(
+            snapped(Kind::Transistor, over("c8", "c10"), 0),
+            ["c8", "c9", "c10"]
+        );
+        assert_eq!(
+            snapped(Kind::Relay, over("d14", "h20"), 2),
+            ["h20", "h14", "d20", "d17", "d14"]
+        );
         assert_eq!(legs(led, Vec3::new(20.0, 8.0, 20.0), 0), None);
     }
 
@@ -210,15 +268,19 @@ mod tests {
             Kind::Switch { closed: false },
             Kind::LightSensor { light: 0.5 },
             Kind::Buzzer,
+            Kind::RgbLed,
+            Kind::SevenSegment,
+            Kind::Relay,
         ];
         for kind in kinds {
             for turn in 0..4 {
                 for x in 0..45_u8 {
                     for z in 0..30_u8 {
                         let at = Vec3::new(f32::from(x) * 2.0, 0.0, f32::from(z) * 2.0);
-                        let Some([a, b]) = legs(kind, BREADBOARD + at, turn) else {
+                        let Some(all) = legs(kind, BREADBOARD + at, turn) else {
                             continue;
                         };
+                        let [a, b] = [all[0], all[1]];
                         let rail = |t| matches!(t, Terminal::Rail { .. });
                         // Along a rail both holes are the same line, and the
                         // project refuses it.

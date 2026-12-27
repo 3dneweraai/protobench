@@ -30,7 +30,7 @@ pub(crate) struct Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 2] = [
+pub(crate) const EXAMPLES: [Example; 5] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -40,6 +40,36 @@ pub(crate) const EXAMPLES: [Example; 2] = [
         project: include_str!("../../../examples/crossing/crossing.json"),
         firmware: "crossing.hex",
         hex: include_str!("../../../examples/crossing/crossing.hex"),
+    },
+    Example {
+        name: ["Parking sensor", "Sensor de ré"],
+        about: [
+            "Measures how far the wall is: a digit, a color and beeps",
+            "Mede a distância da parede: número, cor e apito",
+        ],
+        project: include_str!("../../../examples/parking/parking.json"),
+        firmware: "parking.hex",
+        hex: include_str!("../../../examples/parking/parking.hex"),
+    },
+    Example {
+        name: ["Automatic fan", "Ventilador automático"],
+        about: [
+            "A motor that turns on with the heat, and a knob that turns a servo",
+            "Um motor que liga com o calor, e um potenciômetro que gira o servo",
+        ],
+        project: include_str!("../../../examples/fan/fan.json"),
+        firmware: "fan.hex",
+        hex: include_str!("../../../examples/fan/fan.hex"),
+    },
+    Example {
+        name: ["Automatic light", "Luz automática"],
+        about: [
+            "A motion sensor and a relay turn on a lamp",
+            "Um sensor de movimento e um relé acendem uma lâmpada",
+        ],
+        project: include_str!("../../../examples/nightlight/nightlight.json"),
+        firmware: "nightlight.hex",
+        hex: include_str!("../../../examples/nightlight/nightlight.hex"),
     },
     Example {
         name: ["Blink with a button", "Pisca com botão"],
@@ -137,6 +167,7 @@ pub fn shot(opened: Opened, ms: u64, size: (u32, u32), day: bool) -> Result<Vec<
         look: if day { Look::Day } else { Look::Night },
         lamps: &sim.lamps,
         pressed: &sim.pressed,
+        spins: &sim.spins(),
         focus: &[],
         hidden: None,
     };

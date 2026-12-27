@@ -5,12 +5,10 @@ use protobench_view::{Camera, Frame, Look, Scene, Thing, headless};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
-    let text = if args.iter().any(|a| a == "crossing") {
-        include_str!("../../../examples/crossing/crossing.json")
-    } else {
-        include_str!("../../../examples/blink/blink.json")
-    };
-    let project = Project::read(text)?;
+    let example = args.iter().find_map(|a| a.strip_prefix("example="));
+    let example = example.unwrap_or("blink");
+    let text = std::fs::read_to_string(format!("examples/{example}/{example}.json"))?;
+    let project = Project::read(&text)?;
     let scene = Scene::new(&project);
     let size = (1600, 1000);
     let lit = args.iter().any(|a| a == "lit");
@@ -39,8 +37,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             Look::Night
         },
-        lamps: &[f32::from(u8::from(lit)); 6],
+        lamps: &[f32::from(u8::from(lit)); 16],
         pressed: &[lit],
+        spins: &[40.0, 60.0, 20.0],
         hidden: None,
         focus: if args.iter().any(|a| a == "focus") {
             &[

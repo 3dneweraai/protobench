@@ -23,11 +23,26 @@ pub(crate) type Section = (&'static str, Vec<Entry>);
 pub(crate) fn kinds() -> Vec<Kind> {
     let mut all = vec![
         Kind::Resistor { ohms: 220.0 },
+        Kind::Potentiometer {
+            ohms: 10e3,
+            turn: 0.5,
+        },
+        Kind::Capacitor { farads: 100e-9 },
+        Kind::Electrolytic { farads: 100e-6 },
         Kind::Diode,
+        Kind::Transistor,
         Kind::Button,
         Kind::Switch { closed: false },
         Kind::LightSensor { light: 0.5 },
+        Kind::TemperatureSensor { celsius: 25.0 },
+        Kind::DistanceSensor { cm: 30.0 },
+        Kind::MotionSensor { moving: false },
+        Kind::RgbLed,
+        Kind::SevenSegment,
         Kind::Buzzer,
+        Kind::Servo,
+        Kind::Motor,
+        Kind::Relay,
     ];
     all.extend(LedColor::ALL.map(|color| Kind::Led { color }));
     all
@@ -41,11 +56,35 @@ fn hint(kind: Kind) -> &'static str {
         Kind::Switch { .. } => tr("Stays on or off", "Fica ligada ou desligada"),
         Kind::LightSensor { .. } => tr("Feels the light", "Sente a luz do ambiente"),
         Kind::Buzzer => tr("Beeps with 5 V", "Apita com 5 V"),
+        Kind::Potentiometer { .. } => tr("A knob to read", "Um botão de girar"),
+        Kind::Capacitor { .. } => tr("Takes noise away", "Tira o ruído"),
+        Kind::Electrolytic { .. } => tr("Stores more energy", "Guarda mais energia"),
+        Kind::Transistor => tr("A pin runs more with it", "O pino controla mais corrente"),
+        Kind::TemperatureSensor { .. } => tr("NTC of 10 kΩ", "NTC de 10 kΩ"),
+        Kind::DistanceSensor { .. } => tr("Ultrasonic, HC-SR04", "Ultrassônico, HC-SR04"),
+        Kind::MotionSensor { .. } => tr("Sees who passes, PIR", "Vê quem passa, PIR"),
+        Kind::RgbLed => tr("Any color", "Qualquer cor"),
+        Kind::SevenSegment => tr("Shows a digit", "Mostra um número"),
+        Kind::Servo => tr("Goes to an angle", "Vai até um ângulo"),
+        Kind::Motor => tr("Turns, with a propeller", "Gira, com hélice"),
+        Kind::Relay => tr("Turns on another circuit", "Liga outro circuito"),
         Kind::Led { .. } => tr(
             "Five colors, with a resistor",
             "Cinco cores, com um resistor",
         ),
     }
+}
+
+/// What it is called in the list, without a value: that is chosen later.
+fn title(kind: Kind) -> String {
+    match kind {
+        Kind::Resistor { .. } => "Resistor",
+        Kind::Potentiometer { .. } => tr("Potentiometer", "Potenciômetro"),
+        Kind::Capacitor { .. } => tr("Ceramic capacitor", "Capacitor cerâmico"),
+        Kind::Electrolytic { .. } => tr("Electrolytic capacitor", "Capacitor eletrolítico"),
+        _ => return describe(kind),
+    }
+    .to_owned()
 }
 
 /// More words someone may look for, in both languages.
@@ -57,17 +96,40 @@ fn words(kind: Kind) -> &'static str {
         Kind::Switch { .. } => "switch chave interruptor slide entrada input",
         Kind::LightSensor { .. } => "ldr light sensor luz fotoresistor claridade",
         Kind::Buzzer => "buzzer beep som sound apito campainha",
+        Kind::Potentiometer { .. } => "potentiometer potenciometro knob pot trimpot analog",
+        Kind::Capacitor { .. } => "capacitor ceramic ceramico condensador",
+        Kind::Electrolytic { .. } => "capacitor electrolytic eletrolitico condensador",
+        Kind::Transistor => "transistor npn 2n2222 bc547 bc548",
+        Kind::TemperatureSensor { .. } => "temperature temperatura ntc termistor calor sensor",
+        Kind::DistanceSensor { .. } => "distance distancia ultrasonic ultrassonico hc-sr04 sensor",
+        Kind::MotionSensor { .. } => "motion movimento presenca pir hc-sr501 sensor",
+        Kind::RgbLed => "led rgb color cor colorido",
+        Kind::SevenSegment => "display 7 segment segmentos digit numero digito",
+        Kind::Servo => "servo motor sg90 angle angulo",
+        Kind::Motor => "motor dc fan helice ventilador",
+        Kind::Relay => "relay rele",
         Kind::Led { .. } => "led light luz diode diodo lampada",
     }
 }
 
 fn section(kind: Kind) -> &'static str {
     match kind {
-        Kind::Resistor { .. } | Kind::Diode => tr("Basics", "Básicos"),
-        Kind::Button | Kind::Switch { .. } | Kind::LightSensor { .. } => {
-            tr("Inputs and sensors", "Entradas e sensores")
+        Kind::Resistor { .. }
+        | Kind::Potentiometer { .. }
+        | Kind::Capacitor { .. }
+        | Kind::Electrolytic { .. }
+        | Kind::Diode
+        | Kind::Transistor => tr("Basics", "Básicos"),
+        Kind::Button
+        | Kind::Switch { .. }
+        | Kind::LightSensor { .. }
+        | Kind::TemperatureSensor { .. }
+        | Kind::DistanceSensor { .. }
+        | Kind::MotionSensor { .. } => tr("Inputs and sensors", "Entradas e sensores"),
+        Kind::Led { .. } | Kind::RgbLed | Kind::SevenSegment | Kind::Buzzer => {
+            tr("Light and sound", "Luz e som")
         }
-        Kind::Led { .. } | Kind::Buzzer => tr("Light and sound", "Luz e som"),
+        Kind::Servo | Kind::Motor | Kind::Relay => tr("Movement and power", "Movimento e potência"),
     }
 }
 
@@ -124,7 +186,7 @@ pub(crate) fn find(query: &str) -> Vec<Section> {
     let wanted: Vec<&str> = wanted.split_whitespace().collect();
     let mut sections: Vec<Section> = Vec::new();
     for (picture, mut kind) in kinds().into_iter().enumerate() {
-        let name = describe(kind);
+        let name = title(kind);
         let all = format!("{} {}", plain(&name), words(kind));
         let named = wanted.iter().all(|word| all.contains(word));
         // One line for LEDs, unless a color is asked for: it changes later.
@@ -147,7 +209,6 @@ pub(crate) fn find(query: &str) -> Vec<Section> {
                 Kind::Resistor { ohms } if value.is_some() => {
                     format!("Resistor {}", nominal(ohms, "Ω"))
                 }
-                Kind::Resistor { .. } => "Resistor".to_owned(),
                 Kind::Led { .. } if !colored => "LED".to_owned(),
                 _ => name,
             },
@@ -183,7 +244,10 @@ mod tests {
         assert_eq!(found("botão"), [Kind::Button]);
         assert_eq!(found("BOTAO"), [Kind::Button]);
         assert_eq!(found("ldr"), [Kind::LightSensor { light: 0.5 }]);
-        assert_eq!(found("led").len(), 1);
+        assert_eq!(found("led").len(), 2);
+        assert_eq!(found("capacitor").len(), 2);
+        assert_eq!(found("hc-sr04").len(), 1);
+        assert_eq!(found("motor"), [Kind::Servo, Kind::Motor]);
         let blue = Kind::Led {
             color: LedColor::Blue,
         };
