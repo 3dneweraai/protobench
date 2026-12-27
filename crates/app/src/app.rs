@@ -444,7 +444,7 @@ impl eframe::App for App {
             } else if self.asked.is_some() && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
                 panel("inspector", Align2::CENTER_BOTTOM, above, &mut |ui| {
-                    self.inspector(ui, glass, size, true);
+                    self.inspector(ui, glass, size);
                 });
             }
         } else {
@@ -461,7 +461,7 @@ impl eframe::App for App {
                     Align2::RIGHT_TOP,
                     vec2(-EDGE, below),
                     &mut |ui| {
-                        self.inspector(ui, glass, size, false);
+                        self.inspector(ui, glass, size);
                     },
                 );
             }
@@ -488,7 +488,7 @@ mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
 
     use super::*;
-    use crate::text::{describe, tr};
+    use crate::text::tr;
 
     fn window(size: Vec2, theme: egui::Theme) -> Harness<'static, App> {
         Harness::builder()
@@ -599,6 +599,15 @@ mod tests {
             let name = explain::name(thing, &harness.state().sim);
             assert!(harness.query_all_by_label(&name).next().is_some(), "{name}");
             picture(&mut harness, picture_name);
+            if matches!(thing, Thing::Part(_)) {
+                // The panel grew to what it shows now.
+                harness.run_steps(2);
+                let button = harness.get_by_label(tr("Remove", "Apagar")).rect();
+                let whole = harness.state().panels.iter();
+                assert!(whole.clone().any(|panel| panel.contains_rect(button)));
+                let tallest = whole.map(Rect::height).fold(0.0, f32::max);
+                assert!(tallest > 480.0 && tallest < 760.0, "{tallest}");
+            }
         }
         harness.get_by_label(tr("Close", "Fechar")).click();
         harness.run_steps(2);
@@ -663,11 +672,8 @@ mod tests {
         picture(&mut harness, "empty.png");
 
         // An LED and a resistor from the list, each let go over its holes.
-        let green = describe(Kind::Led {
-            color: protobench_project::LedColor::Green,
-        });
         for (name, one, other, shot) in [
-            (green.as_str(), "c12", "c13", "carry-led.png"),
+            ("LED", "c12", "c13", "carry-led.png"),
             ("Resistor", "b8", "b12", "carry-resistor.png"),
         ] {
             let from = harness.get_by_label(name).rect().center();

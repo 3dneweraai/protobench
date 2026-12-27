@@ -41,7 +41,10 @@ fn hint(kind: Kind) -> &'static str {
         Kind::Switch { .. } => tr("Stays on or off", "Fica ligada ou desligada"),
         Kind::LightSensor { .. } => tr("Feels the light", "Sente a luz do ambiente"),
         Kind::Buzzer => tr("Beeps with 5 V", "Apita com 5 V"),
-        Kind::Led { .. } => tr("Use with a resistor", "Use com um resistor"),
+        Kind::Led { .. } => tr(
+            "Five colors, with a resistor",
+            "Cinco cores, com um resistor",
+        ),
     }
 }
 
@@ -124,6 +127,14 @@ pub(crate) fn find(query: &str) -> Vec<Section> {
         let name = describe(kind);
         let all = format!("{} {}", plain(&name), words(kind));
         let named = wanted.iter().all(|word| all.contains(word));
+        // One line for LEDs, unless a color is asked for: it changes later.
+        let colored = matches!(kind, Kind::Led { .. })
+            && wanted
+                .iter()
+                .any(|w| w.len() > 2 && *w != "led" && plain(&name).contains(w));
+        if matches!(kind, Kind::Led { color } if color != LedColor::Red) && !colored {
+            continue;
+        }
         let valued = matches!(kind, Kind::Resistor { .. }) && value.is_some();
         if !named && !valued {
             continue;
@@ -137,6 +148,7 @@ pub(crate) fn find(query: &str) -> Vec<Section> {
                     format!("Resistor {}", nominal(ohms, "Ω"))
                 }
                 Kind::Resistor { .. } => "Resistor".to_owned(),
+                Kind::Led { .. } if !colored => "LED".to_owned(),
                 _ => name,
             },
             hint: hint(kind),
@@ -167,11 +179,15 @@ mod tests {
 
     #[test]
     fn parts_are_found_by_name_with_or_without_accents() {
-        assert_eq!(found("").len(), kinds().len());
+        assert_eq!(found("").len(), kinds().len() - 4);
         assert_eq!(found("botão"), [Kind::Button]);
         assert_eq!(found("BOTAO"), [Kind::Button]);
         assert_eq!(found("ldr"), [Kind::LightSensor { light: 0.5 }]);
-        assert_eq!(found("led").len(), 5);
+        assert_eq!(found("led").len(), 1);
+        let blue = Kind::Led {
+            color: LedColor::Blue,
+        };
+        assert_eq!(found(&plain(&describe(blue))), [blue]);
         assert_eq!(found("xyz"), []);
     }
 

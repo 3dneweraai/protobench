@@ -146,9 +146,11 @@ impl App {
     /// The parts there are, to drag onto the breadboard.
     pub(crate) fn list(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
         let t = theme::of(ui);
+        // An area offers only the height it last had: what it shows may be
+        // taller now.
+        ui.set_max_height(size.y);
         glass.panel(ui, 16, 12, |ui| {
             ui.set_width(size.x - 24.0);
-            ui.set_height(size.y - 24.0);
             // The field, with its icon inside.
             let (field, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
@@ -191,11 +193,12 @@ impl App {
             ui.add_space(6.0);
 
             let sections = library::find(&self.query);
-            let tip = 58.0;
-            let room = (ui.available_height() - tip).max(80.0);
+            // As tall as what is in it, up to the window: then it scrolls. The
+            // field is above and the tip below.
+            let room = (size.y - 24.0 - 36.0 - 58.0).max(80.0);
             egui::ScrollArea::vertical()
                 .max_height(room)
-                .auto_shrink([false, false])
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     if sections.is_empty() {
@@ -236,7 +239,7 @@ impl App {
 
     fn entry(&mut self, ui: &mut Ui, entry: &library::Entry) {
         let t = theme::of(ui);
-        let size = vec2(ui.available_width(), 50.0);
+        let size = vec2(ui.available_width(), 46.0);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let carried = matches!(&self.carry, Some(Carry::Part { kind, moving: None, .. })
             if *kind == entry.kind);
@@ -254,7 +257,7 @@ impl App {
                 .rect_stroke(rect, 10.0, ring, StrokeKind::Inside);
         }
         let picture =
-            Rect::from_center_size(rect.left_center() + vec2(26.0, 0.0), Vec2::splat(44.0));
+            Rect::from_center_size(rect.left_center() + vec2(24.0, 0.0), Vec2::splat(42.0));
         portrait(
             ui.painter(),
             self.portraits[entry.picture],
@@ -286,15 +289,13 @@ impl App {
     }
 
     /// What is selected, or everything there is to measure.
-    pub(crate) fn inspector(&mut self, ui: &mut Ui, glass: Glass, size: Vec2, narrow: bool) {
+    pub(crate) fn inspector(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
+        ui.set_max_height(size.y);
         glass.panel(ui, 16, 14, |ui| {
             ui.set_width(size.x - 28.0);
-            if !narrow {
-                ui.set_height(size.y - 28.0);
-            }
             egui::ScrollArea::vertical()
                 .max_height(size.y - 28.0)
-                .auto_shrink([false, narrow])
+                .auto_shrink([false, true])
                 .show(ui, |ui| match self.asked {
                     Some(thing) => self.selected(ui, thing),
                     None => self.measurements(ui),
