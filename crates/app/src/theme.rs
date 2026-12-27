@@ -116,6 +116,8 @@ pub(crate) mod icon {
     pub(crate) const WIRE: char = '\u{E39C}';
     pub(crate) const WARNING: char = '\u{E4E0}';
     pub(crate) const INFO: char = '\u{E2CE}';
+    pub(crate) const LABELS: char = '\u{E478}';
+    pub(crate) const CURRENT: char = '\u{E2DE}';
     pub(crate) const NEXT: char = '\u{E13A}';
 }
 
@@ -291,6 +293,14 @@ pub(crate) fn figure(text: impl Into<String>, size: f32, color: Color32) -> Rich
     RichText::new(text)
         .font(FontId::new(size, FontFamily::Monospace))
         .color(color)
+}
+
+/// A line between two groups of buttons.
+pub(crate) fn divider(ui: &mut Ui) {
+    let t = of(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(9.0, 20.0), Sense::hover());
+    let stroke = Stroke::new(1.0, t.rule_strong);
+    ui.painter().vline(rect.center().x, rect.y_range(), stroke);
 }
 
 /// A line across a panel.

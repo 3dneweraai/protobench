@@ -81,9 +81,24 @@ fn turned(kind: Kind, legs: &[Terminal]) -> u8 {
     })
 }
 
+/// What shows over the bench.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Shown {
+    /// Names of pins and wires, and what sensors feel.
+    pub(crate) labels: bool,
+    /// Current moving, and the joints under the breadboard.
+    pub(crate) current: bool,
+}
+
 impl App {
     pub(crate) fn tell(&mut self, text: &str) {
         self.said = Some((text.to_owned(), self.now + 4.5));
+    }
+
+    /// Changes what shows over the bench, and keeps it so for the next time.
+    pub(crate) fn show(&mut self, change: impl FnOnce(&mut Shown)) {
+        change(&mut self.shown);
+        store::save_shown(self.shown);
     }
 
     /// Changes the project, in a way that can be taken back.
@@ -435,6 +450,12 @@ impl App {
         }
         if hit(Modifiers::NONE, Key::Space) {
             self.sim.running = !self.sim.running;
+        }
+        if hit(Modifiers::NONE, Key::L) {
+            self.show(|shown| shown.labels ^= true);
+        }
+        if hit(Modifiers::NONE, Key::E) {
+            self.show(|shown| shown.current ^= true);
         }
         if self.carry.is_some() {
             return;

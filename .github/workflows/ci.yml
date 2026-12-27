@@ -48,7 +48,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
           mkdir -p pictures
-          PROTOBENCH_PICTURES=$PWD/pictures cargo test -p protobench --lib --locked -- --ignored
+          PROTOBENCH_PICTURES=$PWD/pictures cargo test -p protobench --lib --locked -- --ignored --test-threads 1
           cargo run -p protobench --locked -- shot pictures/shot.png --at 100
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@v7

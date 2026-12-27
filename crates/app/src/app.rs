@@ -9,10 +9,11 @@ use eframe::{
 use protobench_project::{Along, Kind, Project, Terminal};
 use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
-pub(crate) use crate::carry::Carry;
+pub(crate) use crate::carry::{Carry, Shown};
 use crate::{
     Opened, carry, explain, library,
     sim::Sim,
+    store,
     theme::{self, Glass},
 };
 
@@ -67,6 +68,8 @@ pub struct App {
     pub(crate) query: String,
     /// A value being typed.
     pub(crate) typed: String,
+    /// What shows over the bench.
+    pub(crate) shown: Shown,
     /// Whether the list of parts shows.
     pub(crate) listed: bool,
     /// Whether what is selected was only just put there: nothing fades around
@@ -131,6 +134,7 @@ impl App {
             now: 0.0,
             query: String::new(),
             typed: String::new(),
+            shown: store::load_shown(),
             listed: true,
             fresh: false,
             inspecting: true,
@@ -802,6 +806,26 @@ mod tests {
                 picture(&mut harness, &format!("example-{name}-sensor.png"));
             }
         }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn labels_and_current_can_be_hidden() {
+        let mut harness = window(vec2(1360.0, 860.0), egui::Theme::Dark);
+        harness.run_steps(4);
+        let labels = tr("Labels (L)", "Legendas (L)");
+        harness.get_by_label(labels).click();
+        harness.run_steps(2);
+        assert!(!harness.state().shown.labels && harness.state().shown.current);
+        picture(&mut harness, "no-labels.png");
+        harness.key_press(egui::Key::E);
+        harness.run_steps(2);
+        assert!(!harness.state().shown.current);
+        picture(&mut harness, "clean.png");
+        harness.key_press(egui::Key::L);
+        harness.key_press(egui::Key::E);
+        harness.run_steps(2);
+        assert!(harness.state().shown.labels && harness.state().shown.current);
     }
 
     #[test]

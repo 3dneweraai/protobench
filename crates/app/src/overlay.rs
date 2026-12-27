@@ -61,7 +61,7 @@ impl App {
                 continue;
             }
             let path = self.stretch(link);
-            if link.along == Along::Strip {
+            if link.along == Along::Strip && (self.shown.current || on.is_some()) {
                 // The joint under the plastic, always there to be seen.
                 let ends: Vec<_> = path.iter().filter_map(|p| project(*p)).collect();
                 if let [first, .., last] = ends[..] {
@@ -71,7 +71,7 @@ impl App {
                     painter.line_segment([first.0, last.0], stroke);
                 }
             }
-            if self.sim.flow[n].abs() < STILL {
+            if !self.shown.current || self.sim.flow[n].abs() < STILL {
                 continue;
             }
             // The first dot is as far in as the current has moved.
@@ -96,6 +96,9 @@ impl App {
 
     /// Sound leaving the buzzers that have power.
     pub(crate) fn sound(&self, ui: &Ui) {
+        if !self.shown.current {
+            return;
+        }
         let t = theme::of(ui);
         let project = self.projection(ui.max_rect());
         for (n, link) in self.sim.paths.links().iter().enumerate() {
@@ -127,6 +130,10 @@ impl App {
         let t = theme::of(ui);
         let project = self.projection(ui.max_rect());
         let wiring = matches!(self.carry, Some(Carry::Wire { .. }));
+        // A wire in hand needs to know where it goes, labels or not.
+        if !self.shown.labels && !wiring {
+            return;
+        }
         let used: Vec<Terminal> = self.sim.paths.links().iter().map(|l| l.from).collect();
         for (thing, top) in self.sim.scene.board_pins() {
             let Some((at, scale)) = project(top + glam::Vec3::Y * 0.6) else {
@@ -169,6 +176,9 @@ impl App {
 
     /// What each long wire is for, written on it.
     pub(crate) fn tags(&self, ui: &Ui, circuit: Option<&[bool]>) {
+        if !self.shown.labels {
+            return;
+        }
         let t = theme::of(ui);
         let rect = ui.max_rect();
         let project = self.projection(rect);

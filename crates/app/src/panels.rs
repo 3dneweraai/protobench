@@ -150,7 +150,7 @@ impl App {
         });
     }
 
-    /// Undo, redo, and the inspector.
+    /// Undo, redo, what shows over the bench, and the inspector.
     pub(crate) fn tools(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
         glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
             ui.horizontal(|ui| {
@@ -166,6 +166,16 @@ impl App {
                         self.redo();
                     }
                 });
+                theme::divider(ui);
+                let name = tr("Labels (L)", "Legendas (L)");
+                if theme::icon_button(ui, icon::LABELS, name, self.shown.labels).clicked() {
+                    self.show(|shown| shown.labels ^= true);
+                }
+                let name = tr("Current moving (E)", "Energia passando (E)");
+                if theme::icon_button(ui, icon::CURRENT, name, self.shown.current).clicked() {
+                    self.show(|shown| shown.current ^= true);
+                }
+                theme::divider(ui);
                 if narrow {
                     let name = tr("List of parts", "Lista de componentes");
                     if theme::icon_button(ui, icon::PLUS, name, self.listed).clicked() {
