@@ -2,7 +2,7 @@ use std::fmt;
 
 use protobench_contracts::{
     Ampere, Change, Circuit, Coulomb, Drive, Element, ElementId, Engine, EngineError, Input, Joule,
-    Netlist, NodeId, Ohm, Output, PinId, PortId, Stop, Time, Volt,
+    Netlist, NodeId, Ohm, Output, PinId, PortId, Stop, Time, TransistorModel, Volt,
 };
 
 use crate::Resistive;
@@ -126,6 +126,7 @@ struct Part {
     element: Element,
     across: Volt,
     current: Ampere,
+    base: Ampere,
     usage: Usage,
 }
 
@@ -229,10 +230,30 @@ impl Bench {
             element: between(element, node(from.0), node(to.0)),
             across: Volt(0.0),
             current: Ampere(0.0),
+            base: Ampere(0.0),
             usage: Usage::default(),
         });
         self.wired = false;
         Ok(PartId(self.parts.len() - 1))
+    }
+
+    /// Puts a transistor between three nets: collector, base and emitter. Its
+    /// current and voltage are those from collector to emitter.
+    pub fn transistor(
+        &mut self,
+        model: TransistorModel,
+        [collector, base, emitter]: [NetId; 3],
+    ) -> Result<PartId, BenchError> {
+        if base.0 >= self.nets.len() {
+            return Err(BenchError::UnknownPin);
+        }
+        let element = Element::Transistor {
+            collector: NodeId(0),
+            base: node(base.0),
+            emitter: NodeId(0),
+            model,
+        };
+        self.part(element, collector, emitter)
     }
 
     /// Changes a resistor now: a finger on a button, a knob turned.
@@ -284,6 +305,11 @@ impl Bench {
     /// The current through a part now, from its first terminal to the second.
     pub fn part_current(&self, part: PartId) -> Option<Ampere> {
         self.parts.get(part.0).map(|p| p.current)
+    }
+
+    /// The current into the base of a transistor now; 0 in any other part.
+    pub fn base_current(&self, part: PartId) -> Option<Ampere> {
+        self.parts.get(part.0).map(|p| p.base)
     }
 
     /// The voltage across a part now, from its first terminal to the second.
@@ -488,6 +514,7 @@ impl Bench {
         for (index, part) in self.parts.iter_mut().enumerate() {
             let (a, b) = part.element.nodes();
             part.current = self.circuit.current(element_id(index));
+            part.base = self.circuit.base_current(element_id(index));
             part.across = match (self.circuit.voltage(a), self.circuit.voltage(b)) {
                 (Some(a), Some(b)) => a - b,
                 _ => Volt(0.0),
@@ -559,6 +586,12 @@ fn between(element: Element, from: NodeId, to: NodeId) -> Element {
         Element::Diode { model, .. } => Element::Diode {
             anode: from,
             cathode: to,
+            model,
+        },
+        Element::Transistor { base, model, .. } => Element::Transistor {
+            collector: from,
+            base,
+            emitter: to,
             model,
         },
         other => other,

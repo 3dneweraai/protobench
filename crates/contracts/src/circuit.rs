@@ -25,7 +25,18 @@ pub struct DiodeModel {
     pub series: Ohm,
 }
 
-/// Something with two terminals between two nodes.
+/// An NPN transistor by the equations of Ebers and Moll.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TransistorModel {
+    /// Saturation current.
+    pub saturation: Ampere,
+    /// How many times the base's current the collector lets through.
+    pub gain: f64,
+    /// The same with collector and emitter swapped.
+    pub reverse_gain: f64,
+}
+
+/// Something between two nodes, or three.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Element {
@@ -56,14 +67,41 @@ pub enum Element {
         /// How it conducts.
         model: DiodeModel,
     },
+    /// An NPN transistor.
+    Transistor {
+        /// Current is positive from here to the emitter.
+        collector: NodeId,
+        /// What a little current into lets the collector through.
+        base: NodeId,
+        /// Where both currents leave.
+        emitter: NodeId,
+        /// How it conducts.
+        model: TransistorModel,
+    },
 }
 
 impl Element {
-    /// Its two terminals; positive current goes from the first to the second.
+    /// Its two main terminals; positive current goes from the first to the second.
     pub fn nodes(&self) -> (NodeId, NodeId) {
         match *self {
             Self::Resistor { a, b, .. } | Self::Capacitor { a, b, .. } => (a, b),
             Self::Diode { anode, cathode, .. } => (anode, cathode),
+            Self::Transistor {
+                collector, emitter, ..
+            } => (collector, emitter),
+        }
+    }
+
+    /// Whether its current is no straight line of the voltage across it.
+    pub fn bends(&self) -> bool {
+        matches!(self, Self::Diode { .. } | Self::Transistor { .. })
+    }
+
+    /// The third node of one that has it.
+    pub fn base(&self) -> Option<NodeId> {
+        match *self {
+            Self::Transistor { base, .. } => Some(base),
+            _ => None,
         }
     }
 }
@@ -136,6 +174,11 @@ pub trait Circuit: Send {
 
     /// The current through an element, positive as [`Element::nodes`] says.
     fn current(&self, element: ElementId) -> Ampere;
+
+    /// The current into the base of an element that has one.
+    fn base_current(&self, _element: ElementId) -> Ampere {
+        Ampere(0.0)
+    }
 
     /// The current a port pushes into its node.
     fn port_current(&self, port: PortId) -> Ampere;

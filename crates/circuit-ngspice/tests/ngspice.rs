@@ -8,7 +8,7 @@
 use protobench_circuit_ngspice::Ngspice;
 use protobench_contracts::{
     Ampere, Change, Circuit, DiodeModel, Drive, Element, ElementId, Farad, Hertz, Netlist, NodeId,
-    Ohm, PortId, Span, Time, Volt,
+    Ohm, PortId, Span, Time, TransistorModel, Volt,
 };
 use protobench_core::{Bench, Resistive};
 use protobench_engine_avr::{Atmega328p, pb};
@@ -96,6 +96,61 @@ fn it_agrees_with_the_built_in_solver() {
         );
     }
     assert_eq!(ours.next_event(), None);
+}
+
+#[test]
+#[ignore = "needs libngspice"]
+fn a_transistor_and_a_capacitor_agree_with_the_built_in_solver() {
+    // A pin through 1 kΩ into the base; a load of 60 Ω with 10 µF across it.
+    let npn = Element::Transistor {
+        collector: NodeId(1),
+        base: NodeId(2),
+        emitter: NodeId(3),
+        model: TransistorModel {
+            saturation: Ampere(1e-14),
+            gain: 200.0,
+            reverse_gain: 3.0,
+        },
+    };
+    let netlist = Netlist {
+        nodes: 5,
+        elements: vec![
+            resistor(0, 1, 60.0),
+            npn,
+            resistor(4, 2, 1_000.0),
+            capacitor(0, 1, 10e-6),
+        ],
+        ports: vec![NodeId(0), NodeId(3), NodeId(4)],
+    };
+    let at = |mut circuit: Box<dyn Circuit>, until: Span| {
+        circuit.load(Time::ZERO, &netlist).unwrap();
+        drive(circuit.as_mut(), 0, source(5.0, 0.5));
+        drive(circuit.as_mut(), 1, source(0.0, 0.05));
+        drive(circuit.as_mut(), 2, source(5.0, 25.0));
+        circuit.settle().unwrap();
+        let end = Time::ZERO + until;
+        while let Some(next) = circuit.next_event().filter(|next| *next < end) {
+            circuit.advance(next).unwrap();
+        }
+        circuit.advance(end).unwrap();
+        let mut all: Vec<f64> = (0..5)
+            .map(|n| circuit.voltage(NodeId(n)).unwrap().0)
+            .collect();
+        all.push(circuit.current(ElementId(1)).0 * 10.0);
+        all.push(circuit.base_current(ElementId(1)).0 * 100.0);
+        all
+    };
+    for micros in [20, 60, 200, 5_000] {
+        let until = Span::from_ps(micros * 1_000_000);
+        let ours = at(Box::new(Resistive::new()), until);
+        let theirs = at(Box::new(ngspice()), until);
+        for (n, (a, b)) in ours.iter().zip(&theirs).enumerate() {
+            assert!(
+                (a - b).abs() < 0.03 + 0.015 * b.abs(),
+                "{micros} µs, {n}: {a} and {b}"
+            );
+        }
+    }
 }
 
 #[test]

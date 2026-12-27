@@ -17,6 +17,15 @@ const RAM: u16 = 0x100;
 /// PINB, DDRB, PORTB, then the same for C and D.
 const PORTS: u16 = IO + 0x03;
 const PORTS_END: u16 = PORTS + 9;
+const ADCL: u16 = 0x78;
+const ADCH: u16 = 0x79;
+const ADCSRA: u16 = 0x7a;
+const ADCSRB: u16 = 0x7b;
+const ADMUX: u16 = 0x7c;
+/// Only turns input buffers off, to save power.
+const DIDR0: u16 = 0x7e;
+/// Turns off what is not used, to save power.
+const PRR: u16 = 0x64;
 const GPIOR0: u16 = IO + 0x1e;
 const GPIOR1: u16 = IO + 0x2a;
 const GPIOR2: u16 = IO + 0x2b;
@@ -36,6 +45,33 @@ const I: u8 = 1 << 7;
 /// Something the program did that is not simulated.
 pub(crate) type Unsupported = String;
 
+/// The converter from voltage to number.
+#[derive(Debug, Clone, Copy, Default)]
+struct Converter {
+    /// `ADMUX` and `ADCSRA`, without what the chip itself sets.
+    mux: u8,
+    control: u8,
+    /// The last number, and the one before, still there while it converts.
+    value: u16,
+    before: u16,
+    /// The cycle the last conversion ends in.
+    done: u64,
+    /// Whether one ended and nobody cleared the flag.
+    flagged: bool,
+    /// The first one after it is turned on takes longer.
+    warm: bool,
+}
+
+const ADEN: u8 = 1 << 7;
+const ADSC: u8 = 1 << 6;
+const ADATE: u8 = 1 << 5;
+const ADIF: u8 = 1 << 4;
+const ADIE: u8 = 1 << 3;
+/// To the left: the high byte alone is the number in 8 bits.
+const ADLAR: u8 = 1 << 5;
+/// The chip's own reference, in volts.
+const BANDGAP: f64 = 1.1;
+
 #[derive(Debug)]
 pub(crate) struct Cpu {
     flash: Vec<u16>,
@@ -50,6 +86,10 @@ pub(crate) struct Cpu {
     pub(crate) ports: [Port; 3],
     /// What their input buffers read.
     pub(crate) pins: [u8; 3],
+    /// The voltages on port C, for the converter, and the supply.
+    pub(crate) volts: [f64; 8],
+    pub(crate) supply: f64,
+    converter: Converter,
 }
 
 fn flag(on: bool, mask: u8) -> u8 {
@@ -81,6 +121,9 @@ impl Cpu {
             cycles: 0,
             ports: [Port::default(); 3],
             pins: [0; 3],
+            volts: [0.0; 8],
+            supply: 5.0,
+            converter: Converter::default(),
         };
         cpu.reset();
         cpu
@@ -95,6 +138,76 @@ impl Cpu {
         self.cycles = 0;
         self.ports = [Port::default(); 3];
         self.pins = [0; 3];
+        self.volts = [0.0; 8];
+        self.converter = Converter::default();
+    }
+
+    fn read_converter(&self, at: u16) -> u8 {
+        let adc = &self.converter;
+        let busy = self.cycles < adc.done;
+        let number = if busy { adc.before } else { adc.value };
+        let number = if adc.mux & ADLAR == 0 {
+            number
+        } else {
+            number << 6
+        };
+        match at {
+            ADCL => number.to_le_bytes()[0],
+            ADCH => number.to_le_bytes()[1],
+            ADMUX => adc.mux,
+            ADCSRA => {
+                adc.control | flag(busy, ADSC) | flag(!busy && adc.flagged && adc.done > 0, ADIF)
+            }
+            _ => 0,
+        }
+    }
+
+    fn write_converter(&mut self, at: u16, value: u8) -> Result<(), Unsupported> {
+        let adc = &mut self.converter;
+        if at == ADMUX {
+            adc.mux = value;
+            return Ok(());
+        }
+        if at == ADCSRB {
+            // What starts it by itself, which is not simulated.
+            return Ok(());
+        }
+        if value & (ADATE | ADIE) != 0 {
+            return Err("the converter starting by itself, or its interrupt".into());
+        }
+        if value & ADIF != 0 {
+            adc.flagged = false;
+        }
+        let busy = self.cycles < adc.done;
+        adc.control = value & (ADEN | 0x07);
+        if value & ADEN == 0 {
+            (adc.warm, adc.done) = (false, 0);
+            return Ok(());
+        }
+        if value & ADSC == 0 || busy {
+            return Ok(());
+        }
+        let reference = match adc.mux >> 6 {
+            1 => self.supply,
+            3 => BANDGAP,
+            _ => return Err("a converter reference other than AVcc or 1.1 V".into()),
+        };
+        let volts = match adc.mux & 0x0f {
+            n @ 0..=7 => self.volts[usize::from(n)],
+            14 => BANDGAP,
+            15 => 0.0,
+            _ => return Err("the converter reading the temperature of the chip".into()),
+        };
+        adc.before = adc.value;
+        // Ten bits, and clamped to them.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let number = (volts / reference * 1_024.0).clamp(0.0, 1_023.0) as u16;
+        adc.value = number;
+        let divided = 1_u64 << (value & 0x07).max(1);
+        let ticks = if adc.warm { 13 } else { 25 };
+        adc.done = self.cycles + ticks * divided;
+        (adc.warm, adc.flagged) = (true, true);
+        Ok(())
     }
 
     fn reg(&self, r: u8) -> u8 {
@@ -137,7 +250,8 @@ impl Cpu {
             SPL => Ok(self.sp.to_le_bytes()[0]),
             SPH => Ok(self.sp.to_le_bytes()[1]),
             SREG => Ok(self.sreg),
-            GPIOR0 | GPIOR1 | GPIOR2 => Ok(self.data[usize::from(at)]),
+            ADCL..=ADMUX => Ok(self.read_converter(at)),
+            GPIOR0 | GPIOR1 | GPIOR2 | DIDR0 | PRR => Ok(self.data[usize::from(at)]),
             _ => Err(format!("read of the I/O register at {at:#04x}")),
         }
     }
@@ -164,7 +278,8 @@ impl Cpu {
             // The pointer has as many bits as the RAM needs.
             SPH => self.sp = self.sp & 0x00ff | u16::from(value & 0x0f) << 8,
             SREG => self.sreg = value,
-            GPIOR0 | GPIOR1 | GPIOR2 => self.data[usize::from(at)] = value,
+            ADCSRA..=ADMUX => self.write_converter(at, value)?,
+            GPIOR0 | GPIOR1 | GPIOR2 | DIDR0 | PRR => self.data[usize::from(at)] = value,
             _ => return Err(format!("write to the I/O register at {at:#04x}")),
         }
         Ok(())

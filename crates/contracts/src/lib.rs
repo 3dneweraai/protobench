@@ -12,7 +12,9 @@ mod signal;
 mod time;
 mod units;
 
-pub use circuit::{Change, Circuit, DiodeModel, Element, ElementId, Netlist, NodeId, PortId};
+pub use circuit::{
+    Change, Circuit, DiodeModel, Element, ElementId, Netlist, NodeId, PortId, TransistorModel,
+};
 pub use engine::{
     Capability, Descriptor, Engine, EngineError, Fidelity, Input, Output, PinId, PinInfo,
     Requirement, Stop, Unmet,
@@ -23,4 +25,4 @@ pub use units::{Ampere, Coulomb, Farad, Hertz, Joule, Ohm, Volt, Watt};
 
 /// Version of these contracts, `(major, minor)`. While major is 0 they may
 /// still change; 1.0 freezes them.
-pub const CONTRACT_VERSION: (u16, u16) = (0, 2);
+pub const CONTRACT_VERSION: (u16, u16) = (0, 3);

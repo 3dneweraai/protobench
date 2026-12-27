@@ -1,12 +1,13 @@
 use std::fmt;
 
 use protobench_contracts::{
-    Clock, Descriptor, Engine, EngineError, Hertz, Input, Output, Stop, Time, Volt,
+    Capability, Clock, Descriptor, Engine, EngineError, Hertz, Input, Output, Stop, Time, Volt,
 };
 
 use crate::{
     PINS, Pads,
     cpu::{Cpu, FLASH_WORDS},
+    pc,
 };
 
 /// Reads a program in Intel HEX, what avr-gcc and the Arduino IDE write, into
@@ -100,6 +101,8 @@ pub struct Atmega328p {
     cpu: Cpu,
     /// Levels on the pins. An instruction sees them as they were when it began.
     levels: [u8; 3],
+    /// The voltages on port C, the same.
+    volts: [f64; 8],
     now: Time,
 }
 
@@ -111,12 +114,17 @@ impl Atmega328p {
                 words: program.len(),
             });
         }
+        let mut cpu = Cpu::new(program);
+        cpu.supply = supply.0;
+        let mut descriptor = Pads::descriptor("atmega328p");
+        descriptor.capabilities.push(Capability::Adc);
         Ok(Self {
-            descriptor: Pads::descriptor("atmega328p"),
+            descriptor,
             clock: Clock::new(clock),
             pads: Pads::new(supply),
-            cpu: Cpu::new(program),
+            cpu,
             levels: [0; 3],
+            volts: [0.0; 8],
             now: Time::ZERO,
         })
     }
@@ -147,6 +155,7 @@ impl Engine for Atmega328p {
             let before = self.cpu.ports;
             self.cpu.step(cost).map_err(EngineError::Unsupported)?;
             self.cpu.pins = self.levels;
+            self.cpu.volts = self.volts;
             if before == self.cpu.ports {
                 continue;
             }
@@ -164,9 +173,14 @@ impl Engine for Atmega328p {
         match input {
             Input::Pin { pin, voltage } if pin.0 < PINS => {
                 self.pads.read(&mut self.levels, pin, voltage);
+                if let (Some(n @ 0..8), Some(volts)) = (pin.0.checked_sub(pc(0).0), voltage) {
+                    // A pin nothing holds keeps what was on it.
+                    self.volts[usize::from(n)] = volts.0;
+                }
                 // Otherwise the instruction has begun, and the next one sees it.
                 if self.clock.cycles_at(at) <= self.cpu.cycles {
                     self.cpu.pins = self.levels;
+                    self.cpu.volts = self.volts;
                 }
                 Ok(())
             }
@@ -177,6 +191,7 @@ impl Engine for Atmega328p {
     fn reset(&mut self) {
         self.cpu.reset();
         self.levels = [0; 3];
+        self.volts = [0.0; 8];
         self.now = Time::ZERO;
     }
 }

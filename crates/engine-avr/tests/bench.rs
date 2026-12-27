@@ -5,7 +5,7 @@ use protobench_contracts::{
     Ampere, DiodeModel, Element, Hertz, Input, NodeId, Ohm, PinId, Span, Time, Volt,
 };
 use protobench_core::{Bench, BenchError};
-use protobench_engine_avr::Atmega328p;
+use protobench_engine_avr::{Atmega328p, pb, pc, pd};
 use protobench_parts::{Button, Load};
 
 /// sbi DDRB,5 · loop: sbi PINB,5 · ldi r16,100 · wait: dec r16 · brne wait ·
@@ -164,4 +164,55 @@ fn an_led_lights_at_the_rate_it_blinks() {
     let given = bench.energy(chip, PB5).unwrap().delivered.0
         + bench.energy(supply, Load::PIN).unwrap().delivered.0;
     assert!((taken / given - 1.0).abs() < 1e-6, "{taken} J of {given} J");
+}
+
+/// Reads A2 again and again with `ADC` and shows the number on ports D, the low
+/// byte, and B, the two bits above it: avr-gcc's output for
+///
+/// ```c
+/// ADMUX = 1 << REFS0 | 2; ADCSRA = 1 << ADEN | 7;
+/// for (;;) {
+///     ADCSRA |= 1 << ADSC; while (ADCSRA & 1 << ADSC);
+///     uint16_t v = ADC; PORTD = v; PORTB = v >> 8 | 0x20; PORTB &= ~0x20;
+/// }
+/// ```
+#[rustfmt::skip]
+const ANALOG: &[u16] = &[
+    0x940c, 0x0034, 0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e,
+    0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e,
+    0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e,
+    0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e,
+    0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e, 0x940c, 0x003e,
+    0x940c, 0x003e, 0x2411, 0xbe1f, 0xefcf, 0xe0d8, 0xbfde, 0xbfcd, 0x940e, 0x0040,
+    0x940c, 0x005c, 0x940c, 0x0000, 0xef8f, 0xb984, 0xb98a, 0xe482, 0x9380, 0x007c,
+    0xe887, 0x9380, 0x007a, 0x9180, 0x007a, 0x6480, 0x9380, 0x007a, 0x9180, 0x007a,
+    0xfd86, 0xcffc, 0x9180, 0x0078, 0x9190, 0x0079, 0xb98b, 0x2f89, 0x6280, 0xb985,
+    0x982d, 0xcfed, 0x94f8, 0xcfff,
+];
+
+#[test]
+fn a_voltage_reads_as_a_number() {
+    for (volts, number) in [(0.0, 0), (1.0, 204), (2.5, 512), (3.3, 675), (5.0, 1_023)] {
+        let mut bench = Bench::new();
+        let chip = bench.add(uno(ANALOG));
+        let source = bench.add(Load::new(Volt(volts), Ohm(100.0)));
+        let net = bench.net("A2");
+        bench.connect(net, chip, pc(2)).unwrap();
+        bench.connect(net, source, Load::PIN).unwrap();
+        let bits: Vec<_> = (0..8).map(pd).chain((0..2).map(pb)).collect();
+        let nets: Vec<_> = bits
+            .iter()
+            .map(|pin| {
+                let net = bench.net("bit");
+                bench.connect(net, chip, *pin).unwrap();
+                net
+            })
+            .collect();
+        bench.run_until(Time::ZERO + Span::from_ms(2)).unwrap();
+        let read: u32 = (0..)
+            .zip(nets)
+            .map(|(n, net)| u32::from(bench.voltage(net).unwrap().0 > 2.5) << n)
+            .sum();
+        assert!(read.abs_diff(number) <= 1, "{volts} V reads {read}");
+    }
 }

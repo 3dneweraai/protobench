@@ -140,6 +140,12 @@ impl Ngspice {
                     lines.push(format!(".model model{index} D(IS={is:e} N={n} RS={rs:e})"));
                     let _ = write!(saved, " @de{index}[id]");
                 }
+                Element::Transistor { base, model, .. } => {
+                    let (is, f, r) = (model.saturation.0, model.gain, model.reverse_gain);
+                    lines.push(format!("Qe{index} n{a} n{} n{b} model{index}", base.0));
+                    lines.push(format!(".model model{index} NPN(IS={is:e} BF={f} BR={r})"));
+                    let _ = write!(saved, " @qe{index}[ic] @qe{index}[ib]");
+                }
                 // `load` refuses the rest.
                 _ => {}
             }
@@ -181,8 +187,15 @@ impl Ngspice {
             columns.push(self.spice.vector(&match element {
                 Element::Capacitor { .. } => format!("@ce{index}[i]"),
                 Element::Diode { .. } => format!("@de{index}[id]"),
+                Element::Transistor { .. } => format!("@qe{index}[ic]"),
                 _ => format!("@re{index}[i]"),
             })?);
+        }
+        // The bases after everything, in the order of their elements.
+        for (index, element) in self.netlist.elements.iter().enumerate() {
+            if element.base().is_some() {
+                columns.push(self.spice.vector(&format!("@qe{index}[ib]"))?);
+            }
         }
         if columns.iter().any(|c| c.len() != times.len()) {
             return Err("vectors of different lengths".into());
@@ -211,10 +224,12 @@ impl Ngspice {
             let mut spread = false;
             for element in &self.netlist.elements {
                 let (a, b) = element.nodes();
-                let (a, b) = (a.0 as usize, b.0 as usize);
-                spread |= held[a] != held[b];
-                let either = held[a] || held[b];
-                (held[a], held[b]) = (either, either);
+                for other in [Some(b), element.base()].into_iter().flatten() {
+                    let (a, b) = (a.0 as usize, other.0 as usize);
+                    spread |= held[a] != held[b];
+                    let either = held[a] || held[b];
+                    (held[a], held[b]) = (either, either);
+                }
             }
             if !spread {
                 break;
@@ -284,7 +299,10 @@ impl Circuit for Ngspice {
     fn load(&mut self, at: Time, netlist: &Netlist) -> Result<(), EngineError> {
         for element in &netlist.elements {
             match element {
-                Element::Resistor { .. } | Element::Capacitor { .. } | Element::Diode { .. } => {}
+                Element::Resistor { .. }
+                | Element::Capacitor { .. }
+                | Element::Diode { .. }
+                | Element::Transistor { .. } => {}
                 other => return Err(EngineError::Unsupported(format!("{other:?}"))),
             }
         }
@@ -360,6 +378,17 @@ impl Circuit for Ngspice {
         let floating = self.floating.get(node).copied().unwrap_or(true);
         let voltage = self.ahead.here.get(node).copied();
         voltage.filter(|_| !floating).map(Volt)
+    }
+
+    fn base_current(&self, element: ElementId) -> Ampere {
+        let elements = &self.netlist.elements;
+        let index = element.0 as usize;
+        if elements[index].base().is_none() {
+            return Ampere(0.0);
+        }
+        let bases = elements[..index].iter().filter(|e| e.base().is_some());
+        let at = self.netlist.nodes as usize + elements.len() + bases.count();
+        Ampere(self.ahead.here.get(at).copied().unwrap_or(0.0))
     }
 
     fn current(&self, element: ElementId) -> Ampere {
