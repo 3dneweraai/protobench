@@ -1,8 +1,8 @@
 //! Building by hand: picking parts up, putting them down, and taking it back.
 
 use eframe::egui::{self, CursorIcon, Key, Modifiers, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
-use protobench_project::{Kind, Project, Refusal, Terminal};
-use protobench_view::{Ghost, Ray, Scene, Thing, legs};
+use protobench_project::{Kind, Part, Project, Refusal, Terminal};
+use protobench_view::{Ghost, Ray, Thing, legs, pins};
 
 use crate::{app::App, panels, sim::Sim, store, text::tr, theme};
 
@@ -10,6 +10,8 @@ use crate::{app::App, panels, sim::Sim, store, text::tr, theme};
 const MEMORY: usize = 100;
 /// The top of the breadboard, where parts are held.
 const TOP: f32 = 8.5;
+/// The top of the pins of the board.
+const PINS: f32 = 13.5;
 
 /// What is in the person's hand.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +27,9 @@ pub(crate) enum Carry {
         follows: bool,
         /// Where it would go now.
         legs: Option<Vec<Terminal>>,
+        /// Or where on the desk, with its legs loose: to the right and to the
+        /// front.
+        desk: Option<glam::Vec2>,
         /// Why it cannot, if it cannot.
         refused: Option<&'static str>,
     },
@@ -38,25 +43,37 @@ pub(crate) enum Carry {
 fn reason(refusal: Refusal) -> &'static str {
     match refusal {
         Refusal::Taken(_) => tr(
-            "That hole is taken. Any other hole of the same column is the same point.",
-            "Esse furo já está ocupado. Qualquer outro da mesma coluna é o mesmo ponto.",
+            "That one is taken. On the breadboard, any other hole of the same column is the same \
+             point.",
+            "Esse já está ocupado. Na protoboard, qualquer outro furo da mesma coluna é o mesmo \
+             ponto.",
         ),
         Refusal::AlreadyJoined => tr(
-            "Those holes are already joined inside the breadboard.",
-            "Esses furos já são ligados por dentro da protoboard.",
+            "Those are already the same point: they are joined inside.",
+            "Esses já são o mesmo ponto: são ligados por dentro.",
         ),
     }
 }
 
-/// Where a ray meets the top of the breadboard.
-fn on_top(ray: &Ray) -> Option<glam::Vec3> {
-    let along = (TOP - ray.origin.y) / ray.direction.y;
+/// Where a ray meets a height over the desk.
+fn at_height(ray: &Ray, height: f32) -> Option<glam::Vec3> {
+    let along = (height - ray.origin.y) / ray.direction.y;
     (along > 0.0 && along.is_finite()).then(|| ray.origin + ray.direction * along)
+}
+
+/// Whether a point of the desk is where parts can lie.
+fn on_desk(point: &glam::Vec3) -> bool {
+    (-60.0..240.0).contains(&point.x) && (-60.0..170.0).contains(&point.z)
+}
+
+/// Where a hole or a pin is.
+fn hole(end: Terminal) -> glam::Vec3 {
+    protobench_view::place(end)
 }
 
 /// The middle of the legs of a part, where it is held.
 fn middle(legs: &[Terminal]) -> glam::Vec3 {
-    let places = legs.iter().map(|leg| Scene::place(*leg));
+    let places = legs.iter().map(|leg| hole(*leg));
     let (low, high) = places.fold(
         (glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY),
         |(low, high), at| (low.min(at), high.max(at)),
@@ -70,7 +87,7 @@ fn turned(kind: Kind, legs: &[Terminal]) -> u8 {
     let same = |turn: &u8| protobench_view::legs(kind, middle, *turn).as_deref() == Some(legs);
     (0..4).find(same).unwrap_or_else(|| {
         // Put there by hand, its legs farther apart than usual.
-        let way = Scene::place(legs[1]) - Scene::place(legs[0]);
+        let way = hole(legs[1]) - hole(legs[0]);
         let across = way.x.abs() > way.z.abs();
         match (across, way.x > 0.0, way.z < 0.0) {
             (true, true, _) => 0,
@@ -131,6 +148,7 @@ impl App {
         let is_there = |thing: &Thing| match *thing {
             Thing::Part(n) => n < project.parts.len(),
             Thing::Wire(n) => n < project.wires.len(),
+            Thing::Leg { part, .. } => project.parts.get(part).is_some_and(Part::is_loose),
             _ => true,
         };
         self.asked = self.asked.filter(is_there);
@@ -171,7 +189,7 @@ impl App {
     pub(crate) fn remove(&mut self, thing: Thing) {
         self.asked = None;
         match thing {
-            Thing::Part(n) => self.change(|project| drop(project.parts.remove(n))),
+            Thing::Part(n) => self.change(|project| project.remove_part(n)),
             Thing::Wire(n) => self.change(|project| drop(project.wires.remove(n))),
             _ => {}
         }
@@ -182,10 +200,20 @@ impl App {
         let Some(what) = self.sim.opened.project.parts.get(part).cloned() else {
             return;
         };
+        if what.is_loose() {
+            self.change(|project| {
+                let turn = &mut project.parts[part].turn;
+                *turn = (*turn + 1) % 4;
+            });
+            return;
+        }
         let middle = middle(&what.legs);
         let now = turned(what.kind, &what.legs);
         let next = (1..4)
-            .filter_map(|quarters| legs(what.kind, middle, now + quarters))
+            .filter_map(|quarters| {
+                let turn = now + quarters;
+                legs(what.kind, middle, turn).or_else(|| pins(what.kind, middle, turn))
+            })
             .find(|legs| *legs != what.legs && self.refusal(what.kind, legs, Some(part)).is_none());
         match next {
             Some(legs) => self.change(|project| project.parts[part].legs = legs),
@@ -205,6 +233,7 @@ impl App {
             moving: None,
             follows,
             legs: None,
+            desk: None,
             refused: None,
         });
     }
@@ -217,14 +246,23 @@ impl App {
                 let part = &self.sim.opened.project.parts[n];
                 Some(Carry::Part {
                     kind: part.kind,
-                    turn: turned(part.kind, &part.legs),
+                    turn: if part.is_loose() {
+                        part.turn
+                    } else {
+                        turned(part.kind, &part.legs)
+                    },
                     moving: Some(n),
                     follows: false,
-                    legs: Some(part.legs.clone()),
+                    legs: None,
+                    desk: None,
                     refused: None,
                 })
             }
             Thing::Pin(from) | Thing::Hole(from) => Some(Carry::Wire { from, to: None }),
+            Thing::Leg { part, leg } => {
+                let from = self.sim.opened.project.parts[part].legs[leg];
+                Some(Carry::Wire { from, to: None })
+            }
             _ => return false,
         };
         self.said = None;
@@ -241,16 +279,26 @@ impl App {
         if let Err(refusal) = self.sim.opened.project.allows(legs, moving) {
             return Some(reason(refusal));
         }
+        if kind.stands_apart() {
+            // It finds a place of its own on the desk.
+            return None;
+        }
         let bodies = self.sim.scene.bodies.iter().enumerate();
+        let parts = &self.sim.opened.project.parts;
         let others = bodies
-            .filter(|(n, _)| Some(*n) != moving)
+            .filter(|(n, _)| {
+                let part = &parts[*n];
+                Some(*n) != moving && !part.kind.stands_apart() && !part.is_loose()
+            })
             .map(|(_, body)| body);
-        Ghost::new(kind, legs, true).is_inside(others).then(|| {
-            tr(
-                "There is another part in the way.",
-                "Tem outro componente no caminho.",
-            )
-        })
+        Ghost::new(kind, legs, true, &[])
+            .is_inside(others)
+            .then(|| {
+                tr(
+                    "There is another part in the way.",
+                    "Tem outro componente no caminho.",
+                )
+            })
     }
 
     /// Follows the pointer with what is in hand, and puts it down.
@@ -289,22 +337,39 @@ impl App {
                 moving,
                 follows,
                 legs: place,
+                desk,
                 refused,
             } => {
                 if turn {
                     *quarters = (*quarters + 1) % 4;
                 }
-                let at = under.as_ref().and_then(on_top);
-                *place = at.and_then(|at| legs(*kind, at, *quarters));
-                if before
-                    != carry_with(*kind, *quarters, *moving, *follows, place.clone(), *refused)
-                {
+                *place = under
+                    .as_ref()
+                    .and_then(|ray| self.holes(*kind, ray, *quarters));
+                let below = under.as_ref().and_then(|ray| at_height(ray, 0.0));
+                let below = below.filter(|at| place.is_none() && on_desk(at));
+                *desk = below.map(|at| glam::Vec2::new(at.x, at.z));
+                let beside = self.sim.scene.standing(*moving);
+                let now = Carry::Part {
+                    kind: *kind,
+                    turn: *quarters,
+                    moving: *moving,
+                    follows: *follows,
+                    legs: place.clone(),
+                    desk: *desk,
+                    refused: *refused,
+                };
+                if before != now {
                     *refused = place
                         .as_ref()
                         .and_then(|legs| self.refusal(*kind, legs, *moving));
                     let ghost = place
                         .as_ref()
-                        .map(|legs| Ghost::new(*kind, legs, refused.is_none()));
+                        .map(|legs| Ghost::new(*kind, legs, refused.is_none(), &beside));
+                    let ghost = ghost.or_else(|| {
+                        let at = desk.map(|at| glam::Vec3::new(at.x, 0.0, at.y))?;
+                        Some(Ghost::loose(*kind, at, *quarters, &beside))
+                    });
                     self.renderer.set_ghost(&self.gpu.device, ghost.as_ref());
                 }
                 if *follows {
@@ -329,19 +394,72 @@ impl App {
         }
     }
 
-    /// The hole or pin a wire would go in.
+    /// The holes, or the pins of the board, a part would go in.
+    fn holes(&self, kind: Kind, ray: &Ray, turn: u8) -> Option<Vec<Terminal>> {
+        let board = at_height(ray, TOP).filter(|_| self.sim.scene.has_breadboard());
+        let holes = board.and_then(|at| legs(kind, at, turn));
+        holes.or_else(|| pins(kind, at_height(ray, PINS)?, turn))
+    }
+
+    /// The hole, the pin or the loose leg a wire would go in.
     fn end_under(&self, ray: &Ray) -> Option<Terminal> {
-        let end = |thing| match thing {
+        let scene = &self.sim.scene;
+        let picked = scene.pick(ray).and_then(|(thing, _)| match thing {
             Thing::Pin(end) | Thing::Hole(end) => Some(end),
+            Thing::Leg { part, leg } => Some(self.sim.opened.project.parts[part].legs[leg]),
             _ => None,
-        };
-        let picked = self.sim.scene.pick(ray).and_then(|(thing, _)| end(thing));
+        });
         // A part in front does not hide the hole.
-        picked.or_else(|| Scene::hole(on_top(ray)?))
+        picked
+            .or_else(|| scene.hole(at_height(ray, TOP)?))
+            .or_else(|| scene.leg_near(at_height(ray, 0.75)?))
+    }
+
+    /// Puts the breadboard on the desk, or takes it away.
+    pub(crate) fn toggle_breadboard(&mut self) {
+        let project = &self.sim.opened.project;
+        if project.breadboard && project.uses_breadboard() {
+            self.tell(tr(
+                "There are things plugged in it. Drag them to the desk or remove them first.",
+                "Tem coisa encaixada nela. Arraste pra mesa ou apague antes.",
+            ));
+            return;
+        }
+        self.change(|project| project.breadboard ^= true);
     }
 
     fn put_down(&mut self, carry: &Carry) {
         match carry.clone() {
+            Carry::Part {
+                kind,
+                turn,
+                moving,
+                legs: None,
+                desk: Some(at),
+                ..
+            } => {
+                let index = moving.unwrap_or(self.sim.opened.project.parts.len());
+                let beside = self.sim.scene.standing(moving);
+                let near = glam::Vec3::new(at.x, 0.0, at.y);
+                let stand = Ghost::loose(kind, near, turn, &beside).stand();
+                self.change(|project| {
+                    let legs = project.loose(kind.legs().len());
+                    let part = match moving {
+                        // Already loose, it keeps its legs, and their wires.
+                        Some(part) if project.parts[part].is_loose() => part,
+                        Some(part) => {
+                            project.move_part(part, legs);
+                            part
+                        }
+                        None => project.add_part(kind, legs),
+                    };
+                    project.parts[part].stand = stand;
+                    project.parts[part].turn = turn;
+                });
+                self.chosen = index;
+                self.fresh = true;
+                self.asked = Some(Thing::Part(index));
+            }
             Carry::Part {
                 kind,
                 moving,
@@ -354,11 +472,19 @@ impl App {
                     return;
                 }
                 let index = moving.unwrap_or(self.sim.opened.project.parts.len());
-                self.change(|project| match moving {
-                    Some(part) => project.parts[part].legs = legs,
-                    None => {
-                        project.add_part(kind, legs);
-                    }
+                // It stays where it was shown, and nothing else moves for it.
+                let beside = self.sim.scene.standing(moving);
+                let stand = Ghost::new(kind, &legs, true, &beside).stand();
+                self.change(|project| {
+                    let part = match moving {
+                        Some(part) => {
+                            project.move_part(part, legs);
+                            part
+                        }
+                        None => project.add_part(kind, legs),
+                    };
+                    project.parts[part].stand = stand;
+                    project.parts[part].turn = 0;
                 });
                 self.chosen = index;
                 self.fresh = true;
@@ -390,9 +516,12 @@ impl App {
         let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("in hand"));
         let painter = ui.ctx().layer_painter(layer);
         match &self.carry {
-            Some(Carry::Part { kind, legs, .. }) => {
+            Some(Carry::Part {
+                kind, legs, desk, ..
+            }) => {
                 ui.set_cursor_icon(CursorIcon::Grabbing);
                 if legs.is_none()
+                    && desk.is_none()
                     && let Some(picture) = panels::picture_of(*kind)
                 {
                     let at = Rect::from_center_size(pointer - vec2(0.0, 6.0), Vec2::splat(76.0));
@@ -403,7 +532,7 @@ impl App {
             Some(Carry::Wire { from, to }) => {
                 ui.set_cursor_icon(CursorIcon::Crosshair);
                 let project = self.projection(rect);
-                let Some((start, scale)) = project(Scene::place(*from)) else {
+                let Some((start, scale)) = project(self.sim.scene.place(*from)) else {
                     return;
                 };
                 let fits = to.map(|to| self.sim.opened.project.allows(&[*from, to], None).is_ok());
@@ -412,7 +541,7 @@ impl App {
                 } else {
                     t.accent
                 };
-                let end = to.and_then(|to| project(Scene::place(to)));
+                let end = to.and_then(|to| project(self.sim.scene.place(to)));
                 let end = end.map_or(pointer, |(at, _)| at);
                 // It hangs up in an arc, so what is under it can be seen.
                 let lift = vec2(0.0, (start.distance(end) * 0.28).min(70.0));
@@ -473,24 +602,6 @@ impl App {
         {
             self.remove(thing);
         }
-    }
-}
-
-fn carry_with(
-    kind: Kind,
-    turn: u8,
-    moving: Option<usize>,
-    follows: bool,
-    legs: Option<Vec<Terminal>>,
-    refused: Option<&'static str>,
-) -> Carry {
-    Carry::Part {
-        kind,
-        turn,
-        moving,
-        follows,
-        legs,
-        refused,
     }
 }
 

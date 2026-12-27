@@ -1,6 +1,8 @@
-//! Changing a project, and what a breadboard allows.
+//! Changing a project, and what can go where.
 
-use crate::{FORMAT, Kind, LedColor, License, Part, Project, Terminal, Wire, build::strip};
+use crate::{
+    COLUMNS, FORMAT, Kind, LedColor, License, Part, Project, Terminal, Wire, build::strip,
+};
 
 /// Colors for wires, in the order they are handed out. Red and black are for
 /// power, so they are not among them.
@@ -33,6 +35,7 @@ impl Project {
             license: License::CernOhlP,
             author: None,
             firmware: firmware.to_owned(),
+            breadboard: true,
             parts: Vec::new(),
             wires: Vec::new(),
         }
@@ -55,7 +58,7 @@ impl Project {
         let parts = parts.filter(|(n, _)| Some(*n) != moving);
         let mut taken = wires.chain(parts.flat_map(|(_, p)| p.legs.iter().copied()));
         taken
-            .find(|t| ends.contains(t))
+            .find(|t| !matches!(t, Terminal::Loose(_)) && ends.contains(t))
             .map_or(Ok(()), |t| Err(Refusal::Taken(t)))
     }
 
@@ -68,8 +71,89 @@ impl Project {
             .map(|n| format!("{letter}{n}"))
             .find(free)
             .unwrap_or_else(|| letter.to_owned());
-        self.parts.push(Part { id, kind, legs });
+        self.parts.push(Part {
+            id,
+            kind,
+            legs,
+            stand: None,
+            turn: 0,
+        });
         self.parts.len() - 1
+    }
+
+    /// Loose ends nobody uses yet, for the legs of a part that goes on the desk.
+    pub fn loose(&self, count: usize) -> Vec<Terminal> {
+        let ends = self.parts.iter().flat_map(|p| &p.legs);
+        let last = ends.filter_map(|leg| match leg {
+            Terminal::Loose(n) => Some(*n),
+            _ => None,
+        });
+        let first = last.max().map_or(1, |n| n.saturating_add(1));
+        (first..).take(count).map(Terminal::Loose).collect()
+    }
+
+    /// Whether anything is plugged in the breadboard.
+    pub fn uses_breadboard(&self) -> bool {
+        let wires = self.wires.iter().flat_map(|w| [w.from, w.to]);
+        let legs = self.parts.iter().flat_map(|p| p.legs.iter().copied());
+        wires.chain(legs).any(is_hole)
+    }
+
+    /// Takes a part away, and with it the wires that held on to its legs.
+    pub fn remove_part(&mut self, part: usize) {
+        let gone = self.parts.remove(part);
+        if gone.is_loose() {
+            let held = |t: &Terminal| gone.legs.contains(t);
+            self.wires.retain(|w| !held(&w.from) && !held(&w.to));
+        }
+    }
+
+    /// Puts the legs of a part somewhere else. Wires clipped to legs that were
+    /// loose go along, into holes beside them; those with no hole to go to are
+    /// taken away.
+    pub fn move_part(&mut self, part: usize, legs: Vec<Terminal>) {
+        let before = std::mem::replace(&mut self.parts[part].legs, legs);
+        let after = self.parts[part].legs.clone();
+        if before == after || !matches!(before.first(), Some(Terminal::Loose(_))) {
+            return;
+        }
+        let mut wires = std::mem::take(&mut self.wires);
+        wires.sort_by_key(|w| before.contains(&w.from) || before.contains(&w.to));
+        for mut wire in wires {
+            let place = |end: Terminal| match before.iter().position(|leg| *leg == end) {
+                Some(leg) => self.beside(after[leg]),
+                None => Some(end),
+            };
+            let Some(from) = place(wire.from) else {
+                continue;
+            };
+            let Some(to) = place(wire.to) else { continue };
+            if !from.is_joined_to(to) {
+                (wire.from, wire.to) = (from, to);
+                self.wires.push(wire);
+            }
+        }
+    }
+
+    /// The nearest free hole that is the same point as this one.
+    fn beside(&self, hole: Terminal) -> Option<Terminal> {
+        let same: Vec<Terminal> = match hole {
+            Terminal::Hole { row, column } => {
+                let first = row / 5 * 5;
+                let mut rows: Vec<u8> = (first..first + 5).collect();
+                rows.sort_by_key(|r| r.abs_diff(row));
+                let at = |row| Terminal::Hole { row, column };
+                rows.into_iter().map(at).collect()
+            }
+            Terminal::Rail { top, plus, column } => {
+                let mut columns: Vec<u8> = (1..=COLUMNS).collect();
+                columns.sort_by_key(|c| c.abs_diff(column));
+                let at = |column| Terminal::Rail { top, plus, column };
+                columns.into_iter().map(at).collect()
+            }
+            _ => Vec::new(),
+        };
+        same.into_iter().find(|t| self.allows(&[*t], None).is_ok())
     }
 
     /// Adds a wire, in the color least used so far, and answers its index.
@@ -83,6 +167,10 @@ impl Project {
         });
         self.wires.len() - 1
     }
+}
+
+fn is_hole(terminal: Terminal) -> bool {
+    matches!(terminal, Terminal::Hole { .. } | Terminal::Rail { .. })
 }
 
 impl LedColor {
@@ -149,6 +237,47 @@ mod tests {
         let mut built = crate::build(&project, &[0xCFFF]).unwrap();
         let end = built.bench.now() + protobench_contracts::Span::from_ms(1);
         built.run_until(end).unwrap();
+    }
+
+    #[test]
+    fn a_circuit_works_with_no_breadboard() {
+        let mut project = Project::empty("Test", "blink.hex");
+        project.breadboard = false;
+        let resistor = project.add_part(Kind::Resistor { ohms: 220.0 }, project.loose(2));
+        let color = LedColor::Red;
+        let led = project.add_part(Kind::Led { color }, project.loose(2));
+        assert_eq!(project.parts[led].legs, [at("~3"), at("~4")]);
+        project.add_wire(at("5V"), at("~1"));
+        project.add_wire(at("~2"), at("~3"));
+        project.add_wire(at("~4"), at("GND2"));
+        // A loose leg takes more than one wire; a pin does not.
+        assert_eq!(project.allows(&[at("~2"), at("A0")], None), Ok(()));
+        let taken = Err(Refusal::Taken(at("5V")));
+        assert_eq!(project.allows(&[at("~2"), at("5V")], None), taken);
+        let joined = Err(Refusal::AlreadyJoined);
+        assert_eq!(project.allows(&[at("GND"), at("GND3")], None), joined);
+        assert!(!project.uses_breadboard());
+        assert_eq!(Project::read(&project.write().unwrap()).unwrap(), project);
+
+        let works = |project: &Project| {
+            let mut built = crate::build(project, &[0xCFFF]).unwrap();
+            let end = built.bench.now() + protobench_contracts::Span::from_ms(1);
+            built.run_until(end).unwrap();
+            built.current(led)
+        };
+        assert!(works(&project) > 0.01);
+        let paths = crate::Paths::new(&project);
+        assert_eq!(paths.pin(at("~4")), Some(Terminal::Ground));
+
+        // Plugged in a breadboard, its wires go along.
+        project.breadboard = true;
+        project.move_part(led, vec![at("c5"), at("c6")]);
+        assert_eq!(project.wires.len(), 3);
+        assert!(project.uses_breadboard());
+        assert!(works(&project) > 0.01);
+        // And a loose part takes its wires with it.
+        project.remove_part(resistor);
+        assert_eq!(project.wires.len(), 1);
     }
 
     #[test]

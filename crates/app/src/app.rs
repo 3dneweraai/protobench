@@ -99,9 +99,9 @@ impl App {
         let portraits = library::kinds()
             .into_iter()
             .map(|kind| {
-                let middle = protobench_view::Scene::place(hole(3, 15));
+                let middle = protobench_view::place(hole(3, 15));
                 let legs = protobench_view::legs(kind, middle, 0).unwrap_or_default();
-                let ghost = Ghost::new(kind, &legs, true);
+                let ghost = Ghost::new(kind, &legs, true, &[]);
                 let view = renderer.portrait(&gpu.device, &gpu.queue, &ghost, PORTRAIT);
                 let linear = wgpu::FilterMode::Linear;
                 let mut shown = gpu.renderer.write();
@@ -232,7 +232,7 @@ impl App {
         let far = far.is_some_and(|(from, to)| from.distance(to) > 7.0);
         let taken = matches!(
             self.grabbed,
-            Some(Thing::Part(_) | Thing::Pin(_) | Thing::Hole(_))
+            Some(Thing::Part(_) | Thing::Pin(_) | Thing::Hole(_) | Thing::Leg { .. })
         );
         if down
             && far
@@ -667,7 +667,8 @@ mod tests {
 
     /// Where a hole or a pin is in the window.
     fn at(harness: &Harness<'static, App>, name: &str, size: Vec2) -> Pos2 {
-        let hole = protobench_view::Scene::place(Terminal::parse(name).unwrap());
+        let scene = &harness.state().sim.scene;
+        let hole = scene.place(Terminal::parse(name).unwrap());
         let camera = harness.state().camera.unwrap();
         let at = camera.project(hole, size.x / size.y).unwrap();
         pos2(at.x * size.x, at.y * size.y)
@@ -792,7 +793,10 @@ mod tests {
             // No part of an example is inside another.
             let parts = &app.sim.opened.project.parts;
             for (n, part) in parts.iter().enumerate() {
-                let ghost = Ghost::new(part.kind, &part.legs, true);
+                if part.kind.stands_apart() || part.is_loose() {
+                    continue;
+                }
+                let ghost = Ghost::new(part.kind, &part.legs, true, &[]);
                 let bodies = app.sim.scene.bodies.iter().enumerate();
                 let others = bodies.filter(|(other, _)| *other != n).map(|(_, b)| b);
                 assert!(!ghost.is_inside(others), "{name}: {}", part.id);
@@ -853,6 +857,122 @@ mod tests {
         assert!(harness.state().sim.built.voltage(2) > 4.0);
         assert!(harness.state().sim.lamps[1] > 0.2);
         picture(&mut harness, "giving.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn what_stands_on_the_desk_makes_room_for_itself() {
+        let size = vec2(1360.0, 860.0);
+        let mut harness = window(size, egui::Theme::Dark);
+        harness.run_steps(2);
+        harness
+            .state_mut()
+            .swap(Project::empty("Desk", "blink.hex"));
+        harness.run_steps(2);
+        let motion = Kind::MotionSensor { moving: false };
+        // Plugged side by side: on the desk there is no room for that.
+        for (kind, first, last) in [
+            (Kind::Motor, "c10", "c11"),
+            (Kind::Servo, "c12", "c14"),
+            (motion, "c15", "c17"),
+            (Kind::Servo, "c18", "c20"),
+        ] {
+            let middle = at(&harness, first, size).lerp(at(&harness, last, size), 0.5);
+            harness.state_mut().query = library::title(kind);
+            harness.run_steps(3);
+            let name = library::title(kind);
+            let from = harness.get_by_label(&name).rect().center();
+            drag(&mut harness, from, middle);
+            picture(&mut harness, "desk-carry.png");
+            harness.drop_at(middle);
+            harness.run_steps(2);
+            let project = &harness.state().sim.opened.project;
+            assert_eq!(named(&project.parts.last().unwrap().legs)[0], first);
+        }
+        assert_eq!(harness.state().sim.opened.project.parts.len(), 4);
+        harness.state_mut().asked = None;
+        harness.run_steps(2);
+        picture(&mut harness, "desk.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_circuit_can_be_built_with_no_breadboard() {
+        let size = vec2(1360.0, 860.0);
+        let mut harness = window(size, egui::Theme::Dark);
+        harness.run_steps(2);
+        harness
+            .state_mut()
+            .swap(Project::empty("Loose", "blink.hex"));
+        harness.run_steps(3);
+        let label = tr("Remove the breadboard", "Tirar a protoboard");
+        harness.get_by_label(label).click();
+        harness.run_steps(3);
+        assert!(!harness.state().sim.opened.project.breadboard);
+        picture(&mut harness, "loose-empty.png");
+
+        let on_desk = |harness: &Harness<'static, App>, x: f32, z: f32| {
+            let camera = harness.state().camera.unwrap();
+            let at = camera.project(glam::Vec3::new(x, 0.0, z), size.x / size.y);
+            let at = at.unwrap();
+            pos2(at.x * size.x, at.y * size.y)
+        };
+        let servo = library::title(Kind::Servo);
+        for (name, x, z) in [
+            ("Resistor", 95.0, 10.0),
+            ("LED", 125.0, 25.0),
+            (servo.as_str(), 135.0, 80.0),
+        ] {
+            harness.state_mut().query = name.to_owned();
+            harness.run_steps(3);
+            let from = harness.get_by_label(name).rect().center();
+            let to = on_desk(&harness, x, z);
+            drag(&mut harness, from, to);
+            picture(&mut harness, "loose-carry.png");
+            harness.drop_at(to);
+            harness.run_steps(2);
+        }
+        // From pin to leg, from leg to leg, and two on the same leg.
+        for (from, to) in [
+            ("D8", "~1"),
+            ("~2", "~3"),
+            ("~4", "GND"),
+            ("5V", "~6"),
+            ("~5", "GND3"),
+            ("D9", "~7"),
+        ] {
+            let (from, to) = (at(&harness, from, size), at(&harness, to, size));
+            drag(&mut harness, from, to);
+            picture(&mut harness, "loose-wire.png");
+            harness.drop_at(to);
+            harness.run_steps(2);
+        }
+        assert_eq!(harness.state().sim.opened.project.wires.len(), 6);
+        harness.state_mut().asked = None;
+        harness.run_steps(8);
+        assert!(harness.state().sim.wire_current(0) > 0.005);
+        picture(&mut harness, "loose.png");
+
+        // Moved, the part takes its wires along.
+        let from = place(&harness, Thing::Part(1), size);
+        let to = on_desk(&harness, 140.0, 5.0);
+        drag(&mut harness, from, to);
+        harness.drop_at(to);
+        harness.run_steps(2);
+        assert_eq!(harness.state().sim.opened.project.wires.len(), 6);
+        picture(&mut harness, "loose-moved.png");
+
+        // An LED straight into the board.
+        harness.state_mut().query = "LED".to_owned();
+        harness.run_steps(3);
+        let from = harness.get_by_label("LED").rect().center();
+        let to = at(&harness, "D12", size).lerp(at(&harness, "D13", size), 0.5);
+        drag(&mut harness, from, to);
+        harness.drop_at(to);
+        harness.run_steps(2);
+        let legs = named(&harness.state().sim.opened.project.parts[3].legs);
+        assert_eq!(legs, ["D13", "D12"]);
+        picture(&mut harness, "loose-pins.png");
     }
 
     #[test]

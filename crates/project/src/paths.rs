@@ -58,11 +58,14 @@ pub struct Paths {
 }
 
 fn on_board(terminal: Terminal) -> bool {
-    !matches!(terminal, Terminal::Hole { .. } | Terminal::Rail { .. })
+    !matches!(
+        terminal,
+        Terminal::Hole { .. } | Terminal::Rail { .. } | Terminal::Loose(_)
+    )
 }
 
 fn is_power(terminal: Terminal) -> bool {
-    matches!(terminal, Terminal::Ground | Terminal::Five)
+    matches!(strip(terminal), Terminal::Ground | Terminal::Five)
 }
 
 impl Paths {
@@ -87,6 +90,7 @@ impl Paths {
         let mut last: HashMap<Terminal, Terminal> = HashMap::new();
         for &terminal in &used {
             if let Some(before) = last.insert(strip(terminal), terminal) {
+                // Pins the board joins inside are linked too, unseen.
                 links.push(Link {
                     from: before,
                     to: terminal,
@@ -181,14 +185,14 @@ impl Paths {
         let net = self.net_of(terminal)?;
         let mut pins = self.net.iter().filter(|(t, n)| **n == net && on_board(**t));
         // Power first: a pin tied to ground is at ground.
-        let first = pins.by_ref().map(|(t, _)| *t);
+        let first = pins.by_ref().map(|(t, _)| strip(*t));
         first.min_by_key(|t| (!is_power(*t), *t))
     }
 
     /// Whether something joins 5 V straight to ground.
     pub fn is_shorted(&self) -> bool {
-        let net = |t| self.net.get(&t);
-        net(Terminal::Five).is_some_and(|five| net(Terminal::Ground) == Some(five))
+        let five = self.net_of(Terminal::Five);
+        five.is_some() && five == self.net_of(Terminal::Ground)
     }
 
     /// The parts with a leg joined to a terminal, in the project's order.
@@ -341,6 +345,11 @@ impl Paths {
 }
 
 impl Link {
+    /// Whether it joins two pins of the board inside it, where nobody sees.
+    pub fn is_inside_board(&self) -> bool {
+        self.along == Along::Strip && on_board(self.from)
+    }
+
     fn other(&self, end: Terminal) -> Option<Terminal> {
         if self.from == end {
             Some(self.to)

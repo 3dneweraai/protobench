@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": "No breadboard",
+  "license": "CERN-OHL-P-2.0",
+  "author": "3D New Era AI",
+  "firmware": "blink.hex",
+  "breadboard": false,
+  "parts": [
+    { "id": "R1", "kind": "resistor", "ohms": 220, "legs": ["~1", "~2"], "stand": [92, 14] },
+    { "id": "D1", "kind": "led", "color": "red", "legs": ["~3", "~4"], "stand": [130, 14] },
+    { "id": "S1", "kind": "button", "legs": ["~5", "~6"], "stand": [118, 44] }
+  ],
+  "wires": [
+    { "from": "D8", "to": "~1", "color": "#e0a526" },
+    { "from": "~2", "to": "~3", "color": "#e8752f" },
+    { "from": "~4", "to": "GND2", "color": "#2b2d31" },
+    { "from": "D2", "to": "~6", "color": "#3f7fd9" },
+    { "from": "~5", "to": "GND", "color": "#2b2d31" }
+  ]
+}

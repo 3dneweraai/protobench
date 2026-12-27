@@ -23,7 +23,7 @@ use crate::{
 /// The side of a cell.
 const CELL: f32 = PITCH / 2.0;
 const WIDE: usize = 178;
-const DEEP: usize = 98;
+const DEEP: usize = 130;
 /// Cells from the corner of the grid to hole `e1`, so holes fall on cells.
 const TO_E1: (f32, f32) = (90.0, 49.0);
 /// A wire's radius, insulation and all.
@@ -90,12 +90,15 @@ fn turn(from: usize, to: usize) -> usize {
 }
 
 impl Ground {
-    /// An empty desk with the breadboard on it.
-    pub(crate) fn new() -> Self {
+    /// An empty desk, with the breadboard on it or not.
+    pub(crate) fn new(breadboard: bool) -> Self {
         let mut ground = Self {
             height: vec![0.0; WIDE * DEEP],
             cost: vec![1.0; WIDE * DEEP],
         };
+        if !breadboard {
+            return ground;
+        }
         let size = Vec3::new(BREADBOARD_SIZE.0, BREADBOARD_TOP, BREADBOARD_SIZE.1);
         let breadboard = Body {
             min: BREADBOARD,
@@ -461,7 +464,7 @@ mod tests {
 
     fn wires(names: &[(&str, &str)]) -> Vec<Vec<Vec3>> {
         let ends: Vec<_> = names.iter().map(|(a, b)| (hole(a), hole(b))).collect();
-        route(&mut Ground::new(), &ends)
+        route(&mut Ground::new(true), &ends)
     }
 
     fn closest(a: &[Vec3], b: &[Vec3]) -> f32 {
@@ -504,7 +507,7 @@ mod tests {
 
     #[test]
     fn a_wire_goes_around_a_part() {
-        let mut ground = Ground::new();
+        let mut ground = Ground::new(true);
         let part = Body {
             min: hole("a12") - Vec3::new(1.0, 0.0, 6.0),
             max: hole("a18") + Vec3::new(1.0, 9.0, 6.0),

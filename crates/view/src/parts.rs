@@ -1,18 +1,15 @@
 //! The parts that are more than two legs and a body.
 
 use glam::{Quat, Vec2, Vec3};
-use protobench_project::LedColor;
+use protobench_project::{Kind, LedColor};
 
 use crate::{
     Body, Lamp, Scene,
     decal::Tag,
     mesh::Paint,
-    place::{BREADBOARD, BREADBOARD_SIZE},
+    place::{BREADBOARD, BREADBOARD_SIZE, Spread, spread},
     scene::{BLACK, LEAD, light},
 };
-
-/// How far in front of the breadboard the things on a cable stand.
-const AWAY: f32 = 21.0;
 
 /// Which way a row of legs looks: to the front when it goes from left to right.
 struct Way {
@@ -46,6 +43,9 @@ impl Way {
     }
 }
 
+/// The end of a loose leg, over the desk.
+const TIP: f32 = 0.75;
+
 fn middle(legs: &[Vec3]) -> Vec3 {
     (legs[0] + legs[legs.len() - 1]) / 2.0
 }
@@ -58,6 +58,56 @@ impl Scene {
             let path = [leg - Vec3::Y * 2.0, leg + Vec3::Y * height];
             self.mesh.tube(&path, 0.27, 10, &lead);
         }
+    }
+
+    /// The legs of a part that lies on the desk, bent out from under it to where
+    /// wires can hold on to them. Answers their ends.
+    pub(crate) fn tips(&mut self, kind: Kind, legs: &[Vec3], body: &Body) -> Vec<Vec3> {
+        let low = legs.iter().copied().fold(Vec3::INFINITY, Vec3::min);
+        let high = legs.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
+        let center = (low + high) / 2.0;
+        let way = Way::of(legs[0], legs[legs.len() - 1]);
+        // How far the part goes from its middle, along a direction.
+        let edge = |to: Vec3| {
+            let far = (body.max - center).max(center - body.min);
+            (to.abs() * far).element_sum()
+        };
+        let fan = |rank: usize, count: usize| -> f32 {
+            #[allow(clippy::cast_precision_loss)]
+            let from_middle = rank as f32 - (count as f32 - 1.0) / 2.0;
+            from_middle * 5.4
+        };
+        let end = |n: usize| {
+            let leg = legs[n];
+            if kind.stands_apart() {
+                return leg - Vec3::Z * 7.0 + Vec3::X * (fan(n, legs.len()) - (leg.x - center.x));
+            }
+            match spread(kind) {
+                Spread::Apart => {
+                    let out = if n == 0 { -way.along } else { way.along };
+                    center + out * (edge(out) + 5.0).max(leg.distance(center) + 4.0)
+                }
+                Spread::Front => {
+                    center + way.along * fan(n, legs.len()) + way.front * (edge(way.front) + 5.0)
+                }
+                Spread::Both => {
+                    let same = |other: &&Vec3| (other.z - leg.z).abs() < 0.1;
+                    let count = legs.iter().filter(same).count();
+                    let before = |other: &&Vec3| same(other) && other.x < leg.x - 0.1;
+                    let rank = legs.iter().filter(before).count();
+                    let out = Vec3::Z * (leg.z - center.z).signum();
+                    center + Vec3::X * fan(rank, count) + out * (edge(out) + 5.0)
+                }
+            }
+        };
+        let ends: Vec<Vec3> = (0..legs.len()).map(|n| end(n).with_y(TIP)).collect();
+        let lead = Paint::metal(LEAD, 0.35);
+        for (leg, tip) in legs.iter().zip(&ends) {
+            self.mesh.tube(&[leg.with_y(0.5), *tip], 0.3, 10, &lead);
+            // An eye at the end, to see where to hold.
+            self.mesh.post(tip.with_y(0.35), 1.15, 0.8, 0.2, &lead);
+        }
+        ends
     }
 
     pub(crate) fn potentiometer(&mut self, legs: &[Vec3]) -> Body {
@@ -338,41 +388,72 @@ impl Scene {
         self.spinners.len() - 1
     }
 
-    /// A cable from a row of holes to something on the desk in front. Answers
-    /// where that stands.
-    fn cable(&mut self, legs: &[Vec3], colors: &[u32], reach: f32) -> Vec3 {
+    /// A cable from a row of holes to something on the desk, that ends `reach`
+    /// behind its middle. It goes over whatever stands between.
+    fn cable(&mut self, legs: &[Vec3], colors: &[u32], stand: Vec3, reach: f32) {
         let center = middle(legs);
-        let edge = BREADBOARD.z + BREADBOARD_SIZE.1;
-        let stand = Vec3::new(center.x, 0.0, edge + AWAY);
-        let black = Paint::new(BLACK, 0.55);
-        for (leg, color) in legs.iter().zip(colors) {
-            self.pins(&[*leg], 1.0);
-            let plug = *leg + Vec3::Y * 4.6;
-            let half = Vec3::new(1.2, 3.6, 1.2);
-            self.mesh.block_at(plug, half, 0.15, Quat::IDENTITY, &black);
-            let start = *leg + Vec3::Y * 8.0;
+        let is_loose = self.is_loose;
+        let edge = if is_loose {
+            stand.z - reach
+        } else {
+            BREADBOARD.z + BREADBOARD_SIZE.1
+        };
+        let bend = |leg: Vec3, over: f32| -> Vec<Vec3> {
             let aside = (leg.x - center.x) * 0.55;
-            let end = Vec3::new(center.x + aside, 3.0, stand.z - reach);
-            let bends = [
-                start,
-                start + Vec3::new(0.0, 6.5, 2.0),
-                Vec3::new(end.x, 14.0, end.z - 5.0),
-                end,
-            ];
-            let path: Vec<Vec3> = (0..=20_u8)
-                .map(|n| {
-                    let t = f32::from(n) / 20.0;
-                    let mut points = bends;
-                    for left in (1..points.len()).rev() {
-                        for n in 0..left {
-                            points[n] = points[n].lerp(points[n + 1], t);
-                        }
+            let end = Vec3::new(stand.x + aside, 3.0, stand.z - reach);
+            let start = leg + Vec3::Y * 8.0;
+            let lying = leg.with_y(1.3) + Vec3::Z * 7.0;
+            let bends = if is_loose {
+                [lying, lying + Vec3::Z * 6.0, end - Vec3::Z * 7.0, end]
+            } else {
+                [
+                    start,
+                    start + Vec3::new(0.0, 6.5 + over, 2.0),
+                    Vec3::new(end.x, 14.0 + over, end.z - 5.0),
+                    end,
+                ]
+            };
+            let point = |n: u8| {
+                let t = f32::from(n) / 28.0;
+                let mut points = bends;
+                for left in (1..points.len()).rev() {
+                    for n in 0..left {
+                        points[n] = points[n].lerp(points[n + 1], t);
                     }
-                    points[0]
+                }
+                points[0]
+            };
+            (0..=28).map(point).collect()
+        };
+        let is_blocked = |over: f32| {
+            legs.iter().any(|leg| {
+                bend(*leg, over).iter().any(|at| {
+                    let near = Vec3::splat(1.0);
+                    let inside =
+                        |b: &Body| at.cmpgt(b.min - near).all() && at.cmplt(b.max + near).all();
+                    self.desk.iter().any(inside)
                 })
-                .collect();
+            })
+        };
+        let over = (0..12_u8).map(|n| f32::from(n) * 6.0);
+        let over = over.clone().find(|over| !is_blocked(*over)).unwrap_or(0.0);
+
+        let black = Paint::new(BLACK, 0.55);
+        let mut paths = Vec::new();
+        for (leg, color) in legs.iter().zip(colors) {
+            let (plug, half) = if is_loose {
+                let half = Vec3::new(1.2, 1.2, 3.6);
+                (leg.with_y(1.3) + Vec3::Z * 3.6, half)
+            } else {
+                self.pins(&[*leg], 1.0);
+                (*leg + Vec3::Y * 4.6, Vec3::new(1.2, 3.6, 1.2))
+            };
+            self.mesh.block_at(plug, half, 0.15, Quat::IDENTITY, &black);
+            let path = bend(*leg, if is_loose { 0.0 } else { over });
             self.mesh.tube(&path, 0.6, 10, &Paint::new(*color, 0.45));
+            paths.push(path);
         }
+        self.threads = paths;
         let wide = Vec3::new(1.4, 0.0, 1.4);
         self.cables.push(Body {
             min: legs[0].min(legs[legs.len() - 1]) - wide,
@@ -380,11 +461,10 @@ impl Scene {
                 .with_z(edge)
                 .with_y(center.y + 7.0),
         });
-        stand
     }
 
-    pub(crate) fn motion(&mut self, legs: &[Vec3]) -> Body {
-        let stand = self.cable(legs, &[0xd8_3a_34, 0xe0_a5_26, 0x2b_2d_31], 10.0);
+    pub(crate) fn motion(&mut self, legs: &[Vec3], stand: Vec3) -> Body {
+        self.cable(legs, &[0xd8_3a_34, 0xe0_a5_26, 0x2b_2d_31], stand, 10.0);
         let green = Paint::new(0x1f_6b_45, 0.45);
         let half = Vec3::new(16.0, 0.8, 12.0);
         self.mesh
@@ -411,8 +491,8 @@ impl Scene {
         }
     }
 
-    pub(crate) fn servo(&mut self, legs: &[Vec3]) -> Body {
-        let stand = self.cable(legs, &[0x6b_3f_22, 0xd8_3a_34, 0xe8_85_2f], 6.0);
+    pub(crate) fn servo(&mut self, legs: &[Vec3], stand: Vec3) -> Body {
+        self.cable(legs, &[0x6b_3f_22, 0xd8_3a_34, 0xe8_85_2f], stand, 6.0);
         let blue = Paint::new(0x24_63_c4, 0.3);
         let half = Vec3::new(11.4, 11.0, 6.0);
         self.mesh
@@ -442,8 +522,8 @@ impl Scene {
         }
     }
 
-    pub(crate) fn motor(&mut self, legs: &[Vec3]) -> Body {
-        let stand = self.cable(legs, &[0xd8_3a_34, 0x2b_2d_31], 9.0);
+    pub(crate) fn motor(&mut self, legs: &[Vec3], stand: Vec3) -> Body {
+        self.cable(legs, &[0xd8_3a_34, 0x2b_2d_31], stand, 9.0);
         let white = Paint::new(0xe8_e6_df, 0.5);
         self.mesh.post(stand, 9.4, 5.0, 0.5, &white);
         let steel = Paint::metal(0xcd_d0_d4, 0.3);

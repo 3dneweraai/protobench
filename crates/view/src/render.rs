@@ -455,7 +455,7 @@ impl Renderer {
 /// the parts, and the wires.
 pub(crate) fn item(thing: Thing, parts: usize) -> usize {
     match thing {
-        Thing::Part(n) => 2 + n,
+        Thing::Part(n) | Thing::Leg { part: n, .. } => 2 + n,
         Thing::Wire(n) => 2 + parts + n,
         Thing::Breadboard | Thing::Hole(_) => 1,
         _ => 0,

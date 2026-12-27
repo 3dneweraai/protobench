@@ -78,6 +78,11 @@ impl Kind {
         }
     }
 
+    /// Whether it stands on the desk, joined to the breadboard by a cable.
+    pub fn stands_apart(self) -> bool {
+        matches!(self, Self::MotionSensor { .. } | Self::Servo | Self::Motor)
+    }
+
     /// How many of its branches shine.
     pub fn lights(self) -> usize {
         match self {

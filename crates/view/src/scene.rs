@@ -7,10 +7,11 @@ use crate::{
     Ray,
     board::SCREW,
     decal::{BREADBOARD_SHEET, TINY},
+    desk::{self, Standing},
     mesh::{Mesh, Paint},
     place::{
-        BOARD, BOARD_TOP, BREADBOARD, BREADBOARD_SIZE, BREADBOARD_TOP, HEADER_TOP, board, hole_at,
-        terminal,
+        BOARD, BOARD_TOP, BREADBOARD, BREADBOARD_SIZE, BREADBOARD_TOP, HEADER_TOP, board,
+        board_pins, hole_at, terminal,
     },
     route::{BARE, Ground, RADIUS, route},
 };
@@ -31,6 +32,13 @@ pub struct Lamp {
 pub enum Thing {
     /// A part of the project, by index.
     Part(usize),
+    /// The end of a loose leg.
+    Leg {
+        /// Of which part of the project, by index.
+        part: usize,
+        /// Which of its legs.
+        leg: usize,
+    },
     /// A wire of the project, by index.
     Wire(usize),
     /// A pin of the board a project can use.
@@ -119,6 +127,17 @@ pub struct Scene {
     pub spin_of: Vec<Option<usize>>,
     /// The cables of what stands on the desk.
     pub(crate) cables: Vec<Body>,
+    /// The way of each thread of the last cable.
+    pub(crate) threads: Vec<Vec<Vec3>>,
+    /// The room taken on the desk, by what is already there.
+    pub(crate) desk: Vec<Body>,
+    /// Where each part stands on the desk, if it does.
+    stands: Vec<Standing>,
+    /// The part being drawn has its legs on the desk.
+    pub(crate) is_loose: bool,
+    /// The ends of all loose legs: whose, which, and where.
+    tips: Vec<Tip>,
+    has_breadboard: bool,
     /// The space of each part of the project.
     pub bodies: Vec<Body>,
     /// The space of everything on the board.
@@ -132,6 +151,18 @@ pub struct Scene {
     /// How many buttons there are; they count from 0 in the project's order.
     pub buttons: usize,
 }
+
+/// The end of a loose leg.
+#[derive(Debug, Clone, Copy)]
+struct Tip {
+    part: usize,
+    leg: usize,
+    end: Terminal,
+    at: Vec3,
+}
+
+/// How far around the end of a leg a hand finds it.
+const EYE: f32 = 2.0;
 
 /// What is no larger than this, in millimeters, is hard to point at.
 const SMALL: f32 = 5.0;
@@ -156,14 +187,48 @@ pub struct Ghost {
     pub(crate) mesh: Mesh,
     /// The space it takes.
     pub body: Body,
+    /// Where it stands on the desk, if it does.
+    stand: Option<Vec3>,
+}
+
+/// The room a part takes when it lies on the desk, legs and all, around where
+/// it stands.
+pub(crate) fn footprint(kind: Kind, turn: u8) -> Body {
+    let mut scene = Scene::bare();
+    let tips = scene.lying(kind, Vec3::ZERO, turn);
+    let mut foot = scene.bodies[0];
+    let eye = Vec3::new(1.5, 0.0, 1.5);
+    for tip in tips {
+        foot.min = foot.min.min(tip - eye);
+        foot.max = foot.max.max(tip + eye);
+    }
+    foot
 }
 
 impl Ghost {
     /// A part as it would be with its legs there. What cannot stay there is
-    /// red.
-    pub fn new(kind: Kind, legs: &[Terminal], fits: bool) -> Self {
+    /// red. `beside` is the room already taken on the desk.
+    pub fn new(kind: Kind, legs: &[Terminal], fits: bool, beside: &[Body]) -> Self {
         let mut scene = Scene::bare();
-        scene.part(kind, legs);
+        scene.desk = beside.to_vec();
+        let holes: Vec<Vec3> = legs.iter().map(|leg| terminal(*leg)).collect();
+        let stand = kind
+            .stands_apart()
+            .then(|| desk::spot(kind, &holes, beside));
+        scene.part(kind, &holes, stand);
+        Self::of(scene, stand, fits)
+    }
+
+    /// A part lying on the desk, in the free place nearest to a point of it.
+    pub fn loose(kind: Kind, near: Vec3, turn: u8, beside: &[Body]) -> Self {
+        let foot = footprint(kind, turn);
+        let stand = desk::free(&foot, near.with_y(0.0), beside);
+        let mut scene = Scene::bare();
+        scene.lying(kind, stand, turn);
+        Self::of(scene, Some(stand), true)
+    }
+
+    fn of(scene: Scene, stand: Option<Vec3>, fits: bool) -> Self {
         let mut mesh = scene.mesh;
         for vertex in &mut mesh.vertices {
             // It is no lamp and no button of the scene, and never fades.
@@ -178,7 +243,13 @@ impl Ghost {
         Self {
             mesh,
             body: scene.bodies[0],
+            stand,
         }
+    }
+
+    /// Where it stands on the desk, for the project to remember.
+    pub fn stand(&self) -> Option<[f64; 2]> {
+        self.stand.map(|at| [f64::from(at.x), f64::from(at.z)])
     }
 
     /// Whether it would be inside one of these. Legs and skirts may touch.
@@ -200,6 +271,12 @@ impl Scene {
             spinners: Vec::new(),
             spin_of: Vec::new(),
             cables: Vec::new(),
+            threads: Vec::new(),
+            desk: Vec::new(),
+            stands: Vec::new(),
+            is_loose: false,
+            tips: Vec::new(),
+            has_breadboard: true,
             bodies: Vec::new(),
             fixed: fixed(),
             through: Vec::new(),
@@ -214,12 +291,35 @@ impl Scene {
         let mut scene = Self::bare();
         scene.board();
         scene.mesh.item = 1;
-        scene.breadboard();
-        for part in &project.parts {
-            scene.mesh.item += 1;
-            scene.part(part.kind, &part.legs);
+        scene.has_breadboard = project.breadboard;
+        if project.breadboard {
+            scene.breadboard();
+        } else {
+            scene.fixed.retain(|(thing, _)| *thing != Thing::Breadboard);
         }
-        let mut ground = Ground::new();
+        let stands = desk::arrange(&project.parts, &scene.base());
+        let taken = |n: usize| stands[n].map(|(_, body)| body);
+        for (n, part) in project.parts.iter().enumerate() {
+            scene.mesh.item += 1;
+            let others = (0..stands.len()).filter(|other| *other != n);
+            scene.desk = others.filter_map(taken).collect();
+            let stand = stands[n].map(|(at, _)| at);
+            if part.is_loose() {
+                let ends = scene.lying(part.kind, stand.unwrap_or_default(), part.turn);
+                let tips = part.legs.iter().zip(ends).enumerate();
+                scene.tips.extend(tips.map(|(leg, (end, at))| Tip {
+                    part: n,
+                    leg,
+                    end: *end,
+                    at,
+                }));
+            } else {
+                let holes: Vec<Vec3> = part.legs.iter().map(|leg| terminal(*leg)).collect();
+                scene.part(part.kind, &holes, stand);
+            }
+        }
+        scene.stands = stands;
+        let mut ground = Ground::new(project.breadboard);
         for (thing, body) in &scene.fixed {
             match thing {
                 Thing::Breadboard => {}
@@ -234,21 +334,38 @@ impl Scene {
         for cable in &scene.cables {
             ground.cover(cable, 0.4, 12.0);
         }
+        for tip in &scene.tips {
+            // Their bare metal, up to the part: a wire over it would look joined.
+            let eye = Vec3::new(1.2, 0.6, 1.2);
+            let part = scene.bodies[tip.part];
+            let root = tip.at.clamp(part.min, part.max).with_y(tip.at.y);
+            let body = Body {
+                min: tip.at.min(root) - eye,
+                max: tip.at.max(root) + eye,
+            };
+            ground.cover(&body, 1.2, 30.0);
+        }
+        let end = |t: Terminal| match t {
+            // It starts at the end of the leg, and not on a pin over a hole.
+            Terminal::Loose(_) => scene.place(t) - Vec3::Y * BARE,
+            _ => terminal(t),
+        };
         let ends = project.wires.iter();
-        let ends: Vec<_> = ends.map(|w| (terminal(w.from), terminal(w.to))).collect();
+        let ends: Vec<_> = ends.map(|w| (end(w.from), end(w.to))).collect();
         scene.wires = route(&mut ground, &ends);
         let paths = Paths::new(project);
-        for (wire, ends) in project.wires.iter().zip(ends) {
+        for wire in &project.wires {
             scene.mesh.item += 1;
             let color = wire.color.strip_prefix('#').unwrap_or(&wire.color);
             let color = u32::from_str_radix(color, 16).unwrap_or(0x88_88_88) & 0xff_ff_ff;
             // Power has the colors everyone knows; signals keep their own.
             let color = match paths.pin(wire.from) {
-                Some(Terminal::Ground) => 0x2b_2d_31,
+                // Not quite black, to be seen on a dark desk.
+                Some(Terminal::Ground) => 0x4b_4e_56,
                 Some(Terminal::Five) => 0xd8_3a_34,
                 _ => color,
             };
-            scene.wire(ends, color);
+            scene.wire([wire.from, wire.to], color);
         }
         scene
     }
@@ -279,11 +396,18 @@ impl Scene {
     /// What a ray meets first, and where.
     pub fn pick(&self, ray: &Ray) -> Option<(Thing, Vec3)> {
         let parts = self.bodies.iter().enumerate();
-        let parts = parts.map(|(n, body)| (Thing::Part(n), body));
-        let fixed = self.fixed.iter().map(|(thing, body)| (*thing, body));
+        let parts = parts.map(|(n, body)| (Thing::Part(n), *body));
+        let fixed = self.fixed.iter().copied();
+        let tips = self.tips.iter().map(|tip| (tip.thing(), tip.body()));
         let solid = parts
             .chain(fixed)
+            .chain(tips)
             .filter_map(|(thing, body)| Some((thing, body.hit(ray)?)));
+        // The end of a leg wins over a wire that passes by.
+        let solid = solid.map(|(thing, along)| match thing {
+            Thing::Leg { .. } => (thing, along - 3.0),
+            _ => (thing, along),
+        });
         let wires = self.wires.iter().enumerate().filter_map(|(n, path)| {
             // Points along it are close together: the nearest is good enough.
             let near = path.iter().filter_map(|point| {
@@ -313,6 +437,10 @@ impl Scene {
         match thing {
             Thing::Part(n) => self.bodies.get(n).copied(),
             Thing::Wire(_) => None,
+            Thing::Leg { .. } => {
+                let tip = self.tips.iter().find(|tip| tip.thing() == thing);
+                tip.map(Tip::body)
+            }
             Thing::Screw(n) => {
                 let (x, y) = *SCREWS.get(n)?;
                 let half = Vec3::new(SCREW, 0.0, SCREW);
@@ -346,9 +474,45 @@ impl Scene {
         self.through.get(part)?.get(branch).map(Vec::as_slice)
     }
 
-    /// The top of the hole or the pin a terminal is.
-    pub fn place(terminal: Terminal) -> Vec3 {
-        crate::place::terminal(terminal)
+    /// The top of the hole or the pin a terminal is, or the end of a loose leg.
+    pub fn place(&self, end: Terminal) -> Vec3 {
+        let tip = self.tips.iter().find(|tip| tip.end == end);
+        tip.map_or_else(|| terminal(end), |tip| tip.at)
+    }
+
+    /// Every loose leg, and where its end is.
+    pub fn loose_legs(&self) -> impl Iterator<Item = (Thing, Vec3)> {
+        self.tips.iter().map(|tip| (tip.thing(), tip.at))
+    }
+
+    /// The loose leg nearest to a point of the desk, if it is close.
+    pub fn leg_near(&self, point: Vec3) -> Option<Terminal> {
+        let far = |tip: &Tip| (tip.at - point).with_y(0.0).length();
+        let near = self.tips.iter().map(|tip| (tip.end, far(tip)));
+        let near = near.filter(|(_, far)| *far < 2.0 * EYE);
+        near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(end, _)| end)
+    }
+
+    /// Whether there is a breadboard on the desk.
+    pub fn has_breadboard(&self) -> bool {
+        self.has_breadboard
+    }
+
+    /// What is always on the desk: the board, and the breadboard if any.
+    fn base(&self) -> Vec<Body> {
+        let mut all = vec![Body {
+            // With its sockets, that stick out.
+            min: Vec3::new(-7.0, 0.0, 0.0),
+            max: Vec3::new(BOARD.0, 20.0, BOARD.1),
+        }];
+        let is_breadboard = |(thing, _): &&(Thing, Body)| *thing == Thing::Breadboard;
+        all.extend(
+            self.fixed
+                .iter()
+                .filter(is_breadboard)
+                .map(|(_, body)| *body),
+        );
+        all
     }
 
     /// Every pin of the board, and the top of each.
@@ -360,14 +524,23 @@ impl Scene {
         })
     }
 
-    /// Whether something stands on the desk in front of the breadboard.
+    /// The room taken on the desk, without that of a part.
+    pub fn standing(&self, except: Option<usize>) -> Vec<Body> {
+        let stands = self.stands.iter().enumerate();
+        let others = stands.filter(|(n, _)| Some(*n) != except);
+        let others = others.filter_map(|(_, stand)| stand.map(|(_, body)| body));
+        self.base().into_iter().chain(others).collect()
+    }
+
+    /// Whether something stands on the desk in front of the boards.
     pub fn reaches_front(&self) -> bool {
-        !self.cables.is_empty()
+        let mut stands = self.stands.iter().flatten();
+        stands.any(|(_, body)| body.max.z > BOARD.1 + 14.0)
     }
 
     /// The hole of the breadboard nearest to a point of its top, if it is close.
-    pub fn hole(point: Vec3) -> Option<Terminal> {
-        hole_at(point)
+    pub fn hole(&self, point: Vec3) -> Option<Terminal> {
+        hole_at(point).filter(|_| self.has_breadboard)
     }
 
     /// The highest point of something, to hang its name from.
@@ -395,8 +568,25 @@ impl Scene {
             .face_with(&corners, &uvs, &Paint::new(0xff_ff_ff, 0.55));
     }
 
-    fn part(&mut self, kind: Kind, legs: &[Terminal]) {
-        let at: Vec<Vec3> = legs.iter().map(|leg| terminal(*leg)).collect();
+    /// A part that lies on the desk. Answers the ends of its legs.
+    fn lying(&mut self, kind: Kind, stand: Vec3, turn: u8) -> Vec<Vec3> {
+        let legs = desk::loose_legs(kind, stand, turn);
+        self.is_loose = true;
+        self.part(kind, &legs, Some(stand));
+        self.is_loose = false;
+        let body = self.bodies[self.bodies.len() - 1];
+        let ends = self.tips(kind, &legs, &body);
+        // Current comes in by the end of one leg and leaves by another.
+        let ways = self.through.last_mut().into_iter().flatten();
+        for (way, (from, to)) in ways.zip(kind.branches()) {
+            way.insert(0, ends[*from]);
+            way.push(ends[*to]);
+        }
+        ends
+    }
+
+    fn part(&mut self, kind: Kind, at: &[Vec3], stand: Option<Vec3>) {
+        let stand = stand.unwrap_or_default();
         let [a, b] = [at[0], at[at.len() - 1]];
         let (lamps, spinners) = (self.lamps.len(), self.spinners.len());
         let body = match kind {
@@ -407,18 +597,18 @@ impl Scene {
             Kind::Switch { closed } => self.switch(a, b, closed),
             Kind::LightSensor { .. } => self.light_sensor(a, b),
             Kind::Buzzer => self.buzzer(a, b),
-            Kind::Potentiometer { .. } => self.potentiometer(&at),
-            Kind::Capacitor { .. } => self.ceramic(&at),
-            Kind::Electrolytic { farads } => self.electrolytic(&at, farads),
-            Kind::Transistor => self.transistor(&at),
-            Kind::TemperatureSensor { .. } => self.thermistor(&at),
-            Kind::DistanceSensor { .. } => self.ranger(&at),
-            Kind::MotionSensor { .. } => self.motion(&at),
-            Kind::RgbLed => self.rgb(&at),
-            Kind::SevenSegment => self.digit(&at),
-            Kind::Servo => self.servo(&at),
-            Kind::Motor => self.motor(&at),
-            Kind::Relay => self.relay(&at),
+            Kind::Potentiometer { .. } => self.potentiometer(at),
+            Kind::Capacitor { .. } => self.ceramic(at),
+            Kind::Electrolytic { farads } => self.electrolytic(at, farads),
+            Kind::Transistor => self.transistor(at),
+            Kind::TemperatureSensor { .. } => self.thermistor(at),
+            Kind::DistanceSensor { .. } => self.ranger(at),
+            Kind::MotionSensor { .. } => self.motion(at, stand),
+            Kind::RgbLed => self.rgb(at),
+            Kind::SevenSegment => self.digit(at),
+            Kind::Servo => self.servo(at, stand),
+            Kind::Motor => self.motor(at, stand),
+            Kind::Relay => self.relay(at),
         };
         let height = match kind {
             Kind::Led { .. } | Kind::RgbLed => 7.5,
@@ -427,23 +617,18 @@ impl Scene {
             Kind::Potentiometer { .. } | Kind::Electrolytic { .. } => 2.0,
             _ => 1.6,
         };
-        let is_away = matches!(kind, Kind::Servo | Kind::Motor | Kind::MotionSensor { .. });
         let inside = ((body.min + body.max) / 2.0).with_y(body.max.y * 0.5);
+        let threads = std::mem::take(&mut self.threads);
         let way = |&(from, to): &(usize, usize)| {
+            if let (Some(out), Some(back)) = (threads.get(from), threads.get(to)) {
+                // Along its cable, through it, and back.
+                let mut all = out.clone();
+                all.push(inside);
+                all.extend(back.iter().rev());
+                return all;
+            }
             let (from, to) = (at[from], at[to]);
             let up = |end: Vec3, height: f32| end + Vec3::Y * height;
-            if is_away {
-                let edge = |end: Vec3| Vec3::new(end.x, 13.0, inside.z - 14.0);
-                return vec![
-                    from,
-                    up(from, 12.0),
-                    edge(from),
-                    inside,
-                    edge(to),
-                    up(to, 12.0),
-                    to,
-                ];
-            }
             vec![from, up(from, height), up(to, height), to]
         };
         self.through.push(kind.branches().iter().map(way).collect());
@@ -704,9 +889,19 @@ impl Scene {
     }
 
     /// Draws the next wire, whose path is known.
-    fn wire(&mut self, (from, to): (Vec3, Vec3), color: u32) {
+    fn wire(&mut self, ends: [Terminal; 2], color: u32) {
         let pin = Paint::metal(LEAD, 0.35);
-        for end in [from, to] {
+        for end in ends {
+            let at = self.place(end);
+            if matches!(end, Terminal::Loose(_)) {
+                // A clip that holds the end of the leg.
+                let half = Vec3::new(1.45, 0.75, 1.45);
+                let clip = Paint::new(color, 0.42);
+                let at = at + Vec3::Y * 0.1;
+                self.mesh.block_at(at, half, 0.35, Quat::IDENTITY, &clip);
+                continue;
+            }
+            let end = at;
             let path = [end - Vec3::Y * 2.0, end + Vec3::Y * (BARE + 0.1)];
             self.mesh.tube(&path, 0.32, 10, &pin);
         }
@@ -720,6 +915,22 @@ impl Scene {
                 .lathe(path[end], out, &cut, 14, &Paint::new(color, 0.6));
         }
         self.drawn += 1;
+    }
+}
+
+impl Tip {
+    fn thing(&self) -> Thing {
+        Thing::Leg {
+            part: self.part,
+            leg: self.leg,
+        }
+    }
+
+    fn body(&self) -> Body {
+        Body {
+            min: (self.at - Vec3::splat(EYE)).with_y(0.0),
+            max: (self.at + Vec3::splat(EYE)).with_y(1.8),
+        }
     }
 }
 
@@ -806,20 +1017,15 @@ fn fixed() -> Vec<(Thing, Body)> {
         (740.0, 2_000.0, "SCL"),
         (840.0, 2_000.0, "SDA"),
         (940.0, 2_000.0, "AREF"),
-        (1_040.0, 2_000.0, "GND 3"),
         (1_100.0, 100.0, "NC"),
         (1_200.0, 100.0, "IOREF"),
         (1_300.0, 100.0, "RST"),
         (1_400.0, 100.0, "3V3"),
-        (1_700.0, 100.0, "GND 2"),
         (1_800.0, 100.0, "VIN"),
     ] {
         all.push((Thing::OtherPin(name), around(board(x, y), pin)));
     }
-    let digital = (0..14).map(Terminal::Digital);
-    let analog = (0..6).map(Terminal::Analog);
-    let power = [Terminal::Five, Terminal::Ground];
-    for name in digital.chain(analog).chain(power) {
+    for name in board_pins() {
         let foot = terminal(name).with_y(BOARD_TOP);
         all.push((Thing::Pin(name), around(foot, pin)));
     }

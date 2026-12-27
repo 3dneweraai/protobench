@@ -82,10 +82,18 @@ pub struct Project {
     pub author: Option<String>,
     /// The program, an Intel HEX file next to this one.
     pub firmware: String,
-    /// What is on the breadboard.
+    /// Whether there is a breadboard on the desk. Without one, parts lie on the
+    /// desk or go straight into the pins of the board.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub breadboard: bool,
+    /// What is on the desk.
     pub parts: Vec<Part>,
     /// What joins it.
     pub wires: Vec<Wire>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// A part.
@@ -98,6 +106,27 @@ pub struct Part {
     pub kind: Kind,
     /// Where its legs go, in the order of [`Kind::legs`].
     pub legs: Vec<Terminal>,
+    /// Where it is on the desk, for something on a cable or with its legs loose:
+    /// how far to the right and to the front, in millimeters. Without it, it
+    /// takes the nearest free place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stand: Option<[f64; 2]>,
+    /// How many quarters it is turned by, when its legs are loose.
+    #[serde(default, rename = "quarters", skip_serializing_if = "is_zero")]
+    pub turn: u8,
+}
+
+// Serde asks for a reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(turn: &u8) -> bool {
+    *turn == 0
+}
+
+impl Part {
+    /// Whether it lies on the desk, its legs plugged in nothing.
+    pub fn is_loose(&self) -> bool {
+        matches!(self.legs.first(), Some(Terminal::Loose(_)))
+    }
 }
 
 /// What a part is.

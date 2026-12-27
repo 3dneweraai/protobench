@@ -278,11 +278,21 @@ impl App {
                         .color(t.accent),
                 );
                 let tip = tr(
-                    "To add a wire, drag from any hole or pin to another.",
-                    "Pra ligar um fio, puxe de um furo ou pino até outro.",
+                    "To add a wire, drag from any hole, pin or leg to another.",
+                    "Pra ligar um fio, puxe de um furo, pino ou perna até outro.",
                 );
                 ui.add(egui::Label::new(egui::RichText::new(tip).small().color(t.ink_dim)).wrap());
             });
+            let (sign, text) = if self.sim.scene.has_breadboard() {
+                let text = tr("Remove the breadboard", "Tirar a protoboard");
+                (icon::TRASH, text)
+            } else {
+                (icon::PLUS, tr("Add a breadboard", "Pôr a protoboard"))
+            };
+            ui.add_space(4.0);
+            if theme::button(ui, sign, text, t.ink).clicked() {
+                self.toggle_breadboard();
+            }
         });
     }
 
@@ -753,15 +763,15 @@ impl App {
             (Some(text), ..) => (icon::WARNING, t.warn, text),
             (_, _, Some(Carry::Part { .. })) => {
                 let text = tr(
-                    "Let go over the breadboard. R turns it, Esc puts it back.",
-                    "Solte em cima da protoboard. R gira, Esc cancela.",
+                    "Let go on the breadboard, the pins or the desk. R turns it, Esc cancels.",
+                    "Solte na protoboard, nos pinos ou na mesa. R gira, Esc cancela.",
                 );
                 (icon::INFO, t.accent, text.to_owned())
             }
             (_, _, Some(Carry::Wire { .. })) => {
                 let text = tr(
-                    "Let go on another hole or pin.",
-                    "Solte em outro furo ou pino.",
+                    "Let go on another hole, pin or leg.",
+                    "Solte em outro furo, pino ou perna.",
                 );
                 (icon::INFO, t.accent, text.to_owned())
             }

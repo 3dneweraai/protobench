@@ -30,7 +30,7 @@ pub(crate) struct Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 6] = [
+pub(crate) const EXAMPLES: [Example; 7] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -78,6 +78,16 @@ pub(crate) const EXAMPLES: [Example; 6] = [
             "Segure o botão pra encher o capacitor, solte e ele acende o LED sozinho",
         ],
         project: include_str!("../../../examples/stored/stored.json"),
+        firmware: "blink.hex",
+        hex: include_str!("../../../examples/blink/blink.hex"),
+    },
+    Example {
+        name: ["No breadboard", "Sem protoboard"],
+        about: [
+            "Parts lying on the desk, with wires from leg to leg and to the board",
+            "Peças soltas na mesa, com fios de perna em perna e até a placa",
+        ],
+        project: include_str!("../../../examples/loose/loose.json"),
         firmware: "blink.hex",
         hex: include_str!("../../../examples/blink/blink.hex"),
     },

@@ -34,6 +34,10 @@ pub(crate) fn entry(thing: Thing, sim: &Sim) -> Option<(Along, Option<Terminal>)
             let wire = sim.opened.project.wires.get(n)?;
             Some((Along::Wire(n), Some(wire.from)))
         }
+        Thing::Leg { part, leg } => {
+            let at = *sim.opened.project.parts.get(part)?.legs.get(leg)?;
+            Some((Along::Strip, Some(at)))
+        }
         Thing::Pin(at) | Thing::Hole(at) => {
             sim.built.net(at)?;
             Some((Along::Strip, Some(at)))
@@ -54,7 +58,7 @@ fn way(thing: Thing, sim: &Sim) -> Option<Vec<String>> {
 
 pub(crate) fn pin_name(pin: Terminal) -> String {
     match pin {
-        Terminal::Ground => "GND".to_owned(),
+        Terminal::Ground | Terminal::GroundAlso(_) => "GND".to_owned(),
         Terminal::Five => "5V".to_owned(),
         other => other.to_string(),
     }
@@ -121,6 +125,23 @@ pub(crate) fn reading(kind: Kind) -> Option<String> {
     })
 }
 
+/// Where a wire ends, in words: a hole, a pin, or a leg of a part.
+fn end_name(end: Terminal, sim: &Sim) -> String {
+    let parts = &sim.opened.project.parts;
+    let leg = parts.iter().find_map(|part| {
+        let leg = part.legs.iter().position(|leg| *leg == end)?;
+        part.is_loose().then_some((part, leg))
+    });
+    let Some((part, leg)) = leg else {
+        return end.to_string();
+    };
+    match part.kind.legs()[leg] {
+        "" => format!("{} {} {}", part.id, tr("leg", "perna"), leg + 1),
+        "-" => format!("{} −", part.id),
+        name => format!("{} {name}", part.id),
+    }
+}
+
 /// Only its name, for the pointer passing over it.
 pub(crate) fn name(thing: Thing, sim: &Sim) -> String {
     let project = &sim.opened.project;
@@ -129,9 +150,18 @@ pub(crate) fn name(thing: Thing, sim: &Sim) -> String {
             format!("{} · {}", part.id, describe(part.kind))
         }),
         Thing::Wire(n) => project.wires.get(n).map_or_else(String::new, |wire| {
-            format!("{} {} – {}", tr("Wire", "Fio"), wire.from, wire.to)
+            format!(
+                "{} {} – {}",
+                tr("Wire", "Fio"),
+                end_name(wire.from, sim),
+                end_name(wire.to, sim)
+            )
         }),
-        Thing::Pin(Terminal::Ground) => "GND".to_owned(),
+        Thing::Leg { part, leg } => {
+            let end = project.parts.get(part).and_then(|part| part.legs.get(leg));
+            end.map_or_else(String::new, |end| end_name(*end, sim))
+        }
+        Thing::Pin(Terminal::Ground | Terminal::GroundAlso(_)) => "GND".to_owned(),
         Thing::Pin(Terminal::Five) => "5V".to_owned(),
         Thing::Pin(pin) => format!("{} {pin}", tr("Pin", "Pino")),
         Thing::OtherPin(name) => name.to_owned(),
@@ -161,6 +191,17 @@ pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
             let mut now = end.map(|end| net_now(end, sim)).unwrap_or_default();
             let current = quantity(sim.wire_current(n).abs(), "A");
             now.insert(0, (tr("Current", "Corrente"), current));
+            (about.to_owned(), now)
+        }
+        Thing::Leg { part, leg } => {
+            let about = tr(
+                "The end of a leg, loose on the desk. Drag from it to join it with a wire to a \
+                 pin or to another leg. It takes as many wires as you like.",
+                "A ponta de uma perna, solta na mesa. Puxe daqui pra ligar um fio até um pino ou \
+                 outra perna. Cabem quantos fios quiser.",
+            );
+            let end = project.parts.get(part).and_then(|part| part.legs.get(leg));
+            let now = end.map(|end| net_now(*end, sim)).unwrap_or_default();
             (about.to_owned(), now)
         }
         Thing::Pin(pin) => (about_pin(pin), net_now(pin, sim)),
@@ -443,7 +484,12 @@ fn net_now(terminal: Terminal, sim: &Sim) -> Vec<(&'static str, String)> {
     let mut names: Vec<String> = parts.map(|p| p.id.clone()).collect();
     let ends = project.wires.iter().flat_map(|w| [w.from, w.to]);
     let mut pins: Vec<Terminal> = ends
-        .filter(|end| !matches!(end, Terminal::Hole { .. } | Terminal::Rail { .. }))
+        .filter(|end| {
+            !matches!(
+                end,
+                Terminal::Hole { .. } | Terminal::Rail { .. } | Terminal::Loose(_)
+            )
+        })
         .filter(|end| *end != terminal && reaches(end))
         .collect();
     pins.sort_unstable();
@@ -463,7 +509,7 @@ fn about_pin(pin: Terminal) -> String {
          entrada, diz se o que está ligado nele está em nível alto ou baixo.",
     );
     let special = match pin {
-        Terminal::Ground => {
+        Terminal::Ground | Terminal::GroundAlso(_) => {
             return tr(
                 "The 0 V everything is measured from. Current comes out of 5 V or of a pin, goes \
                  through the circuit and returns here: without this path, nothing works.",
@@ -534,10 +580,6 @@ fn about_pin(pin: Terminal) -> String {
 
 fn about_other_pin(name: &str) -> &'static str {
     match name {
-        "GND 2" | "GND 3" => tr(
-            "Another 0 V, joined to the other GND pins inside the board.",
-            "Outro 0 V, ligado por dentro da placa aos outros pinos GND.",
-        ),
         "VIN" => tr(
             "What comes in through the power jack, before the regulator. It can also be where \
              power comes in, 7 to 12 V.",
@@ -779,9 +821,12 @@ fn fixed(thing: Thing) -> (&'static str, &'static str) {
                  USB quando não há.",
             ),
         ),
-        Thing::Part(_) | Thing::Wire(_) | Thing::Pin(_) | Thing::OtherPin(_) | Thing::Hole(_) => {
-            ("", "")
-        }
+        Thing::Part(_)
+        | Thing::Leg { .. }
+        | Thing::Wire(_)
+        | Thing::Pin(_)
+        | Thing::OtherPin(_)
+        | Thing::Hole(_) => ("", ""),
     }
 }
 
@@ -899,9 +944,7 @@ mod tests {
             pins.chain([Terminal::Ground, Terminal::Five])
                 .map(Thing::Pin),
         );
-        let others = [
-            "SCL", "SDA", "AREF", "GND 2", "GND 3", "NC", "IOREF", "RST", "3V3", "VIN",
-        ];
+        let others = ["SCL", "SDA", "AREF", "NC", "IOREF", "RST", "3V3", "VIN"];
         things.extend(others.map(Thing::OtherPin));
         things.extend(["a1", "j30", "T+3", "B-9"].map(|h| Thing::Hole(terminal(h))));
         for thing in things {

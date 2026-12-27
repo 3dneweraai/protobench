@@ -14,6 +14,8 @@ pub enum Terminal {
     Analog(u8),
     /// `GND` on the board.
     Ground,
+    /// `GND2` and `GND3`: the board has more of the same.
+    GroundAlso(u8),
     /// `5V` on the board.
     Five,
     /// `a1` to `j30` on the breadboard.
@@ -33,6 +35,9 @@ pub enum Terminal {
         /// From 1.
         column: u8,
     },
+    /// `~1` and on: the end of a leg that lies on the desk, plugged in nothing.
+    /// Any number of wires can be clipped to it.
+    Loose(u16),
 }
 
 impl Terminal {
@@ -45,8 +50,14 @@ impl Terminal {
         let column = |digits| number(digits, COLUMNS).filter(|n| *n > 0);
         match text {
             "GND" => return Some(Self::Ground),
+            "GND2" => return Some(Self::GroundAlso(2)),
+            "GND3" => return Some(Self::GroundAlso(3)),
             "5V" => return Some(Self::Five),
             _ => {}
+        }
+        if let Some(rest) = text.strip_prefix('~') {
+            let plain = !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit());
+            return rest.parse().ok().filter(|_| plain).map(Self::Loose);
         }
         for (prefix, top, plus) in [
             ("T+", true, true),
@@ -79,6 +90,8 @@ impl fmt::Display for Terminal {
             Self::Digital(n) => write!(f, "D{n}"),
             Self::Analog(n) => write!(f, "A{n}"),
             Self::Ground => f.write_str("GND"),
+            Self::GroundAlso(n) => write!(f, "GND{n}"),
+            Self::Loose(n) => write!(f, "~{n}"),
             Self::Five => f.write_str("5V"),
             Self::Hole { row, column } => write!(f, "{}{column}", char::from(b'a' + row)),
             Self::Rail { top, plus, column } => {

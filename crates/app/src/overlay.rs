@@ -5,7 +5,7 @@ use eframe::egui::{
     Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, epaint::TextShape, pos2, vec2,
 };
 use protobench_project::{Along, Kind, Link, Terminal};
-use protobench_view::{Camera, Scene, Thing};
+use protobench_view::{Camera, Thing};
 
 use crate::{
     app::{App, Carry, NARROW},
@@ -24,9 +24,9 @@ impl App {
             Along::Strip => Vec::new(),
         };
         let lift = glam::Vec3::Y * 0.2;
-        let mut whole = vec![Scene::place(link.from) + lift];
+        let mut whole = vec![scene.place(link.from) + lift];
         whole.extend(path);
-        whole.push(Scene::place(link.to) + lift);
+        whole.push(scene.place(link.to) + lift);
         whole
     }
 
@@ -56,6 +56,9 @@ impl App {
         let painter = ui.painter();
         let project = self.projection(ui.max_rect());
         for (n, link) in self.sim.paths.links().iter().enumerate() {
+            if link.is_inside_board() {
+                continue;
+            }
             let on = circuit.map(|c| c[n]);
             if on == Some(false) {
                 continue;
@@ -206,11 +209,14 @@ impl App {
             return;
         }
         let used: Vec<Terminal> = self.sim.paths.links().iter().map(|l| l.from).collect();
-        for (thing, top) in self.sim.scene.board_pins() {
+        let scene = &self.sim.scene;
+        for (thing, top) in scene.board_pins().chain(scene.loose_legs()) {
             let Some((at, scale)) = project(top + glam::Vec3::Y * 0.6) else {
                 continue;
             };
-            let apart = scale * 2.54;
+            // Loose legs have more room between them.
+            let is_leg = matches!(thing, Thing::Leg { .. });
+            let apart = scale * if is_leg { 4.0 } else { 2.54 };
             if apart < if wiring { 8.0 } else { 15.0 } {
                 continue;
             }
@@ -219,6 +225,15 @@ impl App {
                 Thing::OtherPin(name) => {
                     let name = name.split(' ').next().unwrap_or(name);
                     (name.to_owned(), true)
+                }
+                Thing::Leg { part, leg } => {
+                    let kind = self.sim.opened.project.parts[part].kind;
+                    let name = kind.legs()[leg];
+                    let name = if name == "-" { "−" } else { name };
+                    if name.is_empty() {
+                        continue;
+                    }
+                    (name.to_owned(), false)
                 }
                 _ => continue,
             };

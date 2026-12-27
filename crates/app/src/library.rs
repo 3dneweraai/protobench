@@ -76,7 +76,7 @@ fn hint(kind: Kind) -> &'static str {
 }
 
 /// What it is called in the list, without a value: that is chosen later.
-fn title(kind: Kind) -> String {
+pub(crate) fn title(kind: Kind) -> String {
     match kind {
         Kind::Resistor { .. } => "Resistor",
         Kind::Potentiometer { .. } => tr("Potentiometer", "Potenciômetro"),

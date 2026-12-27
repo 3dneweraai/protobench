@@ -46,8 +46,9 @@ pub(crate) fn column(column: u8) -> f32 {
     4.92 + f32::from(column.saturating_sub(1)) * PITCH
 }
 
-/// The top of the hole a terminal is.
-pub(crate) fn terminal(terminal: Terminal) -> Vec3 {
+/// The top of the hole or the pin a terminal is. The scene knows where loose
+/// legs are.
+pub fn terminal(terminal: Terminal) -> Vec3 {
     let header = |x: f32, y: f32| board(x, y).with_y(HEADER_TOP);
     let hole = |x: f32, z: f32| BREADBOARD + Vec3::new(x, BREADBOARD_TOP, z);
     match terminal {
@@ -55,6 +56,10 @@ pub(crate) fn terminal(terminal: Terminal) -> Vec3 {
         Terminal::Digital(n) => header(1640.0 - f32::from(n - 8) * 100.0, 2000.0),
         Terminal::Analog(n) => header(2000.0 + f32::from(n) * 100.0, 100.0),
         Terminal::Ground => header(1600.0, 100.0),
+        Terminal::GroundAlso(3) => header(1040.0, 2000.0),
+        Terminal::GroundAlso(_) => header(1700.0, 100.0),
+        // Wherever its part is: the scene knows.
+        Terminal::Loose(_) => Vec3::ZERO,
         Terminal::Five => header(1500.0, 100.0),
         Terminal::Hole { row: r, column: c } => hole(column(c), row(r)),
         Terminal::Rail {
@@ -158,6 +163,67 @@ pub fn legs(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
     Some(holes)
 }
 
+/// The pins of the board for the legs of a part held over a point of the
+/// headers: an LED fits in two of them, side by side.
+pub fn pins(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
+    let (count, step) = match layout(kind) {
+        Layout::Pair(span) => (2, f32::from(span) * PITCH),
+        Layout::Row(count) if !kind.stands_apart() => (count, PITCH),
+        _ => return None,
+    };
+    let all = board_pins();
+    let from = |first: &Terminal| -> Option<(Vec<Terminal>, f32)> {
+        let start = terminal(*first);
+        let leg = |n: u8| {
+            let at = start + Vec3::X * step * f32::from(n);
+            all.iter()
+                .copied()
+                .find(|p| terminal(*p).distance(at) < 0.3)
+        };
+        let legs: Vec<Terminal> = (0..count).map(leg).collect::<Option<_>>()?;
+        let middle = start + Vec3::X * step * f32::from(count - 1) / 2.0;
+        let away = (middle - over).with_y(0.0).abs();
+        (away.x < 6.0 && away.z < 3.5).then_some((legs, away.x))
+    };
+    let near = all.iter().filter_map(from);
+    let (mut legs, _) = near.min_by(|a, b| a.1.total_cmp(&b.1))?;
+    if turn % 4 >= 2 {
+        legs.reverse();
+    }
+    Some(legs)
+}
+
+/// Every pin of the board a project can use.
+pub(crate) fn board_pins() -> Vec<Terminal> {
+    let digital = (0..14).map(Terminal::Digital);
+    let analog = (0..6).map(Terminal::Analog);
+    let power = [
+        Terminal::Five,
+        Terminal::Ground,
+        Terminal::GroundAlso(2),
+        Terminal::GroundAlso(3),
+    ];
+    digital.chain(analog).chain(power).collect()
+}
+
+/// Which way the end of each leg goes when they are loose.
+pub(crate) enum Spread {
+    /// The two of them apart from each other.
+    Apart,
+    /// All to the front, side by side.
+    Front,
+    /// To the front and to the back.
+    Both,
+}
+
+pub(crate) fn spread(kind: Kind) -> Spread {
+    match layout(kind) {
+        Layout::Pair(_) | Layout::Gap => Spread::Apart,
+        Layout::Row(_) => Spread::Front,
+        Layout::Across(..) => Spread::Both,
+    }
+}
+
 fn hole(row: u8, column: u8) -> Terminal {
     Terminal::Hole { row, column }
 }
@@ -257,6 +323,23 @@ mod tests {
             ["h20", "h14", "d20", "d17", "d14"]
         );
         assert_eq!(legs(led, Vec3::new(20.0, 8.0, 20.0), 0), None);
+    }
+
+    #[test]
+    fn an_led_fits_in_the_pins_of_the_board() {
+        let led = Kind::Led {
+            color: protobench_project::LedColor::Red,
+        };
+        let at = |name| terminal(Terminal::parse(name).unwrap());
+        let over = (at("D13") + at("GND3")) / 2.0 + Vec3::new(0.5, -3.0, 1.0);
+        let names = |turn| {
+            let all = pins(led, over, turn).unwrap();
+            all.iter().map(ToString::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(names(0), ["GND3", "D13"]);
+        assert_eq!(names(2), ["D13", "GND3"]);
+        assert_eq!(pins(led, Vec3::new(30.0, 0.0, 25.0), 0), None);
+        assert_eq!(pins(Kind::Relay, over, 0), None);
     }
 
     #[test]
