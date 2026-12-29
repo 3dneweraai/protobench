@@ -50,7 +50,7 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
 
 /// What an assistant should know of a kind that its name and legs do not say.
-const NOTES: [(&str, &str); 24] = [
+const NOTES: [(&str, &str); 25] = [
     (
         "lcd",
         "16 x 2 characters (HD44780) behind a PCF8574 at I2C address 0x27: SDA to A4, SCL to \
@@ -94,6 +94,17 @@ const NOTES: [(&str, &str); 24] = [
         "joins its legs while pressed; read it with the pin's pull-up, other leg to GND",
     ),
     ("switch", "stays `closed` or open"),
+    (
+        "encoder",
+        "a KY-040: a knob with no end, 20 clicks a turn, with a button. Set `position`, in clicks \
+         from where it began, more for clockwise, and a hand takes it there at 16 ms a click, \
+         each a whole cycle of its two contacts, 4 ms a step: clockwise CLK goes low, then DT, \
+         then CLK high, then DT; the other way DT goes first. At rest both are high, pulled to + \
+         by 10 kΩ each on the module, so join + to 5V. Wait for CLK to fall and read DT: high, \
+         it went clockwise. `press` and `release` hold its button, which joins SW to GND: read \
+         SW with the pin's pull-up. Its contacts do not bounce here, as real ones do. `run` \
+         tells the click it is at",
+    ),
     (
         "light_sensor",
         "LDR: 100 kΩ in the dark (`light` 0) to 1 kΩ in the sun (1)",

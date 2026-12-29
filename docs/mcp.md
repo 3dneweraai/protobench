@@ -156,7 +156,7 @@ does one thing:
 | Step | What it does |
 | --- | --- |
 | `{"ms": 500}` | Runs for that long, and tells what happened meanwhile. |
-| `{"press": "S1"}`, `{"release": "S1"}` | Holds a button down, and lets go of it. |
+| `{"press": "S1"}`, `{"release": "S1"}` | Holds a button down, or the knob of an encoder, and lets go of it. |
 | `{"set": "R1", "turn": 0.8}` | Changes settings of a part: a knob, a sensor, a switch. |
 | `{"type": "on"}` | Types a line to the serial port, ended by a line feed. |
 
@@ -184,9 +184,9 @@ than an eye follows, as PWM does, by how much of the time it is on. With it
 come what the board said on its serial port in that stretch, what a display
 shows, the digit a seven-segment ends up with, the outputs of a shift
 register, how often a DHT sensor answered and how often it was asked in a way
-it does not answer to, whether a buzzer sounds, and the board's own LED on D13 when it was
-on. A step `{"type": "on"}` types a line to the board, as a serial monitor
-does.
+it does not answer to, the click the knob of an encoder is at, whether a
+buzzer sounds, and the board's own LED on D13 when it was on. A step
+`{"type": "on"}` types a line to the board, as a serial monitor does.
 
 A display of dots tells in each stretch how many of them are lit and where,
 and at the end of the call it is drawn once, a `#` for each dot that is lit,

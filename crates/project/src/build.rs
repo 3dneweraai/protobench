@@ -7,8 +7,8 @@ use protobench_contracts::{
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
 use protobench_parts::{
-    Asked, Dht, Dial, Framing, I2c, Lcd, Line, Load, Motion, Oled, Panel, Ranger, Screen, ServoEar,
-    ShiftRegister, Sort, UsbSerial,
+    Asked, Dht, Dial, Framing, I2c, Knob, Lcd, Line, Load, Motion, Oled, Panel, Ranger, Screen,
+    ServoEar, ShiftRegister, Sort, UsbSerial,
 };
 
 use crate::{Kind, LedColor, Part, Project, Terminal, kind::SHIFTED};
@@ -58,6 +58,8 @@ struct Made {
     second: Option<Dial>,
     /// What went on on the wire of a sensor that is asked.
     asked: Option<Asked>,
+    /// The knob of an encoder: where it is, and where a hand takes it.
+    knob: Option<Knob>,
     /// What drives its legs, if anything does.
     engine: Option<EngineId>,
     moves: Moves,
@@ -72,7 +74,8 @@ struct Made {
 /// What moves in a part, for whoever draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Moves {
-    /// Where a servo or a propeller is, in degrees. A propeller goes around.
+    /// Where a servo, a propeller or the knob of an encoder is, in degrees.
+    /// A propeller goes around, and so does the knob, clockwise.
     pub angle: f64,
     /// Between 0 and 1, how much of the voltage a motor makes against what
     /// feeds it: how fast it turns.
@@ -120,6 +123,8 @@ const OLED_ALL: f64 = 22e-3;
 /// 0.5 mA the DHT11, and 1.5 mA the DHT22.
 const DHT11: Ohm = Ohm(10_000.0);
 const DHT22: Ohm = Ohm(3_300.0);
+/// Each resistor that pulls a contact of an encoder up, on its module.
+const KNOB_PULL_UP: Ohm = Ohm(10_000.0);
 /// What a shift register takes for itself: 50 µA at 5 V.
 const QUIESCENT: Ohm = Ohm(100e3);
 
@@ -134,7 +139,12 @@ impl Built {
         let moves = |made: &Made| {
             matches!(
                 made.kind,
-                Kind::Servo | Kind::Motor | Kind::Relay | Kind::Lcd | Kind::Oled
+                Kind::Servo
+                    | Kind::Motor
+                    | Kind::Relay
+                    | Kind::Lcd
+                    | Kind::Oled
+                    | Kind::Encoder { .. }
             )
         };
         if !self.parts.iter().any(moves) {
@@ -144,15 +154,15 @@ impl Built {
             let from = self.bench.now();
             let to = (from + TICK).min(deadline);
             self.bench.run_until(to)?;
-            let seconds = (to - from).as_secs_f64();
             for part in 0..self.parts.len() {
-                self.tick(part, seconds)?;
+                self.tick(part, to - from)?;
             }
         }
         Ok(())
     }
 
-    fn tick(&mut self, part: usize, seconds: f64) -> Result<(), BenchError> {
+    fn tick(&mut self, part: usize, span: Span) -> Result<(), BenchError> {
+        let seconds = span.as_secs_f64();
         let volts = self.voltage(part);
         let made = &mut self.parts[part];
         let first = made.branches[0];
@@ -194,6 +204,22 @@ impl Built {
                 let contact = |on| if on { CLOSED } else { OPEN };
                 self.bench.set_resistance(closed, contact(!is_pulled))?;
                 self.bench.set_resistance(open, contact(is_pulled))
+            }
+            Kind::Encoder { .. } => {
+                let Some(knob) = &mut made.knob else {
+                    return Ok(());
+                };
+                if !knob.pass(span) {
+                    return Ok(());
+                }
+                made.moves.angle = knob.degrees();
+                let [closes_a, closes_b] = knob.contacts();
+                let [_, _, a, b, _] = made.branches[..] else {
+                    return Ok(());
+                };
+                let contact = |on| if on { CLOSED } else { OPEN };
+                self.bench.set_resistance(a, contact(closes_a))?;
+                self.bench.set_resistance(b, contact(closes_b))
             }
             Kind::Lcd => {
                 let Some((screen, was_lit)) = &mut made.screen else {
@@ -329,6 +355,11 @@ impl Built {
         self.parts.get(part)?.asked.as_ref()
     }
 
+    /// The knob of an encoder: where it is, and whether it is turning.
+    pub fn knob(&self, part: usize) -> Option<&Knob> {
+        self.parts.get(part)?.knob.as_ref()
+    }
+
     /// The glass of a display of dots that shine: what it shows now.
     pub fn panel(&self, part: usize) -> Option<&Panel> {
         let (panel, _) = self.parts.get(part)?.panel.as_ref()?;
@@ -344,11 +375,14 @@ impl Built {
         pins.max_by(|a, b| a.1.total_cmp(&b.1))
     }
 
-    /// Presses or lets go of a button.
+    /// Presses or lets go of a button, or of the knob of an encoder.
     pub fn press(&mut self, button: usize, pressed: bool) -> Result<(), BenchError> {
         let to = if pressed { CLOSED } else { OPEN };
         let button = self.parts.get(button).ok_or(BenchError::UnknownPin)?;
-        self.bench.set_resistance(button.branches[0], to)
+        // The button of an encoder comes after its contacts.
+        let branch = usize::from(matches!(button.kind, Kind::Encoder { .. })) * 4;
+        let branch = button.branches.get(branch).ok_or(BenchError::UnknownPin)?;
+        self.bench.set_resistance(*branch, to)
     }
 
     /// Sets what a person sets on a part, with everything running: a switch, a
@@ -361,6 +395,10 @@ impl Built {
         }
         if let (Some(dial), Some(value)) = (&made.second, dialed_too(kind)) {
             dial.set(value);
+        }
+        if let (Some(knob), Kind::Encoder { position }) = (&mut made.knob, kind) {
+            // A hand takes it there, click by click.
+            knob.turn_to(position);
         }
         let branches = made.branches.clone();
         for (branch, resistance) in branches.into_iter().zip(set_to(kind)) {
@@ -720,6 +758,13 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
             };
             vec![resistor(takes)]
         }
+        Kind::Encoder { .. } => vec![
+            resistor(KNOB_PULL_UP),
+            resistor(KNOB_PULL_UP),
+            resistor(OPEN),
+            resistor(OPEN),
+            resistor(OPEN),
+        ],
         Kind::Servo => vec![resistor(HOLDING)],
         Kind::Motor => vec![resistor(Ohm(WINDING))],
         Kind::Relay => vec![resistor(COIL), resistor(CLOSED), resistor(OPEN)],
@@ -740,6 +785,10 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
     let screen = (kind == Kind::Lcd).then(Screen::new);
     let panel = (kind == Kind::Oled).then(Panel::new);
     let mut asked = None;
+    let knob = match kind {
+        Kind::Encoder { position } => Some(Knob::new(position)),
+        _ => None,
+    };
     let engine = match (kind, &dial) {
         (Kind::Transistor, _) => {
             branches.push(bench.transistor(NPN, [legs[0], legs[1], legs[2]])?);
@@ -786,7 +835,11 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         second,
         asked,
         engine,
-        moves: Moves::default(),
+        moves: Moves {
+            angle: knob.as_ref().map_or(0.0, Knob::degrees),
+            ..Moves::default()
+        },
+        knob,
         screen: screen.map(|screen| (screen, true)),
         panel: panel.map(|panel| (panel, OLED_ASLEEP)),
     })

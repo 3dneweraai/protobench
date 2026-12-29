@@ -78,7 +78,13 @@ fn placed(v: Vertex) -> vec3<f32> {
     var at = v.position;
     if v.extra.z >= 99.5 {
         let spin = g.spins[u32(v.extra.z - 99.5)];
-        return spin.xyz + spun(at - spin.xyz, spin.w);
+        at = spin.xyz + spun(at - spin.xyz, spin.w);
+        // What turns may be pressed too: by which button, from 1, in 128ths.
+        let held = u32(round(fract(v.extra.z) * 128.0));
+        if held > 0u {
+            at.y -= g.pressed[(held - 1u) / 4u][(held - 1u) % 4u];
+        }
+        return at;
     }
     if v.extra.z >= 0.0 {
         let n = u32(v.extra.z);

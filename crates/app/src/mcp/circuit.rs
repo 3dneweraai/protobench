@@ -127,6 +127,8 @@ fn within(kind: Kind) -> Result<(), String> {
         Kind::Capacitor { farads } | Kind::Electrolytic { farads } => above("farads", farads),
         Kind::LightSensor { light } => from("light", light, 0.0, 1.0),
         Kind::TemperatureSensor { celsius } => from("celsius", celsius, -55.0, 150.0),
+        // Fifty turns either way: more than a hand does, and a run is short.
+        Kind::Encoder { position } => from("position", f64::from(position), -1_000.0, 1_000.0),
         Kind::Dht11 { celsius, humidity } => {
             from("celsius", celsius, 0.0, 50.0).and(from("humidity", humidity, 20.0, 90.0))
         }

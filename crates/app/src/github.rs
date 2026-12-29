@@ -171,6 +171,7 @@ fn still(kind: Kind) -> Kind {
         Kind::TemperatureSensor { .. } => Kind::TemperatureSensor { celsius: 0.0 },
         Kind::DistanceSensor { .. } => Kind::DistanceSensor { cm: 0.0 },
         Kind::MotionSensor { .. } => Kind::MotionSensor { moving: false },
+        Kind::Encoder { .. } => Kind::Encoder { position: 0 },
         Kind::Dht11 { .. } => Kind::Dht11 {
             celsius: 0.0,
             humidity: 0.0,

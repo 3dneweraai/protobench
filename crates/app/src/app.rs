@@ -1232,6 +1232,78 @@ pub(crate) mod tests {
 
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
+    fn a_person_turns_the_knob_by_clicks_and_presses_it_on_the_bench() {
+        let size = vec2(1360.0, 860.0);
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "volume.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut harness = Harness::builder()
+            .with_size(size)
+            .with_theme(egui::Theme::Dark)
+            .with_step_dt(1.0 / 60.0)
+            .with_max_steps(2)
+            .wgpu()
+            .build_eframe(move |cc| App::new(cc, Opened { project, program }).unwrap());
+        harness.run_steps(6);
+        let parts = &harness.state().sim.opened.project.parts;
+        let knob = parts.iter().position(|p| p.id == "ENC1").unwrap();
+        let lit = |harness: &Harness<'static, App>| {
+            let lamps = &harness.state().sim.lamps;
+            lamps.iter().filter(|lamp| **lamp > 0.3).count()
+        };
+        assert_eq!(lit(&harness), 0);
+        picture(&mut harness, "knob.png");
+
+        // Asked about, it has a button for a click each way.
+        harness.state_mut().asked = Some(Thing::Part(knob));
+        harness.run_steps(3);
+        for _ in 0..3 {
+            harness.get_by_label(tr("+ 1 click", "+ 1 clique")).click();
+            harness.run_steps(3);
+        }
+        harness.run_steps(6);
+        let turned = Kind::Encoder { position: 3 };
+        assert_eq!(harness.state().sim.opened.project.parts[knob].kind, turned);
+        assert_eq!(lit(&harness), 3);
+        assert!(harness.query_all_by_label("+3").next().is_some());
+        harness.get_by_label(tr("− 1 click", "− 1 clique")).click();
+        harness.run_steps(8);
+        assert_eq!(lit(&harness), 2);
+
+        // From close and from beside, its line shows where it is turned to.
+        let body = harness.state().sim.scene.bodies[knob];
+        let mut camera = harness.state().camera.unwrap();
+        camera.target = (body.min + body.max) / 2.0;
+        (camera.yaw, camera.pitch, camera.distance) = (0.5, 0.75, 110.0);
+        harness.state_mut().camera = Some(camera);
+        harness.run_steps(3);
+        picture(&mut harness, "knob-close.png");
+
+        // A hand held down on it presses its button, for as long as it is
+        // there: the knob goes down, and the level to nothing.
+        let mut top = (body.min + body.max) / 2.0;
+        (top.y, top.z) = (body.max.y - 1.0, body.max.z - 10.5);
+        let at = camera.project(top, size.x / size.y).unwrap();
+        let at = pos2(at.x * size.x, at.y * size.y);
+        harness.hover_at(at);
+        harness.drag_at(at);
+        harness.run_steps(6);
+        assert_eq!(harness.state().held, Some(knob));
+        assert!(harness.state().sim.is_held(knob));
+        assert_eq!(lit(&harness), 0);
+        picture(&mut harness, "knob-pressed.png");
+        harness.drop_at(at);
+        harness.run_steps(4);
+        assert_eq!(harness.state().held, None);
+        assert!(!harness.state().sim.is_held(knob));
+        assert_eq!(harness.state().sim.error, None);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
     fn the_sensors_of_the_air_stand_on_the_breadboard_and_tell_what_they_read() {
         let project = r##"{
             "format": 1, "name": "Air", "license": "CERN-OHL-P-2.0", "author": "Test",

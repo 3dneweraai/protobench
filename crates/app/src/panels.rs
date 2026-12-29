@@ -648,6 +648,20 @@ impl App {
                         self.set(n, set(celsius, humidity));
                     }
                 }
+                Kind::Encoder { position } => {
+                    ui.horizontal(|ui| {
+                        let back = tr("− 1 click", "− 1 clique");
+                        if theme::button(ui, icon::UNDO, back, t.ink).clicked() {
+                            let position = position.saturating_sub(1);
+                            self.set(n, Kind::Encoder { position });
+                        }
+                        let on = tr("+ 1 click", "+ 1 clique");
+                        if theme::button(ui, icon::REDO, on, t.ink).clicked() {
+                            let position = position.saturating_add(1);
+                            self.set(n, Kind::Encoder { position });
+                        }
+                    });
+                }
                 Kind::MotionSensor { moving } => {
                     let choices = [
                         (false, tr("Nobody", "Ninguém")),

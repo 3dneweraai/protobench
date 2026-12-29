@@ -847,6 +847,56 @@ fn a_run_tells_what_a_display_of_dots_shows_and_draws_it_once() {
 }
 
 #[test]
+fn a_run_turns_a_knob_by_clicks_and_holds_its_button() {
+    let run = |steps: Value| call("run", &json!({"path": "example:volume", "steps": steps}));
+    let steps = json!([
+        {"ms": 50},
+        {"set": "ENC1", "position": 3},
+        {"ms": 20},
+        {"ms": 100},
+        {"press": "ENC1"},
+        {"ms": 50},
+        {"release": "ENC1"},
+        {"ms": 20},
+    ]);
+    let (told, wrong) = run(steps);
+    assert!(!wrong, "{told}");
+    let knob: Vec<&str> = told
+        .lines()
+        .filter(|line| line.contains("ENC1 encoder"))
+        .collect();
+    let rests = ", at rest at click 0, its button not held";
+    assert!(knob[0].ends_with(rests), "{told}");
+    // While it turns, what comes in by its `+` pulses, and that is told too.
+    // A click and a quarter in 20 ms.
+    assert!(knob[1].contains("position=3"), "{told}");
+    let turns = ", at click 1 on its way to 3: a click takes 16 ms, its button not held";
+    assert!(knob[1].contains(turns), "{told}");
+    assert!(knob[2].contains(", at rest at click 3, its button not held"));
+    assert!(knob[3].ends_with(", at rest at click 3, its button held"));
+    assert!(knob[4].ends_with(", at rest at click 3, its button not held"));
+    for said in ["\"0\"", "\"1\"", "\"2\\n3\"", "\"0\""] {
+        assert!(told.contains(&format!("serial said: {said}")), "{told}");
+    }
+
+    // A click is whole, and a hand does not turn it for ever.
+    let (told, wrong) = run(json!([{"set": "ENC1", "position": 2.5}, {"ms": 10}]));
+    assert!(wrong && told.contains("ENC1"), "{told}");
+    let (told, wrong) = run(json!([{"set": "ENC1", "position": 5000}, {"ms": 10}]));
+    assert!(wrong, "{told}");
+    assert!(
+        told.contains("`position` is from -1000 to 1000, not 5000"),
+        "{told}"
+    );
+    // Only what has a button is pressed.
+    let (told, wrong) = run(json!([{"press": "D1"}, {"ms": 10}]));
+    assert!(
+        wrong && told.contains("D1 is no button, nor an encoder with one"),
+        "{told}"
+    );
+}
+
+#[test]
 fn a_run_tells_how_a_sensor_that_is_asked_got_on() {
     let run = |steps: Value| call("run", &json!({"path": "example:weather", "steps": steps}));
     let steps = json!([{"ms": 900}, {"ms": 400}, {"set": "U1", "humidity": 75}, {"ms": 2100}]);

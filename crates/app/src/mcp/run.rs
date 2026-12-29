@@ -2,7 +2,7 @@
 //! what was seen.
 
 use protobench_contracts::Span;
-use protobench_project::{Kind, Part, Project, Terminal, build};
+use protobench_project::{Kind, Knob, Part, Project, Terminal, build};
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -183,7 +183,7 @@ fn step(sim: &Sim, project: &mut Project, told: &Value, left: &mut u64) -> Resul
             let part = find(project, id)?;
             if !sim.is_button(part) {
                 return Err(format!(
-                    "{id} is no button: a `set` step changes other parts"
+                    "{id} is no button, nor an encoder with one: a `set` step changes other parts"
                 ));
             }
             Ok(Step::Hold(part, does == "press"))
@@ -518,6 +518,7 @@ fn seen(sim: &Sim, part: usize, made: &Part, counted: &Counted) -> String {
     let more = match kind {
         Kind::Button if sim.is_held(part) => ", held".to_owned(),
         Kind::Button => ", not held".to_owned(),
+        Kind::Encoder { position } => turned(sim, part, position),
         Kind::Servo => format!(", at {:.0}°", moves.angle),
         Kind::Motor => format!(", turning at {:.0}% of its speed", moves.speed() * 100.0),
         Kind::Relay if moves.is_pulled => ", pulled: COM is on NO".to_owned(),
@@ -534,6 +535,24 @@ fn seen(sim: &Sim, part: usize, made: &Part, counted: &Counted) -> String {
     };
     line += &more;
     line + &pulse(counted.windows)
+}
+
+/// Where the knob of an encoder is, whether a hand is still turning it, and
+/// whether its button is held.
+fn turned(sim: &Sim, part: usize, position: i32) -> String {
+    let knob = sim.built.knob(part);
+    let at = knob.map_or(i64::from(position), Knob::click);
+    let mut told = if knob.is_some_and(Knob::is_turning) {
+        format!(", at click {at} on its way to {position}: a click takes 16 ms")
+    } else {
+        format!(", at rest at click {at}")
+    };
+    told += if sim.is_held(part) {
+        ", its button held"
+    } else {
+        ", its button not held"
+    };
+    told
 }
 
 /// How a sensor that is asked got on, since power came: how often it
