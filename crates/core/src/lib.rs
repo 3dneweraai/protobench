@@ -1,7 +1,9 @@
 //! The bench: engines, the circuit between them, and the power in every part.
 
 mod bench;
+mod probe;
 mod solver;
 
 pub use bench::{Bench, BenchError, EngineId, NetId, PartId, PinEnergy, Usage};
+pub use probe::{Moment, ProbeId};
 pub use solver::Resistive;

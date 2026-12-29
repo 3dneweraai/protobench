@@ -4,7 +4,7 @@ use protobench_contracts::{
     Ampere, DiodeModel, Element, Farad, Hertz, NodeId, Ohm, PinId, Span, Time, TransistorModel,
     Volt,
 };
-use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
+use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
 use protobench_parts::{
     Asked, Dht, Dial, Ear, Framing, I2c, Keys, Knob, Lcd, Line, Load, Motion, Oled, Panel, Pixels,
@@ -138,6 +138,17 @@ impl Built {
     /// The net a terminal is on. `None` when nothing is plugged in there.
     pub fn net(&self, terminal: Terminal) -> Option<NetId> {
         self.nets.get(&strip(terminal)).copied()
+    }
+
+    /// Watches a terminal from now on, for [`Bench::seen`] to tell what its
+    /// voltage did. A pin of the chip can be watched with nothing plugged into
+    /// it; `None` for a hole nothing is plugged in.
+    pub fn watch(&mut self, terminal: Terminal) -> Option<ProbeId> {
+        if let Some(net) = self.net(terminal) {
+            return self.bench.watch(net).ok();
+        }
+        let pin = chip_pin(terminal)?;
+        self.bench.watch_pin(self.chip, pin).ok()
     }
 
     /// Runs everything until `deadline`: the bench, and what moves on it.

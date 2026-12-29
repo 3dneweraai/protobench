@@ -5,7 +5,10 @@ use protobench_contracts::{
     Netlist, NodeId, Ohm, Output, PinId, PortId, Stop, Time, TransistorModel, Volt,
 };
 
-use crate::Resistive;
+use crate::{
+    Moment, ProbeId, Resistive,
+    probe::{Point, Probe},
+};
 
 /// Rounds allowed at one instant before the bench calls it a loop. Two parts
 /// wired to flip each other with no delay would otherwise never end.
@@ -145,6 +148,8 @@ pub struct Bench {
     now: Time,
     /// Energy is counted up to here.
     metered: Time,
+    /// The points being watched. One let go of leaves its place to the next.
+    probes: Vec<Option<Probe>>,
 }
 
 impl fmt::Debug for Bench {
@@ -180,6 +185,7 @@ impl Bench {
             wired: false,
             now: Time::ZERO,
             metered: Time::ZERO,
+            probes: Vec::new(),
         }
     }
 
@@ -326,6 +332,59 @@ impl Bench {
         self.parts.get(part.0).map(|p| p.usage)
     }
 
+    /// Watches a net from now on: every move of its voltage is written down
+    /// at its instant, for [`Bench::seen`] to give. It changes nothing in the
+    /// circuit.
+    pub fn watch(&mut self, net: NetId) -> Result<ProbeId, BenchError> {
+        if net.0 >= self.nets.len() {
+            return Err(BenchError::UnknownPin);
+        }
+        Ok(self.probe(Point::Net(net)))
+    }
+
+    /// Watches a pin, whether it is wired to something or not.
+    pub fn watch_pin(&mut self, engine: EngineId, pin: PinId) -> Result<ProbeId, BenchError> {
+        self.pin(engine, pin).ok_or(BenchError::UnknownPin)?;
+        Ok(self.probe(Point::Pin(engine, pin)))
+    }
+
+    fn probe(&mut self, point: Point) -> ProbeId {
+        let mut probe = Probe::new(point);
+        if self.wired {
+            probe.node = self.node_of(point);
+            let now = probe.node.and_then(|node| self.circuit.voltage(node));
+            probe.jump(self.now, now);
+        }
+        let free = self.probes.iter().position(Option::is_none);
+        let place = free.unwrap_or_else(|| {
+            self.probes.push(None);
+            self.probes.len() - 1
+        });
+        self.probes[place] = Some(probe);
+        ProbeId(place)
+    }
+
+    /// Stops watching a point.
+    pub fn unwatch(&mut self, probe: ProbeId) {
+        if let Some(place) = self.probes.get_mut(probe.0) {
+            *place = None;
+        }
+    }
+
+    /// Takes what a probe saw since this was last asked, the oldest first. It
+    /// is kept until it is taken, however much there is: ask often.
+    pub fn seen(&mut self, probe: ProbeId) -> Vec<Moment> {
+        let probe = self.probes.get_mut(probe.0).and_then(Option::as_mut);
+        probe.map_or_else(Vec::new, Probe::take)
+    }
+
+    fn node_of(&self, point: Point) -> Option<NodeId> {
+        match point {
+            Point::Net(net) => Some(node(net.0)),
+            Point::Pin(engine, pin) => self.pin(engine, pin).map(|pin| pin.node),
+        }
+    }
+
     fn pin(&self, engine: EngineId, pin: PinId) -> Option<&Pin> {
         self.slots.get(engine.0)?.pins.get(usize::from(pin.0))
     }
@@ -436,6 +495,13 @@ impl Bench {
             self.circuit.change(change).map_err(BenchError::Circuit)?;
         }
         self.wired = true;
+        for place in 0..self.probes.len() {
+            let point = self.probes[place].as_ref().map(|probe| probe.point);
+            let node = point.and_then(|point| self.node_of(point));
+            if let Some(probe) = &mut self.probes[place] {
+                probe.node = node;
+            }
+        }
         self.settle()
     }
 
@@ -466,6 +532,10 @@ impl Bench {
     fn settle(&mut self) -> Result<(), BenchError> {
         self.circuit.settle().map_err(BenchError::Circuit)?;
         self.measure();
+        for probe in self.probes.iter_mut().flatten() {
+            let now = probe.node.and_then(|node| self.circuit.voltage(node));
+            probe.jump(self.now, now);
+        }
         self.tell_all()
     }
 
@@ -477,7 +547,7 @@ impl Bench {
         if span.as_ps() == 0 {
             return Ok(());
         }
-        self.metered = self.now;
+        let from = std::mem::replace(&mut self.metered, self.now);
         let moving = self.circuit.next_event().is_some();
         self.circuit
             .advance(self.now)
@@ -486,6 +556,10 @@ impl Bench {
             self.count(span, 0.5);
             self.measure();
             self.count(span, 0.5);
+            for probe in self.probes.iter_mut().flatten() {
+                let now = probe.node.and_then(|node| self.circuit.voltage(node));
+                probe.slide(from, self.now, now);
+            }
         } else {
             self.count(span, 1.0);
         }
