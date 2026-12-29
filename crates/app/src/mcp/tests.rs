@@ -161,7 +161,7 @@ fn an_argument_a_tool_does_not_have_is_refused() {
     let asked = json!({"path": "example:dimmer", "step": [{"ms": 5}]});
     let (told, wrong) = call("run", &asked);
     assert!(
-        wrong && told.contains("it takes path, steps, picture"),
+        wrong && told.contains("it takes path, steps, watch, picture"),
         "{told}"
     );
 }
@@ -655,7 +655,7 @@ fn a_run_stops_when_it_takes_too_long_and_says_how_far_it_got() {
         json!({"ms": 1000}),
     ];
     // With no time at all, it still ends the stretch it is in as any other.
-    let told = run::run(&mut sim, &steps, Duration::ZERO).unwrap();
+    let told = run::run(&mut sim, &steps, &Value::Null, Duration::ZERO).unwrap();
     assert!(told.contains("after 21 ms of the 5000 asked for"), "{told}");
     assert!(told.contains("D1 led color=white: "), "{told}");
     assert!(told.contains("STOPPED at 0.021 s"), "{told}");
@@ -671,7 +671,7 @@ fn a_run_stops_when_it_takes_too_long_and_says_how_far_it_got() {
             .0,
     )
     .unwrap();
-    let told = run::run(&mut sim, &steps, Duration::from_secs(60)).unwrap();
+    let told = run::run(&mut sim, &steps, &Value::Null, Duration::from_secs(60)).unwrap();
     assert!(
         !told.contains("STOPPED") && told.contains("At 6.000 s, after 1000 ms:"),
         "{told}"
@@ -1061,6 +1061,126 @@ fn bytes_are_told_in_base64() {
     assert_eq!(base64(&[0xfb, 0xff]), "+/8=");
 }
 
+/// What a run says of what it watched, a line each.
+fn watched(path: &str, watch: &Value, steps: &Value) -> Vec<String> {
+    let asked = json!({"path": path, "watch": watch, "steps": steps});
+    let (told, wrong) = call("run", &asked);
+    assert!(!wrong, "{told}");
+    let lines = told.lines().filter(|line| line.starts_with("  watched "));
+    lines
+        .map(|line| line["  watched ".len()..].to_owned())
+        .collect()
+}
+
+/// The filter asks for a tenth of 5 V, a thousand times a second, and then
+/// for what its knob says.
+#[test]
+fn a_run_tells_how_a_watched_pin_moved() {
+    let steps = json!([{"ms": 100}, {"ms": 500}, {"ms": 1000}]);
+    let told = watched("example:filter", &json!(["D9", "C1.+", "a4"]), &steps);
+    assert_eq!(told.len(), 9);
+    assert_eq!(
+        told[3],
+        "D9: 1000 edges, 1.000 kHz, high 10.0% of the time, high pulses 100 µs, low pulses \
+         900 µs, 737 µV to 4.99 V"
+    );
+    // What moves by little has no edges, and is told by how far it went.
+    assert!(
+        told[1].starts_with("C1.+: no edges, from 0 V to "),
+        "{}",
+        told[1]
+    );
+    let small = "C1.+: 1 edge through the middle of its swing up, ";
+    assert!(told[4].starts_with(small), "{}", told[4]);
+    assert_eq!(told[5], "a4: no edges, still at 4.00 V");
+    // Up at 0.6 s and down at 1.2.
+    assert!(told[6].contains(" high pulses 100 µs to "), "{}", told[6]);
+    assert!(told[7].starts_with("C1.+: "), "{}", told[7]);
+    assert!(told.iter().all(|line| line.len() < 200), "{told:?}");
+}
+
+#[test]
+fn a_run_tells_what_a_watched_bus_said() {
+    let steps = json!([{"ms": 100}, {"type": "on"}, {"ms": 60}, {"ms": 20}]);
+    let watch = json!([{"uart": "D1"}, {"uart": "D0", "baud": 9600}]);
+    let told = watched("example:talk", &watch, &steps);
+    let one = "D1 as UART at 9600 baud: ";
+    let other = "D0 as UART at 9600 baud: ";
+    assert_eq!(told[0], format!(r#"{one}"Hello. Type on, off or knob.\n""#));
+    assert_eq!(told[1], format!("{other}nothing moved"));
+    assert_eq!(told[2], format!(r#"{one}"The light is on.\n""#));
+    assert_eq!(told[3], format!(r#"{other}"on\n""#));
+    // Told once.
+    assert_eq!(told[4], format!("{one}nothing moved"));
+
+    // A light that runs from end to end, a byte each 80 ms.
+    let watch = json!([{"spi": ["D13", "D11"], "select": "D10", "mode": 0}, "D13"]);
+    let steps = json!([{"ms": 200}, {"ms": 200}]);
+    let told = watched("example:running-light", &watch, &steps);
+    let bus = "D13, D11, D10 as SPI, mode 0: ";
+    assert_eq!(told[0], format!("{bus}01; 02; 04"));
+    assert_eq!(told[2], format!("{bus}08; 10"));
+    assert!(
+        told[3].starts_with("D13: 32 edges, no steady frequency "),
+        "{}",
+        told[3]
+    );
+
+    // Hundreds of talks, and the answer stays short.
+    let watch = json!([{"i2c": ["A4", "A5"]}]);
+    let told = watched(
+        "example:thermometer",
+        &watch,
+        &json!([{"ms": 60}, {"ms": 300}]),
+    );
+    for line in &told {
+        assert!(line.starts_with("A4, A5 as I²C: S 0x27 W "), "{line}");
+        assert!(line.len() < 900, "{line}");
+    }
+    assert!(told[1].contains(" more"), "{}", told[1]);
+}
+
+/// What is told in stretches is what is told in one go, wherever they are
+/// cut: a byte that was half said at the end of one is told in the next.
+#[test]
+fn a_bus_is_read_across_the_ends_of_stretches() {
+    let words = |steps: &Value| {
+        let told = watched("example:talk", &json!([{"uart": "D1"}]), steps);
+        let said = told.iter().filter_map(|line| line.split_once('"'));
+        said.map(|(_, said)| said.trim_end_matches('"'))
+            .collect::<String>()
+    };
+    let whole = words(&json!([{"ms": 40}]));
+    assert_eq!(whole, r"Hello. Type on, off or knob.\n");
+    let cut: Vec<Value> = [3, 1, 7, 2, 5, 4, 1, 1, 9, 7]
+        .map(|ms| json!({"ms": ms}))
+        .into();
+    assert_eq!(words(&json!(cut)), whole);
+}
+
+#[test]
+fn what_cannot_be_watched_is_told_before_anything_runs() {
+    for (watch, why) in [
+        (json!(["D99"]), "is no pin, hole or leg"),
+        (json!(["R9.1"]), "there is no part called R9"),
+        (json!(["j1"]), "nothing is plugged in at j1"),
+        (json!([7]), "`watch` is a list of points"),
+        (json!([{"i2c": ["A4"]}]), "SDA, then SCL"),
+        (
+            json!([{"spi": ["D13", "D11"], "mode": 4}]),
+            "`mode` is 0 to 3",
+        ),
+        (json!([{"uart": "D1", "speed": 9600}]), "no `speed` there"),
+        (
+            json!(["D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10"]),
+            "8 is the most",
+        ),
+    ] {
+        let (told, wrong) = call("run", &json!({"path": "example:talk", "watch": watch}));
+        assert!(wrong && told.contains(why), "{watch}: {told}");
+    }
+}
+
 #[test]
 #[ignore = "needs avr-gcc, or the container of tools/avr-tools"]
 fn firmware_is_compiled_from_its_source() {
@@ -1104,6 +1224,46 @@ fn firmware_is_compiled_from_its_source() {
         "{told}"
     );
     assert!(told.contains("does not compile"), "{told}");
+}
+
+/// Timer 1 compiled for real: 16 MHz over 8 and over 1000 is 2 kHz, on for
+/// 250 of the 1000. And `analogWrite` as the Arduino core sets the same timer:
+/// up and down in 510 of 4 µs, on for 64 of 255.
+#[test]
+#[ignore = "needs avr-gcc, or the container of tools/avr-tools"]
+fn the_pwm_a_program_sets_is_what_is_measured() {
+    let code = "#include <avr/io.h>\nint main(void) {\n    DDRB = 1 << PB1;\n    \
+                TCCR1A = 1 << COM1A1 | 1 << WGM11;\n    \
+                TCCR1B = 1 << WGM13 | 1 << WGM12 | 1 << CS11;\n    \
+                ICR1 = 999;\n    OCR1A = 249;\n    for (;;) {}\n}\n";
+    let sketch = "void setup() { pinMode(9, OUTPUT); analogWrite(9, 64); }\nvoid loop() {}\n";
+    for (name, code, measured) in [
+        (
+            "pwm",
+            code,
+            "D9: 400 edges, 2.000 kHz, high 25.0% of the time, high pulses 125 µs, low pulses \
+             375 µs, ",
+        ),
+        (
+            "pwm-sketch",
+            sketch,
+            ", 490.2 Hz, high 25.1% of the time, high pulses 512 µs, low pulses 1.53 ms, ",
+        ),
+    ] {
+        let path = bench(name);
+        let asked = json!({
+            "path": path,
+            "parts": [{"id": "R1", "kind": "resistor"}, {"id": "D1", "kind": "led"}],
+            "nets": [["D9", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]],
+            "code": code,
+        });
+        let (told, wrong) = call("build", &asked);
+        assert!(!wrong && told.contains("Firmware compiled"), "{told}");
+        // The first stretch is that of the program getting ready.
+        let steps = json!([{"ms": 20}, {"ms": 100}]);
+        let told = watched(&path, &json!(["D9"]), &steps);
+        assert!(told[1].contains(measured), "{told:?}");
+    }
 }
 
 /// With no parts told, only the firmware changes.

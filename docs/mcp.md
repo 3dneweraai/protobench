@@ -80,7 +80,7 @@ Five tools, made to take few words and few turns.
 | `parts` | Tells every kind of part, its legs and settings, the board's pins, and the examples. |
 | `read` | Reads a project, or `example:<name>`, as `build` takes it, with its firmware's source and what is joined to what. |
 | `build` | Writes a project: the parts, what is joined, and the firmware, as an Arduino sketch or in plain C. With no `parts`, the circuit stays and only what is given changes. |
-| `run` | Runs it, or `example:<name>`, from power-on for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can return a picture. |
+| `run` | Runs it, or `example:<name>`, from power-on for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
 
 The window that `show` opens follows the project file. Each time `build`
@@ -168,6 +168,25 @@ most on the clock of whoever waits: a busy circuit that is not done by then
 stops where it is, tells what it saw up to there, and says how much was left.
 With `"picture": true` the answer has a picture of the bench as it ends up,
 a PNG of 960 by 600.
+
+`watch` puts an instrument on points of the circuit, eight at most, and each
+stretch then says how they moved:
+
+| `watch` has | What is told |
+| --- | --- |
+| `"D9"`, `"R1.1"`, `"c10"` | A pin, a leg or a hole: how many edges, the frequency, the duty, the shortest and the longest pulse, high and low, and between which voltages. |
+| `{"uart": "D1", "baud": 9600}` | The text or the bytes of a serial line. With no `baud` it is the one the chip is set to, on D0 and D1, or is found. |
+| `{"i2c": ["A4", "A5"]}` | Each talk on SDA and SCL: `S 0x27 W 3C 38 P` is a start, the address, writing, two bytes and the stop. `NAK` is what nobody answered, `Sr` a start again. |
+| `{"spi": ["D13", "D11"], "select": "D10", "mode": 0}` | The bytes on the clock and one or two lines of data. `"first": "lsb"` when the lowest bit goes first. |
+
+```
+  watched D9: 1000 edges, 1.000 kHz, high 10.0% of the time, high pulses 100 µs, low pulses 900 µs, 737 µV to 4.99 V
+  watched D1 as UART at 9600 baud: "The light is on.\n"
+```
+
+It counts every edge in simulated time, to the cycle of the chip, however fast
+it is. What a bus said is cut at 700 characters a stretch, with how much more
+there was; a shorter `ms` step tells more of it.
 
 `run` answers with what a meter would read, averaged over each stretch:
 

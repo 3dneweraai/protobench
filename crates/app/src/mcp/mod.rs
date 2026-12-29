@@ -11,6 +11,7 @@ mod hosted;
 mod http;
 mod run;
 mod sandbox;
+mod watch;
 
 use std::fmt::Write as _;
 use std::{
@@ -356,7 +357,7 @@ const TAKES: [(&str, &[&str]); 5] = [
             "path", "name", "parts", "nets", "wires", "code", "layout", "author", "license",
         ],
     ),
-    ("run", &["path", "steps", "picture"]),
+    ("run", &["path", "steps", "watch", "picture"]),
     ("show", &["path"]),
 ];
 
@@ -508,6 +509,16 @@ fn tools() -> Value {
                             the serial port. The last is an `ms` step, which tells what the \
                             ones before it did. Left out, it runs one second.",
                         "items": {"type": "object"},
+                    },
+                    "watch": {
+                        "type": "array",
+                        "description": "Points to measure in each stretch, as an oscilloscope \
+                            would: \"D9\", \"R1.1\" or \"c10\" tells its edges, frequency, \
+                            duty, and shortest and longest pulse. Or a bus, and what it said: \
+                            {\"uart\": \"D1\"}, with \"baud\" when it is not found; {\"i2c\": \
+                            [\"A4\", \"A5\"]}; {\"spi\": [\"D13\", \"D11\"], \"select\": \
+                            \"D10\", \"mode\": 0}.",
+                        "items": {"type": ["string", "object"]},
                     },
                     "picture": {
                         "type": "boolean",
@@ -779,7 +790,7 @@ fn run(place: Place, args: &Value) -> Result<Vec<Value>, String> {
         Value::Null | Value::Array(_) => &second,
         _ => return Err("`steps` is a list".to_owned()),
     };
-    let told = run::run(&mut sim, steps, PATIENCE)?;
+    let told = run::run(&mut sim, steps, &args["watch"], PATIENCE)?;
     let mut content = vec![words(&told)];
     if args["picture"].as_bool() == Some(true) && sim.error.is_none() {
         let size = (960, 600);

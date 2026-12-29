@@ -303,6 +303,11 @@ middle of each bit, I²C by its starts, stops and rising clocks, SPI at the
 edge its mode says. The rate of a serial line is the one its chip was set to
 on pins 0 and 1, and elsewhere the one of its shortest pulses.
 
+`run` of the assistant goes by the same probes, in `mcp/watch.rs`. It keeps no
+samples: a `Count` for each point adds up edges and pulses as they come, so
+its numbers are exact for any length, and only for a bus are the edges kept,
+until what they say was told.
+
 ## The program and its source
 
 A bench holds a project and a program, and undo keeps both: a step back
