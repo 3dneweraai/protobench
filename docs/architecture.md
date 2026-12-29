@@ -170,6 +170,38 @@ another, which it lets through with no `WCOL`; the flags going down only after
 `SPSR` was read with them up; and SS pulling the chip out of master mode. Those
 are checked against the datasheet and the measures alone.
 
+The EEPROM, the watchdog, the converter that starts by itself, the sleeps deeper
+than idle, the comparator and a timer that counts its pin are checked the same
+two ways: by hand in `engine-avr/tests/chip.rs`, and nightly against simavr in
+`engine-simavr/tests/simavr/chip.rs`, which says at each test what simavr 1.6
+has not or has wrong. Against simavr: 150 programs read back what they wrote to
+the EEPROM, and 100 wait for it to be ready; 90 are interrupted or reset by the
+watchdog; 200 measure eight inputs each, against the supply and the 1.1 V, and
+120 let the converter run free; 120 sleep in any of the six ways and are woken
+by a pin or by the watchdog; 200 follow the comparator through 40 moves of its
+voltages; and 200 timers count 40 edges of their pin.
+
+Against the datasheet alone, because simavr does otherwise: the modes of an
+EEPROM write, how long `EEPE` stays up and the cycles the processor stops for,
+simavr copying the byte at once; `WDIE` staying up after an interrupt without
+`WDE`, and the rate changed under a running watchdog; a flag of a timer starting
+the converter, which simavr has not; `AREF` with nothing on it, which simavr
+measures against 3.3 V; what does not wake a sleep and how long the crystal
+takes, every sleep being the idle one to simavr; a match of a timer that counts
+its pin, which simavr tells of a count late; and BREAK, which simavr steps over.
+
+What was decided where the datasheet leaves room. A reset by the watchdog takes
+one cycle, with no start-up time and no bootloader, and leaves the watchdog on
+at 16 ms. Waking from power-down or power-save takes 16 384 cycles, the start-up
+of the crystal as an Uno is fused, and 6 from standby; a wake once begun goes to
+its end, and if the level that began it is gone by then the program goes on
+with no interrupt. An edge of INT0 or INT1 does not wake a sleep deeper than
+idle, as the datasheet says, though chips have been seen to wake. `AREF` with
+nothing on it gives the highest number for any voltage above ground. The output
+of the comparator follows its inputs two cycles later, and a timer counts an
+edge of its pin three cycles after it. BREAK stops the run, saying what it is:
+with no debugger the chip would go on, but a program gets there by mistake.
+
 ## The serial port and its monitor
 
 On an Uno, pins 0 and 1 go to a second chip, which turns the serial port into

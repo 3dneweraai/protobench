@@ -100,6 +100,19 @@ impl Spi {
         }
     }
 
+    /// As after a reset, with its pins where they are.
+    pub(crate) fn restart(&mut self) {
+        *self = Self {
+            high: self.high,
+            ..Self::new()
+        };
+    }
+
+    /// Whether no byte is on its way.
+    pub(crate) fn rests(&self) -> bool {
+        self.edges.is_none()
+    }
+
     fn is(&self, bits: u8) -> bool {
         self.control & bits == bits
     }

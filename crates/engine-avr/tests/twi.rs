@@ -686,10 +686,13 @@ fn being_called_as_a_slave_stops_the_run() {
 
 #[test]
 fn what_is_not_simulated_stops_the_run() {
-    let at = |main: &[Vec<u16>]| {
-        // The last instruction of each is a write of two words.
+    let at = |main: &[Vec<u16>], register: u16| {
+        // The last instruction of each is a write of two words, and it says
+        // the register it wrote to.
         let words: usize = main.iter().map(Vec::len).sum();
-        format!(", by the instruction at {:#06x}", (MAIN + words - 2) * 2)
+        let name = if register == PRR { "PRR" } else { "TWCR" };
+        let place = (MAIN + words - 2) * 2;
+        format!(", written to {name} at {register:#04x}, by the instruction at {place:#06x}")
     };
 
     // The datasheet has nothing a master receiver can do after a NACK but a
@@ -704,7 +707,7 @@ fn what_is_not_simulated_stops_the_run() {
     let what = "going on after a NACK as master receiver, which the datasheet does not define";
     assert_eq!(
         stopped(&polled(&main), &[(SDA, &SENDS)]),
-        Some(format!("{what}{}", at(&main)))
+        Some(format!("{what}{}", at(&main, TWCR)))
     );
 
     // The interface with its clock taken away, in either order.
@@ -719,7 +722,7 @@ fn what_is_not_simulated_stops_the_run() {
         ]];
         assert_eq!(
             stopped(&polled(&main), &[]),
-            Some(format!("{off}{}", at(&main)))
+            Some(format!("{off}{}", at(&main, second)))
         );
     }
 

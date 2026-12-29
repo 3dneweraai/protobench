@@ -23,6 +23,12 @@ const RISING: u8 = 1 << 6;
 /// room to spare.
 const ROUNDS: usize = 40;
 
+/// Cycles from an edge on `T0` or `T1` to the count it makes: the pin is
+/// sampled, and the edge found, on the chip's own clock.
+const SYNCHRONIZER: u64 = 3;
+/// And the fewest cycles from one edge it counts to the next.
+const APART: u64 = 2;
+
 /// How the count goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shape {
@@ -93,8 +99,18 @@ pub(crate) struct Timer {
     shape: Shape,
     top: Top,
     taken: Taken,
-    /// The clock divided by two this many times; `None` while it is stopped.
+    /// The clock divided by two this many times; `None` while it is stopped,
+    /// or counts what comes in on its pin.
     shift: Option<u8>,
+    /// It counts the edges on `T0` or `T1`: the rising ones, or the falling.
+    outside: Option<bool>,
+    /// The cycles of the counts those edges still have to make, the first
+    /// first, and the cycle of the last edge taken.
+    due: [u64; 2],
+    last: u64,
+    /// Its clock was stopped, as in a deep sleep: what `shift` was, and the
+    /// cycle it stopped in.
+    parked: Option<(Option<u8>, u64)>,
     count: u16,
     /// On the way down, which only phase correct PWM has.
     down: bool,
@@ -129,6 +145,10 @@ impl Timer {
             top: Top::Fixed(if wide { 0xffff } else { 0xff }),
             taken: Taken::Now,
             shift: None,
+            outside: None,
+            due: [u64::MAX; 2],
+            last: 0,
+            parked: None,
             count: 0,
             down: false,
             compare: [0; 2],
@@ -140,6 +160,15 @@ impl Timer {
             blocked: false,
             at: 0,
             since: 0,
+        }
+    }
+
+    /// As after a reset at `cycle`.
+    pub(crate) fn starting(number: u8, cycle: u64) -> Self {
+        Self {
+            at: cycle,
+            since: cycle,
+            ..Self::new(number)
         }
     }
 
@@ -191,6 +220,7 @@ impl Timer {
         control[which] = value;
         let high = control[1] >> 3 & if self.wide { 3 } else { 1 };
         let mode = high << 2 | control[0] & 3;
+        let mut outside = None;
         let shift = match (n, control[1] & 7) {
             (_, 0) => None,
             (_, 1) => Some(0),
@@ -198,7 +228,11 @@ impl Timer {
             (0 | 1, 3) => Some(6),
             (0 | 1, 4) => Some(8),
             (0 | 1, 5) => Some(10),
-            (0 | 1, _) => return Err(format!("timer {n} counting what comes in on a pin")),
+            // The edges on T0 or T1: the falling ones, or the rising.
+            (0 | 1, edge) => {
+                outside = Some(edge == 7);
+                None
+            }
             (_, 3) => Some(5),
             (_, 4) => Some(6),
             (_, 5) => Some(7),
@@ -210,7 +244,7 @@ impl Timer {
         }
         let wave = match wave(self.wide, mode) {
             Some(wave) => wave,
-            None if shift.is_some() => {
+            None if shift.is_some() || outside.is_some() => {
                 return Err(format!("timer {n} in mode {mode}, which the chip has not"));
             }
             // Stopped, it does nothing whatever the mode: a program may be on
@@ -219,6 +253,10 @@ impl Timer {
         };
         self.control = control;
         (self.mode, self.shift) = (mode, shift);
+        if outside.is_none() {
+            self.due = [u64::MAX; 2];
+        }
+        self.outside = outside;
         (self.shape, self.top, self.taken) = wave;
         if self.taken == Taken::Now {
             self.compare = self.written;
@@ -289,11 +327,59 @@ impl Timer {
 
     /// Clocks from where it is up to `cycle`. The prescaler runs whether the
     /// timer counts or not, so the first clock comes when the prescaler says,
-    /// not a whole period after the timer starts.
-    fn clocks(&self, cycle: u64) -> u64 {
-        self.shift.map_or(0, |shift| {
-            ((cycle - self.since) >> shift) - ((self.at - self.since) >> shift)
-        })
+    /// not a whole period after the timer starts. The edges of a pin that
+    /// were due by then are counted, and taken off.
+    fn clocks(&mut self, cycle: u64) -> u64 {
+        let Some(shift) = self.shift else {
+            let mut clocks = 0;
+            while self.due[0] <= cycle {
+                self.due = [self.due[1], u64::MAX];
+                clocks += 1;
+            }
+            return clocks;
+        };
+        ((cycle - self.since) >> shift) - ((self.at - self.since) >> shift)
+    }
+
+    /// `T0` or `T1` went up or down at `cycle`. Answers whether that is an
+    /// edge it counts.
+    pub(crate) fn pin(&mut self, rising: bool, cycle: u64) -> bool {
+        if self.outside != Some(rising) || self.parked.is_some() {
+            return false;
+        }
+        self.run_to(cycle);
+        // Faster than the chip can sample it, an edge is lost.
+        let [first, second] = self.due;
+        if second != u64::MAX || (self.last != 0 && cycle < self.last + APART) {
+            return false;
+        }
+        let due = cycle + SYNCHRONIZER;
+        self.due = if first == u64::MAX {
+            [due, u64::MAX]
+        } else {
+            [first, due]
+        };
+        self.last = cycle;
+        true
+    }
+
+    /// Its clock stops at `cycle`, as in a deep sleep: the count stays, and
+    /// what comes in on its pin is not counted.
+    pub(crate) fn stop(&mut self, cycle: u64) {
+        self.run_to(cycle);
+        if self.parked.is_none() {
+            self.parked = Some((self.shift.take(), cycle));
+            self.due = [u64::MAX; 2];
+        }
+    }
+
+    /// And runs again at `cycle`, its prescaler from where it was.
+    pub(crate) fn resume(&mut self, cycle: u64) {
+        if let Some((shift, from)) = self.parked.take() {
+            self.run_to(cycle);
+            self.since += self.at - from;
+            self.shift = shift;
+        }
     }
 
     /// The cycle of its `n`th clock from where it is.
@@ -496,13 +582,27 @@ impl Timer {
 
     /// The cycle of its next clock that does more than count.
     fn next_mark(&self) -> Option<u64> {
-        let shift = self.shift?;
+        let Some(shift) = self.shift else {
+            // On its pin, every edge may be the one.
+            return (self.due[0] != u64::MAX).then_some(self.due[0]);
+        };
         Some(self.cycle_of(self.quiet() + 1, shift))
     }
 
     /// From which cycle it asks for an interrupt, left as it is.
     pub(crate) fn asks(&self) -> Option<u64> {
         self.first(self.mask != 0, |ahead| ahead.flags & ahead.mask != 0)
+    }
+
+    /// The cycle `flag` next goes up in, left as it is; `None` if it is up
+    /// already, or never will.
+    pub(crate) fn rises(&self, flag: u8) -> Option<u64> {
+        self.first(self.flags & flag == 0, |ahead| ahead.flags & flag != 0)
+    }
+
+    /// Whether `flag` is up at `cycle`.
+    pub(crate) fn is_up(&self, flag: u8, cycle: u64) -> bool {
+        self.ahead(cycle).flags & flag != 0
     }
 
     /// The cycle it next moves a pin it has taken, left as it is.
@@ -745,11 +845,122 @@ mod tests {
         timer.set_control(1, 0x08).unwrap();
         let error = timer.set_control(1, 0x09).unwrap_err();
         assert_eq!(error, "timer 0 in mode 4, which the chip has not");
-        let error = timer.set_control(1, 0x07).unwrap_err();
-        assert_eq!(error, "timer 0 counting what comes in on a pin");
+        // On its pin it has the same modes, and no others.
+        let error = timer.set_control(1, 0x0f).unwrap_err();
+        assert_eq!(error, "timer 0 in mode 4, which the chip has not");
         assert!(Timer::new(2).set_control(1, 0x07).is_ok());
         let error = Timer::new(1).set_control(1, 0x81).unwrap_err();
         assert_eq!(error, "the noise canceler of timer 1");
+    }
+
+    /// A pulse on its pin: up at `cycle`, down a few cycles later.
+    fn pulse(timer: &mut Timer, cycle: u64) -> (bool, bool) {
+        (timer.pin(true, cycle), timer.pin(false, cycle + 4))
+    }
+
+    #[test]
+    fn it_counts_the_edges_of_its_pin_three_cycles_after_each() {
+        // The rising ones, then the falling.
+        for (select, rising) in [(0x07, true), (0x06, false)] {
+            let mut timer = Timer::new(0);
+            timer.set_control(1, select).unwrap();
+            assert_eq!(pulse(&mut timer, 100), (rising, !rising));
+            let edge = if rising { 100 } else { 104 };
+            assert_eq!(timer.ahead(edge + 2).count(), 0, "{select}");
+            assert_eq!(timer.ahead(edge + 3).count(), 1, "{select}");
+            // Left alone, it stays where it is.
+            assert_eq!(timer.ahead(1_000_000).count(), 1);
+            for n in 0..10 {
+                pulse(&mut timer, 1_000 + 10 * n);
+            }
+            assert_eq!(timer.ahead(2_000).count(), 11);
+        }
+        // Timer 2 has no pin: the same bits are two more of its prescaler.
+        let mut timer = Timer::new(2);
+        timer.set_control(1, 0x06).unwrap();
+        assert!(!timer.pin(true, 10) && !timer.pin(false, 20));
+        assert_eq!(timer.ahead(256).count(), 1);
+    }
+
+    #[test]
+    fn edges_closer_than_the_chip_can_sample_are_lost() {
+        let mut timer = Timer::new(1);
+        timer.set_control(1, 0x07).unwrap();
+        // One every two cycles is counted, one a cycle after another is not.
+        assert!(timer.pin(true, 100));
+        assert!(!timer.pin(true, 101));
+        assert!(timer.pin(true, 102));
+        assert!(timer.pin(true, 104));
+        assert_eq!(timer.ahead(106).count(), 2);
+        assert_eq!(timer.ahead(107).count(), 3);
+    }
+
+    #[test]
+    fn counting_its_pin_it_says_when_it_will_ask_and_when_it_will_move() {
+        // It goes around at 4, and flips OC0A as it does.
+        let mut timer = Timer::new(0);
+        timer.set_control(0, 0x42).unwrap();
+        timer.set_control(1, 0x07).unwrap();
+        timer.set_compare(0, 3);
+        timer.set_compare(1, 200);
+        timer.mask = OCF[0];
+        for n in 0..3 {
+            pulse(&mut timer, 100 + 10 * n);
+            assert_eq!((timer.asks(), timer.moves()), (None, None));
+        }
+        timer.run_to(130);
+        // Three edges took it to 3, and the fourth takes it around.
+        assert_eq!((timer.count(), timer.rises(OCF[0])), (3, None));
+        pulse(&mut timer, 130);
+        assert_eq!(timer.asks(), Some(133));
+        assert_eq!(timer.moves(), Some(133));
+        assert_eq!(timer.rises(OCF[0]), Some(133));
+        assert_eq!(timer.rises(TOV), None);
+        timer.run_to(200);
+        assert_eq!(
+            (timer.count(), timer.flags, timer.out[0]),
+            (0, OCF[0], true)
+        );
+        assert_eq!(timer.rises(OCF[0]), None);
+        assert!(timer.is_up(OCF[0], 200) && !timer.is_up(TOV, 200));
+    }
+
+    #[test]
+    fn a_stopped_clock_keeps_the_count_and_the_prescaler() {
+        // On the clock over 64, three cycles before its next count.
+        let mut timer = Timer::new(0);
+        timer.set_control(1, 0x03).unwrap();
+        timer.stop(64 * 5 - 3);
+        assert_eq!(timer.ahead(1_000_000).count(), 4);
+        assert_eq!((timer.asks(), timer.moves()), (None, None));
+        timer.resume(1_000_000);
+        assert_eq!(timer.ahead(1_000_002).count(), 4);
+        assert_eq!(timer.ahead(1_000_003).count(), 5);
+        assert_eq!(timer.ahead(1_000_003 + 64).count(), 6);
+        // Stopped, the edges of its pin are not counted.
+        let mut timer = Timer::new(1);
+        timer.set_control(1, 0x07).unwrap();
+        pulse(&mut timer, 10);
+        timer.stop(100);
+        assert_eq!(pulse(&mut timer, 200), (false, false));
+        timer.resume(300);
+        pulse(&mut timer, 400);
+        assert_eq!(timer.ahead(500).count(), 2);
+    }
+
+    #[test]
+    fn it_tells_the_cycle_a_flag_next_goes_up() {
+        let mut timer = Timer::new(0);
+        timer.set_control(1, 0x01).unwrap();
+        timer.set_compare(0, 99);
+        assert_eq!(timer.rises(OCF[0]), Some(100));
+        assert_eq!(timer.rises(TOV), Some(256));
+        timer.run_to(150);
+        // Up, it does not go up again until it is taken down.
+        assert_eq!(timer.rises(OCF[0]), None);
+        timer.flags = 0;
+        assert_eq!(timer.rises(OCF[0]), Some(356));
+        assert_eq!(Timer::new(1).rises(TOV), None);
     }
 
     /// Any timer, in any mode it has.

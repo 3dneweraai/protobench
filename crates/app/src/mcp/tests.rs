@@ -213,7 +213,7 @@ fn the_notes_say_what_the_bench_does() {
         "GND2 and GND3 are the same ground",
         "d13 is a hole and D13 is a pin",
         "about 15 LEDs each with its resistor",
-        "Not yet: the watchdog, the EEPROM",
+        "Not yet: the chip as a slave on a bus",
     ] {
         assert!(told.contains(said), "{said}");
     }

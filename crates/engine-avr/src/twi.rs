@@ -183,6 +183,19 @@ impl Twi {
         }
     }
 
+    /// As after a reset, with the two wires where they are.
+    pub(crate) fn restart(&mut self) {
+        *self = Self {
+            level: self.level,
+            ..Self::new()
+        };
+    }
+
+    /// Whether it is in the middle of nothing on the bus.
+    pub(crate) fn rests(&self) -> bool {
+        self.role == Role::Idle && self.due == u64::MAX
+    }
+
     pub(crate) fn is_on(&self) -> bool {
         self.control & TWEN != 0
     }

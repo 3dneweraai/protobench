@@ -28,7 +28,12 @@ pub(crate) struct Bridge {
 }
 
 impl Bridge {
-    pub(crate) fn start(path: &Path, program: &[u8], clock: Hertz) -> io::Result<Self> {
+    pub(crate) fn start(
+        path: &Path,
+        program: &[u8],
+        clock: Hertz,
+        millivolts: u16,
+    ) -> io::Result<Self> {
         let invalid = |_| io::Error::from(io::ErrorKind::InvalidInput);
         let hertz = u32::try_from(clock.get()).map_err(invalid)?;
         let size = u32::try_from(program.len()).map_err(invalid)?;
@@ -45,8 +50,9 @@ impl Bridge {
             input,
             output,
         };
-        let mut hello = b"PBS2".to_vec();
+        let mut hello = b"PBS3".to_vec();
         hello.extend(hertz.to_le_bytes());
+        hello.extend(u32::from(millivolts).to_le_bytes());
         hello.extend(size.to_le_bytes());
         hello.extend(program);
         bridge.input.write_all(&hello)?;
@@ -54,18 +60,24 @@ impl Bridge {
     }
 
     /// Runs to the cycle `until`, with these levels on the pins, after
-    /// giving the serial port the byte that `comes`, if any.
+    /// giving the serial port the byte that `comes`, if any, and the analog
+    /// input `volts.0` its millivolts.
     pub(crate) fn run(
         &mut self,
         until: u64,
         levels: [u8; 3],
         comes: Option<u8>,
+        volts: Option<(u8, u16)>,
     ) -> io::Result<State> {
         let mut request = [0; 16];
         request[..8].copy_from_slice(&until.to_le_bytes());
         request[8..11].copy_from_slice(&levels);
         request[11] = u8::from(comes.is_some());
         request[12] = comes.unwrap_or(0);
+        if let Some((input, millivolts)) = volts {
+            request[13] = input;
+            request[14..].copy_from_slice(&millivolts.to_le_bytes());
+        }
         self.input.write_all(&request)?;
 
         let mut cycle = [0; 8];

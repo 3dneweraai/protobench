@@ -656,7 +656,7 @@ fn as_a_slave_it_stops_the_run() {
     main.extend([ldi(16, 0x53), out(SPDR, 16), rjmp(-1)]);
     let (mut bench, _) = bench(&alone(&main));
     let error = bench.run_until(cycles(100)).unwrap_err().to_string();
-    let at = "by the instruction at 0x007e";
+    let at = "written to SPDR at 0x4e, by the instruction at 0x007e";
     assert_eq!(error, format!("atmega328p: not simulated: {fell}, {at}"));
 
     // Given way with MISO an output, it would answer on it.
@@ -673,17 +673,19 @@ fn as_a_slave_it_stops_the_run() {
 
 #[test]
 fn what_is_not_simulated_stops_the_run() {
+    // Each says what it was, the register it was written to, and where.
     let at = "by the instruction at 0x007e";
-    for (register, value, what) in [
-        (0x20 + SPCR, 0x40, "the SPI as a slave"),
-        (0x20 + SPCR, 0xc0, "the SPI as a slave"),
-        (PRR, 0x04, "the SPI turned off to save power"),
+    for (register, value, what, name) in [
+        (0x20 + SPCR, 0x40, "the SPI as a slave", "SPCR at 0x4c"),
+        (0x20 + SPCR, 0xc0, "the SPI as a slave", "SPCR at 0x4c"),
+        (PRR, 0x04, "the SPI turned off to save power", "PRR at 0x64"),
     ] {
         let mut main = master(0, false, 0x2c, 0x04);
         main.extend(words![ldi(16, value), sts(register, 16), rjmp(-1)]);
         let (mut bench, _) = bench(&alone(&main));
         let error = bench.run_until(cycles(100)).unwrap_err().to_string();
-        assert_eq!(error, format!("atmega328p: not simulated: {what}, {at}"));
+        let told = format!("{what}, written to {name}, {at}");
+        assert_eq!(error, format!("atmega328p: not simulated: {told}"));
     }
     // The clock, the mode or the order changed with a byte on its way.
     let again = "the SPI set up again in the middle of a byte";
@@ -698,7 +700,12 @@ fn what_is_not_simulated_stops_the_run() {
         ]);
         let (mut bench, _) = bench(&alone(&main));
         let error = bench.run_until(cycles(100)).unwrap_err().to_string();
-        let at = "by the instruction at 0x0082";
+        let name = if register == SPCR {
+            "SPCR at 0x4c"
+        } else {
+            "SPSR at 0x4d"
+        };
+        let at = format!("written to {name}, by the instruction at 0x0082");
         assert_eq!(error, format!("atmega328p: not simulated: {again}, {at}"));
     }
     // The interrupt alone may be turned on or off then.

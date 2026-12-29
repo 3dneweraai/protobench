@@ -428,20 +428,36 @@ fn what_the_port_does_not_do_stops_the_run() {
         let mut chip = uno(&alone(main));
         chip.advance(cycle(100), &mut Vec::new()).unwrap_err()
     };
-    let not =
-        |what: &str| EngineError::Unsupported(format!("{what}, by the instruction at 0x006a"));
-    for (at, value, what) in [
-        (UCSR0C, 0x46, "the serial port in synchronous mode"),
-        (UCSR0C, 0xc6, "the serial port as an SPI master"),
+    // Each says what it was, the register it was written to, and where.
+    let not = |what: &str, register: &str| {
+        let at = "by the instruction at 0x006a";
+        EngineError::Unsupported(format!("{what}, written to {register}, {at}"))
+    };
+    let (control, status) = ("UCSR0C at 0xc2", "UCSR0A at 0xc0");
+    for (at, value, what, register) in [
+        (UCSR0C, 0x46, "the serial port in synchronous mode", control),
+        (UCSR0C, 0xc6, "the serial port as an SPI master", control),
         (
             UCSR0C,
             0x16,
             "the serial port with a parity the chip has not",
+            control,
         ),
-        (UCSR0A, 0x01, "the multi-processor mode of the serial port"),
-        (0x64, 0x02, "the serial port turned off to save power"),
+        (
+            UCSR0A,
+            0x01,
+            "the multi-processor mode of the serial port",
+            status,
+        ),
+        (
+            0x64,
+            0x02,
+            "the serial port turned off to save power",
+            "PRR at 0x64",
+        ),
     ] {
-        assert_eq!(stops(&words![ldi(16, value), sts(at, 16)]), not(what));
+        let stopped = stops(&words![ldi(16, value), sts(at, 16)]);
+        assert_eq!(stopped, not(what, register));
     }
 }
 

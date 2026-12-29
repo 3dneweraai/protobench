@@ -145,9 +145,10 @@ where they are.
 Firmware: C for avr-gcc with avr-libc (<avr/io.h>, <avr/interrupt.h>, <util/delay.h>), with \
 F_CPU already 16000000UL: registers, not Arduino sketches. Simulated: the ports, the analog \
 converter, the three timers with PWM, the serial port (D0 RX, D1 TX), I2C as a master (A4 SDA, \
-A5 SCL) and SPI as a master (D11 MOSI, D12 MISO, D13 SCK, D10 SS), their interrupts and those \
-of pins, and idle sleep. Not yet: the watchdog, the EEPROM, the chip as a slave on a bus, \
-sleep deeper than idle; a program that touches them stops the run, which says what it was.
+A5 SCL) and SPI as a master (D11 MOSI, D12 MISO, D13 SCK, D10 SS), the EEPROM, the watchdog, \
+the analog comparator, their interrupts and those of pins, and every sleep. Not yet: the chip \
+as a slave on a bus, a program that writes its own flash; a program that touches them stops \
+the run, which says what it was.
 Serial: what the program sends, at any rate, `run` tells as text, and a {\"type\": \"on\"} step \
 types a line to it, ended by a line feed. Nothing else needs wiring to D0 and D1 for that.";
 

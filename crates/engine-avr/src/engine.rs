@@ -8,7 +8,7 @@ use crate::{
     PINS, Pads, Port, Serial,
     cpu::{Cpu, FLASH_WORDS},
     pads::place,
-    pc,
+    pc, pd,
 };
 
 /// Reads a program in Intel HEX, what avr-gcc and the Arduino IDE write, into
@@ -93,6 +93,18 @@ impl fmt::Display for FlashError {
 
 impl std::error::Error for FlashError {}
 
+/// Which of the voltages the chip measures or compares a pin carries: those
+/// of PC0 to PC5 for the converter, then `AIN0` and `AIN1`, which are PD6
+/// and PD7, for the comparator. The inputs 6 and 7 of the converter have no
+/// pin on this chip of 28.
+fn analog(pin: u16) -> Option<usize> {
+    let (first, inputs) = (pc(0).0, [pd(6).0, pd(7).0]);
+    match pin {
+        _ if (first..first + 6).contains(&pin) => Some(usize::from(pin - first)),
+        _ => inputs.iter().position(|input| *input == pin).map(|n| 8 + n),
+    }
+}
+
 /// The `ATmega328P` of an Arduino Uno.
 #[derive(Debug)]
 pub struct Atmega328p {
@@ -102,8 +114,6 @@ pub struct Atmega328p {
     cpu: Cpu,
     /// Levels on the pins. An instruction sees them as they were when it began.
     levels: [u8; 3],
-    /// The voltages on port C, the same.
-    volts: [f64; 8],
     /// The ports as the pins outside last got them.
     shown: [Port; 3],
     /// The cycle a timer next moves a pin by itself; `u64::MAX` when none
@@ -125,7 +135,7 @@ impl Atmega328p {
             });
         }
         let mut cpu = Cpu::new(program);
-        cpu.supply = supply.0;
+        cpu.power(supply.0, clock.0.get());
         let mut descriptor = Pads::descriptor("atmega328p");
         descriptor.capabilities.extend([
             Capability::Adc,
@@ -145,7 +155,6 @@ impl Atmega328p {
             told,
             cpu,
             levels: [0; 3],
-            volts: [0.0; 8],
             shown: [Port::default(); 3],
             edge: u64::MAX,
             now: Time::ZERO,
@@ -234,7 +243,7 @@ impl Engine for Atmega328p {
                 continue;
             }
             self.cpu.step(end).map_err(EngineError::Unsupported)?;
-            self.cpu.see(self.levels, self.volts);
+            self.cpu.see(self.levels);
             if !self.cpu.touched && self.edge > end {
                 continue;
             }
@@ -269,13 +278,13 @@ impl Engine for Atmega328p {
                     self.bus()?;
                 }
                 self.cpu.doze(cycle);
-                if let (Some(n @ 0..8), Some(volts)) = (pin.0.checked_sub(pc(0).0), voltage) {
-                    // A pin nothing holds keeps what was on it.
-                    self.volts[usize::from(n)] = volts.0;
+                // A pin nothing holds keeps what was on it.
+                if let (Some(input), Some(volts)) = (analog(pin.0), voltage) {
+                    self.cpu.volt(cycle, input, volts.0);
                 }
                 // Otherwise the instruction has begun, and the next one sees it.
                 if cycle <= self.cpu.cycles {
-                    self.cpu.see(self.levels, self.volts);
+                    self.cpu.see(self.levels);
                 }
                 Ok(())
             }
@@ -287,7 +296,6 @@ impl Engine for Atmega328p {
         self.cpu.reset();
         self.tell();
         self.levels = [0; 3];
-        self.volts = [0.0; 8];
         self.shown = [Port::default(); 3];
         self.edge = u64::MAX;
         self.now = Time::ZERO;

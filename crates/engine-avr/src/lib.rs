@@ -1,9 +1,22 @@
 //! `ATmega328P` engine, in Rust, exact to the cycle.
 //!
-//! The whole instruction set but BREAK and SPM, the RAM, the three ports as
-//! digital pins, the analog converter, the three timers with their PWM, the
-//! serial port, SPI as the master of its bus, the interrupts of timers, pins,
-//! converter, serial port and SPI, idle sleep, and I²C as a master.
+//! The whole instruction set but SPM, the RAM, the three ports as digital
+//! pins, the analog converter, the three timers with their PWM, the serial
+//! port, SPI as the master of its bus, I²C as a master, the EEPROM, the
+//! watchdog, the analog comparator, every sleep, and the interrupts of them
+//! all. BREAK stops the run and says what it is: no debugger is connected.
+//!
+//! The EEPROM starts erased and lasts for the run: a write takes its 3.4 ms,
+//! and a reset keeps what was written. The watchdog interrupts, resets, or
+//! warns once and then resets; a reset by it starts the program again in one
+//! cycle, with `WDRF` in `MCUSR` and the watchdog left on at 16 ms. The
+//! converter measures against the supply, against the 1.1 V of the chip, or
+//! against `AREF`, which has nothing on it here, so that any voltage above
+//! ground reads as the most; and it starts when told, by itself one
+//! conversion after the other, or at a compare match or an overflow of timer
+//! 0 or timer 1. A sleep is woken only by what wakes it on the chip, and
+//! where it stops the crystal the program goes on 16 384 cycles later, as an
+//! Uno is fused. Timers 0 and 1 count the edges of T0 and T1.
 //!
 //! The serial port is the asynchronous one: frames of 5 to 9 bits, with or
 //! without parity and with one or two stop bits, at any rate. What it sends
@@ -17,11 +30,13 @@
 //! a clock another device holds, and a bus lost to another master. It needs
 //! what pulls the two wires up, as the chip does.
 //!
-//! Of what is there a few corners are left out: a timer clocked from a pin or
-//! from a watch crystal, the noise canceler of the capture, a sleep deeper
-//! than idle, a converter that starts by itself; and a serial port that is
-//! synchronous, an SPI master, in multi-processor mode, or turned off in
-//! `PRR`. Of I²C: the chip as a slave, called by its own address or by the
+//! Of what is there a few corners are left out: timer 2 on a watch crystal,
+//! the noise canceler of the capture, a converter started by the comparator,
+//! by INT0 or by a capture, or reading the temperature of the chip, an EEPROM
+//! write in the mode the chip has not, the interrupt vectors moved to the
+//! boot section, a sleep that begins in the middle of a frame or of a byte
+//! on a bus; and a serial port that is synchronous, an SPI master, in
+//! multi-processor mode, or turned off in `PRR`. Of I²C: the chip as a slave, called by its own address or by the
 //! general call; going on after refusing a byte as master receiver, which the
 //! datasheet does not define; a START or a STOP another master puts in the
 //! middle of a byte; a STOP or a repeated START while a device holds SDA low;
@@ -30,12 +45,16 @@
 //! input, is pulled low and something then talks to it; its setup changed in
 //! the middle of a byte; and its clock turned off in `PRR`. A program that
 //! touches any of it stops the run with [`EngineError::Unsupported`], which
-//! says what it was.
+//! says what it was: the feature, the register by its name, and its address.
 //!
 //! [`EngineError::Unsupported`]: protobench_contracts::EngineError::Unsupported
 
+mod adc;
+mod comparator;
 mod cpu;
+mod eeprom;
 mod engine;
+mod names;
 mod op;
 mod pads;
 mod serial;
@@ -43,6 +62,7 @@ mod spi;
 mod timer;
 mod twi;
 mod uart;
+mod watchdog;
 
 pub use engine::{Atmega328p, FlashError, HexError, parse_hex};
 pub use pads::{PINS, Pads, Port, pb, pc, pd};
