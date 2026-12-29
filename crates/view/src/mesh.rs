@@ -286,9 +286,14 @@ impl Mesh {
         self.face(&bottom, paint);
     }
 
-    /// A tube along a path.
+    /// A tube along a path. Along less than two points there is none.
     pub(crate) fn tube(&mut self, path: &[Vec3], radius: f32, sides: u16, paint: &Paint) {
-        let mut side = (path[1] - path[0]).any_orthonormal_vector();
+        let [start, next, ..] = path else {
+            return;
+        };
+        let mut side = (*next - *start)
+            .normalize_or(Vec3::Y)
+            .any_orthonormal_vector();
         let first = u32::try_from(self.vertices.len()).unwrap_or(u32::MAX);
         for (index, &point) in path.iter().enumerate() {
             let before = path[index.saturating_sub(1)];
@@ -328,6 +333,20 @@ mod tests {
             .iter()
             .map(|&[a, b, c]| at(a).dot(at(b).cross(at(c))) / 6.0)
             .sum()
+    }
+
+    #[test]
+    fn a_tube_that_goes_nowhere_is_nothing() {
+        let paint = Paint::new(0xff_ff_ff, 0.5);
+        for path in [&[][..], &[Vec3::ONE]] {
+            let mut mesh = Mesh::default();
+            mesh.tube(path, 1.0, 8, &paint);
+            assert_eq!(mesh.indices, [0_u32; 0]);
+        }
+        // And one between two points that are the same breaks nothing.
+        let mut mesh = Mesh::default();
+        mesh.tube(&[Vec3::ONE; 2], 1.0, 8, &paint);
+        assert!(mesh.vertices.iter().all(|v| v.position[0].is_finite()));
     }
 
     #[test]

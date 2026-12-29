@@ -59,11 +59,12 @@ fn read(text: &str) -> Result<Project, Flaw> {
         let line = match &error {
             ReadError::Invalid(error) if error.line() > 0 => Some(error.line()),
             // Good JSON that is not a project: read straight into one, the
-            // reader says where it stopped.
-            ReadError::Invalid(_) => {
-                let again = serde_json::from_str::<Project>(text).err();
-                again.map(|error| error.line()).filter(|line| *line > 0)
-            }
+            // reader says where it stopped. One that could not be on a table
+            // names what is wrong in it.
+            ReadError::Invalid(_) => match serde_json::from_str::<Project>(text) {
+                Ok(project) => line_of(text, &said, &project),
+                Err(error) => Some(error.line()).filter(|line| *line > 0),
+            },
             ReadError::NoLicense => line_with(text, "\"license\""),
             ReadError::Newer(_) => line_with(text, "\"format\""),
         };
@@ -328,8 +329,16 @@ mod tests {
     fn what_the_bench_does_not_take_is_said_on_the_line_of_what_it_names() {
         let (mut draft, bench) = following();
         retype(&mut draft, "\"ohms\": 220.0", "\"ohms\": -5", 1.0);
+        let flaw = draft.flaw().unwrap().clone();
+        assert!(flaw.text.starts_with("R1: `ohms` is"), "{}", flaw.text);
+        assert_eq!(flaw.line, line_with(&draft.text, "\"R1\""));
+        assert_eq!(draft.due(2.0, &bench), None);
+
+        // What reads well, and the bench still does not take.
+        let (mut draft, bench) = following();
+        retype(&mut draft, "\"ohms\": 220.0", "\"ohms\": 5", 1.0);
         let wanted = draft.due(2.0, &bench).unwrap();
-        let said = "R1 has an impossible value".to_owned();
+        let said = "R1 is not to its taste".to_owned();
         assert_eq!(draft.applied(&wanted, &bench, Some(said.clone())), None);
         let flaw = draft.flaw().unwrap().clone();
         assert_eq!(flaw.text, said);
@@ -337,7 +346,7 @@ mod tests {
         // It is not tried again until something else is typed, and what was
         // typed is still there.
         assert_eq!(draft.due(9.0, &bench), None);
-        assert!(draft.text.contains("\"ohms\": -5") && draft.is_typed());
+        assert!(draft.text.contains("\"ohms\": 5") && draft.is_typed());
 
         // A program that is not here, by the line that names it.
         let (mut draft, bench) = following();
