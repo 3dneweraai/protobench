@@ -38,6 +38,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.set_height(34.0);
                 ui.spacing_mut().item_spacing.x = 4.0;
+                self.files_switch(ui);
                 if !narrow {
                     let name = tr("List of parts", "Lista de componentes");
                     if theme::icon_button(ui, icon::SIDEBAR, name, self.listed).clicked() {
@@ -49,12 +50,12 @@ impl App {
                 // or where the window does: the rest of a long name is cut.
                 let wide = self.whole_rect.width();
                 let room = if narrow {
-                    wide - 150.0
+                    wide - 188.0
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at.
                     let slow = self.sim.reached.map_or(0.0, |_| 25.0);
-                    wide / 2.0 - 412.0 - slow
+                    wide / 2.0 - 450.0 - slow
                 };
                 ui.vertical(|ui| {
                     ui.set_max_width(room.max(96.0));

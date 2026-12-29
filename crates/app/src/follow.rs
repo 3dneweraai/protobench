@@ -194,6 +194,14 @@ impl File {
         name.to_string_lossy().into_owned()
     }
 
+    /// The names of its folder and of the file itself, while the project on
+    /// the bench is the one of the file.
+    pub(crate) fn names(&self) -> Option<(String, String)> {
+        let folder = self.path.parent().and_then(Path::file_name);
+        let folder = folder.map(|name| name.to_string_lossy().into_owned());
+        (!self.apart).then(|| (folder.unwrap_or_default(), self.name()))
+    }
+
     /// The source of the program that was read with it.
     pub(crate) fn source(&self) -> Option<(String, String)> {
         source(&self.path, &self.firmware)

@@ -34,6 +34,12 @@ cargo run --release -- shot bench.png     # a picture, with no window
 In a browser, with WebGPU or WebGL 2: `scripts/web.sh` builds `web/`, ready to
 be served as it is.
 
+The window shows the files of the project too: the sheet in the title bar, or
+the key F, puts them beside the bench. The project file is text that can be
+typed in, and what is typed goes on the bench as soon as it is a project the
+bench can build; the program, what it was made from and what publishing adds
+are there to read.
+
 ## Build with AI
 
 `protobench mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
