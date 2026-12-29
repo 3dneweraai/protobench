@@ -208,6 +208,10 @@ time and what is on the bench on every frame, and decides from that alone when
 a project is sent. [open-projects.md](open-projects.md) says what the rules
 are.
 
+One thing a browser cannot ask GitHub itself: to connect an account with a
+code. `services/github-relay` passes those two requests on, and nothing else.
+It is the only part of Protobench that runs on a server, and it holds nothing.
+
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.

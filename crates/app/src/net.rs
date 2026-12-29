@@ -14,6 +14,22 @@ pub(crate) trait Net {
 #[cfg(not(test))]
 pub(crate) use line::Line;
 
+/// Where a page in a browser asks to connect with a code, named when this is
+/// built: GitHub does not answer a page that asks for one, so the page asks a
+/// relay, which asks GitHub for it. `services/github-relay` is one.
+#[cfg(not(test))]
+pub(crate) const RELAY: Option<&str> = option_env!("PROTOBENCH_GITHUB_RELAY");
+
+/// Where a request from a page really goes: connecting with a code goes by
+/// the relay, and everything else straight to GitHub.
+#[cfg(any(target_arch = "wasm32", test))]
+fn through(url: &str, relay: Option<&str>) -> String {
+    match (relay, url.strip_prefix("https://github.com/login/")) {
+        (Some(relay), Some(rest)) => format!("{}/login/{rest}", relay.trim_end_matches('/')),
+        _ => url.to_owned(),
+    }
+}
+
 // A test never opens a connection: it has no use for this.
 #[cfg(not(test))]
 mod line {
@@ -104,7 +120,8 @@ mod web {
             init.set_body(&JsValue::from_str(body.text()));
         }
         init.set_headers(headers.as_ref());
-        let asked = web_sys::Request::new_with_str_and_init(&request.url, &init).map_err(said)?;
+        let url = super::through(&request.url, super::RELAY);
+        let asked = web_sys::Request::new_with_str_and_init(&url, &init).map_err(said)?;
         let window = web_sys::window().ok_or("there is no window")?;
         let answer = JsFuture::from(window.fetch_with_request(&asked)).await;
         let answer: web_sys::Response = answer.map_err(said)?.dyn_into().map_err(said)?;
@@ -158,5 +175,37 @@ pub(crate) mod pretend {
         fn take(&mut self) -> Option<Result<Response, String>> {
             self.answer.take()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use protobench_publish::device;
+
+    use super::through;
+
+    #[test]
+    fn a_page_connects_by_the_relay_and_does_the_rest_with_github() {
+        let relay = Some("https://relay.example/");
+        let code = device::ask("client").url;
+        assert_eq!(code, "https://github.com/login/device/code");
+        assert_eq!(
+            through(&code, relay),
+            "https://relay.example/login/device/code"
+        );
+        let refresh = device::refresh("client", "r1").url;
+        assert_eq!(
+            through(&refresh, relay),
+            "https://relay.example/login/oauth/access_token"
+        );
+        // What signs a request never goes by the relay.
+        let api = "https://api.github.com/user";
+        assert_eq!(through(api, relay), api);
+        assert_eq!(
+            through("https://github.com/ada/blink", relay),
+            "https://github.com/ada/blink"
+        );
+        // With no relay, everything goes where it says.
+        assert_eq!(through(&code, None), code);
     }
 }
