@@ -16,7 +16,7 @@ use protobench_publish::{
     explore, read_found, read_who, who,
 };
 
-use crate::{EXAMPLES, Opened, SOURCES, net::Net};
+use crate::{EXAMPLES, IDLE, Opened, net::Net};
 
 /// How long the bench has to be still before it is sent, in seconds.
 const QUIET: f64 = 20.0;
@@ -26,6 +26,8 @@ const LONGEST: f64 = 120.0;
 const AGAIN: f64 = 60.0;
 /// The same, after GitHub said there were too many requests.
 const CALM: f64 = 300.0;
+/// Of how many programs it is remembered what each was made from.
+const MEMORY: usize = 32;
 
 /// What happened, for the window to act on.
 #[derive(Debug)]
@@ -145,9 +147,10 @@ pub(crate) struct Github {
     looking: bool,
     pub(crate) found: Option<Result<Vec<Found>, Problem>>,
     programs: Vec<Known>,
-    /// A program that came from a file on this computer, and what it was
-    /// made from: the name of the file and its text.
-    beside: Option<(Vec<u16>, (String, String))>,
+    /// Programs that came from a file on this computer or were made in the
+    /// window, and what each was made from: the name of the file and its
+    /// text. The newest is the last.
+    beside: Vec<(Vec<u16>, (String, String))>,
 }
 
 impl std::fmt::Debug for Github {
@@ -193,16 +196,25 @@ fn bare(project: &Project) -> Project {
 }
 
 /// Whether a project is the person's own: something was built, and it is not
-/// an example as it comes.
-fn is_own(project: &Project) -> bool {
+/// an example as it comes, or the program it runs is one they made.
+fn is_own(project: &Project, program: &[u16]) -> bool {
     static EXAMPLE: OnceLock<Vec<Project>> = OnceLock::new();
+    static NOTHING: OnceLock<Vec<u16>> = OnceLock::new();
     let examples = EXAMPLE.get_or_init(|| {
         let read = |example: &crate::Example| Project::read(example.project).ok();
         EXAMPLES.iter().filter_map(read).map(|p| bare(&p)).collect()
     });
     let bare = bare(project);
     let is_empty = bare.parts.is_empty() && bare.wires.is_empty();
-    !is_empty && examples.iter().all(|example| *example != bare)
+    let is_built = !is_empty && examples.iter().all(|example| *example != bare);
+    // A program that does nothing was made by nobody, and neither was the
+    // one that comes with Protobench under the name this project gives it.
+    let nothing =
+        NOTHING.get_or_init(|| protobench_engine_avr::parse_hex(IDLE).unwrap_or_default());
+    let comes_with = Opened::program_called(&project.firmware);
+    let is_made =
+        !program.is_empty() && program != nothing && comes_with.as_deref() != Some(program);
+    is_built || is_made
 }
 
 impl Github {
@@ -239,7 +251,7 @@ impl Github {
             looking: false,
             found: None,
             programs: Vec::new(),
-            beside: None,
+            beside: Vec::new(),
         }
     }
 
@@ -355,7 +367,15 @@ impl Github {
         source: Option<(String, String)>,
     ) {
         let repository = repository.to_lowercase();
-        self.programs.retain(|known| known.repository != repository);
+        let before = self
+            .programs
+            .iter()
+            .position(|k| k.repository == repository);
+        if let Some(before) = before.map(|n| self.programs.remove(n)) {
+            // What was there can come back to the bench with undo, and is
+            // still made from what it was made from.
+            self.came_with(&before.program, before.source);
+        }
         self.programs.push(Known {
             repository,
             program: program.to_vec(),
@@ -363,11 +383,18 @@ impl Github {
         });
     }
 
-    /// Takes note of what a program read from a file was made from, when the
-    /// file of that is beside it: it goes to GitHub with the program.
-    #[cfg(any(test, not(target_arch = "wasm32")))]
+    /// Takes note of what a program was made from, when that is known: the
+    /// file beside the one it was read from, or what was built in the window.
+    /// It goes to GitHub with the program.
     pub(crate) fn came_with(&mut self, program: &[u16], source: Option<(String, String)>) {
-        self.beside = source.map(|source| (program.to_vec(), source));
+        let Some(source) = source else {
+            return;
+        };
+        self.beside.retain(|(of, _)| of != program);
+        self.beside.push((program.to_vec(), source));
+        if self.beside.len() > MEMORY {
+            self.beside.remove(0);
+        }
     }
 
     fn known(&self, project: &Project) -> Option<&Known> {
@@ -380,6 +407,23 @@ impl Github {
         self.known(project).map(|known| known.program.clone())
     }
 
+    /// What the program of a project was made from, when that is known: the
+    /// name of the file and its text. It is what the code panel shows, and
+    /// what goes to GitHub.
+    pub(crate) fn source_of(&self, project: &Project, program: &[u16]) -> Option<(String, String)> {
+        let known = self.known(project).filter(|k| k.program == program);
+        let beside = self.beside.iter().find(|(of, _)| of == program);
+        let known = known.and_then(|known| known.source.clone());
+        known
+            .or_else(|| beside.map(|(_, source)| source.clone()))
+            .or_else(|| {
+                // A program of the same name is not always the same program.
+                let name = &project.firmware;
+                let comes_with = Opened::program_called(name).as_deref() == Some(program);
+                Opened::source_called(name).filter(|_| comes_with)
+            })
+    }
+
     /// The project with all that makes it run, as it goes to GitHub, and what
     /// its program was made from: the name of the file and its text.
     pub(crate) fn work(
@@ -388,22 +432,7 @@ impl Github {
         program: &[u16],
     ) -> (Work, Option<(String, String)>) {
         let mut project = project.clone();
-        let known = self.known(&project).filter(|k| k.program == program);
-        let beside = self.beside.as_ref().filter(|(of, _)| of == program);
-        let source = if let Some(known) = known {
-            known.source.clone()
-        } else if let Some((_, source)) = beside {
-            Some(source.clone())
-        } else {
-            // A program of the same name is not always the same program.
-            let name = project.firmware.clone();
-            let comes_with = Opened::program_called(&name).as_deref() == Some(program);
-            let found = SOURCES.iter().find(|(firmware, _)| *firmware == name);
-            found.filter(|_| comes_with).map(|(firmware, text)| {
-                let stem = firmware.trim_end_matches(".hex");
-                (format!("{stem}.c"), (*text).to_owned())
-            })
-        };
+        let source = self.source_of(&project, program);
         project.source = source.as_ref().map(|(name, _)| name.clone());
         let work = Work {
             project,
@@ -542,7 +571,7 @@ impl Github {
         let there = self.kept.as_ref().map(design);
         // The same circuit with another program is not what is there.
         let rebuilt = self.kept_program != self.ran;
-        if is_own(project) && (there != Some(design(project)) || rebuilt) {
+        if is_own(project, &self.ran) && (there != Some(design(project)) || rebuilt) {
             self.owed.get_or_insert(now);
         } else {
             self.owed = None;
@@ -712,7 +741,7 @@ mod tests {
     use protobench_publish::{PROJECT, fake::GitHub};
 
     use super::*;
-    use crate::net::pretend::Pretend;
+    use crate::{SOURCES, net::pretend::Pretend};
 
     thread_local! {
         /// Every account that was kept for the next time, and every time it
@@ -963,10 +992,61 @@ mod tests {
         for example in &EXAMPLES {
             world.bench.project = Project::read(example.project).unwrap();
             world.bench.project.name = example.name[1].to_owned();
+            world.bench.program = Opened::program_called(example.firmware).unwrap();
             world.pass(200.0);
         }
+        // Nor a new project, whose program does nothing yet, or a bench
+        // with nothing on it and a program that jumps to itself.
+        world.bench.project = Project::empty("Untitled", crate::code::START);
+        world.bench.program = Opened::program_called(crate::code::START).unwrap();
+        world.pass(600.0);
+        world.bench.project.firmware = "bench.hex".to_owned();
+        world.bench.program = protobench_engine_avr::parse_hex(IDLE).unwrap();
+        world.pass(600.0);
         assert_eq!(world.repositories(), [""; 0]);
         assert!(!world.driver.wants_frames());
+    }
+
+    #[test]
+    fn a_program_made_here_makes_a_project_ones_own() {
+        // An example as it comes, with another program built for it.
+        let mut world = World::connected();
+        let source = |text: &str| Some(("blink.c".to_owned(), text.to_owned()));
+        let before = world.bench.program.clone();
+        world.bench.program = vec![0x0000, 0xCFFF];
+        let text = "int main(void) { for (;;) {} }";
+        world.driver.came_with(&world.bench.program, source(text));
+        world.pass(QUIET + 8.0);
+        let at = "ada/blink-with-a-button";
+        assert_eq!(world.repositories(), [at]);
+        assert_eq!(world.github.borrow().files(at).unwrap()["blink.c"], text);
+
+        // Another is built, and that goes too. Undo puts back the first
+        // one, then the one it came with: each is still known by what it
+        // was made from.
+        let built = world.bench.program.clone();
+        world.bench.program = vec![0x0001, 0xCFFF];
+        let again = "int main(void) { for (;;); }";
+        world.driver.came_with(&world.bench.program, source(again));
+        world.pass(QUIET + 8.0);
+        assert_eq!(world.github.borrow().files(at).unwrap()["blink.c"], again);
+        let project = &world.bench.project;
+        assert_eq!(world.driver.source_of(project, &built), source(text));
+        let comes = world.driver.source_of(project, &before);
+        assert_eq!(comes, Opened::source_called("blink.hex"));
+        assert!(comes.unwrap().1.contains("PORTB |= 1 << PB0"));
+        assert_eq!(world.driver.source_of(project, &[1, 2, 3]), None);
+
+        // A bench with nothing on it but a program someone wrote.
+        let mut world = World::connected();
+        world.bench.project = Project::empty("Only code", crate::code::START);
+        world.bench.program = vec![0x0000, 0xCFFF];
+        let program = ("program.c".to_owned(), text.to_owned());
+        world.driver.came_with(&world.bench.program, Some(program));
+        world.pass(QUIET + 8.0);
+        assert_eq!(world.repositories(), ["ada/only-code"]);
+        let github = world.github.borrow();
+        assert_eq!(github.files("ada/only-code").unwrap()["program.c"], text);
     }
 
     #[test]

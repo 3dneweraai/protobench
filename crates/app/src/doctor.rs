@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use protobench_view::Gpu;
 
 use crate::{
-    mcp::firmware::{self, Compiler},
+    firmware::{self, Compiler},
     toolchain::{self, Package},
 };
 

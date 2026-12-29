@@ -6,12 +6,14 @@ use eframe::{
     egui_wgpu::RenderState,
     wgpu,
 };
-use protobench_project::{Along, Kind, Project, Terminal};
+use protobench_project::{Along, Kind, Terminal};
 use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
 pub(crate) use crate::carry::{Carry, Shown};
 use crate::{
-    Opened, carry, explain,
+    Opened, carry,
+    code::Code,
+    explain,
     github::Github,
     library,
     monitor::Talk,
@@ -74,8 +76,9 @@ pub struct App {
     pub(crate) typing: bool,
     /// What is in hand.
     pub(crate) carry: Option<Carry>,
-    pub(crate) past: Vec<Project>,
-    pub(crate) future: Vec<Project>,
+    /// What was on the bench before, and after: each with its program.
+    pub(crate) past: Vec<Opened>,
+    pub(crate) future: Vec<Opened>,
     /// What was just said, and until when.
     pub(crate) said: Option<(String, f64)>,
     pub(crate) now: f64,
@@ -94,6 +97,8 @@ pub struct App {
     pub(crate) inspecting: bool,
     /// And the serial monitor.
     pub(crate) talk: Talk,
+    /// And the code of the program.
+    pub(crate) code: Code,
     /// Where the panels were last drawn.
     panels: Vec<Rect>,
     /// The account on GitHub, and what is kept there.
@@ -169,6 +174,7 @@ impl App {
             fresh: false,
             inspecting: true,
             talk: Talk::default(),
+            code: Code::default(),
             panels: Vec::new(),
             visit: crate::visit::Visit::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -482,6 +488,7 @@ impl eframe::App for App {
         self.hear(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
         self.watch(ui.ctx());
+        self.code_frame(ui.ctx());
         let seconds = ui.input(|i| i.stable_dt);
         if self.github.account.is_none() {
             // Nothing is built before an account is connected. A button of a
@@ -643,6 +650,7 @@ impl eframe::App for App {
 #[cfg(test)]
 pub(crate) mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
+    use protobench_project::Project;
 
     use super::*;
     use crate::text::tr;
@@ -861,7 +869,13 @@ pub(crate) mod tests {
         }
         let app = harness.state();
         assert_eq!(app.sim.opened.project.wires.len(), 3);
-        // It works: the program lights it.
+        // Nothing lights it yet: the program of a new project does nothing.
+        harness.run_steps(8);
+        assert!(harness.state().sim.wire_current(0) < 0.001);
+        // Given a program that blinks, as a `.hex` let go over the window, it
+        // works: the program lights it.
+        let [.., blink] = &crate::EXAMPLES;
+        harness.state_mut().load_hex("blink.hex", blink.hex);
         harness.run_steps(8);
         assert!(harness.state().sim.wire_current(0) > 0.005);
         picture(&mut harness, "built.png");

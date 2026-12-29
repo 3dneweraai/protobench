@@ -97,6 +97,12 @@ not the file's project, and is not written over it. With a GitHub
 account connected, what is built this way is kept there like any project made
 by hand, with the program and the C it was compiled from.
 
+The program goes both ways as well. The files of the window show the
+source beside the file, and what the person builds there is written as the
+server writes it: `<name>.hex` and its source beside the project, which then
+names that program. `read` gives the assistant the code as the person left
+it.
+
 `parts`, `read` and `run` change nothing and say so (`readOnlyHint`), so a
 client can let them go without asking each time.
 

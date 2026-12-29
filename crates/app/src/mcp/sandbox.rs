@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::firmware::{self, Written};
+use crate::firmware::{self, Written};
 
 /// The most a compile takes on the clock, with the start of its container.
 const PATIENCE: Duration = Duration::from_secs(25);

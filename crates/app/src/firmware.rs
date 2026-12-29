@@ -8,10 +8,6 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-/// A program that does nothing, for a circuit that needs none: it jumps to
-/// itself.
-pub(crate) const IDLE: &str = ":02000000FFCF30\n:00000001FF\n";
-
 /// For an Uno: its chip and its crystal.
 const COMPILE: &str = "avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL -Os -std=gnu11 -Wall \
                        -o main.elf main.c";

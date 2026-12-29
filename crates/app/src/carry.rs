@@ -4,7 +4,7 @@ use eframe::egui::{self, CursorIcon, Key, Modifiers, Pos2, Rect, Shape, Stroke, 
 use protobench_project::{Kind, Part, Project, Refusal, Terminal};
 use protobench_view::{Ghost, Ray, Thing, legs, pins};
 
-use crate::{app::App, panels, sim::Sim, store, text::tr, theme};
+use crate::{Opened, app::App, panels, sim::Sim, store, text::tr, theme};
 
 /// How many changes can be taken back.
 const MEMORY: usize = 100;
@@ -125,24 +125,36 @@ impl App {
         self.swap(project);
     }
 
-    /// Puts another project in place of this one.
+    /// Puts this project, changed, in place of what is on the bench. It runs
+    /// the program that was running.
     pub(crate) fn swap(&mut self, project: Project) {
-        let before = self.sim.opened.project.clone();
-        if project != before && self.put(project) {
+        let program = self.sim.opened.program.clone();
+        self.exchange(Opened { project, program });
+    }
+
+    /// Puts a project and its program in place of what is on the bench, in a
+    /// way that can be taken back.
+    pub(crate) fn exchange(&mut self, opened: Opened) {
+        let before = self.sim.opened.clone();
+        if opened != before && self.put(opened) {
             self.remember(before);
         }
     }
 
     /// Puts on the bench a project that is another one, not this one
-    /// changed: an example, an empty bench, one that came from GitHub.
+    /// changed: an example, an empty bench, one that came from GitHub. It
+    /// runs its own program, whatever the one that leaves was called.
     pub(crate) fn turn_to(&mut self, project: Project) {
         #[cfg(not(target_arch = "wasm32"))]
         self.leave_file(&project);
-        self.swap(project);
+        match self.program_of(&project) {
+            Ok(program) => self.exchange(Opened { project, program }),
+            Err(error) => self.tell(&error),
+        }
     }
 
     /// Keeps what was on the bench, to be taken back.
-    pub(crate) fn remember(&mut self, before: Project) {
+    pub(crate) fn remember(&mut self, before: Opened) {
         self.past.push(before);
         if self.past.len() > MEMORY {
             self.past.remove(0);
@@ -150,8 +162,8 @@ impl App {
         self.future.clear();
     }
 
-    fn put(&mut self, project: Project) -> bool {
-        if let Err(error) = self.replace(project) {
+    fn put(&mut self, opened: Opened) -> bool {
+        if let Err(error) = self.sim.open(opened) {
             self.tell(&error);
             return false;
         }
@@ -187,7 +199,7 @@ impl App {
 
     pub(crate) fn undo(&mut self) {
         if let Some(before) = self.past.pop() {
-            let now = self.sim.opened.project.clone();
+            let now = self.sim.opened.clone();
             if self.put(before) {
                 self.future.push(now);
             }
@@ -196,7 +208,7 @@ impl App {
 
     pub(crate) fn redo(&mut self) {
         if let Some(after) = self.future.pop() {
-            let now = self.sim.opened.project.clone();
+            let now = self.sim.opened.clone();
             if self.put(after) {
                 self.past.push(now);
             }

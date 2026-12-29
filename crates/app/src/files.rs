@@ -107,10 +107,16 @@ impl Listing {
         self.own.iter().chain(&self.published)
     }
 
-    /// The file of that name, or the project file when there is none.
+    /// The file of that name. When there is none it is the code, which is
+    /// what the files are opened for most, or the project file while nobody
+    /// knows what the program was made from.
     pub(crate) fn chosen(&self, name: Option<&str>) -> Option<&Entry> {
         let named = self.all().find(|entry| Some(entry.name.as_str()) == name);
-        named.or_else(|| self.own.first())
+        let code = || {
+            let is_known = |entry: &&Entry| entry.what == What::Source && !entry.text.is_empty();
+            self.own.iter().find(is_known)
+        };
+        named.or_else(code).or_else(|| self.own.first())
     }
 
     /// The name of what the program was made from, when that is known.
@@ -166,13 +172,21 @@ pub(crate) fn list(
         text: String::new(),
     }];
     let is_made = source.is_some();
-    // The editor of the code panel makes this one `Mark::Edited`.
-    own.extend(source.map(|(name, text)| Entry {
+    // What the program is made from is written here, on a desktop: there is
+    // a file for it even before anything is known of it. A browser has no
+    // compiler, and reads it.
+    let (name, text) =
+        source.unwrap_or_else(|| (crate::code::source_name(&project.firmware), String::new()));
+    own.push(Entry {
         name,
         what: What::Source,
-        mark: Mark::Read,
+        mark: if cfg!(target_arch = "wasm32") {
+            Mark::Read
+        } else {
+            Mark::Edited
+        },
         text,
-    }));
+    });
     own.push(Entry {
         name: project.firmware.clone(),
         what: What::Program,
@@ -739,6 +753,14 @@ impl App {
         };
         let may_type = self.github.account.is_some();
         ui.set_width(wide);
+        if entry.what == What::Source && may_type {
+            // The code has its own bar: its name, and what builds it.
+            if is_alone && back(ui).clicked() {
+                self.files.listing = true;
+            }
+            self.code_editor(ui, vec2(wide, ui.available_height()));
+            return;
+        }
         ui.horizontal(|ui| {
             ui.set_height(30.0);
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -775,26 +797,12 @@ impl App {
             meter(ui, &entry.text);
         }
         ui.add_space(2.0);
-        match entry.what {
-            What::Project => self.project_file(ui, entry, wide),
-            What::Source => self.source_file(ui, entry, wide),
-            _ => {
-                let size = vec2(wide, ui.available_height());
-                read(ui, &mut self.files.view, entry, size);
-            }
+        if entry.what == What::Project {
+            self.project_file(ui, entry, wide);
+        } else {
+            let size = vec2(wide, ui.available_height());
+            read(ui, &mut self.files.view, entry, size);
         }
-    }
-
-    /// The source of the program, only read.
-    ///
-    /// The editor of the code panel goes here, in place of what this draws:
-    /// `self.code_editor(ui, size)` of `code.rs`, which fills a room of that
-    /// size with the text, Build and what the compiler said. The file is
-    /// then one that is typed in: [`Mark::Edited`] in [`list`], where a
-    /// comment says so. Nothing is compiled from here.
-    fn source_file(&mut self, ui: &mut Ui, entry: &Entry, wide: f32) {
-        let size = vec2(wide, ui.available_height());
-        read(ui, &mut self.files.view, entry, size);
     }
 
     /// The project file, typed in, and under it how the text stands with
@@ -1223,6 +1231,16 @@ mod tests {
         screen.contains_rect(harness.get_by_label(label).rect())
     }
 
+    /// Shows the project file, as a person does who picks it in the tree:
+    /// the files open on the code.
+    fn project_file(harness: &mut Harness<'static, App>) {
+        harness.run_steps(2);
+        let listed = harness.state().files.listed.as_ref();
+        let name = listed.map(|listed| listed.listing.own[0].name.clone());
+        harness.state_mut().files.chosen = name;
+        harness.run_steps(2);
+    }
+
     fn file<'a>(harness: &'a Harness<'static, App>, name: &'a str) -> egui_kittest::Node<'a> {
         harness.get_by_role_and_label(egui::accesskit::Role::Button, name)
     }
@@ -1260,6 +1278,7 @@ mod tests {
             assert!(!harness.state().files.open);
             harness.get_by_label(switch).click();
             harness.run_steps(30);
+            project_file(&mut harness);
             assert!(harness.state().files.open);
             picture(&mut harness, &format!("files-{name}.png"));
 
@@ -1290,13 +1309,8 @@ mod tests {
             let called = tr("On GitHub it is called", "No GitHub ele se chama");
             assert!(!shows(&harness, called));
             for (file_name, said) in [
-                (
-                    "blink.c",
-                    tr(
-                        "What the program was made from",
-                        "Do que o programa foi feito",
-                    ),
-                ),
+                // The code is written here, and has what builds it.
+                ("blink.c", tr("Build", "Compilar")),
                 ("blink.hex", "32256"),
                 ("README.md", tr("It is written once", "É escrito uma vez")),
                 (
@@ -1354,6 +1368,7 @@ mod tests {
         harness.run_steps(4);
         harness.key_press(Key::F);
         harness.run_steps(4);
+        project_file(&mut harness);
         let before = harness.state().sim.opened.project.clone();
         let written = before.write().unwrap();
         assert_eq!(harness.state().files.draft.text, written);
@@ -1363,7 +1378,13 @@ mod tests {
         assert!((ohms(&harness) - 220.0).abs() < 1e-9);
         harness.run_steps(40);
         assert!((ohms(&harness) - 4_700.0).abs() < 1e-9);
-        assert_eq!(harness.state().past, std::slice::from_ref(&before));
+        let past: Vec<_> = harness
+            .state()
+            .past
+            .iter()
+            .map(|step| &step.project)
+            .collect();
+        assert_eq!(past, [&before]);
         assert_eq!(harness.state().sim.error, None);
         assert!(shows(
             &harness,
@@ -1419,11 +1440,11 @@ mod tests {
         assert!(!harness.state().files.draft.text.contains("\"S1\""));
 
         // What the bench cannot build is said too, and is not put on it.
-        retype(&mut harness, "blink.hex", "nowhere.hex");
+        retype(&mut harness, "\"c8\",", "");
         harness.run_steps(40);
         assert_eq!(harness.state().sim.opened.project, bench);
         let flaw = harness.state().files.draft.flaw().unwrap().clone();
-        assert!(flaw.text.contains("nowhere.hex"), "{flaw:?}");
+        assert!(flaw.text.contains("R1"), "{flaw:?}");
         assert_eq!(harness.state().said, None);
         picture(&mut harness, "files-refused.png");
     }
@@ -1438,6 +1459,7 @@ mod tests {
         harness.run_steps(4);
         harness.key_press(Key::F);
         harness.run_steps(30);
+        project_file(&mut harness);
         picture(&mut harness, "files-1000.png");
         assert!(harness.query_by_role(FIELD).is_some());
         file(&harness, "blink.hex").click();
@@ -1457,6 +1479,7 @@ mod tests {
             .get_by_label(tr("Files (F)", "Arquivos (F)"))
             .click();
         harness.run_steps(4);
+        project_file(&mut harness);
         picture(&mut harness, "files-phone.png");
         // From its first line to its last, the page is in the window.
         let whole = tr("Copy the whole file", "Copiar o arquivo inteiro");
@@ -1477,13 +1500,14 @@ mod tests {
         picture(&mut harness, "files-phone-source.png");
         assert_eq!(harness.state().files.chosen.as_deref(), Some("blink.c"));
         assert!(harness.query_by_role(FIELD).is_some());
-        assert!(is_in_sight(&harness, size, whole));
+        assert!(is_in_sight(&harness, size, tr("Build", "Compilar")));
         let mut harness = window(size, egui::Theme::Light);
         harness.run_steps(4);
         harness
             .get_by_label(tr("Files (F)", "Arquivos (F)"))
             .click();
         harness.run_steps(4);
+        project_file(&mut harness);
         picture(&mut harness, "files-phone-day.png");
     }
 
@@ -1501,6 +1525,7 @@ mod tests {
                 .get_by_label(tr("Files (F)", "Arquivos (F)"))
                 .click();
             harness.run_steps(4);
+            project_file(&mut harness);
             picture(&mut harness, &format!("files-{name}.png"));
             // The gate is still there, and nothing of it is under the files:
             // their last line ends before it starts, beside it or over it.
@@ -1570,6 +1595,7 @@ mod tests {
         harness.run_steps(4);
         harness.key_press(Key::F);
         harness.run_steps(30);
+        project_file(&mut harness);
         picture(&mut harness, "files-followed.png");
         // The files have the names they have in their folder.
         let folder_name = folder.file_name().unwrap().to_string_lossy().into_owned();

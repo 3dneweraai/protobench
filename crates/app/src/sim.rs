@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::iter;
 
 use protobench_contracts::{Span, Time};
-use protobench_project::{Along, Built, Kind, Paths, Project, Terminal};
+use protobench_project::{Along, Built, Kind, Paths, Terminal};
 use protobench_view::{Dots, Scene};
 use web_time::Instant;
 
@@ -195,25 +195,13 @@ impl Sim {
 
     /// Back to power-on, keeping the pace.
     pub(crate) fn restart(&mut self) {
-        if let Err(error) = self.replace(self.opened.project.clone()) {
+        if let Err(error) = self.open(self.opened.clone()) {
             self.error = Some(error);
         }
     }
 
-    /// Puts another project on the bench and turns it on, keeping the pace. One
-    /// that cannot be built changes nothing.
-    pub(crate) fn replace(&mut self, project: Project) -> Result<(), String> {
-        let program = if project.firmware == self.opened.project.firmware {
-            self.opened.program.clone()
-        } else {
-            Opened::program_called(&project.firmware)
-                .ok_or_else(|| no_program(&project.firmware))?
-        };
-        self.open(Opened { project, program })
-    }
-
-    /// Puts a project on the bench with the program it came with, and turns
-    /// it on, keeping the pace.
+    /// Puts a project on the bench with its program, and turns it on, keeping
+    /// the pace. One that cannot be built changes nothing.
     pub(crate) fn open(&mut self, opened: Opened) -> Result<(), String> {
         let fresh = Self::new(opened)?;
         let (running, speed, budget) = (self.running, self.speed, self.budget);
@@ -630,6 +618,8 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
+    use protobench_project::Project;
+
     use super::*;
 
     fn sim() -> Sim {

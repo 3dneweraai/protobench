@@ -58,7 +58,9 @@ impl App {
                     wide / 2.0 - 450.0 - slow
                 };
                 ui.vertical(|ui| {
-                    ui.set_max_width(room.max(96.0));
+                    // The title ends before the clock begins, down to where the
+                    // window turns narrow.
+                    ui.set_max_width(room.max(if narrow { 96.0 } else { 80.0 }));
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.add_space(1.0);
                     let project = &self.sim.opened.project;
@@ -79,7 +81,8 @@ impl App {
                 let name = tr("New project", "Projeto novo");
                 if theme::icon_button(ui, icon::NEW, name, false).clicked() {
                     let name = tr("Untitled", "Sem nome");
-                    self.turn_to(Project::empty(name, "blink.hex"));
+                    // Its program does nothing until one is written.
+                    self.turn_to(Project::empty(name, crate::code::START));
                     self.tell(tr(
                         "Empty bench. Drag a part from the list. Undo brings the last one back.",
                         "Bancada vazia. Arraste um componente da lista. Desfazer traz o anterior de volta.",

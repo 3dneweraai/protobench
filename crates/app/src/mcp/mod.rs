@@ -7,7 +7,6 @@
 //! project, and `show` opens the window for whoever asked.
 
 mod circuit;
-pub(crate) mod firmware;
 mod hosted;
 mod http;
 mod run;
@@ -26,14 +25,11 @@ use protobench_engine_avr::parse_hex;
 use protobench_project::Paths;
 use serde_json::{Value, json};
 
-use crate::{EXAMPLES, Example, Opened, SOURCES, library, sim::Sim};
+use crate::{EXAMPLES, Example, FLASH, IDLE, Opened, SOURCES, firmware, library, sim::Sim};
 use hosted::Place;
 
 /// The versions of the protocol this speaks, the newest first.
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
-
-/// Bytes of flash a program may take on an Uno: the rest is its bootloader.
-const FLASH: usize = 32_256;
 
 /// How long a `run` may take on the clock of who waits for it: clients give
 /// up on a tool after a minute or so.
@@ -640,7 +636,7 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
     } else {
         // The firmware it has, or one that does nothing.
         let kept = std::fs::read_to_string(&firmware);
-        let kept = kept.unwrap_or_else(|_| firmware::IDLE.to_owned());
+        let kept = kept.unwrap_or_else(|_| IDLE.to_owned());
         (kept, String::new())
     };
     let program = parse_hex(&hex).map_err(|e| format!("the firmware: {e}"))?;
