@@ -146,7 +146,7 @@ fn save(path: &Path, project: &Project) -> Result<(), String> {
 
 /// Whether a name is that of a file and nothing else: no folder, no way out
 /// of the one the project is in.
-fn is_plain(name: &str) -> bool {
+pub(crate) fn is_plain(name: &str) -> bool {
     Path::new(name).file_name().and_then(|plain| plain.to_str()) == Some(name)
 }
 
