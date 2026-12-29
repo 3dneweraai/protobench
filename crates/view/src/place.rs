@@ -121,6 +121,7 @@ fn layout(kind: Kind) -> Layout {
         | Kind::Oled
         | Kind::Dht11 { .. }
         | Kind::Dht22 { .. } => Layout::Row(4),
+        Kind::Encoder { .. } => Layout::Row(5),
         Kind::SevenSegment => Layout::Across(&[0, 1, 2, 3, 4], &[0, 1, 2, 3, 4]),
         Kind::Relay => Layout::Across(&[0, 6], &[0, 3, 6]),
         Kind::ShiftRegister => Layout::Chip(8),

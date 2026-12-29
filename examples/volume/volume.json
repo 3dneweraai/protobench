@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "name": "Volume",
+  "license": "CERN-OHL-P-2.0",
+  "author": "3D New Era AI",
+  "firmware": "volume.hex",
+  "parts": [
+    {"id": "R1", "kind": "resistor", "ohms": 220, "legs": ["f3", "e3"]},
+    {"id": "D1", "kind": "led", "color": "green", "legs": ["c3", "c4"]},
+    {"id": "R2", "kind": "resistor", "ohms": 220, "legs": ["f6", "e6"]},
+    {"id": "D2", "kind": "led", "color": "green", "legs": ["c6", "c7"]},
+    {"id": "R3", "kind": "resistor", "ohms": 220, "legs": ["f9", "e9"]},
+    {"id": "D3", "kind": "led", "color": "yellow", "legs": ["c9", "c10"]},
+    {"id": "R4", "kind": "resistor", "ohms": 220, "legs": ["f12", "e12"]},
+    {"id": "D4", "kind": "led", "color": "red", "legs": ["c12", "c13"]},
+    {"id": "ENC1", "kind": "encoder", "position": 0, "legs": ["c18", "c19", "c20", "c21", "c22"]}
+  ],
+  "wires": [
+    {"from": "D8", "to": "j3", "color": "#3aa861"},
+    {"from": "a4", "to": "B-4", "color": "#2b2d31"},
+    {"from": "D9", "to": "j6", "color": "#3aa861"},
+    {"from": "a7", "to": "B-7", "color": "#2b2d31"},
+    {"from": "D10", "to": "j9", "color": "#e0a526"},
+    {"from": "a10", "to": "B-10", "color": "#2b2d31"},
+    {"from": "D11", "to": "j12", "color": "#e8752f"},
+    {"from": "a13", "to": "B-13", "color": "#2b2d31"},
+    {"from": "a18", "to": "B-18", "color": "#2b2d31"},
+    {"from": "a19", "to": "B+19", "color": "#d83a34"},
+    {"from": "D4", "to": "e20", "color": "#b45bd0"},
+    {"from": "D3", "to": "e21", "color": "#3f7fd9"},
+    {"from": "D2", "to": "e22", "color": "#2fb3b8"},
+    {"from": "GND", "to": "B-1", "color": "#2b2d31"},
+    {"from": "5V", "to": "B+2", "color": "#d83a34"}
+  ]
+}

@@ -1,6 +1,6 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
-use protobench_project::{Along, Asked, Kind, Panel, Screen, Terminal};
+use protobench_project::{Along, Asked, Kind, Knob, Panel, Screen, Terminal};
 use protobench_view::Thing;
 
 use crate::{
@@ -112,14 +112,19 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         Kind::Oled => "OLED".to_owned(),
         Kind::Dht11 { .. } => "DHT11".to_owned(),
         Kind::Dht22 { .. } => "DHT22".to_owned(),
-        Kind::ShiftRegister => {
+        Kind::ShiftRegister | Kind::Encoder { .. } => {
             // Which of its legs says more than its name.
             let net = sim.built.net(from);
             let legs = parts[n].legs.iter();
             let leg = legs
                 .zip(parts[n].kind.legs())
                 .find(|leg| sim.built.net(*leg.0) == net);
-            leg.map_or("74HC595", |leg| leg.1).to_owned()
+            let whole = if parts[n].kind == Kind::ShiftRegister {
+                "74HC595"
+            } else {
+                "encoder"
+            };
+            leg.map_or(whole, |leg| leg.1).to_owned()
         }
     });
     let words: Vec<String> = pin.map(pin_name).into_iter().chain(name).collect();
@@ -136,6 +141,7 @@ pub(crate) fn reading(kind: Kind) -> Option<String> {
         Kind::Dht22 { celsius, humidity } => format!("{celsius:.1} °C · {humidity:.1}%"),
         Kind::MotionSensor { moving: true } => tr("someone there", "tem gente").to_owned(),
         Kind::Potentiometer { turn, .. } => format!("{:.0}%", turn * 100.0),
+        Kind::Encoder { position } => format!("{position:+}"),
         _ => return None,
     })
 }
@@ -348,6 +354,22 @@ fn about_part(kind: Kind) -> &'static str {
             "Grita num som que a gente não ouve e cronometra o eco. O programa dá um pulso de \
              10 µs no TRIG, e o ECHO fica ligado 58 µs pra cada centímetro.",
         ),
+        Kind::Encoder { .. } => tr(
+            "A knob with no end: it turns forever, and clicks into place 20 times a turn. It \
+             does not say where it is, only that it moved, and which way. Inside, two contacts \
+             close to GND one after the other: on CLK first when it goes clockwise, on DT first \
+             the other way. So a program waits for CLK to fall and looks at DT: still up, it \
+             went clockwise. The module pulls both up to + with 10 kΩ. Pressing the knob joins \
+             SW to GND: read it with the pin's own pull-up. Turn it a click at a time above, and \
+             hold it on the bench to press it.",
+            "Um botão sem fim: gira pra sempre, e dá 20 cliques por volta. Ele não diz onde \
+             está, só que se mexeu, e pra que lado. Dentro, dois contatos fecham pro GND um \
+             depois do outro: primeiro o CLK quando gira no sentido do relógio, primeiro o DT no \
+             outro sentido. Então o programa espera o CLK cair e olha o DT: se ainda está em \
+             cima, girou no sentido do relógio. O módulo puxa os dois pro + com 10 kΩ. Apertar o \
+             botão liga o SW ao GND: leia com o pull-up do próprio pino. Gire um clique de cada \
+             vez ali em cima, e segure nele na bancada pra apertar.",
+        ),
         Kind::Dht11 { .. } => tr(
             "Measures how warm and how damp the air is, and tells it on one wire. The program \
              holds DATA low for 18 ms and lets it go; the sensor answers with 40 bits, a long \
@@ -537,6 +559,34 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
                 (
                     tr("Light", "Luz de fundo"),
                     yes(is_lit, tr("on", "acesa"), tr("off", "apagada")).to_owned(),
+                ),
+            ]
+        }
+        Kind::Encoder { position } => {
+            let knob = sim.built.knob(n);
+            let at = knob.map_or(i64::from(position), Knob::click);
+            let is_turning = knob.is_some_and(Knob::is_turning);
+            let [a, b] = knob.map_or([false; 2], Knob::contacts);
+            let wire = |closed| yes(closed, tr("low", "em baixo"), tr("high", "em cima"));
+            vec![
+                (
+                    tr("Click", "Clique"),
+                    if is_turning {
+                        format!("{at:+} → {position:+}")
+                    } else {
+                        format!("{at:+}")
+                    },
+                ),
+                ("CLK", wire(a).to_owned()),
+                ("DT", wire(b).to_owned()),
+                (
+                    tr("Button", "Botão"),
+                    yes(
+                        sim.is_held(n),
+                        tr("pressed", "apertado"),
+                        tr("released", "solto"),
+                    )
+                    .to_owned(),
                 ),
             ]
         }

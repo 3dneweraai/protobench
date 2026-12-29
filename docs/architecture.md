@@ -75,6 +75,20 @@ rest ran, on the machine where a blink runs seven times as fast as a real chip,
 one and a half times as fast as the chip at 100 kHz, and at less than half its
 pace at 400 kHz.
 
+## Told by time
+
+The sensors of temperature and humidity talk on one wire, and by time alone.
+`Dht`, in `parts`, is an engine that holds the wire low and lets it go at the
+times of its datasheet, and a program reads a bit by how long the wire stays
+up. Asked before it woke, or with the wire held low for too short, it stays
+quiet, and counts it for whoever asks why.
+
+The knob of an encoder is no engine. Its two contacts and its button are
+resistors, open or closed, between its own legs, so it works whichever way it
+is wired. `Knob`, in `parts`, says which are closed as a hand turns it, a
+quarter of a click every 4 ms, and the bench looks at it every millisecond
+with everything else that moves.
+
 ## Checking the AVR
 
 The nightly build runs 1,000 random programs on the Rust engine and on simavr,

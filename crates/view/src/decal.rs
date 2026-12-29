@@ -58,10 +58,11 @@ pub(crate) enum Tag {
     Transistor,
     ShiftRegister,
     OledNames,
+    KnobNames,
 }
 
 impl Tag {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::Chip,
         Self::Can,
         Self::Crystal,
@@ -77,6 +78,7 @@ impl Tag {
         Self::Transistor,
         Self::ShiftRegister,
         Self::OledNames,
+        Self::KnobNames,
     ];
 
     /// Its left, top, width and height in the picture, beside the board.
@@ -96,6 +98,7 @@ impl Tag {
             Self::Transistor => [100.0, 25.0, 4.0, 2.6],
             Self::ShiftRegister => [93.0, 47.5, 18.7, 6.0],
             Self::OledNames => [98.5, 38.0, 10.16, 1.6],
+            Self::KnobNames => [85.5, 57.0, 12.7, 1.6],
             Self::UsbTop => [72.0, 25.0, 15.3, 12.0],
         }
     }
@@ -311,6 +314,7 @@ fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
         Tag::Ranger => [0x1c, 0x58, 0xa8],
         Tag::Relay => [0x1d, 0x5c, 0xb5],
         Tag::OledNames => [0x1c, 0x4f, 0xa0],
+        Tag::KnobNames => [0x17, 0x18, 0x1b],
         Tag::Transistor => [0x22, 0x23, 0x26],
         Tag::UsbChip | Tag::Regulator => [0x26, 0x27, 0x2a],
         Tag::Can | Tag::Crystal | Tag::UsbTop => [0xd4, 0xd6, 0xd9],
@@ -354,6 +358,12 @@ fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
         Tag::Ranger => c.text("HC-SR04", middle, 1.7, false, BOARD_INK),
         Tag::OledNames => {
             for (n, name) in (0_u8..).zip(["GND", "VCC", "SCL", "SDA"]) {
+                let x = 1.27 + f32::from(n) * PITCH;
+                c.text(name, Vec2::new(x, middle.y), 0.95, false, BOARD_INK);
+            }
+        }
+        Tag::KnobNames => {
+            for (n, name) in (0_u8..).zip(["GND", "+", "SW", "DT", "CLK"]) {
                 let x = 1.27 + f32::from(n) * PITCH;
                 c.text(name, Vec2::new(x, middle.y), 0.95, false, BOARD_INK);
             }

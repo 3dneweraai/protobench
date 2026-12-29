@@ -70,6 +70,7 @@ impl Kind {
             Self::Relay => "K",
             Self::Lcd => "LCD",
             Self::Oled => "OLED",
+            Self::Encoder { .. } => "ENC",
         }
     }
 
@@ -101,6 +102,7 @@ impl Kind {
             Self::Lcd => &["GND", "VCC", "SDA", "SCL"],
             // As they are printed on the module, from left to right.
             Self::Oled => &["GND", "VCC", "SCL", "SDA"],
+            Self::Encoder { .. } => &["GND", "+", "SW", "DT", "CLK"],
             // As the chip numbers them, from 1 to 16.
             Self::ShiftRegister => &[
                 "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "GND", "Q7S", "MR", "SHCP", "STCP", "OE",
@@ -125,6 +127,9 @@ impl Kind {
             Self::Lcd => &[(1, 0), (1, 2), (1, 3)],
             Self::Oled => &[(1, 0), (1, 3), (1, 2)],
             Self::ShiftRegister => &SHIFT_REGISTER,
+            // The two resistors that pull its contacts up, the contacts, A
+            // on `CLK` and B on `DT`, and the button.
+            Self::Encoder { .. } => &[(1, 4), (1, 3), (4, 0), (3, 0), (2, 0)],
             _ => &[(0, 1)],
         }
     }
@@ -133,7 +138,12 @@ impl Kind {
     pub fn stands_apart(self) -> bool {
         matches!(
             self,
-            Self::MotionSensor { .. } | Self::Servo | Self::Motor | Self::Lcd | Self::Oled
+            Self::MotionSensor { .. }
+                | Self::Servo
+                | Self::Motor
+                | Self::Lcd
+                | Self::Oled
+                | Self::Encoder { .. }
         )
     }
 
@@ -164,6 +174,8 @@ impl Kind {
     pub fn taking(self) -> usize {
         match self {
             Self::ShiftRegister => 1 + SHIFTED.len(),
+            // What comes in by its `+`, through both resistors.
+            Self::Encoder { .. } => 2,
             kind => kind.lights().max(1),
         }
     }
@@ -223,6 +235,7 @@ pub(crate) fn every() -> Vec<Kind> {
             celsius: -3.5,
             humidity: 71.2,
         },
+        Kind::Encoder { position: 3 },
     ]
 }
 

@@ -429,7 +429,7 @@ impl Scene {
     }
 
     /// A thing that moves around the vertical at a point.
-    fn spinner(&mut self, pivot: Vec3) -> usize {
+    pub(crate) fn spinner(&mut self, pivot: Vec3) -> usize {
         self.spinners.push(pivot);
         self.spinners.len() - 1
     }

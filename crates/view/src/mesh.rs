@@ -28,6 +28,7 @@ pub(crate) struct Paint {
     pub(crate) lamp: Option<usize>,
     /// How many lamps in a row shine through it, from `lamp` on.
     pub(crate) lamps: u8,
+    /// The button that takes it down. What turns may also be pressed.
     pub(crate) button: Option<usize>,
     /// What turns it.
     pub(crate) spinner: Option<usize>,
@@ -91,11 +92,17 @@ impl Mesh {
             color: paint.color.extend(paint.rough).into(),
             uv,
             // The lamps after the first, in sixteenths; and what turns counts
-            // from 100, after every button.
+            // from 100, after every button, with the button that takes it
+            // down, if one does, counted from 1 in 128ths.
             extra: [
                 paint.metal,
                 id(paint.lamp) + f32::from(paint.lamps - 1) / 16.0,
-                id(paint.button.or(paint.spinner.map(|n| n + SPINNERS))),
+                match (paint.spinner, paint.button) {
+                    (Some(spinner), button) => {
+                        id(Some(spinner + SPINNERS)) + id(button.map(|n| n + 1)).max(0.0) / 128.0
+                    }
+                    (None, button) => id(button),
+                },
             ],
             item: id(Some(self.item)),
         });

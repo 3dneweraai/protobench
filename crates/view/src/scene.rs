@@ -652,6 +652,7 @@ impl Scene {
             Kind::Relay => self.relay(at),
             Kind::Lcd => self.lcd(at, stand),
             Kind::Oled => self.oled(at, stand),
+            Kind::Encoder { .. } => self.encoder(at, stand),
             Kind::Dht11 { .. } => self.dht(at, false),
             Kind::Dht22 { .. } => self.dht(at, true),
             Kind::ShiftRegister => self.shift_register(at),
@@ -672,6 +673,7 @@ impl Scene {
             // back at the pins.
             Kind::Lcd => stand + Vec3::new(0.0, 3.0, -17.0),
             Kind::Oled => stand + Vec3::new(0.0, 3.0, -12.0),
+            Kind::Encoder { .. } => stand + Vec3::new(0.0, 3.0, -8.0),
             _ => ((body.min + body.max) / 2.0).with_y(body.max.y * 0.5),
         };
         let threads = std::mem::take(&mut self.threads);

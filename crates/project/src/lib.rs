@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use paths::{Along, Link, Paths, Route};
-pub use protobench_parts::{Asked, Framing, Line, Panel, Screen};
+pub use protobench_parts::{Asked, Framing, Knob, Line, Panel, Screen};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes. Version 2 added
@@ -236,6 +236,12 @@ pub enum Kind {
         celsius: f64,
         /// How damp it is, in percent.
         humidity: f64,
+    },
+    /// A knob that turns forever and clicks into place 20 times a turn, with
+    /// a button under it: a rotary encoder on its module, a KY-040.
+    Encoder {
+        /// The click it is turned to, counted clockwise from where it began.
+        position: i32,
     },
 }
 

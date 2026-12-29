@@ -11,6 +11,7 @@ mod camera;
 mod chip;
 mod decal;
 mod desk;
+mod encoder;
 mod glass;
 mod lcd;
 mod mesh;

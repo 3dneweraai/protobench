@@ -151,7 +151,7 @@ impl Sim {
         let scene = Scene::new(&opened.project);
         let mut buttons = 0;
         let button_of = opened.project.parts.iter().map(|part| {
-            matches!(part.kind, Kind::Button).then(|| {
+            matches!(part.kind, Kind::Button | Kind::Encoder { .. }).then(|| {
                 buttons += 1;
                 buttons - 1
             })
@@ -931,6 +931,63 @@ mod tests {
         assert_eq!(sim.error, None);
         let top = (0..128).filter(|x| panel.dot(*x, 16)).count();
         assert!(top > 10, "{top}");
+    }
+
+    #[test]
+    fn the_volume_knob_counts_clicks_both_ways_and_its_button_takes_it_to_zero() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "volume.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let parts = &sim.opened.project.parts;
+        let knob = parts.iter().position(|p| p.id == "ENC1").unwrap();
+        let leds: Vec<usize> = ["D1", "D2", "D3", "D4"]
+            .iter()
+            .map(|id| parts.iter().position(|p| p.id == *id).unwrap())
+            .collect();
+        // How many lights are on, once the knob is where it goes. A meter
+        // reads a whole run: one after it is there.
+        let lit = |sim: &mut Sim| {
+            sim.run_for(Span::from_ms(60));
+            sim.run_for(Span::from_ms(20));
+            let on = leds.iter().filter(|led| sim.current(**led) > 3e-3);
+            on.count()
+        };
+        let said = |sim: &Sim| sim.heard.said().replace('\n', " ");
+        sim.run_for(Span::from_ms(50));
+        assert_eq!(sim.error, None);
+        assert_eq!(said(&sim), "0");
+
+        // Three clicks clockwise: 16 ms each, and a light for each.
+        sim.set(knob, Kind::Encoder { position: 3 });
+        sim.run_for(Span::from_ms(20));
+        assert_eq!(said(&sim), "0 1");
+        sim.run_for(Span::from_ms(40));
+        assert_eq!(said(&sim), "0 1 2 3");
+        assert_eq!(lit(&mut sim), 3);
+        // One back.
+        sim.set(knob, Kind::Encoder { position: 2 });
+        assert_eq!(lit(&mut sim), 2);
+        // Far on: the level stops at its end, and comes back from there.
+        sim.set(knob, Kind::Encoder { position: 12 });
+        sim.run_for(Span::from_ms(200));
+        assert_eq!(lit(&mut sim), 4);
+        sim.set(knob, Kind::Encoder { position: 11 });
+        assert_eq!(lit(&mut sim), 3);
+        assert_eq!(said(&sim), "0 1 2 3 2 3 4 3");
+
+        // Its button, held for longer than a bounce.
+        sim.press(knob, true);
+        sim.run_for(Span::from_ms(10));
+        assert!(said(&sim).ends_with('3'));
+        sim.run_for(Span::from_ms(30));
+        sim.press(knob, false);
+        assert_eq!(lit(&mut sim), 0);
+        assert!(said(&sim).ends_with("3 0"));
+        assert_eq!(sim.error, None);
     }
 
     #[test]
