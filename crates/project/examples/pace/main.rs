@@ -44,14 +44,14 @@ const CASES: [Case; 10] = [
         about: "a jump to itself",
         project: BLINK,
         hex: ":02000000FFCF30\n:00000001FF\n",
-        lasts: 2_000,
+        lasts: 100_000,
     },
     Case {
         name: "blink",
         about: "the example, which waits in _delay_ms()",
         project: BLINK,
         hex: example!("blink", "hex"),
-        lasts: 2_000,
+        lasts: 100_000,
     },
     Case {
         name: "delay",
@@ -115,6 +115,9 @@ const CASES: [Case; 10] = [
 /// median how much of the computer others took.
 const RUNS: usize = 7;
 
+/// What the window runs between two of its pictures.
+const PICTURE: Span = Span::from_ms(16);
+
 /// The bits of a picture for eight lights, and how long the wire rests before
 /// they show.
 const BITS: Span = Span::from_us(240);
@@ -139,7 +142,10 @@ impl Case {
     fn whole(&self) -> Result<Run, Box<dyn Error>> {
         let mut built = self.built()?;
         let start = Instant::now();
-        built.run_until(self.end())?;
+        // A picture of the window at a time, as it is run there.
+        while built.bench.now() < self.end() {
+            built.run_until(self.end().min(built.bench.now() + PICTURE))?;
+        }
         Ok(Run {
             simulated: Span::from_ms(self.lasts),
             took: start.elapsed(),
