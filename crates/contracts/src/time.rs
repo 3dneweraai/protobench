@@ -89,12 +89,21 @@ impl Sub for Time {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Clock {
     frequency: Hertz,
+    /// Its period, when that is a whole number of picoseconds, or 0: with it,
+    /// a conversion fits in 64 bits.
+    period: u64,
 }
 
 impl Clock {
     /// A clock whose cycle 0 is at [`Time::ZERO`].
     pub const fn new(frequency: Hertz) -> Self {
-        Self { frequency }
+        let hz = frequency.get();
+        let period = if PS_PER_SEC.is_multiple_of(hz) {
+            PS_PER_SEC / hz
+        } else {
+            0
+        };
+        Self { frequency, period }
     }
 
     /// Its frequency.
@@ -104,14 +113,22 @@ impl Clock {
 
     /// The instant at which `cycles` cycles have elapsed, rounded down to the
     /// picosecond. Saturates at [`Time::MAX`].
+    #[inline]
     pub fn time_of(self, cycles: u64) -> Time {
+        if self.period != 0 {
+            return Time(cycles.saturating_mul(self.period));
+        }
         let ps = u128::from(cycles) * u128::from(PS_PER_SEC) / u128::from(self.frequency.get());
         Time(u64::try_from(ps).unwrap_or(u64::MAX))
     }
 
     /// How many whole cycles have elapsed at `time`; the inverse of
     /// [`Clock::time_of`].
+    #[inline]
     pub fn cycles_at(self, time: Time) -> u64 {
+        if let Some(cycles) = time.0.checked_div(self.period) {
+            return cycles;
+        }
         let scaled = (u128::from(time.0) + 1) * u128::from(self.frequency.get()) - 1;
         u64::try_from(scaled / u128::from(PS_PER_SEC)).unwrap_or(u64::MAX)
     }
@@ -133,6 +150,31 @@ mod tests {
             clock(240_000_000).time_of(240_000_000 * hour),
             Time::from_ps(hour * PS_PER_SEC)
         );
+    }
+
+    #[test]
+    fn a_whole_period_converts_as_any_other() {
+        for hz in [1, 32_000, 8_000_000, 16_000_000, 1_000_000_000_000] {
+            let fast = clock(hz);
+            assert_ne!(fast.period, 0, "{hz} Hz");
+            let slow = Clock { period: 0, ..fast };
+            for n in [
+                0,
+                1,
+                2,
+                62_499,
+                62_500,
+                62_501,
+                1 << 40,
+                u64::MAX - 1,
+                u64::MAX,
+            ] {
+                let time = Time::from_ps(n);
+                assert_eq!(fast.time_of(n), slow.time_of(n), "{hz} Hz, {n}");
+                assert_eq!(fast.cycles_at(time), slow.cycles_at(time), "{hz} Hz, {n}");
+            }
+        }
+        assert_eq!(clock(240_000_000).period, 0);
     }
 
     #[test]
