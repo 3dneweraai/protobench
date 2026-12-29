@@ -3,7 +3,7 @@
 //! connected piece of the circuit at a time, and only the pieces that changed.
 //!
 //! A capacitor moves by the trapezoidal rule, in steps as long as it takes it to
-//! go a tenth of its way: many right after a change, and none at rest.
+//! go a fiftieth of its way: many right after a change, and none at rest.
 
 use protobench_contracts::{
     Ampere, Change, Circuit, Drive, Element, ElementId, EngineError, Netlist, NodeId, PortId, Span,
@@ -28,9 +28,11 @@ const TOLERANCE_AMPERES: f64 = 1e-12;
 const MAX_ITERATIONS: usize = 200;
 /// A capacitor this close to where it is going, in volts, is there.
 const REST: f64 = 2e-3;
-/// The least it moves in a step, in volts, and the share of its way.
+/// The least it moves in a step, in volts, and the share of its way. The pins
+/// hear of it once a step: until then what they read is late by this share of
+/// its time constant.
 const STEP: f64 = 0.02;
-const SHARE: f64 = 0.1;
+const SHARE: f64 = 0.02;
 /// One that moves slower than this, in volts a second, does not move.
 const SLOW: f64 = 1e-3;
 
@@ -744,7 +746,7 @@ mod tests {
             let volts = circuit.voltage(NodeId(1)).unwrap().0;
             assert!((volts - paper).abs() < 0.01, "{volts} V, not {paper} V");
         }
-        assert!((20..120).contains(&events), "{events} events");
+        assert!((20..200).contains(&events), "{events} events");
         assert!((circuit.voltage(NodeId(1)).unwrap().0 - 5.0).abs() < 1e-3);
         assert!(circuit.current(ElementId(1)).0.abs() < 1e-9);
 

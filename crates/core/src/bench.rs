@@ -357,7 +357,17 @@ impl Bench {
                 continue;
             }
             let Some((index, _, limit)) = turn else {
-                break;
+                // The run may end between two moves of the circuit. The pins
+                // hear how far it got, however short the runs are, and may
+                // have something to do about it.
+                self.now = self.now.max(deadline);
+                let moved = self.metered < self.now && self.circuit.next_event().is_some();
+                self.meter()?;
+                if !moved {
+                    return Ok(());
+                }
+                self.tell_all()?;
+                continue;
             };
             let limit = moves.map_or(limit, |at| limit.min(at));
             out.clear();
@@ -382,8 +392,6 @@ impl Bench {
                 self.deliver(index, &out)?;
             }
         }
-        self.now = self.now.max(deadline);
-        self.meter()
     }
 
     /// Who goes next, when, and how far: the engine with the earliest event, up
@@ -600,5 +608,138 @@ fn between(element: Element, from: NodeId, to: NodeId) -> Element {
             model,
         },
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use protobench_contracts::{Descriptor, Farad, Fidelity, PinInfo, Span};
+
+    use super::*;
+
+    /// Holds one pin at a voltage from the start, and remembers on the other
+    /// all it was told, and when.
+    struct Probe {
+        descriptor: Descriptor,
+        volts: Volt,
+        now: Time,
+        is_on: bool,
+        heard: std::sync::Arc<std::sync::Mutex<Vec<(Time, f64)>>>,
+    }
+
+    impl Probe {
+        const OUT: PinId = PinId(0);
+        const EAR: PinId = PinId(1);
+
+        fn new(volts: f64) -> Self {
+            let pin = |name: &str| PinInfo { name: name.into() };
+            Self {
+                descriptor: Descriptor {
+                    name: "probe".into(),
+                    fidelity: Fidelity::Behaviour,
+                    capabilities: Vec::new(),
+                    pins: vec![pin("OUT"), pin("EAR")],
+                },
+                volts: Volt(volts),
+                now: Time::ZERO,
+                is_on: false,
+                heard: std::sync::Arc::default(),
+            }
+        }
+    }
+
+    impl Engine for Probe {
+        fn descriptor(&self) -> &Descriptor {
+            &self.descriptor
+        }
+
+        fn now(&self) -> Time {
+            self.now
+        }
+
+        fn next_event(&self) -> Option<Time> {
+            (!self.is_on).then_some(self.now)
+        }
+
+        fn advance(&mut self, deadline: Time, out: &mut Vec<Output>) -> Result<Stop, EngineError> {
+            if self.is_on {
+                self.now = deadline;
+                return Ok(Stop::Deadline);
+            }
+            self.is_on = true;
+            out.push(Output::Drive {
+                pin: Self::OUT,
+                drive: Drive::Source {
+                    voltage: self.volts,
+                    resistance: Ohm(25.0),
+                },
+            });
+            Ok(Stop::Output)
+        }
+
+        fn apply(&mut self, at: Time, input: Input) -> Result<(), EngineError> {
+            self.now = at;
+            if let Input::Pin {
+                pin: Self::EAR,
+                voltage: Some(volts),
+            } = input
+            {
+                self.heard.lock().unwrap().push((at, volts.0));
+            }
+            Ok(())
+        }
+
+        fn reset(&mut self) {
+            (self.now, self.is_on) = (Time::ZERO, false);
+        }
+    }
+
+    /// 5 V through 10 kΩ into a capacitor, run in slices: what the pin on it
+    /// was told.
+    fn charged(farads: f64, slice: Span, until: Span) -> Vec<(Time, f64)> {
+        let mut bench = Bench::new();
+        let probe = Probe::new(5.0);
+        let heard = probe.heard.clone();
+        let ground = Probe::new(0.0);
+        let (probe, ground) = (bench.add(probe), bench.add(ground));
+        let [top, middle, low] = ["top", "middle", "low"].map(|name| bench.net(name));
+        bench.connect(top, probe, Probe::OUT).unwrap();
+        bench.connect(middle, probe, Probe::EAR).unwrap();
+        bench.connect(low, ground, Probe::OUT).unwrap();
+        let (a, b) = (NodeId(0), NodeId(0));
+        let resistance = Ohm(9_950.0);
+        bench
+            .part(Element::Resistor { a, b, resistance }, top, middle)
+            .unwrap();
+        let capacitance = Farad(farads);
+        bench
+            .part(Element::Capacitor { a, b, capacitance }, middle, low)
+            .unwrap();
+        let end = Time::ZERO + until;
+        while bench.now() < end {
+            bench.run_until((bench.now() + slice).min(end)).unwrap();
+        }
+        // The ground comes a moment after the rest: both at time zero.
+        let mut heard = heard.lock().unwrap().clone();
+        heard.retain(|(at, _)| *at > Time::ZERO);
+        heard
+    }
+
+    #[test]
+    fn a_pin_hears_a_slow_voltage_move_however_short_the_runs() {
+        let paper = |at: Time| 5.0 * (1.0 - (-(at - Time::ZERO).as_secs_f64() / 0.1).exp());
+        for slice in [Span::from_us(250), Span::from_ms(1), Span::from_ms(300)] {
+            let heard = charged(1e-5, slice, Span::from_ms(300));
+            assert!(heard.len() > 20, "{} at {slice:?}", heard.len());
+            let mut last = 0.0;
+            for (at, volts) in heard {
+                // The ground gives a little too: 12.5 mV at the start.
+                assert!((volts - paper(at)).abs() < 0.02, "{volts} V at {at:?}");
+                // It never moves far without a word.
+                assert!(volts - last < 0.15, "from {last} V to {volts} V");
+                last = volts;
+            }
+            assert!((last - paper(Time::ZERO + Span::from_ms(300))).abs() < 0.15);
+        }
     }
 }
