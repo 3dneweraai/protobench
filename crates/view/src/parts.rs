@@ -294,6 +294,52 @@ impl Scene {
         way.body(way.at(center, 0.0, 0.0, 6.0), half)
     }
 
+    /// A sensor of temperature and humidity, standing on its four legs with
+    /// its grid to the front: the small blue one, or the taller white one,
+    /// which has a tab with a hole to hang it by.
+    pub(crate) fn dht(&mut self, legs: &[Vec3], is_fine: bool) -> Body {
+        let (way, center) = (Way::of(legs[0], legs[3]), middle(legs));
+        self.pins(legs, 3.5);
+        // Half as wide and as deep as it is, and how tall.
+        let (color, wide, tall, deep) = if is_fine {
+            (0xec_ec_e6, 7.55, 20.0, 3.85)
+        } else {
+            (0x2f_86_d1, 7.75, 12.0, 2.75)
+        };
+        let shell = Paint::new(color, 0.5);
+        let low = 3.0;
+        let body = way.at(center, 0.0, low + tall / 2.0, 0.0);
+        let half = Vec3::new(wide, tall / 2.0, deep);
+        self.mesh.block_at(body, half, 0.5, way.turn, &shell);
+        // The grid the air comes in by.
+        let dark = Paint::new(if is_fine { 0x8d_8f_8c } else { 0x12_3c_66 }, 0.8);
+        let (rows, columns, slot) = if is_fine {
+            (7_u8, 4_u8, Vec3::new(1.15, 0.5, 0.05))
+        } else {
+            (4, 5, Vec3::new(0.75, 0.75, 0.05))
+        };
+        for row in 0..rows {
+            for column in 0..columns {
+                let across = (f32::from(column) + 0.5) / f32::from(columns) - 0.5;
+                let up = (f32::from(row) + 0.5) / f32::from(rows) - 0.5;
+                let at = way.at(body, across * wide * 1.7, up * tall * 0.8, deep);
+                self.mesh.block_at(at, slot, 0.0, way.turn, &dark);
+            }
+        }
+        let mut top = low + tall;
+        if is_fine {
+            let tab = way.at(center, 0.0, top + 2.4, -deep + 0.9);
+            let half = Vec3::new(4.2, 2.6, 0.9);
+            self.mesh.block_at(tab, half, 0.4, way.turn, &shell);
+            let hole = way.at(tab, 0.0, 0.2, 0.86);
+            let disc = [(0.0, 1.45), (0.06, 1.45), (0.07, 0.0)];
+            self.mesh
+                .lathe(hole, way.front, &disc, 24, &Paint::new(BLACK, 0.8));
+            top += 5.0;
+        }
+        way.body(center.with_y(0.0), Vec3::new(wide, top, deep))
+    }
+
     pub(crate) fn rgb(&mut self, legs: &[Vec3]) -> Body {
         let (way, center) = (Way::of(legs[0], legs[3]), middle(legs));
         let base = way.at(center, 0.0, 4.4, 0.0);

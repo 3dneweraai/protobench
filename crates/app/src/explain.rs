@@ -1,6 +1,6 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
-use protobench_project::{Along, Kind, Panel, Screen, Terminal};
+use protobench_project::{Along, Asked, Kind, Panel, Screen, Terminal};
 use protobench_view::Thing;
 
 use crate::{
@@ -110,6 +110,8 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         Kind::Relay => tr("relay", "relé").to_owned(),
         Kind::Lcd => "LCD".to_owned(),
         Kind::Oled => "OLED".to_owned(),
+        Kind::Dht11 { .. } => "DHT11".to_owned(),
+        Kind::Dht22 { .. } => "DHT22".to_owned(),
         Kind::ShiftRegister => {
             // Which of its legs says more than its name.
             let net = sim.built.net(from);
@@ -130,6 +132,8 @@ pub(crate) fn reading(kind: Kind) -> Option<String> {
         Kind::LightSensor { light } => format!("{:.0}%", light * 100.0),
         Kind::TemperatureSensor { celsius } => format!("{celsius:.0} °C"),
         Kind::DistanceSensor { cm } => format!("{cm:.0} cm"),
+        Kind::Dht11 { celsius, humidity } => format!("{celsius:.0} °C · {humidity:.0}%"),
+        Kind::Dht22 { celsius, humidity } => format!("{celsius:.1} °C · {humidity:.1}%"),
         Kind::MotionSensor { moving: true } => tr("someone there", "tem gente").to_owned(),
         Kind::Potentiometer { turn, .. } => format!("{:.0}%", turn * 100.0),
         _ => return None,
@@ -344,6 +348,34 @@ fn about_part(kind: Kind) -> &'static str {
             "Grita num som que a gente não ouve e cronometra o eco. O programa dá um pulso de \
              10 µs no TRIG, e o ECHO fica ligado 58 µs pra cada centímetro.",
         ),
+        Kind::Dht11 { .. } => tr(
+            "Measures how warm and how damp the air is, and tells it on one wire. The program \
+             holds DATA low for 18 ms and lets it go; the sensor answers with 40 bits, a long \
+             pulse for a 1 and a short one for a 0: the humidity, the temperature, and their \
+             sum, to check. DATA needs a resistor of 10 kΩ to 5 V. It wants a second after power \
+             comes, and a second between questions. It tells whole numbers, from 0 to 50 °C and \
+             from 20 to 90%. Change the air above.",
+            "Mede a temperatura e a umidade do ar, e conta tudo por um fio só. O programa segura \
+             o DATA em zero por 18 ms e solta; o sensor responde com 40 bits, pulso longo pra 1 e \
+             curto pra 0: a umidade, a temperatura e a soma das duas, pra conferir. O DATA \
+             precisa de um resistor de 10 kΩ pro 5 V. Ele quer um segundo depois de ligar, e um \
+             segundo entre uma pergunta e outra. Informa números inteiros, de 0 a 50 °C e de 20 \
+             a 90%. Mude o ar ali em cima.",
+        ),
+        Kind::Dht22 { .. } => tr(
+            "The finer brother of the DHT11: tenths of a degree from -40 to 80 °C, and of a \
+             percent from 0 to 100%. It talks on one wire the same way, but the program holds \
+             DATA low for 1 ms only, and the answer is other numbers: two bytes for the \
+             humidity times ten, two for the temperature times ten, and their sum. DATA needs a \
+             resistor of 10 kΩ to 5 V. It measures every 2 s: asked sooner, it says the same \
+             again. Change the air above.",
+            "O irmão mais fino do DHT11: décimos de grau de -40 a 80 °C, e de por cento de 0 a \
+             100%. Conversa por um fio do mesmo jeito, mas o programa segura o DATA em zero só \
+             por 1 ms, e a resposta são outros números: dois bytes pra umidade vezes dez, dois \
+             pra temperatura vezes dez, e a soma. O DATA precisa de um resistor de 10 kΩ pro \
+             5 V. Ele mede a cada 2 s: perguntado antes disso, repete o que já disse. Mude o ar \
+             ali em cima.",
+        ),
         Kind::MotionSensor { .. } => tr(
             "Sees the heat of whoever passes. Its output goes up as something moves, and stays \
              so for a couple of seconds.",
@@ -507,6 +539,26 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
                     yes(is_lit, tr("on", "acesa"), tr("off", "apagada")).to_owned(),
                 ),
             ]
+        }
+        Kind::Dht11 { .. } | Kind::Dht22 { .. } => {
+            let (celsius, percent) = kind.tells().unwrap_or_default();
+            let tells = if matches!(kind, Kind::Dht11 { .. }) {
+                format!("{celsius:.0} °C, {percent:.0}%")
+            } else {
+                format!("{celsius:.1} °C, {percent:.1}%")
+            };
+            let asked = sim.built.asked(n);
+            let answered = asked.map_or(0, Asked::answered);
+            let refused = asked.map_or(0, |a| a.too_short() + a.too_soon());
+            let mut now = vec![
+                (tr("It tells", "Ele informa"), tells),
+                (tr("Answers given", "Respostas dadas"), answered.to_string()),
+            ];
+            if refused > 0 {
+                let why = tr("Asked wrong", "Perguntas erradas");
+                now.push((why, refused.to_string()));
+            }
+            now
         }
         Kind::Oled => {
             let panel = sim.built.panel(n);

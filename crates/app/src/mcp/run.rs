@@ -529,10 +529,48 @@ fn seen(sim: &Sim, part: usize, made: &Part, counted: &Counted) -> String {
         Kind::Buzzer => sound(counted.windows),
         Kind::ShiftRegister => shifted(sim, made),
         Kind::Oled => shining(sim, part),
+        Kind::Dht11 { .. } | Kind::Dht22 { .. } => answered(sim, part),
         _ => String::new(),
     };
     line += &more;
     line + &pulse(counted.windows)
+}
+
+/// How a sensor that is asked got on, since power came: how often it
+/// answered, and how often it was asked in a way it does not answer to.
+fn answered(sim: &Sim, part: usize) -> String {
+    let Some(asked) = sim.built.asked(part) else {
+        return String::new();
+    };
+    let times = |count: u32| if count == 1 { "once" } else { "times" };
+    let count = |count: u32| match count {
+        1 => "once".to_owned(),
+        count => format!("{count} {}", times(count)),
+    };
+    let mut told = match asked.answered() {
+        0 => ", it has not answered yet".to_owned(),
+        answers => format!(", it has answered {}", count(answers)),
+    };
+    if asked.too_soon() > 0 {
+        let _ = write!(
+            told,
+            "; asked {} in its first second, when it does not answer",
+            count(asked.too_soon())
+        );
+    }
+    if asked.too_short() > 0 {
+        let needs = if matches!(sim.opened.project.parts[part].kind, Kind::Dht11 { .. }) {
+            "18 ms"
+        } else {
+            "0.8 ms"
+        };
+        let _ = write!(
+            told,
+            "; DATA was held low {} for less than the {needs} it takes as a question",
+            count(asked.too_short())
+        );
+    }
+    told
 }
 
 /// What a display of dots shows, in a few words: the picture comes once, at

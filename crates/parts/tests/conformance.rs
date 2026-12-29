@@ -3,7 +3,7 @@
 use protobench_conformance::{Scenario, check};
 use protobench_contracts::{Engine, Input, Ohm, PinId, Span, Time, Volt};
 use protobench_parts::{
-    Button, Dial, I2c, Lcd, Load, Motion, Oled, Panel, Ranger, Screen, ServoEar,
+    Button, Dht, Dial, I2c, Lcd, Load, Motion, Oled, Panel, Ranger, Screen, ServoEar, Sort,
 };
 
 mod wires;
@@ -209,4 +209,38 @@ fn oled() {
     // It ended fed and as power leaves it: off, whatever is in its memory.
     assert!(!panel.is_on());
     assert_eq!(panel.count(), 0);
+}
+
+#[test]
+fn dht() {
+    for (sort, held) in [(Sort::Dht11, 18_000), (Sort::Dht22, 1_000)] {
+        let us = |us| Time::ZERO + Span::from_us(us);
+        // The wire is up; it is asked, too early and then in time; the wire
+        // follows what the sensor does to it for a while; and power goes in
+        // the middle of the answer and comes back.
+        let asked = 1_200_000;
+        let let_go = asked + held;
+        let mut inputs = vec![
+            volts(Dht::GND, us(5), 0.0),
+            volts(Dht::VCC, us(10), 5.0),
+            volts(Dht::DATA, us(20), 5.0),
+            volts(Dht::DATA, us(400_000), 0.0),
+            volts(Dht::DATA, us(400_000 + held), 5.0),
+            volts(Dht::DATA, us(asked), 0.0),
+            volts(Dht::DATA, us(let_go), 5.0),
+            volts(Dht::DATA, us(let_go + 30), 0.0),
+            volts(Dht::DATA, us(let_go + 110), 5.0),
+            volts(Dht::DATA, us(let_go + 190), 0.0),
+            volts(Dht::VCC, us(let_go + 1_000), 0.0),
+            volts(Dht::VCC, us(let_go + 50_000), 5.0),
+            volts(Dht::DATA, us(let_go + 50_000), 5.0),
+        ];
+        inputs.sort_by_key(|(at, _)| *at);
+        let scenario = Scenario {
+            length: Span::from_ms(1_400),
+            inputs,
+        };
+        let make = || Box::new(Dht::new(sort, Dial::new(21.0), Dial::new(45.0))) as Box<_>;
+        check(make, &scenario).unwrap();
+    }
 }

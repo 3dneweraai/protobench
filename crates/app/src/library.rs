@@ -37,6 +37,14 @@ pub(crate) fn kinds() -> Vec<Kind> {
         Kind::TemperatureSensor { celsius: 25.0 },
         Kind::DistanceSensor { cm: 30.0 },
         Kind::MotionSensor { moving: false },
+        Kind::Dht11 {
+            celsius: 24.0,
+            humidity: 50.0,
+        },
+        Kind::Dht22 {
+            celsius: 24.0,
+            humidity: 50.0,
+        },
         Kind::RgbLed,
         Kind::SevenSegment,
         Kind::Lcd,
@@ -66,6 +74,14 @@ fn hint(kind: Kind) -> &'static str {
         Kind::TemperatureSensor { .. } => tr("NTC of 10 kΩ", "NTC de 10 kΩ"),
         Kind::DistanceSensor { .. } => tr("Ultrasonic, HC-SR04", "Ultrassônico, HC-SR04"),
         Kind::MotionSensor { .. } => tr("Sees who passes, PIR", "Vê quem passa, PIR"),
+        Kind::Dht11 { .. } => tr(
+            "Warmth and humidity, on one wire",
+            "Temperatura e umidade, num fio só",
+        ),
+        Kind::Dht22 { .. } => tr(
+            "The finer one: tenths, and below zero",
+            "O mais fino: décimos, e abaixo de zero",
+        ),
         Kind::RgbLed => tr("Any color", "Qualquer cor"),
         Kind::SevenSegment => tr("Shows a digit", "Mostra um número"),
         Kind::Lcd => tr(
@@ -115,6 +131,12 @@ fn words(kind: Kind) -> &'static str {
         Kind::TemperatureSensor { .. } => "temperature temperatura ntc termistor calor sensor",
         Kind::DistanceSensor { .. } => "distance distancia ultrasonic ultrassonico hc-sr04 sensor",
         Kind::MotionSensor { .. } => "motion movimento presenca pir hc-sr501 sensor",
+        Kind::Dht11 { .. } => {
+            "dht11 dht temperature temperatura humidity umidade sensor clima weather ar air"
+        }
+        Kind::Dht22 { .. } => {
+            "dht22 am2302 dht temperature temperatura humidity umidade sensor clima weather ar air"
+        }
         Kind::RgbLed => "led rgb color cor colorido",
         Kind::SevenSegment => "display 7 segment segmentos digit numero digito",
         Kind::Lcd => "lcd display tela texto text 16x2 1602 i2c twi pcf8574 hd44780 visor",
@@ -144,7 +166,9 @@ fn section(kind: Kind) -> &'static str {
         | Kind::LightSensor { .. }
         | Kind::TemperatureSensor { .. }
         | Kind::DistanceSensor { .. }
-        | Kind::MotionSensor { .. } => tr("Inputs and sensors", "Entradas e sensores"),
+        | Kind::MotionSensor { .. }
+        | Kind::Dht11 { .. }
+        | Kind::Dht22 { .. } => tr("Inputs and sensors", "Entradas e sensores"),
         Kind::Led { .. }
         | Kind::RgbLed
         | Kind::SevenSegment

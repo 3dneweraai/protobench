@@ -183,7 +183,8 @@ What blinks is told by how many times it came on, and what flickers faster
 than an eye follows, as PWM does, by how much of the time it is on. With it
 come what the board said on its serial port in that stretch, what a display
 shows, the digit a seven-segment ends up with, the outputs of a shift
-register, whether a buzzer sounds, and the board's own LED on D13 when it was
+register, how often a DHT sensor answered and how often it was asked in a way
+it does not answer to, whether a buzzer sounds, and the board's own LED on D13 when it was
 on. A step `{"type": "on"}` types a line to the board, as a serial monitor
 does.
 

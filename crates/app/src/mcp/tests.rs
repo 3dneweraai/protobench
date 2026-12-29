@@ -847,6 +847,29 @@ fn a_run_tells_what_a_display_of_dots_shows_and_draws_it_once() {
 }
 
 #[test]
+fn a_run_tells_how_a_sensor_that_is_asked_got_on() {
+    let run = |steps: Value| call("run", &json!({"path": "example:weather", "steps": steps}));
+    let steps = json!([{"ms": 900}, {"ms": 400}, {"set": "U1", "humidity": 75}, {"ms": 2100}]);
+    let (told, wrong) = run(steps);
+    assert!(!wrong, "{told}");
+    let sensor: Vec<&str> = told
+        .lines()
+        .filter(|line| line.contains("U1 dht11"))
+        .collect();
+    assert!(sensor[0].ends_with(", it has not answered yet"), "{told}");
+    assert!(sensor[1].ends_with(", it has answered once"), "{told}");
+    assert!(sensor[2].contains("humidity=75.0"), "{told}");
+    assert!(sensor[2].ends_with(", it has answered 2 times"), "{told}");
+    assert!(told.contains("serial said: \"24 C, 50 %\""), "{told}");
+    assert!(told.contains("serial said: \"24 C, 75 %\""), "{told}");
+
+    // What it does not measure is not set on it.
+    let (told, wrong) = run(json!([{"set": "U1", "celsius": 70}, {"ms": 10}]));
+    assert!(wrong, "{told}");
+    assert!(told.contains("`celsius` is from 0 to 50, not 70"), "{told}");
+}
+
+#[test]
 fn parts_lie_loose_when_asked() {
     let asked = json!({
         "layout": "loose",
