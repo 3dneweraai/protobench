@@ -194,8 +194,11 @@ impl Cpu {
             return Ok(());
         }
         #[cfg(test)]
-        if self.is_slow {
-            return Ok(());
+        {
+            self.is_up_to_date(edge);
+            if self.is_slow {
+                return Ok(());
+            }
         }
         self.watch.top = NOWHERE;
         loop {
@@ -424,6 +427,26 @@ impl Cpu {
             self.refresh();
         }
         Ok(next)
+    }
+
+    /// What was not looked for again, because nothing it comes from had
+    /// changed, is what would be found.
+    #[cfg(test)]
+    fn is_up_to_date(&mut self, edge: u64) {
+        assert!(!self.stale, "at {}", self.cycles);
+        let (wake, bite, now) = (self.wake, self.bite, self.cycles);
+        self.refresh();
+        // Once it asks, since when does not matter.
+        assert!(
+            wake == self.wake || wake.max(self.wake) <= now,
+            "at {now}: {wake}, and not {}",
+            self.wake
+        );
+        assert_eq!(bite, self.bite);
+        (self.wake, self.bite) = (wake, bite);
+        if edge > now {
+            assert_eq!(edge, self.next_edge(now), "at {now}");
+        }
     }
 
     /// Writes to the RAM.
@@ -665,7 +688,8 @@ mod tests {
         program.resize(80, 0);
         // Pins, timers 0 and 1, the serial port and the converter, some of
         // them asking for interrupts.
-        set(&mut program, 0x24, 0xff);
+        set(&mut program, 0x24, random.of(&[0xff, 0xeb]));
+        set(&mut program, 0x4c, random.of(&[0, 0, 0x50, 0xd0, 0xd3]));
         set(&mut program, 0x45, random.of(&[0, 1, 2, 3, 5, 6]));
         set(&mut program, 0x47, random.below(256));
         set(&mut program, 0x44, random.of(&[0, 0x02, 0x83]));
@@ -683,6 +707,9 @@ mod tests {
             random.of(&[0x80, 0x84, 0x8c, 0xe2, 0xe4]),
         );
         set(&mut program, 0x2a, random.of(&[0, 0xe0]));
+        set(&mut program, 0x50, random.of(&[0, 0, 0x08, 0x0b, 0x04]));
+        set(&mut program, 0x3d, random.of(&[0, 0, 1, 2]));
+        set(&mut program, 0x69, random.below(16));
         set(&mut program, 0x68, random.below(8));
         set(&mut program, 0x6d, random.below(256));
         set(&mut program, 0x53, 1);
@@ -701,7 +728,7 @@ mod tests {
 
     fn piece(random: &mut Random, program: &mut Vec<u16>) {
         let (d, r) = (17 + random.below(9), random.below(32));
-        match random.below(20) {
+        match random.below(21) {
             // Anything between two registers, down to CPSE and MUL.
             0..=2 => program.push((random.below(0x2400) + 0x0400) & !0x01f0 | d << 4),
             3 => program.push(imm(random.of(&[0x3000, 0x5000, 0x7000]), d, r * 7)),
@@ -791,6 +818,13 @@ mod tests {
                 random.of(&[0x9b4e, 0x994e]),
                 rjmp(4),
             ]),
+            // A byte to the SPI, and a wait of a few looks for it to be gone.
+            // SS may have taken it out of master mode before.
+            20 => {
+                set(program, 0x4c, random.of(&[0x50, 0xd0]));
+                program.push(ldi(17, 0));
+                program.extend([0xbd0e, 0x951a, 0xf019, 0xb54d, 0xff47, rjmp(5)]);
+            }
             // rcall over a jump to a ret; push and pop.
             _ => program.extend([0xd001, 0xc001, 0x9508, 0x920f | r << 4, 0x900f | d << 4]),
         }
@@ -830,6 +864,9 @@ mod tests {
         let mut random = Random(seed);
         let (mut out, mut stops, mut error) = (Vec::new(), Vec::new(), None);
         let mut moves = 500 * CYCLE;
+        // SS begins high, or the SPI is never the master.
+        let (pin, voltage) = (PinId(2), Some(Volt(5.0)));
+        chip.apply(Time::ZERO, Input::Pin { pin, voltage }).unwrap();
         let mut puts = Vec::new();
         while chip.now().as_ps() < cycles * CYCLE && error.is_none() {
             let to = (chip.now().as_ps() + long() * CYCLE)
@@ -847,7 +884,8 @@ mod tests {
                         } = put
                         {
                             let voltage = Some(voltage);
-                            chip.apply(at, Input::Pin { pin, voltage }).unwrap();
+                            let heard = chip.apply(at, Input::Pin { pin, voltage });
+                            error = error.or(heard.err().map(|what| what.to_string()));
                         }
                         out.push((at, put));
                     }
@@ -860,11 +898,13 @@ mod tests {
                 Err(what) => error = Some(what.to_string()),
             }
             if chip.now().as_ps() == moves && error.is_none() {
-                // PD0 to PD4, between two cycles too.
-                let pin = PinId(15 + random.below(5));
+                // One of port D, or SS, between two cycles too.
+                let pin = PinId(15 + random.below(9));
+                let pin = if pin.0 == 23 { PinId(2) } else { pin };
                 let voltage = Some(Volt(f64::from(random.below(2)) * 5.0));
                 let at = chip.now();
-                chip.apply(at, Input::Pin { pin, voltage }).unwrap();
+                let heard = chip.apply(at, Input::Pin { pin, voltage });
+                error = heard.err().map(|what| what.to_string());
                 moves += u64::from(random.below(3_000)) * CYCLE + u64::from(random.below(9));
             }
         }
@@ -894,8 +934,9 @@ mod tests {
             assert!(slow == cut, "{seed}, cut: {:?} {:?}", slow.at, cut.at);
             errors += usize::from(slow.error.is_some());
         }
-        // Most run to the end.
-        assert!(errors < 100, "{errors}");
+        // Most run to the end: a pin may stop the SPI where the chip would
+        // be a slave.
+        assert!(errors < 150, "{errors}");
     }
 
     #[test]
