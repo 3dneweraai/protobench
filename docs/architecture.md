@@ -18,7 +18,8 @@ voltage and current. It is a contract of its own, apart from `Engine`: an engine
 is told the voltage of a net, and this is what finds it.
 
 `Resistive`, in `core`, is the one the bench uses: nodal analysis, with Newton's
-method for diodes. It has no memory, so it refuses a capacitor.
+method for diodes and transistors. A capacitor moves by the trapezoidal rule,
+in steps as long as it takes it to go a tenth of its way.
 
 `circuit-ngspice` is for circuits that need time. After a change it runs ngspice
 ahead and keeps what it saw, so the core knows when a voltage will next move by

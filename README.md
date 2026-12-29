@@ -90,7 +90,8 @@ says so.
 - [x] Conformance checks
 - [x] An AVR engine in Rust that passes them
 - [x] simavr, a separate process, behind the same trait
-- [x] A contract for circuit solvers, and one in Rust for resistors and diodes
+- [x] A contract for circuit solvers, and one in Rust for resistors, diodes,
+      transistors and capacitors
 - [x] ngspice, a C library, behind that contract
 - [ ] Contracts 1.0
 
