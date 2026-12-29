@@ -15,6 +15,13 @@ use crate::{Opened, explain::LOUD, monitor::Heard, signal::Trace, sound::Voice};
 
 /// How much of a frame the simulator may take, in seconds.
 const BUDGET: f64 = 0.011;
+/// The longest frame it makes up for, in seconds: after a longer one it goes
+/// on from where it was.
+const LONGEST: f64 = 0.1;
+/// Longer than this between two frames, once, the window was not being drawn,
+/// and that says nothing of how fast this computer is. Again right after, it
+/// is this slow.
+const PAUSE: f64 = 0.5;
 /// The bench advances, and is measured, this much at a time.
 const STEP: Span = Span::from_ms(1);
 /// How many steps are remembered for the scope.
@@ -135,11 +142,14 @@ pub(crate) struct Sim {
     /// And what it reaches, when this computer does not keep up with that:
     /// steady enough to be read.
     pub(crate) reached: Option<f64>,
-    /// The pace of the last frames, and how many of them fell behind, both
-    /// evened out; and the speed they were counted at.
-    pace: f64,
+    /// The simulated and the real seconds of the last frames, and how many of
+    /// them fell behind, all evened out; and the speed they were counted at.
+    went: f64,
+    took: f64,
     late: f64,
     paced: f64,
+    /// Whether the last frame came after a pause.
+    paused: bool,
     /// How long a frame may take to simulate, in real seconds: a frame that
     /// needs more goes as far as it got.
     pub(crate) budget: f64,
@@ -237,9 +247,11 @@ impl Sim {
             running: true,
             speed: 1.0,
             reached: None,
-            pace: 1.0,
+            went: 0.0,
+            took: 0.0,
             late: 0.0,
             paced: 1.0,
+            paused: false,
             budget: BUDGET,
             error: None,
             button_of,
@@ -438,7 +450,7 @@ impl Sim {
             return;
         }
         // After a hiccup it goes on from here, rather than rushing to catch up.
-        self.owed += seconds.min(0.1) * self.speed;
+        self.owed += seconds.min(LONGEST) * self.speed;
         let wanted = self.owed;
         let started = Instant::now();
         let before = self.charges();
@@ -466,13 +478,16 @@ impl Sim {
                 self.note();
             }
         }
-        let behind = self.owed >= STEP.as_secs_f64();
+        let mut behind = self.owed >= STEP.as_secs_f64();
         if behind {
             // What was not done is not owed: it goes on from here.
             self.owed = 0.0;
         }
-        if wanted > 0.0 {
-            self.paces(done / seconds.clamp(1e-3, 0.1), behind);
+        // Of a frame that took longer than it makes up for, the rest is lost.
+        behind |= seconds > LONGEST;
+        let paused = std::mem::replace(&mut self.paused, seconds > PAUSE);
+        if wanted > 0.0 && (paused || !self.paused) {
+            self.paces(done, seconds, behind);
         }
         self.look(&before, done);
         self.follow(&passed, done, seconds);
@@ -480,26 +495,30 @@ impl Sim {
         self.listen();
     }
 
-    /// Takes note of the pace of a frame, and of whether it fell behind. One
-    /// slow frame is a hiccup, and a pace that changes at every frame cannot
-    /// be read: both are evened out over a few of them, and it takes more
-    /// than half of those behind to say that this computer does not keep up,
-    /// and nearly none to say that it does again.
-    fn paces(&mut self, pace: f64, behind: bool) {
-        if (self.paced - self.speed).abs() > f64::EPSILON {
+    /// Takes note of a frame: the time it simulated, the time it took, and
+    /// whether it fell behind. One slow frame is a hiccup, and a pace that
+    /// changes at every frame cannot be read: they are evened out over a few
+    /// of them, and it takes more than half of those behind to say that this
+    /// computer does not keep up, and nearly none to say that it does again.
+    ///
+    /// The two times are evened out each by itself. The average of what every
+    /// frame reached would count a short one as much as a long one, and say
+    /// more than what goes by on the clock.
+    fn paces(&mut self, done: f64, seconds: f64, behind: bool) {
+        if (self.paced - self.speed).abs() > f64::EPSILON || self.took <= 0.0 {
             // Another speed was asked for: what was true of the last is not
             // of this one.
-            (self.paced, self.pace, self.late) = (self.speed, self.speed, 0.0);
+            (self.paced, self.late) = (self.speed, 0.0);
+            (self.went, self.took) = (seconds * self.speed, seconds.max(1e-3));
             self.reached = None;
         }
-        self.pace = self.pace * 0.9 + pace * 0.1;
+        self.went = self.went * 0.9 + done * 0.1;
+        self.took = self.took * 0.9 + seconds * 0.1;
         self.late = self.late * 0.9 + if behind { 0.1 } else { 0.0 };
-        if self.late > 0.5 {
-            self.reached = Some(self.pace);
+        if self.late > 0.5 || self.reached.is_some() && self.late >= 0.1 {
+            self.reached = Some(self.went / self.took);
         } else if self.late < 0.1 {
             self.reached = None;
-        } else if self.reached.is_some() {
-            self.reached = Some(self.pace);
         }
     }
 
@@ -909,6 +928,83 @@ mod tests {
         sim.budget = f64::INFINITY;
         sim.frame(1.0 / 60.0);
         assert_eq!(sim.reached, None);
+    }
+
+    /// Frames of these lengths, one after the other, and the pace that a clock
+    /// on the wall gives them.
+    fn frames(sim: &mut Sim, lengths: &[f64], count: usize) -> f64 {
+        let (from, mut real) = (sim.seconds(), 0.0);
+        for seconds in lengths.iter().cycle().take(count) {
+            sim.frame(*seconds);
+            real += seconds;
+        }
+        (sim.seconds() - from) / real
+    }
+
+    #[test]
+    fn the_pace_it_says_is_the_one_on_the_clock_however_uneven_the_frames() {
+        let mut sim = sim();
+        // A step a frame, some frames short and some long: three
+        // milliseconds of the bench in sixty.
+        sim.budget = 0.0;
+        frames(&mut sim, &[0.005, 0.005, 0.050], 90);
+        let clock = frames(&mut sim, &[0.005, 0.005, 0.050], 3);
+        assert!((clock - 0.05).abs() < 1e-9, "{clock}");
+        let mut said = 0.0;
+        for _ in 0..3 {
+            frames(&mut sim, &[0.005, 0.005, 0.050], 3);
+            said += sim.reached.unwrap() / 3.0;
+        }
+        assert!((said / clock - 1.0).abs() < 0.2, "{said} for {clock}");
+    }
+
+    #[test]
+    fn a_window_drawn_a_few_times_a_second_does_not_keep_up_and_says_so() {
+        let mut sim = sim();
+        // Four pictures a second, with time for all they ask for: it makes up
+        // for a tenth of a second of each, and the rest is lost.
+        sim.budget = f64::INFINITY;
+        let clock = frames(&mut sim, &[0.25], 60);
+        assert!((clock - 0.4).abs() < 0.01, "{clock}");
+        let reached = sim.reached.unwrap();
+        assert!((reached - clock).abs() < 0.02, "{reached} for {clock}");
+        // Slower still, with nearly a second to each, they are no pauses.
+        let clock = frames(&mut sim, &[0.8], 60);
+        assert!((clock - 0.125).abs() < 0.01, "{clock}");
+        let reached = sim.reached.unwrap();
+        assert!((reached - clock).abs() < 0.02, "{reached} for {clock}");
+        // Not looked at for a minute, it says nothing new of the pace.
+        frames(&mut sim, &[1.0 / 60.0], 60);
+        assert_eq!(sim.reached, None);
+        sim.frame(60.0);
+        frames(&mut sim, &[1.0 / 60.0], 5);
+        assert_eq!(sim.reached, None);
+    }
+
+    #[test]
+    fn a_note_is_the_same_however_far_behind_the_bench_is() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "melody.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        for (speed, budget) in [(1.0, f64::INFINITY), (4.0, f64::INFINITY), (4.0, 0.0)] {
+            let mut sim = Sim::new(Opened {
+                project: project.clone(),
+                program: program.clone(),
+            })
+            .unwrap();
+            (sim.speed, sim.budget) = (speed, budget);
+            while sim.seconds() < 0.1 {
+                sim.frame(1.0 / 60.0);
+            }
+            // The first note, an E: behind, it lasts longer, and no lower.
+            let [voice] = sim.voices()[..] else {
+                panic!("{:?}", sim.voices());
+            };
+            assert!((voice.hertz - 329.71).abs() < 0.05, "{speed}: {voice:?}");
+        }
     }
 
     // A test runner on a pull request may have no GPU, so this waits to be
