@@ -134,6 +134,7 @@ impl Atmega328p {
             Capability::Interrupts,
             Capability::Uart,
             Capability::I2c,
+            Capability::Spi,
         ]);
         let told = cpu.serial();
         Ok(Self {
@@ -255,7 +256,14 @@ impl Engine for Atmega328p {
                 let before = self.levels[port];
                 self.pads.read(&mut self.levels, pin, voltage);
                 if self.levels[port] != before {
-                    self.cpu.edge(port, bit, self.levels[port] > before, cycle);
+                    let rising = self.levels[port] > before;
+                    let seen = self.cpu.edge(port, bit, rising, cycle);
+                    seen.map_err(EngineError::Unsupported)?;
+                    // What that makes the chip do to its pins, it does in the
+                    // next cycle.
+                    if self.cpu.touched {
+                        self.edge = self.edge.min(cycle + 1);
+                    }
                     // A wire of the bus may be what it waited for.
                     self.edge = self.edge.min(self.cpu.bus_next());
                     self.bus()?;

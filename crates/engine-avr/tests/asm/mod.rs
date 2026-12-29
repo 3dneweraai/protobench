@@ -8,6 +8,7 @@ pub(crate) const PORTB: u16 = 0x05;
 pub(crate) const PINB: u16 = 0x03;
 pub(crate) const DDRC: u16 = 0x07;
 pub(crate) const PORTC: u16 = 0x08;
+pub(crate) const PIND: u16 = 0x09;
 pub(crate) const DDRD: u16 = 0x0a;
 pub(crate) const PORTD: u16 = 0x0b;
 pub(crate) const TIFR1: u16 = 0x16;
@@ -16,6 +17,9 @@ pub(crate) const TCCR0A: u16 = 0x24;
 pub(crate) const TCCR0B: u16 = 0x25;
 pub(crate) const TCNT0: u16 = 0x26;
 pub(crate) const OCR0A: u16 = 0x27;
+pub(crate) const SPCR: u16 = 0x2c;
+pub(crate) const SPSR: u16 = 0x2d;
+pub(crate) const SPDR: u16 = 0x2e;
 pub(crate) const SMCR: u16 = 0x33;
 // And those further up, which only LDS and STS reach.
 pub(crate) const PRR: u16 = 0x64;
@@ -33,6 +37,7 @@ pub(crate) const OCR1AL: u16 = 0x88;
 pub(crate) const OCR1AH: u16 = 0x89;
 pub(crate) const TCCR2A: u16 = 0xb0;
 pub(crate) const TCCR2B: u16 = 0xb1;
+pub(crate) const OCR2A: u16 = 0xb3;
 pub(crate) const OCR2B: u16 = 0xb4;
 pub(crate) const TWBR: u16 = 0xb8;
 pub(crate) const TWSR: u16 = 0xb9;
@@ -46,6 +51,7 @@ pub(crate) const INT0: usize = 1;
 pub(crate) const PCINT2: usize = 5;
 pub(crate) const TIMER1_COMPA: usize = 11;
 pub(crate) const TIMER0_OVF: usize = 16;
+pub(crate) const SPI_STC: usize = 17;
 pub(crate) const ADC: usize = 21;
 pub(crate) const TWI: usize = 24;
 
@@ -69,6 +75,10 @@ pub(crate) fn inp(d: u16, a: u16) -> u16 {
 
 pub(crate) fn sbi(a: u16, bit: u16) -> u16 {
     0x9a00 | a << 3 | bit
+}
+
+pub(crate) fn cbi(a: u16, bit: u16) -> u16 {
+    0x9800 | a << 3 | bit
 }
 
 pub(crate) fn sbis(a: u16, bit: u16) -> u16 {

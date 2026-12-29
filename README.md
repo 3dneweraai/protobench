@@ -50,11 +50,12 @@ needs.
 All of them work, not only look right: resistor, potentiometer, ceramic and
 electrolytic capacitors, diode, NPN transistor, push button, switch, light,
 temperature, distance (HC-SR04) and motion (HC-SR501) sensors, LEDs, RGB LED,
-7-segment display, a 16 × 2 LCD on I²C, buzzer, servo, DC motor and relay. The
-chip has its digital pins, its analog converter, its three timers with PWM, its
-interrupts, I²C as a master, and its serial port, with a monitor in the window
-to read what it says and type to it; SPI is not there yet, and a program that
-uses it stops and says so.
+7-segment display, a 16 × 2 LCD on I²C, buzzer, servo, DC motor, relay and a
+shift register (74HC595). The chip has its digital pins, its analog converter,
+its three timers with PWM, its interrupts, I²C and SPI as a master, and its
+serial port, with a monitor in the window to read what it says and type to it.
+What it does not do yet, such as being a slave on a bus, stops the program and
+says so.
 
 `examples/` has a project for most of them, each with its firmware in C.
 
@@ -65,7 +66,7 @@ uses it stops and says so.
 | `contracts` | Time, signals, units, and the `Engine` and `Circuit` traits. No dependencies. |
 | `core` | The bench: event scheduler, a circuit solver, and the power in every part. |
 | `conformance` | The checks every engine has to pass. |
-| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction but BREAK and SPM, the analog converter, the three timers with PWM, the serial port, interrupts and sleep, and I²C as a master. No SPI yet. |
+| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction but BREAK and SPM, the analog converter, the three timers with PWM, the serial port, I²C and SPI as a master, interrupts and sleep. |
 | `engine-simavr` | The same chip run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |

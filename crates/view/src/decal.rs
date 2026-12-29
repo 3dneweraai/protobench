@@ -56,10 +56,11 @@ pub(crate) enum Tag {
     Ranger,
     Relay,
     Transistor,
+    ShiftRegister,
 }
 
 impl Tag {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::Chip,
         Self::Can,
         Self::Crystal,
@@ -73,6 +74,7 @@ impl Tag {
         Self::Ranger,
         Self::Relay,
         Self::Transistor,
+        Self::ShiftRegister,
     ];
 
     /// Its left, top, width and height in the picture, beside the board.
@@ -90,6 +92,7 @@ impl Tag {
             Self::Ranger => [89.0, 25.0, 9.2, 2.4],
             Self::Relay => [89.0, 28.5, 16.0, 8.0],
             Self::Transistor => [100.0, 25.0, 4.0, 2.6],
+            Self::ShiftRegister => [93.0, 47.5, 18.7, 6.0],
             Self::UsbTop => [72.0, 25.0, 15.3, 12.0],
         }
     }
@@ -301,7 +304,7 @@ const HOUSING: Rgb = [0x1d, 0x1e, 0x20];
 fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
     let middle = size / 2.0;
     let ground = match tag {
-        Tag::Chip => PLASTIC_BLACK,
+        Tag::Chip | Tag::ShiftRegister => PLASTIC_BLACK,
         Tag::Ranger => [0x1c, 0x58, 0xa8],
         Tag::Relay => [0x1d, 0x5c, 0xb5],
         Tag::Transistor => [0x22, 0x23, 0x26],
@@ -355,6 +358,14 @@ fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
                 false,
                 BOARD_INK,
             );
+        }
+        Tag::ShiftRegister => {
+            // The notch at the end of pin 1, and the dot beside it.
+            c.disc(Vec2::new(0.0, 3.0), 1.0, [0x16, 0x17, 0x19]);
+            c.disc(Vec2::new(1.7, 5.0), 0.4, [0x18, 0x19, 0x1b]);
+            c.text("74HC595", Vec2::new(10.0, 2.1), 1.6, false, LASER);
+            let what = "8-BIT SHIFT REGISTER";
+            c.text(what, Vec2::new(10.0, 4.4), 0.85, false, LASER);
         }
         Tag::Transistor => {
             c.text("2N", middle - Vec2::new(0.0, 0.6), 1.0, false, LASER);

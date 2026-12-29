@@ -109,6 +109,15 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         Kind::Motor => "motor".to_owned(),
         Kind::Relay => tr("relay", "relé").to_owned(),
         Kind::Lcd => "LCD".to_owned(),
+        Kind::ShiftRegister => {
+            // Which of its legs says more than its name.
+            let net = sim.built.net(from);
+            let legs = parts[n].legs.iter();
+            let leg = legs
+                .zip(parts[n].kind.legs())
+                .find(|leg| sim.built.net(*leg.0) == net);
+            leg.map_or("74HC595", |leg| leg.1).to_owned()
+        }
     });
     let words: Vec<String> = pin.map(pin_name).into_iter().chain(name).collect();
     (!words.is_empty()).then(|| words.join(" – "))
@@ -383,6 +392,20 @@ fn about_part(kind: Kind) -> &'static str {
              traz os resistores que puxam os dois fios pro 5 V. O programa primeiro configura o \
              display, com algumas esperas, e depois escreve.",
         ),
+        Kind::ShiftRegister => tr(
+            "Makes eight outputs out of three pins. Each time SHCP goes up, the bit on DS goes in \
+             and the others move one along; when STCP goes up, the eight come out on Q0 to Q7, \
+             all at once. The program can send them by SPI: DS on pin 11, SHCP on 13 and STCP on \
+             any pin. MR goes to 5 V and OE to GND, or nothing shows. Q7S hands the bits on to a \
+             second chip. An output gives up to 35 mA, and all of them together 70 mA: each LED \
+             needs its resistor.",
+            "Faz oito saídas com três pinos. A cada subida do SHCP, o bit que está no DS entra e \
+             os outros andam uma casa; quando o STCP sobe, os oito aparecem de uma vez em Q0 a \
+             Q7. O programa pode mandar os bits por SPI: DS no pino 11, SHCP no 13 e STCP em \
+             qualquer pino. O MR vai no 5 V e o OE no GND, senão não aparece nada. O Q7S passa os \
+             bits pra um segundo chip. Cada saída dá até 35 mA, e todas juntas 70 mA: cada LED \
+             precisa do seu resistor.",
+        ),
     }
 }
 
@@ -456,6 +479,33 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
             (tr("Collector", "Coletor"), amps(0)),
             (tr("From C to E", "De C a E"), quantity(volts, "V")),
         ],
+        Kind::ShiftRegister => {
+            let legs = &sim.opened.project.parts[n].legs;
+            let is_high = |name: &str| {
+                let leg = kind.legs().iter().position(|leg| *leg == name);
+                let net = leg.and_then(|leg| sim.built.net(legs[leg]));
+                let volts = net.and_then(|net| sim.built.bench.voltage(net));
+                volts.is_some_and(|v| v.0 > halfway(sim, legs))
+            };
+            let bits = |from: u8, to: u8| -> String {
+                let bit = |n: u8| if is_high(&format!("Q{n}")) { '1' } else { '0' };
+                (from..=to).rev().map(bit).collect()
+            };
+            let outputs = if is_high("OE") {
+                tr("let go by OE", "soltas pelo OE").to_owned()
+            } else {
+                format!("{} {}", bits(4, 7), bits(0, 3))
+            };
+            // What it takes for itself, and what it hands on to its outputs.
+            return vec![
+                (tr("Outputs Q7 to Q0", "Saídas Q7 a Q0"), outputs),
+                (
+                    tr("From the supply", "Da alimentação"),
+                    quantity(current, "A"),
+                ),
+                (tr("Supply", "Alimentação"), quantity(volts, "V")),
+            ];
+        }
         Kind::RgbLed => vec![
             (tr("Red", "Vermelho"), amps(0)),
             (tr("Green", "Verde"), amps(1)),
@@ -495,6 +545,18 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
     now.push((tr("Across it", "Entre as pernas"), quantity(volts, "V")));
     now.push((tr("Power", "Potência"), quantity(volts * current, "W")));
     now
+}
+
+/// Halfway between the ground and the supply of a shift register: a pin of
+/// it above that is high.
+fn halfway(sim: &Sim, legs: &[Terminal]) -> f64 {
+    let at = |leg: usize| {
+        let net = legs.get(leg).and_then(|leg| sim.built.net(*leg));
+        net.and_then(|net| sim.built.bench.voltage(net))
+            .map_or(0.0, |v| v.0)
+    };
+    // GND is its pin 8, and VCC its pin 16.
+    f64::midpoint(at(7), at(15))
 }
 
 /// The voltage at a terminal, and the parts it reaches.
@@ -999,5 +1061,33 @@ mod tests {
         assert_eq!(value(Thing::Hole(terminal("a8")), 1), "R1, D8");
         let empty = value(Thing::Hole(terminal("a1")), 0);
         assert_eq!(empty, tr("nothing plugged in", "nada ligado"));
+    }
+
+    #[test]
+    fn it_says_what_a_shift_register_shows() {
+        let chaser = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "chaser.hex")
+            .unwrap();
+        let project = protobench_project::Project::read(chaser.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let chip = Thing::Part(0);
+        assert!(explain(chip, &sim).name.starts_with("U1"));
+        // The light is on the third LED from 160 ms to 240 ms.
+        sim.run_for(Span::from_ms(180));
+        sim.run_for(Span::from_ms(40));
+        let now = explain(chip, &sim).now;
+        assert_eq!(now[0].1, "0000 0100");
+        // The 6.65 mA of the LED, and the 50 µA it takes for itself.
+        assert_eq!(now[1].1, "6.70 mA");
+        assert_eq!(now[2].1, "5.00 V");
+        // A wire says which leg of the chip it goes to.
+        let wires = &sim.opened.project.wires;
+        let tags: Vec<String> = (0..wires.len()).filter_map(|n| tag(n, &sim)).collect();
+        assert_eq!(
+            tags[..5],
+            ["D11 – DS", "D13 – SHCP", "D10 – STCP", "Q0", "Q1"]
+        );
     }
 }

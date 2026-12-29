@@ -7,10 +7,10 @@ use protobench_contracts::{
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
 use protobench_parts::{
-    Dial, Framing, Lcd, Line, Load, Motion, Ranger, Screen, ServoEar, UsbSerial,
+    Dial, Framing, Lcd, Line, Load, Motion, Ranger, Screen, ServoEar, ShiftRegister, UsbSerial,
 };
 
-use crate::{Kind, LedColor, Part, Project, Terminal};
+use crate::{Kind, LedColor, Part, Project, Terminal, kind::SHIFTED};
 
 /// The board's crystal.
 const CLOCK: u64 = 16_000_000;
@@ -52,6 +52,8 @@ struct Made {
     branches: Vec<PartId>,
     /// What a person sets on a module, or what a servo was told.
     dial: Option<Dial>,
+    /// What drives its legs, if anything does.
+    engine: Option<EngineId>,
     moves: Moves,
     /// The glass of a display, and whether the light behind it was on when
     /// last looked at.
@@ -100,6 +102,8 @@ const LETS_GO: f64 = 1.0;
 const LCD_LIT: Ohm = Ohm(230.0);
 const LCD_DARK: Ohm = Ohm(2_500.0);
 const PULL_UP: Ohm = Ohm(4_700.0);
+/// What a shift register takes for itself: 50 µA at 5 V.
+const QUIESCENT: Ohm = Ohm(100e3);
 
 impl Built {
     /// The net a terminal is on. `None` when nothing is plugged in there.
@@ -200,17 +204,22 @@ impl Built {
             let base = self.bench.base_current(made.branches[0]);
             all.push(base.map_or(0.0, |i| i.0));
         }
+        if let (Kind::ShiftRegister, Some(engine)) = (made.kind, made.engine) {
+            // What it gives a pin comes in by VCC; what it takes leaves by GND.
+            let given = |pin| self.bench.current(engine, pin).map_or(0.0, |i| i.0);
+            let given = SHIFTED.map(given);
+            all.extend(given.map(|i| i.max(0.0)));
+            all.extend(given.map(|i| (-i).max(0.0)));
+        }
         all
     }
 
     /// The current of a part now: that of its first branch, or of all its
-    /// lights.
+    /// lights, or all a chip takes in.
     pub fn current(&self, part: usize) -> f64 {
         let all = self.currents(part);
-        match self.parts.get(part).map(|made| made.kind.lights()) {
-            Some(lights @ 1..) => all.iter().take(lights).sum(),
-            _ => all.first().copied().unwrap_or(0.0),
-        }
+        let count = self.parts.get(part).map_or(1, |made| made.kind.taking());
+        all.iter().take(count).sum()
     }
 
     /// The most current any branch with a limit takes now.
@@ -219,7 +228,11 @@ impl Built {
             return 0.0;
         };
         let all = self.currents(part);
-        let count = made.kind.lights().max(1);
+        let count = match made.kind {
+            // Any of its outputs.
+            Kind::ShiftRegister => all.len(),
+            kind => kind.lights().max(1),
+        };
         all.iter()
             .take(count)
             .fold(0.0, |most, i| most.max(i.abs()))
@@ -635,6 +648,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         Kind::Relay => vec![resistor(COIL), resistor(CLOSED), resistor(OPEN)],
         // The light behind it is on from when power comes.
         Kind::Lcd => vec![resistor(LCD_LIT), resistor(PULL_UP), resistor(PULL_UP)],
+        Kind::ShiftRegister => vec![resistor(QUIESCENT)],
         Kind::Transistor => Vec::new(),
     };
     let mut branches = Vec::new();
@@ -655,6 +669,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
             Some(bench.add(ServoEar::new(told)))
         }
         (Kind::Lcd, _) => screen.clone().map(|screen| bench.add(Lcd::on_bus(screen))),
+        (Kind::ShiftRegister, _) => Some(bench.add(ShiftRegister::new())),
         _ => None,
     };
     if let Some(engine) = engine {
@@ -667,6 +682,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         kind,
         branches,
         dial,
+        engine,
         moves: Moves::default(),
         screen: screen.map(|screen| (screen, true)),
     })

@@ -540,7 +540,8 @@ impl App {
                 | Kind::Servo
                 | Kind::Motor
                 | Kind::Relay
-                | Kind::Lcd => {}
+                | Kind::Lcd
+                | Kind::ShiftRegister => {}
             }
         }
         ui.add_space(6.0);

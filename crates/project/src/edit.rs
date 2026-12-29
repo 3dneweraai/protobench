@@ -231,10 +231,14 @@ mod tests {
     #[test]
     fn what_is_written_reads_back() {
         let mut project = Project::empty("Test", "blink.hex");
+        // One column a leg, each part after the last of its row: they share
+        // no hole.
+        let mut free = [1; 10];
         for kind in crate::kind::every() {
-            // One column a leg, and a row a part: they share no hole.
-            let row = char::from(b'a' + u8::try_from(project.parts.len() % 10).unwrap());
-            let first = 1 + project.parts.len() / 10 * 12;
+            let row = project.parts.len() % 10;
+            let first = free[row];
+            free[row] += kind.legs().len();
+            let row = char::from(b'a' + u8::try_from(row).unwrap());
             let legs = (0..kind.legs().len()).map(|n| at(&format!("{row}{}", first + n)));
             project.add_part(kind, legs.collect());
         }

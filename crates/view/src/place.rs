@@ -96,6 +96,9 @@ enum Layout {
     /// On both sides of the gap: the columns of those in front and of those
     /// behind, counting from the left.
     Across(&'static [u8], &'static [u8]),
+    /// A chip over the gap, so many legs on each side: the first in front on
+    /// the left, and around against the clock, as a chip counts them.
+    Chip(u8),
 }
 
 fn layout(kind: Kind) -> Layout {
@@ -115,6 +118,7 @@ fn layout(kind: Kind) -> Layout {
         Kind::DistanceSensor { .. } | Kind::RgbLed | Kind::Lcd => Layout::Row(4),
         Kind::SevenSegment => Layout::Across(&[0, 1, 2, 3, 4], &[0, 1, 2, 3, 4]),
         Kind::Relay => Layout::Across(&[0, 6], &[0, 3, 6]),
+        Kind::ShiftRegister => Layout::Chip(8),
     }
 }
 
@@ -156,6 +160,20 @@ pub fn legs(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
             let front = front.iter().map(|n| place(n, true));
             return Some(front.chain(back.iter().map(|n| place(n, false))).collect());
         }
+        Layout::Chip(side) => {
+            let wide = f32::from(side - 1) * PITCH;
+            let first = near_column(at.x - wide / 2.0, COLUMNS + 1 - side);
+            let is_turned = turn % 4 >= 2;
+            let place = |n: u8| {
+                // The far side is counted from the right.
+                let is_front = n < side;
+                let column = if is_front { n } else { 2 * side - 1 - n };
+                // Half a turn swaps the sides, and left and right.
+                let column = if is_turned { side - 1 - column } else { column };
+                hole(if is_front == is_turned { 5 } else { 4 }, first + column)
+            };
+            return Some((0..2 * side).map(place).collect());
+        }
     };
     if turn % 4 >= 2 {
         holes.reverse();
@@ -189,6 +207,14 @@ pub fn fit(kind: Kind, row: u8, column: u8) -> Option<Vec<Terminal>> {
         Layout::Across(front, back) => {
             let mut holes = along(3, front)?;
             holes.extend(along(7, back)?);
+            Some(holes)
+        }
+        // Around against the clock: those behind are counted from the right.
+        Layout::Chip(side) => {
+            let front: Vec<u8> = (0..side).collect();
+            let back: Vec<u8> = (0..side).rev().collect();
+            let mut holes = along(4, &front)?;
+            holes.extend(along(5, &back)?);
             Some(holes)
         }
     }
@@ -260,7 +286,7 @@ pub(crate) fn spread(kind: Kind) -> Spread {
     match layout(kind) {
         Layout::Pair(_) | Layout::Gap => Spread::Apart,
         Layout::Row(_) => Spread::Front,
-        Layout::Across(..) => Spread::Both,
+        Layout::Across(..) | Layout::Chip(_) => Spread::Both,
     }
 }
 
@@ -362,6 +388,21 @@ mod tests {
             snapped(Kind::Relay, over("d14", "h20"), 2),
             ["h20", "h14", "d20", "d17", "d14"]
         );
+        // A chip sits over the gap wherever it is held, pin 1 in front on
+        // the left and the last one behind it.
+        let chip = [
+            "e10", "e11", "e12", "e13", "e14", "e15", "e16", "e17", "f17", "f16", "f15", "f14",
+            "f13", "f12", "f11", "f10",
+        ];
+        assert_eq!(snapped(Kind::ShiftRegister, over("b13", "b14"), 0), chip);
+        let turned = snapped(Kind::ShiftRegister, over("h13", "h14"), 2);
+        assert_eq!(turned[..8], chip[8..]);
+        assert_eq!(turned[8..], chip[..8]);
+        let at_the_end = snapped(Kind::ShiftRegister, over("e29", "e30"), 0);
+        assert_eq!(
+            (at_the_end[0].as_str(), at_the_end[8].as_str()),
+            ("e23", "f30")
+        );
         assert_eq!(legs(led, Vec3::new(20.0, 8.0, 20.0), 0), None);
     }
 
@@ -381,6 +422,7 @@ mod tests {
             Kind::RgbLed,
             Kind::SevenSegment,
             Kind::Relay,
+            Kind::ShiftRegister,
         ];
         for kind in kinds {
             let mut fitted = 0;
@@ -431,6 +473,7 @@ mod tests {
             Kind::RgbLed,
             Kind::SevenSegment,
             Kind::Relay,
+            Kind::ShiftRegister,
         ];
         for kind in kinds {
             for turn in 0..4 {

@@ -146,6 +146,29 @@ the chip's 0x18 and 0x20; its data register starts at 0 where the chip's starts
 at 0xFF; and its flag stays up once the program has written it down, so a
 program that polls it too soon reads an old status.
 
+The SPI is a master only, and its bits are levels on the pins at exact cycles:
+a part on the bus reads MOSI and SCK as it would read any pin, and answers on
+MISO. The datasheet draws the edges of a byte but gives no cycle for them, so
+the cycles come from what people measured. At the clock divided by two, the
+tests hold the flags, the byte read and a second write to what an `ATmega32U4`,
+which has the same SPI, showed 16, 17 and 18 cycles after a write, and to the 18
+cycles from byte to byte a scope shows on a 328P. Taken to hold, with nobody's
+measure found: the same rule at the slower rates and with the second edge
+sampling; MOSI high before the first byte; and SS, as an input, taking the chip
+out of master mode for as long as it is low, with the byte under way lost.
+
+Against simavr, nightly, 300 masters in any mode, bit order and rate send a few
+bytes, waiting for the flag or from the interrupt, asleep or awake, to a slave
+whose every answer depends on all it was sent. simavr 1.6 has the SPI byte by
+byte: a byte takes it 100 µs whatever the rate, and nothing moves on MOSI or
+SCK. So on the Rust side the slave is on the bench and reads the pins, in
+simavr it is handed whole bytes, and what is compared is the bytes that came
+back, the vector, how often it interrupted and the flags left, not the cycles.
+Left out, because simavr does not do as the datasheet says: a byte written over
+another, which it lets through with no `WCOL`; the flags going down only after
+`SPSR` was read with them up; and SS pulling the chip out of master mode. Those
+are checked against the datasheet and the measures alone.
+
 ## The serial port and its monitor
 
 On an Uno, pins 0 and 1 go to a second chip, which turns the serial port into
@@ -178,10 +201,10 @@ through the same `Circuit` trait. Until then a browser has the built-in solver.
 
 - When the window should reach for ngspice, and how it gets installed.
 - What freezes contracts 1.0. All three kinds of engine now pass, and timers,
-  interrupts, the serial port and a bus, I²C, fit with no change to them. What
-  a bus told bit by bit costs is events: one that is much faster, or two
-  processors on one, may want whole bytes to cross the bench, which the
-  contracts cannot say yet.
+  interrupts, the serial port, SPI and a bus of two wires, I²C, fit with no
+  change to them. What a bus told bit by bit costs is events: one that is much
+  faster, or two processors on one, may want whole bytes to cross the bench,
+  which the contracts cannot say yet.
 - Whether a line of bytes, such as a serial port, belongs in the contracts. For
   now it is a handle beside the bench, and only the window holds it.
 - How a separate process exchanges data in batches. One round trip took about
