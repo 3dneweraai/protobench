@@ -1,0 +1,857 @@
+//! One of the chip's three timers: what it counts, what it compares the count
+//! with, and what that does to its flags and to its two pins.
+//!
+//! It knows cycles and its own clock, not time. Nothing calls it per clock: it
+//! is told a cycle and catches up, from one clock that does something to the
+//! next.
+
+use crate::cpu::Unsupported;
+
+/// The count went around: `TOVn`.
+pub(crate) const TOV: u8 = 1 << 0;
+/// The count was what `OCRnA` or `OCRnB` holds: `OCFnA` and `OCFnB`.
+pub(crate) const OCF: [u8; 2] = [1 << 1, 1 << 2];
+/// The count was caught in `ICR1`: `ICF1`.
+pub(crate) const ICF: u8 = 1 << 5;
+
+/// `ICNC1`, which waits for four equal samples of the pin.
+const NOISE_CANCELER: u8 = 1 << 7;
+/// `ICES1`: the edge that catches the count is the rising one.
+const RISING: u8 = 1 << 6;
+
+/// Clocks that do something before every flag and pin has had its turn, with
+/// room to spare.
+const ROUNDS: usize = 40;
+
+/// How the count goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// Up to the end of the counter, and around.
+    Normal,
+    /// Up to the top, and back to zero.
+    Ctc,
+    /// The same, with the pins making pulses: fast PWM.
+    Fast,
+    /// Up to the top and down again: phase correct PWM.
+    Phase,
+}
+
+/// Where the count turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Top {
+    Fixed(u16),
+    CompareA,
+    Capture,
+}
+
+/// When a number written to a compare register starts to be compared with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Taken {
+    Now,
+    AtTop,
+    AtBottom,
+}
+
+/// What `WGM` asks for, on the timer of 16 bits or on one of 8.
+fn wave(wide: bool, mode: u8) -> Option<(Shape, Top, Taken)> {
+    use Shape::{Ctc, Fast, Normal, Phase};
+    use Taken::{AtBottom, AtTop, Now};
+    use Top::{Capture, CompareA, Fixed};
+
+    Some(match (wide, mode) {
+        (false, 0) => (Normal, Fixed(0xff), Now),
+        (_, 1) => (Phase, Fixed(0xff), AtTop),
+        (false, 2) | (true, 4) => (Ctc, CompareA, Now),
+        (false, 3) | (true, 5) => (Fast, Fixed(0xff), AtBottom),
+        (false, 5) | (true, 11) => (Phase, CompareA, AtTop),
+        (false, 7) | (true, 15) => (Fast, CompareA, AtBottom),
+        (true, 0) => (Normal, Fixed(0xffff), Now),
+        (true, 2) => (Phase, Fixed(0x01ff), AtTop),
+        (true, 3) => (Phase, Fixed(0x03ff), AtTop),
+        (true, 6) => (Fast, Fixed(0x01ff), AtBottom),
+        (true, 7) => (Fast, Fixed(0x03ff), AtBottom),
+        (true, 8) => (Phase, Capture, AtBottom),
+        (true, 9) => (Phase, CompareA, AtBottom),
+        (true, 10) => (Phase, Capture, AtTop),
+        (true, 12) => (Ctc, Capture, Now),
+        (true, 14) => (Fast, Capture, AtBottom),
+        _ => return None,
+    })
+}
+
+/// A timer of the `ATmega328P`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Timer {
+    /// Its number on the chip: 0, 1 or 2.
+    number: u8,
+    /// Timer 1 counts to 65 535, has modes of its own and catches the count
+    /// when a pin moves.
+    wide: bool,
+    /// `TCCRnA` and `TCCRnB`, without the bits that only strike once.
+    control: [u8; 2],
+    mode: u8,
+    shape: Shape,
+    top: Top,
+    taken: Taken,
+    /// The clock divided by two this many times; `None` while it is stopped.
+    shift: Option<u8>,
+    count: u16,
+    /// On the way down, which only phase correct PWM has.
+    down: bool,
+    /// What the count is compared with, and what the program wrote, which a
+    /// PWM mode only takes at the top or at the bottom.
+    compare: [u16; 2],
+    written: [u16; 2],
+    /// `ICR1`.
+    capture: u16,
+    /// `TIFRn` and `TIMSKn`.
+    pub(crate) flags: u8,
+    pub(crate) mask: u8,
+    /// The level it wants on `OCnA` and `OCnB`.
+    pub(crate) out: [bool; 2],
+    /// A write to the count hides the match of the clock after it.
+    blocked: bool,
+    /// The cycle it has counted up to.
+    at: u64,
+    /// The cycle its prescaler started from zero.
+    since: u64,
+}
+
+impl Timer {
+    pub(crate) fn new(number: u8) -> Self {
+        let wide = number == 1;
+        Self {
+            number,
+            wide,
+            control: [0; 2],
+            mode: 0,
+            shape: Shape::Normal,
+            top: Top::Fixed(if wide { 0xffff } else { 0xff }),
+            taken: Taken::Now,
+            shift: None,
+            count: 0,
+            down: false,
+            compare: [0; 2],
+            written: [0; 2],
+            capture: 0,
+            flags: 0,
+            mask: 0,
+            out: [false; 2],
+            blocked: false,
+            at: 0,
+            since: 0,
+        }
+    }
+
+    fn max(&self) -> u16 {
+        if self.wide { 0xffff } else { 0xff }
+    }
+
+    fn top(&self) -> u16 {
+        match self.top {
+            Top::Fixed(top) => top,
+            Top::CompareA => self.compare[0],
+            Top::Capture => self.capture,
+        }
+    }
+
+    /// `COMnx`: what a match does to the pin.
+    fn com(&self, x: usize) -> u8 {
+        self.control[0] >> (6 - 2 * x) & 3
+    }
+
+    /// Whether `COMnA` of 1 flips `OCnA` in a PWM mode. Only where the top is
+    /// not a fixed number, and never `OCnB`.
+    fn flips(&self) -> bool {
+        if self.wide {
+            matches!(self.mode, 9 | 11 | 14 | 15)
+        } else {
+            self.mode & 4 != 0
+        }
+    }
+
+    /// Whether it has taken `OCnA` or `OCnB` from the port.
+    pub(crate) fn drives(&self, x: usize) -> bool {
+        match (self.com(x), self.shape) {
+            (0, _) => false,
+            (1, Shape::Fast | Shape::Phase) => x == 0 && self.flips(),
+            _ => true,
+        }
+    }
+
+    pub(crate) fn control(&self, which: usize) -> u8 {
+        self.control[which]
+    }
+
+    /// Writes `TCCRnA` or `TCCRnB`. The bits that only strike once are not
+    /// kept: those are for [`Timer::force`].
+    pub(crate) fn set_control(&mut self, which: usize, value: u8) -> Result<(), Unsupported> {
+        let n = self.number;
+        let mut control = self.control;
+        control[which] = value;
+        let high = control[1] >> 3 & if self.wide { 3 } else { 1 };
+        let mode = high << 2 | control[0] & 3;
+        let shift = match (n, control[1] & 7) {
+            (_, 0) => None,
+            (_, 1) => Some(0),
+            (_, 2) => Some(3),
+            (0 | 1, 3) => Some(6),
+            (0 | 1, 4) => Some(8),
+            (0 | 1, 5) => Some(10),
+            (0 | 1, _) => return Err(format!("timer {n} counting what comes in on a pin")),
+            (_, 3) => Some(5),
+            (_, 4) => Some(6),
+            (_, 5) => Some(7),
+            (_, 6) => Some(8),
+            (_, _) => Some(10),
+        };
+        if self.wide && control[1] & NOISE_CANCELER != 0 {
+            return Err("the noise canceler of timer 1".into());
+        }
+        let wave = match wave(self.wide, mode) {
+            Some(wave) => wave,
+            None if shift.is_some() => {
+                return Err(format!("timer {n} in mode {mode}, which the chip has not"));
+            }
+            // Stopped, it does nothing whatever the mode: a program may be on
+            // its way to another.
+            None => (Shape::Normal, Top::Fixed(self.max()), Taken::Now),
+        };
+        self.control = control;
+        (self.mode, self.shift) = (mode, shift);
+        (self.shape, self.top, self.taken) = wave;
+        if self.taken == Taken::Now {
+            self.compare = self.written;
+        }
+        if self.shape != Shape::Phase {
+            self.down = false;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn count(&self) -> u16 {
+        self.count
+    }
+
+    pub(crate) fn set_count(&mut self, count: u16) {
+        self.count = count;
+        self.blocked = true;
+    }
+
+    /// `OCRnx` as the program reads it: what it wrote.
+    pub(crate) fn compare(&self, x: usize) -> u16 {
+        self.written[x]
+    }
+
+    pub(crate) fn set_compare(&mut self, x: usize, value: u16) {
+        self.written[x] = value;
+        if self.taken == Taken::Now {
+            self.compare[x] = value;
+        }
+    }
+
+    pub(crate) fn capture(&self) -> u16 {
+        self.capture
+    }
+
+    /// Writes `ICR1`, which only takes it in the modes where it is the top.
+    pub(crate) fn set_capture(&mut self, value: u16) {
+        if self.top == Top::Capture {
+            self.capture = value;
+        }
+    }
+
+    /// `FOCnx`: does to the pin what a match would, with no flag. Only outside
+    /// PWM.
+    pub(crate) fn force(&mut self, x: usize) {
+        if matches!(self.shape, Shape::Normal | Shape::Ctc) {
+            self.matched(x);
+        }
+    }
+
+    /// The count an edge on `ICP1` at `cycle` catches, when this is the edge
+    /// chosen and `ICR1` is not busy being the top.
+    pub(crate) fn caught(&self, rising: bool, cycle: u64) -> Option<u16> {
+        let chosen = (self.control[1] & RISING != 0) == rising;
+        (self.wide && chosen && self.top != Top::Capture).then(|| self.ahead(cycle).count)
+    }
+
+    /// Takes a count caught on the way.
+    pub(crate) fn catch(&mut self, count: u16) {
+        self.capture = count;
+        self.flags |= ICF;
+    }
+
+    /// Starts the prescaler from zero at the cycle it is at.
+    pub(crate) fn restart_prescaler(&mut self) {
+        self.since = self.at;
+    }
+
+    /// Clocks from where it is up to `cycle`. The prescaler runs whether the
+    /// timer counts or not, so the first clock comes when the prescaler says,
+    /// not a whole period after the timer starts.
+    fn clocks(&self, cycle: u64) -> u64 {
+        self.shift.map_or(0, |shift| {
+            ((cycle - self.since) >> shift) - ((self.at - self.since) >> shift)
+        })
+    }
+
+    /// The cycle of its `n`th clock from where it is.
+    fn cycle_of(&self, n: u64, shift: u8) -> u64 {
+        ((((self.at - self.since) >> shift) + n) << shift) + self.since
+    }
+
+    /// Counts up to `cycle`. It never goes back.
+    pub(crate) fn run_to(&mut self, cycle: u64) {
+        if cycle <= self.at {
+            return;
+        }
+        let clocks = self.clocks(cycle);
+        self.at = cycle;
+        self.run(clocks);
+    }
+
+    /// As it will be at `cycle`.
+    pub(crate) fn ahead(&self, cycle: u64) -> Self {
+        let mut ahead = *self;
+        ahead.run_to(cycle);
+        ahead
+    }
+
+    /// Clocks it takes to come back to the same count.
+    fn round(&self) -> u64 {
+        let top = u64::from(self.top());
+        match self.shape {
+            Shape::Normal => u64::from(self.max()) + 1,
+            Shape::Ctc | Shape::Fast => top + 1,
+            Shape::Phase => (2 * top).max(1),
+        }
+    }
+
+    fn run(&mut self, mut clocks: u64) {
+        // Far ahead, it only repeats itself: two rounds tell what the rest do.
+        loop {
+            let round = self.round();
+            if clocks <= 3 * round {
+                break;
+            }
+            self.walk(round);
+            let before = *self;
+            self.walk(round);
+            clocks -= 2 * round;
+            let place = |timer: &Self| (timer.count, timer.down, timer.compare);
+            if place(self) == place(&before) {
+                let rounds = clocks / round;
+                for x in 0..2 {
+                    // A pin that matches flip, and a round left flipped, is
+                    // flipped by every one. Any other is where it will stay.
+                    let flipped = self.com(x) == 1 && self.out[x] != before.out[x];
+                    self.out[x] ^= flipped && rounds % 2 == 1;
+                }
+                clocks -= rounds * round;
+            }
+        }
+        self.walk(clocks);
+    }
+
+    /// Clock by clock, but in one step over those that only count.
+    fn walk(&mut self, mut clocks: u64) {
+        while clocks > 0 {
+            let quiet = self.quiet().min(clocks);
+            if quiet == 0 {
+                self.clock();
+                clocks -= 1;
+                continue;
+            }
+            // Never more than the counter holds.
+            let by = u16::try_from(quiet).unwrap_or(u16::MAX);
+            self.count = if self.down {
+                self.count - by
+            } else {
+                self.count + by
+            };
+            self.blocked = false;
+            clocks -= quiet;
+        }
+    }
+
+    /// Clocks before the next one that does more than count.
+    fn quiet(&self) -> u64 {
+        let (count, top, max) = (self.count, self.top(), self.max());
+        // Getting to the top or to the bottom also does something, on the
+        // clock before, when it goes up and down.
+        let (before_top, after_bottom, bottom) = if self.shape == Shape::Phase {
+            (top.wrapping_sub(1), 1, 0)
+        } else {
+            (max, max, max)
+        };
+        let marks = [
+            self.compare[0],
+            self.compare[1],
+            top,
+            max,
+            before_top,
+            after_bottom,
+            bottom,
+        ];
+        let far = |mark: u16| {
+            if self.down {
+                count.checked_sub(mark)
+            } else {
+                mark.checked_sub(count)
+            }
+        };
+        marks.into_iter().filter_map(far).min().map_or(0, u64::from)
+    }
+
+    /// One clock, with everything it may do.
+    fn clock(&mut self) {
+        let (was, top, max) = (self.count, self.top(), self.max());
+        let blocked = std::mem::take(&mut self.blocked);
+        if self.shape == Shape::Phase {
+            // At the top it is already on the way down, and at the bottom on
+            // the way up: that is what makes a compare value of either a
+            // steady level.
+            if was == top {
+                self.down = true;
+            }
+            if was == 0 {
+                self.down = false;
+            }
+        }
+        // A match shows on the clock after the count was equal.
+        for (x, flag) in OCF.into_iter().enumerate() {
+            if was == self.compare[x] && !blocked {
+                self.flags |= flag;
+                self.matched(x);
+            }
+        }
+        if self.top == Top::Capture && was == top {
+            self.flags |= ICF;
+        }
+        match self.shape {
+            Shape::Normal | Shape::Ctc => {
+                if was == max {
+                    self.flags |= TOV;
+                }
+                self.count = if was == top || was == max { 0 } else { was + 1 };
+            }
+            Shape::Fast => {
+                if was == top {
+                    self.flags |= TOV;
+                }
+                if was == top || was == max {
+                    self.count = 0;
+                    self.at_bottom();
+                    self.compare = self.written;
+                } else {
+                    self.count = was + 1;
+                }
+            }
+            Shape::Phase => {
+                self.count = if self.down {
+                    was - 1
+                } else if was == max {
+                    0
+                } else {
+                    was + 1
+                };
+                if self.down && self.count == 0 {
+                    self.flags |= TOV;
+                    if self.taken == Taken::AtBottom {
+                        self.compare = self.written;
+                    }
+                } else if !self.down && self.count == top {
+                    // It turns here even if what it takes now moves the top.
+                    self.down = true;
+                    if self.taken == Taken::AtTop {
+                        self.compare = self.written;
+                    }
+                }
+            }
+        }
+    }
+
+    /// What a match does to its pin.
+    fn matched(&mut self, x: usize) {
+        match self.com(x) {
+            0 => {}
+            1 => self.out[x] ^= self.drives(x),
+            // Phase correct: one way on the way up, the other on the way down.
+            com if self.shape == Shape::Phase => self.out[x] = self.down == (com == 2),
+            com => self.out[x] = com == 3,
+        }
+    }
+
+    /// What fast PWM does to the pins when the count is back at zero.
+    fn at_bottom(&mut self) {
+        for x in 0..2 {
+            match self.com(x) {
+                2 => self.out[x] = true,
+                3 => self.out[x] = false,
+                _ => {}
+            }
+        }
+    }
+
+    /// The cycle of its next clock that does more than count.
+    fn next_mark(&self) -> Option<u64> {
+        let shift = self.shift?;
+        Some(self.cycle_of(self.quiet() + 1, shift))
+    }
+
+    /// From which cycle it asks for an interrupt, left as it is.
+    pub(crate) fn asks(&self) -> Option<u64> {
+        self.first(self.mask != 0, |ahead| ahead.flags & ahead.mask != 0)
+    }
+
+    /// The cycle it next moves a pin it has taken, left as it is.
+    pub(crate) fn moves(&self) -> Option<u64> {
+        let out = self.out;
+        self.first(self.drives(0) || self.drives(1), |ahead| ahead.out != out)
+    }
+
+    /// The first cycle at which `is` holds, if it `may` at all.
+    fn first(&self, may: bool, is: impl Fn(&Self) -> bool) -> Option<u64> {
+        if !may {
+            return None;
+        }
+        let mut ahead = *self;
+        for _ in 0..ROUNDS {
+            if is(&ahead) {
+                return Some(ahead.at);
+            }
+            let cycle = ahead.next_mark()?;
+            ahead.run_to(cycle);
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A small xorshift, so a failure repeats from its seed.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 20) % n
+        }
+
+        fn byte(&mut self) -> u8 {
+            self.below(256).to_le_bytes()[0]
+        }
+
+        /// A number that fits `timer`, often one where things happen.
+        fn count(&mut self, timer: &Timer) -> u16 {
+            let near = [
+                0,
+                1,
+                2,
+                timer.top(),
+                timer.top().wrapping_sub(1),
+                timer.max(),
+            ];
+            let any = u16::try_from(self.below(u64::from(timer.max()) + 1)).unwrap();
+            match self.below(4) {
+                0 => near[usize::try_from(self.below(6)).unwrap()] & timer.max(),
+                1 => any & 0x0f,
+                _ => any,
+            }
+        }
+    }
+
+    /// A timer of 8 bits, counting every cycle from cycle 0.
+    fn timer(a: u8, b: u8, compare: [u16; 2]) -> Timer {
+        let mut timer = Timer::new(0);
+        timer.set_control(0, a).unwrap();
+        timer.set_control(1, b | 1).unwrap();
+        for (x, value) in compare.into_iter().enumerate() {
+            timer.set_compare(x, value);
+        }
+        timer
+    }
+
+    /// The level on a pin after each of the next `clocks`.
+    fn levels(timer: &mut Timer, x: usize, clocks: u64) -> Vec<bool> {
+        (0..clocks)
+            .map(|_| {
+                timer.clock();
+                timer.out[x]
+            })
+            .collect()
+    }
+
+    fn high(levels: &[bool]) -> usize {
+        levels.iter().filter(|level| **level).count()
+    }
+
+    #[test]
+    fn the_count_goes_around_after_256_clocks() {
+        let mut timer = timer(0, 0, [0, 0]);
+        timer.run_to(255);
+        assert_eq!((timer.count(), timer.flags & TOV), (255, 0));
+        timer.run_to(256);
+        assert_eq!((timer.count(), timer.flags & TOV), (0, TOV));
+    }
+
+    #[test]
+    fn the_prescaler_does_not_wait_for_the_timer() {
+        // Started at cycle 100 on the clock over 64: the prescaler has been
+        // running since 0, so the first clock is at 128, not at 164.
+        let mut timer = Timer::new(0);
+        timer.run_to(100);
+        timer.set_control(1, 3).unwrap();
+        assert_eq!(timer.ahead(127).count(), 0);
+        assert_eq!(timer.ahead(128).count(), 1);
+        assert_eq!(timer.ahead(128 + 64 * 9).count(), 10);
+        // Started over, it counts from there.
+        timer.restart_prescaler();
+        assert_eq!(timer.ahead(163).count(), 0);
+        assert_eq!(timer.ahead(164).count(), 1);
+    }
+
+    #[test]
+    fn fast_pwm_is_high_for_one_more_than_it_compares_with() {
+        // The datasheet's (OCR + 1) / 256.
+        for compare in [0, 1, 63, 127, 200, 254, 255] {
+            let mut timer = timer(0x83, 0, [compare, 0]);
+            levels(&mut timer, 0, 256);
+            let round = levels(&mut timer, 0, 256);
+            assert_eq!(high(&round), usize::from(compare) + 1, "{compare}");
+            // In one pulse.
+            let rises = (0..256).filter(|n| round[*n] && !round[(n + 255) % 256]);
+            assert!(rises.count() <= 1, "{compare}");
+        }
+        // And inverted, the rest of the round.
+        let mut timer = timer(0xc3, 0, [63, 0]);
+        levels(&mut timer, 0, 256);
+        assert_eq!(high(&levels(&mut timer, 0, 256)), 192);
+    }
+
+    #[test]
+    fn phase_correct_pwm_is_high_for_twice_what_it_compares_with() {
+        // The datasheet's OCR / 255, over a round of 510 clocks.
+        for compare in [0, 1, 100, 127, 254, 255] {
+            let mut timer = timer(0x21, 0, [0, compare]);
+            levels(&mut timer, 1, 510);
+            let round = levels(&mut timer, 1, 510);
+            assert_eq!(high(&round), 2 * usize::from(compare), "{compare}");
+        }
+        // The high part is centered on the bottom, whatever its width: that is
+        // what the mode is for.
+        for compare in [10, 200] {
+            let mut timer = timer(0x21, 0, [0, compare]);
+            levels(&mut timer, 1, 255);
+            // From the top down to the bottom, and up again.
+            let round = levels(&mut timer, 1, 510);
+            let first = round.iter().position(|level| *level).unwrap();
+            let last = round.iter().rposition(|level| *level).unwrap();
+            assert_eq!(first, 509 - last, "{compare}");
+        }
+    }
+
+    #[test]
+    fn ctc_flips_its_pin_every_time_it_gets_to_the_top() {
+        // 16 MHz over 2 × (1 + 99): the datasheet's formula for the frequency.
+        let mut timer = timer(0x42, 0, [99, 200]);
+        let levels = levels(&mut timer, 0, 1_000);
+        let flips: Vec<_> = (1..1_000).filter(|n| levels[*n] != levels[n - 1]).collect();
+        assert_eq!(flips, [99, 199, 299, 399, 499, 599, 699, 799, 899, 999]);
+        assert_eq!(timer.flags, OCF[0]);
+    }
+
+    #[test]
+    fn pwm_takes_a_new_compare_value_only_at_the_bottom() {
+        let mut timer = timer(0x83, 0, [100, 0]);
+        timer.run_to(256 + 10);
+        timer.set_compare(0, 20);
+        assert_eq!(timer.compare(0), 20);
+        // This round still comes down after 101 clocks.
+        timer.run_to(256 + 100);
+        assert!(timer.out[0]);
+        timer.run_to(256 + 101);
+        assert!(!timer.out[0]);
+        // The next one after 21.
+        timer.run_to(512 + 20);
+        assert!(timer.out[0]);
+        timer.run_to(512 + 21);
+        assert!(!timer.out[0]);
+    }
+
+    #[test]
+    fn a_write_to_the_count_hides_the_match_after_it() {
+        let mut timer = timer(0x02, 0, [50, 200]);
+        timer.set_count(50);
+        timer.run_to(1);
+        assert_eq!((timer.count(), timer.flags), (0, 0));
+        // The next time around it shows, on the clock after the count is 50.
+        timer.run_to(51);
+        assert_eq!((timer.count(), timer.flags), (50, 0));
+        timer.run_to(52);
+        assert_eq!((timer.count(), timer.flags), (0, OCF[0]));
+    }
+
+    #[test]
+    fn a_forced_match_moves_the_pin_and_raises_no_flag() {
+        let mut timer = timer(0x40, 0, [50, 0]);
+        timer.force(0);
+        assert_eq!((timer.out[0], timer.flags), (true, 0));
+        // In PWM it does nothing.
+        timer.set_control(0, 0x83).unwrap();
+        timer.force(0);
+        assert!(timer.out[0]);
+    }
+
+    #[test]
+    fn timer_1_counts_to_what_icr1_says() {
+        // Mode 14, as a servo library sets it: a round of 40 000 clocks.
+        let mut timer = Timer::new(1);
+        timer.set_control(0, 0x82).unwrap();
+        timer.set_control(1, 0x19).unwrap();
+        timer.set_capture(39_999);
+        timer.set_compare(0, 2_999);
+        timer.run_to(40_000);
+        assert_eq!(
+            (timer.count(), timer.flags),
+            (0, TOV | ICF | OCF[0] | OCF[1])
+        );
+        let round = levels(&mut timer, 0, 40_000);
+        assert_eq!(high(&round), 3_000);
+    }
+
+    #[test]
+    fn it_catches_its_count_on_the_edge_chosen() {
+        let mut timer = Timer::new(1);
+        timer.set_control(1, 0x41).unwrap();
+        assert_eq!(timer.caught(true, 1_234), Some(1_234));
+        assert_eq!(timer.caught(false, 1_234), None);
+        timer.catch(1_234);
+        assert_eq!((timer.capture(), timer.flags), (1_234, ICF));
+        // While ICR1 is the top, an edge leaves it alone.
+        timer.set_control(1, 0x59).unwrap();
+        assert_eq!(timer.caught(true, 2_000), None);
+        assert_eq!(Timer::new(0).caught(false, 5), None);
+    }
+
+    #[test]
+    fn modes_the_chip_has_not_stop_the_run() {
+        let mut timer = Timer::new(0);
+        timer.set_control(1, 0x08).unwrap();
+        let error = timer.set_control(1, 0x09).unwrap_err();
+        assert_eq!(error, "timer 0 in mode 4, which the chip has not");
+        let error = timer.set_control(1, 0x07).unwrap_err();
+        assert_eq!(error, "timer 0 counting what comes in on a pin");
+        assert!(Timer::new(2).set_control(1, 0x07).is_ok());
+        let error = Timer::new(1).set_control(1, 0x81).unwrap_err();
+        assert_eq!(error, "the noise canceler of timer 1");
+    }
+
+    /// Any timer, in any mode it has.
+    fn any(random: &mut Random) -> Timer {
+        loop {
+            let mut timer = Timer::new(random.below(3).to_le_bytes()[0]);
+            let b = random.byte() & 0x18 | 1;
+            if timer.set_control(0, random.byte() & 0xf3).is_err()
+                || timer.set_control(1, b).is_err()
+            {
+                continue;
+            }
+            timer.capture = random.count(&timer);
+            for x in 0..2 {
+                let value = random.count(&timer);
+                timer.set_compare(x, value);
+                timer.compare[x] = random.count(&timer);
+            }
+            timer.count = random.count(&timer);
+            timer.down = timer.shape == Shape::Phase && random.below(2) == 1;
+            timer.mask = random.byte() & (TOV | OCF[0] | OCF[1] | ICF);
+            return timer;
+        }
+    }
+
+    fn state(timer: &Timer) -> impl PartialEq + std::fmt::Debug {
+        (
+            (timer.count, timer.down, timer.blocked),
+            (timer.compare, timer.written, timer.capture),
+            (timer.flags, timer.out),
+        )
+    }
+
+    #[test]
+    fn catching_up_is_the_same_as_counting_every_clock() {
+        let mut random = Random(0x9e37_79b9_7f4a_7c15);
+        for case in 0..3_000 {
+            let mut lazy = any(&mut random);
+            let mut eager = lazy;
+            for jump in 0..6 {
+                // Mostly short, sometimes many rounds of the longest there is.
+                let clocks = match random.below(12) {
+                    0 => random.below(600_000),
+                    1..=3 => random.below(5_000),
+                    _ => random.below(40),
+                };
+                let from = lazy;
+                lazy.run(clocks);
+                for _ in 0..clocks {
+                    eager.clock();
+                }
+                assert_eq!(
+                    format!("{:?}", state(&lazy)),
+                    format!("{:?}", state(&eager)),
+                    "case {case}, jump {jump} of {clocks}, from {from:?}"
+                );
+                // What a program might do on the way.
+                match random.below(4) {
+                    0 => (lazy.flags, eager.flags) = (0, 0),
+                    1 => {
+                        let count = random.count(&lazy);
+                        lazy.set_count(count);
+                        eager.set_count(count);
+                    }
+                    2 => {
+                        let value = random.count(&lazy);
+                        lazy.set_compare(1, value);
+                        eager.set_compare(1, value);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn it_says_when_it_will_ask_and_when_it_will_move_a_pin() {
+        let mut random = Random(0x2545_f491_4f6c_dd1d);
+        for case in 0..400 {
+            let timer = any(&mut random);
+            // The clock over 8, so that a clock is not a cycle.
+            let mut timer = Timer {
+                shift: Some(3),
+                flags: 0,
+                ..timer
+            };
+            timer.run_to(random.below(50));
+            // Further than this, the test does not look.
+            let far = timer.at + 8 * 70_000;
+            let found = |is: &dyn Fn(&Timer) -> bool| {
+                let mut ahead = timer;
+                (timer.at..far).find(|cycle| {
+                    ahead.run_to(*cycle);
+                    is(&ahead)
+                })
+            };
+            let asks = found(&|ahead| ahead.flags & ahead.mask != 0);
+            let near = |cycle: &u64| *cycle < far;
+            assert_eq!(timer.asks().filter(near), asks, "case {case}: {timer:?}");
+            let moves =
+                found(&|ahead| (0..2).any(|x| ahead.drives(x) && ahead.out[x] != timer.out[x]));
+            assert_eq!(timer.moves().filter(near), moves, "case {case}: {timer:?}");
+        }
+    }
+}

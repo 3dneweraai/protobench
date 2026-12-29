@@ -5,8 +5,9 @@ use protobench_contracts::{
 };
 
 use crate::{
-    PINS, Pads,
+    PINS, Pads, Port,
     cpu::{Cpu, FLASH_WORDS},
+    pads::place,
     pc,
 };
 
@@ -103,6 +104,11 @@ pub struct Atmega328p {
     levels: [u8; 3],
     /// The voltages on port C, the same.
     volts: [f64; 8],
+    /// The ports as the pins outside last got them.
+    shown: [Port; 3],
+    /// The cycle a timer next moves a pin by itself; `u64::MAX` when none
+    /// will.
+    edge: u64,
     now: Time,
 }
 
@@ -117,7 +123,12 @@ impl Atmega328p {
         let mut cpu = Cpu::new(program);
         cpu.supply = supply.0;
         let mut descriptor = Pads::descriptor("atmega328p");
-        descriptor.capabilities.push(Capability::Adc);
+        descriptor.capabilities.extend([
+            Capability::Adc,
+            Capability::Timers,
+            Capability::Pwm,
+            Capability::Interrupts,
+        ]);
         Ok(Self {
             descriptor,
             clock: Clock::new(clock),
@@ -125,8 +136,23 @@ impl Atmega328p {
             cpu,
             levels: [0; 3],
             volts: [0.0; 8],
+            shown: [Port::default(); 3],
+            edge: u64::MAX,
             now: Time::ZERO,
         })
+    }
+
+    /// Tells the pins what changed on them at `cycle`, if anything did.
+    fn show(&mut self, cycle: u64, out: &mut Vec<Output>) -> bool {
+        let ports = self.cpu.pads_at(cycle);
+        self.edge = self.cpu.next_edge(cycle);
+        self.pads.changes(self.shown, ports, out);
+        self.shown = ports;
+        if out.is_empty() {
+            return false;
+        }
+        self.now = self.clock.time_of(cycle);
+        true
     }
 }
 
@@ -140,31 +166,40 @@ impl Engine for Atmega328p {
     }
 
     fn next_event(&self) -> Option<Time> {
-        Some(self.clock.time_of(self.cpu.cycles + self.cpu.next_cost()))
+        let next = self.cpu.next_end().min(self.edge);
+        (next != u64::MAX).then(|| self.clock.time_of(next))
     }
 
     fn advance(&mut self, deadline: Time, out: &mut Vec<Output>) -> Result<Stop, EngineError> {
         // In cycles from here on: no time arithmetic inside the loop.
         let last = self.clock.cycles_at(deadline);
         loop {
-            let cost = self.cpu.next_cost();
-            if self.cpu.cycles + cost > last {
+            let end = self.cpu.next_end();
+            // A timer may move a pin before the instruction under way is over.
+            // The instruction has not run yet, so the timers are only looked
+            // at, and catch up after it.
+            let first = self.edge.min(end);
+            if first > last {
                 self.now = deadline;
                 return Ok(Stop::Deadline);
             }
-            let before = self.cpu.ports;
-            self.cpu.step(cost).map_err(EngineError::Unsupported)?;
-            self.cpu.pins = self.levels;
-            self.cpu.volts = self.volts;
-            if before == self.cpu.ports {
+            if self.edge < end {
+                self.cpu.touched = true;
+                if self.show(first, out) {
+                    return Ok(Stop::Output);
+                }
                 continue;
             }
-            self.pads.changes(before, self.cpu.ports, out);
-            if out.is_empty() {
+            self.cpu.step(end).map_err(EngineError::Unsupported)?;
+            self.cpu.see(self.levels, self.volts);
+            if !self.cpu.touched && self.edge > end {
                 continue;
             }
-            self.now = self.clock.time_of(self.cpu.cycles);
-            return Ok(Stop::Output);
+            self.cpu.touched = false;
+            self.cpu.settle();
+            if self.show(end, out) {
+                return Ok(Stop::Output);
+            }
         }
     }
 
@@ -172,15 +207,21 @@ impl Engine for Atmega328p {
         self.now = at;
         match input {
             Input::Pin { pin, voltage } if pin.0 < PINS => {
+                let cycle = self.clock.cycles_at(at);
+                let (port, bit) = place(pin.0);
+                let before = self.levels[port];
                 self.pads.read(&mut self.levels, pin, voltage);
+                if self.levels[port] != before {
+                    self.cpu.edge(port, bit, self.levels[port] > before, cycle);
+                }
+                self.cpu.doze(cycle);
                 if let (Some(n @ 0..8), Some(volts)) = (pin.0.checked_sub(pc(0).0), voltage) {
                     // A pin nothing holds keeps what was on it.
                     self.volts[usize::from(n)] = volts.0;
                 }
                 // Otherwise the instruction has begun, and the next one sees it.
-                if self.clock.cycles_at(at) <= self.cpu.cycles {
-                    self.cpu.pins = self.levels;
-                    self.cpu.volts = self.volts;
+                if cycle <= self.cpu.cycles {
+                    self.cpu.see(self.levels, self.volts);
                 }
                 Ok(())
             }
@@ -192,6 +233,8 @@ impl Engine for Atmega328p {
         self.cpu.reset();
         self.levels = [0; 3];
         self.volts = [0.0; 8];
+        self.shown = [Port::default(); 3];
+        self.edge = u64::MAX;
         self.now = Time::ZERO;
     }
 }

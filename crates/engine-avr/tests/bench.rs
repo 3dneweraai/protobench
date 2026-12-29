@@ -114,12 +114,12 @@ fn a_button_reaches_the_program_through_the_pull_up() {
 #[test]
 fn an_unknown_instruction_stops_the_run() {
     let mut bench = Bench::new();
-    bench.add(uno(&[0x9588])); // sleep
+    bench.add(uno(&[0x9598])); // break
     let error = bench.run_until(cycles(10)).unwrap_err();
     assert!(matches!(error, BenchError::Engine { .. }));
     assert_eq!(
         error.to_string(),
-        "atmega328p: not simulated: instruction 0x9588 at 0x0000"
+        "atmega328p: not simulated: instruction 0x9598 at 0x0000"
     );
 }
 

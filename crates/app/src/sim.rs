@@ -494,6 +494,51 @@ mod tests {
     }
 
     #[test]
+    fn a_knob_dims_the_led_and_a_button_makes_it_breathe() {
+        let dimmer = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "dimmer.hex")
+            .unwrap();
+        let project = Project::read(dimmer.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let place = |id: &str| {
+            let parts = &sim.opened.project.parts;
+            parts.iter().position(|p| p.id == id).unwrap()
+        };
+        let (knob, led, button) = (place("R1"), place("D1"), place("S1"));
+        let lamp = sim.scene.lamp_of[led][0];
+        let shines = |sim: &mut Sim| {
+            sim.run_for(Span::from_ms(50));
+            sim.lamps[lamp]
+        };
+        // A fifth of a second, for the eye to get used to it.
+        let settled = |sim: &mut Sim| (0..4).map(|_| shines(sim)).last().unwrap();
+        let dim = settled(&mut sim);
+        let Kind::Potentiometer { ohms, .. } = sim.opened.project.parts[knob].kind else {
+            panic!("R1 is the knob");
+        };
+        sim.set(knob, Kind::Potentiometer { ohms, turn: 0.9 });
+        let bright = settled(&mut sim);
+        assert!(dim > 0.2 && bright > dim * 1.5, "{dim} and then {bright}");
+        // It stays as it is: PWM does not show as a flicker.
+        assert!((shines(&mut sim) - bright).abs() < 0.02);
+
+        sim.hold(Some(button));
+        sim.run_for(Span::from_ms(20));
+        sim.hold(None);
+        // Five seconds, of breaths of two: it turns up or down some five times.
+        let seen: Vec<f32> = (0..100).map(|_| shines(&mut sim)).collect();
+        let turns = seen.windows(3).filter(|w| (w[1] > w[0]) != (w[2] > w[1]));
+        assert!((4..=6).contains(&turns.count()), "{seen:?}");
+        let (low, high) = seen.iter().fold((1.0_f32, 0.0_f32), |(low, high), &now| {
+            (low.min(now), high.max(now))
+        });
+        assert!(low < 0.2 && high > bright, "{seen:?}");
+        assert!(sim.error.is_none(), "{:?}", sim.error);
+    }
+
+    #[test]
     fn a_pulse_shorter_than_a_picture_is_seen() {
         // What moves is what passed, not what passes at the end.
         let mut sim = sim();
