@@ -592,8 +592,9 @@ impl App {
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 for (index, part) in parts.enumerate() {
-                    let current = built.current(index);
-                    let volts = built.voltage(index);
+                    // As a meter reads them: a pin that flickers shows its average.
+                    let current = self.sim.current(index);
+                    let volts = self.sim.voltage(index);
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
                     let fill = if response.hovered() || self.pointed == Some(Thing::Part(index)) {

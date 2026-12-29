@@ -212,6 +212,15 @@ impl Built {
         all
     }
 
+    /// The voltage across a part, added up since the start, in volts times
+    /// seconds: over a stretch of time it gives the average of what
+    /// [`Built::voltage`] tells of an instant.
+    pub fn volt_seconds(&self, part: usize) -> f64 {
+        let first = self.parts.get(part).map(|made| made.branches[0]);
+        let usage = first.and_then(|first| self.bench.usage(first));
+        usage.map_or(0.0, |usage| usage.volt_seconds)
+    }
+
     /// The charge that went through each light of a part since the start.
     pub fn charges(&self, part: usize) -> Vec<f64> {
         let Some(made) = self.parts.get(part) else {

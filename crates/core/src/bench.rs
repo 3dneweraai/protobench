@@ -31,6 +31,10 @@ pub struct Usage {
     pub charge: Coulomb,
     /// Energy it took in.
     pub energy: Joule,
+    /// The voltage across it, added up over time, in volts times seconds. Over
+    /// a stretch of time, it gives the average voltage, which is what a meter
+    /// shows of one that flickers.
+    pub volt_seconds: f64,
 }
 
 /// Energy at one pin since the start.
@@ -502,6 +506,7 @@ impl Bench {
             let usage = &mut part.usage;
             usage.charge = usage.charge + part.current * span * share;
             usage.energy = usage.energy + part.across * part.current * span * share;
+            usage.volt_seconds += part.across.0 * span.as_secs_f64() * share;
         }
     }
 
