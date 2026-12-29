@@ -152,7 +152,8 @@ To change the firmware alone, leave `parts` out: the circuit in the file
 stays as it is, each part and wire where it was, and `code` is compiled for
 it. The same goes for `name`, `author` and `license`. And with `code` left
 out, the project keeps the firmware it names, whatever that is called. When
-that file is not there, the answer says so.
+that file is not there, the answer says so. A key of the file that `build` is
+not told of stays: its name, its license, the repository it is kept in.
 
 ```json
 { "path": "/home/ada/night-light/night-light.json", "code": "..." }
