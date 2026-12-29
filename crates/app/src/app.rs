@@ -11,8 +11,11 @@ use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
 pub(crate) use crate::carry::{Carry, Shown};
 use crate::{
-    Opened, carry, explain, library,
+    Opened, carry, explain,
+    github::Github,
+    library,
     monitor::Talk,
+    sharing,
     sim::Sim,
     store,
     theme::{self, Glass},
@@ -84,6 +87,8 @@ pub struct App {
     pub(crate) talk: Talk,
     /// Where the panels were last drawn.
     panels: Vec<Rect>,
+    /// The account on GitHub, and what is kept there.
+    pub(crate) github: Github,
 }
 
 impl std::fmt::Debug for App {
@@ -118,6 +123,7 @@ impl App {
             .iter()
             .position(|p| matches!(p.kind, Kind::Led { .. }));
         Ok(Self {
+            github: sharing::connect(&cc.egui_ctx, &sim.opened),
             chosen: led.unwrap_or(0),
             sim,
             gpu,
@@ -149,7 +155,7 @@ impl App {
     }
 
     /// Everything on the bench, in what the panels leave free.
-    fn view_of_all(&self, rect: Rect) -> Camera {
+    pub(crate) fn view_of_all(&self, rect: Rect) -> Camera {
         let is_narrow = rect.width() < NARROW;
         let free = if is_narrow {
             rect.width()
@@ -341,7 +347,7 @@ impl App {
     }
 
     /// Draws the bench in 3D over the whole window.
-    fn draw(&mut self, ui: &Ui, camera: &Camera) -> Glass {
+    pub(crate) fn draw(&mut self, ui: &Ui, camera: &Camera) -> Glass {
         let rect = ui.max_rect();
         let scale = ui.pixels_per_point();
         // A window is a few thousand pixels wide at most, and never negative.
@@ -421,8 +427,19 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.now = ui.input(|i| i.time);
-        self.keys(ui);
+        self.hear(ui.ctx());
         let seconds = ui.input(|i| i.stable_dt);
+        if self.github.account.is_none() {
+            // Nothing is built before an account is connected.
+            self.sim.hold(None);
+            self.sim.frame(f64::from(seconds));
+            self.gate(ui);
+            if self.sim.running {
+                ui.ctx().request_repaint();
+            }
+            return;
+        }
+        self.keys(ui);
         self.sim.hold(self.held);
         self.sim.frame(f64::from(seconds));
 
@@ -530,13 +547,13 @@ impl eframe::App for App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
 
     use super::*;
     use crate::text::tr;
 
-    fn window(size: Vec2, theme: egui::Theme) -> Harness<'static, App> {
+    pub(crate) fn window(size: Vec2, theme: egui::Theme) -> Harness<'static, App> {
         Harness::builder()
             .with_size(size)
             .with_theme(theme)
@@ -547,7 +564,7 @@ mod tests {
     }
 
     /// Writes what the window looks like to `$PROTOBENCH_PICTURES`, if set.
-    fn picture(harness: &mut Harness<'static, App>, name: &str) {
+    pub(crate) fn picture(harness: &mut Harness<'static, App>, name: &str) {
         if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
             let path = std::path::Path::new(&folder).join(name);
             harness.render().unwrap().save(path).unwrap();
@@ -602,7 +619,7 @@ mod tests {
     }
 
     /// Where something is in a window of this size.
-    fn place(harness: &Harness<'static, App>, thing: Thing, size: Vec2) -> Pos2 {
+    pub(crate) fn place(harness: &Harness<'static, App>, thing: Thing, size: Vec2) -> Pos2 {
         let app = harness.state();
         let mut top = app.sim.scene.top(thing).unwrap();
         if let Thing::Wire(n) = thing {
@@ -690,7 +707,7 @@ mod tests {
     }
 
     /// Where a hole or a pin is in the window.
-    fn at(harness: &Harness<'static, App>, name: &str, size: Vec2) -> Pos2 {
+    pub(crate) fn at(harness: &Harness<'static, App>, name: &str, size: Vec2) -> Pos2 {
         let scene = &harness.state().sim.scene;
         let hole = scene.place(Terminal::parse(name).unwrap());
         let camera = harness.state().camera.unwrap();
@@ -698,7 +715,7 @@ mod tests {
         pos2(at.x * size.x, at.y * size.y)
     }
 
-    fn drag(harness: &mut Harness<'static, App>, from: Pos2, to: Pos2) {
+    pub(crate) fn drag(harness: &mut Harness<'static, App>, from: Pos2, to: Pos2) {
         harness.hover_at(from);
         harness.run_steps(1);
         harness.drag_at(from);

@@ -197,6 +197,17 @@ What stays out: simavr is only for checking, and ngspice is a C library. In a
 browser ngspice would have to be compiled to WebAssembly by itself and called
 through the same `Circuit` trait. Until then a browser has the built-in solver.
 
+## GitHub
+
+A project is published to a public repository on GitHub and opened from one.
+`publish` says what to ask of GitHub and what its answers mean, and sends
+nothing: a flow hands out a request and is given the answer. So the same code
+is driven by a thread on a desktop, by `fetch` in a browser, and by a GitHub in
+memory in the tests, where nothing leaves the machine. The window is told the
+time and what is on the bench on every frame, and decides from that alone when
+a project is sent. [open-projects.md](open-projects.md) says what the rules
+are.
+
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.

@@ -1,11 +1,17 @@
-//! Sending requests from a desktop, one at a time, waiting for each answer.
+//! On a desktop: sending requests one at a time, waiting for each answer, and
+//! keeping the account that was connected.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    io::{self, Write as _},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::{
-    Problem,
+    Account, Problem,
     http::{Method, Request, Response, Step, VERSION},
 };
 
@@ -71,5 +77,192 @@ pub fn run<T>(
             }
             Step::Done(done) => return Ok(done),
         }
+    }
+}
+
+/// The folder the system gives a person's settings, and Protobench's in it.
+fn folder() -> Option<PathBuf> {
+    let named = |name: &str| {
+        let value = std::env::var_os(name).filter(|value| !value.is_empty());
+        value.map(PathBuf::from)
+    };
+    let settings = if cfg!(windows) {
+        named("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        named("HOME").map(|home| home.join("Library/Application Support"))
+    } else {
+        named("XDG_CONFIG_HOME").or_else(|| named("HOME").map(|home| home.join(".config")))
+    };
+    settings.map(|settings| settings.join("protobench"))
+}
+
+/// The account that was connected on this computer, if one was.
+pub fn kept_account() -> Option<Account> {
+    read_account(&folder()?.join(ACCOUNT))
+}
+
+/// Keeps the account for the next time, or forgets it. It goes in a file
+/// only the person can read: the token in it speaks for them on GitHub.
+pub fn keep_account(account: Option<&Account>) -> io::Result<()> {
+    let folder = folder().ok_or_else(|| io::Error::other("no folder for settings"))?;
+    write_account(&folder.join(ACCOUNT), account)
+}
+
+const ACCOUNT: &str = "account.json";
+
+fn read_account(file: &Path) -> Option<Account> {
+    serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
+}
+
+fn write_account(file: &Path, account: Option<&Account>) -> io::Result<()> {
+    let Some(account) = account else {
+        return match std::fs::remove_file(file) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        };
+    };
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let text = serde_json::to_string(account).map_err(io::Error::other)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut kept = options.open(file)?;
+    #[cfg(unix)]
+    {
+        // One that was already there keeps the permissions it had.
+        use std::os::unix::fs::PermissionsExt;
+        kept.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    kept.write_all(text.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead as _, BufReader, Read as _};
+
+    use super::*;
+    use crate::{Fetch, Repository, http::Body};
+
+    /// A server on this machine that takes one request, says no to it with
+    /// `answer`, and hands over what it was asked, in lowercase.
+    fn server(answer: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let serving = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let (mut asked, mut length) = (String::new(), 0);
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let line = line.to_lowercase();
+                if let Some(value) = line.strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+                asked.push_str(&line);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            asked.push_str(&String::from_utf8(body).unwrap());
+            let head = "HTTP/1.1 404 Not Found\r\nConnection: close\r\n";
+            let length = answer.len();
+            write!(stream, "{head}Content-Length: {length}\r\n\r\n{answer}").unwrap();
+            asked
+        });
+        (url, serving)
+    }
+
+    #[test]
+    fn a_request_goes_out_whole_and_a_no_is_still_an_answer() {
+        let (url, serving) = server("{\"message\":\"Not Found\"}");
+        let request = Request {
+            method: Method::Patch,
+            url: format!("{url}/repos/ada/blink/git/refs/heads/main"),
+            token: Some("ghp_1".to_owned()),
+            accept: "application/vnd.github+json",
+            body: Some(Body::Json("{\"sha\":\"abc\"}".to_owned())),
+        };
+        let answer = send(&request).unwrap();
+        assert_eq!(answer.status, 404);
+        assert_eq!(answer.body, "{\"message\":\"Not Found\"}");
+        let asked = serving.join().unwrap();
+        for line in [
+            "patch /repos/ada/blink/git/refs/heads/main http/1.1\r\n",
+            "authorization: bearer ghp_1\r\n",
+            "accept: application/vnd.github+json\r\n",
+            "x-github-api-version: 2022-11-28\r\n",
+            "content-type: application/json\r\n",
+            "user-agent: protobench\r\n",
+            "\r\n{\"sha\":\"abc\"}",
+        ] {
+            assert!(asked.contains(line), "{line:?} is not in {asked:?}");
+        }
+    }
+
+    #[test]
+    fn with_nobody_there_it_is_offline() {
+        // A port that was just given back: nobody listens on it.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/user", listener.local_addr().unwrap());
+        drop(listener);
+        let request = Request {
+            method: Method::Get,
+            url,
+            token: None,
+            accept: "application/vnd.github+json",
+            body: None,
+        };
+        assert!(matches!(send(&request), Err(Problem::Offline(_))));
+    }
+
+    // It leaves the machine, so it waits to be asked for. It signs nothing
+    // and reads a repository that is public and has no project in it.
+    #[test]
+    #[ignore = "talks to GitHub itself"]
+    fn github_itself_answers_and_has_no_project_where_there_is_none() {
+        let at = Repository::parse("octocat/Hello-World").unwrap();
+        let mut fetch = Fetch::new(at, None);
+        let first = fetch.start();
+        let fetched = run(first, |answer| fetch.answer(answer));
+        assert!(matches!(fetched, Err(Problem::NotFound(_))), "{fetched:?}");
+    }
+
+    #[test]
+    fn an_account_is_kept_where_only_its_owner_reads_it() {
+        let folder = std::env::temp_dir().join(format!("protobench-{}", std::process::id()));
+        let file = folder.join("deep").join(ACCOUNT);
+        assert_eq!(read_account(&file), None);
+        let account = Account {
+            login: "ada".to_owned(),
+            token: "ghp_1".to_owned(),
+            refresh: None,
+            expires: None,
+        };
+        write_account(&file, Some(&account)).unwrap();
+        assert_eq!(read_account(&file), Some(account.clone()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // Even one that was left open to everyone.
+            let open = std::fs::Permissions::from_mode(0o644);
+            std::fs::set_permissions(&file, open).unwrap();
+            write_account(&file, Some(&account)).unwrap();
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // Forgotten, and forgotten again.
+        write_account(&file, None).unwrap();
+        write_account(&file, None).unwrap();
+        assert_eq!(read_account(&file), None);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

@@ -8,15 +8,17 @@ Rust, running on your machine.
 
 > **Status: early.** You can build a circuit by hand: drag parts from the list
 > onto the breadboard, pull wires from hole to hole, and watch it run with every
-> current measured. The firmware is still fixed (one example, compiled by
-> avr-gcc, on an emulated ATmega328P) and the desktop app does not save projects
-> yet. An assistant builds, programs and tests a project through
-> `protobench mcp`; there is no assistant inside the window yet.
+> current measured. What you build is kept in a public repository on your
+> GitHub, by itself. The window does not compile firmware (it runs what
+> avr-gcc made, on an emulated ATmega328P). An assistant builds, programs and
+> tests a project through `protobench mcp`; there is no assistant inside the
+> window yet.
 
 ## Every project is open
 
-A project made with Protobench names an open license, or it does not open. Who
-made it may be told or stay anonymous. See
+A project made with Protobench names an open license, or it does not open. The
+window asks for a GitHub account, and keeps each project of yours in a public
+repository there, where anyone can open it by its address. See
 [docs/open-projects.md](docs/open-projects.md).
 
 ## Run it
@@ -24,6 +26,7 @@ made it may be told or stay anonymous. See
 ```sh
 cargo run --release                       # the window, with the crossing example
 cargo run --release -- my-project.json    # with a project of yours
+cargo run --release -- owner/name         # with one kept on GitHub
 cargo run --release -- shot bench.png     # a picture, with no window
 ```
 
@@ -71,6 +74,7 @@ says so.
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
 | `project` | The project file, and the bench it describes. |
+| `publish` | A project in a public repository on GitHub: putting it there, and opening one. |
 | `view` | The bench in 3D, with wgpu. |
 | `app` | The window, on a desktop and in a browser, and the MCP server. |
 

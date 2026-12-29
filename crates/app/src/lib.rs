@@ -3,12 +3,15 @@
 mod app;
 mod carry;
 mod explain;
+mod github;
 mod library;
 #[cfg(not(target_arch = "wasm32"))]
 mod mcp;
 mod monitor;
+mod net;
 mod overlay;
 mod panels;
+mod sharing;
 mod sim;
 mod store;
 mod text;
@@ -169,6 +172,23 @@ impl Opened {
         Ok(Self { project, program })
     }
 
+    /// Gets a project from the public repository it is kept in: `owner/name`,
+    /// or the address of its page. It signs nothing: what is public is read
+    /// by anyone.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_github(address: &str) -> Result<Self, String> {
+        use protobench_publish::{Fetch, Repository, native};
+        let at = Repository::parse(address).map_err(|e| e.to_string())?;
+        let mut fetch = Fetch::new(at, None);
+        let first = fetch.start();
+        let fetched = native::run(first, |answer| fetch.answer(answer));
+        let fetched = fetched.map_err(|e| e.to_string())?;
+        Ok(Self {
+            project: fetched.project,
+            program: fetched.program,
+        })
+    }
+
     /// The program of that name that comes with Protobench.
     pub(crate) fn program_called(name: &str) -> Option<Vec<u16>> {
         let hex = EXAMPLES.iter().find(|e| e.firmware == name)?.hex;
@@ -267,8 +287,13 @@ mod web {
         let mut opened = Opened::example().map_err(|e| JsValue::from_str(&e))?;
         // What was on the bench last time, if it still opens.
         let kept = crate::store::load().and_then(|text| Project::read(&text).ok());
+        // One that came from GitHub has a program of its own.
+        let program = |project: &Project| {
+            let own = crate::store::load_program(project);
+            own.or_else(|| Opened::program_called(&project.firmware))
+        };
         if let Some(project) = kept
-            && let Some(program) = Opened::program_called(&project.firmware)
+            && let Some(program) = program(&project)
         {
             let kept = Opened { project, program };
             if kept.build().is_ok() {

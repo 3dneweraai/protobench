@@ -138,7 +138,7 @@ impl App {
     }
 
     fn put(&mut self, project: Project) -> bool {
-        if let Err(error) = self.sim.replace(project) {
+        if let Err(error) = self.replace(project) {
             self.tell(&error);
             return false;
         }
