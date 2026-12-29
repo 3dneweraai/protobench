@@ -346,19 +346,29 @@ fn timer_1_catches_its_count_when_its_pin_falls() {
 
 #[test]
 fn what_is_not_simulated_stops_the_run() {
+    // A write says the register it was to, and SLEEP is no write.
     for (register, value, what) in [
-        (TCCR0B, 0x09, "timer 0 in mode 4, which the chip has not"),
-        (TCCR0B, 0x06, "timer 0 counting what comes in on a pin"),
-        (SMCR, 0x05, ""),
+        (
+            TCCR0B,
+            0x09,
+            "timer 0 in mode 4, which the chip has not, written to TCCR0B at 0x45, by the \
+             instruction at 0x006a",
+        ),
+        (
+            TCCR0B,
+            0x0e,
+            "timer 0 in mode 4, which the chip has not, written to TCCR0B at 0x45, by the \
+             instruction at 0x006a",
+        ),
+        (
+            SMCR,
+            0x09,
+            "a sleep the chip has not (SM 4 or 5), by the instruction at 0x006c",
+        ),
     ] {
         let main = words![ldi(16, value), out(register, 16), SLEEP, rjmp(-1)];
         let (mut bench, _) = bench(&program(&main, TIMER0_OVF, &[RETI]));
         let error = bench.run_until(cycles(100)).unwrap_err().to_string();
-        let what = if what.is_empty() {
-            "a sleep deeper than idle, by the instruction at 0x006c".to_owned()
-        } else {
-            format!("{what}, by the instruction at 0x006a")
-        };
         assert_eq!(error, format!("atmega328p: not simulated: {what}"));
     }
 }

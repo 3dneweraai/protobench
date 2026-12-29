@@ -6,11 +6,13 @@
  * and exchanges plain numbers with it, and links nothing from here.
  *
  * Little endian throughout. Once, at the start:
- *   "PBS2", u32 clock in Hz, u32 program size in bytes, the program
+ *   "PBS3", u32 clock in Hz, u32 supply in mV, u32 program size in bytes,
+ *   the program
  * Then, any number of times:
  *   request: u64 cycle to run to, u8 levels on ports B, C and D,
  *            u8 whether a byte comes in on the serial port, u8 that byte,
- *            3 zero bytes
+ *            u8 the analog input a voltage comes to, or zero: 1 to 6 for
+ *            ADC0 to ADC5, 9 for AIN0, 10 for AIN1; u16 that voltage in mV
  *   reply:   u64 cycle reached, u8 DDRB, DDRC, DDRD, PORTB, PORTC, PORTD,
  *            u8 status, u8 the byte the serial port sent, or zero
  *
@@ -32,6 +34,12 @@
  * On the SPI there is a slave, which simavr only knows byte by byte: it
  * answers 0x5a to the first byte, and to each of the others five times its
  * last answer, plus the byte it was sent with it, plus one.
+ *
+ * AVCC is the supply, and AREF has nothing on it. simavr 1.6 then measures
+ * against 3.3 V, where the chip has nothing to measure against.
+ *
+ * A reset by the watchdog starts the program again inside simavr, and the
+ * EEPROM keeps what it had.
  */
 #include <stdarg.h>
 #include <stdint.h>
@@ -39,6 +47,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <simavr/avr_acomp.h>
+#include <simavr/avr_adc.h>
 #include <simavr/avr_ioport.h>
 #include <simavr/avr_uart.h>
 #include <simavr/avr_twi.h>
@@ -73,6 +83,32 @@ static void sleep_at_once(avr_t *avr, avr_cycle_count_t cycles) { (void)avr, (vo
 static avr_cycle_count_t no_further(avr_t *avr, avr_cycle_count_t when, void *param) {
     (void)avr, (void)when, (void)param;
     return 0;
+}
+
+/* Gives simavr that thing to do just before the cycle `until`.
+ *
+ * Or sooner, when it sleeps: a reset by the watchdog is only made the next
+ * time simavr is run, and asleep it would first go on to the next thing it
+ * has to do, however far. So there is one two cycles after the first of
+ * the others, which may be the watchdog's. */
+static void stop_before(avr_t *avr, uint64_t until) {
+    avr_cycle_count_t when = until - 1;
+    if (avr->state == cpu_Sleeping)
+        for (avr_cycle_timer_slot_p other = avr->cycle_timers.timer; other; other = other->next)
+            if (other->timer != no_further) {
+                if (other->when + 2 < when) when = other->when + 2;
+                break;
+            }
+    avr_cycle_timer_register(avr, when > avr->cycle ? when - avr->cycle : 1, no_further, NULL);
+}
+
+/* A reset inside simavr forgets what it had to do, that one too. */
+static int forgot;
+static void (*reset_of_the_chip)(avr_t *avr);
+
+static void reset(avr_t *avr) {
+    forgot = 1;
+    if (reset_of_the_chip) reset_of_the_chip(avr);
 }
 
 /* The byte the serial port was given to send, or -1. */
@@ -124,14 +160,19 @@ static void spi_sent(struct avr_irq_t *irq, uint32_t value, void *param) {
 
 int main(void) {
     char magic[4];
-    uint32_t hertz, size;
-    if (!take(magic, 4) || memcmp(magic, "PBS2", 4) || !take(&hertz, 4) || !take(&size, 4)) return 2;
+    uint32_t hertz, supply, size;
+    if (!take(magic, 4) || memcmp(magic, "PBS3", 4) || !take(&hertz, 4) || !take(&supply, 4) || !take(&size, 4))
+        return 2;
 
     avr_global_logger_set(log_to_stderr);
     avr_t *avr = avr_make_mcu_by_name("atmega328p");
     if (!avr) return 3;
     avr_init(avr);
     avr->frequency = hertz;
+    avr->vcc = avr->avcc = supply;
+    avr->aref = 0;
+    reset_of_the_chip = avr->reset;
+    avr->reset = reset;
     if (size > avr->flashend + 1) return 2;
     uint8_t *program = malloc(size + 1);
     if (!program || !take(program, size)) return 2;
@@ -158,7 +199,11 @@ int main(void) {
     if (!spi) return 3;
     avr_irq_register_notify(spi + SPI_IRQ_OUTPUT, spi_sent, spi + SPI_IRQ_INPUT);
 
-    struct { uint64_t until; uint8_t pins[3], comes, byte, zero[3]; } request;
+    avr_irq_t *converter = avr_io_getirq(avr, AVR_IOCTL_ADC_GETIRQ, 0);
+    avr_irq_t *comparator = avr_io_getirq(avr, AVR_IOCTL_ACOMP_GETIRQ, 0);
+    if (!converter || !comparator) return 3;
+
+    struct { uint64_t until; uint8_t pins[3], comes, byte, analog, volts[2]; } request;
     struct { uint64_t cycle; uint8_t registers[6], status, sent; } reply;
     uint8_t *ports = avr->data + PORTS_AT;
     while (take(&request, sizeof request)) {
@@ -167,15 +212,22 @@ int main(void) {
                 if ((pins[n] ^ request.pins[n]) >> bit & 1) avr_raise_irq(lines[n] + bit, request.pins[n] >> bit & 1);
         memcpy(pins, request.pins, sizeof pins);
         if (request.comes) avr_raise_irq(serial + UART_IRQ_INPUT, request.byte);
+        const uint32_t volts = request.volts[0] | (uint32_t)request.volts[1] << 8;
+        if (request.analog >= 1 && request.analog <= 8) {
+            /* The comparator can be told to look at an input of the converter. */
+            avr_raise_irq(converter + ADC_IRQ_ADC0 + request.analog - 1, volts);
+            avr_raise_irq(comparator + ACOMP_IRQ_ADC0 + request.analog - 1, volts);
+        }
+        if (request.analog == 9) avr_raise_irq(comparator + ACOMP_IRQ_AIN0, volts);
+        if (request.analog == 10) avr_raise_irq(comparator + ACOMP_IRQ_AIN1, volts);
         sent = -1;
         memset(&reply, 0, sizeof reply);
         for (int n = 0; n < 6; n++) reply.registers[n] = ports[3 * (n % 3) + 1 + n / 3];
         int state = avr->state, changed = 0;
-        if (request.until > avr->cycle) {
-            avr_cycle_count_t left = request.until - avr->cycle;
-            avr_cycle_timer_register(avr, left > 1 ? left - 1 : 1, no_further, NULL);
-        }
+        forgot = 1;
         while (avr->cycle < request.until && !changed && sent < 0 && state != cpu_Done && state != cpu_Crashed) {
+            if (forgot || avr->state == cpu_Sleeping) stop_before(avr, request.until);
+            forgot = 0;
             /* IN asks read_pins; SBIC and SBIS look at the register itself. */
             for (int n = 0; n < 3; n++) ports[3 * n] = pins[n];
             state = avr_run(avr);

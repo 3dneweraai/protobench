@@ -114,12 +114,25 @@ fn a_button_reaches_the_program_through_the_pull_up() {
 #[test]
 fn an_unknown_instruction_stops_the_run() {
     let mut bench = Bench::new();
-    bench.add(uno(&[0x9598])); // break
+    bench.add(uno(&[0x95e8])); // spm
     let error = bench.run_until(cycles(10)).unwrap_err();
     assert!(matches!(error, BenchError::Engine { .. }));
     assert_eq!(
         error.to_string(),
-        "atmega328p: not simulated: instruction 0x9598 at 0x0000"
+        "atmega328p: not simulated: instruction 0x95e8 at 0x0000"
+    );
+}
+
+#[test]
+fn break_stops_the_run_and_says_what_it_is() {
+    let mut bench = Bench::new();
+    bench.add(uno(&[0x0000, 0x9598])); // nop, break
+    let error = bench.run_until(cycles(10)).unwrap_err();
+    assert!(matches!(error, BenchError::Engine { .. }));
+    assert_eq!(
+        error.to_string(),
+        "atmega328p: not simulated: the BREAK instruction at 0x0002, where the program stops \
+         itself for a debugger: none is connected, and a chip on its own would go on"
     );
 }
 

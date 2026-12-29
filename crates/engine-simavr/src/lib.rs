@@ -13,7 +13,30 @@ use process::{Bridge, State};
 use protobench_contracts::{
     Clock, Descriptor, Engine, EngineError, Hertz, Input, Output, Stop, Time, Volt,
 };
-use protobench_engine_avr::{PINS, Pads, Port};
+use protobench_engine_avr::{PINS, Pads, Port, pc, pd};
+
+/// A voltage as the bridge takes it: whole millivolts, as many as fit.
+fn millivolts(volts: Volt) -> u16 {
+    let most = f64::from(u16::MAX);
+    // Rounded and inside what a `u16` holds, so the cast loses nothing.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let whole = (volts.0 * 1_000.0).round().clamp(0.0, most) as u16;
+    whole
+}
+
+/// The number the bridge knows an analog input by: 1 to 6 for PC0 to PC5,
+/// where the converter measures, 9 and 10 for the `AIN0` and `AIN1` of the
+/// comparator, which are PD6 and PD7.
+fn analog(pin: u16) -> Option<u8> {
+    let first = pc(0).0;
+    let input = match pin {
+        _ if (first..first + 6).contains(&pin) => 1 + pin - first,
+        _ if pin == pd(6).0 => 9,
+        _ if pin == pd(7).0 => 10,
+        _ => return None,
+    };
+    u8::try_from(input).ok()
+}
 
 /// The `ATmega328P` of an Arduino Uno, run by simavr.
 #[derive(Debug)]
@@ -23,6 +46,7 @@ pub struct Simavr {
     pads: Pads,
     program: Vec<u8>,
     path: PathBuf,
+    supply: u16,
     bridge: io::Result<Bridge>,
     /// Where simavr is: often past `now`, inside an instruction.
     state: State,
@@ -52,9 +76,10 @@ impl Simavr {
             descriptor: Pads::descriptor("atmega328p (simavr)"),
             clock: Clock::new(clock),
             pads: Pads::new(supply),
-            bridge: Ok(Bridge::start(&path, &program, clock)?),
+            bridge: Ok(Bridge::start(&path, &program, clock, millivolts(supply))?),
             program,
             path,
+            supply: millivolts(supply),
             state: State::default(),
             shown: [Port::default(); 3],
             levels: [0; 3],
@@ -88,7 +113,7 @@ impl Simavr {
             let bridge = self.bridge.as_mut().map_err(|e| failed(e))?;
             let comes = self.coming.pop_front();
             self.state = bridge
-                .run(cycle, self.levels, comes)
+                .run(cycle, self.levels, comes, None)
                 .map_err(|e| failed(&e))?;
             if self.state.stopped {
                 let what = format!("simavr gave up at cycle {}", self.state.cycle);
@@ -155,6 +180,16 @@ impl Engine for Simavr {
         match input {
             Input::Pin { pin, voltage } if pin.0 < PINS => {
                 self.pads.read(&mut self.levels, pin, voltage);
+                // A pin nothing holds keeps what was on it.
+                if let (Some(input), Some(volts)) = (analog(pin.0), voltage) {
+                    let failed = |e: &io::Error| EngineError::Failed(format!("simavr: {e}"));
+                    let bridge = self.bridge.as_mut().map_err(|e| failed(e))?;
+                    // It runs nowhere: simavr is at this cycle, or past it.
+                    let volts = Some((input, millivolts(volts)));
+                    self.state = bridge
+                        .run(self.state.cycle, self.levels, None, volts)
+                        .map_err(|e| failed(&e))?;
+                }
                 Ok(())
             }
             other => Err(EngineError::Unsupported(format!("{other:?}"))),
@@ -162,7 +197,8 @@ impl Engine for Simavr {
     }
 
     fn reset(&mut self) {
-        self.bridge = Bridge::start(&self.path, &self.program, self.clock.frequency());
+        let clock = self.clock.frequency();
+        self.bridge = Bridge::start(&self.path, &self.program, clock, self.supply);
         self.state = State::default();
         self.shown = [Port::default(); 3];
         self.levels = [0; 3];

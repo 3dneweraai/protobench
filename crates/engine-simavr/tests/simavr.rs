@@ -5,6 +5,8 @@
 
 #[path = "../../engine-avr/tests/asm/mod.rs"]
 mod asm;
+#[path = "simavr/chip.rs"]
+mod chip;
 #[path = "simavr/serial.rs"]
 mod serial;
 #[path = "../../engine-avr/tests/slave/mod.rs"]

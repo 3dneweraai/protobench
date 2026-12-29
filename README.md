@@ -80,7 +80,7 @@ says so.
 | `contracts` | Time, signals, units, and the `Engine` and `Circuit` traits. No dependencies. |
 | `core` | The bench: event scheduler, a circuit solver, and the power in every part. |
 | `conformance` | The checks every engine has to pass. |
-| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction but BREAK and SPM, the analog converter, the three timers with PWM, the serial port, I²C and SPI as a master, interrupts and sleep. |
+| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction but SPM, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. |
 | `engine-simavr` | The same chip run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |

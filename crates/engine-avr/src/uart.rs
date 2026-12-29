@@ -536,6 +536,33 @@ impl Uart {
         self.line = high;
     }
 
+    /// `RXD` went up or down with the clock of the I/O stopped, in a deep
+    /// sleep: nothing samples it.
+    pub(crate) fn miss(&mut self, high: bool) {
+        (self.line, self.before) = (high, high);
+    }
+
+    /// The clock runs again at `cycle`, and nothing of the time before is
+    /// sampled.
+    pub(crate) fn wake(&mut self, cycle: u64) {
+        self.at = self.at.max(cycle);
+    }
+
+    /// Whether it is in the middle of nothing: no frame going out, none
+    /// coming in.
+    pub(crate) fn rests(&self) -> bool {
+        !self.has_work() && self.shift.is_none()
+    }
+
+    /// As after a reset at `cycle`, with `RXD` where it is.
+    pub(crate) fn restart(&mut self, cycle: u64) {
+        *self = Self {
+            line: self.line,
+            at: cycle,
+            ..Self::new()
+        };
+    }
+
     /// How it is set up, packed for [`crate::Serial`]: the cycles of a bit in
     /// the low half, then the data bits, the parity as `UCSR0C` has it, the
     /// second stop bit, and whether the transmitter and the receiver are on.

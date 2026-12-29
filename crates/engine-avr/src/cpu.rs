@@ -2,11 +2,16 @@
 
 use crate::{
     Port,
+    adc::{Analog, Converter, Source},
+    comparator::Comparator,
+    eeprom::Eeprom,
+    names,
     op::{Imm, Mode, One, Op, Two, decode, is_long},
     spi::Spi,
     timer::{ICF, OCF, TOV, Timer},
     twi::Twi,
     uart::Uart,
+    watchdog::Watchdog,
 };
 
 /// Flash of the `ATmega328P`, in 16-bit words.
@@ -27,6 +32,9 @@ const TIFR_END: u16 = TIFR + 2;
 const PCIFR: u16 = 0x3b;
 const EIFR: u16 = 0x3c;
 const EIMSK: u16 = 0x3d;
+/// EECR, EEDR, EEARL and EEARH.
+const EEPROM: u16 = 0x3f;
+const EEPROM_END: u16 = EEPROM + 3;
 const GTCCR: u16 = 0x43;
 /// TCCR0A, TCCR0B, TCNT0, OCR0A and OCR0B.
 const TIMER0: u16 = 0x44;
@@ -34,7 +42,11 @@ const TIMER0_END: u16 = TIMER0 + 4;
 /// SPCR, SPSR and SPDR.
 const SPI: u16 = 0x4c;
 const SPI_END: u16 = SPI + 2;
+const ACSR: u16 = 0x50;
 const SMCR: u16 = 0x53;
+const MCUSR: u16 = 0x54;
+const MCUCR: u16 = 0x55;
+const WDTCSR: u16 = 0x60;
 const PCICR: u16 = 0x68;
 const EICRA: u16 = 0x69;
 /// PCMSK0, PCMSK1 and PCMSK2.
@@ -44,12 +56,12 @@ const PCMSK_END: u16 = PCMSK + 2;
 const TIMSK: u16 = 0x6e;
 const TIMSK_END: u16 = TIMSK + 2;
 const ADCL: u16 = 0x78;
-const ADCH: u16 = 0x79;
 const ADCSRA: u16 = 0x7a;
 const ADCSRB: u16 = 0x7b;
 const ADMUX: u16 = 0x7c;
-/// Only turns input buffers off, to save power.
+/// Only turn input buffers off, to save power.
 const DIDR0: u16 = 0x7e;
+const DIDR1: u16 = 0x7f;
 /// Turns off what is not used, to save power.
 const PRR: u16 = 0x64;
 /// TCCR1A, TCCR1B and TCCR1C, a gap, then TCNT1, ICR1, OCR1A and OCR1B, each
@@ -86,12 +98,42 @@ const SPI_OFF: u8 = 1 << 2;
 const HELD: u8 = 1 << 7;
 /// `SE`, without which SLEEP does nothing.
 const SLEEP_ENABLED: u8 = 1 << 0;
+/// `PORF` and `WDRF`, in `MCUSR`: power came on, the watchdog reset the chip.
+const POWERED: u8 = 1 << 0;
+const BITTEN: u8 = 1 << 3;
+/// `PUD`, in `MCUCR`, which turns every pull-up off, and `IVSEL`, which
+/// moves the vectors to the boot section. Its other bits only save power.
+const NO_PULL_UPS: u8 = 1 << 4;
+const VECTORS_MOVED: u8 = 1 << 1;
+/// What it keeps of `MCUCR`: `BODS`, `BODSE` and `PUD`.
+const MCUCR_KEPT: u8 = 0x70;
+/// BREAK, which stops the chip for a debugger.
+const BREAK: u16 = 0x9598;
 
 /// Cycles it takes to get to an interrupt's vector: the program counter goes
 /// on the stack on the way.
 const ENTRY: u64 = 4;
 /// And four more to wake up first.
 const WAKING: u64 = 8;
+/// A reset by the watchdog lasts one.
+const RESET: u64 = 1;
+/// Cycles the crystal of an Uno takes to be steady again, which the chip
+/// waits for before it goes on after power-down or power-save: what its
+/// fuses ask for, 16 384. In standby the crystal never stopped, and it is 6.
+const STARTING: u64 = 16_384;
+const STANDING_BY: u64 = 6;
+
+/// How it sleeps: `SM` of `SMCR`.
+const IDLE: u8 = 0;
+const QUIET: u8 = 1;
+const POWER_DOWN: u8 = 2;
+const POWER_SAVE: u8 = 3;
+const STANDBY: u8 = 6;
+const EXTENDED_STANDBY: u8 = 7;
+
+/// The inputs of the comparator, `AIN0` and `AIN1`, are PD6 and PD7; and the
+/// pins timers 0 and 1 count the edges of, `T0` and `T1`, are PD4 and PD5.
+const COUNTED: [u16; 2] = [4, 5];
 
 /// The pins `OCnA` and `OCnB` of each timer: a port, B, C or D, and a bit.
 const OUTPUTS: [[(usize, u8); 2]; 3] = [[(2, 6), (2, 5)], [(0, 1), (0, 2)], [(0, 3), (2, 3)]];
@@ -112,6 +154,10 @@ enum Asked {
     /// The two-wire interface, which goes on asking until its flag is
     /// written down.
     Bus,
+    Watchdog,
+    /// The EEPROM, which goes on asking for as long as it is ready.
+    Eeprom,
+    Comparator,
 }
 
 const C: u8 = 1 << 0;
@@ -125,33 +171,6 @@ const I: u8 = 1 << 7;
 
 /// Something the program did that is not simulated.
 pub(crate) type Unsupported = String;
-
-/// The converter from voltage to number.
-#[derive(Debug, Clone, Copy, Default)]
-struct Converter {
-    /// `ADMUX` and `ADCSRA`, without what the chip itself sets.
-    mux: u8,
-    control: u8,
-    /// The last number, and the one before, still there while it converts.
-    value: u16,
-    before: u16,
-    /// The cycle the last conversion ends in.
-    done: u64,
-    /// Whether one ended and nobody cleared the flag.
-    flagged: bool,
-    /// The first one after it is turned on takes longer.
-    warm: bool,
-}
-
-const ADEN: u8 = 1 << 7;
-const ADSC: u8 = 1 << 6;
-const ADATE: u8 = 1 << 5;
-const ADIF: u8 = 1 << 4;
-const ADIE: u8 = 1 << 3;
-/// To the left: the high byte alone is the number in 8 bits.
-const ADLAR: u8 = 1 << 5;
-/// The chip's own reference, in volts.
-const BANDGAP: f64 = 1.1;
 
 // Four things that are so or not, and none says anything of another.
 #[allow(clippy::struct_excessive_bools)]
@@ -172,10 +191,14 @@ pub(crate) struct Cpu {
     pub(crate) ports: [Port; 3],
     /// What their input buffers read.
     pub(crate) pins: [u8; 3],
-    /// The voltages on port C, for the converter, and the supply.
-    pub(crate) volts: [f64; 8],
-    pub(crate) supply: f64,
+    /// The voltages the converter and the comparator see, and the supply.
+    analog: Analog,
     converter: Converter,
+    comparator: Comparator,
+    eeprom: Eeprom,
+    watchdog: Watchdog,
+    /// `MCUSR`: why it last started.
+    cause: u8,
     timers: [Timer; 3],
     uart: Uart,
     twi: Twi,
@@ -190,13 +213,22 @@ pub(crate) struct Cpu {
     rose: [u8; 3],
     fell: [u8; 3],
     caught: Option<u16>,
-    /// From which cycle something enabled asks for an interrupt; `u64::MAX`
-    /// when nothing will.
+    /// From which cycle something enabled asks for an interrupt, or the
+    /// watchdog resets the chip; `u64::MAX` when nothing will.
     wake: u64,
+    /// From which cycle the watchdog resets it, which needs no interrupts
+    /// let in.
+    bite: u64,
     /// The instruction after the one that lets interrupts in runs first.
     held: bool,
-    /// After SLEEP, until an interrupt.
+    /// After SLEEP, until an interrupt; or stopped for a few cycles by the
+    /// EEPROM, until `nap`.
     asleep: bool,
+    /// How deep it sleeps, the cycle it began to wake in, and the cycle a
+    /// stop by the EEPROM is over in; zero when there is none.
+    depth: u8,
+    roused: Option<u64>,
+    nap: u64,
     /// Something `wake` depends on was written.
     stale: bool,
     /// Something the pins depend on was written.
@@ -232,9 +264,12 @@ impl Cpu {
             cycles: 0,
             ports: [Port::default(); 3],
             pins: [0; 3],
-            volts: [0.0; 8],
-            supply: 5.0,
-            converter: Converter::default(),
+            analog: Analog::new(5.0),
+            converter: Converter::new(),
+            comparator: Comparator::new(),
+            eeprom: Eeprom::new(16_000_000),
+            watchdog: Watchdog::new(16_000_000),
+            cause: POWERED,
             timers: [0, 1, 2].map(Timer::new),
             uart: Uart::new(),
             twi: Twi::new(),
@@ -246,8 +281,12 @@ impl Cpu {
             fell: [0; 3],
             caught: None,
             wake: u64::MAX,
+            bite: u64::MAX,
             held: false,
             asleep: false,
+            depth: IDLE,
+            roused: None,
+            nap: 0,
             stale: false,
             touched: false,
             when: 0,
@@ -256,93 +295,70 @@ impl Cpu {
         cpu
     }
 
+    /// The supply, and the cycles of its clock in a second, which what
+    /// keeps time by itself goes by: the EEPROM and the watchdog.
+    pub(crate) fn power(&mut self, supply: f64, hertz: u64) {
+        self.analog.supply = supply;
+        self.eeprom = Eeprom::new(hertz);
+        self.watchdog = Watchdog::new(hertz);
+    }
+
+    /// Power comes on: nothing is left of what was before, and the EEPROM is
+    /// as it left the factory.
     pub(crate) fn reset(&mut self) {
         self.data.fill(0);
+        self.cycles = 0;
+        self.pins = [0; 3];
+        self.analog = Analog::new(self.analog.supply);
+        self.eeprom.erase();
+        self.uart = Uart::new();
+        self.twi = Twi::new();
+        self.spi = Spi::new();
+        (self.rose, self.fell) = ([0; 3], [0; 3]);
+        self.start(0);
+        self.watchdog.restart(0, false);
+        self.comparator = Comparator::new();
+        self.cause = POWERED;
+        (self.stale, self.touched) = (false, false);
+    }
+
+    /// What any reset does, at `cycle`: the program starts again, and every
+    /// register of the I/O is as the datasheet says it starts.
+    fn start(&mut self, cycle: u64) {
+        self.data[usize::from(IO)..usize::from(RAM)].fill(0);
         self.sreg = 0;
         // The stack starts at the end of the RAM.
         self.sp = 0x8ff;
         self.pc = 0;
-        self.cycles = 0;
         self.ports = [Port::default(); 3];
-        self.pins = [0; 3];
-        self.volts = [0.0; 8];
-        self.converter = Converter::default();
-        self.timers = [0, 1, 2].map(Timer::new);
-        self.uart = Uart::new();
-        self.twi = Twi::new();
-        self.spi = Spi::new();
+        self.converter = Converter::new();
+        self.timers = [0, 1, 2].map(|n| Timer::starting(n, cycle));
+        self.eeprom.restart();
         (self.temp, self.outside, self.changed) = (0, 0, 0);
-        (self.rose, self.fell, self.caught) = ([0; 3], [0; 3], None);
-        (self.wake, self.when) = (u64::MAX, 0);
-        (self.held, self.asleep, self.stale, self.touched) = (false, false, false, false);
+        self.caught = None;
+        (self.wake, self.bite, self.when) = (u64::MAX, u64::MAX, cycle);
+        (self.held, self.asleep) = (false, false);
+        (self.depth, self.roused, self.nap) = (IDLE, None, 0);
     }
 
-    fn read_converter(&self, at: u16) -> u8 {
-        let adc = &self.converter;
-        let busy = self.cycles < adc.done;
-        let number = if busy { adc.before } else { adc.value };
-        let number = if adc.mux & ADLAR == 0 {
-            number
-        } else {
-            number << 6
-        };
-        match at {
-            ADCL => number.to_le_bytes()[0],
-            ADCH => number.to_le_bytes()[1],
-            ADMUX => adc.mux,
-            ADCSRA => {
-                adc.control | flag(busy, ADSC) | flag(!busy && adc.flagged && adc.done > 0, ADIF)
-            }
-            _ => 0,
-        }
-    }
-
-    fn write_converter(&mut self, at: u16, value: u8) -> Result<(), Unsupported> {
-        let adc = &mut self.converter;
-        if at == ADMUX {
-            adc.mux = value;
-            return Ok(());
-        }
-        if at == ADCSRB {
-            // What starts it by itself, which is not simulated.
-            return Ok(());
-        }
-        if value & ADATE != 0 {
-            return Err("the converter starting by itself".into());
-        }
-        if value & ADIF != 0 {
-            adc.flagged = false;
-        }
-        let busy = self.cycles < adc.done;
-        adc.control = value & (ADEN | ADIE | 0x07);
-        if value & ADEN == 0 {
-            (adc.warm, adc.done) = (false, 0);
-            return Ok(());
-        }
-        if value & ADSC == 0 || busy {
-            return Ok(());
-        }
-        let reference = match adc.mux >> 6 {
-            1 => self.supply,
-            3 => BANDGAP,
-            _ => return Err("a converter reference other than AVcc or 1.1 V".into()),
-        };
-        let volts = match adc.mux & 0x0f {
-            n @ 0..=7 => self.volts[usize::from(n)],
-            14 => BANDGAP,
-            15 => 0.0,
-            _ => return Err("the converter reading the temperature of the chip".into()),
-        };
-        adc.before = adc.value;
-        // Ten bits, and clamped to them.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let number = (volts / reference * 1_024.0).clamp(0.0, 1_023.0) as u16;
-        adc.value = number;
-        let divided = 1_u64 << (value & 0x07).max(1);
-        let ticks = if adc.warm { 13 } else { 25 };
-        adc.done = self.cycles + ticks * divided;
-        (adc.warm, adc.flagged) = (true, true);
-        Ok(())
+    /// The watchdog resets the chip, in the cycle that ends at `end`. The
+    /// registers, the RAM and the EEPROM keep what they held, `MCUSR` says
+    /// what it was, and the watchdog stays on, at its shortest.
+    #[cold]
+    fn restart(&mut self, end: u64) {
+        self.start(end);
+        self.cycles = end;
+        // The pins outside are where they were.
+        self.uart.restart(end);
+        self.twi.restart();
+        self.spi.restart();
+        (self.rose, self.fell) = ([0; 3], [0; 3]);
+        self.cause |= BITTEN;
+        self.watchdog.restart(end, true);
+        self.comparator = Comparator::new();
+        self.compare(end);
+        self.touched = true;
+        self.refresh();
     }
 
     fn reg(&self, r: u8) -> u8 {
@@ -404,6 +420,12 @@ impl Cpu {
             6 => self.temp = self.timers[1].capture().to_le_bytes()[1],
             _ => {}
         }
+        // The converter catches up, and its low byte holds the number still
+        // until the high one is read.
+        if (ADCL..=ADMUX).contains(&at) {
+            self.converter.run_to(when, &self.analog);
+            self.converter.read(at - ADCL);
+        }
         if (SERIAL..=SERIAL_END).contains(&at) && at != SERIAL_GAP {
             // Reading the data takes it out, and may take a request back.
             self.stale |= at == SERIAL_END;
@@ -431,7 +453,11 @@ impl Cpu {
             SPL => Ok(self.sp.to_le_bytes()[0]),
             SPH => Ok(self.sp.to_le_bytes()[1]),
             SREG => Ok(self.sreg),
-            ADCL..=ADMUX => Ok(self.read_converter(at)),
+            ADCL..=ADMUX => Ok(self.converter.ahead(when, &self.analog).look(at - ADCL)),
+            EEPROM..=EEPROM_END => Ok(self.eeprom.read(at - EEPROM, when)),
+            ACSR => Ok(self.comparator.read(when)),
+            MCUSR => Ok(self.cause),
+            WDTCSR => Ok(self.watchdog.read(when)),
             TIFR..=TIFR_END => Ok(self.timers[usize::from(at - TIFR)].ahead(when).flags),
             TIMSK..=TIMSK_END => Ok(self.timers[usize::from(at - TIMSK)].mask),
             EIFR => Ok(self.outside),
@@ -440,7 +466,7 @@ impl Cpu {
             TIMER0..=TIMER0_END => Ok(self.peek_timer(0, at - TIMER0, when)),
             TIMER2..=TIMER2_END => Ok(self.peek_timer(2, at - TIMER2, when)),
             // The gap in timer 1.
-            0x83 => Err(format!("read of the I/O register at {at:#04x}")),
+            0x83 => Err(names::unknown("read of", at)),
             TIMER1..=TIMER1_END => Ok(self.peek_wide(at - TIMER1, when)),
             // Their bits strike once and read as zero.
             GTCCR | ASSR => Ok(0),
@@ -454,8 +480,10 @@ impl Cpu {
             | GPIOR1
             | GPIOR2
             | DIDR0
+            | DIDR1
+            | MCUCR
             | PRR => kept(),
-            _ => Err(format!("read of the I/O register at {at:#04x}")),
+            _ => Err(names::unknown("read of", at)),
         }
     }
 
@@ -494,6 +522,8 @@ impl Cpu {
     /// Writes for the instruction under way, at its end.
     fn write(&mut self, at: u16, value: u8) -> Result<(), Unsupported> {
         let keep = |cpu: &mut Self, mask: u8| cpu.data[usize::from(at)] = value & mask;
+        // A refusal says which register it was written to.
+        let told = |what: Unsupported| names::written(&what, at);
         match at {
             0..IO | RAM.. => {
                 match self.data.get_mut(usize::from(at)) {
@@ -526,13 +556,40 @@ impl Cpu {
                 // Port C has no eighth pin.
                 self.ports[1].ddr &= 0x7f;
                 self.ports[1].port &= 0x7f;
-                self.spi.held(self.ports[0].ddr, self.when)?;
+                self.spi.held(self.ports[0].ddr, self.when).map_err(told)?;
             }
             SPI..=SPI_END => {
                 let ddr = self.ports[0].ddr;
-                self.spi.write(at - SPI, value, self.when, ddr)?;
+                let written = self.spi.write(at - SPI, value, self.when, ddr);
+                written.map_err(told)?;
             }
-            ADCSRA..=ADMUX => self.write_converter(at, value)?,
+            ADCSRA..=ADMUX => self.write_converter(at, value).map_err(told)?,
+            EEPROM..=EEPROM_END => {
+                let written = self.eeprom.write(at - EEPROM, value, self.when);
+                let halt = written.map_err(told)?;
+                // The processor stops for a few cycles after a read or a
+                // write of it.
+                if halt != 0 {
+                    (self.asleep, self.nap) = (true, self.when + halt);
+                }
+            }
+            ACSR => {
+                self.comparator.write(value, self.when).map_err(told)?;
+                self.compare(self.when);
+            }
+            // Its bits only go down, and only by a zero.
+            MCUSR => self.cause &= value,
+            MCUCR if value & VECTORS_MOVED != 0 => {
+                return Err(told(
+                    "the interrupt vectors moved to the boot section".into(),
+                ));
+            }
+            MCUCR => keep(self, MCUCR_KEPT),
+            WDTCSR => {
+                let bitten = self.cause & BITTEN != 0;
+                let written = self.watchdog.write(value, self.when, bitten);
+                written.map_err(told)?;
+            }
             // A one written to a flag takes it down.
             TIFR..=TIFR_END => self.timer(usize::from(at - TIFR)).flags &= !value,
             TIMSK..=TIMSK_END => {
@@ -547,7 +604,9 @@ impl Cpu {
             PCMSK..=PCMSK_END => keep(self, if at == PCMSK + 1 { 0x7f } else { 0xff }),
             GTCCR => {
                 if value & HELD != 0 {
-                    return Err("the timers held while their prescalers start over".into());
+                    return Err(told(
+                        "the timers held while their prescalers start over".into(),
+                    ));
                 }
                 // Timers 0 and 1 share a prescaler; timer 2 has its own.
                 for (n, bit) in [(0, 1), (1, 1), (2, 2)] {
@@ -556,37 +615,102 @@ impl Cpu {
                     }
                 }
             }
-            TIMER0..=TIMER0_END => self.write_timer(0, at - TIMER0, value)?,
-            TIMER2..=TIMER2_END => self.write_timer(2, at - TIMER2, value)?,
-            0x83 => return Err(format!("write to the I/O register at {at:#04x}")),
-            TIMER1..=TIMER1_END => self.write_wide(at - TIMER1, value)?,
-            ASSR if value != 0 => return Err("timer 2 on a crystal of its own".into()),
+            TIMER0..=TIMER0_END => self.write_timer(0, at - TIMER0, value).map_err(told)?,
+            TIMER2..=TIMER2_END => self.write_timer(2, at - TIMER2, value).map_err(told)?,
+            0x83 => return Err(names::unknown("write to", at)),
+            TIMER1..=TIMER1_END => self.write_wide(at - TIMER1, value).map_err(told)?,
+            ASSR if value != 0 => return Err(told("timer 2 on a crystal of its own".into())),
             ASSR => {}
             SERIAL..=SERIAL_END if at != SERIAL_GAP => {
-                self.uart.write(at - SERIAL, value, self.when)?;
+                let written = self.uart.write(at - SERIAL, value, self.when);
+                written.map_err(told)?;
             }
             PRR if value & SERIAL_OFF != 0 => {
-                return Err("the serial port turned off to save power".into());
+                return Err(told("the serial port turned off to save power".into()));
             }
             TWI..=TWI_END => {
                 let off = self.data[usize::from(PRR)] & TWI_OFF != 0;
-                self.twi.write(at - TWI, value, self.when, off)?;
+                let written = self.twi.write(at - TWI, value, self.when, off);
+                written.map_err(told)?;
             }
             PRR if value & TIMERS_OFF != 0 => {
-                return Err("a timer turned off to save power".into());
+                return Err(told("a timer turned off to save power".into()));
             }
             PRR if value & TWI_OFF != 0 && self.twi.is_on() => {
-                return Err("the two-wire interface turned off to save power".into());
+                return Err(told(
+                    "the two-wire interface turned off to save power".into(),
+                ));
             }
             PRR if value & SPI_OFF != 0 => {
-                return Err("the SPI turned off to save power".into());
+                return Err(told("the SPI turned off to save power".into()));
             }
+            DIDR1 => keep(self, 0x03),
             GPIOR0 | GPIOR1 | GPIOR2 | DIDR0 | PRR => keep(self, 0xff),
-            _ => return Err(format!("write to the I/O register at {at:#04x}")),
+            _ => return Err(names::unknown("write to", at)),
         }
         // Anything here may move a pin, or what the next interrupt waits for.
         (self.stale, self.touched) = (true, true);
         Ok(())
+    }
+
+    /// Writes `ADCSRA`, `ADCSRB` or `ADMUX`.
+    fn write_converter(&mut self, at: u16, value: u8) -> Result<(), Unsupported> {
+        self.converter.run_to(self.when, &self.analog);
+        let was = self.is_triggered();
+        // What the program starts is timed from where its instruction began.
+        self.converter.write(at - ADCSRA, value, self.cycles)?;
+        // Going over to a flag that is up is an edge, and starts it.
+        if at == ADCSRB && !was && self.is_triggered() {
+            self.converter.start(self.when);
+        }
+        // The comparator may have been lent an input, or have lost it.
+        self.compare(self.when);
+        Ok(())
+    }
+
+    /// Whether what starts the converter by itself is up now.
+    fn is_triggered(&self) -> bool {
+        match self.converter.source() {
+            Some(Source::Timer(n, flag)) => self.timers[n].is_up(flag, self.when),
+            Some(Source::Free) => self.converter.is_flagged(),
+            None => false,
+        }
+    }
+
+    /// The comparator looks again at what it compares, at `cycle`. Answers
+    /// whether what it finds changed.
+    fn compare(&mut self, cycle: u64) -> bool {
+        // With the clock of the I/O stopped, nothing takes what it finds.
+        if self.depth != IDLE {
+            return false;
+        }
+        let lent = self.converter.lends();
+        let Some(rising) = self.comparator.feel(cycle, &self.analog, lent) else {
+            return false;
+        };
+        // Its output may be what catches the count of timer 1.
+        if self.comparator.captures()
+            && let Some(count) = self.timers[1].caught(rising, cycle)
+        {
+            self.timers[1].catch(count);
+        }
+        self.stale = true;
+        true
+    }
+
+    /// The voltage on a pin the converter or the comparator reads changed,
+    /// at `cycle`: one of port C, counted from PC0, or `AIN0` or `AIN1`,
+    /// which come after those.
+    pub(crate) fn volt(&mut self, cycle: u64, input: usize, volts: f64) {
+        // What was measured up to here was the voltage before this one.
+        self.converter.run_to(cycle, &self.analog);
+        match input.checked_sub(self.analog.volts.len()) {
+            None => self.analog.volts[input] = volts,
+            Some(n) => self.analog.inputs[n % 2] = volts,
+        }
+        if self.compare(cycle) {
+            self.refresh();
+        }
     }
 
     /// A timer, counted up to the write under way.
@@ -663,6 +787,9 @@ impl Cpu {
         if let Some(found) = self.asked_outside() {
             return Some(found);
         }
+        if self.watchdog.asks() <= at {
+            return Some((6, Asked::Watchdog));
+        }
         // Timers 2, 1 and 0, and where the vector of a capture is, or would be.
         for (n, first) in [(2, 6), (1, 10), (0, 13)] {
             if self.timers[n].mask == 0 {
@@ -682,53 +809,135 @@ impl Cpu {
         if let Some((vector, flag)) = self.uart.asked(at) {
             return Some((vector, Asked::Serial(flag)));
         }
-        if self.converter_asks() <= at {
+        if self.converter.asks() <= at {
             return Some((21, Asked::Converter));
+        }
+        if self.eeprom.asks() <= at {
+            return Some((22, Asked::Eeprom));
+        }
+        if self.comparator.asks() <= at {
+            return Some((23, Asked::Comparator));
         }
         (self.twi.asks() <= at).then_some((24, Asked::Bus))
     }
 
-    /// The cycle the converter asks for an interrupt from; `u64::MAX` if it
-    /// does not.
-    fn converter_asks(&self) -> u64 {
-        let adc = &self.converter;
-        if adc.control & ADIE != 0 && adc.flagged && adc.done > 0 {
-            adc.done
-        } else {
-            u64::MAX
-        }
-    }
-
-    /// Finds again from which cycle an interrupt is asked for.
+    /// Finds again from which cycle an interrupt is asked for, and from which
+    /// the watchdog resets the chip.
     fn refresh(&mut self) {
         self.stale = false;
+        if let Some(Source::Timer(n, flag)) = self.converter.source() {
+            self.expect(n, flag);
+        }
+        self.bite = self.watchdog.bites();
+        let asks = if self.depth == IDLE {
+            self.asks()
+        } else {
+            self.rouses()
+        };
+        self.wake = asks.min(self.bite);
+    }
+
+    /// From which cycle something enabled asks for an interrupt.
+    fn asks(&self) -> u64 {
         let now = if self.asked_outside().is_some() {
             0
         } else {
             u64::MAX
         };
         let timers = self.timers.iter().filter_map(Timer::asks).min();
-        self.wake = now
-            .min(timers.unwrap_or(u64::MAX))
+        now.min(timers.unwrap_or(u64::MAX))
             .min(self.spi.asks())
             .min(self.uart.asks())
-            .min(self.converter_asks())
-            .min(self.twi.asks());
+            .min(self.converter.asks())
+            .min(self.twi.asks())
+            .min(self.watchdog.asks())
+            .min(self.eeprom.asks())
+            .min(self.comparator.asks())
+    }
+
+    /// The same in a sleep deeper than idle, where only a few things are
+    /// heard: `INT0` and `INT1` by their level and not by an edge, a pin that
+    /// changed, the watchdog; the converter and the EEPROM in the sleep that
+    /// is for measuring in quiet; and timer 2 where it is left running.
+    fn rouses(&self) -> u64 {
+        let (enabled, sense) = (self.data[usize::from(EIMSK)], self.data[usize::from(EICRA)]);
+        let is_low = |n: u8| {
+            let level = sense & 3 << (2 * n) == 0;
+            enabled >> n & 1 == 1 && level && self.pins[2] >> (2 + n) & 1 == 0
+        };
+        let changed = self.changed & self.data[usize::from(PCICR)] != 0;
+        let mut asks = self.watchdog.asks();
+        if is_low(0) || is_low(1) || changed {
+            asks = 0;
+        }
+        if self.depth == QUIET {
+            asks = asks.min(self.converter.asks()).min(self.eeprom.asks());
+        }
+        if matches!(self.depth, POWER_SAVE | EXTENDED_STANDBY) {
+            asks = asks.min(self.timers[2].asks().unwrap_or(u64::MAX));
+        }
+        asks
+    }
+
+    /// Tells the converter when the flag that starts it next goes up.
+    #[cold]
+    fn expect(&mut self, n: usize, flag: u8) {
+        self.converter.run_to(self.cycles, &self.analog);
+        let rises = self.timers[n].rises(flag).unwrap_or(u64::MAX);
+        self.converter.expect(rises);
     }
 
     /// Whether the next thing it does is to go into an interrupt.
     fn interrupted(&self) -> bool {
-        self.sreg & I != 0 && !self.held && self.wake <= self.cycles
+        self.wake <= self.cycles && (self.sreg & I != 0 && !self.held || self.bite <= self.cycles)
     }
 
-    /// Goes to the vector of what asked, in the cycles up to `end`.
-    fn enter(&mut self, end: u64) -> Result<(), Unsupported> {
-        let at = if self.asleep {
-            end - WAKING
+    /// Cycles the way into an interrupt takes, or the reset that comes in
+    /// its place.
+    fn entry(&self) -> u64 {
+        if self.bite <= self.cycles {
+            RESET
         } else {
-            self.cycles
-        };
+            ENTRY
+        }
+    }
+
+    /// Cycles from what wakes it to the four of waking, in the sleep it is
+    /// in.
+    fn starting(&self) -> u64 {
+        match self.depth {
+            POWER_DOWN | POWER_SAVE => STARTING,
+            STANDBY | EXTENDED_STANDBY => STANDING_BY,
+            _ => 0,
+        }
+    }
+
+    /// Goes to the vector of what asked, in the cycles up to `end`; or does
+    /// what else ends there: a stop by the EEPROM, a reset by the watchdog.
+    fn enter(&mut self, end: u64) -> Result<(), Unsupported> {
+        let asleep = self.asleep;
+        if asleep && self.nap != 0 {
+            (self.asleep, self.nap, self.cycles) = (false, 0, end);
+            return Ok(());
+        }
+        let now = if asleep { end - RESET } else { self.cycles };
+        if self.bite <= now {
+            self.restart(end);
+            return Ok(());
+        }
+        if asleep && self.depth != IDLE {
+            // The crystal is steady and the four cycles of waking are over.
+            // It is awake, and what woke it is served from here like any
+            // other, if it still asks: a level may be gone by now, and then
+            // the program goes on after SLEEP with no interrupt.
+            self.thaw(end - (WAKING - ENTRY));
+            (self.asleep, self.cycles, self.roused) = (false, end, None);
+            self.refresh();
+            return Ok(());
+        }
+        let at = if asleep { end - WAKING } else { self.cycles };
         let Some((vector, asked)) = self.asked(at) else {
+            self.roused = None;
             self.refresh();
             return Ok(());
         };
@@ -745,8 +954,16 @@ impl Cpu {
                 self.spi.run_to(at);
                 self.spi.served();
             }
-            Asked::Converter => self.converter.flagged = false,
-            Asked::Bus => {}
+            Asked::Converter => {
+                self.converter.run_to(at, &self.analog);
+                self.converter.served();
+            }
+            Asked::Watchdog => self.watchdog.served(at),
+            Asked::Comparator => {
+                self.comparator.run_to(at);
+                self.comparator.served();
+            }
+            Asked::Bus | Asked::Eeprom => {}
         }
         self.when = end;
         self.push_pc(self.pc)
@@ -754,9 +971,66 @@ impl Cpu {
         self.sreg &= !I;
         self.pc = usize::from(vector) * 2;
         self.cycles = end;
-        (self.asleep, self.held) = (false, false);
+        (self.asleep, self.held, self.roused) = (false, false, None);
         self.refresh();
         Ok(())
+    }
+
+    /// Goes to sleep, as deep as `SM` of `SMCR` says, at the end of the
+    /// instruction under way.
+    fn sink(&mut self, depth: u8) -> Result<(), Unsupported> {
+        let when = self.when;
+        match depth {
+            IDLE => {}
+            QUIET | POWER_DOWN | POWER_SAVE | STANDBY | EXTENDED_STANDBY => {
+                // The clock of the I/O stops, and what was in the middle of
+                // something would be left there.
+                self.uart.run_to(when);
+                self.spi.run_to(when);
+                let stopped = if !self.uart.rests() {
+                    Some("serial port in the middle of a frame")
+                } else if !self.spi.rests() {
+                    Some("SPI in the middle of a byte")
+                } else if !self.twi.rests() {
+                    Some("two-wire interface in the middle of a transfer")
+                } else {
+                    None
+                };
+                if let Some(what) = stopped {
+                    return Err(format!("a sleep that stops the {what}"));
+                }
+                // Timer 2 is the one that power-save leaves running.
+                let keeps = matches!(depth, POWER_SAVE | EXTENDED_STANDBY);
+                for (n, timer) in self.timers.iter_mut().enumerate() {
+                    if n != 2 || !keeps {
+                        timer.stop(when);
+                    }
+                }
+                self.converter.run_to(when, &self.analog);
+                if depth == QUIET {
+                    self.converter.quiet(when);
+                } else {
+                    self.converter.stop(when);
+                }
+            }
+            _ => return Err("a sleep the chip has not (SM 4 or 5)".into()),
+        }
+        (self.asleep, self.depth, self.roused) = (true, depth, None);
+        (self.stale, self.touched) = (true, true);
+        Ok(())
+    }
+
+    /// The clock of the I/O runs again, at `cycle`.
+    #[cold]
+    fn thaw(&mut self, cycle: u64) {
+        self.depth = IDLE;
+        for timer in &mut self.timers {
+            timer.resume(cycle);
+        }
+        self.converter.resume(cycle);
+        self.uart.wake(cycle);
+        self.compare(cycle);
+        self.touched = true;
     }
 
     /// A pin went up or down, at `cycle`. The program only finds out when it
@@ -775,18 +1049,37 @@ impl Cpu {
             &mut self.fell
         };
         seen[port] |= 1 << bit;
-        // PB0 is where timer 1 catches its count.
+        // In a sleep deeper than idle the clock of the I/O is stopped, and
+        // what needs it to find an edge finds none.
+        let deep = self.depth != IDLE;
+        // PB0 is where timer 1 catches its count, unless the comparator
+        // took that place.
         if (port, bit) == (0, 0)
+            && !deep
+            && !self.comparator.captures()
             && let Some(count) = self.timers[1].caught(rising, cycle)
         {
             self.caught = Some(count);
         }
         // PD0 is where the serial port listens, and it hears at once.
         if (port, bit) == (2, 0) {
-            self.uart.hear(rising, cycle);
-            if self.uart.listens() {
-                self.refresh();
+            if deep {
+                self.uart.miss(rising);
+            } else {
+                self.uart.hear(rising, cycle);
+                if self.uart.listens() {
+                    self.refresh();
+                }
             }
+        }
+        // PD4 and PD5 are what timers 0 and 1 count the edges of, when told
+        // to.
+        if port == 2
+            && let Some(n) = COUNTED.iter().position(|pin| *pin == bit)
+            && self.timers[n].pin(rising, cycle)
+        {
+            self.touched = true;
+            self.refresh();
         }
         // PC4 and PC5 are the two wires of the bus.
         if let (1, 4..=5) = (port, bit) {
@@ -816,9 +1109,8 @@ impl Cpu {
     /// The levels its input buffers read from now on, and what the edges on
     /// the way there ask for.
     #[inline]
-    pub(crate) fn see(&mut self, levels: [u8; 3], volts: [f64; 8]) {
+    pub(crate) fn see(&mut self, levels: [u8; 3]) {
         self.pins = levels;
-        self.volts = volts;
         if self.rose != [0; 3] || self.fell != [0; 3] {
             self.edges();
         }
@@ -826,7 +1118,10 @@ impl Cpu {
 
     fn edges(&mut self) {
         let sense = self.data[usize::from(EICRA)];
-        for n in 0..2 {
+        // An edge of INT0 or INT1 needs the clock of the I/O to be found,
+        // which a sleep deeper than idle stops.
+        let found = if self.depth == IDLE { 0..2 } else { 0..0 };
+        for n in found {
             let pin = 1 << (2 + n);
             let (rose, fell) = (self.rose[2] & pin != 0, self.fell[2] & pin != 0);
             let asks = match sense >> (2 * n) & 3 {
@@ -851,9 +1146,43 @@ impl Cpu {
     /// Asleep, time passes with nothing done: up to `cycle`, or to when it
     /// wakes.
     pub(crate) fn doze(&mut self, cycle: u64) {
-        if self.asleep {
-            self.cycles = self.cycles.max(cycle.min(self.wake));
+        if !self.asleep || self.nap != 0 {
+            return;
         }
+        // Once what wakes it has come, it wakes, whatever comes after.
+        let heard = self.sreg & I != 0 && self.wake <= cycle && self.wake < self.bite;
+        if self.roused.is_none() && heard {
+            self.roused = Some(self.wake.max(self.cycles));
+        }
+        // While the crystal starts it is still asleep, and time passes.
+        let limit = self.roused.map_or(self.bite, |at| at + self.starting());
+        self.cycles = self.cycles.max(cycle.min(limit));
+    }
+
+    /// The cycle a sleep, or a stop by the EEPROM, is over in: what it does
+    /// next ends there. `u64::MAX` when nothing wakes it.
+    #[cold]
+    fn wakes(&self) -> u64 {
+        if self.nap != 0 {
+            return self.nap;
+        }
+        let reset = match self.bite {
+            u64::MAX => u64::MAX,
+            bite => bite.max(self.cycles) + RESET,
+        };
+        let from = match self.roused {
+            Some(at) => at,
+            None if self.sreg & I != 0 && self.wake != u64::MAX => self.wake.max(self.cycles),
+            None => return reset,
+        };
+        // From a deep sleep it only wakes there: the way to the vector
+        // comes after, if something still asks.
+        let waking = if self.depth == IDLE {
+            WAKING
+        } else {
+            WAKING - ENTRY
+        };
+        (from + self.starting() + waking).min(reset)
     }
 
     /// The ports as the pins get them at the cycle `when`: a timer that has
@@ -887,6 +1216,12 @@ impl Cpu {
         }
         if self.uart.listens() {
             ports[2].ddr &= !1;
+        }
+        // `PUD` leaves no input pulled up.
+        if self.data[usize::from(MCUCR)] & NO_PULL_UPS != 0 {
+            for port in &mut ports {
+                port.port &= port.ddr;
+            }
         }
         ports
     }
@@ -968,15 +1303,11 @@ impl Cpu {
     #[inline]
     pub(crate) fn next_end(&self) -> u64 {
         if self.asleep {
-            return if self.sreg & I != 0 && self.wake != u64::MAX {
-                self.wake.max(self.cycles) + WAKING
-            } else {
-                u64::MAX
-            };
+            return self.wakes();
         }
         self.cycles
             + if self.interrupted() {
-                ENTRY
+                self.entry()
             } else {
                 self.next_cost()
             }
@@ -1023,8 +1354,7 @@ impl Cpu {
         }
         let at = self.pc;
         let Some(op) = self.ops[at] else {
-            let word = self.flash[at];
-            return Err(format!("instruction {word:#06x} at {:#06x}", at * 2));
+            return Err(self.unknown(at));
         };
         self.when = end;
         let before = self.sreg;
@@ -1045,19 +1375,32 @@ impl Cpu {
         }
     }
 
+    /// What to say of the word at `at`, which is no instruction it runs.
+    #[cold]
+    fn unknown(&self, at: usize) -> Unsupported {
+        let (word, at) = (self.flash[at], at * 2);
+        if word == BREAK {
+            return format!(
+                "the BREAK instruction at {at:#06x}, where the program stops itself for a \
+                 debugger: none is connected, and a chip on its own would go on"
+            );
+        }
+        format!("instruction {word:#06x} at {at:#06x}")
+    }
+
     /// Does what `op` does and answers where the program goes on.
     fn run(&mut self, op: Op) -> Result<usize, Unsupported> {
         let next = self.pc + 1;
         match op {
-            Op::Nop | Op::Wdr => {}
+            Op::Nop => {}
+            Op::Wdr => {
+                self.watchdog.feed(self.when);
+                self.stale = true;
+            }
             Op::Sleep => {
                 let mode = self.data[usize::from(SMCR)];
                 if mode & SLEEP_ENABLED != 0 {
-                    // Idle: the processor stops and everything else goes on.
-                    if mode >> 1 != 0 {
-                        return Err("a sleep deeper than idle".into());
-                    }
-                    self.asleep = true;
+                    self.sink(mode >> 1)?;
                 }
             }
             Op::Two { op, d, r } => self.two(op, d, r),
@@ -1381,11 +1724,19 @@ mod tests {
     fn stops_at_what_it_does_not_know() {
         let error = Cpu::new(&[]).go().unwrap_err();
         assert_eq!(error, "instruction 0xffff at 0x0000");
-        // out EECR, r16
-        let error = Cpu::new(&[0xbb0f]).go().unwrap_err();
+        // out SPMCSR, r16
+        let error = Cpu::new(&[0xbf07]).go().unwrap_err();
         assert_eq!(
             error,
-            "write to the I/O register at 0x3f, by the instruction at 0x0000"
+            "write to SPMCSR, of the program writing to its own flash, at 0x57, by the \
+             instruction at 0x0000"
+        );
+        // in r16, 0x18
+        let error = Cpu::new(&[0xb308]).go().unwrap_err();
+        assert_eq!(
+            error,
+            "read of the I/O address 0x38, where the chip has no register, by the \
+             instruction at 0x0000"
         );
     }
 }
