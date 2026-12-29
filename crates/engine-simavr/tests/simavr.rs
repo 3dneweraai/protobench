@@ -5,6 +5,8 @@
 
 #[path = "../../engine-avr/tests/asm/mod.rs"]
 mod asm;
+#[path = "simavr/serial.rs"]
+mod serial;
 
 use std::path::{Path, PathBuf};
 

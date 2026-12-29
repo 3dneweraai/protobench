@@ -132,3 +132,5 @@ impl From<[u16; 2]> for Words {
         Self(words.to_vec())
     }
 }
+
+pub(crate) mod serial;

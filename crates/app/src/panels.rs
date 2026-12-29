@@ -176,6 +176,21 @@ impl App {
                     self.show(|shown| shown.current ^= true);
                 }
                 theme::divider(ui);
+                let name = tr("Serial monitor", "Monitor serial");
+                let monitor = theme::icon_button(ui, icon::SERIAL, name, self.talk.open);
+                if monitor.clicked() {
+                    self.talk.open = !self.talk.open;
+                    if narrow && self.talk.open {
+                        // They share the bottom of a narrow window.
+                        self.listed = false;
+                        self.asked = None;
+                    }
+                }
+                if self.sim.heard.fresh && !self.talk.open {
+                    // The board said something nobody has read.
+                    let at = monitor.rect.right_top() + vec2(-7.0, 7.0);
+                    ui.painter().circle_filled(at, 3.0, theme::of(ui).accent);
+                }
                 if narrow {
                     let name = tr("List of parts", "Lista de componentes");
                     if theme::icon_button(ui, icon::PLUS, name, self.listed).clicked() {

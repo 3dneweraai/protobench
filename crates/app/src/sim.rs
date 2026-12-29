@@ -8,7 +8,7 @@ use protobench_project::{Along, Built, Kind, Paths, Project, Terminal};
 use protobench_view::Scene;
 use web_time::Instant;
 
-use crate::Opened;
+use crate::{Opened, monitor::Heard};
 
 /// How much of a frame the simulator may take, in seconds.
 const BUDGET: f64 = 0.011;
@@ -100,6 +100,8 @@ pub(crate) struct Sim {
     button_of: Vec<Option<usize>>,
     /// Simulated time owed to the screen, in seconds.
     owed: f64,
+    /// What the board said on its serial port, and what was typed to it.
+    pub(crate) heard: Heard,
 }
 
 /// How fast current is shown moving, in millimeters a second. Real charge
@@ -149,6 +151,7 @@ impl Sim {
             error: None,
             button_of,
             owed: 0.0,
+            heard: Heard::default(),
             opened,
             built,
             scene,
@@ -294,6 +297,7 @@ impl Sim {
         self.look(&before, done);
         self.follow(&passed, done, seconds);
         self.meter();
+        self.listen();
     }
 
     /// Runs for a while, however long it takes: for a picture with no window.
@@ -313,6 +317,20 @@ impl Sim {
         self.look(&before, span.as_secs_f64());
         self.follow(&passed, span.as_secs_f64(), 1.0);
         self.meter();
+        self.listen();
+    }
+
+    /// Takes in what the board said on its serial port since the last look.
+    fn listen(&mut self) {
+        self.heard.hear(&self.built.serial.take());
+    }
+
+    /// Types a line to the board on its serial port, and ends it as a
+    /// terminal does: with a line feed.
+    pub(crate) fn type_line(&mut self, line: &str) {
+        let bytes = [line.as_bytes(), b"\n"].concat();
+        self.built.serial.send(self.built.bench.now(), &bytes);
+        self.heard.typed(line);
     }
 
     /// What went through every branch of every part since the start.
@@ -701,6 +719,90 @@ mod tests {
             "{}",
             sim.voltage(led)
         );
+    }
+
+    #[test]
+    fn a_board_says_hello_and_answers_what_is_typed() {
+        let talk = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "talk.hex")
+            .unwrap();
+        let project = Project::read(talk.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let place = |id: &str| {
+            let parts = &sim.opened.project.parts;
+            parts.iter().position(|p| p.id == id).unwrap()
+        };
+        let (knob, led) = (place("R1"), place("D1"));
+        let lamp = sim.scene.lamp_of[led][0];
+        // Picture by picture, as the window goes.
+        let run = |sim: &mut Sim, pictures: u32| {
+            for _ in 0..pictures {
+                sim.frame(1.0 / 60.0);
+            }
+        };
+        let last = |sim: &Sim| sim.heard.lines().last().map(|(line, _)| line.to_owned());
+
+        // Nothing is on before the program turns it on, and then it is as the
+        // program set it: the monitor was told no rate.
+        let framing = sim.built.serial.framing();
+        assert!(!framing.sends && !framing.listens);
+        assert!(!sim.heard.fresh);
+        run(&mut sim, 1);
+        // A picture is some sixteen characters at this rate.
+        assert_eq!(sim.heard.said(), "Hello. Type on,");
+        run(&mut sim, 5);
+        assert_eq!(sim.heard.said(), "Hello. Type on, off or knob.");
+        assert!(sim.heard.fresh);
+        let framing = sim.built.serial.framing();
+        assert!(framing.sends && framing.listens);
+        assert_eq!(crate::monitor::setting(&framing), "9600 baud · 8N1");
+        assert!(sim.lamps[lamp] < 0.01);
+
+        sim.type_line("on");
+        run(&mut sim, 6);
+        assert_eq!(last(&sim).unwrap(), "The light is on.");
+        assert!(sim.lamps[lamp] > 0.9, "{:?}", sim.lamps);
+        // What was typed shows among what was said, and is not what was said.
+        let lines: Vec<_> = sim.heard.lines().collect();
+        assert_eq!(lines[1], ("on", true));
+        assert_eq!(sim.heard.said().lines().count(), 2);
+
+        // It says where the knob is when asked, and by itself when it turns.
+        sim.type_line("knob");
+        run(&mut sim, 6);
+        let number = |line: Option<String>| -> u32 {
+            let line = line.unwrap();
+            let number = line.strip_prefix("The knob is at ").unwrap();
+            number.strip_suffix(" of 1023.").unwrap().parse().unwrap()
+        };
+        assert!(number(last(&sim)).abs_diff(307) < 16);
+        let (ohms, turn) = (10_000.0, 0.8);
+        sim.set(knob, Kind::Potentiometer { ohms, turn });
+        run(&mut sim, 12);
+        assert!(number(last(&sim)).abs_diff(818) < 16);
+
+        sim.type_line("off");
+        sim.type_line("bright");
+        run(&mut sim, 9);
+        let said = sim.heard.said();
+        let said: Vec<_> = said.lines().rev().take(2).collect();
+        assert_eq!(said, ["What is \"bright\"?", "The light is off."]);
+        assert!(sim.lamps[lamp] < 0.01);
+        assert_eq!(sim.built.serial.broken(), 0);
+        assert!(sim.error.is_none(), "{:?}", sim.error);
+
+        // Paused, what is typed waits; and starting over, it is all said anew.
+        sim.running = false;
+        sim.type_line("on");
+        run(&mut sim, 6);
+        assert_eq!(last(&sim).unwrap(), "on");
+        sim.restart();
+        assert_eq!(sim.heard.lines().count(), 0);
+        sim.running = true;
+        run(&mut sim, 6);
+        assert_eq!(sim.heard.said(), "Hello. Type on, off or knob.");
     }
 
     #[test]

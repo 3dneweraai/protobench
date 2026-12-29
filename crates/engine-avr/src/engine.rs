@@ -5,7 +5,7 @@ use protobench_contracts::{
 };
 
 use crate::{
-    PINS, Pads, Port,
+    PINS, Pads, Port, Serial,
     cpu::{Cpu, FLASH_WORDS},
     pads::place,
     pc,
@@ -109,6 +109,10 @@ pub struct Atmega328p {
     /// The cycle a timer next moves a pin by itself; `u64::MAX` when none
     /// will.
     edge: u64,
+    /// The setup of the serial port, for whoever looks from outside, and
+    /// what they were last told.
+    serial: Serial,
+    told: u64,
     now: Time,
 }
 
@@ -128,11 +132,15 @@ impl Atmega328p {
             Capability::Timers,
             Capability::Pwm,
             Capability::Interrupts,
+            Capability::Uart,
         ]);
+        let told = cpu.serial();
         Ok(Self {
             descriptor,
             clock: Clock::new(clock),
             pads: Pads::new(supply),
+            serial: Serial::new(Clock::new(clock), told),
+            told,
             cpu,
             levels: [0; 3],
             volts: [0.0; 8],
@@ -140,6 +148,22 @@ impl Atmega328p {
             edge: u64::MAX,
             now: Time::ZERO,
         })
+    }
+
+    /// The chip's serial port, to follow from outside the bench: how fast it
+    /// is, how it makes its frames, whether it is on.
+    pub fn serial(&self) -> Serial {
+        self.serial.clone()
+    }
+
+    /// Tells whoever follows the serial port how it is set up, if that
+    /// changed.
+    fn tell(&mut self) {
+        let setup = self.cpu.serial();
+        if setup != self.told {
+            self.told = setup;
+            self.serial.keep(setup);
+        }
     }
 
     /// Tells the pins what changed on them at `cycle`, if anything did.
@@ -197,6 +221,7 @@ impl Engine for Atmega328p {
             }
             self.cpu.touched = false;
             self.cpu.settle();
+            self.tell();
             if self.show(end, out) {
                 return Ok(Stop::Output);
             }
@@ -231,6 +256,7 @@ impl Engine for Atmega328p {
 
     fn reset(&mut self) {
         self.cpu.reset();
+        self.tell();
         self.levels = [0; 3];
         self.volts = [0.0; 8];
         self.shown = [Port::default(); 3];
