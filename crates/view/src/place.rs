@@ -112,9 +112,11 @@ fn layout(kind: Kind) -> Layout {
         Kind::Resistor { .. } => Layout::Pair(4),
         Kind::Button => Layout::Gap,
         Kind::Motor => Layout::Row(2),
-        Kind::Potentiometer { .. } | Kind::Transistor | Kind::MotionSensor { .. } | Kind::Servo => {
-            Layout::Row(3)
-        }
+        Kind::Potentiometer { .. }
+        | Kind::Transistor
+        | Kind::MotionSensor { .. }
+        | Kind::Servo
+        | Kind::Ws2812 => Layout::Row(3),
         Kind::DistanceSensor { .. }
         | Kind::RgbLed
         | Kind::Lcd

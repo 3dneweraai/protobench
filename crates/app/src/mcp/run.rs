@@ -556,11 +556,50 @@ fn seen(sim: &Sim, part: usize, made: &Part, counted: &Counted) -> String {
         Kind::Buzzer => sound(counted.windows),
         Kind::ShiftRegister => shifted(sim, made),
         Kind::Oled => shining(sim, part),
+        Kind::Ws2812 => colored(sim, part),
         Kind::Dht11 { .. } | Kind::Dht22 { .. } => answered(sim, part),
         _ => String::new(),
     };
     line += &more;
     line + &pulse(counted.windows)
+}
+
+/// What each light of a strip shows, and what reached it that was no bit.
+fn colored(sim: &Sim, part: usize) -> String {
+    let Some(pixels) = sim.built.pixels(part) else {
+        return String::new();
+    };
+    let mut told = if pixels.shows() == 0 {
+        ", dark: it was never told to show".to_owned()
+    } else {
+        let colors = pixels
+            .colors()
+            .map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"));
+        format!(
+            ", showing {} from its first light, told to show {} times",
+            colors.join(" "),
+            pixels.shows()
+        )
+    };
+    if let Some(high) = pixels.stray() {
+        #[allow(clippy::cast_precision_loss)]
+        let us = high.as_ps() as f64 / 1e6;
+        let long = if us < 1e3 {
+            format!("{us:.2} µs")
+        } else {
+            format!("{:.1} ms", us / 1e3)
+        };
+        let many = match pixels.strays() {
+            1 => "1 pulse was".to_owned(),
+            many => format!("{many} pulses were"),
+        };
+        let _ = write!(
+            told,
+            "; {many} neither a 0, high for 0.25 to 0.55 µs, nor a 1, high for 0.65 to 0.95 \
+             µs: the last was high for {long}, and a short one counts as 0 and a long one as 1"
+        );
+    }
+    told
 }
 
 /// The keys of a keypad that are held, and what a program that scans it

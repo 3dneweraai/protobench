@@ -112,7 +112,7 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         Kind::Oled => "OLED".to_owned(),
         Kind::Dht11 { .. } => "DHT11".to_owned(),
         Kind::Dht22 { .. } => "DHT22".to_owned(),
-        Kind::ShiftRegister | Kind::Encoder { .. } | Kind::Keypad => {
+        Kind::ShiftRegister | Kind::Encoder { .. } | Kind::Keypad | Kind::Ws2812 => {
             // Which of its legs says more than its name.
             let net = sim.built.net(from);
             let legs = parts[n].legs.iter();
@@ -122,6 +122,7 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
             let whole = match parts[n].kind {
                 Kind::ShiftRegister => "74HC595",
                 Kind::Keypad => tr("keypad", "teclado"),
+                Kind::Ws2812 => tr("strip", "fita"),
                 _ => "encoder",
             };
             leg.map_or(whole, |leg| leg.1).to_owned()
@@ -463,6 +464,24 @@ fn about_part(kind: Kind) -> &'static str {
              traz os resistores que puxam os dois fios pro 5 V. O programa primeiro configura o \
              display, com algumas esperas, e depois escreve.",
         ),
+        Kind::Ws2812 => tr(
+            "Eight lights that can each be any color, the ones sold as NeoPixel. Each has a \
+             red, a green and a blue LED and a chip of its own, a WS2812B, and one wire tells \
+             all of them. A bit is the wire high and then low, 1.25 millionths of a second in \
+             all: high for 0.4 it is a 0, high for 0.8 it is a 1. Each light keeps the first 24 \
+             bits that come, 8 for green, 8 for red and 8 for blue, and passes the rest on to \
+             the next. The wire low for 50 millionths of a second shows what was sent. That is \
+             too fast for a program that takes its time: the bits go out with every tick of the \
+             clock counted. A light takes 1 mA dark and up to 60 mA white.",
+            "Oito luzes que podem ter cada uma a cor que quiser, as que vendem como NeoPixel. \
+             Cada uma tem um LED vermelho, um verde e um azul e um chip próprio, um WS2812B, e \
+             um fio só fala com todas. Um bit é o fio em cima e depois embaixo, 1,25 \
+             milionésimo de segundo ao todo: 0,4 em cima é 0, 0,8 em cima é 1. Cada luz guarda \
+             os primeiros 24 bits que chegam, 8 do verde, 8 do vermelho e 8 do azul, e passa o \
+             resto pra próxima. O fio embaixo por 50 milionésimos de segundo mostra o que foi \
+             mandado. É rápido demais pra um programa sem pressa: os bits saem com cada batida \
+             do relógio contada. Uma luz gasta 1 mA apagada e até 60 mA no branco.",
+        ),
         Kind::Oled => tr(
             "128 by 64 dots that shine by themselves, with no light behind them: a dot that is \
              dark takes nothing. Its chip, an SSD1306, hears I²C at address 0x3C, so two wires \
@@ -644,6 +663,44 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
             if refused > 0 {
                 let why = tr("Asked wrong", "Perguntas erradas");
                 now.push((why, refused.to_string()));
+            }
+            now
+        }
+        Kind::Ws2812 => {
+            let Some(pixels) = sim.built.pixels(n) else {
+                return Vec::new();
+            };
+            let colors = pixels.colors();
+            let lit = colors.iter().filter(|color| **color != [0; 3]).count();
+            let mut now = vec![
+                (
+                    tr("Lights on", "Luzes acesas"),
+                    format!("{lit} {} {}", tr("of", "de"), colors.len()),
+                ),
+                (
+                    tr("Told to show", "Mandaram mostrar"),
+                    format!("{} ×", pixels.shows()),
+                ),
+            ];
+            if let Some(high) = pixels.stray() {
+                #[allow(clippy::cast_precision_loss)]
+                let us = high.as_ps() as f64 / 1e6;
+                let what = format!("{} ({us:.2} µs)", pixels.strays());
+                now.push((tr("Pulses off time", "Pulsos fora do tempo"), what));
+            }
+            let names = [
+                ["Light 1", "Luz 1"],
+                ["Light 2", "Luz 2"],
+                ["Light 3", "Luz 3"],
+                ["Light 4", "Luz 4"],
+                ["Light 5", "Luz 5"],
+                ["Light 6", "Luz 6"],
+                ["Light 7", "Luz 7"],
+                ["Light 8", "Luz 8"],
+            ];
+            for ([english, portuguese], [red, green, blue]) in names.into_iter().zip(colors) {
+                let color = format!("#{red:02x}{green:02x}{blue:02x}");
+                now.push((tr(english, portuguese), color));
             }
             now
         }

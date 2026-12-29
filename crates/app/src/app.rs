@@ -1242,6 +1242,54 @@ pub(crate) mod tests {
 
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
+    fn the_strip_lies_on_the_desk_and_each_light_shines_in_its_color() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "rainbow.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut harness = Harness::builder()
+            .with_size(vec2(1360.0, 860.0))
+            .with_theme(egui::Theme::Dark)
+            .with_step_dt(1.0 / 60.0)
+            .with_max_steps(2)
+            .wgpu()
+            .build_eframe(move |cc| App::new(cc, Opened { project, program }).unwrap());
+        harness.run_steps(8);
+        picture(&mut harness, "strip.png");
+        let parts = &harness.state().sim.opened.project.parts;
+        let strip = parts.iter().position(|p| p.id == "PX1").unwrap();
+        let app = harness.state();
+        assert_eq!(app.sim.error, None);
+        // Every light is on, and none of them in the color of another.
+        let lamps = &app.sim.scene.lamp_of[strip];
+        let shine: Vec<[bool; 3]> = lamps
+            .chunks(3)
+            .map(|light| [0, 1, 2].map(|color| app.sim.lamps[light[color]] > 0.05))
+            .collect();
+        assert!(shine.iter().all(|light| light.contains(&true)), "{shine:?}");
+        assert!(shine.contains(&[true, true, false]), "{shine:?}");
+        assert!(shine.contains(&[false, true, true]), "{shine:?}");
+        assert!(shine.contains(&[true, false, true]), "{shine:?}");
+
+        // From close, with what it shows now told beside it.
+        let body = app.sim.scene.bodies[strip];
+        let mut camera = app.camera.unwrap();
+        camera.target = (body.min + body.max) / 2.0;
+        (camera.yaw, camera.pitch, camera.distance) = (0.0, 0.8, 80.0);
+        harness.state_mut().camera = Some(camera);
+        harness.state_mut().asked = Some(Thing::Part(strip));
+        harness.run_steps(3);
+        for said in [tr("Lights on", "Luzes acesas"), tr("Light 8", "Luz 8")] {
+            assert!(harness.query_all_by_label(said).next().is_some(), "{said}");
+        }
+        assert!(harness.query_all_by_label("8 de 8").next().is_some());
+        picture(&mut harness, "strip-close.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
     fn a_person_presses_the_keys_of_a_keypad_one_by_one() {
         let size = vec2(1360.0, 860.0);
         let example = crate::EXAMPLES

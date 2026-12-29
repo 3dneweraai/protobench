@@ -236,3 +236,43 @@ fn a_shift_register_with_no_resistors_gives_more_than_it_can() {
     let limit = Kind::ShiftRegister.limit().unwrap();
     assert!(table.built.worst(chip) > limit && table.built.worst(first) > limit);
 }
+
+#[test]
+fn the_rainbow_reaches_the_strip_bit_by_bit_and_goes_around() {
+    let mut table = example!("rainbow");
+    let strip = table.part("PX1");
+    // What the program means each light to show, as red, green and blue.
+    let meant = |turn: u32| -> Vec<[u8; 3]> {
+        let color = |light: u32| {
+            let hue = (light * 30 + turn) % 240;
+            let step = hue % 80;
+            let up = u8::try_from(step + step / 2).unwrap();
+            let down = 120 - up;
+            match hue / 80 {
+                0 => [down, up, 0],
+                1 => [0, down, up],
+                _ => [up, 0, down],
+            }
+        };
+        (0..8).map(color).collect()
+    };
+    // The first picture is sent as it starts, 240 µs of bits, and shows 50
+    // µs after the last.
+    table.wait(1);
+    let pixels = table.built.pixels(strip).unwrap().clone();
+    assert_eq!(pixels.colors().to_vec(), meant(0));
+    // Every pulse was a 0 or a 1 by the datasheet, through the resistor.
+    assert_eq!((pixels.shows(), pixels.strays()), (1, 0));
+    // One every two turns of the timer, 32.768 ms, each a little further.
+    table.wait(33);
+    assert_eq!(pixels.colors().to_vec(), meant(2));
+    table.wait(1_000);
+    assert_eq!((pixels.shows(), pixels.strays()), (32, 0));
+    assert_eq!(pixels.colors().to_vec(), meant(62));
+    // A third of the light they could give: 8 mA for the chips, and 120 of
+    // 255 of 20 mA for each light, less the little that 5 V sag under it.
+    let takes = 8.0 + 8.0 * 20.0 * 120.0 / 255.0;
+    let took = table.milliamps("PX1")[0];
+    assert!((took - takes).abs() < 0.3, "{took} mA, not {takes}");
+    table.is_safe();
+}

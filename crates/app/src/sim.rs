@@ -670,6 +670,17 @@ impl Sim {
             let light = (current / FULL).min(1.0).powf(0.55) as f32;
             *lamp = light;
         }
+        // The lights of a strip shine as they were told to, not by what
+        // goes through a branch: three lamps to a light.
+        for (part, lamps) in self.scene.lamp_of.iter().enumerate() {
+            let Some(pixels) = self.built.pixels(part) else {
+                continue;
+            };
+            let colors = pixels.colors();
+            for (lamp, color) in lamps.iter().zip(colors.as_flattened()) {
+                self.lamps[*lamp] = (f32::from(*color) / 255.0).powf(0.55);
+            }
+        }
     }
 }
 
@@ -968,6 +979,52 @@ mod tests {
         assert_eq!(sim.error, None);
         let top = (0..128).filter(|x| panel.dot(*x, 16)).count();
         assert!(top > 10, "{top}");
+    }
+
+    #[test]
+    fn the_rainbow_shines_from_each_light_of_the_strip_in_the_color_it_was_sent() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "rainbow.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let parts = &sim.opened.project.parts;
+        let strip = parts.iter().position(|p| p.id == "PX1").unwrap();
+        // Three lamps to a light: its red, its green and its blue.
+        let lamps = sim.scene.lamp_of[strip].clone();
+        assert_eq!(lamps.len(), 24);
+        let shine =
+            |sim: &Sim, light: usize| [0, 1, 2].map(|color| sim.lamps[lamps[light * 3 + color]]);
+        let eye = |color: u8| (f32::from(color) / 255.0).powf(0.55);
+        let near = |seen: [f32; 3], sent: [u8; 3]| {
+            let far = seen
+                .iter()
+                .zip(sent)
+                .map(|(seen, sent)| (seen - eye(sent)).abs());
+            far.fold(0.0, f32::max) < 1e-4
+        };
+        assert_eq!(shine(&sim, 0), [0.0; 3]);
+
+        // The first picture: red at the first light, and on around.
+        sim.run_for(Span::from_ms(5));
+        assert!(near(shine(&sim, 0), [120, 0, 0]), "{:?}", sim.lamps);
+        assert!(near(shine(&sim, 3), [0, 105, 15]), "{:?}", sim.lamps);
+        assert!(near(shine(&sim, 7), [75, 0, 45]), "{:?}", sim.lamps);
+        // A second later it has gone a quarter of the way around.
+        sim.run_for(Span::from_ms(1_000));
+        let pixels = sim.built.pixels(strip).unwrap();
+        assert_eq!((pixels.shows(), pixels.strays()), (31, 0));
+        assert!(near(shine(&sim, 0), [30, 90, 0]), "{:?}", sim.lamps);
+        // What the strip takes is what its colors add up to.
+        assert!(
+            (sim.current(strip) - 0.0832).abs() < 3e-4,
+            "{}",
+            sim.current(strip)
+        );
+        assert_eq!(sim.error, None);
+        assert_eq!(sim.danger(), None);
     }
 
     #[test]

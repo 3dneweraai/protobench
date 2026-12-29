@@ -89,6 +89,22 @@ is wired. `Knob`, in `parts`, says which are closed as a hand turns it, a
 quarter of a click every 4 ms, and the bench looks at it every millisecond
 with everything else that moves.
 
+The lights of a strip, WS2812, are told by time too, and much faster: a bit
+is 1.25 µs, high for 0.4 µs for a 0 and for 0.8 µs for a 1. `Strip`, in
+`parts`, is an engine that measures how long its wire is high, to the 62.5 ns
+of a tick of the chip's clock, takes 24 bits for each of its eight lights, and
+shows them when the wire has rested for 50 µs. A pulse outside the times of the
+datasheet still counts, as a 0 if it is short and a 1 if it is long, as the
+real chip takes it, and is counted for whoever asks why the colors are wrong.
+
+Each bit is two changes of a wire, and each one solves the circuit. On the
+machine where a blink runs seven times as fast as a real chip, the 240 µs of
+bits of a picture for eight lights take 0.42 ms: 0.57 of the pace of the real
+chip while they go out. A program that sends 30 pictures a second and sleeps
+between them runs 58 times as fast as the chip; one that sent them with no
+rest would run at about half its pace.
+`cargo run --release -p protobench-project --example strip_pace` measures it.
+
 ## Checking the AVR
 
 The nightly build runs 1,000 random programs on the Rust engine and on simavr,

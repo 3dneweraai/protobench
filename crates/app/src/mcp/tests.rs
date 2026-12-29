@@ -847,6 +847,42 @@ fn a_run_tells_what_a_display_of_dots_shows_and_draws_it_once() {
 }
 
 #[test]
+fn a_run_tells_the_color_of_each_light_of_a_strip_and_what_was_no_bit() {
+    let steps = json!([{"ms": 20}, {"ms": 80}]);
+    let (told, wrong) = call("run", &json!({"path": "example:rainbow", "steps": steps}));
+    assert!(!wrong, "{told}");
+    let strip: Vec<&str> = told
+        .lines()
+        .filter(|line| line.contains("PX1 ws2812"))
+        .collect();
+    // The first picture, and the fourth: 32.768 ms from one to the next.
+    let first = "showing #780000 #4b2d00 #1e5a00 #00690f #003c3c #000f69 #1e005a #4b002d from \
+                 its first light, told to show 1 times";
+    assert!(strip[0].contains(first), "{told}");
+    assert!(strip[1].contains("showing #6f0900 #423600 "), "{told}");
+    assert!(strip[1].contains("told to show 4 times"), "{told}");
+    assert!(!told.contains("neither a 0"), "{told}");
+
+    // On a pin that only blinks, twice a second, nothing it hears is a bit.
+    // The blink is on pin 8.
+    let path = bench("strip");
+    let asked = json!({
+        "path": path,
+        "parts": [{"id": "PX1", "kind": "ws2812"}],
+        "nets": [["5V", "PX1.VCC"], ["D8", "PX1.DIN"], ["GND", "PX1.GND"]],
+    });
+    let (told, wrong) = call("build", &asked);
+    assert!(!wrong, "{told}");
+    let [.., blink] = &EXAMPLES;
+    std::fs::write(path.replace(".json", ".hex"), blink.hex).unwrap();
+    let (told, wrong) = call("run", &json!({"path": path, "steps": [{"ms": 1_200}]}));
+    assert!(!wrong, "{told}");
+    let said = ", dark: it was never told to show; 2 pulses were neither a 0, high for 0.25 to \
+                0.55 µs, nor a 1, high for 0.65 to 0.95 µs: the last was high for 250.3 ms";
+    assert!(told.contains(said), "{told}");
+}
+
+#[test]
 fn a_press_step_names_a_key_of_a_keypad() {
     let run = |steps: Value| call("run", &json!({"path": "example:safe", "steps": steps}));
     let mut steps = vec![json!({"ms": 50})];

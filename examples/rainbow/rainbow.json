@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": "Rainbow",
+  "license": "CERN-OHL-P-2.0",
+  "author": "3D New Era AI",
+  "firmware": "rainbow.hex",
+  "parts": [
+    {"id": "R1", "kind": "resistor", "ohms": 470, "legs": ["f11", "e11"]},
+    {"id": "PX1", "kind": "ws2812", "legs": ["c10", "c11", "c12"]}
+  ],
+  "wires": [
+    {"from": "D6", "to": "j11", "color": "#3aa861"},
+    {"from": "5V", "to": "a10", "color": "#d83a34"},
+    {"from": "GND", "to": "a12", "color": "#2b2d31"}
+  ]
+}

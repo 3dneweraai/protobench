@@ -84,6 +84,7 @@ impl Kind {
             Self::Oled => "OLED",
             Self::Encoder { .. } => "ENC",
             Self::Keypad => "KP",
+            Self::Ws2812 => "PX",
         }
     }
 
@@ -119,6 +120,7 @@ impl Kind {
             // As its tail has them, seen from the front: the rows from the
             // top, then the columns from the left.
             Self::Keypad => &["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"],
+            Self::Ws2812 => &["VCC", "DIN", "GND"],
             // As the chip numbers them, from 1 to 16.
             Self::ShiftRegister => &[
                 "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "GND", "Q7S", "MR", "SHCP", "STCP", "OE",
@@ -134,7 +136,7 @@ impl Kind {
             Self::Potentiometer { .. } => &[(0, 1), (1, 2)],
             Self::Transistor => &[(0, 2), (1, 2)],
             Self::DistanceSensor { .. } | Self::Dht11 { .. } | Self::Dht22 { .. } => &[(0, 3)],
-            Self::MotionSensor { .. } => &[(0, 2)],
+            Self::MotionSensor { .. } | Self::Ws2812 => &[(0, 2)],
             Self::RgbLed => &[(0, 1), (2, 1), (3, 1)],
             Self::SevenSegment => &SEGMENTS,
             Self::Servo => &[(1, 0)],
@@ -162,6 +164,7 @@ impl Kind {
                 | Self::Oled
                 | Self::Encoder { .. }
                 | Self::Keypad
+                | Self::Ws2812
         )
     }
 
@@ -257,6 +260,7 @@ pub(crate) fn every() -> Vec<Kind> {
         },
         Kind::Encoder { position: 3 },
         Kind::Keypad,
+        Kind::Ws2812,
     ]
 }
 

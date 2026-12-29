@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use paths::{Along, Link, Paths, Route};
-pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Screen};
+pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes. Version 2 added
@@ -246,6 +246,9 @@ pub enum Kind {
     /// A membrane keypad of four rows of four keys, with a wire for each row
     /// and one for each column.
     Keypad,
+    /// A strip of eight lights of any color, each with its chip, a WS2812B:
+    /// one wire tells all of them what to show.
+    Ws2812,
 }
 
 /// The color of an LED.

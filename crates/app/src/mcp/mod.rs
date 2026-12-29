@@ -50,7 +50,7 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
 
 /// What an assistant should know of a kind that its name and legs do not say.
-const NOTES: [(&str, &str); 26] = [
+const NOTES: [(&str, &str); 27] = [
     (
         "lcd",
         "16 x 2 characters (HD44780) behind a PCF8574 at I2C address 0x27: SDA to A4, SCL to \
@@ -67,6 +67,19 @@ const NOTES: [(&str, &str); 26] = [
          charge pump (0x8D 0x14) and the glass (0xAF) are on. It has no scrolling, and no \
          height but 64: asked for those, the run stops and says so. `run` tells how many dots \
          are lit, and draws them at the end",
+    ),
+    (
+        "ws2812",
+        "a stick of eight WS2812B lights, sold as NeoPixel, of any color each: legs VCC, DIN \
+         and GND, DIN to any pin, with 470 Ω in between by good practice. A bit is DIN high and \
+         then low, 1.25 µs in all: high for 0.4 µs is a 0, for 0.8 µs a 1, each within 0.15 µs. \
+         24 bits a light, green, red and blue, the top bit first; the first 24 are for the \
+         first light, and DIN low for 50 µs shows what was sent. At 16 MHz a bit is 20 ticks of \
+         the clock: send with interrupts off and every instruction counted, as example:rainbow \
+         does; digitalWrite takes 4 µs and reads as all ones, white. A light takes 1 mA dark \
+         and 20 mA more for each color at its brightest: all eight white are 0.49 A, so keep \
+         them dim. `run` tells the color of each light as #rrggbb from the first, how many \
+         times it was told to show, and the pulses that were neither a 0 nor a 1",
     ),
     (
         "shift_register",
