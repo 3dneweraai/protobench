@@ -247,7 +247,7 @@ pub(crate) struct Cpu {
 }
 
 fn flag(on: bool, mask: u8) -> u8 {
-    if on { mask } else { 0 }
+    u8::from(on) * mask
 }
 
 /// N, V, Z and S of an 8-bit result.
@@ -474,7 +474,7 @@ impl Cpu {
             ACSR => Ok(self.comparator.read(when)),
             MCUSR => Ok(self.cause),
             WDTCSR => Ok(self.watchdog.read(when)),
-            TIFR..=TIFR_END => Ok(self.timers[usize::from(at - TIFR)].ahead(when).flags),
+            TIFR..=TIFR_END => Ok(self.timers[usize::from(at - TIFR)].flags_at(when)),
             TIMSK..=TIMSK_END => Ok(self.timers[usize::from(at - TIMSK)].mask),
             EIFR => Ok(self.outside),
             PCIFR => Ok(self.changed),
@@ -509,7 +509,7 @@ impl Cpu {
         let [low, _] = match which {
             0 => return timer.control(0),
             1 => return timer.control(1),
-            2 => timer.ahead(when).count(),
+            2 => timer.count_at(when),
             3 => timer.compare(0),
             _ => timer.compare(1),
         }
@@ -524,7 +524,7 @@ impl Cpu {
             0 => return timer.control(0),
             1 => return timer.control(1),
             2 => return 0,
-            4 => return timer.ahead(when).count().to_le_bytes()[0],
+            4 => return timer.count_at(when).to_le_bytes()[0],
             6 => return timer.capture().to_le_bytes()[0],
             // The count and the capture come out in two halves of one instant.
             5 | 7 => return self.temp,
@@ -1534,7 +1534,8 @@ impl Cpu {
 
     /// Does what `op` does, if it is one that only has to do with the registers
     /// and the flash: no other goes on anywhere but at the one after it.
-    #[inline]
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn registers(&mut self, op: Op) {
         match op {
             Op::Two { op, d, r } => self.two(op, d, r),
@@ -1622,11 +1623,17 @@ impl Cpu {
             }
         }
     }
+}
 
+// What most instructions come down to: a call would cost more than each does.
+#[allow(clippy::inline_always)]
+impl Cpu {
+    #[inline(always)]
     fn carry(&self) -> u8 {
         self.sreg & C
     }
 
+    #[inline(always)]
     fn two(&mut self, op: Two, d: u8, r: u8) {
         let (a, b) = (self.reg(d), self.reg(r));
         match op {
@@ -1653,6 +1660,7 @@ impl Cpu {
         }
     }
 
+    #[inline(always)]
     fn imm(&mut self, op: Imm, d: u8, k: u8) {
         let a = self.reg(d);
         match op {
@@ -1673,11 +1681,13 @@ impl Cpu {
         }
     }
 
+    #[inline(always)]
     fn logic(&mut self, d: u8, result: u8) {
         self.set(d, result);
         self.flags(Z | N | V | S, sign(result, false));
     }
 
+    #[inline(always)]
     fn add(&mut self, d: u8, a: u8, b: u8, carry: u8) {
         let wide = u16::from(a) + u16::from(b) + u16::from(carry);
         let result = a.wrapping_add(b).wrapping_add(carry);
@@ -1688,6 +1698,7 @@ impl Cpu {
         self.flags(H | S | V | N | Z | C, value);
     }
 
+    #[inline(always)]
     /// Sets the flags of `a - b - carry`. When it is `chained`, a zero keeps Z
     /// as it was, so a wide comparison ends with the Z of the whole.
     fn sub(&mut self, a: u8, b: u8, carry: u8, chained: bool) -> u8 {
@@ -1703,6 +1714,7 @@ impl Cpu {
         result
     }
 
+    #[inline(always)]
     fn one(&mut self, op: One, d: u8) {
         let a = self.reg(d);
         // LSR, ROR and ASR: V is N xor C.
