@@ -81,7 +81,8 @@ pub fn run<T>(
 }
 
 /// The folder the system gives a person's settings, and Protobench's in it.
-fn folder() -> Option<PathBuf> {
+/// The account is kept there, and whatever else is remembered between runs.
+pub fn folder() -> Option<PathBuf> {
     let named = |name: &str| {
         let value = std::env::var_os(name).filter(|value| !value.is_empty());
         value.map(PathBuf::from)

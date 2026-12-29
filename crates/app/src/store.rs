@@ -1,6 +1,7 @@
-//! Keeping the project between visits, in a browser, and how it is looked at.
+//! Keeping the project between visits, in a browser, and how it is looked at
+//! and in what language, there and on a desktop.
 
-use crate::carry::Shown;
+use crate::{carry::Shown, text::Language};
 
 /// What was kept last time.
 #[cfg(target_arch = "wasm32")]
@@ -26,8 +27,137 @@ fn storage() -> Option<web_sys::Storage> {
 
 /// On a desktop a project is a file of the person's, and the window that
 /// follows one writes it there itself: see `follow`. Nothing else is kept.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
 pub(crate) fn save(_: &protobench_project::Project) {}
+
+/// What a test kept: nothing of the person's is read or written by one.
+#[cfg(test)]
+pub(crate) mod kept {
+    use std::cell::{Cell, RefCell};
+
+    use protobench_project::Project;
+
+    use crate::text::Language;
+
+    thread_local! {
+        static PROJECT: RefCell<Option<Project>> = const { RefCell::new(None) };
+        static PROGRAM: RefCell<Option<(Option<String>, Vec<u16>)>> = const { RefCell::new(None) };
+        static LANGUAGE: Cell<Option<Language>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn keep_project(project: &Project) {
+        PROJECT.with(|kept| *kept.borrow_mut() = Some(project.clone()));
+    }
+
+    pub(crate) fn keep_program(project: &Project, program: &[u16]) {
+        let program = (project.repository.clone(), program.to_vec());
+        PROGRAM.with(|kept| *kept.borrow_mut() = Some(program));
+    }
+
+    pub(crate) fn keep_language(language: Language) {
+        LANGUAGE.with(|kept| kept.set(Some(language)));
+    }
+
+    /// The project that was kept last on this thread.
+    pub(crate) fn project() -> Option<Project> {
+        PROJECT.with(|kept| kept.borrow().clone())
+    }
+
+    /// The repository of the program that was kept last, and the program.
+    pub(crate) fn program() -> Option<(Option<String>, Vec<u16>)> {
+        PROGRAM.with(|kept| kept.borrow().clone())
+    }
+
+    /// The language that was kept last.
+    pub(crate) fn language() -> Option<Language> {
+        LANGUAGE.with(Cell::get)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn save(project: &protobench_project::Project) {
+    kept::keep_project(project);
+}
+
+#[cfg(target_arch = "wasm32")]
+const LANGUAGE: &str = "protobench.language";
+
+/// The language picked last time, if one was.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_language() -> Option<Language> {
+    Language::read(&storage()?.get_item(LANGUAGE).ok()??)
+}
+
+/// Keeps the language, and tells the page: what reads it aloud goes by that.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn save_language(language: Language) {
+    if let Some(storage) = storage() {
+        let _ = storage.set_item(LANGUAGE, language.code());
+    }
+    let page = web_sys::window().and_then(|window| window.document());
+    if let Some(page) = page.and_then(|page| page.document_element()) {
+        let _ = page.set_attribute("lang", language.code());
+    }
+}
+
+/// The file beside the account where the rest is remembered on a desktop.
+/// Not in the file of the account: that one is forgotten whole when the
+/// account is disconnected, and holds what speaks for the person on GitHub.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+const SETTINGS: &str = "settings.json";
+
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn load_language() -> Option<Language> {
+    let file = protobench_publish::native::folder()?.join(SETTINGS);
+    language_in(&std::fs::read_to_string(file).ok()?)
+}
+
+/// A desktop that does not let it be written speaks it until it is closed.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn save_language(language: Language) {
+    let Some(folder) = protobench_publish::native::folder() else {
+        return;
+    };
+    let file = folder.join(SETTINGS);
+    let before = std::fs::read_to_string(&file).unwrap_or_default();
+    let written = std::fs::create_dir_all(&folder)
+        .and_then(|()| std::fs::write(&file, with_language(&before, language)));
+    if let Err(error) = written {
+        eprintln!("protobench: the language was not kept: {error}");
+    }
+}
+
+/// A test speaks the language of the system, and keeps what is picked where
+/// it can be asked about.
+#[cfg(test)]
+pub(crate) fn load_language() -> Option<Language> {
+    None
+}
+
+#[cfg(test)]
+pub(crate) fn save_language(language: Language) {
+    kept::keep_language(language);
+}
+
+/// The language the settings name.
+#[cfg(not(target_arch = "wasm32"))]
+fn language_in(settings: &str) -> Option<Language> {
+    let settings: serde_json::Value = serde_json::from_str(settings).ok()?;
+    Language::read(settings.get("language")?.as_str()?)
+}
+
+/// The settings with that language in them, and all else they had.
+#[cfg(not(target_arch = "wasm32"))]
+fn with_language(settings: &str, language: Language) -> String {
+    let read = serde_json::from_str(settings).ok();
+    let mut settings = match read {
+        Some(serde_json::Value::Object(settings)) => settings,
+        _ => serde_json::Map::new(),
+    };
+    settings.insert("language".to_owned(), language.code().into());
+    let text = serde_json::to_string_pretty(&settings).unwrap_or_default();
+    text + "\n"
+}
 
 #[cfg(target_arch = "wasm32")]
 const HIDDEN: &str = "protobench.hidden";
@@ -104,6 +234,10 @@ const PROGRAM: &str = "protobench.program";
 /// of the examples, and no other.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn save_program(project: &protobench_project::Project, program: &[u16]) {
+    if project.repository.is_none() {
+        // The page has the program of a project that came from nowhere.
+        return;
+    }
     let kept = serde_json::json!({
         "repository": project.repository,
         "firmware": project.firmware,
@@ -128,5 +262,35 @@ pub(crate) fn load_program(project: &protobench_project::Project) -> Option<Vec<
 }
 
 /// On a desktop nothing is kept between visits but what is on GitHub.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
 pub(crate) fn save_program(_: &protobench_project::Project, _: &[u16]) {}
+
+#[cfg(test)]
+pub(crate) fn save_program(project: &protobench_project::Project, program: &[u16]) {
+    if project.repository.is_some() {
+        kept::keep_program(project, program);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_language_is_kept_with_whatever_else_the_settings_hold() {
+        assert_eq!(language_in(""), None);
+        assert_eq!(language_in("not json"), None);
+        assert_eq!(language_in(r#"{"language":"fr"}"#), None);
+        assert_eq!(language_in(r#"{"language":7}"#), None);
+        let first = with_language("", Language::Portuguese);
+        assert_eq!(first, "{\n  \"language\": \"pt\"\n}\n");
+        assert_eq!(language_in(&first), Some(Language::Portuguese));
+        // Another is written over it, and what else was there stays.
+        let other = with_language(r#"{"language":"pt","theme":"day"}"#, Language::English);
+        assert_eq!(language_in(&other), Some(Language::English));
+        assert!(other.contains(r#""theme": "day""#), "{other}");
+        // What was not settings is not kept as if it were.
+        let mended = with_language("[1, 2]", Language::English);
+        assert_eq!(language_in(&mended), Some(Language::English));
+    }
+}

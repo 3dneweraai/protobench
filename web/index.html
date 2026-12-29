@@ -14,7 +14,21 @@
 </head>
 <body>
 <canvas id="bench"></canvas>
-<div id="note" role="status">Loading the bench…</div>
+<div id="note" role="status"></div>
+<noscript>Protobench needs JavaScript. O Protobench precisa de JavaScript.</noscript>
+<script>
+  // The page speaks the language the bench does: the one picked there last
+  // time, and with none picked the one of the browser.
+  let picked = null;
+  try { picked = localStorage.getItem("protobench.language"); } catch {}
+  const portuguese = (picked ?? navigator.language ?? "").toLowerCase().startsWith("pt");
+  const say = (english, inPortuguese) => (portuguese ? inPortuguese : english);
+  document.documentElement.lang = portuguese ? "pt" : "en";
+  document.querySelector('meta[name="description"]').content = say(
+    "Build a circuit, run its firmware and see it work, in 3D, in your browser.",
+    "Monte um circuito, rode o firmware e veja funcionar, em 3D, no seu navegador.");
+  document.getElementById("note").textContent = say("Loading the bench…", "Carregando a bancada…");
+</script>
 <script type="module">
   import init, { start } from "./pkg/protobench.js";
   const note = document.getElementById("note");
@@ -23,7 +37,9 @@
     await start("bench");
     note.remove();
   } catch (error) {
-    note.textContent = "Protobench could not start here. It needs a browser with WebGPU or WebGL 2.";
+    note.textContent = say(
+      "Protobench could not start here. It needs a browser with WebGPU or WebGL 2.",
+      "O Protobench não conseguiu abrir aqui. Ele precisa de um navegador com WebGPU ou WebGL 2.");
     console.error(error);
   }
 </script>

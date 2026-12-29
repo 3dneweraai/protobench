@@ -174,7 +174,7 @@ fn still(kind: Kind) -> Kind {
 
 /// What of a project is its design: all but where it is kept and how its
 /// knobs were left.
-fn design(project: &Project) -> Project {
+pub(crate) fn design(project: &Project) -> Project {
     let mut project = project.clone();
     project.repository = None;
     project.source = None;
@@ -249,6 +249,11 @@ impl Github {
     }
 
     fn start(&mut self, job: Job, request: Request) {
+        // One thing is asked of GitHub at a time. A project that was being
+        // opened when something else was asked is opened after it.
+        if let Some(Job::Fetch(flow)) = self.job.take() {
+            self.wanted.get_or_insert_with(|| flow.repository().clone());
+        }
         self.later = None;
         self.job = Some(job);
         self.net.send(request);
@@ -288,7 +293,8 @@ impl Github {
     pub(crate) fn cancel(&mut self) {
         self.code = None;
         self.trouble = None;
-        if self.account.is_none() {
+        // A project being opened has nothing to do with connecting.
+        if self.account.is_none() && !matches!(self.job, Some(Job::Fetch(_))) {
             self.job = None;
             self.later = None;
         }
@@ -316,10 +322,17 @@ impl Github {
         self.token.clear();
     }
 
-    /// Opens the project at an address, on a frame soon.
+    /// Opens the project at an address, on a frame soon. It takes no
+    /// account: what is public is read by anyone, with nothing signed.
     pub(crate) fn open(&mut self, address: &str) -> Result<(), Problem> {
         self.wanted = Some(Repository::parse(address)?);
         Ok(())
+    }
+
+    /// Whether a project is being opened, or is about to be.
+    #[cfg(test)]
+    pub(crate) fn is_opening(&self) -> bool {
+        self.wanted.is_some() || matches!(self.job, Some(Job::Fetch(_)))
     }
 
     /// Asks for the list of published projects again.
@@ -464,7 +477,12 @@ impl Github {
             return events;
         }
         let Some(account) = self.account.clone() else {
-            if let (Some(client), Some(waiting)) = (self.client, &mut self.code)
+            if let Some(repository) = self.wanted.take() {
+                // Nobody is connected, and nobody has to be to look.
+                let mut flow = Fetch::new(repository, None);
+                let first = flow.start();
+                self.start(Job::Fetch(Box::new(flow)), first);
+            } else if let (Some(client), Some(waiting)) = (self.client, &mut self.code)
                 && now >= waiting.next
             {
                 waiting.next = now + waiting.interval;
@@ -1201,6 +1219,79 @@ mod tests {
         let github = his.github.borrow();
         assert!(github.files("bob/dimmer").unwrap().contains_key("blink.c"));
         assert_eq!(github.history("ada/dimmer").len(), 2);
+    }
+
+    /// Ada publishes a dimmer, and someone on the same GitHub has a window
+    /// with nobody connected, and a way to connect with a code.
+    fn a_visitor_of_ada() -> (World, Opened) {
+        let mut hers = World::connected();
+        hers.bench.project.name = "Dimmer".to_owned();
+        hers.build();
+        hers.pass(QUIET + 4.0);
+        let mut theirs = World::new(Some("Iv1.protobench"));
+        theirs.github = hers.github.clone();
+        let net = Pretend::on(&theirs.github, &theirs.offline);
+        theirs.driver = Github::new(Box::new(net), None, Some("Iv1.protobench"), keep);
+        (theirs, hers.bench)
+    }
+
+    #[test]
+    fn with_no_account_a_project_still_opens_to_be_looked_at() {
+        let (mut world, published) = a_visitor_of_ada();
+        // With nobody connected and nothing asked for, GitHub hears nothing.
+        world.github.borrow_mut().asked.clear();
+        world.pass(2.0);
+        assert_eq!(world.github.borrow().asked, [""; 0]);
+        world.driver.open("ada/dimmer").unwrap();
+        assert!(world.driver.is_opening() && world.driver.wants_frames());
+        world.pass(3.0);
+        assert_eq!(world.bench.project, published.project);
+        assert_eq!(world.bench.program, published.program);
+        assert!(!world.driver.is_opening());
+        // Nothing was signed, nobody was connected by it, and looking at it
+        // sends nothing anywhere.
+        assert_eq!(world.driver.account, None);
+        assert_eq!(world.standing(), Standing::Theirs(at("ada/dimmer")));
+        world.pass(600.0);
+        assert_eq!(world.repositories(), ["ada/dimmer"]);
+        assert!(!world.driver.wants_frames());
+
+        // What is not there is said, with nobody connected too.
+        world.driver.open("ada/nothing").unwrap();
+        world.pass(2.0);
+        assert_eq!(
+            world.troubles(),
+            [&Problem::NotFound("ada/nothing".to_owned())]
+        );
+        assert_eq!(world.bench.project, published.project);
+
+        // And when the API has answered this address enough, it still opens.
+        world.bench = Opened::blink().unwrap();
+        world.github.borrow_mut().limited = true;
+        world.driver.open("ada/dimmer").unwrap();
+        world.pass(4.0);
+        assert_eq!(world.bench.project, published.project);
+    }
+
+    #[test]
+    fn connecting_does_not_lose_a_project_that_was_being_opened() {
+        let (mut world, published) = a_visitor_of_ada();
+        world.driver.open("ada/dimmer").unwrap();
+        // The first file was asked for, and the person asks for a code, has
+        // second thoughts, and asks again.
+        world.pass(0.5);
+        world.driver.ask_for_code();
+        world.pass(0.5);
+        world.driver.cancel();
+        world.driver.ask_for_code();
+        world.pass(4.0);
+        assert!(world.driver.code.is_some());
+        assert_eq!(world.bench.project, published.project);
+        // It goes on waiting for the code to be typed.
+        world.github.borrow_mut().approve("bob");
+        world.pass(6.0);
+        assert_eq!(world.driver.account.clone().unwrap().login, "bob");
+        assert_eq!(world.bench.project, published.project);
     }
 
     #[test]

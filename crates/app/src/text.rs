@@ -1,18 +1,97 @@
-//! What the window says, in the language of the system.
+//! What the window says, in English or in Portuguese: the language of the
+//! system, until the person picks one, and theirs from then on.
 
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use protobench_project::{Kind, LedColor};
 
+/// A language the window speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Language {
+    English,
+    Portuguese,
+}
+
+impl Language {
+    pub(crate) const ALL: [Self; 2] = [Self::English, Self::Portuguese];
+
+    /// How it is written where it is kept, and on a page.
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Portuguese => "pt",
+        }
+    }
+
+    /// What it calls itself.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::English => "English",
+            Self::Portuguese => "Português",
+        }
+    }
+
+    /// The one that was kept, by its code.
+    pub(crate) fn read(code: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|language| language.code() == code)
+    }
+
+    /// The one a system speaks, by its locale: `pt-BR` is Portuguese, and
+    /// any other is English.
+    pub(crate) fn of_system(locale: Option<&str>) -> Self {
+        if locale.is_some_and(|locale| locale.to_lowercase().starts_with("pt")) {
+            Self::Portuguese
+        } else {
+            Self::English
+        }
+    }
+
+    /// Its words, of the two.
+    pub(crate) fn pick(self, english: &'static str, portuguese: &'static str) -> &'static str {
+        match self {
+            Self::English => english,
+            Self::Portuguese => portuguese,
+        }
+    }
+}
+
+/// The language being spoken: 0 until it is first asked for.
+static SPOKEN: AtomicU8 = AtomicU8::new(0);
+
+/// The language the window speaks: the one the person picked, here or last
+/// time, and with none picked the one of the system.
+pub(crate) fn language() -> Language {
+    match SPOKEN.load(Ordering::Relaxed) {
+        1 => Language::English,
+        2 => Language::Portuguese,
+        _ => {
+            let system = || Language::of_system(sys_locale::get_locale().as_deref());
+            let language = crate::store::load_language().unwrap_or_else(system);
+            set(language);
+            language
+        }
+    }
+}
+
+fn set(language: Language) {
+    let spoken = match language {
+        Language::English => 1,
+        Language::Portuguese => 2,
+    };
+    SPOKEN.store(spoken, Ordering::Relaxed);
+}
+
+/// Speaks another language from now on, and the next time too.
+pub(crate) fn speak(language: Language) {
+    set(language);
+    crate::store::save_language(language);
+}
+
 /// Picks the English or the Portuguese words.
 pub(crate) fn tr(english: &'static str, portuguese: &'static str) -> &'static str {
-    static PORTUGUESE: OnceLock<bool> = OnceLock::new();
-    let is_portuguese = || sys_locale::get_locale().is_some_and(|l| l.starts_with("pt"));
-    if *PORTUGUESE.get_or_init(is_portuguese) {
-        portuguese
-    } else {
-        english
-    }
+    language().pick(english, portuguese)
 }
 
 /// A quantity with three digits and a prefix, such as `12.9 mA`.
@@ -110,6 +189,31 @@ pub(crate) fn describe(kind: Kind) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_language_is_the_one_picked_or_the_one_of_the_system() {
+        for (locale, language) in [
+            (Some("pt-BR"), Language::Portuguese),
+            (Some("pt_PT.UTF-8"), Language::Portuguese),
+            (Some("PT"), Language::Portuguese),
+            (Some("en-US"), Language::English),
+            (Some("es-AR"), Language::English),
+            (Some(""), Language::English),
+            (None, Language::English),
+        ] {
+            assert_eq!(Language::of_system(locale), language, "{locale:?}");
+        }
+        // What is kept reads back, and what is not a language is none.
+        for language in Language::ALL {
+            assert_eq!(Language::read(language.code()), Some(language));
+        }
+        for code in ["", "pt-BR", "PT", "fr", "english"] {
+            assert_eq!(Language::read(code), None, "{code}");
+        }
+        assert_eq!(Language::English.pick("Pause", "Pausar"), "Pause");
+        assert_eq!(Language::Portuguese.pick("Pause", "Pausar"), "Pausar");
+        assert_eq!(Language::Portuguese.name(), "Português");
+    }
 
     #[test]
     fn quantities_keep_three_digits() {

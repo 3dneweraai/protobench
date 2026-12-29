@@ -69,6 +69,19 @@ pub struct Request {
     pub body: Option<Body>,
 }
 
+/// Where GitHub serves the files of a public repository as they are, with no
+/// API in between.
+pub(crate) const FILES: &str = "https://raw.githubusercontent.com";
+
+impl Request {
+    /// Whether it asks for a file as it is, from where GitHub serves those.
+    /// That place answers a page only when nothing goes with the request that
+    /// a browser would ask leave for first.
+    pub fn is_for_a_file(&self) -> bool {
+        self.url.starts_with(FILES)
+    }
+}
+
 /// The version of the API every request asks for.
 pub const VERSION: (&str, &str) = ("X-GitHub-Api-Version", "2022-11-28");
 

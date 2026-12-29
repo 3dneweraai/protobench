@@ -38,15 +38,48 @@ Protobench keeps nothing of anyone's on a server of its own.
   new one, `name-2` when `name` is taken. A commit goes on top of what is
   there and is never forced: what someone pushed by hand stays, and so does
   the README, which is written once.
-- **Anyone opens one** by its address, `owner/name`: in the window, or with
-  `protobench owner/name` on a desktop. Changed, it becomes a project of
-  whoever changed it, in a repository of their own.
+- **Anyone opens one** by its address, `owner/name`: in the window, with
+  `protobench owner/name` on a desktop, or by a link, in a browser. Changed,
+  it becomes a project of whoever changed it, in a repository of their own.
 - **It is found by its topic.** Every one of these repositories carries the
   topic `protobench`, so GitHub lists them all, and the window shows the
   person's own and everyone's.
 
 `crates/publish` does all of it and has no window in it, so a program can
 publish and open projects the same way.
+
+### A link
+
+`https://paginas.leandroferreira.me/protobench/?open=owner/name` opens that
+project in a browser, with nothing to install. The README of a published
+project carries it, as "Open in Protobench", and the panel of a project that
+is on GitHub copies it. The address of the page is `PAGE`, in
+`crates/publish/src/address.rs`, and nowhere else.
+
+- **It takes no account to look.** Whoever has the link sees the project,
+  whose it is and its license, and it runs: paused, restarted, slower or
+  faster, looked at from any side. A switch is flipped and a button is held,
+  which is not building. Nothing is picked up, put down or wired. To build on
+  it the person connects an account, as for anything else, and the project is
+  still there when they have.
+- **What the page kept is not lost.** A project that came by a link is a
+  visit. It takes the place of what the person had on the bench only when
+  they build on it; until then the page keeps what it kept, and opened again
+  with no link it shows that. Undo goes back to it too.
+- **The address says what is on the bench.** While the project is as it came,
+  the link stays in the address bar, to be copied and sent on, and loading
+  the page again shows the project as it is on GitHub now. Once it is built
+  on, the link leaves the address, so loading again shows the person's work
+  and not what they started from.
+- **Only a name of a repository is taken.** An owner as GitHub allows one,
+  letters, digits and single hyphens, up to 39; a name of letters, digits,
+  `.`, `-` and `_`. Anything else is said in the window to be no address, and
+  GitHub is asked for nothing. So is a project that is not there, or that
+  does not open.
+- **It is read with nothing signed.** GitHub answers sixty such requests an
+  hour for one address of the network, and a classroom is one address. When
+  it says to wait, the files are read from where GitHub serves them as they
+  are, which does not count them.
 
 ### The account
 
@@ -85,6 +118,10 @@ in the folder of the person's settings, readable by them alone; in a browser,
 with the rest the page keeps. It goes nowhere but GitHub. Disconnecting
 forgets it and changes nothing on GitHub.
 
+The language of the window, English or Português, is kept apart from it: in
+`protobench/settings.json` in the same folder, and in a browser with the rest
+the page keeps. Disconnecting does not forget it.
+
 `protobench shot`, which draws a picture with no window, asks for no account,
 and neither does opening a project by its address from the command line: what
 is public is read with nothing signed.
@@ -100,9 +137,11 @@ is public is read with nothing signed.
   top of it, saw that nothing had changed the next time, read it back with
   nothing signed, and found it by its topic. The window drives the same code,
   and was only run against a GitHub in memory.
-- **What is read with nothing signed may be a minute old.** GitHub goes on
+- **What is read with nothing signed may be a minute old**, and five when
+  GitHub said to wait and the files were read as they are. GitHub goes on
   giving the same answer for that long to whoever does not say who they are.
-  The window always says who; `protobench owner/name` does not.
+  A window with an account says who; a link opened with none and
+  `protobench owner/name` do not.
 - **The relay answers a page at any address.** The page has none of its own
   yet to keep it to.
 - **The list of one's own projects is GitHub's search**, which takes a while
@@ -114,5 +153,18 @@ is public is read with nothing signed.
 - **The license and the author cannot be changed in the window.** The text of
   the license is written when the repository is made.
 - **On a desktop the token is in a file**, not in the keychain of the system.
-- **No link opens a project straight in a browser.** The web version has no
-  address of its own yet.
+- **GitHub has not told a page to wait yet.** A link was opened in a browser
+  against GitHub itself, and so were the files as they are, with the answer
+  to wait made up. What GitHub says when it does say it is taken from what it
+  documents.
+- **A link opens a project in a browser only.** A desktop takes the address,
+  `protobench owner/name`, and no link.
+- **Whoever only looks cannot turn a knob or set what a sensor reads.** That
+  is done in the panel of a part, which opens when a part is picked, and
+  nothing is picked with no account.
+- **A link shows the project as it is now.** It cannot name a commit, so what
+  was sent on changes when the project does.
+- **The window is in two languages**, and the README of a published project
+  in one, English.
+- **Faster than the clock stops at four times.** A bench that cannot go that
+  fast says the pace it reaches, and there is no "as fast as it goes".

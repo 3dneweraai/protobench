@@ -42,7 +42,8 @@ impl Problem {
         let limited = said.to_lowercase().contains("rate limit");
         match response.status {
             401 => Self::Refused,
-            403 | 429 if limited => Self::Busy,
+            429 => Self::Busy,
+            403 if limited => Self::Busy,
             403 => Self::NotAllowed,
             status => Self::Unexpected { status, said },
         }

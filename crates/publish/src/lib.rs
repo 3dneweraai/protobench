@@ -27,7 +27,7 @@ pub mod native;
 mod problem;
 
 pub use account::Account;
-pub use address::{Repository, slug};
+pub use address::{PAGE, Repository, slug};
 pub use files::{File, PROJECT, TOPIC, Work};
 pub use github::{Fetch, Fetched, Found, Publish, Published, explore, read_found, read_who, who};
 pub use hex::write_hex;

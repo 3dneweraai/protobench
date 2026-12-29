@@ -169,7 +169,7 @@ impl App {
         self.typed.clear();
         self.renderer.set_ghost(&self.gpu.device, None);
         self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
-        store::save(&self.sim.opened.project);
+        self.keep();
         #[cfg(not(target_arch = "wasm32"))]
         self.file_put();
         let project = &self.sim.opened.project;
@@ -210,7 +210,11 @@ impl App {
         if matches!(kind, Kind::Switch { .. }) {
             self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
         }
-        store::save(&self.sim.opened.project);
+        // Playing with a project that is only visited does not make it the
+        // one that is kept.
+        if !self.visit.here {
+            store::save(&self.sim.opened.project);
+        }
     }
 
     pub(crate) fn remove(&mut self, thing: Thing) {
