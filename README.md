@@ -57,7 +57,8 @@ built and can touch it at any point; what you change by hand is written to the
 same file, where the assistant reads it before it goes on. The star in the title bar of the window,
 **Build with AI**, has all of this ready to copy.
 [docs/mcp.md](docs/mcp.md) tells what the assistant can do, and what compiling
-needs.
+needs. `protobench mcp --http` gives the same over HTTP, also to people it does
+not know: [docs/mcp-hosting.md](docs/mcp-hosting.md).
 
 ## Parts
 

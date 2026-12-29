@@ -1,5 +1,5 @@
 //! `protobench mcp`: the bench as tools for an assistant, by the Model Context
-//! Protocol on standard input and output.
+//! Protocol on standard input and output, or over HTTP.
 //!
 //! Five tools make a whole project with nobody at the window: `parts` tells
 //! what there is, `build` puts parts in holes, lays the wires and compiles the
@@ -8,7 +8,10 @@
 
 mod circuit;
 mod firmware;
+mod hosted;
+mod http;
 mod run;
+mod sandbox;
 
 use std::fmt::Write as _;
 use std::{
@@ -24,6 +27,7 @@ use protobench_project::Paths;
 use serde_json::{Value, json};
 
 use crate::{EXAMPLES, Example, Opened, SOURCES, library, sim::Sim};
+use hosted::Place;
 
 /// The versions of the protocol this speaks, the newest first.
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -163,9 +167,14 @@ the run, which says what it was.
 Serial: what the program sends, at any rate, `run` tells as text, and a {\"type\": \"on\"} step \
 types a line to it, ended by a line feed. Nothing else needs wiring to D0 and D1 for that.";
 
-/// Answers requests until standard input ends.
-pub fn serve() -> Result<(), String> {
-    serve_on(std::io::stdin().lock(), &mut std::io::stdout().lock())
+/// Answers requests until standard input ends; or, with `--http` and an
+/// address among `args`, the ones that come to that address, for as long as
+/// it runs.
+pub fn serve(args: &[String]) -> Result<(), String> {
+    if args.is_empty() {
+        return serve_on(std::io::stdin().lock(), &mut std::io::stdout().lock());
+    }
+    http::serve(args)
 }
 
 /// Answers each line that comes in, until there are no more. A line that is
@@ -204,8 +213,13 @@ fn failed(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
-/// The reply to a message, when it asks for one.
+/// The reply to a message, when it asks for one, on this computer.
 fn answer(message: &Value) -> Option<Value> {
+    answer_at(Place::Local, message)
+}
+
+/// The reply to a message, when it asks for one, for who is at a place.
+fn answer_at(place: Place, message: &Value) -> Option<Value> {
     let Value::Object(asked) = message else {
         let what = if message.is_array() {
             "messages come one a line, not many in a list"
@@ -234,23 +248,24 @@ fn answer(message: &Value) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "protobench", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": HOW,
+                "instructions": place.how(),
             })
         }
         "ping" => json!({}),
-        "tools/list" => json!({"tools": tools()}),
+        "tools/list" => json!({"tools": place.tools()}),
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or_default();
             let args = params.get("arguments").unwrap_or(&Value::Null);
             let Some((_, takes)) = TAKES.iter().find(|(tool, _)| *tool == name) else {
                 return Some(failed(id, -32602, &format!("no tool called {name}")));
             };
-            let done = only(name, args, takes).and_then(|()| match name {
+            let allowed = only(name, args, takes).and_then(|()| place.allows(name, args));
+            let done = allowed.and_then(|()| match name {
                 "parts" => Ok(vec![words(&parts())]),
-                "read" => read(args).map(|told| vec![words(&told)]),
-                "build" => build(args).map(|told| vec![words(&told)]),
-                "run" => run(args),
-                _ => show(args).map(|told| vec![words(&told)]),
+                "read" => read(place, args).map(|told| vec![words(&told)]),
+                "build" => build(place, args).map(|told| vec![words(&told)]),
+                "run" => run(place, args),
+                _ => show(place, args).map(|told| vec![words(&told)]),
             });
             match done {
                 Ok(content) => json!({"content": content, "isError": false}),
@@ -504,7 +519,7 @@ struct Files {
     firmware: PathBuf,
 }
 
-fn files(args: &Value) -> Result<Files, String> {
+fn files(place: Place, args: &Value) -> Result<Files, String> {
     let path = args["path"].as_str().filter(|path| !path.is_empty());
     let path = path.ok_or("`path` is the project file")?;
     if path.starts_with("example:") {
@@ -512,6 +527,9 @@ fn files(args: &Value) -> Result<Files, String> {
             "{path} is only read and run: `build` what `read` answers for it at a path of the \
              person's"
         ));
+    }
+    if let Some(confined) = place.files(path) {
+        return confined;
     }
     let mut project = at_home(path, std::env::home_dir().as_deref());
     if project.extension().is_none() {
@@ -542,7 +560,7 @@ fn text_of(path: &Path) -> Result<String, String> {
 }
 
 /// A project and its program, and the source of it when there is one.
-fn open(args: &Value) -> Result<(Opened, Option<String>), String> {
+fn open(place: Place, args: &Value) -> Result<(Opened, Option<String>), String> {
     if let Some(name) = args["path"]
         .as_str()
         .and_then(|path| path.strip_prefix("example:"))
@@ -553,7 +571,8 @@ fn open(args: &Value) -> Result<(Opened, Option<String>), String> {
         let source = SOURCES.iter().find(|(hex, _)| *hex == example.firmware);
         return Ok((opened, source.map(|(_, code)| (*code).to_owned())));
     }
-    let files = files(args)?;
+    let files = files(place, args)?;
+    let _held = place.hold();
     let folder = files.project.clone();
     let text = text_of(&files.project).map_err(|error| {
         // A bare name that is an example was meant as one.
@@ -563,7 +582,7 @@ fn open(args: &Value) -> Result<(Opened, Option<String>), String> {
             None => error,
         }
     })?;
-    let opened = Opened::read(&text, |firmware| text_of(&folder.with_file_name(firmware)))?;
+    let opened = Opened::read(&text, |firmware| text_of(&place.beside(&folder, firmware)?))?;
     // Only the source that made this firmware: the one `build` keeps beside it.
     let beside = opened.project.firmware == file_name(&files.firmware);
     let source = crate::follow::source(&files.project, &opened.project.firmware);
@@ -578,8 +597,8 @@ fn file_name(path: &Path) -> String {
     name.unwrap_or_default()
 }
 
-fn read(args: &Value) -> Result<String, String> {
-    let (opened, source) = open(args)?;
+fn read(place: Place, args: &Value) -> Result<String, String> {
+    let (opened, source) = open(place, args)?;
     let mut told = circuit::told(&opened.project);
     if let Some(source) = source {
         told["code"] = json!(source);
@@ -588,8 +607,8 @@ fn read(args: &Value) -> Result<String, String> {
     Ok(format!("{told}\n\n{}", circuit::joined(&opened.project)))
 }
 
-fn build(args: &Value) -> Result<String, String> {
-    let files = files(args)?;
+fn build(place: Place, args: &Value) -> Result<String, String> {
+    let files = files(place, args)?;
     let stem = files
         .project
         .file_stem()
@@ -612,12 +631,12 @@ fn build(args: &Value) -> Result<String, String> {
         if code.is_some() {
             kept.firmware = file_name(&firmware);
         } else {
-            firmware = files.project.with_file_name(&kept.firmware);
+            firmware = place.beside(&files.project, &kept.firmware)?;
         }
         kept
     };
     let (hex, said) = if let Some(code) = code {
-        firmware::compile(code)?
+        place.compile(code)?
     } else {
         // The firmware it has, or one that does nothing.
         let kept = std::fs::read_to_string(&firmware);
@@ -635,10 +654,13 @@ fn build(args: &Value) -> Result<String, String> {
     let write = |path: &Path, text: &str| {
         std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
     };
+    let text = project.write().map_err(|e| e.to_string())?;
+    // Where room is counted, there is room for it, and nobody reads meanwhile.
+    let _held = place.room(&files, text.len() + hex.len() + code.map_or(0, str::len))?;
     if let Some(folder) = files.project.parent() {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
-    write(&files.project, &project.write().map_err(|e| e.to_string())?)?;
+    write(&files.project, &text)?;
     if is_laid || code.is_some() {
         write(&firmware, &hex)?;
     }
@@ -676,8 +698,10 @@ fn build(args: &Value) -> Result<String, String> {
     Ok(told)
 }
 
-fn run(args: &Value) -> Result<Vec<Value>, String> {
-    let (opened, _) = open(args)?;
+fn run(place: Place, args: &Value) -> Result<Vec<Value>, String> {
+    let (opened, _) = open(place, args)?;
+    // Where runs are counted, this one waits for its turn.
+    let _turn = place.turn()?;
     let mut sim = Sim::new(opened)?;
     let second = [json!({"ms": 1000})];
     let steps = match &args["steps"] {
@@ -701,7 +725,7 @@ fn run(args: &Value) -> Result<Vec<Value>, String> {
     Ok(content)
 }
 
-fn show(args: &Value) -> Result<String, String> {
+fn show(place: Place, args: &Value) -> Result<String, String> {
     if args["path"]
         .as_str()
         .is_some_and(|path| path.starts_with("example:"))
@@ -712,9 +736,13 @@ fn show(args: &Value) -> Result<String, String> {
                 .to_owned(),
         );
     }
-    let files = files(args)?;
+    let files = files(place, args)?;
     // Whether it opens at all, before a window says so to someone else.
-    open(args)?;
+    open(place, args)?;
+    // Where there is no window to open, a link is answered.
+    if let Some(link) = place.link(&files) {
+        return Ok(link);
+    }
     let mut windows = WINDOWS.lock().map_err(|e| e.to_string())?;
     // One that was closed is forgotten.
     windows.retain_mut(|(_, window)| matches!(window.try_wait(), Ok(None)));

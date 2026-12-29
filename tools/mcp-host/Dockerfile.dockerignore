@@ -1,0 +1,5 @@
+# What a build of the server has no use for, and would take minutes to send.
+.git
+.claude
+target
+web/pkg

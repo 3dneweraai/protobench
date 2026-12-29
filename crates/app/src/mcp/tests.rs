@@ -142,7 +142,7 @@ fn a_path_from_home_is_in_the_home_folder() {
     assert_eq!(at("/tmp/~/lamp.json"), Path::new("/tmp/~/lamp.json"));
     assert_eq!(at_home("~/lamp.json", None), Path::new("~/lamp.json"));
     if let Some(home) = std::env::home_dir() {
-        let files = files(&json!({"path": "~/bench/lamp"})).unwrap();
+        let files = files(Place::Local, &json!({"path": "~/bench/lamp"})).unwrap();
         assert_eq!(files.project, home.join("bench/lamp.json"));
     }
 }
@@ -629,7 +629,7 @@ fn a_stretch_tells_only_what_is_new_on_the_serial_port() {
     }
 
     // More in one stretch than is kept: the end of it, and a word of that.
-    let (opened, _) = open(&json!({"path": "example:talk"})).unwrap();
+    let (opened, _) = open(Place::Local, &json!({"path": "example:talk"})).unwrap();
     let mut sim = Sim::new(opened).unwrap();
     sim.heard.hear(b"before\n");
     sim.heard.typed("");
@@ -647,7 +647,7 @@ fn a_stretch_tells_only_what_is_new_on_the_serial_port() {
 
 #[test]
 fn a_run_stops_when_it_takes_too_long_and_says_how_far_it_got() {
-    let (opened, _) = open(&json!({"path": "example:dimmer"})).unwrap();
+    let (opened, _) = open(Place::Local, &json!({"path": "example:dimmer"})).unwrap();
     let mut sim = Sim::new(opened).unwrap();
     let steps = [
         json!({"ms": 5000}),
@@ -665,7 +665,12 @@ fn a_run_stops_when_it_takes_too_long_and_says_how_far_it_got() {
     );
     assert!(!told.contains(", held"), "{told}");
     // With time enough, it does not.
-    let mut sim = Sim::new(open(&json!({"path": "example:dimmer"})).unwrap().0).unwrap();
+    let mut sim = Sim::new(
+        open(Place::Local, &json!({"path": "example:dimmer"}))
+            .unwrap()
+            .0,
+    )
+    .unwrap();
     let told = run::run(&mut sim, &steps, Duration::from_secs(60)).unwrap();
     assert!(
         !told.contains("STOPPED") && told.contains("At 6.000 s, after 1000 ms:"),

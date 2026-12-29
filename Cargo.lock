@@ -2780,6 +2780,7 @@ dependencies = [
  "console_error_panic_hook",
  "eframe",
  "egui_kittest",
+ "getrandom 0.4.4",
  "glam",
  "image",
  "protobench-contracts",
