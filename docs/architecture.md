@@ -67,8 +67,8 @@ pull-ups stays low, and the chip waits for it for ever, as the real one does.
 A device is an engine like any other: `I2c`, in `parts`, follows the two wires
 bit by bit and hands whole bytes to what is behind it. The display of characters
 is a PCF8574 with an HD44780 on its eight pins. The display of dots is an
-SSD1306: it takes the commands the usual libraries send, and stops the run at
-what it does not do, such as scrolling by itself.
+SSD1306: it takes the commands the usual libraries send, scrolls by itself when
+told to, and stops the run at what it does not do, such as a glass of 32 rows.
 
 What it costs is events. Each bit is two or three changes of a wire, and after
 each the core solves the circuit and tells every pin on that net: between 20
