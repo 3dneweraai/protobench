@@ -27,7 +27,7 @@ pub const fn pd(n: u16) -> PinId {
 }
 
 /// The port of a pin (0 for B, 1 for C, 2 for D) and its bit there.
-fn place(pin: u16) -> (usize, u16) {
+pub(crate) fn place(pin: u16) -> (usize, u16) {
     match pin {
         0..8 => (0, pin),
         8..15 => (1, pin - 8),

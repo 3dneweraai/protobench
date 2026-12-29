@@ -3,9 +3,16 @@
 //! Needs the bridge: `make -C tools/simavr-bridge`, then
 //! `cargo test -p protobench-engine-simavr -- --ignored`.
 
+#[path = "../../engine-avr/tests/asm/mod.rs"]
+mod asm;
+
 use std::path::{Path, PathBuf};
 
-use protobench_conformance::{Scenario, check};
+use asm::{
+    DDRB, DDRC, DDRD, EICRA, EIMSK, NOP, PCICR, PCMSK2, PORTB, PORTC, PORTD, RETI, SEI, SLEEP,
+    SMCR, inc, inp, ldi, out, rjmp, sts, words,
+};
+use protobench_conformance::{Scenario, Trace, check, trace};
 use protobench_contracts::{Engine, Hertz, Input, PinId, Span, Time, Volt};
 use protobench_core::{Bench, NetId};
 use protobench_engine_avr::{Atmega328p, PINS};
@@ -209,4 +216,425 @@ fn the_rust_engine_agrees_with_simavr() {
             }
         }
     }
+}
+
+/// A register nothing else here touches: the handlers count in it.
+const GPIOR0: u16 = 0x1e;
+const SPL: u16 = 0x3d;
+const SPH: u16 = 0x3e;
+
+/// A program whose every vector leads to the same handler, after showing on
+/// port C which vector it was. The handler counts on `shows`, runs `body`,
+/// and goes back.
+fn handled(mut main: Vec<u16>, shows: u16, body: &[u16]) -> Vec<u16> {
+    // The stack at the end of the RAM, far from where the pointers go.
+    let mut start = words![ldi(16, 0x08), out(SPH, 16), ldi(16, 0xff), out(SPL, 16)];
+    start.append(&mut main);
+    let common = 52 + start.len() + 25 * 4;
+    let jump = |to: usize| [0x940c, u16::try_from(to).unwrap()];
+    let mut program: Vec<u16> = (0..26)
+        .flat_map(|vector| {
+            jump(if vector == 0 {
+                52
+            } else {
+                48 + start.len() + 4 * vector
+            })
+        })
+        .collect();
+    program.append(&mut start);
+    for vector in 1..26 {
+        program.extend(words![ldi(16, vector), out(PORTC, 16), jump(common)]);
+    }
+    program.extend(words![
+        inp(16, GPIOR0),
+        inc(16),
+        out(GPIOR0, 16),
+        out(shows, 16)
+    ]);
+    program.extend(body);
+    // The body may end in a skip.
+    program.extend([NOP, RETI]);
+    program
+}
+
+/// Where the top of a timer's count comes from.
+#[derive(Clone, Copy, PartialEq)]
+enum Top {
+    Fixed(u16),
+    CompareA,
+    Capture,
+}
+
+/// The modes simavr 1.6 gets right, of a timer of 16 bits or of one of 8: the
+/// count going around, back to zero at a match with A, and fast PWM. And
+/// whether the count goes back before its end, which is to say never
+/// overflows.
+///
+/// Left out, and so checked against the datasheet alone: phase correct PWM,
+/// where the count goes up and down, which simavr does not have; and mode 12
+/// of timer 1, where simavr takes OCR1A for the top and the chip takes ICR1.
+fn modes(wide: bool) -> &'static [(u16, Top, bool)] {
+    use Top::{Capture, CompareA, Fixed};
+    if wide {
+        &[
+            (0, Fixed(0xffff), false),
+            (4, CompareA, true),
+            (5, Fixed(0x00ff), false),
+            (6, Fixed(0x01ff), false),
+            (7, Fixed(0x03ff), false),
+            (14, Capture, false),
+            (15, CompareA, false),
+        ]
+    } else {
+        &[
+            (0, Fixed(0xff), false),
+            (2, CompareA, true),
+            (3, Fixed(0xff), false),
+            (7, CompareA, false),
+        ]
+    }
+}
+
+/// One timer in any of those modes and on any clock, asking for one of its
+/// interrupts, while the program sleeps. And the cycles a few rounds of it
+/// take.
+///
+/// Only one interrupt, and a round long enough for its handler to be over:
+/// of an interrupt that has to wait for another, simavr 1.6 and the chip tell
+/// different stories. simavr runs two instructions after RETI and after SEI,
+/// the chip one.
+fn timed(random: &mut Random) -> (Vec<u16>, u64, String) {
+    let below =
+        |random: &mut Random, n: usize| usize::from(random.below(u16::try_from(n).unwrap()));
+    loop {
+        let timer = random.below(3);
+        let wide = timer == 1;
+        let modes = modes(wide);
+        let (mode, from, cleared) = modes[below(random, modes.len())];
+        let clocks: &[u64] = if timer == 2 {
+            &[1, 8, 32, 64, 128, 256, 1_024]
+        } else {
+            &[1, 8, 64, 256, 1_024]
+        };
+        let select = below(random, clocks.len());
+        let divide = clocks[select];
+        let select = u16::try_from(select + 1).unwrap();
+        let max = if wide { 0xffff } else { 0xff };
+        let top = match from {
+            Top::Fixed(top) => top,
+            _ => 3 + random.below(max - 2),
+        };
+        let round = divide * (u64::from(top) + 1);
+        if !(600..=30_000).contains(&round) {
+            continue;
+        }
+        let mut compare = [random.below(top) + 1, random.below(top) + 1];
+        if from == Top::CompareA {
+            compare[0] = top;
+        }
+        // The overflow, or a match with A or with B. Not the overflow of a
+        // count that goes back at a match: it never gets to its end, but
+        // simavr says it overflowed all the same. Nor the capture flag of the
+        // count getting to ICR1, which simavr never raises.
+        let enable = match random.below(3) {
+            0 if cleared => continue,
+            asks => 1 << asks,
+        };
+
+        // The registers of the timer: control A and B, the mask, and the
+        // compare values, which timer 1 has in two bytes each.
+        let (a, b, mask, ocr) = [
+            (0x44, 0x45, 0x6e, 0x47),
+            (0x80, 0x81, 0x6f, 0x88),
+            (0xb0, 0xb1, 0x70, 0xb3),
+        ][usize::from(timer)];
+        let set = |at: u16, value: u16| words![ldi(16, value), sts(at, 16)];
+        let wide_set = |at: u16, value: u16| {
+            words![
+                ldi(16, value >> 8),
+                sts(at + 1, 16),
+                ldi(16, value & 0xff),
+                sts(at, 16)
+            ]
+        };
+        let mut main = words![ldi(16, 0xff), out(DDRB, 16), out(DDRC, 16), out(DDRD, 16)];
+        // Every register starts as something, as the handler finds them.
+        for r in 17..32 {
+            main.push(ldi(r, random.below(256)));
+        }
+        for r in 0..16 {
+            main.push(0x2c00 | r << 4 | (random.below(15) + 1) | 0x0200);
+        }
+        // The compare values first: outside PWM they count at once.
+        for (x, value) in compare.into_iter().enumerate() {
+            let x = u16::try_from(x).unwrap();
+            main.extend(if wide {
+                wide_set(ocr + 2 * x, value)
+            } else {
+                set(ocr + x, value)
+            });
+        }
+        main.extend(set(a, mode & 3));
+        main.extend(set(b, mode >> 2 << 3));
+        if from == Top::Capture {
+            main.extend(wide_set(0x86, top));
+        }
+        main.extend(set(mask, enable));
+        main.extend(words![ldi(16, 1), out(SMCR, 16)]);
+        main.extend(set(b, mode >> 2 << 3 | select));
+        main.extend([SEI, SLEEP, rjmp(-2)]);
+
+        // The handler: the pointers back inside the RAM, then anything that
+        // neither jumps nor leaves something on the stack.
+        let mut body = Vec::new();
+        for high in [27, 29, 31] {
+            body.push(ldi(high, 2 + random.below(2)));
+        }
+        for _ in 0..10 {
+            instruction(random, 1, &mut body);
+        }
+        let what = format!(
+            "timer {timer} in mode {mode} on the clock over {divide}, top {top}, compared with \
+             {compare:?}, interrupts {enable:#04x}"
+        );
+        return (handled(main, PORTD, &body), 2_000 + 8 * round, what);
+    }
+}
+
+/// What the pins did from the first time a handler ran, counted from then.
+/// Before that, what the program itself set up, at the cycle it did.
+fn from_the_first_interrupt(mut trace: Trace, setup: usize) -> (Trace, Trace) {
+    let mut after = trace.split_off(setup.min(trace.len()));
+    if let Some(&(first, _)) = after.first() {
+        for (at, _) in &mut after {
+            *at = Time::ZERO + (*at - first);
+        }
+    }
+    (trace, after)
+}
+
+/// What a program does to the pins, on the Rust engine and on simavr.
+fn on_both(program: &[u16], scenario: &Scenario, what: &str) -> (Trace, Trace) {
+    let whole = scenario.length;
+    let mut rust = Atmega328p::new(program, clock(), SUPPLY).unwrap();
+    let ours = trace(&mut rust, scenario, whole)
+        .unwrap_or_else(|e| panic!("{e}, {what}, program {program:04x?}"));
+    let theirs = trace(&mut simavr(program), scenario, whole)
+        .unwrap_or_else(|e| panic!("simavr: {e}, {what}, program {program:04x?}"));
+    (ours, theirs)
+}
+
+/// Checks that two engines did the same to the pins, one after the other,
+/// give or take `slack`.
+fn alike(ours: &Trace, theirs: &Trace, slack: Span, what: &str) {
+    for (n, (ours, theirs)) in ours.iter().zip(theirs).enumerate() {
+        let apart = (ours.0 - Time::ZERO)
+            .as_ps()
+            .abs_diff((theirs.0 - Time::ZERO).as_ps());
+        assert!(
+            ours.1 == theirs.1 && apart <= slack.as_ps(),
+            "change {n}: {ours:?} and {theirs:?}, {what}"
+        );
+    }
+}
+
+/// simavr 1.6 is not exact about when an interrupt comes: getting to the
+/// vector takes it no time, where the chip takes 4 cycles; a register is
+/// written when its instruction begins, not when it ends; the prescaler
+/// starts over with the timer, where the chip's never stops; and it wakes
+/// from sleep a cycle early or a cycle late. So this does not compare cycle
+/// by cycle, as [`the_rust_engine_agrees_with_simavr`] does. It compares what
+/// the tests of the Rust engine cannot count by hand: that in every mode, on
+/// every clock, the interrupt comes as often, from the right vector, and
+/// finds and leaves the chip in the same state.
+#[test]
+#[ignore = "needs tools/simavr-bridge"]
+fn timers_interrupt_as_often_as_in_simavr() {
+    let mut compared = 0;
+    for seed in 1..=600 {
+        let mut random = Random(0x2545_f491_4f6c_dd1d ^ seed);
+        let (program, cycles, what) = timed(&mut random);
+        let scenario = Scenario {
+            length: Span::from_ps(cycles * 62_500),
+            inputs: Vec::new(),
+        };
+        let what = format!("{what}, seed {seed}, program {program:04x?}");
+        let (ours, theirs) = on_both(&program, &scenario, &what);
+        // The three ports made outputs come before any interrupt.
+        let (ours, ours_after) = from_the_first_interrupt(ours, 3);
+        let (theirs, theirs_after) = from_the_first_interrupt(theirs, 3);
+        assert_eq!(ours, theirs, "{what}");
+        // One may get to its first a few cycles sooner, and so fit one more in.
+        let both = ours_after.len().min(theirs_after.len());
+        assert!(
+            ours_after.len().abs_diff(theirs_after.len()) <= 4,
+            "{} and {} changes, {what}",
+            ours_after.len(),
+            theirs_after.len()
+        );
+        // Two cycles: one of the first wake, one of each after it.
+        alike(&ours_after, &theirs_after, Span::from_ps(125_000), &what);
+        compared += both;
+    }
+    assert!(compared > 600 * 10, "only {compared} changes compared");
+}
+
+const EIFR: u16 = 0x1c;
+const PCIFR: u16 = 0x1b;
+
+/// The pins of port D moving now and then, and a program that lets some of
+/// them interrupt it: INT0 and INT1, at the edges each is told to mind, and
+/// any change of the pins PCMSK2 picks.
+///
+/// Never INT0 or INT1 for as long as the pin is low: there the chip asks
+/// again and again, as fast as the handler goes back, and how fast that is
+/// is what simavr 1.6 does not tell as the chip does.
+fn pinned(random: &mut Random) -> (Vec<u16>, Scenario, String) {
+    let sense = [1 + random.below(3), 1 + random.below(3)];
+    let outside = random.below(4);
+    let change = random.below(2) * random.below(256);
+    let asleep = random.below(2) == 1;
+
+    let mut main = words![ldi(16, 0xff), out(DDRB, 16), out(DDRC, 16)];
+    main.extend(words![ldi(16, sense[1] << 2 | sense[0]), sts(EICRA, 16)]);
+    main.extend(words![ldi(16, outside), out(EIMSK, 16)]);
+    main.extend(words![ldi(16, change), sts(PCMSK2, 16)]);
+    main.extend(words![ldi(16, 4), sts(PCICR, 16)]);
+    // Whatever the pins did up to here does not count.
+    main.extend(words![
+        ldi(16, 3),
+        out(EIFR, 16),
+        ldi(16, 7),
+        out(PCIFR, 16)
+    ]);
+    main.extend(words![ldi(16, 1), out(SMCR, 16), SEI]);
+    main.extend(if asleep {
+        [SLEEP, rjmp(-2)]
+    } else {
+        [NOP, rjmp(-2)]
+    });
+
+    let level = |pin: u16, high: bool| Input::Pin {
+        pin: PinId(15 + pin),
+        voltage: Some(Volt(if high { 5.0 } else { 0.0 })),
+    };
+    let mut levels: Vec<bool> = (0..8).map(|_| random.below(2) == 1).collect();
+    let mut inputs: Vec<(Time, Input)> = (0..8)
+        .map(|pin| (Time::ZERO, level(pin, levels[usize::from(pin)])))
+        .collect();
+    // Far enough apart for a handler, or two, to be over; and at any moment
+    // of a cycle.
+    let mut at = 200 * 62_500;
+    for _ in 0..40 {
+        at += u64::from(400 + random.below(3_000)) * 62_500 + u64::from(random.below(62_500));
+        // The pins that have an interrupt of their own, more often.
+        let pin = if random.below(2) == 0 {
+            2 + random.below(2)
+        } else {
+            random.below(8)
+        };
+        let high = &mut levels[usize::from(pin)];
+        *high = !*high;
+        inputs.push((Time::from_ps(at), level(pin, *high)));
+    }
+    let scenario = Scenario {
+        length: Span::from_ps(at + 500 * 62_500),
+        inputs,
+    };
+    let what = format!(
+        "INT0 and INT1 minding {sense:?}, enabled {outside:#04b}, the pins {change:#010b} \
+         watched for a change, {}",
+        if asleep { "asleep" } else { "awake" }
+    );
+    (handled(main, PORTB, &[]), scenario, what)
+}
+
+/// The interrupts a pin asks for, by an edge or by any change, against
+/// simavr: the same ones, from the same vectors, in the same order, each
+/// within ten cycles of the other's.
+///
+/// Ten cycles, because simavr 1.6 is not exact here either, as
+/// [`timers_interrupt_as_often_as_in_simavr`] says: the chip takes 4 cycles
+/// to get to the vector, and 4 more to wake up, and of two interrupts that
+/// come together the second waits for one instruction, not for two.
+#[test]
+#[ignore = "needs tools/simavr-bridge"]
+fn pins_interrupt_as_in_simavr() {
+    let mut compared = 0;
+    for seed in 1..=300 {
+        let mut random = Random(0x9e37_79b9_7f4a_7c15 ^ seed);
+        let (program, scenario, what) = pinned(&mut random);
+        let what = format!("{what}, seed {seed}, program {program:04x?}");
+        let (ours, theirs) = on_both(&program, &scenario, &what);
+        assert_eq!(ours.len(), theirs.len(), "{what}");
+        alike(&ours, &theirs, Span::from_ps(10 * 62_500), &what);
+        compared += ours.len();
+    }
+    assert!(compared > 300 * 10, "only {compared} changes compared");
+}
+
+/// A timer going back to zero at a match with A, and turning its pins over
+/// at each match: a square wave, which is all of a timer's waves that simavr
+/// 1.6 puts on the pins. PWM it only tells as a number, so the PWM of the
+/// Rust engine is checked against the datasheet alone.
+///
+/// Counted from the first edge, as the prescaler of simavr starts over with
+/// the timer. And give or take a cycle: the edges of simavr come a cycle
+/// early or late now and then, where the chip's are a whole round apart.
+#[test]
+#[ignore = "needs tools/simavr-bridge"]
+fn a_timer_turns_its_pins_over_as_in_simavr() {
+    let mut compared = 0;
+    for seed in 1..=200 {
+        let mut random = Random(0x6a09_e667_f3bc_c908 ^ seed);
+        let timer = random.below(3);
+        let wide = timer == 1;
+        let clocks: &[u64] = if timer == 2 {
+            &[1, 8, 32, 64]
+        } else {
+            &[1, 8, 64]
+        };
+        let select = usize::from(random.below(u16::try_from(clocks.len()).unwrap()));
+        let top = 2 + random.below(if wide { 2_000 } else { 254 });
+        let other = random.below(top + 1);
+        // A, B or both.
+        let pins = 1 + random.below(3);
+        let (a, b, ocr) =
+            [(0x44, 0x45, 0x47), (0x80, 0x81, 0x88), (0xb0, 0xb1, 0xb3)][usize::from(timer)];
+        let set = |at: u16, value: u16| words![ldi(16, value), sts(at, 16)];
+        let mut main = words![ldi(16, 0xff), out(DDRB, 16), out(DDRD, 16)];
+        for (x, value) in [top, other].into_iter().enumerate() {
+            let at = ocr + u16::try_from(x).unwrap() * if wide { 2 } else { 1 };
+            if wide {
+                main.extend(set(at + 1, value >> 8));
+            }
+            main.extend(set(at, value & 0xff));
+        }
+        let turns = (pins & 1) << 6 | (pins & 2) << 3;
+        let select = u16::try_from(select + 1).unwrap();
+        main.extend(set(a, if wide { turns } else { turns | 2 }));
+        main.extend(set(b, if wide { 0x08 | select } else { select }));
+        main.push(rjmp(-1));
+        let program = handled(main, PORTC, &[]);
+        let round = clocks[usize::from(select - 1)] * (u64::from(top) + 1);
+        let scenario = Scenario {
+            length: Span::from_ps((200 + 12 * round) * 62_500),
+            inputs: Vec::new(),
+        };
+        let what = format!(
+            "timer {timer} on the clock over {}, top {top}, B at {other}, pins {pins:#04b}, \
+             seed {seed}, program {program:04x?}",
+            clocks[usize::from(select - 1)]
+        );
+        let (ours, theirs) = on_both(&program, &scenario, &what);
+        // The two ports made outputs come before any edge.
+        let (ours, ours_after) = from_the_first_interrupt(ours, 2);
+        let (theirs, theirs_after) = from_the_first_interrupt(theirs, 2);
+        assert_eq!(ours, theirs, "{what}");
+        let both = ours_after.len().min(theirs_after.len());
+        assert!(ours_after.len().abs_diff(theirs_after.len()) <= 2, "{what}");
+        alike(&ours_after, &theirs_after, Span::from_ps(62_500), &what);
+        compared += both;
+    }
+    assert!(compared > 200 * 10, "only {compared} edges compared");
 }

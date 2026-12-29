@@ -60,6 +60,27 @@ test leaves the case out and says why.
 Neither engine models the input synchronizer yet. On the chip, a pin written by
 one instruction is not seen by an `IN` right after it.
 
+Timers and interrupts are checked twice. First by programs written by hand,
+short enough to count every cycle from the datasheet: when an overflow
+interrupts, when a PWM pin goes up and down, how long it takes to get into a
+handler and to wake up. Then against simavr, also nightly: 600 timers, in any
+mode and on any clock, interrupting a program that sleeps, with a handler made
+at random; 300 programs interrupted by pins that move at random; and 200 square
+waves a timer puts on its pins.
+
+There simavr 1.6 is not exact to the cycle. It gets to a handler in no time,
+where the chip takes 4 cycles; it writes a register when the instruction begins,
+not when it ends; its prescaler starts over with each timer. So these compare
+how often an interrupt comes, from which vector, in what order and with the chip
+in what state, give or take a few cycles, and not every cycle. simavr has no
+phase correct PWM and puts no PWM on the pins, only square waves: the PWM of the
+Rust engine is checked against the datasheet alone. No chip was on the desk for
+any of it.
+
+A timer does not count cycle by cycle. It works out when it will next have
+something to say, a flag or a pin, and the engine goes straight there: a chip
+asleep between two interrupts costs nothing.
+
 ## In a browser
 
 The same window compiles to WebAssembly, and CI opens it in Chrome and watches
@@ -73,8 +94,9 @@ through the same `Circuit` trait. Until then a browser has the built-in solver.
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.
-- What freezes contracts 1.0. All three kinds of engine now pass; timers,
-  interrupts and a bus such as I²C have not been tried yet.
+- What freezes contracts 1.0. All three kinds of engine now pass, and timers
+  and interrupts fit with no change to them; a bus such as I²C has not been
+  tried yet.
 - How a separate process exchanges data in batches. One round trip took about
   25 µs in a prototype, too slow for one per pin change.
 - Radio is planned by packet. The wave will not be simulated.

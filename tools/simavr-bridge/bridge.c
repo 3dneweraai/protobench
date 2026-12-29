@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <simavr/avr_ioport.h>
 #include <simavr/sim_avr.h>
 
 /* PINB, DDRB, PORTB, then the same for C and D. */
@@ -43,6 +44,16 @@ static uint8_t read_pins(avr_t *avr, avr_io_addr_t address, void *param) {
     return pins[(address - PORTS_AT) / 3];
 }
 
+/* Asleep, simavr would wait for the clock on the wall to catch up. */
+static void sleep_at_once(avr_t *avr, avr_cycle_count_t cycles) { (void)avr, (void)cycles; }
+
+/* Going to sleep, simavr goes on to the next thing it has to do, however far.
+ * This gives it one to do at the cycle asked for. */
+static avr_cycle_count_t no_further(avr_t *avr, avr_cycle_count_t when, void *param) {
+    (void)avr, (void)when, (void)param;
+    return 0;
+}
+
 int main(void) {
     char magic[4];
     uint32_t hertz, size;
@@ -61,15 +72,26 @@ int main(void) {
     avr->codeend = avr->flashend;
     avr->pc = 0;
     for (int n = 0; n < 3; n++) avr->io[AVR_DATA_TO_IO(PORTS_AT + 3 * n)].r.c = read_pins;
+    avr->sleep = sleep_at_once;
+    /* What tells the interrupts of a pin that it moved. */
+    avr_irq_t *lines[3];
+    for (int n = 0; n < 3; n++) lines[n] = avr_io_getirq(avr, AVR_IOCTL_IOPORT_GETIRQ('B' + n), 0);
 
     struct { uint64_t until; uint8_t pins[3], zero[5]; } request;
     struct { uint64_t cycle; uint8_t registers[6], status, zero; } reply;
     uint8_t *ports = avr->data + PORTS_AT;
     while (take(&request, sizeof request)) {
+        for (int n = 0; n < 3; n++)
+            for (int bit = 0; bit < 8; bit++)
+                if ((pins[n] ^ request.pins[n]) >> bit & 1) avr_raise_irq(lines[n] + bit, request.pins[n] >> bit & 1);
         memcpy(pins, request.pins, sizeof pins);
         memset(&reply, 0, sizeof reply);
         for (int n = 0; n < 6; n++) reply.registers[n] = ports[3 * (n % 3) + 1 + n / 3];
         int state = avr->state, changed = 0;
+        if (request.until > avr->cycle) {
+            avr_cycle_count_t left = request.until - avr->cycle;
+            avr_cycle_timer_register(avr, left > 1 ? left - 1 : 1, no_further, NULL);
+        }
         while (avr->cycle < request.until && !changed && state != cpu_Done && state != cpu_Crashed) {
             /* IN asks read_pins; SBIC and SBIS look at the register itself. */
             for (int n = 0; n < 3; n++) ports[3 * n] = pins[n];
