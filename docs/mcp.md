@@ -1,8 +1,9 @@
 # Building with an assistant
 
 `protobench mcp` speaks the Model Context Protocol on its standard input and
-output, one JSON-RPC message a line. It is the same program as the window, so
-what an assistant builds and measures is what you see when you open the file.
+output, one JSON-RPC message a line, in its versions 2025-06-18, 2025-03-26
+and 2024-11-05. It is the same program as the window, so what an assistant
+builds and measures is what you see when you open the file.
 
 ```json
 { "mcpServers": { "protobench": { "command": "protobench", "args": ["mcp"] } } }
@@ -26,15 +27,21 @@ Five tools, made to take few words and few turns.
 | --- | --- |
 | `parts` | Tells every kind of part, its legs and settings, the board's pins, and the examples. |
 | `read` | Reads a project, or `example:<name>`, as `build` takes it, with its firmware's source and what is joined to what. |
-| `build` | Writes a whole project: the parts, what is joined, and the firmware in C. |
-| `run` | Runs it for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can return a picture. |
+| `build` | Writes a project: the parts, what is joined, and the firmware in C. With no `parts`, the circuit stays and only what is given changes. |
+| `run` | Runs it, or `example:<name>`, from power-on for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
 
 The window that `show` opens follows the project file. Each time `build`
 writes it again, the bench changes to what it holds now, with its new program,
 and what was there comes back with undo: the person watches the circuit being
 made, and touches it at any point. The same goes for a file opened by hand
-with `protobench my-project.json` and edited in an editor. With a GitHub
+with `protobench my-project.json` and edited in an editor.
+
+It goes the other way too. What the person changes by hand in the window, a
+part moved, a value set, a wire taken away, is written to the same file a
+second after the hand is off it, so the assistant finds it with `read` and
+goes on from there. An example or another project opened in that window is
+not the file's project, and is not written over it. With a GitHub
 account connected, what is built this way is kept there like any project made
 by hand, with the program and the C it was compiled from.
 
@@ -46,7 +53,7 @@ pins are one point.
 
 ```json
 {
-  "path": "night-light/night-light.json",
+  "path": "/home/ada/night-light/night-light.json",
   "name": "Night light",
   "parts": [
     { "id": "R1", "kind": "light_sensor" },
@@ -69,22 +76,57 @@ It finds a place for each part on the breadboard and lays the wires, power
 along the rails. A part given with its `legs` stays where it is, and `wires`
 given are kept, so a circuit made by hand is changed without being laid again.
 `"layout": "loose"` leaves out the breadboard. Nothing is written when
-something is wrong: an unknown leg, a part with no room, a program that does
-not compile. The answer says what.
+something is wrong: an unknown leg, a setting its kind does not have, a part
+with no room, a program that does not compile. The answer says what, and what
+there is in its place.
+
+`path` is the whole path of the file, and `~/` is the home folder; a path
+that is not whole is taken from the folder the server was started in. The
+examples are read and run, and not written over.
+
+To change the firmware alone, leave `parts` out: the circuit in the file
+stays as it is, each part and wire where it was, and `code` is compiled for
+it. The same goes for `name`, `author` and `license`.
+
+```json
+{ "path": "/home/ada/night-light/night-light.json", "code": "..." }
+```
+
+Every `run` starts from power-on. Its `steps` are done in order, and each
+does one thing:
+
+| Step | What it does |
+| --- | --- |
+| `{"ms": 500}` | Runs for that long, and tells what happened meanwhile. |
+| `{"press": "S1"}`, `{"release": "S1"}` | Holds a button down, and lets go of it. |
+| `{"set": "R1", "turn": 0.8}` | Changes settings of a part: a knob, a sensor, a switch. |
+| `{"type": "on"}` | Types a line to the serial port, ended by a line feed. |
+
+The last step is an `ms` step, which tells what the ones before it did. All
+of them are checked before the first one runs. A call runs 120 seconds of the
+circuit's time at most, all its steps together. It also takes 40 seconds at
+most on the clock of whoever waits: a busy circuit that is not done by then
+stops where it is, tells what it saw up to there, and says how much was left.
+With `"picture": true` the answer has a picture of the bench as it ends up,
+a PNG of 960 by 600.
 
 `run` answers with what a meter would read, averaged over each stretch:
 
 ```
 At 0.300 s, after 300 ms:
-  R1 potentiometer ohms=10000.0 turn=0.9: -500 µA, -4.50 V
-  R2 resistor ohms=220.0: 7.72 mA, 1.70 V — pulsed too fast to see, on about 90% of the time, peak 8.71 mA
-  D1 led color=white: 7.72 mA, 2.54 V — pulsed too fast to see, on about 90% of the time, peak 8.71 mA
+  R1 potentiometer ohms=10000.0 turn=0.9: 500 µA, 4.50 V
+  R2 resistor ohms=220.0: 7.72 mA, 1.70 V — pulsed too fast to see, on about 89% of the time, peak 8.71 mA
+  D1 led color=white: 7.72 mA, 2.54 V — pulsed too fast to see, on about 89% of the time, peak 8.71 mA
   S1 button: 0 A, 5.00 V, not held
   pins now: D2 5.00 V, D9 4.78 V, A0 4.50 V
 ```
 
-With it come what the board said on its serial port, and what a display
-shows. A step `{"type": "on"}` types a line to the board, as a serial monitor
+What blinks is told by how many times it came on, and what flickers faster
+than an eye follows, as PWM does, by how much of the time it is on. With it
+come what the board said on its serial port in that stretch, what a display
+shows, the digit a seven-segment ends up with, the outputs of a shift
+register, whether a buzzer sounds, and the board's own LED on D13 when it was
+on. A step `{"type": "on"}` types a line to the board, as a serial monitor
 does.
 
 And `DANGER` for what would burn on a table: an LED with no resistor, a

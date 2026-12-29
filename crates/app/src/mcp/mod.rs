@@ -16,6 +16,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::Mutex,
+    time::Duration,
 };
 
 use protobench_engine_avr::parse_hex;
@@ -30,13 +31,19 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /// Bytes of flash a program may take on an Uno: the rest is its bootloader.
 const FLASH: usize = 32_256;
 
+/// How long a `run` may take on the clock of who waits for it: clients give
+/// up on a tool after a minute or so.
+const PATIENCE: Duration = Duration::from_secs(40);
+
 const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around it, exactly, and \
     shows it in 3D. To make something for a person: call `parts` once to see what there is; \
     `build` the circuit by naming its parts and what is joined to what (holes and wires are \
     found for you), with its firmware in C; `run` it with steps that wait, press, set and type, \
-    and read what happened; fix and `build` again until a `run` shows it doing what was asked; then \
-    `show` it, once: the window follows the file, and shows each later `build` by itself. Say \
-    that it works only after a `run` showed it.";
+    and read what happened; fix and `build` again (with no `parts`, only the firmware changes) \
+    until a `run` shows it doing what was asked; then `show` it, once: the window follows the \
+    file, and shows each later `build` by itself. What the person changes by hand in that \
+    window is written to the same file: `read` it before you `build` again after they touched \
+    it, and keep what they did. Say that it works only after a `run` showed it.";
 
 /// The windows that were opened from here, by the file each one follows.
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
@@ -46,7 +53,9 @@ const NOTES: [(&str, &str); 21] = [
     (
         "lcd",
         "16 x 2 characters (HD44780) behind a PCF8574 at I2C address 0x27: SDA to A4, SCL to \
-         A5; it pulls both up itself. `run` tells what it shows",
+         A5; it pulls both up itself. A byte written to it is the pins of the display: bit 0 \
+         RS, 1 RW, 2 E, 3 the backlight, 4 to 7 its data D4 to D7, four bits at a time. `run` \
+         tells what it shows",
     ),
     (
         "shift_register",
@@ -56,7 +65,8 @@ const NOTES: [(&str, &str); 21] = [
     ("resistor", "limits a current"),
     (
         "potentiometer",
-        "a knob: 1 and 2 are its ends, OUT slides between them by `turn`",
+        "a knob: 1 and 2 are its ends, and OUT slides from 1 (`turn` 0) to 2 (`turn` 1). Its \
+         legs go by these names, not by their place",
     ),
     ("capacitor", "ceramic, no sides"),
     (
@@ -87,7 +97,7 @@ const NOTES: [(&str, &str); 21] = [
     ),
     (
         "motion_sensor",
-        "HC-SR501: OUT is high while something is `moving`",
+        "HC-SR501: OUT is at 3.3 V while something is `moving`, and for 2.5 s after it stops",
     ),
     (
         "rgb_led",
@@ -100,7 +110,8 @@ const NOTES: [(&str, &str); 21] = [
     ("buzzer", "beeps by itself while it has 5 V, about 30 mA"),
     (
         "servo",
-        "SG90: a pulse of 1 to 2 ms every 20 ms on SIG sets its angle, 0 to 180°",
+        "SG90: a pulse every 20 ms on SIG sets its angle, from 0.5 ms for 0° to 2.5 ms for \
+         180°, 1.5 ms for the middle",
     ),
     (
         "motor",
@@ -117,13 +128,17 @@ const NOTES: [(&str, &str); 21] = [
 ];
 
 const BOARD: &str = "\
-Board: an Arduino Uno, an ATmega328P at 16 MHz and 5 V. Pins: D0 to D13, A0 to A5, 5V, GND.
+Board: an Arduino Uno, an ATmega328P at 16 MHz and 5 V. Pins: D0 to D13, A0 to A5, 5V, GND \
+(GND2 and GND3 are the same ground, at the other holes the board has for it). There is no \
+3.3V, VIN or AREF here.
   D0-D7 are PD0-PD7, D8-D13 are PB0-PB5, A0-A5 are PC0-PC5 (ADC0-5). PWM comes out of D6 D5 \
 (timer 0), D9 D10 (timer 1), D11 D3 (timer 2). INT0 is D2, INT1 is D3. D13 has the board's own \
 LED. A pin gives 40 mA at most.
-Breadboard: columns 1 to 30, rows a to j. In a column, a-e are one point and f-j are another; \
-nothing crosses the gap between e and f. The rails T+ T- (beside j) and B+ B- (beside a) each \
-run from end to end. A hole takes one thing.
+Breadboard: columns 1 to 30, rows a to j, in lower case: d13 is a hole and D13 is a pin. In a \
+column, a-e are one point and f-j are another; nothing crosses the gap between e and f. The \
+rails T+ T- (beside j) and B+ B- (beside a) each run from end to end. A hole takes one thing. \
+There is one breadboard: about 15 LEDs each with its resistor fit on it, or 4 seven-segment \
+digits, or 3 shift registers, and `build` says when something does not.
 An end of a net is a pin (D9, A0, 5V, GND), a leg (R1.1, D1.+, Q1.B) or a hole (c10). Parts \
 with no `legs` are put in holes and wired for you; give `legs` and `wires` only to keep things \
 where they are.
@@ -131,29 +146,46 @@ Firmware: C for avr-gcc with avr-libc (<avr/io.h>, <avr/interrupt.h>, <util/dela
 F_CPU already 16000000UL: registers, not Arduino sketches. Simulated: the ports, the analog \
 converter, the three timers with PWM, the serial port (D0 RX, D1 TX), I2C as a master (A4 SDA, \
 A5 SCL) and SPI as a master (D11 MOSI, D12 MISO, D13 SCK, D10 SS), their interrupts and those \
-of pins, and idle sleep. Not yet: the chip as a slave on a bus, deeper sleep; a program that \
-touches them stops the run, which says what it was.
+of pins, and idle sleep. Not yet: the watchdog, the EEPROM, the chip as a slave on a bus, \
+sleep deeper than idle; a program that touches them stops the run, which says what it was.
 Serial: what the program sends, at any rate, `run` tells as text, and a {\"type\": \"on\"} step \
 types a line to it, ended by a line feed. Nothing else needs wiring to D0 and D1 for that.";
 
 /// Answers requests until standard input ends.
 pub fn serve() -> Result<(), String> {
-    let mut out = std::io::stdout().lock();
-    for line in std::io::stdin().lock().lines() {
-        let line = line.map_err(|e| e.to_string())?;
-        if line.trim().is_empty() {
-            continue;
+    serve_on(std::io::stdin().lock(), &mut std::io::stdout().lock())
+}
+
+/// Answers each line that comes in, until there are no more. A line that is
+/// no message is answered as that, and the next one is read.
+fn serve_on(mut from: impl BufRead, out: &mut impl Write) -> Result<(), String> {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if from
+            .read_until(b'\n', &mut line)
+            .map_err(|e| e.to_string())?
+            == 0
+        {
+            return Ok(());
         }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(message) => answer(&message),
-            Err(error) => Some(failed(&Value::Null, -32700, &error.to_string())),
+        let reply = match std::str::from_utf8(&line).map(str::trim) {
+            Ok("") => None,
+            Ok(line) => match serde_json::from_str::<Value>(line) {
+                Ok(message) => answer(&message),
+                Err(error) => Some(failed(&Value::Null, -32700, &error.to_string())),
+            },
+            Err(error) => Some(failed(
+                &Value::Null,
+                -32700,
+                &format!("the line is not UTF-8: {error}"),
+            )),
         };
         if let Some(reply) = reply {
             writeln!(out, "{reply}").map_err(|e| e.to_string())?;
             out.flush().map_err(|e| e.to_string())?;
         }
     }
-    Ok(())
 }
 
 fn failed(id: &Value, code: i32, message: &str) -> Value {
@@ -162,9 +194,22 @@ fn failed(id: &Value, code: i32, message: &str) -> Value {
 
 /// The reply to a message, when it asks for one.
 fn answer(message: &Value) -> Option<Value> {
-    let method = message.get("method")?.as_str()?;
-    // What has no id only tells, and is not answered.
+    let Value::Object(asked) = message else {
+        let what = if message.is_array() {
+            "messages come one a line, not many in a list"
+        } else {
+            "a message is an object with a `method`"
+        };
+        return Some(failed(&Value::Null, -32600, what));
+    };
+    // What has no id only tells, and is not answered; nor is an answer.
     let id = message.get("id")?;
+    if asked.contains_key("result") || asked.contains_key("error") {
+        return None;
+    }
+    let Some(method) = message.get("method").and_then(Value::as_str) else {
+        return Some(failed(id, -32600, "a request names its `method`, a text"));
+    };
     let params = message.get("params").unwrap_or(&Value::Null);
     let result = match method {
         "initialize" => {
@@ -185,14 +230,16 @@ fn answer(message: &Value) -> Option<Value> {
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or_default();
             let args = params.get("arguments").unwrap_or(&Value::Null);
-            let done = match name {
+            let Some((_, takes)) = TAKES.iter().find(|(tool, _)| *tool == name) else {
+                return Some(failed(id, -32602, &format!("no tool called {name}")));
+            };
+            let done = only(name, args, takes).and_then(|()| match name {
                 "parts" => Ok(vec![words(&parts())]),
                 "read" => read(args).map(|told| vec![words(&told)]),
                 "build" => build(args).map(|told| vec![words(&told)]),
                 "run" => run(args),
-                "show" => show(args).map(|told| vec![words(&told)]),
-                _ => return Some(failed(id, -32602, &format!("no tool called {name}"))),
-            };
+                _ => show(args).map(|told| vec![words(&told)]),
+            });
             match done {
                 Ok(content) => json!({"content": content, "isError": false}),
                 Err(error) => json!({"content": [words(&error)], "isError": true}),
@@ -203,6 +250,41 @@ fn answer(message: &Value) -> Option<Value> {
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
+/// Each tool, and the arguments it takes.
+const TAKES: [(&str, &[&str]); 5] = [
+    ("parts", &[]),
+    ("read", &["path"]),
+    (
+        "build",
+        &[
+            "path", "name", "parts", "nets", "wires", "code", "layout", "author", "license",
+        ],
+    ),
+    ("run", &["path", "steps", "picture"]),
+    ("show", &["path"]),
+];
+
+/// Refuses an argument a tool does not have: one that was misspelled would
+/// otherwise be left out with no word of it.
+fn only(tool: &str, args: &Value, takes: &[&str]) -> Result<(), String> {
+    let given = match args {
+        Value::Object(given) => given,
+        Value::Null => return Ok(()),
+        _ => return Err(format!("the arguments of `{tool}` are an object")),
+    };
+    let takes_told = if takes.is_empty() {
+        "none".to_owned()
+    } else {
+        takes.join(", ")
+    };
+    match given.keys().find(|key| !takes.contains(&key.as_str())) {
+        Some(key) => Err(format!(
+            "`{tool}` has no argument called `{key}`: it takes {takes_told}"
+        )),
+        None => Ok(()),
+    }
+}
+
 fn words(text: &str) -> Value {
     json!({"type": "text", "text": text.trim_end()})
 }
@@ -210,8 +292,9 @@ fn words(text: &str) -> Value {
 fn tools() -> Value {
     let path = json!({
         "type": "string",
-        "description": "The project file, such as /home/me/bench/lamp.json. Its firmware and \
-                        the source of it are kept beside it, with the same name.",
+        "description": "The project file, with its whole path, such as \
+                        /home/me/bench/lamp.json or ~/bench/lamp.json. Its firmware and the \
+                        source of it are kept beside it, with the same name.",
     });
     // What changes nothing: a client may let these go with no asking.
     let reads = json!({"readOnlyHint": true, "openWorldHint": false});
@@ -248,11 +331,13 @@ fn tools() -> Value {
             "name": "build",
             "title": "Build a circuit and its firmware",
             "annotations": {"readOnlyHint": false, "idempotentHint": true, "openWorldHint": false},
-            "description": "Makes or replaces a project: the whole of it each time. Name the \
-                parts and what is joined (`nets`); parts with no `legs` are put on the \
+            "description": "Makes or replaces a project. Name the parts and what is joined \
+                (`nets`), the whole circuit each time; parts with no `legs` are put on the \
                 breadboard and every wire is laid for you. With `code`, compiles the firmware. \
-                Answers where everything went and what ended up joined. When something is \
-                wrong it says what, and writes nothing.",
+                With no `parts`, the circuit in the file stays as it is and only what is given \
+                changes: that is how to change the firmware alone. Answers where everything \
+                went and what ended up joined. When something is wrong it says what, and \
+                writes nothing.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -263,7 +348,8 @@ fn tools() -> Value {
                         "description": "Each {\"id\": \"R1\", \"kind\": \"resistor\", \
                             \"ohms\": 220}: an `id` of its own, a `kind` and its settings as \
                             `parts` lists them. `legs`, holes in the order of its legs, only \
-                            to keep it where it is.",
+                            to keep it where it is. Left out, the project keeps the circuit \
+                            it has.",
                         "items": {"type": "object"},
                     },
                     "nets": {
@@ -296,34 +382,37 @@ fn tools() -> Value {
                         "description": "An open license, CERN-OHL-P-2.0 when left out.",
                     },
                 },
-                "required": ["path", "parts"],
+                "required": ["path"],
             },
         },
         {
             "name": "run",
             "title": "Run a project and tell what happened",
             "annotations": reads,
-            "description": "Runs a project from power-on with no window and tells what \
-                happened in each stretch of time: the average current and voltage of each \
+            "description": "Runs a project, or `example:<name>`, with no window and tells \
+                what happened in each stretch of time: the average current and voltage of each \
                 part, what pulsed or blinked, what moved, the voltage at the pins, and what a \
                 real table would not forgive (a short, a burnt LED, an overloaded pin). It is \
-                how to know that a circuit does what was asked.",
+                how to know that a circuit does what was asked. Every call starts from \
+                power-on, and runs two minutes of the circuit's time at most.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "path": path,
                     "steps": {
                         "type": "array",
-                        "description": "Done in order: {\"ms\": 500} runs and reports; \
-                            {\"press\": \"S1\"} and {\"release\": \"S1\"} hold and let go of a \
-                            button; {\"set\": \"R1\", \"turn\": 0.8} changes settings of a \
-                            part; {\"type\": \"on\"} types a line to the serial port. Left \
-                            out, it runs one second.",
+                        "description": "Done in order, each doing one thing: {\"ms\": 500} \
+                            runs and reports; {\"press\": \"S1\"} and {\"release\": \"S1\"} \
+                            hold and let go of a button; {\"set\": \"R1\", \"turn\": 0.8} \
+                            changes settings of a part; {\"type\": \"on\"} types a line to \
+                            the serial port. The last is an `ms` step, which tells what the \
+                            ones before it did. Left out, it runs one second.",
                         "items": {"type": "object"},
                     },
                     "picture": {
                         "type": "boolean",
-                        "description": "Also answer a picture of the bench as it ends up.",
+                        "description": "Also answer a picture of the bench as it ends up, \
+                            960 by 600.",
                     },
                 },
                 "required": ["path"],
@@ -403,7 +492,14 @@ struct Files {
 
 fn files(args: &Value) -> Result<Files, String> {
     let path = args["path"].as_str().filter(|path| !path.is_empty());
-    let mut project = PathBuf::from(path.ok_or("`path` is the project file")?);
+    let path = path.ok_or("`path` is the project file")?;
+    if path.starts_with("example:") {
+        return Err(format!(
+            "{path} is only read and run: `build` what `read` answers for it at a path of the \
+             person's"
+        ));
+    }
+    let mut project = at_home(path, std::env::home_dir().as_deref());
     if project.extension().is_none() {
         project.set_extension("json");
     }
@@ -413,6 +509,19 @@ fn files(args: &Value) -> Result<Files, String> {
         source: project.with_extension("c"),
         project,
     })
+}
+
+/// A path as it was written, with a `~` it starts with as the home folder: no
+/// shell is there to do it.
+fn at_home(path: &str, home: Option<&Path>) -> PathBuf {
+    let rest = path.strip_prefix('~').filter(|rest| {
+        let mut letters = rest.chars();
+        letters.next().is_none_or(std::path::is_separator)
+    });
+    match (rest, home) {
+        (Some(rest), Some(home)) => home.join(rest.trim_start_matches(std::path::is_separator)),
+        _ => PathBuf::from(path),
+    }
 }
 
 fn text_of(path: &Path) -> Result<String, String> {
@@ -433,9 +542,15 @@ fn open(args: &Value) -> Result<(Opened, Option<String>), String> {
     }
     let files = files(args)?;
     let folder = files.project.clone();
-    let opened = Opened::read(&text_of(&files.project)?, |firmware| {
-        text_of(&folder.with_file_name(firmware))
+    let text = text_of(&files.project).map_err(|error| {
+        // A bare name that is an example was meant as one.
+        let name = args["path"].as_str().unwrap_or_default();
+        match EXAMPLES.iter().find(|example| slug(example) == name) {
+            Some(_) => format!("{error}. The example of that name is `example:{name}`"),
+            None => error,
+        }
     })?;
+    let opened = Opened::read(&text, |firmware| text_of(&folder.with_file_name(firmware)))?;
     // Only the source that made this firmware: the one `build` keeps beside it.
     let beside = opened.project.firmware == file_name(&files.firmware);
     let source = std::fs::read_to_string(&files.source)
@@ -468,13 +583,32 @@ fn build(args: &Value) -> Result<String, String> {
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned());
     let stem = stem.unwrap_or_default();
-    let project = circuit::lay(args, &stem, &file_name(&files.firmware))?;
     let code = args["code"].as_str().filter(|code| !code.trim().is_empty());
+    let is_laid = !args["parts"].is_null();
+    let mut firmware = files.firmware.clone();
+    let project = if is_laid {
+        circuit::lay(args, &stem, &file_name(&firmware))?
+    } else {
+        // With no parts told, the circuit that is in the file stays.
+        let text = std::fs::read_to_string(&files.project).map_err(|_| {
+            format!(
+                "`parts` is needed: there is no project at {} to keep the circuit of",
+                files.project.display()
+            )
+        })?;
+        let mut kept = circuit::kept(args, &text)?;
+        if code.is_some() {
+            kept.firmware = file_name(&firmware);
+        } else {
+            firmware = files.project.with_file_name(&kept.firmware);
+        }
+        kept
+    };
     let (hex, said) = if let Some(code) = code {
         firmware::compile(code)?
     } else {
         // The firmware it has, or one that does nothing.
-        let kept = std::fs::read_to_string(&files.firmware);
+        let kept = std::fs::read_to_string(&firmware);
         let kept = kept.unwrap_or_else(|_| firmware::IDLE.to_owned());
         (kept, String::new())
     };
@@ -493,11 +627,16 @@ fn build(args: &Value) -> Result<String, String> {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
     write(&files.project, &project.write().map_err(|e| e.to_string())?)?;
-    write(&files.firmware, &hex)?;
+    if is_laid || code.is_some() {
+        write(&firmware, &hex)?;
+    }
     if let Some(code) = code {
         write(&files.source, code)?;
     }
     let mut told = format!("Wrote {}.\n", files.project.display());
+    if !is_laid {
+        told += "The circuit is as it was.\n";
+    }
     let more = match code {
         Some(_) => format!("Firmware compiled: {bytes} bytes of {FLASH}.\n"),
         None => format!("Firmware as it was, or none: {bytes} bytes.\n"),
@@ -522,7 +661,7 @@ fn run(args: &Value) -> Result<Vec<Value>, String> {
         Value::Null | Value::Array(_) => &second,
         _ => return Err("`steps` is a list".to_owned()),
     };
-    let told = run::run(&mut sim, steps)?;
+    let told = run::run(&mut sim, steps, PATIENCE)?;
     let mut content = vec![words(&told)];
     if args["picture"].as_bool() == Some(true) && sim.error.is_none() {
         let size = (960, 600);

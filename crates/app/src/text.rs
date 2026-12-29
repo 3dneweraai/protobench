@@ -18,16 +18,14 @@ pub(crate) fn tr(english: &'static str, portuguese: &'static str) -> &'static st
 /// A quantity with three digits and a prefix, such as `12.9 mA`.
 pub(crate) fn quantity(value: f64, unit: &str) -> String {
     let size = value.abs();
-    let (scale, prefix) = match size {
-        // Less than this is what a solver leaves behind, or no meter shows.
-        _ if size < 5e-9 || unit == "V" && size < 5e-4 => return format!("0 {unit}"),
-        _ if size < 1e-6 => (1e9, "n"),
-        _ if size < 1e-3 => (1e6, "µ"),
-        _ if size < 1.0 => (1e3, "m"),
-        _ if size < 1e3 => (1.0, ""),
-        _ if size < 1e6 => (1e-3, "k"),
-        _ => (1e-6, "M"),
-    };
+    // Less than this is what a solver leaves behind, or no meter shows.
+    if size < 5e-9 || unit == "V" && size < 5e-4 {
+        return format!("0 {unit}");
+    }
+    // The first prefix with which it does not round to a thousand.
+    let prefixes = [(1e9, "n"), (1e6, "µ"), (1e3, "m"), (1.0, ""), (1e-3, "k")];
+    let fits = prefixes.into_iter().find(|(scale, _)| size * scale < 999.5);
+    let (scale, prefix) = fits.unwrap_or((1e-6, "M"));
     let shown = value * scale;
     let digits = match shown.abs() {
         s if s < 9.995 => 2,
@@ -120,6 +118,11 @@ mod tests {
         assert_eq!(quantity(0.0, "W"), "0 W");
         assert_eq!(quantity(142.4e-6, "A"), "142 µA");
         assert_eq!(quantity(-0.002, "A"), "-2.00 mA");
+        // What rounds to a thousand of one prefix is one of the next.
+        assert_eq!(quantity(999.6e-6, "A"), "1.00 mA");
+        assert_eq!(quantity(999.4e-6, "A"), "999 µA");
+        assert_eq!(quantity(0.9999, "V"), "1.00 V");
+        assert_eq!(quantity(2.2e6, "Ω"), "2.20 MΩ");
         assert_eq!(nominal(220.0, "Ω"), "220 Ω");
         assert_eq!(nominal(4_700.0, "Ω"), "4.7 kΩ");
         assert_eq!(nominal(1_000.0, "Ω"), "1 kΩ");
