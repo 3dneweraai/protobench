@@ -1247,6 +1247,55 @@ pub(crate) mod tests {
         }
     }
 
+    /// The monitor of the filter, with what it says drawn.
+    fn plots(size: Vec2, theme: egui::Theme, name: &str) {
+        let mut harness = window(size, theme);
+        harness.run_steps(2);
+        let filter = crate::EXAMPLES.iter().find(|e| e.firmware == "filter.hex");
+        let project = Project::read(filter.unwrap().project).unwrap();
+        harness.state_mut().turn_to(project);
+        harness.state_mut().talk.open = true;
+        harness.run_steps(2);
+        harness.get_by_label(tr("Plot", "Gráfico")).click();
+        harness.run_steps(1);
+        let span = protobench_contracts::Span::from_ms(3_000);
+        harness.state_mut().sim.run_for(span);
+        harness.run_steps(3);
+        let app = harness.state();
+        assert!(app.talk.plots);
+        let whole = Rect::from_min_size(Pos2::ZERO, size);
+        assert!(app.panels.iter().all(|panel| whole.contains_rect(*panel)));
+        picture(&mut harness, name);
+        // Under the pointer it says what each was.
+        let label = tr("Plot", "Gráfico");
+        let plot = harness.get_all_by_label(label).map(|node| node.rect());
+        let plot = plot.max_by(|a, b| a.area().total_cmp(&b.area())).unwrap();
+        harness.hover_at(plot.center());
+        harness.run_steps(2);
+        picture(&mut harness, &format!("under-{name}"));
+        harness.get_by_label(tr("Text", "Texto")).click();
+        harness.run_steps(2);
+        harness.get_by_label_contains("asked:500,there:");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_numbers_a_board_says_are_drawn() {
+        plots(
+            vec2(1360.0, 860.0),
+            egui::Theme::Dark,
+            "plot-1360-night.png",
+        );
+        plots(vec2(1000.0, 760.0), egui::Theme::Light, "plot-1000-day.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_numbers_a_board_says_are_drawn_on_a_phone() {
+        plots(vec2(390.0, 760.0), egui::Theme::Dark, "plot-390-night.png");
+        plots(vec2(390.0, 760.0), egui::Theme::Light, "plot-390-day.png");
+    }
+
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn every_example_opens_and_runs() {

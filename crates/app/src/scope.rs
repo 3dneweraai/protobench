@@ -624,7 +624,7 @@ fn decoded(bus: &Bus, sim: &Sim, lines: &[Line]) -> (Vec<Item>, Option<f64>) {
 
 /// The color of a channel: four that also those who see fewer colors tell
 /// apart, by day and by night.
-fn color(t: Tokens, channel: usize) -> Color32 {
+pub(crate) fn color(t: Tokens, channel: usize) -> Color32 {
     let rgb = Color32::from_rgb;
     let all = if t.dark {
         [

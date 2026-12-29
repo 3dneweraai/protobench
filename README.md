@@ -124,6 +124,11 @@ itself; the time base, the trigger, a single shot and two cursors are there
 for the rest. Choose UART, I²C or SPI and what the bus says is written under
 its traces, byte by byte, and listed.
 
+The serial monitor writes what the board says, or draws it: lines of numbers,
+such as `512` or `asked:4000,there:2722`, become curves, as in the Arduino
+IDE. The example *Filter* shows both: a fast PWM that a capacitor makes into a
+steady voltage.
+
 ## Parts
 
 All of them work, not only look right: resistor, potentiometer, ceramic and
