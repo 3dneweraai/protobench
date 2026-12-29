@@ -113,6 +113,10 @@ impl Spi {
         self.edges.is_none()
     }
 
+    pub(crate) fn is_on(&self) -> bool {
+        self.is(SPE)
+    }
+
     fn is(&self, bits: u8) -> bool {
         self.control & bits == bits
     }

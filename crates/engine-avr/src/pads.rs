@@ -97,14 +97,24 @@ impl Pads {
     /// Appends what changes on the pins when the registers go from `before` to
     /// `after`.
     pub fn changes(self, before: [Port; 3], after: [Port; 3], out: &mut Vec<Output>) {
-        for pin in 0..PINS {
-            let (port, bit) = place(pin);
-            let drive = self.drive(after[port], bit);
-            if drive != self.drive(before[port], bit) {
-                out.push(Output::Drive {
-                    pin: PinId(pin),
-                    drive,
-                });
+        for (port, first) in [0, 8, 15].into_iter().enumerate() {
+            let (before, after) = (before[port], after[port]);
+            let mut moved = (before.ddr ^ after.ddr) | (before.port ^ after.port);
+            // Port C has no eighth pin.
+            if port == 1 {
+                moved &= 0x7f;
+            }
+            while moved != 0 {
+                // A bit of a byte: below 8.
+                let bit = u16::try_from(moved.trailing_zeros()).unwrap_or(0);
+                moved &= moved - 1;
+                let drive = self.drive(after, bit);
+                if drive != self.drive(before, bit) {
+                    out.push(Output::Drive {
+                        pin: PinId(first + bit),
+                        drive,
+                    });
+                }
             }
         }
     }
