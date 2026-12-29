@@ -1,6 +1,7 @@
 name: Nightly
 
-# What needs C libraries, or takes longer than a pull request should wait.
+# What needs C libraries, takes longer than a pull request should wait, or
+# runs where a machine is not always free.
 on:
   schedule:
     - cron: "17 5 * * *"
@@ -32,3 +33,12 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libngspice0
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test -p protobench-circuit-ngspice --locked -- --ignored
+
+  macos:
+    name: Test (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
