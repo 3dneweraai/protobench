@@ -16,7 +16,7 @@ pub(crate) const FROM: &str = "https://downloads.arduino.cc/tools";
 pub(crate) const VERSION: &str = "7.3.0";
 
 /// What makes the container that has a compiler.
-const DOCKERFILE: &str = include_str!("../../../tools/avr-tools/Dockerfile");
+pub(crate) const DOCKERFILE: &str = include_str!("../../../tools/avr-tools/Dockerfile");
 
 /// A compiler as Arduino packs it for one kind of computer. It comes with
 /// avr-libc and with the tools named after it, such as avr-objcopy.

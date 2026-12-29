@@ -59,6 +59,7 @@ cargo install --locked --git https://github.com/3dneweraai/protobench protobench
 protobench 0.1.0
 
 Firmware: ready. Protobench's own avr-gcc, in /home/ada/.local/share/protobench/avr-gcc/bin, compiled a test program.
+Sketches: ready, by arduino-cli in a container of the image protobench-avr-tools. Its libraries, by what a sketch includes: Adafruit_GFX.h, Adafruit_NeoPixel.h, Adafruit_Sensor.h, Adafruit_SSD1306.h, DHT.h, EEPROM.h, Encoder.h, FastLED.h, Keypad.h, LiquidCrystal.h, LiquidCrystal_I2C.h, NewPing.h, Servo.h, SoftwareSerial.h, SPI.h, U8g2lib.h, Wire.h
 Window: ready. It is drawn by a graphics card (Vulkan).
 GitHub: no account connected. The window asks for one when it opens, to keep your projects; an assistant needs none.
 
@@ -67,9 +68,10 @@ An assistant can build and test here. To give it the bench:
 ```
 
 It compiles a small program to know, and does not take the word of a file
-being there. It ends in failure when firmware cannot be compiled, and only
-then: a computer with nothing to draw the window with still builds and tests,
-and gets no pictures.
+being there. It asks arduino-cli which libraries it has, and says how to get
+the ones that are missing. It ends in failure when firmware cannot be
+compiled, and only then: a computer with nothing to draw the window with still
+builds and tests, and gets no pictures.
 
 ## What it can do
 
@@ -247,8 +249,9 @@ A sketch is compiled for the Uno by arduino-cli, as the Arduino IDE does it,
 with the Arduino core for AVR. The server looks for it in this order:
 
 1. the program named by `PROTOBENCH_ARDUINO_CLI`;
-2. `arduino-cli` on the path, after `arduino-cli core install arduino:avr`
-   and `arduino-cli lib install Servo "LiquidCrystal I2C"`;
+2. `arduino-cli` on the path, after `arduino-cli core install arduino:avr`.
+   `protobench doctor` tells the `arduino-cli lib install` that gives it the
+   libraries below;
 3. Docker, with the image `protobench-avr-tools`, or the one named by
    `PROTOBENCH_AVR_IMAGE`. It runs with no network.
 
@@ -286,9 +289,11 @@ as:
 docker build -t protobench-avr-tools tools/avr-tools
 ```
 
-The image has both, with the Arduino core already compiled: a sketch takes a
-second or two. One made before sketches were accepted has no arduino-cli, and
-`build` says to make it again.
+The image has both, with the libraries below, and takes some 1.7 GB. The
+Arduino core and the largest libraries are already compiled in it: a sketch
+takes a second or two, and one with U8g2 four or five. One made before
+sketches were accepted has no arduino-cli, and one made before the libraries
+lacks most of them: `build` and `protobench doctor` say to make it again.
 
 With none of them, `build` still works for a circuit with firmware already
 compiled, or with none: the chip then does nothing.
@@ -297,24 +302,49 @@ compiled, or with none: the chip then does nothing.
 
 What the Arduino core gives: `pinMode`, `digitalWrite`, `digitalRead`,
 `analogRead`, `analogWrite`, `delay`, `millis`, `micros`, `tone`, `pulseIn`,
-`shiftOut`, `attachInterrupt`, `Serial`, `String`. And these libraries: `Wire`,
-`SPI`, `EEPROM` and `SoftwareSerial`, which come with the core, `Servo`, and
-`LiquidCrystal_I2C` for the display, which is at address 0x27.
+`shiftOut`, `attachInterrupt`, `Serial`, `String`. And these libraries, each
+with the part it drives:
+
+| Library | `#include` | For | On the bench |
+| --- | --- | --- | --- |
+| Servo | `Servo.h` | `servo` | `attach(9, 500, 2500)` turns it all the way |
+| LiquidCrystal I2C | `LiquidCrystal_I2C.h` | `lcd` | `lcd(0x27, 16, 2)` |
+| Adafruit SSD1306, with Adafruit GFX | `Adafruit_SSD1306.h` | `oled` | address 0x3C; it keeps the picture in 1024 of the 2048 bytes of memory |
+| U8g2 | `U8g2lib.h` | `oled` | `U8G2_SSD1306_128X64_NONAME_1_HW_I2C` keeps an eighth of it |
+| Adafruit NeoPixel | `Adafruit_NeoPixel.h` | `ws2812` | `NEO_GRB + NEO_KHZ800` |
+| FastLED | `FastLED.h` | `ws2812` | `addLeds<WS2812B, 6, GRB>` |
+| DHT sensor library, with Adafruit Unified Sensor | `DHT.h` | `dht11`, `dht22` | the first reading a second after power |
+| NewPing | `NewPing.h` | `distance_sensor` | `pulseIn()` does it too |
+| Encoder | `Encoder.h` | `encoder` | it counts four for each click |
+| Keypad | `Keypad.h` | `keypad` | |
+| LiquidCrystal | `LiquidCrystal.h` | | the display with no I²C on its back, which is not on the bench |
+| SPI | `SPI.h` | `shift_register` | |
+| Wire, EEPROM, SoftwareSerial | `Wire.h`, `EEPROM.h`, `SoftwareSerial.h` | | |
+
+`examples/sketches` has one for each part, on the circuit of an example, and
+`read` answers them with the example. Each of them is compiled and run by a
+test, which looks at what the part saw or showed.
+
+Which libraries there are, at which version and with which license, is written
+in one place, `tools/avr-tools/Dockerfile`. A new one is a line there, and the
+program knows it from that.
 
 What of the Arduino world is not there:
 
 - Another board. There is the Uno, and its chip starts the sketch at once,
   with no bootloader before it.
 - Another library. The image fetches none when a sketch asks for one, and
-  `build` then says which ones there are. With an arduino-cli of your own, a
-  sketch has the libraries installed in it; a part that is not on the bench is
-  still not there to answer.
+  `build` then names it and says which ones there are. With an arduino-cli of
+  your own, a sketch has the libraries installed in it; a part that is not on
+  the bench is still not there to answer.
 - What the chip does not simulate yet, which `parts` lists. A sketch that
   touches it stops the run, as plain C does, and the run says what it was: so
   does a library that needs it.
 - `analogReference(EXTERNAL)` measures against nothing: the board has no AREF
   pin here, and every reading above 0 V is then 1023. `DEFAULT` and
   `INTERNAL`, 1.1 V, are there.
+- More than the chip has: 32256 bytes of flash and 2048 of memory. `build`
+  refuses what is larger, and says which of the two it is.
 - Sending the program to a real board. `<name>.hex` is what avrdude takes.
 
 Two things are as on a table, and may surprise. `Servo.write()` makes pulses
