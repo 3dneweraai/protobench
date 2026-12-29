@@ -113,15 +113,16 @@ impl Listing {
     pub(crate) fn chosen(&self, name: Option<&str>) -> Option<&Entry> {
         let named = self.all().find(|entry| Some(entry.name.as_str()) == name);
         let code = || {
-            let is_known = |entry: &&Entry| entry.what == What::Source && !entry.text.is_empty();
-            self.own.iter().find(is_known)
+            let name = self.source()?;
+            self.own.iter().find(|entry| entry.name == name)
         };
         named.or_else(code).or_else(|| self.own.first())
     }
 
     /// The name of what the program was made from, when that is known.
     fn source(&self) -> Option<&str> {
-        let source = self.own.iter().find(|entry| entry.what == What::Source);
+        let is_known = |entry: &&Entry| entry.what == What::Source && !entry.text.is_empty();
+        let source = self.own.iter().find(is_known);
         source.map(|entry| entry.name.as_str())
     }
 }
@@ -1038,7 +1039,7 @@ mod tests {
             names(&listing.own),
             [
                 (PROJECT, What::Project, Mark::Edited),
-                ("blink.c", What::Source, Mark::Read),
+                ("blink.c", What::Source, Mark::Edited),
                 ("blink.hex", What::Program, Mark::Made),
             ]
         );
@@ -1067,9 +1068,9 @@ mod tests {
         );
         assert!(readme.contains("`blink.c`"), "{readme}");
         assert!(text(&listing, "LICENSE").starts_with("CERN-OHL-P-2.0\n"));
-        // What is not there is the project file, which is always there.
-        assert_eq!(listing.chosen(None).unwrap().what, What::Project);
-        assert_eq!(listing.chosen(Some("gone.c")).unwrap().name, PROJECT);
+        // What is not there is the code, which the files open on.
+        assert_eq!(listing.chosen(None).unwrap().what, What::Source);
+        assert_eq!(listing.chosen(Some("gone.c")).unwrap().name, "blink.c");
         assert_eq!(listing.source(), Some("blink.c"));
     }
 
@@ -1086,7 +1087,7 @@ mod tests {
             names(&listing.own),
             [
                 ("lamp.json", What::Project, Mark::Edited),
-                ("lamp.c", What::Source, Mark::Read),
+                ("lamp.c", What::Source, Mark::Edited),
                 ("blink.hex", What::Program, Mark::Made),
             ]
         );
@@ -1107,10 +1108,14 @@ mod tests {
             names(&listing.own),
             [
                 ("lamp.json", What::Project, Mark::Edited),
+                // Nobody knows what it was made from: there is a file to
+                // write it in, and the files open on the project.
+                ("blink.c", What::Source, Mark::Edited),
                 ("blink.hex", What::Program, Mark::Read),
             ]
         );
         assert_eq!(listing.source(), None);
+        assert_eq!(listing.chosen(None).unwrap().what, What::Project);
     }
 
     #[test]
@@ -1131,18 +1136,26 @@ mod tests {
             names(&listing.own),
             [
                 (PROJECT, What::Project, Mark::Edited),
-                ("main.c", What::Source, Mark::Read),
+                ("main.c", What::Source, Mark::Edited),
                 ("blink.hex", What::Program, Mark::Made),
             ]
         );
         assert_eq!(text(&listing, "main.c"), "// hers");
         assert!(text(&listing, "README.md").contains("open `grace/lamp`"));
 
-        // One that came with no source has none to show.
-        github.remember("grace/lamp", &opened.program, None);
-        let listing = list(&opened.project, &opened.program, &github, None);
-        assert_eq!(listing.own.len(), 2);
-        assert_eq!(listing.own[1].mark, Mark::Read);
+        // One that came with no source has none to show: only where to
+        // write one, and a program nothing here made.
+        let mut github = self::github(Some("ada"));
+        let hers = [0xcfff_u16];
+        github.remember("grace/lamp", &hers, None);
+        let listing = list(&opened.project, &hers, &github, None);
+        assert_eq!(listing.source(), None);
+        assert_eq!(listing.own.len(), 3);
+        assert_eq!(
+            (listing.own[1].what, listing.own[1].text.as_str()),
+            (What::Source, "")
+        );
+        assert_eq!(listing.own[2].mark, Mark::Read);
     }
 
     #[test]
