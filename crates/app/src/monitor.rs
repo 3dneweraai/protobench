@@ -11,6 +11,7 @@ use protobench_project::Framing;
 
 use crate::{
     app::App,
+    plot::{self, Plot},
     text::tr,
     theme::{self, Glass, icon},
 };
@@ -49,6 +50,9 @@ pub(crate) const USUAL: [f64; 18] = [
 pub(crate) struct Talk {
     pub(crate) open: bool,
     pub(crate) line: String,
+    /// Whether it draws the numbers that come, instead of writing them.
+    pub(crate) plots: bool,
+    pub(crate) look: plot::Look,
 }
 
 /// What came over the serial port, as lines to read, among what was typed.
@@ -63,6 +67,8 @@ pub(crate) struct Heard {
     rest: Vec<u8>,
     /// How many characters there are in all.
     chars: usize,
+    /// The numbers among them, to draw.
+    pub(crate) plot: Plot,
     /// Whether something came that nobody has looked at.
     pub(crate) fresh: bool,
 }
@@ -104,6 +110,7 @@ impl Heard {
     }
 
     fn put(&mut self, c: char) {
+        self.plot.put(c);
         match c {
             '\n' => {
                 if self.open.take().is_none() {
@@ -190,10 +197,13 @@ impl App {
             ui.horizontal(|ui| {
                 ui.set_height(30.0);
                 ui.spacing_mut().item_spacing.x = 4.0;
-                let name = tr("Serial monitor", "Monitor serial");
-                let name = egui::RichText::new(name).font(theme::bold(13.0));
-                ui.label(name.color(t.ink));
-                ui.add_space(6.0);
+                if size.x > 440.0 || !is_on {
+                    // On a phone how it is set says what it is.
+                    let name = tr("Serial monitor", "Monitor serial");
+                    let name = egui::RichText::new(name).font(theme::bold(13.0));
+                    ui.label(name.color(t.ink));
+                    ui.add_space(6.0);
+                }
                 if is_on {
                     ui.label(theme::figure(setting(&framing), 11.5, t.ink_dim))
                         .on_hover_text(tr(
@@ -208,6 +218,10 @@ impl App {
                     let name = tr("Clear", "Limpar");
                     if theme::icon_button(ui, icon::TRASH, name, false).clicked() {
                         self.sim.heard.clear();
+                    }
+                    let views = [(false, tr("Text", "Texto")), (true, tr("Plot", "Gráfico"))];
+                    if let Some(plots) = theme::segmented(ui, &views, self.talk.plots) {
+                        self.talk.plots = plots;
                     }
                     let broken = self.sim.built.serial.broken();
                     if broken > 0 {
@@ -224,6 +238,12 @@ impl App {
 
             // What was said, in a screen of its own.
             let tall = (size.y - 24.0 - 30.0 - 4.0 - 6.0 - 30.0 - 16.0).max(40.0);
+            if self.talk.plots {
+                self.plotter(ui, vec2(size.x - 24.0, tall + 16.0));
+                ui.add_space(6.0);
+                self.typing(ui, framing.listens);
+                return;
+            }
             let screen = egui::Frame::new()
                 .fill(t.inset)
                 .corner_radius(8.0)

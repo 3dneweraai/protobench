@@ -276,6 +276,13 @@ has to be told the rate, and shows garbage at the wrong one; this one does not.
 With nothing typed and nothing said it has no next event, so a program that does
 not use the serial port does not pay for it.
 
+`plot.rs` reads the same characters for the plotter of the monitor. A line
+counts when all it says are numbers, each with a name before a colon or none,
+and at most a short unit after; any other is text and draws nothing. A curve
+goes by its name, or by its place among those with none. There are eight at
+most, over the last 2000 lines, and the line, not the time, is across: what a
+program says at each turn is evenly spaced, as in the Arduino IDE.
+
 ## The oscilloscope
 
 Samples would be a compromise: at one a microsecond a bit of a WS2812 is lost,
