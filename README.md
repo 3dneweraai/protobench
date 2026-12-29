@@ -22,14 +22,49 @@ repository there, where anyone can open it by its address. A link opens it in
 a browser for whoever has it, to look at and run, with no account and nothing
 to install. See [docs/open-projects.md](docs/open-projects.md).
 
+## Install it
+
+On Linux and macOS, in a terminal:
+
+```sh
+curl -fsSL https://github.com/3dneweraai/protobench/releases/latest/download/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/3dneweraai/protobench/releases/latest/download/install.ps1 | iex
+```
+
+It asks for no password. It fetches the newest release, checks it against the
+checksums published with it, puts the `protobench` command in a folder of
+yours (`~/.local/bin`, or `%LOCALAPPDATA%\Programs\protobench`), and gets a
+compiler for firmware when the computer has none. It ends by telling what is
+there and how to give the bench to an assistant; `protobench doctor` tells it
+again at any time.
+
+There is a release for Linux on x86-64 (glibc 2.35 or newer: Ubuntu 22.04,
+Debian 12, Fedora 36), for Windows on x86-64, and for macOS on Apple silicon
+and on Intel. They are not signed by Apple or Microsoft: one fetched with a
+browser, and not with the script, is stopped by the system until you allow
+it. Anywhere else, with [Rust](https://rustup.rs):
+
+```sh
+cargo install --locked --git https://github.com/3dneweraai/protobench protobench
+```
+
 ## Run it
 
 ```sh
-cargo run --release                       # the window, with the crossing example
-cargo run --release -- my-project.json    # with a project of yours
-cargo run --release -- owner/name         # with one kept on GitHub
-cargo run --release -- shot bench.png     # a picture, with no window
+protobench                       # the window, with the crossing example
+protobench my-project.json       # with a project of yours
+protobench owner/name            # with one kept on GitHub
+protobench shot bench.png        # a picture, with no window
+protobench doctor                # what is on this computer, and what is missing
 ```
+
+From a checkout of this repository, `cargo run --release --` stands for
+`protobench`.
 
 In a browser, with WebGPU or WebGL 2: `scripts/web.sh` builds `web/`, ready to
 be served as it is.
@@ -50,6 +85,8 @@ current back. Point a client at it:
 ```json
 { "mcpServers": { "protobench": { "command": "protobench", "args": ["mcp"] } } }
 ```
+
+With Claude Code: `claude mcp add protobench -- protobench mcp`.
 
 Then ask for what you want: "a night light that comes on in the dark". The
 window follows the file the assistant writes, so you watch the circuit being

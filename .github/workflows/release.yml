@@ -1,0 +1,124 @@
+name: Release
+
+# A tag such as v0.1.0 builds the `protobench` command for each computer it
+# is given out for, and publishes them with their checksums. `install.sh` and
+# `install.ps1` fetch what this publishes.
+#
+# Run by hand, it is a rehearsal: it builds and packs the same, leaves what it
+# packed with the run, and publishes nothing. Run on main, it also leaves a
+# cache there, which is the only one a tag can use.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    strategy:
+      matrix:
+        include:
+          # The oldest Ubuntu there is to build on: what is built there runs
+          # on every Linux with its C library (glibc 2.35) or a newer one.
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+            runs: true
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            runs: true
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            runs: true
+          # Built on Apple silicon, for a Mac with Intel: it is not run here.
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            runs: false
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      # A tag that is not the version in Cargo.toml would publish a command
+      # that tells another version than its own.
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+          # A cache left by a tag is read by nobody.
+          save-if: ${{ github.ref_type != 'tag' }}
+      - name: Build
+        run: cargo build --release -p protobench --locked --target "$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
+          # On Windows the C runtime goes inside the program, so it asks for
+          # nothing to be installed first.
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+      - name: It runs, and tells its version
+        if: matrix.runs
+        run: |
+          said=$("target/$TARGET/release/protobench" --version | tr -d '\r')
+          echo "$said"
+          [ "$said" = "protobench $(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)" ]
+        env:
+          TARGET: ${{ matrix.target }}
+      - name: Pack
+        run: scripts/package.sh "$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: protobench-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      # To create the release, and nothing else.
+      contents: write
+    steps:
+      # For the install scripts, which go with what they install.
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cp install.sh install.ps1 dist/
+          cd dist
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+      # A tag such as v0.2.0-rc1 is a release to try: the newest one, which
+      # the install scripts fetch, stays the one before it.
+      - name: Publish
+        run: |
+          case $GITHUB_REF_NAME in
+            *-*) set -- --prerelease ;;
+            *) set -- ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes "$@" \
+            --title "Protobench ${GITHUB_REF_NAME#v}"
+        env:
+          GH_TOKEN: ${{ github.token }}

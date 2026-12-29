@@ -6,7 +6,7 @@ fn main() {}
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> std::process::ExitCode {
     match native::run(std::env::args().skip(1).collect()) {
-        Ok(()) => std::process::ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             eprintln!("protobench: {error}");
             std::process::ExitCode::FAILURE
@@ -16,7 +16,10 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use std::path::{Path, PathBuf};
+    use std::{
+        path::{Path, PathBuf},
+        process::ExitCode,
+    };
 
     use protobench::Opened;
 
@@ -44,22 +47,40 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
         keeps its projects by name in a folder of its own under FOLDER, and
         `show` answers a link that opens the project in the page at URL.
         docs/mcp-hosting.md tells the rest, and what it defends against.
+
+    protobench doctor [--fix] [--docker]
+        Tells whether what an assistant needs is on this computer: a compiler
+        for firmware, something to draw the window with, and the GitHub
+        account that is connected. With --fix it gets a compiler when there
+        is none, into a folder of yours and with no password; with --docker
+        too, it makes the container that has one instead.
+
+    protobench --version
+        Tells which Protobench this is.
 ";
 
-    pub(crate) fn run(args: Vec<String>) -> Result<(), String> {
+    /// What `--version` answers.
+    const VERSION: &str = concat!("protobench ", env!("CARGO_PKG_VERSION"));
+
+    pub(crate) fn run(args: Vec<String>) -> Result<ExitCode, String> {
         let mut args = args.into_iter();
         match args.next().as_deref() {
-            Some("--help" | "-h") => {
-                print!("{HELP}");
-                Ok(())
+            Some("--help" | "-h") => print!("{HELP}"),
+            Some("--version" | "-V") => println!("{VERSION}"),
+            Some("shot") => shot(args)?,
+            Some("mcp") => protobench::serve(&args.collect::<Vec<_>>())?,
+            // It ends in failure where an assistant could not compile.
+            Some("doctor") => {
+                if !protobench::doctor(args)? {
+                    return Ok(ExitCode::FAILURE);
+                }
             }
-            Some("shot") => shot(args),
-            Some("mcp") => protobench::serve(&args.collect::<Vec<_>>()),
             path => {
                 let (opened, file) = open(path)?;
-                protobench::run(opened, file).map_err(|e| e.to_string())
+                protobench::run(opened, file).map_err(|e| e.to_string())?;
             }
         }
+        Ok(ExitCode::SUCCESS)
     }
 
     /// A project by what was asked for, and the file it is in when it came

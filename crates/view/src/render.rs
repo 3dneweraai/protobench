@@ -795,3 +795,37 @@ pub fn headless(scene: &Scene, size: (u32, u32), frame: &Frame<'_>) -> Result<Ve
             .collect())
     })
 }
+
+/// What draws on this computer.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gpu {
+    /// What it calls itself.
+    pub name: String,
+    /// How it is spoken to: Vulkan, Metal, DirectX 12 or OpenGL.
+    pub backend: String,
+    /// Whether it is the processor doing the drawing, which is slow.
+    pub software: bool,
+}
+
+/// Asks for what would draw the bench here, as `headless` does, and draws
+/// nothing. With none, a window does not open.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn gpu() -> Result<Gpu, String> {
+    let instance = wgpu::Instance::default();
+    let asked = instance.request_adapter(&wgpu::RequestAdapterOptions::default());
+    let adapter = pollster::block_on(asked).map_err(|e| e.to_string())?;
+    let info = adapter.get_info();
+    let backend = match info.backend {
+        wgpu::Backend::Vulkan => "Vulkan".to_owned(),
+        wgpu::Backend::Metal => "Metal".to_owned(),
+        wgpu::Backend::Dx12 => "DirectX 12".to_owned(),
+        wgpu::Backend::Gl => "OpenGL".to_owned(),
+        other => other.to_string(),
+    };
+    Ok(Gpu {
+        name: info.name,
+        backend,
+        software: info.device_type == wgpu::DeviceType::Cpu,
+    })
+}

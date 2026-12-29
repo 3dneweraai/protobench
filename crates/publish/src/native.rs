@@ -19,22 +19,7 @@ use crate::{
 /// an answer: only having none is a problem here.
 pub fn send(request: &Request) -> Result<Response, Problem> {
     let offline = |error: ureq::Error| Problem::Offline(error.to_string());
-    // rustls would rather have aws-lc, for its post-quantum key exchange. That
-    // one needs CMake, and NASM on Windows, to build; GitHub asks for neither.
-    #[allow(deprecated)]
-    let ring = rustls::crypto::ring::default_provider();
-    let tls = TlsConfig::builder()
-        .provider(TlsProvider::Rustls)
-        .root_certs(RootCerts::PlatformVerifier)
-        .unversioned_rustls_crypto_provider(Arc::new(ring))
-        .build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(tls)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(30)))
-        .user_agent("protobench")
-        .build()
-        .into();
+    let agent = agent(Duration::from_secs(30));
     let method = match request.method {
         Method::Get => ureq::http::Method::GET,
         Method::Post => ureq::http::Method::POST,
@@ -59,6 +44,78 @@ pub fn send(request: &Request) -> Result<Response, Problem> {
     let status = answer.status().as_u16();
     let body = answer.body_mut().read_to_string().map_err(offline)?;
     Ok(Response { status, body })
+}
+
+/// What sends a request, and gives up on it after that long.
+fn agent(patience: Duration) -> ureq::Agent {
+    // rustls would rather have aws-lc, for its post-quantum key exchange. That
+    // one needs CMake, and NASM on Windows, to build; GitHub asks for neither.
+    #[allow(deprecated)]
+    let ring = rustls::crypto::ring::default_provider();
+    let tls = TlsConfig::builder()
+        .provider(TlsProvider::Rustls)
+        .root_certs(RootCerts::PlatformVerifier)
+        .unversioned_rustls_crypto_provider(Arc::new(ring))
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .http_status_as_error(false)
+        .timeout_global(Some(patience))
+        .user_agent("protobench")
+        .build()
+        .into()
+}
+
+/// Gets what is at an address into a file, and answers its SHA-256, in
+/// hexadecimal: whoever asked knows which file it expected. It signs
+/// nothing, and an answer that says no leaves no file. This one is not for
+/// GitHub alone, so what went wrong is told in words.
+pub fn download(url: &str, file: &Path) -> Result<String, String> {
+    let broken = |error: io::Error| format!("{url}: {error}");
+    // A compiler is tens of megabytes, on any connection.
+    let agent = agent(Duration::from_mins(30));
+    let mut answer = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
+    let status = answer.status().as_u16();
+    if status != 200 {
+        return Err(format!("{url} answered {status}"));
+    }
+    let mut from = answer.body_mut().as_reader();
+    let mut to = std::fs::File::create(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let mut sum = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut piece = vec![0; 64 * 1024];
+    let read = loop {
+        match io::Read::read(&mut from, &mut piece) {
+            Ok(0) => break Ok(()),
+            Ok(n) => {
+                sum.update(&piece[..n]);
+                if let Err(error) = to.write_all(&piece[..n]) {
+                    break Err(error);
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => break Err(error),
+        }
+    };
+    if let Err(error) = read {
+        drop(to);
+        // Half a file is of no use to anyone.
+        let _ = std::fs::remove_file(file);
+        return Err(broken(error));
+    }
+    Ok(hex(sum.finish().as_ref()))
+}
+
+/// The SHA-256 of some bytes, in hexadecimal.
+pub fn sha256(bytes: &[u8]) -> String {
+    hex(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
 }
 
 /// Runs a flow of requests to its end: `answer` is given each answer and says
@@ -223,6 +280,55 @@ mod tests {
             body: None,
         };
         assert!(matches!(send(&request), Err(Problem::Offline(_))));
+    }
+
+    /// A server on this machine that answers one request with a status and
+    /// some bytes.
+    fn file_server(status: &'static str, body: &'static [u8]) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 2 {
+                line.clear();
+            }
+            let head = format!("HTTP/1.1 {status}\r\nConnection: close\r\n");
+            write!(stream, "{head}Content-Length: {}\r\n\r\n", body.len()).unwrap();
+            stream.write_all(body).unwrap();
+        });
+        url
+    }
+
+    /// A folder of this test's own, empty.
+    fn scratch(name: &str) -> PathBuf {
+        let folder =
+            std::env::temp_dir().join(format!("protobench-publish-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn a_file_is_fetched_whole_and_its_sum_is_told() {
+        let url = file_server("200 OK", b"abc");
+        let file = scratch("fetched").join("file");
+        let sum = download(&format!("{url}/file"), &file).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"abc");
+        // The one every description of SHA-256 gives for these three letters.
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(sum, abc);
+        assert_eq!(sha256(b"abc"), abc);
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_leaves_none() {
+        let url = file_server("404 Not Found", b"no such file");
+        let file = scratch("missing").join("file");
+        let error = download(&format!("{url}/file"), &file).unwrap_err();
+        assert!(error.contains("answered 404"), "{error}");
+        assert!(!file.exists());
     }
 
     // It leaves the machine, so it waits to be asked for. It signs nothing
