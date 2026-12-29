@@ -8,12 +8,21 @@
  * Little endian throughout. Once, at the start:
  *   "PBS2", u32 clock in Hz, u32 program size in bytes, the program
  * Then, any number of times:
- *   request: u64 cycle to run to, u8 levels on ports B, C and D, 5 zero bytes
+ *   request: u64 cycle to run to, u8 levels on ports B, C and D,
+ *            u8 whether a byte comes in on the serial port, u8 that byte,
+ *            3 zero bytes
  *   reply:   u64 cycle reached, u8 DDRB, DDRC, DDRD, PORTB, PORTC, PORTD,
- *            u8 status, a zero byte
+ *            u8 status, u8 the byte the serial port sent, or zero
  *
- * It stops after the first instruction that changes a DDR or a PORT, or that
- * ends at or after the cycle asked for. That last one may end past it.
+ * Bit 0 of the status says simavr crashed or finished, bit 1 that the serial
+ * port sent a byte.
+ *
+ * It stops after the first instruction that changes a DDR or a PORT, that
+ * gives the serial port a byte to send, or that ends at or after the cycle
+ * asked for. That last one may end past it.
+ *
+ * simavr has no wave on TXD and reads none on RXD: it tells of a byte when
+ * UDR0 is written, and takes one whole.
  */
 #include <stdarg.h>
 #include <stdint.h>
@@ -22,6 +31,7 @@
 #include <string.h>
 
 #include <simavr/avr_ioport.h>
+#include <simavr/avr_uart.h>
 #include <simavr/sim_avr.h>
 
 /* PINB, DDRB, PORTB, then the same for C and D. */
@@ -54,6 +64,14 @@ static avr_cycle_count_t no_further(avr_t *avr, avr_cycle_count_t when, void *pa
     return 0;
 }
 
+/* The byte the serial port was given to send, or -1. */
+static int sent = -1;
+
+static void serial_sent(struct avr_irq_t *irq, uint32_t value, void *param) {
+    (void)irq, (void)param;
+    sent = value & 0xff;
+}
+
 int main(void) {
     char magic[4];
     uint32_t hertz, size;
@@ -76,15 +94,25 @@ int main(void) {
     /* What tells the interrupts of a pin that it moved. */
     avr_irq_t *lines[3];
     for (int n = 0; n < 3; n++) lines[n] = avr_io_getirq(avr, AVR_IOCTL_IOPORT_GETIRQ('B' + n), 0);
+    /* simavr would print what the serial port sends, and wait on the clock on
+     * the wall when a program looks for a byte that has not come. */
+    uint32_t flags = 0;
+    avr_ioctl(avr, AVR_IOCTL_UART_GET_FLAGS('0'), &flags);
+    flags &= ~(uint32_t)(AVR_UART_FLAG_STDIO | AVR_UART_FLAG_POLL_SLEEP);
+    avr_ioctl(avr, AVR_IOCTL_UART_SET_FLAGS('0'), &flags);
+    avr_irq_t *serial = avr_io_getirq(avr, AVR_IOCTL_UART_GETIRQ('0'), 0);
+    avr_irq_register_notify(serial + UART_IRQ_OUTPUT, serial_sent, NULL);
 
-    struct { uint64_t until; uint8_t pins[3], zero[5]; } request;
-    struct { uint64_t cycle; uint8_t registers[6], status, zero; } reply;
+    struct { uint64_t until; uint8_t pins[3], comes, byte, zero[3]; } request;
+    struct { uint64_t cycle; uint8_t registers[6], status, sent; } reply;
     uint8_t *ports = avr->data + PORTS_AT;
     while (take(&request, sizeof request)) {
         for (int n = 0; n < 3; n++)
             for (int bit = 0; bit < 8; bit++)
                 if ((pins[n] ^ request.pins[n]) >> bit & 1) avr_raise_irq(lines[n] + bit, request.pins[n] >> bit & 1);
         memcpy(pins, request.pins, sizeof pins);
+        if (request.comes) avr_raise_irq(serial + UART_IRQ_INPUT, request.byte);
+        sent = -1;
         memset(&reply, 0, sizeof reply);
         for (int n = 0; n < 6; n++) reply.registers[n] = ports[3 * (n % 3) + 1 + n / 3];
         int state = avr->state, changed = 0;
@@ -92,7 +120,7 @@ int main(void) {
             avr_cycle_count_t left = request.until - avr->cycle;
             avr_cycle_timer_register(avr, left > 1 ? left - 1 : 1, no_further, NULL);
         }
-        while (avr->cycle < request.until && !changed && state != cpu_Done && state != cpu_Crashed) {
+        while (avr->cycle < request.until && !changed && sent < 0 && state != cpu_Done && state != cpu_Crashed) {
             /* IN asks read_pins; SBIC and SBIS look at the register itself. */
             for (int n = 0; n < 3; n++) ports[3 * n] = pins[n];
             state = avr_run(avr);
@@ -106,7 +134,8 @@ int main(void) {
             }
         }
         reply.cycle = avr->cycle;
-        reply.status = state == cpu_Done || state == cpu_Crashed;
+        reply.status = (state == cpu_Done || state == cpu_Crashed) | (sent >= 0) << 1;
+        reply.sent = sent < 0 ? 0 : sent;
         if (fwrite(&reply, sizeof reply, 1, stdout) != 1 || fflush(stdout)) return 4;
     }
     return 0;

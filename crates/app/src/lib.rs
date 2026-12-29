@@ -6,6 +6,7 @@ mod explain;
 mod library;
 #[cfg(not(target_arch = "wasm32"))]
 mod mcp;
+mod monitor;
 mod overlay;
 mod panels;
 mod sim;
@@ -34,7 +35,7 @@ pub(crate) struct Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 8] = [
+pub(crate) const EXAMPLES: [Example; 9] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -84,6 +85,16 @@ pub(crate) const EXAMPLES: [Example; 8] = [
         project: include_str!("../../../examples/dimmer/dimmer.json"),
         firmware: "dimmer.hex",
         hex: include_str!("../../../examples/dimmer/dimmer.hex"),
+    },
+    Example {
+        name: ["Talk", "Conversa"],
+        about: [
+            "The board says where its knob is, and turns a light on and off when told to, over serial",
+            "A placa diz onde está o potenciômetro, e acende e apaga uma luz quando mandam, pela serial",
+        ],
+        project: include_str!("../../../examples/talk/talk.json"),
+        firmware: "talk.hex",
+        hex: include_str!("../../../examples/talk/talk.hex"),
     },
     Example {
         name: ["Stored energy", "Energia guardada"],

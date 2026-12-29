@@ -4,6 +4,7 @@ use crate::{
     Port,
     op::{Imm, Mode, One, Op, Two, decode, is_long},
     timer::{ICF, OCF, TOV, Timer},
+    uart::Uart,
 };
 
 /// Flash of the `ATmega328P`, in 16-bit words.
@@ -54,6 +55,10 @@ const TIMER1_END: u16 = TIMER1 + 11;
 const TIMER2: u16 = 0xb0;
 const TIMER2_END: u16 = TIMER2 + 4;
 const ASSR: u16 = 0xb6;
+/// UCSR0A, UCSR0B and UCSR0C, a gap, then UBRR0L, UBRR0H and UDR0.
+const SERIAL: u16 = 0xc0;
+const SERIAL_END: u16 = SERIAL + 6;
+const SERIAL_GAP: u16 = SERIAL + 3;
 const GPIOR0: u16 = IO + 0x1e;
 const GPIOR1: u16 = IO + 0x2a;
 const GPIOR2: u16 = IO + 0x2b;
@@ -63,6 +68,8 @@ const SREG: u16 = IO + 0x3f;
 
 /// `PRTIM2`, `PRTIM0` and `PRTIM1`, which stop a timer.
 const TIMERS_OFF: u8 = 1 << 6 | 1 << 5 | 1 << 3;
+/// `PRUSART0`, which stops the serial port.
+const SERIAL_OFF: u8 = 1 << 1;
 /// `TSM`, which holds the prescalers at zero.
 const HELD: u8 = 1 << 7;
 /// `SE`, without which SLEEP does nothing.
@@ -86,6 +93,8 @@ enum Asked {
     Change(u8),
     /// A timer and its flag.
     Timer(usize, u8),
+    /// The serial port and its flag.
+    Serial(u8),
     Converter,
 }
 
@@ -152,6 +161,7 @@ pub(crate) struct Cpu {
     pub(crate) supply: f64,
     converter: Converter,
     timers: [Timer; 3],
+    uart: Uart,
     /// The high byte of a 16-bit register of timer 1, on its way in or out.
     temp: u8,
     /// `EIFR` and `PCIFR`.
@@ -208,6 +218,7 @@ impl Cpu {
             supply: 5.0,
             converter: Converter::default(),
             timers: [0, 1, 2].map(Timer::new),
+            uart: Uart::new(),
             temp: 0,
             outside: 0,
             changed: 0,
@@ -237,6 +248,7 @@ impl Cpu {
         self.volts = [0.0; 8];
         self.converter = Converter::default();
         self.timers = [0, 1, 2].map(Timer::new);
+        self.uart = Uart::new();
         (self.temp, self.outside, self.changed) = (0, 0, 0);
         (self.rose, self.fell, self.caught) = ([0; 3], [0; 3], None);
         (self.wake, self.when) = (u64::MAX, 0);
@@ -365,6 +377,11 @@ impl Cpu {
             4 => self.temp = self.timers[1].count().to_le_bytes()[1],
             6 => self.temp = self.timers[1].capture().to_le_bytes()[1],
             _ => {}
+        }
+        if (SERIAL..=SERIAL_END).contains(&at) && at != SERIAL_GAP {
+            // Reading the data takes it out, and may take a request back.
+            self.stale |= at == SERIAL_END;
+            return Ok(self.uart.read(at - SERIAL, when));
         }
         self.peek(at, when)
     }
@@ -512,6 +529,12 @@ impl Cpu {
             TIMER1..=TIMER1_END => self.write_wide(at - TIMER1, value)?,
             ASSR if value != 0 => return Err("timer 2 on a crystal of its own".into()),
             ASSR => {}
+            SERIAL..=SERIAL_END if at != SERIAL_GAP => {
+                self.uart.write(at - SERIAL, value, self.when)?;
+            }
+            PRR if value & SERIAL_OFF != 0 => {
+                return Err("the serial port turned off to save power".into());
+            }
             PRR if value & TIMERS_OFF != 0 => {
                 return Err("a timer turned off to save power".into());
             }
@@ -610,6 +633,9 @@ impl Cpu {
                 }
             }
         }
+        if let Some((vector, flag)) = self.uart.asked(at) {
+            return Some((vector, Asked::Serial(flag)));
+        }
         (self.converter_asks() <= at).then_some((21, Asked::Converter))
     }
 
@@ -635,6 +661,7 @@ impl Cpu {
         let timers = self.timers.iter().filter_map(Timer::asks).min();
         self.wake = now
             .min(timers.unwrap_or(u64::MAX))
+            .min(self.uart.asks())
             .min(self.converter_asks());
     }
 
@@ -662,6 +689,7 @@ impl Cpu {
                 self.timers[n].run_to(at);
                 self.timers[n].flags &= !flag;
             }
+            Asked::Serial(flag) => self.uart.served(flag, at),
             Asked::Converter => self.converter.flagged = false,
         }
         self.when = end;
@@ -689,6 +717,13 @@ impl Cpu {
             && let Some(count) = self.timers[1].caught(rising, cycle)
         {
             self.caught = Some(count);
+        }
+        // PD0 is where the serial port listens, and it hears at once.
+        if (port, bit) == (2, 0) {
+            self.uart.hear(rising, cycle);
+            if self.uart.listens() {
+                self.refresh();
+            }
         }
     }
 
@@ -751,11 +786,19 @@ impl Cpu {
                 }
             }
         }
+        // The serial port takes PD1 to send, and makes PD0 an input to listen.
+        if let Some(high) = self.uart.drives(when) {
+            ports[2].ddr |= 1 << 1;
+            ports[2].port = ports[2].port & !(1 << 1) | u8::from(high) << 1;
+        }
+        if self.uart.listens() {
+            ports[2].ddr &= !1;
+        }
         ports
     }
 
-    /// The first cycle after `after` at which a timer moves a pin;
-    /// `u64::MAX` when none will.
+    /// The first cycle after `after` at which a timer or the serial port
+    /// moves a pin; `u64::MAX` when none will.
     pub(crate) fn next_edge(&self, after: u64) -> u64 {
         let moves = |timer: &Timer| timer.ahead(after).moves();
         self.timers
@@ -763,6 +806,12 @@ impl Cpu {
             .filter_map(moves)
             .min()
             .unwrap_or(u64::MAX)
+            .min(self.uart.moves(after))
+    }
+
+    /// How the serial port is set up, as [`crate::Serial`] keeps it.
+    pub(crate) fn serial(&self) -> u64 {
+        self.uart.setup()
     }
 
     /// Brings the timers to where the program is, so what is asked of them
@@ -771,6 +820,7 @@ impl Cpu {
         for timer in &mut self.timers {
             timer.run_to(self.cycles);
         }
+        self.uart.run_to(self.cycles);
     }
 
     fn push(&mut self, value: u8) -> Result<(), Unsupported> {

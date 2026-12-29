@@ -12,6 +12,7 @@ use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 pub(crate) use crate::carry::{Carry, Shown};
 use crate::{
     Opened, carry, explain, library,
+    monitor::Talk,
     sim::Sim,
     store,
     theme::{self, Glass},
@@ -24,6 +25,8 @@ const BAR: f32 = 46.0;
 const LIST: f32 = 246.0;
 const INSPECTOR: f32 = 292.0;
 const TALLEST: f32 = 610.0;
+/// How tall the serial monitor is.
+const MONITOR: f32 = 236.0;
 /// Narrower than this, panels come from below instead of standing beside.
 pub(crate) const NARROW: f32 = 860.0;
 /// How much of the past the scope shows, in steps of a millisecond.
@@ -77,6 +80,8 @@ pub struct App {
     pub(crate) fresh: bool,
     /// And the inspector.
     pub(crate) inspecting: bool,
+    /// And the serial monitor.
+    pub(crate) talk: Talk,
     /// Where the panels were last drawn.
     panels: Vec<Rect>,
 }
@@ -138,6 +143,7 @@ impl App {
             listed: true,
             fresh: false,
             inspecting: true,
+            talk: Talk::default(),
             panels: Vec::new(),
         })
     }
@@ -467,6 +473,11 @@ impl eframe::App for App {
                 panel("inspector", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.inspector(ui, glass, size);
                 });
+            } else if self.talk.open && self.carry.is_none() {
+                let size = vec2(wide, whole.height() * 0.40);
+                panel("monitor", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.monitor(ui, glass, size);
+                });
             }
         } else {
             if self.listed {
@@ -487,9 +498,20 @@ impl eframe::App for App {
                     },
                 );
             }
+            if self.talk.open {
+                // Between the two, under the bench.
+                let free = whole.width() - LIST - INSPECTOR - 6.0 * EDGE;
+                let size = vec2(free.clamp(320.0, 620.0), MONITOR);
+                let place = vec2(-22.0, -EDGE);
+                panel("monitor", Align2::CENTER_BOTTOM, place, &mut |ui| {
+                    self.monitor(ui, glass, size);
+                });
+            }
         }
         let up = if narrow {
             (Align2::CENTER_TOP, vec2(0.0, EDGE + 2.0 * BAR + 20.0))
+        } else if self.talk.open {
+            (Align2::CENTER_BOTTOM, vec2(-22.0, -EDGE - MONITOR - 8.0))
         } else {
             (Align2::CENTER_BOTTOM, vec2(-22.0, -EDGE))
         };
@@ -769,6 +791,84 @@ mod tests {
         assert_eq!(named(resistor), ["c8", "c12"]);
         assert!(harness.state().said.is_some());
         picture(&mut harness, "said.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_serial_monitor_shows_what_the_board_says_and_sends_what_is_typed() {
+        let talk = crate::EXAMPLES.iter().find(|e| e.firmware == "talk.hex");
+        let project = Project::read(talk.unwrap().project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let led = project.parts.iter().position(|p| p.id == "D1").unwrap();
+        for (size, name) in [
+            (vec2(1360.0, 860.0), "monitor"),
+            (vec2(390.0, 760.0), "phone"),
+        ] {
+            let opened = Opened {
+                project: project.clone(),
+                program: program.clone(),
+            };
+            let mut harness = Harness::builder()
+                .with_size(size)
+                .with_theme(egui::Theme::Dark)
+                .with_step_dt(1.0 / 60.0)
+                .with_max_steps(2)
+                .wgpu()
+                .build_eframe(move |cc| App::new(cc, opened).unwrap());
+            harness.run_steps(8);
+            // The board said something, and it shows that it did.
+            assert!(harness.state().sim.heard.fresh && !harness.state().talk.open);
+            picture(&mut harness, &format!("{name}-unread.png"));
+            let monitor = tr("Serial monitor", "Monitor serial");
+            harness.get_by_label(monitor).click();
+            harness.run_steps(3);
+            let app = harness.state();
+            assert!(app.talk.open && !app.sim.heard.fresh);
+            harness.get_by_label_contains("Hello. Type on, off or knob.");
+            harness.get_by_label("9600 baud · 8N1");
+            picture(&mut harness, &format!("{name}-hello.png"));
+
+            // A line typed and Enter: the board does it, and says so.
+            harness.state_mut().listed = false;
+            harness.run_steps(2);
+            let field = egui::accesskit::Role::TextInput;
+            harness.get_by_role(field).click();
+            harness.run_steps(2);
+            harness.get_by_role(field).type_text("on");
+            harness.run_steps(2);
+            assert_eq!(harness.state().talk.line, "on");
+            harness.key_press(egui::Key::Enter);
+            harness.run_steps(8);
+            let app = harness.state();
+            assert_eq!(app.talk.line, "");
+            assert!(app.sim.lamps[app.sim.scene.lamp_of[led][0]] > 0.9);
+            harness.get_by_label_contains("The light is on.");
+            picture(&mut harness, &format!("{name}-on.png"));
+
+            // The field is still the one typed in, and the button sends too.
+            assert!(harness.get_by_role(field).is_focused());
+            harness.get_by_role(field).type_text("off");
+            harness.run_steps(2);
+            harness.get_by_label(tr("Send", "Enviar")).click();
+            harness.run_steps(8);
+            let app = harness.state();
+            assert!(app.sim.lamps[app.sim.scene.lamp_of[led][0]] < 0.01);
+            harness.get_by_label_contains("The light is off.");
+            // Typing in it is not a key of the window: nothing paused.
+            assert!(app.sim.running);
+
+            harness.get_by_label(tr("Clear", "Limpar")).click();
+            harness.run_steps(2);
+            assert_eq!(harness.state().sim.heard.lines().count(), 0);
+            picture(&mut harness, &format!("{name}-cleared.png"));
+            // The panel is one of those a part is not put down through.
+            let app = harness.state();
+            let at = harness.get_by_role(field).rect().center();
+            assert!(app.is_covered(at));
+            harness.get_by_label(tr("Close", "Fechar")).click();
+            harness.run_steps(2);
+            assert!(!harness.state().talk.open);
+        }
     }
 
     #[test]

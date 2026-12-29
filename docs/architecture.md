@@ -81,6 +81,46 @@ A timer does not count cycle by cycle. It works out when it will next have
 something to say, a flag or a pin, and the engine goes straight there: a chip
 asleep between two interrupts costs nothing.
 
+The serial port is checked the same two ways. By hand: each bit of a frame on
+`TXD` at its cycle, in every format and at any divisor; the three interrupts,
+when each comes and what clears it; a wire from `TXD` to `RXD` that brings every
+byte back; a frame whose stop bit is low, and bytes that come with nobody
+reading. Then against simavr, nightly: 400 programs that send, by polling or
+from either interrupt, and 400 that are sent frames at any instant, some of them
+sending each byte back.
+
+simavr 1.6 has no wire there. It hands a byte over whole when `UDR0` is written
+and takes one whole: nothing shows on `TXD` and nothing is read from `RXD`. It
+counts every frame as having a parity bit, and counts it when the rate is
+written, not when the format is. It keeps `UDRE` down for a whole frame, and
+asks for that interrupt once a frame, where the chip asks for as long as there
+is room. It has no frame or parity errors, and an overrun only after 64 bytes.
+So what is compared is the bytes, their order, the flags read with each and the
+vector each interrupt comes from; and the cycle a frame ends at, give or take
+two, only where simavr counts a frame as the chip does. The wave on the pin, the
+sampling of what comes, the errors and the overrun are checked against the
+datasheet alone. One thing the datasheet does not say was decided: the clock of
+the transmitter is never started over, so a frame begins on its next tick, up to
+a bit after `UDR0` is written.
+
+## The serial port and its monitor
+
+On an Uno, pins 0 and 1 go to a second chip, which turns the serial port into
+USB. On the bench that chip is a part like any other, `UsbSerial` in `parts`. It
+reads the wave the microcontroller puts on pin 1, bit by bit, and puts on pin 0
+the bits of what is typed, through the 1 kΩ the board has there. Anything else
+wired to those pins sees the same bits, and wins over it, as on the board.
+
+No contract changed for it: an engine still only drives pins and is told
+voltages. Two things go around the bench, held by whoever built it. A `Line`,
+where the bytes that were decoded come out and the ones typed go in. And how the
+chip is set, rate, bits, parity and stop bits, which the AVR engine tells aside,
+so the monitor follows the program and has no rate to choose. The real converter
+has to be told the rate, and shows garbage at the wrong one; this one does not.
+
+With nothing typed and nothing said it has no next event, so a program that does
+not use the serial port does not pay for it.
+
 ## In a browser
 
 The same window compiles to WebAssembly, and CI opens it in Chrome and watches
@@ -94,9 +134,11 @@ through the same `Circuit` trait. Until then a browser has the built-in solver.
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.
-- What freezes contracts 1.0. All three kinds of engine now pass, and timers
-  and interrupts fit with no change to them; a bus such as I²C has not been
-  tried yet.
+- What freezes contracts 1.0. All three kinds of engine now pass, and timers,
+  interrupts and the serial port fit with no change to them; a bus such as I²C
+  has not been tried yet.
+- Whether a line of bytes, such as a serial port, belongs in the contracts. For
+  now it is a handle beside the bench, and only the window holds it.
 - How a separate process exchanges data in batches. One round trip took about
   25 µs in a prototype, too slow for one per pin change.
 - Radio is planned by packet. The wave will not be simulated.

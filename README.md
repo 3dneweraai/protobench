@@ -51,9 +51,9 @@ All of them work, not only look right: resistor, potentiometer, ceramic and
 electrolytic capacitors, diode, NPN transistor, push button, switch, light,
 temperature, distance (HC-SR04) and motion (HC-SR501) sensors, LEDs, RGB LED,
 7-segment display, buzzer, servo, DC motor and relay. The chip has its digital
-pins, its analog converter, its three timers with PWM, and its interrupts;
-serial, I²C and SPI are not there yet, and a program that uses them stops and
-says so.
+pins, its analog converter, its three timers with PWM, its interrupts, and its
+serial port, with a monitor in the window to read what it says and type to it;
+I²C and SPI are not there yet, and a program that uses them stops and says so.
 
 `examples/` has a project for most of them, each with its firmware in C.
 
@@ -64,10 +64,10 @@ says so.
 | `contracts` | Time, signals, units, and the `Engine` and `Circuit` traits. No dependencies. |
 | `core` | The bench: event scheduler, a circuit solver, and the power in every part. |
 | `conformance` | The checks every engine has to pass. |
-| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction but BREAK and SPM, the analog converter, the three timers with PWM, interrupts and sleep. No serial, I²C or SPI yet. |
+| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction but BREAK and SPM, the analog converter, the three timers with PWM, the serial port, interrupts and sleep. No I²C or SPI yet. |
 | `engine-simavr` | The same chip run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
-| `parts` | A supply and a push button on a timer, for tests. |
+| `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. |
 | `project` | The project file, and the bench it describes. |
 | `view` | The bench in 3D, with wgpu. |
 | `app` | The window, on a desktop and in a browser, and the MCP server. |

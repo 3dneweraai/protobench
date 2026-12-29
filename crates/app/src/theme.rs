@@ -122,6 +122,7 @@ pub(crate) mod icon {
     pub(crate) const LABELS: char = '\u{E478}';
     pub(crate) const CURRENT: char = '\u{E2DE}';
     pub(crate) const NEXT: char = '\u{E13A}';
+    pub(crate) const SERIAL: char = '\u{EA9E}';
 }
 
 fn family(name: &str) -> FontFamily {

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use paths::{Along, Link, Paths, Route};
+pub use protobench_parts::{Framing, Line};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes.

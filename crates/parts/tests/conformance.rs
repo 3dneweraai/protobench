@@ -77,3 +77,41 @@ fn a_pulse_says_where_a_servo_goes() {
     }
     assert!((target.get() - 135.0).abs() < 1e-6);
 }
+
+#[test]
+fn usb_serial() {
+    use protobench_parts::{Framing, Line, UsbSerial};
+    // 9600 baud, 8N1, and a "U" from the chip: a bit low, a bit high, and on.
+    let bit = Span::from_us(104);
+    let framing = Framing {
+        bit,
+        bits: 8,
+        odd: None,
+        stops: 1,
+        sends: true,
+        listens: true,
+    };
+    let from = at_ms(2);
+    let levels = (0..10).map(|n| {
+        let after = Span::from_ps(bit.as_ps() * n);
+        volts(
+            UsbSerial::RX,
+            from + after,
+            if n % 2 == 0 { 0.0 } else { 5.0 },
+        )
+    });
+    let scenario = Scenario {
+        length: Span::from_ms(10),
+        inputs: levels.collect(),
+    };
+    // It holds its own line high from the start, which is all it does by
+    // itself with nothing typed. What it heard is on the line.
+    let line = Line::new(move || framing);
+    let heard = line.clone();
+    check(
+        move || Box::new(UsbSerial::new(line.clone(), Volt(5.0))),
+        &scenario,
+    )
+    .unwrap();
+    assert_eq!(heard.take(), b"U".repeat(6));
+}

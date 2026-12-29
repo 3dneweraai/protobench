@@ -7,7 +7,7 @@
 
 mod process;
 
-use std::{io, path::PathBuf};
+use std::{collections::VecDeque, io, path::PathBuf};
 
 use process::{Bridge, State};
 use protobench_contracts::{
@@ -30,6 +30,11 @@ pub struct Simavr {
     shown: [Port; 3],
     levels: [u8; 3],
     now: Time,
+    /// Bytes for the serial port, not yet given to simavr.
+    coming: VecDeque<u8>,
+    /// What the serial port was given to send, and the cycle each
+    /// instruction that did it ended at.
+    sent: Vec<(u64, u8)>,
 }
 
 impl Simavr {
@@ -54,19 +59,50 @@ impl Simavr {
             shown: [Port::default(); 3],
             levels: [0; 3],
             now: Time::ZERO,
+            coming: VecDeque::new(),
+            sent: Vec::new(),
         })
+    }
+
+    /// Gives the serial port a byte, as if its frame had just begun on RXD.
+    ///
+    /// simavr reads no wave: it takes the byte whole, and says it is there
+    /// the time of a frame later.
+    pub fn receive(&mut self, byte: u8) {
+        self.coming.push_back(byte);
+    }
+
+    /// The bytes written to UDR0 so far, each with the cycle the instruction
+    /// that wrote it ended at.
+    ///
+    /// simavr puts no wave on TXD: this is all it tells of what it sends.
+    #[must_use]
+    pub fn sent(&self) -> &[(u64, u8)] {
+        &self.sent
     }
 
     /// Lets simavr run until it reaches `cycle` or changes the port.
     fn run_to(&mut self, cycle: u64) -> Result<(), EngineError> {
         let failed = |e: &io::Error| EngineError::Failed(format!("simavr: {e}"));
-        let bridge = self.bridge.as_mut().map_err(|e| failed(e))?;
-        self.state = bridge.run(cycle, self.levels).map_err(|e| failed(&e))?;
-        if self.state.stopped {
-            let what = format!("simavr gave up at cycle {}", self.state.cycle);
-            return Err(EngineError::Unsupported(what));
+        loop {
+            let bridge = self.bridge.as_mut().map_err(|e| failed(e))?;
+            let comes = self.coming.pop_front();
+            self.state = bridge
+                .run(cycle, self.levels, comes)
+                .map_err(|e| failed(&e))?;
+            if self.state.stopped {
+                let what = format!("simavr gave up at cycle {}", self.state.cycle);
+                return Err(EngineError::Unsupported(what));
+            }
+            // It stops to tell of a byte, and has to be sent on its way.
+            let Some(byte) = self.state.sent else {
+                return Ok(());
+            };
+            self.sent.push((self.state.cycle, byte));
+            if self.state.cycle >= cycle {
+                return Ok(());
+            }
         }
-        Ok(())
     }
 }
 
@@ -131,5 +167,7 @@ impl Engine for Simavr {
         self.shown = [Port::default(); 3];
         self.levels = [0; 3];
         self.now = Time::ZERO;
+        self.coming.clear();
+        self.sent.clear();
     }
 }

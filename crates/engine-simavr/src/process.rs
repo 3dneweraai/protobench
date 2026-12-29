@@ -16,6 +16,8 @@ pub(crate) struct State {
     pub(crate) ports: [Port; 3],
     /// It crashed or finished, and will not go on.
     pub(crate) stopped: bool,
+    /// The byte the serial port was given to send, by the last instruction.
+    pub(crate) sent: Option<u8>,
 }
 
 #[derive(Debug)]
@@ -51,10 +53,19 @@ impl Bridge {
         Ok(bridge)
     }
 
-    pub(crate) fn run(&mut self, until: u64, levels: [u8; 3]) -> io::Result<State> {
+    /// Runs to the cycle `until`, with these levels on the pins, after
+    /// giving the serial port the byte that `comes`, if any.
+    pub(crate) fn run(
+        &mut self,
+        until: u64,
+        levels: [u8; 3],
+        comes: Option<u8>,
+    ) -> io::Result<State> {
         let mut request = [0; 16];
         request[..8].copy_from_slice(&until.to_le_bytes());
         request[8..11].copy_from_slice(&levels);
+        request[11] = u8::from(comes.is_some());
+        request[12] = comes.unwrap_or(0);
         self.input.write_all(&request)?;
 
         let mut cycle = [0; 8];
@@ -67,7 +78,8 @@ impl Bridge {
                 ddr: rest[n],
                 port: rest[3 + n],
             }),
-            stopped: rest[6] != 0,
+            stopped: rest[6] & 1 != 0,
+            sent: (rest[6] & 2 != 0).then_some(rest[7]),
         })
     }
 }

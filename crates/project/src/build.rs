@@ -6,7 +6,7 @@ use protobench_contracts::{
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
-use protobench_parts::{Dial, Load, Motion, Ranger, ServoEar};
+use protobench_parts::{Dial, Framing, Line, Load, Motion, Ranger, ServoEar, UsbSerial};
 
 use crate::{Kind, LedColor, Part, Project, Terminal};
 
@@ -31,6 +31,9 @@ pub struct Built {
     pub chip: EngineId,
     /// The LED soldered to the board.
     pub board_led: PartId,
+    /// The board's serial port, as the computer at the other end of its USB
+    /// cable has it: what the program prints, and a way to type to it.
+    pub serial: Line,
     /// Each part of the project, in its order.
     parts: Vec<Made>,
     nets: HashMap<Terminal, NetId>,
@@ -475,7 +478,9 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
 
     // 16 MHz is not zero.
     let clock = Hertz(std::num::NonZeroU64::new(CLOCK).unwrap_or(std::num::NonZeroU64::MIN));
-    let chip = bench.add(Atmega328p::new(program, clock, SUPPLY).map_err(Problem::Flash)?);
+    let avr = Atmega328p::new(program, clock, SUPPLY).map_err(Problem::Flash)?;
+    let port = avr.serial();
+    let chip = bench.add(avr);
     for (terminal, volts) in [(Terminal::Ground, Volt(0.0)), (Terminal::Five, SUPPLY)] {
         let rail = bench.add(Load::new(volts, RAIL));
         bench.connect(on(terminal), rail, Load::PIN)?;
@@ -486,6 +491,32 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
             bench.connect(nets[&terminal], chip, pin)?;
             pins.push((terminal, pin));
         }
+    }
+
+    // The chip of the USB cable is on pins 0 and 1 of every board, whatever
+    // else is.
+    let serial = Line::new(move || {
+        let setup = port.setup();
+        Framing {
+            bit: setup.bit,
+            bits: setup.bits,
+            odd: setup.odd,
+            stops: setup.stops,
+            sends: setup.sends,
+            listens: setup.listens,
+        }
+    });
+    let usb = bench.add(UsbSerial::new(serial.clone(), SUPPLY));
+    for (n, pin) in [(1, UsbSerial::RX), (0, UsbSerial::TX)] {
+        let terminal = Terminal::Digital(n);
+        let net = if let Some(net) = nets.get(&terminal) {
+            *net
+        } else {
+            let net = bench.net(terminal.to_string());
+            bench.connect(net, chip, pd(u16::from(n)))?;
+            net
+        };
+        bench.connect(net, usb, pin)?;
     }
 
     let between = bench.net("board LED");
@@ -505,6 +536,7 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
         bench,
         chip,
         board_led,
+        serial,
         parts,
         nets,
         pins,
