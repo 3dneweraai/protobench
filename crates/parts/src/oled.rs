@@ -7,16 +7,16 @@
 //! follows: 0x00 commands, 0x40 dots.
 //!
 //! What its memory holds when power comes is noise, as on the real one: a
-//! program clears it before it turns the glass on. Scrolling by itself is
-//! not simulated, and neither is a glass of another size or one shifted by
-//! `0xD3`: asking for one stops the run.
+//! program clears it before it turns the glass on. Told to, it scrolls by
+//! itself, a column at a time. A glass of another size is not simulated, nor
+//! one shifted by `0xD3`: asking for one stops the run.
 
 use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering::Relaxed},
 };
 
-use protobench_contracts::{EngineError, Time};
+use protobench_contracts::{EngineError, Span, Time};
 
 use crate::{Device, I2c};
 
@@ -147,6 +147,19 @@ enum Fills {
     Page,
 }
 
+/// How it scrolls by itself, once it is told to start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Scroll {
+    /// Towards the last column, or towards the first.
+    onwards: bool,
+    /// The first and the last page that go sideways.
+    pages: (u8, u8),
+    /// How many pictures it shows between two steps.
+    frames: u64,
+    /// How many rows it goes up in each step.
+    up: u8,
+}
+
 /// What it does with the next byte of a write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Next {
@@ -186,6 +199,17 @@ pub struct Oled {
     backwards: bool,
     /// The row of the memory that is shown first.
     first: u8,
+    /// How it scrolls, as last set up, and when it next moves if it does.
+    scroll: Option<Scroll>,
+    moves: Option<Time>,
+    /// The rows that go up when it scrolls that way: how many above them stay
+    /// and how many they are. And how far up they went.
+    area: (u8, u8),
+    risen: u8,
+    /// What says how fast it shows a picture: its clock, by 0xD5, and how
+    /// long it charges a dot, by 0xD9.
+    clock: u8,
+    charge: u8,
     next: Next,
     /// A command that takes more bytes, the ones that came and how many are
     /// to come.
@@ -217,6 +241,12 @@ impl Oled {
             remapped: false,
             backwards: false,
             first: 0,
+            scroll: None,
+            moves: None,
+            area: (0, 64),
+            risen: 0,
+            clock: 0x80,
+            charge: 0x22,
             next: Next::Control,
             command: (0, [0; 6], 0, 0),
             stale: false,
@@ -227,6 +257,34 @@ impl Oled {
     /// The display on a bus: an engine with the pins GND, VCC, SDA and SCL.
     pub fn on_bus(panel: Panel) -> I2c<Self> {
         I2c::new("ssd1306", Self::new(panel))
+    }
+
+    /// How long it takes to show so many pictures: its 370 kHz, divided, for
+    /// the 64 rows of each, a row being the two charges and then 50 ticks of
+    /// light.
+    fn shows(&self, frames: u64) -> Span {
+        let divided = u64::from(self.clock & 0x0f) + 1;
+        let row = u64::from(self.charge & 0x0f) + u64::from(self.charge >> 4) + 50;
+        Span::from_ns(frames * divided * row * 64 * 1_000_000 / 370)
+    }
+
+    /// One step of what it scrolls by itself. The bytes go around in its
+    /// memory; the rows only on the glass.
+    fn step(&mut self, scroll: Scroll) {
+        let (first, last) = scroll.pages;
+        let pages = self.memory.chunks_mut(Panel::ACROSS);
+        for page in pages.take(usize::from(last) + 1).skip(usize::from(first)) {
+            // Column 0 is the last segment when they are remapped.
+            if scroll.onwards == self.remapped {
+                page.rotate_left(1);
+            } else {
+                page.rotate_right(1);
+            }
+        }
+        if self.area.1 > 0 {
+            self.risen = (self.risen + scroll.up) % self.area.1;
+        }
+        self.show();
     }
 
     /// Puts on the glass what the chip shows now.
@@ -241,6 +299,12 @@ impl Oled {
                     y
                 } else {
                     Panel::DOWN - 1 - y
+                };
+                let (still, goes) = (usize::from(self.area.0), usize::from(self.area.1));
+                let line = if (still..still + goes).contains(&line) {
+                    still + (line - still + usize::from(self.risen)) % goes
+                } else {
+                    line
                 };
                 let row = (line + usize::from(self.first)) % Panel::DOWN;
                 for x in 0..Panel::ACROSS {
@@ -313,12 +377,12 @@ impl Oled {
     }
 
     /// A byte of a command: the command, or one of the bytes it takes.
-    fn told(&mut self, byte: u8) -> Result<(), EngineError> {
+    fn told(&mut self, at: Time, byte: u8) -> Result<(), EngineError> {
         let (command, mut given, mut count, left) = self.command;
         if left == 0 {
             let more = Self::more(byte);
             if more == 0 {
-                return self.obey(byte, &[]);
+                return self.obey(at, byte, &[]);
             }
             self.command = (byte, [0; 6], 0, more);
             return Ok(());
@@ -327,16 +391,16 @@ impl Oled {
         count += 1;
         self.command = (command, given, count, left - 1);
         if left == 1 {
-            self.obey(command, &given[..count])?;
+            self.obey(at, command, &given[..count])?;
         }
         Ok(())
     }
 
     /// A whole command, with the bytes it takes.
-    fn obey(&mut self, command: u8, given: &[u8]) -> Result<(), EngineError> {
+    fn obey(&mut self, at: Time, command: u8, given: &[u8]) -> Result<(), EngineError> {
         let refuse = |what: String| Err(EngineError::Unsupported(what));
-        let first = given.first().copied().unwrap_or(0);
-        let second = given.get(1).copied().unwrap_or(0);
+        let byte_of = |n: usize| given.get(n).copied().unwrap_or(0);
+        let (first, second) = (byte_of(0), byte_of(1));
         self.stale = true;
         match command {
             0x00..=0x0f => self.column = self.column & 0x70 | command,
@@ -356,7 +420,40 @@ impl Oled {
                 self.pages = (first & 7, second & 7);
                 self.page = first & 7;
             }
-            0x2f => return refuse("the display scrolling by itself, its command 0x2F".into()),
+            0x26 | 0x27 | 0x29 | 0x2a => {
+                let frames = [5, 64, 128, 256, 3, 4, 25, 2][usize::from(byte_of(2) & 7)];
+                self.scroll = Some(Scroll {
+                    onwards: matches!(command, 0x26 | 0x29),
+                    pages: (second & 7, byte_of(3) & 7),
+                    frames,
+                    up: if command < 0x29 { 0 } else { byte_of(4) & 0x3f },
+                });
+            }
+            // It stops where it is: the bytes that went around stay so, and
+            // the rows are where they were.
+            0x2e => (self.moves, self.risen) = (None, 0),
+            0x2f => {
+                let Some(scroll) = self.scroll else {
+                    return refuse(
+                        "the display told to scroll, by 0x2F, before it was told how, by 0x26, \
+                         0x27, 0x29 or 0x2A"
+                            .into(),
+                    );
+                };
+                self.moves = Some(at + self.shows(scroll.frames));
+            }
+            0xa3 => {
+                let (still, goes) = (first & 0x3f, second & 0x7f);
+                if still + goes > 64 {
+                    return refuse(format!(
+                        "the display scrolling {goes} rows below {still} that stay, by 0xA3: it \
+                         has 64"
+                    ));
+                }
+                (self.area, self.risen) = ((still, goes), 0);
+            }
+            0xd5 => self.clock = first,
+            0xd9 => self.charge = first,
             0x40..=0x7f => self.first = command & 0x3f,
             0x81 => self.contrast = first,
             0x8d => self.pumps = first & 0x04 != 0,
@@ -385,11 +482,8 @@ impl Oled {
                      128 by 64, they are as 0xDA 0x12 says"
                 ));
             }
-            // Set up to scroll, which is nothing until it is told to start;
-            // how fast it scans and how long it charges a dot, which is
-            // nothing to see; and what this glass is, said as it is.
-            0x26 | 0x27 | 0x29 | 0x2a | 0x2e | 0xa3 | 0xa8 | 0xd3 | 0xd5 | 0xd9 | 0xda | 0xdb
-            | 0xe3 => {}
+            // What this glass is, said as it is, and what is nothing to see.
+            0xa8 | 0xd3 | 0xda | 0xdb | 0xe3 => {}
             _ => return refuse(format!("the command {command:#04x} of the display")),
         }
         Ok(())
@@ -405,7 +499,7 @@ impl Device for Oled {
         self.next = Next::Control;
     }
 
-    fn take(&mut self, _at: Time, byte: u8) -> Result<bool, EngineError> {
+    fn take(&mut self, at: Time, byte: u8) -> Result<bool, EngineError> {
         match self.next {
             Next::Control if byte.trailing_zeros() >= 6 => {
                 self.next = Next::Byte {
@@ -423,7 +517,7 @@ impl Device for Oled {
                 if dots {
                     self.write(byte);
                 } else {
-                    self.told(byte)?;
+                    self.told(at, byte)?;
                 }
                 if once {
                     self.next = Next::Control;
@@ -442,6 +536,19 @@ impl Device for Oled {
         // The glass is looked at between two talks, not in the middle of one.
         if self.stale {
             self.show();
+        }
+    }
+
+    fn next(&self) -> Option<Time> {
+        self.moves
+    }
+
+    fn wake(&mut self, at: Time) {
+        if let (Some(due), Some(scroll)) = (self.moves, self.scroll)
+            && due <= at
+        {
+            self.step(scroll);
+            self.moves = Some(due + self.shows(scroll.frames));
         }
     }
 
@@ -653,6 +760,55 @@ mod tests {
     }
 
     #[test]
+    fn it_scrolls_by_itself_a_column_at_a_time_until_it_is_told_to_stop() {
+        let (mut oled, panel) = fed();
+        commands(&mut oled, &ADAFRUIT);
+        clear(&mut oled);
+        commands(&mut oled, &[0xaf, 0x22, 0, 7, 0x21, 126, 127]);
+        // Two dots at the right end of the first page, and one of the third.
+        talk(&mut oled, 0x40, &[0x01, 0x01]).unwrap();
+        commands(&mut oled, &[0x22, 2, 7, 0x21, 0, 127]);
+        talk(&mut oled, 0x40, &[0x01]).unwrap();
+        let lit = |panel: &Panel| -> Vec<(usize, usize)> {
+            let all = (0..64).flat_map(|y| (0..128).map(move |x| (x, y)));
+            all.filter(|(x, y)| panel.dot(*x, *y)).collect()
+        };
+        assert_eq!(lit(&panel), [(126, 0), (127, 0), (0, 16)]);
+        let after = |oled: &mut Oled, steps: usize| {
+            for _ in 0..steps {
+                let due = oled.next().unwrap();
+                oled.wake(due);
+            }
+        };
+        // As Adafruit sends it: to the right, the first two pages, a step
+        // every 5 pictures. The bytes go around.
+        commands(&mut oled, &[0x26, 0, 0, 0, 1, 0, 0xff, 0x2f]);
+        // 370 kHz for 64 rows of 1 + 15 + 50 ticks: 87.6 pictures a second.
+        let first = oled.next().unwrap() - Time::ZERO;
+        assert!((first.as_secs_f64() - 5.0 / 87.594).abs() < 1e-5);
+        after(&mut oled, 1);
+        assert_eq!(lit(&panel), [(0, 0), (127, 0), (0, 16)]);
+        after(&mut oled, 10);
+        assert_eq!(lit(&panel), [(9, 0), (10, 0), (0, 16)]);
+        // Stopped, what moved stays where it went.
+        commands(&mut oled, &[0x2e]);
+        assert_eq!(oled.next(), None);
+        assert_eq!(lit(&panel), [(9, 0), (10, 0), (0, 16)]);
+        // To the left, and up by a row in each step, all of the glass.
+        commands(&mut oled, &[0xa3, 0, 64, 0x2a, 0, 0, 7, 1, 1, 0x2f]);
+        let slower = oled.next().unwrap() - Time::ZERO;
+        assert!((slower.as_secs_f64() - 2.0 / 87.594).abs() < 1e-5);
+        after(&mut oled, 3);
+        assert_eq!(lit(&panel), [(0, 13), (6, 61), (7, 61)]);
+        commands(&mut oled, &[0x2e]);
+        assert_eq!(lit(&panel), [(6, 0), (7, 0), (0, 16)]);
+        // With four rows that stay, the others go around below them.
+        commands(&mut oled, &[0xa3, 4, 60, 0x29, 0, 0, 7, 7, 2, 0x2f]);
+        after(&mut oled, 7);
+        assert_eq!(lit(&panel), [(13, 0), (14, 0), (7, 62)]);
+    }
+
+    #[test]
     fn it_tells_whether_the_glass_is_off() {
         let (mut oled, _) = fed();
         assert_eq!(oled.give(Time::ZERO), Ok(0x40));
@@ -669,7 +825,8 @@ mod tests {
             };
             why
         };
-        assert!(refused(0x00, &[0x2f]).contains("scrolling"));
+        assert!(refused(0x00, &[0x2f]).contains("before it was told how"));
+        assert!(refused(0x00, &[0xa3, 1, 64]).contains("it has 64"));
         assert!(refused(0x00, &[0xa8, 0x1f]).contains("32 rows"));
         assert!(refused(0x00, &[0xda, 0x02]).contains("0xDA 0x12"));
         assert!(refused(0x00, &[0xd3, 0x08]).contains("8 rows"));
