@@ -106,7 +106,8 @@ bits of a picture for eight lights take 0.42 ms: 0.57 of the pace of the real
 chip while they go out. A program that sends 30 pictures a second and sleeps
 between them runs 58 times as fast as the chip; one that sent them with no
 rest would run at about half its pace.
-`cargo run --release -p protobench-project --example strip_pace` measures it.
+`cargo run --release -p protobench-project --example pace` measures it, with
+eight other cases, and `scripts/pace.sh` the same in a headless Chrome.
 
 ## What is heard
 

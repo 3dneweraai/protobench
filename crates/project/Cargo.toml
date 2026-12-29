@@ -17,5 +17,12 @@ protobench-parts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+# Only to measure: a clock and a console, in a browser too.
+[dev-dependencies]
+web-time.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+web-sys = { version = "0.3", features = ["console"] }
+
 [lints]
 workspace = true
