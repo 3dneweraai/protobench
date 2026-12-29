@@ -513,7 +513,9 @@ impl Timer {
         }
         let clocks = self.clocks(cycle);
         self.at = cycle;
-        self.run(clocks);
+        if clocks > 0 {
+            self.run(clocks);
+        }
     }
 
     /// As it will be at `cycle`.
@@ -521,6 +523,24 @@ impl Timer {
         let mut ahead = *self;
         ahead.run_to(cycle);
         ahead
+    }
+
+    /// Its count and its flags as they will be at `cycle`. It is most often
+    /// there already.
+    pub(crate) fn count_at(&self, cycle: u64) -> u16 {
+        if cycle <= self.at {
+            self.count
+        } else {
+            self.ahead(cycle).count
+        }
+    }
+
+    pub(crate) fn flags_at(&self, cycle: u64) -> u8 {
+        if cycle <= self.at {
+            self.flags
+        } else {
+            self.ahead(cycle).flags
+        }
     }
 
     /// Clocks it takes to come back to the same count.
