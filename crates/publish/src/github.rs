@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use crate::{
     Account, Problem, Repository,
     address::{is_plain, slug},
-    files::{PROJECT, TOPIC, Work, description},
+    base64,
+    files::{PREVIEW, PROJECT, TOPIC, Work, description, readme_renamed},
     http::{Body, FILES, Method, Request, Response, Step, encoded},
 };
 
@@ -75,6 +76,20 @@ pub fn read_who(response: &Response) -> Result<String, Problem> {
     text(&value, &["login"], response)
 }
 
+/// What became of the repository of a project that was given another name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rename {
+    /// It has the name of the project now. This is where it was: GitHub
+    /// sends whoever asks for that on to the new address.
+    Done(Repository),
+    /// Another repository of the account is called that. This one kept the
+    /// name it had, and nothing was written over.
+    Taken(String),
+    /// What the account was connected with may not rename a repository.
+    /// This one kept the name it had.
+    NotAllowed(String),
+}
+
 /// What publishing left on GitHub.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Published {
@@ -86,18 +101,33 @@ pub struct Published {
     pub is_new: bool,
     /// Whether anything was different from what was there.
     pub changed: bool,
+    /// What became of the repository, when the project had a new name.
+    pub rename: Option<Rename>,
+    /// Whether a picture of the bench went with it.
+    pub pictured: bool,
 }
 
 #[derive(Debug)]
 enum Stage {
     /// Asking for the repository the project names.
     Known,
+    /// Asking for the project as it is kept there.
+    There,
+    /// Giving the repository the name the project has now.
+    Renaming,
+    /// Saying what the project is called now, under a name that stayed.
+    Describing,
+    /// Asking for the README, to see whether it is still the one written
+    /// here: then it follows a new name, and shows a picture that comes.
+    Readme,
     /// Asking whether the nth name is free.
     Looking(u32),
     Creating,
     Tagging,
     /// Asking for the branch, for the nth time.
     Branch(u32),
+    /// Sending the picture of the bench.
+    Blob,
     Tree,
     Commit,
     Moving,
@@ -108,6 +138,9 @@ enum Stage {
 /// A project that names a repository of that account goes there. Any other
 /// gets a new one, called after it: nothing that is there is ever written
 /// over by a project that did not come from it.
+///
+/// A project that is kept under one name and comes with another was renamed
+/// by whoever made it, and its repository is renamed after it.
 #[derive(Debug)]
 pub struct Publish {
     login: String,
@@ -120,6 +153,14 @@ pub struct Publish {
     head: String,
     tree: String,
     project: Option<Project>,
+    /// The project as it was kept there before this.
+    there: Option<Project>,
+    rename: Option<Rename>,
+    /// The README as it is written again, when it was still the one written
+    /// here.
+    readme: Option<String>,
+    /// What goes in the tree, while the picture is on its way.
+    entries: Vec<Value>,
 }
 
 impl Publish {
@@ -136,6 +177,10 @@ impl Publish {
             head: String::new(),
             tree: String::new(),
             project: None,
+            there: None,
+            rename: None,
+            readme: None,
+            entries: Vec::new(),
         }
     }
 
@@ -156,6 +201,13 @@ impl Publish {
 
     fn ask(&self, path: &str) -> Request {
         get(path, Some(&self.token), JSON)
+    }
+
+    /// A file of the repository, as it is.
+    fn file(&mut self, name: &str, stage: Stage) -> Result<Request, Problem> {
+        self.stage = stage;
+        let path = format!("/repos/{}/contents/{name}", self.target()?);
+        Ok(get(&path, Some(&self.token), RAW))
     }
 
     /// The nth name a new repository could have.
@@ -202,17 +254,127 @@ impl Publish {
         Ok(self.ask(&path))
     }
 
+    /// Changes what the repository says of itself: its name, or only what it
+    /// is.
+    fn change(&mut self, stage: Stage, body: &Value) -> Result<Request, Problem> {
+        self.stage = stage;
+        let path = format!("/repos/{}", self.target()?);
+        Ok(send(Method::Patch, &path, &self.token, body))
+    }
+
+    /// The project was kept under another name: its repository takes the
+    /// new one, unless it has it already.
+    fn renamed(&mut self) -> Result<Request, Problem> {
+        let name = self.name(1);
+        let about = description(&self.work.project);
+        if self.target()?.name.eq_ignore_ascii_case(&name) {
+            return self.change(Stage::Describing, &json!({ "description": about }));
+        }
+        let body = json!({ "name": name, "description": about });
+        self.change(Stage::Renaming, &body)
+    }
+
+    fn tree(&mut self) -> Result<Step<Published>, Problem> {
+        let entries = std::mem::take(&mut self.entries);
+        // Over what is there: a file someone added by hand stays.
+        let body = json!({ "base_tree": self.tree, "tree": entries });
+        self.stage = Stage::Tree;
+        let path = format!("/repos/{}/git/trees", self.target()?);
+        Ok(Step::Send(send(Method::Post, &path, &self.token, &body)))
+    }
+
     /// Takes the answer to the last request, and says what comes next.
     pub fn answer(&mut self, response: &Response) -> Result<Step<Published>, Problem> {
         match self.stage {
             Stage::Known => {
+                let asked = self.target()?.to_string();
                 if response.status == 404 {
-                    // It was deleted: it is made again, under its name.
-                    let name = self.target()?.name.clone();
-                    return Ok(Step::Send(self.create(&name)));
+                    // It was deleted, by its owner, on GitHub. Making it
+                    // again would put back what they took away.
+                    return Err(Problem::Gone(asked));
                 }
                 let value = read(response, 200)?;
+                // GitHub answers for a repository under the name it has now,
+                // wherever it was asked for.
                 self.settle(&value, response)?;
+                if !self.target()?.is_of(&self.login) {
+                    return Err(Problem::Gone(asked));
+                }
+                Ok(Step::Send(self.file(PROJECT, Stage::There)?))
+            }
+            Stage::There => {
+                // A repository with no project in it yet has no name to
+                // compare with.
+                let there = (response.status == 200)
+                    .then(|| Project::read(&response.body).ok())
+                    .flatten();
+                if response.status != 200 && response.status != 404 {
+                    return Err(Problem::of(response));
+                }
+                let renamed = there
+                    .as_ref()
+                    .is_some_and(|there| there.name != self.work.project.name);
+                self.there = there;
+                if renamed {
+                    Ok(Step::Send(self.renamed()?))
+                } else if self.there.is_some() && self.work.picture.is_some() {
+                    // A README written before there was a picture shows it
+                    // from now on, while it is still the one written here.
+                    Ok(Step::Send(self.file("README.md", Stage::Readme)?))
+                } else {
+                    Ok(Step::Send(self.branch(1)?))
+                }
+            }
+            Stage::Renaming => {
+                let wanted = self.name(1);
+                match response.status {
+                    200 => {
+                        let was = self.target()?.clone();
+                        let value = read(response, 200)?;
+                        self.settle(&value, response)?;
+                        self.rename = Some(Rename::Done(was));
+                        Ok(Step::Send(self.file("README.md", Stage::Readme)?))
+                    }
+                    // Another repository has the name: this one keeps its
+                    // own, and still says what the project is called now.
+                    422 => {
+                        self.rename = Some(Rename::Taken(wanted));
+                        let about = description(&self.work.project);
+                        let body = json!({ "description": about });
+                        Ok(Step::Send(self.change(Stage::Describing, &body)?))
+                    }
+                    403 if Problem::of(response) == Problem::NotAllowed => {
+                        self.rename = Some(Rename::NotAllowed(wanted));
+                        Ok(Step::Send(self.file("README.md", Stage::Readme)?))
+                    }
+                    _ => Err(Problem::of(response)),
+                }
+            }
+            Stage::Describing => match Problem::of(response) {
+                // What a repository says of itself is not worth stopping for.
+                _ if response.status == 200 => {
+                    Ok(Step::Send(self.file("README.md", Stage::Readme)?))
+                }
+                Problem::NotAllowed | Problem::Unexpected { .. } => {
+                    Ok(Step::Send(self.file("README.md", Stage::Readme)?))
+                }
+                problem => Err(problem),
+            },
+            Stage::Readme => {
+                if response.status != 200 && response.status != 404 {
+                    return Err(Problem::of(response));
+                }
+                let was = match &self.rename {
+                    Some(Rename::Done(was)) => was.clone(),
+                    _ => self.target()?.clone(),
+                };
+                let target = self.target()?.clone();
+                let pictured = self.work.picture.is_some();
+                if let (200, Some(there)) = (response.status, &self.there) {
+                    let (project, _) = self.work.files(&target, false)?;
+                    let now = (&project, &target);
+                    self.readme = readme_renamed(&response.body, there, &was, now, pictured);
+                }
                 Ok(Step::Send(self.branch(1)?))
             }
             Stage::Looking(n) => match response.status {
@@ -246,15 +408,33 @@ impl Publish {
                 self.head = text(&value, &["commit", "sha"], response)?;
                 self.tree = text(&value, &["commit", "commit", "tree", "sha"], response)?;
                 let target = self.target()?.clone();
-                let (project, files) = self.work.files(&target, self.is_new)?;
+                let (project, mut files) = self.work.files(&target, self.is_new)?;
                 self.project = Some(project);
+                if let Some(text) = self.readme.take() {
+                    files.push(crate::File {
+                        path: "README.md".to_owned(),
+                        text,
+                    });
+                }
                 let entry = |file: &crate::File| json!({ "path": file.path, "mode": "100644", "type": "blob", "content": file.text });
-                let entries: Vec<Value> = files.iter().map(entry).collect();
-                // Over what is there: a file someone added by hand stays.
-                let body = json!({ "base_tree": self.tree, "tree": entries });
-                self.stage = Stage::Tree;
-                let path = format!("/repos/{target}/git/trees");
+                self.entries = files.iter().map(entry).collect();
+                let Some(picture) = &self.work.picture else {
+                    return self.tree();
+                };
+                // A picture is not text, and a tree takes only text as it
+                // is: it goes first, by itself.
+                let body = json!({ "content": base64::encode(picture), "encoding": "base64" });
+                self.stage = Stage::Blob;
+                let path = format!("/repos/{target}/git/blobs");
                 Ok(Step::Send(send(Method::Post, &path, &self.token, &body)))
+            }
+            Stage::Blob => {
+                let value = read(response, 201)?;
+                let blob = text(&value, &["sha"], response)?;
+                self.entries.push(
+                    json!({ "path": PREVIEW, "mode": "100644", "type": "blob", "sha": blob }),
+                );
+                self.tree()
             }
             Stage::Tree => {
                 let value = read(response, 201)?;
@@ -298,7 +478,97 @@ impl Publish {
             project: project.unwrap_or_else(|| self.work.project.clone()),
             is_new: self.is_new,
             changed,
+            rename: self.rename.take(),
+            pictured: self.work.picture.is_some(),
         }))
+    }
+}
+
+/// Lets a project go: its repository stays on GitHub as it is, every file
+/// and every commit, and only stops carrying the topic that lists it among
+/// the projects of Protobench. Nothing is deleted, here or ever.
+#[derive(Debug)]
+pub struct Release {
+    token: String,
+    repository: Repository,
+    /// Whether the topics were asked for, and not yet put back.
+    asked: bool,
+}
+
+impl Release {
+    /// Gets ready to let go of what is at that address.
+    pub fn new(account: &Account, repository: Repository) -> Self {
+        Self {
+            token: account.token.clone(),
+            repository,
+            asked: false,
+        }
+    }
+
+    /// The repository it lets go of.
+    pub fn repository(&self) -> &Repository {
+        &self.repository
+    }
+
+    /// The first request: the topics the repository carries.
+    pub fn start(&mut self) -> Request {
+        self.asked = true;
+        get(
+            &format!("/repos/{}/topics", self.repository),
+            Some(&self.token),
+            JSON,
+        )
+    }
+
+    /// Takes the answer to the last request, and says what comes next.
+    pub fn answer(&mut self, response: &Response) -> Result<Step<Repository>, Problem> {
+        let done = || Ok(Step::Done(self.repository.clone()));
+        if !self.asked {
+            read(response, 200)?;
+            return done();
+        }
+        if response.status == 404 {
+            // It is not there any more: there is nothing to take off it.
+            return done();
+        }
+        let value = read(response, 200)?;
+        let names = value.get("names").and_then(Value::as_array);
+        let names = names.ok_or_else(|| unexpected(response))?;
+        let names: Vec<&str> = names.iter().filter_map(Value::as_str).collect();
+        if !names.contains(&TOPIC) {
+            return done();
+        }
+        // The others are its owner's, and stay.
+        let kept: Vec<&str> = names.into_iter().filter(|name| *name != TOPIC).collect();
+        self.asked = false;
+        let path = format!("/repos/{}/topics", self.repository);
+        let body = json!({ "names": kept });
+        Ok(Step::Send(send(Method::Put, &path, &self.token, &body)))
+    }
+}
+
+/// Asks for the picture of the bench a published project carries. It is read
+/// from where GitHub serves files as they are, with nothing signed: whoever
+/// lists projects reads it the same way, with no account.
+pub fn preview(repository: &Repository) -> Request {
+    Request {
+        method: Method::Get,
+        url: format!("{FILES}/{repository}/HEAD/{PREVIEW}"),
+        token: None,
+        accept: "image/png",
+        body: None,
+    }
+}
+
+/// The picture that came, as the bytes of a PNG, or nothing when the project
+/// has none.
+pub fn read_preview(response: &Response) -> Result<Option<Vec<u8>>, Problem> {
+    match response.status {
+        404 => Ok(None),
+        200 => base64::decode(&response.body)
+            .map(Some)
+            .ok_or_else(|| unexpected(response)),
+        _ => Err(Problem::of(response)),
     }
 }
 
@@ -534,7 +804,29 @@ mod tests {
             project,
             program: parse_hex(include_str!("../../../examples/blink/blink.hex")).unwrap(),
             source: Some(include_str!("../../../examples/blink/blink.c").to_owned()),
+            picture: None,
         }
+    }
+
+    /// The same project under another name.
+    fn called(work: &Work, name: &str) -> Work {
+        let mut work = work.clone();
+        name.clone_into(&mut work.project.name);
+        work
+    }
+
+    fn release(github: &mut GitHub, account: &Account, at: &str) -> Result<Repository, Problem> {
+        let mut flow = Release::new(account, Repository::parse(at).unwrap());
+        let first = flow.start();
+        github.run(first, |response| flow.answer(response)).0
+    }
+
+    /// What stands for a picture: bytes that are not text.
+    fn picture(seed: u8) -> Vec<u8> {
+        let png = [
+            0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0xff, seed,
+        ];
+        png.to_vec()
     }
 
     fn account(github: &mut GitHub, login: &str) -> Account {
@@ -693,16 +985,364 @@ mod tests {
     }
 
     #[test]
-    fn a_repository_that_was_deleted_is_made_again() {
+    fn a_repository_that_was_deleted_is_not_made_again() {
         let mut github = GitHub::new();
         let ada = account(&mut github, "ada");
         let mut work = blink();
         work.project = publish(&mut github, &ada, &work).unwrap().project;
         github.delete("ada/blink");
-        let again = publish(&mut github, &ada, &work).unwrap();
-        assert!(again.is_new && again.changed);
-        assert_eq!(again.repository.to_string(), "ada/blink");
-        assert!(github.files("ada/blink").unwrap().contains_key(PROJECT));
+        // Its owner took it away: it is said, and nothing is put back.
+        let again = publish(&mut github, &ada, &changed(&work));
+        assert_eq!(again, Err(Problem::Gone("ada/blink".to_owned())));
+        assert_eq!(github.repositories(), [""; 0]);
+        // Nor when it went to someone else, where it is not written to.
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        account(&mut github, "bob");
+        github.give("ada/blink", "bob");
+        let before = github.files("bob/blink").unwrap().clone();
+        let again = publish(&mut github, &ada, &changed(&work));
+        assert_eq!(again, Err(Problem::Gone("ada/blink".to_owned())));
+        assert_eq!(github.files("bob/blink").unwrap(), &before);
+        assert_eq!(github.repositories(), ["bob/blink"]);
+    }
+
+    #[test]
+    fn a_new_name_renames_the_repository() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        let work = called(&work, "Night light");
+        let published = publish(&mut github, &ada, &work).unwrap();
+        let was = Repository::parse("ada/blink").unwrap();
+        assert_eq!(published.rename, Some(Rename::Done(was)));
+        assert_eq!(published.repository.to_string(), "ada/night-light");
+        assert!(!published.is_new && published.changed);
+        let at = Some("ada/night-light");
+        assert_eq!(published.project.repository.as_deref(), at);
+        // One repository, with all it had, under the new name.
+        assert_eq!(github.repositories(), ["ada/night-light"]);
+        let history = [
+            "Initial commit",
+            "Blink, from Protobench",
+            "Night light, changed in Protobench",
+        ];
+        assert_eq!(github.history("ada/night-light"), history);
+        let about = "Night light: a circuit made with Protobench";
+        assert_eq!(github.about("ada/night-light").unwrap().0, about);
+        assert_eq!(github.topics("ada/night-light"), ["protobench"]);
+        let files = github.files("ada/night-light").unwrap();
+        assert_eq!(Project::read(&files[PROJECT]).unwrap(), published.project);
+        // The README was still the one written here, and follows.
+        let readme = &files["README.md"];
+        assert!(readme.starts_with("# Night light\n"), "{readme}");
+        assert!(readme.contains("open `ada/night-light`"), "{readme}");
+        assert!(readme.contains("?open=ada/night-light)"), "{readme}");
+        assert!(readme.contains("| `blink.c` |"), "{readme}");
+        assert!(!readme.contains("ada/blink"), "{readme}");
+
+        // Who has the old address is sent on to the new one.
+        let fetched = fetch(&mut github, "ada/blink", None).unwrap();
+        assert_eq!(fetched.project.name, "Night light");
+        // And nothing is renamed twice.
+        let work = Work {
+            project: published.project,
+            ..work
+        };
+        let again = publish(&mut github, &ada, &changed(&work)).unwrap();
+        assert_eq!((again.rename, again.changed), (None, true));
+        assert_eq!(again.repository.to_string(), "ada/night-light");
+    }
+
+    #[test]
+    fn a_project_that_still_names_the_old_address_goes_to_the_new_one() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        // Renamed on GitHub, by hand: the project is called what it was.
+        assert!(github.rename("ada/blink", "lamp"));
+        let published = publish(&mut github, &ada, &changed(&work)).unwrap();
+        assert_eq!(published.repository.to_string(), "ada/lamp");
+        assert_eq!(published.project.repository.as_deref(), Some("ada/lamp"));
+        // The name its owner gave it there is theirs.
+        assert_eq!((published.rename, published.is_new), (None, false));
+        assert_eq!(github.repositories(), ["ada/lamp"]);
+        let files = github.files("ada/lamp").unwrap();
+        assert_eq!(Project::read(&files[PROJECT]).unwrap().parts.len(), 4);
+    }
+
+    #[test]
+    fn the_old_address_of_a_renamed_project_still_opens_it() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        let renamed = publish(&mut github, &ada, &called(&work, "Dimmer")).unwrap();
+        assert_eq!(renamed.repository.to_string(), "ada/dimmer");
+        // A link that was sent on before, with no account and with one.
+        for account in [None, Some(&ada)] {
+            let fetched = fetch(&mut github, "ada/blink", account).unwrap();
+            assert_eq!(fetched.project.name, "Dimmer");
+            assert_eq!(fetched.program, work.program);
+        }
+        // And what is built on it by its owner goes to where it is now.
+        let mut work = called(&work, "Dimmer");
+        work.project.repository = Some("ada/blink".to_owned());
+        let published = publish(&mut github, &ada, &changed(&work)).unwrap();
+        assert_eq!(published.repository.to_string(), "ada/dimmer");
+        assert_eq!(github.repositories(), ["ada/dimmer"]);
+    }
+
+    #[test]
+    fn a_name_another_repository_has_is_not_taken_from_it() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        let other = publish(&mut github, &ada, &called(&changed(&blink()), "Dimmer")).unwrap();
+        assert_eq!(other.repository.to_string(), "ada/dimmer");
+        let theirs = github.files("ada/dimmer").unwrap().clone();
+
+        let work = called(&work, "Dimmer");
+        let published = publish(&mut github, &ada, &work).unwrap();
+        assert_eq!(published.rename, Some(Rename::Taken("dimmer".to_owned())));
+        // It stays where it was, and says what it is called now.
+        assert_eq!(published.repository.to_string(), "ada/blink");
+        assert_eq!(github.repositories(), ["ada/blink", "ada/dimmer"]);
+        assert_eq!(github.files("ada/dimmer").unwrap(), &theirs);
+        let about = "Dimmer: a circuit made with Protobench";
+        assert_eq!(github.about("ada/blink").unwrap().0, about);
+        let files = github.files("ada/blink").unwrap();
+        assert_eq!(Project::read(&files[PROJECT]).unwrap().name, "Dimmer");
+        let readme = &files["README.md"];
+        assert!(readme.starts_with("# Dimmer\n"), "{readme}");
+        assert!(readme.contains("open `ada/blink`"), "{readme}");
+        // It is asked once: the next time the name is the one kept there.
+        let work = Work {
+            project: published.project,
+            ..work
+        };
+        github.asked.clear();
+        let again = publish(&mut github, &ada, &changed(&work)).unwrap();
+        assert_eq!(again.rename, None);
+        assert!(!github.asked.contains(&"PATCH /repos/ada/blink".to_owned()));
+    }
+
+    #[test]
+    fn a_readme_somebody_wrote_in_is_theirs_under_any_name() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        github.push("ada/blink", "README.md", "# Blink\n\nMine now\n");
+        let published = publish(&mut github, &ada, &called(&work, "Dimmer")).unwrap();
+        assert_eq!(published.repository.to_string(), "ada/dimmer");
+        let files = github.files("ada/dimmer").unwrap();
+        assert_eq!(files["README.md"], "# Blink\n\nMine now\n");
+    }
+
+    #[test]
+    fn an_account_that_may_not_rename_still_publishes() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        let writer = Account {
+            token: github.connect_to_write("ada"),
+            ..ada.clone()
+        };
+        let work = called(&work, "Dimmer");
+        let published = publish(&mut github, &writer, &work).unwrap();
+        let refused = Rename::NotAllowed("dimmer".to_owned());
+        assert_eq!(published.rename, Some(refused));
+        assert_eq!(published.repository.to_string(), "ada/blink");
+        assert!(published.changed);
+        assert_eq!(github.repositories(), ["ada/blink"]);
+        let files = github.files("ada/blink").unwrap();
+        assert_eq!(Project::read(&files[PROJECT]).unwrap().name, "Dimmer");
+    }
+
+    #[test]
+    fn a_project_of_someone_else_is_never_renamed_there() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let bob = account(&mut github, "bob");
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        let before = github.files("ada/blink").unwrap().clone();
+        github.asked.clear();
+        let published = publish(&mut github, &bob, &called(&work, "Dimmer")).unwrap();
+        // The new name is the name of the copy.
+        assert_eq!(published.repository.to_string(), "bob/dimmer");
+        assert_eq!((published.is_new, published.rename), (true, None));
+        assert_eq!(github.repositories(), ["ada/blink", "bob/dimmer"]);
+        assert_eq!(github.files("ada/blink").unwrap(), &before);
+        assert!(github.asked.iter().all(|asked| !asked.contains("ada/")));
+    }
+
+    #[test]
+    fn the_picture_of_the_bench_goes_with_the_project() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.picture = Some(picture(1));
+        let published = publish(&mut github, &ada, &work).unwrap();
+        assert!(published.pictured && published.changed);
+        work.project = published.project;
+        assert_eq!(github.bytes("ada/blink", PREVIEW), Some(&picture(1)[..]));
+        let readme = &github.files("ada/blink").unwrap()["README.md"];
+        let shown = "# Blink\n\n![The bench of Blink](preview.png)\n\nA circuit";
+        assert!(readme.starts_with(shown), "{readme}");
+
+        // Anyone reads it, with no account, from where files are as they are.
+        let at = Repository::parse("ada/blink").unwrap();
+        let request = preview(&at);
+        let there = "https://raw.githubusercontent.com/ada/blink/HEAD/preview.png";
+        assert_eq!((request.url.as_str(), &request.token), (there, &None));
+        assert!(request.is_for_a_picture() && request.is_for_a_file());
+        assert_eq!(read_preview(&github.answer(&request)), Ok(Some(picture(1))));
+
+        // With no picture this time, the one that is there stays.
+        work.picture = None;
+        let after = publish(&mut github, &ada, &changed(&work)).unwrap();
+        assert!(after.changed && !after.pictured);
+        assert_eq!(github.bytes("ada/blink", PREVIEW), Some(&picture(1)[..]));
+        // The same picture again changes nothing, and another one does.
+        let mut work = changed(&work);
+        work.picture = Some(picture(1));
+        assert!(!publish(&mut github, &ada, &work).unwrap().changed);
+        work.picture = Some(picture(2));
+        assert!(publish(&mut github, &ada, &work).unwrap().changed);
+        assert_eq!(github.bytes("ada/blink", PREVIEW), Some(&picture(2)[..]));
+        // It follows a new name, in the README too.
+        let published = publish(&mut github, &ada, &called(&work, "Dimmer")).unwrap();
+        assert_eq!(published.repository.to_string(), "ada/dimmer");
+        let readme = &github.files("ada/dimmer").unwrap()["README.md"];
+        let shown = "# Dimmer\n\n![The bench of Dimmer](preview.png)\n\nA circuit";
+        assert!(readme.starts_with(shown), "{readme}");
+        let old = read_preview(&github.answer(&preview(&at)));
+        assert_eq!(old, Ok(Some(picture(2))));
+    }
+
+    #[test]
+    fn a_project_published_before_there_were_pictures_gets_one() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        let at = Repository::parse("ada/blink").unwrap();
+        assert_eq!(read_preview(&github.answer(&preview(&at))), Ok(None));
+        assert!(!github.files("ada/blink").unwrap()["README.md"].contains(PREVIEW));
+
+        work.picture = Some(picture(3));
+        let published = publish(&mut github, &ada, &work).unwrap();
+        assert!(published.pictured && published.changed);
+        assert_eq!(github.bytes("ada/blink", PREVIEW), Some(&picture(3)[..]));
+        // The README was the one written here: it shows the picture now.
+        let readme = github.files("ada/blink").unwrap()["README.md"].clone();
+        assert!(
+            readme.contains("![The bench of Blink](preview.png)"),
+            "{readme}"
+        );
+
+        // One somebody wrote in does not: the picture is there all the same.
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        github.push("ada/blink", "README.md", "Mine now\n");
+        work.picture = Some(picture(3));
+        publish(&mut github, &ada, &work).unwrap();
+        assert_eq!(
+            github.files("ada/blink").unwrap()["README.md"],
+            "Mine now\n"
+        );
+        assert_eq!(github.bytes("ada/blink", PREVIEW), Some(&picture(3)[..]));
+    }
+
+    #[test]
+    fn what_is_not_a_picture_is_not_read_as_one() {
+        let none = Response {
+            status: 404,
+            body: "404: Not Found".to_owned(),
+        };
+        assert_eq!(read_preview(&none), Ok(None));
+        let wrong = Response {
+            status: 200,
+            body: "not base64!".to_owned(),
+        };
+        assert!(matches!(
+            read_preview(&wrong),
+            Err(Problem::Unexpected { .. })
+        ));
+        let slow = Response {
+            status: 429,
+            body: "Too Many Requests".to_owned(),
+        };
+        assert_eq!(read_preview(&slow), Err(Problem::Busy));
+    }
+
+    #[test]
+    fn a_project_let_go_keeps_its_repository_and_only_loses_the_topic() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.picture = Some(picture(1));
+        publish(&mut github, &ada, &work).unwrap();
+        github.tag("ada/blink", "arduino");
+        let files = github.files("ada/blink").unwrap().clone();
+        let history = github.history("ada/blink").to_vec();
+        let about = github.about("ada/blink").map(|(about, _)| about.to_owned());
+
+        let released = release(&mut github, &ada, "ada/blink").unwrap();
+        assert_eq!(released.to_string(), "ada/blink");
+        // Every file and every commit is there, and the topics of its owner.
+        assert_eq!(github.repositories(), ["ada/blink"]);
+        assert_eq!(github.files("ada/blink").unwrap(), &files);
+        assert_eq!(github.history("ada/blink"), history);
+        assert_eq!(github.about("ada/blink").map(|(a, _)| a.to_owned()), about);
+        assert_eq!(github.topics("ada/blink"), ["arduino"]);
+        // It is not listed any more, and still opens for whoever has the link.
+        let found = read_found(&github.answer(&explore(None, Some("ada"), ""))).unwrap();
+        assert_eq!(found, []);
+        assert!(fetch(&mut github, "ada/blink", None).is_ok());
+        let wrote = |asked: &&String| !asked.starts_with("GET ");
+        github.asked.clear();
+        // Again changes nothing, and asks for nothing to be written.
+        assert!(release(&mut github, &ada, "ada/blink").is_ok());
+        assert_eq!(github.asked.iter().filter(wrote).count(), 0);
+        assert_eq!(github.topics("ada/blink"), ["arduino"]);
+    }
+
+    #[test]
+    fn letting_go_writes_only_the_topics() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        publish(&mut github, &ada, &blink()).unwrap();
+        github.asked.clear();
+        release(&mut github, &ada, "ada/blink").unwrap();
+        let asked = ["GET /repos/ada/blink/topics", "PUT /repos/ada/blink/topics"];
+        assert_eq!(github.asked, asked);
+
+        // What is not there any more has nothing to take off.
+        github.delete("ada/blink");
+        assert!(release(&mut github, &ada, "ada/blink").is_ok());
+        // And what the account may not write to is said, and stays listed.
+        let bob = account(&mut github, "bob");
+        publish(&mut github, &bob, &blink()).unwrap();
+        let reader = Account {
+            token: github.connect_to_read("bob"),
+            ..bob.clone()
+        };
+        let refused = release(&mut github, &reader, "bob/blink");
+        assert_eq!(refused, Err(Problem::NotAllowed));
+        assert_eq!(
+            release(&mut github, &ada, "bob/blink"),
+            Err(Problem::NotAllowed)
+        );
+        assert_eq!(github.topics("bob/blink"), ["protobench"]);
     }
 
     #[test]
@@ -1018,6 +1658,7 @@ mod tests {
                 project,
                 program: parse_hex(&hex).unwrap(),
                 source,
+                picture: None,
             };
             let published = publish(&mut github, &ada, &work).unwrap();
             let fetched = fetch(&mut github, &published.repository.to_string(), None).unwrap();

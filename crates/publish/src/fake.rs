@@ -7,12 +7,17 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use crate::{
-    Problem,
+    Problem, base64,
     http::{Method, Request, Response, Step},
 };
 
-/// The files of a commit, by name.
+/// The files of a commit, by name. One that is not text shows here as a mark
+/// that names its bytes: [`GitHub::bytes`] has them.
 pub type Files = BTreeMap<String, String>;
+
+/// What stands in a tree for a file that is not text, before the name of its
+/// bytes. No text starts like this.
+const BLOB: &str = "\0blob ";
 
 #[derive(Debug, Clone)]
 struct Kept {
@@ -32,6 +37,8 @@ struct Kept {
     missing: u32,
     /// When it was last changed: a count, not a time.
     changed: u64,
+    /// Files that are not text, by the name GitHub gave their bytes.
+    blobs: BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Debug, Clone)]
@@ -40,6 +47,8 @@ struct Holder {
     token: String,
     /// Whether it may make repositories.
     writes: bool,
+    /// Whether it may change what a repository is called.
+    renames: bool,
     refresh: Option<String>,
 }
 
@@ -48,6 +57,9 @@ struct Holder {
 pub struct GitHub {
     holders: Vec<Holder>,
     kept: BTreeMap<String, Kept>,
+    /// Where a repository that was renamed is asked for under its old name,
+    /// and where it is now.
+    moved: BTreeMap<String, String>,
     /// Every request it was sent: `GET /repos/ada/blink`.
     pub asked: Vec<String>,
     /// How many times a repository just made says its branch is not there.
@@ -126,20 +138,27 @@ impl GitHub {
 
     /// An account, and a token that may make public repositories.
     pub fn connect(&mut self, login: &str) -> String {
-        self.hold(login, true)
+        self.hold(login, true, true)
     }
 
     /// An account, and a token that may only read.
     pub fn connect_to_read(&mut self, login: &str) -> String {
-        self.hold(login, false)
+        self.hold(login, false, false)
     }
 
-    fn hold(&mut self, login: &str, writes: bool) -> String {
+    /// An account, and a token that may write to its repositories and make
+    /// new ones, and may not change what one is called.
+    pub fn connect_to_write(&mut self, login: &str) -> String {
+        self.hold(login, true, false)
+    }
+
+    fn hold(&mut self, login: &str, writes: bool, renames: bool) -> String {
         let token = self.token("ghp");
         self.holders.push(Holder {
             login: login.to_owned(),
             token: token.clone(),
             writes,
+            renames,
             refresh: None,
         });
         token
@@ -161,6 +180,13 @@ impl GitHub {
     pub fn files(&self, repository: &str) -> Option<&Files> {
         let kept = self.kept.get(&repository.to_lowercase())?;
         kept.trees.get(&kept.commits.get(&kept.head)?.0)
+    }
+
+    /// The bytes of a file of a repository that is not text.
+    pub fn bytes(&self, repository: &str, path: &str) -> Option<&[u8]> {
+        let kept = self.kept.get(&repository.to_lowercase())?;
+        let name = self.files(repository)?.get(path)?.strip_prefix(BLOB)?;
+        kept.blobs.get(name).map(Vec::as_slice)
     }
 
     /// What the commits of a repository say, the first one first.
@@ -199,7 +225,66 @@ impl GitHub {
 
     /// Someone deletes a repository.
     pub fn delete(&mut self, repository: &str) {
-        self.kept.remove(&repository.to_lowercase());
+        let key = repository.to_lowercase();
+        self.kept.remove(&key);
+        self.moved.retain(|_, now| *now != key);
+    }
+
+    /// Someone gives a repository another name, on GitHub. Whether it could
+    /// be done: a name that another one has is not given.
+    pub fn rename(&mut self, repository: &str, name: &str) -> bool {
+        let old = repository.to_lowercase();
+        let Some((owner, _)) = old.split_once('/') else {
+            return false;
+        };
+        let new = format!("{owner}/{name}").to_lowercase();
+        if new == old {
+            // Only how its letters are written.
+            if let Some(kept) = self.kept.get_mut(&old) {
+                kept.full = format!("{}/{name}", kept.full.split('/').next().unwrap_or(owner));
+            }
+            return self.kept.contains_key(&old);
+        }
+        if self.kept.contains_key(&new) {
+            return false;
+        }
+        let Some(mut kept) = self.kept.remove(&old) else {
+            return false;
+        };
+        kept.full = format!("{}/{name}", kept.full.split('/').next().unwrap_or(owner));
+        self.kept.insert(new.clone(), kept);
+        // Whoever asks for the old name is sent on, and so is whoever asked
+        // for a name it had before that. A name in use again leads nowhere.
+        self.moved.remove(&new);
+        for now in self.moved.values_mut().filter(|now| **now == old) {
+            now.clone_from(&new);
+        }
+        self.moved.insert(old, new);
+        true
+    }
+
+    /// Someone gives a repository to another account. Whoever asks for it
+    /// where it was is sent on.
+    pub fn give(&mut self, repository: &str, login: &str) {
+        let old = repository.to_lowercase();
+        let Some((_, name)) = repository.split_once('/') else {
+            return;
+        };
+        let Some(mut kept) = self.kept.remove(&old) else {
+            return;
+        };
+        let name = kept.full.split('/').nth(1).unwrap_or(name).to_owned();
+        kept.full = format!("{login}/{name}");
+        let new = kept.full.to_lowercase();
+        self.kept.insert(new.clone(), kept);
+        self.moved.insert(old, new);
+    }
+
+    /// Someone puts a topic on a repository, by hand.
+    pub fn tag(&mut self, repository: &str, topic: &str) {
+        if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
+            kept.topics.push(topic.to_lowercase());
+        }
     }
 
     /// Runs a flow of requests to its end against this, without waiting where
@@ -232,7 +317,7 @@ impl GitHub {
     pub fn answer(&mut self, request: &Request) -> Response {
         let address = request.url.as_str();
         if let Some(path) = address.strip_prefix("https://raw.githubusercontent.com") {
-            return self.file(path);
+            return self.file(path, request.is_for_a_picture());
         }
         let api = address.strip_prefix("https://api.github.com");
         let site = address.strip_prefix("https://github.com");
@@ -268,17 +353,33 @@ impl GitHub {
             (Method::Post, ["user", "repos"]) => self.create(request, &body),
             (Method::Get, ["search", "repositories"]) => self.search(query),
             (method, ["repos", owner, name, rest @ ..]) => {
-                let key = format!("{owner}/{name}").to_lowercase();
+                let mut key = format!("{owner}/{name}").to_lowercase();
+                // What reads is sent on from a name that was left, and
+                // follows. What writes is not: it has to know the address.
+                if method == Method::Get
+                    && let Some(now) = self.moved.get(&key)
+                {
+                    key.clone_from(now);
+                }
                 if !self.kept.contains_key(&key) {
                     return not_found();
                 }
+                let refused = || {
+                    let said = "Resource not accessible by personal access token";
+                    answer(403, &json!({ "message": said }))
+                };
                 if method != Method::Get {
                     let owns =
                         |holder: &Holder| holder.writes && holder.login.eq_ignore_ascii_case(owner);
                     if !self.holder(request).is_some_and(owns) {
-                        let said = "Resource not accessible by personal access token";
-                        return answer(403, &json!({ "message": said }));
+                        return refused();
                     }
+                }
+                if method == Method::Patch && rest.is_empty() {
+                    if !self.holder(request).is_some_and(|holder| holder.renames) {
+                        return refused();
+                    }
+                    return self.change(&key, &body);
                 }
                 self.count += 1;
                 let count = self.count;
@@ -293,26 +394,67 @@ impl GitHub {
 
     /// A file as it is, from where GitHub serves those: `/owner/name/HEAD/file`.
     /// It is not the API, and does not count what the API counts.
-    fn file(&mut self, path: &str) -> Response {
+    /// A picture is bytes, and comes written as base64: that is what
+    /// whatever sends a request for one makes of them.
+    fn file(&mut self, path: &str, is_picture: bool) -> Response {
         self.asked.push(format!("GET file {path}"));
         let pieces: Vec<&str> = path.trim_matches('/').split('/').collect();
         let found = match pieces.as_slice() {
             [owner, name, "HEAD", file] => {
-                let files = self.files(&format!("{owner}/{name}"));
-                files.and_then(|files| files.get(*file))
+                let mut at = format!("{owner}/{name}").to_lowercase();
+                if let Some(now) = self.moved.get(&at) {
+                    at.clone_from(now);
+                }
+                let bytes = self.bytes(&at, file).map(base64::encode);
+                let text = self.files(&at).and_then(|files| files.get(*file));
+                let text = text.filter(|text| !text.starts_with(BLOB));
+                if is_picture {
+                    bytes.or_else(|| text.map(|text| base64::encode(text.as_bytes())))
+                } else {
+                    text.cloned()
+                }
             }
             _ => None,
         };
         match found {
             Some(text) => Response {
                 status: 200,
-                body: text.clone(),
+                body: text,
             },
             None => Response {
                 status: 404,
                 body: "404: Not Found".to_owned(),
             },
         }
+    }
+
+    /// Changes what a repository says of itself: its name, and what it is.
+    fn change(&mut self, key: &str, body: &Value) -> Response {
+        let text = |name: &str| body.get(name).and_then(Value::as_str);
+        if let Some(name) = text("name")
+            && !self.rename(key, name)
+        {
+            let said = "name already exists on this account";
+            let errors = json!([{ "resource": "Repository", "field": "name", "message": said }]);
+            return answer(
+                422,
+                &json!({ "message": "Validation Failed", "errors": errors }),
+            );
+        }
+        let now = self.moved.get(key).map_or(key, String::as_str).to_owned();
+        self.count += 1;
+        let count = self.count;
+        let Some(kept) = self.kept.get_mut(&now) else {
+            return not_found();
+        };
+        if let Some(about) = text("description") {
+            about.clone_into(&mut kept.about);
+        }
+        kept.changed = count;
+        answer(
+            200,
+            &json!({ "full_name": kept.full, "default_branch": "main" }),
+        )
     }
 
     fn create(&mut self, request: &Request, body: &Value) -> Response {
@@ -343,6 +485,7 @@ impl GitHub {
             history: Vec::new(),
             missing: self.slow,
             changed: self.count,
+            blobs: BTreeMap::new(),
         };
         let first = [
             (
@@ -352,6 +495,8 @@ impl GitHub {
             ("README.md".to_owned(), format!("# {name}\n")),
         ];
         kept.commit(first.into(), "Initial commit", self.count);
+        // The name is in use again: nobody is sent on from it any more.
+        self.moved.remove(&key);
         self.kept.insert(key, kept);
         answer(201, &json!({ "full_name": full, "default_branch": "main" }))
     }
@@ -433,6 +578,7 @@ impl GitHub {
             login,
             token: token.clone(),
             writes: true,
+            renames: true,
             refresh: refresh.clone(),
         });
         let mut granted = json!({ "access_token": token, "token_type": "bearer", "scope": "" });
@@ -469,6 +615,7 @@ impl Kept {
                     "description": self.about, "topics": self.topics,
                 }),
             ),
+            (Method::Get, ["topics"]) => answer(200, &json!({ "names": self.topics })),
             (Method::Put, ["topics"]) => {
                 let names = body.get("names").and_then(Value::as_array);
                 let names = names.into_iter().flatten().filter_map(Value::as_str);
@@ -496,14 +643,31 @@ impl Kept {
                 let entries = body.get("tree").and_then(Value::as_array);
                 for entry in entries.into_iter().flatten() {
                     let part = |key: &str| entry.get(key).and_then(Value::as_str);
-                    let (Some(path), Some(content)) = (part("path"), part("content")) else {
+                    // What is text comes as it is, and what is not by the
+                    // name its bytes were given.
+                    let blob = part("sha").filter(|sha| self.blobs.contains_key(*sha));
+                    let content = part("content").map(str::to_owned);
+                    let content = content.or_else(|| blob.map(|sha| format!("{BLOB}{sha}")));
+                    let (Some(path), Some(content)) = (part("path"), content) else {
                         return invalid();
                     };
-                    files.insert(path.to_owned(), content.to_owned());
+                    files.insert(path.to_owned(), content);
                 }
                 let tree = tree_sha(&files);
                 self.trees.insert(tree.clone(), files);
                 answer(201, &json!({ "sha": tree }))
+            }
+            (Method::Post, ["git", "blobs"]) => {
+                let bytes = (text("encoding") == "base64")
+                    .then(|| base64::decode(text("content")))
+                    .flatten();
+                let Some(bytes) = bytes else {
+                    return invalid();
+                };
+                // The same bytes have the same name, whenever they are sent.
+                let name = sha(&base64::encode(&bytes));
+                self.blobs.insert(name.clone(), bytes);
+                answer(201, &json!({ "sha": name }))
             }
             (Method::Post, ["git", "commits"]) => {
                 let parent = body.get("parents").and_then(|p| p.get(0));

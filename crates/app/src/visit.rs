@@ -57,7 +57,7 @@ pub(crate) fn is_as_it_came(linked: Option<&Project>, bench: &Project) -> bool {
 
 impl App {
     /// Says something that stays for that many seconds.
-    fn tell_for(&mut self, text: &str, seconds: f64) {
+    pub(crate) fn tell_for(&mut self, text: &str, seconds: f64) {
         self.said = Some((text.to_owned(), self.now + seconds));
     }
 

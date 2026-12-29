@@ -7,7 +7,9 @@ Everything made with Protobench is open, on a desktop or online.
 - **The author is optional.** `author` may be a name or be left out. An
   anonymous project is just as open. Published, it still shows the account it
   was published from: see below.
-- **The window shows both**, next to the name of the project.
+- **The window shows both**: in the panel of GitHub, under the name of the
+  project, and to whoever stops the pointer on the line under the name in the
+  title bar.
 
 | License | For |
 | --- | --- |
@@ -27,7 +29,15 @@ Protobench keeps nothing of anyone's on a server of its own.
 - **One repository for each project**, named after it: `Luz com dimmer` goes
   to `ada/luz-com-dimmer`. In it are `project.json`, with the parts and the
   wires; the program, in Intel HEX; what the program was made from, when that
-  is known; the text of the license; and a README.
+  is known; a picture of the bench, `preview.png`; the text of the license;
+  and a README.
+- **The window says where it is kept**, always. Under the name of the project
+  is one line: the repository, how the two stand, and the account, as
+  `ada/luz-com-dimmer · kept · @ada`. It says less when there is less room,
+  the repository first, and all of it to a screen reader and to whoever stops
+  on it. A click on it opens the panel of GitHub, where the repository is a
+  link. What it can say: kept, going now, goes in a moment, not sent, not
+  kept yet, someone else's, not kept, unlinking.
 - **It is sent by itself.** A project that is the person's own goes twenty
   seconds after the bench stops changing, or after two minutes of building
   with no stop. An example as it comes, an empty bench, and a project of
@@ -36,8 +46,10 @@ Protobench keeps nothing of anyone's on a server of its own.
 - **Nothing is written over that did not come from it.** A project goes to the
   repository it names, when that is one of the account's. Any other gets a
   new one, `name-2` when `name` is taken. A commit goes on top of what is
-  there and is never forced: what someone pushed by hand stays, and so does
-  the README, which is written once.
+  there and is never forced: what someone pushed by hand stays, and so does a
+  README somebody wrote in.
+- **Nothing is ever deleted.** Protobench does not delete a repository and
+  does not ask GitHub for the permission to.
 - **Anyone opens one** by its address, `owner/name`: in the window, with
   `protobench owner/name` on a desktop, or by a link, in a browser. Changed,
   it becomes a project of whoever changed it, in a repository of their own.
@@ -47,6 +59,111 @@ Protobench keeps nothing of anyone's on a server of its own.
 
 `crates/publish` does all of it and has no window in it, so a program can
 publish and open projects the same way.
+
+### A new name
+
+A project given a new name is owed like any other change, and the next time
+it goes its repository is renamed after it: `Luz com dimmer` called `Luz da
+noite` moves from `ada/luz-com-dimmer` to `ada/luz-da-noite`, with its whole
+history. The description of the repository follows, and so does the title of
+the README, the link in it and the address it names, while the README is
+still the one Protobench wrote. The window says the new address once, and
+from then on everything points at it: the line under the name, the link that
+is copied, the lists.
+
+- **Old links keep working.** GitHub answers for the old address with the new
+  one, in a browser and to `git`, and the window follows that too: a link
+  `?open=ada/luz-com-dimmer` that was sent on still opens the project. This
+  lasts until the person makes another repository under the old name; GitHub
+  then gives the old address to that one.
+- **A name another repository has changes no address.** With `ada/lamp` there
+  already, a project renamed `Lamp` keeps the repository it had. Its name,
+  its description and its README are the new ones, and the window says why
+  the address did not move. Nothing is written over, and it is not tried
+  again until the name changes again.
+- **A token that may not rename** leaves the address as it was, and the rest
+  goes as above. The window says so.
+- **With no network, or while the project is on its way**, the new name is
+  owed. It is known by comparing the name kept on GitHub with the one on the
+  bench, so it is given the next time the project goes, after a restart too.
+- **A project of someone else is never renamed.** Changed or renamed, it goes
+  to a repository of the person's own, under the name it has on the bench.
+- **Renamed on GitHub**, by hand, a repository is followed: the project names
+  the new address the next time it goes, the window says so once, and the
+  name the project has on the bench stays the person's to choose.
+- **Undo does not rename back.** A new name is the name of the project in
+  what can be taken back too.
+
+### Unlinking a project
+
+The panel of a project that is kept has `Unlink from Protobench`. It asks
+once, saying what stays and what changes, and then:
+
+- **The repository stays on GitHub exactly as it is**: every file, every
+  commit, its address. The one thing changed there is that the topic
+  `protobench` is taken off, so it is no longer listed as a Protobench
+  project. Other topics stay.
+- **Protobench forgets the link.** The circuit stays on the bench as a
+  project kept nowhere, in what can be taken back too, and the line under its
+  name says `not kept`. Nothing of it is sent, however much is built, until
+  the person presses `Keep it on my GitHub` in the panel. That makes a new
+  repository, `name-2` while the old one is still there, and the one that was
+  unlinked is never written to again.
+- **The lists stop showing it** at once. GitHub's search goes on listing it
+  for a while, and the window leaves it out.
+- **It needs the network.** Unlinking is done when it is asked, or not at
+  all: with GitHub out of reach it is said, and nothing is forgotten.
+- **The link still opens it**, as it opens any public repository with a
+  project in it. To take it away from everyone, the person deletes the
+  repository or makes it private, on GitHub.
+
+A project kept nowhere says so in its file, `"apart": true`, so it is still
+so after the window is closed. A published `project.json` never has it.
+
+A repository that was deleted on GitHub, made private, or given to another
+account is noticed the next time the project goes. The window says so once,
+and the project stays on the bench kept nowhere, the same as one that was
+unlinked: what the person took away on GitHub is not made again by itself.
+
+### The picture, and a gallery
+
+Every published project carries `preview.png`, a picture of its bench: 480 by
+300, by day, seen from where the whole circuit shows, with the lamps as they
+were at that moment. It is a PNG of at most 256 colors, a few tens of kB. The
+README shows it at the top.
+
+- **It is drawn again only when the circuit changed.** A new name, a knob
+  turned or a switch thrown draws nothing. The first time a window sends a
+  project it draws one, so a project published before there were pictures
+  gets one the next time it goes, and its README gains the picture if it is
+  still the one Protobench wrote.
+- **It never holds a project back.** The window is given five seconds to draw
+  it; a project goes without one after that, and the one that is there
+  stays.
+- **The lists show it**: each project in `Mine` and `Everyone's` has its
+  picture beside it, asked for when the row comes in sight, one at a time,
+  and kept. While it comes, and for a project with none, a small drawing of
+  an empty bench is in its place.
+- **It is read with nothing signed**, from
+  `https://raw.githubusercontent.com/{owner}/{name}/HEAD/preview.png`, on a
+  line of its own that carries no token. A picture is at most 512 kB and 1024
+  pixels a side, or it is not shown.
+
+That is all a gallery of open projects needs, and Protobench has no server
+for one to ask:
+
+1. `GET https://api.github.com/search/repositories?q=topic:protobench&sort=updated`
+   lists the projects, newest first, thirty a page: `full_name` is the
+   address, `description` says what it is called.
+2. The picture of each is at the address above, and may be put in an `<img>`
+   as it is. One that answers 404 has no picture yet.
+3. `https://paginas.leandroferreira.me/protobench/?open={owner}/{name}` opens
+   it.
+
+`explore`, `preview` and `read_preview` in `crates/publish` are the first two.
+A project that was unlinked leaves the search when GitHub notices its topic
+is gone. Anyone can put the topic on any repository, so a gallery shows what
+has a `project.json` that opens, not all that the search answers.
 
 ### A link
 
@@ -148,8 +265,29 @@ is public is read with nothing signed.
   to learn of a new repository.
 - **A changed copy is not a fork.** It goes to a new repository, with nothing
   on GitHub that says where it came from.
-- **A new name does not rename the repository**, and a file the project no
-  longer uses, such as the program it had before, stays there.
+- **A file the project no longer uses stays in the repository**, such as
+  the program it had before.
+- **Renaming, unlinking and the picture were only run against a GitHub in
+  memory**, like the rest the window does. What GitHub answers to each is
+  taken from what it documents: that a name already there is refused with
+  422, that a token with no say over a repository gets 403, and that the old
+  address of a renamed repository answers with the new one.
+- **A page draws the picture with the same code as a desktop**, and that was
+  built for a browser and not run in one: whether every browser hands back
+  what it drew, on WebGL 2 above all, is not known. Where it does not, a
+  project goes with no picture, or keeps the one it had.
+- **The picture is not among the files the window shows** beside the bench,
+  where the README is shown as it was before there were pictures.
+- **A window barely wide has little room for the line under the name.**
+  Under 1180 pixels the button that starts a new project goes into the menu
+  of the examples, to leave the name what room there is. At 1000 the line
+  still shows only its mark and the first dozen letters of the address, as
+  the name shows its start; the rest is a click away.
+- **The name is changed in the panel**, not on the title bar itself.
+- **An older Protobench does not open a file that says `"apart": true`.**
+  That is a file kept on the same computer, never a published one.
+- **Unlinking does not undo.** `Keep it on my GitHub` makes a new repository;
+  it does not put the topic back on the old one.
 - **The license and the author cannot be changed in the window.** The text of
   the license is written when the repository is made.
 - **On a desktop the token is in a file**, not in the keychain of the system.

@@ -15,6 +15,7 @@
 
 mod account;
 mod address;
+pub mod base64;
 pub mod device;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
@@ -28,8 +29,11 @@ mod problem;
 
 pub use account::Account;
 pub use address::{PAGE, Repository, slug};
-pub use files::{File, PROJECT, TOPIC, Work};
-pub use github::{Fetch, Fetched, Found, Publish, Published, explore, read_found, read_who, who};
+pub use files::{File, LARGEST_PICTURE, PREVIEW, PROJECT, TOPIC, Work};
+pub use github::{
+    Fetch, Fetched, Found, Publish, Published, Release, Rename, explore, preview, read_found,
+    read_preview, read_who, who,
+};
 pub use hex::write_hex;
 pub use http::{Body, Method, Request, Response, Step, VERSION};
 pub use problem::Problem;

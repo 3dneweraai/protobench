@@ -92,6 +92,11 @@ pub struct Project {
     /// was not published yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
+    /// Whether whoever made it let it go from their GitHub. It stays on the
+    /// bench it is on, in no repository, and is not published by itself
+    /// until they ask for that again. A published project never says this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
     /// Whether there is a breadboard on the desk. Without one, parts lie on the
     /// desk or go straight into the pins of the board.
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]

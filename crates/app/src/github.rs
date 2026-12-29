@@ -10,11 +10,13 @@ use std::sync::OnceLock;
 
 use protobench_project::{Kind, Project};
 use protobench_publish::{
-    Account, Fetch, Fetched, Found, Problem, Publish, Published, Repository, Request, Response,
-    Step, Work,
+    Account, Fetch, Fetched, Found, Problem, Publish, Published, Release, Rename, Repository,
+    Request, Response, Step, Work,
     device::{self, Code, Grant, Poll},
-    explore, read_found, read_who, who,
+    explore, preview, read_found, read_preview, read_who, who,
 };
+
+use std::task::Poll as Ready;
 
 use crate::{EXAMPLES, IDLE, Opened, net::Net};
 
@@ -28,19 +30,32 @@ const AGAIN: f64 = 60.0;
 const CALM: f64 = 300.0;
 /// Of how many programs it is remembered what each was made from.
 const MEMORY: usize = 32;
+/// How long a picture of the bench is waited for before the project goes
+/// without one.
+const PATIENCE: f64 = 5.0;
+/// How many pictures of other projects are kept at hand.
+const THUMBS: usize = 96;
 
 /// What happened, for the window to act on.
 #[derive(Debug)]
 pub(crate) enum Event {
     /// An account was connected.
     Connected(String),
-    /// The project went to GitHub. `from` is the repository it named before.
+    /// The project went to GitHub. `from` is the repository it named before,
+    /// and `name` what it is called on the bench by now.
     Published {
         published: Published,
         from: Option<String>,
+        name: String,
     },
     /// A project came from GitHub, to be put on the bench.
     Opened(Fetched),
+    /// A project was let go: its repository is there as it was, and does
+    /// not carry the topic of Protobench any more.
+    Released(Repository),
+    /// The repository a project was kept in is not the account's any more:
+    /// it was deleted there, or given away.
+    Gone(String),
     /// Something went wrong that the person should hear about.
     Trouble(Problem),
 }
@@ -51,17 +66,46 @@ enum Job {
     Code,
     Poll,
     Refresh,
-    Publish(Box<Publish>, Sent),
+    Publish(Box<Publish>, Box<Sent>),
     Fetch(Box<Fetch>),
     Explore,
+    Release(Box<Release>),
 }
 
 /// What of a project was sent, to be remembered once it is there.
 struct Sent {
     /// The repository it named before.
     from: Option<String>,
+    /// What the project is called on the bench: it may be given another
+    /// name while this is on its way.
+    name: String,
     program: Vec<u16>,
     source: Option<(String, String)>,
+    /// The circuit a picture went with, when one did.
+    drawn: Option<Project>,
+}
+
+/// The picture of the bench that goes with the project.
+enum Shot {
+    /// Nothing here draws one.
+    Never,
+    /// None was asked for.
+    No,
+    /// One is being drawn, since then.
+    Wanted(f64),
+    /// It came, or could not be drawn.
+    Ready(Option<Vec<u8>>),
+}
+
+/// The picture of a published project, for a list to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Thumb<'a> {
+    /// It was asked for, and is on its way.
+    Coming,
+    /// The project has none, or it could not be read.
+    No,
+    /// A PNG, as it came: whatever the owner of the repository put there.
+    Png(&'a [u8]),
 }
 
 /// A code that waits to be typed on GitHub.
@@ -104,6 +148,10 @@ pub(crate) enum Standing {
     Kept(Repository),
     /// It is someone else's, as they published it.
     Theirs(Repository),
+    /// It was let go, and is kept nowhere until the person asks.
+    Apart,
+    /// It is being let go.
+    Leaving,
 }
 
 pub(crate) struct Github {
@@ -151,6 +199,25 @@ pub(crate) struct Github {
     /// window, and what each was made from: the name of the file and its
     /// text. The newest is the last.
     beside: Vec<(Vec<u16>, (String, String))>,
+    /// A repository to let go of.
+    leaving: Option<Repository>,
+    /// The ones that were let go since the window opened. GitHub goes on
+    /// listing them for a while, and they are not shown.
+    released: Vec<String>,
+    /// What became of the repository the last time the project went with a
+    /// new name.
+    pub(crate) rename: Option<Rename>,
+    shot: Shot,
+    /// Where the last picture went, and the circuit it shows.
+    pictured: Option<(String, Project)>,
+    /// What carries the pictures of other projects, apart from everything
+    /// else: none of that is signed.
+    gallery: Option<Box<dyn Net>>,
+    /// The pictures that came, by where they are from.
+    thumbs: Vec<(String, Option<Vec<u8>>)>,
+    /// The ones still to ask for, and the one being asked for.
+    wanted_thumbs: Vec<Repository>,
+    thumbing: Option<String>,
 }
 
 impl std::fmt::Debug for Github {
@@ -189,6 +256,7 @@ fn still(kind: Kind) -> Kind {
 pub(crate) fn design(project: &Project) -> Project {
     let mut project = project.clone();
     project.repository = None;
+    project.apart = false;
     project.source = None;
     for part in &mut project.parts {
         part.kind = still(part.kind);
@@ -261,7 +329,22 @@ impl Github {
             found: None,
             programs: Vec::new(),
             beside: Vec::new(),
+            leaving: None,
+            released: Vec::new(),
+            rename: None,
+            shot: Shot::Never,
+            pictured: None,
+            gallery: None,
+            thumbs: Vec::new(),
+            wanted_thumbs: Vec::new(),
+            thumbing: None,
         }
+    }
+
+    /// Gives it what carries the pictures of other projects: with none, a
+    /// list shows no picture.
+    pub(crate) fn show_pictures(&mut self, gallery: Box<dyn Net>) {
+        self.gallery = Some(gallery);
     }
 
     /// Whether an account can be connected with a code, with no token typed.
@@ -340,6 +423,8 @@ impl Github {
         self.trouble = why;
         self.failed = None;
         self.found = None;
+        self.leaving = None;
+        self.drop_shot();
         self.token.clear();
     }
 
@@ -359,6 +444,124 @@ impl Github {
     /// Asks for the list of published projects again.
     pub(crate) fn look(&mut self) {
         self.looking = true;
+        // And for the pictures that did not come the last time.
+        self.thumbs.retain(|(_, picture)| picture.is_some());
+    }
+
+    /// Lets a project go: its repository stays as it is, and stops being
+    /// listed among the projects of Protobench. It is done on a frame soon,
+    /// after whatever is being sent.
+    pub(crate) fn release(&mut self, repository: Repository) {
+        self.leaving = Some(repository);
+    }
+
+    /// The project was given another name on the bench. One that is on its
+    /// way to GitHub is still the same project when it gets there.
+    pub(crate) fn renamed(&mut self, old: &str, new: &str) {
+        if let Some(Job::Publish(_, sent)) = &mut self.job
+            && sent.name == old
+        {
+            new.clone_into(&mut sent.name);
+        }
+    }
+
+    /// Whoever holds this can draw a picture of the bench, and gives one
+    /// when it is waited for.
+    pub(crate) fn draws(&mut self) {
+        if matches!(self.shot, Shot::Never) {
+            self.shot = Shot::No;
+        }
+    }
+
+    /// A picture that was waited for, or came, is not wanted any more.
+    fn drop_shot(&mut self) {
+        if !matches!(self.shot, Shot::Never) {
+            self.shot = Shot::No;
+        }
+    }
+
+    /// Whether a picture of the bench is waited for, to go with the project.
+    pub(crate) fn wants_picture(&self) -> bool {
+        matches!(self.shot, Shot::Wanted(_))
+    }
+
+    /// The picture that was waited for: a PNG, or nothing when it could not
+    /// be drawn.
+    pub(crate) fn picture(&mut self, picture: Option<Vec<u8>>) {
+        if self.wants_picture() {
+            self.shot = Shot::Ready(picture);
+        }
+    }
+
+    /// The picture that goes with the project this time, once that is
+    /// known: none when the one that is there shows the same circuit.
+    /// Pending while one is being drawn.
+    fn shoot(&mut self, project: &Project, now: f64) -> Ready<Option<Vec<u8>>> {
+        let at = project.repository.as_deref().unwrap_or_default();
+        let is_there = self.pictured.as_ref().is_some_and(|(there, drawn)| {
+            there.eq_ignore_ascii_case(at) && *drawn == bare(project)
+        });
+        match std::mem::replace(&mut self.shot, Shot::No) {
+            Shot::Never => {
+                self.shot = Shot::Never;
+                Ready::Ready(None)
+            }
+            _ if is_there => Ready::Ready(None),
+            Shot::No => {
+                self.shot = Shot::Wanted(now);
+                Ready::Pending
+            }
+            Shot::Wanted(since) if now - since < PATIENCE => {
+                self.shot = Shot::Wanted(since);
+                Ready::Pending
+            }
+            // It did not come: the project goes all the same.
+            Shot::Wanted(_) => Ready::Ready(None),
+            Shot::Ready(picture) => Ready::Ready(picture),
+        }
+    }
+
+    /// The picture of a published project, asked for the first time it is
+    /// wanted and kept after that.
+    pub(crate) fn thumb(&mut self, at: &Repository) -> Thumb<'_> {
+        let key = at.to_string().to_lowercase();
+        if let Some(n) = self.thumbs.iter().position(|(of, _)| *of == key) {
+            return match &self.thumbs[n].1 {
+                Some(picture) => Thumb::Png(picture),
+                None => Thumb::No,
+            };
+        }
+        if self.gallery.is_none() {
+            return Thumb::No;
+        }
+        let is_asked = self.thumbing.as_deref() == Some(key.as_str())
+            || self.wanted_thumbs.iter().any(|wanted| wanted == at);
+        if !is_asked {
+            self.wanted_thumbs.push(at.clone());
+        }
+        Thumb::Coming
+    }
+
+    /// Takes the picture that came, and asks for the next one.
+    fn gather(&mut self) {
+        let Some(gallery) = &mut self.gallery else {
+            return;
+        };
+        if let Some(answer) = gallery.take()
+            && let Some(at) = self.thumbing.take()
+        {
+            // One that cannot be read is the same as none.
+            let picture = answer.ok().and_then(|answer| read_preview(&answer).ok());
+            self.thumbs.push((at, picture.flatten()));
+            if self.thumbs.len() > THUMBS {
+                self.thumbs.remove(0);
+            }
+        }
+        if self.thumbing.is_none() && !self.wanted_thumbs.is_empty() {
+            let next = self.wanted_thumbs.remove(0);
+            gallery.send(preview(&next));
+            self.thumbing = Some(next.to_string().to_lowercase());
+        }
     }
 
     /// Sends the project now, without waiting for the bench to be still.
@@ -447,6 +650,7 @@ impl Github {
             project,
             program: program.to_vec(),
             source: source.as_ref().map(|(_, text)| text.clone()),
+            picture: None,
         };
         (work, source)
     }
@@ -457,8 +661,12 @@ impl Github {
         let at = project.repository.as_deref();
         let at = at.and_then(|text| Repository::parse(text).ok());
         let theirs = at.clone().filter(|at| login.is_none_or(|l| !at.is_of(l)));
+        if self.leaving.is_some() || matches!(self.job, Some(Job::Release(_))) {
+            return Standing::Leaving;
+        }
         match (&self.job, &self.failed, self.owed.is_some(), at) {
             (Some(Job::Publish(..)), ..) => Standing::Sending,
+            _ if project.apart => Standing::Apart,
             (_, Some(problem), true, _) => Standing::Failed(problem.clone()),
             (_, _, true, _) => Standing::Owed,
             (_, _, false, Some(at)) if theirs.is_none() => Standing::Kept(at),
@@ -479,6 +687,9 @@ impl Github {
             || self.code.is_some()
             || self.wanted.is_some()
             || self.looking
+            || self.thumbing.is_some()
+            || !self.wanted_thumbs.is_empty()
+            || self.account.is_some() && self.leaving.is_some()
             || self.account.is_some() && self.owed.is_some() && self.not_before.is_finite()
     }
 
@@ -502,10 +713,13 @@ impl Github {
         {
             self.net.send(request);
         }
+        self.gather();
         if self.seen.as_ref() != Some(project) || self.ran != program {
             self.seen = Some(project.clone());
             self.ran = program.to_vec();
             self.changed = now;
+            // A picture that was being drawn was of the bench as it was.
+            self.drop_shot();
             self.settle(project, now);
         }
         if self.code.as_ref().is_some_and(|code| now >= code.until) {
@@ -542,6 +756,12 @@ impl Github {
             }
             return events;
         }
+        if let Some(repository) = self.leaving.take() {
+            let mut flow = Release::new(&account, repository);
+            let first = flow.start();
+            self.start(Job::Release(Box::new(flow)), first);
+            return events;
+        }
         if let Some(repository) = self.wanted.take() {
             let mut flow = Fetch::new(repository, Some(&account));
             let first = flow.start();
@@ -561,16 +781,24 @@ impl Github {
         };
         let is_time = self.hurry || now - self.changed >= QUIET || now - since >= LONGEST;
         if is_time && now >= self.not_before {
+            // The picture of the bench goes with it, when the circuit is not
+            // the one in the picture that is there.
+            let Ready::Ready(picture) = self.shoot(project, now) else {
+                return events;
+            };
             self.hurry = false;
-            let (work, source) = self.work(project, program);
+            let (mut work, source) = self.work(project, program);
             let sent = Sent {
                 from: work.project.repository.clone(),
+                name: project.name.clone(),
                 program: program.to_vec(),
                 source,
+                drawn: picture.is_some().then(|| bare(project)),
             };
+            work.picture = picture;
             let mut flow = Publish::new(&account, work);
             let first = flow.start();
-            self.start(Job::Publish(Box::new(flow), sent), first);
+            self.start(Job::Publish(Box::new(flow), Box::new(sent)), first);
         }
         events
     }
@@ -580,7 +808,9 @@ impl Github {
         let there = self.kept.as_ref().map(design);
         // The same circuit with another program is not what is there.
         let rebuilt = self.kept_program != self.ran;
-        if is_own(project, &self.ran) && (there != Some(design(project)) || rebuilt) {
+        // One that was let go is kept nowhere until the person asks.
+        let is_kept = !project.apart && is_own(project, &self.ran);
+        if is_kept && (there != Some(design(project)) || rebuilt) {
             self.owed.get_or_insert(now);
         } else {
             self.owed = None;
@@ -690,12 +920,31 @@ impl Github {
                     if let Some(seen) = self.seen.clone() {
                         self.settle(&seen, now);
                     }
-                    if published.is_new {
+                    let key = at.to_lowercase();
+                    let moved = sent.from.as_ref().is_some_and(|from| *from != at);
+                    if published.is_new || moved {
                         // The list was made before this one was there.
                         self.found = None;
                     }
-                    let from = sent.from;
-                    events.push(Event::Published { published, from });
+                    // A name that was let go is in use again.
+                    self.released.retain(|released| *released != key);
+                    if let Some(drawn) = sent.drawn.filter(|_| published.pictured) {
+                        // The one a list showed is not the one that is there.
+                        self.thumbs.retain(|(of, _)| *of != key);
+                        self.pictured = Some((at.clone(), drawn));
+                    } else if let (Some((there, _)), Some(from)) = (&mut self.pictured, &sent.from)
+                        && there.eq_ignore_ascii_case(from)
+                    {
+                        // The picture went along to the new address.
+                        there.clone_from(&at);
+                    }
+                    self.rename.clone_from(&published.rename);
+                    let (from, name) = (sent.from, sent.name);
+                    events.push(Event::Published {
+                        published,
+                        from,
+                        name,
+                    });
                 }
                 Err(problem) => self.fail(problem, now, events),
             },
@@ -705,6 +954,7 @@ impl Github {
                 }
                 Ok(Step::Done(fetched)) => {
                     self.renewed = false;
+                    self.rename = None;
                     self.kept = Some(fetched.project.clone());
                     self.kept_program.clone_from(&fetched.program);
                     let source = fetched.project.source.clone().zip(fetched.source.clone());
@@ -718,15 +968,67 @@ impl Github {
             },
             Job::Explore => match answer.and_then(|answer| read_found(&answer)) {
                 Err(Problem::Refused) => self.refused(),
+                Ok(mut found) => {
+                    let released = &self.released;
+                    found.retain(|found| {
+                        !released.contains(&found.repository.to_string().to_lowercase())
+                    });
+                    self.found = Some(Ok(found));
+                }
                 found => self.found = Some(found),
             },
+            Job::Release(mut flow) => match answer.and_then(|answer| flow.answer(&answer)) {
+                Ok(Step::Send(request) | Step::Wait(_, request)) => {
+                    self.start(Job::Release(flow), request);
+                }
+                Ok(Step::Done(repository)) => {
+                    self.renewed = false;
+                    let key = repository.to_string().to_lowercase();
+                    if let Some(Ok(found)) = &mut self.found {
+                        found.retain(|found| found.repository.to_string().to_lowercase() != key);
+                    }
+                    self.let_go(&key);
+                    self.released.push(key);
+                    events.push(Event::Released(repository));
+                }
+                Err(Problem::Refused) => self.refused(),
+                // Nothing was forgotten: it is said, and can be asked again.
+                Err(problem) => events.push(Event::Trouble(problem)),
+            },
         }
+    }
+
+    /// Forgets what is known of a repository that is not the project's any
+    /// more: what was kept there is not what the bench is compared with.
+    fn let_go(&mut self, key: &str) {
+        let names = |project: &Project| {
+            let at = project.repository.as_deref();
+            at.is_some_and(|at| at.eq_ignore_ascii_case(key))
+        };
+        if self.kept.as_ref().is_some_and(names) {
+            self.kept = None;
+            self.kept_program.clear();
+        }
+        self.pictured = self
+            .pictured
+            .take()
+            .filter(|(at, _)| !at.eq_ignore_ascii_case(key));
+        self.owed = None;
+        self.failed = None;
+        self.rename = None;
     }
 
     /// Sending did not work: it is tried again later, and said once.
     fn fail(&mut self, problem: Problem, now: f64, events: &mut Vec<Event>) {
         if problem == Problem::Refused {
             self.refused();
+            return;
+        }
+        if let Problem::Gone(at) = problem {
+            // Its owner took it away on GitHub. It is said once and not
+            // tried again: the window lets the project go.
+            self.let_go(&at);
+            events.push(Event::Gone(at));
             return;
         }
         self.not_before = match problem {
@@ -766,6 +1068,15 @@ mod tests {
         KEPT.with(|kept| kept.borrow().clone())
     }
 
+    /// What the window does when a picture of the bench is waited for.
+    enum Camera {
+        /// It never answers.
+        Silent,
+        /// It says it could not draw one.
+        Blind,
+        Takes(Vec<u8>),
+    }
+
     /// A window that is only its dealings with GitHub, and the world it is in.
     struct World {
         github: Rc<RefCell<GitHub>>,
@@ -775,6 +1086,11 @@ mod tests {
         clock: u64,
         bench: Opened,
         events: Vec<Event>,
+        /// What the window answers when a picture of the bench is waited
+        /// for.
+        camera: Camera,
+        /// How many pictures were taken.
+        shots: u32,
     }
 
     impl World {
@@ -790,6 +1106,8 @@ mod tests {
                 clock: 1_800_000_000,
                 bench: Opened::blink().unwrap(),
                 events: Vec::new(),
+                camera: Camera::Silent,
+                shots: 0,
             }
         }
 
@@ -813,18 +1131,37 @@ mod tests {
             let frames = (seconds * 2.0).ceil().max(1.0);
             for _ in 0..frames as u32 {
                 self.now += 0.5;
+                if self.driver.wants_picture() {
+                    let picture = match &self.camera {
+                        Camera::Silent => None,
+                        Camera::Blind => Some(None),
+                        Camera::Takes(picture) => Some(Some(picture.clone())),
+                    };
+                    if let Some(picture) = picture {
+                        self.shots += 1;
+                        self.driver.picture(picture);
+                    }
+                }
                 let (project, program) = (&self.bench.project, &self.bench.program);
                 let events = self.driver.frame(self.now, self.clock, project, program);
                 for event in &events {
                     // What the window does with it.
+                    let bench = &mut self.bench.project;
                     match event {
-                        Event::Published { published, .. } => {
+                        Event::Published {
+                            published,
+                            from,
+                            name,
+                        } if bench.name == *name && bench.repository == *from => {
                             let at = published.repository.to_string();
-                            self.bench.project.repository = Some(at);
-                            self.bench
-                                .project
-                                .source
-                                .clone_from(&published.project.source);
+                            bench.repository = Some(at);
+                            bench.source.clone_from(&published.project.source);
+                        }
+                        Event::Released(at) if bench.repository == Some(at.to_string()) => {
+                            (bench.repository, bench.apart) = (None, true);
+                        }
+                        Event::Gone(at) if bench.repository.as_ref() == Some(at) => {
+                            (bench.repository, bench.apart) = (None, true);
                         }
                         Event::Opened(fetched) => {
                             self.bench = Opened {
@@ -838,6 +1175,47 @@ mod tests {
                 self.events.extend(events);
             }
             self.clock += seconds as u64;
+        }
+
+        /// The person gives the project another name.
+        fn rename(&mut self, name: &str) {
+            let old = std::mem::replace(&mut self.bench.project.name, name.to_owned());
+            self.driver.renamed(&old, name);
+        }
+
+        /// The person asks for a project that was apart to be kept again.
+        fn keep_again(&mut self) {
+            self.bench.project.apart = false;
+            self.driver.send_now();
+        }
+
+        /// What happened, by name, less what went wrong.
+        fn happened(&self) -> Vec<String> {
+            let name = |event: &Event| match event {
+                Event::Connected(login) => format!("connected {login}"),
+                Event::Published { published, .. } => format!("published {}", published.repository),
+                Event::Opened(_) => "opened".to_owned(),
+                Event::Released(at) => format!("released {at}"),
+                Event::Gone(at) => format!("gone {at}"),
+                Event::Trouble(_) => "trouble".to_owned(),
+            };
+            self.events.iter().map(name).collect()
+        }
+
+        fn topics(&self, repository: &str) -> Vec<String> {
+            self.github.borrow().topics(repository).to_vec()
+        }
+
+        fn kept_name(&self, repository: &str) -> String {
+            let github = self.github.borrow();
+            let files = github.files(repository).unwrap();
+            Project::read(&files[PROJECT]).unwrap().name
+        }
+
+        fn picture(&self, repository: &str) -> Option<Vec<u8>> {
+            let github = self.github.borrow();
+            let picture = github.bytes(repository, protobench_publish::PREVIEW);
+            picture.map(<[u8]>::to_vec)
         }
 
         /// The person puts one more resistor on the bench.
@@ -1461,5 +1839,441 @@ mod tests {
         let files = github.files("ada/blink-with-a-button").unwrap();
         assert!(!files.contains_key("blink.c"));
         assert_eq!(Project::read(&files[PROJECT]).unwrap().source, None);
+    }
+
+    #[test]
+    fn a_new_name_renames_the_repository_the_next_time_it_goes() {
+        let mut world = World::connected();
+        world.rename("Meu pisca");
+        world.build();
+        world.pass(QUIET + 4.0);
+        assert_eq!(world.repositories(), ["ada/meu-pisca"]);
+
+        world.rename("Luz da noite");
+        world.pass(1.0);
+        assert_eq!(world.standing(), Standing::Owed);
+        world.pass(QUIET + 6.0);
+        // The same repository, under the name the project has now.
+        assert_eq!(world.repositories(), ["ada/luz-da-noite"]);
+        assert_eq!(world.commits("ada/luz-da-noite"), 3);
+        assert_eq!(world.kept_name("ada/luz-da-noite"), "Luz da noite");
+        assert_eq!(world.standing(), Standing::Kept(at("ada/luz-da-noite")));
+        let there = Some("ada/luz-da-noite");
+        assert_eq!(world.bench.project.repository.as_deref(), there);
+        let was = Rename::Done(at("ada/meu-pisca"));
+        assert_eq!(world.driver.rename, Some(was));
+        // And the program that is there is still known to be the one here.
+        assert!(world.driver.program_of(&world.bench.project).is_some());
+        // Left alone, nothing more is asked of GitHub.
+        world.github.borrow_mut().asked.clear();
+        world.pass(3_600.0);
+        assert_eq!(world.github.borrow().asked, [""; 0]);
+        // What changes next goes to the new address, and renames nothing.
+        world.build();
+        world.pass(QUIET + 4.0);
+        assert_eq!(world.repositories(), ["ada/luz-da-noite"]);
+        assert_eq!(world.commits("ada/luz-da-noite"), 4);
+        assert_eq!(world.driver.rename, None);
+    }
+
+    #[test]
+    fn a_name_given_while_it_is_on_its_way_is_not_another_project() {
+        let mut world = World::connected();
+        world.build();
+        world.pass(1.0);
+        world.driver.send_now();
+        world.pass(1.0);
+        assert_eq!(world.standing(), Standing::Sending);
+        // It is being sent under one name, and is given another meanwhile.
+        world.rename("Outro nome");
+        world.pass(8.0);
+        assert_eq!(world.repositories(), ["ada/blink-with-a-button"]);
+        let there = Some("ada/blink-with-a-button");
+        assert_eq!(world.bench.project.repository.as_deref(), there);
+        // The new name is owed, and goes to the same repository.
+        assert_eq!(world.standing(), Standing::Owed);
+        world.pass(QUIET + 6.0);
+        assert_eq!(world.repositories(), ["ada/outro-nome"]);
+        assert_eq!(world.commits("ada/outro-nome"), 3);
+        assert_eq!(world.standing(), Standing::Kept(at("ada/outro-nome")));
+    }
+
+    #[test]
+    fn a_name_another_repository_has_leaves_both_where_they_were() {
+        let mut world = World::connected();
+        world.rename("Lamp");
+        world.build();
+        world.pass(QUIET + 4.0);
+        // Another project of the same person.
+        world.bench.project.repository = None;
+        world.rename("Dimmer");
+        world.build();
+        world.pass(QUIET + 4.0);
+        assert_eq!(world.repositories(), ["ada/dimmer", "ada/lamp"]);
+        let lamp = world.github.borrow().files("ada/lamp").unwrap().clone();
+
+        world.rename("Lamp");
+        world.pass(QUIET + 6.0);
+        // Nothing was written over, and nothing was made.
+        assert_eq!(world.repositories(), ["ada/dimmer", "ada/lamp"]);
+        assert_eq!(world.github.borrow().files("ada/lamp").unwrap(), &lamp);
+        assert_eq!(world.standing(), Standing::Kept(at("ada/dimmer")));
+        assert_eq!(world.kept_name("ada/dimmer"), "Lamp");
+        let taken = Rename::Taken("lamp".to_owned());
+        assert_eq!(world.driver.rename, Some(taken));
+        assert_eq!(world.troubles().len(), 0);
+        // It is not asked for again and again.
+        world.github.borrow_mut().asked.clear();
+        world.pass(3_600.0);
+        assert_eq!(world.github.borrow().asked, [""; 0]);
+    }
+
+    #[test]
+    fn with_no_network_a_new_name_is_owed_and_given_later() {
+        let mut world = World::connected();
+        world.build();
+        world.pass(QUIET + 4.0);
+        *world.offline.borrow_mut() = true;
+        world.rename("Dimmer");
+        world.pass(QUIET + 100.0);
+        assert!(matches!(
+            world.standing(),
+            Standing::Failed(Problem::Offline(_))
+        ));
+        assert_eq!(world.repositories(), ["ada/blink-with-a-button"]);
+        *world.offline.borrow_mut() = false;
+        world.pass(AGAIN + 6.0);
+        assert_eq!(world.repositories(), ["ada/dimmer"]);
+        assert_eq!(world.standing(), Standing::Kept(at("ada/dimmer")));
+    }
+
+    #[test]
+    fn a_project_of_someone_else_keeps_its_repository_whatever_it_is_called_here() {
+        let mut world = World::connected();
+        world.rename("Dimmer");
+        world.build();
+        world.pass(QUIET + 4.0);
+        let theirs = world.github.borrow().files("ada/dimmer").unwrap().clone();
+        world.driver.disconnect();
+        world.connect("bob");
+        world.pass(1.0);
+        assert_eq!(world.standing(), Standing::Theirs(at("ada/dimmer")));
+        // A name alone makes it a copy, called that.
+        world.rename("Dimmer of Bob");
+        world.pass(QUIET + 4.0);
+        assert_eq!(world.repositories(), ["ada/dimmer", "bob/dimmer-of-bob"]);
+        assert_eq!(world.github.borrow().files("ada/dimmer").unwrap(), &theirs);
+        assert_eq!(world.driver.rename, None);
+        assert_eq!(world.standing(), Standing::Kept(at("bob/dimmer-of-bob")));
+    }
+
+    #[test]
+    fn a_repository_renamed_on_github_is_followed() {
+        let mut world = World::connected();
+        world.build();
+        world.pass(QUIET + 4.0);
+        assert!(
+            world
+                .github
+                .borrow_mut()
+                .rename("ada/blink-with-a-button", "lamp")
+        );
+        world.build();
+        world.pass(QUIET + 4.0);
+        assert_eq!(world.repositories(), ["ada/lamp"]);
+        assert_eq!(world.commits("ada/lamp"), 3);
+        assert_eq!(world.standing(), Standing::Kept(at("ada/lamp")));
+        assert_eq!(world.bench.project.repository.as_deref(), Some("ada/lamp"));
+        // The name it was given there is its owner's: it is not taken back.
+        assert_eq!(world.driver.rename, None);
+        assert_eq!(world.troubles().len(), 0);
+    }
+
+    #[test]
+    fn a_repository_deleted_on_github_is_said_once_and_not_made_again() {
+        let mut world = World::connected();
+        world.build();
+        world.pass(QUIET + 4.0);
+        let was = "ada/blink-with-a-button";
+        world.github.borrow_mut().delete(was);
+        world.build();
+        world.pass(QUIET + 4.0);
+        let gone = world
+            .happened()
+            .iter()
+            .filter(|e| e.starts_with("gone"))
+            .count();
+        assert_eq!(gone, 1);
+        assert_eq!(world.repositories(), [""; 0]);
+        // The project is on the bench, kept nowhere, and stays so.
+        assert_eq!(world.standing(), Standing::Apart);
+        assert!(world.bench.project.apart);
+        assert_eq!(world.bench.project.repository, None);
+        world.github.borrow_mut().asked.clear();
+        world.build();
+        world.pass(3_600.0);
+        assert_eq!(world.github.borrow().asked, [""; 0]);
+        assert_eq!(world.repositories(), [""; 0]);
+        assert!(!world.driver.wants_frames());
+        assert_eq!(world.troubles().len(), 0);
+
+        // Until the person asks: then it has a repository again.
+        world.keep_again();
+        world.pass(6.0);
+        assert_eq!(world.repositories(), [was]);
+        assert_eq!(world.standing(), Standing::Kept(at(was)));
+        assert!(!world.bench.project.apart);
+    }
+
+    #[test]
+    fn a_project_let_go_stays_on_the_bench_and_is_not_sent_again() {
+        let mut world = World::connected();
+        world.build();
+        world.pass(QUIET + 4.0);
+        let was = "ada/blink-with-a-button";
+        let files = world.github.borrow().files(was).unwrap().clone();
+        world.github.borrow_mut().tag(was, "arduino");
+
+        world.driver.release(at(was));
+        assert_eq!(world.standing(), Standing::Leaving);
+        assert!(world.driver.wants_frames());
+        world.pass(2.0);
+        assert!(world.happened().contains(&format!("released {was}")));
+        // The repository is as it was, less the topic that listed it.
+        assert_eq!(world.repositories(), [was]);
+        assert_eq!(world.github.borrow().files(was).unwrap(), &files);
+        assert_eq!(world.commits(was), 2);
+        assert_eq!(world.topics(was), ["arduino"]);
+        // The circuit is still on the bench, kept nowhere.
+        assert_eq!(world.standing(), Standing::Apart);
+        assert_eq!(world.bench.project.repository, None);
+        assert_eq!(world.bench.project.parts.len(), 4);
+
+        // Twenty seconds later, and an hour later, nothing went anywhere.
+        world.github.borrow_mut().asked.clear();
+        world.build();
+        world.pass(3_600.0);
+        assert_eq!(world.github.borrow().asked, [""; 0]);
+        assert_eq!(world.commits(was), 2);
+        assert!(!world.driver.wants_frames());
+
+        // GitHub may go on listing it for a while: the list does not.
+        world.github.borrow_mut().tag(was, "protobench");
+        world.driver.look();
+        world.pass(1.0);
+        assert_eq!(world.driver.found, Some(Ok(Vec::new())));
+
+        // Asked to keep it again, it goes to a repository that is new, and
+        // the one that was let go is not written to.
+        world.keep_again();
+        world.pass(6.0);
+        let again = "ada/blink-with-a-button-2";
+        assert_eq!(world.repositories(), [was, again]);
+        assert_eq!(world.standing(), Standing::Kept(at(again)));
+        assert_eq!(world.commits(was), 2);
+        assert_eq!(world.github.borrow().files(was).unwrap(), &files);
+        world.driver.look();
+        world.pass(1.0);
+        let found = world.driver.found.clone().unwrap().unwrap();
+        let names: Vec<String> = found.iter().map(|f| f.repository.to_string()).collect();
+        assert_eq!(names, [again]);
+    }
+
+    #[test]
+    fn letting_go_with_no_network_forgets_nothing() {
+        let mut world = World::connected();
+        world.build();
+        world.pass(QUIET + 4.0);
+        let was = "ada/blink-with-a-button";
+        *world.offline.borrow_mut() = true;
+        world.driver.release(at(was));
+        world.pass(2.0);
+        // It is said, and the project is still kept where it was.
+        assert!(matches!(world.troubles()[..], [Problem::Offline(_)]));
+        assert_eq!(world.standing(), Standing::Kept(at(was)));
+        assert!(!world.bench.project.apart);
+        assert_eq!(world.topics(was), ["protobench"]);
+        // It is not tried again by itself: the person asks again.
+        *world.offline.borrow_mut() = false;
+        world.pass(600.0);
+        assert_eq!(world.topics(was), ["protobench"]);
+        world.driver.release(at(was));
+        world.pass(2.0);
+        assert_eq!(world.topics(was), [""; 0]);
+        assert_eq!(world.standing(), Standing::Apart);
+    }
+
+    #[test]
+    fn letting_go_waits_for_what_is_being_sent() {
+        let mut world = World::connected();
+        world.build();
+        world.pass(QUIET + 4.0);
+        let was = "ada/blink-with-a-button";
+        world.build();
+        world.driver.send_now();
+        world.pass(1.0);
+        assert_eq!(world.standing(), Standing::Sending);
+        world.driver.release(at(was));
+        assert_eq!(world.standing(), Standing::Leaving);
+        world.pass(8.0);
+        // What was on its way got there, and then it was let go.
+        assert_eq!(world.commits(was), 3);
+        assert_eq!(world.topics(was), [""; 0]);
+        assert_eq!(world.standing(), Standing::Apart);
+        world.pass(3_600.0);
+        assert_eq!(world.commits(was), 3);
+        assert_eq!(world.repositories(), [was]);
+    }
+
+    /// What stands for a picture of the bench.
+    fn png(seed: u8) -> Vec<u8> {
+        vec![
+            0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0xff, seed,
+        ]
+    }
+
+    #[test]
+    fn the_picture_of_the_bench_goes_when_the_circuit_changed_and_only_then() {
+        let mut world = World::connected();
+        world.driver.draws();
+        world.camera = Camera::Takes(png(1));
+        world.build();
+        world.pass(QUIET + 10.0);
+        let there = "ada/blink-with-a-button";
+        assert_eq!(world.picture(there), Some(png(1)));
+        assert_eq!(world.shots, 1);
+        let readme = world.github.borrow().files(there).unwrap()["README.md"].clone();
+        assert!(readme.contains("](preview.png)"), "{readme}");
+
+        // A new name is not a new circuit: the picture that is there stays,
+        // and goes along to the new address.
+        world.camera = Camera::Takes(png(2));
+        world.rename("Dimmer");
+        world.pass(QUIET + 10.0);
+        assert_eq!(world.repositories(), ["ada/dimmer"]);
+        assert_eq!(
+            (world.shots, world.picture("ada/dimmer")),
+            (1, Some(png(1)))
+        );
+        // Nor is a knob that was turned: that is not even sent.
+        let knob = Kind::Potentiometer {
+            ohms: 10e3,
+            turn: 0.2,
+        };
+        let hole = |text: &str| Terminal::parse(text).unwrap();
+        world.bench.project.parts.push(Part {
+            id: "RV1".to_owned(),
+            kind: knob,
+            legs: vec![hole("b28"), hole("b29"), hole("b30")],
+            stand: None,
+            turn: 0,
+        });
+        world.pass(QUIET + 10.0);
+        assert_eq!(
+            (world.shots, world.picture("ada/dimmer")),
+            (2, Some(png(2)))
+        );
+        world.camera = Camera::Takes(png(3));
+        let last = world.bench.project.parts.len() - 1;
+        world.bench.project.parts[last].kind = Kind::Potentiometer {
+            ohms: 10e3,
+            turn: 0.9,
+        };
+        world.pass(3_600.0);
+        assert_eq!(
+            (world.shots, world.picture("ada/dimmer")),
+            (2, Some(png(2)))
+        );
+        // One more part is: there is a new picture.
+        world.build();
+        world.pass(QUIET + 10.0);
+        assert_eq!(
+            (world.shots, world.picture("ada/dimmer")),
+            (3, Some(png(3)))
+        );
+    }
+
+    #[test]
+    fn a_picture_that_does_not_come_does_not_hold_the_project_back() {
+        let mut world = World::connected();
+        world.driver.draws();
+        // The window never answers.
+        world.build();
+        world.pass(QUIET + 2.0);
+        assert!(world.driver.wants_picture());
+        assert_eq!(world.repositories(), [""; 0]);
+        world.pass(PATIENCE + 6.0);
+        let there = "ada/blink-with-a-button";
+        assert_eq!(world.repositories(), [there]);
+        assert_eq!(world.picture(there), None);
+        let readme = world.github.borrow().files(there).unwrap()["README.md"].clone();
+        assert!(!readme.contains("preview.png"), "{readme}");
+        // Nor does one that could not be drawn.
+        world.camera = Camera::Blind;
+        world.build();
+        world.pass(QUIET + 10.0);
+        assert_eq!(world.commits(there), 3);
+        assert_eq!(world.picture(there), None);
+        // The next one that can be goes, and the README shows it.
+        world.camera = Camera::Takes(png(4));
+        world.build();
+        world.pass(QUIET + 10.0);
+        assert_eq!(world.picture(there), Some(png(4)));
+        let readme = world.github.borrow().files(there).unwrap()["README.md"].clone();
+        assert!(readme.contains("](preview.png)"), "{readme}");
+    }
+
+    #[test]
+    fn the_pictures_of_listed_projects_are_asked_for_once_and_kept() {
+        let mut world = World::connected();
+        let gallery = Pretend::on(&world.github, &world.offline);
+        world.driver.show_pictures(Box::new(gallery));
+        world.driver.draws();
+        world.camera = Camera::Takes(png(1));
+        world.build();
+        world.pass(QUIET + 10.0);
+        let there = at("ada/blink-with-a-button");
+        let nowhere = at("ada/nothing-there");
+
+        world.github.borrow_mut().asked.clear();
+        assert_eq!(world.driver.thumb(&there), Thumb::Coming);
+        assert_eq!(world.driver.thumb(&nowhere), Thumb::Coming);
+        assert!(world.driver.wants_frames());
+        world.pass(2.0);
+        assert_eq!(world.driver.thumb(&there), Thumb::Png(&png(1)));
+        assert_eq!(world.driver.thumb(&nowhere), Thumb::No);
+        world.pass(60.0);
+        assert_eq!(world.driver.thumb(&there), Thumb::Png(&png(1)));
+        let asked = [
+            "GET file /ada/blink-with-a-button/HEAD/preview.png",
+            "GET file /ada/nothing-there/HEAD/preview.png",
+        ];
+        assert_eq!(world.github.borrow().asked, asked);
+        assert!(!world.driver.wants_frames());
+
+        // A new picture of one's own takes the place of the one at hand.
+        world.camera = Camera::Takes(png(2));
+        world.build();
+        world.pass(QUIET + 10.0);
+        assert_eq!(world.driver.thumb(&there), Thumb::Coming);
+        world.pass(2.0);
+        assert_eq!(world.driver.thumb(&there), Thumb::Png(&png(2)));
+        // One that did not come is asked for again with the list.
+        world.driver.look();
+        assert_eq!(world.driver.thumb(&nowhere), Thumb::Coming);
+    }
+
+    #[test]
+    fn with_nothing_to_carry_them_no_picture_is_asked_for() {
+        let mut world = World::connected();
+        world.build();
+        world.pass(QUIET + 10.0);
+        world.github.borrow_mut().asked.clear();
+        assert_eq!(
+            world.driver.thumb(&at("ada/blink-with-a-button")),
+            Thumb::No
+        );
+        world.pass(10.0);
+        assert_eq!(world.github.borrow().asked, [""; 0]);
     }
 }

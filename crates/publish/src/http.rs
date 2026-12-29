@@ -80,6 +80,14 @@ impl Request {
     pub fn is_for_a_file(&self) -> bool {
         self.url.starts_with(FILES)
     }
+
+    /// Whether it asks for a picture. An answer is text, and a picture is
+    /// not: whatever sends this writes the bytes that come back as base64,
+    /// and [`crate::read_preview`] reads them.
+    pub fn is_for_a_picture(&self) -> bool {
+        let path = self.url.strip_prefix(FILES);
+        path.is_some_and(|path| path.ends_with(&format!("/{}", crate::PREVIEW)))
+    }
 }
 
 /// The version of the API every request asks for.

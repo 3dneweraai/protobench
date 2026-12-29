@@ -44,6 +44,7 @@ impl Project {
             firmware: firmware.to_owned(),
             source: None,
             repository: None,
+            apart: false,
             breadboard: true,
             parts: Vec::new(),
             wires: Vec::new(),

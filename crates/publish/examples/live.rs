@@ -85,6 +85,7 @@ fn work() -> Result<Work, Problem> {
         project,
         program,
         source: Some(source.to_owned()),
+        picture: None,
     })
 }
 

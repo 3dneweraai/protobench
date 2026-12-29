@@ -20,6 +20,10 @@ use crate::{
     theme::{self, icon},
 };
 
+/// How large the picture of a project is in a list: as wide for its height
+/// as the one that is drawn.
+const THUMB: egui::Vec2 = vec2(54.0, 34.0);
+
 /// Where a person makes a token that may make public repositories.
 const TOKENS: &str =
     "https://github.com/settings/tokens/new?scopes=public_repo&description=Protobench";
@@ -43,6 +47,10 @@ pub(crate) fn connect(ctx: &egui::Context, opened: &Opened) -> Github {
     let net = Box::new(crate::net::Line::new(ctx));
     let account = crate::store::load_account();
     let mut github = Github::new(net, account, CLIENT, crate::store::save_account);
+    // The pictures of other projects come by a line of their own: none of
+    // them is signed, and none waits for what is being sent.
+    github.show_pictures(Box::new(crate::net::Line::new(ctx)));
+    github.draws();
     recall(&mut github, opened);
     github
 }
@@ -52,6 +60,9 @@ thread_local! {
     /// The GitHub in memory that the window made last on this thread talks to.
     static PRETEND: std::cell::RefCell<std::rc::Rc<std::cell::RefCell<protobench_publish::fake::GitHub>>> =
         std::cell::RefCell::default();
+    /// Whether that GitHub cannot be reached.
+    static OFFLINE: std::cell::RefCell<std::rc::Rc<std::cell::RefCell<bool>>> =
+        std::cell::RefCell::default();
 }
 
 /// In a test the account is one of a GitHub in memory, already connected:
@@ -60,13 +71,17 @@ thread_local! {
 pub(crate) fn connect(_: &egui::Context, opened: &Opened) -> Github {
     let net = crate::net::pretend::Pretend::default();
     PRETEND.with(|pretend| pretend.borrow_mut().clone_from(&net.github));
+    OFFLINE.with(|offline| offline.borrow_mut().clone_from(&net.offline));
     let account = protobench_publish::Account {
         login: "ada".to_owned(),
         token: net.github.borrow_mut().connect("ada"),
         refresh: None,
         expires: None,
     };
+    let gallery = crate::net::pretend::Pretend::on(&net.github, &net.offline);
     let mut github = Github::new(Box::new(net), Some(account), None, |_| {});
+    github.show_pictures(Box::new(gallery));
+    github.draws();
     recall(&mut github, opened);
     github
 }
@@ -120,6 +135,13 @@ pub(crate) fn say(problem: &Problem) -> String {
                 "Isso não é um projeto que o Protobench abre",
             ),
         ),
+        Problem::Gone(at) => format!(
+            "{at} {}",
+            tr(
+                "is not on your GitHub any more.",
+                "não está mais no seu GitHub."
+            ),
+        ),
         Problem::NotAnAddress(_) => tr(
             "Write the address as owner/name, or paste the address of the repository.",
             "Escreva o endereço como dono/nome, ou cole o endereço do repositório.",
@@ -171,7 +193,7 @@ fn field(ui: &mut Ui, text: TextEdit<'_>) -> egui::Response {
 }
 
 /// One line of text, cut short where the room for it ends.
-fn one_line(
+pub(crate) fn one_line(
     ui: &Ui,
     text: &str,
     font: egui::FontId,
@@ -212,13 +234,18 @@ impl App {
                     let connected = tr("Connected to GitHub as", "Conectado ao GitHub como");
                     self.tell(&format!("{connected} @{login}."));
                 }
-                Event::Published { published, from } => {
-                    self.published(&published, from.as_deref());
-                }
+                Event::Published {
+                    published,
+                    from,
+                    name,
+                } => self.published(&published, from.as_deref(), &name),
                 Event::Opened(fetched) => self.opened(fetched),
+                Event::Released(at) => self.released(&at),
+                Event::Gone(at) => self.gone(&at),
                 Event::Trouble(problem) => self.trouble(&say(&problem)),
             }
         }
+        self.picture_bench(ctx);
         #[cfg(target_arch = "wasm32")]
         self.page();
         if self.github.wants_frames() {
@@ -228,12 +255,12 @@ impl App {
     }
 
     /// The project went to GitHub: from now on it says where it is kept, here
-    /// and in what can be taken back.
-    fn published(&mut self, published: &Published, from: Option<&str>) {
+    /// and in what can be taken back. `name` is what it is called on the
+    /// bench, which may not be what it was called when it was sent.
+    fn published(&mut self, published: &Published, from: Option<&str>, name: &str) {
         let at = published.repository.to_string();
-        let name = &published.project.name;
         let is_it =
-            |project: &Project| project.name == *name && project.repository.as_deref() == from;
+            |project: &Project| project.name == name && project.repository.as_deref() == from;
         if !is_it(&self.sim.opened.project) {
             // Something else is on the bench by now.
             return;
@@ -257,6 +284,7 @@ impl App {
             );
             self.tell(&format!("{kept} {at}."));
         }
+        self.moved(published, from);
     }
 
     /// A project came from GitHub: it goes on the bench, and what was there
@@ -277,13 +305,26 @@ impl App {
     }
 
     /// Gives the project another name. Nothing restarts, and there is nothing
-    /// to take back.
-    fn rename(&mut self, name: &str) {
+    /// to take back: what undo brings back is the same project, and has the
+    /// new name too. Its repository is renamed after it the next time it
+    /// goes to GitHub.
+    pub(crate) fn rename(&mut self, name: &str) {
         let name: String = name.trim().chars().take(80).collect();
-        if !name.is_empty() && name != self.sim.opened.project.name {
-            self.sim.opened.project.name = name;
-            self.keep();
+        let old = self.sim.opened.project.name.clone();
+        if name.is_empty() || name == old {
+            return;
         }
+        let at = self.sim.opened.project.repository.clone();
+        let is_it = |step: &&mut Opened| step.project.name == old && step.project.repository == at;
+        for step in self.past.iter_mut().rev().take_while(is_it) {
+            step.project.name.clone_from(&name);
+        }
+        for step in self.future.iter_mut().rev().take_while(is_it) {
+            step.project.name.clone_from(&name);
+        }
+        self.sim.opened.project.name.clone_from(&name);
+        self.github.renamed(&old, &name);
+        self.keep();
     }
 
     /// With no account, the bench runs behind glass and nothing on it can be
@@ -482,6 +523,13 @@ impl App {
         {
             self.rename(&name);
         }
+        let open = RichText::new(self.open_line()).font(theme::regular(11.0));
+        ui.add(egui::Label::new(open.color(t.ink_faint)).truncate())
+            .on_hover_text(tr(
+                "Every Protobench project is open: anyone can use, study, change and share it.",
+                "Todo projeto do Protobench é aberto: qualquer um pode usar, estudar, mudar e \
+                 compartilhar.",
+            ));
         self.standing(ui);
 
         theme::rule(ui);
@@ -571,6 +619,14 @@ impl App {
                     page(ui, &at);
                 });
                 self.share(ui, &at);
+                self.unlinking(ui, &at);
+            }
+            Standing::Apart => self.apart(ui),
+            Standing::Leaving => {
+                ui.label(dim(tr(
+                    "Unlinking it from Protobench…",
+                    "Desvinculando do Protobench…",
+                )));
             }
             Standing::Theirs(at) => {
                 ui.horizontal_wrapped(|ui| {
@@ -643,13 +699,20 @@ impl App {
                     if response.hovered() || response.has_focus() {
                         ui.painter().rect_filled(rect, 9.0, t.raised);
                     }
+                    // The picture of its bench, when it is in sight: only
+                    // those are asked for.
+                    let picture = egui::Rect::from_min_size(rect.min + vec2(6.0, 5.0), THUMB);
+                    if ui.is_rect_visible(rect) {
+                        self.thumb(ui, picture, &found.repository);
+                    }
                     let name = found.repository.to_string();
-                    let wide = rect.width() - 20.0;
+                    let left = THUMB.x + 16.0;
+                    let wide = rect.width() - left - 8.0;
                     let line = one_line(ui, &name, theme::medium(12.5), t.ink, wide);
-                    ui.painter().galley(rect.min + vec2(10.0, 6.0), line, t.ink);
+                    ui.painter().galley(rect.min + vec2(left, 6.0), line, t.ink);
                     let line = one_line(ui, &found.about, theme::regular(11.0), t.ink_dim, wide);
                     ui.painter()
-                        .galley(rect.min + vec2(10.0, 24.0), line, t.ink_dim);
+                        .galley(rect.min + vec2(left, 24.0), line, t.ink_dim);
                     response
                         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                     if response.clicked() {
@@ -669,7 +732,7 @@ impl App {
 // A test runner on a pull request may have no GPU, so these wait to be asked
 // for, like the others that open a window.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     use egui_kittest::{Harness, kittest::Queryable};
@@ -682,11 +745,16 @@ mod tests {
     const SIZE: egui::Vec2 = vec2(1360.0, 860.0);
 
     /// The GitHub the window talks to.
-    fn github() -> Rc<RefCell<GitHub>> {
+    pub(crate) fn github() -> Rc<RefCell<GitHub>> {
         PRETEND.with(|pretend| pretend.borrow().clone())
     }
 
-    fn shows(harness: &Harness<'static, App>, label: &str) -> bool {
+    /// Whether the GitHub the window talks to cannot be reached.
+    pub(crate) fn offline() -> Rc<RefCell<bool>> {
+        OFFLINE.with(|offline| offline.borrow().clone())
+    }
+
+    pub(crate) fn shows(harness: &Harness<'static, App>, label: &str) -> bool {
         harness.query_all_by_label(label).next().is_some()
     }
 
@@ -720,6 +788,7 @@ mod tests {
             project,
             program: opened.program,
             source: None,
+            picture: None,
         };
         let mut publish = Publish::new(&account, work);
         let first = publish.start();
