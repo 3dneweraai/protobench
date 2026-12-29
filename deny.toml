@@ -29,6 +29,13 @@ allow = [
   "Ubuntu-font-1.0",
 ]
 
+# The certificates a browser trusts, as data. Never compiled: the verifier of
+# certificates only asks for it on wasm32, where nothing here opens a
+# connection, and on a desktop it asks the system instead.
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"

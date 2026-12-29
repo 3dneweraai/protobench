@@ -42,6 +42,8 @@ impl Project {
             license: License::CernOhlP,
             author: None,
             firmware: firmware.to_owned(),
+            source: None,
+            repository: None,
             breadboard: true,
             parts: Vec::new(),
             wires: Vec::new(),

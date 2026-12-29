@@ -1,0 +1,35 @@
+//! Keeping a project in a public repository on GitHub, and opening one from
+//! there.
+//!
+//! Every Protobench project is open, and this is how it gets to be seen: it
+//! lives in a repository of whoever made it, with the parts and wires in
+//! `project.json`, the program next to it, and what the program was made from
+//! when that is known. The repository carries the topic `protobench`, so
+//! GitHub's own search lists what was published, and anyone opens one by its
+//! address, `owner/name`.
+//!
+//! Nothing here opens a connection by itself. [`Publish`] and [`Fetch`] hand
+//! out a [`Request`] and are given its [`Response`], so the same code runs
+//! on a thread, in a browser and in a test. On a desktop, [`native::send`]
+//! sends one.
+
+mod account;
+mod address;
+pub mod device;
+#[cfg(any(test, feature = "fake"))]
+pub mod fake;
+mod files;
+mod github;
+mod hex;
+mod http;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native;
+mod problem;
+
+pub use account::Account;
+pub use address::{Repository, slug};
+pub use files::{File, PROJECT, TOPIC, Work};
+pub use github::{Fetch, Fetched, Found, Publish, Published, explore, read_found, read_who, who};
+pub use hex::write_hex;
+pub use http::{Body, Method, Request, Response, Step, VERSION};
+pub use problem::Problem;
