@@ -22,8 +22,8 @@ const STILL: f32 = 0.01;
 
 /// Does each step and tells what happened in each stretch of time.
 pub(crate) fn run(sim: &mut Sim, steps: &[Value]) -> Result<String, String> {
-    let wrong = "a step is {\"ms\": 500}, {\"press\": \"S1\"}, {\"release\": \"S1\"} or \
-                 {\"set\": \"R1\", \"turn\": 0.8}";
+    let wrong = "a step is {\"ms\": 500}, {\"press\": \"S1\"}, {\"release\": \"S1\"}, \
+                 {\"set\": \"R1\", \"turn\": 0.8} or {\"type\": \"a line\"}";
     let mut told = String::new();
     let mut left = MOST;
     for step in steps {
@@ -55,6 +55,8 @@ pub(crate) fn run(sim: &mut Sim, steps: &[Value]) -> Result<String, String> {
             let part = find(&sim.opened.project, id)?;
             let kind = changed(&sim.opened.project, part, step)?;
             sim.set(part, kind);
+        } else if let Some(line) = named("type") {
+            sim.type_line(line);
         } else {
             return Err(wrong.to_owned());
         }
@@ -100,6 +102,7 @@ fn stretch(sim: &mut Sim, ms: u64) -> String {
     let count = |sim: &Sim, part| (sim.built.branch_charges(part), sim.built.volt_seconds(part));
     let before: Vec<_> = (0..parts).map(|part| count(sim, part)).collect();
     let from = sim.seconds();
+    let heard = sim.heard.said();
     let mut samples: Vec<Vec<f32>> = vec![Vec::new(); parts];
     let mut dangers: Vec<String> = Vec::new();
     let mut left = ms;
@@ -146,6 +149,18 @@ fn stretch(sim: &mut Sim, ms: u64) -> String {
             "  {}",
             seen(sim, part, made, &amps, volts, &samples[part])
         );
+        if let Some(screen) = sim.built.screen(part) {
+            let lit = if screen.is_lit() { "lit" } else { "dark" };
+            let [first, second] = screen.lines();
+            let _ = writeln!(told, "    it shows, {lit}: |{first}| |{second}|");
+        }
+    }
+    // What the board said meanwhile, without what it had said before.
+    let said = sim.heard.said();
+    let said = said.strip_prefix(&heard).unwrap_or(&said);
+    if !said.trim().is_empty() {
+        let said = Value::from(said.trim_start_matches('\n'));
+        let _ = writeln!(told, "  serial said: {said}");
     }
     let pins = pins(sim);
     if !pins.is_empty() {

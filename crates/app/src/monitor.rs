@@ -157,7 +157,7 @@ impl Heard {
     }
 
     /// What the board said, without what was typed.
-    #[cfg(test)]
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     pub(crate) fn said(&self) -> String {
         let said = self.lines().filter(|(_, typed)| !typed);
         said.map(|(line, _)| line).collect::<Vec<_>>().join("\n")

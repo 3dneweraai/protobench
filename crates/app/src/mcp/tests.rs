@@ -310,6 +310,29 @@ fn a_run_tells_what_a_table_would_not_forgive() {
 }
 
 #[test]
+fn a_run_tells_what_the_board_says_and_shows() {
+    let steps = json!([{"ms": 300}, {"type": "on"}, {"ms": 300}]);
+    let (told, wrong) = call("run", &json!({"path": "example:talk", "steps": steps}));
+    assert!(!wrong, "{told}");
+    let said: Vec<&str> = told.lines().filter(|l| l.contains("serial said")).collect();
+    assert_eq!(said.len(), 2, "{told}");
+    assert!(
+        said[0].contains("Hello") && said[1].contains("The light is on."),
+        "{told}"
+    );
+
+    let steps = json!([{"ms": 400}]);
+    let (told, wrong) = call(
+        "run",
+        &json!({"path": "example:thermometer", "steps": steps}),
+    );
+    assert!(
+        !wrong && told.contains("it shows, lit: |") && told.contains("23.0°C"),
+        "{told}"
+    );
+}
+
+#[test]
 fn parts_lie_loose_when_asked() {
     let asked = json!({
         "layout": "loose",

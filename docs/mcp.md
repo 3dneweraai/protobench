@@ -19,7 +19,7 @@ Five tools, made to take few words and few turns.
 | `parts` | Tells every kind of part, its legs and settings, the board's pins, and the examples. |
 | `read` | Reads a project, or `example:<name>`, as `build` takes it, with its firmware's source and what is joined to what. |
 | `build` | Writes a whole project: the parts, what is joined, and the firmware in C. |
-| `run` | Runs it for a time, pressing buttons and turning knobs on the way, and tells what every part did. Can return a picture. |
+| `run` | Runs it for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can return a picture. |
 | `show` | Opens the project in the window. |
 
 `build` asks only what a person would say: which parts, and which legs and
@@ -64,7 +64,11 @@ At 0.300 s, after 300 ms:
   pins now: D2 5.00 V, D9 4.78 V, A0 4.50 V
 ```
 
-and with `DANGER` for what would burn on a table: an LED with no resistor, a
+With it come what the board said on its serial port, and what a display
+shows. A step `{"type": "on"}` types a line to the board, as a serial monitor
+does.
+
+And `DANGER` for what would burn on a table: an LED with no resistor, a
 pin asked for more than it gives, a short.
 
 ## Compiling

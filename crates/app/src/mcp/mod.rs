@@ -32,13 +32,13 @@ const FLASH: usize = 32_256;
 const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around it, exactly, and \
     shows it in 3D. To make something for a person: call `parts` once to see what there is; \
     `build` the circuit by naming its parts and what is joined to what (holes and wires are \
-    found for you), with its firmware in C; `run` it with steps that wait, press and set, and \
-    read what happened; fix and `build` again until a `run` shows it doing what was asked; then \
+    found for you), with its firmware in C; `run` it with steps that wait, press, set and type, \
+    and read what happened; fix and `build` again until a `run` shows it doing what was asked; then \
     `show` it. Say that it works only after a `run` showed it.";
 
 /// The source of the programs that come with Protobench, by the name of what
 /// they compile to.
-const SOURCES: [(&str, &str); 6] = [
+const SOURCES: [(&str, &str); 9] = [
     (
         "blink.hex",
         include_str!("../../../../examples/blink/blink.c"),
@@ -60,10 +60,29 @@ const SOURCES: [(&str, &str); 6] = [
         "parking.hex",
         include_str!("../../../../examples/parking/parking.c"),
     ),
+    ("talk.hex", include_str!("../../../../examples/talk/talk.c")),
+    (
+        "thermometer.hex",
+        include_str!("../../../../examples/thermometer/thermometer.c"),
+    ),
+    (
+        "chaser.hex",
+        include_str!("../../../../examples/chaser/chaser.c"),
+    ),
 ];
 
 /// What an assistant should know of a kind that its name and legs do not say.
-const NOTES: [(&str, &str); 19] = [
+const NOTES: [(&str, &str); 21] = [
+    (
+        "lcd",
+        "16 x 2 characters (HD44780) behind a PCF8574 at I2C address 0x27: SDA to A4, SCL to \
+         A5; it pulls both up itself. `run` tells what it shows",
+    ),
+    (
+        "shift_register",
+        "a 74HC595, eight outputs from three pins, by SPI or by hand: DS to D11, SHCP to D13, \
+         STCP to any pin; MR to 5V and OE to GND; 35 mA an output at most",
+    ),
     ("resistor", "limits a current"),
     (
         "potentiometer",
@@ -140,9 +159,12 @@ with no `legs` are put in holes and wired for you; give `legs` and `wires` only 
 where they are.
 Firmware: C for avr-gcc with avr-libc (<avr/io.h>, <avr/interrupt.h>, <util/delay.h>), with \
 F_CPU already 16000000UL: registers, not Arduino sketches. Simulated: the ports, the analog \
-converter, the three timers with PWM, interrupts of pins, timers and converter, idle sleep. \
-Not yet: serial, I2C, SPI, deeper sleep; a program that touches them stops the run, which says \
-what it was.";
+converter, the three timers with PWM, the serial port (D0 RX, D1 TX), I2C as a master (A4 SDA, \
+A5 SCL) and SPI as a master (D11 MOSI, D12 MISO, D13 SCK, D10 SS), their interrupts and those \
+of pins, and idle sleep. Not yet: the chip as a slave on a bus, deeper sleep; a program that \
+touches them stops the run, which says what it was.
+Serial: what the program sends, at any rate, `run` tells as text, and a {\"type\": \"on\"} step \
+types a line to it, ended by a line feed. Nothing else needs wiring to D0 and D1 for that.";
 
 /// Answers requests until standard input ends.
 pub fn serve() -> Result<(), String> {
@@ -315,7 +337,8 @@ fn tools() -> Value {
                         "description": "Done in order: {\"ms\": 500} runs and reports; \
                             {\"press\": \"S1\"} and {\"release\": \"S1\"} hold and let go of a \
                             button; {\"set\": \"R1\", \"turn\": 0.8} changes settings of a \
-                            part. Left out, it runs one second.",
+                            part; {\"type\": \"on\"} types a line to the serial port. Left \
+                            out, it runs one second.",
                         "items": {"type": "object"},
                     },
                     "picture": {
