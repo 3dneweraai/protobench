@@ -2,7 +2,7 @@ use std::fmt;
 
 use protobench_contracts::{
     Ampere, Change, Circuit, Coulomb, Drive, Element, ElementId, Engine, EngineError, Input, Joule,
-    Netlist, NodeId, Ohm, Output, PinId, PortId, Span, Stop, Time, TransistorModel, Volt,
+    Netlist, NodeId, Ohm, Output, PinId, PortId, Span, Stop, Time, TransistorModel, Volt, Watt,
 };
 
 use crate::{
@@ -98,11 +98,18 @@ impl std::error::Error for BenchError {}
 
 struct Slot {
     engine: Box<dyn Engine>,
-    pins: Vec<Pin>,
+    /// Its pins among all of them: the first, and how many.
+    first: usize,
+    count: usize,
+    /// When it may next do something, unless it did or heard something since
+    /// it was asked.
+    next: Option<Time>,
+    is_stale: bool,
 }
 
 #[derive(Clone)]
 struct Pin {
+    slot: usize,
     drive: Drive,
     /// Its node in the circuit: its net's, or one of its own.
     net: Option<usize>,
@@ -110,21 +117,25 @@ struct Pin {
     port: PortId,
     /// The last voltage the engine heard.
     told: Option<Volt>,
-    voltage: Option<Volt>,
     current: Ampere,
+    /// What it pushes out and what it turns into heat, now.
+    delivers: Watt,
+    dissipates: Watt,
     energy: PinEnergy,
 }
 
-impl Default for Pin {
-    fn default() -> Self {
+impl Pin {
+    fn of(slot: usize) -> Self {
         Self {
+            slot,
             drive: Drive::HighZ,
             net: None,
             node: NodeId(0),
             port: PortId(0),
             told: None,
-            voltage: None,
             current: Ampere(0.0),
+            delivers: Watt(0.0),
+            dissipates: Watt(0.0),
             energy: PinEnergy::default(),
         }
     }
@@ -135,17 +146,42 @@ struct Part {
     across: Volt,
     current: Ampere,
     base: Ampere,
+    takes: Watt,
     usage: Usage,
+}
+
+/// What is on one piece of the circuit, which nothing on another moves.
+#[derive(Default)]
+struct Piece {
+    /// In their order on the bench, which is the order they are told in.
+    pins: Vec<usize>,
+    parts: Vec<usize>,
+    /// What keeps an eye on something in it.
+    watches: Vec<usize>,
+    /// Whether anything in it adds up as time goes by. A pin on a wire that
+    /// goes nowhere has no current.
+    is_live: bool,
 }
 
 /// Engines and two-terminal parts wired together, sharing one simulated time.
 pub struct Bench {
     slots: Vec<Slot>,
+    pins: Vec<Pin>,
     nets: Vec<String>,
     parts: Vec<Part>,
     circuit: Box<dyn Circuit>,
     /// Whether the circuit has what is on the bench.
     wired: bool,
+    pieces: Vec<Piece>,
+    /// The pieces that are live.
+    live: Vec<usize>,
+    /// The pieces something was changed in, to look at again; or all of them,
+    /// when the circuit moved by itself.
+    touched: Vec<usize>,
+    all: bool,
+    /// Room for the pins to tell, and for what an engine puts out.
+    order: Vec<usize>,
+    out: Vec<Output>,
     now: Time,
     /// Energy is counted up to here.
     metered: Time,
@@ -153,6 +189,9 @@ pub struct Bench {
     watches: Vec<Watch>,
     /// The points being watched. One let go of leaves its place to the next.
     probes: Vec<Option<Probe>>,
+    /// Those to look again, and those with something to add up as time goes by.
+    waking: Vec<usize>,
+    adding: Vec<usize>,
 }
 
 impl fmt::Debug for Bench {
@@ -182,15 +221,24 @@ impl Bench {
     pub fn with_circuit(circuit: Box<dyn Circuit>) -> Self {
         Self {
             slots: Vec::new(),
+            pins: Vec::new(),
             nets: Vec::new(),
             parts: Vec::new(),
             circuit,
             wired: false,
+            pieces: Vec::new(),
+            live: Vec::new(),
+            touched: Vec::new(),
+            all: true,
+            order: Vec::new(),
+            out: Vec::new(),
             now: Time::ZERO,
             metered: Time::ZERO,
             events: 0,
             watches: Vec::new(),
             probes: Vec::new(),
+            waking: Vec::new(),
+            adding: Vec::new(),
         }
     }
 
@@ -208,10 +256,14 @@ impl Bench {
     /// Puts an engine on the bench. Order matters only to settle ties: at the
     /// same instant, the engine added first goes first.
     pub fn add(&mut self, engine: impl Engine + 'static) -> EngineId {
-        let pins = vec![Pin::default(); engine.descriptor().pins.len()];
+        let (first, count) = (self.pins.len(), engine.descriptor().pins.len());
+        self.pins.resize(first + count, Pin::of(self.slots.len()));
         self.slots.push(Slot {
             engine: Box::new(engine),
-            pins,
+            first,
+            count,
+            next: None,
+            is_stale: true,
         });
         self.wired = false;
         EngineId(self.slots.len() - 1)
@@ -229,10 +281,8 @@ impl Bench {
         if net.0 >= self.nets.len() {
             return Err(BenchError::UnknownPin);
         }
-        let slot = self.slots.get_mut(engine.0);
-        let pin = slot
-            .and_then(|s| s.pins.get_mut(usize::from(pin.0)))
-            .ok_or(BenchError::UnknownPin)?;
+        let at = self.place(engine, pin).ok_or(BenchError::UnknownPin)?;
+        let pin = &mut self.pins[at];
         if pin.net.is_some() {
             return Err(BenchError::AlreadyConnected);
         }
@@ -252,6 +302,7 @@ impl Bench {
             across: Volt(0.0),
             current: Ampere(0.0),
             base: Ampere(0.0),
+            takes: Watt(0.0),
             usage: Usage::default(),
         });
         self.wired = false;
@@ -297,6 +348,7 @@ impl Bench {
             resistance: to,
         };
         self.circuit.change(change).map_err(BenchError::Circuit)?;
+        self.touch(self.parts[part.0].element.nodes().0);
         self.settle()
     }
 
@@ -346,24 +398,88 @@ impl Bench {
     /// Keeps an eye on something, or on several currents added up, from now
     /// on. `limit` is what it should not go over, in amperes or volts.
     pub fn watch(&mut self, what: Vec<Watched>, limit: f64) -> WatchId {
-        self.watches.push(Watch::new(what, limit));
-        WatchId(self.watches.len() - 1)
+        let id = self.watches.len();
+        let mut watch = Watch::new(what, limit);
+        watch.since = self.metered;
+        self.watches.push(watch);
+        if self.wired {
+            self.place_watch(id);
+        }
+        self.wake(id);
+        WatchId(id)
     }
 
     /// What a watch counted since the last time it was taken.
     pub fn take(&mut self, watch: WatchId) -> Option<Tally> {
-        self.watches.get_mut(watch.0).map(Watch::take)
+        let taken = self.watches.get_mut(watch.0)?;
+        taken.spend(self.metered);
+        let tally = taken.take();
+        // The most there is starts again from what there is.
+        self.wake(watch.0);
+        Some(tally)
     }
 
-    /// Has every watch count a stretch of time that ended `before` now.
-    fn heed(&mut self, span: Span, before: Span) {
-        let mut watches = std::mem::take(&mut self.watches);
-        let from = Time::from_ps(self.now.as_ps() - before.as_ps() - span.as_ps());
-        for watch in &mut watches {
-            let now = watch.read(self);
-            watch.count(now, from, span);
+    /// Has a watch looked at again before it next counts.
+    fn wake(&mut self, watch: usize) {
+        if !std::mem::replace(&mut self.watches[watch].is_waking, true) {
+            self.waking.push(watch);
         }
-        self.watches = watches;
+    }
+
+    fn wake_all(&mut self) {
+        for watch in 0..self.watches.len() {
+            self.wake(watch);
+        }
+    }
+
+    /// Has the pieces a watch looks at wake it when something in them changes.
+    fn place_watch(&mut self, id: usize) {
+        for what in &self.watches[id].what {
+            let node = match *what {
+                Watched::Part(part) => self.parts.get(part.0).map(|p| p.element.nodes().0),
+                Watched::Pin(engine, pin) => self.pin(engine, pin).map(|p| p.node),
+                Watched::Net(net) => (net.0 < self.nets.len()).then(|| node(net.0)),
+            };
+            let Some(node) = node else { continue };
+            // Where there is no piece, there is nothing that could change.
+            let Some(piece) = self.pieces.get_mut(self.circuit.piece(node) as usize) else {
+                continue;
+            };
+            if !piece.watches.contains(&id) {
+                piece.watches.push(id);
+            }
+        }
+    }
+
+    /// Has the watches count a stretch of time that ended `before` now. Only
+    /// those something changed for look at it again. One that sees nothing
+    /// has nothing to add up, and counts how long that was when it is over.
+    fn heed(&mut self, span: Span, before: Span) {
+        let from = Time::from_ps(self.now.as_ps() - before.as_ps() - span.as_ps());
+        while let Some(id) = self.waking.pop() {
+            let now = self.watches[id].read(self);
+            let watch = &mut self.watches[id];
+            watch.is_waking = false;
+            watch.turn(now, from);
+            let is_adding = watch.is_adding();
+            if is_adding != std::mem::replace(&mut watch.was_adding, is_adding) {
+                if is_adding {
+                    self.adding.push(id);
+                } else {
+                    self.adding.retain(|adding| *adding != id);
+                }
+            }
+        }
+        let seconds = span.as_secs_f64();
+        for id in &self.adding {
+            self.watches[*id].add(seconds);
+        }
+    }
+
+    /// Where a pin of an engine is among all of them.
+    fn place(&self, engine: EngineId, pin: PinId) -> Option<usize> {
+        let (slot, pin) = (self.slots.get(engine.0)?, usize::from(pin.0));
+        (pin < slot.count).then_some(slot.first + pin)
     }
 
     /// Watches a net from now on: every move of its voltage is written down
@@ -420,7 +536,7 @@ impl Bench {
     }
 
     fn pin(&self, engine: EngineId, pin: PinId) -> Option<&Pin> {
-        self.slots.get(engine.0)?.pins.get(usize::from(pin.0))
+        self.place(engine, pin).map(|at| &self.pins[at])
     }
 
     /// Runs everything until `deadline`, inclusive.
@@ -428,7 +544,10 @@ impl Bench {
         if !self.wired {
             self.wire()?;
         }
-        let mut out = Vec::new();
+        // Between two runs, whoever holds a handle to a part may have set it.
+        for slot in &mut self.slots {
+            slot.is_stale = true;
+        }
         let mut rounds = 0;
         let mut instant = self.now;
         loop {
@@ -464,14 +583,16 @@ impl Bench {
                 continue;
             };
             let limit = moves.map_or(limit, |at| limit.min(at));
-            out.clear();
-            let stop = self.slots[index].engine.advance(limit, &mut out);
+            self.out.clear();
+            let slot = &mut self.slots[index];
+            slot.is_stale = true;
+            let stop = slot.engine.advance(limit, &mut self.out);
+            let at = slot.engine.now();
             let stop = stop.map_err(|error| self.failed(index, error))?;
-            let at = self.slots[index].engine.now();
             if at > limit || at < self.now {
                 return Err(self.broke(index, "advance stays between now and the deadline"));
             }
-            if (stop == Stop::Output) == out.is_empty() {
+            if (stop == Stop::Output) == self.out.is_empty() {
                 return Err(self.broke(index, "Stop::Output comes with output, and only then"));
             }
             if at > instant {
@@ -484,7 +605,7 @@ impl Bench {
             if stop == Stop::Output {
                 self.now = at;
                 self.events += 1;
-                self.deliver(index, &out)?;
+                self.deliver(index)?;
             }
         }
     }
@@ -492,10 +613,13 @@ impl Bench {
     /// Who goes next, when, and how far: the engine with the earliest event, up
     /// to the earliest event of any other. Nobody can be surprised by something
     /// that happened in its past.
-    fn turn(&self, deadline: Time) -> Option<(usize, Time, Time)> {
+    fn turn(&mut self, deadline: Time) -> Option<(usize, Time, Time)> {
         let (mut first, mut limit) = (None::<(usize, Time)>, deadline);
-        for (index, slot) in self.slots.iter().enumerate() {
-            let Some(at) = slot.engine.next_event().filter(|at| *at <= deadline) else {
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            if std::mem::take(&mut slot.is_stale) {
+                slot.next = slot.engine.next_event();
+            }
+            let Some(at) = slot.next.filter(|at| *at <= deadline) else {
                 continue;
             };
             match first {
@@ -517,7 +641,7 @@ impl Bench {
             elements: self.parts.iter().map(|p| p.element).collect(),
             ports: Vec::new(),
         };
-        for pin in self.slots.iter_mut().flat_map(|s| &mut s.pins) {
+        for pin in &mut self.pins {
             // Wired to nothing, a pin still reads what it drives.
             pin.node = pin.net.map_or_else(
                 || {
@@ -531,7 +655,7 @@ impl Bench {
         }
         let loaded = self.circuit.load(self.now, &netlist);
         loaded.map_err(BenchError::Circuit)?;
-        for pin in self.slots.iter().flat_map(|s| &s.pins) {
+        for pin in &self.pins {
             let change = Change::Drive {
                 port: pin.port,
                 drive: pin.drive,
@@ -546,28 +670,60 @@ impl Bench {
                 probe.node = node;
             }
         }
+        self.pieces.clear();
+        let mut piece_of = |node| {
+            let index = self.circuit.piece(node) as usize;
+            if index >= self.pieces.len() {
+                self.pieces.resize_with(index + 1, Piece::default);
+            }
+            index
+        };
+        let pins: Vec<_> = self.pins.iter().map(|p| piece_of(p.node)).collect();
+        let parts = self.parts.iter().map(|p| piece_of(p.element.nodes().0));
+        let parts: Vec<_> = parts.collect();
+        for (index, piece) in pins.into_iter().enumerate() {
+            self.pieces[piece].pins.push(index);
+        }
+        for (index, piece) in parts.into_iter().enumerate() {
+            self.pieces[piece].parts.push(index);
+        }
+        for watch in 0..self.watches.len() {
+            self.place_watch(watch);
+        }
+        self.wake_all();
+        self.live.clear();
+        self.all = true;
         self.settle()
     }
 
-    fn deliver(&mut self, index: usize, out: &[Output]) -> Result<(), BenchError> {
+    /// Takes note that something changed at `node`.
+    fn touch(&mut self, node: NodeId) {
+        let piece = self.circuit.piece(node) as usize;
+        if !self.touched.contains(&piece) {
+            self.touched.push(piece);
+        }
+    }
+
+    /// Puts what an engine just put out on its pins.
+    fn deliver(&mut self, index: usize) -> Result<(), BenchError> {
         self.meter()?;
         // Every pin first, then the circuit: the pins of a port change together.
-        for output in out {
-            let Output::Drive { pin, drive } = *output else {
+        for at in 0..self.out.len() {
+            let Output::Drive { pin, drive } = self.out[at] else {
                 return Err(self.broke(index, "an output this bench does not know"));
             };
             if !drive.is_valid() {
                 return Err(self.broke(index, "a source needs a positive, finite resistance"));
             }
-            let Some(pin) = self.slots[index].pins.get_mut(usize::from(pin.0)) else {
+            let Some(place) = self.place(EngineId(index), pin) else {
                 return Err(self.broke(index, "output only on declared pins"));
             };
+            let pin = &mut self.pins[place];
             pin.drive = drive;
-            let change = Change::Drive {
-                port: pin.port,
-                drive,
-            };
+            let (node, port) = (pin.node, pin.port);
+            let change = Change::Drive { port, drive };
             self.circuit.change(change).map_err(BenchError::Circuit)?;
+            self.touch(node);
         }
         self.settle()
     }
@@ -575,12 +731,28 @@ impl Bench {
     /// Solves the circuit after a change and tells the pins it moved.
     fn settle(&mut self) -> Result<(), BenchError> {
         self.circuit.settle().map_err(BenchError::Circuit)?;
-        self.measure();
         for probe in self.probes.iter_mut().flatten() {
             let now = probe.node.and_then(|node| self.circuit.voltage(node));
             probe.jump(self.now, now);
         }
-        self.tell_all()
+        if self.all {
+            self.measure_all();
+            return self.tell_all();
+        }
+        let touched = std::mem::take(&mut self.touched);
+        let mut order = std::mem::take(&mut self.order);
+        order.clear();
+        for &piece in &touched {
+            self.measure(piece);
+            order.extend_from_slice(&self.pieces[piece].pins);
+        }
+        if touched.len() > 1 {
+            order.sort_unstable();
+        }
+        let told = order.iter().try_for_each(|pin| self.tell(*pin));
+        (self.touched, self.order) = (touched, order);
+        self.touched.clear();
+        told
     }
 
     /// Brings the circuit to now and counts the energy since the last time. At
@@ -600,14 +772,18 @@ impl Bench {
             let half = Span::from_ps(span.as_ps() / 2);
             let rest = Span::from_ps(span.as_ps() - half.as_ps());
             self.count(span, 0.5);
+            // The voltages of the nets are already those of now.
+            self.wake_all();
             self.heed(half, rest);
-            self.measure();
+            self.measure_all();
             self.count(span, 0.5);
             self.heed(rest, Span::from_ps(0));
             for probe in self.probes.iter_mut().flatten() {
                 let now = probe.node.and_then(|node| self.circuit.voltage(node));
                 probe.slide(from, self.now, now);
             }
+            // The pins have not heard of it yet.
+            self.all = true;
         } else {
             self.count(span, 1.0);
             self.heed(span, Span::from_ps(0));
@@ -616,30 +792,49 @@ impl Bench {
     }
 
     fn count(&mut self, span: Span, share: f64) {
-        for pin in self.slots.iter_mut().flat_map(|s| &mut s.pins) {
-            let (Drive::Source { resistance, .. }, Some(voltage)) = (pin.drive, pin.voltage) else {
-                continue;
-            };
-            let drop = pin.current * resistance;
-            let energy = &mut pin.energy;
-            energy.delivered = energy.delivered + voltage * pin.current * span * share;
-            energy.dissipated = energy.dissipated + drop * pin.current * span * share;
-        }
-        for part in &mut self.parts {
-            let usage = &mut part.usage;
-            usage.charge = usage.charge + part.current * span * share;
-            usage.energy = usage.energy + part.across * part.current * span * share;
-            usage.volt_seconds += part.across.0 * span.as_secs_f64() * share;
+        let seconds = span.as_secs_f64();
+        for piece in &self.live {
+            let piece = &self.pieces[*piece];
+            for &pin in &piece.pins {
+                let pin = &mut self.pins[pin];
+                let energy = &mut pin.energy;
+                energy.delivered.0 += pin.delivers.0 * seconds * share;
+                energy.dissipated.0 += pin.dissipates.0 * seconds * share;
+            }
+            for &part in &piece.parts {
+                let part = &mut self.parts[part];
+                let usage = &mut part.usage;
+                usage.charge.0 += part.current.0 * seconds * share;
+                usage.energy.0 += part.takes.0 * seconds * share;
+                usage.volt_seconds += part.across.0 * seconds * share;
+            }
         }
     }
 
-    /// Reads every current off the circuit.
-    fn measure(&mut self) {
-        for pin in self.slots.iter_mut().flat_map(|s| &mut s.pins) {
-            pin.current = self.circuit.port_current(pin.port);
-            pin.voltage = self.circuit.voltage(pin.node);
+    fn measure_all(&mut self) {
+        for piece in 0..self.pieces.len() {
+            self.measure(piece);
         }
-        for (index, part) in self.parts.iter_mut().enumerate() {
+    }
+
+    /// Reads the currents of a piece off the circuit.
+    fn measure(&mut self, index: usize) {
+        let piece = &mut self.pieces[index];
+        let mut is_live = false;
+        for &pin in &piece.pins {
+            let pin = &mut self.pins[pin];
+            pin.current = self.circuit.port_current(pin.port);
+            (pin.delivers, pin.dissipates) = match (pin.drive, self.circuit.voltage(pin.node)) {
+                (Drive::Source { resistance, .. }, Some(voltage)) => {
+                    let drop = pin.current * resistance;
+                    (voltage * pin.current, drop * pin.current)
+                }
+                _ => (Watt(0.0), Watt(0.0)),
+            };
+            is_live |= pin.delivers.0 != 0.0 || pin.dissipates.0 != 0.0;
+        }
+        for &index in &piece.parts {
+            let part = &mut self.parts[index];
             let (a, b) = part.element.nodes();
             part.current = self.circuit.current(element_id(index));
             part.base = self.circuit.base_current(element_id(index));
@@ -647,24 +842,41 @@ impl Bench {
                 (Some(a), Some(b)) => a - b,
                 _ => Volt(0.0),
             };
+            part.takes = part.across * part.current;
+            is_live |= part.current.0 != 0.0 || part.across.0 != 0.0;
+        }
+        if is_live != std::mem::replace(&mut piece.is_live, is_live) {
+            if is_live {
+                self.live.push(index);
+            } else {
+                self.live.retain(|live| *live != index);
+            }
+        }
+        for at in 0..self.pieces[index].watches.len() {
+            self.wake(self.pieces[index].watches[at]);
         }
     }
 
     fn tell_all(&mut self) -> Result<(), BenchError> {
-        for index in 0..self.slots.len() {
-            for pin in 0..self.slots[index].pins.len() {
-                let slot = &mut self.slots[index];
-                let voltage = self.circuit.voltage(slot.pins[pin].node);
-                if voltage == slot.pins[pin].told {
-                    continue;
-                }
-                slot.pins[pin].told = voltage;
-                let pin = PinId(u16::try_from(pin).map_err(|_| BenchError::UnknownPin)?);
-                let taken = slot.engine.apply(self.now, Input::Pin { pin, voltage });
-                taken.map_err(|error| self.failed(index, error))?;
-            }
+        self.all = false;
+        self.touched.clear();
+        (0..self.pins.len()).try_for_each(|pin| self.tell(pin))
+    }
+
+    /// Tells a pin its voltage, if it is another.
+    fn tell(&mut self, at: usize) -> Result<(), BenchError> {
+        let pin = &mut self.pins[at];
+        let voltage = self.circuit.voltage(pin.node);
+        if voltage == pin.told {
+            return Ok(());
         }
-        Ok(())
+        pin.told = voltage;
+        let index = pin.slot;
+        let slot = &mut self.slots[index];
+        let pin = PinId(u16::try_from(at - slot.first).map_err(|_| BenchError::UnknownPin)?);
+        slot.is_stale = true;
+        let taken = slot.engine.apply(self.now, Input::Pin { pin, voltage });
+        taken.map_err(|error| self.failed(index, error))
     }
 
     fn name(&self, index: usize) -> String {
