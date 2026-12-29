@@ -215,6 +215,7 @@ impl App {
             let aspect = preview::SIZE.0 as f32 / preview::SIZE.1 as f32;
             let camera = Camera::whole(aspect).holding(&self.sim.scene.extent(), aspect);
             let (spins, screens) = (self.sim.spins(), self.sim.screens());
+            let panels = self.sim.panels();
             let frame = Frame {
                 camera: &camera,
                 look: Look::Day,
@@ -222,6 +223,7 @@ impl App {
                 pressed: &[],
                 spins: &spins,
                 screens: &screens,
+                panels: &panels,
                 focus: &[],
                 hidden: None,
             };
