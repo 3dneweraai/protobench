@@ -169,6 +169,14 @@ pub trait Circuit: Send {
     /// Solves the circuit at the current instant, after its changes.
     fn settle(&mut self) -> Result<(), EngineError>;
 
+    /// Which piece of the circuit a node is in: a change in one piece is not
+    /// felt in another, so whoever makes it looks again only at that one. It
+    /// is as [`Circuit::load`] left it. A solver that cannot tell says that
+    /// all is one piece.
+    fn piece(&self, _node: NodeId) -> u32 {
+        0
+    }
+
     /// The voltage of a node; `None` when nothing holds it.
     fn voltage(&self, node: NodeId) -> Option<Volt>;
 
