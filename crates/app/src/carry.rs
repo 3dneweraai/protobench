@@ -644,10 +644,13 @@ impl App {
         if hit(Modifiers::NONE, Key::E) {
             self.show(|shown| shown.current ^= true);
         }
+        if hit(Modifiers::NONE, Key::O) {
+            self.toggle_scope();
+        }
         if busy {
             return;
         }
-        if hit(Modifiers::NONE, Key::Escape) {
+        if hit(Modifiers::NONE, Key::Escape) && self.scope.picking.take().is_none() {
             self.asked = None;
         }
         if hit(Modifiers::NONE, Key::R)

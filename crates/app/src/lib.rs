@@ -5,6 +5,7 @@ mod assistant;
 mod bundle;
 mod carry;
 mod code;
+mod decode;
 #[cfg(not(target_arch = "wasm32"))]
 mod doctor;
 mod explain;
@@ -24,7 +25,9 @@ mod net;
 mod overlay;
 mod panels;
 mod preview;
+mod scope;
 mod sharing;
+mod signal;
 mod sim;
 mod sound;
 mod store;

@@ -329,7 +329,9 @@ impl App {
         glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
             ui.horizontal(|ui| {
                 ui.set_height(34.0);
-                ui.spacing_mut().item_spacing.x = 4.0;
+                // Closer together where the bar in the middle needs the room.
+                let is_tight = !narrow && self.whole_rect.width() < 1100.0;
+                ui.spacing_mut().item_spacing.x = if is_tight { 0.0 } else { 4.0 };
                 ui.add_enabled_ui(!self.past.is_empty(), |ui| {
                     if theme::icon_button(ui, icon::UNDO, tr("Undo", "Desfazer"), false).clicked() {
                         self.undo();
@@ -367,6 +369,9 @@ impl App {
                 let monitor = theme::icon_button(ui, icon::SERIAL, name, self.talk.open);
                 if monitor.clicked() {
                     self.talk.open = !self.talk.open;
+                    if self.talk.open && self.scope.open {
+                        self.toggle_scope();
+                    }
                     if narrow && self.talk.open {
                         // They share the bottom of a narrow window.
                         self.listed = false;
@@ -377,6 +382,15 @@ impl App {
                     // The board said something nobody has read.
                     let at = monitor.rect.right_top() + vec2(-7.0, 7.0);
                     ui.painter().circle_filled(at, 3.0, theme::of(ui).accent);
+                }
+                let name = tr("Oscilloscope (O)", "Osciloscópio (O)");
+                let open = self.scope.open;
+                if theme::drawn_button(ui, name, open, crate::scope::wave).clicked() {
+                    self.toggle_scope();
+                    if narrow && self.scope.open {
+                        self.listed = false;
+                        self.asked = None;
+                    }
                 }
                 if narrow {
                     let name = tr("List of parts", "Lista de componentes");

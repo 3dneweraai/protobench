@@ -123,6 +123,16 @@ only read, and a `.hex` picked or dropped on the page becomes the program of
 the project, kept between visits. A new project starts with a program that
 does nothing.
 
+## Instruments
+
+The square wave at the top of the window, or the key O, opens an oscilloscope
+under the bench. Put it on up to four points, by their names or by a click on
+a pin, a hole or a leg: it draws volts, or high and low where that is all
+there is, and reads the frequency, the duty and the extremes of each. It sets
+itself; the time base, the trigger, a single shot and two cursors are there
+for the rest. Choose UART, I²C or SPI and what the bus says is written under
+its traces, byte by byte, and listed.
+
 ## Parts
 
 All of them work, not only look right: resistor, potentiometer, ceramic and
