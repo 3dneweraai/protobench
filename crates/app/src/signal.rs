@@ -344,6 +344,108 @@ fn cross(from: Point, to: Point, wall: f32) -> u64 {
     from.at + passed
 }
 
+/// How many edges of a line are kept for a bus to be read, at six megabytes.
+#[cfg(not(target_arch = "wasm32"))]
+const EDGES: usize = 400_000;
+
+/// What a point did since it was last asked, however much that is: counted
+/// as it comes, so that nothing is lost of what a [`Trace`] forgets.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+pub(crate) struct Count {
+    finder: Finder,
+    pub(crate) tally: Tally,
+    /// What it is at, and how low and high it went.
+    now: f32,
+    low: f32,
+    high: f32,
+    /// Its edges, when a bus is read off them.
+    line: Option<Wire>,
+    is_full: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Count {
+    pub(crate) fn new(keeps: bool) -> Self {
+        Self {
+            finder: Finder::new(Levels::LOGIC),
+            tally: Tally::default(),
+            now: f32::NAN,
+            low: f32::INFINITY,
+            high: f32::NEG_INFINITY,
+            line: keeps.then(Wire::default),
+            is_full: false,
+        }
+    }
+
+    pub(crate) fn take(&mut self, seen: &[Moment], until: Time) {
+        for moment in seen {
+            let point = Point::from(moment);
+            // Its first level is that of the line from the start.
+            let is_first = self.finder.is_high.is_none();
+            let edges = self.finder.take(point);
+            if let (true, Some(up), Some(line)) = (is_first, self.finder.is_high, &mut self.line) {
+                line.first = up;
+            }
+            for edge in edges {
+                self.tally.add(edge);
+                let Some(line) = &mut self.line else { continue };
+                self.is_full |= line.edges.len() >= EDGES;
+                if !self.is_full {
+                    line.edges.push(edge);
+                }
+            }
+            self.low = self.low.min(point.before).min(point.after);
+            self.high = self.high.max(point.before).max(point.after);
+            self.now = point.after;
+        }
+        if let Some(line) = &mut self.line {
+            line.until = match line.edges.last() {
+                Some(last) if self.is_full => last.at,
+                _ => until.as_ps(),
+            };
+        }
+    }
+
+    /// Counts from here on.
+    pub(crate) fn begin(&mut self) {
+        self.tally = Tally::default();
+        (self.low, self.high) = (f32::INFINITY, f32::NEG_INFINITY);
+        self.low = self.low.min(self.now);
+        self.high = self.high.max(self.now);
+    }
+
+    /// How low and how high it went; `None` when it floats.
+    pub(crate) fn swing(&self) -> Option<(f32, f32)> {
+        (self.low <= self.high).then_some((self.low, self.high))
+    }
+
+    /// The line it is, for a bus.
+    pub(crate) fn wire(&self) -> Option<&Wire> {
+        self.line.as_ref()
+    }
+
+    /// Whether more edges came than are kept.
+    pub(crate) fn is_full(&self) -> bool {
+        self.is_full
+    }
+
+    /// Lets go of the edges before an instant, or of all of them after more
+    /// came than are kept: what is left would have a hole in it.
+    pub(crate) fn forget(&mut self, before: Option<u64>) {
+        let Some(line) = &mut self.line else { return };
+        if std::mem::take(&mut self.is_full) {
+            line.edges.clear();
+            line.from = line.until;
+            line.first = self.finder.is_high.unwrap_or(false);
+        } else if let Some(before) = before {
+            line.first = line.was_high(before);
+            line.edges.retain(|edge| edge.at >= before);
+            line.from = before;
+        }
+    }
+}
+
 /// A line that is high or low, and when it changed.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Wire {

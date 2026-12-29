@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use super::circuit::{kind_of, no_part, no_setting, settings, settings_of, tag, whole_of};
+use super::watch::Watch;
 use crate::{
     explain::LOUD,
     sim::{Danger, Sim},
@@ -52,14 +53,20 @@ enum Step {
 /// Does each step and tells what happened in each stretch of time. Every step
 /// is checked before the first is done. Past `budget`, on the clock of who
 /// waits, it stops and says how far it got.
-pub(crate) fn run(sim: &mut Sim, steps: &[Value], budget: Duration) -> Result<String, String> {
+pub(crate) fn run(
+    sim: &mut Sim,
+    steps: &[Value],
+    watch: &Value,
+    budget: Duration,
+) -> Result<String, String> {
     let steps = read(sim, steps)?;
+    let mut watch = Watch::new(sim, watch)?;
     let until = Instant::now() + budget;
     let mut told = String::new();
     for (n, step) in steps.iter().enumerate() {
         match step {
             Step::Wait(ms) => {
-                let (said, done) = stretch(sim, *ms, until);
+                let (said, done) = stretch(sim, *ms, until, &mut watch);
                 told += &said;
                 if done < *ms && sim.error.is_none() {
                     let waits = steps[n + 1..].iter().filter_map(|step| match step {
@@ -332,9 +339,11 @@ impl Count {
 
 /// Runs for a while and tells what each part did in it, and how many of the
 /// milliseconds asked for were run: fewer when time ran out at `until`.
-fn stretch(sim: &mut Sim, ms: u64, until: Instant) -> (String, u64) {
+fn stretch(sim: &mut Sim, ms: u64, until: Instant, watch: &mut Watch) -> (String, u64) {
     let parts = sim.opened.project.parts.len();
     let before = Count::now(sim);
+    let from = sim.built.bench.now().as_ps();
+    Watch::begin(sim);
     // What the board says from here on comes after this line, which is typed
     // to nobody: it tells what is new, also when older lines are let go of.
     sim.heard.typed("");
@@ -432,6 +441,7 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant) -> (String, u64) {
     if !pins.is_empty() {
         let _ = writeln!(told, "  pins now: {}", pins.join(", "));
     }
+    told += &watch.tell(sim, from);
     for danger in dangers {
         let _ = writeln!(told, "  DANGER: {}", warning(sim, danger));
     }

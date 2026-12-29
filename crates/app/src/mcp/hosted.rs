@@ -61,6 +61,8 @@ const PARTS: usize = 80;
 const NETS: usize = 200;
 const WIRES: usize = 400;
 const STEPS: usize = 64;
+/// Points and buses to watch in a call.
+const WATCHED: usize = 16;
 
 /// What a server gives each session, and all of them together.
 #[derive(Debug, Clone)]
@@ -580,7 +582,7 @@ impl Place<'_> {
         }
         let most: &[(&str, usize)] = match tool {
             "build" => &[("parts", PARTS), ("nets", NETS), ("wires", WIRES)],
-            "run" => &[("steps", STEPS)],
+            "run" => &[("steps", STEPS), ("watch", WATCHED)],
             _ => &[],
         };
         for (key, most) in most {

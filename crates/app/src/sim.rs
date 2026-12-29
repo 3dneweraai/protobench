@@ -9,6 +9,8 @@ use protobench_project::{Along, Built, Did, Keys, Kind, Paths, SUPPLY_LIMIT, Tal
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::signal::Count;
 use crate::{Opened, explain::LOUD, monitor::Heard, signal::Trace, sound::Voice};
 
 /// How much of a frame the simulator may take, in seconds.
@@ -105,9 +107,18 @@ pub(crate) struct Channel {
     /// `None` where there is nothing to watch: a hole nothing is plugged in.
     probe: Option<ProbeId>,
     pub(crate) trace: Trace,
+    /// Counts all it does, for who asked for that.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) count: Option<Count>,
 }
 
 impl Channel {
+    /// Counts what it does from now on, and keeps its edges for a bus.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn counts(&mut self, keeps: bool) {
+        self.count = Some(Count::new(keeps));
+    }
+
     /// Whether there is something at that point.
     pub(crate) fn is_wired(&self) -> bool {
         self.probe.is_some()
@@ -282,6 +293,8 @@ impl Sim {
                     at,
                     probe: self.built.watch(at),
                     trace: Trace::default(),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    count: None,
                 },
             };
             self.channels.push(channel);
@@ -298,6 +311,10 @@ impl Sim {
         for channel in &mut self.channels {
             if let Some(probe) = channel.probe {
                 let seen = self.built.bench.seen(probe);
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(count) = &mut channel.count {
+                    count.take(&seen, now);
+                }
                 channel.trace.take(&seen, now, self.keeping);
             }
         }

@@ -476,31 +476,44 @@ impl Laying {
     }
 
     fn end(&self, name: &str) -> Result<End, String> {
-        if let Some(at) = Terminal::parse(name) {
-            return Ok(End::At(at));
-        }
-        let parts = &self.project.parts;
-        // A name with a dot that starts as no part does, such as `3.3V`, was
-        // meant as a pin.
-        let leg = name.rsplit_once('.');
-        let leg = leg.filter(|(id, _)| !id.is_empty() && id.parse::<f64>().is_err());
-        let Some((id, leg)) = leg else {
-            return Err(no_end(name));
-        };
-        let Some(part) = parts.iter().position(|part| part.id == id) else {
-            return Err(format!("{name:?}: {}", no_part(&self.project, id)));
-        };
-        let kind = parts[part].kind;
-        leg_called(kind, leg)
-            .map(|leg| End::Leg(part, leg))
-            .ok_or_else(|| {
-                format!(
-                    "{name:?}: the legs of a {} are {}",
-                    tag(kind),
-                    legs_of(kind)
-                )
-            })
+        end(&self.project, name)
     }
+}
+
+/// The pin, the hole or the leg a name is of.
+fn end(project: &Project, name: &str) -> Result<End, String> {
+    if let Some(at) = Terminal::parse(name) {
+        return Ok(End::At(at));
+    }
+    let parts = &project.parts;
+    // A name with a dot that starts as no part does, such as `3.3V`, was
+    // meant as a pin.
+    let leg = name.rsplit_once('.');
+    let leg = leg.filter(|(id, _)| !id.is_empty() && id.parse::<f64>().is_err());
+    let Some((id, leg)) = leg else {
+        return Err(no_end(name));
+    };
+    let Some(part) = parts.iter().position(|part| part.id == id) else {
+        return Err(format!("{name:?}: {}", no_part(project, id)));
+    };
+    let kind = parts[part].kind;
+    leg_called(kind, leg)
+        .map(|leg| End::Leg(part, leg))
+        .ok_or_else(|| {
+            format!(
+                "{name:?}: the legs of a {} are {}",
+                tag(kind),
+                legs_of(kind)
+            )
+        })
+}
+
+/// Where a pin, a hole or a leg of a project is, by its name.
+pub(crate) fn terminal(project: &Project, name: &str) -> Result<Terminal, String> {
+    Ok(match end(project, name)? {
+        End::At(at) => at,
+        End::Leg(part, leg) => project.parts[part].legs[leg],
+    })
 }
 
 /// What is said of a part nobody made, with the ones there are.
