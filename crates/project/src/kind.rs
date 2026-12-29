@@ -1,7 +1,7 @@
 //! What each kind of part has: legs, what is between them, and how much it
 //! takes.
 
-use protobench_parts::ShiftRegister;
+use protobench_parts::{ShiftRegister, Sort};
 
 use crate::Kind;
 
@@ -61,7 +61,11 @@ impl Kind {
             Self::Buzzer => "B",
             Self::Capacitor { .. } | Self::Electrolytic { .. } => "C",
             Self::Transistor => "Q",
-            Self::DistanceSensor { .. } | Self::MotionSensor { .. } | Self::ShiftRegister => "U",
+            Self::DistanceSensor { .. }
+            | Self::MotionSensor { .. }
+            | Self::ShiftRegister
+            | Self::Dht11 { .. }
+            | Self::Dht22 { .. } => "U",
             Self::Servo | Self::Motor => "M",
             Self::Relay => "K",
             Self::Lcd => "LCD",
@@ -87,6 +91,9 @@ impl Kind {
             Self::Transistor => &["C", "B", "E"],
             Self::DistanceSensor { .. } => &["VCC", "TRIG", "ECHO", "GND"],
             Self::MotionSensor { .. } => &["VCC", "OUT", "GND"],
+            // As seen from its grid, from left to right; the third is joined
+            // to nothing.
+            Self::Dht11 { .. } | Self::Dht22 { .. } => &["VCC", "DATA", "NC", "GND"],
             Self::RgbLed => &["R", "-", "G", "B"],
             Self::SevenSegment => &["E", "D", "-", "C", "DP", "G", "F", "-", "A", "B"],
             Self::Servo => &["GND", "VCC", "SIG"],
@@ -108,7 +115,7 @@ impl Kind {
         match self {
             Self::Potentiometer { .. } => &[(0, 1), (1, 2)],
             Self::Transistor => &[(0, 2), (1, 2)],
-            Self::DistanceSensor { .. } => &[(0, 3)],
+            Self::DistanceSensor { .. } | Self::Dht11 { .. } | Self::Dht22 { .. } => &[(0, 3)],
             Self::MotionSensor { .. } => &[(0, 2)],
             Self::RgbLed => &[(0, 1), (2, 1), (3, 1)],
             Self::SevenSegment => &SEGMENTS,
@@ -128,6 +135,17 @@ impl Kind {
             self,
             Self::MotionSensor { .. } | Self::Servo | Self::Motor | Self::Lcd | Self::Oled
         )
+    }
+
+    /// What a sensor of temperature and humidity tells of the air it is in,
+    /// in degrees and in percent: as coarse as it measures, and no further
+    /// than it goes.
+    pub fn tells(self) -> Option<(f64, f64)> {
+        match self {
+            Self::Dht11 { celsius, humidity } => Some(Sort::Dht11.tells(celsius, humidity)),
+            Self::Dht22 { celsius, humidity } => Some(Sort::Dht22.tells(celsius, humidity)),
+            _ => None,
+        }
     }
 
     /// How many of its branches shine.
@@ -197,6 +215,14 @@ pub(crate) fn every() -> Vec<Kind> {
         Kind::Lcd,
         Kind::ShiftRegister,
         Kind::Oled,
+        Kind::Dht11 {
+            celsius: 24.0,
+            humidity: 40.0,
+        },
+        Kind::Dht22 {
+            celsius: -3.5,
+            humidity: 71.2,
+        },
     ]
 }
 

@@ -2,6 +2,7 @@
 
 mod bus;
 mod button;
+mod dht;
 mod dial;
 mod lcd;
 mod load;
@@ -12,6 +13,7 @@ mod shift;
 
 pub use bus::{Device, I2c};
 pub use button::Button;
+pub use dht::{Asked, Dht, Sort};
 pub use dial::Dial;
 pub use lcd::{Lcd, Screen};
 pub use load::Load;

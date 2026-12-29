@@ -652,11 +652,17 @@ impl Scene {
             Kind::Relay => self.relay(at),
             Kind::Lcd => self.lcd(at, stand),
             Kind::Oled => self.oled(at, stand),
+            Kind::Dht11 { .. } => self.dht(at, false),
+            Kind::Dht22 { .. } => self.dht(at, true),
             Kind::ShiftRegister => self.shift_register(at),
         };
         let height = match kind {
             Kind::Led { .. } | Kind::RgbLed => 7.5,
-            Kind::LightSensor { .. } | Kind::Capacitor { .. } | Kind::DistanceSensor { .. } => 4.0,
+            Kind::LightSensor { .. }
+            | Kind::Capacitor { .. }
+            | Kind::DistanceSensor { .. }
+            | Kind::Dht11 { .. }
+            | Kind::Dht22 { .. } => 4.0,
             Kind::TemperatureSensor { .. } | Kind::Transistor => 5.5,
             Kind::Potentiometer { .. } | Kind::Electrolytic { .. } => 2.0,
             _ => 1.6,

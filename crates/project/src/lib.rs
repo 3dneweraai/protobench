@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use paths::{Along, Link, Paths, Route};
-pub use protobench_parts::{Framing, Line, Panel, Screen};
+pub use protobench_parts::{Asked, Framing, Line, Panel, Screen};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes. Version 2 added
@@ -221,6 +221,22 @@ pub enum Kind {
     /// A display of 128 by 64 dots that shine by themselves, an SSD1306 on
     /// I²C at address 0x3C.
     Oled,
+    /// A sensor of temperature and humidity that talks on one wire, a DHT11:
+    /// whole degrees from 0 to 50, and whole percents from 20 to 90.
+    Dht11 {
+        /// How warm the air is.
+        celsius: f64,
+        /// How damp it is, in percent.
+        humidity: f64,
+    },
+    /// The finer one, a DHT22: tenths, from -40 to 80 degrees and from 0 to
+    /// 100 percent.
+    Dht22 {
+        /// How warm the air is.
+        celsius: f64,
+        /// How damp it is, in percent.
+        humidity: f64,
+    },
 }
 
 /// The color of an LED.

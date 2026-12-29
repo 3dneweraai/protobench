@@ -1232,6 +1232,76 @@ pub(crate) mod tests {
 
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
+    fn the_sensors_of_the_air_stand_on_the_breadboard_and_tell_what_they_read() {
+        let project = r##"{
+            "format": 1, "name": "Air", "license": "CERN-OHL-P-2.0", "author": "Test",
+            "firmware": "weather.hex",
+            "parts": [
+                {"id": "U1", "kind": "dht11", "celsius": 24, "humidity": 50,
+                 "legs": ["c10", "c11", "c12", "c13"]},
+                {"id": "R1", "kind": "resistor", "ohms": 10000, "legs": ["e11", "e15"]},
+                {"id": "U2", "kind": "dht22", "celsius": -3.5, "humidity": 71.2,
+                 "legs": ["c21", "c22", "c23", "c24"]}
+            ],
+            "wires": [
+                {"from": "D2", "to": "a11", "color": "#e0a526"},
+                {"from": "a10", "to": "B+10", "color": "#d83a34"},
+                {"from": "a13", "to": "B-13", "color": "#2b2d31"},
+                {"from": "a15", "to": "B+15", "color": "#d83a34"},
+                {"from": "a21", "to": "B+21", "color": "#d83a34"},
+                {"from": "a24", "to": "B-24", "color": "#2b2d31"},
+                {"from": "GND", "to": "B-1", "color": "#2b2d31"},
+                {"from": "5V", "to": "B+2", "color": "#d83a34"}
+            ]
+        }"##;
+        let project = Project::read(project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut harness = Harness::builder()
+            .with_size(vec2(1360.0, 860.0))
+            .with_theme(egui::Theme::Dark)
+            .with_step_dt(1.0 / 60.0)
+            .with_max_steps(2)
+            .wgpu()
+            .build_eframe(move |cc| App::new(cc, Opened { project, program }).unwrap());
+        // The program waits a second, asks, and says what it was told.
+        harness.run_steps(80);
+        let app = harness.state();
+        assert_eq!(app.sim.error, None);
+        assert_eq!(app.sim.heard.said().trim(), "24 C, 50 %");
+        picture(&mut harness, "air.png");
+
+        // From close, the blue one and the white one are told apart.
+        let (blue, white) = (
+            harness.state().sim.scene.bodies[0],
+            harness.state().sim.scene.bodies[2],
+        );
+        let mut camera = harness.state().camera.unwrap();
+        camera.target = (blue.min + white.max) / 2.0;
+        (camera.yaw, camera.pitch, camera.distance) = (0.25, 0.45, 95.0);
+        harness.state_mut().camera = Some(camera);
+        harness.run_steps(3);
+        picture(&mut harness, "air-close.png");
+
+        // Asked about, each tells what it would answer: the white one in
+        // tenths, and below zero.
+        harness.state_mut().asked = Some(Thing::Part(2));
+        harness.run_steps(3);
+        assert!(
+            harness
+                .query_all_by_label("-3.5 °C, 71.2%")
+                .next()
+                .is_some()
+        );
+        picture(&mut harness, "air-asked.png");
+        harness.state_mut().asked = Some(Thing::Part(0));
+        harness.run_steps(3);
+        assert!(harness.query_all_by_label("24 °C, 50%").next().is_some());
+        let answers = tr("Answers given", "Respostas dadas");
+        assert!(harness.query_all_by_label(answers).next().is_some());
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
     fn a_display_of_dots_shows_what_the_program_draws() {
         let example = crate::EXAMPLES
             .iter()

@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "name": "Weather",
+  "license": "CERN-OHL-P-2.0",
+  "author": "3D New Era AI",
+  "firmware": "weather.hex",
+  "parts": [
+    {"id": "U1", "kind": "dht11", "celsius": 24, "humidity": 50, "legs": ["c10", "c11", "c12", "c13"]},
+    {"id": "R1", "kind": "resistor", "ohms": 10000, "legs": ["e11", "e15"]},
+    {"id": "R2", "kind": "resistor", "ohms": 220, "legs": ["c20", "c24"]},
+    {"id": "D1", "kind": "led", "color": "blue", "legs": ["d24", "d25"]}
+  ],
+  "wires": [
+    {"from": "D2", "to": "a11", "color": "#e0a526"},
+    {"from": "D8", "to": "a20", "color": "#3f7fd9"},
+    {"from": "a10", "to": "B+10", "color": "#d83a34"},
+    {"from": "a13", "to": "B-13", "color": "#2b2d31"},
+    {"from": "a15", "to": "B+15", "color": "#d83a34"},
+    {"from": "a25", "to": "B-25", "color": "#2b2d31"},
+    {"from": "GND", "to": "B-1", "color": "#2b2d31"},
+    {"from": "5V", "to": "B+2", "color": "#d83a34"}
+  ]
+}

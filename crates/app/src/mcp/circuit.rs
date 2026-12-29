@@ -127,6 +127,12 @@ fn within(kind: Kind) -> Result<(), String> {
         Kind::Capacitor { farads } | Kind::Electrolytic { farads } => above("farads", farads),
         Kind::LightSensor { light } => from("light", light, 0.0, 1.0),
         Kind::TemperatureSensor { celsius } => from("celsius", celsius, -55.0, 150.0),
+        Kind::Dht11 { celsius, humidity } => {
+            from("celsius", celsius, 0.0, 50.0).and(from("humidity", humidity, 20.0, 90.0))
+        }
+        Kind::Dht22 { celsius, humidity } => {
+            from("celsius", celsius, -40.0, 80.0).and(from("humidity", humidity, 0.0, 100.0))
+        }
         _ => Ok(()),
     }
 }

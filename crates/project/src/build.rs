@@ -7,8 +7,8 @@ use protobench_contracts::{
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
 use protobench_parts::{
-    Dial, Framing, I2c, Lcd, Line, Load, Motion, Oled, Panel, Ranger, Screen, ServoEar,
-    ShiftRegister, UsbSerial,
+    Asked, Dht, Dial, Framing, I2c, Lcd, Line, Load, Motion, Oled, Panel, Ranger, Screen, ServoEar,
+    ShiftRegister, Sort, UsbSerial,
 };
 
 use crate::{Kind, LedColor, Part, Project, Terminal, kind::SHIFTED};
@@ -53,6 +53,11 @@ struct Made {
     branches: Vec<PartId>,
     /// What a person sets on a module, or what a servo was told.
     dial: Option<Dial>,
+    /// The second thing a person sets, on a module that has two: how damp
+    /// the air is.
+    second: Option<Dial>,
+    /// What went on on the wire of a sensor that is asked.
+    asked: Option<Asked>,
     /// What drives its legs, if anything does.
     engine: Option<EngineId>,
     moves: Moves,
@@ -111,6 +116,10 @@ const PULL_UP: Ohm = Ohm(4_700.0);
 const OLED_ASLEEP: f64 = 100e-6;
 const OLED_ON: f64 = 1.5e-3;
 const OLED_ALL: f64 = 22e-3;
+/// What the sensors of temperature and humidity take while they measure:
+/// 0.5 mA the DHT11, and 1.5 mA the DHT22.
+const DHT11: Ohm = Ohm(10_000.0);
+const DHT22: Ohm = Ohm(3_300.0);
 /// What a shift register takes for itself: 50 µA at 5 V.
 const QUIESCENT: Ohm = Ohm(100e3);
 
@@ -314,6 +323,12 @@ impl Built {
         Some(screen)
     }
 
+    /// What went on on the wire of a sensor that is asked: how often it
+    /// answered, and how often it could not.
+    pub fn asked(&self, part: usize) -> Option<&Asked> {
+        self.parts.get(part)?.asked.as_ref()
+    }
+
     /// The glass of a display of dots that shine: what it shows now.
     pub fn panel(&self, part: usize) -> Option<&Panel> {
         let (panel, _) = self.parts.get(part)?.panel.as_ref()?;
@@ -342,6 +357,9 @@ impl Built {
         let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
         made.kind = kind;
         if let (Some(dial), Some(value)) = (&made.dial, dialed(kind)) {
+            dial.set(value);
+        }
+        if let (Some(dial), Some(value)) = (&made.second, dialed_too(kind)) {
             dial.set(value);
         }
         let branches = made.branches.clone();
@@ -480,6 +498,15 @@ fn dialed(kind: Kind) -> Option<f64> {
     match kind {
         Kind::DistanceSensor { cm } => Some(cm),
         Kind::MotionSensor { moving } => Some(f64::from(u8::from(moving))),
+        Kind::Dht11 { celsius, .. } | Kind::Dht22 { celsius, .. } => Some(celsius),
+        _ => None,
+    }
+}
+
+/// The second thing a person sets, on a module that has two.
+fn dialed_too(kind: Kind) -> Option<f64> {
+    match kind {
+        Kind::Dht11 { humidity, .. } | Kind::Dht22 { humidity, .. } => Some(humidity),
         _ => None,
     }
 }
@@ -648,6 +675,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
     let nonsense = || Problem::Value(part.id.clone());
     let sensible = |value: f64| Some(value).filter(|v| v.is_finite() && *v > 0.0);
     let mut dial = dialed(kind).map(Dial::new);
+    let second = dialed_too(kind).map(Dial::new);
     let elements = match kind {
         Kind::Resistor { ohms } => vec![resistor(Ohm(sensible(ohms).ok_or_else(nonsense)?))],
         Kind::Led { color } => vec![diode(led(color))],
@@ -681,6 +709,17 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
             all
         }
         Kind::DistanceSensor { .. } | Kind::MotionSensor { .. } => vec![resistor(SENSOR)],
+        Kind::Dht11 { celsius, humidity } | Kind::Dht22 { celsius, humidity } => {
+            if !celsius.is_finite() || !humidity.is_finite() {
+                return Err(nonsense());
+            }
+            let takes = if matches!(kind, Kind::Dht11 { .. }) {
+                DHT11
+            } else {
+                DHT22
+            };
+            vec![resistor(takes)]
+        }
         Kind::Servo => vec![resistor(HOLDING)],
         Kind::Motor => vec![resistor(Ohm(WINDING))],
         Kind::Relay => vec![resistor(COIL), resistor(CLOSED), resistor(OPEN)],
@@ -700,6 +739,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
     }
     let screen = (kind == Kind::Lcd).then(Screen::new);
     let panel = (kind == Kind::Oled).then(Panel::new);
+    let mut asked = None;
     let engine = match (kind, &dial) {
         (Kind::Transistor, _) => {
             branches.push(bench.transistor(NPN, [legs[0], legs[1], legs[2]])?);
@@ -707,6 +747,16 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         }
         (Kind::DistanceSensor { .. }, Some(dial)) => Some(bench.add(Ranger::new(dial.clone()))),
         (Kind::MotionSensor { .. }, Some(dial)) => Some(bench.add(Motion::new(dial.clone()))),
+        (Kind::Dht11 { .. } | Kind::Dht22 { .. }, Some(warm)) => second.as_ref().map(|damp| {
+            let sort = if matches!(kind, Kind::Dht11 { .. }) {
+                Sort::Dht11
+            } else {
+                Sort::Dht22
+            };
+            let dht = Dht::new(sort, warm.clone(), damp.clone());
+            asked = Some(dht.asked());
+            bench.add(dht)
+        }),
         (Kind::Servo, _) => {
             let told = Dial::new(0.0);
             dial = Some(told.clone());
@@ -733,6 +783,8 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         kind,
         branches,
         dial,
+        second,
+        asked,
         engine,
         moves: Moves::default(),
         screen: screen.map(|screen| (screen, true)),

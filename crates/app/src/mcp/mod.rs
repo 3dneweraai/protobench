@@ -50,7 +50,7 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
 
 /// What an assistant should know of a kind that its name and legs do not say.
-const NOTES: [(&str, &str); 22] = [
+const NOTES: [(&str, &str); 24] = [
     (
         "lcd",
         "16 x 2 characters (HD44780) behind a PCF8574 at I2C address 0x27: SDA to A4, SCL to \
@@ -109,6 +109,23 @@ const NOTES: [(&str, &str); 22] = [
     (
         "motion_sensor",
         "HC-SR501: OUT is at 3.3 V while something is `moving`, and for 2.5 s after it stops",
+    ),
+    (
+        "dht11",
+        "temperature and humidity on one wire. Hold DATA low for 18 ms and let it go: 30 µs \
+         later it holds it low for 80 µs and leaves it high for 80 µs, then come 40 bits, each \
+         50 µs low and then high for 27 µs (a 0) or 70 µs (a 1), the highest first: humidity, \
+         0, degrees, 0, and the sum of those four bytes. DATA needs 10 kΩ to 5V, or the pin's \
+         own pull-up. It does not answer in its first second, and measures once a second. \
+         Whole numbers, 0 to 50 °C and 20 to 90 %. NC is joined to nothing. `run` tells how \
+         often it answered",
+    ),
+    (
+        "dht22",
+        "as the dht11, but DATA is held low for 1 ms, and the bytes are humidity x 10 and \
+         degrees x 10, two bytes each with the high one first and the top bit of the degrees \
+         set below zero, then the sum of the four. Tenths, -40 to 80 °C and 0 to 100 %. It \
+         measures every 2 s: asked sooner, it says the same again",
     ),
     (
         "rgb_led",

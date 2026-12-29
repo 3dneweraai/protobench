@@ -934,6 +934,52 @@ mod tests {
     }
 
     #[test]
+    fn the_weather_station_reads_its_sensor_bit_by_bit_and_says_what_it_read() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "weather.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let place = |id: &str| {
+            let parts = &sim.opened.project.parts;
+            parts.iter().position(|p| p.id == id).unwrap()
+        };
+        let (sensor, led) = (place("U1"), place("D1"));
+        // It waits out the second the sensor wants, asks, and says.
+        sim.run_for(Span::from_ms(1_300));
+        assert_eq!(sim.error, None);
+        assert_eq!(sim.heard.said().trim(), "24 C, 50 %");
+        let asked = sim.built.asked(sensor).unwrap().clone();
+        assert_eq!(
+            (asked.answered(), asked.too_short(), asked.too_soon()),
+            (1, 0, 0)
+        );
+        assert!(sim.current(led).abs() < 1e-5);
+        // What it takes while it measures: half a milliampere.
+        assert!((sim.current(sensor) - 0.5e-3).abs() < 1e-5);
+
+        // Damper and warmer air, past what it measures: it tells its most,
+        // and the light comes on.
+        sim.set(
+            sensor,
+            Kind::Dht11 {
+                celsius: 31.4,
+                humidity: 97.0,
+            },
+        );
+        sim.run_for(Span::from_ms(2_100));
+        assert_eq!(sim.error, None);
+        let said = sim.heard.said();
+        assert_eq!(said.lines().last(), Some("31 C, 90 %"), "{said}");
+        assert_eq!(asked.answered(), 2);
+        // A meter reads a whole run: one after the light came on.
+        sim.run_for(Span::from_ms(50));
+        assert!(sim.current(led) > 3e-3);
+    }
+
+    #[test]
     fn the_thermometer_writes_on_its_display_and_the_picture_gets_the_dots() {
         let example = crate::EXAMPLES
             .iter()

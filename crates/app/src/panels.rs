@@ -629,6 +629,25 @@ impl App {
                         self.set(n, Kind::DistanceSensor { cm });
                     }
                 }
+                Kind::Dht11 { celsius, humidity } => {
+                    let set = |celsius, humidity| Kind::Dht11 { celsius, humidity };
+                    if let Some(celsius) = slider(ui, celsius, 0.0..=50.0, ["0 °C", "50 °C"]) {
+                        self.set(n, set(celsius, humidity));
+                    }
+                    if let Some(humidity) = slider(ui, humidity, 20.0..=90.0, ["20%", "90%"]) {
+                        self.set(n, set(celsius, humidity));
+                    }
+                }
+                Kind::Dht22 { celsius, humidity } => {
+                    let set = |celsius, humidity| Kind::Dht22 { celsius, humidity };
+                    if let Some(celsius) = slider(ui, celsius, -40.0..=80.0, ["-40 °C", "80 °C"])
+                    {
+                        self.set(n, set(celsius, humidity));
+                    }
+                    if let Some(humidity) = slider(ui, humidity, 0.0..=100.0, ["0%", "100%"]) {
+                        self.set(n, set(celsius, humidity));
+                    }
+                }
                 Kind::MotionSensor { moving } => {
                     let choices = [
                         (false, tr("Nobody", "Ninguém")),

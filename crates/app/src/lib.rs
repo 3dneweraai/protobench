@@ -55,7 +55,7 @@ pub(crate) struct Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 12] = [
+pub(crate) const EXAMPLES: [Example; 13] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -137,6 +137,16 @@ pub(crate) const EXAMPLES: [Example; 12] = [
         hex: include_str!("../../../examples/plotter/plotter.hex"),
     },
     Example {
+        name: ["Weather", "Estação do tempo"],
+        about: [
+            "A sensor tells how warm and how damp the air is on one wire, a bit at a time",
+            "Um sensor conta a temperatura e a umidade do ar por um fio só, um bit de cada vez",
+        ],
+        project: include_str!("../../../examples/weather/weather.json"),
+        firmware: "weather.hex",
+        hex: include_str!("../../../examples/weather/weather.hex"),
+    },
+    Example {
         name: ["Running light", "Luz que corre"],
         about: [
             "Eight LEDs from three pins: a shift register takes each byte by SPI",
@@ -180,7 +190,7 @@ pub(crate) const EXAMPLES: [Example; 12] = [
 
 /// What each program that comes with Protobench was made from, by the name
 /// of what it compiles to.
-pub(crate) const SOURCES: [(&str, &str); 10] = [
+pub(crate) const SOURCES: [(&str, &str); 11] = [
     ("blink.hex", include_str!("../../../examples/blink/blink.c")),
     (
         "crossing.hex",
@@ -211,6 +221,10 @@ pub(crate) const SOURCES: [(&str, &str); 10] = [
     (
         "plotter.hex",
         include_str!("../../../examples/plotter/plotter.c"),
+    ),
+    (
+        "weather.hex",
+        include_str!("../../../examples/weather/weather.c"),
     ),
 ];
 
