@@ -4,11 +4,12 @@ use std::collections::VecDeque;
 use std::iter;
 
 use protobench_contracts::{Span, Time};
+use protobench_core::ProbeId;
 use protobench_project::{Along, Built, Did, Keys, Kind, Paths, SUPPLY_LIMIT, Tally, Terminal};
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
-use crate::{Opened, explain::LOUD, monitor::Heard, sound::Voice};
+use crate::{Opened, explain::LOUD, monitor::Heard, signal::Trace, sound::Voice};
 
 /// How much of a frame the simulator may take, in seconds.
 const BUDGET: f64 = 0.011;
@@ -97,6 +98,22 @@ impl Worst {
     }
 }
 
+/// A point of the circuit an instrument is on, and what it did.
+#[derive(Debug)]
+pub(crate) struct Channel {
+    pub(crate) at: Terminal,
+    /// `None` where there is nothing to watch: a hole nothing is plugged in.
+    probe: Option<ProbeId>,
+    pub(crate) trace: Trace,
+}
+
+impl Channel {
+    /// Whether there is something at that point.
+    pub(crate) fn is_wired(&self) -> bool {
+        self.probe.is_some()
+    }
+}
+
 pub(crate) struct Sim {
     pub(crate) opened: Opened,
     pub(crate) built: Built,
@@ -153,6 +170,10 @@ pub(crate) struct Sim {
     unsent: Vec<u8>,
     /// What the board said on its serial port, and what was typed to it.
     pub(crate) heard: Heard,
+    /// The points being watched, move by move.
+    pub(crate) channels: Vec<Channel>,
+    /// Whether what they do is kept: not while someone looks at what was.
+    pub(crate) keeping: bool,
 }
 
 /// How fast current is shown moving, in millimeters a second. Real charge
@@ -216,6 +237,8 @@ impl Sim {
             fine: 0.0,
             unsent: Vec::new(),
             heard: Heard::default(),
+            channels: Vec::new(),
+            keeping: true,
             opened,
             built,
             scene,
@@ -236,13 +259,48 @@ impl Sim {
     pub(crate) fn open(&mut self, opened: Opened) -> Result<(), String> {
         let fresh = Self::new(opened)?;
         let (running, speed, budget) = (self.running, self.speed, self.budget);
+        let watched: Vec<Terminal> = self.channels.iter().map(|c| c.at).collect();
         *self = Self {
             running,
             speed,
             budget,
             ..fresh
         };
+        self.watch(&watched);
         Ok(())
+    }
+
+    /// Watches these points from now on, and no other. One that was watched
+    /// already keeps what it did.
+    pub(crate) fn watch(&mut self, points: &[Terminal]) {
+        let mut before = std::mem::take(&mut self.channels);
+        for &at in points {
+            let known = before.iter().position(|channel| channel.at == at);
+            let channel = match known {
+                Some(known) => before.swap_remove(known),
+                None => Channel {
+                    at,
+                    probe: self.built.watch(at),
+                    trace: Trace::default(),
+                },
+            };
+            self.channels.push(channel);
+        }
+        for gone in before.into_iter().filter_map(|channel| channel.probe) {
+            self.built.bench.unwatch(gone);
+        }
+        self.collect();
+    }
+
+    /// Takes in what the watched points did since this was last done.
+    fn collect(&mut self) {
+        let now = self.built.bench.now();
+        for channel in &mut self.channels {
+            if let Some(probe) = channel.probe {
+                let seen = self.built.bench.seen(probe);
+                channel.trace.take(&seen, now, self.keeping);
+            }
+        }
     }
 
     /// Sets a switch or a light sensor with everything running.
@@ -653,6 +711,7 @@ impl Sim {
         if let Err(error) = self.built.run_until(until) {
             self.error = Some(error.to_string());
         }
+        self.collect();
     }
 
     /// What went through each lamp of the scene since the start.

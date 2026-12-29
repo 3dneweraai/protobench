@@ -276,6 +276,29 @@ has to be told the rate, and shows garbage at the wrong one; this one does not.
 With nothing typed and nothing said it has no next event, so a program that does
 not use the serial port does not pay for it.
 
+## The oscilloscope
+
+Samples would be a compromise: at one a microsecond a bit of a WS2812 is lost,
+and a second of them is a million. The bench goes from event to event, so it
+notes the moves instead. `Bench::watch` puts a probe on a net, and
+`Built::watch` on a pin, a hole or a leg. A probe changes nothing in the
+circuit; it keeps a `Moment` each time its voltage moved, with the instant in
+picoseconds and the voltage before and after. Between two of them the voltage
+goes in a straight line, and the curve of a capacitor is as many as the bench
+takes to follow it. What is seen does not depend on the pace of the window.
+
+The app takes the moments after every step of at most 1 ms, into a `Trace` for
+each point: the last 131 072 moves, and for what is older how low and how high
+it went in each millisecond of the last minute. A trace that only ever is at a
+logic level, by the thresholds of the chip, is drawn as one. Edges come from
+the same thresholds, or from the middle of the swing where it is smaller than
+that, and readings, triggers and cursors go by edges.
+
+`decode.rs` reads a bus off the edges as a device on it would: UART in the
+middle of each bit, I²C by its starts, stops and rising clocks, SPI at the
+edge its mode says. The rate of a serial line is the one its chip was set to
+on pins 0 and 1, and elsewhere the one of its shortest pulses.
+
 ## The program and its source
 
 A bench holds a project and a program, and undo keeps both: a step back
