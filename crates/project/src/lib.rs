@@ -4,6 +4,7 @@
 //! and one without it does not open. Who made it may be told or not.
 
 mod build;
+mod check;
 mod edit;
 mod kind;
 mod paths;
@@ -314,7 +315,7 @@ impl fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 impl Project {
-    /// Reads a project file.
+    /// Reads a project file, and refuses one that could not be on a table.
     pub fn read(text: &str) -> Result<Self, ReadError> {
         let value: serde_json::Value = serde_json::from_str(text).map_err(ReadError::Invalid)?;
         let format = value.get("format").and_then(serde_json::Value::as_u64);
@@ -326,6 +327,9 @@ impl Project {
         if value.get("license").is_none_or(serde_json::Value::is_null) {
             return Err(ReadError::NoLicense);
         }
-        serde_json::from_value(value).map_err(ReadError::Invalid)
+        let project: Self = serde_json::from_value(value).map_err(ReadError::Invalid)?;
+        let sound = project.check().map_err(serde::de::Error::custom);
+        sound.map_err(ReadError::Invalid)?;
+        Ok(project)
     }
 }

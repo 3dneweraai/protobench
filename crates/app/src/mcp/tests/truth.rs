@@ -1,5 +1,7 @@
 //! What a run tells is what happens on the bench: each of these once was not.
 
+use protobench_project::Terminal;
+
 use super::*;
 
 /// The numbers the board said, a line each.
@@ -114,4 +116,125 @@ void loop() {
         let paper = 1023.0 * (1.0 - (-0.05 * f64::from(n) / 0.100_25).exp());
         assert!((read - paper).abs() < 4.0, "{read} for {paper}");
     }
+}
+
+/// A project file with that in it, and a program that does nothing.
+fn written(name: &str, parts: &Value, wires: &Value) -> String {
+    let path = bench(name);
+    let project = json!({
+        "format": 2, "name": "x", "license": "MIT", "firmware": "a.hex",
+        "parts": parts, "wires": wires,
+    });
+    std::fs::write(&path, project.to_string()).unwrap();
+    let hex = std::path::Path::new(&path).with_file_name("a.hex");
+    std::fs::write(hex, crate::IDLE).unwrap();
+    path
+}
+
+#[test]
+fn a_file_with_what_no_table_could_have_is_refused_by_name() {
+    let wire = |from: &str, to: &str| json!([{"from": from, "to": to, "color": "#ffffff"}]);
+    let resistor = |id: &str, ohms: f64, legs: [&str; 2]| json!({"id": id, "kind": "resistor", "ohms": ohms, "legs": legs});
+    let good = || resistor("R1", 220.0, ["a1", "a5"]);
+    for (parts, wires, said) in [
+        (
+            json!([]),
+            wire("a1", "a1"),
+            "the wire from a1 to a1 goes nowhere",
+        ),
+        (json!([]), wire("~1", "a1"), "no part has a leg called ~1"),
+        (
+            json!([]),
+            wire("a1", "e1"),
+            "the wire from a1 to e1 joins what is joined already",
+        ),
+        (json!([good(), good()]), json!([]), "two are called"),
+        (
+            json!([good(), resistor("R1", 220.0, ["b1", "b5"])]),
+            json!([]),
+            "two are called \"R1\"",
+        ),
+        (
+            json!([resistor("R1", -5.0, ["a1", "a5"])]),
+            json!([]),
+            "R1: `ohms` is",
+        ),
+        (
+            json!([resistor("R.1", 5.0, ["a1", "a5"])]),
+            json!([]),
+            "a text with no dot",
+        ),
+        (
+            json!([resistor("R1", 220.0, ["a1", "b1"])]),
+            json!([]),
+            "R1 has two legs",
+        ),
+        (
+            json!([{"id": "D1", "kind": "led", "color": "red", "legs": ["a1"]}]),
+            json!([]),
+            "D1 has 2 legs, and 1 are placed",
+        ),
+    ] {
+        let path = written("nowhere", &parts, &wires);
+        for tool in ["read", "run"] {
+            let (told, wrong) = call(tool, &json!({"path": path}));
+            assert!(wrong && told.contains(said), "{tool}: {told}");
+        }
+    }
+}
+
+#[test]
+fn a_call_that_panics_is_answered_and_so_is_the_next() {
+    let told = shielded(|| panic!("a hole in the bench")).unwrap_err();
+    assert!(told.contains("a hole in the bench"), "{told}");
+    assert_eq!(shielded(|| Ok(Vec::new())), Ok(Vec::new()));
+}
+
+/// Files nobody would write, of parts and wires put anywhere: each is refused
+/// or is drawn and run, and none breaks the program.
+#[test]
+fn whatever_is_in_a_file_it_is_refused_or_drawn() {
+    // The same numbers every time.
+    let mut state = 1_u32;
+    let mut next = |below: usize| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 16) as usize % below
+    };
+    let kinds = library::kinds();
+    let mut taken = 0;
+    for _ in 0..400 {
+        let mut project = Project::empty("x", "a.hex");
+        project.breadboard = next(2) == 0;
+        let kind = next(kinds.len());
+        let mut end = || match next(6) {
+            0 => format!("~{}", next(9)),
+            1 => format!("D{}", next(14)),
+            2 => ["5V", "GND", "GND2", "GND3", "A0", "A5"][next(6)].to_owned(),
+            3 => format!("{}{}", ["T+", "T-", "B+", "B-"][next(4)], next(30) + 1),
+            _ => format!(
+                "{}{}",
+                char::from(b'a' + u8::try_from(next(10)).unwrap()),
+                next(30) + 1
+            ),
+        };
+        let mut end = || Terminal::parse(&end()).unwrap();
+        for n in 0..3 {
+            let kind = kinds[(kind + n * 7) % kinds.len()];
+            let legs = kind.legs().iter().map(|_| end()).collect();
+            project.add_part(kind, legs);
+        }
+        for _ in 0..4 {
+            let (from, to) = (end(), end());
+            project.add_wire(from, to);
+        }
+        let Ok(project) = Project::read(&project.write().unwrap()) else {
+            continue;
+        };
+        taken += 1;
+        let program = vec![0xCFFF];
+        let opened = Opened { project, program };
+        let mut sim = Sim::new(opened).unwrap();
+        sim.run_for(protobench_contracts::Span::from_ms(1));
+    }
+    assert!(taken > 60, "{taken}");
 }

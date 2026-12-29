@@ -83,7 +83,7 @@ pub(crate) fn kind_of(id: &str, told: &Map<String, Value>) -> Result<Kind, Strin
     whole.insert("kind".to_owned(), json!(name));
     let kind: Kind =
         serde_json::from_value(Value::Object(whole)).map_err(|e| format!("{id}: a {name}: {e}"))?;
-    within(kind).map_err(|e| format!("{id}: {e}"))?;
+    kind.check().map_err(|e| format!("{id}: {e}"))?;
     Ok(kind)
 }
 
@@ -102,41 +102,6 @@ pub(crate) fn settings_of(has: &Map<String, Value>) -> String {
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// Whether each setting is within what the bench takes, and what it takes
-/// when one is not.
-fn within(kind: Kind) -> Result<(), String> {
-    let above = |key: &str, value: f64| {
-        if value.is_finite() && value > 0.0 {
-            Ok(())
-        } else {
-            Err(format!("`{key}` is above 0, not {value}"))
-        }
-    };
-    let from = |key: &str, value: f64, low: f64, high: f64| {
-        if (low..=high).contains(&value) {
-            Ok(())
-        } else {
-            Err(format!("`{key}` is from {low} to {high}, not {value}"))
-        }
-    };
-    match kind {
-        Kind::Resistor { ohms } => above("ohms", ohms),
-        Kind::Potentiometer { ohms, turn } => above("ohms", ohms).and(from("turn", turn, 0.0, 1.0)),
-        Kind::Capacitor { farads } | Kind::Electrolytic { farads } => above("farads", farads),
-        Kind::LightSensor { light } => from("light", light, 0.0, 1.0),
-        Kind::TemperatureSensor { celsius } => from("celsius", celsius, -55.0, 150.0),
-        // Fifty turns either way: more than a hand does, and a run is short.
-        Kind::Encoder { position } => from("position", f64::from(position), -1_000.0, 1_000.0),
-        Kind::Dht11 { celsius, humidity } => {
-            from("celsius", celsius, 0.0, 50.0).and(from("humidity", humidity, 20.0, 90.0))
-        }
-        Kind::Dht22 { celsius, humidity } => {
-            from("celsius", celsius, -40.0, 80.0).and(from("humidity", humidity, 0.0, 100.0))
-        }
-        _ => Ok(()),
-    }
 }
 
 /// The leg of a kind that goes by a name, or by its place counted from 1. A
@@ -797,6 +762,8 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
     }
     let mut project = laying.project;
     project.breadboard = project.uses_breadboard();
+    // What is asked of a file that is opened.
+    project.check()?;
     Ok(project)
 }
 
