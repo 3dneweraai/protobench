@@ -153,6 +153,7 @@ pub struct Bench {
     now: Time,
     /// Energy is counted up to here.
     metered: Time,
+    events: u64,
     watches: Vec<Watch>,
     /// The points being watched. One let go of leaves its place to the next.
     probes: Vec<Option<Probe>>,
@@ -191,6 +192,7 @@ impl Bench {
             wired: false,
             now: Time::ZERO,
             metered: Time::ZERO,
+            events: 0,
             watches: Vec::new(),
             probes: Vec::new(),
         }
@@ -199,6 +201,12 @@ impl Bench {
     /// The bench's current instant.
     pub fn now(&self) -> Time {
         self.now
+    }
+
+    /// How many times something changed on the wires since the start, by an
+    /// engine or in the circuit: what a run costs goes by it.
+    pub fn events(&self) -> u64 {
+        self.events
     }
 
     /// Puts an engine on the bench. Order matters only to settle ties: at the
@@ -455,6 +463,7 @@ impl Bench {
                 if rounds > MAX_ROUNDS_PER_INSTANT {
                     return Err(BenchError::Loop { at });
                 }
+                self.events += 1;
                 self.meter()?;
                 self.tell_all()?;
                 continue;
@@ -501,6 +510,7 @@ impl Bench {
             }
             if stop == Stop::Output {
                 self.now = at;
+                self.events += 1;
                 self.deliver(index, &out)?;
             }
         }
