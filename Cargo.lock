@@ -3009,6 +3009,8 @@ dependencies = [
  "protobench-parts",
  "serde",
  "serde_json",
+ "web-sys",
+ "web-time",
 ]
 
 [[package]]
