@@ -133,6 +133,14 @@ impl App {
         }
     }
 
+    /// Puts on the bench a project that is another one, not this one
+    /// changed: an example, an empty bench, one that came from GitHub.
+    pub(crate) fn turn_to(&mut self, project: Project) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.leave_file(&project);
+        self.swap(project);
+    }
+
     /// Keeps what was on the bench, to be taken back.
     pub(crate) fn remember(&mut self, before: Project) {
         self.past.push(before);
@@ -162,6 +170,8 @@ impl App {
         self.renderer.set_ghost(&self.gpu.device, None);
         self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
         store::save(&self.sim.opened.project);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.file_put();
         let project = &self.sim.opened.project;
         let is_there = |thing: &Thing| match *thing {
             Thing::Part(n) => n < project.parts.len(),

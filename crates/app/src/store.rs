@@ -24,8 +24,8 @@ fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
 }
 
-/// On a desktop a project is a file of the person's: nothing writes over it on
-/// its own.
+/// On a desktop a project is a file of the person's, and the window that
+/// follows one writes it there itself: see `follow`. Nothing else is kept.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn save(_: &protobench_project::Project) {}
 

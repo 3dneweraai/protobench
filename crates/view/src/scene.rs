@@ -539,6 +539,33 @@ impl Scene {
         self.base().into_iter().chain(others).collect()
     }
 
+    /// The room of all there is: the boards, every part where it is, every
+    /// wire and cable.
+    pub fn extent(&self) -> Body {
+        let stands = self.stands.iter().flatten().map(|(_, body)| *body);
+        let bodies = self.base().into_iter().chain(self.bodies.iter().copied());
+        let bodies = bodies.chain(stands).chain(self.cables.iter().copied());
+        let points = bodies.flat_map(|body| [body.min, body.max]);
+        let wires = self.wires.iter().chain(&self.threads).flatten().copied();
+        let all = points.chain(wires).filter(|point| point.is_finite());
+        all.fold(None, |room: Option<Body>, point| {
+            Some(room.map_or(
+                Body {
+                    min: point,
+                    max: point,
+                },
+                |room| Body {
+                    min: room.min.min(point),
+                    max: room.max.max(point),
+                },
+            ))
+        })
+        .unwrap_or(Body {
+            min: Vec3::ZERO,
+            max: Vec3::new(BOARD.0, 20.0, BOARD.1),
+        })
+    }
+
     /// Whether something stands on the desk in front of the boards.
     pub fn reaches_front(&self) -> bool {
         let mut stands = self.stands.iter().flatten();

@@ -198,7 +198,7 @@ impl App {
             // A program that comes with Protobench may have the same name as
             // the one that is leaving, and is not the same program.
             None if leaves_github => Opened::program_called(&project.firmware)
-                .ok_or_else(|| format!("{} is not here", project.firmware))?,
+                .ok_or_else(|| crate::sim::no_program(&project.firmware))?,
             None => return self.sim.replace(project),
         };
         self.sim.open(Opened { project, program })
@@ -265,7 +265,7 @@ impl App {
     fn opened(&mut self, fetched: Fetched) {
         let at = fetched.project.repository.clone();
         self.asked = None;
-        self.swap(fetched.project);
+        self.turn_to(fetched.project);
         if self.sim.opened.project.repository == at {
             store::save_program(&self.sim.opened.project, &self.sim.opened.program);
             self.see_all();
