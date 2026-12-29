@@ -24,6 +24,7 @@ mod monitor;
 mod net;
 mod overlay;
 mod panels;
+mod plot;
 mod preview;
 mod scope;
 mod sharing;
@@ -61,7 +62,7 @@ pub(crate) struct Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 17] = [
+pub(crate) const EXAMPLES: [Example; 18] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -111,6 +112,16 @@ pub(crate) const EXAMPLES: [Example; 17] = [
         project: include_str!("../../../examples/dimmer/dimmer.json"),
         firmware: "dimmer.hex",
         hex: include_str!("../../../examples/dimmer/dimmer.hex"),
+    },
+    Example {
+        name: ["Filter", "Filtro"],
+        about: [
+            "A capacitor makes a steady voltage of a fast PWM: see it on the serial plotter",
+            "Um capacitor faz uma tensão parada de um PWM rápido: veja no gráfico do monitor",
+        ],
+        project: include_str!("../../../examples/filter/filter.json"),
+        firmware: "filter.hex",
+        hex: include_str!("../../../examples/filter/filter.hex"),
     },
     Example {
         name: ["Talk", "Conversa"],
@@ -236,7 +247,7 @@ pub(crate) const EXAMPLES: [Example; 17] = [
 
 /// What each program that comes with Protobench was made from, by the name
 /// of what it compiles to.
-pub(crate) const SOURCES: [(&str, &str); 15] = [
+pub(crate) const SOURCES: [(&str, &str); 16] = [
     ("blink.hex", include_str!("../../../examples/blink/blink.c")),
     (
         "crossing.hex",
@@ -245,6 +256,10 @@ pub(crate) const SOURCES: [(&str, &str); 15] = [
     (
         "dimmer.hex",
         include_str!("../../../examples/dimmer/dimmer.c"),
+    ),
+    (
+        "filter.hex",
+        include_str!("../../../examples/filter/filter.c"),
     ),
     ("fan.hex", include_str!("../../../examples/fan/fan.c")),
     (

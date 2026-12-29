@@ -63,6 +63,46 @@ fn the_pwm_of_a_dimmer_reads_as_its_program_sets_it() {
     assert_eq!((&**rate, &**low, &**top), ("—", "1.50 V", "1.50 V"));
 }
 
+/// Timer 1 counts 2000 half microseconds, and the program asks for 500 mV of
+/// 5 V: 100 µs of each millisecond, to the cycle. Then for what the knob says.
+#[test]
+fn a_filter_reads_a_thousand_times_a_second_and_its_capacitor_the_average() {
+    let (mut sim, mut scope) = watched("filter", &["D9", "A1"], 590);
+    let read = |sim: &mut Sim, scope: &mut Scope, now: f64| {
+        scope.stale = true;
+        scope.reads(sim, now);
+        let until = scope.read.until;
+        let wire = &scope.read.lines[0].wire;
+        let tally = Tally::of(wire.between(until - 100_000_000_000, until));
+        let (low, high) = sim.channels[1]
+            .trace
+            .swing(until - 2_000_000_000, until)
+            .unwrap();
+        (tally, f32::midpoint(low, high), high - low)
+    };
+    let (tally, volts, ripple) = read(&mut sim, &mut scope, 1.0);
+    let turn = 1_000_000_000;
+    assert_eq!((tally.turns.shortest, tally.turns.longest), (turn, turn));
+    assert_eq!(
+        (tally.high.shortest, tally.high.longest),
+        (turn / 10, turn / 10)
+    );
+    assert!(
+        (volts - 0.5).abs() < 0.03 && ripple < 0.02,
+        "{volts} {ripple}"
+    );
+
+    // Up at 0.6 s, and there after six times 10 kΩ × 10 µF.
+    sim.run_for(Span::from_ms(600));
+    let (tally, volts, _) = read(&mut sim, &mut scope, 2.0);
+    assert_eq!(tally.high.shortest, tally.high.longest);
+    let asked = tally.duty().unwrap() * 5.0;
+    assert!((asked - 4.0).abs() < 0.01, "{asked}");
+    assert!((3.9..4.0).contains(&volts), "{volts}");
+    // As drawn: a curve, and not a logic level.
+    assert!(scope.read.lines[0].is_logic && !scope.read.lines[1].is_logic);
+}
+
 #[test]
 fn one_trigger_holds_the_first_edge_after_it_was_asked_for() {
     let (mut sim, mut scope) = watched("dimmer", &["D9"], 100);
