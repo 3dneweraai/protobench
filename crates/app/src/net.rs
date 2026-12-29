@@ -14,11 +14,17 @@ pub(crate) trait Net {
 #[cfg(not(test))]
 pub(crate) use line::Line;
 
-/// Where a page in a browser asks to connect with a code, named when this is
-/// built: GitHub does not answer a page that asks for one, so the page asks a
-/// relay, which asks GitHub for it. `services/github-relay` is one.
+/// Where a page in a browser asks to connect with a code. GitHub does not
+/// answer a page that asks for one, so the page asks a relay, which asks
+/// GitHub for it: `services/github-relay`, where it runs for Protobench. A
+/// build that is not ours names its own, `PROTOBENCH_GITHUB_RELAY=…`, or none
+/// by leaving that empty, and then a page connects with a token.
 #[cfg(not(test))]
-pub(crate) const RELAY: Option<&str> = option_env!("PROTOBENCH_GITHUB_RELAY");
+pub(crate) const RELAY: Option<&str> = match option_env!("PROTOBENCH_GITHUB_RELAY") {
+    Some(other) if other.is_empty() => None,
+    Some(other) => Some(other),
+    None => Some("https://protobench-github-relay.leandro-daf4.workers.dev"),
+};
 
 /// Where a request from a page really goes: connecting with a code goes by
 /// the relay, and everything else straight to GitHub.

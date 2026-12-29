@@ -66,11 +66,11 @@ token for the person to make, keep or lose:
   --release`.
 - **With a code, in a browser**, the same way, by a relay. GitHub does not
   answer a page that asks for a code, so the page asks a relay, and the relay
-  asks GitHub. `services/github-relay` is one, for a Cloudflare Worker: it
-  knows no secret, keeps nothing, speaks only for Protobench and only to the
-  two addresses of this. What signs a request never goes by it. Its address
-  is named when the page is built: `PROTOBENCH_GITHUB_RELAY=… scripts/web.sh`.
-  A page built with none connects with a token.
+  asks GitHub. `services/github-relay` is it, a Cloudflare Worker: it knows
+  no secret, keeps nothing, speaks only for Protobench and only to the two
+  addresses of this. What signs a request never goes by it. A build that is
+  not ours names its own relay, `PROTOBENCH_GITHUB_RELAY=… scripts/web.sh`,
+  or none by leaving that empty, and then a page connects with a token.
 - **With a personal access token** the person makes on GitHub and pastes in.
   It is one link away, for whoever would rather, and it is what a page with
   no relay has. It is the fragile way: it asks the person to pick the right
@@ -91,17 +91,20 @@ is public is read with nothing signed.
 
 ## What this does not do yet
 
-- **The relay is not running anywhere.** It is written and tested by itself,
-  and a page was never connected through it. Until it runs somewhere and the
-  page is built with its address, a browser connects with a token.
-- **Nothing was published to GitHub itself yet.** The tests run against a
-  GitHub in memory, written from GitHub's documentation, and the page in a
-  browser against one played by its test. Of GitHub itself two things were
-  tried: it gives a code to the app that is registered, and a desktop reads
-  a public repository and is told there is no project in it. The rest is what
-  `cargo run -p protobench-publish --example live` checks, with an account
-  that says yes to it: connecting, renewing the key, making a repository and
-  a commit, and opening it again.
+- **Nobody has connected from a page yet.** In a browser a page asked for a
+  code through the relay and was given one by GitHub. Typing it and what
+  comes after were not tried there.
+- **The window itself has not published to GitHub.** What it is made of has:
+  `cargo run -p protobench-publish --example live` connected an account with
+  a code, renewed its key with no secret, made a repository, put a commit on
+  top of it, saw that nothing had changed the next time, read it back with
+  nothing signed, and found it by its topic. The window drives the same code,
+  and was only run against a GitHub in memory.
+- **What is read with nothing signed may be a minute old.** GitHub goes on
+  giving the same answer for that long to whoever does not say who they are.
+  The window always says who; `protobench owner/name` does not.
+- **The relay answers a page at any address.** The page has none of its own
+  yet to keep it to.
 - **The list of one's own projects is GitHub's search**, which takes a while
   to learn of a new repository.
 - **A changed copy is not a fork.** It goes to a new repository, with nothing

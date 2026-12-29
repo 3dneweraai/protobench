@@ -5,11 +5,13 @@
 //! nothing changed, and opens it with nothing signed.
 //!
 //! ```sh
-//! cargo run -p protobench-publish --example live [-- --keep]
+//! cargo run -p protobench-publish --example live [-- --keep] [-- --connect]
 //! ```
 //!
 //! It makes a public repository, `protobench-live-check`, and leaves it
-//! there. With `--keep` the account stays connected for the window.
+//! there. An account the window already connected is used as it is; with
+//! `--connect` a code is asked for anyway. With `--keep` an account connected
+//! here stays connected for the window.
 
 use std::{
     thread::sleep,
@@ -63,8 +65,8 @@ fn publish(account: &Account, work: Work) -> Result<Published, Problem> {
     native::run(first, |answer| flow.answer(answer))
 }
 
-fn fetch(at: &Repository) -> Result<Fetched, Problem> {
-    let mut flow = Fetch::new(at.clone(), None);
+fn fetch(at: &Repository, account: Option<&Account>) -> Result<Fetched, Problem> {
+    let mut flow = Fetch::new(at.clone(), account);
     let first = flow.start();
     native::run(first, |answer| flow.answer(answer))
 }
@@ -75,6 +77,7 @@ fn work() -> Result<Work, Problem> {
     let project = include_str!("../../../examples/blink/blink.json");
     let mut project = Project::read(project).map_err(|e| wrong(e.to_string()))?;
     NAME.clone_into(&mut project.name);
+    project.source = Some("blink.c".to_owned());
     let program = include_str!("../../../examples/blink/blink.hex");
     let program = parse_hex(program).map_err(|e| wrong(e.to_string()))?;
     let source = include_str!("../../../examples/blink/blink.c");
@@ -86,13 +89,20 @@ fn work() -> Result<Work, Problem> {
 }
 
 fn main() -> Result<(), Problem> {
-    let keep = std::env::args().any(|arg| arg == "--keep");
+    let asked = |flag: &str| std::env::args().any(|arg| arg == flag);
     let client = device::PROTOBENCH;
-    let grant = connect(client)?;
-    let login = read_who(&native::send(&who(&grant.token))?)?;
-    let runs_out = grant.lasts.is_some();
+    let kept = native::kept_account().filter(|_| !asked("--connect"));
+    let was_kept = kept.is_some();
+    let mut account = if let Some(kept) = kept {
+        kept
+    } else {
+        let grant = connect(client)?;
+        let login = read_who(&native::send(&who(&grant.token))?)?;
+        account(&login, grant)
+    };
+    let login = read_who(&native::send(&who(&account.token))?)?;
+    let runs_out = account.expires.is_some();
     println!("Connected as {login}. The key runs out: {runs_out}.");
-    let mut account = account(&login, grant);
 
     if let Some(refresh) = account.refresh.clone() {
         let answer = native::send(&device::refresh(client, &refresh))?;
@@ -105,15 +115,19 @@ fn main() -> Result<(), Problem> {
             other => println!("NOT renewed: {other:?}"),
         }
     }
-    if keep {
+    // A key that was renewed is the only one that still works: an account
+    // the window had is written back.
+    if was_kept || asked("--keep") {
         let kept = native::keep_account(Some(&account));
         println!("Kept for the window: {}.", kept.is_ok());
     }
 
     let mut work = work()?;
     // One that is there from another run is written over, not made again.
+    // This is asked signed: what GitHub says to nobody in particular it may
+    // go on saying for a minute, and the read below is one of those.
     let at = Repository::parse(&format!("{login}/{}", protobench_publish::slug(NAME)))?;
-    if fetch(&at).is_ok() {
+    if fetch(&at, Some(&account)).is_ok() {
         work.project.repository = Some(at.to_string());
     }
     let first = publish(&account, work.clone())?;
@@ -129,11 +143,13 @@ fn main() -> Result<(), Problem> {
     let same = again.repository == first.repository && !again.is_new && !again.changed;
     println!("Published again with nothing changed, and nothing was: {same}.");
 
-    let fetched = fetch(&first.repository)?;
-    let whole = fetched.project == first.project
-        && fetched.program == work.program
-        && fetched.source == work.source;
-    println!("Opened with nothing signed, and it is the same: {whole}.");
+    let fetched = fetch(&first.repository, None)?;
+    println!(
+        "Opened with nothing signed. The same project: {}. Program: {}. Source: {}.",
+        fetched.project == first.project,
+        fetched.program == work.program,
+        fetched.source == work.source
+    );
 
     let found = read_found(&native::send(&explore(Some(&account), Some(&login), ""))?)?;
     let listed = found
