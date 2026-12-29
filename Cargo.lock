@@ -2779,6 +2779,7 @@ dependencies = [
  "protobench-core",
  "protobench-engine-avr",
  "protobench-project",
+ "protobench-publish",
  "protobench-view",
  "serde_json",
  "sys-locale",

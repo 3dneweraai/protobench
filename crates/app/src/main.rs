@@ -23,10 +23,11 @@ mod native {
     const HELP: &str = "\
 Protobench: build a circuit, run its firmware and see it work, in 3D.
 
-    protobench [project.json]
-        Opens a project; the crossing example when none is named.
+    protobench [project.json | owner/name]
+        Opens a project: one in a file, or one kept on GitHub, by the
+        address of its repository. The crossing example when none is named.
 
-    protobench shot <out.png> [project.json] [--at MS] [--size WxH] [--day]
+    protobench shot <out.png> [project.json | owner/name] [--at MS] [--size WxH] [--day]
         Runs a project for MS milliseconds (100) with no window and draws it.
 
     protobench mcp
@@ -55,10 +56,23 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
         let read = |path: &Path| {
             std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
         };
+        if is_on_github(path) {
+            return Opened::from_github(path);
+        }
         let path = Path::new(path);
         Opened::read(&read(path)?, |firmware| {
             read(&path.with_file_name(firmware))
         })
+    }
+
+    /// Whether that names a repository, and not a file: a file that is there
+    /// is a file, and so is anything called `.json`.
+    fn is_on_github(text: &str) -> bool {
+        let is_file = Path::new(text).exists()
+            || Path::new(text)
+                .extension()
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("json"));
+        !is_file && protobench_publish::Repository::parse(text).is_ok()
     }
 
     fn shot(mut args: impl Iterator<Item = String>) -> Result<(), String> {
@@ -89,5 +103,25 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
         let pixels = protobench::shot(open(project.as_deref())?, ms, size, day)?;
         image::save_buffer(&out, &pixels, size.0, size.1, image::ColorType::Rgba8)
             .map_err(|e| format!("{out}: {e}"))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::is_on_github;
+
+        #[test]
+        fn a_file_is_a_file_and_an_address_is_on_github() {
+            assert!(is_on_github("ada/blink-with-a-button"));
+            assert!(is_on_github("https://github.com/ada/blink-with-a-button"));
+            // One that is not there yet is still a file, by its name.
+            assert!(!is_on_github("examples/missing.json"));
+            assert!(!is_on_github("project.json"));
+            // A folder that is there is not a repository.
+            assert!(!is_on_github(env!("CARGO_MANIFEST_DIR")));
+            // A file that is there is a file, whatever it is called: tests
+            // run in the folder of the crate.
+            assert!(!is_on_github("src/main.rs"));
+            assert!(!is_on_github("blink"));
+        }
     }
 }

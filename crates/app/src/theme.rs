@@ -123,6 +123,7 @@ pub(crate) mod icon {
     pub(crate) const CURRENT: char = '\u{E2DE}';
     pub(crate) const NEXT: char = '\u{E13A}';
     pub(crate) const SERIAL: char = '\u{EA9E}';
+    pub(crate) const SHARE: char = '\u{EAF0}';
 }
 
 fn family(name: &str) -> FontFamily {

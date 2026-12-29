@@ -176,7 +176,13 @@ impl Sim {
             Opened::program_called(&project.firmware)
                 .ok_or_else(|| format!("{} is not here", project.firmware))?
         };
-        let fresh = Self::new(Opened { project, program })?;
+        self.open(Opened { project, program })
+    }
+
+    /// Puts a project on the bench with the program it came with, and turns
+    /// it on, keeping the pace.
+    pub(crate) fn open(&mut self, opened: Opened) -> Result<(), String> {
+        let fresh = Self::new(opened)?;
         let (running, speed) = (self.running, self.speed);
         *self = Self {
             running,

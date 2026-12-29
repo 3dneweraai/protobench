@@ -1,0 +1,162 @@
+//! Sending requests to GitHub without stopping the window: the answer is
+//! waited for elsewhere, and picked up on a later frame.
+
+use protobench_publish::{Request, Response};
+
+/// What carries a request to GitHub. One at a time: sending another gives up
+/// on the answer to the one before.
+pub(crate) trait Net {
+    fn send(&mut self, request: Request);
+    /// The answer to the last one sent, once, when it is there.
+    fn take(&mut self) -> Option<Result<Response, String>>;
+}
+
+#[cfg(not(test))]
+pub(crate) use line::Line;
+
+// A test never opens a connection: it has no use for this.
+#[cfg(not(test))]
+mod line {
+    use std::sync::{Arc, Mutex};
+
+    use eframe::egui;
+    use protobench_publish::{Request, Response};
+
+    use super::Net;
+
+    /// The answer that came, and which request it is to.
+    type Inbox = Arc<Mutex<Option<(u64, Result<Response, String>)>>>;
+
+    /// The real thing: a thread on a desktop, `fetch` in a browser.
+    pub(crate) struct Line {
+        ctx: egui::Context,
+        inbox: Inbox,
+        last: u64,
+    }
+
+    impl Line {
+        pub(crate) fn new(ctx: &egui::Context) -> Self {
+            Self {
+                ctx: ctx.clone(),
+                inbox: Inbox::default(),
+                last: 0,
+            }
+        }
+    }
+
+    impl Net for Line {
+        fn send(&mut self, request: Request) {
+            self.last += 1;
+            let (id, inbox, ctx) = (self.last, self.inbox.clone(), self.ctx.clone());
+            let done = move |answer| {
+                if let Ok(mut inbox) = inbox.lock() {
+                    *inbox = Some((id, answer));
+                }
+                // The window may be asleep, with nothing moving on it.
+                ctx.request_repaint();
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            std::thread::spawn(move || {
+                let answer = protobench_publish::native::send(&request);
+                done(answer.map_err(|problem| problem.to_string()));
+            });
+            #[cfg(target_arch = "wasm32")]
+            wasm_bindgen_futures::spawn_local(
+                async move { done(super::web::fetch(request).await) },
+            );
+        }
+
+        fn take(&mut self) -> Option<Result<Response, String>> {
+            let (id, answer) = self.inbox.lock().ok()?.take()?;
+            (id == self.last).then_some(answer)
+        }
+    }
+}
+
+#[cfg(all(target_arch = "wasm32", not(test)))]
+mod web {
+    use eframe::wasm_bindgen::{JsCast, JsValue};
+    use protobench_publish::{Request, Response, VERSION};
+    use wasm_bindgen_futures::JsFuture;
+
+    /// What the browser gave for a reason, in words.
+    // By value, for that is how `map_err` hands it over.
+    #[allow(clippy::needless_pass_by_value)]
+    fn said(error: JsValue) -> String {
+        error.as_string().unwrap_or_else(|| format!("{error:?}"))
+    }
+
+    pub(super) async fn fetch(request: Request) -> Result<Response, String> {
+        let headers = web_sys::Headers::new().map_err(said)?;
+        headers.set("Accept", request.accept).map_err(said)?;
+        headers.set(VERSION.0, VERSION.1).map_err(said)?;
+        if let Some(token) = &request.token {
+            let signed = format!("Bearer {token}");
+            headers.set("Authorization", &signed).map_err(said)?;
+        }
+        let init = web_sys::RequestInit::new();
+        init.set_method(request.method.name());
+        // GitHub lets a browser keep an answer for a minute. A branch read
+        // from a minute ago is not where the next commit goes.
+        init.set_cache(web_sys::RequestCache::NoStore);
+        if let Some(body) = &request.body {
+            headers.set("Content-Type", body.kind()).map_err(said)?;
+            init.set_body(&JsValue::from_str(body.text()));
+        }
+        init.set_headers(headers.as_ref());
+        let asked = web_sys::Request::new_with_str_and_init(&request.url, &init).map_err(said)?;
+        let window = web_sys::window().ok_or("there is no window")?;
+        let answer = JsFuture::from(window.fetch_with_request(&asked)).await;
+        let answer: web_sys::Response = answer.map_err(said)?.dyn_into().map_err(said)?;
+        let status = answer.status();
+        let body = JsFuture::from(answer.text().map_err(said)?).await;
+        Ok(Response {
+            status,
+            body: body.map_err(said)?.as_string().unwrap_or_default(),
+        })
+    }
+}
+
+/// A GitHub in memory in place of the real one, for tests: it answers at
+/// once, and nothing leaves the machine.
+#[cfg(test)]
+pub(crate) mod pretend {
+    use std::{cell::RefCell, rc::Rc};
+
+    use protobench_publish::{Request, Response, fake::GitHub};
+
+    use super::Net;
+
+    #[derive(Default)]
+    pub(crate) struct Pretend {
+        pub(crate) github: Rc<RefCell<GitHub>>,
+        /// Whether there is no network.
+        pub(crate) offline: Rc<RefCell<bool>>,
+        answer: Option<Result<Response, String>>,
+    }
+
+    impl Pretend {
+        /// One that shares its GitHub with whoever holds the other end.
+        pub(crate) fn on(github: &Rc<RefCell<GitHub>>, offline: &Rc<RefCell<bool>>) -> Self {
+            Self {
+                github: github.clone(),
+                offline: offline.clone(),
+                answer: None,
+            }
+        }
+    }
+
+    impl Net for Pretend {
+        fn send(&mut self, request: Request) {
+            self.answer = Some(if *self.offline.borrow() {
+                Err("no network".to_owned())
+            } else {
+                Ok(self.github.borrow_mut().answer(&request))
+            });
+        }
+
+        fn take(&mut self) -> Option<Result<Response, String>> {
+            self.answer.take()
+        }
+    }
+}

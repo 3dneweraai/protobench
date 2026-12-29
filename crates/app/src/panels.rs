@@ -67,6 +67,16 @@ impl App {
                     .gap(14.0)
                     .frame(egui::Frame::NONE)
                     .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui)));
+                let open = theme::icon_button(ui, icon::SHARE, "GitHub", false);
+                if open.clicked() {
+                    // The list is asked for again each time it is opened.
+                    self.github.found = None;
+                }
+                egui::Popup::menu(&open)
+                    .gap(14.0)
+                    .frame(egui::Frame::NONE)
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .show(|ui| glass.panel(ui, 14, 12, |ui| self.sharing(ui)));
             });
         });
     }
