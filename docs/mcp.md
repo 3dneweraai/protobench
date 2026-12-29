@@ -261,7 +261,8 @@ What of the Arduino world is not there:
 - What the chip does not simulate yet, which `parts` lists. A sketch that
   touches it stops the run, as plain C does, and the run says what it was: so
   does a library that needs it.
-- `analogReference(EXTERNAL)`: the board has no AREF pin here. `DEFAULT` and
+- `analogReference(EXTERNAL)` measures against nothing: the board has no AREF
+  pin here, and every reading above 0 V is then 1023. `DEFAULT` and
   `INTERNAL`, 1.1 V, are there.
 - Sending the program to a real board. `<name>.hex` is what avrdude takes.
 
