@@ -27,7 +27,7 @@ Five tools, made to take few words and few turns.
 | --- | --- |
 | `parts` | Tells every kind of part, its legs and settings, the board's pins, and the examples. |
 | `read` | Reads a project, or `example:<name>`, as `build` takes it, with its firmware's source and what is joined to what. |
-| `build` | Writes a project: the parts, what is joined, and the firmware in C. With no `parts`, the circuit stays and only what is given changes. |
+| `build` | Writes a project: the parts, what is joined, and the firmware, as an Arduino sketch or in plain C. With no `parts`, the circuit stays and only what is given changes. |
 | `run` | Runs it, or `example:<name>`, from power-on for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
 
@@ -68,7 +68,7 @@ pins are one point.
     ["D9", "R3.1"],
     ["R3.2", "D1.+"]
   ],
-  "code": "#include <avr/io.h>\nint main(void) { ... }"
+  "code": "void setup() { pinMode(9, OUTPUT); }\nvoid loop() { ... }"
 }
 ```
 
@@ -134,23 +134,70 @@ pin asked for more than it gives, a short.
 
 ## Compiling
 
-Firmware is C for avr-gcc, with avr-libc. The server looks for a compiler in
-this order:
+Firmware is an Arduino sketch or plain C, and `build` tells which by what the
+code has. A sketch has `setup()` and `loop()` and no `main()`, or includes
+`<Arduino.h>`. Anything else is C, with `int main(void)` and the registers of
+the chip. The source is kept beside the project, `<name>.ino` for a sketch and
+`<name>.c` for C, and goes to GitHub with it.
+
+A sketch is compiled for the Uno by arduino-cli, as the Arduino IDE does it,
+with the Arduino core for AVR. The server looks for it in this order:
+
+1. the program named by `PROTOBENCH_ARDUINO_CLI`;
+2. `arduino-cli` on the path, after `arduino-cli core install arduino:avr`
+   and `arduino-cli lib install Servo "LiquidCrystal I2C"`;
+3. Docker, with the image `protobench-avr-tools`, or the one named by
+   `PROTOBENCH_AVR_IMAGE`. It runs with no network.
+
+Plain C is compiled by avr-gcc, with avr-libc. The server looks for it in this
+order:
 
 1. the program named by `PROTOBENCH_AVR_GCC`;
 2. `avr-gcc` on the path (`gcc-avr` and `avr-libc` on Debian and Ubuntu);
-3. Docker, with the image `protobench-avr-tools`, or the one named by
-   `PROTOBENCH_AVR_IMAGE`. It runs with no network.
+3. Docker, with the same image.
 
 ```sh
 docker build -t protobench-avr-tools tools/avr-tools
 ```
 
+The image has both, with the Arduino core already compiled: a sketch takes a
+second or two. One made before sketches were accepted has no arduino-cli, and
+`build` says to make it again.
+
 With none of them, `build` still works for a circuit with firmware already
 compiled, or with none: the chip then does nothing.
+
+### What a sketch has
+
+What the Arduino core gives: `pinMode`, `digitalWrite`, `digitalRead`,
+`analogRead`, `analogWrite`, `delay`, `millis`, `micros`, `tone`, `pulseIn`,
+`shiftOut`, `attachInterrupt`, `Serial`, `String`. And these libraries: `Wire`,
+`SPI`, `EEPROM` and `SoftwareSerial`, which come with the core, `Servo`, and
+`LiquidCrystal_I2C` for the display, which is at address 0x27.
+
+What of the Arduino world is not there:
+
+- Another board. There is the Uno, and its chip starts the sketch at once,
+  with no bootloader before it.
+- Another library. The image fetches none when a sketch asks for one, and
+  `build` then says which ones there are. With an arduino-cli of your own, a
+  sketch has the libraries installed in it; a part that is not on the bench is
+  still not there to answer.
+- What the chip does not simulate yet, which `parts` lists. A sketch that
+  touches it stops the run, as plain C does, and the run says what it was: so
+  does a library that needs it.
+- `analogReference(EXTERNAL)`: the board has no AREF pin here. `DEFAULT` and
+  `INTERNAL`, 1.1 V, are there.
+- Sending the program to a real board. `<name>.hex` is what avrdude takes.
+
+Two things are as on a table, and may surprise. `Servo.write()` makes pulses
+of 544 to 2400 µs, which turn the servo here from 4° to 171°:
+`attach(pin, 500, 2500)` turns it all the way. And `tone()` pulses its pin
+at the note asked for, which `run` tells as pulses, and not by its note; the
+buzzer here beeps by itself while it has 5 V.
 
 ## What it does not do
 
 It does not ask the model anything, and it does not need a network: it is a
 bench for an assistant, not an assistant. It writes only the files it is told
-to: the project, `<name>.c` and `<name>.hex` beside it.
+to: the project, and `<name>.ino` or `<name>.c` and `<name>.hex` beside it.

@@ -1006,6 +1006,27 @@ mod tests {
         assert_eq!(world.github.borrow().asked, [""; 0]);
     }
 
+    /// A sketch goes with the program it made, as a program in C does: by
+    /// the name it has beside the project.
+    #[test]
+    fn a_sketch_goes_with_the_program_it_made() {
+        let mut world = World::connected();
+        world.bench.project.name = "Lamp".to_owned();
+        world.bench.project.firmware = "lamp.hex".to_owned();
+        world.build();
+        world.bench.program = vec![0xCFFF];
+        let sketch = "void setup() {}\nvoid loop() {}\n";
+        let source = Some(("lamp.ino".to_owned(), sketch.to_owned()));
+        world.driver.came_with(&world.bench.program, source);
+        world.pass(QUIET + 8.0);
+        assert_eq!(world.standing(), Standing::Kept(at("ada/lamp")));
+        assert_eq!(world.bench.project.source.as_deref(), Some("lamp.ino"));
+        let github = world.github.borrow();
+        let files = github.files("ada/lamp").unwrap();
+        assert_eq!(files["lamp.ino"], sketch);
+        assert!(!files.contains_key("lamp.c"));
+    }
+
     #[test]
     fn a_program_built_again_goes_with_what_it_was_made_from() {
         let mut world = World::connected();

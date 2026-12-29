@@ -17,9 +17,13 @@ use crate::{App, Opened, text::tr};
 /// in seconds: a slider that is still moving writes nothing.
 const QUIET: f64 = 1.0;
 
-/// When the project, its program and the source of it were last written, and
-/// how long each is: two writes can be too close for a clock to tell apart.
-type Stamp = [Option<(SystemTime, u64)>; 3];
+/// When the project, the source of its program, as a sketch and in C, and the
+/// program were last written, and how long each is: two writes can be too
+/// close for a clock to tell apart.
+type Stamp = [Option<(SystemTime, u64)>; 4];
+
+/// How the file a program was made from ends: an Arduino sketch, or plain C.
+pub(crate) const ENDINGS: [&str; 2] = ["ino", "c"];
 
 /// A project file that is followed.
 #[derive(Debug)]
@@ -92,11 +96,19 @@ fn save(path: &Path, project: &Project) -> Result<(), String> {
 }
 
 /// What the program of a project was made from, when that is beside it with
-/// the same name: the name of the file and its text.
+/// the same name: the name of the file and its text. Of a sketch and a
+/// program in C, the one that was written last.
 pub(crate) fn source(path: &Path, firmware: &str) -> Option<(String, String)> {
-    let name = Path::new(firmware).with_extension("c");
-    let text = std::fs::read_to_string(path.with_file_name(&name)).ok()?;
-    Some((name.to_string_lossy().into_owned(), text))
+    let found = ENDINGS.iter().filter_map(|ending| {
+        let name = Path::new(firmware).with_extension(ending);
+        let file = path.with_file_name(&name);
+        let text = std::fs::read_to_string(&file).ok()?;
+        let written = std::fs::metadata(&file).and_then(|file| file.modified());
+        Some((written.ok(), name.to_string_lossy().into_owned(), text))
+    });
+    // Of two written at once, the first: `max_by_key` would take the last.
+    let newest = found.reduce(|kept, next| if next.0 > kept.0 { next } else { kept });
+    newest.map(|(_, name, text)| (name, text))
 }
 
 impl File {
@@ -213,11 +225,8 @@ impl File {
             Some((file.modified().ok()?, file.len()))
         };
         let firmware = self.path.with_file_name(&self.firmware);
-        [
-            written(self.path.clone()),
-            written(firmware.with_extension("c")),
-            written(firmware),
-        ]
+        let [sketch, c] = ENDINGS.map(|ending| written(firmware.with_extension(ending)));
+        [written(self.path.clone()), sketch, c, written(firmware)]
     }
 
     /// Looks at the file, twice a second at most. `now` is the time of the
@@ -429,6 +438,42 @@ mod tests {
         let source = source.unwrap();
         assert_eq!(source.0, "blink.c");
         assert_eq!(source.1, "int main(void) {}");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// A sketch beside the project is what its program was made from, as a
+    /// program in C is: of the two, the one written last.
+    #[test]
+    fn the_source_of_a_program_is_a_sketch_or_plain_c() {
+        let path = folder("sketch");
+        let opened = read(&path).unwrap();
+        let mut file = File::new(path.clone(), &opened);
+        assert_eq!(file.source(), None);
+        let written = |name: &str, text: &str, seconds: u64| {
+            let at = path.with_file_name(name);
+            std::fs::write(&at, text).unwrap();
+            let when = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            let file = std::fs::File::options().write(true).open(at).unwrap();
+            file.set_modified(when).unwrap();
+        };
+        // A sketch written beside it is noticed, as the project written again is.
+        written("blink.ino", "void setup() {}\nvoid loop() {}\n", 2_000);
+        assert!(matches!(file.look(1.0), Look::Same));
+        let Look::Changed(_, source) = file.look(2.0) else {
+            panic!("the sketch was written");
+        };
+        let sketch = (
+            "blink.ino".to_owned(),
+            "void setup() {}\nvoid loop() {}\n".to_owned(),
+        );
+        assert_eq!(source, Some(sketch.clone()));
+        // An older program in C beside it is not what made this one.
+        written("blink.c", "int main(void) {}", 1_000);
+        assert_eq!(file.source(), Some(sketch));
+        // And a newer one is.
+        written("blink.c", "int main(void) {}", 3_000);
+        let c = ("blink.c".to_owned(), "int main(void) {}".to_owned());
+        assert_eq!(file.source(), Some(c));
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

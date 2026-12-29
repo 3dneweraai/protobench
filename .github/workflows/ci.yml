@@ -47,13 +47,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
-      # A person's hand on the window, drawn by lavapipe, and firmware
-      # compiled from C by avr-gcc. A mirror that does not answer is asked
-      # again.
+      # A person's hand on the window, drawn by lavapipe, firmware compiled
+      # from C by avr-gcc, and Arduino sketches by the arduino-cli of the
+      # container `protobench mcp` compiles in. A mirror that does not answer
+      # is asked again.
       - if: runner.os == 'Linux'
         run: |
           for try in 1 2 3; do
             sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers gcc-avr avr-libc && break
+            [ "$try" = 3 ] && exit 1
+            sleep 15
+          done
+          for try in 1 2 3; do
+            docker build -t protobench-avr-tools tools/avr-tools && break
             [ "$try" = 3 ] && exit 1
             sleep 15
           done

@@ -38,7 +38,8 @@ const PATIENCE: Duration = Duration::from_secs(40);
 const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around it, exactly, and \
     shows it in 3D. To make something for a person: call `parts` once to see what there is; \
     `build` the circuit by naming its parts and what is joined to what (holes and wires are \
-    found for you), with its firmware in C; `run` it with steps that wait, press, set and type, \
+    found for you), with its firmware as an Arduino sketch, with setup() and loop(), or in \
+    plain C; `run` it with steps that wait, press, set and type, \
     and read what happened; fix and `build` again (with no `parts`, only the firmware changes) \
     until a `run` shows it doing what was asked; then `show` it, once: the window follows the \
     file, and shows each later `build` by itself. What the person changes by hand in that \
@@ -142,8 +143,18 @@ digits, or 3 shift registers, and `build` says when something does not.
 An end of a net is a pin (D9, A0, 5V, GND), a leg (R1.1, D1.+, Q1.B) or a hole (c10). Parts \
 with no `legs` are put in holes and wired for you; give `legs` and `wires` only to keep things \
 where they are.
-Firmware: C for avr-gcc with avr-libc (<avr/io.h>, <avr/interrupt.h>, <util/delay.h>), with \
-F_CPU already 16000000UL: registers, not Arduino sketches. Simulated: the ports, the analog \
+Firmware: an Arduino sketch or plain C, and `build` tells which it was given. A sketch has \
+setup() and loop() and no main(), and is compiled for the Uno as the Arduino IDE does it: \
+pinMode, digitalWrite, analogRead, analogWrite, delay, millis, micros, tone, pulseIn, shiftOut, \
+attachInterrupt, Serial and String, with the libraries Wire, SPI, Servo, LiquidCrystal_I2C, \
+EEPROM and SoftwareSerial, as far as the chip under them is simulated. No other library is \
+there, and none is fetched; the Uno is the only board. The display is `LiquidCrystal_I2C \
+lcd(0x27, 16, 2)`, with lcd.init() and lcd.backlight(). Servo.write() makes pulses of 544 to \
+2400 µs, 4° to 171° of the servo here: attach(pin, 500, 2500) turns it all the way. tone() \
+pulses a pin, and a run tells that it pulses, not the note; the buzzer here beeps by itself at \
+5 V. Plain C is for avr-gcc with avr-libc (<avr/io.h>, <avr/interrupt.h>, <util/delay.h>), \
+with int main(void), the registers of the chip and F_CPU already 16000000UL: it is the \
+smaller of the two. Simulated: the ports, the analog \
 converter, the three timers with PWM, the serial port (D0 RX, D1 TX), I2C as a master (A4 SDA, \
 A5 SCL) and SPI as a master (D11 MOSI, D12 MISO, D13 SCK, D10 SS), the EEPROM, the watchdog, \
 the analog comparator, their interrupts and those of pins, and every sleep. Not yet: the chip \
@@ -295,7 +306,8 @@ fn tools() -> Value {
         "type": "string",
         "description": "The project file, with its whole path, such as \
                         /home/me/bench/lamp.json or ~/bench/lamp.json. Its firmware and the \
-                        source of it are kept beside it, with the same name.",
+                        source of it are kept beside it, with the same name: lamp.hex, and \
+                        lamp.ino for a sketch or lamp.c for plain C.",
     });
     // What changes nothing: a client may let these go with no asking.
     let reads = json!({"readOnlyHint": true, "openWorldHint": false});
@@ -306,8 +318,8 @@ fn tools() -> Value {
             "annotations": reads,
             "description": "What can go on the bench: every kind of part with its legs and \
                 settings, the pins of the board, how a breadboard joins its holes, how firmware \
-                is written, and the examples that come with Protobench. Read it once, before \
-                the first `build`.",
+                is written, as an Arduino sketch or in plain C, and the examples that come with \
+                Protobench. Read it once, before the first `build`.",
             "inputSchema": {"type": "object", "properties": {}},
         },
         {
@@ -334,7 +346,8 @@ fn tools() -> Value {
             "annotations": {"readOnlyHint": false, "idempotentHint": true, "openWorldHint": false},
             "description": "Makes or replaces a project. Name the parts and what is joined \
                 (`nets`), the whole circuit each time; parts with no `legs` are put on the \
-                breadboard and every wire is laid for you. With `code`, compiles the firmware. \
+                breadboard and every wire is laid for you. With `code`, compiles the firmware, \
+                an Arduino sketch or plain C. \
                 With no `parts`, the circuit in the file stays as it is and only what is given \
                 changes: that is how to change the firmware alone. Answers where everything \
                 went and what ended up joined. When something is wrong it says what, and \
@@ -368,7 +381,8 @@ fn tools() -> Value {
                     },
                     "code": {
                         "type": "string",
-                        "description": "The firmware, in C for avr-gcc. Left out, the project \
+                        "description": "The firmware: an Arduino sketch, with setup() and \
+                            loop(), or plain C for avr-gcc, with main(). Left out, the project \
                             keeps the firmware it has, or gets one that does nothing.",
                     },
                     "layout": {
@@ -488,7 +502,6 @@ fn parts() -> String {
 struct Files {
     project: PathBuf,
     firmware: PathBuf,
-    source: PathBuf,
 }
 
 fn files(args: &Value) -> Result<Files, String> {
@@ -507,7 +520,6 @@ fn files(args: &Value) -> Result<Files, String> {
     let project = std::path::absolute(&project).map_err(|e| e.to_string())?;
     Ok(Files {
         firmware: project.with_extension("hex"),
-        source: project.with_extension("c"),
         project,
     })
 }
@@ -554,9 +566,8 @@ fn open(args: &Value) -> Result<(Opened, Option<String>), String> {
     let opened = Opened::read(&text, |firmware| text_of(&folder.with_file_name(firmware)))?;
     // Only the source that made this firmware: the one `build` keeps beside it.
     let beside = opened.project.firmware == file_name(&files.firmware);
-    let source = std::fs::read_to_string(&files.source)
-        .ok()
-        .filter(|_| beside);
+    let source = crate::follow::source(&files.project, &opened.project.firmware);
+    let source = source.filter(|_| beside).map(|(_, text)| text);
     Ok((opened, source))
 }
 
@@ -631,15 +642,27 @@ fn build(args: &Value) -> Result<String, String> {
     if is_laid || code.is_some() {
         write(&firmware, &hex)?;
     }
-    if let Some(code) = code {
-        write(&files.source, code)?;
+    let written = code.map(firmware::Written::of);
+    if let (Some(code), Some(written)) = (code, written) {
+        write(&files.project.with_extension(written.ending()), code)?;
+        // What the firmware before this one was made from, written the other way.
+        for other in crate::follow::ENDINGS {
+            if other != written.ending() {
+                let _ = std::fs::remove_file(files.project.with_extension(other));
+            }
+        }
     }
     let mut told = format!("Wrote {}.\n", files.project.display());
     if !is_laid {
         told += "The circuit is as it was.\n";
     }
-    let more = match code {
-        Some(_) => format!("Firmware compiled: {bytes} bytes of {FLASH}.\n"),
+    let more = match written {
+        Some(firmware::Written::Sketch) => {
+            format!("Firmware compiled, as an Arduino sketch: {bytes} bytes of {FLASH}.\n")
+        }
+        Some(firmware::Written::C) => {
+            format!("Firmware compiled, as plain C: {bytes} bytes of {FLASH}.\n")
+        }
         None => format!("Firmware as it was, or none: {bytes} bytes.\n"),
     };
     told += &more;
