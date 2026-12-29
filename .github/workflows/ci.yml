@@ -72,6 +72,8 @@ jobs:
       # Chrome is on the runner, and draws with WebGL in software. Building
       # the page proves nothing about it running.
       - run: node scripts/web-test.mjs web-test.png
+      # What lets a page connect a GitHub account with a code.
+      - run: node --test services/github-relay/worker.test.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -29,14 +29,16 @@ const TOKENS: &str =
 pub(crate) fn connect(ctx: &egui::Context, opened: &Opened) -> Github {
     /// Who asks GitHub for a code: Protobench as it is registered there, or
     /// another app named when this is built, for a build that is not ours. A
-    /// browser cannot connect with a code: GitHub does not answer a page
-    /// that asks for one.
-    const CLIENT: Option<&str> = if cfg!(target_arch = "wasm32") {
-        None
-    } else if let Some(other) = option_env!("PROTOBENCH_GITHUB_CLIENT") {
-        Some(other)
-    } else {
-        Some(protobench_publish::device::PROTOBENCH)
+    /// page in a browser can only ask through a relay, so without one it
+    /// connects with a token.
+    const CLIENT: Option<&str> = match (
+        cfg!(target_arch = "wasm32"),
+        crate::net::RELAY,
+        option_env!("PROTOBENCH_GITHUB_CLIENT"),
+    ) {
+        (true, None, _) => None,
+        (_, _, Some(other)) => Some(other),
+        _ => Some(protobench_publish::device::PROTOBENCH),
     };
     let net = Box::new(crate::net::Line::new(ctx));
     let account = store::load_account();
@@ -321,8 +323,10 @@ impl App {
         if let Some(waiting) = &self.github.code {
             let (code, page) = (waiting.code.user.clone(), waiting.code.page.clone());
             ui.add_space(2.0);
-            let ask = tr("Type this code on GitHub:", "Digite este código no GitHub:");
-            ui.label(RichText::new(ask).color(t.ink));
+            // The address shows too: a browser may not let a page open it.
+            let at = page.trim_start_matches("https://").to_owned();
+            let ask = tr("Type this code at", "Digite este código em");
+            ui.label(RichText::new(format!("{ask} {at}:")).color(t.ink));
             ui.label(theme::figure(code.clone(), 26.0, t.ink));
             ui.horizontal(|ui| {
                 let open = tr("Copy it and open GitHub", "Copiar e abrir o GitHub");
@@ -385,7 +389,13 @@ impl App {
                 "O token fica neste computador, num arquivo que só você lê, e não vai a lugar \
                  nenhum além do GitHub.",
             ),
-            (false, _) => tr(
+            (false, true) => tr(
+                "No password is asked for here. The key GitHub gives stays in this browser, \
+                 and goes nowhere but GitHub.",
+                "Nenhuma senha é pedida aqui. A chave que o GitHub dá fica neste navegador, e \
+                 não vai a lugar nenhum além do GitHub.",
+            ),
+            (false, false) => tr(
                 "No password is asked for here. The key GitHub gives stays on this computer, in \
                  a file only you can read, and goes nowhere but GitHub.",
                 "Nenhuma senha é pedida aqui. A chave que o GitHub dá fica neste computador, num \

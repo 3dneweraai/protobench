@@ -22,7 +22,7 @@ Everything made with Protobench is open, on a desktop or online.
 On GitHub, by itself. The window asks for a GitHub account before anything is
 built, and from then on each project of the person's is kept in a public
 repository of theirs. GitHub hosts it, moderates it, and keeps its history;
-Protobench has no server.
+Protobench keeps nothing of anyone's on a server of its own.
 
 - **One repository for each project**, named after it: `Luz com dimmer` goes
   to `ada/luz-com-dimmer`. In it are `project.json`, with the parts and the
@@ -64,11 +64,17 @@ token for the person to make, keep or lose:
   Its client id is public and is in `crates/publish/src/device.rs`. A build
   that is not ours names its own app: `PROTOBENCH_GITHUB_CLIENT=… cargo build
   --release`.
+- **With a code, in a browser**, the same way, by a relay. GitHub does not
+  answer a page that asks for a code, so the page asks a relay, and the relay
+  asks GitHub. `services/github-relay` is one, for a Cloudflare Worker: it
+  knows no secret, keeps nothing, speaks only for Protobench and only to the
+  two addresses of this. What signs a request never goes by it. Its address
+  is named when the page is built: `PROTOBENCH_GITHUB_RELAY=… scripts/web.sh`.
+  A page built with none connects with a token.
 - **With a personal access token** the person makes on GitHub and pastes in.
-  On a desktop it is one link away, for whoever would rather. In a browser it
-  is the only way for now. It is the fragile way: it asks the person to pick
-  the right permission, and it runs out or is revoked with nothing to renew
-  it.
+  It is one link away, for whoever would rather, and it is what a page with
+  no relay has. It is the fragile way: it asks the person to pick the right
+  permission, and it runs out or is revoked with nothing to renew it.
 
 Either way Protobench asks for `public_repo`, which lets it write to every
 public repository of the account. GitHub has nothing narrower that makes a
@@ -85,10 +91,9 @@ is public is read with nothing signed.
 
 ## What this does not do yet
 
-- **A browser cannot connect with a code.** GitHub does not answer a page that
-  asks for one, and its other way needs a secret, so a page needs a small
-  service to do the exchange for it. That service does not exist, so a
-  browser connects with a token.
+- **The relay is not running anywhere.** It is written and tested by itself,
+  and a page was never connected through it. Until it runs somewhere and the
+  page is built with its address, a browser connects with a token.
 - **Nothing was published to GitHub itself yet.** The tests run against a
   GitHub in memory, written from GitHub's documentation, and the page in a
   browser against one played by its test. Of GitHub itself two things were
