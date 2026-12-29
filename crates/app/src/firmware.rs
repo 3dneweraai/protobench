@@ -8,6 +8,8 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
+use crate::libraries::{self, There, listed, no_library};
+
 /// For an Uno: its chip and its crystal.
 const COMPILE: &str = "avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL -Os -std=gnu11 -Wall \
                        -Wl,--print-memory-usage -o main.elf main.c";
@@ -28,10 +30,11 @@ const NO_COMPILER: &str = "there is no avr-gcc on this computer to compile the f
     names another compiler.";
 
 const NO_ARDUINO: &str = "there is no arduino-cli on this computer to compile a sketch. Make the \
-    container that has it, `docker build -t protobench-avr-tools tools/avr-tools`, or install \
-    arduino-cli with what a sketch for the Uno needs: `arduino-cli core install arduino:avr` \
-    and `arduino-cli lib install Servo \"LiquidCrystal I2C\"`. PROTOBENCH_ARDUINO_CLI names \
-    another one. Firmware in plain C, with main(), needs none of it.";
+    container that has it, with the libraries most sketches use: `protobench doctor --fix \
+    --docker`, or from a checkout `docker build -t protobench-avr-tools tools/avr-tools`. Or \
+    install arduino-cli with what a sketch for the Uno needs: `arduino-cli core install \
+    arduino:avr`, and the libraries it includes. PROTOBENCH_ARDUINO_CLI names another one. \
+    Firmware in plain C, with main(), needs none of it.";
 
 /// What a container made before sketches were accepted says of arduino-cli.
 const NOT_IN_IMAGE: &str = "executable file not found";
@@ -57,10 +60,6 @@ const NOT_A_SKETCH: &str = "This was compiled as plain C, and it looks like an A
     sketch has setup() and loop() and no main(), or includes <Arduino.h>: then it is compiled \
     as one, with pinMode(), digitalWrite(), Serial and the rest. Plain C has int main(void) \
     with its own loop, and the registers of the chip.\n";
-
-const NO_LIBRARY: &str = "The libraries there are for a sketch: Wire, SPI, EEPROM and \
-    SoftwareSerial, which come with the Arduino core, Servo and LiquidCrystal_I2C. With the \
-    arduino-cli of this computer, also the ones installed in it.\n";
 
 const NO_MAIN: &str = "In plain C there is no main(): the program starts at int main(void), and has \
     its own loop in it. A sketch has setup() and loop(), and no main().\n";
@@ -197,22 +196,55 @@ fn has(code: &str, name: &str) -> bool {
     })
 }
 
-/// What to say before the errors of code that did not compile.
-pub(super) fn hint(written: Written, code: &str, said: &str) -> &'static str {
-    match written {
+/// What to say before the errors of code that did not compile. `there` tells
+/// the libraries there are, when one is missing.
+pub(super) fn hint(
+    written: Written,
+    code: &str,
+    said: &str,
+    there: impl FnOnce() -> Vec<There>,
+) -> String {
+    let hint = match written {
         Written::C if ARDUINO.iter().any(|word| code.contains(word)) => NOT_A_SKETCH,
         Written::C if said.contains("undefined reference to `main'") => NO_MAIN,
         Written::Sketch if said.contains("undefined reference to `setup'") => NO_SETUP,
         Written::Sketch if said.contains("undefined reference to `loop'") => NO_LOOP,
         Written::Sketch if said.contains("not installed") => NO_CORE,
-        Written::Sketch if said.contains(".h: No such file or directory") => NO_LIBRARY,
-        _ => "",
-    }
+        Written::Sketch => {
+            let missing = libraries::missing(said);
+            return missing.map_or_else(String::new, |header| no_library(header, &there()));
+        }
+        Written::C => "",
+    };
+    hint.to_owned()
+}
+
+/// The libraries the arduino-cli that compiles sketches here has.
+pub(crate) fn libraries() -> Result<Vec<There>, String> {
+    const LIST: [&str; 4] = ["lib", "list", "--all", "--json"];
+    let tool = "arduino-cli";
+    let output = with_folder(|folder| {
+        let mut asked = command(&compiler(tool)?, tool, folder)?;
+        let output = asked.args(LIST).stdin(Stdio::null()).output();
+        output.map_err(|e| format!("{tool}: {e}"))
+    })?;
+    let said = String::from_utf8_lossy(&output.stdout);
+    listed(&said).ok_or_else(|| {
+        let error = String::from_utf8_lossy(&output.stderr);
+        brief(error.trim())
+    })
 }
 
 /// What to say of code that did not compile, from what the tools said: its
-/// cause first, where it is known.
-pub(super) fn refused(written: Written, code: &str, said: &str, folder: &Path) -> String {
+/// cause first, where it is known. `there` tells the libraries there are, when
+/// one is missing.
+pub(super) fn refused(
+    written: Written,
+    code: &str,
+    said: &str,
+    folder: &Path,
+    there: impl FnOnce() -> Vec<There>,
+) -> String {
     let too_large = too_large(said);
     let plain = plain(said, folder);
     match too_large {
@@ -220,7 +252,7 @@ pub(super) fn refused(written: Written, code: &str, said: &str, folder: &Path) -
         Some(told) if plain.is_empty() || written == Written::C => told,
         told => format!(
             "{}{}the firmware does not compile:\n{}",
-            hint(written, code, &plain),
+            hint(written, code, &plain, there),
             told.unwrap_or_default(),
             brief(&plain)
         ),
@@ -252,14 +284,18 @@ fn too_large(said: &str) -> Option<String> {
     let ram = taken("Global variables use ", "data:").filter(|bytes| *bytes > RAM);
     let flash = flash.map(|bytes| {
         format!(
-            "The program does not fit: it takes {bytes} bytes of flash, and an Uno has {}.\n",
+            "The program does not fit: it takes {bytes} bytes of flash, and an Uno has {}. What \
+             takes the most is a large library, its fonts and pictures, float in print() and \
+             String. A smaller font, or U8g2 in place of Adafruit_SSD1306 with Adafruit_GFX, \
+             saves several thousand.\n",
             crate::FLASH
         )
     });
     let ram = ram.map(|bytes| {
         format!(
             "The program does not fit: its variables take {bytes} bytes of RAM, and an Uno has \
-             {RAM}, for the stack too. What does not change can stay in flash, with PROGMEM.\n"
+             {RAM}, for the stack too. What does not change can stay in flash: texts as \
+             F(\"text\"), tables with PROGMEM.\n"
         )
     });
     let told: String = flash.into_iter().chain(ram).collect();
@@ -269,6 +305,11 @@ fn too_large(said: &str) -> Option<String> {
 /// Compiles a program, in C or as a sketch, and answers its Intel HEX, and
 /// what the compiler had to say that was not an error.
 pub(crate) fn compile(code: &str) -> Result<(String, String), String> {
+    with_folder(|folder| within(folder, code))
+}
+
+/// Does something with a folder of its own, of which nothing is kept.
+fn with_folder<T>(does: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let name = format!(
         "protobench-{}-{}",
@@ -277,8 +318,7 @@ pub(crate) fn compile(code: &str) -> Result<(String, String), String> {
     );
     let folder = std::env::temp_dir().join(name);
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let done = within(&folder, code);
-    // Nothing of it is kept.
+    let done = does(&folder);
     let _ = std::fs::remove_dir_all(&folder);
     done
 }
@@ -307,7 +347,9 @@ fn within(folder: &Path, code: &str) -> Result<(String, String), String> {
             }
             // How much a program takes is no error, and is told apart.
             said = said + "\n" + &String::from_utf8_lossy(&output.stdout);
-            return Err(refused(written, code, &said, folder));
+            return Err(refused(written, code, &said, folder, || {
+                libraries().unwrap_or_default()
+            }));
         }
     }
     let hex = std::fs::read_to_string(folder.join(written.hex())).map_err(|e| e.to_string())?;
@@ -424,7 +466,7 @@ fn command(compiler: &Compiler, tool: &str, folder: &Path) -> Result<Command, St
 /// tools add of themselves.
 pub(super) fn plain(said: &str, folder: &Path) -> String {
     /// What only tells that it failed, or how large it is.
-    const NOISE: [&str; 8] = [
+    const NOISE: [&str; 9] = [
         "Error during build: exit status",
         "Error during build: data section exceeds",
         "Error during build: text section exceeds",
@@ -433,6 +475,8 @@ pub(super) fn plain(said: &str, folder: &Path) -> String {
         "Not enough memory; see ",
         "Sketch too big; see ",
         "collect2: error: ld returned ",
+        // The largest libraries come compiled, which is nothing to warn of.
+        "Using precompiled library in ",
     ];
     let sketch = Path::new(Written::Sketch.file()).parent();
     let sketch = sketch.unwrap_or_else(|| Path::new(""));
@@ -457,7 +501,7 @@ pub(super) fn plain(said: &str, folder: &Path) -> String {
             }
             _ => "",
         };
-        if starts(&NOISE).is_some() {
+        if starts(&NOISE).is_some() || line.ends_with(" has been declared precompiled:") {
             continue;
         }
         lines.extend(named(line));
@@ -738,6 +782,9 @@ mod tests {
             "main.c:(.text.startup+0x0): undefined reference to `h'\ncrt.o:(.init9+0x0): undefined \
              reference to `main'"
         );
+        let said = "Library U8g2 has been declared precompiled:\nUsing precompiled library in \
+                    /opt/arduino/user/libraries/U8g2/src/atmega328p";
+        assert_eq!(plain(said, &folder), "");
     }
 
     #[test]
@@ -746,7 +793,7 @@ mod tests {
                       build: data section exceeds available space in board\nSketch uses 1582 bytes \
                       (4%) of program storage space. Maximum is 32256 bytes.\nGlobal variables use \
                       3188 bytes (155%) of dynamic memory, leaving -1140 bytes.\n";
-        let told = refused(Written::Sketch, "", sketch, Path::new("/work"));
+        let told = refused(Written::Sketch, "", sketch, Path::new("/work"), Vec::new);
         assert!(
             told.contains("take 3188 bytes of RAM, and an Uno has 2048"),
             "{told}"
@@ -758,7 +805,7 @@ mod tests {
         let c = "/usr/bin/ld: main.elf section `.text' will not fit in region `text'\nMemory region  \
                  Used Size  Region Size  %age Used\n   text:          40 KB        32 KB    \
                  125.00%\n   data:         0 B         2 KB      0.00%\n";
-        let told = refused(Written::C, "", c, Path::new("/work"));
+        let told = refused(Written::C, "", c, Path::new("/work"), Vec::new);
         assert!(
             told.contains("takes 40960 bytes of flash, and an Uno has 32256"),
             "{told}"
@@ -770,10 +817,15 @@ mod tests {
     #[test]
     fn code_that_does_not_compile_is_told_what_it_was_taken_for() {
         let sketch = "void setup() { pinMode(13, OUTPUT); }\n";
+        let hint = |written, code, said| hint(written, code, said, libraries::in_the_container);
         assert!(hint(Written::C, sketch, "").contains("compiled as plain C"));
         assert_eq!(hint(Written::C, "int main(void) { return x; }", ""), "");
-        let missing = "sketch.ino:1:10: fatal error: DHT.h: No such file or directory";
-        assert!(hint(Written::Sketch, sketch, missing).contains("LiquidCrystal_I2C"));
+        let missing = "sketch.ino:1:10: fatal error: IRremote.h: No such file or directory";
+        let told = hint(Written::Sketch, sketch, missing);
+        assert!(
+            told.contains("no library with IRremote.h") && told.contains("LiquidCrystal_I2C.h"),
+            "{told}"
+        );
         let no_core =
             "Error during build: Platform 'arduino:avr' not found: platform not installed";
         assert!(hint(Written::Sketch, sketch, no_core).contains("core install arduino:avr"));

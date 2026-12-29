@@ -16,6 +16,8 @@ mod follow;
 mod github;
 mod kept;
 mod language;
+#[cfg(not(target_arch = "wasm32"))]
+mod libraries;
 mod library;
 #[cfg(not(target_arch = "wasm32"))]
 mod mcp;
@@ -26,6 +28,8 @@ mod panels;
 mod preview;
 mod sharing;
 mod sim;
+#[cfg(not(target_arch = "wasm32"))]
+mod sketches;
 mod sound;
 mod store;
 mod text;
@@ -55,6 +59,14 @@ pub(crate) struct Example {
     /// The name its project gives the program, and the program.
     firmware: &'static str,
     hex: &'static str,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Example {
+    /// What its folder and its files are called.
+    pub(crate) fn called(&self) -> &'static str {
+        self.firmware.trim_end_matches(".hex")
+    }
 }
 
 /// The first is the one that opens by itself.

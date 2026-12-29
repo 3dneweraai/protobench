@@ -202,6 +202,30 @@ fn every_kind_is_told_with_a_note() {
     }
 }
 
+/// The libraries a sketch may include, and how each part is driven with one.
+#[test]
+fn the_libraries_are_told_and_so_is_an_example_with_one() {
+    let (told, _) = call("parts", &Value::Null);
+    let there = lines(&told, "Libraries, by what a sketch includes: ")[0];
+    for library in crate::libraries::kept() {
+        let is_for_others = library.header == "Adafruit_I2CDevice.h";
+        assert_eq!(there.contains(library.header), !is_for_others, "{there}");
+    }
+    for (kind, with) in [
+        ("servo", "attach(9, 500, 2500)"),
+        ("keypad", "getKey()"),
+        ("dht22", "DHT22)"),
+        ("oled", "Adafruit_SSD1306 display(128, 64"),
+    ] {
+        assert!(lines(&told, &format!("  {kind}: "))[0].contains(with));
+    }
+    assert!(told.contains("; also as a sketch, with Adafruit NeoPixel, and with FastLED"));
+
+    let (told, wrong) = call("read", &json!({"path": "example:rainbow"}));
+    assert!(!wrong && told.contains("#include <Adafruit_NeoPixel.h>"));
+    assert!(told.contains("with an Arduino sketch, by FastLED:\n\n// The rainbow"));
+}
+
 /// What a part does that its name does not say, as the bench does it.
 #[test]
 fn the_notes_say_what_the_bench_does() {
@@ -1261,10 +1285,13 @@ fn a_sketch_is_compiled_and_kept_beside_the_project() {
     assert!(!told.contains("/sketch/"), "{told}");
     assert_eq!(beside(".ino").as_deref(), Some(blink));
     // A library that is not there is told with the ones that are.
-    let fetched = format!("#include <DHT.h>\n{blink}");
+    let fetched = format!("#include <IRremote.h>\n{blink}");
     let (told, wrong) = call("build", &json!({"path": path, "code": fetched}));
     assert!(
-        wrong && told.contains("DHT.h: No such file") && told.contains("LiquidCrystal_I2C"),
+        wrong
+            && told.starts_with("There is no library with IRremote.h")
+            && told.contains("LiquidCrystal_I2C.h")
+            && told.contains("IRremote.h: No such file"),
         "{told}"
     );
     // What the compiler warns of is told, and the firmware is made.
