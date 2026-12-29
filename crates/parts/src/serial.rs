@@ -585,7 +585,7 @@ mod tests {
             let sent: Vec<u8> = bytes.iter().map(|byte| byte & mask).collect();
             assert_eq!(there.take(), sent, "{made:?}");
             assert_eq!(there.broken(), 0, "{made:?}");
-            assert!(there.take().is_empty());
+            assert_eq!(there.take(), [] as [u8; 0]);
         }
     }
 

@@ -740,7 +740,7 @@ mod tests {
         harness.run_steps(4);
         let account = harness.state().github.account.clone().unwrap();
         assert_eq!(account.login, "grace");
-        assert!(harness.state().github.token.is_empty());
+        assert_eq!(harness.state().github.token, "");
         assert!(!shows(
             &harness,
             tr("Connect your GitHub", "Conecte seu GitHub")
@@ -833,7 +833,7 @@ mod tests {
 
         build(&mut harness);
         harness.run_steps(4);
-        assert!(github().borrow().repositories().is_empty());
+        assert_eq!(github().borrow().repositories(), [] as [&str; 0]);
         if !shows(&harness, send) {
             harness.get_by_label("GitHub").click();
             harness.run_steps(3);
