@@ -15,9 +15,10 @@ mod sandbox;
 use std::fmt::Write as _;
 use std::{
     io::{BufRead, Write},
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::Mutex,
+    sync::{Mutex, PoisonError},
     time::Duration,
 };
 
@@ -287,6 +288,21 @@ fn answer(message: &Value) -> Option<Value> {
     answer_at(Place::Local, message)
 }
 
+/// Does what a call asks. A defect that stops it in the middle ends that call
+/// and no other: it is told as an error, and the next one is answered.
+fn shielded(call: impl FnOnce() -> Result<Vec<Value>, String>) -> Result<Vec<Value>, String> {
+    // What a call leaves behind is on file, or behind a lock.
+    catch_unwind(AssertUnwindSafe(call)).unwrap_or_else(|cause| {
+        let text = cause.downcast_ref::<&str>().map(|text| (*text).to_owned());
+        let text = text.or_else(|| cause.downcast_ref::<String>().cloned());
+        Err(format!(
+            "Protobench failed in the middle of this, which is a defect of its own and not of \
+             the call: {}. Other calls still work.",
+            text.unwrap_or_else(|| "it said nothing".to_owned())
+        ))
+    })
+}
+
 /// The reply to a message, when it asks for one, for who is at a place.
 fn answer_at(place: Place, message: &Value) -> Option<Value> {
     let Value::Object(asked) = message else {
@@ -329,12 +345,14 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                 return Some(failed(id, -32602, &format!("no tool called {name}")));
             };
             let allowed = only(name, args, takes).and_then(|()| place.allows(name, args));
-            let done = allowed.and_then(|()| match name {
-                "parts" => Ok(vec![words(&parts())]),
-                "read" => read(place, args).map(|told| vec![words(&told)]),
-                "build" => build(place, args).map(|told| vec![words(&told)]),
-                "run" => run(place, args),
-                _ => show(place, args).map(|told| vec![words(&told)]),
+            let done = allowed.and_then(|()| {
+                shielded(|| match name {
+                    "parts" => Ok(vec![words(&parts())]),
+                    "read" => read(place, args).map(|told| vec![words(&told)]),
+                    "build" => build(place, args).map(|told| vec![words(&told)]),
+                    "run" => run(place, args),
+                    _ => show(place, args).map(|told| vec![words(&told)]),
+                })
             });
             match done {
                 Ok(content) => json!({"content": content, "isError": false}),
@@ -813,7 +831,7 @@ fn show(place: Place, args: &Value) -> Result<String, String> {
     if let Some(link) = place.link(&files) {
         return Ok(link);
     }
-    let mut windows = WINDOWS.lock().map_err(|e| e.to_string())?;
+    let mut windows = WINDOWS.lock().unwrap_or_else(PoisonError::into_inner);
     // One that was closed is forgotten.
     windows.retain_mut(|(_, window)| matches!(window.try_wait(), Ok(None)));
     if windows.iter().any(|(path, _)| *path == files.project) {

@@ -990,6 +990,11 @@ impl Scene {
             self.mesh.tube(&path, 0.32, 10, &pin);
         }
         let path = &self.wires[self.drawn];
+        self.drawn += 1;
+        if path.len() < 2 {
+            // Both ends are at one point.
+            return;
+        }
         self.mesh.tube(path, RADIUS, 14, &Paint::new(color, 0.42));
         // The cut of the insulation, at both ends.
         for (end, next) in [(0, 1), (path.len() - 1, path.len() - 2)] {
@@ -998,7 +1003,6 @@ impl Scene {
             self.mesh
                 .lathe(path[end], out, &cut, 14, &Paint::new(color, 0.6));
         }
-        self.drawn += 1;
     }
 }
 

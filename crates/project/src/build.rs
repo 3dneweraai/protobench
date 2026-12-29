@@ -461,10 +461,8 @@ impl Built {
 pub enum Problem {
     /// The program is too large for the chip.
     Flash(FlashError),
-    /// The value of a part makes no sense.
-    Value(String),
-    /// A part has more legs than it should, or fewer.
-    Legs(String),
+    /// It could not be on a table: see [`Project::check`].
+    Unsound(String),
     /// The bench refused it.
     Bench(BenchError),
 }
@@ -473,8 +471,7 @@ impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Flash(error) => write!(f, "{error}"),
-            Self::Value(part) => write!(f, "{part} has an impossible value"),
-            Self::Legs(part) => write!(f, "{part} has the wrong number of legs"),
+            Self::Unsound(why) => f.write_str(why),
             Self::Bench(error) => write!(f, "{error}"),
         }
     }
@@ -642,11 +639,7 @@ impl Joined {
 
 /// Builds the bench of a project, with `program` in the chip's flash.
 pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
-    for part in &project.parts {
-        if part.legs.len() != part.kind.legs().len() {
-            return Err(Problem::Legs(part.id.clone()));
-        }
-    }
+    project.check().map_err(Problem::Unsound)?;
     let mut joined = Joined::default();
     for terminal in [Terminal::Ground, Terminal::Five, Terminal::Digital(13)] {
         joined.of(terminal);
@@ -760,12 +753,10 @@ fn diode(model: DiodeModel) -> Element {
 /// Puts a part on the bench, its legs on these nets.
 fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem> {
     let kind = part.kind;
-    let nonsense = || Problem::Value(part.id.clone());
-    let sensible = |value: f64| Some(value).filter(|v| v.is_finite() && *v > 0.0);
     let mut dial = dialed(kind).map(Dial::new);
     let second = dialed_too(kind).map(Dial::new);
     let elements = match kind {
-        Kind::Resistor { ohms } => vec![resistor(Ohm(sensible(ohms).ok_or_else(nonsense)?))],
+        Kind::Resistor { ohms } => vec![resistor(Ohm(ohms))],
         Kind::Led { color } => vec![diode(led(color))],
         Kind::RgbLed => [LedColor::Red, LedColor::Green, LedColor::Blue]
             .map(|color| diode(led(color)))
@@ -780,7 +771,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         Kind::Buzzer => vec![resistor(BUZZER)],
         Kind::PassiveBuzzer => vec![resistor(PASSIVE_BUZZER)],
         Kind::Capacitor { farads } | Kind::Electrolytic { farads } => {
-            let capacitance = Farad(sensible(farads).ok_or_else(nonsense)?);
+            let capacitance = Farad(farads);
             vec![Element::Capacitor {
                 a: NodeId(0),
                 b: NodeId(0),
@@ -790,25 +781,10 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         Kind::Switch { .. }
         | Kind::LightSensor { .. }
         | Kind::Potentiometer { .. }
-        | Kind::TemperatureSensor { .. } => {
-            let all: Vec<_> = set_to(kind).into_iter().map(resistor).collect();
-            if all.is_empty() {
-                return Err(nonsense());
-            }
-            all
-        }
+        | Kind::TemperatureSensor { .. } => set_to(kind).into_iter().map(resistor).collect(),
         Kind::DistanceSensor { .. } | Kind::MotionSensor { .. } => vec![resistor(SENSOR)],
-        Kind::Dht11 { celsius, humidity } | Kind::Dht22 { celsius, humidity } => {
-            if !celsius.is_finite() || !humidity.is_finite() {
-                return Err(nonsense());
-            }
-            let takes = if matches!(kind, Kind::Dht11 { .. }) {
-                DHT11
-            } else {
-                DHT22
-            };
-            vec![resistor(takes)]
-        }
+        Kind::Dht11 { .. } => vec![resistor(DHT11)],
+        Kind::Dht22 { .. } => vec![resistor(DHT22)],
         Kind::Encoder { .. } => vec![
             resistor(KNOB_PULL_UP),
             resistor(KNOB_PULL_UP),
