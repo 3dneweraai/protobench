@@ -114,6 +114,18 @@ only read, and a `.hex` picked or dropped on the page becomes the program of
 the project, kept between visits. A new project starts with a program that
 does nothing.
 
+## Arduino sketches
+
+What a tutorial tells you to paste runs here, on the simulated chip and
+against the simulated parts: a sketch with `setup()` and `loop()`, and the
+libraries most of them include. Servo, Wire, SPI, EEPROM, SoftwareSerial,
+LiquidCrystal and LiquidCrystal I2C, Adafruit NeoPixel, FastLED, the DHT
+sensor library, Adafruit SSD1306 with GFX, U8g2, Keypad, Encoder and NewPing
+come in the container `protobench doctor --fix --docker` makes, each at a
+fixed version, and compiling reaches no network. `examples/sketches` has one
+for each part, and `protobench doctor` tells which are there.
+[docs/mcp.md](docs/mcp.md#what-a-sketch-has) has the rest.
+
 ## Parts
 
 All of them work, not only look right: resistor, potentiometer, ceramic and
@@ -129,7 +141,8 @@ three timers with PWM, its interrupts, I²C and SPI as a master, and its serial
 port, with a monitor in the window to read what it says and type to it. What it
 does not do yet, such as being a slave on a bus, stops the program and says so.
 
-`examples/` has a project for most of them, each with its firmware in C.
+`examples/` has a project for most of them, each with its firmware in C, and
+`examples/sketches` the same as Arduino sketches.
 
 ## What is here
 
@@ -190,6 +203,7 @@ cargo test -p protobench-circuit-ngspice -- --ignored
 links simavr.
 
 An Arduino sketch is compiled by arduino-cli (GPL-3.0), a separate program,
-with the Arduino core for AVR and the Servo library (LGPL-2.1) and
-LiquidCrystal I2C. None of them is in this repository:
-`tools/avr-tools/Dockerfile` fetches them when its image is made.
+with the Arduino core for AVR (LGPL-2.1) and libraries, each with a license of
+its own. None of them is in this repository: `tools/avr-tools/Dockerfile`
+names them with their licenses, and fetches them when its image is made. A
+firmware compiled from a sketch has their code in it.

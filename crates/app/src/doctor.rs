@@ -7,6 +7,7 @@ use protobench_view::Gpu;
 
 use crate::{
     firmware::{self, Compiler},
+    libraries::{self, Library, There},
     toolchain::{self, Package},
 };
 
@@ -34,6 +35,9 @@ const GIVE: &str = "claude mcp add protobench -- protobench mcp";
 struct Facts {
     /// The compiler that made a program, or why none did.
     firmware: Result<Compiler, Trouble>,
+    /// The arduino-cli that compiles sketches and the libraries it has, or
+    /// what it said when asked. Nothing when there is none.
+    sketches: Option<(Compiler, Result<Vec<There>, String>)>,
     /// The compiler `--fix` would get for this computer, if there is one.
     package: Option<Package>,
     /// Where it would be kept.
@@ -122,6 +126,9 @@ fn look() -> Facts {
     };
     Facts {
         firmware,
+        sketches: firmware::compiler("arduino-cli")
+            .ok()
+            .map(|cli| (cli, firmware::libraries())),
         package: toolchain::package(),
         folder: toolchain::folder().map(|folder| folder.display().to_string()),
         docker: firmware::works("docker", &["version"]),
@@ -140,6 +147,69 @@ fn called(compiler: &Compiler) -> String {
         }
         Compiler::Docker(image) => format!("avr-gcc in a container of the image {image}"),
     }
+}
+
+/// What is said of sketches: what compiles them, and the libraries there are.
+fn sketches(facts: &Facts) -> String {
+    const MAKE: &str = "protobench doctor --fix --docker";
+    let Some((cli, there)) = &facts.sketches else {
+        let docker = if facts.docker {
+            ""
+        } else {
+            " Once Docker is here,"
+        };
+        return format!(
+            "Sketches: not here. There is no arduino-cli on this computer, so firmware is in plain \
+             C.{docker} `{MAKE}` makes a container that has it, with the libraries most sketches \
+             use.\n"
+        );
+    };
+    let called = match cli {
+        Compiler::Named(cli) => format!("the arduino-cli PROTOBENCH_ARDUINO_CLI names, {cli}"),
+        Compiler::Docker(image) => format!("arduino-cli in a container of the image {image}"),
+        Compiler::OnPath | Compiler::Own(_) => "arduino-cli, on the path".to_owned(),
+    };
+    let is_docker = matches!(cli, Compiler::Docker(_));
+    let there = match there {
+        Ok(there) => there,
+        Err(said) => {
+            let mut text = format!("Sketches: NOT READY. This is what {called} says:\n");
+            for line in said.lines() {
+                let _ = writeln!(text, "    {line}");
+            }
+            if is_docker {
+                let _ = writeln!(
+                    text,
+                    "  A container made by an older Protobench has none: `{MAKE}` makes it again."
+                );
+            }
+            return text;
+        }
+    };
+    let headers = libraries::headers(there);
+    let mut text = if headers.is_empty() {
+        format!("Sketches: ready, with no libraries, by {called}.\n")
+    } else {
+        format!(
+            "Sketches: ready, by {called}. Its libraries, by what a sketch includes: {}.\n",
+            headers.join(", ")
+        )
+    };
+    let lacking = libraries::lacking(there);
+    if !lacking.is_empty() {
+        let names: Vec<&str> = lacking.iter().map(Library::name).collect();
+        let how = if is_docker {
+            MAKE.to_owned()
+        } else {
+            libraries::how_to_get(&lacking)
+        };
+        let _ = writeln!(
+            text,
+            "  Not there, of the ones Protobench knows: {}. To have them, run:\n      {how}",
+            names.join(", ")
+        );
+    }
+    text
 }
 
 /// What to do on a computer with no compiler.
@@ -200,6 +270,7 @@ fn report(facts: &Facts) -> String {
             }
         }
     }
+    text += &sketches(facts);
     match &facts.gpu {
         Ok(gpu) if gpu.software => {
             let _ = writeln!(
@@ -260,6 +331,7 @@ mod tests {
     fn whole() -> Facts {
         Facts {
             firmware: Ok(Compiler::OnPath),
+            sketches: Some((Compiler::OnPath, Ok(libraries::in_the_container()))),
             package: toolchain::package(),
             folder: Some("/home/ada/.local/share/protobench".to_owned()),
             docker: true,
@@ -279,6 +351,8 @@ mod tests {
         assert!(text.starts_with(version), "{text}");
         for line in [
             "Firmware: ready. avr-gcc, on the path, compiled a test program.\n",
+            "Sketches: ready, by arduino-cli, on the path. Its libraries, by what a sketch \
+             includes: Adafruit_GFX.h, ",
             "Window: ready. It is drawn by A graphics card (Vulkan).\n",
             "GitHub: connected as ada.\n",
             "    claude mcp add protobench -- protobench mcp\n",
@@ -316,6 +390,35 @@ mod tests {
         facts.docker = false;
         let text = report(&facts);
         assert!(text.contains("sudo apt install gcc-avr avr-libc"), "{text}");
+    }
+
+    #[test]
+    fn the_libraries_that_are_not_there_are_told_with_how_to_get_them() {
+        let mut there = libraries::in_the_container();
+        assert!(!sketches(&whole()).contains("Not there"));
+        there.retain(|one| !["DHT.h", "Keypad.h"].contains(&one.header.as_str()));
+        let image = Compiler::Docker("protobench-avr-tools".to_owned());
+        let mut facts = Facts {
+            sketches: Some((image, Ok(there.clone()))),
+            ..whole()
+        };
+        let text = sketches(&facts);
+        assert!(
+            text.contains("knows: DHT sensor library, Keypad. To have them, run:\n")
+                && text.ends_with("\n      protobench doctor --fix --docker\n"),
+            "{text}"
+        );
+        facts.sketches = Some((Compiler::OnPath, Ok(there)));
+        let text = sketches(&facts);
+        assert!(
+            text.contains("arduino-cli lib install \"DHT sensor library@1.4.7\" \"Keypad@"),
+            "{text}"
+        );
+        // With none at all, firmware is still written in C.
+        facts.sketches = None;
+        let text = sketches(&facts);
+        assert!(text.starts_with("Sketches: not here."), "{text}");
+        assert!(!report(&facts).contains("NOT READY"));
     }
 
     #[test]

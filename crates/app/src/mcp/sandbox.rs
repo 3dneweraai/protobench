@@ -18,7 +18,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::firmware::{self, Written};
+use crate::{
+    firmware::{self, Written},
+    libraries,
+};
 
 /// The most a compile takes on the clock, with the start of its container.
 const PATIENCE: Duration = Duration::from_secs(25);
@@ -34,7 +37,7 @@ const SAID: usize = 64 * 1024;
 const NO_CONTAINER: &str = "firmware is not compiled here just now: the compiler of this server \
     did not start. A circuit with no `code` still builds.";
 
-const TOO_MUCH: &str = "the firmware took more than 20 s or 256 MB to compile, the most there is \
+const TOO_MUCH: &str = "the firmware took more than 20 s or 384 MB to compile, the most there is \
     here";
 
 /// The folder a compile works in, in the container.
@@ -74,9 +77,9 @@ fn asked(name: &str, image: &str, written: Written) -> Vec<String> {
         "--pids-limit",
         "64",
         "--memory",
-        "256m",
+        "384m",
         "--memory-swap",
-        "256m",
+        "384m",
         "--cpus",
         "1",
         "--ulimit",
@@ -153,7 +156,7 @@ pub(super) fn compile(code: &str) -> Result<(String, String), String> {
         }
         Ended::With(_) => Err(format!(
             "{}the firmware does not compile:\n{}",
-            firmware::hint(written, code, &said),
+            firmware::hint(written, code, &said, libraries::in_the_container),
             firmware::brief(&said)
         )),
     }
@@ -259,6 +262,7 @@ fn stop(name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sketches::SKETCHES;
 
     #[test]
     fn a_compile_is_shut_in() {
@@ -274,7 +278,7 @@ mod tests {
         assert!(has("--security-opt", "no-new-privileges"));
         assert!(has("--user", "65534:65534"));
         assert!(has("--pids-limit", "64"));
-        assert!(has("--memory", "256m"));
+        assert!(has("--memory", "384m"));
         assert!(has("--cpus", "1"));
         assert!(asked.iter().any(|flag| flag == "--read-only"));
         // No folder of this computer goes in.
@@ -313,6 +317,19 @@ mod tests {
                       Serial.begin(9600); }\nvoid loop() { Serial.println(millis()); }\n";
         let (hex, _) = compile(sketch).unwrap();
         assert!(hex.trim_end().ends_with(":00000001FF"), "{hex}");
+        // The libraries that take the most to compile, inside the same limits.
+        for with in ["U8g2", "FastLED", "Adafruit SSD1306 and GFX"] {
+            let heavy = SKETCHES.iter().find(|sketch| sketch.with == with).unwrap();
+            let (hex, _) = compile(heavy.code).unwrap_or_else(|error| panic!("{with}: {error}"));
+            assert!(hex.trim_end().ends_with(":00000001FF"), "{with}: {hex}");
+        }
+        // One that is not there is told with the ones that are.
+        let wrong = compile("#include <IRremote.h>\nvoid setup() {}\nvoid loop() {}\n");
+        let wrong = wrong.unwrap_err();
+        assert!(
+            wrong.starts_with("There is no library with IRremote.h") && wrong.contains("DHT.h"),
+            "{wrong}"
+        );
         // What does not compile is told by the name of its file, not by a folder.
         let wrong = compile("void setup() { nothing(); }\nvoid loop() {}\n").unwrap_err();
         assert!(

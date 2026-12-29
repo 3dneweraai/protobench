@@ -187,7 +187,7 @@ all the memory and time there is. So, hosted, each compile is one
 ```
 docker run --rm --interactive --pull never --network none --ipc none
     --read-only --cap-drop ALL --security-opt no-new-privileges
-    --user 65534:65534 --pids-limit 64 --memory 256m --memory-swap 256m
+    --user 65534:65534 --pids-limit 64 --memory 384m --memory-swap 384m
     --cpus 1 --ulimit core=0 --ulimit nofile=256 --ulimit fsize=8388608
     --log-driver none --tmpfs /work:rw,noexec,nosuid,nodev,size=16m,mode=1777
     protobench-avr-tools timeout -s KILL 20 sh -c '…'
@@ -198,15 +198,17 @@ docker run --rm --interactive --pull never --network none --ipc none
   the computer for an `#include` to read: only the image.
 - It has no network, a root that is only read, 16 MB of memory to write in,
   and it runs as nobody, with no capability and no way to get one.
-- 256 MB, one processor, 64 processes, 20 seconds. The server waits 25, then
-  stops the container itself.
+- 384 MB, one processor, 64 processes, 20 seconds. The server waits 25, then
+  stops the container itself. The most a library asks for is 235 MB, U8g2.
 - 64 kB of source at most go in. 256 kB of program and 64 kB of what the
   compiler says are listened to; past that the container is stopped.
 - The image is never fetched: `--pull never`. One that is not on the computer
   is not looked for under that name anywhere else.
 - A sketch is shut in the same way, with the same limits: only what runs
   inside is arduino-cli and not avr-gcc. It has the Arduino core and the
-  libraries the image was made with, and fetches no other.
+  libraries the image was made with, and fetches no other. The core and the
+  largest libraries are compiled once, when the image is made, and are part of
+  it, which is only read: what one person compiles is never found by another.
 
 The compiler of the computer itself is never used when hosted, even when
 there is one. `PROTOBENCH_AVR_IMAGE` names another image.

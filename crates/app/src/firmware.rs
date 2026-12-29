@@ -8,6 +8,8 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
+use crate::libraries::{self, There, listed, no_library};
+
 /// For an Uno: its chip and its crystal.
 const COMPILE: &str = "avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL -Os -std=gnu11 -Wall \
                        -o main.elf main.c";
@@ -26,10 +28,11 @@ const NO_COMPILER: &str = "there is no avr-gcc on this computer to compile the f
     names another compiler.";
 
 const NO_ARDUINO: &str = "there is no arduino-cli on this computer to compile a sketch. Make the \
-    container that has it, `docker build -t protobench-avr-tools tools/avr-tools`, or install \
-    arduino-cli with what a sketch for the Uno needs: `arduino-cli core install arduino:avr` \
-    and `arduino-cli lib install Servo \"LiquidCrystal I2C\"`. PROTOBENCH_ARDUINO_CLI names \
-    another one. Firmware in plain C, with main(), needs none of it.";
+    container that has it, with the libraries most sketches use: `protobench doctor --fix \
+    --docker`, or from a checkout `docker build -t protobench-avr-tools tools/avr-tools`. Or \
+    install arduino-cli with what a sketch for the Uno needs: `arduino-cli core install \
+    arduino:avr`, and the libraries it includes. PROTOBENCH_ARDUINO_CLI names another one. \
+    Firmware in plain C, with main(), needs none of it.";
 
 /// What a container made before sketches were accepted says of arduino-cli.
 const NOT_IN_IMAGE: &str = "executable file not found";
@@ -56,9 +59,22 @@ const NOT_A_SKETCH: &str = "This was compiled as plain C, and it looks like an A
     as one, with pinMode(), digitalWrite(), Serial and the rest. Plain C has int main(void) \
     with its own loop, and the registers of the chip.\n";
 
-const NO_LIBRARY: &str = "The libraries there are for a sketch: Wire, SPI, EEPROM and \
-    SoftwareSerial, which come with the Arduino core, Servo and LiquidCrystal_I2C. With the \
-    arduino-cli of this computer, also the ones installed in it.\n";
+/// What is said of a program larger than the flash: by arduino-cli of a
+/// sketch, and by the linker of any.
+const LARGE: [&str; 3] = [
+    "Sketch too big",
+    "will not fit in region `text'",
+    "region `text' overflowed",
+];
+
+const TOO_LARGE: &str = "The program does not fit: an Uno has 32256 bytes of flash for it. What \
+    takes the most is a large library, its fonts and pictures, float in print() and String. A \
+    smaller font, or U8g2 in place of Adafruit_SSD1306 with Adafruit_GFX, saves several \
+    thousand.\n";
+
+const TOO_MANY: &str = "The variables do not fit: an Uno has 2048 bytes of memory for them, and \
+    for all else the program keeps while it runs. Texts stay out of it as F(\"text\"), and \
+    tables that do not change as PROGMEM.\n";
 
 const NO_CORE: &str = "The arduino-cli of this computer has no core for the Uno: `arduino-cli \
     core install arduino:avr`.\n";
@@ -188,19 +204,52 @@ fn has(code: &str, name: &str) -> bool {
     })
 }
 
-/// What to say before the errors of code that did not compile.
-pub(super) fn hint(written: Written, code: &str, said: &str) -> &'static str {
-    match written {
+/// What to say before the errors of code that did not compile. `there` tells
+/// the libraries there are, when one is missing.
+pub(super) fn hint(
+    written: Written,
+    code: &str,
+    said: &str,
+    there: impl FnOnce() -> Vec<There>,
+) -> String {
+    let hint = match written {
+        _ if LARGE.iter().any(|large| said.contains(large)) => TOO_LARGE,
         Written::C if ARDUINO.iter().any(|word| code.contains(word)) => NOT_A_SKETCH,
+        Written::Sketch if said.contains("Not enough memory") => TOO_MANY,
         Written::Sketch if said.contains("not installed") => NO_CORE,
-        Written::Sketch if said.contains(".h: No such file or directory") => NO_LIBRARY,
-        _ => "",
-    }
+        Written::Sketch => {
+            let missing = libraries::missing(said);
+            return missing.map_or_else(String::new, |header| no_library(header, &there()));
+        }
+        Written::C => "",
+    };
+    hint.to_owned()
+}
+
+/// The libraries the arduino-cli that compiles sketches here has.
+pub(crate) fn libraries() -> Result<Vec<There>, String> {
+    const LIST: [&str; 4] = ["lib", "list", "--all", "--json"];
+    let tool = "arduino-cli";
+    let output = with_folder(|folder| {
+        let mut asked = command(&compiler(tool)?, tool, folder)?;
+        let output = asked.args(LIST).stdin(Stdio::null()).output();
+        output.map_err(|e| format!("{tool}: {e}"))
+    })?;
+    let said = String::from_utf8_lossy(&output.stdout);
+    listed(&said).ok_or_else(|| {
+        let error = String::from_utf8_lossy(&output.stderr);
+        brief(error.trim())
+    })
 }
 
 /// Compiles a program, in C or as a sketch, and answers its Intel HEX, and
 /// what the compiler had to say that was not an error.
 pub(crate) fn compile(code: &str) -> Result<(String, String), String> {
+    with_folder(|folder| within(folder, code))
+}
+
+/// Does something with a folder of its own, of which nothing is kept.
+fn with_folder<T>(does: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let name = format!(
         "protobench-{}-{}",
@@ -209,8 +258,7 @@ pub(crate) fn compile(code: &str) -> Result<(String, String), String> {
     );
     let folder = std::env::temp_dir().join(name);
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let done = within(&folder, code);
-    // Nothing of it is kept.
+    let done = does(&folder);
     let _ = std::fs::remove_dir_all(&folder);
     done
 }
@@ -240,7 +288,7 @@ fn within(folder: &Path, code: &str) -> Result<(String, String), String> {
             let said = plain(&said, folder);
             return Err(format!(
                 "{}the firmware does not compile:\n{}",
-                hint(written, code, &said),
+                hint(written, code, &said, || libraries().unwrap_or_default()),
                 brief(&said)
             ));
         }
@@ -361,11 +409,18 @@ pub(super) fn plain(said: &str, folder: &Path) -> String {
     let sketch = sketch.unwrap_or_else(|| Path::new(""));
     let here = folder.join(sketch).display().to_string() + std::path::MAIN_SEPARATOR_STR;
     let there = format!("/work/{}/", sketch.display());
-    let lines = said.lines().filter(|line| {
-        !line.starts_with("Error during build: exit status")
-            && !line.starts_with("Used platform")
-            && !line.starts_with("Used library")
-    });
+    // The largest libraries come compiled, which is nothing to warn of.
+    let adds = |line: &str| {
+        let starts = [
+            "Error during build: exit status",
+            "Used platform",
+            "Used library",
+            "Using precompiled library in ",
+        ];
+        starts.iter().any(|start| line.starts_with(start))
+            || line.ends_with(" has been declared precompiled:")
+    };
+    let lines = said.lines().filter(|line| !adds(line));
     let said: Vec<&str> = lines.collect();
     said.join("\n").replace(&here, "").replace(&there, "")
 }
@@ -565,18 +620,38 @@ mod tests {
             "sketch.ino:3:3: error: expected ';'\nsketch.ino: In function 'void setup()':"
         );
         assert_eq!(plain("main.c:1:5: error", &folder), "main.c:1:5: error");
+        let said = "Library U8g2 has been declared precompiled:\nUsing precompiled library in \
+                    /opt/arduino/user/libraries/U8g2/src/atmega328p";
+        assert_eq!(plain(said, &folder), "");
     }
 
     #[test]
     fn code_that_does_not_compile_is_told_what_it_was_taken_for() {
         let sketch = "void setup() { pinMode(13, OUTPUT); }\n";
+        let hint = |written, code, said| hint(written, code, said, libraries::in_the_container);
         assert!(hint(Written::C, sketch, "").contains("compiled as plain C"));
         assert_eq!(hint(Written::C, "int main(void) { return x; }", ""), "");
-        let missing = "sketch.ino:1:10: fatal error: DHT.h: No such file or directory";
-        assert!(hint(Written::Sketch, sketch, missing).contains("LiquidCrystal_I2C"));
+        let missing = "sketch.ino:1:10: fatal error: IRremote.h: No such file or directory";
+        let told = hint(Written::Sketch, sketch, missing);
+        assert!(
+            told.contains("no library with IRremote.h") && told.contains("LiquidCrystal_I2C.h"),
+            "{told}"
+        );
         let no_core =
             "Error during build: Platform 'arduino:avr' not found: platform not installed";
         assert!(hint(Written::Sketch, sketch, no_core).contains("core install arduino:avr"));
         assert_eq!(hint(Written::Sketch, sketch, "expected ';'"), "");
+    }
+
+    #[test]
+    fn a_program_that_does_not_fit_is_told_so() {
+        let hint = |written, said| hint(written, "", said, Vec::new);
+        // As arduino-cli says it, and the linker.
+        let large = "Sketch too big; see https://support.arduino.cc for tips on reducing it.";
+        assert!(hint(Written::Sketch, large).contains("32256 bytes of flash"));
+        let large = "ld: main.elf section `.text' will not fit in region `text'";
+        assert!(hint(Written::C, large).contains("32256 bytes of flash"));
+        let many = "Not enough memory; see https://support.arduino.cc for tips on reducing it.";
+        assert!(hint(Written::Sketch, many).contains("2048 bytes of memory"));
     }
 }
