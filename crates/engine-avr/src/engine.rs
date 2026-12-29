@@ -187,6 +187,17 @@ impl Atmega328p {
     fn show(&mut self, cycle: u64, out: &mut Vec<Output>) -> bool {
         let ports = self.cpu.pads_at(cycle);
         self.edge = self.cpu.next_edge(cycle);
+        self.put(ports, cycle, out)
+    }
+
+    /// The same when nothing but a port was written, and no timer or bus moves
+    /// a pin at `cycle`: when one next does is as it was.
+    fn show_ports(&mut self, cycle: u64, out: &mut Vec<Output>) -> bool {
+        let ports = self.cpu.pads_at(cycle);
+        self.put(ports, cycle, out)
+    }
+
+    fn put(&mut self, ports: [Port; 3], cycle: u64, out: &mut Vec<Output>) -> bool {
         self.pads.changes(self.shown, ports, out);
         self.shown = ports;
         if out.is_empty() {
@@ -254,7 +265,11 @@ impl Engine for Atmega328p {
             }
             self.cpu.step(end).map_err(EngineError::Unsupported)?;
             self.cpu.see(self.levels);
+            let ported = std::mem::take(&mut self.cpu.ported);
             if !self.cpu.touched && self.edge > end {
+                if ported && self.show_ports(end, out) {
+                    return self.told();
+                }
                 continue;
             }
             self.cpu.touched = false;

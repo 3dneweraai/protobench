@@ -236,6 +236,9 @@ pub(crate) struct Cpu {
     pub(crate) stale: bool,
     /// Something the pins depend on was written.
     pub(crate) touched: bool,
+    /// A port was written, which moves pins and changes nothing of when
+    /// something else does.
+    pub(crate) ported: bool,
     /// The loop it may be going around in.
     pub(crate) watch: Watch,
     /// Never in bursts, for a test to compare with.
@@ -298,6 +301,7 @@ impl Cpu {
             nap: 0,
             stale: false,
             touched: false,
+            ported: false,
             when: 0,
             watch: Watch::NEW,
             #[cfg(test)]
@@ -331,7 +335,7 @@ impl Cpu {
         self.watchdog.restart(0, false);
         self.comparator = Comparator::new();
         self.cause = POWERED;
-        (self.stale, self.touched) = (false, false);
+        (self.stale, self.touched, self.ported) = (false, false, false);
     }
 
     /// What any reset does, at `cycle`: the program starts again, and every
@@ -569,6 +573,12 @@ impl Cpu {
                 self.ports[1].ddr &= 0x7f;
                 self.ports[1].port &= 0x7f;
                 self.spi.held(self.ports[0].ddr, self.when).map_err(told)?;
+                // With the SPI off, a port moves its own pins and nothing
+                // else. What starts a conversion is looked for at every write.
+                if !self.spi.is_on() && self.converter.source().is_none() {
+                    self.ported = true;
+                    return Ok(());
+                }
             }
             SPI..=SPI_END => {
                 let ddr = self.ports[0].ddr;
@@ -690,21 +700,24 @@ impl Cpu {
     }
 
     /// The comparator looks again at what it compares, at `cycle`. Answers
-    /// whether what it finds changed.
+    /// whether that may change when an interrupt is next asked for.
     fn compare(&mut self, cycle: u64) -> bool {
         // With the clock of the I/O stopped, nothing takes what it finds.
         if self.depth != IDLE {
             return false;
         }
-        let lent = self.converter.lends();
+        let (lent, asks) = (self.converter.lends(), self.comparator.asks());
         let Some(rising) = self.comparator.feel(cycle, &self.analog, lent) else {
             return false;
         };
         // Its output may be what catches the count of timer 1.
-        if self.comparator.captures()
-            && let Some(count) = self.timers[1].caught(rising, cycle)
-        {
+        let captures = self.comparator.captures();
+        if captures && let Some(count) = self.timers[1].caught(rising, cycle) {
             self.timers[1].catch(count);
+        }
+        // Most of the time nothing listens to it.
+        if !captures && self.comparator.asks() == asks && self.converter.source().is_none() {
+            return false;
         }
         self.stale = true;
         true
@@ -1099,7 +1112,7 @@ impl Cpu {
         }
         // Out of master mode, the SPI lets go of its pins.
         if port == 0 && self.spi.pin(bit, rising, cycle, self.ports[0].ddr)? {
-            self.touched = true;
+            (self.stale, self.touched) = (true, true);
         }
         Ok(())
     }
@@ -1134,6 +1147,7 @@ impl Cpu {
     }
 
     fn edges(&mut self) {
+        let before = (self.outside, self.changed);
         let sense = self.data[usize::from(EICRA)];
         // An edge of INT0 or INT1 needs the clock of the I/O to be found,
         // which a sleep deeper than idle stops.
@@ -1153,11 +1167,21 @@ impl Cpu {
             let moved = self.rose[port] | self.fell[port];
             self.changed |= u8::from(moved & self.data[usize::from(mask)] != 0) << port;
         }
-        if let Some(count) = self.caught.take() {
+        (self.rose, self.fell) = ([0; 3], [0; 3]);
+        let caught = self.caught.take();
+        if let Some(count) = caught {
             self.timers[1].catch(count);
         }
-        (self.rose, self.fell) = ([0; 3], [0; 3]);
-        self.refresh();
+        // An edge nothing listens to changes nothing. INT0 and INT1 may
+        // listen to the level.
+        if self.stale
+            || caught.is_some()
+            || (self.outside, self.changed) != before
+            || self.data[usize::from(EIMSK)] != 0
+            || self.converter.source().is_some()
+        {
+            self.refresh();
+        }
     }
 
     /// Asleep, time passes with nothing done: up to `cycle`, or to when it
