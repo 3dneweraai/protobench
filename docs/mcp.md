@@ -196,6 +196,16 @@ of 544 to 2400 µs, which turn the servo here from 4° to 171°:
 at the note asked for, which `run` tells as pulses, and not by its note; the
 buzzer here beeps by itself while it has 5 V.
 
+## Over HTTP
+
+`protobench mcp --http 127.0.0.1:8787` gives the same tools at
+`http://127.0.0.1:8787/mcp`, by the Streamable HTTP transport. With `--hosted`
+it is for people it does not know: `path` is then the name of a project the
+server keeps for the session, firmware is compiled shut in a container, and
+`show` answers a link that opens the project in the page. All of it, with what
+it defends against and what it does not, is in
+[mcp-hosting.md](mcp-hosting.md).
+
 ## What it does not do
 
 It does not ask the model anything, and it does not need a network: it is a

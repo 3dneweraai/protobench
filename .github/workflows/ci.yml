@@ -58,6 +58,7 @@ jobs:
             [ "$try" = 3 ] && exit 1
             sleep 15
           done
+          # A hosted `protobench mcp` compiles in this container and nowhere else.
           for try in 1 2 3; do
             docker build -t protobench-avr-tools tools/avr-tools && break
             [ "$try" = 3 ] && exit 1

@@ -2,6 +2,7 @@
 
 mod app;
 mod assistant;
+mod bundle;
 mod carry;
 mod explain;
 mod files;
@@ -27,6 +28,7 @@ use protobench_engine_avr::parse_hex;
 use protobench_project::{Built, Project, build};
 
 pub use app::App;
+pub use bundle::Bundle;
 #[cfg(not(target_arch = "wasm32"))]
 pub use mcp::serve;
 

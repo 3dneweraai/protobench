@@ -1,0 +1,47 @@
+# The bench for strangers, on this computer only: docs/mcp-hosting.md.
+#
+#     docker build -t protobench-avr-tools ../avr-tools
+#     export PROTOBENCH_PAGE=https://example.org/protobench/
+#     export DOCKER_GID=$(stat -c %g /var/run/docker.sock)
+#     docker compose up --build
+#
+# The bench is then at http://127.0.0.1:8787/mcp.
+services:
+  bench:
+    build:
+      context: ../..
+      dockerfile: tools/mcp-host/Dockerfile
+    command:
+      - mcp
+      - --http
+      - 0.0.0.0:8787
+      - --hosted
+      - --root
+      - /sessions
+      - --page
+      - ${PROTOBENCH_PAGE:?the address of the Protobench page}
+      - --public
+      - ${PROTOBENCH_PUBLIC:-http://127.0.0.1:8787}
+    environment:
+      # When set, every caller is asked for it.
+      PROTOBENCH_MCP_TOKEN: ${PROTOBENCH_MCP_TOKEN:-}
+    ports:
+      # This computer only. Never "8787:8787", which is every network.
+      - "127.0.0.1:8787:8787"
+    volumes:
+      # To start the containers that compile. Whoever takes over the server
+      # has this too: see what is not defended.
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:?the group of the Docker socket}"
+    tmpfs:
+      # The sessions, in memory: they do not outlive the server anyway.
+      - /sessions:rw,noexec,nosuid,nodev,size=192m,mode=0700,uid=10001,gid=10001
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 1g
+    cpus: 2
+    restart: unless-stopped

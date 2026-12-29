@@ -37,6 +37,13 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
         standard input and output: it builds circuits, writes their firmware
         and runs them. To give it to Claude Code:
             claude mcp add protobench -- protobench mcp
+
+    protobench mcp --http ADDRESS [--hosted --root FOLDER --page URL] [...]
+        The same over HTTP, at an address such as 127.0.0.1:8787. With
+        --hosted it gives nobody the files of this computer: each session
+        keeps its projects by name in a folder of its own under FOLDER, and
+        `show` answers a link that opens the project in the page at URL.
+        docs/mcp-hosting.md tells the rest, and what it defends against.
 ";
 
     pub(crate) fn run(args: Vec<String>) -> Result<(), String> {
@@ -47,7 +54,7 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
                 Ok(())
             }
             Some("shot") => shot(args),
-            Some("mcp") => protobench::serve(),
+            Some("mcp") => protobench::serve(&args.collect::<Vec<_>>()),
             path => {
                 let (opened, file) = open(path)?;
                 protobench::run(opened, file).map_err(|e| e.to_string())

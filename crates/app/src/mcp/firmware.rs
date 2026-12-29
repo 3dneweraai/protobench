@@ -21,7 +21,7 @@ const COPY: &str = "avr-objcopy -O ihex -R .eeprom main.elf main.hex";
 const SKETCH: &str = "arduino-cli compile --fqbn arduino:avr:uno --warnings more --quiet \
                       --no-color --build-path build --output-dir out sketch";
 /// The image `tools/avr-tools/Dockerfile` makes.
-const IMAGE: &str = "protobench-avr-tools";
+pub(super) const IMAGE: &str = "protobench-avr-tools";
 
 const NO_COMPILER: &str = "there is no avr-gcc on this computer to compile the firmware. Install \
     it (Debian and Ubuntu: `sudo apt install gcc-avr avr-libc`; macOS: `brew install avr-gcc`), \
@@ -106,7 +106,7 @@ impl Written {
 
     /// The file the source is compiled from, in a folder of its own: a sketch
     /// is in a folder of its name.
-    fn file(self) -> &'static str {
+    pub(super) fn file(self) -> &'static str {
         match self {
             Self::C => "main.c",
             Self::Sketch => "sketch/sketch.ino",
@@ -114,7 +114,7 @@ impl Written {
     }
 
     /// What is run in that folder, in order.
-    fn steps(self) -> &'static [&'static str] {
+    pub(super) fn steps(self) -> &'static [&'static str] {
         match self {
             Self::C => &[COMPILE, COPY],
             Self::Sketch => &[SKETCH],
@@ -122,7 +122,7 @@ impl Written {
     }
 
     /// The Intel HEX the steps leave.
-    fn hex(self) -> &'static str {
+    pub(super) fn hex(self) -> &'static str {
         match self {
             Self::C => "main.hex",
             Self::Sketch => "out/sketch.ino.hex",
@@ -192,7 +192,7 @@ fn has(code: &str, name: &str) -> bool {
 }
 
 /// What to say before the errors of code that did not compile.
-fn hint(written: Written, code: &str, said: &str) -> &'static str {
+pub(super) fn hint(written: Written, code: &str, said: &str) -> &'static str {
     match written {
         Written::C if ARDUINO.iter().any(|word| code.contains(word)) => NOT_A_SKETCH,
         Written::Sketch if said.contains("not installed") => NO_CORE,
@@ -348,7 +348,7 @@ fn command(compiler: &Compiler, tool: &str, folder: &Path) -> Result<Command, St
 
 /// What a compiler said, with the file as who wrote it knows it: not the
 /// folder it was compiled in, and not what arduino-cli adds to say it failed.
-fn plain(said: &str, folder: &Path) -> String {
+pub(super) fn plain(said: &str, folder: &Path) -> String {
     let sketch = Path::new(Written::Sketch.file()).parent();
     let sketch = sketch.unwrap_or_else(|| Path::new(""));
     let here = folder.join(sketch).display().to_string() + std::path::MAIN_SEPARATOR_STR;
@@ -363,7 +363,7 @@ fn plain(said: &str, folder: &Path) -> String {
 }
 
 /// The start of what a compiler said: the first errors are the ones to fix.
-fn brief(said: &str) -> String {
+pub(super) fn brief(said: &str) -> String {
     const MOST: usize = 3_000;
     match said.char_indices().nth(MOST) {
         Some((end, _)) => format!("{}\n…", &said[..end]),
