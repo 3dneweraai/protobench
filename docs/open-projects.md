@@ -53,28 +53,22 @@ publish and open projects the same way.
 `author` is still optional in the file, but a project is published from an
 account and that shows on GitHub. Nothing is published with no name on it.
 
-An account is meant to be connected through an app of Protobench on GitHub,
-with no token for the person to make, keep or lose:
+An account is connected through the app of Protobench on GitHub, with no
+token for the person to make, keep or lose:
 
 - **With a code**, on a desktop: the window shows a code, the person types it
   on GitHub, and the window notices. It takes no password and no server, and
-  when GitHub gives a key that runs out, the window renews it by itself. This
-  needs Protobench registered on GitHub as an OAuth app with the device flow
-  turned on, and the public client id it is given set when building:
-  `PROTOBENCH_GITHUB_CLIENT=… cargo build --release`. With it, this is what
-  the window offers, and a token is one link away for whoever would rather.
+  when the key GitHub gives runs out, the window renews it by itself.
+  Protobench is registered for this as an OAuth app of the organization the
+  project belongs to, with the device flow turned on and keys that run out.
+  Its client id is public and is in `crates/publish/src/device.rs`. A build
+  that is not ours names its own app: `PROTOBENCH_GITHUB_CLIENT=… cargo build
+  --release`.
 - **With a personal access token** the person makes on GitHub and pastes in.
-  It works on a desktop and in a browser with nothing registered, and it is
-  what there is until Protobench is registered. It is the fragile way: it
-  asks the person to pick the right permission, and it runs out or is revoked
-  with nothing to renew it.
-
-To register it: on GitHub, in the settings of the account or the organization
-Protobench belongs to, *Developer settings*, *OAuth Apps*, *New OAuth App*.
-The name is Protobench, the homepage and the callback address are the page of
-the project (the code way never calls back), and *Enable Device Flow* is
-ticked. The client id it shows is public. No client secret is needed for the
-desktop.
+  On a desktop it is one link away, for whoever would rather. In a browser it
+  is the only way for now. It is the fragile way: it asks the person to pick
+  the right permission, and it runs out or is revoked with nothing to renew
+  it.
 
 Either way Protobench asks for `public_repo`, which lets it write to every
 public repository of the account. GitHub has nothing narrower that makes a
@@ -91,17 +85,18 @@ is public is read with nothing signed.
 
 ## What this does not do yet
 
-- **Protobench is not registered on GitHub.** Only its owner can do that.
-  Until it is, an account is connected with a token.
 - **A browser cannot connect with a code.** GitHub does not answer a page that
   asks for one, and its other way needs a secret, so a page needs a small
   service to do the exchange for it. That service does not exist, so a
   browser connects with a token.
-- **Nothing was published to GitHub itself.** The tests run against a GitHub
-  in memory, written from GitHub's documentation, and the page in a browser
-  against one played by its test. Of GitHub itself only one thing was tried:
-  a desktop reads a public repository and is told there is no project in it.
-  Making a repository, a commit, and connecting with a code were not.
+- **Nothing was published to GitHub itself yet.** The tests run against a
+  GitHub in memory, written from GitHub's documentation, and the page in a
+  browser against one played by its test. Of GitHub itself two things were
+  tried: it gives a code to the app that is registered, and a desktop reads
+  a public repository and is told there is no project in it. The rest is what
+  `cargo run -p protobench-publish --example live` checks, with an account
+  that says yes to it: connecting, renewing the key, making a repository and
+  a commit, and opening it again.
 - **The list of one's own projects is GitHub's search**, which takes a while
   to learn of a new repository.
 - **A changed copy is not a fork.** It goes to a new repository, with nothing

@@ -10,6 +10,10 @@ use crate::{
 };
 
 const SITE: &str = "https://github.com";
+/// The public name GitHub gave Protobench when it was registered there, as an
+/// OAuth app of the organization the project belongs to. It is no secret: it
+/// says who asks, and a person still has to say yes.
+pub const PROTOBENCH: &str = "Ov23lirPPUIqw8rliojY";
 /// What the app asks to be allowed: to make and change public repositories.
 /// GitHub has nothing narrower that makes a repository.
 pub const SCOPE: &str = "public_repo";

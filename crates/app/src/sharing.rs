@@ -27,13 +27,16 @@ const TOKENS: &str =
 /// The window's dealings with GitHub, as they were left last time.
 #[cfg(not(test))]
 pub(crate) fn connect(ctx: &egui::Context, opened: &Opened) -> Github {
-    /// The public name GitHub gives Protobench when it is registered there,
-    /// set when this is built. A browser cannot connect with a code: GitHub
-    /// does not answer a page that asks for one.
+    /// Who asks GitHub for a code: Protobench as it is registered there, or
+    /// another app named when this is built, for a build that is not ours. A
+    /// browser cannot connect with a code: GitHub does not answer a page
+    /// that asks for one.
     const CLIENT: Option<&str> = if cfg!(target_arch = "wasm32") {
         None
+    } else if let Some(other) = option_env!("PROTOBENCH_GITHUB_CLIENT") {
+        Some(other)
     } else {
-        option_env!("PROTOBENCH_GITHUB_CLIENT")
+        Some(protobench_publish::device::PROTOBENCH)
     };
     let net = Box::new(crate::net::Line::new(ctx));
     let account = store::load_account();
