@@ -661,6 +661,7 @@ impl Scene {
             Kind::Oled => self.oled(at, stand),
             Kind::Encoder { .. } => self.encoder(at, stand),
             Kind::Keypad => self.keypad(at, stand),
+            Kind::Ws2812 => self.strip(at, stand),
             Kind::Dht11 { .. } => self.dht(at, false),
             Kind::Dht22 { .. } => self.dht(at, true),
             Kind::ShiftRegister => self.shift_register(at),
@@ -683,6 +684,7 @@ impl Scene {
             Kind::Oled => stand + Vec3::new(0.0, 3.0, -12.0),
             Kind::Encoder { .. } => stand + Vec3::new(0.0, 3.0, -8.0),
             Kind::Keypad => stand + Vec3::new(0.0, 1.0, -30.0),
+            Kind::Ws2812 => stand + Vec3::new(0.0, 2.0, -3.0),
             _ => ((body.min + body.max) / 2.0).with_y(body.max.y * 0.5),
         };
         let threads = std::mem::take(&mut self.threads);

@@ -32,6 +32,7 @@ fn room(kind: Kind) -> Option<Vec3> {
         Kind::Oled => Vec3::new(13.7, 7.0, 16.5),
         Kind::Encoder { .. } => Vec3::new(9.5, 26.0, 20.5),
         Kind::Keypad => Vec3::new(34.5, 2.1, 46.0),
+        Kind::Ws2812 => Vec3::new(25.5, 3.2, 12.6),
         _ => return None,
     })
 }

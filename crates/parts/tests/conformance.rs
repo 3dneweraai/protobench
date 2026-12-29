@@ -3,7 +3,8 @@
 use protobench_conformance::{Scenario, check};
 use protobench_contracts::{Engine, Input, Ohm, PinId, Span, Time, Volt};
 use protobench_parts::{
-    Button, Dht, Dial, I2c, Lcd, Load, Motion, Oled, Panel, Ranger, Screen, ServoEar, Sort,
+    Button, Dht, Dial, I2c, Lcd, Load, Motion, Oled, Panel, Pixels, Ranger, Screen, ServoEar, Sort,
+    Strip,
 };
 
 mod wires;
@@ -242,5 +243,59 @@ fn dht() {
         };
         let make = || Box::new(Dht::new(sort, Dial::new(21.0), Dial::new(45.0))) as Box<_>;
         check(make, &scenario).unwrap();
+    }
+}
+
+#[test]
+fn strip() {
+    let ns = |ns| Time::ZERO + Span::from_ns(ns);
+    // It is fed; a color and a half come, a 1 and then a 0 over and over;
+    // the wire rests and it shows; more comes, and power goes in the middle.
+    let mut inputs = vec![
+        volts(Strip::GND, ns(5), 0.0),
+        volts(Strip::VCC, ns(10), 5.0),
+        volts(Strip::DIN, ns(20), 0.0),
+    ];
+    for start in [1_000, 200_000] {
+        for bit in 0..36 {
+            let rises = start + bit * 1_250;
+            let high = if bit % 2 == 0 { 800 } else { 400 };
+            inputs.push(volts(Strip::DIN, ns(rises), 5.0));
+            inputs.push(volts(Strip::DIN, ns(rises + high), 0.0));
+        }
+    }
+    inputs.push(volts(Strip::VCC, ns(600_000), 0.0));
+    inputs.push(volts(Strip::VCC, ns(700_000), 5.0));
+    inputs.sort_by_key(|(at, _)| *at);
+    // It has no output to compare, only what it shows: the same however
+    // time is cut up, at each of these moments.
+    let moments = [100_000, 300_000, 650_000, 1_000_000].map(ns);
+    let seen = |slice: Span| {
+        let pixels = Pixels::new();
+        let mut strip = Strip::new(pixels.clone());
+        let (mut out, mut now, mut all) = (Vec::new(), Time::ZERO, Vec::new());
+        let mut inputs = inputs.iter().peekable();
+        for moment in moments {
+            while now < moment {
+                let next = inputs.peek().map_or(moment, |(at, _)| *at);
+                now = (now + slice).min(next).min(moment);
+                strip.advance(now, &mut out).unwrap();
+                while let Some((_, input)) = inputs.next_if(|(at, _)| *at == now) {
+                    strip.apply(now, *input).unwrap();
+                }
+            }
+            all.push((pixels.colors(), pixels.shows()));
+        }
+        assert_eq!(out.len(), 0);
+        all
+    };
+    let whole = seen(Span::from_ms(1));
+    let first = [0xaa; 3];
+    assert_eq!((whole[0].0[0], whole[0].1), (first, 1));
+    assert_eq!((whole[1].0[0], whole[1].1), (first, 2));
+    assert_eq!(whole[2], ([[0; 3]; 8], 0));
+    assert_eq!(whole[3], ([[0; 3]; 8], 0));
+    for slice in [Span::from_us(7), Span::from_ns(333)] {
+        assert_eq!(seen(slice), whole);
     }
 }

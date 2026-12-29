@@ -22,6 +22,7 @@ mod place;
 mod render;
 mod route;
 mod scene;
+mod strip;
 
 pub use camera::{Camera, Ray};
 pub use lcd::Dots;

@@ -51,6 +51,7 @@ pub(crate) fn kinds() -> Vec<Kind> {
         Kind::SevenSegment,
         Kind::Lcd,
         Kind::Oled,
+        Kind::Ws2812,
         Kind::Buzzer,
         Kind::Servo,
         Kind::Motor,
@@ -96,6 +97,10 @@ fn hint(kind: Kind) -> &'static str {
             "Duas linhas de texto, por I²C",
         ),
         Kind::Oled => tr("128 × 64 dots, over I²C", "128 × 64 pontos, por I²C"),
+        Kind::Ws2812 => tr(
+            "8 lights of any color, on one wire",
+            "8 luzes de qualquer cor, num fio só",
+        ),
         Kind::Servo => tr("Goes to an angle", "Vai até um ângulo"),
         Kind::Motor => tr("Turns, with a propeller", "Gira, com hélice"),
         Kind::Relay => tr("Turns on another circuit", "Liga outro circuito"),
@@ -158,6 +163,10 @@ fn words(kind: Kind) -> &'static str {
         Kind::Oled => {
             "oled display tela ssd1306 128x64 0.96 i2c twi grafico graphic pixels pontos visor"
         }
+        Kind::Ws2812 => {
+            "ws2812 ws2812b neopixel strip stick fita led rgb pixels luzes lights cores colors \
+             addressable enderecavel arco-iris rainbow"
+        }
         Kind::Servo => "servo motor sg90 angle angulo",
         Kind::Motor => "motor dc fan helice ventilador",
         Kind::Relay => "relay rele",
@@ -191,6 +200,7 @@ fn section(kind: Kind) -> &'static str {
         | Kind::SevenSegment
         | Kind::Lcd
         | Kind::Oled
+        | Kind::Ws2812
         | Kind::Buzzer => tr("Light and sound", "Luz e som"),
         Kind::Servo | Kind::Motor | Kind::Relay => tr("Movement and power", "Movimento e potência"),
         Kind::ShiftRegister => "Chips",
@@ -308,8 +318,10 @@ mod tests {
         assert_eq!(found("botão"), [Kind::Button]);
         assert_eq!(found("BOTAO"), [Kind::Button]);
         assert_eq!(found("ldr"), [Kind::LightSensor { light: 0.5 }]);
-        // The two LEDs, and the display that has one in its name.
-        assert_eq!(found("led").len(), 3);
+        // The two LEDs, the display that has one in its name, and the strip
+        // of them.
+        assert_eq!(found("led").len(), 4);
+        assert_eq!(found("neopixel"), [Kind::Ws2812]);
         assert_eq!(found("ssd1306"), [Kind::Oled]);
         assert_eq!(found("capacitor").len(), 2);
         assert_eq!(found("hc-sr04").len(), 1);

@@ -7,8 +7,8 @@ use protobench_contracts::{
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
 use protobench_parts::{
-    Asked, Dht, Dial, Framing, I2c, Keys, Knob, Lcd, Line, Load, Motion, Oled, Panel, Ranger,
-    Screen, ServoEar, ShiftRegister, Sort, UsbSerial,
+    Asked, Dht, Dial, Framing, I2c, Keys, Knob, Lcd, Line, Load, Motion, Oled, Panel, Pixels,
+    Ranger, Screen, ServoEar, ShiftRegister, Sort, Strip, UsbSerial,
 };
 
 use crate::{Kind, LedColor, Part, Project, Terminal, kind::SHIFTED};
@@ -71,6 +71,8 @@ struct Made {
     /// The glass of a display of dots that shine, and what it took when last
     /// looked at.
     panel: Option<(Panel, f64)>,
+    /// The lights of a strip, and what they took when last looked at.
+    pixels: Option<(Pixels, f64)>,
 }
 
 /// What moves in a part, for whoever draws it.
@@ -147,6 +149,7 @@ impl Built {
                     | Kind::Lcd
                     | Kind::Oled
                     | Kind::Encoder { .. }
+                    | Kind::Ws2812
             )
         };
         if !self.parts.iter().any(moves) {
@@ -240,6 +243,17 @@ impl Built {
                 };
                 let takes = oled_takes(panel);
                 // Not for a hair of a change: each one solves the circuit.
+                if (takes - *took).abs() < 20e-6 {
+                    return Ok(());
+                }
+                *took = takes;
+                self.bench.set_resistance(first, Ohm(SUPPLY.0 / takes))
+            }
+            Kind::Ws2812 => {
+                let Some((pixels, took)) = &mut made.pixels else {
+                    return Ok(());
+                };
+                let takes = pixels.amperes();
                 if (takes - *took).abs() < 20e-6 {
                     return Ok(());
                 }
@@ -384,6 +398,12 @@ impl Built {
     pub fn panel(&self, part: usize) -> Option<&Panel> {
         let (panel, _) = self.parts.get(part)?.panel.as_ref()?;
         Some(panel)
+    }
+
+    /// The lights of a strip: what each shows now.
+    pub fn pixels(&self, part: usize) -> Option<&Pixels> {
+        let (pixels, _) = self.parts.get(part)?.pixels.as_ref()?;
+        Some(pixels)
     }
 
     /// The pin of the chip that gives or takes the most current now.
@@ -786,6 +806,8 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
             resistor(OPEN),
         ],
         Kind::Keypad => vec![resistor(OPEN); Keys::COUNT],
+        // Dark, each of its chips still takes its own.
+        Kind::Ws2812 => vec![resistor(Ohm(SUPPLY.0 / Pixels::new().amperes()))],
         Kind::Servo => vec![resistor(HOLDING)],
         Kind::Motor => vec![resistor(Ohm(WINDING))],
         Kind::Relay => vec![resistor(COIL), resistor(CLOSED), resistor(OPEN)],
@@ -805,6 +827,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
     }
     let screen = (kind == Kind::Lcd).then(Screen::new);
     let panel = (kind == Kind::Oled).then(Panel::new);
+    let pixels = (kind == Kind::Ws2812).then(Pixels::new);
     let mut asked = None;
     let knob = match kind {
         Kind::Encoder { position } => Some(Knob::new(position)),
@@ -835,6 +858,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         (Kind::Lcd, _) => screen.clone().map(|screen| bench.add(Lcd::on_bus(screen))),
         (Kind::ShiftRegister, _) => Some(bench.add(ShiftRegister::new())),
         (Kind::Oled, _) => panel.clone().map(|panel| bench.add(Oled::on_bus(panel))),
+        (Kind::Ws2812, _) => pixels.clone().map(|pixels| bench.add(Strip::new(pixels))),
         _ => None,
     };
     if let Some(engine) = engine {
@@ -864,5 +888,9 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         keys: (kind == Kind::Keypad).then(Keys::default),
         screen: screen.map(|screen| (screen, true)),
         panel: panel.map(|panel| (panel, OLED_ASLEEP)),
+        pixels: pixels.map(|pixels| {
+            let takes = pixels.amperes();
+            (pixels, takes)
+        }),
     })
 }
