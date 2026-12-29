@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 
 use super::*;
 
+mod truth;
+
 fn ask(method: &str, params: &Value) -> Value {
     let message = json!({"jsonrpc": "2.0", "id": 7, "method": method, "params": params});
     let reply = answer(&message).unwrap();
