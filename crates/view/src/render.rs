@@ -7,6 +7,7 @@ use crate::{
     glass::{Glass, Panes},
     lcd::{Dots, MAX_SCREENS},
     mesh::{Mesh, Vertex},
+    oled::{Glow, MAX_PANELS},
 };
 
 /// What the picture is drawn in. The shader writes sRGB values itself: egui
@@ -48,6 +49,9 @@ pub struct Frame<'a> {
     /// What each display of the scene shows, in the order of
     /// [`Scene::screen_of`]. One with nothing here shows nothing.
     pub screens: &'a [Dots],
+    /// What each display of dots that shine shows, in the order of
+    /// [`Scene::panel_of`]. One with nothing here is dark.
+    pub panels: &'a [Glow],
     /// What to look at: everything else fades. Nothing fades when empty.
     pub focus: &'a [Thing],
     /// What not to draw: a part while it is being carried.
@@ -75,6 +79,8 @@ struct Globals {
     focus: [Vec4; MAX_ITEMS / 4],
     screens: [[u32; 4]; MAX_SCREENS * 10],
     screen_lit: Vec4,
+    panels: [[u32; 4]; MAX_PANELS * 64],
+    panel_level: Vec4,
 }
 
 /// Draws a scene into a texture of its own.
@@ -252,6 +258,7 @@ impl Renderer {
             pressed: &[],
             spins: &[],
             screens: &[],
+            panels: &[],
             focus: &[],
             hidden: None,
         };
@@ -438,6 +445,13 @@ impl Renderer {
             screens[index * 10..][..10].copy_from_slice(fours);
             screen_lit[index] = f32::from(u8::from(shown.is_lit));
         }
+        let mut panels = [[0; 4]; MAX_PANELS * 64];
+        let mut panel_level = Vec4::ZERO;
+        for (index, shown) in frame.panels.iter().take(MAX_PANELS).enumerate() {
+            let (fours, _) = shown.lit.as_chunks();
+            panels[index * 64..][..64].copy_from_slice(fours);
+            panel_level[index] = shown.level.clamp(0.0, 1.0);
+        }
         let parts = self.parts;
         #[allow(clippy::cast_precision_loss)]
         let hidden = frame.hidden.map_or(-1.0, |thing| item(thing, parts) as f32);
@@ -463,6 +477,8 @@ impl Renderer {
             focus,
             screens,
             screen_lit,
+            panels,
+            panel_level,
         }
     }
 }

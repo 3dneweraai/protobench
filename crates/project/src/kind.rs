@@ -65,6 +65,7 @@ impl Kind {
             Self::Servo | Self::Motor => "M",
             Self::Relay => "K",
             Self::Lcd => "LCD",
+            Self::Oled => "OLED",
         }
     }
 
@@ -91,6 +92,8 @@ impl Kind {
             Self::Servo => &["GND", "VCC", "SIG"],
             Self::Relay => &["S1", "S2", "NC", "COM", "NO"],
             Self::Lcd => &["GND", "VCC", "SDA", "SCL"],
+            // As they are printed on the module, from left to right.
+            Self::Oled => &["GND", "VCC", "SCL", "SDA"],
             // As the chip numbers them, from 1 to 16.
             Self::ShiftRegister => &[
                 "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "GND", "Q7S", "MR", "SHCP", "STCP", "OE",
@@ -113,6 +116,7 @@ impl Kind {
             Self::Relay => &[(0, 1), (3, 2), (3, 4)],
             // What it takes, and the two resistors that pull its bus up.
             Self::Lcd => &[(1, 0), (1, 2), (1, 3)],
+            Self::Oled => &[(1, 0), (1, 3), (1, 2)],
             Self::ShiftRegister => &SHIFT_REGISTER,
             _ => &[(0, 1)],
         }
@@ -122,7 +126,7 @@ impl Kind {
     pub fn stands_apart(self) -> bool {
         matches!(
             self,
-            Self::MotionSensor { .. } | Self::Servo | Self::Motor | Self::Lcd
+            Self::MotionSensor { .. } | Self::Servo | Self::Motor | Self::Lcd | Self::Oled
         )
     }
 
@@ -192,6 +196,7 @@ pub(crate) fn every() -> Vec<Kind> {
         Kind::Relay,
         Kind::Lcd,
         Kind::ShiftRegister,
+        Kind::Oled,
     ]
 }
 

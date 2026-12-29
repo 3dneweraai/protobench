@@ -45,6 +45,9 @@ pub(crate) fn blank(uv: [f32; 2]) -> [f32; 2] {
     if uv[0] < 2.0 {
         return uv;
     }
+    if let Some(dark) = crate::oled::blank(uv) {
+        return dark;
+    }
     let across = (uv[0] - 2.0) % 2.0;
     on_glass(MAX_SCREENS, across, uv[1])
 }

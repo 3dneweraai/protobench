@@ -658,6 +658,7 @@ impl App {
                 | Kind::Motor
                 | Kind::Relay
                 | Kind::Lcd
+                | Kind::Oled
                 | Kind::ShiftRegister => {}
             }
         }

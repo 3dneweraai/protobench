@@ -6,6 +6,7 @@ mod dial;
 mod lcd;
 mod load;
 mod modules;
+mod oled;
 mod serial;
 mod shift;
 
@@ -15,5 +16,6 @@ pub use dial::Dial;
 pub use lcd::{Lcd, Screen};
 pub use load::Load;
 pub use modules::{Motion, Ranger, ServoEar};
+pub use oled::{Oled, Panel};
 pub use serial::{Framing, Line, UsbSerial};
 pub use shift::ShiftRegister;

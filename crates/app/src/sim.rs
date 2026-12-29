@@ -5,7 +5,7 @@ use std::iter;
 
 use protobench_contracts::{Span, Time};
 use protobench_project::{Along, Built, Kind, Paths, Terminal};
-use protobench_view::{Dots, Scene};
+use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
 use crate::{Opened, monitor::Heard};
@@ -600,6 +600,26 @@ impl Sim {
         all
     }
 
+    /// What each display of dots that shine shows now.
+    pub(crate) fn panels(&self) -> Vec<Glow> {
+        let dark = Glow {
+            lit: [0; 256],
+            level: 0.0,
+        };
+        let mut all = Vec::new();
+        for (part, panel) in self.scene.panel_of.iter().enumerate() {
+            let (Some(panel), Some(glass)) = (*panel, self.built.panel(part)) else {
+                continue;
+            };
+            all.resize(all.len().max(panel + 1), dark);
+            all[panel] = Glow {
+                lit: glass.dots(),
+                level: glass.brightness(),
+            };
+        }
+        all
+    }
+
     /// What the eye makes of the current since `before`: an average, so a pin
     /// that flickers fast looks dimmed.
     fn look(&mut self, before: &[f64], seconds: f64) {
@@ -848,6 +868,69 @@ mod tests {
         assert!((sim.seconds() - 0.01).abs() < 1e-4, "{}", sim.seconds());
         let noted = sim.traces[0].len();
         assert!((9..=10).contains(&noted), "{noted}");
+    }
+
+    #[test]
+    fn the_plotter_draws_the_knob_on_its_display_and_the_picture_gets_the_dots() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "plotter.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let place = |id: &str| {
+            let parts = &sim.opened.project.parts;
+            parts.iter().position(|p| p.id == id).unwrap()
+        };
+        let (knob, oled) = (place("R1"), place("OLED1"));
+        // Before the program turned it on, nothing shines.
+        sim.run_for(Span::from_ms(15));
+        let [glass] = sim.panels()[..] else {
+            panic!("one display");
+        };
+        assert!(glass.lit == [0; 256] && glass.level == 0.0);
+        let asleep = sim.current(oled);
+        assert!(asleep.abs() < 0.3e-3, "{asleep}");
+
+        // Half of 5 V, in numbers and as a line at the middle of its rows:
+        // row 63 is 0 V and row 16 is 5 V.
+        sim.run_for(Span::from_ms(500));
+        assert_eq!(sim.error, None);
+        let panel = sim.built.panel(oled).unwrap().clone();
+        assert!(panel.is_on());
+        let line: Vec<usize> = (0..20)
+            .map(|x| (16..64).find(|y| panel.dot(x, *y)).unwrap())
+            .collect();
+        assert!(line.iter().all(|y| (39..=41).contains(y)), "{line:?}");
+        // "A0 2.50 V": the A has its bar, and the top band holds no more
+        // than letters.
+        let text: usize = (0..54)
+            .map(|x| (0..8).filter(|y| panel.dot(x, *y)).count())
+            .sum();
+        assert!((80..160).contains(&text), "{text}");
+        assert!((0..5).all(|x| panel.dot(x, 4)));
+        let [glass] = sim.panels()[..] else {
+            panic!("one display");
+        };
+        assert_eq!(glass.lit, panel.dots());
+        assert!(glass.level > 0.7, "{}", glass.level);
+        // What is lit is paid for: more than asleep, and far from all of it.
+        let taken = sim.current(oled);
+        assert!((1.5e-3..4e-3).contains(&taken), "{taken}");
+
+        // Turned up, the line goes up where it is drawn next.
+        sim.set(
+            knob,
+            Kind::Potentiometer {
+                ohms: 10e3,
+                turn: 1.0,
+            },
+        );
+        sim.run_for(Span::from_ms(300));
+        assert_eq!(sim.error, None);
+        let top = (0..128).filter(|x| panel.dot(*x, 16)).count();
+        assert!(top > 10, "{top}");
     }
 
     #[test]

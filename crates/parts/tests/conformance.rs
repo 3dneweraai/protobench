@@ -2,7 +2,9 @@
 
 use protobench_conformance::{Scenario, check};
 use protobench_contracts::{Engine, Input, Ohm, PinId, Span, Time, Volt};
-use protobench_parts::{Button, Dial, I2c, Lcd, Load, Motion, Ranger, Screen, ServoEar};
+use protobench_parts::{
+    Button, Dial, I2c, Lcd, Load, Motion, Oled, Panel, Ranger, Screen, ServoEar,
+};
 
 mod wires;
 
@@ -161,4 +163,50 @@ fn lcd() {
     // It ended fed, lit, and as it starts: with nothing on the glass.
     assert!(screen.is_lit());
     assert_eq!(screen.lines(), [" ".repeat(16), " ".repeat(16)]);
+}
+
+#[test]
+fn oled() {
+    let (ground, supply) = (I2c::<Oled>::GND, I2c::<Oled>::VCC);
+    let (sda, scl) = (I2c::<Oled>::SDA, I2c::<Oled>::SCL);
+    let us = |us| Time::ZERO + Span::from_us(us);
+    let mut script = wires::Script::default();
+    script.wait(Span::from_ms(2));
+    // On, a few bytes of the picture, and what it says of itself.
+    script.write(Oled::ADDRESS, &[0x00, 0x8d, 0x14, 0x20, 0x00, 0xaf]);
+    script.write(Oled::ADDRESS, &[0x40, 0xff, 0x81, 0x00, 0x18]);
+    script.read(Oled::ADDRESS, 1);
+    // Somebody else is called, and then power goes in the middle of a byte.
+    script.write(0x27, &[0x08]);
+    script.wait(Span::from_ms(3));
+    let cut = script.at + wires::quarters(35);
+    script.write(Oled::ADDRESS, &[0x40, 0xaa, 0x55]);
+    script.wait(Span::from_ms(30));
+    script.start();
+    script.send(0x78);
+    script.send(0x80);
+    script.send(0xa7);
+    script.again();
+    script.send(0x79);
+    script.receive(false);
+    script.stop();
+    let mut inputs = vec![
+        volts(ground, us(5), 0.0),
+        volts(supply, us(10), 5.0),
+        volts(sda, us(20), 5.0),
+        volts(scl, us(20), 5.0),
+        volts(supply, cut, 0.0),
+        volts(supply, cut + Span::from_ms(10), 5.0),
+    ];
+    inputs.extend(script.inputs(sda, scl));
+    inputs.sort_by_key(|(at, _)| *at);
+    let scenario = Scenario {
+        length: script.at - Time::ZERO,
+        inputs,
+    };
+    let panel = Panel::new();
+    check(|| Box::new(Oled::on_bus(panel.clone())), &scenario).unwrap();
+    // It ended fed and as power leaves it: off, whatever is in its memory.
+    assert!(!panel.is_on());
+    assert_eq!(panel.count(), 0);
 }

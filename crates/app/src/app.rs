@@ -423,9 +423,11 @@ impl App {
         };
         let spins = self.sim.spins();
         let screens = self.sim.screens();
+        let panels = self.sim.panels();
         let frame = Frame {
             spins: &spins,
             screens: &screens,
+            panels: &panels,
             focus: &focus,
             hidden,
             camera,
@@ -1226,6 +1228,53 @@ pub(crate) mod tests {
         assert_eq!(written, "“   ▯  23.0°C”");
         assert!(harness.query_all_by_label(&written).next().is_some());
         picture(&mut harness, "display-asked.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_display_of_dots_shows_what_the_program_draws() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "plotter.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut harness = Harness::builder()
+            .with_size(vec2(1360.0, 860.0))
+            .with_theme(egui::Theme::Dark)
+            .with_step_dt(1.0 / 60.0)
+            .with_max_steps(2)
+            .wgpu()
+            .build_eframe(move |cc| App::new(cc, Opened { project, program }).unwrap());
+        harness.run_steps(40);
+        let app = harness.state();
+        assert_eq!(app.sim.error, None);
+        let parts = &app.sim.opened.project.parts;
+        let oled = parts.iter().position(|p| p.kind == Kind::Oled).unwrap();
+        let [glass] = app.sim.panels()[..] else {
+            panic!("one display");
+        };
+        // On, with letters in its top band and a line under them.
+        assert!(glass.level > 0.5);
+        assert!(glass.lit[..32].iter().any(|word| *word != 0));
+        assert!(glass.lit[64..].iter().any(|word| *word != 0));
+        picture(&mut harness, "oled.png");
+
+        // From close and above, what it says can be read.
+        let body = harness.state().sim.scene.bodies[oled];
+        let mut camera = harness.state().camera.unwrap();
+        camera.target = (body.min + body.max) / 2.0;
+        (camera.yaw, camera.pitch, camera.distance) = (0.0, 1.25, 62.0);
+        harness.state_mut().camera = Some(camera);
+        harness.run_steps(3);
+        picture(&mut harness, "oled-close.png");
+
+        // Asked about, it tells how much of it is lit.
+        harness.state_mut().asked = Some(Thing::Part(oled));
+        harness.run_steps(3);
+        let lit = tr("Dots lit", "Pontos acesos");
+        assert!(harness.query_all_by_label(lit).next().is_some());
+        picture(&mut harness, "oled-asked.png");
     }
 
     #[test]
