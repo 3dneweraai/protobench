@@ -10,6 +10,14 @@ what an assistant builds and measures is what you see when you open the file.
 
 With Claude Code: `claude mcp add protobench -- protobench mcp`.
 
+The window tells the same, with where the program is on your computer already
+filled in and a button to copy it: the star in its title bar, **Build with
+AI**. To have `protobench` as a command:
+
+```sh
+cargo install --locked --git https://github.com/3dneweraai/protobench protobench
+```
+
 ## What it can do
 
 Five tools, made to take few words and few turns.
@@ -20,7 +28,18 @@ Five tools, made to take few words and few turns.
 | `read` | Reads a project, or `example:<name>`, as `build` takes it, with its firmware's source and what is joined to what. |
 | `build` | Writes a whole project: the parts, what is joined, and the firmware in C. |
 | `run` | Runs it for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can return a picture. |
-| `show` | Opens the project in the window. |
+| `show` | Opens the project in the window, once: the window follows the file. |
+
+The window that `show` opens follows the project file. Each time `build`
+writes it again, the bench changes to what it holds now, with its new program,
+and what was there comes back with undo: the person watches the circuit being
+made, and touches it at any point. The same goes for a file opened by hand
+with `protobench my-project.json` and edited in an editor. With a GitHub
+account connected, what is built this way is kept there like any project made
+by hand, with the program and the C it was compiled from.
+
+`parts`, `read` and `run` change nothing and say so (`readOnlyHint`), so a
+client can let them go without asking each time.
 
 `build` asks only what a person would say: which parts, and which legs and
 pins are one point.

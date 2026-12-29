@@ -129,12 +129,17 @@ impl App {
     pub(crate) fn swap(&mut self, project: Project) {
         let before = self.sim.opened.project.clone();
         if project != before && self.put(project) {
-            self.past.push(before);
-            if self.past.len() > MEMORY {
-                self.past.remove(0);
-            }
-            self.future.clear();
+            self.remember(before);
         }
+    }
+
+    /// Keeps what was on the bench, to be taken back.
+    pub(crate) fn remember(&mut self, before: Project) {
+        self.past.push(before);
+        if self.past.len() > MEMORY {
+            self.past.remove(0);
+        }
+        self.future.clear();
     }
 
     fn put(&mut self, project: Project) -> bool {
@@ -142,6 +147,13 @@ impl App {
             self.tell(&error);
             return false;
         }
+        self.settle();
+        true
+    }
+
+    /// Another project is on the bench: the picture and what was selected
+    /// follow it.
+    pub(crate) fn settle(&mut self) {
         self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
         store::save(&self.sim.opened.project);
         let project = &self.sim.opened.project;
@@ -155,7 +167,6 @@ impl App {
         self.pointed = None;
         self.held = None;
         self.chosen = self.chosen.min(project.parts.len().saturating_sub(1));
-        true
     }
 
     pub(crate) fn undo(&mut self) {

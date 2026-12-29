@@ -1,8 +1,11 @@
 //! Protobench: the window, on a desktop or in a browser.
 
 mod app;
+mod assistant;
 mod carry;
 mod explain;
+#[cfg(not(target_arch = "wasm32"))]
+mod follow;
 mod github;
 mod library;
 #[cfg(not(target_arch = "wasm32"))]
@@ -151,6 +154,38 @@ pub(crate) const EXAMPLES: [Example; 11] = [
     },
 ];
 
+/// What each program that comes with Protobench was made from, by the name
+/// of what it compiles to.
+pub(crate) const SOURCES: [(&str, &str); 9] = [
+    ("blink.hex", include_str!("../../../examples/blink/blink.c")),
+    (
+        "crossing.hex",
+        include_str!("../../../examples/crossing/crossing.c"),
+    ),
+    (
+        "dimmer.hex",
+        include_str!("../../../examples/dimmer/dimmer.c"),
+    ),
+    ("fan.hex", include_str!("../../../examples/fan/fan.c")),
+    (
+        "nightlight.hex",
+        include_str!("../../../examples/nightlight/nightlight.c"),
+    ),
+    (
+        "parking.hex",
+        include_str!("../../../examples/parking/parking.c"),
+    ),
+    ("talk.hex", include_str!("../../../examples/talk/talk.c")),
+    (
+        "thermometer.hex",
+        include_str!("../../../examples/thermometer/thermometer.c"),
+    ),
+    (
+        "chaser.hex",
+        include_str!("../../../examples/chaser/chaser.c"),
+    ),
+];
+
 /// A project and its program, ready to be put on the bench.
 #[derive(Debug, Clone)]
 pub struct Opened {
@@ -189,6 +224,12 @@ impl Opened {
         })
     }
 
+    /// Reads a project from a file, with the program it names beside it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_file(path: &std::path::Path) -> Result<Self, String> {
+        follow::read(path)
+    }
+
     /// The program of that name that comes with Protobench.
     pub(crate) fn program_called(name: &str) -> Option<Vec<u16>> {
         let hex = EXAMPLES.iter().find(|e| e.firmware == name)?.hex;
@@ -215,9 +256,11 @@ impl Opened {
     }
 }
 
-/// Opens the window and blocks until it is closed.
+/// Opens the window and blocks until it is closed. A project that came from
+/// a `file` is followed: when the file is written again, by an assistant or
+/// by hand, the window shows what it holds now.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn run(opened: Opened) -> eframe::Result {
+pub fn run(opened: Opened, file: Option<std::path::PathBuf>) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Protobench")
@@ -229,7 +272,13 @@ pub fn run(opened: Opened) -> eframe::Result {
     eframe::run_native(
         "Protobench",
         options,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, opened)?))),
+        Box::new(move |cc| {
+            let mut app = App::new(cc, opened)?;
+            if let Some(file) = file {
+                app.follow(file);
+            }
+            Ok(Box::new(app))
+        }),
     )
 }
 

@@ -16,7 +16,7 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use protobench::Opened;
 
@@ -45,24 +45,24 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
             }
             Some("shot") => shot(args),
             Some("mcp") => protobench::serve(),
-            path => protobench::run(open(path)?).map_err(|e| e.to_string()),
+            path => {
+                let (opened, file) = open(path)?;
+                protobench::run(opened, file).map_err(|e| e.to_string())
+            }
         }
     }
 
-    fn open(path: Option<&str>) -> Result<Opened, String> {
+    /// A project by what was asked for, and the file it is in when it came
+    /// from one.
+    fn open(path: Option<&str>) -> Result<(Opened, Option<PathBuf>), String> {
         let Some(path) = path else {
-            return Opened::example();
-        };
-        let read = |path: &Path| {
-            std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+            return Ok((Opened::example()?, None));
         };
         if is_on_github(path) {
-            return Opened::from_github(path);
+            return Ok((Opened::from_github(path)?, None));
         }
-        let path = Path::new(path);
-        Opened::read(&read(path)?, |firmware| {
-            read(&path.with_file_name(firmware))
-        })
+        let path = std::path::absolute(path).map_err(|e| format!("{path}: {e}"))?;
+        Ok((Opened::from_file(&path)?, Some(path)))
     }
 
     /// Whether that names a repository, and not a file: a file that is there
@@ -100,7 +100,8 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
                 _ => project = Some(arg),
             }
         }
-        let pixels = protobench::shot(open(project.as_deref())?, ms, size, day)?;
+        let (opened, _) = open(project.as_deref())?;
+        let pixels = protobench::shot(opened, ms, size, day)?;
         image::save_buffer(&out, &pixels, size.0, size.1, image::ColorType::Rgba8)
             .map_err(|e| format!("{out}: {e}"))
     }

@@ -320,6 +320,19 @@ pub(crate) fn rule(ui: &mut Ui) {
 
 /// A button that is only an icon. `on` keeps it lit.
 pub(crate) fn icon_button(ui: &mut Ui, icon: char, name: &str, on: bool) -> Response {
+    drawn_button(ui, name, on, |painter, middle, ink| {
+        painter.text(middle, egui::Align2::CENTER_CENTER, icon, icons(17.0), ink);
+    })
+}
+
+/// A square button with a picture that `draw` paints around its middle, in
+/// the ink it is given.
+pub(crate) fn drawn_button(
+    ui: &mut Ui,
+    name: &str,
+    on: bool,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> Response {
     let t = of(ui);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
     let enabled = ui.is_enabled();
@@ -344,13 +357,7 @@ pub(crate) fn icon_button(ui: &mut Ui, icon: char, name: &str, on: bool) -> Resp
         ui.painter()
             .rect_stroke(rect, 8.0, ring, StrokeKind::Inside);
     }
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        icon,
-        icons(17.0),
-        ink,
-    );
+    draw(ui.painter(), rect.center(), ink);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
     response.on_hover_text(name)
 }

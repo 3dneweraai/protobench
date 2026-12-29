@@ -416,6 +416,25 @@ pub(crate) fn written(line: &str) -> String {
     format!("“{}”", line.trim_end().replace('\u{fffd}', "▯"))
 }
 
+/// The current and the voltage of a part as a meter shows them: one with no
+/// sides to it has no sign either, whichever way round it sits.
+pub(crate) fn metered(kind: Kind, current: f64, volts: f64) -> (f64, f64) {
+    let is_the_same_both_ways = matches!(
+        kind,
+        Kind::Resistor { .. }
+            | Kind::Potentiometer { .. }
+            | Kind::Button
+            | Kind::Switch { .. }
+            | Kind::LightSensor { .. }
+            | Kind::TemperatureSensor { .. }
+    );
+    if is_the_same_both_ways {
+        (current.abs(), volts.abs())
+    } else {
+        (current, volts)
+    }
+}
+
 fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
     // As a meter reads them: a pin that flickers shows its average.
     let current = sim.current(n);
@@ -541,6 +560,7 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
     if matches!(kind, Kind::Transistor | Kind::RgbLed) {
         return now;
     }
+    let (current, volts) = metered(kind, current, volts);
     now.push((tr("Current", "Corrente"), quantity(current, "A")));
     now.push((tr("Across it", "Entre as pernas"), quantity(volts, "V")));
     now.push((tr("Power", "Potência"), quantity(volts * current, "W")));
