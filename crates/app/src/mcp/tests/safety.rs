@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
+use protobench_project::Project;
 use serde_json::{Value, json};
 
-use super::{bench, call};
+use super::{EXAMPLES, bench, call};
 
 /// A folder of its own for a test, empty, and a path in it.
 fn folder(name: &str) -> PathBuf {
@@ -117,4 +118,48 @@ fn what_a_person_wrote_is_kept_when_firmware_is_built_beside_it() {
     let (told, wrong) = call("build", &asked);
     assert!(!wrong && !told.contains("before"), "{told}");
     assert_eq!(text(&folder, "mine.c"), again);
+}
+
+#[test]
+fn a_circuit_built_again_keeps_the_firmware_the_project_names() {
+    let folder = folder("named");
+    let path = folder.join("lampA.json");
+    let [.., blink] = &EXAMPLES;
+    let (told, wrong) = call("build", &lamp(&path));
+    assert!(!wrong, "{told}");
+    let named = text(&folder, "lampA.json").replace("lampA.hex", "blink_lampA.hex");
+    std::fs::write(&path, named).unwrap();
+    std::fs::remove_file(folder.join("lampA.hex")).unwrap();
+    std::fs::write(folder.join("blink_lampA.hex"), blink.hex).unwrap();
+
+    let (told, wrong) = call("build", &lamp(&path));
+    assert!(
+        !wrong && told.contains("Firmware as it was, in blink_lampA.hex"),
+        "{told}"
+    );
+    assert!(!folder.join("lampA.hex").exists());
+    assert_eq!(text(&folder, "blink_lampA.hex"), blink.hex);
+    let (told, wrong) = call("run", &json!({"path": path, "steps": [{"ms": 1200}]}));
+    assert!(!wrong && told.contains("came on"), "{told}");
+
+    // With the firmware gone, a new name says so and makes none.
+    std::fs::remove_file(folder.join("blink_lampA.hex")).unwrap();
+    let (told, wrong) = call("build", &json!({"path": path, "name": "Lamp A"}));
+    assert!(
+        !wrong && told.contains("There is no firmware: blink_lampA.hex"),
+        "{told}"
+    );
+    assert!(!folder.join("blink_lampA.hex").exists());
+    let (told, wrong) = call("run", &json!({"path": path}));
+    assert!(
+        wrong && told.contains("blink_lampA.hex: the firmware the project names is not there"),
+        "{told}"
+    );
+    // A circuit laid again gets one that does nothing, and says that too.
+    let (told, wrong) = call("build", &lamp(&path));
+    assert!(!wrong && told.contains("does nothing"), "{told}");
+    let project = Project::read(&text(&folder, "lampA.json")).unwrap();
+    assert_eq!(project.firmware, "blink_lampA.hex");
+    let (told, wrong) = call("run", &json!({"path": path, "steps": [{"ms": 5}]}));
+    assert!(!wrong, "{told}");
 }

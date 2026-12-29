@@ -680,7 +680,16 @@ fn open(place: Place, args: &Value) -> Result<(Opened, Option<String>), String> 
             None => error,
         }
     })?;
-    let opened = Opened::read(&text, |firmware| text_of(&place.beside(&folder, firmware)?))?;
+    let opened = Opened::read(&text, |firmware| {
+        let path = place.beside(&folder, firmware)?;
+        std::fs::read_to_string(&path).map_err(|error| match error.kind() {
+            ErrorKind::NotFound => format!(
+                "{}: the firmware the project names is not there. `build` with `code` makes one",
+                path.display()
+            ),
+            _ => format!("{}: {error}", path.display()),
+        })
+    })?;
     // Only the source that made this firmware: the one `build` keeps beside it.
     let beside = opened.project.firmware == file_name(&files.firmware);
     let source = crate::follow::source(&files.project, &opened.project.firmware);
@@ -849,10 +858,15 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
     let stem = stem.unwrap_or_default();
     let code = args["code"].as_str().filter(|code| !code.trim().is_empty());
     let is_laid = !args["parts"].is_null();
-    let mut firmware = files.firmware.clone();
     let was = there(&files.project)?;
+    // New code goes in the file of the project's own name, and with none the
+    // project keeps the firmware it names, whatever that is called.
+    let own = file_name(&files.firmware);
+    let named = was.as_ref().filter(|_| code.is_none());
+    let named = named.map_or(own, |was| was.firmware.clone());
+    let firmware = place.beside(&files.project, &named)?;
     let project = if is_laid {
-        circuit::lay(args, &stem, &file_name(&firmware))?
+        circuit::lay(args, &stem, &named)?
     } else {
         // With no parts told, the circuit that is in the file stays.
         let was = was.clone().ok_or_else(|| {
@@ -862,22 +876,23 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
             )
         })?;
         let mut kept = circuit::kept(args, was)?;
-        if code.is_some() {
-            kept.firmware = file_name(&firmware);
-        } else {
-            firmware = place.beside(&files.project, &kept.firmware)?;
-        }
+        kept.firmware.clone_from(&named);
         kept
     };
     let (hex, said) = if let Some(code) = code {
-        place.compile(code)?
+        let (hex, said) = place.compile(code)?;
+        (Some(hex), said)
     } else {
-        // The firmware it has, or one that does nothing.
-        let kept = std::fs::read_to_string(&firmware);
-        let kept = kept.unwrap_or_else(|_| IDLE.to_owned());
-        (kept, String::new())
+        // The firmware it has.
+        match std::fs::read_to_string(&firmware) {
+            Ok(hex) => (Some(hex), String::new()),
+            Err(error) if error.kind() == ErrorKind::NotFound => (None, String::new()),
+            Err(error) => return Err(format!("{}: {error}", firmware.display())),
+        }
     };
-    let program = parse_hex(&hex).map_err(|e| format!("the firmware: {e}"))?;
+    let is_missing = hex.is_none();
+    let hex = hex.unwrap_or_else(|| IDLE.to_owned());
+    let program = parse_hex(&hex).map_err(|e| format!("the firmware, {named}: {e}"))?;
     let bytes = program.len() * 2;
     if bytes > FLASH {
         return Err(format!(
@@ -886,9 +901,12 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
     }
     protobench_project::build(&project, &program).map_err(|e| e.to_string())?;
     let text = project.write().map_err(|e| e.to_string())?;
+    // A circuit with no firmware runs with one that does nothing, beside it.
+    let is_filled = is_missing && is_laid && follow::is_plain(&named);
+    let is_written = is_filled || code.is_some();
     let writes = Written {
         project: &text,
-        firmware: (is_laid || code.is_some()).then_some((&*firmware, &*hex)),
+        firmware: is_written.then_some((&*firmware, &*hex)),
         code,
     };
     let in_the_way = writes.in_the_way(&files, was.as_ref());
@@ -913,7 +931,18 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
         Some(firmware::Written::C) => {
             format!("Firmware compiled, as plain C: {bytes} bytes of {FLASH}.\n")
         }
-        None => format!("Firmware as it was, or none: {bytes} bytes.\n"),
+        None if is_filled && was.is_some() => format!(
+            "{named}, the firmware the project names, was not there: one that does nothing is in \
+             its place. Give `code` to make one.\n"
+        ),
+        None if is_filled => {
+            format!("No firmware yet: {named} is one that does nothing. Give `code` to make one.\n")
+        }
+        None if is_missing => format!(
+            "There is no firmware: {named}, which the project names, is not there. Give `code` to \
+             make one.\n"
+        ),
+        None => format!("Firmware as it was, in {named}: {bytes} bytes.\n"),
     };
     told += &more;
     if !said.is_empty() {
