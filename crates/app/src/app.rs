@@ -22,9 +22,9 @@ use crate::{
 };
 
 /// Between the panels and the edge of the window.
-const EDGE: f32 = 10.0;
+pub(crate) const EDGE: f32 = 10.0;
 /// How tall the toolbar is, with its margins.
-const BAR: f32 = 46.0;
+pub(crate) const BAR: f32 = 46.0;
 const LIST: f32 = 246.0;
 const INSPECTOR: f32 = 292.0;
 const TALLEST: f32 = 610.0;
@@ -103,6 +103,8 @@ pub struct App {
     /// The file the project came from, when it came from one.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) file: Option<crate::follow::File>,
+    /// The files of the project, beside the bench.
+    pub(crate) files: crate::files::Files,
 }
 
 impl std::fmt::Debug for App {
@@ -171,14 +173,20 @@ impl App {
             visit: crate::visit::Visit::default(),
             #[cfg(not(target_arch = "wasm32"))]
             file: None,
+            files: crate::files::Files::default(),
         })
     }
 
     /// Everything on the bench, in what the panels leave free.
     pub(crate) fn view_of_all(&self, rect: Rect) -> Camera {
         let is_narrow = rect.width() < NARROW;
+        // With the files beside it, the bench has what they leave.
+        let room = self.files.free(rect);
+        let is_beside = room.width() < rect.width();
         let free = if is_narrow {
             rect.width()
+        } else if is_beside {
+            room.width() - 2.0 * EDGE
         } else {
             rect.width() - LIST - INSPECTOR - 4.0 * EDGE
         };
@@ -187,13 +195,17 @@ impl App {
         let mut camera = Camera::whole(aspect).holding(&self.sim.scene.extent(), aspect);
         if is_narrow {
             camera.target.z += 38.0;
-        } else {
+        } else if !is_beside {
             camera.target.x += 5.0;
             camera.zoom(1.08);
         }
         if self.sim.scene.reaches_front() {
             camera.target.z += 9.0;
             camera.zoom(0.9);
+        }
+        if is_beside {
+            let aside = room.center().x - rect.center().x;
+            camera.pan(glam::Vec2::new(aside, 0.0), rect.height());
         }
         camera
     }
@@ -483,6 +495,7 @@ impl eframe::App for App {
             return;
         }
         self.keys(ui);
+        self.files_keys(ui);
         self.typing = ui.ctx().egui_wants_keyboard_input();
         self.sim.hold(self.held);
         self.sim.frame(f64::from(seconds));
@@ -491,6 +504,7 @@ impl eframe::App for App {
         let glass = self.bench(ui);
         self.keep_typed();
         let ctx = ui.ctx().clone();
+        self.files_frame(&ctx);
         let narrow = whole.width() < NARROW;
         let mut panels = Vec::new();
         let mut panel = |name: &str, corner: Align2, offset: Vec2, add: &mut dyn FnMut(&mut Ui)| {
@@ -523,7 +537,20 @@ impl eframe::App for App {
 
         let below = EDGE + BAR + 8.0;
         let tall = whole.height() - below - EDGE;
-        if narrow {
+        // The files stand beside the bench, or over it in a narrow window:
+        // the list of parts gives them its place.
+        let files = self.files.open;
+        let room = self.files.free(whole);
+        let aside = room.center().x - whole.center().x;
+        if files {
+            let (corner, offset, size) = crate::files::place(whole, false);
+            panel("files", corner, offset, &mut |ui| {
+                self.browse(ui, glass, size);
+            });
+        }
+        if narrow && files {
+            // They take the window: nothing else comes from below.
+        } else if narrow {
             let wide = whole.width() - 2.0 * EDGE;
             let above = vec2(0.0, -EDGE - BAR - 8.0);
             let part = matches!(self.carry, Some(Carry::Part { .. }));
@@ -544,15 +571,22 @@ impl eframe::App for App {
                 });
             }
         } else {
-            if self.listed {
+            if self.listed && !files {
                 // Never a tower: what does not fit scrolls.
                 let size = vec2(LIST, tall.min(TALLEST));
                 panel("list", Align2::LEFT_TOP, vec2(EDGE, below), &mut |ui| {
                     self.list(ui, glass, size);
                 });
             }
-            if self.inspecting {
-                let size = vec2(INSPECTOR, tall);
+            // Beside the files the bench is small: the inspector comes over
+            // it only for what is asked about.
+            if self.inspecting && (!files || self.asked.is_some()) {
+                let under = if files && self.talk.open {
+                    MONITOR + 8.0
+                } else {
+                    0.0
+                };
+                let size = vec2(INSPECTOR, tall - under);
                 panel(
                     "inspector",
                     Align2::RIGHT_TOP,
@@ -564,9 +598,13 @@ impl eframe::App for App {
             }
             if self.talk.open {
                 // Between the two, under the bench.
-                let free = whole.width() - LIST - INSPECTOR - 6.0 * EDGE;
+                let (free, place) = if files {
+                    (room.width() - 2.0 * EDGE, vec2(aside, -EDGE))
+                } else {
+                    let free = whole.width() - LIST - INSPECTOR - 6.0 * EDGE;
+                    (free, vec2(-22.0, -EDGE))
+                };
                 let size = vec2(free.clamp(320.0, 620.0), MONITOR);
-                let place = vec2(-22.0, -EDGE);
                 panel("monitor", Align2::CENTER_BOTTOM, place, &mut |ui| {
                     self.monitor(ui, glass, size);
                 });
@@ -575,9 +613,11 @@ impl eframe::App for App {
         let up = if narrow {
             (Align2::CENTER_TOP, vec2(0.0, EDGE + 2.0 * BAR + 20.0))
         } else if self.talk.open {
-            (Align2::CENTER_BOTTOM, vec2(-22.0, -EDGE - MONITOR - 8.0))
+            let middle = if files { aside } else { -22.0 };
+            (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - MONITOR - 8.0))
         } else {
-            (Align2::CENTER_BOTTOM, vec2(-22.0, -EDGE))
+            let middle = if files { aside } else { -22.0 };
+            (Align2::CENTER_BOTTOM, vec2(middle, -EDGE))
         };
         // Not among the panels: a part can be put down through it.
         egui::Area::new(Id::unique("status"))

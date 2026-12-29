@@ -38,7 +38,7 @@ impl Work {
     /// The project as it is written in that repository, and its files. The
     /// README is only for a repository that is new: after that it belongs to
     /// whoever owns it.
-    pub(crate) fn files(
+    pub fn files(
         &self,
         repository: &Repository,
         is_new: bool,

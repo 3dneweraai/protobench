@@ -4,6 +4,7 @@ mod app;
 mod assistant;
 mod carry;
 mod explain;
+mod files;
 #[cfg(not(target_arch = "wasm32"))]
 mod follow;
 mod github;

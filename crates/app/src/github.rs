@@ -382,7 +382,11 @@ impl Github {
 
     /// The project with all that makes it run, as it goes to GitHub, and what
     /// its program was made from: the name of the file and its text.
-    fn work(&self, project: &Project, program: &[u16]) -> (Work, Option<(String, String)>) {
+    pub(crate) fn work(
+        &self,
+        project: &Project,
+        program: &[u16],
+    ) -> (Work, Option<(String, String)>) {
         let mut project = project.clone();
         let known = self.known(&project).filter(|k| k.program == program);
         let beside = self.beside.as_ref().filter(|(of, _)| of == program);

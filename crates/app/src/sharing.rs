@@ -301,11 +301,14 @@ impl App {
         ui.painter()
             .rect_filled(rect, 0.0, Color32::from_black_alpha(96));
         (self.carry, self.held, self.asked) = (None, None, None);
-        let wide = (rect.width() - 64.0).min(400.0);
+        // The files can be read behind the glass, and leave it less room.
+        let room = self.files.free(rect);
+        let wide = (room.width() - 64.0).min(400.0);
+        let aside = room.center().x - rect.center().x;
         let ctx = ui.ctx().clone();
         egui::Area::new(Id::unique("gate"))
             // Below the bench, which is in the middle and is to be seen.
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -28.0))
+            .anchor(Align2::CENTER_BOTTOM, vec2(aside, -28.0))
             .show(&ctx, |ui| {
                 glass.panel(ui, 18, 22, |ui| {
                     ui.set_width(wide);
@@ -326,6 +329,7 @@ impl App {
             .anchor(Align2::CENTER_TOP, vec2(0.0, 10.0))
             .interactable(false)
             .show(&ctx, |ui| self.status(ui, glass));
+        self.files_behind_glass(ui, glass);
     }
 
     pub(crate) fn connecting(&mut self, ui: &mut Ui) {
