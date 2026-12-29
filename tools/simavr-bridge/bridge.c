@@ -28,6 +28,10 @@
  * the tests of the two-wire interface. A START points it at its first byte.
  * It takes the bytes written to it, one after the other, and refuses a fifth;
  * read, it gives them back in the same order, and around.
+ *
+ * On the SPI there is a slave, which simavr only knows byte by byte: it
+ * answers 0x5a to the first byte, and to each of the others five times its
+ * last answer, plus the byte it was sent with it, plus one.
  */
 #include <stdarg.h>
 #include <stdint.h>
@@ -38,6 +42,7 @@
 #include <simavr/avr_ioport.h>
 #include <simavr/avr_uart.h>
 #include <simavr/avr_twi.h>
+#include <simavr/avr_spi.h>
 #include <simavr/sim_avr.h>
 
 /* PINB, DDRB, PORTB, then the same for C and D. */
@@ -107,6 +112,16 @@ static void memory_hears(avr_irq_t *irq, uint32_t value, void *param) {
         avr_raise_irq(memory.back, avr_twi_irq_msg(TWI_COND_READ, address, memory.bytes[memory.at++ & 3]));
 }
 
+/* The slave on the SPI. `param` is where simavr takes the byte that comes in. */
+static uint8_t spi_answer = 0x5a;
+
+static void spi_sent(struct avr_irq_t *irq, uint32_t value, void *param) {
+    (void)irq;
+    uint8_t answer = spi_answer;
+    spi_answer = (uint8_t)(answer * 5 + value + 1);
+    avr_raise_irq(param, answer);
+}
+
 int main(void) {
     char magic[4];
     uint32_t hertz, size;
@@ -139,6 +154,9 @@ int main(void) {
     avr_irq_register_notify(serial + UART_IRQ_OUTPUT, serial_sent, NULL);
     memory.back = avr_io_getirq(avr, AVR_IOCTL_TWI_GETIRQ(0), TWI_IRQ_INPUT);
     avr_irq_register_notify(avr_io_getirq(avr, AVR_IOCTL_TWI_GETIRQ(0), TWI_IRQ_OUTPUT), memory_hears, NULL);
+    avr_irq_t *spi = avr_io_getirq(avr, AVR_IOCTL_SPI_GETIRQ(0), 0);
+    if (!spi) return 3;
+    avr_irq_register_notify(spi + SPI_IRQ_OUTPUT, spi_sent, spi + SPI_IRQ_INPUT);
 
     struct { uint64_t until; uint8_t pins[3], comes, byte, zero[3]; } request;
     struct { uint64_t cycle; uint8_t registers[6], status, sent; } reply;

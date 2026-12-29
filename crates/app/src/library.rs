@@ -44,6 +44,7 @@ pub(crate) fn kinds() -> Vec<Kind> {
         Kind::Servo,
         Kind::Motor,
         Kind::Relay,
+        Kind::ShiftRegister,
     ];
     all.extend(LedColor::ALL.map(|color| Kind::Led { color }));
     all
@@ -73,6 +74,10 @@ fn hint(kind: Kind) -> &'static str {
         Kind::Servo => tr("Goes to an angle", "Vai até um ângulo"),
         Kind::Motor => tr("Turns, with a propeller", "Gira, com hélice"),
         Kind::Relay => tr("Turns on another circuit", "Liga outro circuito"),
+        Kind::ShiftRegister => tr(
+            "8 outputs from 3 pins, 74HC595",
+            "8 saídas com 3 pinos, 74HC595",
+        ),
         Kind::Led { .. } => tr(
             "Five colors, with a resistor",
             "Cinco cores, com um resistor",
@@ -114,6 +119,9 @@ fn words(kind: Kind) -> &'static str {
         Kind::Servo => "servo motor sg90 angle angulo",
         Kind::Motor => "motor dc fan helice ventilador",
         Kind::Relay => "relay rele",
+        Kind::ShiftRegister => {
+            "shift register registrador deslocamento 74hc595 595 chip ci spi outputs saidas"
+        }
         Kind::Led { .. } => "led light luz diode diodo lampada",
     }
 }
@@ -136,6 +144,7 @@ fn section(kind: Kind) -> &'static str {
             tr("Light and sound", "Luz e som")
         }
         Kind::Servo | Kind::Motor | Kind::Relay => tr("Movement and power", "Movimento e potência"),
+        Kind::ShiftRegister => "Chips",
     }
 }
 
@@ -253,6 +262,8 @@ mod tests {
         assert_eq!(found("led").len(), 2);
         assert_eq!(found("capacitor").len(), 2);
         assert_eq!(found("hc-sr04").len(), 1);
+        assert_eq!(found("74hc595"), [Kind::ShiftRegister]);
+        assert_eq!(found("registrador"), [Kind::ShiftRegister]);
         assert_eq!(found("motor"), [Kind::Servo, Kind::Motor]);
         let blue = Kind::Led {
             color: LedColor::Blue,

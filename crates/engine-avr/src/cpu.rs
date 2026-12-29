@@ -3,6 +3,7 @@
 use crate::{
     Port,
     op::{Imm, Mode, One, Op, Two, decode, is_long},
+    spi::Spi,
     timer::{ICF, OCF, TOV, Timer},
     twi::Twi,
     uart::Uart,
@@ -30,6 +31,9 @@ const GTCCR: u16 = 0x43;
 /// TCCR0A, TCCR0B, TCNT0, OCR0A and OCR0B.
 const TIMER0: u16 = 0x44;
 const TIMER0_END: u16 = TIMER0 + 4;
+/// SPCR, SPSR and SPDR.
+const SPI: u16 = 0x4c;
+const SPI_END: u16 = SPI + 2;
 const SMCR: u16 = 0x53;
 const PCICR: u16 = 0x68;
 const EICRA: u16 = 0x69;
@@ -76,6 +80,8 @@ const TIMERS_OFF: u8 = 1 << 6 | 1 << 5 | 1 << 3;
 const SERIAL_OFF: u8 = 1 << 1;
 /// `PRTWI`, which stops the two-wire interface.
 const TWI_OFF: u8 = 1 << 7;
+/// `PRSPI`, which stops the SPI.
+const SPI_OFF: u8 = 1 << 2;
 /// `TSM`, which holds the prescalers at zero.
 const HELD: u8 = 1 << 7;
 /// `SE`, without which SLEEP does nothing.
@@ -101,6 +107,7 @@ enum Asked {
     Timer(usize, u8),
     /// The serial port and its flag.
     Serial(u8),
+    Spi,
     Converter,
     /// The two-wire interface, which goes on asking until its flag is
     /// written down.
@@ -172,6 +179,7 @@ pub(crate) struct Cpu {
     timers: [Timer; 3],
     uart: Uart,
     twi: Twi,
+    spi: Spi,
     /// The high byte of a 16-bit register of timer 1, on its way in or out.
     temp: u8,
     /// `EIFR` and `PCIFR`.
@@ -230,6 +238,7 @@ impl Cpu {
             timers: [0, 1, 2].map(Timer::new),
             uart: Uart::new(),
             twi: Twi::new(),
+            spi: Spi::new(),
             temp: 0,
             outside: 0,
             changed: 0,
@@ -261,6 +270,7 @@ impl Cpu {
         self.timers = [0, 1, 2].map(Timer::new);
         self.uart = Uart::new();
         self.twi = Twi::new();
+        self.spi = Spi::new();
         (self.temp, self.outside, self.changed) = (0, 0, 0);
         (self.rose, self.fell, self.caught) = ([0; 3], [0; 3], None);
         (self.wake, self.when) = (u64::MAX, 0);
@@ -383,6 +393,10 @@ impl Cpu {
         if let Some(n) = Self::timer_of(at) {
             self.timers[n].run_to(when);
         }
+        // Reading the SPI is part of how its flags go down.
+        if (SPI..=SPI_END).contains(&at) {
+            self.stale |= self.spi.read(at - SPI, when);
+        }
         // The low byte of a 16-bit register takes the high one along, so the
         // two halves are of the same instant.
         match at.wrapping_sub(TIMER1) {
@@ -422,6 +436,7 @@ impl Cpu {
             TIMSK..=TIMSK_END => Ok(self.timers[usize::from(at - TIMSK)].mask),
             EIFR => Ok(self.outside),
             PCIFR => Ok(self.changed),
+            SPI..=SPI_END => Ok(self.spi.look(at - SPI, when)),
             TIMER0..=TIMER0_END => Ok(self.peek_timer(0, at - TIMER0, when)),
             TIMER2..=TIMER2_END => Ok(self.peek_timer(2, at - TIMER2, when)),
             // The gap in timer 1.
@@ -511,6 +526,11 @@ impl Cpu {
                 // Port C has no eighth pin.
                 self.ports[1].ddr &= 0x7f;
                 self.ports[1].port &= 0x7f;
+                self.spi.held(self.ports[0].ddr, self.when)?;
+            }
+            SPI..=SPI_END => {
+                let ddr = self.ports[0].ddr;
+                self.spi.write(at - SPI, value, self.when, ddr)?;
             }
             ADCSRA..=ADMUX => self.write_converter(at, value)?,
             // A one written to a flag takes it down.
@@ -557,6 +577,9 @@ impl Cpu {
             }
             PRR if value & TWI_OFF != 0 && self.twi.is_on() => {
                 return Err("the two-wire interface turned off to save power".into());
+            }
+            PRR if value & SPI_OFF != 0 => {
+                return Err("the SPI turned off to save power".into());
             }
             GPIOR0 | GPIOR1 | GPIOR2 | DIDR0 | PRR => keep(self, 0xff),
             _ => return Err(format!("write to the I/O register at {at:#04x}")),
@@ -653,6 +676,9 @@ impl Cpu {
                 }
             }
         }
+        if self.spi.asks() <= at {
+            return Some((17, Asked::Spi));
+        }
         if let Some((vector, flag)) = self.uart.asked(at) {
             return Some((vector, Asked::Serial(flag)));
         }
@@ -684,6 +710,7 @@ impl Cpu {
         let timers = self.timers.iter().filter_map(Timer::asks).min();
         self.wake = now
             .min(timers.unwrap_or(u64::MAX))
+            .min(self.spi.asks())
             .min(self.uart.asks())
             .min(self.converter_asks())
             .min(self.twi.asks());
@@ -714,6 +741,10 @@ impl Cpu {
                 self.timers[n].flags &= !flag;
             }
             Asked::Serial(flag) => self.uart.served(flag, at),
+            Asked::Spi => {
+                self.spi.run_to(at);
+                self.spi.served();
+            }
             Asked::Converter => self.converter.flagged = false,
             Asked::Bus => {}
         }
@@ -729,8 +760,15 @@ impl Cpu {
     }
 
     /// A pin went up or down, at `cycle`. The program only finds out when it
-    /// next looks: [`Cpu::see`].
-    pub(crate) fn edge(&mut self, port: usize, bit: u16, rising: bool, cycle: u64) {
+    /// next looks: [`Cpu::see`]. The SPI finds out at once, and the error says
+    /// what it would then do that is not simulated.
+    pub(crate) fn edge(
+        &mut self,
+        port: usize,
+        bit: u16,
+        rising: bool,
+        cycle: u64,
+    ) -> Result<(), Unsupported> {
         let seen = if rising {
             &mut self.rose
         } else {
@@ -754,6 +792,11 @@ impl Cpu {
         if let (1, 4..=5) = (port, bit) {
             self.twi.pin(usize::from(bit - 4), rising, cycle);
         }
+        // Out of master mode, the SPI lets go of its pins.
+        if port == 0 && self.spi.pin(bit, rising, cycle, self.ports[0].ddr)? {
+            self.touched = true;
+        }
+        Ok(())
     }
 
     /// The cycle the two-wire interface next does something by itself, and
@@ -835,6 +878,8 @@ impl Cpu {
                 }
             }
         }
+        let [port, ..] = &mut ports;
+        self.spi.take(when, port, self.timers[2].drives(0));
         // The serial port takes PD1 to send, and makes PD0 an input to listen.
         if let Some(high) = self.uart.drives(when) {
             ports[2].ddr |= 1 << 1;
@@ -846,8 +891,8 @@ impl Cpu {
         ports
     }
 
-    /// The first cycle after `after` at which a timer or the serial port
-    /// moves a pin, or the two-wire interface has something to do;
+    /// The first cycle after `after` at which a timer, the serial port or the
+    /// SPI moves a pin, or the two-wire interface has something to do;
     /// `u64::MAX` when none will.
     pub(crate) fn next_edge(&self, after: u64) -> u64 {
         let moves = |timer: &Timer| timer.ahead(after).moves();
@@ -857,6 +902,7 @@ impl Cpu {
             .min()
             .unwrap_or(u64::MAX)
             .min(self.uart.moves(after))
+            .min(self.spi.moves(after))
             .min(self.twi.next())
     }
 
@@ -872,6 +918,7 @@ impl Cpu {
             timer.run_to(self.cycles);
         }
         self.uart.run_to(self.cycles);
+        self.spi.run_to(self.cycles);
     }
 
     fn push(&mut self, value: u8) -> Result<(), Unsupported> {
@@ -1334,11 +1381,11 @@ mod tests {
     fn stops_at_what_it_does_not_know() {
         let error = Cpu::new(&[]).go().unwrap_err();
         assert_eq!(error, "instruction 0xffff at 0x0000");
-        // out SPCR, r16
-        let error = Cpu::new(&[0xbd0c]).go().unwrap_err();
+        // out EECR, r16
+        let error = Cpu::new(&[0xbb0f]).go().unwrap_err();
         assert_eq!(
             error,
-            "write to the I/O register at 0x4c, by the instruction at 0x0000"
+            "write to the I/O register at 0x3f, by the instruction at 0x0000"
         );
     }
 }

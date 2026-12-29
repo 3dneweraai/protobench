@@ -207,6 +207,8 @@ pub enum Kind {
     /// A display of two lines of sixteen characters, with the I²C adapter on
     /// its back, at address 0x27.
     Lcd,
+    /// A shift register, a 74HC595: eight outputs from three pins.
+    ShiftRegister,
 }
 
 /// The color of an LED.

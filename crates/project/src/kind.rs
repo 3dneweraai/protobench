@@ -1,6 +1,8 @@
 //! What each kind of part has: legs, what is between them, and how much it
 //! takes.
 
+use protobench_parts::ShiftRegister;
+
 use crate::Kind;
 
 /// The segments of a digit in the order of its branches: A to G, then the
@@ -18,6 +20,34 @@ const SEGMENTS: [(usize, usize); 9] = [
     (7, 2),
 ];
 
+/// The pins a shift register drives, in the order of its branches: `Q0` to
+/// `Q7`, then the one that goes to the next chip.
+pub(crate) const SHIFTED: [protobench_contracts::PinId; 9] = {
+    let mut all = [ShiftRegister::Q7S; 9];
+    let mut n = 0;
+    while n < 8 {
+        all[n] = ShiftRegister::Q[n];
+        n += 1;
+    }
+    all
+};
+
+/// The ways through a shift register: the little it takes for itself, from
+/// `VCC` to `GND`; then what it gives each pin it drives, which comes in by
+/// `VCC`; then what it takes from each, which leaves by `GND`.
+const SHIFT_REGISTER: [(usize, usize); 19] = {
+    let (supply, ground) = (ShiftRegister::VCC.0 as usize, ShiftRegister::GND.0 as usize);
+    let mut all = [(supply, ground); 19];
+    let mut n = 0;
+    while n < 9 {
+        let pin = SHIFTED[n].0 as usize;
+        all[1 + n] = (supply, pin);
+        all[10 + n] = (pin, ground);
+        n += 1;
+    }
+    all
+};
+
 impl Kind {
     /// The letter parts like it are named with, as schematics do.
     pub fn letter(self) -> &'static str {
@@ -31,7 +61,7 @@ impl Kind {
             Self::Buzzer => "B",
             Self::Capacitor { .. } | Self::Electrolytic { .. } => "C",
             Self::Transistor => "Q",
-            Self::DistanceSensor { .. } | Self::MotionSensor { .. } => "U",
+            Self::DistanceSensor { .. } | Self::MotionSensor { .. } | Self::ShiftRegister => "U",
             Self::Servo | Self::Motor => "M",
             Self::Relay => "K",
             Self::Lcd => "LCD",
@@ -61,6 +91,11 @@ impl Kind {
             Self::Servo => &["GND", "VCC", "SIG"],
             Self::Relay => &["S1", "S2", "NC", "COM", "NO"],
             Self::Lcd => &["GND", "VCC", "SDA", "SCL"],
+            // As the chip numbers them, from 1 to 16.
+            Self::ShiftRegister => &[
+                "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "GND", "Q7S", "MR", "SHCP", "STCP", "OE",
+                "DS", "Q0", "VCC",
+            ],
         }
     }
 
@@ -78,6 +113,7 @@ impl Kind {
             Self::Relay => &[(0, 1), (3, 2), (3, 4)],
             // What it takes, and the two resistors that pull its bus up.
             Self::Lcd => &[(1, 0), (1, 2), (1, 3)],
+            Self::ShiftRegister => &SHIFT_REGISTER,
             _ => &[(0, 1)],
         }
     }
@@ -100,12 +136,24 @@ impl Kind {
         }
     }
 
+    /// How many of its branches, from the first, add up to the current it
+    /// takes: every light of what has lights, and all that comes into a shift
+    /// register by its supply, for itself and for its outputs.
+    pub fn taking(self) -> usize {
+        match self {
+            Self::ShiftRegister => 1 + SHIFTED.len(),
+            kind => kind.lights().max(1),
+        }
+    }
+
     /// The most current a branch of it takes before it burns, in amperes, where
     /// that is what usually goes wrong.
     pub fn limit(self) -> Option<f64> {
         match self {
             Self::Led { .. } | Self::RgbLed | Self::SevenSegment => Some(0.030),
             Self::Diode => Some(0.200),
+            // Any one of its outputs.
+            Self::ShiftRegister => Some(0.035),
             Self::Transistor => Some(0.600),
             _ => None,
         }
@@ -143,6 +191,7 @@ pub(crate) fn every() -> Vec<Kind> {
         Kind::Motor,
         Kind::Relay,
         Kind::Lcd,
+        Kind::ShiftRegister,
     ]
 }
 

@@ -7,6 +7,8 @@
 mod asm;
 #[path = "simavr/serial.rs"]
 mod serial;
+#[path = "../../engine-avr/tests/slave/mod.rs"]
+mod slave;
 
 use std::path::{Path, PathBuf};
 
@@ -923,4 +925,182 @@ fn the_two_wire_interface_tells_what_simavr_tells() {
     // Every status a master gets when it is alone on the bus.
     let all = [0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x40, 0x48, 0x50, 0x58];
     assert_eq!(statuses.into_iter().collect::<Vec<_>>(), all);
+}
+
+/// A master on the SPI in any mode, order and rate, sending a few bytes to
+/// the slave of [`slave`], which the bridge has a copy of: waiting for the
+/// flag, or from the interrupt, asleep or awake. Port D shows each byte that
+/// came back, and port C the vector and the count of each interrupt. And
+/// the cycles to run it for.
+///
+/// Each byte sent from the interrupt is made from the one that just came,
+/// and each answer of the slave from all it was sent, so one bit wrong
+/// either way changes everything after it.
+fn spoken(random: &mut Random) -> (Vec<u16>, u16, u64, String) {
+    use asm::{SPCR, SPDR, SPSR, cbi, sbrs};
+
+    let mode = random.below(4) << 2;
+    let order = random.below(2) << 5;
+    let (rate, double) = (random.below(4), random.below(2));
+    let driven = random.below(3);
+    let control = 0x50 | order | mode | rate;
+    let count = 3 + random.below(5);
+    let mut main = words![
+        ldi(16, 0xff),
+        out(DDRC, 16),
+        out(DDRD, 16),
+        // SS high before it is an output, and low once the clock rests.
+        ldi(16, 0x04),
+        out(PORTB, 16),
+        ldi(16, 0x2c),
+        out(DDRB, 16),
+        ldi(16, double),
+        out(SPSR, 16),
+        ldi(16, control | if driven == 0 { 0 } else { 0x80 }),
+        out(SPCR, 16),
+        cbi(PORTB, 2),
+    ];
+    let how = if driven == 0 {
+        for _ in 0..count {
+            main.extend([
+                ldi(16, random.below(256)),
+                out(SPDR, 16),
+                inp(17, SPSR),
+                sbrs(17, 7),
+                rjmp(-3),
+                inp(17, SPDR),
+                out(PORTD, 17),
+            ]);
+        }
+        // And how it leaves the flags.
+        main.extend([inp(17, SPSR), out(PORTD, 17), rjmp(-1)]);
+        "waiting for the flag"
+    } else {
+        main.extend([
+            ldi(20, 0),
+            ldi(16, 1),
+            out(SMCR, 16),
+            SEI,
+            ldi(17, random.below(256)),
+            out(SPDR, 17),
+            if driven == 1 { NOP } else { SLEEP },
+            rjmp(-2),
+        ]);
+        if driven == 1 {
+            "from the interrupt"
+        } else {
+            "from the interrupt, asleep"
+        }
+    };
+    // CPI and SUBI are LDI with other first four bits; BRSH is BRNE on carry.
+    let body = [
+        inp(17, SPDR),
+        out(PORTD, 17),
+        inc(20),
+        ldi(20, count) & 0x0fff | 0x3000,
+        asm::brne(2) & !0x0007,
+        ldi(17, 1 + random.below(255)) & 0x0fff | 0x5000,
+        out(SPDR, 17),
+    ];
+    let program = handled(main, PORTC, if driven == 0 { &[] } else { &body });
+    let divided = [4, 16, 64, 128][usize::from(rate)] >> double;
+    let what = format!("{count} bytes {how}, SPCR {control:#04x}, the clock over {divided}");
+    // simavr takes 1600 cycles a byte, whatever the rate.
+    (program, control, 1_000 + 1_800 * u64::from(count), what)
+}
+
+/// Ports C and D after each change of either, without the times.
+fn ports_of(trace: &Trace) -> Vec<(u8, u8)> {
+    let (mut c, mut d) = (0_u8, 0_u8);
+    let mut all = vec![(c, d)];
+    for (_, outputs) in trace {
+        for output in outputs {
+            let protobench_contracts::Output::Drive { pin, drive } = *output else {
+                continue;
+            };
+            let high = matches!(drive, protobench_contracts::Drive::Source { voltage, .. } if voltage.0 > 2.5);
+            let (port, bit) = match pin.0 {
+                8..15 => (&mut c, pin.0 - 8),
+                15.. => (&mut d, pin.0 - 15),
+                _ => continue,
+            };
+            *port = *port & !(1 << bit) | u8::from(high) << bit;
+        }
+        if all.last() != Some(&(c, d)) {
+            all.push((c, d));
+        }
+    }
+    all
+}
+
+/// The SPI against simavr: the same bytes come back in every mode, order
+/// and rate, the interrupt comes from the same vector as often, and the
+/// flags are left the same.
+///
+/// simavr 1.6 has the SPI byte by byte only. A byte takes it 100 µs whatever
+/// the rate, so no time is compared here, only what happens and in which
+/// order; and it puts nothing on MOSI or SCK, so here the bits go through a
+/// slave on the bench that reads the pins, and there through its copy in
+/// the bridge, which is handed whole bytes. That the two tell the same
+/// story says the bits were on the pins, in the right order, when the mode
+/// says they should.
+///
+/// Left out, and so checked against the datasheet and against what people
+/// measured on the chip, in the tests of the Rust engine: the cycle of each
+/// edge and of the flag; a byte written over another, which simavr lets
+/// through with no WCOL; the flag going down only after SPSR was read with
+/// it up, where simavr takes it down at any touch of SPDR; and SS pulling
+/// the chip out of master mode, which simavr does not have.
+#[test]
+#[ignore = "needs tools/simavr-bridge"]
+fn the_spi_talks_as_in_simavr() {
+    let mut compared = 0;
+    for seed in 1..=300 {
+        let mut random = Random(0xbb67_ae85_84ca_a73b ^ seed);
+        let (program, control, cycles, what) = spoken(&mut random);
+        let what = format!("{what}, seed {seed}, program {program:04x?}");
+        let scenario = Scenario {
+            length: Span::from_ps(cycles * 62_500),
+            inputs: Vec::new(),
+        };
+        let theirs = trace(&mut simavr(&program), &scenario, scenario.length)
+            .unwrap_or_else(|e| panic!("simavr: {e}, {what}"));
+        let theirs = ports_of(&theirs);
+
+        let mut bench = Bench::new();
+        let chip = bench.add(Atmega328p::new(&program, clock(), SUPPLY).unwrap());
+        let (slave, _) = slave::Slave::talking(control);
+        let slave = bench.add(slave);
+        let nets: Vec<_> = (0..PINS)
+            .map(|pin| {
+                let net = bench.net(format!("pin {pin}"));
+                bench.connect(net, chip, PinId(pin)).unwrap();
+                net
+            })
+            .collect();
+        // SCK, MOSI, MISO and SS: PB5, PB3, PB4 and PB2.
+        for (pin, of_chip) in [5, 3, 4, 2].into_iter().enumerate() {
+            let pin = PinId(u16::try_from(pin).unwrap());
+            bench.connect(nets[of_chip], slave, pin).unwrap();
+        }
+        let port = |bench: &Bench, first: usize, pins: usize| {
+            (0..pins).fold(0, |all, n| {
+                let high = bench.voltage(nets[first + n]).is_some_and(|v| v.0 > 2.5);
+                all | u8::from(high) << n
+            })
+        };
+        let mut ours = vec![(0, 0)];
+        for cycle in 1..=cycles {
+            bench
+                .run_until(Time::from_ps(cycle * 62_500))
+                .unwrap_or_else(|e| panic!("{e}, {what}"));
+            let now = (port(&bench, 8, 7), port(&bench, 15, 8));
+            if ours.last() != Some(&now) {
+                ours.push(now);
+            }
+        }
+        assert_eq!(ours, theirs, "{what}");
+        compared += ours.len();
+    }
+    assert!(compared > 300 * 8, "only {compared} changes compared");
 }

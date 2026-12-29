@@ -618,6 +618,7 @@ impl Scene {
             Kind::Motor => self.motor(at, stand),
             Kind::Relay => self.relay(at),
             Kind::Lcd => self.lcd(at, stand),
+            Kind::ShiftRegister => self.shift_register(at),
         };
         let height = match kind {
             Kind::Led { .. } | Kind::RgbLed => 7.5,

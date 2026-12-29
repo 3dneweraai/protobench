@@ -35,7 +35,7 @@ pub(crate) struct Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 10] = [
+pub(crate) const EXAMPLES: [Example; 11] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -105,6 +105,16 @@ pub(crate) const EXAMPLES: [Example; 10] = [
         project: include_str!("../../../examples/thermometer/thermometer.json"),
         firmware: "thermometer.hex",
         hex: include_str!("../../../examples/thermometer/thermometer.hex"),
+    },
+    Example {
+        name: ["Running light", "Luz que corre"],
+        about: [
+            "Eight LEDs from three pins: a shift register takes each byte by SPI",
+            "Oito LEDs com três pinos: um registrador de deslocamento recebe cada byte por SPI",
+        ],
+        project: include_str!("../../../examples/chaser/chaser.json"),
+        firmware: "chaser.hex",
+        hex: include_str!("../../../examples/chaser/chaser.hex"),
     },
     Example {
         name: ["Stored energy", "Energia guardada"],

@@ -7,6 +7,7 @@ mod lcd;
 mod load;
 mod modules;
 mod serial;
+mod shift;
 
 pub use bus::{Device, I2c};
 pub use button::Button;
@@ -15,3 +16,4 @@ pub use lcd::{Lcd, Screen};
 pub use load::Load;
 pub use modules::{Motion, Ranger, ServoEar};
 pub use serial::{Framing, Line, UsbSerial};
+pub use shift::ShiftRegister;

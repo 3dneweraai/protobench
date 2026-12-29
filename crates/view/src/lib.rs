@@ -8,6 +8,7 @@
 
 mod board;
 mod camera;
+mod chip;
 mod decal;
 mod desk;
 mod glass;

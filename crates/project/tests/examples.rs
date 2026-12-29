@@ -186,3 +186,53 @@ fn the_thermometer_writes_how_warm_it_is_on_the_display() {
     }
     assert!(table.milliamps("LCD1")[1].abs() < 0.01);
 }
+
+#[test]
+fn a_shift_register_runs_a_light_along_eight_leds() {
+    let mut table = example!("chaser");
+    let chip = table.part("U1");
+    // Each stays 80 ms: from the first to the last, and back.
+    table.wait(40);
+    let mut seen = Vec::new();
+    for _ in 0..15 {
+        table.is_safe();
+        let leds: Vec<f64> = (1..=8)
+            .map(|n| table.milliamps(&format!("D{n}"))[0])
+            .collect();
+        let lit: Vec<usize> = (0..8).filter(|n| leds[*n] > 1.0).collect();
+        assert_eq!(lit.len(), 1, "{leds:?}");
+        // 5 V less the 1.6 V of the LED, over 470 Ω and what the output has.
+        let through = leds[lit[0]];
+        assert!((6.5..6.8).contains(&through), "{through} mA");
+        let dark = leds.iter().filter(|i| i.abs() < 0.01).count();
+        assert_eq!(dark, 7, "{leds:?}");
+        // The chip gives it by that output, and takes it in by VCC with the
+        // little it uses itself.
+        let ways = table.built.currents(chip);
+        assert_eq!(ways.len(), Kind::ShiftRegister.branches().len());
+        assert!((ways[0] * 1e6 - 50.0).abs() < 1.0, "{} A", ways[0]);
+        for (way, amps) in ways.iter().enumerate().skip(1) {
+            let given = if way == 1 + lit[0] { through } else { 0.0 };
+            assert!((amps * 1e3 - given).abs() < 0.01, "way {way}: {amps} A");
+        }
+        seen.push(lit[0]);
+        table.wait(80);
+    }
+    assert_eq!(seen, [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0]);
+}
+
+#[test]
+fn a_shift_register_with_no_resistors_gives_more_than_it_can() {
+    let project = include_str!("../../../examples/chaser/chaser.json");
+    let firmware = include_str!("../../../examples/chaser/chaser.hex");
+    // The first of the resistors, as good as a wire.
+    let mut table = Table::new(&project.replacen("470", "1", 1), firmware);
+    let first = table.part("D1");
+    table.wait(40);
+    // An output is not a wire: it loses a volt and a half at 50 mA.
+    let through = table.milliamps("D1")[0];
+    assert!((80.0..95.0).contains(&through), "{through} mA");
+    let chip = table.part("U1");
+    let limit = Kind::ShiftRegister.limit().unwrap();
+    assert!(table.built.worst(chip) > limit && table.built.worst(first) > limit);
+}

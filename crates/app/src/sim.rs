@@ -425,13 +425,11 @@ impl Sim {
     }
 
     /// The current of a part, as a meter reads it: that of its first way, or
-    /// of all its lights.
+    /// of all its lights, or all a chip takes in.
     pub(crate) fn current(&self, part: usize) -> f64 {
         let all = self.currents(part);
-        match self.opened.project.parts.get(part).map(|p| p.kind.lights()) {
-            Some(lights @ 1..) => all.iter().take(lights).sum(),
-            _ => all.first().copied().unwrap_or(0.0),
-        }
+        let kind = self.opened.project.parts.get(part).map(|p| p.kind);
+        all.iter().take(kind.map_or(1, Kind::taking)).sum()
     }
 
     /// The voltage across a part, as a meter reads it.
@@ -734,6 +732,66 @@ mod tests {
             (low.min(now), high.max(now))
         });
         assert!(low < 0.2 && high > bright, "{seen:?}");
+        assert!(sim.error.is_none(), "{:?}", sim.error);
+    }
+
+    #[test]
+    fn a_shift_register_runs_a_light_along_eight_leds() {
+        let chaser = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "chaser.hex")
+            .unwrap();
+        let project = Project::read(chaser.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let place = |id: &str| {
+            let parts = &sim.opened.project.parts;
+            parts.iter().position(|p| p.id == id).unwrap()
+        };
+        let lamps: Vec<usize> = (1..=8)
+            .map(|n| sim.scene.lamp_of[place(&format!("D{n}"))][0])
+            .collect();
+        let chip = place("U1");
+        // The wire that feeds the chip, into its VCC.
+        let feeds = Terminal::parse("j2").unwrap();
+        let wires = &sim.opened.project.wires;
+        let supply = wires.iter().position(|w| w.from == feeds).unwrap();
+        // And the one from each output to the resistor of its LED.
+        let to_led: Vec<usize> = (0..8)
+            .map(|n| {
+                let ends = |w: &&protobench_project::Wire| {
+                    matches!(w.to, Terminal::Hole { row: 0..5, column } if column == 13 + 2 * n)
+                };
+                wires.iter().position(|w| ends(&w)).unwrap()
+            })
+            .collect();
+
+        // Each stays lit 80 ms. Looked at in the middle of that, one shines
+        // and seven are dark: from the first to the last, and back.
+        sim.run_for(Span::from_ms(20));
+        let mut seen = Vec::new();
+        for _ in 0..15 {
+            sim.run_for(Span::from_ms(40));
+            let shine: Vec<f32> = lamps.iter().map(|lamp| sim.lamps[*lamp]).collect();
+            let lit: Vec<usize> = (0..8).filter(|n| shine[*n] > 0.5).collect();
+            let dark = shine.iter().filter(|light| **light < 0.01).count();
+            assert_eq!((lit.len(), dark), (1, 7), "{shine:?}");
+            seen.push(lit[0]);
+            // What lights it comes out of the chip, which takes it from 5 V:
+            // that is drawn going along the wire.
+            let (given, taken) = (sim.currents(chip)[1 + lit[0]], sim.wire_current(supply));
+            assert!((0.0065..0.0068).contains(&given), "{given} A");
+            assert!((taken.abs() - given).abs() < 1e-4, "{taken} A in");
+            let out = sim.wire_current(to_led[lit[0]]);
+            assert!((out - given).abs() < 1e-4, "{out} A out");
+            assert!((sim.current(chip) - given - 50e-6).abs() < 1e-5);
+            assert!(sim.danger().is_none(), "{:?}", sim.danger());
+            sim.run_for(Span::from_ms(40));
+        }
+        assert_eq!(seen, [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0]);
+        // The clock is on pin 13, and so is the LED of the board: 8 ticks of
+        // an eighth of a millionth of a second, too short to see.
+        assert!(sim.lamps[0] < 0.01, "{:?}", sim.lamps);
         assert!(sim.error.is_none(), "{:?}", sim.error);
     }
 
