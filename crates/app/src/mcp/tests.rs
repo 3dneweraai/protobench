@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 
 use super::*;
 
+/// What is of a person is not lost, and what is wrong is said.
+mod safety;
 mod truth;
 
 fn ask(method: &str, params: &Value) -> Value {
