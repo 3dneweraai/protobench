@@ -1,6 +1,7 @@
 // Opens web/ in a headless Chrome and fails unless the bench draws and runs,
-// and unless the page talks to GitHub as GitHub expects. GitHub here is this
-// script: what the page asks of it is answered here and never leaves.
+// unless the page talks to GitHub as GitHub expects, and unless a link opens
+// a project for someone with no account. GitHub here is this script: what
+// the page asks of it is answered here and never leaves.
 // Usage: node scripts/web-test.mjs picture.png
 
 import { spawn } from "node:child_process";
@@ -49,9 +50,11 @@ await new Promise((open) => socket.addEventListener("open", open));
 let last = 0;
 const waiting = new Map();
 const errors = [];
-// What the page asked of GitHub, and what it is told.
+// What the page asked of GitHub, what it asked leave for first, and what it
+// is told.
 const asked = [];
-const said = { code: 401, body: { message: "Bad credentials" } };
+const leaves = [];
+let said = () => ({ code: 401, body: { message: "Bad credentials" } });
 const allowed = [
   { name: "Access-Control-Allow-Origin", value: "*" },
   { name: "Access-Control-Allow-Methods", value: "GET, POST, PUT, PATCH" },
@@ -63,14 +66,16 @@ socket.addEventListener("message", ({ data }) => {
   if (message.id) waiting.get(message.id)?.(message.result);
   if (message.method === "Fetch.requestPaused") {
     const { requestId, request } = message.params;
-    // A browser asks leave first, for a request that carries a token.
+    // A browser asks leave first, for a request that carries a token or
+    // anything else it does not send by itself.
     const leave = request.method === "OPTIONS";
-    if (!leave) asked.push(request);
+    (leave ? leaves : asked).push(request);
+    const { code, body } = leave ? { code: 204, body: "" } : said(request);
     call("Fetch.fulfillRequest", {
       requestId,
-      responseCode: leave ? 204 : said.code,
+      responseCode: code,
       responseHeaders: allowed,
-      body: Buffer.from(leave ? "" : JSON.stringify(said.body)).toString("base64"),
+      body: Buffer.from(typeof body === "string" ? body : JSON.stringify(body)).toString("base64"),
     });
   }
   if (message.method === "Runtime.exceptionThrown") {
@@ -91,7 +96,9 @@ let failed;
 try {
   await call("Runtime.enable");
   await call("Page.enable");
-  await call("Fetch.enable", { patterns: [{ urlPattern: "*://*.github.com/*" }] });
+  await call("Fetch.enable", {
+    patterns: [{ urlPattern: "*://*.github.com/*" }, { urlPattern: "*://raw.githubusercontent.com/*" }],
+  });
   const started = async () => {
     for (let tries = 0; ; tries++) {
       await new Promise((later) => setTimeout(later, 1000));
@@ -156,8 +163,73 @@ try {
     if (tries > 20) throw new Error("the page did not hear what GitHub said");
     await new Promise((later) => setTimeout(later, 500));
   }
+
+  // A link opens a project for whoever has it, with nobody connected. The
+  // API has answered this address enough for now, as it does a whole
+  // classroom behind one: the files come from where GitHub serves them as
+  // they are, which answers a page only if no leave is asked for.
+  const example = (name) => readFile(new URL(`../examples/crossing/${name}`, import.meta.url), "utf8");
+  const shared = { ...JSON.parse(await example("crossing.json")), name: "Crossing of Grace" };
+  const files = { "project.json": JSON.stringify(shared), "crossing.hex": await example("crossing.hex") };
+  const raw = "https://raw.githubusercontent.com/";
+  said = ({ url }) => {
+    if (!url.startsWith(raw)) return { code: 403, body: { message: "API rate limit exceeded for 203.0.113.7." } };
+    const file = url.slice(raw.length).match(/^grace\/crossing\/HEAD\/(.+)$/)?.[1];
+    return file in files ? { code: 200, body: files[file] } : { code: 404, body: "404: Not Found" };
+  };
+  const kept = await evaluate("localStorage.getItem('protobench.project')");
+  asked.length = 0;
+  leaves.length = 0;
+  await call("Page.navigate", { url: `${page}?open=grace/crossing` });
+  await started();
+  for (let tries = 0; ; tries++) {
+    if ((await evaluate("document.title")).startsWith("Crossing of Grace")) break;
+    if (tries > 40) throw new Error(`the link did not open its project: ${asked.map((a) => a.url)}`);
+    await new Promise((later) => setTimeout(later, 500));
+  }
+  await writeFile(picture.replace(/(\.png)?$/, "-link.png"), Buffer.from(await shoot(), "base64"));
+  const got = asked.slice(0, 3).map((a) => a.url);
+  const wanted = [
+    "https://api.github.com/repos/grace/crossing/contents/project.json",
+    `${raw}grace/crossing/HEAD/project.json`,
+    `${raw}grace/crossing/HEAD/crossing.hex`,
+  ];
+  if (JSON.stringify(got) !== JSON.stringify(wanted)) {
+    throw new Error(`GitHub was asked ${JSON.stringify(got)}, not ${JSON.stringify(wanted)}`);
+  }
+  const carries = (request, name) => Object.keys(request.headers).some((key) => key.toLowerCase() === name);
+  if (asked.some((request) => carries(request, "authorization"))) {
+    throw new Error("a link was opened with something signed");
+  }
+  const plain = asked.filter((request) => request.url.startsWith(raw));
+  if (plain.some((request) => carries(request, "x-github-api-version")) || leaves.some((l) => l.url.startsWith(raw))) {
+    throw new Error("a file was asked for in a way its host does not answer a page");
+  }
+  // The address still names the project, to be copied and sent on, and what
+  // the page kept from last time is still what it keeps.
+  if ((await evaluate("location.search")) !== "?open=grace/crossing") {
+    throw new Error("the address no longer names the project it shows");
+  }
+  if ((await evaluate("localStorage.getItem('protobench.project')")) !== kept) {
+    throw new Error("a project that was only looked at was kept in place of the person's own");
+  }
+
+  // A link that names no repository asks GitHub for nothing. And the page
+  // speaks the language picked on the bench, not the one of the browser.
+  const other = (await evaluate("document.documentElement.lang")) === "pt" ? "en" : "pt";
+  await evaluate(`localStorage.setItem("protobench.language", "${other}")`);
+  asked.length = 0;
+  await call("Page.navigate", { url: `${page}?open=grace/../crossing` });
+  await started();
+  if ((await evaluate("document.documentElement.lang")) !== other) {
+    throw new Error("the page does not speak the language that was picked");
+  }
+  await new Promise((later) => setTimeout(later, 3000));
+  await writeFile(picture.replace(/(\.png)?$/, "-no-link.png"), Buffer.from(await shoot(), "base64"));
+  if (asked.length) throw new Error(`GitHub was asked for ${asked[0].url} by a link that names nothing`);
+
   if (errors.length) throw new Error("the page logged errors");
-  console.log(`the bench runs in the browser, and talks to GitHub: ${picture}`);
+  console.log(`the bench runs in the browser, talks to GitHub, and opens a link: ${picture}`);
 } catch (error) {
   failed = error;
 }

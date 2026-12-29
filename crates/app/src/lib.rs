@@ -7,6 +7,7 @@ mod explain;
 #[cfg(not(target_arch = "wasm32"))]
 mod follow;
 mod github;
+mod language;
 mod library;
 #[cfg(not(target_arch = "wasm32"))]
 mod mcp;
@@ -19,6 +20,7 @@ mod sim;
 mod store;
 mod text;
 mod theme;
+mod visit;
 
 use protobench_engine_avr::parse_hex;
 use protobench_project::{Built, Project, build};
@@ -321,6 +323,7 @@ mod web {
     use eframe::wasm_bindgen::{self, JsCast, JsValue, prelude::*};
 
     use protobench_project::Project;
+    use protobench_publish::Repository;
 
     use crate::{App, Opened};
 
@@ -350,11 +353,22 @@ mod web {
                 opened = kept;
             }
         }
+        // A link names a project to open, `?open=owner/name`. It is asked of
+        // GitHub once the window is there, and what was kept stays kept.
+        let link = web_sys::window()
+            .and_then(|window| window.location().search().ok())
+            .and_then(|query| Repository::linked(&query));
         eframe::WebRunner::new()
             .start(
                 canvas,
                 eframe::WebOptions::default(),
-                Box::new(move |cc| Ok(Box::new(App::new(cc, opened)?))),
+                Box::new(move |cc| {
+                    let mut app = App::new(cc, opened)?;
+                    if let Some(link) = link {
+                        app.open_link(link);
+                    }
+                    Ok(Box::new(app))
+                }),
             )
             .await
     }

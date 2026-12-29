@@ -50,7 +50,7 @@ pub struct App {
     pub(crate) portraits: Vec<TextureId>,
     pub(crate) camera: Option<Camera>,
     /// Where the camera is on its way to.
-    flight: Option<Camera>,
+    pub(crate) flight: Option<Camera>,
     /// The view that takes in everything.
     whole: Option<Camera>,
     /// The window.
@@ -98,6 +98,8 @@ pub struct App {
     panels: Vec<Rect>,
     /// The account on GitHub, and what is kept there.
     pub(crate) github: Github,
+    /// The link the window was opened by, when it was by one.
+    pub(crate) visit: crate::visit::Visit,
     /// The file the project came from, when it came from one.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) file: Option<crate::follow::File>,
@@ -166,6 +168,7 @@ impl App {
             inspecting: true,
             talk: Talk::default(),
             panels: Vec::new(),
+            visit: crate::visit::Visit::default(),
             #[cfg(not(target_arch = "wasm32"))]
             file: None,
         })
@@ -469,8 +472,9 @@ impl eframe::App for App {
         self.watch(ui.ctx());
         let seconds = ui.input(|i| i.stable_dt);
         if self.github.account.is_none() {
-            // Nothing is built before an account is connected.
-            self.sim.hold(None);
+            // Nothing is built before an account is connected. A button of a
+            // project that is being visited can still be pressed.
+            self.sim.hold(self.held);
             self.sim.frame(f64::from(seconds));
             self.gate(ui);
             if self.sim.running {

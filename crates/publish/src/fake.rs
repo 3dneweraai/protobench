@@ -231,6 +231,9 @@ impl GitHub {
     /// Answers a request.
     pub fn answer(&mut self, request: &Request) -> Response {
         let address = request.url.as_str();
+        if let Some(path) = address.strip_prefix("https://raw.githubusercontent.com") {
+            return self.file(path);
+        }
         let api = address.strip_prefix("https://api.github.com");
         let site = address.strip_prefix("https://github.com");
         let (path, query) = api
@@ -285,6 +288,30 @@ impl GitHub {
                 kept.answer(method, rest, &body, count)
             }
             _ => not_found(),
+        }
+    }
+
+    /// A file as it is, from where GitHub serves those: `/owner/name/HEAD/file`.
+    /// It is not the API, and does not count what the API counts.
+    fn file(&mut self, path: &str) -> Response {
+        self.asked.push(format!("GET file {path}"));
+        let pieces: Vec<&str> = path.trim_matches('/').split('/').collect();
+        let found = match pieces.as_slice() {
+            [owner, name, "HEAD", file] => {
+                let files = self.files(&format!("{owner}/{name}"));
+                files.and_then(|files| files.get(*file))
+            }
+            _ => None,
+        };
+        match found {
+            Some(text) => Response {
+                status: 200,
+                body: text.clone(),
+            },
+            None => Response {
+                status: 404,
+                body: "404: Not Found".to_owned(),
+            },
         }
     }
 

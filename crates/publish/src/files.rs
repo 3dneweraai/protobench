@@ -99,10 +99,13 @@ pub(crate) fn description(project: &Project) -> String {
 fn readme(project: &Project, repository: &Repository) -> String {
     let name = line(&project.name);
     let license = project.license.spdx();
+    let link = repository.link();
     let mut text = format!(
         "# {name}\n\n\
          A circuit made with [Protobench]({HOME}), which runs it with its firmware on an \
          emulated Arduino Uno.\n\n\
+         - **To see it run:** [Open in Protobench]({link}), in a browser, with nothing to \
+         install.\n\
          - **To open it:** in Protobench, open `{repository}`.\n\
          - **License:** [{license}](https://spdx.org/licenses/{license}.html). Anyone may use, \
          study, change and share it.\n"
@@ -155,6 +158,9 @@ mod tests {
         assert_eq!(text("blink.c"), work.source.as_ref().unwrap());
         let readme = text("README.md");
         assert!(readme.contains("open `ada/blink`"), "{readme}");
+        // And the link that opens it in a browser, at the page of Protobench.
+        let link = format!("[Open in Protobench]({}?open=ada/blink)", crate::PAGE);
+        assert!(readme.contains(&link), "{readme}");
         assert!(readme.contains("CERN-OHL-P-2.0"), "{readme}");
     }
 

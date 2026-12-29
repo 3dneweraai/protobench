@@ -85,8 +85,17 @@ pub(crate) struct Sim {
     pub(crate) running: bool,
     /// Simulated seconds in a real one: what was asked for.
     pub(crate) speed: f64,
-    /// And what it reaches, when that is less.
+    /// And what it reaches, when this computer does not keep up with that:
+    /// steady enough to be read.
     pub(crate) reached: Option<f64>,
+    /// The pace of the last frames, and how many of them fell behind, both
+    /// evened out; and the speed they were counted at.
+    pace: f64,
+    late: f64,
+    paced: f64,
+    /// How long a frame may take to simulate, in real seconds: a frame that
+    /// needs more goes as far as it got.
+    pub(crate) budget: f64,
     /// Why it stopped, when it cannot go on.
     pub(crate) error: Option<String>,
     /// How bright each lamp of the scene looks.
@@ -166,6 +175,10 @@ impl Sim {
             running: true,
             speed: 1.0,
             reached: None,
+            pace: 1.0,
+            late: 0.0,
+            paced: 1.0,
+            budget: BUDGET,
             error: None,
             button_of,
             owed: 0.0,
@@ -203,10 +216,11 @@ impl Sim {
     /// it on, keeping the pace.
     pub(crate) fn open(&mut self, opened: Opened) -> Result<(), String> {
         let fresh = Self::new(opened)?;
-        let (running, speed) = (self.running, self.speed);
+        let (running, speed, budget) = (self.running, self.speed, self.budget);
         *self = Self {
             running,
             speed,
+            budget,
             ..fresh
         };
         Ok(())
@@ -289,7 +303,8 @@ impl Sim {
         }
     }
 
-    /// Advances by a frame that took `seconds`.
+    /// Advances by a frame that took `seconds`. Faster than this computer
+    /// goes, it goes as far as it gets, and the pace it reached is told.
     pub(crate) fn frame(&mut self, seconds: f64) {
         if !self.running || self.error.is_some() {
             return;
@@ -305,7 +320,7 @@ impl Sim {
             self.step(STEP);
             self.owed -= STEP.as_secs_f64();
             done += STEP.as_secs_f64();
-            if started.elapsed().as_secs_f64() > BUDGET {
+            if started.elapsed().as_secs_f64() > self.budget {
                 break;
             }
         }
@@ -323,17 +338,41 @@ impl Sim {
                 self.note();
             }
         }
-        if self.owed >= STEP.as_secs_f64() {
-            let now = done / seconds.max(1e-3);
-            self.reached = Some(self.reached.map_or(now, |r| r * 0.9 + now * 0.1));
+        let behind = self.owed >= STEP.as_secs_f64();
+        if behind {
+            // What was not done is not owed: it goes on from here.
             self.owed = 0.0;
-        } else if wanted > 0.0 {
-            self.reached = None;
+        }
+        if wanted > 0.0 {
+            self.paces(done / seconds.clamp(1e-3, 0.1), behind);
         }
         self.look(&before, done);
         self.follow(&passed, done, seconds);
         self.meter();
         self.listen();
+    }
+
+    /// Takes note of the pace of a frame, and of whether it fell behind. One
+    /// slow frame is a hiccup, and a pace that changes at every frame cannot
+    /// be read: both are evened out over a few of them, and it takes more
+    /// than half of those behind to say that this computer does not keep up,
+    /// and nearly none to say that it does again.
+    fn paces(&mut self, pace: f64, behind: bool) {
+        if (self.paced - self.speed).abs() > f64::EPSILON {
+            // Another speed was asked for: what was true of the last is not
+            // of this one.
+            (self.paced, self.pace, self.late) = (self.speed, self.speed, 0.0);
+            self.reached = None;
+        }
+        self.pace = self.pace * 0.9 + pace * 0.1;
+        self.late = self.late * 0.9 + if behind { 0.1 } else { 0.0 };
+        if self.late > 0.5 {
+            self.reached = Some(self.pace);
+        } else if self.late < 0.1 {
+            self.reached = None;
+        } else if self.reached.is_some() {
+            self.reached = Some(self.pace);
+        }
     }
 
     /// Runs for a while, however long it takes: for a picture with no window.
@@ -609,6 +648,120 @@ mod tests {
         let stopped = sim.seconds();
         sim.frame(0.016);
         assert!((sim.seconds() - stopped).abs() < 1e-12);
+    }
+
+    #[test]
+    fn faster_than_the_clock_it_goes_as_fast_as_asked_when_there_is_time() {
+        for speed in [2.0, 4.0] {
+            let mut sim = sim();
+            sim.speed = speed;
+            // Half a second of frames, each with all the time it needs.
+            sim.budget = f64::INFINITY;
+            for _ in 0..30 {
+                sim.frame(1.0 / 60.0);
+            }
+            assert_eq!(sim.error, None);
+            let went = sim.seconds();
+            assert!((went - speed * 0.5).abs() < 0.002, "{speed}: {went}");
+            assert_eq!(sim.reached, None, "{speed}");
+        }
+    }
+
+    #[test]
+    fn a_bench_that_does_not_keep_up_says_the_pace_it_reaches() {
+        let mut sim = sim();
+        sim.speed = 4.0;
+        // No time at all for a frame: it does one step and has to stop.
+        sim.budget = 0.0;
+        for _ in 0..3 {
+            sim.frame(1.0 / 60.0);
+        }
+        // A hiccup is not said.
+        assert_eq!(sim.reached, None);
+        for _ in 0..57 {
+            sim.frame(1.0 / 60.0);
+        }
+        // A step of a millisecond in a sixtieth of a second: 0.06 of the clock.
+        assert!((sim.seconds() - 0.060).abs() < 1e-9, "{}", sim.seconds());
+        let reached = sim.reached.unwrap();
+        assert!((0.055..0.08).contains(&reached), "{reached}");
+        // It does not run to catch up with what it could not do.
+        sim.budget = f64::INFINITY;
+        sim.frame(1.0 / 60.0);
+        assert!(sim.seconds() < 0.061 + 4.0 / 60.0, "{}", sim.seconds());
+
+        // With time again, it stops saying so; and asked for another speed,
+        // what was true of the last one is not said of it.
+        for _ in 0..40 {
+            sim.frame(1.0 / 60.0);
+        }
+        assert_eq!(sim.reached, None);
+        sim.budget = 0.0;
+        for _ in 0..30 {
+            sim.frame(1.0 / 60.0);
+        }
+        assert!(sim.reached.is_some());
+        sim.speed = 1.0;
+        sim.budget = f64::INFINITY;
+        sim.frame(1.0 / 60.0);
+        assert_eq!(sim.reached, None);
+    }
+
+    // A test runner on a pull request may have no GPU, so this waits to be
+    // asked for, like the others that open a window.
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_window_goes_faster_than_the_clock_and_says_so_when_it_cannot() {
+        use eframe::egui;
+        use egui_kittest::kittest::Queryable;
+
+        use crate::{
+            app::tests::{picture, window},
+            text::tr,
+        };
+
+        let real = tr("Real pace:", "Ritmo real:");
+        for size in [egui::vec2(1360.0, 860.0), egui::vec2(390.0, 760.0)] {
+            let mut harness = window(size, egui::Theme::Dark);
+            harness.run_steps(4);
+            for (name, speed) in [("2×", 2.0), ("4×", 4.0)] {
+                // With all the time a frame needs, it goes as fast as asked,
+                // and nothing says otherwise.
+                harness.state_mut().sim.budget = f64::INFINITY;
+                harness.get_by_label(name).click();
+                harness.run_steps(2);
+                assert!((harness.state().sim.speed - speed).abs() < 1e-12);
+                let from = harness.state().sim.seconds();
+                harness.run_steps(30);
+                let went = (harness.state().sim.seconds() - from) / 0.5;
+                assert!((went / speed - 1.0).abs() < 0.01, "{speed}: {went}");
+                assert_eq!(harness.state().sim.reached, None);
+                assert!(harness.query_all_by_label_contains(real).next().is_none());
+
+                // With none, it goes a step a frame, and that is what shows.
+                harness.state_mut().sim.budget = 0.0;
+                harness.run_steps(60);
+                picture(&mut harness, &format!("speed-{speed}-{}.png", size.x));
+                let reached = harness.state().sim.reached.unwrap();
+                assert!((0.055..0.08).contains(&reached), "{reached}");
+                let shown = format!("{real} {reached:.2}×");
+                let shown = harness.get_by_label(&shown);
+                // On a phone too, all of the bar is on the screen.
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                let ends = [tr("Start over", "Recomeçar"), "4×"];
+                let ends = ends.map(|end| harness.get_by_label(end).rect());
+                for part in [shown.rect(), ends[0], ends[1]] {
+                    assert!(screen.shrink(8.0).contains_rect(part), "{part:?}");
+                }
+            }
+            // Slower than the clock, with the time a frame really has, any
+            // computer keeps up.
+            harness.state_mut().sim.budget = BUDGET;
+            harness.get_by_label("1/10×").click();
+            harness.run_steps(40);
+            assert_eq!(harness.state().sim.reached, None);
+            assert!(harness.query_all_by_label_contains(real).next().is_none());
+        }
     }
 
     #[test]

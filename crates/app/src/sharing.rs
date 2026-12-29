@@ -15,7 +15,6 @@ use crate::{
     Opened,
     app::App,
     github::{Event, Github, Standing, Whose},
-    store,
     text::tr,
     theme::{self, icon},
 };
@@ -41,8 +40,8 @@ pub(crate) fn connect(ctx: &egui::Context, opened: &Opened) -> Github {
         _ => Some(protobench_publish::device::PROTOBENCH),
     };
     let net = Box::new(crate::net::Line::new(ctx));
-    let account = store::load_account();
-    let mut github = Github::new(net, account, CLIENT, store::save_account);
+    let account = crate::store::load_account();
+    let mut github = Github::new(net, account, CLIENT, crate::store::save_account);
     recall(&mut github, opened);
     github
 }
@@ -219,9 +218,11 @@ impl App {
                     self.published(&published, from.as_deref());
                 }
                 Event::Opened(fetched) => self.opened(fetched),
-                Event::Trouble(problem) => self.tell(&say(&problem)),
+                Event::Trouble(problem) => self.trouble(&say(&problem)),
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        self.page();
         if self.github.wants_frames() {
             // Nothing may be moving in the window, and time still has to pass.
             ctx.request_repaint_after(Duration::from_millis(500));
@@ -249,8 +250,7 @@ impl App {
         self.past.iter_mut().for_each(stamp);
         self.future.iter_mut().for_each(stamp);
         stamp(&mut self.sim.opened.project);
-        store::save(&self.sim.opened.project);
-        store::save_program(&self.sim.opened.project, &self.sim.opened.program);
+        self.keep();
         if published.is_new {
             let kept = tr(
                 "This project is now on your GitHub, at",
@@ -261,13 +261,16 @@ impl App {
     }
 
     /// A project came from GitHub: it goes on the bench, and what was there
-    /// can be had back with undo.
+    /// can be had back with undo. One that came by a link is only visited:
+    /// what the page kept from last time stays kept.
     fn opened(&mut self, fetched: Fetched) {
         let at = fetched.project.repository.clone();
         self.asked = None;
+        self.came_by_link(&fetched.project);
         self.turn_to(fetched.project);
+        // It may be what was on the bench already, and then nothing moved.
+        self.keep();
         if self.sim.opened.project.repository == at {
-            store::save_program(&self.sim.opened.project, &self.sim.opened.program);
             self.see_all();
             let opened = tr("Opened from GitHub:", "Aberto do GitHub:");
             self.tell(&format!("{opened} {}.", at.unwrap_or_default()));
@@ -280,13 +283,18 @@ impl App {
         let name: String = name.trim().chars().take(80).collect();
         if !name.is_empty() && name != self.sim.opened.project.name {
             self.sim.opened.project.name = name;
-            store::save(&self.sim.opened.project);
+            self.keep();
         }
     }
 
     /// With no account, the bench runs behind glass and nothing on it can be
     /// touched: what shows is how to connect one.
     pub(crate) fn gate(&mut self, ui: &mut Ui) {
+        if self.visit.here {
+            // A project someone shared is there to be seen, by anyone.
+            self.visiting(ui);
+            return;
+        }
         let rect = ui.max_rect();
         let camera = self.camera.unwrap_or_else(|| self.view_of_all(rect));
         let glass = self.draw(ui, &camera);
@@ -304,9 +312,23 @@ impl App {
                     self.connecting(ui);
                 });
             });
+        // The language is asked of nobody: it can be picked before anything.
+        egui::Area::new(Id::unique("gate language"))
+            .anchor(Align2::RIGHT_TOP, vec2(-10.0, 10.0))
+            .show(&ctx, |ui| {
+                glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
+                    crate::language::button(ui, glass);
+                });
+            });
+        // And what there is to say is said here too: a link that names
+        // nothing, a project that did not come.
+        egui::Area::new(Id::unique("gate status"))
+            .anchor(Align2::CENTER_TOP, vec2(0.0, 10.0))
+            .interactable(false)
+            .show(&ctx, |ui| self.status(ui, glass));
     }
 
-    fn connecting(&mut self, ui: &mut Ui) {
+    pub(crate) fn connecting(&mut self, ui: &mut Ui) {
         let t = theme::of(ui);
         ui.spacing_mut().item_spacing.y = 10.0;
         let title = tr("Connect your GitHub", "Conecte seu GitHub");
@@ -545,6 +567,7 @@ impl App {
                     ui.label(dim(tr("Kept, public, at", "Guardado, público, em")));
                     page(ui, &at);
                 });
+                self.share(ui, &at);
             }
             Standing::Theirs(at) => {
                 ui.horizontal_wrapped(|ui| {
@@ -556,7 +579,19 @@ impl App {
                     "Change it and a copy goes to a repository of yours.",
                     "Mude algo e uma cópia vai para um repositório seu.",
                 )));
+                self.share(ui, &at);
             }
+        }
+    }
+
+    /// A project that is on GitHub has a link that opens it in a browser,
+    /// for anyone, with nothing to install: this copies it.
+    fn share(&mut self, ui: &mut Ui, at: &Repository) {
+        let t = theme::of(ui);
+        let copy = tr("Copy the link", "Copiar o link");
+        let button = theme::button(ui, icon::SHARE, copy, t.ink);
+        if button.on_hover_text(at.link()).clicked() {
+            self.copy_link(ui.ctx(), at);
         }
     }
 
@@ -750,6 +785,214 @@ mod tests {
         assert_ne!(harness.state().sim.opened.project, before);
     }
 
+    /// The project a link names, as the page reads it from its address.
+    fn link(at: &str) -> Result<Repository, Problem> {
+        let query = Repository::parse(at).unwrap().link();
+        let query = query.strip_prefix(protobench_publish::PAGE).unwrap();
+        Repository::linked(query).unwrap()
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_link_opens_a_project_and_what_was_kept_stays_kept() {
+        let mut harness = window(SIZE, egui::Theme::Dark);
+        harness.run_steps(4);
+        // The person has something of their own, kept for the next visit.
+        build(&mut harness);
+        let own = harness.state().sim.opened.project.clone();
+        assert_eq!(crate::store::kept::project(), Some(own.clone()));
+
+        let theirs = grace_publishes();
+        harness.state_mut().open_link(link(&theirs));
+        harness.run_steps(2);
+        assert!(
+            shows(&harness, &format!("Abrindo do GitHub: {theirs}…"))
+                || shows(&harness, &format!("Opening from GitHub: {theirs}…"))
+        );
+        harness.run_steps(8);
+        picture(&mut harness, "link-opened.png");
+        let app = harness.state();
+        let visited = app.sim.opened.project.clone();
+        assert_eq!(visited.name, "Crossing of Grace");
+        assert_eq!(visited.repository.as_deref(), Some(theirs.as_str()));
+        assert!(app.visit.here);
+        assert!(app.said.as_ref().unwrap().0.contains(&theirs));
+        // It runs, with the program it came with, and what was kept is
+        // still what the person had.
+        assert_eq!(app.sim.error, None);
+        assert_eq!(crate::store::kept::project(), Some(own.clone()));
+        assert_eq!(crate::store::kept::program(), None);
+
+        // Playing with it is still only looking.
+        let sensor = visited.parts.iter().position(|part| part.id == "R6");
+        let dark = protobench_project::Kind::LightSensor { light: 0.1 };
+        harness.state_mut().set(sensor.unwrap(), dark);
+        harness.run_steps(2);
+        assert!(harness.state().visit.here);
+        assert_eq!(crate::store::kept::project(), Some(own.clone()));
+
+        // Undo brings back what was there, and redo the visit: neither
+        // writes the visit over what was kept.
+        harness.state_mut().undo();
+        harness.run_steps(2);
+        assert_eq!(harness.state().sim.opened.project, own);
+        assert!(!harness.state().visit.here);
+        harness.state_mut().redo();
+        harness.run_steps(2);
+        assert!(harness.state().visit.here);
+        assert_eq!(crate::store::kept::project(), Some(own));
+
+        // Built on, it is the person's, and kept with the program it runs.
+        let last = visited.parts.len() - 1;
+        harness.state_mut().change(|project| {
+            project.remove_part(last);
+        });
+        harness.run_steps(2);
+        let app = harness.state();
+        assert!(!app.visit.here);
+        assert_eq!(app.sim.opened.project.parts.len(), last);
+        let project = app.sim.opened.project.clone();
+        assert_eq!(crate::store::kept::project(), Some(project));
+        let program = (Some(theirs), app.sim.opened.program.clone());
+        assert_eq!(crate::store::kept::program(), Some(program));
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_shared_project_is_shown_and_runs_for_someone_with_no_account() {
+        let title = tr("Connect your GitHub", "Conecte seu GitHub");
+        let build_on_it = tr("Connect to build", "Conectar para montar");
+        for (size, name) in [(SIZE, "visit"), (vec2(390.0, 760.0), "phone-visit")] {
+            let mut harness = window(size, egui::Theme::Dark);
+            harness.run_steps(4);
+            harness.state_mut().github.disconnect();
+            harness.run_steps(4);
+            assert!(shows(&harness, title));
+            let kept = crate::store::kept::project();
+
+            // A link that names nothing is said, and the gate stays.
+            let nothing = Repository::linked("?open=grace/../x").unwrap();
+            harness.state_mut().open_link(nothing);
+            harness.run_steps(3);
+            picture(&mut harness, &format!("{name}-no-project.png"));
+            assert!(harness.state().said.is_some());
+            assert!(shows(&harness, &harness.state().said.clone().unwrap().0));
+            assert!(shows(&harness, title));
+            // So is one to a project that is not there.
+            harness.state_mut().open_link(link("grace/nothing-there"));
+            harness.run_steps(6);
+            let said = harness.state().said.clone().unwrap().0;
+            assert!(said.contains("grace/nothing-there"), "{said}");
+            assert!(shows(&harness, &said) && shows(&harness, title));
+
+            let theirs = grace_publishes();
+            harness.state_mut().open_link(link(&theirs));
+            harness.run_steps(10);
+            picture(&mut harness, &format!("{name}.png"));
+            let app = harness.state();
+            assert_eq!(app.sim.opened.project.name, "Crossing of Grace");
+            assert_eq!(app.github.account, None);
+            assert!(app.visit.here);
+            // What it is and how to build on it show; what builds does not.
+            assert!(shows(&harness, "Crossing of Grace"));
+            assert!(shows(&harness, build_on_it) && !shows(&harness, title));
+            for building in [
+                "GitHub",
+                tr("New project", "Projeto novo"),
+                tr("Examples", "Exemplos"),
+                tr("Undo", "Desfazer"),
+                tr("List of parts", "Lista de componentes"),
+            ] {
+                assert!(!shows(&harness, building), "{building}");
+            }
+            // It runs, and can be paused.
+            let seconds = harness.state().sim.seconds();
+            harness.run_steps(4);
+            assert!(harness.state().sim.seconds() > seconds);
+            harness.get_by_label(tr("Pause", "Pausar")).click();
+            harness.run_steps(2);
+            assert!(!harness.state().sim.running);
+            harness.get_by_label(tr("Run", "Rodar")).click();
+            harness.run_steps(2);
+
+            // Its button can be pressed, and nothing can be picked up.
+            let before = harness.state().sim.opened.project.clone();
+            let parts = &before.parts;
+            let button = parts.iter().position(|part| part.id == "S1").unwrap();
+            // From close by: on a phone it is a few pixels, behind the buzzer.
+            let body = harness.state().sim.scene.body(Thing::Part(button)).unwrap();
+            let close = harness.state().camera.unwrap().close_to(&body);
+            harness.state_mut().camera = Some(close);
+            harness.run_steps(2);
+            let on = place(&harness, Thing::Part(button), size);
+            harness.hover_at(on);
+            harness.drag_at(on);
+            harness.run_steps(3);
+            picture(&mut harness, &format!("{name}-pressed.png"));
+            assert_eq!(harness.state().held, Some(button));
+            assert!(harness.state().sim.is_held(button));
+            harness.hover_at(on + vec2(30.0, 12.0));
+            harness.run_steps(2);
+            assert_eq!(harness.state().carry, None);
+            harness.drop_at(on + vec2(30.0, 12.0));
+            harness.run_steps(2);
+            assert_eq!(harness.state().held, None);
+            let whole = harness.state().view_of_all(harness.state().whole_rect);
+            harness.state_mut().camera = Some(whole);
+            harness.run_steps(2);
+            let resistor = place(&harness, Thing::Part(0), size);
+            let to = at(&harness, "d20", size);
+            drag(&mut harness, resistor, to);
+            assert_eq!(harness.state().carry, None);
+            harness.drop_at(to);
+            harness.run_steps(2);
+            assert_eq!(harness.state().sim.opened.project, before);
+            assert_eq!(harness.state().asked, None);
+            // The same drag turned the bench around: it is there to be seen.
+            assert!((harness.state().camera.unwrap().yaw - whole.yaw).abs() > 0.01);
+            // Nothing of it was kept in place of what the person had.
+            assert_eq!(crate::store::kept::project(), kept);
+
+            // The link can be copied, to send on.
+            harness
+                .get_by_label(tr("Copy the link", "Copiar o link"))
+                .click();
+            harness.step();
+            let copied = egui::OutputCommand::CopyText(link(&theirs).unwrap().link());
+            let commands = &harness.output().platform_output.commands;
+            assert!(commands.contains(&copied), "{commands:?}");
+            assert!(harness.state().said.clone().unwrap().0.contains("?open="));
+
+            // Asked how, it tells how to connect, and can be put away again.
+            harness.get_by_label(build_on_it).click();
+            harness.run_steps(3);
+            picture(&mut harness, &format!("{name}-connect.png"));
+            assert!(shows(&harness, title));
+            let look = tr("Keep looking", "Continuar olhando");
+            harness.get_by_label(look).click();
+            harness.run_steps(3);
+            assert!(!shows(&harness, title));
+
+            // Connected, the bench is theirs to build on, with the visit on it.
+            harness.get_by_label(build_on_it).click();
+            harness.run_steps(3);
+            let token = tr("GitHub token", "Token do GitHub");
+            let good = github().borrow_mut().connect("bob");
+            harness.get_by_label(token).focus();
+            harness.run_steps(1);
+            harness.get_by_label(token).type_text(&good);
+            harness.run_steps(1);
+            harness.get_by_label(tr("Connect", "Conectar")).click();
+            harness.run_steps(6);
+            picture(&mut harness, &format!("{name}-connected.png"));
+            let app = harness.state();
+            assert_eq!(app.github.account.clone().unwrap().login, "bob");
+            assert_eq!(app.sim.opened.project.name, "Crossing of Grace");
+            assert!(shows(&harness, tr("Undo", "Desfazer")));
+            assert!(!shows(&harness, build_on_it));
+        }
+    }
+
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn with_protobench_registered_a_code_connects_and_no_token_is_asked_for() {
@@ -855,6 +1098,20 @@ mod tests {
         assert_eq!(harness.query_all_by_label(&at).count(), 2);
         assert!(!shows(&harness, send));
         assert!(harness.state().said.is_some());
+        drop(github);
+
+        // Now that it is on GitHub, the link that opens it can be copied.
+        harness
+            .get_by_label(tr("Copy the link", "Copiar o link"))
+            .click();
+        harness.step();
+        let link = format!("{}?open={at}", protobench_publish::PAGE);
+        let copied = egui::OutputCommand::CopyText(link.clone());
+        let commands = &harness.output().platform_output.commands;
+        assert!(commands.contains(&copied), "{commands:?}");
+        harness.run_steps(2);
+        picture(&mut harness, "github-link-copied.png");
+        assert!(harness.state().said.clone().unwrap().0.contains(&link));
     }
 
     #[test]

@@ -111,7 +111,11 @@ mod web {
     pub(super) async fn fetch(request: Request) -> Result<Response, String> {
         let headers = web_sys::Headers::new().map_err(said)?;
         headers.set("Accept", request.accept).map_err(said)?;
-        headers.set(VERSION.0, VERSION.1).map_err(said)?;
+        // Where GitHub serves files as they are, a page is answered only if
+        // it sends nothing a browser asks leave for first.
+        if !request.is_for_a_file() {
+            headers.set(VERSION.0, VERSION.1).map_err(said)?;
+        }
         if let Some(token) = &request.token {
             let signed = format!("Bearer {token}");
             headers.set("Authorization", &signed).map_err(said)?;

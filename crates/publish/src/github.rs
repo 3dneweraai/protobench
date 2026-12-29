@@ -11,7 +11,7 @@ use crate::{
     Account, Problem, Repository,
     address::{is_plain, slug},
     files::{PROJECT, TOPIC, Work, description},
-    http::{Body, Method, Request, Response, Step, encoded},
+    http::{Body, FILES, Method, Request, Response, Step, encoded},
 };
 
 const API: &str = "https://api.github.com";
@@ -321,11 +321,16 @@ enum Reading {
 }
 
 /// Opens the project a repository holds. Anyone may: it takes no account,
-/// though with one GitHub answers more often.
+/// though with one GitHub answers more often. With none the API answers an
+/// address sixty times an hour, and a whole classroom may be behind one: when
+/// it asks to wait, the files are read from where GitHub serves them as they
+/// are, which counts nothing and may be five minutes behind.
 #[derive(Debug)]
 pub struct Fetch {
     repository: Repository,
     token: Option<String>,
+    /// Whether the files are read as they are, not through the API.
+    plain: bool,
     reading: Reading,
     project: Option<Project>,
     program: Vec<u16>,
@@ -337,15 +342,41 @@ impl Fetch {
         Self {
             repository,
             token: account.map(|account| account.token.clone()),
+            plain: false,
             reading: Reading::Project,
             project: None,
             program: Vec::new(),
         }
     }
 
+    /// The repository it opens.
+    pub fn repository(&self) -> &Repository {
+        &self.repository
+    }
+
     fn file(&self, name: &str) -> Request {
+        if self.plain {
+            return Request {
+                method: Method::Get,
+                url: format!("{FILES}/{}/HEAD/{name}", self.repository),
+                token: None,
+                accept: "*/*",
+                body: None,
+            };
+        }
         let path = format!("/repos/{}/contents/{name}", self.repository);
         get(&path, self.token.as_deref(), RAW)
+    }
+
+    /// The file being read now, asked for again.
+    fn again(&self) -> Request {
+        let project = self.project.as_ref();
+        let name = match self.reading {
+            Reading::Project => Some(PROJECT),
+            Reading::Firmware => project.map(|project| project.firmware.as_str()),
+            Reading::Source => project.and_then(|project| project.source.as_deref()),
+        };
+        self.file(name.unwrap_or(PROJECT))
     }
 
     /// The first request.
@@ -356,6 +387,13 @@ impl Fetch {
 
     /// Takes the answer to the last request, and says what comes next.
     pub fn answer(&mut self, response: &Response) -> Result<Step<Fetched>, Problem> {
+        let waits = matches!(response.status, 403 | 429) && Problem::of(response) == Problem::Busy;
+        if waits && self.token.is_none() && !self.plain {
+            // Nobody signed this, and the API has answered this address
+            // enough for now. The files are public: they are read as they are.
+            self.plain = true;
+            return Ok(Step::Send(self.again()));
+        }
         let missing = response.status == 404;
         let wrong = |why: String| Problem::NotAProject(why);
         match self.reading {
@@ -773,6 +811,78 @@ mod tests {
         }
         let fetched = fetch(&mut github, "ada/blink", Some(&ada)).unwrap();
         assert_eq!(fetched.project, published.project);
+    }
+
+    #[test]
+    fn with_no_account_a_project_opens_even_when_the_api_asks_to_wait() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.project.source = Some("blink.c".to_owned());
+        let published = publish(&mut github, &ada, &work).unwrap();
+        github.asked.clear();
+
+        // Sixty answers an hour for an address were spent, by a whole room.
+        github.limited = true;
+        let fetched = fetch(&mut github, "ada/blink", None).unwrap();
+        assert_eq!(fetched.project, published.project);
+        assert_eq!(fetched.program, work.program);
+        assert_eq!(fetched.source, work.source);
+        // The API was asked once, and the rest came from the files as they are.
+        assert_eq!(
+            github.asked,
+            [
+                "GET /repos/ada/blink/contents/project.json",
+                "GET file /ada/blink/HEAD/project.json",
+                "GET file /ada/blink/HEAD/blink.hex",
+                "GET file /ada/blink/HEAD/blink.c",
+            ]
+        );
+        // What is not there is still not there.
+        let none = fetch(&mut github, "ada/nothing", None);
+        assert_eq!(none, Err(Problem::NotFound("ada/nothing".to_owned())));
+
+        // The limit may come in the middle of it.
+        github.limited = false;
+        let mut flow = Fetch::new(Repository::parse("ada/blink").unwrap(), None);
+        let first = flow.start();
+        let Ok(Step::Send(second)) = flow.answer(&github.answer(&first)) else {
+            panic!("the program is asked for next");
+        };
+        github.limited = true;
+        let (fetched, _) = github.run(second, |answer| flow.answer(answer));
+        assert_eq!(fetched.unwrap().program, work.program);
+
+        // Signed, GitHub counts by the account, and being told to wait is
+        // being told to wait.
+        let busy = fetch(&mut github, "ada/blink", Some(&ada));
+        assert_eq!(busy, Err(Problem::Busy));
+    }
+
+    #[test]
+    fn a_file_as_it_is_takes_nothing_a_browser_asks_leave_for() {
+        let mut flow = Fetch::new(Repository::parse("ada/blink").unwrap(), None);
+        let first = flow.start();
+        assert!(!first.is_for_a_file());
+        let limited = Response {
+            status: 403,
+            body: r#"{"message":"API rate limit exceeded for 203.0.113.7."}"#.to_owned(),
+        };
+        let Ok(Step::Send(plain)) = flow.answer(&limited) else {
+            panic!("the file is asked for as it is");
+        };
+        assert!(plain.is_for_a_file());
+        assert_eq!(
+            plain.url,
+            "https://raw.githubusercontent.com/ada/blink/HEAD/project.json"
+        );
+        assert_eq!((plain.token.as_ref(), plain.body.as_ref()), (None, None));
+        // There too an address can be told to wait, and then that is said.
+        let slow = Response {
+            status: 429,
+            body: "Too Many Requests".to_owned(),
+        };
+        assert!(matches!(flow.answer(&slow), Err(Problem::Busy)));
     }
 
     #[test]

@@ -51,7 +51,10 @@ impl App {
                 let room = if narrow {
                     wide - 150.0
                 } else {
-                    wide / 2.0 - 376.0
+                    // The bar in the middle is wider while it says the pace
+                    // it really goes at.
+                    let slow = self.sim.reached.map_or(0.0, |_| 25.0);
+                    wide / 2.0 - 412.0 - slow
                 };
                 ui.vertical(|ui| {
                     ui.set_max_width(room.max(96.0));
@@ -176,24 +179,77 @@ impl App {
                     }
                 }
                 ui.add_space(4.0);
-                // The clock, in a screen of its own.
-                let (screen, _) = ui.allocate_exact_size(vec2(92.0, 28.0), Sense::hover());
+                // The clock, in a screen of its own. A narrow window has
+                // room for all of the bar and no more.
+                let narrow = self.whole_rect.width() < crate::app::NARROW;
+                let slow = self.sim.reached.filter(|_| running);
+                let wide = if narrow { 80.0 } else { 92.0 };
+                let (screen, _) = ui.allocate_exact_size(vec2(wide, 28.0), Sense::hover());
                 ui.painter().rect_filled(screen, 8.0, t.inset);
                 let clock = format!("{:.3} s", self.sim.seconds());
+                // There the pace it really goes at shows under the time.
+                let under = slow.filter(|_| narrow);
+                let (at, size) = match under {
+                    Some(_) => (screen.right_top() + vec2(-8.0, 8.5), 11.0),
+                    None => (screen.right_center() - vec2(10.0, 0.0), 13.0),
+                };
                 ui.painter().text(
-                    screen.right_center() - vec2(10.0, 0.0),
+                    at,
                     Align2::RIGHT_CENTER,
                     clock,
-                    egui::FontId::monospace(13.0),
+                    egui::FontId::monospace(size),
                     if running { t.ink } else { t.ink_dim },
                 );
+                if let Some(reached) = under {
+                    let place = Rect::from_min_max(screen.left_center(), screen.max);
+                    self.pace(
+                        ui,
+                        place.shrink2(vec2(8.0, 0.0)),
+                        Align2::RIGHT_CENTER,
+                        reached,
+                    );
+                }
                 ui.add_space(4.0);
-                let speeds = [(0.01, "1/100×"), (0.1, "1/10×"), (1.0, "1×")];
+                let speeds = [
+                    (0.01, "1/100×"),
+                    (0.1, "1/10×"),
+                    (1.0, "1×"),
+                    (2.0, "2×"),
+                    (4.0, "4×"),
+                ];
                 if let Some(speed) = theme::segmented(ui, &speeds, self.sim.speed) {
                     self.sim.speed = speed;
                 }
+                if let Some(reached) = slow.filter(|_| !narrow) {
+                    let (place, _) = ui.allocate_exact_size(vec2(46.0, 28.0), Sense::hover());
+                    self.pace(ui, place, Align2::CENTER_CENTER, reached);
+                }
             });
         });
+    }
+
+    /// The pace the bench really goes at, when this computer does not keep
+    /// up with the one that was asked for.
+    fn pace(&self, ui: &Ui, place: Rect, side: Align2, reached: f64) {
+        let t = theme::of(ui);
+        let digits = if reached < 0.995 { 2 } else { 1 };
+        let pace = format!("{reached:.digits$}×");
+        let size = if place.height() < 20.0 { 10.5 } else { 12.0 };
+        let font = egui::FontId::monospace(size);
+        let at = side.pos_in_rect(&place);
+        ui.painter().text(at, side, &pace, font, t.warn);
+        let response = ui.interact(place, ui.scope_id().with("real pace"), Sense::hover());
+        let name = format!("{} {pace}", tr("Real pace:", "Ritmo real:"));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &name));
+        let asked = self.sim.speed;
+        response.on_hover_text(format!(
+            "{} {pace}, {} {asked}×.",
+            tr(
+                "This computer does not keep up. The bench goes at",
+                "Este computador não dá conta. A bancada anda a",
+            ),
+            tr("not at the", "e não aos"),
+        ));
     }
 
     /// Undo, redo, what shows over the bench, and the inspector.
@@ -221,6 +277,7 @@ impl App {
                 if theme::icon_button(ui, icon::CURRENT, name, self.shown.current).clicked() {
                     self.show(|shown| shown.current ^= true);
                 }
+                crate::language::button(ui, glass);
                 theme::divider(ui);
                 let name = tr("Serial monitor", "Monitor serial");
                 let monitor = theme::icon_button(ui, icon::SERIAL, name, self.talk.open);
