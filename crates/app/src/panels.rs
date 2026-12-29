@@ -231,7 +231,34 @@ impl App {
             });
         });
     }
+}
 
+/// A loudspeaker seen from the side, with the sound that leaves it, or
+/// crossed out when it is muted.
+fn speaker(painter: &egui::Painter, middle: egui::Pos2, ink: egui::Color32, muted: bool) {
+    let at = |x: f32, y: f32| middle + vec2(x, y);
+    let stroke = egui::Stroke::new(1.5, ink);
+    // Its magnet, and the cone that opens from it.
+    let magnet = egui::Rect::from_min_max(at(-7.5, -2.5), at(-4.5, 2.5));
+    painter.rect_filled(magnet, 1.0, ink);
+    let cone = vec![at(-4.5, -2.5), at(-0.5, -6.0), at(-0.5, 6.0), at(-4.5, 2.5)];
+    painter.add(egui::Shape::convex_polygon(cone, ink, egui::Stroke::NONE));
+    if muted {
+        painter.line_segment([at(2.5, -3.0), at(8.0, 3.0)], stroke);
+        painter.line_segment([at(8.0, -3.0), at(2.5, 3.0)], stroke);
+        return;
+    }
+    // Two waves, each a part of a circle around the cone.
+    for radius in [4.0_f32, 7.5] {
+        let wave = (-4..=4_i8).map(|n| {
+            let angle = f32::from(n) * 0.2;
+            at(-0.5 + radius * angle.cos(), radius * angle.sin())
+        });
+        painter.add(egui::Shape::line(wave.collect(), stroke));
+    }
+}
+
+impl App {
     /// The pace the bench really goes at, when this computer does not keep
     /// up with the one that was asked for.
     fn pace(&self, ui: &Ui, place: Rect, side: Align2, reached: f64) {
@@ -256,7 +283,8 @@ impl App {
         ));
     }
 
-    /// Undo, redo, what shows over the bench, and the inspector.
+    /// Undo, redo, what shows over the bench and whether it is heard, and the
+    /// inspector.
     pub(crate) fn tools(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
         glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
             ui.horizontal(|ui| {
@@ -280,6 +308,18 @@ impl App {
                 let name = tr("Current moving (E)", "Energia passando (E)");
                 if theme::icon_button(ui, icon::CURRENT, name, self.shown.current).clicked() {
                     self.show(|shown| shown.current ^= true);
+                }
+                // What is heard of the bench, beside what is seen of it.
+                let name = if self.muted {
+                    tr("Turn the sound on", "Ligar o som")
+                } else {
+                    tr("Turn the sound off", "Desligar o som")
+                };
+                let muted = self.muted;
+                let draw =
+                    |painter: &egui::Painter, middle, ink| speaker(painter, middle, ink, muted);
+                if theme::drawn_button(ui, name, !muted, draw).clicked() {
+                    self.muted = !self.muted;
                 }
                 crate::language::button(ui, glass);
                 theme::divider(ui);
@@ -686,6 +726,7 @@ impl App {
                 | Kind::Ws2812
                 | Kind::Diode
                 | Kind::Buzzer
+                | Kind::PassiveBuzzer
                 | Kind::Transistor
                 | Kind::RgbLed
                 | Kind::SevenSegment

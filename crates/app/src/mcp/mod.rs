@@ -50,7 +50,7 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
 
 /// What an assistant should know of a kind that its name and legs do not say.
-const NOTES: [(&str, &str); 27] = [
+const NOTES: [(&str, &str); 28] = [
     (
         "lcd",
         "16 x 2 characters (HD44780) behind a PCF8574 at I2C address 0x27: SDA to A4, SCL to \
@@ -170,7 +170,18 @@ const NOTES: [(&str, &str); 27] = [
         "seven_segment",
         "a digit; its two - are one negative: a resistor on each segment",
     ),
-    ("buzzer", "beeps by itself while it has 5 V, about 30 mA"),
+    (
+        "buzzer",
+        "beeps by itself while it has 5 V, about 30 mA; in the window it is heard",
+    ),
+    (
+        "passive_buzzer",
+        "a coil of 16 Ω and a plate, with no oscillator: it sounds the note it is given, a \
+         voltage that goes up and down, as tone() or a timer makes on a pin, from 20 times a \
+         second up; a steady voltage only heats it. Put 100 Ω in line: straight on a pin it \
+         takes more than the 40 mA a pin gives. `run` tells the note it sounds at the end of a \
+         stretch, in Hz",
+    ),
     (
         "servo",
         "SG90: a pulse every 20 ms on SIG sets its angle, from 0.5 ms for 0° to 2.5 ms for \

@@ -70,7 +70,7 @@ impl Kind {
             | Self::TemperatureSensor { .. } => "R",
             Self::Led { .. } | Self::Diode | Self::RgbLed | Self::SevenSegment => "D",
             Self::Button | Self::Switch { .. } => "S",
-            Self::Buzzer => "B",
+            Self::Buzzer | Self::PassiveBuzzer => "B",
             Self::Capacitor { .. } | Self::Electrolytic { .. } => "C",
             Self::Transistor => "Q",
             Self::DistanceSensor { .. }
@@ -99,9 +99,11 @@ impl Kind {
             | Self::TemperatureSensor { .. }
             | Self::Capacitor { .. }
             | Self::Motor => &["", ""],
-            Self::Led { .. } | Self::Diode | Self::Buzzer | Self::Electrolytic { .. } => {
-                &["+", "-"]
-            }
+            Self::Led { .. }
+            | Self::Diode
+            | Self::Buzzer
+            | Self::PassiveBuzzer
+            | Self::Electrolytic { .. } => &["+", "-"],
             Self::Potentiometer { .. } => &["1", "OUT", "2"],
             Self::Transistor => &["C", "B", "E"],
             Self::DistanceSensor { .. } => &["VCC", "TRIG", "ECHO", "GND"],
@@ -261,6 +263,7 @@ pub(crate) fn every() -> Vec<Kind> {
         Kind::Encoder { position: 3 },
         Kind::Keypad,
         Kind::Ws2812,
+        Kind::PassiveBuzzer,
     ]
 }
 

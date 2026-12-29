@@ -95,7 +95,7 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         Kind::Button => tr("button", "botão").to_owned(),
         Kind::Switch { .. } => tr("switch", "chave").to_owned(),
         Kind::LightSensor { .. } => tr("light", "luz").to_owned(),
-        Kind::Buzzer => "buzzer".to_owned(),
+        Kind::Buzzer | Kind::PassiveBuzzer => "buzzer".to_owned(),
         Kind::Diode => tr("diode", "diodo").to_owned(),
         Kind::Potentiometer { .. } => tr("knob", "potenciômetro").to_owned(),
         Kind::Capacitor { .. } | Kind::Electrolytic { .. } => "capacitor".to_owned(),
@@ -313,10 +313,24 @@ fn about_part(kind: Kind) -> &'static str {
              e veja a corrente.",
         ),
         Kind::Buzzer => tr(
-            "Beeps while it has power. Here you see the sound rather than hear it. The plus goes \
-             to the positive side.",
-            "Apita enquanto tem energia. Aqui você vê o som em vez de ouvir. O + vai no lado \
-             positivo.",
+            "Beeps while it has power: you hear it, and see the sound go out of it. The \
+             loudspeaker at the top turns the sound off. The plus goes to the positive side.",
+            "Apita enquanto tem energia: dá pra ouvir, e pra ver o som saindo dele. O \
+             alto-falante lá em cima desliga o som. O + vai no lado positivo.",
+        ),
+        Kind::PassiveBuzzer => tr(
+            "A coil and a plate, with nothing to make it beep by itself: the plate goes one way \
+             when the voltage goes up and back when it comes down, and how often that happens \
+             is the note. 440 times a second is the A that orchestras tune to; twice that is \
+             the same note an octave up. A steady voltage only heats it. Its coil is 16 Ω, too \
+             little for a pin by itself: a resistor of 100 Ω in line keeps the pin safe, and \
+             makes it quieter.",
+            "Uma bobina e uma plaquinha, sem nada que faça apitar sozinho: a plaquinha vai pra \
+             um lado quando a tensão sobe e volta quando desce, e quantas vezes isso acontece \
+             por segundo é a nota. 440 vezes por segundo é o lá que as orquestras usam pra \
+             afinar; o dobro é a mesma nota uma oitava acima. Tensão parada só esquenta. A \
+             bobina tem 16 Ω, pouco demais pra um pino sozinho: um resistor de 100 Ω em série \
+             protege o pino, e deixa o som mais baixo.",
         ),
         Kind::Potentiometer { .. } => tr(
             "A resistor with a third leg that slides along it. With its ends on 5 V and GND, the \
@@ -529,6 +543,7 @@ pub(crate) fn metered(kind: Kind, current: f64, volts: f64) -> (f64, f64) {
             | Kind::Potentiometer { .. }
             | Kind::Button
             | Kind::Keypad
+            | Kind::PassiveBuzzer
             | Kind::Switch { .. }
             | Kind::LightSensor { .. }
             | Kind::TemperatureSensor { .. }
@@ -574,6 +589,13 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
                 tr("quiet", "quieto"),
             )
             .to_owned(),
+        )],
+        Kind::PassiveBuzzer => vec![(
+            tr("Note", "Nota"),
+            match sim.voice(n) {
+                Some(voice) => format!("{:.0} Hz", voice.hertz),
+                None => tr("quiet", "quieto").to_owned(),
+            },
         )],
         Kind::Relay => vec![(
             tr("State", "Estado"),

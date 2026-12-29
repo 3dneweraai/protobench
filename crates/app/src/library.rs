@@ -53,6 +53,7 @@ pub(crate) fn kinds() -> Vec<Kind> {
         Kind::Oled,
         Kind::Ws2812,
         Kind::Buzzer,
+        Kind::PassiveBuzzer,
         Kind::Servo,
         Kind::Motor,
         Kind::Relay,
@@ -70,6 +71,7 @@ fn hint(kind: Kind) -> &'static str {
         Kind::Switch { .. } => tr("Stays on or off", "Fica ligada ou desligada"),
         Kind::LightSensor { .. } => tr("Feels the light", "Sente a luz do ambiente"),
         Kind::Buzzer => tr("Beeps with 5 V", "Apita com 5 V"),
+        Kind::PassiveBuzzer => tr("Plays the note it is given", "Toca a nota que recebe"),
         Kind::Potentiometer { .. } => tr("A knob to read", "Um botão de girar"),
         Kind::Capacitor { .. } => tr("Takes noise away", "Tira o ruído"),
         Kind::Electrolytic { .. } => tr("Stores more energy", "Guarda mais energia"),
@@ -135,7 +137,11 @@ fn words(kind: Kind) -> &'static str {
         Kind::Button => "button botao push tecla entrada input",
         Kind::Switch { .. } => "switch chave interruptor slide entrada input",
         Kind::LightSensor { .. } => "ldr light sensor luz fotoresistor claridade",
-        Kind::Buzzer => "buzzer beep som sound apito campainha",
+        Kind::Buzzer => "buzzer beep som sound apito campainha active ativo",
+        Kind::PassiveBuzzer => {
+            "buzzer passive passivo som sound tone tom nota note musica music melody melodia \
+             speaker alto-falante piezo ky-006"
+        }
         Kind::Potentiometer { .. } => "potentiometer potenciometro knob pot trimpot analog",
         Kind::Capacitor { .. } => "capacitor ceramic ceramico condensador",
         Kind::Electrolytic { .. } => "capacitor electrolytic eletrolitico condensador",
@@ -201,7 +207,8 @@ fn section(kind: Kind) -> &'static str {
         | Kind::Lcd
         | Kind::Oled
         | Kind::Ws2812
-        | Kind::Buzzer => tr("Light and sound", "Luz e som"),
+        | Kind::Buzzer
+        | Kind::PassiveBuzzer => tr("Light and sound", "Luz e som"),
         Kind::Servo | Kind::Motor | Kind::Relay => tr("Movement and power", "Movimento e potência"),
         Kind::ShiftRegister => "Chips",
     }

@@ -179,8 +179,14 @@ impl App {
             let Along::Part(part) = link.along else {
                 continue;
             };
-            let buzzer = matches!(self.sim.opened.project.parts[part].kind, Kind::Buzzer);
-            if !buzzer || self.sim.flow[n].abs() < explain::LOUD {
+            // One that beeps by itself sounds while enough goes through it;
+            // a passive one, while it is given a note.
+            let sounds = match self.sim.opened.project.parts[part].kind {
+                Kind::Buzzer => self.sim.flow[n].abs() >= explain::LOUD,
+                Kind::PassiveBuzzer => self.sim.voice(part).is_some(),
+                _ => false,
+            };
+            if !sounds {
                 continue;
             }
             let Some((at, scale)) = self.sim.scene.top(Thing::Part(part)).and_then(&project) else {

@@ -158,6 +158,7 @@ pub(crate) fn describe(kind: Kind) -> String {
         Kind::Switch { .. } => tr("Switch", "Chave").to_owned(),
         Kind::LightSensor { .. } => tr("Light sensor", "Sensor de luz").to_owned(),
         Kind::Buzzer => "Buzzer".to_owned(),
+        Kind::PassiveBuzzer => tr("Passive buzzer", "Buzzer passivo").to_owned(),
         Kind::Potentiometer { ohms, .. } => {
             let name = tr("Potentiometer", "Potenciômetro");
             format!("{name} {}", nominal(ohms, "Ω"))

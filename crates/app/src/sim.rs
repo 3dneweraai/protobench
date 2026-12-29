@@ -8,7 +8,7 @@ use protobench_project::{Along, Built, Keys, Kind, Paths, Terminal};
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
-use crate::{Opened, monitor::Heard};
+use crate::{Opened, explain::LOUD, monitor::Heard, sound::Voice};
 
 /// How much of a frame the simulator may take, in seconds.
 const BUDGET: f64 = 0.011;
@@ -533,6 +533,38 @@ impl Sim {
         self.read.get(part).map_or(&[], |read| &read.0)
     }
 
+    /// What a buzzer sounds like now, if it sounds: one that beeps by itself
+    /// while enough goes through it, a passive one while what it is given
+    /// goes up and down often enough to be a note.
+    pub(crate) fn voice(&self, part: usize) -> Option<Voice> {
+        match self.opened.project.parts.get(part)?.kind {
+            Kind::Buzzer if self.current(part).abs() > LOUD => Some(Voice {
+                hertz: Voice::BEEP,
+                level: 1.0,
+            }),
+            Kind::PassiveBuzzer => {
+                let tone = self.built.tone(part)?;
+                let hertz = tone.hertz(self.built.bench.now())?;
+                #[allow(clippy::cast_possible_truncation)]
+                Some(Voice {
+                    hertz: hertz as f32,
+                    // The coil straight on a pin swings by about 2 V.
+                    level: (tone.swing() / 2.0).sqrt().min(1.0) as f32,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Every buzzer that sounds now: none while time stands still.
+    pub(crate) fn voices(&self) -> Vec<Voice> {
+        if !self.running || self.error.is_some() {
+            return Vec::new();
+        }
+        let parts = 0..self.opened.project.parts.len();
+        parts.filter_map(|part| self.voice(part)).collect()
+    }
+
     /// The current of a part, as a meter reads it: that of its first way, or
     /// of all its lights, or all a chip takes in.
     pub(crate) fn current(&self, part: usize) -> f64 {
@@ -979,6 +1011,79 @@ mod tests {
         assert_eq!(sim.error, None);
         let top = (0..128).filter(|x| panel.dot(*x, 16)).count();
         assert!(top > 10, "{top}");
+    }
+
+    #[test]
+    fn a_buzzer_has_a_voice_while_it_sounds_and_the_passive_one_the_note_it_is_given() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "melody.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        assert_eq!(sim.voices(), []);
+        sim.run_for(Span::from_ms(100));
+        // The first note is an E, and through 100 Ω it is not at its loudest.
+        let [voice] = sim.voices()[..] else {
+            panic!("{:?}", sim.voices());
+        };
+        assert!((voice.hertz - 329.71).abs() < 0.05, "{voice:?}");
+        assert!((0.45..0.65).contains(&voice.level), "{voice:?}");
+        // The rest between two notes is silent, and so is time standing still.
+        sim.run_for(Span::from_ms(280));
+        assert_eq!(sim.voices(), []);
+        sim.run_for(Span::from_ms(120));
+        assert_eq!(sim.voices().len(), 1);
+        sim.running = false;
+        assert_eq!(sim.voices(), []);
+        assert_eq!(sim.danger(), None);
+
+        // Straight on a pin, with no resistor, its coil asks too much of it.
+        let project = r##"{
+            "format": 1, "name": "Bare", "license": "CERN-OHL-P-2.0", "author": "Test",
+            "firmware": "melody.hex",
+            "parts": [{"id": "B1", "kind": "passive_buzzer", "legs": ["c10", "c13"]}],
+            "wires": [
+                {"from": "D9", "to": "a10", "color": "#e0a526"},
+                {"from": "GND", "to": "a13", "color": "#2b2d31"}
+            ]
+        }"##;
+        let project = Project::read(project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        sim.run_for(Span::from_ms(100));
+        let Some(Danger::Pin { most, .. }) = sim.danger() else {
+            panic!("{:?}", sim.danger());
+        };
+        assert!(most > 0.1, "{most} A");
+        // It is at its loudest so, for as long as the pin lasts.
+        assert!(sim.voices()[0].level > 0.95, "{:?}", sim.voices());
+
+        // One that beeps by itself has its own note, as long as it has power.
+        let project = r##"{
+            "format": 1, "name": "Beep", "license": "CERN-OHL-P-2.0", "author": "Test",
+            "firmware": "blink.hex",
+            "parts": [{"id": "B1", "kind": "buzzer", "legs": ["c10", "c13"]}],
+            "wires": [
+                {"from": "D8", "to": "a10", "color": "#d83a34"},
+                {"from": "GND", "to": "a13", "color": "#2b2d31"}
+            ]
+        }"##;
+        let project = Project::read(project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        // Pin 8 is up for a quarter of a second and down for another.
+        sim.run_for(Span::from_ms(100));
+        sim.run_for(Span::from_ms(100));
+        let beep = Voice {
+            hertz: 2_300.0,
+            level: 1.0,
+        };
+        assert_eq!(sim.voices(), [beep]);
+        sim.run_for(Span::from_ms(100));
+        sim.run_for(Span::from_ms(100));
+        assert_eq!(sim.voices(), []);
     }
 
     #[test]

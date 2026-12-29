@@ -24,6 +24,7 @@ mod overlay;
 mod panels;
 mod sharing;
 mod sim;
+mod sound;
 mod store;
 mod text;
 mod theme;
@@ -55,7 +56,7 @@ pub(crate) struct Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 16] = [
+pub(crate) const EXAMPLES: [Example; 17] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -177,6 +178,16 @@ pub(crate) const EXAMPLES: [Example; 16] = [
         hex: include_str!("../../../examples/rainbow/rainbow.hex"),
     },
     Example {
+        name: ["Melody", "Melodia"],
+        about: [
+            "A buzzer with no beep of its own plays a tune: a timer gives it each note",
+            "Um buzzer sem apito próprio toca uma música: um timer dá cada nota",
+        ],
+        project: include_str!("../../../examples/melody/melody.json"),
+        firmware: "melody.hex",
+        hex: include_str!("../../../examples/melody/melody.hex"),
+    },
+    Example {
         name: ["Running light", "Luz que corre"],
         about: [
             "Eight LEDs from three pins: a shift register takes each byte by SPI",
@@ -220,7 +231,7 @@ pub(crate) const EXAMPLES: [Example; 16] = [
 
 /// What each program that comes with Protobench was made from, by the name
 /// of what it compiles to.
-pub(crate) const SOURCES: [(&str, &str); 14] = [
+pub(crate) const SOURCES: [(&str, &str); 15] = [
     ("blink.hex", include_str!("../../../examples/blink/blink.c")),
     (
         "crossing.hex",
@@ -264,6 +275,10 @@ pub(crate) const SOURCES: [(&str, &str); 14] = [
     (
         "rainbow.hex",
         include_str!("../../../examples/rainbow/rainbow.c"),
+    ),
+    (
+        "melody.hex",
+        include_str!("../../../examples/melody/melody.c"),
     ),
 ];
 

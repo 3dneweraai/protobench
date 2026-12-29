@@ -883,6 +883,21 @@ fn a_run_tells_the_color_of_each_light_of_a_strip_and_what_was_no_bit() {
 }
 
 #[test]
+fn a_run_tells_the_note_a_passive_buzzer_sounds() {
+    let steps = json!([{"ms": 100}, {"ms": 280}, {"ms": 520}]);
+    let (told, wrong) = call("run", &json!({"path": "example:melody", "steps": steps}));
+    assert!(!wrong, "{told}");
+    let buzzer: Vec<&str> = told
+        .lines()
+        .filter(|line| line.contains("B1 passive_buzzer"))
+        .collect();
+    assert!(buzzer[0].contains(", sounding at 330 Hz"), "{told}");
+    let silent = ", silent: it sounds while its voltage goes up and down";
+    assert!(buzzer[1].contains(silent), "{told}");
+    assert!(buzzer[2].contains(", sounding at 349 Hz"), "{told}");
+}
+
+#[test]
 fn a_press_step_names_a_key_of_a_keypad() {
     let run = |steps: Value| call("run", &json!({"path": "example:safe", "steps": steps}));
     let mut steps = vec![json!({"ms": 50})];

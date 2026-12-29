@@ -7,8 +7,8 @@ use protobench_contracts::{
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
 use protobench_parts::{
-    Asked, Dht, Dial, Framing, I2c, Keys, Knob, Lcd, Line, Load, Motion, Oled, Panel, Pixels,
-    Ranger, Screen, ServoEar, ShiftRegister, Sort, Strip, UsbSerial,
+    Asked, Dht, Dial, Ear, Framing, I2c, Keys, Knob, Lcd, Line, Load, Motion, Oled, Panel, Pixels,
+    Ranger, Screen, ServoEar, ShiftRegister, Sort, Strip, Tone, UsbSerial,
 };
 
 use crate::{Kind, LedColor, Part, Project, Terminal, kind::SHIFTED};
@@ -73,6 +73,8 @@ struct Made {
     panel: Option<(Panel, f64)>,
     /// The lights of a strip, and what they took when last looked at.
     pixels: Option<(Pixels, f64)>,
+    /// What a buzzer with no oscillator of its own is given to sound with.
+    tone: Option<Tone>,
 }
 
 /// What moves in a part, for whoever draws it.
@@ -406,6 +408,12 @@ impl Built {
         Some(pixels)
     }
 
+    /// The note a passive buzzer is given: how the voltage across it goes up
+    /// and down.
+    pub fn tone(&self, part: usize) -> Option<&Tone> {
+        self.parts.get(part)?.tone.as_ref()
+    }
+
     /// The pin of the chip that gives or takes the most current now.
     pub fn busiest_pin(&self) -> Option<(Terminal, f64)> {
         let pins = self.pins.iter().map(|&(terminal, pin)| {
@@ -511,6 +519,8 @@ fn chip_pin(terminal: Terminal) -> Option<PinId> {
 
 /// A buzzer with its own oscillator takes about 25 mA at 5 V.
 const BUZZER: Ohm = Ohm(200.0);
+/// The coil of a passive buzzer, as its datasheet has it.
+const PASSIVE_BUZZER: Ohm = Ohm(16.0);
 /// A 1N4148.
 const SMALL_SIGNAL: DiodeModel = DiodeModel {
     saturation: Ampere(2.5e-9),
@@ -768,6 +778,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         Kind::Diode => vec![diode(SMALL_SIGNAL)],
         Kind::Button => vec![resistor(OPEN)],
         Kind::Buzzer => vec![resistor(BUZZER)],
+        Kind::PassiveBuzzer => vec![resistor(PASSIVE_BUZZER)],
         Kind::Capacitor { farads } | Kind::Electrolytic { farads } => {
             let capacitance = Farad(sensible(farads).ok_or_else(nonsense)?);
             vec![Element::Capacitor {
@@ -828,6 +839,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
     let screen = (kind == Kind::Lcd).then(Screen::new);
     let panel = (kind == Kind::Oled).then(Panel::new);
     let pixels = (kind == Kind::Ws2812).then(Pixels::new);
+    let tone = (kind == Kind::PassiveBuzzer).then(Tone::new);
     let mut asked = None;
     let knob = match kind {
         Kind::Encoder { position } => Some(Knob::new(position)),
@@ -859,6 +871,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         (Kind::ShiftRegister, _) => Some(bench.add(ShiftRegister::new())),
         (Kind::Oled, _) => panel.clone().map(|panel| bench.add(Oled::on_bus(panel))),
         (Kind::Ws2812, _) => pixels.clone().map(|pixels| bench.add(Strip::new(pixels))),
+        (Kind::PassiveBuzzer, _) => tone.clone().map(|tone| bench.add(Ear::new(tone))),
         _ => None,
     };
     if let Some(engine) = engine {
@@ -892,5 +905,6 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
             let takes = pixels.amperes();
             (pixels, takes)
         }),
+        tone,
     })
 }

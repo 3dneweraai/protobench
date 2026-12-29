@@ -2,6 +2,7 @@
 
 mod bus;
 mod button;
+mod buzzer;
 mod dht;
 mod dial;
 mod encoder;
@@ -16,6 +17,7 @@ mod ws2812;
 
 pub use bus::{Device, I2c};
 pub use button::Button;
+pub use buzzer::{Ear, Tone};
 pub use dht::{Asked, Dht, Sort};
 pub use dial::Dial;
 pub use encoder::Knob;

@@ -554,6 +554,10 @@ fn seen(sim: &Sim, part: usize, made: &Part, counted: &Counted) -> String {
                 .to_owned()
         }
         Kind::Buzzer => sound(counted.windows),
+        Kind::PassiveBuzzer => match sim.voice(part) {
+            Some(voice) => format!(", sounding at {:.0} Hz", voice.hertz),
+            None => ", silent: it sounds while its voltage goes up and down".to_owned(),
+        },
         Kind::ShiftRegister => shifted(sim, made),
         Kind::Oled => shining(sim, part),
         Kind::Ws2812 => colored(sim, part),
