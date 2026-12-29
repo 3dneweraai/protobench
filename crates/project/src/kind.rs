@@ -1,7 +1,7 @@
 //! What each kind of part has: legs, what is between them, and how much it
 //! takes.
 
-use protobench_parts::{ShiftRegister, Sort};
+use protobench_parts::{Keys, ShiftRegister, Sort};
 
 use crate::Kind;
 
@@ -48,6 +48,18 @@ const SHIFT_REGISTER: [(usize, usize); 19] = {
     all
 };
 
+/// The keys of a keypad in the order of its branches, each from its row to
+/// its column.
+const KEYS: [(usize, usize); Keys::COUNT] = {
+    let mut all = [(0, 0); Keys::COUNT];
+    let mut key = 0;
+    while key < Keys::COUNT {
+        all[key] = Keys::wires(key);
+        key += 1;
+    }
+    all
+};
+
 impl Kind {
     /// The letter parts like it are named with, as schematics do.
     pub fn letter(self) -> &'static str {
@@ -71,6 +83,7 @@ impl Kind {
             Self::Lcd => "LCD",
             Self::Oled => "OLED",
             Self::Encoder { .. } => "ENC",
+            Self::Keypad => "KP",
         }
     }
 
@@ -103,6 +116,9 @@ impl Kind {
             // As they are printed on the module, from left to right.
             Self::Oled => &["GND", "VCC", "SCL", "SDA"],
             Self::Encoder { .. } => &["GND", "+", "SW", "DT", "CLK"],
+            // As its tail has them, seen from the front: the rows from the
+            // top, then the columns from the left.
+            Self::Keypad => &["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"],
             // As the chip numbers them, from 1 to 16.
             Self::ShiftRegister => &[
                 "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "GND", "Q7S", "MR", "SHCP", "STCP", "OE",
@@ -130,6 +146,7 @@ impl Kind {
             // The two resistors that pull its contacts up, the contacts, A
             // on `CLK` and B on `DT`, and the button.
             Self::Encoder { .. } => &[(1, 4), (1, 3), (4, 0), (3, 0), (2, 0)],
+            Self::Keypad => &KEYS,
             _ => &[(0, 1)],
         }
     }
@@ -144,6 +161,7 @@ impl Kind {
                 | Self::Lcd
                 | Self::Oled
                 | Self::Encoder { .. }
+                | Self::Keypad
         )
     }
 
@@ -176,6 +194,8 @@ impl Kind {
             Self::ShiftRegister => 1 + SHIFTED.len(),
             // What comes in by its `+`, through both resistors.
             Self::Encoder { .. } => 2,
+            // What goes through all its keys, from rows to columns.
+            Self::Keypad => Keys::COUNT,
             kind => kind.lights().max(1),
         }
     }
@@ -236,6 +256,7 @@ pub(crate) fn every() -> Vec<Kind> {
             humidity: 71.2,
         },
         Kind::Encoder { position: 3 },
+        Kind::Keypad,
     ]
 }
 

@@ -59,10 +59,11 @@ pub(crate) enum Tag {
     ShiftRegister,
     OledNames,
     KnobNames,
+    Keypad,
 }
 
 impl Tag {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 17] = [
         Self::Chip,
         Self::Can,
         Self::Crystal,
@@ -79,6 +80,7 @@ impl Tag {
         Self::ShiftRegister,
         Self::OledNames,
         Self::KnobNames,
+        Self::Keypad,
     ];
 
     /// Its left, top, width and height in the picture, beside the board.
@@ -99,6 +101,7 @@ impl Tag {
             Self::ShiftRegister => [93.0, 47.5, 18.7, 6.0],
             Self::OledNames => [98.5, 38.0, 10.16, 1.6],
             Self::KnobNames => [85.5, 57.0, 12.7, 1.6],
+            Self::Keypad => [86.0, 60.0, 24.0, 20.0],
             Self::UsbTop => [72.0, 25.0, 15.3, 12.0],
         }
     }
@@ -111,6 +114,19 @@ impl Tag {
             top,
         };
         [(0.0, 0.0), (0.0, tall), (PITCH, tall), (PITCH, 0.0)].map(|p| sheet.uv(Vec2::from(p)))
+    }
+
+    /// The same corners of one key of a keypad, a hair inside it: the keys
+    /// are printed four to a row, as they are on it.
+    pub(crate) fn key(self, n: u16) -> [[f32; 2]; 4] {
+        let [left, top, wide, tall] = self.place();
+        let (wide, tall) = (wide / 4.0, tall / 4.0);
+        let sheet = Sheet {
+            left: left + f32::from(n % 4) * wide,
+            top: top + f32::from(n / 4) * tall,
+        };
+        let (near, right, low) = (0.3, wide - 0.3, tall - 0.3);
+        [(near, near), (near, low), (right, low), (right, near)].map(|p| sheet.uv(Vec2::from(p)))
     }
 
     /// Its corners: top left, bottom left, bottom right, top right.
@@ -301,6 +317,9 @@ fn mils(x: f32, y: f32) -> Vec2 {
     flat(crate::place::board(x, y))
 }
 
+/// The keys of a keypad: numbers, and what is not a number.
+const KEY_BLUE: Rgb = [0x2a, 0x5d, 0xb0];
+const KEY_RED: Rgb = [0xc8, 0x3a, 0x34];
 const PLATED: Rgb = [0xc9, 0xcb, 0xcc];
 const PLASTIC_BLACK: Rgb = [0x2a, 0x2b, 0x2e];
 const LASER: Rgb = [0x9c, 0x9e, 0xa2];
@@ -315,6 +334,7 @@ fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
         Tag::Relay => [0x1d, 0x5c, 0xb5],
         Tag::OledNames => [0x1c, 0x4f, 0xa0],
         Tag::KnobNames => [0x17, 0x18, 0x1b],
+        Tag::Keypad => KEY_BLUE,
         Tag::Transistor => [0x22, 0x23, 0x26],
         Tag::UsbChip | Tag::Regulator => [0x26, 0x27, 0x2a],
         Tag::Can | Tag::Crystal | Tag::UsbTop => [0xd4, 0xd6, 0xd9],
@@ -360,6 +380,17 @@ fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
             for (n, name) in (0_u8..).zip(["GND", "VCC", "SCL", "SDA"]) {
                 let x = 1.27 + f32::from(n) * PITCH;
                 c.text(name, Vec2::new(x, middle.y), 0.95, false, BOARD_INK);
+            }
+        }
+        Tag::Keypad => {
+            let cell = size / 4.0;
+            for (n, name) in (0_u8..).zip(protobench_project::Keys::NAMES) {
+                let place = Vec2::new(f32::from(n % 4), f32::from(n / 4));
+                let center = (place + 0.5) * cell;
+                if !name.is_ascii_digit() {
+                    c.plate(center, cell / 2.0, 0.0, KEY_RED);
+                }
+                c.text(&name.to_string(), center, 2.7, false, BOARD_INK);
             }
         }
         Tag::KnobNames => {

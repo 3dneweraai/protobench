@@ -847,6 +847,73 @@ fn a_run_tells_what_a_display_of_dots_shows_and_draws_it_once() {
 }
 
 #[test]
+fn a_press_step_names_a_key_of_a_keypad() {
+    let run = |steps: Value| call("run", &json!({"path": "example:safe", "steps": steps}));
+    let mut steps = vec![json!({"ms": 50})];
+    for key in ["1", "2", "3", "4"] {
+        steps.push(json!({"press": "KP1", "key": key}));
+        steps.push(json!({"ms": 80}));
+        steps.push(json!({"release": "KP1", "key": key}));
+        steps.push(json!({"ms": 60}));
+    }
+    let (told, wrong) = run(json!(steps));
+    assert!(!wrong, "{told}");
+    let keypad: Vec<&str> = told
+        .lines()
+        .filter(|line| line.contains("KP1 keypad"))
+        .collect();
+    assert!(keypad[0].ends_with(", no key held"), "{told}");
+    assert!(keypad[1].contains(", holding 1"), "{told}");
+    assert!(keypad[2].ends_with(", no key held"), "{told}");
+    assert!(keypad[7].contains(", holding 4"), "{told}");
+    for said in ["1", "2", "3", "4"] {
+        assert!(told.contains(&format!("serial said: \"{said}")), "{told}");
+    }
+    // It opened: the green light is on at the end, and the red one is not.
+    let last = told.rsplit("At ").next().unwrap();
+    let led = |id: &str| last.lines().find(|line| line.contains(id)).unwrap();
+    assert!(led("D1 led").contains(" mA"), "{told}");
+    assert!(led("D2 led").contains(": 0 A"), "{told}");
+
+    // Three keys at the corners of a rectangle: a scan reads the fourth.
+    let ghost = json!([
+        {"press": "KP1", "key": "1"},
+        {"press": "KP1", "key": "2"},
+        {"press": "KP1", "key": "4"},
+        {"ms": 30},
+    ]);
+    let (told, wrong) = run(ghost);
+    assert!(!wrong, "{told}");
+    assert!(
+        told.contains(", holding 1 2 4: a scan reads 1 2 4 5, for"),
+        "{told}"
+    );
+
+    // A keypad needs its key named, by one of the names it has; and only a
+    // keypad has keys.
+    for step in [json!({"press": "KP1"}), json!({"press": "KP1", "key": "E"})] {
+        let (told, wrong) = run(json!([step, {"ms": 10}]));
+        assert!(wrong, "{told}");
+        let needs = "KP1 is a keypad: say which key, as {\"press\": \"KP1\", \"key\": \"5\"}. \
+                     Its keys are 1 2 3 A 4 5 6 B 7 8 9 C * 0 # D";
+        assert!(told.contains(needs), "{told}");
+    }
+    let (told, wrong) = call(
+        "run",
+        &json!({"path": "example:dimmer", "steps": [{"press": "S1", "key": "5"}, {"ms": 10}]}),
+    );
+    assert!(
+        wrong && told.contains("S1 has no keys: `key` is for a keypad"),
+        "{told}"
+    );
+    let (told, wrong) = run(json!([{"ms": 10, "key": "5"}]));
+    assert!(
+        wrong && told.contains("`ms` goes alone in its step"),
+        "{told}"
+    );
+}
+
+#[test]
 fn a_run_turns_a_knob_by_clicks_and_holds_its_button() {
     let run = |steps: Value| call("run", &json!({"path": "example:volume", "steps": steps}));
     let steps = json!([

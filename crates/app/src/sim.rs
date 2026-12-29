@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::iter;
 
 use protobench_contracts::{Span, Time};
-use protobench_project::{Along, Built, Kind, Paths, Terminal};
+use protobench_project::{Along, Built, Keys, Kind, Paths, Terminal};
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
@@ -118,8 +118,10 @@ pub(crate) struct Sim {
     read: Vec<(Vec<f64>, f64)>,
     /// What had gone through by the end of each of the last pictures.
     counted: VecDeque<Counted>,
-    /// Which button of the scene each part is.
+    /// Which button of the scene each part is: for a keypad, its first key.
     button_of: Vec<Option<usize>>,
+    /// The key a finger is on, of a keypad that is held down.
+    pub(crate) key: usize,
     /// Simulated time owed to the screen, in seconds.
     owed: f64,
     /// Time that went by in less than a step, since a step was last noted.
@@ -151,9 +153,14 @@ impl Sim {
         let scene = Scene::new(&opened.project);
         let mut buttons = 0;
         let button_of = opened.project.parts.iter().map(|part| {
-            matches!(part.kind, Kind::Button | Kind::Encoder { .. }).then(|| {
-                buttons += 1;
-                buttons - 1
+            let count = match part.kind {
+                Kind::Button | Kind::Encoder { .. } => 1,
+                Kind::Keypad => Keys::COUNT,
+                _ => 0,
+            };
+            (count > 0).then(|| {
+                buttons += count;
+                buttons - count
             })
         });
         let button_of = button_of.collect();
@@ -181,6 +188,7 @@ impl Sim {
             budget: BUDGET,
             error: None,
             button_of,
+            key: 0,
             owed: 0.0,
             fine: 0.0,
             unsent: Vec::new(),
@@ -263,19 +271,48 @@ impl Sim {
         button.is_some_and(|button| self.pressed[button])
     }
 
-    /// Holds down one part, or none.
+    /// Whether it has keys, each held by itself.
+    pub(crate) fn is_keypad(&self, part: usize) -> bool {
+        let parts = &self.opened.project.parts;
+        parts.get(part).is_some_and(|p| p.kind == Kind::Keypad)
+    }
+
+    /// Holds down one part, or none: of a keypad, the key the finger is on.
     pub(crate) fn hold(&mut self, held: Option<usize>) {
         for part in 0..self.button_of.len() {
-            let Some(button) = self.button_of[part] else {
+            let Some(first) = self.button_of[part] else {
                 continue;
             };
-            let down = held == Some(part);
-            if self.pressed[button] != down {
-                self.pressed[button] = down;
-                if let Err(error) = self.built.press(part, down) {
+            let is_keypad = self.is_keypad(part);
+            let count = if is_keypad { Keys::COUNT } else { 1 };
+            for key in 0..count {
+                let down = held == Some(part) && (!is_keypad || key == self.key);
+                if self.pressed[first + key] == down {
+                    continue;
+                }
+                self.pressed[first + key] = down;
+                let done = if is_keypad {
+                    self.built.press_key(part, key, down)
+                } else {
+                    self.built.press(part, down)
+                };
+                if let Err(error) = done {
                     self.error = Some(error.to_string());
                 }
             }
+        }
+    }
+
+    /// Presses or lets go of one key of a keypad, whatever the others do.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn press_key(&mut self, part: usize, key: usize, down: bool) {
+        let first = self.button_of.get(part).copied().flatten();
+        let Some(first) = first.filter(|_| self.is_keypad(part) && key < Keys::COUNT) else {
+            return;
+        };
+        self.pressed[first + key] = down;
+        if let Err(error) = self.built.press_key(part, key, down) {
+            self.error = Some(error.to_string());
         }
     }
 
@@ -931,6 +968,60 @@ mod tests {
         assert_eq!(sim.error, None);
         let top = (0..128).filter(|x| panel.dot(*x, 16)).count();
         assert!(top > 10, "{top}");
+    }
+
+    #[test]
+    fn the_safe_scans_its_keypad_and_opens_with_the_right_four_keys() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "safe.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let parts = &sim.opened.project.parts;
+        let place = |id: &str| parts.iter().position(|p| p.id == id).unwrap();
+        let (keypad, green, red) = (place("KP1"), place("D1"), place("D2"));
+        // A finger on each key for a tenth of a second, one after another.
+        let tap = |sim: &mut Sim, keys: &str| {
+            for name in keys.chars() {
+                let key = Keys::named(name).unwrap();
+                sim.press_key(keypad, key, true);
+                sim.run_for(Span::from_ms(100));
+                sim.press_key(keypad, key, false);
+                sim.run_for(Span::from_ms(60));
+            }
+            // A meter reads a whole run: one after the last key.
+            sim.run_for(Span::from_ms(50));
+        };
+        let lit = |sim: &Sim| [green, red].map(|led| sim.current(led) > 3e-3);
+        sim.run_for(Span::from_ms(50));
+        assert_eq!((sim.heard.said().as_str(), lit(&sim)), ("", [false, false]));
+
+        tap(&mut sim, "123");
+        assert_eq!(
+            (sim.heard.said().as_str(), lit(&sim)),
+            ("123", [false, false])
+        );
+        tap(&mut sim, "4");
+        assert_eq!(sim.heard.said(), "1234");
+        assert_eq!(lit(&sim), [true, false]);
+        // Every key of every row and column is told from the others, and a
+        // wrong four light the red one.
+        tap(&mut sim, "A0#D");
+        assert_eq!(sim.heard.said(), "1234\nA0#D");
+        assert_eq!(lit(&sim), [false, true]);
+        // The star starts over, whatever was typed.
+        tap(&mut sim, "9*");
+        assert_eq!(lit(&sim), [false, false]);
+        tap(&mut sim, "5678");
+        assert_eq!(sim.heard.said(), "1234\nA0#D\n9*\n5678");
+        assert_eq!(lit(&sim), [false, true]);
+        tap(&mut sim, "B7C");
+        assert!(sim.heard.said().ends_with("\nB7C"));
+        // No pin gives more than it should, with rows let go and not pushed.
+        assert_eq!(sim.error, None);
+        assert_eq!(sim.danger(), None);
     }
 
     #[test]

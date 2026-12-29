@@ -125,6 +125,10 @@ pub struct Scene {
     pub(crate) spinners: Vec<Vec3>,
     /// Which of them each part of the project has, if any.
     pub spin_of: Vec<Option<usize>>,
+    /// Where each key of each keypad is, sixteen to a keypad.
+    pub(crate) key_bodies: Vec<Body>,
+    /// The first key of each part of the project that is a keypad.
+    pub keys_of: Vec<Option<usize>>,
     /// How many displays there are.
     pub(crate) screens: usize,
     /// Which of them each part of the project is, if it is one.
@@ -279,6 +283,8 @@ impl Scene {
             lamp_of: Vec::new(),
             spinners: Vec::new(),
             spin_of: Vec::new(),
+            key_bodies: Vec::new(),
+            keys_of: Vec::new(),
             screens: 0,
             screen_of: Vec::new(),
             panels: 0,
@@ -630,6 +636,7 @@ impl Scene {
         let [a, b] = [at[0], at[at.len() - 1]];
         let (lamps, spinners) = (self.lamps.len(), self.spinners.len());
         let (screens, panels) = (self.screens, self.panels);
+        let keys = self.key_bodies.len();
         let body = match kind {
             Kind::Resistor { ohms } => self.resistor(a, b, ohms),
             Kind::Led { color } => self.led(a, b, color),
@@ -653,6 +660,7 @@ impl Scene {
             Kind::Lcd => self.lcd(at, stand),
             Kind::Oled => self.oled(at, stand),
             Kind::Encoder { .. } => self.encoder(at, stand),
+            Kind::Keypad => self.keypad(at, stand),
             Kind::Dht11 { .. } => self.dht(at, false),
             Kind::Dht22 { .. } => self.dht(at, true),
             Kind::ShiftRegister => self.shift_register(at),
@@ -674,6 +682,7 @@ impl Scene {
             Kind::Lcd => stand + Vec3::new(0.0, 3.0, -17.0),
             Kind::Oled => stand + Vec3::new(0.0, 3.0, -12.0),
             Kind::Encoder { .. } => stand + Vec3::new(0.0, 3.0, -8.0),
+            Kind::Keypad => stand + Vec3::new(0.0, 1.0, -30.0),
             _ => ((body.min + body.max) / 2.0).with_y(body.max.y * 0.5),
         };
         let threads = std::mem::take(&mut self.threads);
@@ -693,6 +702,8 @@ impl Scene {
         self.lamp_of.push((lamps..self.lamps.len()).collect());
         self.spin_of
             .push((spinners < self.spinners.len()).then_some(spinners));
+        self.keys_of
+            .push((keys < self.key_bodies.len()).then_some(keys));
         self.screen_of
             .push((screens < self.screens).then_some(screens));
         self.panel_of.push((panels < self.panels).then_some(panels));

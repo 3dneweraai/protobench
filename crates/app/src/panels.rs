@@ -682,6 +682,7 @@ impl App {
                     }
                 }
                 Kind::Button
+                | Kind::Keypad
                 | Kind::Diode
                 | Kind::Buzzer
                 | Kind::Transistor

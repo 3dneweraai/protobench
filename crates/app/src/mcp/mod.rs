@@ -50,7 +50,7 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
 
 /// What an assistant should know of a kind that its name and legs do not say.
-const NOTES: [(&str, &str); 25] = [
+const NOTES: [(&str, &str); 26] = [
     (
         "lcd",
         "16 x 2 characters (HD44780) behind a PCF8574 at I2C address 0x27: SDA to A4, SCL to \
@@ -94,6 +94,17 @@ const NOTES: [(&str, &str); 25] = [
         "joins its legs while pressed; read it with the pin's pull-up, other leg to GND",
     ),
     ("switch", "stays `closed` or open"),
+    (
+        "keypad",
+        "a membrane keypad, 4 x 4, with no chip: a key held joins its row to its column \
+         through 100 Ω. Legs R1 to R4, the rows from the top, then C1 to C4, the columns from \
+         the left; keys 1 2 3 A, 4 5 6 B, 7 8 9 C, * 0 # D. Scan it: columns as inputs with the \
+         pin's pull-up, one row at a time as an output that is low, and the others as inputs, \
+         let go, never high, for two keys in a column would short a high row to the low one. \
+         A column that reads low is the key. {\"press\": \"KP1\", \"key\": \"5\"} holds a key \
+         and {\"release\": \"KP1\", \"key\": \"5\"} lets go of it; three held at the corners of \
+         a rectangle read as four, and `run` tells which keys are held and which a scan reads",
+    ),
     (
         "encoder",
         "a KY-040: a knob with no end, 20 clicks a turn, with a button. Set `position`, in clicks \
@@ -467,7 +478,8 @@ fn tools() -> Value {
                         "type": "array",
                         "description": "Done in order, each doing one thing: {\"ms\": 500} \
                             runs and reports; {\"press\": \"S1\"} and {\"release\": \"S1\"} \
-                            hold and let go of a button; {\"set\": \"R1\", \"turn\": 0.8} \
+                            hold and let go of a button, and with \"key\": \"5\" of a key of \
+                            a keypad; {\"set\": \"R1\", \"turn\": 0.8} \
                             changes settings of a part; {\"type\": \"on\"} types a line to \
                             the serial port. The last is an `ms` step, which tells what the \
                             ones before it did. Left out, it runs one second.",

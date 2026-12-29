@@ -185,6 +185,7 @@ pub(crate) fn describe(kind: Kind) -> String {
         Kind::ShiftRegister => tr("Shift register", "Registrador de deslocamento").to_owned(),
         Kind::Oled => tr("OLED display, 128 × 64", "Display OLED 128 × 64").to_owned(),
         Kind::Encoder { .. } => tr("Rotary encoder", "Encoder rotativo").to_owned(),
+        Kind::Keypad => tr("Keypad, 4 × 4", "Teclado 4 × 4").to_owned(),
         Kind::Dht11 { .. } => tr("DHT11 sensor", "Sensor DHT11").to_owned(),
         Kind::Dht22 { .. } => tr("DHT22 sensor", "Sensor DHT22").to_owned(),
     }

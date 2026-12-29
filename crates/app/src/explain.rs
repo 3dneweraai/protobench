@@ -1,6 +1,6 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
-use protobench_project::{Along, Asked, Kind, Knob, Panel, Screen, Terminal};
+use protobench_project::{Along, Asked, Keys, Kind, Knob, Panel, Screen, Terminal};
 use protobench_view::Thing;
 
 use crate::{
@@ -112,17 +112,17 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         Kind::Oled => "OLED".to_owned(),
         Kind::Dht11 { .. } => "DHT11".to_owned(),
         Kind::Dht22 { .. } => "DHT22".to_owned(),
-        Kind::ShiftRegister | Kind::Encoder { .. } => {
+        Kind::ShiftRegister | Kind::Encoder { .. } | Kind::Keypad => {
             // Which of its legs says more than its name.
             let net = sim.built.net(from);
             let legs = parts[n].legs.iter();
             let leg = legs
                 .zip(parts[n].kind.legs())
                 .find(|leg| sim.built.net(*leg.0) == net);
-            let whole = if parts[n].kind == Kind::ShiftRegister {
-                "74HC595"
-            } else {
-                "encoder"
+            let whole = match parts[n].kind {
+                Kind::ShiftRegister => "74HC595",
+                Kind::Keypad => tr("keypad", "teclado"),
+                _ => "encoder",
             };
             leg.map_or(whole, |leg| leg.1).to_owned()
         }
@@ -354,6 +354,22 @@ fn about_part(kind: Kind) -> &'static str {
             "Grita num som que a gente não ouve e cronometra o eco. O programa dá um pulso de \
              10 µs no TRIG, e o ECHO fica ligado 58 µs pra cada centímetro.",
         ),
+        Kind::Keypad => tr(
+            "Sixteen keys on eight wires. There is no chip in it: a wire for each row, R1 to \
+             R4 from the top, one for each column, C1 to C4 from the left, and a key held down \
+             joins its row to its column. A program pulls one row low at a time, with the \
+             others let go, and looks at the columns, each held up by its pin's own pull-up: \
+             the one that comes down says which key. Three keys held at the corners of a \
+             rectangle read as four: the fourth row reaches its column through the other \
+             three. Hold a key down on the bench to press it.",
+            "Dezesseis teclas em oito fios. Não tem chip dentro: um fio pra cada linha, R1 a R4 \
+             de cima pra baixo, um pra cada coluna, C1 a C4 da esquerda pra direita, e uma \
+             tecla apertada liga a linha dela à coluna dela. O programa puxa uma linha por vez \
+             pra zero, soltando as outras, e olha as colunas, cada uma segura em cima pelo \
+             pull-up do próprio pino: a que desce diz qual é a tecla. Três teclas apertadas nos \
+             cantos de um retângulo aparecem como quatro: a linha da quarta chega à coluna dela \
+             pelas outras três. Segure uma tecla na bancada pra apertar.",
+        ),
         Kind::Encoder { .. } => tr(
             "A knob with no end: it turns forever, and clicks into place 20 times a turn. It \
              does not say where it is, only that it moved, and which way. Inside, two contacts \
@@ -493,6 +509,7 @@ pub(crate) fn metered(kind: Kind, current: f64, volts: f64) -> (f64, f64) {
         Kind::Resistor { .. }
             | Kind::Potentiometer { .. }
             | Kind::Button
+            | Kind::Keypad
             | Kind::Switch { .. }
             | Kind::LightSensor { .. }
             | Kind::TemperatureSensor { .. }
@@ -561,6 +578,26 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
                     yes(is_lit, tr("on", "acesa"), tr("off", "apagada")).to_owned(),
                 ),
             ]
+        }
+        Kind::Keypad => {
+            let keys = sim.built.keys(n).unwrap_or_default();
+            let names = |keys: Keys| {
+                let all: Vec<String> = keys.held().map(|k| Keys::NAMES[k].to_string()).collect();
+                all.join(" ")
+            };
+            let held = names(keys);
+            let mut now = vec![(
+                tr("Keys held", "Teclas apertadas"),
+                if held.is_empty() {
+                    tr("none", "nenhuma").to_owned()
+                } else {
+                    held
+                },
+            )];
+            if keys.read() != keys {
+                now.push((tr("A program reads", "O programa lê"), names(keys.read())));
+            }
+            now
         }
         Kind::Encoder { position } => {
             let knob = sim.built.knob(n);
