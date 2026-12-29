@@ -167,6 +167,11 @@ impl Atmega328p {
         self.serial.clone()
     }
 
+    #[cfg(test)]
+    pub(crate) fn cpu_mut(&mut self) -> &mut Cpu {
+        &mut self.cpu
+    }
+
     /// Tells whoever follows the serial port how it is set up, if that
     /// changed.
     fn tell(&mut self) {
@@ -226,6 +231,11 @@ impl Engine for Atmega328p {
         // In cycles from here on: no time arithmetic inside the loop.
         let last = self.clock.cycles_at(deadline);
         loop {
+            // What nothing can come between runs at once.
+            if self.cpu.has_seen(self.levels) {
+                let ran = self.cpu.burst(last, self.edge);
+                ran.map_err(EngineError::Unsupported)?;
+            }
             let end = self.cpu.next_end();
             // A timer may move a pin before the instruction under way is over.
             // The instruction has not run yet, so the timers are only looked
