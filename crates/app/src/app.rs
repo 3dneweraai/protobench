@@ -89,6 +89,9 @@ pub struct App {
     panels: Vec<Rect>,
     /// The account on GitHub, and what is kept there.
     pub(crate) github: Github,
+    /// The file the project came from, when it came from one.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) file: Option<crate::follow::File>,
 }
 
 impl std::fmt::Debug for App {
@@ -151,6 +154,8 @@ impl App {
             inspecting: true,
             talk: Talk::default(),
             panels: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            file: None,
         })
     }
 
@@ -428,6 +433,8 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.now = ui.input(|i| i.time);
         self.hear(ui.ctx());
+        #[cfg(not(target_arch = "wasm32"))]
+        self.watch(ui.ctx());
         let seconds = ui.input(|i| i.stable_dt);
         if self.github.account.is_none() {
             // Nothing is built before an account is connected.

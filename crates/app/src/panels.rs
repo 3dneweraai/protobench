@@ -77,6 +77,16 @@ impl App {
                     .frame(egui::Frame::NONE)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| glass.panel(ui, 14, 12, |ui| self.sharing(ui)));
+                if !narrow {
+                    // A phone has no assistant to give the bench to.
+                    let name = tr("Build with AI", "Criar com IA");
+                    let open = crate::assistant::button(ui, name);
+                    egui::Popup::menu(&open)
+                        .gap(14.0)
+                        .frame(egui::Frame::NONE)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .show(|ui| glass.panel(ui, 14, 12, |ui| self.assistant(ui)));
+                }
             });
         });
     }
@@ -622,6 +632,7 @@ impl App {
                     // As a meter reads them: a pin that flickers shows its average.
                     let current = self.sim.current(index);
                     let volts = self.sim.voltage(index);
+                    let (current, volts) = explain::metered(part.kind, current, volts);
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
                     let fill = if response.hovered() || self.pointed == Some(Thing::Part(index)) {

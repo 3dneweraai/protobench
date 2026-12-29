@@ -14,14 +14,15 @@ use std::fmt::Write as _;
 use std::{
     io::{BufRead, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::Mutex,
 };
 
 use protobench_engine_avr::parse_hex;
 use protobench_project::Paths;
 use serde_json::{Value, json};
 
-use crate::{EXAMPLES, Example, Opened, library, sim::Sim};
+use crate::{EXAMPLES, Example, Opened, SOURCES, library, sim::Sim};
 
 /// The versions of the protocol this speaks, the newest first.
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -34,42 +35,11 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     `build` the circuit by naming its parts and what is joined to what (holes and wires are \
     found for you), with its firmware in C; `run` it with steps that wait, press, set and type, \
     and read what happened; fix and `build` again until a `run` shows it doing what was asked; then \
-    `show` it. Say that it works only after a `run` showed it.";
+    `show` it, once: the window follows the file, and shows each later `build` by itself. Say \
+    that it works only after a `run` showed it.";
 
-/// The source of the programs that come with Protobench, by the name of what
-/// they compile to.
-const SOURCES: [(&str, &str); 9] = [
-    (
-        "blink.hex",
-        include_str!("../../../../examples/blink/blink.c"),
-    ),
-    (
-        "crossing.hex",
-        include_str!("../../../../examples/crossing/crossing.c"),
-    ),
-    (
-        "dimmer.hex",
-        include_str!("../../../../examples/dimmer/dimmer.c"),
-    ),
-    ("fan.hex", include_str!("../../../../examples/fan/fan.c")),
-    (
-        "nightlight.hex",
-        include_str!("../../../../examples/nightlight/nightlight.c"),
-    ),
-    (
-        "parking.hex",
-        include_str!("../../../../examples/parking/parking.c"),
-    ),
-    ("talk.hex", include_str!("../../../../examples/talk/talk.c")),
-    (
-        "thermometer.hex",
-        include_str!("../../../../examples/thermometer/thermometer.c"),
-    ),
-    (
-        "chaser.hex",
-        include_str!("../../../../examples/chaser/chaser.c"),
-    ),
-];
+/// The windows that were opened from here, by the file each one follows.
+static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
 
 /// What an assistant should know of a kind that its name and legs do not say.
 const NOTES: [(&str, &str); 21] = [
@@ -243,9 +213,13 @@ fn tools() -> Value {
         "description": "The project file, such as /home/me/bench/lamp.json. Its firmware and \
                         the source of it are kept beside it, with the same name.",
     });
+    // What changes nothing: a client may let these go with no asking.
+    let reads = json!({"readOnlyHint": true, "openWorldHint": false});
     json!([
         {
             "name": "parts",
+            "title": "What can go on the bench",
+            "annotations": reads,
             "description": "What can go on the bench: every kind of part with its legs and \
                 settings, the pins of the board, how a breadboard joins its holes, how firmware \
                 is written, and the examples that come with Protobench. Read it once, before \
@@ -254,6 +228,8 @@ fn tools() -> Value {
         },
         {
             "name": "read",
+            "title": "Read a project",
+            "annotations": reads,
             "description": "A project as `build` takes it: its parts with their legs, its \
                 wires, the source of its firmware when that is beside it, and what is joined \
                 to what. Also reads the examples, which show how circuits and firmware are \
@@ -270,6 +246,8 @@ fn tools() -> Value {
         },
         {
             "name": "build",
+            "title": "Build a circuit and its firmware",
+            "annotations": {"readOnlyHint": false, "idempotentHint": true, "openWorldHint": false},
             "description": "Makes or replaces a project: the whole of it each time. Name the \
                 parts and what is joined (`nets`); parts with no `legs` are put on the \
                 breadboard and every wire is laid for you. With `code`, compiles the firmware. \
@@ -323,6 +301,8 @@ fn tools() -> Value {
         },
         {
             "name": "run",
+            "title": "Run a project and tell what happened",
+            "annotations": reads,
             "description": "Runs a project from power-on with no window and tells what \
                 happened in each stretch of time: the average current and voltage of each \
                 part, what pulsed or blinked, what moved, the voltage at the pins, and what a \
@@ -351,8 +331,16 @@ fn tools() -> Value {
         },
         {
             "name": "show",
+            "title": "Show a project in the window",
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false,
+            },
             "description": "Opens a project in the Protobench window, in 3D and running, for \
-                the person to look at and touch.",
+                the person to look at and touch. Once is enough: the window follows the file, \
+                and shows every later `build` by itself.",
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
         },
     ])
@@ -551,23 +539,50 @@ fn run(args: &Value) -> Result<Vec<Value>, String> {
 }
 
 fn show(args: &Value) -> Result<String, String> {
+    if args["path"]
+        .as_str()
+        .is_some_and(|path| path.starts_with("example:"))
+    {
+        return Err(
+            "an example is shown from a file: `build` what `read` answered for it at a \
+                    path of the person's, and `show` that"
+                .to_owned(),
+        );
+    }
     let files = files(args)?;
     // Whether it opens at all, before a window says so to someone else.
     open(args)?;
+    let mut windows = WINDOWS.lock().map_err(|e| e.to_string())?;
+    // One that was closed is forgotten.
+    windows.retain_mut(|(_, window)| matches!(window.try_wait(), Ok(None)));
+    if windows.iter().any(|(path, _)| *path == files.project) {
+        return Ok(format!(
+            "{} is already open in the Protobench window, which follows the file: it shows what \
+             the last `build` wrote.",
+            files.project.display()
+        ));
+    }
+    let window = window(&files.project)?;
+    windows.push((files.project.clone(), window));
+    Ok(format!(
+        "Opened {} in the Protobench window. It follows the file: every `build` from now on \
+         shows there by itself.",
+        files.project.display()
+    ))
+}
+
+/// Starts the window on a project file.
+fn window(project: &Path) -> Result<Child, String> {
     let own = std::env::current_exe().map_err(|e| e.to_string())?;
     // Nothing of the window goes to who is listening to this.
     let quiet = || Stdio::null();
     Command::new(own)
-        .arg(&files.project)
+        .arg(project)
         .stdin(quiet())
         .stdout(quiet())
         .stderr(quiet())
         .spawn()
-        .map_err(|e| format!("the window did not open: {e}"))?;
-    Ok(format!(
-        "Opened {} in the Protobench window.",
-        files.project.display()
-    ))
+        .map_err(|e| format!("the window did not open: {e}"))
 }
 
 fn png(pixels: &[u8], size: (u32, u32)) -> Result<Vec<u8>, String> {

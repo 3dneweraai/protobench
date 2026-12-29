@@ -68,7 +68,19 @@ fn it_speaks_the_protocol() {
     for tool in tools {
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         assert!(tool["description"].as_str().unwrap().len() > 40);
+        assert!(tool["title"].is_string(), "{tool}");
     }
+    // What changes nothing says so, for a client to let it go with no asking.
+    let reads: Vec<&str> = tools
+        .iter()
+        .filter(|tool| tool["annotations"]["readOnlyHint"] == true)
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(reads, ["parts", "read", "run"]);
+
+    // An example has no file for a window to follow.
+    let (told, wrong) = call("show", &json!({"path": "example:crossing"}));
+    assert!(wrong && told.contains("`build`"), "{told}");
 }
 
 #[test]

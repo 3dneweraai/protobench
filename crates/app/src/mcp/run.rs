@@ -209,6 +209,7 @@ fn seen(sim: &Sim, part: usize, made: &Part, amps: &[f64], volts: f64, samples: 
         ),
         _ => {
             let all: f64 = amps.iter().take(lights.max(1)).sum();
+            let (all, volts) = crate::explain::metered(kind, all, volts);
             format!("{}, {}", quantity(all, "A"), quantity(volts, "V"))
         }
     };

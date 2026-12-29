@@ -44,7 +44,10 @@ client at it:
 { "mcpServers": { "protobench": { "command": "protobench", "args": ["mcp"] } } }
 ```
 
-Then ask for what you want: "a night light that comes on in the dark".
+Then ask for what you want: "a night light that comes on in the dark". The
+window follows the file the assistant writes, so you watch the circuit being
+built and can touch it at any point. The star in the title bar of the window,
+**Build with AI**, has all of this ready to copy.
 [docs/mcp.md](docs/mcp.md) tells what the assistant can do, and what compiling
 needs.
 

@@ -16,7 +16,7 @@ use protobench_publish::{
     explore, read_found, read_who, who,
 };
 
-use crate::{EXAMPLES, Opened, net::Net};
+use crate::{EXAMPLES, Opened, SOURCES, net::Net};
 
 /// How long the bench has to be still before it is sent, in seconds.
 const QUIET: f64 = 20.0;
@@ -26,28 +26,6 @@ const LONGEST: f64 = 120.0;
 const AGAIN: f64 = 60.0;
 /// The same, after GitHub said there were too many requests.
 const CALM: f64 = 300.0;
-
-/// What each program that comes with Protobench was made from.
-const SOURCES: [(&str, &str); 6] = [
-    ("blink.hex", include_str!("../../../examples/blink/blink.c")),
-    (
-        "crossing.hex",
-        include_str!("../../../examples/crossing/crossing.c"),
-    ),
-    (
-        "dimmer.hex",
-        include_str!("../../../examples/dimmer/dimmer.c"),
-    ),
-    ("fan.hex", include_str!("../../../examples/fan/fan.c")),
-    (
-        "nightlight.hex",
-        include_str!("../../../examples/nightlight/nightlight.c"),
-    ),
-    (
-        "parking.hex",
-        include_str!("../../../examples/parking/parking.c"),
-    ),
-];
 
 /// What happened, for the window to act on.
 #[derive(Debug)]
@@ -145,9 +123,12 @@ pub(crate) struct Github {
     renewed: bool,
     /// The bench as it was last frame, and when it last changed.
     seen: Option<Project>,
+    /// And the program it ran.
+    ran: Vec<u16>,
     changed: f64,
-    /// What is known to be on GitHub.
+    /// What is known to be on GitHub, and the program that is there with it.
     kept: Option<Project>,
+    kept_program: Vec<u16>,
     /// Since when the bench has something GitHub does not, if it has.
     owed: Option<f64>,
     failed: Option<Problem>,
@@ -164,6 +145,9 @@ pub(crate) struct Github {
     looking: bool,
     pub(crate) found: Option<Result<Vec<Found>, Problem>>,
     programs: Vec<Known>,
+    /// A program that came from a file on this computer, and what it was
+    /// made from: the name of the file and its text.
+    beside: Option<(Vec<u16>, (String, String))>,
 }
 
 impl std::fmt::Debug for Github {
@@ -240,8 +224,10 @@ impl Github {
             trouble: None,
             renewed: false,
             seen: None,
+            ran: Vec::new(),
             changed: 0.0,
             kept: None,
+            kept_program: Vec::new(),
             owed: None,
             failed: None,
             not_before: 0.0,
@@ -253,6 +239,7 @@ impl Github {
             looking: false,
             found: None,
             programs: Vec::new(),
+            beside: None,
         }
     }
 
@@ -363,6 +350,13 @@ impl Github {
         });
     }
 
+    /// Takes note of what a program read from a file was made from, when the
+    /// file of that is beside it: it goes to GitHub with the program.
+    #[cfg(any(test, not(target_arch = "wasm32")))]
+    pub(crate) fn came_with(&mut self, program: &[u16], source: Option<(String, String)>) {
+        self.beside = source.map(|source| (program.to_vec(), source));
+    }
+
     fn known(&self, project: &Project) -> Option<&Known> {
         let repository = project.repository.as_ref()?.to_lowercase();
         self.programs.iter().find(|k| k.repository == repository)
@@ -378,8 +372,11 @@ impl Github {
     fn work(&self, project: &Project, program: &[u16]) -> (Work, Option<(String, String)>) {
         let mut project = project.clone();
         let known = self.known(&project).filter(|k| k.program == program);
+        let beside = self.beside.as_ref().filter(|(of, _)| of == program);
         let source = if let Some(known) = known {
             known.source.clone()
+        } else if let Some((_, source)) = beside {
+            Some(source.clone())
         } else {
             // A program of the same name is not always the same program.
             let name = project.firmware.clone();
@@ -450,8 +447,9 @@ impl Github {
         {
             self.net.send(request);
         }
-        if self.seen.as_ref() != Some(project) {
+        if self.seen.as_ref() != Some(project) || self.ran != program {
             self.seen = Some(project.clone());
+            self.ran = program.to_vec();
             self.changed = now;
             self.settle(project, now);
         }
@@ -520,7 +518,9 @@ impl Github {
     /// Works out again whether the bench has something GitHub does not.
     fn settle(&mut self, project: &Project, now: f64) {
         let there = self.kept.as_ref().map(design);
-        if is_own(project) && there != Some(design(project)) {
+        // The same circuit with another program is not what is there.
+        let rebuilt = self.kept_program != self.ran;
+        if is_own(project) && (there != Some(design(project)) || rebuilt) {
             self.owed.get_or_insert(now);
         } else {
             self.owed = None;
@@ -624,6 +624,7 @@ impl Github {
                     self.failed = None;
                     self.owed = None;
                     self.kept = Some(published.project.clone());
+                    self.kept_program.clone_from(&sent.program);
                     let at = published.repository.to_string();
                     self.remember(&at, &sent.program, sent.source);
                     if let Some(seen) = self.seen.clone() {
@@ -645,6 +646,7 @@ impl Github {
                 Ok(Step::Done(fetched)) => {
                     self.renewed = false;
                     self.kept = Some(fetched.project.clone());
+                    self.kept_program.clone_from(&fetched.program);
                     let source = fetched.project.source.clone().zip(fetched.source.clone());
                     if let Some(at) = &fetched.project.repository {
                         self.remember(&at.clone(), &fetched.program, source);
@@ -980,6 +982,59 @@ mod tests {
         world.github.borrow_mut().asked.clear();
         world.pass(3_600.0);
         assert_eq!(world.github.borrow().asked, [""; 0]);
+    }
+
+    #[test]
+    fn a_program_built_again_goes_with_what_it_was_made_from() {
+        let mut world = World::connected();
+        world.bench.project.name = "Lamp".to_owned();
+        world.bench.project.firmware = "lamp.hex".to_owned();
+        world.build();
+        // It came from a file, with what the program was made from beside it.
+        world.bench.program = vec![0xCFFF];
+        let source = |text: &str| Some(("lamp.c".to_owned(), text.to_owned()));
+        world
+            .driver
+            .came_with(&world.bench.program, source("int main(void) { for (;;); }"));
+        world.pass(QUIET + 8.0);
+        assert_eq!(world.standing(), Standing::Kept(at("ada/lamp")));
+        assert_eq!(world.bench.project.source.as_deref(), Some("lamp.c"));
+        let commits = world.commits("ada/lamp");
+        {
+            let github = world.github.borrow();
+            let files = github.files("ada/lamp").unwrap();
+            assert!(files["lamp.c"].contains("for (;;)"));
+        }
+
+        // The file is written again with the same circuit and another
+        // program: that goes too, to the same repository.
+        world.bench.program = vec![0x0000, 0xCFFF];
+        world.driver.remember(
+            "ada/lamp",
+            &world.bench.program,
+            source("int main(void) {}"),
+        );
+        world.pass(1.0);
+        assert_eq!(world.standing(), Standing::Owed);
+        world.pass(QUIET + 8.0);
+        assert_eq!(world.standing(), Standing::Kept(at("ada/lamp")));
+        assert_eq!(world.repositories(), ["ada/lamp"]);
+        assert!(world.commits("ada/lamp") > commits);
+        let github = world.github.borrow();
+        let files = github.files("ada/lamp").unwrap();
+        assert_eq!(files["lamp.c"], "int main(void) {}");
+        assert_eq!(
+            files["lamp.hex"],
+            protobench_publish::write_hex(&world.bench.program)
+        );
+    }
+
+    #[test]
+    fn every_program_that_comes_with_it_has_what_it_was_made_from() {
+        for example in &EXAMPLES {
+            let found = SOURCES.iter().find(|(name, _)| *name == example.firmware);
+            assert!(found.is_some(), "{}", example.firmware);
+        }
     }
 
     #[test]
