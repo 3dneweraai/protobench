@@ -19,6 +19,8 @@ const SAMPLES: u32 = 4;
 const SHADOW_SIZE: u32 = 3072;
 const MAX_LAMPS: usize = 64;
 const MAX_SPINS: usize = 32;
+/// A keypad alone has sixteen.
+const MAX_BUTTONS: usize = 64;
 /// Things past this many never fade.
 const MAX_ITEMS: usize = 256;
 /// How far a button goes down, in millimeters.
@@ -74,7 +76,7 @@ struct Globals {
     count: Vec4,
     lamp_at: [Vec4; MAX_LAMPS],
     lamp_light: [Vec4; MAX_LAMPS],
-    pressed: [Vec4; 8],
+    pressed: [Vec4; MAX_BUTTONS / 4],
     spins: [Vec4; MAX_SPINS],
     focus: [Vec4; MAX_ITEMS / 4],
     screens: [[u32; 4]; MAX_SCREENS * 10],
@@ -420,7 +422,7 @@ impl Renderer {
             lamp_at[index] = lamp.at.extend(lamp.reach);
             lamp_light[index] = (lamp.color * lit).extend(lit);
         }
-        let mut pressed = [Vec4::ZERO; 8];
+        let mut pressed = [Vec4::ZERO; MAX_BUTTONS / 4];
         for (index, _) in frame.pressed.iter().enumerate().filter(|(_, down)| **down) {
             if let Some(four) = pressed.get_mut(index / 4) {
                 four[index % 4] = TRAVEL;

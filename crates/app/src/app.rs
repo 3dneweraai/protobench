@@ -260,6 +260,14 @@ impl App {
         if pressed && self.carry.is_none() {
             self.grabbed = origin.and_then(under).filter(|_| primary);
             self.held = match self.grabbed {
+                Some(Thing::Part(part)) if self.sim.is_keypad(part) => {
+                    // The key under the finger: between two keys it holds
+                    // nothing down.
+                    let finger = origin.map(|at| ray(&camera, at));
+                    let key = finger.and_then(|ray| self.sim.scene.key_at(part, &ray));
+                    self.sim.key = key.unwrap_or(0);
+                    key.map(|_| part)
+                }
                 Some(Thing::Part(part)) if self.sim.is_button(part) => Some(part),
                 _ => None,
             };
@@ -653,6 +661,8 @@ impl eframe::App for App {
 pub(crate) mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_project::Project;
+
+    use protobench_project::Keys;
 
     use super::*;
     use crate::text::tr;
@@ -1228,6 +1238,96 @@ pub(crate) mod tests {
         assert_eq!(written, "“   ▯  23.0°C”");
         assert!(harness.query_all_by_label(&written).next().is_some());
         picture(&mut harness, "display-asked.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_person_presses_the_keys_of_a_keypad_one_by_one() {
+        let size = vec2(1360.0, 860.0);
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "safe.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut harness = Harness::builder()
+            .with_size(size)
+            .with_theme(egui::Theme::Dark)
+            .with_step_dt(1.0 / 60.0)
+            .with_max_steps(2)
+            .wgpu()
+            .build_eframe(move |cc| App::new(cc, Opened { project, program }).unwrap());
+        harness.run_steps(6);
+        picture(&mut harness, "keypad.png");
+        let parts = &harness.state().sim.opened.project.parts;
+        let keypad = parts.iter().position(|p| p.id == "KP1").unwrap();
+
+        // Nearer, to see what is printed on each key.
+        let body = harness.state().sim.scene.bodies[keypad];
+        let mut camera = harness.state().camera.unwrap();
+        camera.target = (body.min + body.max) / 2.0;
+        (camera.yaw, camera.pitch, camera.distance) = (0.0, 0.95, 170.0);
+        harness.state_mut().camera = Some(camera);
+        harness.run_steps(3);
+        // Where a key is in the window: they are 15.5 mm apart across, and
+        // 16 mm along, around a point 1 mm before the middle of the sheet.
+        let on = |name: char, aside: f32| {
+            let key = Keys::named(name).unwrap();
+            #[allow(clippy::cast_precision_loss)]
+            let (row, column) = ((key / 4) as f32, (key % 4) as f32);
+            let mut at = (body.min + body.max) / 2.0;
+            at.x += (column - 1.5) * 15.5 + aside;
+            (at.y, at.z) = (body.max.y, body.max.z - 37.0 + (row - 1.5) * 16.0);
+            let at = camera.project(at, size.x / size.y).unwrap();
+            pos2(at.x * size.x, at.y * size.y)
+        };
+        let held = |harness: &Harness<'static, App>| {
+            let keys = harness.state().sim.built.keys(keypad).unwrap();
+            keys.held().map(|key| Keys::NAMES[key]).collect::<String>()
+        };
+        let lit = |harness: &Harness<'static, App>| {
+            let lamps = &harness.state().sim.lamps;
+            [lamps[1] > 0.3, lamps[2] > 0.3]
+        };
+
+        // A finger down on a key holds that one and no other, for as long
+        // as it is there.
+        for name in "123".chars() {
+            let at = on(name, 0.0);
+            harness.hover_at(at);
+            harness.drag_at(at);
+            harness.run_steps(6);
+            assert_eq!(harness.state().held, Some(keypad));
+            assert_eq!(held(&harness), name.to_string());
+            harness.drop_at(at);
+            harness.run_steps(4);
+            assert_eq!(held(&harness), "");
+        }
+        assert_eq!(harness.state().sim.heard.said(), "123");
+        assert_eq!(lit(&harness), [false, false]);
+        let at = on('4', 0.0);
+        harness.hover_at(at);
+        harness.drag_at(at);
+        harness.run_steps(6);
+        // The fourth is right: it opens, with the key still down.
+        assert_eq!(held(&harness), "4");
+        assert_eq!(harness.state().sim.heard.said(), "1234");
+        assert_eq!(lit(&harness), [true, false]);
+        let now = tr("Keys held", "Teclas apertadas");
+        assert!(harness.query_all_by_label(now).next().is_some());
+        picture(&mut harness, "keypad-held.png");
+        harness.drop_at(at);
+        harness.run_steps(4);
+
+        // Between two keys there is nothing to press.
+        let at = on('5', 7.75);
+        harness.hover_at(at);
+        harness.drag_at(at);
+        harness.run_steps(4);
+        assert_eq!((harness.state().held, held(&harness).as_str()), (None, ""));
+        harness.drop_at(at);
+        harness.run_steps(2);
+        assert_eq!(harness.state().sim.error, None);
     }
 
     #[test]

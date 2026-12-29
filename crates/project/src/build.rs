@@ -7,8 +7,8 @@ use protobench_contracts::{
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
 use protobench_parts::{
-    Asked, Dht, Dial, Framing, I2c, Knob, Lcd, Line, Load, Motion, Oled, Panel, Ranger, Screen,
-    ServoEar, ShiftRegister, Sort, UsbSerial,
+    Asked, Dht, Dial, Framing, I2c, Keys, Knob, Lcd, Line, Load, Motion, Oled, Panel, Ranger,
+    Screen, ServoEar, ShiftRegister, Sort, UsbSerial,
 };
 
 use crate::{Kind, LedColor, Part, Project, Terminal, kind::SHIFTED};
@@ -60,6 +60,8 @@ struct Made {
     asked: Option<Asked>,
     /// The knob of an encoder: where it is, and where a hand takes it.
     knob: Option<Knob>,
+    /// The keys of a keypad that are held.
+    keys: Option<Keys>,
     /// What drives its legs, if anything does.
     engine: Option<EngineId>,
     moves: Moves,
@@ -353,6 +355,24 @@ impl Built {
     /// answered, and how often it could not.
     pub fn asked(&self, part: usize) -> Option<&Asked> {
         self.parts.get(part)?.asked.as_ref()
+    }
+
+    /// The keys of a keypad that are held down.
+    pub fn keys(&self, part: usize) -> Option<Keys> {
+        self.parts.get(part)?.keys
+    }
+
+    /// Holds down a key of a keypad, or lets go of it.
+    pub fn press_key(&mut self, part: usize, key: usize, pressed: bool) -> Result<(), BenchError> {
+        let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
+        let (Some(keys), Some(branch)) = (&mut made.keys, made.branches.get(key).copied()) else {
+            return Err(BenchError::UnknownPin);
+        };
+        if !keys.press(key, pressed) {
+            return Ok(());
+        }
+        let to = if pressed { Keys::CONTACT } else { OPEN };
+        self.bench.set_resistance(branch, to)
     }
 
     /// The knob of an encoder: where it is, and whether it is turning.
@@ -765,6 +785,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
             resistor(OPEN),
             resistor(OPEN),
         ],
+        Kind::Keypad => vec![resistor(OPEN); Keys::COUNT],
         Kind::Servo => vec![resistor(HOLDING)],
         Kind::Motor => vec![resistor(Ohm(WINDING))],
         Kind::Relay => vec![resistor(COIL), resistor(CLOSED), resistor(OPEN)],
@@ -840,6 +861,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
             ..Moves::default()
         },
         knob,
+        keys: (kind == Kind::Keypad).then(Keys::default),
         screen: screen.map(|screen| (screen, true)),
         panel: panel.map(|panel| (panel, OLED_ASLEEP)),
     })

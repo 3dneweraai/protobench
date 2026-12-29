@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use paths::{Along, Link, Paths, Route};
-pub use protobench_parts::{Asked, Framing, Knob, Line, Panel, Screen};
+pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Screen};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes. Version 2 added
@@ -243,6 +243,9 @@ pub enum Kind {
         /// The click it is turned to, counted clockwise from where it began.
         position: i32,
     },
+    /// A membrane keypad of four rows of four keys, with a wire for each row
+    /// and one for each column.
+    Keypad,
 }
 
 /// The color of an LED.

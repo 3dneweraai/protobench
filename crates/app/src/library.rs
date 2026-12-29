@@ -34,6 +34,7 @@ pub(crate) fn kinds() -> Vec<Kind> {
         Kind::Button,
         Kind::Switch { closed: false },
         Kind::Encoder { position: 0 },
+        Kind::Keypad,
         Kind::LightSensor { light: 0.5 },
         Kind::TemperatureSensor { celsius: 25.0 },
         Kind::DistanceSensor { cm: 30.0 },
@@ -75,6 +76,7 @@ fn hint(kind: Kind) -> &'static str {
         Kind::TemperatureSensor { .. } => tr("NTC of 10 kΩ", "NTC de 10 kΩ"),
         Kind::DistanceSensor { .. } => tr("Ultrasonic, HC-SR04", "Ultrassônico, HC-SR04"),
         Kind::MotionSensor { .. } => tr("Sees who passes, PIR", "Vê quem passa, PIR"),
+        Kind::Keypad => tr("16 keys on 8 wires", "16 teclas em 8 fios"),
         Kind::Encoder { .. } => tr(
             "A knob that turns forever, by clicks",
             "Um botão que gira sem fim, aos cliques",
@@ -136,6 +138,10 @@ fn words(kind: Kind) -> &'static str {
         Kind::TemperatureSensor { .. } => "temperature temperatura ntc termistor calor sensor",
         Kind::DistanceSensor { .. } => "distance distancia ultrasonic ultrassonico hc-sr04 sensor",
         Kind::MotionSensor { .. } => "motion movimento presenca pir hc-sr501 sensor",
+        Kind::Keypad => {
+            "keypad teclado keys teclas 4x4 matrix matriz membrane membrana senha password \
+             numbers numeros entrada input"
+        }
         Kind::Encoder { .. } => {
             "encoder rotary rotativo ky-040 ky040 ec11 knob girar clique click quadrature \
              quadratura menu volume entrada input"
@@ -173,6 +179,7 @@ fn section(kind: Kind) -> &'static str {
         Kind::Button
         | Kind::Switch { .. }
         | Kind::Encoder { .. }
+        | Kind::Keypad
         | Kind::LightSensor { .. }
         | Kind::TemperatureSensor { .. }
         | Kind::DistanceSensor { .. }

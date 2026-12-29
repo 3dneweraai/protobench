@@ -22,7 +22,7 @@ struct Globals {
     // rgb: light now; a: how lit, from 0 to 1.
     lamp_light: array<vec4<f32>, 64>,
     // How far down each button is, four to a vector.
-    pressed: array<vec4<f32>, 8>,
+    pressed: array<vec4<f32>, 16>,
     // What turns around the vertical: xyz where, w how far, in radians.
     spins: array<vec4<f32>, 32>,
     // 1 for each thing in focus, four to a vector.

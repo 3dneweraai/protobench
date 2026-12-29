@@ -13,6 +13,7 @@ mod decal;
 mod desk;
 mod encoder;
 mod glass;
+mod keypad;
 mod lcd;
 mod mesh;
 mod oled;

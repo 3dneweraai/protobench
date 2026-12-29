@@ -2,7 +2,7 @@
 //! what was seen.
 
 use protobench_contracts::Span;
-use protobench_project::{Kind, Knob, Part, Project, Terminal, build};
+use protobench_project::{Keys, Kind, Knob, Part, Project, Terminal, build};
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -32,7 +32,8 @@ const STILL: f32 = 0.01;
 const SEEN: f32 = 40.0;
 
 const SHAPE: &str = "a step is {\"ms\": 500}, {\"press\": \"S1\"}, {\"release\": \"S1\"}, \
-                     {\"set\": \"R1\", \"turn\": 0.8} or {\"type\": \"a line\"}";
+                     {\"press\": \"KP1\", \"key\": \"5\"}, {\"set\": \"R1\", \"turn\": 0.8} or \
+                     {\"type\": \"a line\"}";
 /// What a step can do: one of these names it.
 const DOES: [&str; 5] = ["ms", "press", "release", "set", "type"];
 
@@ -40,6 +41,8 @@ const DOES: [&str; 5] = ["ms", "press", "release", "set", "type"];
 enum Step {
     Wait(u64),
     Hold(usize, bool),
+    /// A key of a keypad, held or let go.
+    Key(usize, usize, bool),
     Set(usize, Kind),
     Type(String),
 }
@@ -74,6 +77,7 @@ pub(crate) fn run(sim: &mut Sim, steps: &[Value], budget: Duration) -> Result<St
                 }
             }
             Step::Hold(part, down) => sim.press(*part, *down),
+            Step::Key(part, key, down) => sim.press_key(*part, *key, *down),
             Step::Set(part, kind) => sim.set(*part, *kind),
             Step::Type(line) => sim.type_line(line),
         }
@@ -155,7 +159,9 @@ fn step(sim: &Sim, project: &mut Project, told: &Value, left: &mut u64) -> Resul
         .map(String::as_str)
         .filter(|key| *key != does)
         .collect();
-    if does != "set" && !more.is_empty() {
+    // And a key of a keypad is named beside what holds it.
+    let names_a_key = matches!(does, "press" | "release") && more == ["key"];
+    if does != "set" && !more.is_empty() && !names_a_key {
         return Err(format!(
             "`{does}` goes alone in its step, and this one also has `{}`",
             more.join("`, `")
@@ -181,6 +187,25 @@ fn step(sim: &Sim, project: &mut Project, told: &Value, left: &mut u64) -> Resul
         "press" | "release" => {
             let id = text("the id of a button")?;
             let part = find(project, id)?;
+            let named = told.get("key");
+            if project.parts[part].kind == Kind::Keypad {
+                let key = named.and_then(Value::as_str).and_then(|name| {
+                    let mut letters = name.chars();
+                    let key = Keys::named(letters.next()?)?;
+                    letters.next().is_none().then_some(key)
+                });
+                let key = key.ok_or_else(|| {
+                    let all: String = Keys::NAMES.iter().flat_map(|name| [' ', *name]).collect();
+                    format!(
+                        "{id} is a keypad: say which key, as {{\"{does}\": \"{id}\", \"key\": \
+                         \"5\"}}. Its keys are{all}"
+                    )
+                })?;
+                return Ok(Step::Key(part, key, does == "press"));
+            }
+            if named.is_some() {
+                return Err(format!("{id} has no keys: `key` is for a keypad"));
+            }
             if !sim.is_button(part) {
                 return Err(format!(
                     "{id} is no button, nor an encoder with one: a `set` step changes other parts"
@@ -519,6 +544,7 @@ fn seen(sim: &Sim, part: usize, made: &Part, counted: &Counted) -> String {
         Kind::Button if sim.is_held(part) => ", held".to_owned(),
         Kind::Button => ", not held".to_owned(),
         Kind::Encoder { position } => turned(sim, part, position),
+        Kind::Keypad => keyed(sim, part),
         Kind::Servo => format!(", at {:.0}°", moves.angle),
         Kind::Motor => format!(", turning at {:.0}% of its speed", moves.speed() * 100.0),
         Kind::Relay if moves.is_pulled => ", pulled: COM is on NO".to_owned(),
@@ -535,6 +561,29 @@ fn seen(sim: &Sim, part: usize, made: &Part, counted: &Counted) -> String {
     };
     line += &more;
     line + &pulse(counted.windows)
+}
+
+/// The keys of a keypad that are held, and what a program that scans it
+/// reads when that is more.
+fn keyed(sim: &Sim, part: usize) -> String {
+    let keys = sim.built.keys(part).unwrap_or_default();
+    let names = |keys: Keys| {
+        let all: Vec<String> = keys.held().map(|k| Keys::NAMES[k].to_string()).collect();
+        all.join(" ")
+    };
+    if keys == Keys::default() {
+        return ", no key held".to_owned();
+    }
+    let mut told = format!(", holding {}", names(keys));
+    if keys.read() != keys {
+        let _ = write!(
+            told,
+            ": a scan reads {}, for keys at three corners of a rectangle join the fourth's \
+             row to its column",
+            names(keys.read())
+        );
+    }
+    told
 }
 
 /// Where the knob of an encoder is, whether a hand is still turning it, and
