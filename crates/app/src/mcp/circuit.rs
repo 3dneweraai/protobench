@@ -1,0 +1,671 @@
+//! A circuit as an assistant tells it: the parts, and what is joined to what.
+//! This finds holes for the parts and lays the wires.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
+use protobench_project::{
+    COLUMNS, Kind, License, Part, Project, Refusal, Terminal, WIRE_COLORS, Wire,
+};
+use protobench_view::{Body, Ghost, fit, fit_across};
+use serde_json::{Map, Value, json};
+
+use crate::library;
+
+const RED: &str = "#d83a34";
+const BLACK: &str = "#2b2d31";
+/// Millimeters left between two parts that are not joined, so that each can be
+/// seen and held: as much as there is room for. Less than nothing lets them
+/// overlap by that much, which is what the window lets a hand do.
+const AIR: [f32; 4] = [7.0, 3.5, 1.0, -2.0];
+/// The rows parts go in, the best first. The outer ones are left for wires.
+const ROWS: [u8; 6] = [2, 3, 1, 7, 6, 8];
+
+/// The name of a kind in a project file.
+pub(crate) fn tag(kind: Kind) -> String {
+    let told = serde_json::to_value(kind).unwrap_or_default();
+    told["kind"].as_str().unwrap_or_default().to_owned()
+}
+
+/// What a kind is set to, as a project file tells it.
+pub(crate) fn settings(kind: Kind) -> Map<String, Value> {
+    let mut told = match serde_json::to_value(kind) {
+        Ok(Value::Object(told)) => told,
+        _ => Map::new(),
+    };
+    told.remove("kind");
+    told
+}
+
+/// A kind from what was told of it: what is left out is as it comes out of the
+/// box.
+pub(crate) fn kind_of(told: &Map<String, Value>) -> Result<Kind, String> {
+    let name = told.get("kind").and_then(Value::as_str).unwrap_or_default();
+    let kinds = library::kinds();
+    let Some(usual) = kinds.iter().find(|kind| tag(**kind) == name) else {
+        let mut all: Vec<String> = kinds.iter().map(|kind| tag(*kind)).collect();
+        all.dedup();
+        return Err(format!(
+            "no kind called {name:?}: there is {}",
+            all.join(", ")
+        ));
+    };
+    let mut whole = settings(*usual);
+    whole.insert("kind".to_owned(), json!(name));
+    for (key, value) in told {
+        if whole.contains_key(key) {
+            whole.insert(key.clone(), value.clone());
+        }
+    }
+    serde_json::from_value(Value::Object(whole)).map_err(|e| format!("a {name}: {e}"))
+}
+
+/// The leg of a kind that goes by a name, or by its place counted from 1.
+fn leg_called(kind: Kind, name: &str) -> Option<usize> {
+    let legs = kind.legs();
+    let named = legs
+        .iter()
+        .position(|leg| !leg.is_empty() && leg.eq_ignore_ascii_case(name));
+    let counted = || name.parse().ok().filter(|n| (1..=legs.len()).contains(n));
+    named.or_else(|| counted().map(|n: usize| n - 1))
+}
+
+/// What a leg is called: `R1.2`, `D1.+`. The second of two with one name goes
+/// by its place.
+fn leg_name(part: &Part, leg: usize) -> String {
+    let legs = part.kind.legs();
+    match legs.get(leg) {
+        Some(name) if !name.is_empty() && !legs[..leg].contains(name) => {
+            format!("{}.{name}", part.id)
+        }
+        _ => format!("{}.{}", part.id, leg + 1),
+    }
+}
+
+/// One end of something joined.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    At(Terminal),
+    Leg(usize, usize),
+}
+
+/// A circuit being laid.
+struct Laying {
+    project: Project,
+    /// Which strips wires join, each to the next of its group.
+    joined: HashMap<Terminal, Terminal>,
+    /// What was asked to be joined, and no more.
+    nets: Vec<Vec<End>>,
+    /// The room each part takes on the breadboard.
+    bodies: Vec<Option<Body>>,
+}
+
+impl Laying {
+    fn root(&self, terminal: Terminal) -> Terminal {
+        let mut at = terminal.strip();
+        while let Some(next) = self.joined.get(&at).filter(|next| **next != at) {
+            at = *next;
+        }
+        at
+    }
+
+    fn join(&mut self, a: Terminal, b: Terminal) {
+        let (a, b) = (self.root(a), self.root(b));
+        if a != b {
+            self.joined.insert(a, b);
+        }
+    }
+
+    fn at(&self, end: End) -> Option<Terminal> {
+        match end {
+            End::At(terminal) => Some(terminal),
+            End::Leg(part, leg) => self.project.parts[part].legs.get(leg).copied(),
+        }
+    }
+
+    fn net_of(&self, wanted: End) -> Option<usize> {
+        self.nets.iter().position(|net| net.contains(&wanted))
+    }
+
+    /// The nets with something already at the point a terminal is. `None`
+    /// among them is something that belongs to no net.
+    fn tenants(&self, terminal: Terminal, moving: usize) -> Vec<Option<usize>> {
+        let root = self.root(terminal);
+        let parts = self.project.parts.iter().enumerate();
+        let legs = parts
+            .filter(|(part, _)| *part != moving)
+            .flat_map(|(part, made)| (0..made.legs.len()).map(move |leg| End::Leg(part, leg)));
+        let fixed = self.nets.iter().flatten().copied();
+        let ends = legs.chain(fixed.filter(|end| matches!(end, End::At(_))));
+        let here = ends.filter(|end| self.at(*end).is_some_and(|at| self.root(at) == root));
+        let mut nets: Vec<_> = here.map(|end| self.net_of(end)).collect();
+        nets.dedup();
+        nets
+    }
+
+    /// Finds holes for a part: beside what it is joined to where it can be, so
+    /// that no wire is needed, then where it takes the least room, as far left
+    /// as it fits with some air around it.
+    fn place(&mut self, part: usize) -> Result<(), String> {
+        let kind = self.project.parts[part].kind;
+        let id = self.project.parts[part].id.clone();
+        let across = (1..=COLUMNS).filter_map(|column| fit_across(kind, column));
+        let turned = across.clone().map(|mut legs| {
+            legs.reverse();
+            legs
+        });
+        let along = ROWS
+            .into_iter()
+            .flat_map(|row| (1..=COLUMNS).filter_map(move |column| fit(kind, row, column)));
+        let mut found: Vec<(usize, u8, Vec<Terminal>)> = Vec::new();
+        for legs in across.chain(turned).chain(along) {
+            if found.iter().any(|(.., seen)| *seen == legs) {
+                continue;
+            }
+            let Some(shared) = self.shares(part, &legs) else {
+                continue;
+            };
+            let columns = legs.iter().map(|leg| column_of(*leg));
+            let (first, last) = (columns.clone().min(), columns.max());
+            let wide = usize::from(last.unwrap_or(0) - first.unwrap_or(0));
+            // Past the gap only when the near half is full.
+            let far = |leg: &Terminal| matches!(leg, Terminal::Hole { row, .. } if *row > 4);
+            let half = usize::from(legs.iter().all(far));
+            let cost = (legs.len() - shared) * 1_000 + half * 100 + wide;
+            found.push((cost, first.unwrap_or(0), legs));
+        }
+        // In the order they were found among equals: the best rows first.
+        found.sort_by_key(|(cost, column, _)| (*cost, *column));
+        let others: Vec<Body> = self.bodies.iter().flatten().copied().collect();
+        // With air around it; then, as the breadboard fills, with less and none.
+        for air in AIR {
+            for (cost, first, legs) in &found {
+                let last = legs.iter().map(|leg| column_of(*leg)).max();
+                if air > 0.0 && (*first == 1 || last == Some(COLUMNS)) {
+                    continue;
+                }
+                let body = (!kind.stands_apart()).then(|| Ghost::new(kind, legs, true, &[]).body);
+                // Beside what it is joined to it may touch.
+                let air = if *cost < legs.len() * 1_000 {
+                    -2.0
+                } else {
+                    air
+                };
+                if body.is_some_and(|body| others.iter().any(|other| crowds(&body, other, air))) {
+                    continue;
+                }
+                self.bodies[part] = body;
+                self.project.parts[part].legs.clone_from(legs);
+                return Ok(());
+            }
+        }
+        Err(format!(
+            "no room left on the breadboard for {id}: use fewer parts, give it `legs`, or lay \
+             it all with \"layout\": \"loose\""
+        ))
+    }
+
+    /// How many legs would land beside something of their own net. `None` when
+    /// one would land on something else, or on a hole that is taken.
+    fn shares(&self, part: usize, legs: &[Terminal]) -> Option<usize> {
+        self.project.allows(legs, Some(part)).ok()?;
+        let mut shared = 0;
+        for (leg, hole) in legs.iter().enumerate() {
+            let own = self.net_of(End::Leg(part, leg));
+            let there = self.tenants(*hole, part);
+            if there.iter().any(|net| net.is_none() || *net != own) {
+                return None;
+            }
+            shared += usize::from(!there.is_empty());
+        }
+        Some(shared)
+    }
+
+    /// A free place to put the end of a wire that joins a terminal, near a
+    /// column when there is a choice.
+    fn port(&self, of: Terminal, toward: u8) -> Option<Terminal> {
+        let free = |end: &Terminal| self.project.allows(&[*end], None).is_ok();
+        match of {
+            Terminal::Hole { row, column } => {
+                // From the edge inward: a wire is not in the way of a part.
+                let rows = if row < 5 {
+                    [0, 4, 1, 3, 2]
+                } else {
+                    [9, 5, 8, 6, 7]
+                };
+                rows.into_iter().map(|row| leg_at(row, column)).find(free)
+            }
+            Terminal::Rail { top, plus, .. } => {
+                let mut columns: Vec<u8> = (1..=COLUMNS).collect();
+                columns.sort_by_key(|column| column.abs_diff(toward));
+                let at = |column| Terminal::Rail { top, plus, column };
+                columns.into_iter().map(at).find(free)
+            }
+            Terminal::Ground | Terminal::GroundAlso(_) => {
+                let all = [
+                    Terminal::Ground,
+                    Terminal::GroundAlso(2),
+                    Terminal::GroundAlso(3),
+                ];
+                all.into_iter().find(free)
+            }
+            Terminal::Loose(_) => Some(of),
+            pin => Some(pin).filter(free),
+        }
+    }
+
+    /// A free place on any of the terminals of a group.
+    fn port_of(&self, group: &[Terminal], toward: u8) -> Option<Terminal> {
+        let mut near = group.to_vec();
+        near.sort_by_key(|end| column_of(*end).abs_diff(toward));
+        near.into_iter().find_map(|end| self.port(end, toward))
+    }
+
+    /// Lays a wire between two groups of terminals.
+    fn wire(&mut self, a: &[Terminal], b: &[Terminal], color: &str) -> Result<(), String> {
+        let name = |group: &[Terminal]| group.first().map(ToString::to_string).unwrap_or_default();
+        let full = |group: &[Terminal]| format!("nothing free to put a wire in at {}", name(group));
+        let middle = |group: &[Terminal]| group.first().map_or(0, |end| column_of(*end));
+        let from = self.port_of(a, middle(b)).ok_or_else(|| full(a))?;
+        let to = self.port_of(b, column_of(from)).ok_or_else(|| full(b))?;
+        self.project.wires.push(Wire {
+            from,
+            to,
+            color: color.to_owned(),
+        });
+        self.join(from, to);
+        Ok(())
+    }
+
+    /// Lays the wires a net still needs.
+    fn connect(&mut self, net: usize) -> Result<(), String> {
+        let ends: Vec<Terminal> = self.nets[net]
+            .iter()
+            .filter_map(|end| self.at(*end))
+            .collect();
+        let power = |end: &Terminal| matches!(end.strip(), Terminal::Ground | Terminal::Five);
+        let supply = ends.iter().copied().find(power);
+        let color = match supply.map(Terminal::strip) {
+            Some(Terminal::Five) => RED,
+            Some(_) => BLACK,
+            None => WIRE_COLORS[net % WIRE_COLORS.len()],
+        };
+        let mut groups = self.groups(&ends);
+        let holes = |group: &Vec<Terminal>| group.iter().any(|end| is_hole(*end));
+        if let Some(supply) = supply
+            && self.project.breadboard
+            && groups.iter().filter(|group| holes(group)).count() > 1
+        {
+            // Power goes along the rails, as on any breadboard.
+            let plus = supply.strip() == Terminal::Five;
+            let mut hub: Option<Terminal> = None;
+            for top in [false, true] {
+                let side =
+                    |end: &Terminal| matches!(end, Terminal::Hole { row, .. } if (*row > 4) == top);
+                if !ends.iter().any(side) {
+                    continue;
+                }
+                let column = if hub.is_some() { COLUMNS } else { 1 };
+                let rail = Terminal::Rail { top, plus, column };
+                let feed = hub.unwrap_or(supply);
+                if self.root(rail) != self.root(feed) {
+                    // From whatever is already on the supply, when its pin is taken.
+                    let fed = groups.iter().find(|group| group.contains(&feed));
+                    let fed = fed.cloned().unwrap_or_else(|| vec![feed]);
+                    self.wire(&fed, &[rail], color)?;
+                }
+                hub = Some(rail);
+                for group in &groups {
+                    let Some(first) = group.iter().copied().find(side) else {
+                        continue;
+                    };
+                    if self.root(first) != self.root(rail) {
+                        self.wire(group, &[rail], color)?;
+                    }
+                }
+            }
+            groups = self.groups(&ends);
+        }
+        // What is left goes from one to the next. A pin of the board takes one
+        // wire, so pins are at the ends.
+        let one_wire = |group: &Vec<Terminal>| group.iter().all(|end| is_pin(*end));
+        groups.sort_by_key(|group| group.iter().map(|end| column_of(*end)).min());
+        let last = groups.iter().rposition(one_wire).filter(|last| *last > 0);
+        if let Some(last) = last {
+            let pin = groups.remove(last);
+            groups.push(pin);
+        }
+        for pair in groups.windows(2) {
+            if self.root(pair[0][0]) != self.root(pair[1][0]) {
+                self.wire(&pair[0], &pair[1], color)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Terminals by what already joins them.
+    fn groups(&self, ends: &[Terminal]) -> Vec<Vec<Terminal>> {
+        let mut groups: Vec<Vec<Terminal>> = Vec::new();
+        for end in ends {
+            let same = |group: &&mut Vec<Terminal>| self.root(group[0]) == self.root(*end);
+            match groups.iter_mut().find(same) {
+                Some(group) => group.push(*end),
+                None => groups.push(vec![*end]),
+            }
+        }
+        groups
+    }
+
+    fn end(&self, name: &str) -> Result<End, String> {
+        let Some((id, leg)) = name.rsplit_once('.') else {
+            let at = Terminal::parse(name).map(End::At);
+            return at.ok_or_else(|| format!("{name:?} is no pin, hole or leg (a leg is R1.1)"));
+        };
+        let parts = &self.project.parts;
+        let Some(part) = parts.iter().position(|part| part.id == id) else {
+            return Err(format!("{name:?}: there is no part called {id}"));
+        };
+        let kind = parts[part].kind;
+        leg_called(kind, leg)
+            .map(|leg| End::Leg(part, leg))
+            .ok_or_else(|| {
+                format!(
+                    "{name:?}: the legs of a {} are {}",
+                    tag(kind),
+                    legs_of(kind)
+                )
+            })
+    }
+}
+
+/// The legs of a kind, as they are called.
+pub(crate) fn legs_of(kind: Kind) -> String {
+    let names = kind.legs().iter().enumerate().map(|(n, name)| match *name {
+        "" => (n + 1).to_string(),
+        name => name.to_owned(),
+    });
+    names.collect::<Vec<_>>().join(" ")
+}
+
+/// Whether two parts are nearer than so many millimeters. Less than nothing
+/// lets them overlap by that much, as the window does: legs and skirts may
+/// touch.
+fn crowds(a: &Body, b: &Body, air: f32) -> bool {
+    let apart = a.min.max(b.min) - a.max.min(b.max);
+    apart.x < air && apart.z < air.min(0.0)
+}
+
+fn leg_at(row: u8, column: u8) -> Terminal {
+    Terminal::Hole { row, column }
+}
+
+fn why(refusal: Refusal) -> String {
+    match refusal {
+        Refusal::Taken(hole) => format!("{hole} is taken, and a hole takes one thing"),
+        Refusal::AlreadyJoined => "both ends are on holes that are already joined".to_owned(),
+    }
+}
+
+fn is_hole(end: Terminal) -> bool {
+    matches!(end, Terminal::Hole { .. } | Terminal::Rail { .. })
+}
+
+fn is_pin(end: Terminal) -> bool {
+    !is_hole(end) && !matches!(end, Terminal::Loose(_))
+}
+
+/// Where a terminal is from left to right: the board is on the left of the
+/// breadboard, and what lies on the desk is in front.
+fn column_of(end: Terminal) -> u8 {
+    match end {
+        Terminal::Hole { column, .. } | Terminal::Rail { column, .. } => column,
+        Terminal::Loose(_) => COLUMNS / 2,
+        _ => 0,
+    }
+}
+
+fn text<'a>(told: &'a Value, key: &str) -> Option<&'a str> {
+    told.get(key).and_then(Value::as_str)
+}
+
+fn list<'a>(told: &'a Value, key: &str) -> Result<&'a [Value], String> {
+    match told.get(key) {
+        None | Some(Value::Null) => Ok(&[]),
+        Some(Value::Array(all)) => Ok(all),
+        Some(_) => Err(format!("`{key}` is a list")),
+    }
+}
+
+/// The project of what was told: parts in their holes and every wire.
+pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, String> {
+    let mut project = Project::empty(text(told, "name").unwrap_or(name), firmware);
+    project.author = text(told, "author").map(str::to_owned);
+    if let Some(license) = told.get("license").filter(|license| !license.is_null()) {
+        let read: Result<License, _> = serde_json::from_value(license.clone());
+        project.license = read.map_err(|e| format!("license: {e}"))?;
+    }
+    let is_loose = match text(told, "layout") {
+        None | Some("breadboard") => false,
+        Some("loose") => true,
+        Some(other) => return Err(format!("no layout called {other:?}: breadboard or loose")),
+    };
+    let mut placed = Vec::new();
+    for part in list(told, "parts")? {
+        let Value::Object(part) = part else {
+            return Err(
+                "a part is {\"id\": \"R1\", \"kind\": \"resistor\", \"ohms\": 220}".to_owned(),
+            );
+        };
+        let id = part.get("id").and_then(Value::as_str).unwrap_or_default();
+        if id.is_empty() || id.contains('.') || project.parts.iter().any(|p| p.id == id) {
+            return Err(format!(
+                "every part needs an `id` of its own, with no dot: {id:?}"
+            ));
+        }
+        let kind = kind_of(part).map_err(|e| format!("{id}: {e}"))?;
+        let wrong = |e: serde_json::Error| format!("{id}: {e}");
+        let field = |key: &str| part.get(key).filter(|value| !value.is_null()).cloned();
+        let legs = field("legs").map(serde_json::from_value::<Vec<Terminal>>);
+        let legs = legs.transpose().map_err(wrong)?;
+        let stand = field("stand").map(serde_json::from_value::<[f64; 2]>);
+        let turn = field("quarters").map(serde_json::from_value::<u8>);
+        if legs
+            .as_ref()
+            .is_some_and(|legs| legs.len() != kind.legs().len())
+        {
+            return Err(format!(
+                "{id}: the legs of a {} are {}",
+                tag(kind),
+                legs_of(kind)
+            ));
+        }
+        placed.push(legs.is_some());
+        project.parts.push(Part {
+            id: id.to_owned(),
+            kind,
+            legs: legs.unwrap_or_default(),
+            stand: stand.transpose().map_err(wrong)?,
+            turn: turn.transpose().map_err(wrong)?.unwrap_or(0),
+        });
+    }
+    let mut laying = Laying {
+        bodies: vec![None; project.parts.len()],
+        project,
+        joined: HashMap::new(),
+        nets: Vec::new(),
+    };
+    for (part, placed) in placed.iter().enumerate() {
+        let made = &laying.project.parts[part];
+        if !placed {
+            continue;
+        }
+        if let Err(refusal) = laying.project.allows(&made.legs, Some(part)) {
+            return Err(format!("{} cannot go there: {}", made.id, why(refusal)));
+        }
+        let on_board = made
+            .legs
+            .iter()
+            .all(|leg| matches!(leg, Terminal::Hole { .. }));
+        if on_board && !made.kind.stands_apart() {
+            laying.bodies[part] = Some(Ghost::new(made.kind, &made.legs, true, &[]).body);
+        }
+    }
+    for wire in list(told, "wires")? {
+        // With its color, as `read` tells it, or with none.
+        let told: Result<Vec<String>, _> = serde_json::from_value(wire.clone());
+        let ends = told.ok().and_then(|told| match &told[..] {
+            [from, to, ..] if told.len() < 4 => Some((
+                Terminal::parse(from)?,
+                Terminal::parse(to)?,
+                told.get(2).cloned(),
+            )),
+            _ => None,
+        });
+        let (from, to, color) = ends.ok_or("a wire is [\"D9\", \"a10\"], two pins or holes")?;
+        if let Err(refusal) = laying.project.allows(&[from, to], None) {
+            let why = why(refusal);
+            return Err(format!(
+                "the wire from {from} to {to} cannot go there: {why}"
+            ));
+        }
+        let wire = laying.project.add_wire(from, to);
+        if let Some(color) = color {
+            laying.project.wires[wire].color = color;
+        }
+        laying.join(from, to);
+    }
+    for net in list(told, "nets")? {
+        let names: Result<Vec<String>, _> = serde_json::from_value(net.clone());
+        let names = names.map_err(|e| format!("a net is [\"D9\", \"R1.1\"]: {e}"))?;
+        let mut ends = Vec::new();
+        for name in &names {
+            ends.push(laying.end(name)?);
+        }
+        // Two nets with an end in common are one.
+        let (mut apart, same): (Vec<_>, Vec<_>) = std::mem::take(&mut laying.nets)
+            .into_iter()
+            .partition(|net: &Vec<End>| !net.iter().any(|end| ends.contains(end)));
+        let mut whole: Vec<End> = Vec::new();
+        for end in ends.into_iter().chain(same.into_iter().flatten()) {
+            if !whole.contains(&end) {
+                whole.push(end);
+            }
+        }
+        apart.push(whole);
+        laying.nets = apart;
+    }
+    for part in (0..placed.len()).filter(|part| !placed[*part]) {
+        let count = laying.project.parts[part].kind.legs().len();
+        if is_loose {
+            let legs = laying.project.loose(count);
+            laying.project.parts[part].legs = legs;
+        } else {
+            laying.place(part)?;
+        }
+    }
+    for net in 0..laying.nets.len() {
+        laying.connect(net)?;
+    }
+    for (n, net) in laying.nets.iter().enumerate() {
+        let root = |net: &Vec<End>| {
+            net.first()
+                .and_then(|end| laying.at(*end))
+                .map(|at| laying.root(at))
+        };
+        if let Some(other) = laying.nets[..n]
+            .iter()
+            .find(|other| root(other) == root(net))
+        {
+            let name = |net: &Vec<End>| {
+                net.first()
+                    .and_then(|end| laying.at(*end))
+                    .map(|at| at.to_string())
+            };
+            let (a, b) = (
+                name(other).unwrap_or_default(),
+                name(net).unwrap_or_default(),
+            );
+            return Err(format!(
+                "the legs and wires given join two nets that were told apart: the one at {a} \
+                 and the one at {b}"
+            ));
+        }
+    }
+    let mut project = laying.project;
+    project.breadboard = project.uses_breadboard();
+    Ok(project)
+}
+
+/// A project as [`lay`] takes it.
+pub(crate) fn told(project: &Project) -> Value {
+    let wire = |wire: &Wire| json!([wire.from, wire.to, wire.color]);
+    let wires: Vec<Value> = project.wires.iter().map(wire).collect();
+    let mut all = json!({
+        "name": project.name,
+        "license": project.license,
+        "parts": project.parts,
+        "wires": wires,
+    });
+    if let Some(author) = &project.author {
+        all["author"] = json!(author);
+    }
+    all
+}
+
+/// The legs and pins of a project by the points they are, each with every
+/// name at it.
+pub(crate) fn points(project: &Project) -> Vec<Vec<String>> {
+    let mut laying = Laying {
+        project: project.clone(),
+        joined: HashMap::new(),
+        nets: Vec::new(),
+        bodies: Vec::new(),
+    };
+    for wire in &project.wires {
+        laying.join(wire.from, wire.to);
+    }
+    let mut points: Vec<(Terminal, Vec<String>)> = Vec::new();
+    let mut put = |at: Terminal, name: String| {
+        let root = laying.root(at);
+        match points.iter_mut().find(|(point, _)| *point == root) {
+            Some((_, names)) if names.contains(&name) => {}
+            Some((_, names)) => names.push(name),
+            None => points.push((root, vec![name])),
+        }
+    };
+    let ends = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
+    let legs = project
+        .parts
+        .iter()
+        .flat_map(|part| part.legs.iter().copied());
+    for pin in ends.chain(legs).filter(|end| is_pin(*end)) {
+        put(pin, pin.strip().to_string());
+    }
+    for part in &project.parts {
+        for (leg, at) in part.legs.iter().enumerate() {
+            put(*at, leg_name(part, leg));
+        }
+    }
+    points.into_iter().map(|(_, names)| names).collect()
+}
+
+/// Where each part is, and what is joined to what, in words.
+pub(crate) fn joined(project: &Project) -> String {
+    let mut out = String::from("Where the parts are:\n");
+    for part in &project.parts {
+        let legs: Vec<String> = part.legs.iter().map(ToString::to_string).collect();
+        let _ = writeln!(out, "  {} {}", part.id, legs.join(" "));
+    }
+    let _ = writeln!(out, "{} wires. What is joined:", project.wires.len());
+    let (joined, alone): (Vec<_>, Vec<_>) = points(project)
+        .into_iter()
+        .partition(|names| names.len() > 1);
+    for names in joined {
+        let _ = writeln!(out, "  {}", names.join(" — "));
+    }
+    let alone: Vec<String> = alone.into_iter().flatten().collect();
+    if !alone.is_empty() {
+        let _ = writeln!(out, "Joined to nothing: {}", alone.join(", "));
+    }
+    out
+}

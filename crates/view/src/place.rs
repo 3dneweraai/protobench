@@ -163,6 +163,46 @@ pub fn legs(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
     Some(holes)
 }
 
+/// The holes for the legs of a part whose first leg goes in a column, lying
+/// along a row where it lies along one: what [`legs`] gives it when it is held
+/// over the middle of them, unturned. `None` where it does not fit.
+pub fn fit(kind: Kind, row: u8, column: u8) -> Option<Vec<Terminal>> {
+    let at = |row: u8, column: u8| (1..=COLUMNS).contains(&column).then(|| hole(row, column));
+    let along = |row: u8, steps: &[u8]| -> Option<Vec<Terminal>> {
+        let holes = steps.iter().map(|n| at(row, column.checked_add(*n)?));
+        holes.collect()
+    };
+    if row >= 10 {
+        return None;
+    }
+    match layout(kind) {
+        Layout::Pair(span) => along(row, &[0, span]),
+        // Its legs only reach across the gap.
+        Layout::Gap if (2..COLUMNS).contains(&column) => {
+            along(4, &[0]).zip(along(5, &[0])).map(|(mut front, back)| {
+                front.extend(back);
+                front
+            })
+        }
+        Layout::Gap => None,
+        Layout::Row(count) => along(row, &(0..count).collect::<Vec<_>>()),
+        Layout::Across(front, back) => {
+            let mut holes = along(3, front)?;
+            holes.extend(along(7, back)?);
+            Some(holes)
+        }
+    }
+}
+
+/// The holes for a part of two legs standing across the gap of the breadboard
+/// in a column, its first leg behind: the way a resistor takes the least room.
+/// `None` for what does not reach across.
+pub fn fit_across(kind: Kind, column: u8) -> Option<Vec<Terminal>> {
+    let reaches = matches!(layout(kind), Layout::Pair(span) if span >= 3);
+    let inside = (1..=COLUMNS).contains(&column);
+    (reaches && inside).then(|| vec![hole(5, column), hole(4, column)])
+}
+
 /// The pins of the board for the legs of a part held over a point of the
 /// headers: an LED fits in two of them, side by side.
 pub fn pins(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
@@ -323,6 +363,43 @@ mod tests {
             ["h20", "h14", "d20", "d17", "d14"]
         );
         assert_eq!(legs(led, Vec3::new(20.0, 8.0, 20.0), 0), None);
+    }
+
+    #[test]
+    fn a_part_fits_where_a_hand_would_put_it() {
+        // One of each way legs go in.
+        let kinds = [
+            Kind::Resistor { ohms: 1.0 },
+            Kind::Led {
+                color: protobench_project::LedColor::Red,
+            },
+            Kind::Diode,
+            Kind::Switch { closed: false },
+            Kind::Button,
+            Kind::Motor,
+            Kind::Transistor,
+            Kind::RgbLed,
+            Kind::SevenSegment,
+            Kind::Relay,
+        ];
+        for kind in kinds {
+            let mut fitted = 0;
+            for (row, column) in (0..10).flat_map(|row| (1..=COLUMNS).map(move |c| (row, c))) {
+                let Some(holes) = fit(kind, row, column) else {
+                    continue;
+                };
+                fitted += 1;
+                let sum: Vec3 = holes.iter().map(|hole| terminal(*hole)).sum();
+                #[allow(clippy::cast_precision_loss)]
+                let middle = sum / holes.len() as f32;
+                assert_eq!(
+                    legs(kind, middle, 0),
+                    Some(holes),
+                    "{kind:?} at {row} {column}"
+                );
+            }
+            assert!(fitted > 20, "{kind:?}");
+        }
     }
 
     #[test]

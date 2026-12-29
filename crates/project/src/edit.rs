@@ -20,6 +20,13 @@ pub enum Refusal {
 }
 
 impl Terminal {
+    /// The first of the points the breadboard, or the board, joins this one
+    /// to: two that are joined inside have the same.
+    #[must_use]
+    pub fn strip(self) -> Self {
+        strip(self)
+    }
+
     /// Whether the breadboard, or being the same pin, already joins the two.
     pub fn is_joined_to(self, other: Self) -> bool {
         strip(self) == strip(other)

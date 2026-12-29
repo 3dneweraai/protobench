@@ -4,6 +4,8 @@ mod app;
 mod carry;
 mod explain;
 mod library;
+#[cfg(not(target_arch = "wasm32"))]
+mod mcp;
 mod overlay;
 mod panels;
 mod sim;
@@ -15,6 +17,8 @@ use protobench_engine_avr::parse_hex;
 use protobench_project::{Built, Project, build};
 
 pub use app::App;
+#[cfg(not(target_arch = "wasm32"))]
+pub use mcp::serve;
 
 /// A project that comes with Protobench.
 #[derive(Debug)]
@@ -182,7 +186,6 @@ pub fn run(opened: Opened) -> eframe::Result {
 /// RGBA, from the top left.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn shot(opened: Opened, ms: u64, size: (u32, u32), day: bool) -> Result<Vec<u8>, String> {
-    use protobench_view::{Camera, Frame, Look, headless};
     let mut sim = sim::Sim::new(opened)?;
     // What an eye would see at the end of it.
     sim.run_for(protobench_contracts::Span::from_ms(ms.saturating_sub(20)));
@@ -190,6 +193,13 @@ pub fn shot(opened: Opened, ms: u64, size: (u32, u32), day: bool) -> Result<Vec<
     if let Some(error) = &sim.error {
         return Err(error.clone());
     }
+    picture(&sim, size, day)
+}
+
+/// Draws a bench as it is, and answers the pixels: RGBA, from the top left.
+#[cfg(not(target_arch = "wasm32"))]
+fn picture(sim: &sim::Sim, size: (u32, u32), day: bool) -> Result<Vec<u8>, String> {
+    use protobench_view::{Camera, Frame, Look, headless};
     #[allow(clippy::cast_precision_loss)]
     let camera = Camera::whole(size.0 as f32 / size.1.max(1) as f32);
     let frame = Frame {
