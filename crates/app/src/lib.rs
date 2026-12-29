@@ -301,7 +301,8 @@ pub fn shot(opened: Opened, ms: u64, size: (u32, u32), day: bool) -> Result<Vec<
 fn picture(sim: &sim::Sim, size: (u32, u32), day: bool) -> Result<Vec<u8>, String> {
     use protobench_view::{Camera, Frame, Look, headless};
     #[allow(clippy::cast_precision_loss)]
-    let camera = Camera::whole(size.0 as f32 / size.1.max(1) as f32);
+    let aspect = size.0 as f32 / size.1.max(1) as f32;
+    let camera = Camera::whole(aspect).holding(&sim.scene.extent(), aspect);
     let frame = Frame {
         camera: &camera,
         look: if day { Look::Day } else { Look::Night },

@@ -75,7 +75,7 @@ impl App {
                 let name = tr("New project", "Projeto novo");
                 if theme::icon_button(ui, icon::NEW, name, false).clicked() {
                     let name = tr("Untitled", "Sem nome");
-                    self.swap(Project::empty(name, "blink.hex"));
+                    self.turn_to(Project::empty(name, "blink.hex"));
                     self.tell(tr(
                         "Empty bench. Drag a part from the list. Undo brings the last one back.",
                         "Bancada vazia. Arraste um componente da lista. Desfazer traz o anterior de volta.",
@@ -141,7 +141,7 @@ impl App {
                 if let Ok(mut project) = Project::read(example.project) {
                     name.clone_into(&mut project.name);
                     self.asked = None;
-                    self.swap(project);
+                    self.turn_to(project);
                     self.see_all();
                 }
                 ui.close();

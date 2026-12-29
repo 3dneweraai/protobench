@@ -179,7 +179,9 @@ impl App {
         } else {
             rect.width() - LIST - INSPECTOR - 4.0 * EDGE
         };
-        let mut camera = Camera::whole(free / rect.height().max(1.0));
+        let aspect = free / rect.height().max(1.0);
+        // Back as far as it takes when parts stand far out on the desk.
+        let mut camera = Camera::whole(aspect).holding(&self.sim.scene.extent(), aspect);
         if is_narrow {
             camera.target.z += 38.0;
         } else {

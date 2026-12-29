@@ -26,7 +26,8 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
     protobench [project.json | owner/name]
         Opens a project: one in a file, or one kept on GitHub, by the
         address of its repository. The crossing example when none is named.
-        A file is followed: written again, the window shows it as it is now.
+        A file is followed: written again, the window shows it as it is now,
+        and what is changed in the window is written to it.
 
     protobench shot <out.png> [project.json | owner/name] [--at MS] [--size WxH] [--day]
         Runs a project for MS milliseconds (100) with no window and draws it.

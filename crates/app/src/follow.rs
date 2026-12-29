@@ -1,5 +1,7 @@
 //! A project in a file on this computer, and noticing when it changes: an
-//! assistant builds it again and again, and the window shows each one.
+//! assistant builds it again and again, and the window shows each one. And
+//! the other way: what a hand changes on the bench is kept in the file, where
+//! the assistant reads it.
 
 use std::{
     path::{Path, PathBuf},
@@ -7,11 +9,17 @@ use std::{
 };
 
 use eframe::egui;
+use protobench_project::Project;
 
 use crate::{App, Opened, text::tr};
 
-/// When the project, its program and the source of it were last written.
-type Stamp = [Option<SystemTime>; 3];
+/// How long the bench stays as a hand left it before the file is written,
+/// in seconds: a slider that is still moving writes nothing.
+const QUIET: f64 = 1.0;
+
+/// When the project, its program and the source of it were last written, and
+/// how long each is: two writes can be too close for a clock to tell apart.
+type Stamp = [Option<(SystemTime, u64)>; 3];
 
 /// A project file that is followed.
 #[derive(Debug)]
@@ -28,6 +36,20 @@ pub(crate) struct File {
     settling: Option<Stamp>,
     /// When to look again, in seconds of the window.
     next: f64,
+    /// The project as the file and the bench last had it alike.
+    agreed: Project,
+    /// Projects that were put on the bench in place of this one, an example
+    /// or one from GitHub: the file is not theirs to be written over.
+    others: Vec<Project>,
+    /// Whether one of them, or what came of it, is on the bench now.
+    apart: bool,
+    /// What a hand left on the bench that is not in the file yet, and since
+    /// when it is so.
+    waiting: Option<(Project, f64)>,
+    /// What could not be written, so that it is said once.
+    failed: Option<Project>,
+    /// Whether it was said that the file is written.
+    told: bool,
 }
 
 /// What a look at the file found.
@@ -52,6 +74,23 @@ pub(crate) fn read(path: &Path) -> Result<Opened, String> {
     })
 }
 
+/// Writes a project over its file, whole or not at all: whoever reads the
+/// file meanwhile finds the one or the other.
+fn save(path: &Path, project: &Project) -> Result<(), String> {
+    let said = |e: std::io::Error| format!("{}: {e}", path.display());
+    if std::fs::metadata(path).is_ok_and(|file| file.permissions().readonly()) {
+        return Err(format!("{}: it is not to be written", path.display()));
+    }
+    let text = project.write().map_err(|e| e.to_string())?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let beside = path.with_file_name(format!(".{name}.writing"));
+    std::fs::write(&beside, text + "\n").map_err(said)?;
+    std::fs::rename(&beside, path).map_err(|e| {
+        let _ = std::fs::remove_file(&beside);
+        said(e)
+    })
+}
+
 /// What the program of a project was made from, when that is beside it with
 /// the same name: the name of the file and its text.
 pub(crate) fn source(path: &Path, firmware: &str) -> Option<(String, String)> {
@@ -70,9 +109,89 @@ impl File {
             refused: None,
             settling: None,
             next: 0.0,
+            agreed: opened.project.clone(),
+            others: Vec::new(),
+            apart: false,
+            waiting: None,
+            failed: None,
+            told: false,
         };
         file.shown = file.stamp();
         file
+    }
+
+    /// The bench has what the file holds, as far as it goes.
+    fn agree(&mut self, project: &Project) {
+        self.agreed.clone_from(project);
+        self.apart = false;
+        self.waiting = None;
+    }
+
+    /// Another project is about to take the place of this one on the bench.
+    fn leave(&mut self, bench: &Project, other: &Project) {
+        // What was changed a moment ago is of the file still.
+        if !self.apart && *bench != self.agreed {
+            let _ = self.write(bench);
+        }
+        self.others.retain(|known| known != other);
+        self.others.push(other.clone());
+        if self.others.len() > 8 {
+            self.others.remove(0);
+        }
+    }
+
+    /// Something was put on the bench: the project of the file, another one,
+    /// or what came of either.
+    fn put(&mut self, bench: &Project) {
+        if *bench == self.agreed {
+            self.apart = false;
+        } else if self.others.contains(bench) {
+            self.apart = true;
+        }
+    }
+
+    /// Keeps in the file what a hand changed on the bench, once that stayed
+    /// as it is for a while. Answers how it went when it was tried.
+    fn keep(&mut self, bench: &Project, now: f64) -> Option<Result<(), String>> {
+        if self.apart || *bench == self.agreed {
+            self.waiting = None;
+            return None;
+        }
+        let since = match &self.waiting {
+            Some((waiting, since)) if waiting == bench => *since,
+            _ => {
+                self.waiting = Some((bench.clone(), now));
+                now
+            }
+        };
+        if now - since < QUIET || self.failed.as_ref() == Some(bench) {
+            return None;
+        }
+        self.write(bench)
+    }
+
+    /// Writes the file, unless someone else wrote it since it was read: that
+    /// is read first, and is what goes on the bench.
+    fn write(&mut self, bench: &Project) -> Option<Result<(), String>> {
+        if self.stamp() != self.shown {
+            return None;
+        }
+        let written = save(&self.path, bench);
+        match &written {
+            Ok(()) => {
+                self.shown = self.stamp();
+                self.agree(bench);
+                self.failed = None;
+            }
+            Err(_) => self.failed = Some(bench.clone()),
+        }
+        Some(written)
+    }
+
+    /// The name of the file, to say.
+    fn name(&self) -> String {
+        let name = self.path.file_name().unwrap_or(self.path.as_os_str());
+        name.to_string_lossy().into_owned()
     }
 
     /// The source of the program that was read with it.
@@ -81,7 +200,10 @@ impl File {
     }
 
     fn stamp(&self) -> Stamp {
-        let written = |path: PathBuf| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        let written = |path: PathBuf| {
+            let file = std::fs::metadata(path).ok()?;
+            Some((file.modified().ok()?, file.len()))
+        };
         let firmware = self.path.with_file_name(&self.firmware);
         [
             written(self.path.clone()),
@@ -148,6 +270,56 @@ impl App {
             Look::Broken(error) => self.tell(&error),
             Look::Changed(opened, source) => self.rebuilt(*opened, source),
         }
+        self.write_back(ctx);
+    }
+
+    /// Keeps in the file what a hand changed, once the hand is off it.
+    fn write_back(&mut self, ctx: &egui::Context) {
+        let is_busy = self.carry.is_some() || self.grabbed.is_some();
+        if is_busy || ctx.input(|input| input.pointer.any_down()) {
+            return;
+        }
+        let Some(file) = &mut self.file else {
+            return;
+        };
+        match file.keep(&self.sim.opened.project, self.now) {
+            None => {}
+            Some(Err(error)) => self.tell(&error),
+            Some(Ok(())) => {
+                if !std::mem::replace(&mut file.told, true) {
+                    let kept = tr(
+                        "What you change is kept in",
+                        "O que você muda fica guardado em",
+                    );
+                    let read = tr("where an assistant reads it", "onde um assistente lê");
+                    let said = format!("{kept} {}, {read}.", file.name());
+                    self.tell(&said);
+                }
+            }
+        }
+    }
+
+    /// Another project is about to be put on the bench in place of this
+    /// one: the file stays with its own.
+    pub(crate) fn leave_file(&mut self, other: &Project) {
+        if let Some(file) = &mut self.file {
+            file.leave(&self.sim.opened.project, other);
+        }
+    }
+
+    /// Something was put on the bench.
+    pub(crate) fn file_put(&mut self) {
+        if let Some(file) = &mut self.file {
+            file.put(&self.sim.opened.project);
+        }
+    }
+
+    /// The file was just read: what is on the bench now is what there is to
+    /// say of it, and nothing is written until a hand changes something.
+    fn agree(&mut self) {
+        if let Some(file) = &mut self.file {
+            file.agree(&self.sim.opened.project);
+        }
     }
 
     /// The file was written again. What was on the bench can be had back with
@@ -162,6 +334,7 @@ impl App {
         }
         let same_program = opened.program == self.sim.opened.program;
         if opened.project == before && same_program {
+            self.agree();
             return;
         }
         match &opened.project.repository {
@@ -170,9 +343,11 @@ impl App {
         }
         let is_other = opened.project != before;
         if let Err(error) = self.sim.open(opened) {
+            self.agree();
             self.tell(&error);
             return;
         }
+        self.agree();
         self.carry = None;
         self.settle();
         if is_other {
@@ -250,6 +425,80 @@ mod tests {
     }
 
     #[test]
+    fn what_a_hand_changes_is_kept_in_the_file_and_another_project_is_not() {
+        let path = folder("kept");
+        let opened = read(&path).unwrap();
+        let mut file = File::new(path.clone(), &opened);
+        let on_file = || Project::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        // As it was read, there is nothing to write.
+        assert_eq!(file.keep(&opened.project, 1.0), None);
+
+        // A hand takes a part away: it is written once it stayed so a while.
+        let mut bench = opened.project.clone();
+        bench.remove_part(2);
+        file.put(&bench);
+        assert_eq!(file.keep(&bench, 2.0), None);
+        assert_eq!(file.keep(&bench, 2.5), None);
+        assert_eq!(on_file(), opened.project);
+        assert_eq!(file.keep(&bench, 3.1), Some(Ok(())));
+        assert_eq!(on_file(), bench);
+        // What the window wrote itself is not a file written again.
+        assert!(matches!(file.look(4.0), Look::Same));
+        assert!(matches!(file.look(5.0), Look::Same));
+        assert_eq!(file.keep(&bench, 5.0), None);
+
+        // An example takes its place, and is changed: the file stays as it is.
+        let [example, ..] = &EXAMPLES;
+        let example = Project::read(example.project).unwrap();
+        file.leave(&bench, &example);
+        file.put(&example);
+        let mut changed = example.clone();
+        changed.remove_part(0);
+        file.put(&changed);
+        assert_eq!(file.keep(&changed, 8.0), None);
+        assert_eq!(file.keep(&changed, 10.0), None);
+        // Undo brings back the project of the file, and redo the example.
+        file.put(&example);
+        file.put(&bench);
+        file.put(&example);
+        assert_eq!(file.keep(&example, 12.0), None);
+        assert_eq!(file.keep(&example, 14.0), None);
+        assert_eq!(on_file(), bench);
+
+        // Back on the project of the file, a hand changes it again.
+        file.put(&bench);
+        let mut more = bench.clone();
+        more.remove_part(1);
+        file.put(&more);
+        assert_eq!(file.keep(&more, 20.0), None);
+        assert_eq!(file.keep(&more, 21.5), Some(Ok(())));
+        assert_eq!(on_file(), more);
+
+        // Someone else wrote the file meanwhile: that is not written over.
+        let theirs = rebuild(&path);
+        let mut mine = more.clone();
+        mine.name = "Mine".to_owned();
+        assert_eq!(file.keep(&mine, 30.0), None);
+        assert_eq!(file.keep(&mine, 32.0), None);
+        assert_eq!(on_file(), theirs);
+        // And a change made a moment before another project comes is kept.
+        let Look::Same = file.look(33.0) else {
+            panic!("seen once, not read yet");
+        };
+        let Look::Changed(now, _) = file.look(34.0) else {
+            panic!("it was written again");
+        };
+        file.agree(&now.project);
+        let mut last = now.project.clone();
+        last.name = "Last".to_owned();
+        file.put(&last);
+        assert_eq!(file.keep(&last, 35.0), None);
+        file.leave(&last, &example);
+        assert_eq!(on_file(), last);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn the_window_shows_a_file_as_an_assistant_builds_it_again() {
         let path = folder("window");
@@ -282,13 +531,28 @@ mod tests {
         harness.run_steps(2);
         assert_eq!(harness.state().sim.opened.project, before);
 
-        // The file as it is does not come back by itself, and one written
-        // again does.
-        harness.run_steps(80);
+        // What a hand brought back is kept in the file, where the assistant
+        // reads it, and the window says so.
+        let on_file = || Project::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(on_file(), rebuilt);
+        harness.run_steps(90);
         assert_eq!(harness.state().sim.opened.project, before);
+        assert_eq!(on_file(), before);
+        let said = harness.state().said.clone().unwrap_or_default().0;
+        assert!(said.contains("lamp.json"), "{said}");
+        // A file written again goes on the bench as before.
         let again = rebuild(&path);
         harness.run_steps(80);
         assert_eq!(harness.state().sim.opened.project, again);
+        assert_eq!(on_file(), again);
+
+        // An example put in its place leaves the file with its own project.
+        let [example, ..] = &EXAMPLES;
+        let example = Project::read(example.project).unwrap();
+        harness.state_mut().turn_to(example.clone());
+        harness.run_steps(90);
+        assert_eq!(harness.state().sim.opened.project, example);
+        assert_eq!(on_file(), again);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }

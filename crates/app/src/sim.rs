@@ -34,6 +34,15 @@ struct Counted {
     parts: Vec<(Vec<Option<f64>>, f64)>,
 }
 
+/// What is said of a project whose program is not one that is here.
+pub(crate) fn no_program(name: &str) -> String {
+    let said = crate::text::tr(
+        "the program of this project is not here:",
+        "o programa deste projeto não está aqui:",
+    );
+    format!("{said} {name}")
+}
+
 /// What a real table would not forgive.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Danger {
@@ -64,6 +73,10 @@ pub(crate) enum Danger {
 
 /// What a pin of the chip takes, in amperes.
 pub(crate) const PIN_LIMIT: f64 = 0.040;
+/// The most the board gives all there is on the bench, from a USB port, in
+/// amperes: more than that through one part is a short circuit by another
+/// name, a button from 5 V to ground or a resistor of an ohm.
+pub(crate) const SUPPLY: f64 = 0.5;
 
 pub(crate) struct Sim {
     pub(crate) opened: Opened,
@@ -102,6 +115,9 @@ pub(crate) struct Sim {
     owed: f64,
     /// Time that went by in less than a step, since a step was last noted.
     fine: f64,
+    /// What was typed to the board before its program turned the receiver
+    /// on: it goes when that listens, as a person waits for a board to start.
+    unsent: Vec<u8>,
     /// What the board said on its serial port, and what was typed to it.
     pub(crate) heard: Heard,
 }
@@ -154,6 +170,7 @@ impl Sim {
             button_of,
             owed: 0.0,
             fine: 0.0,
+            unsent: Vec::new(),
             heard: Heard::default(),
             opened,
             built,
@@ -177,7 +194,7 @@ impl Sim {
             self.opened.program.clone()
         } else {
             Opened::program_called(&project.firmware)
-                .ok_or_else(|| format!("{} is not here", project.firmware))?
+                .ok_or_else(|| no_program(&project.firmware))?
         };
         self.open(Opened { project, program })
     }
@@ -222,7 +239,11 @@ impl Sim {
                 let is_reversed = self.built.voltage(part) < -0.8;
                 return is_reversed.then_some(Danger::Reversed { part });
             }
-            let limit = what.kind.limit()?;
+            if matches!(what.kind, Kind::Capacitor { .. }) {
+                // The rush that fills it is over before anything warms.
+                return None;
+            }
+            let limit = what.kind.limit().unwrap_or(SUPPLY);
             (most > limit).then_some(Danger::Burns { part, most, limit })
         })
     }
@@ -343,9 +364,18 @@ impl Sim {
     /// Types a line to the board on its serial port, and ends it as a
     /// terminal does: with a line feed.
     pub(crate) fn type_line(&mut self, line: &str) {
-        let bytes = [line.as_bytes(), b"\n"].concat();
-        self.built.serial.send(self.built.bench.now(), &bytes);
+        self.unsent.extend_from_slice(line.as_bytes());
+        self.unsent.push(b'\n');
+        self.send_typed();
         self.heard.typed(line);
+    }
+
+    /// Sends what was typed, once the board listens.
+    fn send_typed(&mut self) {
+        if !self.unsent.is_empty() && self.built.serial.framing().listens {
+            let bytes = std::mem::take(&mut self.unsent);
+            self.built.serial.send(self.built.bench.now(), &bytes);
+        }
     }
 
     /// What went through every branch of every part since the start.
@@ -461,6 +491,7 @@ impl Sim {
 
     fn step(&mut self, span: Span) {
         self.advance(span);
+        self.send_typed();
         self.note();
     }
 
@@ -608,6 +639,57 @@ mod tests {
         sim.run_for(Span::from_ms(20));
         assert!(sim.pressed[0] && sim.lamps[0] > 0.3, "{:?}", sim.lamps);
         assert!(sim.lamps[1] > 0.95, "{:?}", sim.lamps);
+    }
+
+    #[test]
+    fn a_button_from_the_supply_to_ground_is_a_short_while_it_is_held() {
+        // The button of the blink example, with the pin it was read by
+        // taken off and 5 V put there instead.
+        let blink = Opened::blink().unwrap();
+        let mut project = blink.project.clone();
+        let wire = project
+            .wires
+            .iter_mut()
+            .find(|w| w.from.to_string() == "D2");
+        wire.unwrap().from = Terminal::parse("5V").unwrap();
+        let mut sim = Sim::new(Opened { project, ..blink }).unwrap();
+        sim.run_for(Span::from_ms(50));
+        assert_eq!(sim.danger(), None);
+        sim.press(2, true);
+        sim.run_for(Span::from_ms(50));
+        let Some(Danger::Burns {
+            part: 2,
+            most,
+            limit,
+        }) = sim.danger()
+        else {
+            panic!("{:?}", sim.danger());
+        };
+        assert!(
+            most > 1.0 && (limit - SUPPLY).abs() < 1e-9,
+            "{most} {limit}"
+        );
+    }
+
+    #[test]
+    fn what_is_typed_at_power_on_waits_for_the_board_to_listen() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "talk.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        // Before the program ran an instruction, nothing listens.
+        assert!(!sim.built.serial.framing().listens);
+        sim.type_line("on");
+        sim.run_for(Span::from_ms(300));
+        assert_eq!(sim.error, None);
+        assert!(
+            sim.heard.said().contains("The light is on."),
+            "{}",
+            sim.heard.said()
+        );
     }
 
     #[test]

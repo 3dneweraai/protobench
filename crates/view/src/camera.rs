@@ -37,6 +37,43 @@ impl Camera {
         }
     }
 
+    /// This view, moved back as far as it takes for all of `room` to show
+    /// with some air around it: nothing changes when it already does.
+    #[must_use]
+    pub fn holding(self, room: &crate::Body, aspect: f32) -> Self {
+        /// How much of the picture is left empty at each edge.
+        const AIR: f32 = 0.03;
+        let corners = (0..8u8).map(|n| {
+            let pick = |bit: u8, low: f32, high: f32| if n & bit == 0 { low } else { high };
+            Vec3::new(
+                pick(1, room.min.x, room.max.x),
+                pick(2, room.min.y, room.max.y),
+                pick(4, room.min.z, room.max.z),
+            )
+        });
+        let corners: Vec<Vec3> = corners.collect();
+        let shows = |camera: &Self| {
+            corners.iter().all(|corner| {
+                camera.project(*corner, aspect).is_some_and(|at| {
+                    (AIR..=1.0 - AIR).contains(&at.x) && (AIR..=1.0 - AIR).contains(&at.y)
+                })
+            })
+        };
+        if shows(&self) {
+            return self;
+        }
+        // Around the middle of it, and back until it fits.
+        let middle = (room.min + room.max) / 2.0;
+        let mut camera = Self {
+            target: Vec3::new(middle.x, self.target.y, middle.z),
+            ..self
+        };
+        while !shows(&camera) && camera.distance < 1_500.0 {
+            camera.distance *= 1.04;
+        }
+        camera
+    }
+
     /// Turns by a drag of so many points.
     pub fn orbit(&mut self, drag: Vec2) {
         self.yaw -= drag.x * 0.006;
@@ -128,6 +165,29 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_view_moves_back_until_all_of_it_shows() {
+        let whole = Camera::whole(1.6);
+        let board = crate::Body {
+            min: Vec3::new(20.0, 0.0, 10.0),
+            max: Vec3::new(140.0, 20.0, 50.0),
+        };
+        // What shows already is left as it is.
+        assert_eq!(whole.holding(&board, 1.6), whole);
+        // What does not is all in the picture after.
+        let wide = crate::Body {
+            min: Vec3::new(-40.0, 0.0, -20.0),
+            max: Vec3::new(330.0, 30.0, 190.0),
+        };
+        assert!(whole.project(wide.max, 1.6).is_none_or(|at| at.x > 1.0));
+        let camera = whole.holding(&wide, 1.6);
+        assert!(camera.distance > whole.distance);
+        for corner in [wide.min, wide.max, wide.min.with_x(330.0)] {
+            let at = camera.project(corner, 1.6).unwrap();
+            assert!((0.0..=1.0).contains(&at.x) && (0.0..=1.0).contains(&at.y));
+        }
+    }
 
     #[test]
     fn a_ray_goes_through_what_it_projects_from() {

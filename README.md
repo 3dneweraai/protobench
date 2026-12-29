@@ -46,7 +46,8 @@ client at it:
 
 Then ask for what you want: "a night light that comes on in the dark". The
 window follows the file the assistant writes, so you watch the circuit being
-built and can touch it at any point. The star in the title bar of the window,
+built and can touch it at any point; what you change by hand is written to the
+same file, where the assistant reads it before it goes on. The star in the title bar of the window,
 **Build with AI**, has all of this ready to copy.
 [docs/mcp.md](docs/mcp.md) tells what the assistant can do, and what compiling
 needs.
