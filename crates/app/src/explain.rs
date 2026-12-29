@@ -376,9 +376,10 @@ fn about_part(kind: Kind) -> &'static str {
 }
 
 fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
-    let current = sim.built.current(n);
-    let volts = sim.built.voltage(n);
-    let currents = sim.built.currents(n);
+    // As a meter reads them: a pin that flickers shows its average.
+    let current = sim.current(n);
+    let volts = sim.voltage(n);
+    let currents = sim.currents(n);
     let moves = sim.built.moves(n);
     let amps = |at: usize| quantity(currents.get(at).copied().unwrap_or(0.0), "A");
     let yes = |is, on, off| if is { on } else { off };

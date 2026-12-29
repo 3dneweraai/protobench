@@ -1,6 +1,7 @@
 //! The bench, running at the pace of the window.
 
 use std::collections::VecDeque;
+use std::iter;
 
 use protobench_contracts::{Span, Time};
 use protobench_project::{Along, Built, Kind, Paths, Project, Terminal};
@@ -21,6 +22,17 @@ pub(crate) const GAP: f32 = 6.0;
 pub(crate) const STILL: f64 = 1e-5;
 /// Average current at which an LED looks fully lit, in amperes.
 const FULL: f64 = 0.013;
+
+/// How many pictures a meter looks back over: about a quarter of a second,
+/// which is as often as the number on a multimeter changes.
+const SETTLE: usize = 16;
+
+/// What had gone through the parts at an instant: the charge through each
+/// way of each, where it is counted, and the voltage across it added up.
+struct Counted {
+    at: Time,
+    parts: Vec<(Vec<Option<f64>>, f64)>,
+}
 
 /// What a real table would not forgive.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -79,6 +91,11 @@ pub(crate) struct Sim {
     busiest: Option<(Terminal, f64)>,
     /// The current through each part, in milliamperes, step by step.
     pub(crate) traces: Vec<VecDeque<f32>>,
+    /// What a meter on each part reads: the current of each way through it
+    /// and the voltage across it.
+    read: Vec<(Vec<f64>, f64)>,
+    /// What had gone through by the end of each of the last pictures.
+    counted: VecDeque<Counted>,
     /// Which button of the scene each part is.
     button_of: Vec<Option<usize>>,
     /// Simulated time owed to the screen, in seconds.
@@ -113,7 +130,11 @@ impl Sim {
         let button_of = button_of.collect();
         let paths = Paths::new(&opened.project);
         let links = paths.links().len();
-        Ok(Self {
+        let parts = 0..opened.project.parts.len();
+        let read = parts.map(|n| (built.currents(n), built.voltage(n)));
+        let mut sim = Self {
+            read: read.collect(),
+            counted: VecDeque::new(),
             paths,
             flow: vec![0.0; links],
             moved: vec![0.0; links],
@@ -131,7 +152,9 @@ impl Sim {
             opened,
             built,
             scene,
-        })
+        };
+        sim.counted.push_back(sim.count());
+        Ok(sim)
     }
 
     /// Back to power-on, keeping the pace.
@@ -258,6 +281,7 @@ impl Sim {
         }
         self.look(&before, done);
         self.follow(&passed, done, seconds);
+        self.meter();
     }
 
     /// Runs for a while, however long it takes: for a picture with no window.
@@ -265,6 +289,9 @@ impl Sim {
     pub(crate) fn run_for(&mut self, span: Span) {
         let before = self.charges();
         let passed = self.passed();
+        // A meter reads the whole of this run, and nothing of before it.
+        self.counted.clear();
+        self.counted.push_back(self.count());
         let mut left = span.as_ps();
         while left > 0 && self.error.is_none() {
             let step = left.min(STEP.as_ps());
@@ -273,6 +300,7 @@ impl Sim {
         }
         self.look(&before, span.as_secs_f64());
         self.follow(&passed, span.as_secs_f64(), 1.0);
+        self.meter();
     }
 
     /// What went through every branch of every part since the start.
@@ -310,6 +338,75 @@ impl Sim {
             let step = pace(*flow) * seconds as f32;
             *moved = (*moved + step).rem_euclid(GAP);
         }
+    }
+
+    /// What has gone through the parts up to now.
+    fn count(&self) -> Counted {
+        let parts = 0..self.opened.project.parts.len();
+        let count = |n| (self.built.branch_charges(n), self.built.volt_seconds(n));
+        Counted {
+            at: self.built.bench.now(),
+            parts: parts.map(count).collect(),
+        }
+    }
+
+    /// Reads the meters: the average since the first of the last pictures, as
+    /// a multimeter does, not what there is at this instant. A pin that
+    /// flickers fast, as PWM does, reads as a steady number between on and
+    /// off.
+    fn meter(&mut self) {
+        let now = self.count();
+        let Some(first) = self.counted.front() else {
+            self.counted.push_back(now);
+            return;
+        };
+        let seconds = (now.at - first.at).as_secs_f64();
+        if seconds <= 0.0 {
+            return;
+        }
+        let parts = first.parts.iter().zip(&now.parts);
+        for (n, (read, (before, after))) in self.read.iter_mut().zip(parts).enumerate() {
+            // What nobody counts, the base of a transistor, is as it is now.
+            let counted = before
+                .0
+                .iter()
+                .zip(&after.0)
+                .map(Some)
+                .chain(iter::repeat(None));
+            let ways = self.built.currents(n).into_iter().zip(counted);
+            read.0 = ways
+                .map(|(instant, counted)| match counted {
+                    Some((Some(before), Some(after))) => (after - before) / seconds,
+                    _ => instant,
+                })
+                .collect();
+            read.1 = (after.1 - before.1) / seconds;
+        }
+        self.counted.push_back(now);
+        if self.counted.len() > SETTLE {
+            self.counted.pop_front();
+        }
+    }
+
+    /// The current of each way through a part, as a meter reads it, in the
+    /// order of [`Kind::branches`].
+    pub(crate) fn currents(&self, part: usize) -> &[f64] {
+        self.read.get(part).map_or(&[], |read| &read.0)
+    }
+
+    /// The current of a part, as a meter reads it: that of its first way, or
+    /// of all its lights.
+    pub(crate) fn current(&self, part: usize) -> f64 {
+        let all = self.currents(part);
+        match self.opened.project.parts.get(part).map(|p| p.kind.lights()) {
+            Some(lights @ 1..) => all.iter().take(lights).sum(),
+            _ => all.first().copied().unwrap_or(0.0),
+        }
+    }
+
+    /// The voltage across a part, as a meter reads it.
+    pub(crate) fn voltage(&self, part: usize) -> f64 {
+        self.read.get(part).map_or(0.0, |read| read.1)
     }
 
     /// The current along a wire, from its start to its end.
@@ -536,6 +633,62 @@ mod tests {
         });
         assert!(low < 0.2 && high > bright, "{seen:?}");
         assert!(sim.error.is_none(), "{:?}", sim.error);
+    }
+
+    #[test]
+    fn a_meter_reads_the_average_of_a_pin_that_flickers() {
+        let dimmer = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "dimmer.hex")
+            .unwrap();
+        let project = Project::read(dimmer.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let place = |id: &str| {
+            let parts = &sim.opened.project.parts;
+            parts.iter().position(|p| p.id == id).unwrap()
+        };
+        let (resistor, led) = (place("R2"), place("D1"));
+        // Picture by picture, as the window goes. At an instant the LED is on
+        // or off: full current, or none.
+        let mut on = 0.0_f64;
+        let mut instants = [0, 0];
+        let mut read = Vec::new();
+        for picture in 0..90 {
+            sim.frame(1.0 / 60.0);
+            let now = sim.built.current(led);
+            on = on.max(now);
+            instants[usize::from(now > 1e-4)] += 1;
+            if picture >= 30 {
+                read.push(sim.current(led));
+            }
+        }
+        assert!(
+            on > 0.007 && instants[0] > 10 && instants[1] > 10,
+            "{on}, {instants:?}"
+        );
+        // The knob is at 30%, and so is what the meter reads of that current:
+        // the same number, picture after picture.
+        let (low, high) = read.iter().fold((f64::MAX, 0.0_f64), |(low, high), &now| {
+            (low.min(now), high.max(now))
+        });
+        assert!(
+            low > 0.27 * on && high < 0.33 * on,
+            "{low} to {high} of {on}"
+        );
+        assert!(high - low < 0.02 * high, "{low} to {high}");
+        // The averages of a resistor still obey Ohm, and it has the current
+        // of the LED after it.
+        let ohms = sim.voltage(resistor) / sim.current(resistor);
+        assert!((ohms - 220.0).abs() < 1.0, "{ohms}");
+        assert!((sim.current(resistor) - sim.current(led)).abs() < 1e-6);
+        // And of the LED it reads less than it takes to light up: it is on
+        // for a third of the time.
+        assert!(
+            sim.voltage(led) > 0.5 && sim.voltage(led) < 1.2,
+            "{}",
+            sim.voltage(led)
+        );
     }
 
     #[test]
