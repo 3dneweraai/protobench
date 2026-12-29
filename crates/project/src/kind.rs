@@ -34,6 +34,7 @@ impl Kind {
             Self::DistanceSensor { .. } | Self::MotionSensor { .. } => "U",
             Self::Servo | Self::Motor => "M",
             Self::Relay => "K",
+            Self::Lcd => "LCD",
         }
     }
 
@@ -59,6 +60,7 @@ impl Kind {
             Self::SevenSegment => &["E", "D", "-", "C", "DP", "G", "F", "-", "A", "B"],
             Self::Servo => &["GND", "VCC", "SIG"],
             Self::Relay => &["S1", "S2", "NC", "COM", "NO"],
+            Self::Lcd => &["GND", "VCC", "SDA", "SCL"],
         }
     }
 
@@ -74,13 +76,18 @@ impl Kind {
             Self::SevenSegment => &SEGMENTS,
             Self::Servo => &[(1, 0)],
             Self::Relay => &[(0, 1), (3, 2), (3, 4)],
+            // What it takes, and the two resistors that pull its bus up.
+            Self::Lcd => &[(1, 0), (1, 2), (1, 3)],
             _ => &[(0, 1)],
         }
     }
 
     /// Whether it stands on the desk, joined to the breadboard by a cable.
     pub fn stands_apart(self) -> bool {
-        matches!(self, Self::MotionSensor { .. } | Self::Servo | Self::Motor)
+        matches!(
+            self,
+            Self::MotionSensor { .. } | Self::Servo | Self::Motor | Self::Lcd
+        )
     }
 
     /// How many of its branches shine.
@@ -135,6 +142,7 @@ pub(crate) fn every() -> Vec<Kind> {
         Kind::Servo,
         Kind::Motor,
         Kind::Relay,
+        Kind::Lcd,
     ]
 }
 

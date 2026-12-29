@@ -23,6 +23,11 @@
  *
  * simavr has no wave on TXD and reads none on RXD: it tells of a byte when
  * UDR0 is written, and takes one whole.
+ *
+ * On the chip's I2C bus there is a memory of four bytes at address 0x52, for
+ * the tests of the two-wire interface. A START points it at its first byte.
+ * It takes the bytes written to it, one after the other, and refuses a fifth;
+ * read, it gives them back in the same order, and around.
  */
 #include <stdarg.h>
 #include <stdint.h>
@@ -32,6 +37,7 @@
 
 #include <simavr/avr_ioport.h>
 #include <simavr/avr_uart.h>
+#include <simavr/avr_twi.h>
 #include <simavr/sim_avr.h>
 
 /* PINB, DDRB, PORTB, then the same for C and D. */
@@ -72,6 +78,35 @@ static void serial_sent(struct avr_irq_t *irq, uint32_t value, void *param) {
     sent = value & 0xff;
 }
 
+/* The memory on the I2C bus. simavr tells of a bus in messages, not in levels
+ * on the two wires: a START with the address, a byte written, a byte asked
+ * for, a STOP. An acknowledge is a message back. */
+static struct {
+    avr_irq_t *back;
+    uint8_t bytes[4], at, called;
+} memory = {.bytes = {0x3c, 0xa5, 0x0f, 0xf0}};
+
+static void memory_hears(avr_irq_t *irq, uint32_t value, void *param) {
+    (void)irq, (void)param;
+    avr_twi_msg_irq_t message;
+    message.u.v = value;
+    const uint8_t what = message.u.twi.msg, address = message.u.twi.addr;
+    if (what & TWI_COND_STOP) memory.called = 0;
+    if (what & TWI_COND_START) {
+        memory.called = address >> 1 == 0x52;
+        memory.at = 0;
+        if (memory.called) avr_raise_irq(memory.back, avr_twi_irq_msg(TWI_COND_ACK, address, 1));
+    }
+    if (!memory.called) return;
+    if (what & TWI_COND_WRITE) {
+        const int fits = memory.at < 4;
+        if (fits) memory.bytes[memory.at++] = message.u.twi.data;
+        avr_raise_irq(memory.back, avr_twi_irq_msg(TWI_COND_ACK, address, fits));
+    }
+    if (what & TWI_COND_READ)
+        avr_raise_irq(memory.back, avr_twi_irq_msg(TWI_COND_READ, address, memory.bytes[memory.at++ & 3]));
+}
+
 int main(void) {
     char magic[4];
     uint32_t hertz, size;
@@ -102,6 +137,8 @@ int main(void) {
     avr_ioctl(avr, AVR_IOCTL_UART_SET_FLAGS('0'), &flags);
     avr_irq_t *serial = avr_io_getirq(avr, AVR_IOCTL_UART_GETIRQ('0'), 0);
     avr_irq_register_notify(serial + UART_IRQ_OUTPUT, serial_sent, NULL);
+    memory.back = avr_io_getirq(avr, AVR_IOCTL_TWI_GETIRQ(0), TWI_IRQ_INPUT);
+    avr_irq_register_notify(avr_io_getirq(avr, AVR_IOCTL_TWI_GETIRQ(0), TWI_IRQ_OUTPUT), memory_hears, NULL);
 
     struct { uint64_t until; uint8_t pins[3], comes, byte, zero[3]; } request;
     struct { uint64_t cycle; uint8_t registers[6], status, sent; } reply;

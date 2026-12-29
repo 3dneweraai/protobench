@@ -35,7 +35,7 @@ pub(crate) struct Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 9] = [
+pub(crate) const EXAMPLES: [Example; 10] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -95,6 +95,16 @@ pub(crate) const EXAMPLES: [Example; 9] = [
         project: include_str!("../../../examples/talk/talk.json"),
         firmware: "talk.hex",
         hex: include_str!("../../../examples/talk/talk.hex"),
+    },
+    Example {
+        name: ["Thermometer", "Termômetro"],
+        about: [
+            "A display of two lines, over the two wires of I²C, shows how warm it is",
+            "Um display de duas linhas, pelos dois fios do I²C, mostra a temperatura",
+        ],
+        project: include_str!("../../../examples/thermometer/thermometer.json"),
+        firmware: "thermometer.hex",
+        hex: include_str!("../../../examples/thermometer/thermometer.hex"),
     },
     Example {
         name: ["Stored energy", "Energia guardada"],
@@ -219,6 +229,7 @@ fn picture(sim: &sim::Sim, size: (u32, u32), day: bool) -> Result<Vec<u8>, Strin
         lamps: &sim.lamps,
         pressed: &sim.pressed,
         spins: &sim.spins(),
+        screens: &sim.screens(),
         focus: &[],
         hidden: None,
     };

@@ -1,6 +1,6 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
-use protobench_project::{Along, Kind, Terminal};
+use protobench_project::{Along, Kind, Screen, Terminal};
 use protobench_view::Thing;
 
 use crate::{
@@ -108,6 +108,7 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         Kind::Servo => "servo".to_owned(),
         Kind::Motor => "motor".to_owned(),
         Kind::Relay => tr("relay", "relé").to_owned(),
+        Kind::Lcd => "LCD".to_owned(),
     });
     let words: Vec<String> = pin.map(pin_name).into_iter().chain(name).collect();
     (!words.is_empty()).then(|| words.join(" – "))
@@ -372,7 +373,24 @@ fn about_part(kind: Kind) -> &'static str {
              encosta no NO. Liga coisas de outro circuito, até da tomada. A bobina puxa 70 mA, \
              então precisa de um transistor.",
         ),
+        Kind::Lcd => tr(
+            "Two lines of 16 characters, each made of 5 × 8 dots. The small board on its back \
+             hears I²C at address 0x27, so two wires are enough: SDA on A4 and SCL on A5. It \
+             brings its own resistors that pull the two wires up to 5 V. The program first sets \
+             it up, which takes a few waits, and then writes.",
+            "Duas linhas de 16 caracteres, cada um feito de 5 × 8 pontos. A plaquinha atrás dele \
+             escuta I²C no endereço 0x27, então bastam dois fios: SDA no A4 e SCL no A5. Ele já \
+             traz os resistores que puxam os dois fios pro 5 V. O programa primeiro configura o \
+             display, com algumas esperas, e depois escreve.",
+        ),
     }
+}
+
+/// A line of a display, as words: between marks, so that the room it leaves at
+/// the start shows, and with a box for each character the program drew itself,
+/// which no font here has.
+pub(crate) fn written(line: &str) -> String {
+    format!("“{}”", line.trim_end().replace('\u{fffd}', "▯"))
 }
 
 fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
@@ -420,6 +438,19 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
             .to_owned(),
         )],
         Kind::Servo => vec![(tr("Angle", "Ângulo"), format!("{:.0}°", moves.angle))],
+        Kind::Lcd => {
+            let screen = sim.built.screen(n);
+            let [first, second] = screen.map(Screen::lines).unwrap_or_default();
+            let is_lit = screen.is_some_and(Screen::is_lit);
+            vec![
+                (tr("First line", "Primeira linha"), written(&first)),
+                (tr("Second line", "Segunda linha"), written(&second)),
+                (
+                    tr("Light", "Luz de fundo"),
+                    yes(is_lit, tr("on", "acesa"), tr("off", "apagada")).to_owned(),
+                ),
+            ]
+        }
         Kind::Transistor => vec![
             (tr("Into the base", "Na base"), amps(1)),
             (tr("Collector", "Coletor"), amps(0)),

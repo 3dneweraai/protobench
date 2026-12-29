@@ -49,6 +49,29 @@ Each engine declares how close to the chip it is (`Behaviour`, `Instruction` or
 An engine that meets something it does not simulate stops with an error. It
 never guesses.
 
+## A bus on two wires
+
+I²C needed nothing new from the contracts. A device on the bus only ever pulls
+a wire to ground or lets it go, which is what `Drive::Source` and `Drive::HighZ`
+already say, and the resistors that pull the two wires up are resistors. The
+chip puts every bit on SDA and SCL as levels, at the cycle the bit rate gives,
+and reads the wires back as any pin reads its net: an answer is a device holding
+SDA low through the ninth clock, a slow device holds SCL, and two masters that
+talk at once find out when one reads a zero where it let go. A bus with no
+pull-ups stays low, and the chip waits for it for ever, as the real one does.
+
+A device is an engine like any other: `I2c`, in `parts`, follows the two wires
+bit by bit and hands whole bytes to what is behind it. The display is a PCF8574
+with an HD44780 on its eight pins.
+
+What it costs is events. Each bit is two or three changes of a wire, and after
+each the core solves the circuit and tells every pin on that net: between 20
+and 30 for a byte, where a bus told by the byte would take one. A program that
+writes to a display now and then does not notice. One that never lets the bus
+rest ran, on the machine where a blink runs seven times as fast as a real chip,
+one and a half times as fast as the chip at 100 kHz, and at less than half its
+pace at 400 kHz.
+
 ## Checking the AVR
 
 The nightly build runs 1,000 random programs on the Rust engine and on simavr,
@@ -103,6 +126,26 @@ datasheet alone. One thing the datasheet does not say was decided: the clock of
 the transmitter is never started over, so a frame begins on its next tick, up to
 a bit after `UDR0` is written.
 
+I²C is checked the same two ways. By hand, the two wires are compared cycle by
+cycle through a START, an address, data both ways, each answer, a repeated
+START and a STOP, at several bit rates, with every status code. The datasheet
+gives the period of SCL and the order of things, not the cycle of each edge:
+where in the period SDA moves, and how long after a write the first edge comes,
+were chosen to keep its setup and hold times and are written down in
+`engine-avr/src/twi.rs`. No chip was measured.
+
+Against simavr, nightly, 300 programs talk to a small memory on the bus, as
+master, at random bit rates, polling, interrupted or asleep, and what they see
+is compared: each status code and each byte read, in order. Nothing else can
+be. simavr 1.6 does not put I²C on the pins: it hands whole bytes to whatever
+is hooked to it, and takes 9 µs for each step whatever the bit rate, so bit
+times, the wires, a held clock and two masters are checked against the
+datasheet alone. And it strays in three places, left out of the comparison:
+after an address sent to write it gives the status of data, 0x28 and 0x30, for
+the chip's 0x18 and 0x20; its data register starts at 0 where the chip's starts
+at 0xFF; and its flag stays up once the program has written it down, so a
+program that polls it too soon reads an old status.
+
 ## The serial port and its monitor
 
 On an Uno, pins 0 and 1 go to a second chip, which turns the serial port into
@@ -135,8 +178,10 @@ through the same `Circuit` trait. Until then a browser has the built-in solver.
 
 - When the window should reach for ngspice, and how it gets installed.
 - What freezes contracts 1.0. All three kinds of engine now pass, and timers,
-  interrupts and the serial port fit with no change to them; a bus such as I²C
-  has not been tried yet.
+  interrupts, the serial port and a bus, I²C, fit with no change to them. What
+  a bus told bit by bit costs is events: one that is much faster, or two
+  processors on one, may want whole bytes to cross the bench, which the
+  contracts cannot say yet.
 - Whether a line of bytes, such as a serial port, belongs in the contracts. For
   now it is a handle beside the bench, and only the window holds it.
 - How a separate process exchanges data in batches. One round trip took about

@@ -14,6 +14,7 @@ protobench-contracts.workspace = true
 
 [dev-dependencies]
 protobench-conformance.workspace = true
+protobench-core.workspace = true
 
 [lints]
 workspace = true

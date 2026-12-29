@@ -40,6 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         lamps: &[f32::from(u8::from(lit)); 16],
         pressed: &[lit],
         spins: &[40.0, 60.0, 20.0],
+        screens: &[],
         hidden: None,
         focus: if args.iter().any(|a| a == "focus") {
             &[

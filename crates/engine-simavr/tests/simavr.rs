@@ -11,15 +11,15 @@ mod serial;
 use std::path::{Path, PathBuf};
 
 use asm::{
-    DDRB, DDRC, DDRD, EICRA, EIMSK, NOP, PCICR, PCMSK2, PORTB, PORTC, PORTD, RETI, SEI, SLEEP,
-    SMCR, inc, inp, ldi, out, rjmp, sts, words,
+    CLI, DDRB, DDRC, DDRD, EICRA, EIMSK, NOP, PCICR, PCMSK2, PORTB, PORTC, PORTD, RETI, SEI, SLEEP,
+    SMCR, TWBR, TWCR, TWDR, TWI, TWSR, inc, inp, ldi, lds, out, rjmp, sbrc, sbrs, sts, words,
 };
 use protobench_conformance::{Scenario, Trace, check, trace};
-use protobench_contracts::{Engine, Hertz, Input, PinId, Span, Time, Volt};
+use protobench_contracts::{Engine, EngineError, Hertz, Input, Ohm, PinId, Span, Time, Volt};
 use protobench_core::{Bench, NetId};
-use protobench_engine_avr::{Atmega328p, PINS};
+use protobench_engine_avr::{Atmega328p, PINS, pc};
 use protobench_engine_simavr::Simavr;
-use protobench_parts::Button;
+use protobench_parts::{Button, Device, I2c, Load};
 
 const SUPPLY: Volt = Volt(5.0);
 
@@ -639,4 +639,288 @@ fn a_timer_turns_its_pins_over_as_in_simavr() {
         compared += both;
     }
     assert!(compared > 200 * 10, "only {compared} edges compared");
+}
+
+/// The memory the bridge has on simavr's I²C bus, for the Rust engine: the
+/// same four bytes at the same address, on the two wires bit by bit.
+#[derive(Debug)]
+struct Memory {
+    bytes: [u8; 4],
+    at: usize,
+}
+
+impl Memory {
+    const ADDRESS: u16 = 0x52;
+
+    fn new() -> Self {
+        Self {
+            bytes: [0x3c, 0xa5, 0x0f, 0xf0],
+            at: 0,
+        }
+    }
+}
+
+impl Device for Memory {
+    fn answers(&self, address: u8) -> bool {
+        u16::from(address) == Self::ADDRESS
+    }
+
+    fn called(&mut self, _: Time, _: bool) {
+        self.at = 0;
+    }
+
+    fn take(&mut self, _: Time, byte: u8) -> Result<bool, EngineError> {
+        let Some(place) = self.bytes.get_mut(self.at) else {
+            return Ok(false);
+        };
+        *place = byte;
+        self.at += 1;
+        Ok(true)
+    }
+
+    fn give(&mut self, _: Time) -> Result<u8, EngineError> {
+        self.at += 1;
+        Ok(self.bytes[(self.at - 1) % 4])
+    }
+
+    fn reset(&mut self) {
+        *self = Self::new();
+    }
+}
+
+/// What a program shows of the two-wire interface: its status, that of an
+/// address to write to among them, or the byte in TWDR.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shows {
+    Status,
+    Written,
+    Data,
+}
+
+/// How a program waits for the flag of the two-wire interface.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Waits {
+    /// Reading TWCR over and over.
+    Looking,
+    /// For its interrupt, awake.
+    Interrupted,
+    /// And asleep.
+    Asleep,
+}
+
+/// A master talking on the bus: STARTs, addresses, bytes sent and read, and
+/// STOPs, in any order a program may put them, to the memory and to addresses
+/// where nobody is. After each step that raises the flag it shows TWSR and
+/// then TWDR on port D, counting on port B. Also what each thing it shows
+/// is.
+///
+/// Only what a master does that the datasheet defines and a device can
+/// follow: TWDR is written before a byte is sent, a master that reads goes on
+/// reading until it refuses a byte, and after a refusal it starts again or
+/// stops.
+///
+/// TWDR is not shown after the first START: nothing was written to it yet,
+/// and it is 0xFF out of reset on the chip and zero in simavr 1.6.
+fn talked(random: &mut Random) -> (Vec<u16>, Vec<Shows>, String) {
+    #[derive(Clone, Copy, PartialEq)]
+    enum At {
+        Free,
+        Started,
+        Sent,
+        Reading,
+        Refused,
+    }
+    let waits = [Waits::Looking, Waits::Interrupted, Waits::Asleep][usize::from(random.below(3))];
+    let (rate, prescaler) = (random.below(24), random.below(2));
+    let enabled = if waits == Waits::Looking { 0x84 } else { 0x85 };
+    let wait = match waits {
+        // simavr 1.6 leaves the flag as the program wrote it, up, and only
+        // changes the status when the step is over: 9 µs later at most, on
+        // any clock. So this waits longer than that before it looks.
+        Waits::Looking => words![
+            ldi(17, 70),
+            asm::dec(17),
+            asm::brne(-2),
+            lds(17, TWCR),
+            sbrs(17, 7),
+            rjmp(-4)
+        ],
+        // The handler leaves a one in r22.
+        Waits::Interrupted => words![sbrs(22, 0), rjmp(-2), ldi(22, 0)],
+        // Nothing may come between the look and the sleep.
+        Waits::Asleep => words![
+            CLI,
+            sbrc(22, 0),
+            rjmp(3),
+            SEI,
+            SLEEP,
+            rjmp(-6),
+            SEI,
+            ldi(22, 0)
+        ],
+    };
+    let show = |register: u16| words![lds(18, register), out(PORTD, 18), inc(21), out(PORTB, 21)];
+
+    let mut main = words![
+        ldi(16, 0x08),
+        out(0x3e, 16),
+        ldi(16, 0xff),
+        out(0x3d, 16),
+        out(DDRB, 16),
+        out(DDRD, 16),
+        ldi(16, 0x30), // the pull-ups of the two wires
+        out(PORTC, 16),
+        ldi(16, rate),
+        sts(TWBR, 16),
+        ldi(16, prescaler),
+        sts(TWSR, 16),
+        ldi(16, 1),
+        out(SMCR, 16),
+        SEI,
+    ];
+    let mut told = Vec::new();
+    let mut shown = Vec::new();
+    let mut at = At::Free;
+    for _ in 0..6 + random.below(14) {
+        // TWEA changes nothing for a master that sends.
+        let answering = random.below(2) << 6;
+        let (name, data, control, flagged, next) = match at {
+            At::Free => ("START", None, 0x20, true, At::Started),
+            At::Started => {
+                let address = if random.below(4) == 0 {
+                    random.below(0x52)
+                } else {
+                    Memory::ADDRESS
+                };
+                let reads = random.below(2);
+                let next = match (reads, address == Memory::ADDRESS) {
+                    (0, _) => At::Sent,
+                    (_, true) => At::Reading,
+                    (_, false) => At::Refused,
+                };
+                ("address", Some(address << 1 | reads), answering, true, next)
+            }
+            At::Sent if random.below(2) == 0 => {
+                ("byte", Some(random.below(256)), answering, true, At::Sent)
+            }
+            At::Reading if random.below(3) == 0 => ("read and refuse", None, 0, true, At::Refused),
+            At::Reading => ("read", None, 0x40, true, At::Reading),
+            At::Sent | At::Refused => match random.below(3) {
+                0 => ("START again", None, 0x20, true, At::Started),
+                1 => ("STOP", None, 0x10, false, At::Free),
+                _ => ("STOP and START", None, 0x30, true, At::Started),
+            },
+        };
+        if let Some(data) = data {
+            main.extend(words![ldi(16, data), sts(TWDR, 16)]);
+        }
+        main.extend(words![ldi(16, enabled | control), sts(TWCR, 16)]);
+        if flagged {
+            main.extend(&wait);
+            main.extend(show(TWSR));
+            shown.push(if name == "address" && next == At::Sent {
+                Shows::Written
+            } else {
+                Shows::Status
+            });
+            if !told.is_empty() {
+                main.extend(show(TWDR));
+                shown.push(Shows::Data);
+            }
+        }
+        told.push(data.map_or(name.to_owned(), |data| format!("{name} {data:#04x}")));
+        at = next;
+    }
+    main.push(rjmp(-1));
+    // The interrupt is turned off with the flag left up, for the program to
+    // write it down as it asks for the next step.
+    let handler = words![ldi(22, 1), ldi(23, 0x04), sts(TWCR, 23), RETI];
+    let what = format!(
+        "{waits:?}, TWBR {rate}, prescaler {prescaler}: {}",
+        told.join(", ")
+    );
+    (asm::program(&main, TWI, &handler), shown, what)
+}
+
+/// What a chip shows on port D each time it counts on port B, until it has
+/// shown `count` or `cycles` have gone by.
+fn shown(bench: &mut Bench, nets: &[NetId], count: usize, cycles: u64, what: &str) -> Vec<u8> {
+    let port = |bench: &Bench, first: usize| -> u8 {
+        (0..8)
+            .map(|bit| u8::from(bench.voltage(nets[first + bit]).is_some_and(|v| v.0 > 2.5)) << bit)
+            .sum()
+    };
+    let mut seen = Vec::new();
+    let mut counted = 0;
+    for cycle in 1..=cycles {
+        bench
+            .run_until(Time::from_ps(cycle * 62_500))
+            .unwrap_or_else(|e| panic!("{e}, at cycle {cycle}, {what}"));
+        let now = port(bench, 0);
+        if now != counted {
+            counted = now;
+            seen.push(port(bench, 15));
+            if seen.len() == count {
+                break;
+            }
+        }
+    }
+    seen
+}
+
+/// The two-wire interface against simavr: the status after every step of a
+/// master, and the byte in TWDR, in the same order.
+///
+/// Not when. simavr 1.6 does not put the bus on the pins: it hands whole
+/// bytes to the devices, and has every step take a fixed time whatever TWBR
+/// says. The times, the bits on SDA and SCL, clock stretching and losing the
+/// bus are checked against the datasheet alone, in the tests of the Rust
+/// engine.
+///
+/// And one status is not the chip's: after an address to write to, simavr
+/// 1.6 says what it says after a byte of data, 0x28 or 0x30, where the
+/// datasheet has 0x18 and 0x20. Acknowledged or not is still compared.
+#[test]
+#[ignore = "needs tools/simavr-bridge"]
+fn the_two_wire_interface_tells_what_simavr_tells() {
+    let mut compared = 0;
+    let mut statuses = std::collections::BTreeSet::new();
+    for seed in 1..=300 {
+        let mut random = Random(0xbb67_ae85_84ca_a73b ^ seed);
+        let (program, shows, what) = talked(&mut random);
+        let count = shows.len();
+        let what = format!("{what}, seed {seed}, program {program:04x?}");
+
+        // Ours with the memory on its two wires, fed from 5 V.
+        let rust = Atmega328p::new(&program, clock(), SUPPLY).unwrap();
+        let (mut ours, nets) = wire(rust, Vec::new());
+        let memory = ours.add(I2c::new("memory", Memory::new()));
+        let supply = ours.add(Load::new(SUPPLY, Ohm(0.1)));
+        let fed = ours.net("5 V");
+        ours.connect(fed, supply, Load::PIN).unwrap();
+        ours.connect(fed, memory, I2c::<Memory>::VCC).unwrap();
+        for (pin, of_memory) in [(pc(4), I2c::<Memory>::SDA), (pc(5), I2c::<Memory>::SCL)] {
+            ours.connect(nets[usize::from(pin.0)], memory, of_memory)
+                .unwrap();
+        }
+        let ours = shown(&mut ours, &nets, count, 40_000, &what);
+
+        let (mut theirs, nets) = wire(simavr(&program), Vec::new());
+        let theirs = shown(&mut theirs, &nets, count, 40_000, &what);
+        assert_eq!(ours.len(), count, "{what}");
+        let as_simavr: Vec<u8> = ours
+            .iter()
+            .zip(&shows)
+            .map(|(shown, shows)| shown + if *shows == Shows::Written { 0x10 } else { 0 })
+            .collect();
+        assert_eq!(as_simavr, theirs, "{ours:02x?}, {what}");
+        compared += count;
+        let status =
+            |(shown, shows): (&u8, &Shows)| (*shows != Shows::Data).then_some(shown & 0xf8);
+        statuses.extend(ours.iter().zip(&shows).filter_map(status));
+    }
+    assert!(compared > 300 * 10, "only {compared} compared");
+    // Every status a master gets when it is alone on the bus.
+    let all = [0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x40, 0x48, 0x50, 0x58];
+    assert_eq!(statuses.into_iter().collect::<Vec<_>>(), all);
 }

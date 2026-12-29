@@ -140,3 +140,49 @@ fn the_light_turns_on_when_someone_walks_by() {
     table.wait(4_500);
     assert!(table.milliamps("D2")[0] < 0.1);
 }
+
+#[test]
+fn the_thermometer_writes_how_warm_it_is_on_the_display() {
+    let mut table = example!("thermometer");
+    let lcd = table.part("LCD1");
+    // The display starts with its light on, and the program lets it start.
+    table.wait(40);
+    let glass = table.built.screen(lcd).unwrap().clone();
+    assert!(glass.is_lit());
+    assert_eq!(glass.lines(), [" ".repeat(16), " ".repeat(16)]);
+    let lit = table.milliamps("LCD1");
+    assert!((21.0..23.0).contains(&lit[0]), "{} mA", lit[0]);
+
+    for (celsius, bar) in [
+        (23.0, "█████████\u{fffd}      "),
+        (-7.5, "                "),
+        (0.6, "\u{fffd}               "),
+        (36.6, "██████████████\u{fffd} "),
+        (104.0, "████████████████"),
+    ] {
+        table.set("R1", Kind::TemperatureSensor { celsius });
+        table.wait(300);
+        table.is_safe();
+        let [first, second] = glass.lines();
+        // Its own drawing, the number, the degree sign.
+        let number = first
+            .strip_prefix("   \u{fffd}")
+            .and_then(|rest| rest.strip_suffix("°C    "));
+        let shown: f64 = number
+            .unwrap_or_else(|| panic!("{first:?}"))
+            .trim()
+            .parse()
+            .unwrap();
+        // A step of the converter is a tenth of a degree, or more far from 25 °C.
+        let near = if celsius > 60.0 { 1.0 } else { 0.15 };
+        assert!((shown - celsius).abs() < near, "{shown} at {celsius} °C");
+        assert_eq!(second, bar, "at {celsius} °C");
+    }
+    // The bus rests high, pulled up by the two resistors of the display.
+    for pin in [Terminal::Analog(4), Terminal::Analog(5)] {
+        let net = table.built.net(pin).unwrap();
+        let volts = table.built.bench.voltage(net).unwrap().0;
+        assert!((volts - 5.0).abs() < 0.01, "{volts} V");
+    }
+    assert!(table.milliamps("LCD1")[1].abs() < 0.01);
+}

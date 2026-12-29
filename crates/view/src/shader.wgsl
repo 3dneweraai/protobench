@@ -27,6 +27,11 @@ struct Globals {
     spins: array<vec4<f32>, 32>,
     // 1 for each thing in focus, four to a vector.
     focus: array<vec4<f32>, 64>,
+    // The dots of each display that are dark, a bit each, row after row: ten
+    // vectors a display.
+    screens: array<vec4<u32>, 40>,
+    // 1 for each display with the light behind it on.
+    screen_lit: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -162,9 +167,44 @@ fn film(x: vec3<f32>) -> vec3<f32> {
     return select(1.055 * pow(y, vec3(1.0 / 2.4)) - 0.055, y * 12.92, y <= vec3(0.0031308));
 }
 
+/// The glass of a display at a point of it. A display is told from print by
+/// where it is in the decals: from 2 on across, two for each display. x: how
+/// dark, for a dot that is on or the shadow of one that is off; y: whether the
+/// light behind it is on. `wide` is how much of the glass a pixel takes.
+fn glass(uv: vec2<f32>, wide: vec2<f32>) -> vec2<f32> {
+    let screen = u32((uv.x - 2.0) / 2.0);
+    // In dots: what is written is 95 by 17, in the middle of 107 by 25.
+    let size = vec2(107.0, 25.0);
+    let at = vec2(uv.x - 2.0 - f32(screen) * 2.0, uv.y) * size - vec2(6.0, 4.0);
+    // A character takes 5 by 8, with one more between it and the next.
+    let place = floor(at / vec2(6.0, 9.0));
+    let within = at - place * vec2(6.0, 9.0);
+    let is_dot = all(at >= vec2(0.0)) && all(at < vec2(95.0, 17.0)) && within.x < 5.0 && within.y < 8.0;
+    // A display that is being carried has its light on and nothing on it.
+    if screen >= 4u {
+        return vec2(0.0, 1.0);
+    }
+    let lit = g.screen_lit[screen];
+    if !is_dot {
+        return vec2(0.0, lit);
+    }
+    let dot = vec2<u32>(place * vec2(5.0, 8.0) + floor(within));
+    let bit = dot.x + dot.y * 80u;
+    let word = g.screens[screen * 10u + bit / 128u][(bit / 32u) % 4u];
+    let on = f32((word >> (bit % 32u)) & 1u);
+    // Each is a square with a little room around it.
+    let soft = wide * size;
+    let edge = abs(fract(within) - 0.5);
+    let inside = smoothstep(vec2(0.46) + soft, vec2(0.46) - soft, edge);
+    return vec2(inside.x * inside.y * mix(0.05, 0.94, on), lit);
+}
+
 @fragment
 fn fs_main(in: Varying) -> @location(0) vec4<f32> {
-    let print = textureSample(decals, smooth_sampler, in.uv);
+    let is_glass = in.uv.x >= 2.0;
+    let wide = fwidth(in.uv);
+    // The glass of a display has no print.
+    let print = textureSample(decals, smooth_sampler, select(in.uv, vec2(0.999), is_glass));
     if print.a < 0.5 {
         // A hole through the board.
         discard;
@@ -198,6 +238,12 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
         light += (lit.rgb * 1.15 + vec3(0.03) * lit.a) * heart * lit.a;
         // Colored plastic lets some light through even when it is off.
         light += color * g.above.rgb * 0.35 * (1.0 - lit.a);
+    }
+    if is_glass {
+        let dots = glass(in.uv, wide);
+        // The light behind it comes through, and a dot lets little through.
+        light = mix(light, light * 0.35 + vec3(0.36, 0.56, 0.03), dots.y);
+        light = mix(light, light * vec3(0.03, 0.04, 0.07), dots.x);
     }
     var shown = film(light);
     let item = u32(in.item);

@@ -5,6 +5,7 @@ use wgpu::util::DeviceExt;
 use crate::{
     Camera, Ghost, Scene, Thing, decal,
     glass::{Glass, Panes},
+    lcd::{Dots, MAX_SCREENS},
     mesh::{Mesh, Vertex},
 };
 
@@ -44,6 +45,9 @@ pub struct Frame<'a> {
     pub pressed: &'a [bool],
     /// How far each thing of the scene that turns is, in degrees.
     pub spins: &'a [f32],
+    /// What each display of the scene shows, in the order of
+    /// [`Scene::screen_of`]. One with nothing here shows nothing.
+    pub screens: &'a [Dots],
     /// What to look at: everything else fades. Nothing fades when empty.
     pub focus: &'a [Thing],
     /// What not to draw: a part while it is being carried.
@@ -69,6 +73,8 @@ struct Globals {
     pressed: [Vec4; 8],
     spins: [Vec4; MAX_SPINS],
     focus: [Vec4; MAX_ITEMS / 4],
+    screens: [[u32; 4]; MAX_SCREENS * 10],
+    screen_lit: Vec4,
 }
 
 /// Draws a scene into a texture of its own.
@@ -245,6 +251,7 @@ impl Renderer {
             lamps: &[],
             pressed: &[],
             spins: &[],
+            screens: &[],
             focus: &[],
             hidden: None,
         };
@@ -424,6 +431,13 @@ impl Renderer {
                 four[item % 4] = 1.0;
             }
         }
+        let mut screens = [[0; 4]; MAX_SCREENS * 10];
+        let mut screen_lit = Vec4::ZERO;
+        for (index, shown) in frame.screens.iter().take(MAX_SCREENS).enumerate() {
+            let (fours, _) = shown.dark.as_chunks();
+            screens[index * 10..][..10].copy_from_slice(fours);
+            screen_lit[index] = f32::from(u8::from(shown.is_lit));
+        }
         let parts = self.parts;
         #[allow(clippy::cast_precision_loss)]
         let hidden = frame.hidden.map_or(-1.0, |thing| item(thing, parts) as f32);
@@ -447,6 +461,8 @@ impl Renderer {
             pressed,
             spins,
             focus,
+            screens,
+            screen_lit,
         }
     }
 }

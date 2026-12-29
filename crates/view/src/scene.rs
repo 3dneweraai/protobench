@@ -125,6 +125,10 @@ pub struct Scene {
     pub(crate) spinners: Vec<Vec3>,
     /// Which of them each part of the project has, if any.
     pub spin_of: Vec<Option<usize>>,
+    /// How many displays there are.
+    pub(crate) screens: usize,
+    /// Which of them each part of the project is, if it is one.
+    pub screen_of: Vec<Option<usize>>,
     /// The cables of what stands on the desk.
     pub(crate) cables: Vec<Body>,
     /// The way of each thread of the last cable.
@@ -235,6 +239,7 @@ impl Ghost {
             vertex.extra[1] = -1.0;
             vertex.extra[2] = -1.0;
             vertex.item = 1_000.0;
+            vertex.uv = crate::lcd::blank(vertex.uv);
             if !fits {
                 vertex.color = [0.75, 0.035, 0.03, 0.5];
                 vertex.extra[0] = 0.0;
@@ -270,6 +275,8 @@ impl Scene {
             lamp_of: Vec::new(),
             spinners: Vec::new(),
             spin_of: Vec::new(),
+            screens: 0,
+            screen_of: Vec::new(),
             cables: Vec::new(),
             threads: Vec::new(),
             desk: Vec::new(),
@@ -589,6 +596,7 @@ impl Scene {
         let stand = stand.unwrap_or_default();
         let [a, b] = [at[0], at[at.len() - 1]];
         let (lamps, spinners) = (self.lamps.len(), self.spinners.len());
+        let screens = self.screens;
         let body = match kind {
             Kind::Resistor { ohms } => self.resistor(a, b, ohms),
             Kind::Led { color } => self.led(a, b, color),
@@ -609,6 +617,7 @@ impl Scene {
             Kind::Servo => self.servo(at, stand),
             Kind::Motor => self.motor(at, stand),
             Kind::Relay => self.relay(at),
+            Kind::Lcd => self.lcd(at, stand),
         };
         let height = match kind {
             Kind::Led { .. } | Kind::RgbLed => 7.5,
@@ -617,7 +626,12 @@ impl Scene {
             Kind::Potentiometer { .. } | Kind::Electrolytic { .. } => 2.0,
             _ => 1.6,
         };
-        let inside = ((body.min + body.max) / 2.0).with_y(body.max.y * 0.5);
+        let inside = match kind {
+            // Not across the glass, where there is something to read: it turns
+            // back at the pins.
+            Kind::Lcd => stand + Vec3::new(0.0, 3.0, -17.0),
+            _ => ((body.min + body.max) / 2.0).with_y(body.max.y * 0.5),
+        };
         let threads = std::mem::take(&mut self.threads);
         let way = |&(from, to): &(usize, usize)| {
             if let (Some(out), Some(back)) = (threads.get(from), threads.get(to)) {
@@ -635,6 +649,8 @@ impl Scene {
         self.lamp_of.push((lamps..self.lamps.len()).collect());
         self.spin_of
             .push((spinners < self.spinners.len()).then_some(spinners));
+        self.screen_of
+            .push((screens < self.screens).then_some(screens));
         self.bodies.push(body);
     }
 

@@ -133,6 +133,7 @@ impl Atmega328p {
             Capability::Pwm,
             Capability::Interrupts,
             Capability::Uart,
+            Capability::I2c,
         ]);
         let told = cpu.serial();
         Ok(Self {
@@ -166,17 +167,34 @@ impl Atmega328p {
         }
     }
 
-    /// Tells the pins what changed on them at `cycle`, if anything did.
+    /// Tells the pins what changed on them at `cycle`, if anything did. Says
+    /// so too when the I²C bus stopped the run, for [`Self::told`] to tell.
     fn show(&mut self, cycle: u64, out: &mut Vec<Output>) -> bool {
         let ports = self.cpu.pads_at(cycle);
         self.edge = self.cpu.next_edge(cycle);
         self.pads.changes(self.shown, ports, out);
         self.shown = ports;
         if out.is_empty() {
-            return false;
+            return self.cpu.bus_stopped();
         }
         self.now = self.clock.time_of(cycle);
         true
+    }
+
+    /// Stops the run if something happened on the I²C bus that is not
+    /// simulated.
+    fn bus(&mut self) -> Result<(), EngineError> {
+        match self.cpu.bus_failed() {
+            Some(what) => Err(EngineError::Unsupported(what)),
+            None => Ok(()),
+        }
+    }
+
+    /// What `advance` answers after [`Self::show`] had something to tell. Kept
+    /// out of its loop, which is where the time of a program goes.
+    #[inline(never)]
+    fn told(&mut self) -> Result<Stop, EngineError> {
+        self.bus().map(|()| Stop::Output)
     }
 }
 
@@ -210,7 +228,7 @@ impl Engine for Atmega328p {
             if self.edge < end {
                 self.cpu.touched = true;
                 if self.show(first, out) {
-                    return Ok(Stop::Output);
+                    return self.told();
                 }
                 continue;
             }
@@ -223,7 +241,7 @@ impl Engine for Atmega328p {
             self.cpu.settle();
             self.tell();
             if self.show(end, out) {
-                return Ok(Stop::Output);
+                return self.told();
             }
         }
     }
@@ -238,6 +256,9 @@ impl Engine for Atmega328p {
                 self.pads.read(&mut self.levels, pin, voltage);
                 if self.levels[port] != before {
                     self.cpu.edge(port, bit, self.levels[port] > before, cycle);
+                    // A wire of the bus may be what it waited for.
+                    self.edge = self.edge.min(self.cpu.bus_next());
+                    self.bus()?;
                 }
                 self.cpu.doze(cycle);
                 if let (Some(n @ 0..8), Some(volts)) = (pin.0.checked_sub(pc(0).0), voltage) {

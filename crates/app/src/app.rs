@@ -358,8 +358,10 @@ impl App {
             _ => None,
         };
         let spins = self.sim.spins();
+        let screens = self.sim.screens();
         let frame = Frame {
             spins: &spins,
+            screens: &screens,
             focus: &focus,
             hidden,
             camera,
@@ -911,6 +913,49 @@ mod tests {
                 picture(&mut harness, &format!("example-{name}-sensor.png"));
             }
         }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_display_shows_what_the_program_writes() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "thermometer.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut harness = Harness::builder()
+            .with_size(vec2(1360.0, 860.0))
+            .with_theme(egui::Theme::Dark)
+            .with_step_dt(1.0 / 60.0)
+            .with_max_steps(2)
+            .wgpu()
+            .build_eframe(move |cc| App::new(cc, Opened { project, program }).unwrap());
+        harness.run_steps(30);
+        let app = harness.state();
+        assert_eq!(app.sim.error, None);
+        let parts = &app.sim.opened.project.parts;
+        let lcd = parts.iter().position(|p| p.kind == Kind::Lcd).unwrap();
+        let [glass] = app.sim.screens()[..] else {
+            panic!("one display");
+        };
+        // Lit, and with something on both lines.
+        assert!(glass.is_lit);
+        assert!(glass.dark[..20].iter().any(|word| *word != 0));
+        assert!(glass.dark[20..].iter().any(|word| *word != 0));
+        picture(&mut harness, "display.png");
+
+        // Asked about, it tells what is written on it in words.
+        harness.state_mut().asked = Some(Thing::Part(lcd));
+        harness.run_steps(3);
+        let first = tr("First line", "Primeira linha");
+        assert!(harness.query_all_by_label(first).next().is_some());
+        let lines = harness.state().sim.built.screen(lcd).unwrap().lines();
+        assert_eq!(lines[0].trim(), "\u{fffd}  23.0°C");
+        let written = explain::written(&lines[0]);
+        assert_eq!(written, "“   ▯  23.0°C”");
+        assert!(harness.query_all_by_label(&written).next().is_some());
+        picture(&mut harness, "display-asked.png");
     }
 
     #[test]

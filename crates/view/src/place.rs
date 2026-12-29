@@ -112,7 +112,7 @@ fn layout(kind: Kind) -> Layout {
         Kind::Potentiometer { .. } | Kind::Transistor | Kind::MotionSensor { .. } | Kind::Servo => {
             Layout::Row(3)
         }
-        Kind::DistanceSensor { .. } | Kind::RgbLed => Layout::Row(4),
+        Kind::DistanceSensor { .. } | Kind::RgbLed | Kind::Lcd => Layout::Row(4),
         Kind::SevenSegment => Layout::Across(&[0, 1, 2, 3, 4], &[0, 1, 2, 3, 4]),
         Kind::Relay => Layout::Across(&[0, 6], &[0, 3, 6]),
     }
