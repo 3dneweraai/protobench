@@ -3,6 +3,7 @@
 use crate::{
     Port,
     adc::{Analog, Converter, Source},
+    burst::{Watch, countdowns},
     comparator::Comparator,
     eeprom::Eeprom,
     names,
@@ -17,48 +18,48 @@ use crate::{
 /// Flash of the `ATmega328P`, in 16-bit words.
 pub(crate) const FLASH_WORDS: usize = 16 * 1024;
 /// Registers, I/O and 2 KB of RAM share one address space.
-const DATA: usize = 0x900;
+pub(crate) const DATA: usize = 0x900;
 /// Where the I/O that IN and OUT reach starts in it.
-const IO: u16 = 0x20;
+pub(crate) const IO: u16 = 0x20;
 /// Where the RAM starts in it.
-const RAM: u16 = 0x100;
+pub(crate) const RAM: u16 = 0x100;
 
 /// PINB, DDRB, PORTB, then the same for C and D.
-const PORTS: u16 = IO + 0x03;
-const PORTS_END: u16 = PORTS + 9;
+pub(crate) const PORTS: u16 = IO + 0x03;
+pub(crate) const PORTS_END: u16 = PORTS + 9;
 /// TIFR0, TIFR1 and TIFR2.
-const TIFR: u16 = 0x35;
-const TIFR_END: u16 = TIFR + 2;
+pub(crate) const TIFR: u16 = 0x35;
+pub(crate) const TIFR_END: u16 = TIFR + 2;
 const PCIFR: u16 = 0x3b;
 const EIFR: u16 = 0x3c;
-const EIMSK: u16 = 0x3d;
+pub(crate) const EIMSK: u16 = 0x3d;
 /// EECR, EEDR, EEARL and EEARH.
-const EEPROM: u16 = 0x3f;
-const EEPROM_END: u16 = EEPROM + 3;
+pub(crate) const EEPROM: u16 = 0x3f;
+pub(crate) const EEPROM_END: u16 = EEPROM + 3;
 const GTCCR: u16 = 0x43;
 /// TCCR0A, TCCR0B, TCNT0, OCR0A and OCR0B.
 const TIMER0: u16 = 0x44;
 const TIMER0_END: u16 = TIMER0 + 4;
 /// SPCR, SPSR and SPDR.
-const SPI: u16 = 0x4c;
+pub(crate) const SPI: u16 = 0x4c;
 const SPI_END: u16 = SPI + 2;
 const ACSR: u16 = 0x50;
 const SMCR: u16 = 0x53;
 const MCUSR: u16 = 0x54;
 const MCUCR: u16 = 0x55;
 const WDTCSR: u16 = 0x60;
-const PCICR: u16 = 0x68;
-const EICRA: u16 = 0x69;
+pub(crate) const PCICR: u16 = 0x68;
+pub(crate) const EICRA: u16 = 0x69;
 /// PCMSK0, PCMSK1 and PCMSK2.
-const PCMSK: u16 = 0x6b;
-const PCMSK_END: u16 = PCMSK + 2;
+pub(crate) const PCMSK: u16 = 0x6b;
+pub(crate) const PCMSK_END: u16 = PCMSK + 2;
 /// TIMSK0, TIMSK1 and TIMSK2.
-const TIMSK: u16 = 0x6e;
-const TIMSK_END: u16 = TIMSK + 2;
+pub(crate) const TIMSK: u16 = 0x6e;
+pub(crate) const TIMSK_END: u16 = TIMSK + 2;
 const ADCL: u16 = 0x78;
-const ADCSRA: u16 = 0x7a;
-const ADCSRB: u16 = 0x7b;
-const ADMUX: u16 = 0x7c;
+pub(crate) const ADCSRA: u16 = 0x7a;
+pub(crate) const ADCSRB: u16 = 0x7b;
+pub(crate) const ADMUX: u16 = 0x7c;
 /// Only turn input buffers off, to save power.
 const DIDR0: u16 = 0x7e;
 const DIDR1: u16 = 0x7f;
@@ -73,18 +74,18 @@ const TIMER2: u16 = 0xb0;
 const TIMER2_END: u16 = TIMER2 + 4;
 const ASSR: u16 = 0xb6;
 /// UCSR0A, UCSR0B and UCSR0C, a gap, then UBRR0L, UBRR0H and UDR0.
-const SERIAL: u16 = 0xc0;
+pub(crate) const SERIAL: u16 = 0xc0;
 const SERIAL_END: u16 = SERIAL + 6;
 const SERIAL_GAP: u16 = SERIAL + 3;
 /// TWBR, TWSR, TWAR, TWDR, TWCR and TWAMR.
-const TWI: u16 = 0xb8;
-const TWI_END: u16 = TWI + 5;
-const GPIOR0: u16 = IO + 0x1e;
-const GPIOR1: u16 = IO + 0x2a;
-const GPIOR2: u16 = IO + 0x2b;
-const SPL: u16 = IO + 0x3d;
-const SPH: u16 = IO + 0x3e;
-const SREG: u16 = IO + 0x3f;
+pub(crate) const TWI: u16 = 0xb8;
+pub(crate) const TWI_END: u16 = TWI + 5;
+pub(crate) const GPIOR0: u16 = IO + 0x1e;
+pub(crate) const GPIOR1: u16 = IO + 0x2a;
+pub(crate) const GPIOR2: u16 = IO + 0x2b;
+pub(crate) const SPL: u16 = IO + 0x3d;
+pub(crate) const SPH: u16 = IO + 0x3e;
+pub(crate) const SREG: u16 = IO + 0x3f;
 
 /// `PRTIM2`, `PRTIM0` and `PRTIM1`, which stop a timer.
 const TIMERS_OFF: u8 = 1 << 6 | 1 << 5 | 1 << 3;
@@ -167,7 +168,7 @@ const V: u8 = 1 << 3;
 const S: u8 = 1 << 4;
 const H: u8 = 1 << 5;
 const T: u8 = 1 << 6;
-const I: u8 = 1 << 7;
+pub(crate) const I: u8 = 1 << 7;
 
 /// Something the program did that is not simulated.
 pub(crate) type Unsupported = String;
@@ -178,29 +179,31 @@ pub(crate) type Unsupported = String;
 pub(crate) struct Cpu {
     flash: Vec<u16>,
     /// The same, decoded once: decoding is most of what an instruction costs.
-    ops: Vec<Option<Op>>,
-    data: Box<[u8; DATA]>,
-    sreg: u8,
-    sp: u16,
-    pc: usize,
+    pub(crate) ops: Vec<Option<Op>>,
+    /// The loops that only count down, by the instruction that ends them.
+    pub(crate) countdowns: Vec<u8>,
+    pub(crate) data: Box<[u8; DATA]>,
+    pub(crate) sreg: u8,
+    pub(crate) sp: u16,
+    pub(crate) pc: usize,
     pub(crate) cycles: u64,
     /// The cycle what it is doing ends in. It writes to the I/O there, and
     /// reads it a cycle before.
-    when: u64,
+    pub(crate) when: u64,
     /// Ports B, C and D.
     pub(crate) ports: [Port; 3],
     /// What their input buffers read.
     pub(crate) pins: [u8; 3],
     /// The voltages the converter and the comparator see, and the supply.
     analog: Analog,
-    converter: Converter,
+    pub(crate) converter: Converter,
     comparator: Comparator,
     eeprom: Eeprom,
     watchdog: Watchdog,
     /// `MCUSR`: why it last started.
     cause: u8,
-    timers: [Timer; 3],
-    uart: Uart,
+    pub(crate) timers: [Timer; 3],
+    pub(crate) uart: Uart,
     twi: Twi,
     spi: Spi,
     /// The high byte of a 16-bit register of timer 1, on its way in or out.
@@ -215,22 +218,22 @@ pub(crate) struct Cpu {
     caught: Option<u16>,
     /// From which cycle something enabled asks for an interrupt, or the
     /// watchdog resets the chip; `u64::MAX` when nothing will.
-    wake: u64,
+    pub(crate) wake: u64,
     /// From which cycle the watchdog resets it, which needs no interrupts
     /// let in.
-    bite: u64,
+    pub(crate) bite: u64,
     /// The instruction after the one that lets interrupts in runs first.
-    held: bool,
+    pub(crate) held: bool,
     /// After SLEEP, until an interrupt; or stopped for a few cycles by the
     /// EEPROM, until `nap`.
-    asleep: bool,
+    pub(crate) asleep: bool,
     /// How deep it sleeps, the cycle it began to wake in, and the cycle a
     /// stop by the EEPROM is over in; zero when there is none.
     depth: u8,
     roused: Option<u64>,
     nap: u64,
     /// Something `wake` depends on was written.
-    stale: bool,
+    pub(crate) stale: bool,
     /// Something the pins depend on was written.
     pub(crate) touched: bool,
     /// Where a debugger stops the program, in words. What `ops` holds there
@@ -243,6 +246,11 @@ pub(crate) struct Cpu {
     pub(crate) paused: bool,
     /// The lowest the stack pointer was when something was put on the stack.
     pub(crate) deepest: u16,
+    /// The loop it may be going around in.
+    pub(crate) watch: Watch,
+    /// Never in bursts, for a test to compare with.
+    #[cfg(test)]
+    pub(crate) is_slow: bool,
 }
 
 fn flag(on: bool, mask: u8) -> u8 {
@@ -261,11 +269,12 @@ impl Cpu {
         let mut flash = vec![0xffff; FLASH_WORDS];
         flash[..program.len()].copy_from_slice(program);
         let after = |at: usize| flash[(at + 1) % FLASH_WORDS];
-        let ops = (0..FLASH_WORDS)
+        let ops: Vec<_> = (0..FLASH_WORDS)
             .map(|at| decode(flash[at], after(at)))
             .collect();
         let mut cpu = Self {
             flash,
+            countdowns: countdowns(&ops),
             ops,
             data: Box::new([0; DATA]),
             sreg: 0,
@@ -304,6 +313,9 @@ impl Cpu {
             passed: u64::MAX,
             paused: false,
             deepest: 0x8ff,
+            watch: Watch::NEW,
+            #[cfg(test)]
+            is_slow: false,
         };
         cpu.reset();
         cpu
@@ -376,15 +388,15 @@ impl Cpu {
         self.refresh();
     }
 
-    fn reg(&self, r: u8) -> u8 {
+    pub(crate) fn reg(&self, r: u8) -> u8 {
         self.data[usize::from(r & 31)]
     }
 
-    fn set(&mut self, r: u8, value: u8) {
+    pub(crate) fn set(&mut self, r: u8, value: u8) {
         self.data[usize::from(r & 31)] = value;
     }
 
-    fn pair(&self, low: u8) -> u16 {
+    pub(crate) fn pair(&self, low: u8) -> u16 {
         u16::from_le_bytes([self.reg(low), self.reg(low + 1)])
     }
 
@@ -401,7 +413,7 @@ impl Cpu {
 
     /// The timer a register belongs to, if it is one whose answer depends on
     /// how far the timer has counted.
-    fn timer_of(at: u16) -> Option<usize> {
+    pub(crate) fn timer_of(at: u16) -> Option<usize> {
         Some(usize::from(match at {
             TIFR..=TIFR_END => at - TIFR,
             TIMER0..=TIMER0_END => 0,
@@ -412,7 +424,7 @@ impl Cpu {
     }
 
     /// Reads for the instruction under way, in its last cycle.
-    fn read(&mut self, at: u16) -> Result<u8, Unsupported> {
+    pub(crate) fn read(&mut self, at: u16) -> Result<u8, Unsupported> {
         if !(IO..RAM).contains(&at) {
             return match self.data.get(usize::from(at)) {
                 Some(value) => Ok(*value),
@@ -450,7 +462,7 @@ impl Cpu {
     }
 
     /// What a register holds at the cycle `when`, changing nothing.
-    fn peek(&self, at: u16, when: u64) -> Result<u8, Unsupported> {
+    pub(crate) fn peek(&self, at: u16, when: u64) -> Result<u8, Unsupported> {
         let kept = || Ok(self.data[usize::from(at)]);
         match at {
             0..IO | RAM.. => match self.data.get(usize::from(at)) {
@@ -838,7 +850,7 @@ impl Cpu {
 
     /// Finds again from which cycle an interrupt is asked for, and from which
     /// the watchdog resets the chip.
-    fn refresh(&mut self) {
+    pub(crate) fn refresh(&mut self) {
         self.stale = false;
         if let Some(Source::Timer(n, flag)) = self.converter.source() {
             self.expect(n, flag);
@@ -1131,6 +1143,11 @@ impl Cpu {
         }
     }
 
+    /// Whether the program has seen everything there was on the pins.
+    pub(crate) fn has_seen(&self, levels: [u8; 3]) -> bool {
+        self.pins == levels && self.rose == [0; 3] && self.fell == [0; 3]
+    }
+
     fn edges(&mut self) {
         let sense = self.data[usize::from(EICRA)];
         // An edge of INT0 or INT1 needs the clock of the I/O to be found,
@@ -1296,7 +1313,7 @@ impl Cpu {
     }
 
     /// Whether a skip would skip.
-    fn skips(&self, op: Op) -> Option<bool> {
+    pub(crate) fn skips(&self, op: Op) -> Option<bool> {
         Some(match op {
             Op::Cpse { d, r } => self.reg(d) == self.reg(r),
             Op::SkipReg { r, bit, set } => (self.reg(r) >> bit & 1 == 1) == set,
@@ -1310,7 +1327,7 @@ impl Cpu {
     }
 
     /// Words of the instruction after this one.
-    fn skipped_words(&self) -> usize {
+    pub(crate) fn skipped_words(&self) -> usize {
         1 + usize::from(is_long(self.flash[(self.pc + 1) % FLASH_WORDS]))
     }
 
@@ -1387,7 +1404,7 @@ impl Cpu {
                 }
                 Ok(())
             }
-            Err(what) => Err(format!("{what}, by the instruction at {:#06x}", at * 2)),
+            Err(what) => Err(Self::blamed(&what, at)),
         }
     }
 
@@ -1459,6 +1476,12 @@ impl Cpu {
         decode(self.flash[at], self.flash[(at + 1) % FLASH_WORDS])
     }
 
+    /// Says which instruction did something that is not simulated.
+    #[cold]
+    pub(crate) fn blamed(what: &str, at: usize) -> Unsupported {
+        format!("{what}, by the instruction at {:#06x}", at * 2)
+    }
+
     /// The instruction it stopped before, once it is told to go on.
     #[cold]
     fn passing(&self, at: usize) -> Option<Op> {
@@ -1493,7 +1516,6 @@ impl Cpu {
     fn run(&mut self, op: Op) -> Result<usize, Unsupported> {
         let next = self.pc + 1;
         match op {
-            Op::Nop => {}
             Op::Wdr => {
                 self.watchdog.feed(self.when);
                 self.stale = true;
@@ -1503,52 +1525,6 @@ impl Cpu {
                 if mode & SLEEP_ENABLED != 0 {
                     self.sink(mode >> 1)?;
                 }
-            }
-            Op::Two { op, d, r } => self.two(op, d, r),
-            Op::Imm { op, d, k } => self.imm(op, d, k),
-            Op::One { op, d } => self.one(op, d),
-            Op::Movw { d, r } => self.set_pair(d, self.pair(r)),
-            Op::Word { d, k, sub } => {
-                let old = self.pair(d);
-                let k = u16::from(k);
-                let new = if sub {
-                    old.wrapping_sub(k)
-                } else {
-                    old.wrapping_add(k)
-                };
-                self.set_pair(d, new);
-                let (was, is) = (old >> 15 == 1, new >> 15 == 1);
-                let (overflow, carry) = if sub {
-                    (was && !is, is && !was)
-                } else {
-                    (!was && is, !is && was)
-                };
-                let value = flag(new == 0, Z)
-                    | flag(is, N)
-                    | flag(overflow, V)
-                    | flag(is != overflow, S)
-                    | flag(carry, C);
-                self.flags(C | Z | N | V | S, value);
-            }
-            Op::Mul {
-                d,
-                r,
-                signed,
-                fraction,
-            } => {
-                let widen = |value: u8, signed: bool| {
-                    if signed {
-                        i32::from(value.cast_signed())
-                    } else {
-                        i32::from(value)
-                    }
-                };
-                let product = widen(self.reg(d), signed.0) * widen(self.reg(r), signed.1);
-                let [a, b, ..] = product.to_le_bytes();
-                let product = u16::from_le_bytes([a, b]);
-                let result = if fraction { product << 1 } else { product };
-                self.set_pair(0, result);
-                self.flags(C | Z, flag(product >> 15 == 1, C) | flag(result == 0, Z));
             }
             Op::In { d, a } => {
                 let value = self.read(IO + u16::from(a))?;
@@ -1582,17 +1558,6 @@ impl Cpu {
                 if (self.sreg >> flag & 1 == 1) == on {
                     return Ok(jump(next, i16::from(k)));
                 }
-            }
-            Op::Flag { flag, on } => {
-                self.flags(1 << flag, u8::from(on) << flag);
-            }
-            Op::Bst { d, bit } => {
-                let on = self.reg(d) >> bit & 1 == 1;
-                self.flags(T, flag(on, T));
-            }
-            Op::Bld { d, bit } => {
-                let on = u8::from(self.sreg & T != 0);
-                self.set(d, self.reg(d) & !(1 << bit) | on << bit);
             }
             Op::Rjmp { k } => return Ok(jump(next, k)),
             Op::Rcall { k } => {
@@ -1639,6 +1604,73 @@ impl Cpu {
                 self.write(k, self.reg(r))?;
                 return Ok(next + 1);
             }
+            _ => self.registers(op),
+        }
+        Ok(next)
+    }
+
+    /// Does what `op` does, if it is one that only has to do with the registers
+    /// and the flash: no other goes on anywhere but at the one after it.
+    #[inline]
+    pub(crate) fn registers(&mut self, op: Op) {
+        match op {
+            Op::Two { op, d, r } => self.two(op, d, r),
+            Op::Imm { op, d, k } => self.imm(op, d, k),
+            Op::One { op, d } => self.one(op, d),
+            Op::Movw { d, r } => self.set_pair(d, self.pair(r)),
+            Op::Word { d, k, sub } => {
+                let old = self.pair(d);
+                let k = u16::from(k);
+                let new = if sub {
+                    old.wrapping_sub(k)
+                } else {
+                    old.wrapping_add(k)
+                };
+                self.set_pair(d, new);
+                let (was, is) = (old >> 15 == 1, new >> 15 == 1);
+                let (overflow, carry) = if sub {
+                    (was && !is, is && !was)
+                } else {
+                    (!was && is, !is && was)
+                };
+                let value = flag(new == 0, Z)
+                    | flag(is, N)
+                    | flag(overflow, V)
+                    | flag(is != overflow, S)
+                    | flag(carry, C);
+                self.flags(C | Z | N | V | S, value);
+            }
+            Op::Mul {
+                d,
+                r,
+                signed,
+                fraction,
+            } => {
+                let widen = |value: u8, signed: bool| {
+                    if signed {
+                        i32::from(value.cast_signed())
+                    } else {
+                        i32::from(value)
+                    }
+                };
+                let product = widen(self.reg(d), signed.0) * widen(self.reg(r), signed.1);
+                let [a, b, ..] = product.to_le_bytes();
+                let product = u16::from_le_bytes([a, b]);
+                let result = if fraction { product << 1 } else { product };
+                self.set_pair(0, result);
+                self.flags(C | Z, flag(product >> 15 == 1, C) | flag(result == 0, Z));
+            }
+            Op::Flag { flag, on } => {
+                self.flags(1 << flag, u8::from(on) << flag);
+            }
+            Op::Bst { d, bit } => {
+                let on = self.reg(d) >> bit & 1 == 1;
+                self.flags(T, flag(on, T));
+            }
+            Op::Bld { d, bit } => {
+                let on = u8::from(self.sreg & T != 0);
+                self.set(d, self.reg(d) & !(1 << bit) | on << bit);
+            }
             Op::Lpm { d, after } => {
                 let at = self.pair(30);
                 let word = self.flash[usize::from(at >> 1) % FLASH_WORDS];
@@ -1647,12 +1679,12 @@ impl Cpu {
                     self.set_pair(30, at.wrapping_add(1));
                 }
             }
+            _ => {}
         }
-        Ok(next)
     }
 
     /// Moves a pointer and answers the address of the access.
-    fn point(&mut self, pointer: u8, mode: Mode) -> u16 {
+    pub(crate) fn point(&mut self, pointer: u8, mode: Mode) -> u16 {
         let old = self.pair(pointer);
         match mode {
             Mode::Offset(q) => old.wrapping_add(u16::from(q)),
@@ -1785,7 +1817,7 @@ impl Cpu {
     }
 }
 
-fn jump(from: usize, by: i16) -> usize {
+pub(crate) fn jump(from: usize, by: i16) -> usize {
     // Below zero it wraps to the end of the flash, as the counter does.
     (from + FLASH_WORDS).wrapping_add_signed(isize::from(by))
 }
