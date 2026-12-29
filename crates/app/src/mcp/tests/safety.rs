@@ -163,3 +163,36 @@ fn a_circuit_built_again_keeps_the_firmware_the_project_names() {
     let (told, wrong) = call("run", &json!({"path": path, "steps": [{"ms": 5}]}));
     assert!(!wrong, "{told}");
 }
+
+#[test]
+fn a_rebuild_keeps_what_it_does_not_set() {
+    let path = folder("linked").join("lamp.json");
+    let mut asked = lamp(&path);
+    asked["name"] = json!("Lamp");
+    asked["author"] = json!("Ada");
+    asked["license"] = json!("MIT");
+    let (told, wrong) = call("build", &asked);
+    assert!(!wrong, "{told}");
+    let on_file =
+        || -> Value { serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap() };
+    let mut linked = on_file();
+    linked["repository"] = json!("ada/lamp");
+    linked["source"] = json!("lamp.c");
+    std::fs::write(&path, linked.to_string()).unwrap();
+
+    let (told, wrong) = call("read", &json!({"path": path}));
+    assert!(!wrong, "{told}");
+    let mut again: Value = serde_json::from_str(told.split_once("\n\n").unwrap().0).unwrap();
+    again["path"] = json!(path);
+    let (told, wrong) = call("build", &again);
+    assert!(!wrong, "{told}");
+    assert_eq!(on_file(), linked);
+
+    // Told less, it keeps more: only the circuit is another.
+    let (told, wrong) = call("build", &json!({"path": path, "parts": []}));
+    assert!(!wrong, "{told}");
+    for key in ["name", "author", "license", "repository", "source"] {
+        assert_eq!(on_file()[key], linked[key], "{key}");
+    }
+    assert_eq!(on_file()["parts"], json!([]));
+}

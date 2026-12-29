@@ -440,7 +440,8 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "path": path,
-                    "name": {"type": "string", "description": "What the project is called."},
+                    "name": {"type": "string", "description": "What the project is called. Left out, as it \
+                        is, or as the file."},
                     "parts": {
                         "type": "array",
                         "description": "Each {\"id\": \"R1\", \"kind\": \"resistor\", \
@@ -478,7 +479,8 @@ fn tools() -> Value {
                     "author": {"type": "string", "description": "Who made it, if they say."},
                     "license": {
                         "type": "string",
-                        "description": "An open license, CERN-OHL-P-2.0 when left out.",
+                        "description": "An open license. Left out, the one the project has, or \
+                            CERN-OHL-P-2.0.",
                     },
                 },
                 "required": ["path"],
@@ -847,8 +849,12 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
     let named = was.as_ref().filter(|_| code.is_none());
     let named = named.map_or(own, |was| was.firmware.clone());
     let firmware = place.beside(&files.project, &named)?;
-    let project = if is_laid {
-        circuit::lay(args, &stem, &named)?
+    let mut project = if is_laid {
+        let mut laid = circuit::lay(args, &stem, &named)?;
+        if let Some(was) = &was {
+            circuit::keep(args, was, &mut laid)?;
+        }
+        laid
     } else {
         // With no parts told, the circuit that is in the file stays.
         let was = was.clone().ok_or_else(|| {
@@ -861,6 +867,14 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
         kept.firmware.clone_from(&named);
         kept
     };
+    if let (Some(code), Some(source)) = (code, &mut project.source) {
+        // It named what the firmware before was made from.
+        *source = file_name(
+            &files
+                .project
+                .with_extension(firmware::Written::of(code).ending()),
+        );
+    }
     let (hex, said) = if let Some(code) = code {
         let (hex, said) = place.compile(code)?;
         (Some(hex), said)

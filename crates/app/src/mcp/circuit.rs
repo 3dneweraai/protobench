@@ -634,6 +634,18 @@ pub(crate) fn kept(told: &Value, mut project: Project) -> Result<Project, String
     Ok(project)
 }
 
+/// Puts a circuit that was laid again in the project it `was`: all that is no
+/// part of the circuit stays as it is there, but for what was told.
+pub(crate) fn keep(told: &Value, was: &Project, laid: &mut Project) -> Result<(), String> {
+    let circuit = std::mem::replace(laid, was.clone());
+    laid.format = circuit.format;
+    laid.firmware = circuit.firmware;
+    laid.breadboard = circuit.breadboard;
+    laid.parts = circuit.parts;
+    laid.wires = circuit.wires;
+    sign(laid, told)
+}
+
 /// The project of what was told: parts in their holes and every wire.
 pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, String> {
     let mut project = Project::empty(name, firmware);
