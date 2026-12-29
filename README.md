@@ -9,10 +9,11 @@ Rust, running on your machine.
 > **Status: early.** You can build a circuit by hand: drag parts from the list
 > onto the breadboard, pull wires from hole to hole, and watch it run with every
 > current measured. What you build is kept in a public repository on your
-> GitHub, by itself. The window does not compile firmware (it runs what
-> avr-gcc made, on an emulated ATmega328P). An assistant builds, programs and
-> tests a project through `protobench mcp`; there is no assistant inside the
-> window yet.
+> GitHub, by itself. The window shows the program in C and, on a desktop with
+> avr-gcc or Docker, builds what you change in it; in a browser it runs a
+> `.hex` you give it. All of it runs on an emulated ATmega328P. An assistant
+> builds, programs and tests a project through `protobench mcp`; there is no
+> assistant inside the window yet.
 
 ## Every project is open
 
@@ -70,10 +71,10 @@ In a browser, with WebGPU or WebGL 2: `scripts/web.sh` builds `web/`, ready to
 be served as it is.
 
 The window shows the files of the project too: the sheet in the title bar, or
-the key F, puts them beside the bench. The project file is text that can be
-typed in, and what is typed goes on the bench as soon as it is a project the
-bench can build; the program, what it was made from and what publishing adds
-are there to read.
+the key F, puts them beside the bench, open on the code of the program. The
+project file is text that can be typed in, and what is typed goes on the bench
+as soon as it is a project the bench can build; the code is written and built
+there; the program and what publishing adds are there to read.
 
 ## Build with AI
 
@@ -96,6 +97,18 @@ same file, where the assistant reads it before it goes on. The star in the title
 [docs/mcp.md](docs/mcp.md) tells what the assistant can do, and what compiling
 needs. `protobench mcp --http` gives the same over HTTP, also to people it does
 not know: [docs/mcp-hosting.md](docs/mcp-hosting.md).
+
+## The program
+
+Among the files of the project is what the program on the bench was made from:
+the C of an example, of a project from GitHub, or the file beside the one the
+window follows. On a desktop you change it and press **Build**, or Ctrl+Enter:
+what the compiler refuses is shown at its lines, and what it accepts goes on
+the bench, where undo takes it back like any change. It needs the same
+compiler as `protobench mcp`. In a browser there is no compiler: the code is
+only read, and a `.hex` picked or dropped on the page becomes the program of
+the project, kept between visits. A new project starts with a program that
+does nothing.
 
 ## Parts
 

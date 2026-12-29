@@ -114,11 +114,11 @@ impl App {
     /// looked at is not kept: what the person had before is still theirs,
     /// and still there the next time.
     pub(crate) fn keep(&mut self) {
-        let opened = &self.sim.opened;
-        self.visit.here = is_as_it_came(self.visit.linked.as_ref(), &opened.project);
+        let project = &self.sim.opened.project;
+        self.visit.here = is_as_it_came(self.visit.linked.as_ref(), project);
         if !self.visit.here {
-            store::save(&opened.project);
-            store::save_program(&opened.project, &opened.program);
+            store::save(project);
+            self.keep_program();
         }
     }
 

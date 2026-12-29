@@ -25,6 +25,10 @@ type Stamp = [Option<(SystemTime, u64)>; 4];
 /// How the file a program was made from ends: an Arduino sketch, or plain C.
 pub(crate) const ENDINGS: [&str; 2] = ["ino", "c"];
 
+/// What a program was made from, when that is known: the name of the file
+/// and its text.
+type Source = Option<(String, String)>;
+
 /// A project file that is followed.
 #[derive(Debug)]
 pub(crate) struct File {
@@ -40,8 +44,9 @@ pub(crate) struct File {
     settling: Option<Stamp>,
     /// When to look again, in seconds of the window.
     next: f64,
-    /// The project as the file and the bench last had it alike.
-    agreed: Project,
+    /// The project and its program as the file and the bench last had them
+    /// alike.
+    agreed: Opened,
     /// Projects that were put on the bench in place of this one, an example
     /// or one from GitHub: the file is not theirs to be written over.
     others: Vec<Project>,
@@ -49,9 +54,13 @@ pub(crate) struct File {
     apart: bool,
     /// What a hand left on the bench that is not in the file yet, and since
     /// when it is so.
-    waiting: Option<(Project, f64)>,
+    waiting: Option<(Opened, f64)>,
     /// What could not be written, so that it is said once.
-    failed: Option<Project>,
+    failed: Option<Opened>,
+    /// Whether a program was built in the window that is not beside the file
+    /// yet: what it was made from is written even when the program came out
+    /// the same.
+    built: bool,
     /// Whether it was said that the file is written.
     told: bool,
 }
@@ -78,21 +87,32 @@ pub(crate) fn read(path: &Path) -> Result<Opened, String> {
     })
 }
 
-/// Writes a project over its file, whole or not at all: whoever reads the
-/// file meanwhile finds the one or the other.
-fn save(path: &Path, project: &Project) -> Result<(), String> {
+/// Writes a text over a file, whole or not at all: whoever reads the file
+/// meanwhile finds the one or the other.
+fn write_whole(path: &Path, text: &str) -> Result<(), String> {
     let said = |e: std::io::Error| format!("{}: {e}", path.display());
     if std::fs::metadata(path).is_ok_and(|file| file.permissions().readonly()) {
         return Err(format!("{}: it is not to be written", path.display()));
     }
-    let text = project.write().map_err(|e| e.to_string())?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let beside = path.with_file_name(format!(".{name}.writing"));
-    std::fs::write(&beside, text + "\n").map_err(said)?;
+    std::fs::write(&beside, text).map_err(said)?;
     std::fs::rename(&beside, path).map_err(|e| {
         let _ = std::fs::remove_file(&beside);
         said(e)
     })
+}
+
+/// Writes a project over its file.
+fn save(path: &Path, project: &Project) -> Result<(), String> {
+    let text = project.write().map_err(|e| e.to_string())?;
+    write_whole(path, &(text + "\n"))
+}
+
+/// Whether a name is that of a file and nothing else: no folder, no way out
+/// of the one the project is in.
+fn is_plain(name: &str) -> bool {
+    Path::new(name).file_name().and_then(|plain| plain.to_str()) == Some(name)
 }
 
 /// What the program of a project was made from, when that is beside it with
@@ -121,11 +141,12 @@ impl File {
             refused: None,
             settling: None,
             next: 0.0,
-            agreed: opened.project.clone(),
+            agreed: opened.clone(),
             others: Vec::new(),
             apart: false,
             waiting: None,
             failed: None,
+            built: false,
             told: false,
         };
         file.shown = file.stamp();
@@ -133,17 +154,18 @@ impl File {
     }
 
     /// The bench has what the file holds, as far as it goes.
-    fn agree(&mut self, project: &Project) {
-        self.agreed.clone_from(project);
+    fn agree(&mut self, bench: &Opened) {
+        self.agreed.clone_from(bench);
         self.apart = false;
         self.waiting = None;
     }
 
     /// Another project is about to take the place of this one on the bench.
-    fn leave(&mut self, bench: &Project, other: &Project) {
+    /// `source` answers what the program on the bench was made from.
+    fn leave(&mut self, bench: &Opened, other: &Project, source: impl FnOnce() -> Source) {
         // What was changed a moment ago is of the file still.
-        if !self.apart && *bench != self.agreed {
-            let _ = self.write(bench);
+        if !self.apart && (*bench != self.agreed || self.built) {
+            let _ = self.write(bench, source);
         }
         self.others.retain(|known| known != other);
         self.others.push(other.clone());
@@ -155,17 +177,37 @@ impl File {
     /// Something was put on the bench: the project of the file, another one,
     /// or what came of either.
     fn put(&mut self, bench: &Project) {
-        if *bench == self.agreed {
+        if *bench == self.agreed.project {
             self.apart = false;
         } else if self.others.contains(bench) {
             self.apart = true;
         }
     }
 
+    /// What a program built in the window for the project of this file is
+    /// called: as the file is, the way an assistant names it. `None` when
+    /// what is on the bench is not the project of the file.
+    pub(crate) fn program_name(&self) -> Option<String> {
+        let name = self.path.with_extension("hex");
+        let name = name.file_name()?.to_str()?.to_owned();
+        (!self.apart).then_some(name)
+    }
+
+    /// A program was built in the window for the project of this file: it
+    /// is written beside it, with what it was made from.
+    pub(crate) fn built(&mut self) {
+        self.built = !self.apart;
+    }
+
     /// Keeps in the file what a hand changed on the bench, once that stayed
     /// as it is for a while. Answers how it went when it was tried.
-    fn keep(&mut self, bench: &Project, now: f64) -> Option<Result<(), String>> {
-        if self.apart || *bench == self.agreed {
+    fn keep(
+        &mut self,
+        bench: &Opened,
+        source: impl FnOnce() -> Source,
+        now: f64,
+    ) -> Option<Result<(), String>> {
+        if self.apart || *bench == self.agreed && !self.built {
             self.waiting = None;
             return None;
         }
@@ -179,25 +221,63 @@ impl File {
         if now - since < QUIET || self.failed.as_ref() == Some(bench) {
             return None;
         }
-        self.write(bench)
+        self.write(bench, source)
     }
 
     /// Writes the file, unless someone else wrote it since it was read: that
     /// is read first, and is what goes on the bench.
-    fn write(&mut self, bench: &Project) -> Option<Result<(), String>> {
+    fn write(
+        &mut self,
+        bench: &Opened,
+        source: impl FnOnce() -> Source,
+    ) -> Option<Result<(), String>> {
         if self.stamp() != self.shown {
             return None;
         }
-        let written = save(&self.path, bench);
+        let written = self.save(bench, source);
         match &written {
             Ok(()) => {
+                // The program may have another name now, and another file.
+                bench.project.firmware.clone_into(&mut self.firmware);
                 self.shown = self.stamp();
                 self.agree(bench);
                 self.failed = None;
+                self.built = false;
             }
             Err(_) => self.failed = Some(bench.clone()),
         }
         Some(written)
+    }
+
+    /// Writes what the bench has that the file has not: the program and what
+    /// it was made from first, then the project that names them.
+    fn save(&self, bench: &Opened, source: impl FnOnce() -> Source) -> Result<(), String> {
+        let beside = |name: &str| {
+            if is_plain(name) {
+                Ok(self.path.with_file_name(name))
+            } else {
+                Err(format!("{name}: a program is kept beside its project"))
+            }
+        };
+        let is_other = bench.program != self.agreed.program;
+        if is_other {
+            let path = beside(&bench.project.firmware)?;
+            // A file that already holds this program stays as it was written.
+            let there = std::fs::read_to_string(&path).ok();
+            let there = there.and_then(|hex| protobench_engine_avr::parse_hex(&hex).ok());
+            if there.as_ref() != Some(&bench.program) {
+                write_whole(&path, &protobench_publish::write_hex(&bench.program))?;
+            }
+        }
+        if (is_other || self.built)
+            && let Some((name, text)) = source()
+        {
+            write_whole(&beside(&name)?, &text)?;
+        }
+        if bench.project != self.agreed.project {
+            save(&self.path, &bench.project)?;
+        }
+        Ok(())
     }
 
     /// The name of the file, to say.
@@ -299,7 +379,9 @@ impl App {
         let Some(file) = &mut self.file else {
             return;
         };
-        match file.keep(&self.sim.opened.project, self.now) {
+        let (github, bench) = (&self.github, &self.sim.opened);
+        let source = || github.source_of(&bench.project, &bench.program);
+        match file.keep(bench, source, self.now) {
             None => {}
             Some(Err(error)) => self.tell(&error),
             Some(Ok(())) => {
@@ -319,8 +401,10 @@ impl App {
     /// Another project is about to be put on the bench in place of this
     /// one: the file stays with its own.
     pub(crate) fn leave_file(&mut self, other: &Project) {
+        let (github, bench) = (&self.github, &self.sim.opened);
         if let Some(file) = &mut self.file {
-            file.leave(&self.sim.opened.project, other);
+            let source = || github.source_of(&bench.project, &bench.program);
+            file.leave(bench, other, source);
         }
     }
 
@@ -335,22 +419,25 @@ impl App {
     /// say of it, and nothing is written until a hand changes something.
     fn agree(&mut self) {
         if let Some(file) = &mut self.file {
-            file.agree(&self.sim.opened.project);
+            file.agree(&self.sim.opened);
         }
     }
 
     /// The file was written again. What was on the bench can be had back with
-    /// undo, with the program that is there now.
+    /// undo, with the program it had.
     fn rebuilt(&mut self, mut opened: Opened, source: Option<(String, String)>) {
-        let before = self.sim.opened.project.clone();
+        let before = self.sim.opened.clone();
         if opened.project.repository.is_none() {
             // Where it is kept on GitHub is known here, and the file does not
             // say it: it stays the same project, in the same repository.
-            opened.project.repository.clone_from(&before.repository);
-            opened.project.source.clone_from(&before.source);
+            let was = &before.project;
+            opened.project.repository.clone_from(&was.repository);
+            opened.project.source.clone_from(&was.source);
         }
-        let same_program = opened.program == self.sim.opened.program;
-        if opened.project == before && same_program {
+        if opened == before {
+            // What it was made from may have been written again.
+            self.github.came_with(&opened.program, source);
+            self.code.ask_again();
             self.agree();
             return;
         }
@@ -358,7 +445,6 @@ impl App {
             Some(at) => self.github.remember(at, &opened.program, source),
             None => self.github.came_with(&opened.program, source),
         }
-        let is_other = opened.project != before;
         if let Err(error) = self.sim.open(opened) {
             self.agree();
             self.tell(&error);
@@ -367,9 +453,7 @@ impl App {
         self.agree();
         self.carry = None;
         self.settle();
-        if is_other {
-            self.remember(before);
-        }
+        self.remember(before);
         self.tell(tr(
             "The file changed: this is how it is now.",
             "O arquivo mudou: a bancada mostra como ele está agora.",
@@ -483,39 +567,44 @@ mod tests {
         let opened = read(&path).unwrap();
         let mut file = File::new(path.clone(), &opened);
         let on_file = || Project::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let on = |project: &Project| Opened {
+            project: project.clone(),
+            program: opened.program.clone(),
+        };
+        let none = || None;
         // As it was read, there is nothing to write.
-        assert_eq!(file.keep(&opened.project, 1.0), None);
+        assert_eq!(file.keep(&on(&opened.project), none, 1.0), None);
 
         // A hand takes a part away: it is written once it stayed so a while.
         let mut bench = opened.project.clone();
         bench.remove_part(2);
         file.put(&bench);
-        assert_eq!(file.keep(&bench, 2.0), None);
-        assert_eq!(file.keep(&bench, 2.5), None);
+        assert_eq!(file.keep(&on(&bench), none, 2.0), None);
+        assert_eq!(file.keep(&on(&bench), none, 2.5), None);
         assert_eq!(on_file(), opened.project);
-        assert_eq!(file.keep(&bench, 3.1), Some(Ok(())));
+        assert_eq!(file.keep(&on(&bench), none, 3.1), Some(Ok(())));
         assert_eq!(on_file(), bench);
         // What the window wrote itself is not a file written again.
         assert!(matches!(file.look(4.0), Look::Same));
         assert!(matches!(file.look(5.0), Look::Same));
-        assert_eq!(file.keep(&bench, 5.0), None);
+        assert_eq!(file.keep(&on(&bench), none, 5.0), None);
 
         // An example takes its place, and is changed: the file stays as it is.
         let [example, ..] = &EXAMPLES;
         let example = Project::read(example.project).unwrap();
-        file.leave(&bench, &example);
+        file.leave(&on(&bench), &example, none);
         file.put(&example);
         let mut changed = example.clone();
         changed.remove_part(0);
         file.put(&changed);
-        assert_eq!(file.keep(&changed, 8.0), None);
-        assert_eq!(file.keep(&changed, 10.0), None);
+        assert_eq!(file.keep(&on(&changed), none, 8.0), None);
+        assert_eq!(file.keep(&on(&changed), none, 10.0), None);
         // Undo brings back the project of the file, and redo the example.
         file.put(&example);
         file.put(&bench);
         file.put(&example);
-        assert_eq!(file.keep(&example, 12.0), None);
-        assert_eq!(file.keep(&example, 14.0), None);
+        assert_eq!(file.keep(&on(&example), none, 12.0), None);
+        assert_eq!(file.keep(&on(&example), none, 14.0), None);
         assert_eq!(on_file(), bench);
 
         // Back on the project of the file, a hand changes it again.
@@ -523,16 +612,16 @@ mod tests {
         let mut more = bench.clone();
         more.remove_part(1);
         file.put(&more);
-        assert_eq!(file.keep(&more, 20.0), None);
-        assert_eq!(file.keep(&more, 21.5), Some(Ok(())));
+        assert_eq!(file.keep(&on(&more), none, 20.0), None);
+        assert_eq!(file.keep(&on(&more), none, 21.5), Some(Ok(())));
         assert_eq!(on_file(), more);
 
         // Someone else wrote the file meanwhile: that is not written over.
         let theirs = rebuild(&path);
         let mut mine = more.clone();
         mine.name = "Mine".to_owned();
-        assert_eq!(file.keep(&mine, 30.0), None);
-        assert_eq!(file.keep(&mine, 32.0), None);
+        assert_eq!(file.keep(&on(&mine), none, 30.0), None);
+        assert_eq!(file.keep(&on(&mine), none, 32.0), None);
         assert_eq!(on_file(), theirs);
         // And a change made a moment before another project comes is kept.
         let Look::Same = file.look(33.0) else {
@@ -541,13 +630,98 @@ mod tests {
         let Look::Changed(now, _) = file.look(34.0) else {
             panic!("it was written again");
         };
-        file.agree(&now.project);
+        file.agree(&now);
         let mut last = now.project.clone();
         last.name = "Last".to_owned();
         file.put(&last);
-        assert_eq!(file.keep(&last, 35.0), None);
-        file.leave(&last, &example);
+        assert_eq!(file.keep(&on(&last), none, 35.0), None);
+        file.leave(&on(&last), &example, none);
         assert_eq!(on_file(), last);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_program_built_in_the_window_is_written_beside_the_file() {
+        let path = folder("built");
+        let opened = read(&path).unwrap();
+        let mut file = File::new(path.clone(), &opened);
+        let beside = |name: &str| std::fs::read_to_string(path.with_file_name(name)).ok();
+        let on_file = || read(&path).unwrap();
+        let source = |text: &str| Some(("lamp.c".to_owned(), text.to_owned()));
+        // It is called as the file is, the way an assistant names it.
+        assert_eq!(file.program_name().as_deref(), Some("lamp.hex"));
+
+        // The window builds: the program, its source, and the project that
+        // names them are written, once the bench stayed so a while.
+        let mut built = opened.clone();
+        built.project.firmware = "lamp.hex".to_owned();
+        built.program = vec![0x0000, 0xCFFF];
+        file.built();
+        file.put(&built.project);
+        let text = "int main(void) { for (;;) {} }";
+        assert_eq!(file.keep(&built, || source(text), 1.0), None);
+        assert_eq!(beside("lamp.hex"), None);
+        assert_eq!(file.keep(&built, || source(text), 2.5), Some(Ok(())));
+        assert_eq!(on_file(), built);
+        assert_eq!(beside("lamp.c").as_deref(), Some(text));
+        assert_eq!(file.source(), source(text));
+        // The program it had before is left as it was.
+        let [.., blink] = &EXAMPLES;
+        assert_eq!(beside("blink.hex").as_deref(), Some(blink.hex));
+        // What the window wrote itself is not a file written again.
+        assert!(matches!(file.look(4.0), Look::Same));
+        assert!(matches!(file.look(5.0), Look::Same));
+        assert_eq!(file.keep(&built, || panic!("nothing to write"), 6.0), None);
+
+        // Built again with only a comment changed, the program is the same
+        // and its source is not.
+        let comment = "// On.\nint main(void) { for (;;) {} }";
+        file.built();
+        assert_eq!(file.keep(&built, || source(comment), 7.0), None);
+        assert_eq!(file.keep(&built, || source(comment), 8.5), Some(Ok(())));
+        assert_eq!(beside("lamp.c").as_deref(), Some(comment));
+        assert_eq!(on_file(), built);
+
+        // Undo brings another program back: that is written too, with
+        // what it was made from when that is known.
+        let mut undone = built.clone();
+        undone.program = vec![0xCFFF];
+        file.put(&undone.project);
+        assert_eq!(file.keep(&undone, || source(text), 10.0), None);
+        assert_eq!(file.keep(&undone, || source(text), 11.5), Some(Ok(())));
+        assert_eq!(on_file(), undone);
+        assert_eq!(beside("lamp.c").as_deref(), Some(text));
+
+        // With another project on the bench, nothing built there is of the
+        // file, and nothing is written.
+        let [example, ..] = &EXAMPLES;
+        let example = Project::read(example.project).unwrap();
+        file.leave(&undone, &example, || None);
+        file.put(&example);
+        assert_eq!(file.program_name(), None);
+        file.built();
+        let other = Opened {
+            project: example,
+            program: vec![0x0001, 0xCFFF],
+        };
+        assert_eq!(file.keep(&other, || source("int x;"), 20.0), None);
+        assert_eq!(file.keep(&other, || source("int x;"), 22.0), None);
+        assert_eq!(on_file(), undone);
+
+        // A program is kept beside its project, and nowhere else.
+        file.put(&undone.project);
+        let mut outside = undone.clone();
+        outside.project.firmware = "../outside.hex".to_owned();
+        outside.program = vec![0x0002, 0xCFFF];
+        assert_eq!(file.keep(&outside, || None, 30.0), None);
+        assert!(matches!(file.keep(&outside, || None, 32.0), Some(Err(_))));
+        assert!(
+            !path
+                .parent()
+                .unwrap()
+                .with_file_name("outside.hex")
+                .exists()
+        );
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
@@ -578,7 +752,8 @@ mod tests {
         assert_eq!(app.sim.scene.bodies.len(), rebuilt.parts.len());
         assert_eq!(app.sim.error, None);
         // What was there comes back with undo.
-        assert_eq!(app.past, std::slice::from_ref(&before));
+        let past: Vec<&Project> = app.past.iter().map(|step| &step.project).collect();
+        assert_eq!(past, [&before]);
         crate::app::tests::picture(&mut harness, "followed.png");
         harness.state_mut().undo();
         harness.run_steps(2);

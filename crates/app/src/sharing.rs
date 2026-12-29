@@ -15,6 +15,7 @@ use crate::{
     Opened,
     app::App,
     github::{Event, Github, Standing, Whose},
+    store,
     text::tr,
     theme::{self, icon},
 };
@@ -70,10 +71,13 @@ pub(crate) fn connect(_: &egui::Context, opened: &Opened) -> Github {
     github
 }
 
-/// A project that says where it came from keeps the program it came with.
+/// A project that says where it came from keeps the program it came with,
+/// and what that was made from is known again when it was kept.
 fn recall(github: &mut Github, opened: &Opened) {
-    if let Some(at) = &opened.project.repository {
-        github.remember(at, &opened.program, None);
+    let source = store::load_source(&opened.project, &opened.program);
+    match &opened.project.repository {
+        Some(at) => github.remember(at, &opened.program, source),
+        None => github.came_with(&opened.program, source),
     }
 }
 
@@ -187,20 +191,14 @@ fn link(ui: &mut Ui, text: &str, page: &str) {
 }
 
 impl App {
-    /// Puts a project on the bench with the program that is its own: one
-    /// that came from GitHub has the one it came with, whatever it is called.
-    pub(crate) fn replace(&mut self, project: Project) -> Result<(), String> {
-        let came_with = self.github.program_of(&project);
-        let leaves_github = self.github.program_of(&self.sim.opened.project).is_some();
-        let program = match came_with {
-            Some(program) => program,
-            // A program that comes with Protobench may have the same name as
-            // the one that is leaving, and is not the same program.
-            None if leaves_github => Opened::program_called(&project.firmware)
-                .ok_or_else(|| crate::sim::no_program(&project.firmware))?,
-            None => return self.sim.replace(project),
-        };
-        self.sim.open(Opened { project, program })
+    /// The program that is a project's own: one that came from GitHub has
+    /// the one it came with, whatever it is called, and any other the one
+    /// that comes with Protobench under the name it gives.
+    pub(crate) fn program_of(&self, project: &Project) -> Result<Vec<u16>, String> {
+        let came_with = self.github.program_of(project);
+        came_with
+            .or_else(|| Opened::program_called(&project.firmware))
+            .ok_or_else(|| crate::sim::no_program(&project.firmware))
     }
 
     /// Takes what GitHub had to say since the last frame.
@@ -247,8 +245,9 @@ impl App {
                 project.source.clone_from(source);
             }
         };
-        self.past.iter_mut().for_each(stamp);
-        self.future.iter_mut().for_each(stamp);
+        for step in self.past.iter_mut().chain(&mut self.future) {
+            stamp(&mut step.project);
+        }
         stamp(&mut self.sim.opened.project);
         self.keep();
         if published.is_new {

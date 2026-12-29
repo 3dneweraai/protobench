@@ -230,43 +230,88 @@ pub(crate) fn save_account(account: Option<&protobench_publish::Account>) {
 #[cfg(target_arch = "wasm32")]
 const PROGRAM: &str = "protobench.program";
 
-/// Keeps the program of a project that came from GitHub: the page has those
-/// of the examples, and no other.
+/// Keeps the program of the project on the bench, and what it was made from
+/// when that is known: one that came from GitHub, or one the person loaded.
+/// The page has those that come with Protobench, and no other.
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn save_program(project: &protobench_project::Project, program: &[u16]) {
-    if project.repository.is_none() {
-        // The page has the program of a project that came from nowhere.
+pub(crate) fn save_program(
+    project: &protobench_project::Project,
+    program: &[u16],
+    source: Option<&(String, String)>,
+) {
+    let Some(storage) = storage() else {
+        return;
+    };
+    if crate::Opened::program_called(&project.firmware).as_deref() == Some(program) {
+        // What was kept was of another project, or of this one before.
+        let _ = storage.remove_item(PROGRAM);
         return;
     }
     let kept = serde_json::json!({
         "repository": project.repository,
         "firmware": project.firmware,
         "hex": protobench_publish::write_hex(program),
+        "source": source.map(|(name, text)| serde_json::json!({"name": name, "text": text})),
     });
-    if let Some(storage) = storage() {
-        let _ = storage.set_item(PROGRAM, &kept.to_string());
-    }
+    let _ = storage.set_item(PROGRAM, &kept.to_string());
+}
+
+/// What a program was made from, when that is known: the name of the file
+/// and its text.
+#[cfg(target_arch = "wasm32")]
+type Source = Option<(String, String)>;
+
+/// The program that was kept, if it is the one of this project, and what it
+/// was made from.
+#[cfg(target_arch = "wasm32")]
+fn kept_program(project: &protobench_project::Project) -> Option<(Vec<u16>, Source)> {
+    let kept: serde_json::Value =
+        serde_json::from_str(&storage()?.get_item(PROGRAM).ok()??).ok()?;
+    let text = |key: &str| kept.get(key).and_then(serde_json::Value::as_str);
+    let is_its = text("repository") == project.repository.as_deref()
+        && text("firmware") == Some(project.firmware.as_str());
+    let program = protobench_engine_avr::parse_hex(text("hex").filter(|_| is_its)?).ok()?;
+    let of = |key: &str| Some(kept.get("source")?.get(key)?.as_str()?.to_owned());
+    Some((program, of("name").zip(of("text"))))
 }
 
 /// The program that was kept, if it is the one of this project.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn load_program(project: &protobench_project::Project) -> Option<Vec<u16>> {
-    let kept: serde_json::Value =
-        serde_json::from_str(&storage()?.get_item(PROGRAM).ok()??).ok()?;
-    let text = |key: &str| kept.get(key).and_then(serde_json::Value::as_str);
-    let is_its = text("repository") == project.repository.as_deref()
-        && project.repository.is_some()
-        && text("firmware") == Some(project.firmware.as_str());
-    let hex = text("hex").filter(|_| is_its)?;
-    protobench_engine_avr::parse_hex(hex).ok()
+    kept_program(project).map(|(program, _)| program)
 }
 
-/// On a desktop nothing is kept between visits but what is on GitHub.
+/// What the program of a project was made from, if that was kept with it.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_source(
+    project: &protobench_project::Project,
+    program: &[u16],
+) -> Option<(String, String)> {
+    let (kept, source) = kept_program(project)?;
+    source.filter(|_| kept == program)
+}
+
+/// On a desktop nothing is kept between visits but what is on GitHub and in
+/// the files of the person.
 #[cfg(all(not(target_arch = "wasm32"), not(test)))]
-pub(crate) fn save_program(_: &protobench_project::Project, _: &[u16]) {}
+pub(crate) fn save_program(
+    _: &protobench_project::Project,
+    _: &[u16],
+    _: Option<&(String, String)>,
+) {
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn load_source(_: &protobench_project::Project, _: &[u16]) -> Option<(String, String)> {
+    None
+}
 
 #[cfg(test)]
-pub(crate) fn save_program(project: &protobench_project::Project, program: &[u16]) {
+pub(crate) fn save_program(
+    project: &protobench_project::Project,
+    program: &[u16],
+    _: Option<&(String, String)>,
+) {
     if project.repository.is_some() {
         kept::keep_program(project, program);
     }

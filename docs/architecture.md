@@ -220,6 +220,20 @@ has to be told the rate, and shows garbage at the wrong one; this one does not.
 With nothing typed and nothing said it has no next event, so a program that does
 not use the serial port does not pay for it.
 
+## The program and its source
+
+A bench holds a project and a program, and undo keeps both: a step back
+brings the circuit and the program it ran. What a program was made from is
+not on the bench. One place knows it, the driver of GitHub in `app`, which
+has to publish it: the source a project came with, the one a followed file
+has beside it, and the one built in the window. The code shows among the
+files of the project, as what that place answers for the program running, and
+so follows undo, an example opened, and a file an assistant wrote again.
+
+The compiler is the server's, `firmware` in `app`, called on a thread of its
+own so the window goes on drawing. Nothing else compiles: a browser has no
+compiler, and there the code is read and the page takes a `.hex`.
+
 ## In a browser
 
 The same window compiles to WebAssembly, and CI opens it in Chrome and watches

@@ -133,6 +133,31 @@ try {
   // An example as it comes is nobody's to publish.
   if (asked.length) throw new Error(`GitHub was asked for ${asked[0].url} with nothing built`);
 
+  // A program built elsewhere, let go over the page, becomes the program of
+  // the project, the crossing here, and is still it on the next visit: a
+  // page that came back to the program of the example would have forgotten
+  // what it kept.
+  const hex = new URL("../examples/blink/blink.hex", import.meta.url).pathname;
+  const data = { items: [], files: [hex], dragOperationsMask: 1 };
+  for (const type of ["dragEnter", "dragOver", "drop"]) {
+    await call("Input.dispatchDragEvent", { type, x: 640, y: 400, data });
+  }
+  const program = "JSON.parse(localStorage.getItem('protobench.program') ?? '{}')";
+  const kept = `${program}.firmware === 'crossing.hex' && ${program}.hex?.startsWith(':')`;
+  for (let tries = 0; !(await evaluate(kept)); tries++) {
+    if (tries > 20) throw new Error("the program dropped on the page was not taken");
+    await new Promise((later) => setTimeout(later, 500));
+  }
+  const dropped = await evaluate(`${program}.hex`);
+  await call("Page.reload");
+  await started();
+  await new Promise((later) => setTimeout(later, 1500));
+  if ((await evaluate(`${program}.hex`)) !== dropped) {
+    throw new Error("the program dropped on the page was not kept between visits");
+  }
+  await evaluate("localStorage.removeItem('protobench.program')");
+  if (asked.length) throw new Error(`GitHub was asked for ${asked[0].url} too soon`);
+
   // A project that is the person's own: the blink with another resistor.
   // Some twenty seconds after it stops changing, it goes by itself.
   const blink = new URL("../examples/blink/blink.json", import.meta.url);

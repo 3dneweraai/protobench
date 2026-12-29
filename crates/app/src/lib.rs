@@ -4,10 +4,13 @@ mod app;
 mod assistant;
 mod bundle;
 mod carry;
+mod code;
 #[cfg(not(target_arch = "wasm32"))]
 mod doctor;
 mod explain;
 mod files;
+#[cfg(not(target_arch = "wasm32"))]
+mod firmware;
 #[cfg(not(target_arch = "wasm32"))]
 mod follow;
 mod github;
@@ -197,8 +200,15 @@ pub(crate) const SOURCES: [(&str, &str); 9] = [
     ),
 ];
 
+/// A program that does nothing, for a circuit that needs none: it jumps to
+/// itself.
+pub(crate) const IDLE: &str = ":02000000FFCF30\n:00000001FF\n";
+
+/// Bytes of flash a program may take on an Uno: the rest is its bootloader.
+pub(crate) const FLASH: usize = 32_256;
+
 /// A project and its program, ready to be put on the bench.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Opened {
     /// The project.
     pub project: Project,
@@ -241,10 +251,27 @@ impl Opened {
         follow::read(path)
     }
 
-    /// The program of that name that comes with Protobench.
+    /// The program of that name that comes with Protobench: one of an
+    /// example, or the one a new project starts with.
     pub(crate) fn program_called(name: &str) -> Option<Vec<u16>> {
-        let hex = EXAMPLES.iter().find(|e| e.firmware == name)?.hex;
+        let example = EXAMPLES.iter().find(|e| e.firmware == name);
+        let hex = match example {
+            Some(example) => example.hex,
+            None if name == code::START => code::START_HEX,
+            None => return None,
+        };
         parse_hex(hex).ok()
+    }
+
+    /// What the program of that name that comes with Protobench was made
+    /// from: the name of the file and its text.
+    pub(crate) fn source_called(name: &str) -> Option<(String, String)> {
+        let text = if name == code::START {
+            code::start()
+        } else {
+            SOURCES.iter().find(|(firmware, _)| *firmware == name)?.1
+        };
+        Some((code::source_name(name), text.to_owned()))
     }
 
     /// The one that opens when none is named.
