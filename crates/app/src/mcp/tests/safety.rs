@@ -1,0 +1,120 @@
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use super::{bench, call};
+
+/// A folder of its own for a test, empty, and a path in it.
+fn folder(name: &str) -> PathBuf {
+    let folder = PathBuf::from(bench(name)).with_file_name("");
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// Every file of a folder with its text, in the order of their names.
+fn all(folder: &Path) -> Vec<(String, String)> {
+    let files = std::fs::read_dir(folder).unwrap().flatten();
+    let mut all: Vec<(String, String)> = files
+        .map(|file| {
+            let text = std::fs::read_to_string(file.path()).unwrap();
+            (file.file_name().to_string_lossy().into_owned(), text)
+        })
+        .collect();
+    all.sort();
+    all
+}
+
+fn text(folder: &Path, name: &str) -> String {
+    std::fs::read_to_string(folder.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// An LED on pin 8, where the blink example blinks, after its resistor.
+fn lamp(path: &Path) -> Value {
+    json!({
+        "path": path,
+        "parts": [{"id": "R1", "kind": "resistor"}, {"id": "D1", "kind": "led"}],
+        "nets": [["D8", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]],
+    })
+}
+
+const C: &str = "int main(void) { for (;;) {} }\n";
+
+#[test]
+fn a_path_that_is_no_project_file_is_refused() {
+    let folder = folder("endings");
+    for name in ["a.c", "b.hex", "c.ino", "d.txt", "lamp.v2"] {
+        let mut asked = lamp(&folder.join(name));
+        for tool in ["build", "read", "run"] {
+            if tool != "build" {
+                asked = json!({"path": folder.join(name)});
+            }
+            let (told, wrong) = call(tool, &asked);
+            assert!(wrong && told.contains("ends in .json"), "{tool}: {told}");
+        }
+    }
+    assert_eq!(all(&folder), []);
+    // With no ending it means .json, which may be written in capitals.
+    let (told, wrong) = call("build", &lamp(&folder.join("lamp")));
+    assert!(!wrong, "{told}");
+    let (told, wrong) = call("build", &lamp(&folder.join("OTHER.JSON")));
+    assert!(!wrong, "{told}");
+    let names: Vec<String> = all(&folder).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["OTHER.JSON", "OTHER.hex", "lamp.hex", "lamp.json"]);
+}
+
+#[test]
+fn a_file_that_is_no_project_is_never_replaced() {
+    let folder = folder("package");
+    let path = folder.join("package.json");
+    for theirs in ["{\"name\": \"site\", \"version\": \"1.0.0\"}", "", "{"] {
+        std::fs::write(&path, theirs).unwrap();
+        std::fs::write(folder.join("package.c"), "// Mine.\n").unwrap();
+        for asked in [lamp(&path), json!({"path": path, "name": "Lamp"})] {
+            let (told, wrong) = call("build", &asked);
+            assert!(wrong && told.contains("no Protobench project"), "{told}");
+        }
+        let kept = [("package.c", "// Mine.\n"), ("package.json", theirs)];
+        let kept = kept.map(|(name, text)| (name.to_owned(), text.to_owned()));
+        assert_eq!(all(&folder), kept);
+    }
+}
+
+/// The two that were lost: the files of a package, and a sketch written by
+/// hand.
+#[test]
+#[ignore = "needs avr-gcc, or the container of tools/avr-tools"]
+fn what_a_person_wrote_is_kept_when_firmware_is_built_beside_it() {
+    let folder = folder("by-hand");
+    std::fs::write(folder.join("package.json"), "{\"name\": \"site\"}").unwrap();
+    std::fs::write(folder.join("package.c"), "// Mine.\n").unwrap();
+    std::fs::write(folder.join("package.ino"), "// Mine too.\n").unwrap();
+    let before = all(&folder);
+    let asked = json!({"path": folder.join("package.json"), "parts": [], "nets": [], "code": C});
+    let (told, wrong) = call("build", &asked);
+    assert!(wrong, "{told}");
+    assert_eq!(all(&folder), before);
+
+    std::fs::write(folder.join("mine.ino"), "// A sketch.\n").unwrap();
+    std::fs::write(folder.join("mine.c"), "// And C.\n").unwrap();
+    std::fs::write(folder.join("mine.hex"), "nothing\n").unwrap();
+    let asked = json!({"path": folder.join("mine"), "parts": [], "code": C});
+    let (told, wrong) = call("build", &asked);
+    assert!(!wrong, "{told}");
+    for (name, was) in [
+        ("mine.before.ino", "// A sketch.\n"),
+        ("mine.before.c", "// And C.\n"),
+        ("mine.before.hex", "nothing\n"),
+    ] {
+        assert!(told.contains(name), "{told}");
+        assert_eq!(text(&folder, name), was);
+    }
+    assert_eq!(text(&folder, "mine.c"), C);
+    assert!(!folder.join("mine.ino").exists());
+    // Built again, what is there is of the project, and nothing is kept aside.
+    let again = "int main(void) { for (;;) ; }\n";
+    let asked = json!({"path": folder.join("mine"), "code": again});
+    let (told, wrong) = call("build", &asked);
+    assert!(!wrong && !told.contains("before"), "{told}");
+    assert_eq!(text(&folder, "mine.c"), again);
+}

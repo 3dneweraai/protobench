@@ -698,6 +698,24 @@ fn nothing_leads_out_of_the_folder_of_a_session() {
     );
 }
 
+#[test]
+fn what_is_in_the_folder_of_a_session_is_not_lost_either() {
+    let server = start(|_| {});
+    let session = server.begin();
+    let kept = server.hosted().find(&session).unwrap();
+    let there = kept.folder().join("lamp.json");
+    std::fs::write(&there, "{}").unwrap();
+    let (told, wrong) = server.call(&session, "build", &lamp("lamp"));
+    assert!(wrong && told.contains("no Protobench project"), "{told}");
+    assert_eq!(std::fs::read_to_string(&there).unwrap(), "{}");
+    assert_eq!(std::fs::read_dir(kept.folder()).unwrap().count(), 1);
+    // Nothing is left beside what was written, under a name of the meantime.
+    std::fs::remove_file(there).unwrap();
+    let (told, wrong) = server.call(&session, "build", &lamp("lamp"));
+    assert!(!wrong, "{told}");
+    assert_eq!(std::fs::read_dir(kept.folder()).unwrap().count(), 2);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_in_the_folder_of_a_session_is_not_followed() {

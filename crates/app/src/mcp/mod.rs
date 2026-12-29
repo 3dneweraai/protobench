@@ -14,7 +14,7 @@ mod sandbox;
 
 use std::fmt::Write as _;
 use std::{
-    io::{BufRead, Write},
+    io::{BufRead, ErrorKind, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::Mutex,
@@ -22,10 +22,10 @@ use std::{
 };
 
 use protobench_engine_avr::parse_hex;
-use protobench_project::Paths;
+use protobench_project::{Paths, Project};
 use serde_json::{Value, json};
 
-use crate::{EXAMPLES, Example, FLASH, IDLE, Opened, SOURCES, firmware, library, sim::Sim};
+use crate::{EXAMPLES, Example, FLASH, IDLE, Opened, SOURCES, firmware, follow, library, sim::Sim};
 use hosted::Place;
 
 /// The versions of the protocol this speaks, the newest first.
@@ -602,8 +602,18 @@ fn files(place: Place, args: &Value) -> Result<Files, String> {
         return confined;
     }
     let mut project = at_home(path, std::env::home_dir().as_deref());
-    if project.extension().is_none() {
-        project.set_extension("json");
+    match project.extension().map(|ending| ending.to_string_lossy()) {
+        None => {
+            project.set_extension("json");
+        }
+        Some(ending) if ending.eq_ignore_ascii_case("json") => {}
+        Some(ending) => {
+            return Err(format!(
+                "`path` is the project file, which ends in .json, and {path} ends in .{ending}: \
+                 the firmware and its source go in files of their own beside it. Give it with \
+                 .json, or with no ending"
+            ));
+        }
     }
     let project = std::path::absolute(&project).map_err(|e| e.to_string())?;
     Ok(Files {
@@ -677,6 +687,141 @@ fn read(place: Place, args: &Value) -> Result<String, String> {
     Ok(format!("{told}\n\n{}", circuit::joined(&opened.project)))
 }
 
+/// The project a file has now, when there is a file. What is there and is no
+/// project is somebody's: it is said, and nothing takes its place.
+fn there(path: &Path) -> Result<Option<Project>, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    Project::read(&text).map(Some).map_err(|error| {
+        format!(
+            "{} is there and is no Protobench project that opens, so it is left as it is: \
+             {error}. `build` at another path",
+            path.display()
+        )
+    })
+}
+
+/// What a `build` writes: the program and what it was made from, when each is
+/// written, and the project.
+struct Written<'a> {
+    project: &'a str,
+    firmware: Option<(&'a Path, &'a str)>,
+    code: Option<&'a str>,
+}
+
+impl Written<'_> {
+    /// The file of the source, and the one the source would be in if it were
+    /// written the other way.
+    fn sources(&self, files: &Files) -> Option<(PathBuf, PathBuf)> {
+        let ending = firmware::Written::of(self.code?).ending();
+        let [sketch, c] = follow::ENDINGS;
+        let other = if ending == c { sketch } else { c };
+        let file = |ending| files.project.with_extension(ending);
+        Some((file(ending), file(other)))
+    }
+
+    /// The files in the way of this that the project `was` there did not make:
+    /// a person did, and they are kept.
+    fn in_the_way(&self, files: &Files, was: Option<&Project>) -> Vec<PathBuf> {
+        let named = was.filter(|was| was.firmware == file_name(&files.firmware));
+        let is_same = |path: &Path, text: &str| {
+            std::fs::read_to_string(path).is_ok_and(|there| there == text)
+        };
+        let mut all = Vec::new();
+        if let Some((path, hex)) = self.firmware
+            && was.is_none_or(|was| was.firmware != file_name(path))
+            && !is_same(path, hex)
+        {
+            all.push(path.to_owned());
+        }
+        if let Some((source, other)) = self.sources(files) {
+            // A program that does nothing was made from no source.
+            let program = std::fs::read_to_string(&files.firmware).ok();
+            let program = program.and_then(|hex| parse_hex(&hex).ok());
+            let is_made = program.is_some_and(|program| Some(program) != parse_hex(IDLE).ok());
+            let made = named
+                .filter(|_| is_made)
+                .and_then(|was| follow::source(&files.project, &was.firmware));
+            let own = [
+                made.map(|(name, _)| name),
+                was.and_then(|was| was.source.clone()),
+            ];
+            let is_own = |path: &Path| own.contains(&Some(file_name(path)));
+            let code = self.code.unwrap_or_default();
+            if !is_own(&source) && !is_same(&source, code) {
+                all.push(source);
+            }
+            if !is_own(&other) {
+                all.push(other);
+            }
+        }
+        all.retain(|path| std::fs::symlink_metadata(path).is_ok());
+        all
+    }
+
+    /// Writes it all, the project last, for it names the others. Each file is
+    /// written whole before the first takes its place, and what is
+    /// `in_the_way` is kept under another name. Answers what became of what
+    /// was there.
+    fn put(&self, files: &Files, in_the_way: &[PathBuf]) -> Result<String, String> {
+        let sources = self.sources(files);
+        let mut staged = Vec::new();
+        if let Some((path, hex)) = self.firmware {
+            staged.push(follow::stage(path, hex)?);
+        }
+        if let (Some((source, _)), Some(code)) = (&sources, self.code) {
+            staged.push(follow::stage(source, code)?);
+        }
+        staged.push(follow::stage(&files.project, self.project)?);
+        let mut told = String::new();
+        for path in in_the_way {
+            let aside = aside(path);
+            let moved = std::fs::rename(path, &aside);
+            moved.map_err(|e| format!("{}: {e}\n{told}", path.display()))?;
+            let (name, aside) = (file_name(path), file_name(&aside));
+            let _ = writeln!(
+                told,
+                "{name} was there and is not of this project: it is kept as {aside}."
+            );
+        }
+        for staged in staged {
+            staged.put().map_err(|error| format!("{error}\n{told}"))?;
+        }
+        if let Some((_, other)) = sources
+            && std::fs::remove_file(&other).is_ok()
+        {
+            let name = file_name(&other);
+            let _ = writeln!(
+                told,
+                "{name}, what the firmware before this was made from, is removed."
+            );
+        }
+        Ok(told)
+    }
+}
+
+/// A name beside a file that nothing has, to keep the file under:
+/// `lamp.before.ino`.
+fn aside(path: &Path) -> PathBuf {
+    let ending = path.extension().unwrap_or_default().to_string_lossy();
+    let mut count = 1;
+    loop {
+        let more = if count == 1 {
+            String::new()
+        } else {
+            format!("-{count}")
+        };
+        let aside = path.with_extension(format!("before{more}.{ending}"));
+        if std::fs::symlink_metadata(&aside).is_err() {
+            return aside;
+        }
+        count += 1;
+    }
+}
+
 fn build(place: Place, args: &Value) -> Result<String, String> {
     let files = files(place, args)?;
     let stem = files
@@ -687,17 +832,18 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
     let code = args["code"].as_str().filter(|code| !code.trim().is_empty());
     let is_laid = !args["parts"].is_null();
     let mut firmware = files.firmware.clone();
+    let was = there(&files.project)?;
     let project = if is_laid {
         circuit::lay(args, &stem, &file_name(&firmware))?
     } else {
         // With no parts told, the circuit that is in the file stays.
-        let text = std::fs::read_to_string(&files.project).map_err(|_| {
+        let was = was.clone().ok_or_else(|| {
             format!(
                 "`parts` is needed: there is no project at {} to keep the circuit of",
                 files.project.display()
             )
         })?;
-        let mut kept = circuit::kept(args, &text)?;
+        let mut kept = circuit::kept(args, was)?;
         if code.is_some() {
             kept.firmware = file_name(&firmware);
         } else {
@@ -721,34 +867,28 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
         ));
     }
     protobench_project::build(&project, &program).map_err(|e| e.to_string())?;
-    let write = |path: &Path, text: &str| {
-        std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
-    };
     let text = project.write().map_err(|e| e.to_string())?;
+    let writes = Written {
+        project: &text,
+        firmware: (is_laid || code.is_some()).then_some((&*firmware, &*hex)),
+        code,
+    };
+    let in_the_way = writes.in_the_way(&files, was.as_ref());
     // Where room is counted, there is room for it, and nobody reads meanwhile.
-    let _held = place.room(&files, text.len() + hex.len() + code.map_or(0, str::len))?;
+    let kept = in_the_way.iter().filter_map(|path| path.metadata().ok());
+    let kept: u64 = kept.map(|file| file.len()).sum();
+    let bytes_written = text.len() + hex.len() + code.map_or(0, str::len);
+    let _held = place.room(&files, bytes_written as u64 + kept)?;
     if let Some(folder) = files.project.parent() {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
-    write(&files.project, &text)?;
-    if is_laid || code.is_some() {
-        write(&firmware, &hex)?;
-    }
-    let written = code.map(firmware::Written::of);
-    if let (Some(code), Some(written)) = (code, written) {
-        write(&files.project.with_extension(written.ending()), code)?;
-        // What the firmware before this one was made from, written the other way.
-        for other in crate::follow::ENDINGS {
-            if other != written.ending() {
-                let _ = std::fs::remove_file(files.project.with_extension(other));
-            }
-        }
-    }
+    let moved = writes.put(&files, &in_the_way)?;
     let mut told = format!("Wrote {}.\n", files.project.display());
+    told += &moved;
     if !is_laid {
         told += "The circuit is as it was.\n";
     }
-    let more = match written {
+    let more = match code.map(firmware::Written::of) {
         Some(firmware::Written::Sketch) => {
             format!("Firmware compiled, as an Arduino sketch: {bytes} bytes of {FLASH}.\n")
         }

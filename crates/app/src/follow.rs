@@ -5,6 +5,7 @@
 
 use std::{
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
     time::SystemTime,
 };
 
@@ -87,20 +88,54 @@ pub(crate) fn read(path: &Path) -> Result<Opened, String> {
     })
 }
 
+/// A text that is written beside the file it is for, and has not taken its
+/// place yet: dropped, it is as if it never was.
+#[derive(Debug)]
+pub(crate) struct Staged {
+    beside: PathBuf,
+    path: PathBuf,
+}
+
+impl Staged {
+    /// Takes the place of the file, at once.
+    pub(crate) fn put(self) -> Result<(), String> {
+        std::fs::rename(&self.beside, &self.path)
+            .map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.beside);
+    }
+}
+
+/// Writes a text beside a file, all of it, ready to take its place.
+pub(crate) fn stage(path: &Path, text: &str) -> Result<Staged, String> {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let said = |e: std::io::Error| format!("{}: {e}", path.display());
+    let there = std::fs::metadata(path).ok().map(|file| file.permissions());
+    if there.as_ref().is_some_and(std::fs::Permissions::readonly) {
+        return Err(format!("{}: it is not to be written", path.display()));
+    }
+    // A link stays one: what it leads to is what is written.
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let (process, count) = (std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+    let beside = path.with_file_name(format!(".{name}.{process}-{count}.writing"));
+    let staged = Staged { beside, path };
+    std::fs::write(&staged.beside, text).map_err(said)?;
+    if let Some(there) = there {
+        // Who may read it stays as it was.
+        std::fs::set_permissions(&staged.beside, there).map_err(said)?;
+    }
+    Ok(staged)
+}
+
 /// Writes a text over a file, whole or not at all: whoever reads the file
 /// meanwhile finds the one or the other.
 fn write_whole(path: &Path, text: &str) -> Result<(), String> {
-    let said = |e: std::io::Error| format!("{}: {e}", path.display());
-    if std::fs::metadata(path).is_ok_and(|file| file.permissions().readonly()) {
-        return Err(format!("{}: it is not to be written", path.display()));
-    }
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let beside = path.with_file_name(format!(".{name}.writing"));
-    std::fs::write(&beside, text).map_err(said)?;
-    std::fs::rename(&beside, path).map_err(|e| {
-        let _ = std::fs::remove_file(&beside);
-        said(e)
-    })
+    stage(path, text)?.put()
 }
 
 /// Writes a project over its file.
@@ -522,6 +557,45 @@ mod tests {
         let source = source.unwrap();
         assert_eq!(source.0, "blink.c");
         assert_eq!(source.1, "int main(void) {}");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_text_takes_the_place_of_a_file_whole_or_not_at_all() {
+        let path = folder("whole");
+        let names = || {
+            let files = std::fs::read_dir(path.parent().unwrap()).unwrap().flatten();
+            let mut names: Vec<_> = files.map(|file| file.file_name()).collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        // Until it is put there nothing changed, and let go of it leaves nothing.
+        let was = std::fs::read_to_string(&path).unwrap();
+        drop(stage(&path, "new").unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), was);
+        assert_eq!(names(), before);
+        #[cfg(unix)]
+        {
+            // Who may read it, and a link that leads to it, stay as they were.
+            use std::os::unix::fs::PermissionsExt;
+            let only_mine = std::fs::Permissions::from_mode(0o600);
+            std::fs::set_permissions(&path, only_mine).unwrap();
+            let link = path.with_file_name("link.json");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            write_whole(&link, "by the link").unwrap();
+            assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "by the link");
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+            std::fs::remove_file(link).unwrap();
+        }
+        write_whole(&path, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(names(), before);
+        // What cannot be written leaves nothing behind either.
+        assert!(write_whole(&path.join("under-a-file"), "x").is_err());
+        assert_eq!(names(), before);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
