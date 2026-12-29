@@ -1055,7 +1055,7 @@ mod tests {
         // Until the person asks.
         world.driver.send_now();
         world.pass(2.0);
-        assert!(!world.github.borrow().asked.is_empty());
+        assert_ne!(world.github.borrow().asked, [] as [String; 0]);
         assert_eq!(world.troubles(), [&Problem::NotAllowed]);
     }
 
