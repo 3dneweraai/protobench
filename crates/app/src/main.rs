@@ -26,6 +26,7 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
     protobench [project.json | owner/name]
         Opens a project: one in a file, or one kept on GitHub, by the
         address of its repository. The crossing example when none is named.
+        A file is followed: written again, the window shows it as it is now.
 
     protobench shot <out.png> [project.json | owner/name] [--at MS] [--size WxH] [--day]
         Runs a project for MS milliseconds (100) with no window and draws it.
@@ -33,7 +34,8 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
     protobench mcp
         Serves the bench to an assistant, by the Model Context Protocol on
         standard input and output: it builds circuits, writes their firmware
-        and runs them.
+        and runs them. To give it to Claude Code:
+            claude mcp add protobench -- protobench mcp
 ";
 
     pub(crate) fn run(args: Vec<String>) -> Result<(), String> {
