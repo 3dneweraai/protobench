@@ -454,6 +454,11 @@ impl Uart {
         }
     }
 
+    /// What `UCSR0A` holds at the cycle `when`, with nothing read.
+    pub(crate) fn status(&self, when: u64) -> u8 {
+        self.ahead(when).flags()
+    }
+
     /// Writes one of its registers, counted from `UCSR0A`, at the cycle
     /// `when`.
     pub(crate) fn write(&mut self, which: u16, value: u8, when: u64) -> Result<(), Unsupported> {

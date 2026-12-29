@@ -54,6 +54,7 @@
 //! [`EngineError::Unsupported`]: protobench_contracts::EngineError::Unsupported
 
 mod adc;
+mod burst;
 mod comparator;
 mod cpu;
 mod disassemble;
