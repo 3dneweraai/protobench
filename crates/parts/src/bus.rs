@@ -205,7 +205,7 @@ impl<D: Device> I2c<D> {
     }
 }
 
-impl<D: Device> Engine for I2c<D> {
+impl<D: Device + 'static> Engine for I2c<D> {
     fn descriptor(&self) -> &Descriptor {
         &self.descriptor
     }

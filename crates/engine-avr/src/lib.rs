@@ -47,13 +47,19 @@
 //! touches any of it stops the run with [`EngineError::Unsupported`], which
 //! says what it was: the feature, the register by its name, and its address.
 //!
+//! A debugger looks inside it where it is on the bench, with nothing moved by
+//! the looking, and tells it where to stop the program:
+//! [`Atmega328p::stop_at`].
+//!
 //! [`EngineError::Unsupported`]: protobench_contracts::EngineError::Unsupported
 
 mod adc;
 mod comparator;
 mod cpu;
+mod disassemble;
 mod eeprom;
 mod engine;
+mod look;
 mod names;
 mod op;
 mod pads;
@@ -64,6 +70,9 @@ mod twi;
 mod uart;
 mod watchdog;
 
+pub use disassemble::disassemble;
 pub use engine::{Atmega328p, FlashError, HexError, parse_hex};
+pub use look::{ConverterLook, register_name};
 pub use pads::{PINS, Pads, Port, pb, pc, pd};
 pub use serial::{Serial, SerialSetup};
+pub use timer::{Counts, Look as TimerLook, OutputLook, Wave};

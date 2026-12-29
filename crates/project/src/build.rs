@@ -1,8 +1,8 @@
 use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{
-    Ampere, DiodeModel, Element, Farad, Hertz, NodeId, Ohm, PinId, Span, Time, TransistorModel,
-    Volt,
+    Ampere, DiodeModel, Element, Engine, Farad, Hertz, NodeId, Ohm, PinId, Span, Time,
+    TransistorModel, Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
@@ -140,7 +140,41 @@ impl Built {
         self.nets.get(&strip(terminal)).copied()
     }
 
-    /// Runs everything until `deadline`: the bench, and what moves on it.
+    /// The board's microcontroller, to look inside it.
+    pub fn avr(&self) -> Option<&Atmega328p> {
+        self.bench.engine(self.chip)
+    }
+
+    /// The same, to tell it where to stop.
+    pub fn avr_mut(&mut self) -> Option<&mut Atmega328p> {
+        self.bench.engine_mut(self.chip)
+    }
+
+    /// Runs until the chip has done one instruction, or gone into the
+    /// interrupt that comes before it. One that sleeps is waited for, until
+    /// it wakes or `most` is over. A stop where it is now is passed.
+    pub fn step(&mut self, most: Span) -> Result<(), BenchError> {
+        let cycles = |built: &Self| built.avr().map(Atmega328p::cycles);
+        if let Some(chip) = self.avr_mut() {
+            chip.pass_stop();
+        }
+        let (before, until) = (cycles(self), self.bench.now() + most);
+        while cycles(self) == before && self.bench.now() < until {
+            // A timer may move a pin before the instruction is over.
+            let next = self.avr().and_then(Engine::next_event);
+            let next = next.map_or(until, |at| at.min(until));
+            if next > self.bench.now() {
+                self.run_until(next)?;
+            } else {
+                self.bench.run_until(next)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs everything until `deadline`: the bench, and what moves on it. The
+    /// chip may stop before, where it was told to: then it ends there, with
+    /// [`BenchError::Paused`].
     pub fn run_until(&mut self, deadline: Time) -> Result<(), BenchError> {
         let moves = |made: &Made| {
             matches!(
@@ -160,10 +194,16 @@ impl Built {
         while self.bench.now() < deadline {
             let from = self.bench.now();
             let to = (from + TICK).min(deadline);
-            self.bench.run_until(to)?;
+            let ran = self.bench.run_until(to);
+            if !matches!(ran, Ok(()) | Err(BenchError::Paused)) {
+                return ran;
+            }
+            // What moves went on for as long as there was.
+            let to = self.bench.now();
             for part in 0..self.parts.len() {
                 self.tick(part, to - from)?;
             }
+            ran?;
         }
         Ok(())
     }

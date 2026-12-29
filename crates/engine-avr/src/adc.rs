@@ -113,6 +113,18 @@ impl Converter {
         1 << (self.control & 0x07).max(1)
     }
 
+    /// How it is set up and what it measured, for who looks from outside.
+    pub(crate) fn shown(&self) -> crate::ConverterLook {
+        crate::ConverterLook {
+            on: self.is_on(),
+            busy: self.busy,
+            input: self.mux & 0x0f,
+            reference: self.mux >> 6,
+            divider: self.divided(),
+            value: self.data,
+        }
+    }
+
     pub(crate) fn is_on(&self) -> bool {
         self.control & ADEN != 0
     }

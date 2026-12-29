@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{any::Any, fmt};
 
 use protobench_contracts::{
     Ampere, Change, Circuit, Coulomb, Drive, Element, ElementId, Engine, EngineError, Input, Joule,
@@ -71,6 +71,9 @@ pub enum BenchError {
     },
     /// The circuit could not be solved.
     Circuit(EngineError),
+    /// An engine got to where a debugger asked it to stop, which is now.
+    /// Nothing is wrong: the next run goes on from here.
+    Paused,
     /// That engine, net or pin does not exist.
     UnknownPin,
     /// The pin is already on a net.
@@ -84,6 +87,7 @@ impl fmt::Display for BenchError {
             Self::Contract { engine, rule } => write!(f, "{engine} broke the contract: {rule}"),
             Self::Loop { at } => write!(f, "endless reaction at {} ps", at.as_ps()),
             Self::Circuit(error) => write!(f, "circuit: {error}"),
+            Self::Paused => f.write_str("stopped where it was asked to"),
             Self::UnknownPin => f.write_str("no such engine, net or pin"),
             Self::AlreadyConnected => f.write_str("the pin is already on a net"),
         }
@@ -198,6 +202,20 @@ impl Bench {
         });
         self.wired = false;
         EngineId(self.slots.len() - 1)
+    }
+
+    /// An engine of the bench, to look inside it. `None` when it is not one
+    /// of that type.
+    pub fn engine<T: Engine>(&self, engine: EngineId) -> Option<&T> {
+        let engine: &dyn Any = &*self.slots.get(engine.0)?.engine;
+        engine.downcast_ref()
+    }
+
+    /// The same, to tell it something no pin carries, such as where a
+    /// debugger wants it to stop. It must not move its time or its pins.
+    pub fn engine_mut<T: Engine>(&mut self, engine: EngineId) -> Option<&mut T> {
+        let engine: &mut dyn Any = &mut *self.slots.get_mut(engine.0)?.engine;
+        engine.downcast_mut()
     }
 
     /// Adds a net.
@@ -362,7 +380,16 @@ impl Bench {
             let limit = moves.map_or(limit, |at| limit.min(at));
             out.clear();
             let stop = self.slots[index].engine.advance(limit, &mut out);
-            let stop = stop.map_err(|error| self.failed(index, error))?;
+            let stop = match stop {
+                Ok(stop) => stop,
+                Err(EngineError::Paused) => {
+                    let at = self.slots[index].engine.now();
+                    self.now = self.now.max(at.min(limit));
+                    self.meter()?;
+                    return Err(BenchError::Paused);
+                }
+                Err(error) => return Err(self.failed(index, error)),
+            };
             let at = self.slots[index].engine.now();
             if at > limit || at < self.now {
                 return Err(self.broke(index, "advance stays between now and the deadline"));
