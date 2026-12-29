@@ -85,6 +85,68 @@ fn wave(wide: bool, mode: u8) -> Option<(Shape, Top, Taken)> {
     })
 }
 
+/// How the count of a timer goes, for who looks from outside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wave {
+    /// Up to the end of the counter, and around.
+    Normal,
+    /// Up to the top, and back to zero.
+    Ctc,
+    /// The same, with the pins making pulses.
+    FastPwm,
+    /// Up to the top and down again.
+    PhasePwm,
+}
+
+/// What a timer counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Counts {
+    /// Nothing: it is stopped.
+    Nothing,
+    /// One for every so many cycles of the chip.
+    Cycles(u32),
+    /// The edges on its pin: the rising ones, or the falling.
+    Edges {
+        /// Which.
+        rising: bool,
+    },
+}
+
+/// One of the two outputs of a timer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OutputLook {
+    /// `OCRnx`, as the program wrote it.
+    pub compare: u16,
+    /// Whether it has taken its pin from the port.
+    pub drives: bool,
+    /// The pulses it makes there in a second, and how much of the time they
+    /// are high, from 0 to 1. `None` when it makes none.
+    pub pulses: Option<(f64, f64)>,
+}
+
+/// A timer, for who looks from outside.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Look {
+    /// Its number on the chip: 0, 1 or 2.
+    pub number: u8,
+    /// How its count goes.
+    pub wave: Wave,
+    /// What it counts.
+    pub counts: Counts,
+    /// `TCNTn`.
+    pub count: u16,
+    /// Where the count turns.
+    pub top: u16,
+    /// How many times a second the count comes back to where it was; `None`
+    /// when nothing tells.
+    pub rounds: Option<f64>,
+    /// `OCnA` and `OCnB`.
+    pub outputs: [OutputLook; 2],
+    /// `TIMSKn`: bit 0 for the overflow, 1 and 2 for the matches, 5 for the
+    /// capture.
+    pub interrupts: u8,
+}
+
 /// A timer of the `ATmega328P`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Timer {
@@ -206,6 +268,63 @@ impl Timer {
             (1, Shape::Fast | Shape::Phase) => x == 0 && self.flips(),
             _ => true,
         }
+    }
+
+    /// How it is at `cycle`, for who looks from outside, on a clock of
+    /// `hertz`.
+    pub(crate) fn look(&self, cycle: u64, hertz: u64) -> Look {
+        let now = self.ahead(cycle);
+        let counts = match (now.shift, now.outside) {
+            (Some(shift), _) => Counts::Cycles(1 << shift),
+            (None, Some(rising)) => Counts::Edges { rising },
+            (None, None) => Counts::Nothing,
+        };
+        // Whole numbers far below what an f64 holds exactly.
+        #[allow(clippy::cast_precision_loss)]
+        let rounds = now
+            .shift
+            .map(|shift| hertz as f64 / (now.round() << shift) as f64);
+        Look {
+            number: now.number,
+            wave: match now.shape {
+                Shape::Normal => Wave::Normal,
+                Shape::Ctc => Wave::Ctc,
+                Shape::Fast => Wave::FastPwm,
+                Shape::Phase => Wave::PhasePwm,
+            },
+            counts,
+            count: now.count,
+            top: now.top(),
+            rounds,
+            outputs: [0, 1].map(|x| OutputLook {
+                compare: now.compare(x),
+                drives: now.drives(x),
+                pulses: rounds.and_then(|rounds| now.pulses(x, rounds)),
+            }),
+            interrupts: now.mask,
+        }
+    }
+
+    /// The pulses it makes on an output, of a count that comes around
+    /// `rounds` times a second: how many a second, and how much of the time
+    /// they are high.
+    fn pulses(&self, x: usize, rounds: f64) -> Option<(f64, f64)> {
+        let (top, at) = (self.top(), self.compare[x]);
+        if !self.drives(x) || at > top && matches!(self.shape, Shape::Normal | Shape::Ctc) {
+            return None;
+        }
+        // A match that flips the pin takes two rounds to make a pulse.
+        if self.com(x) == 1 {
+            return Some((rounds / 2.0, 0.5));
+        }
+        let high = match self.shape {
+            // The first match puts the pin where it then stays.
+            Shape::Normal | Shape::Ctc => return None,
+            Shape::Fast => (f64::from(at) + 1.0) / (f64::from(top) + 1.0),
+            Shape::Phase => f64::from(at) / f64::from(top.max(1)),
+        }
+        .min(1.0);
+        Some((rounds, if self.com(x) == 3 { 1.0 - high } else { high }))
     }
 
     pub(crate) fn control(&self, which: usize) -> u8 {

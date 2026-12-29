@@ -1,5 +1,5 @@
 use alloc::{string::String, vec::Vec};
-use core::fmt;
+use core::{any::Any, fmt};
 
 use crate::{Drive, Time, Volt};
 
@@ -145,6 +145,9 @@ pub enum EngineError {
     Unsupported(String),
     /// It broke: a process that died, a library that returned an error.
     Failed(String),
+    /// It got to where a debugger asked it to stop, at [`Engine::now`].
+    /// Nothing is wrong, and it goes on from there when it is advanced again.
+    Paused,
 }
 
 impl fmt::Display for EngineError {
@@ -152,6 +155,7 @@ impl fmt::Display for EngineError {
         match self {
             Self::Unsupported(what) => write!(f, "not simulated: {what}"),
             Self::Failed(why) => write!(f, "engine failed: {why}"),
+            Self::Paused => f.write_str("stopped where it was asked to"),
         }
     }
 }
@@ -171,7 +175,10 @@ impl core::error::Error for EngineError {}
 ///   instant with output. All output of that instant comes together.
 /// - How a run is cut into deadlines does not change what happens in it.
 /// - The same inputs at the same instants give the same outputs.
-pub trait Engine: Send {
+///
+/// It is [`Any`] so that who put an engine on a bench can look inside it
+/// there, as a debugger does.
+pub trait Engine: Any + Send {
     /// What this engine is. Does not change during a run.
     fn descriptor(&self) -> &Descriptor;
 

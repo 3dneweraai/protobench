@@ -233,6 +233,16 @@ pub(crate) struct Cpu {
     stale: bool,
     /// Something the pins depend on was written.
     pub(crate) touched: bool,
+    /// Where a debugger stops the program, in words. What `ops` holds there
+    /// is taken out, so that a program with nowhere to stop pays nothing.
+    stops: Vec<usize>,
+    /// The cycle it last stopped in, or was told not to stop in: going on
+    /// from there, it does the instruction it stopped before.
+    passed: u64,
+    /// Whether it is such a stop that ended the run.
+    pub(crate) paused: bool,
+    /// The lowest the stack pointer was when something was put on the stack.
+    pub(crate) deepest: u16,
 }
 
 fn flag(on: bool, mask: u8) -> u8 {
@@ -290,6 +300,10 @@ impl Cpu {
             stale: false,
             touched: false,
             when: 0,
+            stops: Vec::new(),
+            passed: u64::MAX,
+            paused: false,
+            deepest: 0x8ff,
         };
         cpu.reset();
         cpu
@@ -320,6 +334,7 @@ impl Cpu {
         self.comparator = Comparator::new();
         self.cause = POWERED;
         (self.stale, self.touched) = (false, false);
+        (self.passed, self.paused, self.deepest) = (u64::MAX, false, self.sp);
     }
 
     /// What any reset does, at `cycle`: the program starts again, and every
@@ -1259,6 +1274,7 @@ impl Cpu {
     fn push(&mut self, value: u8) -> Result<(), Unsupported> {
         self.write(self.sp, value)?;
         self.sp = self.sp.wrapping_sub(1);
+        self.deepest = self.deepest.min(self.sp);
         Ok(())
     }
 
@@ -1316,7 +1332,7 @@ impl Cpu {
     /// Cycles the next instruction takes, from the registers as they are.
     #[inline]
     fn next_cost(&self) -> u64 {
-        let Some(op) = self.ops[self.pc] else {
+        let Some(op) = self.ops[self.pc].or_else(|| self.passing(self.pc)) else {
             return 1;
         };
         match op {
@@ -1353,8 +1369,8 @@ impl Cpu {
             return self.enter(end);
         }
         let at = self.pc;
-        let Some(op) = self.ops[at] else {
-            return Err(self.unknown(at));
+        let Some(op) = self.ops[at].or_else(|| self.passing(at)) else {
+            return Err(self.absent(at));
         };
         self.when = end;
         let before = self.sreg;
@@ -1375,8 +1391,93 @@ impl Cpu {
         }
     }
 
-    /// What to say of the word at `at`, which is no instruction it runs.
+    /// The word it does next.
+    pub(crate) fn program_counter(&self) -> usize {
+        self.pc
+    }
+
+    pub(crate) fn stack_pointer(&self) -> u16 {
+        self.sp
+    }
+
+    pub(crate) fn is_asleep(&self) -> bool {
+        self.asleep
+    }
+
+    pub(crate) fn word(&self, at: usize) -> u16 {
+        self.flash[at % FLASH_WORDS]
+    }
+
+    pub(crate) fn eeprom(&self) -> &[u8; crate::eeprom::SIZE] {
+        self.eeprom.bytes()
+    }
+
+    pub(crate) fn timers(&self) -> &[Timer; 3] {
+        &self.timers
+    }
+
+    pub(crate) fn look_converter(&self) -> crate::ConverterLook {
+        self.converter.ahead(self.cycles, &self.analog).shown()
+    }
+
+    /// What is at an address of the data now, for who looks from outside:
+    /// both halves of a register of 16 bits as they are, and the serial port
+    /// with nothing taken out of it.
+    pub(crate) fn look(&self, at: u16) -> Option<u8> {
+        let timer = &self.timers[1];
+        let when = self.cycles;
+        match at.wrapping_sub(TIMER1) {
+            5 => return Some(timer.ahead(when).count().to_le_bytes()[1]),
+            7 => return Some(timer.capture().to_le_bytes()[1]),
+            _ => {}
+        }
+        if (SERIAL..=SERIAL_END).contains(&at) && at != SERIAL_GAP {
+            let mut uart = self.uart;
+            return Some(uart.read(at - SERIAL, when));
+        }
+        self.peek(at, when).ok()
+    }
+
+    /// The program stops before the instructions at `stops`, in words, and
+    /// no longer where it did.
+    pub(crate) fn stop_at(&mut self, stops: impl Iterator<Item = usize>) {
+        for at in std::mem::take(&mut self.stops) {
+            self.ops[at] = self.decoded(at);
+        }
+        self.stops = stops.filter(|at| *at < FLASH_WORDS).collect();
+        for at in &self.stops {
+            self.ops[*at] = None;
+        }
+    }
+
+    /// It does not stop where it is now, only when it comes back.
+    pub(crate) fn pass(&mut self) {
+        self.passed = self.cycles;
+    }
+
+    fn decoded(&self, at: usize) -> Option<Op> {
+        decode(self.flash[at], self.flash[(at + 1) % FLASH_WORDS])
+    }
+
+    /// The instruction it stopped before, once it is told to go on.
     #[cold]
+    fn passing(&self, at: usize) -> Option<Op> {
+        let goes = self.passed == self.cycles && self.stops.contains(&at);
+        goes.then(|| self.decoded(at)).flatten()
+    }
+
+    /// There is nothing to do at `at`: a debugger wants the program to stop
+    /// before it, or it is no instruction.
+    #[cold]
+    fn absent(&mut self, at: usize) -> Unsupported {
+        if self.stops.contains(&at) && self.decoded(at).is_some() {
+            (self.paused, self.passed) = (true, self.cycles);
+            return String::new();
+        }
+        self.unknown(at)
+    }
+
+    /// What to say of the word at `at`, which is no instruction it runs.
     fn unknown(&self, at: usize) -> Unsupported {
         let (word, at) = (self.flash[at], at * 2);
         if word == BREAK {

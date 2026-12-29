@@ -109,9 +109,9 @@ fn analog(pin: u16) -> Option<usize> {
 #[derive(Debug)]
 pub struct Atmega328p {
     descriptor: Descriptor,
-    clock: Clock,
+    pub(crate) clock: Clock,
     pads: Pads,
-    cpu: Cpu,
+    pub(crate) cpu: Cpu,
     /// Levels on the pins. An instruction sees them as they were when it began.
     levels: [u8; 3],
     /// The ports as the pins outside last got them.
@@ -200,6 +200,17 @@ impl Atmega328p {
         }
     }
 
+    /// What `advance` answers when the program did not go on: it was asked to
+    /// stop here, or it did something that is not simulated.
+    #[cold]
+    fn halted(&mut self, what: String) -> EngineError {
+        if !std::mem::take(&mut self.cpu.paused) {
+            return EngineError::Unsupported(what);
+        }
+        self.now = self.now.max(self.clock.time_of(self.cpu.cycles));
+        EngineError::Paused
+    }
+
     /// What `advance` answers after [`Self::show`] had something to tell. Kept
     /// out of its loop, which is where the time of a program goes.
     #[inline(never)]
@@ -242,7 +253,9 @@ impl Engine for Atmega328p {
                 }
                 continue;
             }
-            self.cpu.step(end).map_err(EngineError::Unsupported)?;
+            if let Err(what) = self.cpu.step(end) {
+                return Err(self.halted(what));
+            }
             self.cpu.see(self.levels);
             if !self.cpu.touched && self.edge > end {
                 continue;
