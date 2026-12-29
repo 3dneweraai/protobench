@@ -4,6 +4,8 @@ mod app;
 mod assistant;
 mod bundle;
 mod carry;
+#[cfg(not(target_arch = "wasm32"))]
+mod doctor;
 mod explain;
 mod files;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,6 +24,8 @@ mod sim;
 mod store;
 mod text;
 mod theme;
+#[cfg(not(target_arch = "wasm32"))]
+mod toolchain;
 mod visit;
 
 use protobench_engine_avr::parse_hex;
@@ -29,6 +33,8 @@ use protobench_project::{Built, Project, build};
 
 pub use app::App;
 pub use bundle::Bundle;
+#[cfg(not(target_arch = "wasm32"))]
+pub use doctor::doctor;
 #[cfg(not(target_arch = "wasm32"))]
 pub use mcp::serve;
 

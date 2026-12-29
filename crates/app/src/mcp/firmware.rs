@@ -3,7 +3,7 @@
 //! container.
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU32, Ordering},
 };
@@ -23,10 +23,11 @@ const SKETCH: &str = "arduino-cli compile --fqbn arduino:avr:uno --warnings more
 /// The image `tools/avr-tools/Dockerfile` makes.
 pub(super) const IMAGE: &str = "protobench-avr-tools";
 
-const NO_COMPILER: &str = "there is no avr-gcc on this computer to compile the firmware. Install \
-    it (Debian and Ubuntu: `sudo apt install gcc-avr avr-libc`; macOS: `brew install avr-gcc`), \
-    or make the container that has it: `docker build -t protobench-avr-tools tools/avr-tools`. \
-    PROTOBENCH_AVR_GCC names another compiler.";
+const NO_COMPILER: &str = "there is no avr-gcc on this computer to compile the firmware. \
+    `protobench doctor --fix` gets one, with nothing else to install. Or install it (Debian and \
+    Ubuntu: `sudo apt install gcc-avr avr-libc`; macOS: `brew install osx-cross/avr/avr-gcc`), \
+    or make the container that has it: `protobench doctor --fix --docker`. PROTOBENCH_AVR_GCC \
+    names another compiler.";
 
 const NO_ARDUINO: &str = "there is no arduino-cli on this computer to compile a sketch. Make the \
     container that has it, `docker build -t protobench-avr-tools tools/avr-tools`, or install \
@@ -260,6 +261,9 @@ pub(crate) enum Compiler {
     Named(String),
     /// `avr-gcc` or `arduino-cli`, on the path.
     OnPath,
+    /// The avr-gcc `protobench doctor --fix` got, by the folder of its
+    /// programs.
+    Own(PathBuf),
     /// A container of this image.
     Docker(String),
 }
@@ -285,19 +289,20 @@ fn is_arduino(tool: &str) -> bool {
 }
 
 /// Finds the compiler a tool is of: the one that was named, the one on the
-/// path, and then a container.
+/// path, the avr-gcc of Protobench's own, and then a container.
 pub(crate) fn compiler(tool: &str) -> Result<Compiler, String> {
-    let variable = if is_arduino(tool) {
-        "PROTOBENCH_ARDUINO_CLI"
+    let (variable, own) = if is_arduino(tool) {
+        ("PROTOBENCH_ARDUINO_CLI", None)
     } else {
-        "PROTOBENCH_AVR_GCC"
+        ("PROTOBENCH_AVR_GCC", crate::toolchain::kept())
     };
-    find(tool, std::env::var(variable).ok(), image(), works)
+    find(tool, std::env::var(variable).ok(), own, image(), works)
 }
 
 fn find(
     tool: &str,
     named: Option<String>,
+    own: Option<PathBuf>,
     image: String,
     works: impl Fn(&str, &[&str]) -> bool,
 ) -> Result<Compiler, String> {
@@ -312,6 +317,9 @@ fn find(
     };
     if works(program, &[version]) {
         return Ok(Compiler::OnPath);
+    }
+    if let Some(own) = own {
+        return Ok(Compiler::Own(own));
     }
     if works("docker", &["image", "inspect", &image]) {
         return Ok(Compiler::Docker(image));
@@ -330,6 +338,10 @@ fn command(compiler: &Compiler, tool: &str, folder: &Path) -> Result<Command, St
             ));
         }
         Compiler::OnPath => return Ok(Command::new(tool)),
+        Compiler::Own(programs) => {
+            let program = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
+            return Ok(Command::new(programs.join(program)));
+        }
         Compiler::Docker(image) => image,
     };
     let mut docker = Command::new("docker");
@@ -374,6 +386,46 @@ pub(super) fn brief(said: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A computer where only these programs run.
+    fn with(there: &'static [&'static str]) -> impl Fn(&str, &[&str]) -> bool {
+        move |program, _| there.contains(&program)
+    }
+
+    fn found(
+        named: Option<&str>,
+        own: Option<&str>,
+        there: &'static [&'static str],
+    ) -> Result<Compiler, String> {
+        let image = "protobench-avr-tools".to_owned();
+        let (named, own) = (named.map(str::to_owned), own.map(PathBuf::from));
+        find("avr-gcc", named, own, image, with(there))
+    }
+
+    #[test]
+    fn the_compiler_is_looked_for_in_order() {
+        let all = &["avr-gcc", "docker"];
+        assert_eq!(
+            found(Some("/opt/avr/bin/avr-gcc"), Some("/own/bin"), all),
+            Ok(Compiler::Named("/opt/avr/bin/avr-gcc".to_owned()))
+        );
+        // A name with nothing in it names nothing.
+        assert_eq!(found(Some(""), Some("/own/bin"), all), Ok(Compiler::OnPath));
+        assert_eq!(
+            found(None, Some("/own/bin"), &["docker"]),
+            Ok(Compiler::Own(PathBuf::from("/own/bin")))
+        );
+        assert_eq!(
+            found(None, None, &["docker"]),
+            Ok(Compiler::Docker("protobench-avr-tools".to_owned()))
+        );
+    }
+
+    #[test]
+    fn with_no_compiler_it_says_how_to_get_one() {
+        let error = found(None, None, &[]).unwrap_err();
+        assert!(error.contains("protobench doctor --fix"), "{error}");
+    }
 
     #[test]
     fn a_sketch_is_told_from_plain_c() {
@@ -463,11 +515,6 @@ mod tests {
         assert_eq!(inside[inside.len() - 2..], ["some-image", "arduino-cli"]);
     }
 
-    /// A computer where only these programs run.
-    fn with(there: &'static [&'static str]) -> impl Fn(&str, &[&str]) -> bool {
-        move |program, _| there.contains(&program)
-    }
-
     #[test]
     fn the_compiler_of_a_sketch_is_looked_for_in_order() {
         let image = || "protobench-avr-tools".to_owned();
@@ -475,6 +522,7 @@ mod tests {
             find(
                 "arduino-cli",
                 named.map(str::to_owned),
+                None,
                 image(),
                 with(there),
             )
@@ -497,7 +545,7 @@ mod tests {
             "{none}"
         );
         // And plain C is not held up by an arduino-cli.
-        let gcc = |there| find("avr-objcopy", None, image(), with(there));
+        let gcc = |there| find("avr-objcopy", None, None, image(), with(there));
         assert_eq!(gcc(&["avr-gcc"]), Ok(Compiler::OnPath));
         assert_eq!(
             gcc(&["arduino-cli", "docker"]),

@@ -13,11 +13,63 @@ With Claude Code: `claude mcp add protobench -- protobench mcp`.
 
 The window tells the same, with where the program is on your computer already
 filled in and a button to copy it: the star in its title bar, **Build with
-AI**. To have `protobench` as a command:
+AI**.
+
+## Installing
+
+On Linux and macOS, in a terminal:
+
+```sh
+curl -fsSL https://github.com/3dneweraai/protobench/releases/latest/download/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/3dneweraai/protobench/releases/latest/download/install.ps1 | iex
+```
+
+Neither asks for a password. Each fetches the release for the computer,
+checks it against the `SHA256SUMS` published with it, and puts `protobench`
+in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\protobench`, which it adds
+to the `PATH` of the person. Then it runs `protobench doctor --fix`, which
+gets a compiler when there is none: see [Compiling](#compiling).
+
+| To | Linux and macOS | Windows |
+| --- | --- | --- |
+| leave the compiler for later | `… \| sh -s -- --no-compiler` | `$env:PROTOBENCH_NO_COMPILER = '1'` |
+| install one release, and not the newest | `PROTOBENCH_VERSION=v0.1.0` | `$env:PROTOBENCH_VERSION = 'v0.1.0'` |
+| put the command in another folder | `PROTOBENCH_INSTALL_DIR=…` | `$env:PROTOBENCH_INSTALL_DIR = '…'` |
+
+The checksum tells that what arrived is what was published, and not who
+published it. To take it all away, remove the command, and the folder
+`protobench doctor --fix` names when it gets a compiler.
+
+There is a release for Linux on x86-64 with glibc 2.35 or newer, for Windows
+on x86-64, and for macOS on Apple silicon and on Intel. Anywhere else, or to
+build it yourself, with Rust:
 
 ```sh
 cargo install --locked --git https://github.com/3dneweraai/protobench protobench
 ```
+
+`protobench doctor` tells what an assistant needs and whether it is there:
+
+```
+protobench 0.1.0
+
+Firmware: ready. Protobench's own avr-gcc, in /home/ada/.local/share/protobench/avr-gcc/bin, compiled a test program.
+Window: ready. It is drawn by a graphics card (Vulkan).
+GitHub: no account connected. The window asks for one when it opens, to keep your projects; an assistant needs none.
+
+An assistant can build and test here. To give it the bench:
+    claude mcp add protobench -- protobench mcp
+```
+
+It compiles a small program to know, and does not take the word of a file
+being there. It ends in failure when firmware cannot be compiled, and only
+then: a computer with nothing to draw the window with still builds and tests,
+and gets no pictures.
 
 ## What it can do
 
@@ -153,8 +205,31 @@ Plain C is compiled by avr-gcc, with avr-libc. The server looks for it in this
 order:
 
 1. the program named by `PROTOBENCH_AVR_GCC`;
-2. `avr-gcc` on the path (`gcc-avr` and `avr-libc` on Debian and Ubuntu);
-3. Docker, with the same image.
+2. `avr-gcc` on the path (`gcc-avr` and `avr-libc` on Debian and Ubuntu,
+   `brew install osx-cross/avr/avr-gcc` on macOS);
+3. the one `protobench doctor --fix` got, in Protobench's own folder;
+4. Docker, with the same image.
+
+On a computer with none of them, one command gets one, with nothing else to
+install and no password:
+
+```sh
+protobench doctor --fix
+```
+
+It fetches avr-gcc 7.3.0 with avr-libc as Arduino builds them for its own
+boards, about 40 MB from `downloads.arduino.cc`, and unpacks it, some 215 MB,
+in `~/.local/share/protobench` (`~/Library/Application Support/protobench` on
+macOS, `%LOCALAPPDATA%\protobench` on Windows). The file has to have the
+SHA-256 that Arduino's index of packages gives for it, which is written in
+the program: another file is thrown away, and nothing is installed. The
+compiler is GPL software that Protobench runs and does not carry. Unpacking
+it needs the `tar` of the system, and `bzip2` on Linux. On a Mac with Apple
+silicon it runs with Rosetta, since Arduino builds it for Intel alone.
+
+With Docker, `protobench doctor --fix --docker` makes the image instead, from
+the Dockerfile that comes inside the program. From a checkout it is the same
+as:
 
 ```sh
 docker build -t protobench-avr-tools tools/avr-tools

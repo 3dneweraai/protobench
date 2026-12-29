@@ -7,7 +7,7 @@
 //! project, and `show` opens the window for whoever asked.
 
 mod circuit;
-mod firmware;
+pub(crate) mod firmware;
 mod hosted;
 mod http;
 mod run;

@@ -2775,7 +2775,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "protobench"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
  "eframe",
@@ -2800,7 +2800,7 @@ dependencies = [
 
 [[package]]
 name = "protobench-circuit-ngspice"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "libloading 0.9.1",
  "protobench-contracts",
@@ -2811,25 +2811,25 @@ dependencies = [
 
 [[package]]
 name = "protobench-conformance"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "protobench-contracts",
 ]
 
 [[package]]
 name = "protobench-contracts"
-version = "0.0.1"
+version = "0.1.0"
 
 [[package]]
 name = "protobench-core"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "protobench-contracts",
 ]
 
 [[package]]
 name = "protobench-engine-avr"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "protobench-conformance",
  "protobench-contracts",
@@ -2839,7 +2839,7 @@ dependencies = [
 
 [[package]]
 name = "protobench-engine-simavr"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "protobench-conformance",
  "protobench-contracts",
@@ -2850,7 +2850,7 @@ dependencies = [
 
 [[package]]
 name = "protobench-parts"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "protobench-conformance",
  "protobench-contracts",
@@ -2859,7 +2859,7 @@ dependencies = [
 
 [[package]]
 name = "protobench-project"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "protobench-contracts",
  "protobench-core",
@@ -2871,10 +2871,11 @@ dependencies = [
 
 [[package]]
 name = "protobench-publish"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "protobench-engine-avr",
  "protobench-project",
+ "ring",
  "rustls",
  "serde",
  "serde_json",
@@ -2883,7 +2884,7 @@ dependencies = [
 
 [[package]]
 name = "protobench-view"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "bytemuck",
