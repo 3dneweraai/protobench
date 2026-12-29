@@ -457,7 +457,10 @@ impl App {
             name = source_name(&beside);
             project.firmware = beside;
         }
-        let source = (name, text);
+        // A sketch is kept as one, and plain C as C, as an assistant's is.
+        let ending = crate::firmware::Written::of(&text).ending();
+        let name = std::path::Path::new(&name).with_extension(ending);
+        let source = (name.to_string_lossy().into_owned(), text);
         self.github.came_with(&program, Some(source.clone()));
         self.exchange(Opened {
             project,
