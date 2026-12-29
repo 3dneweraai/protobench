@@ -41,6 +41,54 @@ mixing them does not compile.
 Engines are never called per cycle. Two processors on one bench take turns at
 every instruction, which is correct but slow; that is still to be solved.
 
+None of what makes a run fast may change what comes out of it, to the last bit
+of every voltage:
+
+- A circuit falls into pieces with no part between them. The core solves, reads
+  and tells only the pieces something changed in.
+- The solver keeps the last 16 solutions of each piece that has no capacitor,
+  and gives one back when every drive, and the voltage each diode and
+  transistor starts from, is the same to the bit. A pin that goes up and down
+  is solved a few times, not at every edge.
+- An engine is asked for its next event again only after it ran or was told
+  something.
+- Between two things that can happen, an interrupt, an edge or the deadline,
+  the AVR runs its program in one go and looks at nothing else. An instruction
+  that writes to the I/O ends that, and so do the last few cycles.
+- There, the turns of a loop that only counts down are taken off the counter
+  at once, and a loop that came back with nothing changed is not gone around
+  again until what it reads will be something else. So `_delay_ms()` and a
+  wait for a flag cost next to nothing. `delay()`, of Arduino, asks for the
+  time at every turn, which is another number each time: it is run.
+
+Tests hold the fast way to the slow one: random programs, with interrupts,
+timers and pins that move, are run both ways and compared, cycle and all; and
+every example is run twice, once in one go and once in small steps, and has to
+be in the same state at the same instant. Only the charge and the energy added
+up on the way differ in their last digits, since they are added in other steps.
+
+`cargo run --release -p protobench-project --example pace` measures how fast
+it all is, and `scripts/pace.sh` the same in a headless Chrome. Simulated
+seconds for each real one, on one core of a desktop that was busy with other
+work, the best of several runs:
+
+| Case | Desktop | Chrome |
+| --- | ---: | ---: |
+| a jump to itself | 87,000 | 46,000 |
+| the blink, which waits in `_delay_ms()` | 3,300 | 2,200 |
+| the blink of Arduino, which waits in `delay()` | 9.9 | 7.2 |
+| PWM of timer 1, asleep between ticks | 280 | 200 |
+| the serial port at 115200 baud with no rest | 16 | 11 |
+| a display of dots over I²C at 400 kHz | 11 | 6.5 |
+| a shift register over SPI at 4 MHz | 310 | 220 |
+| a DHT told by time | 740 | 510 |
+| 30 pictures a second to a WS2812 strip | 180 | 110 |
+| the same, only while the bits go out | 1.5 | 1.0 |
+
+The window asks for no more than the pace that was picked, and takes 11 ms of
+each of its pictures at most. When that is not enough it says the pace it does
+reach: simulated time over the time that went by on the clock.
+
 ## Fidelity
 
 Each engine declares how close to the chip it is (`Behaviour`, `Instruction` or
@@ -70,10 +118,11 @@ what it does not do, such as scrolling by itself.
 What it costs is events. Each bit is two or three changes of a wire, and after
 each the core solves the circuit and tells every pin on that net: between 20
 and 30 for a byte, where a bus told by the byte would take one. A program that
-writes to a display now and then does not notice. One that never lets the bus
-rest ran, on the machine where a blink runs seven times as fast as a real chip,
-one and a half times as fast as the chip at 100 kHz, and at less than half its
-pace at 400 kHz.
+writes to a display now and then does not notice. The plotter, which draws on
+its display of dots at 400 kHz, runs 11 times as fast as the chip on a desktop.
+One that never lets the bus rest ran there 2.7 times as fast as the chip at
+100 kHz, and at 400 kHz at 0.8 of its pace: that is the one case known to be
+too slow.
 
 ## Told by time
 
@@ -97,14 +146,12 @@ shows them when the wire has rested for 50 µs. A pulse outside the times of the
 datasheet still counts, as a 0 if it is short and a 1 if it is long, as the
 real chip takes it, and is counted for whoever asks why the colors are wrong.
 
-Each bit is two changes of a wire, and each one solves the circuit. On the
-machine where a blink runs seven times as fast as a real chip, the 240 µs of
-bits of a picture for eight lights take 0.42 ms: 0.57 of the pace of the real
-chip while they go out. A program that sends 30 pictures a second and sleeps
-between them runs 58 times as fast as the chip; one that sent them with no
-rest would run at about half its pace.
-`cargo run --release -p protobench-project --example pace` measures it, with
-eight other cases, and `scripts/pace.sh` the same in a headless Chrome.
+Each bit is two changes of a wire, and each one is an event for the whole
+bench: 384 of them in the 240 µs that the bits of a picture for eight lights
+take. No example asks more of it: those 240 µs take 0.16 ms on a desktop, one
+and a half times the pace of the real chip, and in Chrome about as long as on
+the chip. A program that sends 30 pictures a second and sleeps between them
+runs 180 times as fast as the chip.
 
 ## What is heard
 
