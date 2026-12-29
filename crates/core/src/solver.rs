@@ -4,6 +4,10 @@
 //!
 //! A capacitor moves by the trapezoidal rule, in steps as long as it takes it to
 //! go a fiftieth of its way: many right after a change, and none at rest.
+//!
+//! A pin that goes up and down takes its piece back and forth between a few
+//! states. Each is solved once and then known again, when all that the solution
+//! came from is the same to the last bit: so is what comes out.
 
 use protobench_contracts::{
     Ampere, Change, Circuit, Drive, Element, ElementId, EngineError, Netlist, NodeId, PortId, Span,
@@ -35,6 +39,8 @@ const STEP: f64 = 0.02;
 const SHARE: f64 = 0.02;
 /// One that moves slower than this, in volts a second, does not move.
 const SLOW: f64 = 1e-3;
+/// Solutions kept of each piece.
+const KEPT: usize = 16;
 
 /// Solves circuits of resistors, contacts, diodes, transistors and capacitors.
 #[derive(Debug, Default)]
@@ -42,9 +48,13 @@ pub struct Resistive {
     now: Time,
     netlist: Netlist,
     drives: Vec<Drive>,
-    /// The piece each node is in.
+    /// The piece each node is in, and its row there.
     piece_of: Vec<usize>,
+    row_of: Vec<usize>,
     pieces: Vec<Piece>,
+    /// The pieces something changed in, and those with a capacitor.
+    dirty: Vec<usize>,
+    moving: Vec<usize>,
     voltages: Vec<Option<Volt>>,
     /// The voltage across each element's junctions, where Newton starts next.
     junctions: Vec<[f64; 2]>,
@@ -53,6 +63,32 @@ pub struct Resistive {
     /// The voltage each capacitor holds, and where it is going.
     held: Vec<f64>,
     goals: Vec<f64>,
+    work: Work,
+}
+
+/// Room to solve in, kept from one solution to the next.
+#[derive(Debug, Default)]
+struct Work {
+    /// The row each source is in, its voltage and its conductance.
+    sources: Vec<(usize, f64, f64)>,
+    /// Row after row, each with its right side at the end.
+    matrix: Vec<f64>,
+    holds: Vec<f64>,
+    last: Vec<f64>,
+    solution: Vec<f64>,
+}
+
+/// A solution of a piece, and all it came from but the resistances, which
+/// forget it when they change.
+#[derive(Debug)]
+struct Known {
+    drives: Vec<Drive>,
+    from: Vec<[f64; 2]>,
+    /// What it left: nothing where nothing holds the piece.
+    voltages: Vec<Option<Volt>>,
+    junctions: Vec<[f64; 2]>,
+    currents: Vec<Ampere>,
+    bases: Vec<Ampere>,
 }
 
 #[derive(Debug, Default)]
@@ -61,9 +97,14 @@ struct Piece {
     elements: Vec<usize>,
     ports: Vec<usize>,
     capacitors: Vec<usize>,
+    /// Whether the current of something in it is no straight line.
+    bends: bool,
     dirty: bool,
     /// When a capacitor in it will have moved.
     next: Option<Time>,
+    known: Vec<Known>,
+    /// The one of those a new one takes the place of.
+    oldest: usize,
 }
 
 /// What capacitors are while the rest is solved.
@@ -80,27 +121,42 @@ enum Capacitors {
 /// A piece of circuit around the voltages it was last seen at: how much current
 /// leaves by each node for each volt on each other, and with none.
 struct Rows<'a> {
-    nodes: &'a [usize],
-    matrix: Vec<Vec<f64>>,
+    row_of: &'a [usize],
+    matrix: &'a mut [f64],
+    /// Cells in a row, the last of them its right side.
+    width: usize,
 }
 
 impl Rows<'_> {
-    fn row(&self, node: NodeId) -> usize {
-        self.nodes.binary_search(&(node.0 as usize)).unwrap_or(0)
-    }
-
     /// `offset + slope * (plus - minus)` goes from `from` to `to`.
     fn current(&mut self, from: NodeId, to: NodeId, terms: &[(f64, NodeId, NodeId)], offset: f64) {
-        let last = self.nodes.len();
         for (node, sign) in [(from, 1.0), (to, -1.0)] {
-            let row = self.row(node);
+            let start = self.row_of[node.0 as usize] * self.width;
+            let row = &mut self.matrix[start..start + self.width];
             for &(slope, plus, minus) in terms {
-                let (plus, minus) = (self.row(plus), self.row(minus));
-                self.matrix[row][plus] += sign * slope;
-                self.matrix[row][minus] -= sign * slope;
+                row[self.row_of[plus.0 as usize]] += sign * slope;
+                row[self.row_of[minus.0 as usize]] -= sign * slope;
             }
-            self.matrix[row][last] -= sign * offset;
+            row[self.width - 1] -= sign * offset;
         }
+    }
+}
+
+/// Whether two drives are the same to the last bit.
+fn is_same(a: &Drive, b: &Drive) -> bool {
+    match (a, b) {
+        (Drive::HighZ, Drive::HighZ) => true,
+        (
+            Drive::Source {
+                voltage: a,
+                resistance: r,
+            },
+            Drive::Source {
+                voltage: b,
+                resistance: q,
+            },
+        ) => a.0.to_bits() == b.0.to_bits() && r.0.to_bits() == q.0.to_bits(),
+        _ => false,
     }
 }
 
@@ -110,53 +166,66 @@ impl Resistive {
         Self::default()
     }
 
-    /// Solves a piece. `None` when nothing holds it.
-    fn solve(
+    /// Solves a piece, into the room kept for it. `false` when nothing holds
+    /// it.
+    fn solve(&mut self, index: usize, capacitors: Capacitors) -> Result<bool, EngineError> {
+        let mut work = std::mem::take(&mut self.work);
+        let solved = self.solve_in(&mut work, index, capacitors);
+        self.work = work;
+        solved
+    }
+
+    fn solve_in(
         &mut self,
+        work: &mut Work,
         index: usize,
         capacitors: Capacitors,
-    ) -> Result<Option<Vec<f64>>, EngineError> {
+    ) -> Result<bool, EngineError> {
         let piece = &self.pieces[index];
-        let sources: Vec<_> = piece
-            .ports
-            .iter()
-            .filter_map(|&port| match self.drives[port] {
-                Drive::Source {
-                    voltage,
-                    resistance,
-                } => Some((self.netlist.ports[port], voltage.0, 1.0 / resistance.0)),
-                Drive::HighZ => None,
-            })
-            .collect();
-        if let [(_, voltage, _)] = sources[..]
+        work.sources.clear();
+        for &port in &piece.ports {
+            if let Drive::Source {
+                voltage,
+                resistance,
+            } = self.drives[port]
+            {
+                let row = self.row_of[self.netlist.ports[port].0 as usize];
+                work.sources.push((row, voltage.0, 1.0 / resistance.0));
+            }
+        }
+        if let [(_, voltage, _)] = work.sources[..]
             && piece.elements.is_empty()
         {
             // Exactly its own voltage: rounding would leave a current going
             // nowhere.
-            return Ok(Some(vec![voltage]));
+            work.solution.clear();
+            work.solution.push(voltage);
+            return Ok(true);
         }
         let has_memory = !piece.capacitors.is_empty();
-        if sources.is_empty() && !has_memory {
-            return Ok(None);
+        if work.sources.is_empty() && !has_memory {
+            return Ok(false);
         }
 
         let size = piece.nodes.len();
-        let bends = |e: &usize| self.netlist.elements[*e].bends();
-        let is_straight = !piece.elements.iter().any(bends);
-        let mut last = vec![f64::INFINITY; size];
+        let width = size + 1;
+        work.last.clear();
+        work.last.resize(size, f64::INFINITY);
         for _ in 0..MAX_ITERATIONS {
+            work.matrix.clear();
+            work.matrix.resize(size * width, 0.0);
             let mut rows = Rows {
-                nodes: &piece.nodes,
-                matrix: vec![vec![0.0; size + 1]; size],
+                row_of: &self.row_of,
+                matrix: &mut work.matrix,
+                width,
             };
-            for &(node, voltage, conductance) in &sources {
-                let at = rows.row(node);
-                rows.matrix[at][at] += conductance;
-                rows.matrix[at][size] += conductance * voltage;
+            for &(at, voltage, conductance) in &work.sources {
+                rows.matrix[at * width + at] += conductance;
+                rows.matrix[at * width + size] += conductance * voltage;
             }
             if has_memory {
-                for (at, row) in rows.matrix.iter_mut().enumerate() {
-                    row[at] += AIR;
+                for at in 0..size {
+                    rows.matrix[at * width + at] += AIR;
                 }
             }
             for &element in &piece.elements {
@@ -177,18 +246,18 @@ impl Resistive {
                     rows.current(a, b, &[(slope, a, b)], offset);
                 }
             }
-            let holds: Vec<f64> = (0..size).map(|at| rows.matrix[at][at]).collect();
-            let Some(solution) = eliminate(rows.matrix) else {
+            work.holds.clear();
+            let diagonal = (0..size).map(|at| work.matrix[at * width + at]);
+            work.holds.extend(diagonal);
+            if !eliminate(&mut work.matrix, size, &mut work.solution) {
                 return Err(EngineError::Failed("the circuit has no solution".into()));
-            };
-            if is_straight {
-                return Ok(Some(solution));
+            }
+            if !piece.bends {
+                return Ok(true);
             }
 
-            let volts = |node: NodeId| {
-                let row = piece.nodes.binary_search(&(node.0 as usize));
-                solution[row.unwrap_or(0)]
-            };
+            let solution = &work.solution;
+            let volts = |node: NodeId| solution[self.row_of[node.0 as usize]];
             let mut moved = false;
             for &element in &piece.elements {
                 let old = self.junctions[element];
@@ -226,13 +295,13 @@ impl Resistive {
                 self.junctions[element] = next;
             }
             let is_still = (0..size).all(|at| {
-                let step = (solution[at] - last[at]).abs();
-                step <= TOLERANCE || step * holds[at] <= TOLERANCE_AMPERES
+                let step = (solution[at] - work.last[at]).abs();
+                step <= TOLERANCE || step * work.holds[at] <= TOLERANCE_AMPERES
             });
             if is_still && !moved {
-                return Ok(Some(solution));
+                return Ok(true);
             }
-            last = solution;
+            std::mem::swap(&mut work.last, &mut work.solution);
         }
         Err(EngineError::Failed("the circuit did not converge".into()))
     }
@@ -269,8 +338,8 @@ impl Resistive {
     }
 
     /// Takes a solution as what the piece is at now.
-    fn take(&mut self, index: usize, solution: Option<Vec<f64>>, capacitors: Capacitors) {
-        let Some(solution) = solution else {
+    fn take(&mut self, index: usize, is_held: bool, capacitors: Capacitors) {
+        if !is_held {
             for &node in &self.pieces[index].nodes {
                 self.voltages[node] = None;
             }
@@ -279,8 +348,8 @@ impl Resistive {
                 self.bases[element] = Ampere(0.0);
             }
             return;
-        };
-        for (&node, &voltage) in self.pieces[index].nodes.iter().zip(&solution) {
+        }
+        for (&node, &voltage) in self.pieces[index].nodes.iter().zip(&self.work.solution) {
             self.voltages[node] = Some(Volt(voltage));
         }
         for place in 0..self.pieces[index].elements.len() {
@@ -312,18 +381,76 @@ impl Resistive {
         }
     }
 
+    /// Puts a piece as a solution left it, if one is known that came from
+    /// exactly what there is now.
+    fn recall(&mut self, index: usize) -> bool {
+        let piece = &self.pieces[index];
+        let found = piece.known.iter().find(|known| {
+            let mut drives = piece.ports.iter().zip(&known.drives);
+            let mut from = piece.elements.iter().zip(&known.from);
+            drives.all(|(port, drive)| is_same(&self.drives[*port], drive))
+                && (!piece.bends
+                    || from.all(|(element, from)| {
+                        self.junctions[*element].map(f64::to_bits) == from.map(f64::to_bits)
+                    }))
+        });
+        let Some(known) = found else {
+            return false;
+        };
+        for (node, voltage) in piece.nodes.iter().zip(&known.voltages) {
+            self.voltages[*node] = *voltage;
+        }
+        for (at, element) in piece.elements.iter().enumerate() {
+            self.junctions[*element] = known.junctions[at];
+            self.currents[*element] = known.currents[at];
+            self.bases[*element] = known.bases[at];
+        }
+        true
+    }
+
+    /// Keeps the solution a piece is at, which came `from` these junctions.
+    fn keep(&mut self, index: usize, from: Vec<[f64; 2]>) {
+        let piece = &mut self.pieces[index];
+        let of = |all: &[Ampere]| piece.elements.iter().map(|e| all[*e]).collect();
+        let known = Known {
+            drives: piece.ports.iter().map(|p| self.drives[*p]).collect(),
+            from,
+            voltages: piece.nodes.iter().map(|n| self.voltages[*n]).collect(),
+            junctions: piece.elements.iter().map(|e| self.junctions[*e]).collect(),
+            currents: of(&self.currents),
+            bases: of(&self.bases),
+        };
+        if piece.known.len() < KEPT {
+            piece.known.push(known);
+        } else {
+            piece.known[piece.oldest] = known;
+            piece.oldest = (piece.oldest + 1) % KEPT;
+        }
+    }
+
     fn settle_piece(&mut self, index: usize) -> Result<(), EngineError> {
-        self.pieces[index].next = None;
-        let rest = self.solve(index, Capacitors::Open)?;
-        if self.pieces[index].capacitors.is_empty() {
+        let piece = &mut self.pieces[index];
+        piece.next = None;
+        if piece.capacitors.is_empty() {
+            if self.recall(index) {
+                return Ok(());
+            }
+            let elements = self.pieces[index].elements.iter();
+            let from = elements.map(|e| self.junctions[*e]).collect();
+            let rest = self.solve(index, Capacitors::Open)?;
             self.take(index, rest, Capacitors::Open);
+            self.keep(index, from);
             return Ok(());
         }
+        let rest = self.solve(index, Capacitors::Open)?;
         // Where everything would end up says how far each has to go.
-        let nodes = &self.pieces[index].nodes;
+        let solution = &self.work.solution;
         let volts = |node: NodeId| {
-            let row = nodes.binary_search(&(node.0 as usize)).unwrap_or(0);
-            rest.as_ref().map_or(0.0, |rest| rest[row])
+            if rest {
+                solution[self.row_of[node.0 as usize]]
+            } else {
+                0.0
+            }
         };
         for &capacitor in &self.pieces[index].capacitors {
             let (a, b) = self.netlist.elements[capacitor].nodes();
@@ -416,39 +543,42 @@ fn limit(slope: f64, saturation: Ampere, old: f64, new: f64) -> f64 {
     }
 }
 
-/// Gaussian elimination with partial pivoting; the last column is the right
-/// side. `None` when there is no single solution.
-fn eliminate(mut matrix: Vec<Vec<f64>>) -> Option<Vec<f64>> {
-    let size = matrix.len();
+/// Gaussian elimination with partial pivoting, on rows of `size` cells and the
+/// right side. `false` when there is no single solution.
+fn eliminate(matrix: &mut [f64], size: usize, solution: &mut Vec<f64>) -> bool {
+    let width = size + 1;
     for column in 0..size {
         let pivot = (column..size).max_by(|&a, &b| {
-            let (a, b) = (matrix[a][column].abs(), matrix[b][column].abs());
-            a.total_cmp(&b)
-        })?;
-        if matrix[pivot][column].abs() < 1e-18 {
-            return None;
+            let (a, b) = (a * width + column, b * width + column);
+            matrix[a].abs().total_cmp(&matrix[b].abs())
+        });
+        let Some(pivot) = pivot.filter(|at| matrix[at * width + column].abs() >= 1e-18) else {
+            return false;
+        };
+        let (above, below) = matrix.split_at_mut((column + 1) * width);
+        if pivot > column {
+            let from = (pivot - column - 1) * width;
+            above[column * width..].swap_with_slice(&mut below[from..from + width]);
         }
-        matrix.swap(column, pivot);
-        let (above, below) = matrix.split_at_mut(column + 1);
-        let top = &above[column];
-        for row in below {
-            let factor = row[column] / top[column];
+        let top = &above[column * width + column..];
+        for row in below.chunks_exact_mut(width) {
+            let row = &mut row[column..];
+            let factor = row[0] / top[0];
             if factor != 0.0 {
-                for (cell, over) in row[column..].iter_mut().zip(&top[column..]) {
+                for (cell, over) in row.iter_mut().zip(top) {
                     *cell -= factor * over;
                 }
             }
         }
     }
-    let mut solution = vec![0.0; size];
-    for row in (0..size).rev() {
-        let known: f64 = (row + 1..size).map(|c| matrix[row][c] * solution[c]).sum();
-        solution[row] = (matrix[row][size] - known) / matrix[row][row];
+    solution.clear();
+    solution.resize(size, 0.0);
+    for at in (0..size).rev() {
+        let row = &matrix[at * width..(at + 1) * width];
+        let known: f64 = (at + 1..size).map(|c| row[c] * solution[c]).sum();
+        solution[at] = (row[size] - known) / row[at];
     }
-    solution
-        .iter()
-        .all(|v: &f64| v.is_finite())
-        .then_some(solution)
+    solution.iter().all(|v| v.is_finite())
 }
 
 /// The lowest node of the piece `node` is in.
@@ -484,6 +614,7 @@ impl Circuit for Resistive {
         }
         self.pieces.clear();
         self.piece_of = vec![0; nodes];
+        self.row_of = vec![0; nodes];
         for node in 0..nodes {
             let top = find(&mut root, node);
             if top == node {
@@ -495,11 +626,14 @@ impl Circuit for Resistive {
             } else {
                 self.piece_of[node] = self.piece_of[top];
             }
-            self.pieces[self.piece_of[node]].nodes.push(node);
+            let piece = &mut self.pieces[self.piece_of[node]];
+            self.row_of[node] = piece.nodes.len();
+            piece.nodes.push(node);
         }
         for (index, element) in netlist.elements.iter().enumerate() {
             let piece = self.piece_of[element.nodes().0.0 as usize];
             self.pieces[piece].elements.push(index);
+            self.pieces[piece].bends |= element.bends();
             if matches!(element, Element::Capacitor { .. }) {
                 self.pieces[piece].capacitors.push(index);
             }
@@ -509,6 +643,10 @@ impl Circuit for Resistive {
                 .ports
                 .push(index);
         }
+        let pieces = 0..self.pieces.len();
+        self.dirty = pieces.clone().collect();
+        let has_memory = |piece: &usize| !self.pieces[*piece].capacitors.is_empty();
+        self.moving = pieces.filter(has_memory).collect();
         self.now = at;
         self.drives = vec![Drive::HighZ; netlist.ports.len()];
         self.voltages = vec![None; nodes];
@@ -526,7 +664,8 @@ impl Circuit for Resistive {
     }
 
     fn next_event(&self) -> Option<Time> {
-        self.pieces.iter().filter_map(|piece| piece.next).min()
+        let moving = self.moving.iter();
+        moving.filter_map(|piece| self.pieces[*piece].next).min()
     }
 
     fn advance(&mut self, to: Time) -> Result<(), EngineError> {
@@ -535,7 +674,8 @@ impl Circuit for Resistive {
         if seconds <= 0.0 {
             return Ok(());
         }
-        for index in 0..self.pieces.len() {
+        for at in 0..self.moving.len() {
+            let index = self.moving[at];
             if self.pieces[index].next.is_none() {
                 continue;
             }
@@ -565,22 +705,35 @@ impl Circuit for Resistive {
                 let Element::Resistor { resistance, a, .. } = element else {
                     return Err(EngineError::Unsupported("only a resistor changes".into()));
                 };
+                let is_other = resistance.0.to_bits() != new.0.to_bits();
                 *resistance = new;
-                *a
+                let node = *a;
+                if is_other {
+                    let piece = &mut self.pieces[self.piece_of[node.0 as usize]];
+                    (piece.known, piece.oldest) = (Vec::new(), 0);
+                }
+                node
             }
             other => return Err(EngineError::Unsupported(format!("{other:?}"))),
         };
-        self.pieces[self.piece_of[node.0 as usize]].dirty = true;
+        let index = self.piece_of[node.0 as usize];
+        if !std::mem::replace(&mut self.pieces[index].dirty, true) {
+            self.dirty.push(index);
+        }
         Ok(())
     }
 
     fn settle(&mut self) -> Result<(), EngineError> {
-        for index in 0..self.pieces.len() {
-            if std::mem::take(&mut self.pieces[index].dirty) {
-                self.settle_piece(index)?;
-            }
+        while let Some(index) = self.dirty.pop() {
+            self.pieces[index].dirty = false;
+            self.settle_piece(index)?;
         }
         Ok(())
+    }
+
+    fn piece(&self, node: NodeId) -> u32 {
+        let piece = self.piece_of.get(node.0 as usize);
+        piece.map_or(0, |piece| u32::try_from(*piece).unwrap_or(0))
     }
 
     fn voltage(&self, node: NodeId) -> Option<Volt> {
@@ -772,6 +925,77 @@ mod tests {
         let circuit = solved(5, elements, &[(0, source(5.0, 25.0))]);
         assert_eq!(circuit.next_event(), None);
         assert!((circuit.voltage(NodeId(1)).unwrap().0 - 5.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn what_is_known_is_what_would_be_solved_again_to_the_last_bit() {
+        let model = TransistorModel {
+            saturation: Ampere(1e-14),
+            gain: 200.0,
+            reverse_gain: 3.0,
+        };
+        let npn = Element::Transistor {
+            collector: NodeId(3),
+            base: NodeId(4),
+            emitter: NodeId(5),
+            model,
+        };
+        // Two lights and a transistor on one ground, a divider by itself.
+        let elements = vec![
+            resistor(0, 1, 220.0),
+            led(1, 5),
+            resistor(2, 3, 100.0),
+            npn,
+            resistor(6, 4, 1_000.0),
+            resistor(7, 8, 470.0),
+        ];
+        let drives: Vec<_> = [0, 2, 5, 6, 7, 8].map(|n| (n, source(0.0, 25.0))).into();
+        let mut knows = solved(9, elements.clone(), &drives);
+        let mut solves = solved(9, elements, &drives);
+        assert_ne!(knows.piece(NodeId(0)), knows.piece(NodeId(7)));
+        assert_eq!(knows.piece(NodeId(0)), knows.piece(NodeId(6)));
+        let bits = |circuit: &Resistive| {
+            let volts = circuit.voltages.iter().map(|v| v.map(|v| v.0.to_bits()));
+            let amperes = circuit.currents.iter().chain(&circuit.bases);
+            let inside = circuit.junctions.as_flattened().iter();
+            (
+                volts.collect::<Vec<_>>(),
+                amperes.map(|i| i.0.to_bits()).collect::<Vec<_>>(),
+                inside.map(|v| v.to_bits()).collect::<Vec<_>>(),
+            )
+        };
+        let mut random = 0x9e37_79b9_u32;
+        for step in 0..5_000 {
+            random ^= random << 13;
+            random ^= random >> 17;
+            random ^= random << 5;
+            let port = PortId(random >> 8 & 7);
+            let change = match (port.0, random >> 12 & 7) {
+                // Now and then a knob turns, or is told to be where it is.
+                (6.., n) => Change::Resistance {
+                    element: ElementId(if n & 1 == 0 { 0 } else { 5 }),
+                    resistance: Ohm(if step % 97 < 9 { 330.0 } else { 220.0 }),
+                },
+                (_, 0) => Change::Drive {
+                    port,
+                    drive: Drive::HighZ,
+                },
+                (_, n) => Change::Drive {
+                    port,
+                    drive: source(if n & 1 == 0 { 0.0 } else { 5.0 }, 25.0),
+                },
+            };
+            for circuit in [&mut knows, &mut solves] {
+                circuit.change(change).unwrap();
+            }
+            for piece in &mut solves.pieces {
+                piece.known.clear();
+            }
+            knows.settle().unwrap();
+            solves.settle().unwrap();
+            assert_eq!(bits(&knows), bits(&solves), "step {step}: {change:?}");
+        }
+        assert!(knows.pieces.iter().all(|piece| piece.known.len() <= KEPT));
     }
 
     #[test]
