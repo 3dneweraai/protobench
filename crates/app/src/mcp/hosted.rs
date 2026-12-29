@@ -600,7 +600,7 @@ impl Place<'_> {
     pub(super) fn room(
         &self,
         files: &Files,
-        bytes: usize,
+        bytes: u64,
     ) -> Result<Option<MutexGuard<'_, ()>>, String> {
         let Self::Hosted(host, session) = self else {
             return Ok(None);
@@ -625,7 +625,7 @@ impl Place<'_> {
                  of them"
             ));
         }
-        let all = others.saturating_add(bytes as u64);
+        let all = others.saturating_add(bytes);
         if all > host.limits.bytes {
             return Err(format!(
                 "with this the session would keep {all} bytes, and {} is the most it may here",

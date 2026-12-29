@@ -139,8 +139,14 @@ with no room, a program that does not compile. The answer says what, and what
 there is in its place.
 
 `path` is the whole path of the file, and `~/` is the home folder; a path
-that is not whole is taken from the folder the server was started in. The
-examples are read and run, and not written over.
+that is not whole is taken from the folder the server was started in. It ends
+in `.json`, or in nothing, which means the same; any other ending is refused.
+The examples are read and run, and not written over.
+
+What a person has there is not lost. A `.json` that is no Protobench project
+is never replaced. A `.hex`, `.c` or `.ino` of the same name that the project
+there did not make is kept beside it, as `<name>.before.ino`, and the answer
+says so. Each file is written whole or not at all.
 
 To change the firmware alone, leave `parts` out: the circuit in the file
 stays as it is, each part and wire where it was, and `code` is compiled for
@@ -301,4 +307,5 @@ it defends against and what it does not, is in
 
 It does not ask the model anything, and it does not need a network: it is a
 bench for an assistant, not an assistant. It writes only the files it is told
-to: the project, and `<name>.ino` or `<name>.c` and `<name>.hex` beside it.
+to: the project, and `<name>.ino` or `<name>.c` and `<name>.hex` beside it, and
+renames what was in the way of those to `<name>.before.*`.

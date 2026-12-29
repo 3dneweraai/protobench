@@ -584,9 +584,9 @@ fn sign(project: &mut Project, told: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The project that is in a file, for who tells no parts: its circuit as it
+/// The project that is in the file, for who tells no parts: its circuit as it
 /// is, parts and wires where they are, with what was told of the rest.
-pub(crate) fn kept(told: &Value, file: &str) -> Result<Project, String> {
+pub(crate) fn kept(told: &Value, mut project: Project) -> Result<Project, String> {
     for key in ["nets", "wires", "layout"] {
         if told.get(key).is_some_and(|given| !given.is_null()) {
             return Err(format!(
@@ -595,7 +595,6 @@ pub(crate) fn kept(told: &Value, file: &str) -> Result<Project, String> {
             ));
         }
     }
-    let mut project = Project::read(file).map_err(|e| format!("the project in the file: {e}"))?;
     sign(&mut project, told)?;
     Ok(project)
 }
