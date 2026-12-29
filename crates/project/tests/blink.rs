@@ -92,3 +92,14 @@ fn terminals_read_back_as_written() {
         assert_eq!(Terminal::parse(name), None, "{name}");
     }
 }
+
+#[test]
+fn a_project_let_go_says_so_in_its_file_and_no_other_does() {
+    let mut project = Project::read(PROJECT).unwrap();
+    assert!(!project.apart);
+    assert!(!project.write().unwrap().contains("apart"));
+    project.apart = true;
+    let text = project.write().unwrap();
+    assert!(text.contains("\"apart\": true"), "{text}");
+    assert_eq!(Project::read(&text).unwrap(), project);
+}

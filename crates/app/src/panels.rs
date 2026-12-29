@@ -29,6 +29,9 @@ const WIRE_NAMES: [[&str; 2]; 7] = [
     ["Pink", "Rosa"],
 ];
 const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
+/// How wide a window is before the title bar has a button of its own to
+/// start a new project: under it, that is in the menu of the examples.
+const FOLDED: f32 = 1180.0;
 
 impl App {
     /// What is open, and starting another.
@@ -48,58 +51,58 @@ impl App {
                 }
                 // What it is called ends where the bar in the middle starts,
                 // or where the window does: the rest of a long name is cut.
+                let mut by_name = false;
                 let wide = self.whole_rect.width();
+                // A window barely wide has no room for every button and a
+                // name that can be read: there, starting a new project is
+                // in with the examples.
+                let folded = !narrow && wide < FOLDED;
                 let room = if narrow {
                     wide - 188.0
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at.
                     let slow = self.sim.reached.map_or(0.0, |_| 25.0);
-                    wide / 2.0 - 450.0 - slow
+                    let spared = if folded { 34.0 } else { 0.0 };
+                    wide / 2.0 - 450.0 - slow + spared
                 };
                 ui.vertical(|ui| {
                     // The title ends before the clock begins, down to where the
                     // window turns narrow.
-                    ui.set_max_width(room.max(if narrow { 96.0 } else { 80.0 }));
+                    ui.set_max_width(room.max(if narrow { 96.0 } else { 40.0 }));
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.add_space(1.0);
                     let project = &self.sim.opened.project;
                     let name = egui::RichText::new(&project.name).font(theme::bold(13.0));
                     ui.add(egui::Label::new(name.color(t.ink)).truncate());
-                    let author = project.author.as_deref();
-                    let author = author.unwrap_or(tr("anonymous", "anônimo"));
-                    let open = tr("Open", "Aberto");
-                    let text = format!("{open} · {} · {author}", project.license.spdx());
-                    let text = egui::RichText::new(text).font(theme::regular(11.0));
-                    let text = egui::Label::new(text.color(t.ink_dim)).truncate();
-                    ui.add(text).on_hover_text(tr(
-                        "Every Protobench project is open: anyone can use, study, change and share it.",
-                        "Todo projeto do Protobench é aberto: qualquer um pode usar, estudar, mudar e compartilhar.",
-                    ));
+                    // Who is connected and where this is kept, in the room
+                    // the name has. A click shows all of it.
+                    by_name = self.kept_line(ui, room);
                 });
                 ui.add_space(6.0);
-                let name = tr("New project", "Projeto novo");
-                if theme::icon_button(ui, icon::NEW, name, false).clicked() {
-                    let name = tr("Untitled", "Sem nome");
-                    // Its program does nothing until one is written.
-                    self.turn_to(Project::empty(name, crate::code::START));
-                    self.tell(tr(
-                        "Empty bench. Drag a part from the list. Undo brings the last one back.",
-                        "Bancada vazia. Arraste um componente da lista. Desfazer traz o anterior de volta.",
-                    ));
-                }
-                let name = tr("Examples", "Exemplos");
-                let open = theme::icon_button(ui, icon::EXAMPLE, name, false);
+                let open = if folded {
+                    let name = tr("New project or an example", "Projeto novo ou um exemplo");
+                    theme::icon_button(ui, icon::NEW, name, false)
+                } else {
+                    let name = tr("New project", "Projeto novo");
+                    if theme::icon_button(ui, icon::NEW, name, false).clicked() {
+                        self.start_empty();
+                    }
+                    let name = tr("Examples", "Exemplos");
+                    theme::icon_button(ui, icon::EXAMPLE, name, false)
+                };
                 egui::Popup::menu(&open)
                     .gap(14.0)
                     .frame(egui::Frame::NONE)
-                    .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui)));
+                    .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui, folded)));
                 let open = theme::icon_button(ui, icon::SHARE, "GitHub", false);
-                if open.clicked() {
+                let asked = open.clicked() || by_name;
+                if asked {
                     // The list is asked for again each time it is opened.
                     self.github.found = None;
                 }
                 egui::Popup::menu(&open)
+                    .open_memory(asked.then_some(egui::SetOpenCommand::Toggle))
                     .gap(14.0)
                     .frame(egui::Frame::NONE)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -118,11 +121,48 @@ impl App {
         });
     }
 
-    /// The projects that come with it.
-    fn examples(&mut self, ui: &mut Ui) {
+    /// An empty bench takes the place of what is there, which undo brings
+    /// back.
+    fn start_empty(&mut self) {
+        let name = tr("Untitled", "Sem nome");
+        // Its program does nothing until one is written.
+        self.turn_to(Project::empty(name, crate::code::START));
+        self.tell(tr(
+            "Empty bench. Drag a part from the list. Undo brings the last one back.",
+            "Bancada vazia. Arraste um componente da lista. Desfazer traz o anterior de volta.",
+        ));
+    }
+
+    /// The projects that come with it, and before them, where the title bar
+    /// has no button for it, a bench with nothing on it.
+    fn examples(&mut self, ui: &mut Ui, with_new: bool) {
         let t = theme::of(ui);
         ui.set_width(300.0);
         ui.spacing_mut().item_spacing.y = 2.0;
+        if with_new {
+            let size = vec2(ui.available_width(), 44.0);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+            if response.hovered() || response.has_focus() {
+                ui.painter().rect_filled(rect, 9.0, t.raised);
+            }
+            let name = tr("New project", "Projeto novo");
+            let at = rect.min + vec2(10.0, 6.0);
+            ui.painter()
+                .text(at, Align2::LEFT_TOP, name, theme::medium(13.0), t.ink);
+            let about = tr(
+                "An empty bench, to build from nothing.",
+                "Uma bancada vazia, para montar do zero.",
+            );
+            let at = rect.min + vec2(10.0, 24.0);
+            ui.painter()
+                .text(at, Align2::LEFT_TOP, about, theme::regular(11.0), t.ink_dim);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+            if response.clicked() {
+                self.start_empty();
+                ui.close();
+            }
+            theme::rule(ui);
+        }
         for example in &EXAMPLES {
             let size = vec2(ui.available_width(), 58.0);
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());

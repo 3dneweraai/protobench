@@ -106,7 +106,7 @@ pub struct App {
     /// And the code of the program.
     pub(crate) code: Code,
     /// Where the panels were last drawn.
-    panels: Vec<Rect>,
+    pub(crate) panels: Vec<Rect>,
     /// The account on GitHub, and what is kept there.
     pub(crate) github: Github,
     /// The link the window was opened by, when it was by one.
@@ -116,6 +116,8 @@ pub struct App {
     pub(crate) file: Option<crate::follow::File>,
     /// The files of the project, beside the bench.
     pub(crate) files: crate::files::Files,
+    /// The picture of the bench that goes to GitHub, and those of others.
+    pub(crate) pictures: crate::kept::Pictures,
 }
 
 impl std::fmt::Debug for App {
@@ -188,6 +190,7 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             file: None,
             files: crate::files::Files::default(),
+            pictures: crate::kept::Pictures::default(),
         })
     }
 

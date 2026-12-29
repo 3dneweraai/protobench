@@ -143,8 +143,7 @@ impl Solids {
 #[derive(Debug)]
 struct Target {
     size: (u32, u32),
-    /// Read back only without a window.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Read back for a picture that is not for the window.
     picture: wgpu::Texture,
     picture_view: wgpu::TextureView,
     smooth: wgpu::TextureView,
@@ -284,6 +283,45 @@ impl Renderer {
         );
         queue.submit([encoder.finish()]);
         target.picture_view
+    }
+
+    /// Starts a picture of the scene that is not the one on screen: `size`
+    /// pixels large, drawn beside it and read back. What shows in the window
+    /// is not touched, and nothing waits: the pixels come a frame or two
+    /// later, from [`Snapshot::take`].
+    pub fn snapshot(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        size: (u32, u32),
+        frame: &Frame<'_>,
+    ) -> Snapshot {
+        let size = (size.0.max(1), size.1.max(1));
+        queue.write_buffer(
+            &self.globals,
+            0,
+            bytemuck::bytes_of(&self.values(size, frame)),
+        );
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("snapshot"),
+        });
+        let solids = [&self.solids];
+        self.shadow_pass(&mut encoder, &solids);
+        let target = Target::new(device, size, &self.glass);
+        self.picture_pass(&mut encoder, &target, &solids, back(frame.look), true);
+        let (buffer, row) = target.read(device, &mut encoder);
+        queue.submit([encoder.finish()]);
+        let (sender, mapped) = std::sync::mpsc::channel();
+        buffer.map_async(wgpu::MapMode::Read, .., move |mapped| {
+            // Nobody may be waiting any more, and then it does not matter.
+            let _ = sender.send(mapped.is_ok());
+        });
+        Snapshot {
+            buffer,
+            size,
+            row,
+            mapped,
+        }
     }
 
     /// Draws, `size` pixels large. The texture is a new one when the size
@@ -515,7 +553,75 @@ fn back(look: Look) -> wgpu::Color {
     }
 }
 
+/// A picture of the scene on its way back from the graphics card.
+#[derive(Debug)]
+pub struct Snapshot {
+    buffer: wgpu::Buffer,
+    size: (u32, u32),
+    /// How many bytes a row of it takes in the buffer.
+    row: u32,
+    mapped: std::sync::mpsc::Receiver<bool>,
+}
+
+impl Snapshot {
+    /// How large it is, in pixels.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// The pixels, once they came: RGBA, from the top left. Nothing while
+    /// they are on their way, and why when they will not come.
+    pub fn take(&mut self, device: &wgpu::Device) -> Option<Result<Vec<u8>, String>> {
+        // Without a window nothing else asks the card what it finished.
+        let _ = device.poll(wgpu::PollType::Poll);
+        match self.mapped.try_recv() {
+            Ok(true) => {}
+            Ok(false) => return Some(Err("the picture could not be read".to_owned())),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            Err(error) => return Some(Err(error.to_string())),
+        }
+        let width = self.size.0 as usize * 4;
+        let bytes = match self.buffer.get_mapped_range(..) {
+            Ok(bytes) => bytes,
+            Err(error) => return Some(Err(error.to_string())),
+        };
+        let rows = bytes.chunks(self.row as usize);
+        Some(Ok(rows.flat_map(|line| &line[..width]).copied().collect()))
+    }
+}
+
 impl Target {
+    /// Has the picture copied to a buffer that can be read: the buffer, and
+    /// how many bytes a row takes in it.
+    fn read(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> (wgpu::Buffer, u32) {
+        let (width, height) = self.size;
+        // Rows in a buffer start at multiples of 256 bytes.
+        let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("pixels"),
+            size: u64::from(row) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            self.picture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: None,
+                },
+            },
+            self.picture.size(),
+        );
+        (buffer, row)
+    }
+
     fn new(device: &wgpu::Device, size: (u32, u32), glass: &Glass) -> Self {
         let attach = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let shown = attach | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
@@ -526,7 +632,6 @@ impl Target {
             size,
             panes: glass.panes(device, &picture_view, size, COLOR),
             picture_view,
-            #[cfg(not(target_arch = "wasm32"))]
             picture,
             smooth: view(&texture(device, "smooth", size, SAMPLES, COLOR, attach)),
             depth: view(&texture(device, "depth", size, SAMPLES, DEPTH, attach)),
@@ -772,28 +877,9 @@ pub fn headless(scene: &Scene, size: (u32, u32), frame: &Frame<'_>) -> Result<Ve
         let Some(target) = &renderer.target else {
             return Err("nothing was drawn".into());
         };
-        let (width, height) = target.size;
-        // Rows in a buffer start at multiples of 256 bytes.
-        let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("pixels"),
-            size: u64::from(row) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let width = target.size.0;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        encoder.copy_texture_to_buffer(
-            target.picture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: None,
-                },
-            },
-            target.picture.size(),
-        );
+        let (buffer, row) = target.read(&device, &mut encoder);
         queue.submit([encoder.finish()]);
         let (sender, receiver) = std::sync::mpsc::channel();
         buffer.map_async(wgpu::MapMode::Read, .., move |mapped| {

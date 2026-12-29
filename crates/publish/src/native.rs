@@ -11,7 +11,8 @@ use std::{
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::{
-    Account, Problem,
+    Account, Problem, base64,
+    files::LARGEST_PICTURE,
     http::{Method, Request, Response, Step, VERSION},
 };
 
@@ -42,6 +43,13 @@ pub fn send(request: &Request) -> Result<Response, Problem> {
     let built = built.map_err(|error| Problem::Offline(error.to_string()))?;
     let mut answer = agent.run(built).map_err(offline)?;
     let status = answer.status().as_u16();
+    if request.is_for_a_picture() && status == 200 {
+        // Bytes, and no more of them than a small picture has: whoever
+        // owns the repository may have put anything under that name.
+        let limited = answer.body_mut().with_config().limit(LARGEST_PICTURE);
+        let body = base64::encode(&limited.read_to_vec().map_err(offline)?);
+        return Ok(Response { status, body });
+    }
     let body = answer.body_mut().read_to_string().map_err(offline)?;
     Ok(Response { status, body })
 }
@@ -60,6 +68,10 @@ fn agent(patience: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(tls)
         .http_status_as_error(false)
+        // A repository that was renamed is answered for at another address
+        // of the same host, and what signs the request goes along there: to
+        // no other host, and never in the clear.
+        .redirect_auth_headers(ureq::config::RedirectAuthHeaders::SameHost)
         .timeout_global(Some(patience))
         .user_agent("protobench")
         .build()

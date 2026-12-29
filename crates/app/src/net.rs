@@ -136,6 +136,18 @@ mod web {
         let answer = JsFuture::from(window.fetch_with_request(&asked)).await;
         let answer: web_sys::Response = answer.map_err(said)?.dyn_into().map_err(said)?;
         let status = answer.status();
+        if request.is_for_a_picture() && status == 200 {
+            // A picture is bytes: they are written as base64, the way
+            // whoever reads the answer expects them. And no more of them
+            // than a small picture has, whatever is under that name.
+            let bytes = JsFuture::from(answer.array_buffer().map_err(said)?).await;
+            let bytes = web_sys::js_sys::Uint8Array::new(&bytes.map_err(said)?);
+            if u64::from(bytes.length()) > protobench_publish::LARGEST_PICTURE {
+                return Err("the picture is too large".to_owned());
+            }
+            let body = protobench_publish::base64::encode(&bytes.to_vec());
+            return Ok(Response { status, body });
+        }
         let body = JsFuture::from(answer.text().map_err(said)?).await;
         Ok(Response {
             status,

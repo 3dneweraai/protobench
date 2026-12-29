@@ -15,6 +15,7 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 eframe.workspace = true
 glam.workspace = true
+png.workspace = true
 protobench-contracts.workspace = true
 protobench-core.workspace = true
 protobench-engine-avr.workspace = true

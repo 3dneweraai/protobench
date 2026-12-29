@@ -21,7 +21,15 @@ A project made with Protobench names an open license, or it does not open. The
 window asks for a GitHub account, and keeps each project of yours in a public
 repository there, where anyone can open it by its address. A link opens it in
 a browser for whoever has it, to look at and run, with no account and nothing
-to install. See [docs/open-projects.md](docs/open-projects.md).
+to install.
+
+Under the name of the project the window says which account is connected,
+which repository the project is kept in, and whether what is on the bench is
+there yet. A project given a new name has its repository renamed after it. A
+project can be unlinked from Protobench: its repository stays on GitHub as it
+is, and the bench stops sending to it. Each published project carries a
+picture of its bench, which the lists in the window show. See
+[docs/open-projects.md](docs/open-projects.md).
 
 ## Install it
 

@@ -22,6 +22,9 @@ pub enum Problem {
     NotAnAddress(String),
     /// Every name tried for the repository was taken.
     NoName(String),
+    /// The repository a project names is no longer one of the account's: it
+    /// was deleted, or given to someone else.
+    Gone(String),
     /// The person said no, on GitHub.
     Denied,
     /// The code ran out before it was typed.
@@ -76,6 +79,7 @@ impl fmt::Display for Problem {
                 write!(f, "{text} is not a repository: write it as owner/name")
             }
             Self::NoName(name) => write!(f, "every repository name like {name} is taken"),
+            Self::Gone(at) => write!(f, "{at} is no longer a repository of this account"),
             Self::Denied => f.write_str("the connection was refused on GitHub"),
             Self::Expired => f.write_str("the code ran out before it was typed"),
             Self::Unexpected { status, said } => write!(f, "GitHub answered {status}: {said}"),

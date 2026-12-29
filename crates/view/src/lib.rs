@@ -28,7 +28,7 @@ pub use camera::{Camera, Ray};
 pub use lcd::Dots;
 pub use oled::Glow;
 pub use place::{fit, fit_across, legs, pins, terminal as place};
-pub use render::{Frame, Look, Renderer};
+pub use render::{Frame, Look, Renderer, Snapshot};
 #[cfg(not(target_arch = "wasm32"))]
 pub use render::{Gpu, gpu, headless};
 pub use scene::{Body, Ghost, Lamp, Scene, Thing};
