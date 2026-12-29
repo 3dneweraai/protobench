@@ -57,6 +57,11 @@ impl Eeprom {
         }
     }
 
+    /// All it holds.
+    pub(crate) fn bytes(&self) -> &[u8; SIZE] {
+        &self.bytes
+    }
+
     /// As it leaves the factory again.
     pub(crate) fn erase(&mut self) {
         self.bytes.fill(0xff);
