@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use paths::{Along, Link, Paths, Route};
-pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen};
+pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes. Version 2 added
@@ -249,6 +249,9 @@ pub enum Kind {
     /// A strip of eight lights of any color, each with its chip, a WS2812B:
     /// one wire tells all of them what to show.
     Ws2812,
+    /// A buzzer with no oscillator of its own, a coil of 16 Ω and a plate:
+    /// it sounds the note it is given, a voltage that goes up and down.
+    PassiveBuzzer,
 }
 
 /// The color of an LED.

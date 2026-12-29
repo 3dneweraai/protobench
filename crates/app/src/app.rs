@@ -19,6 +19,7 @@ use crate::{
     monitor::Talk,
     sharing,
     sim::Sim,
+    sound::Speaker,
     store,
     theme::{self, Glass},
 };
@@ -65,6 +66,11 @@ pub struct App {
     pub(crate) pointed: Option<Thing>,
     /// The part being held down.
     pub(crate) held: Option<usize>,
+    /// What the buzzers of the bench are heard from.
+    pub(crate) speaker: Speaker,
+    /// Whether the buzzers are not to be heard. A page starts so: a browser
+    /// lets it sound only after a person has clicked on it.
+    pub(crate) muted: bool,
     /// What the pointer went down on, until it is known what for.
     pub(crate) grabbed: Option<Thing>,
     /// Whether something was just put down, with the pointer still on it:
@@ -158,6 +164,8 @@ impl App {
             asked: None,
             pointed: None,
             held: None,
+            speaker: Speaker::default(),
+            muted: cfg!(target_arch = "wasm32"),
             grabbed: None,
             put: false,
             typed_for: None,
@@ -492,6 +500,20 @@ impl App {
     }
 }
 
+impl App {
+    /// Lets the buzzers that sound now be heard, unless they are muted. A
+    /// note is heard as it is however slowly time is made to go: slowed down
+    /// with it, most would be too low to hear.
+    fn play(&mut self) {
+        let voices = if self.muted {
+            Vec::new()
+        } else {
+            self.sim.voices()
+        };
+        self.speaker.play(&voices);
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.now = ui.input(|i| i.time);
@@ -505,6 +527,7 @@ impl eframe::App for App {
             // project that is being visited can still be pressed.
             self.sim.hold(self.held);
             self.sim.frame(f64::from(seconds));
+            self.speaker.play(&[]);
             self.gate(ui);
             if self.sim.running {
                 ui.ctx().request_repaint();
@@ -516,6 +539,7 @@ impl eframe::App for App {
         self.typing = ui.ctx().egui_wants_keyboard_input();
         self.sim.hold(self.held);
         self.sim.frame(f64::from(seconds));
+        self.play();
 
         let whole = ui.max_rect();
         let glass = self.bench(ui);
@@ -1238,6 +1262,75 @@ pub(crate) mod tests {
         assert_eq!(written, "“   ▯  23.0°C”");
         assert!(harness.query_all_by_label(&written).next().is_some());
         picture(&mut harness, "display-asked.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_two_buzzers_are_told_apart_and_the_passive_one_tells_its_note() {
+        let project = r##"{
+            "format": 1, "name": "Buzzers", "license": "CERN-OHL-P-2.0", "author": "Test",
+            "firmware": "melody.hex",
+            "parts": [
+                {"id": "R1", "kind": "resistor", "ohms": 100, "legs": ["f10", "e10"]},
+                {"id": "B1", "kind": "passive_buzzer", "legs": ["c10", "c13"]},
+                {"id": "B2", "kind": "buzzer", "legs": ["c20", "c23"]}
+            ],
+            "wires": [
+                {"from": "D9", "to": "j10", "color": "#e0a526"},
+                {"from": "GND", "to": "a13", "color": "#2b2d31"},
+                {"from": "5V", "to": "a20", "color": "#d83a34"},
+                {"from": "GND2", "to": "a23", "color": "#2b2d31"}
+            ]
+        }"##;
+        let project = Project::read(project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut harness = Harness::builder()
+            .with_size(vec2(1360.0, 860.0))
+            .with_theme(egui::Theme::Dark)
+            .with_step_dt(1.0 / 60.0)
+            .with_max_steps(2)
+            .wgpu()
+            .build_eframe(move |cc| App::new(cc, Opened { project, program }).unwrap());
+        harness.run_steps(8);
+        assert_eq!(harness.state().sim.error, None);
+        assert_eq!(harness.state().sim.voices().len(), 2);
+
+        // From close: the passive one has the green of its board around its
+        // foot, and rings go out from both while they sound.
+        let (passive, active) = (
+            harness.state().sim.scene.bodies[1],
+            harness.state().sim.scene.bodies[2],
+        );
+        let mut camera = harness.state().camera.unwrap();
+        camera.target = (passive.min + active.max) / 2.0;
+        (camera.yaw, camera.pitch, camera.distance) = (0.3, 0.5, 80.0);
+        harness.state_mut().camera = Some(camera);
+        harness.state_mut().asked = Some(Thing::Part(1));
+        harness.run_steps(3);
+        assert!(harness.query_all_by_label("330 Hz").next().is_some());
+        picture(&mut harness, "buzzers.png");
+
+        // Both are heard, each at its note, until the sound is turned off.
+        let heard = |harness: &Harness<'_, App>| {
+            let playing = harness.state().speaker.playing();
+            playing.iter().map(|voice| voice.hertz).collect::<Vec<_>>()
+        };
+        assert!(!harness.state().muted);
+        let both = heard(&harness);
+        assert!((both[0] - 329.7).abs() < 0.1, "{both:?}");
+        assert_eq!(both[1..], [2_300.0]);
+        harness.get_by_label("Desligar o som").click();
+        harness.run_steps(3);
+        assert!(harness.state().muted);
+        assert_eq!(heard(&harness), [0.0_f32; 0]);
+        picture(&mut harness, "buzzers-muted.png");
+        harness.get_by_label("Ligar o som").click();
+        harness.run_steps(3);
+        assert_eq!(heard(&harness).len(), 2);
+        // Time that stands still makes no sound.
+        harness.state_mut().sim.running = false;
+        harness.run_steps(2);
+        assert_eq!(heard(&harness), [0.0_f32; 0]);
     }
 
     #[test]

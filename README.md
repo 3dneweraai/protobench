@@ -67,6 +67,10 @@ protobench doctor                # what is on this computer, and what is missing
 From a checkout of this repository, `cargo run --release --` stands for
 `protobench`.
 
+A buzzer is heard, unless the loudspeaker at the top of the window is turned
+off. On Linux the window is built against ALSA: `sudo apt install
+libasound2-dev`.
+
 In a browser, with WebGPU or WebGL 2: `scripts/web.sh` builds `web/`, ready to
 be served as it is.
 
@@ -118,7 +122,8 @@ encoder with its button (KY-040), membrane keypad of 4 × 4 keys, light,
 temperature, distance (HC-SR04) and motion (HC-SR501) sensors, temperature and
 humidity on one wire (DHT11 and DHT22), LEDs, RGB LED, a strip of eight lights
 of any color (WS2812, sold as NeoPixel), 7-segment display, a 16 × 2 LCD and a
-128 × 64 OLED (SSD1306) on I²C, buzzer, servo, DC motor, relay and a shift
+128 × 64 OLED (SSD1306) on I²C, a buzzer that beeps by itself and a passive
+one that plays the note it is given, servo, DC motor, relay and a shift
 register (74HC595). The chip has its digital pins, its analog converter, its
 three timers with PWM, its interrupts, I²C and SPI as a master, and its serial
 port, with a monitor in the window to read what it says and type to it. What it

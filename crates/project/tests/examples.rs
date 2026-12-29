@@ -276,3 +276,37 @@ fn the_rainbow_reaches_the_strip_bit_by_bit_and_goes_around() {
     assert!((took - takes).abs() < 0.3, "{took} mA, not {takes}");
     table.is_safe();
 }
+
+#[test]
+fn the_melody_gives_the_buzzer_each_note_and_a_rest_between_two() {
+    let mut table = example!("melody");
+    let buzzer = table.part("B1");
+    let note = |table: &Table| {
+        let tone = table.built.tone(buzzer).unwrap();
+        tone.hertz(table.built.bench.now())
+    };
+    let near = |heard: Option<f64>, hertz: f64| heard.is_some_and(|h| (h - hertz).abs() < 0.05);
+    assert_eq!(note(&table), None);
+    // A beat is 409.6 ms, 400 turns of timer 0: the note for all of it but
+    // the last 51.2 ms. E, E, F and G come first.
+    table.wait(100);
+    assert!(near(note(&table), 329.71), "{:?}", note(&table));
+    table.wait(280);
+    assert_eq!(note(&table), None);
+    table.wait(120);
+    assert!(near(note(&table), 329.71), "{:?}", note(&table));
+    table.wait(400);
+    assert!(near(note(&table), 349.28), "{:?}", note(&table));
+    table.wait(400);
+    assert!(near(note(&table), 392.0), "{:?}", note(&table));
+    // Through 100 Ω the coil swings by about half a volt, and the pin gives
+    // less than it may.
+    let swing = table.built.tone(buzzer).unwrap().swing();
+    assert!((0.5..0.7).contains(&swing), "{swing} V");
+    table.is_safe();
+    // Fifteen notes, the last two long, and a second of rest: then again.
+    table.wait(5_664);
+    assert_eq!(note(&table), None);
+    table.wait(1_100);
+    assert!(near(note(&table), 329.71), "{:?}", note(&table));
+}

@@ -644,7 +644,8 @@ impl Scene {
             Kind::Diode => self.diode(a, b),
             Kind::Switch { closed } => self.switch(a, b, closed),
             Kind::LightSensor { .. } => self.light_sensor(a, b),
-            Kind::Buzzer => self.buzzer(a, b),
+            Kind::Buzzer => self.buzzer(a, b, false),
+            Kind::PassiveBuzzer => self.buzzer(a, b, true),
             Kind::Potentiometer { .. } => self.potentiometer(at),
             Kind::Capacitor { .. } => self.ceramic(at),
             Kind::Electrolytic { farads } => self.electrolytic(at, farads),
@@ -815,7 +816,9 @@ impl Scene {
         }
     }
 
-    fn buzzer(&mut self, a: Vec3, b: Vec3) -> Body {
+    /// The one that beeps by itself is closed underneath, with a band around
+    /// it; the passive one shows the green of its board.
+    fn buzzer(&mut self, a: Vec3, b: Vec3, is_passive: bool) -> Body {
         let center = (a + b) / 2.0;
         self.pins(&[a, b], 1.0);
         let black = Paint::new(0x1f_20_23, 0.42);
@@ -831,9 +834,16 @@ impl Scene {
         ];
         let base = center + Vec3::Y * 0.6;
         self.mesh.lathe(base, Vec3::Y, &shape, 40, &black);
-        let ring = [(7.52, 4.2), (7.54, 4.2), (7.54, 3.95), (7.52, 3.95)];
-        let gray = Paint::new(0x5b_5d_62, 0.5);
-        self.mesh.lathe(base, Vec3::Y, &ring, 40, &gray);
+        if is_passive {
+            // The edge of its board, around the foot.
+            let board = [(0.0, 5.26), (1.0, 5.26), (1.0, 5.2)];
+            let green = Paint::new(0x2f_7d_4a, 0.5);
+            self.mesh.lathe(base, Vec3::Y, &board, 40, &green);
+        } else {
+            let ring = [(7.52, 4.2), (7.54, 4.2), (7.54, 3.95), (7.52, 3.95)];
+            let gray = Paint::new(0x5b_5d_62, 0.5);
+            self.mesh.lathe(base, Vec3::Y, &ring, 40, &gray);
+        }
         // Plus, over the leg it goes in by.
         let along = (b - a).normalize_or(Vec3::X);
         let mark = base - along * 3.0 + Vec3::Y * 7.52;

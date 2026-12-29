@@ -108,7 +108,7 @@ fn layout(kind: Kind) -> Layout {
         | Kind::TemperatureSensor { .. }
         | Kind::Electrolytic { .. } => Layout::Pair(1),
         Kind::Switch { .. } | Kind::Capacitor { .. } => Layout::Pair(2),
-        Kind::Diode | Kind::Buzzer => Layout::Pair(3),
+        Kind::Diode | Kind::Buzzer | Kind::PassiveBuzzer => Layout::Pair(3),
         Kind::Resistor { .. } => Layout::Pair(4),
         Kind::Button => Layout::Gap,
         Kind::Motor => Layout::Row(2),
@@ -479,6 +479,7 @@ mod tests {
             Kind::Switch { closed: false },
             Kind::LightSensor { light: 0.5 },
             Kind::Buzzer,
+            Kind::PassiveBuzzer,
             Kind::RgbLed,
             Kind::SevenSegment,
             Kind::Relay,

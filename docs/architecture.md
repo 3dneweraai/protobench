@@ -105,6 +105,27 @@ between them runs 58 times as fast as the chip; one that sent them with no
 rest would run at about half its pace.
 `cargo run --release -p protobench-project --example strip_pace` measures it.
 
+## What is heard
+
+A buzzer with no oscillator of its own is watched across its two legs: each
+time the voltage there goes up after having come down is one turn of its note,
+and the time between two turns is the note. Fewer than 20 turns a second is
+ticking, not a note. A buzzer that beeps by itself sounds at 2.3 kHz while it
+has current.
+
+The bench is not turned into sound sample by sample. At each picture the
+window says which buzzers sound, at what note and how loud, and a square wave
+is made for each, four at most. So a note is heard as it is however slowly
+time is made to go, and one shorter than a picture, a sixtieth of a second,
+may be missed. A window or a page that is not seen draws nothing, and is
+silent meanwhile.
+
+On a desktop the samples are made here and handed to the sound card by `cpal`,
+the one dependency taken for it: ALSA on Linux, WASAPI on Windows, CoreAudio
+on macOS, with nothing in C to compile. In a browser each wave is an
+oscillator of the browser's own, and the page starts muted: a browser lets a
+page be heard only after a person has clicked on it.
+
 ## Checking the AVR
 
 The nightly build runs 1,000 random programs on the Rust engine and on simavr,

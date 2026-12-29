@@ -1,7 +1,8 @@
 // Opens web/ in a headless Chrome and fails unless the bench draws and runs,
-// unless the page talks to GitHub as GitHub expects, and unless a link opens
-// a project for someone with no account. GitHub here is this script: what
-// the page asks of it is answered here and never leaves.
+// unless a buzzer is heard after a click and not before, unless the page
+// talks to GitHub as GitHub expects, and unless a link opens a project for
+// someone with no account. GitHub here is this script: what the page asks
+// of it is answered here and never leaves.
 // Usage: node scripts/web-test.mjs picture.png
 
 import { spawn } from "node:child_process";
@@ -99,6 +100,21 @@ try {
   await call("Fetch.enable", {
     patterns: [{ urlPattern: "*://*.github.com/*" }, { urlPattern: "*://raw.githubusercontent.com/*" }],
   });
+  // Takes note of the sound the page asks the browser for: each note an
+  // oscillator is given, and how loud each is to be.
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: `
+    window.sound = { contexts: [], notes: [], loud: [] };
+    window.AudioContext = class extends window.AudioContext {
+      constructor(...given) { super(...given); window.sound.contexts.push(this); }
+    };
+    for (const [name, kept] of [["setValueAtTime", "notes"], ["setTargetAtTime", "loud"]]) {
+      const real = AudioParam.prototype[name];
+      AudioParam.prototype[name] = function (value, ...rest) {
+        window.sound[kept].push(value);
+        return real.call(this, value, ...rest);
+      };
+    }
+  ` });
   const started = async () => {
     for (let tries = 0; ; tries++) {
       await new Promise((later) => setTimeout(later, 1000));
@@ -143,8 +159,8 @@ try {
     await call("Input.dispatchDragEvent", { type, x: 640, y: 400, data });
   }
   const program = "JSON.parse(localStorage.getItem('protobench.program') ?? '{}')";
-  const kept = `${program}.firmware === 'crossing.hex' && ${program}.hex?.startsWith(':')`;
-  for (let tries = 0; !(await evaluate(kept)); tries++) {
+  const taken = `${program}.firmware === 'crossing.hex' && ${program}.hex?.startsWith(':')`;
+  for (let tries = 0; !(await evaluate(taken)); tries++) {
     if (tries > 20) throw new Error("the program dropped on the page was not taken");
     await new Promise((later) => setTimeout(later, 500));
   }
@@ -156,6 +172,54 @@ try {
     throw new Error("the program dropped on the page was not kept between visits");
   }
   await evaluate("localStorage.removeItem('protobench.program')");
+
+  // A buzzer plays a tune. A page starts muted, as browsers want: nothing is
+  // asked of the browser's sound until the loudspeaker at the top is clicked.
+  const melody = new URL("../examples/melody/melody.json", import.meta.url);
+  await keep("protobench.project", JSON.parse(await readFile(melody, "utf8")));
+  await call("Page.reload");
+  await started();
+  await new Promise((later) => setTimeout(later, 1500));
+  if (await evaluate("sound.contexts.length")) throw new Error("the page sounds before a click");
+  const click = async () => {
+    const at = { x: (await evaluate("innerWidth")) - 114, y: 33, button: "left", clickCount: 1 };
+    await call("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: "none" });
+    await call("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+    await call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+  };
+  await click();
+  // The tune is of these five notes, in hertz, a little under their names:
+  // a beat of the chip is not quite a millionth of a second.
+  const tune = [261.6, 293.7, 329.6, 349.2, 392.0];
+  const heard = `sound.contexts.length === 1 && sound.contexts[0].state === "running"
+    && sound.loud.some((loud) => loud > 0)
+    && sound.notes.some((note) => ${JSON.stringify(tune)}.some((one) => Math.abs(note - one) < 1))`;
+  for (let tries = 0; !(await evaluate(heard)); tries++) {
+    if (tries > 20) throw new Error(`no tune after a click: ${await evaluate("JSON.stringify(sound)")}`);
+    await new Promise((later) => setTimeout(later, 500));
+  }
+  if (await evaluate(`sound.notes.some((note) => !${JSON.stringify(tune)}.some((one) => Math.abs(note - one) < 1))`)) {
+    throw new Error(`a note that is not of the tune: ${await evaluate("JSON.stringify(sound.notes)")}`);
+  }
+  // A page that is not seen draws nothing: its last note does not go on.
+  const seen = async (is, state) => {
+    await evaluate(`Object.defineProperty(document, "hidden", { configurable: true, get: () => ${!is} });
+      document.dispatchEvent(new Event("visibilitychange"))`);
+    for (let tries = 0; (await evaluate("sound.contexts[0].state")) !== state; tries++) {
+      if (tries > 10) throw new Error(`the sound of a page ${is ? "seen again" : "not seen"} is not ${state}`);
+      await new Promise((later) => setTimeout(later, 200));
+    }
+  };
+  await seen(false, "suspended");
+  await seen(true, "running");
+  // Clicked again, it is quiet again.
+  await click();
+  await new Promise((later) => setTimeout(later, 500));
+  await evaluate("sound.loud.length = 0");
+  await new Promise((later) => setTimeout(later, 1500));
+  if (await evaluate("sound.loud.length === 0 || sound.loud.some((loud) => loud > 0)")) {
+    throw new Error(`muted, it still sounds: ${await evaluate("JSON.stringify(sound.loud)")}`);
+  }
   if (asked.length) throw new Error(`GitHub was asked for ${asked[0].url} too soon`);
 
   // A project that is the person's own: the blink with another resistor.
@@ -254,7 +318,7 @@ try {
   if (asked.length) throw new Error(`GitHub was asked for ${asked[0].url} by a link that names nothing`);
 
   if (errors.length) throw new Error("the page logged errors");
-  console.log(`the bench runs in the browser, talks to GitHub, and opens a link: ${picture}`);
+  console.log(`the bench runs in the browser, is heard, talks to GitHub, and opens a link: ${picture}`);
 } catch (error) {
   failed = error;
 }

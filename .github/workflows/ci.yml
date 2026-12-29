@@ -28,6 +28,8 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --all -- --check
       - uses: Swatinem/rust-cache@v2
+      # The window is heard through ALSA.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo doc --workspace --no-deps --locked
         env:
@@ -46,6 +48,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # The window is heard through ALSA.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       - run: cargo test --workspace --locked
       # A person's hand on the window, drawn by lavapipe, firmware compiled
       # from C by avr-gcc, and Arduino sketches by the arduino-cli of the
@@ -107,6 +112,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.95
       - uses: Swatinem/rust-cache@v2
+      # The window is heard through ALSA.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       # `+1.95` overrides rust-toolchain.toml, which pins `stable`.
       - run: cargo +1.95 check --workspace --locked
 

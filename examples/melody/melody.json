@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "Melody",
+  "license": "CERN-OHL-P-2.0",
+  "author": "3D New Era AI",
+  "firmware": "melody.hex",
+  "parts": [
+    {"id": "R1", "kind": "resistor", "ohms": 100, "legs": ["f10", "e10"]},
+    {"id": "B1", "kind": "passive_buzzer", "legs": ["c10", "c13"]}
+  ],
+  "wires": [
+    {"from": "D9", "to": "j10", "color": "#e0a526"},
+    {"from": "GND", "to": "a13", "color": "#2b2d31"}
+  ]
+}
