@@ -44,8 +44,8 @@ are there to read.
 
 `protobench mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
 server: an assistant that speaks it builds a circuit from what is joined to
-what, writes the firmware in C, runs it and reads every current back. Point a
-client at it:
+what, writes the firmware as an Arduino sketch or in C, runs it and reads every
+current back. Point a client at it:
 
 ```json
 { "mcpServers": { "protobench": { "command": "protobench", "args": ["mcp"] } } }
@@ -130,3 +130,8 @@ cargo test -p protobench-circuit-ngspice -- --ignored
 [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The exception is
 `tools/simavr-bridge`, a separate program under the GPL-3.0-or-later because it
 links simavr.
+
+An Arduino sketch is compiled by arduino-cli (GPL-3.0), a separate program,
+with the Arduino core for AVR and the Servo library (LGPL-2.1) and
+LiquidCrystal I2C. None of them is in this repository:
+`tools/avr-tools/Dockerfile` fetches them when its image is made.

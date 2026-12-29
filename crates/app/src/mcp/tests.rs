@@ -812,14 +812,6 @@ fn a_run_tells_how_things_end_up() {
 }
 
 #[test]
-fn a_sketch_is_told_from_firmware() {
-    let sketch = "void setup() { pinMode(13, OUTPUT); }\nvoid loop() { digitalWrite(13, HIGH); }";
-    assert!(firmware::sketch(sketch).contains("plain C"));
-    let plain = "#include <avr/io.h>\nint main(void) { DDRB = 1 << PB5; for (;;) {} }";
-    assert_eq!(firmware::sketch(plain), "");
-}
-
-#[test]
 fn parts_lie_loose_when_asked() {
     let asked = json!({
         "layout": "loose",
@@ -878,11 +870,11 @@ fn firmware_is_compiled_from_its_source() {
         "{told}"
     );
     assert!(!told.contains("Arduino sketch"), "{told}");
-    // A sketch is told what firmware is here, before the errors it gets.
-    broken["code"] = json!("void setup() { pinMode(8, OUTPUT); }\nvoid loop() {}\n");
+    // Half a sketch is taken for C, and told so before the errors it gets.
+    broken["code"] = json!("void setup() { pinMode(8, OUTPUT); }\n");
     let (told, wrong) = call("build", &broken);
     assert!(
-        wrong && told.starts_with("This looks like an Arduino sketch"),
+        wrong && told.starts_with("This was compiled as plain C"),
         "{told}"
     );
     assert!(told.contains("does not compile"), "{told}");
@@ -956,6 +948,369 @@ fn firmware_that_flickers_is_told_from_firmware_that_blinks() {
     let board = board.unwrap_or_else(|| panic!("{told}"));
     assert!(
         board.contains("came on 5 times") || board.contains("came on 4 times"),
+        "{told}"
+    );
+}
+
+/// What `read` answers as the code is the sketch beside the project, when a
+/// sketch is what is there.
+#[test]
+fn a_sketch_beside_a_project_is_read_as_its_code() {
+    let path = bench("sketch-beside");
+    let asked = json!({
+        "path": path,
+        "parts": [{"id": "R1", "kind": "resistor"}, {"id": "D1", "kind": "led"}],
+        "nets": [["D8", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]],
+    });
+    let (told, wrong) = call("build", &asked);
+    assert!(!wrong, "{told}");
+    let code = |path: &str| {
+        let (told, wrong) = call("read", &json!({"path": path}));
+        assert!(!wrong, "{told}");
+        let (project, _) = told.split_once("\n\n").unwrap();
+        serde_json::from_str::<Value>(project).unwrap()["code"].clone()
+    };
+    assert_eq!(code(&path), Value::Null);
+    let sketch = "void setup() {}\nvoid loop() {}\n";
+    std::fs::write(path.replace(".json", ".ino"), sketch).unwrap();
+    assert_eq!(code(&path), sketch);
+}
+
+/// A red LED after its resistor, from a pin to ground.
+fn led(pin: &str) -> (Value, Value) {
+    (
+        json!([{"id": "R1", "kind": "resistor"}, {"id": "D1", "kind": "led"}]),
+        json!([[pin, "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]]),
+    )
+}
+
+/// Builds a circuit with a sketch for its firmware and runs it: what the run
+/// told.
+fn sketched(name: &str, circuit: (Value, Value), code: &str, steps: &Value) -> String {
+    let path = bench(name);
+    let (parts, nets) = circuit;
+    let asked = json!({"path": path, "parts": parts, "nets": nets, "code": code});
+    let (told, wrong) = call("build", &asked);
+    assert!(
+        !wrong && told.contains("Firmware compiled, as an Arduino sketch"),
+        "{told}"
+    );
+    let (told, wrong) = call("run", &json!({"path": path, "steps": steps}));
+    assert!(!wrong && !told.contains("STOPPED"), "{told}");
+    told
+}
+
+/// The lines of a run that are about one thing.
+fn lines<'a>(told: &'a str, of: &str) -> Vec<&'a str> {
+    told.lines().filter(|line| line.contains(of)).collect()
+}
+
+/// The number in a line that comes before a word of it.
+fn number(line: &str, before: &str) -> f64 {
+    let (start, _) = line.split_once(before).unwrap_or_else(|| panic!("{line}"));
+    let digits = |letter: char| !letter.is_ascii_digit() && letter != '.';
+    let number = start.rsplit(digits).next().unwrap_or_default();
+    number.parse().unwrap_or_else(|_| panic!("{line}"))
+}
+
+#[test]
+#[ignore = "needs arduino-cli and avr-gcc, or the container of tools/avr-tools"]
+fn a_sketch_is_compiled_and_kept_beside_the_project() {
+    let path = bench("sketch");
+    let blink = "void setup() {\n  pinMode(8, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(8, \
+                 HIGH);\n  delay(100);\n  digitalWrite(8, LOW);\n  delay(100);\n}\n";
+    let (parts, nets) = led("D8");
+    let asked = json!({"path": path, "parts": parts, "nets": nets, "code": blink});
+    let (told, wrong) = call("build", &asked);
+    assert!(
+        !wrong && told.contains("Firmware compiled, as an Arduino sketch"),
+        "{told}"
+    );
+    let beside = |ending: &str| std::fs::read_to_string(path.replace(".json", ending)).ok();
+    assert_eq!(beside(".ino").as_deref(), Some(blink));
+    assert_eq!(beside(".c"), None);
+    let (told, wrong) = call("run", &json!({"path": path, "steps": [{"ms": 1000}]}));
+    assert!(!wrong, "{told}");
+    let led = told.lines().find(|line| line.contains("D1 led")).unwrap();
+    assert!(
+        led.contains("came on 5 times") || led.contains("came on 4 times"),
+        "{told}"
+    );
+    // It is read back as it was given, and is a sketch again when built from that.
+    let (told, wrong) = call("read", &json!({"path": path}));
+    assert!(!wrong, "{told}");
+    let (project, _) = told.split_once("\n\n").unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(project).unwrap()["code"],
+        blink
+    );
+
+    // What does not compile is told by the lines of the sketch, and nothing is written.
+    let broken = blink.replace("pinMode(8, OUTPUT);", "pinMode(8, OUTPUT)");
+    let (told, wrong) = call("build", &json!({"path": path, "code": broken}));
+    assert!(
+        wrong && told.contains("does not compile") && told.contains("sketch.ino:3:1: error"),
+        "{told}"
+    );
+    assert!(!told.contains("/sketch/"), "{told}");
+    assert_eq!(beside(".ino").as_deref(), Some(blink));
+    // A library that is not there is told with the ones that are.
+    let fetched = format!("#include <DHT.h>\n{blink}");
+    let (told, wrong) = call("build", &json!({"path": path, "code": fetched}));
+    assert!(
+        wrong && told.contains("DHT.h: No such file") && told.contains("LiquidCrystal_I2C"),
+        "{told}"
+    );
+    // What the compiler warns of is told, and the firmware is made.
+    let warned = blink.replace(
+        "pinMode(8, OUTPUT);",
+        "int x = 0; if (x = 8) pinMode(x, OUTPUT);",
+    );
+    let (told, wrong) = call("build", &json!({"path": path, "code": warned}));
+    assert!(
+        !wrong
+            && told.contains("The compiler warns:\nsketch.ino:")
+            && told.contains("-Wparentheses"),
+        "{told}"
+    );
+
+    // The firmware written again in C is kept as C, and the sketch is not left beside it.
+    let plain = "#include <avr/io.h>\nint main(void) {\n    DDRB = 1 << PB0;\n    PORTB = 1 << \
+                 PB0;\n    for (;;) {}\n}\n";
+    let (told, wrong) = call("build", &json!({"path": path, "code": plain}));
+    assert!(
+        !wrong && told.contains("Firmware compiled, as plain C"),
+        "{told}"
+    );
+    assert_eq!(
+        (beside(".c").as_deref(), beside(".ino")),
+        (Some(plain), None)
+    );
+    // And the other way.
+    let (told, wrong) = call("build", &json!({"path": path, "code": blink}));
+    assert!(!wrong, "{told}");
+    assert_eq!(
+        (beside(".ino").as_deref(), beside(".c")),
+        (Some(blink), None)
+    );
+}
+
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn a_sketch_reads_a_knob_and_says_it() {
+    let code = "void setup() {\n  Serial.begin(9600);\n}\n\nvoid loop() {\n  int value = \
+                analogRead(A0);\n  Serial.print(\"A0 = \");\n  Serial.println(value);\n  \
+                delay(200);\n}\n";
+    let knob = (
+        json!([{"id": "P1", "kind": "potentiometer", "turn": 0.2}]),
+        json!([["GND", "P1.1"], ["A0", "P1.OUT"], ["5V", "P1.2"]]),
+    );
+    let steps = json!([{"ms": 500}, {"set": "P1", "turn": 0.8}, {"ms": 500}]);
+    let told = sketched("sketch-knob", knob, code, &steps);
+    let said = lines(&told, "serial said");
+    assert_eq!(said.len(), 2, "{told}");
+    // A fifth and four fifths of 1023.
+    assert!(said[0].contains("A0 = 204\\nA0 = 204"), "{told}");
+    assert!(said[1].ends_with("A0 = 819\""), "{told}");
+}
+
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn a_sketch_fades_an_led() {
+    let code = "int brightness = 0;\n\nvoid setup() {\n  pinMode(9, OUTPUT);\n}\n\nvoid loop() \
+                {\n  analogWrite(9, brightness);\n  if (brightness < 255) brightness += \
+                5;\n  delay(10);\n}\n";
+    let steps = json!([{"ms": 100}, {"ms": 100}, {"ms": 100}, {"ms": 400}]);
+    let told = sketched("sketch-fade", led("D9"), code, &steps);
+    let led = lines(&told, "D1 led");
+    assert_eq!(led.len(), 4, "{told}");
+    // Brighter in each stretch: 0 to 50 of 255, then to 100, then to 150.
+    let on: Vec<f64> = led[..3]
+        .iter()
+        .map(|line| {
+            assert!(line.contains("pulsed too fast to see"), "{told}");
+            number(line, "% of the time")
+        })
+        .collect();
+    assert!((7.0..=11.0).contains(&on[0]), "{told}");
+    assert!((26.0..=31.0).contains(&on[1]), "{told}");
+    assert!((45.0..=51.0).contains(&on[2]), "{told}");
+    // And on all the time at the end: analogWrite(9, 255).
+    assert!(told.trim_end().ends_with("D9 4.67 V"), "{told}");
+}
+
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn a_sketch_reads_a_button_with_the_pull_up_of_its_pin() {
+    let code = "void setup() {\n  pinMode(2, INPUT_PULLUP);\n  pinMode(8, OUTPUT);\n}\n\nvoid \
+                loop() {\n  digitalWrite(8, digitalRead(2) == LOW ? HIGH : LOW);\n}\n";
+    let (mut parts, mut nets) = led("D8");
+    parts
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "S1", "kind": "button"}));
+    let nets_more = [json!(["D2", "S1.1"]), json!(["S1.2", "GND"])];
+    nets.as_array_mut().unwrap().extend(nets_more);
+    let steps = json!([
+        {"ms": 100}, {"press": "S1"}, {"ms": 100}, {"release": "S1"}, {"ms": 100},
+    ]);
+    let told = sketched("sketch-button", (parts, nets), code, &steps);
+    let led = lines(&told, "D1 led");
+    assert_eq!(led.len(), 3, "{told}");
+    assert!(led[0].contains(": 0 A"), "{told}");
+    assert!(led[1].contains(": 13."), "{told}");
+    // The pin is held up by its own pull-up while nobody presses.
+    let pins = lines(&told, "pins now");
+    assert!(
+        pins[0].contains("D2 5.00 V") && pins[2].contains("D2 5.00 V, D8 0 V"),
+        "{told}"
+    );
+}
+
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn a_sketch_keeps_time_with_millis() {
+    let code = "unsigned long before = 0;\nbool lit = false;\n\nvoid setup() {\n  pinMode(8, \
+                OUTPUT);\n  Serial.begin(115200);\n}\n\nvoid loop() {\n  unsigned long now = \
+                millis();\n  if (now - before >= 100) {\n    before = now;\n    lit = \
+                !lit;\n    digitalWrite(8, lit);\n    Serial.println(now);\n  }\n}\n";
+    let told = sketched("sketch-millis", led("D8"), code, &json!([{"ms": 1000}]));
+    let said = lines(&told, "serial said");
+    assert!(
+        said[0].contains("\"100\\n200\\n300\\n400\\n500\\n600\\n700\\n800\\n900"),
+        "{told}"
+    );
+    assert!(
+        lines(&told, "D1 led")[0].contains("came on 5 times"),
+        "{told}"
+    );
+}
+
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn a_sketch_sweeps_a_servo() {
+    let servo = || {
+        (
+            json!([{"id": "M1", "kind": "servo"}]),
+            json!([["D9", "M1.SIG"], ["5V", "M1.VCC"], ["GND", "M1.GND"]]),
+        )
+    };
+    let code = "#include <Servo.h>\n\nServo arm;\n\nvoid setup() {\n  arm.attach(9);\n}\n\nvoid \
+                loop() {\n  for (int angle = 0; angle <= 180; angle += 90) {\n    \
+                arm.write(angle);\n    delay(700);\n  }\n}\n";
+    let steps = json!([{"ms": 690}, {"ms": 700}, {"ms": 700}]);
+    let told = sketched("sketch-servo", servo(), code, &steps);
+    let at: Vec<f64> = lines(&told, "M1 servo")
+        .iter()
+        .map(|line| number(line, "°"))
+        .collect();
+    // As the library comes, its pulses go from 544 to 2400 µs: not all the way.
+    assert_eq!(at.len(), 3, "{told}");
+    for (at, pulse) in at.iter().zip([544.0, 1472.0, 2400.0]) {
+        let asked = (pulse - 500.0) / 2000.0 * 180.0;
+        assert!((at - asked).abs() <= 1.5, "{told}");
+    }
+    // Told how long the pulses of this servo are, it goes from end to end.
+    let code = code.replace("attach(9)", "attach(9, 500, 2500)");
+    let told = sketched("sketch-servo-ends", servo(), &code, &steps);
+    let at = lines(&told, "M1 servo");
+    assert!(
+        at[0].contains("at 0°") && at[1].contains("at 90°"),
+        "{told}"
+    );
+    assert!(at[2].contains("at 180°"), "{told}");
+}
+
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn a_sketch_writes_on_the_display() {
+    let code = "#include <Wire.h>\n#include <LiquidCrystal_I2C.h>\n\nLiquidCrystal_I2C lcd(0x27, \
+                16, 2);\n\nvoid setup() {\n  lcd.init();\n  lcd.backlight();\n  \
+                lcd.print(\"Hello, world!\");\n}\n\nvoid loop() {\n  lcd.setCursor(0, 1);\n  \
+                lcd.print(millis() / 1000);\n  delay(250);\n}\n";
+    let display = (
+        json!([{"id": "LCD1", "kind": "lcd"}]),
+        json!([
+            ["GND", "LCD1.GND"],
+            ["5V", "LCD1.VCC"],
+            ["A4", "LCD1.SDA"],
+            ["A5", "LCD1.SCL"]
+        ]),
+    );
+    let steps = json!([{"ms": 1400}, {"ms": 1000}]);
+    let told = sketched("sketch-display", display, code, &steps);
+    let shown = lines(&told, "it shows");
+    assert_eq!(shown.len(), 2, "{told}");
+    assert!(
+        shown[0].contains("lit: |Hello, world!   | |1               |"),
+        "{told}"
+    );
+    assert!(
+        shown[1].contains("lit: |Hello, world!   | |2               |"),
+        "{told}"
+    );
+}
+
+/// The pin that plays is joined to one that counts: a tone has as many
+/// rises in a second as its note has hertz.
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn a_sketch_plays_a_tone() {
+    let code = "volatile unsigned int rises = 0;\n\nvoid count() {\n  rises++;\n}\n\nvoid \
+                setup() {\n  Serial.begin(9600);\n  attachInterrupt(digitalPinToInterrupt(2), \
+                count, RISING);\n  tone(8, 440);\n  delay(500);\n  noTone(8);\n  \
+                Serial.println(rises);\n  tone(8, 1000, 100);\n  delay(300);\n  \
+                Serial.println(rises);\n}\n\nvoid loop() {}\n";
+    let buzzer = (
+        json!([{"id": "BZ1", "kind": "buzzer"}]),
+        json!([["D8", "BZ1.+", "D2"], ["GND", "BZ1.-"]]),
+    );
+    let told = sketched(
+        "sketch-tone",
+        buzzer,
+        code,
+        &json!([{"ms": 450}, {"ms": 550}]),
+    );
+    // 440 Hz for half a second, then 1000 Hz for a tenth of one.
+    let said = lines(&told, "serial said");
+    let said = said.last().unwrap_or_else(|| panic!("{told}"));
+    let (first, both) = said
+        .split_once('"')
+        .and_then(|(_, counts)| counts.trim_end_matches('"').split_once("\\n"))
+        .unwrap_or_else(|| panic!("{told}"));
+    let (first, both): (i32, i32) = (first.parse().unwrap(), both.parse().unwrap());
+    assert!((219..=221).contains(&first), "{told}");
+    assert!((99..=101).contains(&(both - first)), "{told}");
+    // The buzzer sounds while the pin plays, and is silent after.
+    let buzzer = lines(&told, "BZ1 buzzer");
+    assert!(
+        buzzer[0].contains("sounding") && buzzer[0].contains("pulsed too fast"),
+        "{told}"
+    );
+    assert!(buzzer[1].contains("silent at the end"), "{told}");
+}
+
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn a_sketch_measures_a_distance_with_pulse_in() {
+    let code = "const int trig = 7, echo = 6;\n\nvoid setup() {\n  Serial.begin(9600);\n  \
+                pinMode(trig, OUTPUT);\n  pinMode(echo, INPUT);\n}\n\nvoid loop() {\n  \
+                digitalWrite(trig, HIGH);\n  delayMicroseconds(10);\n  digitalWrite(trig, \
+                LOW);\n  long us = pulseIn(echo, HIGH);\n  Serial.print(us / 58);\n  \
+                Serial.println(\" cm\");\n  delay(100);\n}\n";
+    let sensor = (
+        json!([{"id": "U1", "kind": "distance_sensor", "cm": 25}]),
+        json!([
+            ["5V", "U1.VCC"],
+            ["GND", "U1.GND"],
+            ["D7", "U1.TRIG"],
+            ["D6", "U1.ECHO"]
+        ]),
+    );
+    let told = sketched("sketch-distance", sensor, code, &json!([{"ms": 300}]));
+    let said = lines(&told, "serial said");
+    assert!(
+        said[0].contains("25 cm") || said[0].contains("24 cm"),
         "{told}"
     );
 }
