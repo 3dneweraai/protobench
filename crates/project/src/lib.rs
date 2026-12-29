@@ -19,8 +19,9 @@ pub use paths::{Along, Link, Paths, Route};
 pub use protobench_parts::{Framing, Line, Screen};
 pub use terminal::{COLUMNS, Terminal};
 
-/// The version of the file format this crate writes.
-pub const FORMAT: u32 = 1;
+/// The version of the file format this crate writes. Version 2 added
+/// `repository` and `source`; a file of version 1 still opens.
+pub const FORMAT: u32 = 2;
 
 /// The licenses a project may carry. All let anyone use, study, change and
 /// share it.
@@ -83,6 +84,14 @@ pub struct Project {
     pub author: Option<String>,
     /// The program, an Intel HEX file next to this one.
     pub firmware: String,
+    /// What the program was made from, a file next to this one. Left out, the
+    /// project carries only what was compiled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The public repository it is kept in, such as `ada/dimmer`. Left out, it
+    /// was not published yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
     /// Whether there is a breadboard on the desk. Without one, parts lie on the
     /// desk or go straight into the pins of the board.
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]

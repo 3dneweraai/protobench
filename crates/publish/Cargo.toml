@@ -1,0 +1,30 @@
+[package]
+name = "protobench-publish"
+description = "Keeping a project in a public repository on GitHub, and opening one from there"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# A GitHub that lives in memory, for the tests of whoever uses this.
+fake = []
+
+[dependencies]
+protobench-engine-avr.workspace = true
+protobench-project.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# A browser sends requests itself, with `fetch`.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# TLS with ring and the certificates the system trusts: no CMake or NASM to
+# build it, and no list of certificates carried along.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+
+[lints]
+workspace = true

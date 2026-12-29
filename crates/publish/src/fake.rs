@@ -1,0 +1,530 @@
+//! A GitHub that lives in memory, for tests: it answers the requests this
+//! crate makes the way GitHub's documentation says GitHub does, and nothing
+//! leaves the machine.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
+
+use crate::{
+    Problem,
+    http::{Method, Request, Response, Step},
+};
+
+/// The files of a commit, by name.
+pub type Files = BTreeMap<String, String>;
+
+#[derive(Debug, Clone)]
+struct Kept {
+    /// As it was written when made: `Ada/Blink`.
+    full: String,
+    about: String,
+    license: String,
+    topics: Vec<String>,
+    /// The commit its branch is at.
+    head: String,
+    /// Every commit: its tree and what it says.
+    commits: BTreeMap<String, (String, String)>,
+    trees: BTreeMap<String, Files>,
+    /// What its commits say, the first one first.
+    history: Vec<String>,
+    /// How many more times its branch is not there yet.
+    missing: u32,
+    /// When it was last changed: a count, not a time.
+    changed: u64,
+}
+
+#[derive(Debug, Clone)]
+struct Holder {
+    login: String,
+    token: String,
+    /// Whether it may make repositories.
+    writes: bool,
+    refresh: Option<String>,
+}
+
+/// The pretend GitHub.
+#[derive(Debug, Default)]
+pub struct GitHub {
+    holders: Vec<Holder>,
+    kept: BTreeMap<String, Kept>,
+    /// Every request it was sent: `GET /repos/ada/blink`.
+    pub asked: Vec<String>,
+    /// How many times a repository just made says its branch is not there.
+    pub slow: u32,
+    /// Whether it answers that there were too many requests.
+    pub limited: bool,
+    /// Whether tokens it gives for a code run out, as those of an app
+    /// registered from 2027 on do.
+    pub expiring: bool,
+    /// The code that waits to be typed, and who typed it.
+    code: Option<(String, Option<String>)>,
+    count: u64,
+}
+
+fn sha(text: &str) -> String {
+    let hash = |seed: u64| {
+        text.bytes().fold(seed, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        })
+    };
+    let (a, b, c) = (hash(0xcbf2_9ce4_8422_2325), hash(0x9e37_79b9), hash(7));
+    format!("{a:016x}{b:016x}{:08x}", c & 0xffff_ffff)
+}
+
+fn tree_sha(files: &Files) -> String {
+    let all: Vec<String> = files.iter().map(|(k, v)| format!("{k}\0{v}\0")).collect();
+    sha(&all.concat())
+}
+
+fn decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let (mut out, mut at) = (Vec::new(), 0);
+    while at < bytes.len() {
+        let hex = bytes
+            .get(at + 1..at + 3)
+            .and_then(|h| std::str::from_utf8(h).ok());
+        match (bytes[at], hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                at += 3;
+            }
+            (b'+', _) => {
+                out.push(b' ');
+                at += 1;
+            }
+            (byte, _) => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn answer(status: u16, body: &Value) -> Response {
+    Response {
+        status,
+        body: body.to_string(),
+    }
+}
+
+fn not_found() -> Response {
+    answer(404, &json!({ "message": "Not Found" }))
+}
+
+impl GitHub {
+    /// A GitHub with nothing on it.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn token(&mut self, kind: &str) -> String {
+        self.count += 1;
+        format!("{kind}_{}", self.count)
+    }
+
+    /// An account, and a token that may make public repositories.
+    pub fn connect(&mut self, login: &str) -> String {
+        self.hold(login, true)
+    }
+
+    /// An account, and a token that may only read.
+    pub fn connect_to_read(&mut self, login: &str) -> String {
+        self.hold(login, false)
+    }
+
+    fn hold(&mut self, login: &str, writes: bool) -> String {
+        let token = self.token("ghp");
+        self.holders.push(Holder {
+            login: login.to_owned(),
+            token: token.clone(),
+            writes,
+            refresh: None,
+        });
+        token
+    }
+
+    /// Takes a token back: GitHub no longer knows it.
+    pub fn revoke(&mut self, token: &str) {
+        self.holders.retain(|holder| holder.token != token);
+    }
+
+    /// The person typed the code that was shown, signed in as `login`.
+    pub fn approve(&mut self, login: &str) {
+        if let Some((_, by)) = &mut self.code {
+            *by = Some(login.to_owned());
+        }
+    }
+
+    /// The files a repository has now.
+    pub fn files(&self, repository: &str) -> Option<&Files> {
+        let kept = self.kept.get(&repository.to_lowercase())?;
+        kept.trees.get(&kept.commits.get(&kept.head)?.0)
+    }
+
+    /// What the commits of a repository say, the first one first.
+    pub fn history(&self, repository: &str) -> &[String] {
+        let kept = self.kept.get(&repository.to_lowercase());
+        kept.map_or(&[], |kept| &kept.history)
+    }
+
+    /// The topics of a repository.
+    pub fn topics(&self, repository: &str) -> &[String] {
+        let kept = self.kept.get(&repository.to_lowercase());
+        kept.map_or(&[], |kept| &kept.topics)
+    }
+
+    /// What a repository says it is, and the license it was made with.
+    pub fn about(&self, repository: &str) -> Option<(&str, &str)> {
+        let kept = self.kept.get(&repository.to_lowercase())?;
+        Some((&kept.about, &kept.license))
+    }
+
+    /// Every repository there is.
+    pub fn repositories(&self) -> Vec<&str> {
+        self.kept.values().map(|kept| kept.full.as_str()).collect()
+    }
+
+    /// Someone commits a file by hand, as with `git push`.
+    pub fn push(&mut self, repository: &str, path: &str, text: &str) {
+        let mut files = self.files(repository).cloned().unwrap_or_default();
+        files.insert(path.to_owned(), text.to_owned());
+        self.count += 1;
+        let count = self.count;
+        if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
+            kept.commit(files, "By hand", count);
+        }
+    }
+
+    /// Someone deletes a repository.
+    pub fn delete(&mut self, repository: &str) {
+        self.kept.remove(&repository.to_lowercase());
+    }
+
+    /// Runs a flow of requests to its end against this, without waiting where
+    /// it asks to. Answers what it ended with, and how often it asked to wait.
+    pub fn run<T>(
+        &mut self,
+        first: Request,
+        mut answer: impl FnMut(&Response) -> Result<Step<T>, Problem>,
+    ) -> (Result<T, Problem>, u32) {
+        let (mut request, mut waits) = (first, 0);
+        loop {
+            match answer(&self.answer(&request)) {
+                Ok(Step::Send(next)) => request = next,
+                Ok(Step::Wait(_, next)) => {
+                    waits += 1;
+                    request = next;
+                }
+                Ok(Step::Done(done)) => return (Ok(done), waits),
+                Err(problem) => return (Err(problem), waits),
+            }
+        }
+    }
+
+    fn holder(&self, request: &Request) -> Option<&Holder> {
+        let token = request.token.as_deref()?;
+        self.holders.iter().find(|holder| holder.token == token)
+    }
+
+    /// Answers a request.
+    pub fn answer(&mut self, request: &Request) -> Response {
+        let address = request.url.as_str();
+        let api = address.strip_prefix("https://api.github.com");
+        let site = address.strip_prefix("https://github.com");
+        let (path, query) = api
+            .or(site)
+            .unwrap_or(address)
+            .split_once('?')
+            .map_or((api.or(site).unwrap_or(address), ""), |(path, query)| {
+                (path, query)
+            });
+        self.asked.push(format!("{} {path}", request.method.name()));
+        if self.limited {
+            let said = "API rate limit exceeded for this user.";
+            return answer(403, &json!({ "message": said }));
+        }
+        if site.is_some() {
+            return self.sign_in(path, request);
+        }
+        if request.token.is_some() && self.holder(request).is_none() {
+            return answer(401, &json!({ "message": "Bad credentials" }));
+        }
+        let body: Value = request
+            .body
+            .as_ref()
+            .and_then(|body| serde_json::from_str(body.text()).ok())
+            .unwrap_or(Value::Null);
+        let pieces: Vec<&str> = path.trim_matches('/').split('/').collect();
+        match (request.method, pieces.as_slice()) {
+            (Method::Get, ["user"]) => match self.holder(request) {
+                Some(holder) => answer(200, &json!({ "login": holder.login })),
+                None => answer(401, &json!({ "message": "Requires authentication" })),
+            },
+            (Method::Post, ["user", "repos"]) => self.create(request, &body),
+            (Method::Get, ["search", "repositories"]) => self.search(query),
+            (method, ["repos", owner, name, rest @ ..]) => {
+                let key = format!("{owner}/{name}").to_lowercase();
+                if !self.kept.contains_key(&key) {
+                    return not_found();
+                }
+                if method != Method::Get {
+                    let owns =
+                        |holder: &Holder| holder.writes && holder.login.eq_ignore_ascii_case(owner);
+                    if !self.holder(request).is_some_and(owns) {
+                        let said = "Resource not accessible by personal access token";
+                        return answer(403, &json!({ "message": said }));
+                    }
+                }
+                self.count += 1;
+                let count = self.count;
+                let Some(kept) = self.kept.get_mut(&key) else {
+                    return not_found();
+                };
+                kept.answer(method, rest, &body, count)
+            }
+            _ => not_found(),
+        }
+    }
+
+    fn create(&mut self, request: &Request, body: &Value) -> Response {
+        let Some(holder) = self.holder(request).cloned() else {
+            return answer(401, &json!({ "message": "Requires authentication" }));
+        };
+        if !holder.writes {
+            let said = "Resource not accessible by personal access token";
+            return answer(403, &json!({ "message": said }));
+        }
+        let text = |key: &str| body.get(key).and_then(Value::as_str).unwrap_or_default();
+        let name = text("name");
+        let full = format!("{}/{name}", holder.login);
+        let key = full.to_lowercase();
+        if name.is_empty() || self.kept.contains_key(&key) {
+            let said = "Repository creation failed.";
+            return answer(422, &json!({ "message": said }));
+        }
+        self.count += 1;
+        let mut kept = Kept {
+            full: full.clone(),
+            about: text("description").to_owned(),
+            license: text("license_template").to_owned(),
+            topics: Vec::new(),
+            head: String::new(),
+            commits: BTreeMap::new(),
+            trees: BTreeMap::new(),
+            history: Vec::new(),
+            missing: self.slow,
+            changed: self.count,
+        };
+        let first = [
+            (
+                "LICENSE".to_owned(),
+                format!("The text of {}\n", kept.license),
+            ),
+            ("README.md".to_owned(), format!("# {name}\n")),
+        ];
+        kept.commit(first.into(), "Initial commit", self.count);
+        self.kept.insert(key, kept);
+        answer(201, &json!({ "full_name": full, "default_branch": "main" }))
+    }
+
+    fn search(&self, query: &str) -> Response {
+        let q = query.split('&').find_map(|pair| pair.strip_prefix("q="));
+        let q = decoded(q.unwrap_or_default());
+        let mut found: Vec<&Kept> = self.kept.values().collect();
+        for word in q.split_whitespace() {
+            let low = word.to_lowercase();
+            if let Some(topic) = low.strip_prefix("topic:") {
+                found.retain(|kept| kept.topics.iter().any(|t| t == topic));
+            } else if let Some(user) = low.strip_prefix("user:") {
+                found.retain(|kept| kept.full.to_lowercase().starts_with(&format!("{user}/")));
+            } else {
+                let has = |kept: &&Kept| {
+                    kept.full.to_lowercase().contains(&low)
+                        || kept.about.to_lowercase().contains(&low)
+                };
+                found.retain(has);
+            }
+        }
+        found.sort_by_key(|kept| std::cmp::Reverse(kept.changed));
+        let items: Vec<Value> = found
+            .iter()
+            .map(|kept| {
+                json!({ "full_name": kept.full, "description": kept.about, "stargazers_count": 0 })
+            })
+            .collect();
+        answer(200, &json!({ "total_count": items.len(), "items": items }))
+    }
+
+    fn sign_in(&mut self, path: &str, request: &Request) -> Response {
+        let form = request.body.as_ref().map(|body| body.text().to_owned());
+        let form = form.unwrap_or_default();
+        let field = |name: &str| {
+            let pairs = form.split('&').filter_map(|pair| pair.split_once('='));
+            let found = pairs.into_iter().find(|(key, _)| *key == name);
+            found.map(|(_, value)| decoded(value))
+        };
+        if path == "/login/device/code" {
+            let device = self.token("device");
+            self.code = Some((device.clone(), None));
+            return answer(
+                200,
+                &json!({
+                    "device_code": device, "user_code": "WDJB-MJHT",
+                    "verification_uri": "https://github.com/login/device",
+                    "expires_in": 900, "interval": 5,
+                }),
+            );
+        }
+        if path != "/login/oauth/access_token" {
+            return not_found();
+        }
+        let login = if field("grant_type").as_deref() == Some("refresh_token") {
+            let given = field("refresh_token");
+            let held = |holder: &Holder| holder.refresh.is_some() && holder.refresh == given;
+            let Some(at) = self.holders.iter().position(held) else {
+                return answer(200, &json!({ "error": "bad_refresh_token" }));
+            };
+            // The old pair stops working.
+            self.holders.remove(at).login
+        } else {
+            match &self.code {
+                Some((device, by)) if Some(device) == field("device_code").as_ref() => {
+                    let Some(login) = by.clone() else {
+                        return answer(200, &json!({ "error": "authorization_pending" }));
+                    };
+                    self.code = None;
+                    login
+                }
+                _ => return answer(200, &json!({ "error": "expired_token" })),
+            }
+        };
+        let token = self.token("ghu");
+        let refresh = self.expiring.then(|| self.token("ghr"));
+        self.holders.push(Holder {
+            login,
+            token: token.clone(),
+            writes: true,
+            refresh: refresh.clone(),
+        });
+        let mut granted = json!({ "access_token": token, "token_type": "bearer", "scope": "" });
+        if let Some(refresh) = refresh {
+            granted["refresh_token"] = json!(refresh);
+            granted["expires_in"] = json!(28_800);
+            granted["refresh_token_expires_in"] = json!(15_897_600);
+        }
+        answer(200, &granted)
+    }
+}
+
+impl Kept {
+    fn commit(&mut self, files: Files, message: &str, count: u64) -> String {
+        let tree = tree_sha(&files);
+        self.trees.insert(tree.clone(), files);
+        let commit = sha(&format!("{tree}{}{message}{count}", self.head));
+        self.commits
+            .insert(commit.clone(), (tree, message.to_owned()));
+        self.history.push(message.to_owned());
+        self.head.clone_from(&commit);
+        self.changed = count;
+        commit
+    }
+
+    fn answer(&mut self, method: Method, rest: &[&str], body: &Value, count: u64) -> Response {
+        let text = |key: &str| body.get(key).and_then(Value::as_str).unwrap_or_default();
+        let invalid = || answer(422, &json!({ "message": "Validation Failed" }));
+        match (method, rest) {
+            (Method::Get, []) => answer(
+                200,
+                &json!({
+                    "full_name": self.full, "default_branch": "main",
+                    "description": self.about, "topics": self.topics,
+                }),
+            ),
+            (Method::Put, ["topics"]) => {
+                let names = body.get("names").and_then(Value::as_array);
+                let names = names.into_iter().flatten().filter_map(Value::as_str);
+                self.topics = names.map(str::to_lowercase).collect();
+                answer(200, &json!({ "names": self.topics }))
+            }
+            (Method::Get, ["branches", "main"]) => {
+                if self.missing > 0 {
+                    self.missing -= 1;
+                    return answer(404, &json!({ "message": "Branch not found" }));
+                }
+                let tree = self.commits.get(&self.head).map(|(tree, _)| tree);
+                answer(
+                    200,
+                    &json!({
+                        "name": "main",
+                        "commit": { "sha": self.head, "commit": { "tree": { "sha": tree } } },
+                    }),
+                )
+            }
+            (Method::Post, ["git", "trees"]) => {
+                let Some(mut files) = self.trees.get(text("base_tree")).cloned() else {
+                    return invalid();
+                };
+                let entries = body.get("tree").and_then(Value::as_array);
+                for entry in entries.into_iter().flatten() {
+                    let part = |key: &str| entry.get(key).and_then(Value::as_str);
+                    let (Some(path), Some(content)) = (part("path"), part("content")) else {
+                        return invalid();
+                    };
+                    files.insert(path.to_owned(), content.to_owned());
+                }
+                let tree = tree_sha(&files);
+                self.trees.insert(tree.clone(), files);
+                answer(201, &json!({ "sha": tree }))
+            }
+            (Method::Post, ["git", "commits"]) => {
+                let parent = body.get("parents").and_then(|p| p.get(0));
+                let parent = parent.and_then(Value::as_str).unwrap_or_default();
+                let (tree, message) = (text("tree"), text("message"));
+                if !self.trees.contains_key(tree) || !self.commits.contains_key(parent) {
+                    return invalid();
+                }
+                let commit = sha(&format!("{tree}{parent}{message}{count}"));
+                // Its parent is kept with it, to know whether it follows.
+                let kept = (tree.to_owned(), format!("{parent}\n{message}"));
+                self.commits.insert(commit.clone(), kept);
+                answer(201, &json!({ "sha": commit }))
+            }
+            (Method::Patch, ["git", "refs", "heads", "main"]) => {
+                let commit = text("sha");
+                let Some((tree, said)) = self.commits.get(commit).cloned() else {
+                    return invalid();
+                };
+                let Some((parent, message)) = said.split_once('\n') else {
+                    return invalid();
+                };
+                if parent != self.head {
+                    let said = "Update is not a fast forward";
+                    return answer(422, &json!({ "message": said }));
+                }
+                self.commits
+                    .insert(commit.to_owned(), (tree, message.to_owned()));
+                self.history.push(message.to_owned());
+                commit.clone_into(&mut self.head);
+                self.changed = count;
+                answer(
+                    200,
+                    &json!({ "ref": "refs/heads/main", "object": { "sha": commit } }),
+                )
+            }
+            (Method::Get, ["contents", path]) => {
+                let tree = self.commits.get(&self.head).map(|(tree, _)| tree);
+                let files = tree.and_then(|tree| self.trees.get(tree));
+                match files.and_then(|files| files.get(*path)) {
+                    Some(text) => Response {
+                        status: 200,
+                        body: text.clone(),
+                    },
+                    None => not_found(),
+                }
+            }
+            _ => not_found(),
+        }
+    }
+}
