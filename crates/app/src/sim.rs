@@ -100,6 +100,8 @@ pub(crate) struct Sim {
     button_of: Vec<Option<usize>>,
     /// Simulated time owed to the screen, in seconds.
     owed: f64,
+    /// Time that went by in less than a step, since a step was last noted.
+    fine: f64,
     /// What the board said on its serial port, and what was typed to it.
     pub(crate) heard: Heard,
 }
@@ -151,6 +153,7 @@ impl Sim {
             error: None,
             button_of,
             owed: 0.0,
+            fine: 0.0,
             heard: Heard::default(),
             opened,
             built,
@@ -292,6 +295,12 @@ impl Sim {
             self.advance(span);
             done = self.owed;
             self.owed = 0.0;
+            // The scope and what is watched for go by whole steps.
+            self.fine += done;
+            if self.fine >= STEP.as_secs_f64() {
+                self.fine -= STEP.as_secs_f64();
+                self.note();
+            }
         }
         if self.owed >= STEP.as_secs_f64() {
             let now = done / seconds.max(1e-3);
@@ -452,6 +461,12 @@ impl Sim {
 
     fn step(&mut self, span: Span) {
         self.advance(span);
+        self.note();
+    }
+
+    /// Takes note of a step that went by: for the scope, and of the most that
+    /// went through each part and pin.
+    fn note(&mut self) {
         for (part, trace) in self.traces.iter_mut().enumerate() {
             #[allow(clippy::cast_possible_truncation)]
             trace.push_back((self.built.current(part) * 1e3) as f32);
@@ -593,6 +608,21 @@ mod tests {
         sim.run_for(Span::from_ms(20));
         assert!(sim.pressed[0] && sim.lamps[0] > 0.3, "{:?}", sim.lamps);
         assert!(sim.lamps[1] > 0.95, "{:?}", sim.lamps);
+    }
+
+    #[test]
+    fn the_scope_goes_on_at_a_hundredth_of_the_pace() {
+        let mut sim = Sim::new(Opened::blink().unwrap()).unwrap();
+        sim.speed = 0.01;
+        // A second of frames is ten steps of the bench, none of them whole
+        // in a frame.
+        for _ in 0..60 {
+            sim.frame(1.0 / 60.0);
+        }
+        assert_eq!(sim.error, None);
+        assert!((sim.seconds() - 0.01).abs() < 1e-4, "{}", sim.seconds());
+        let noted = sim.traces[0].len();
+        assert!((9..=10).contains(&noted), "{noted}");
     }
 
     #[test]
