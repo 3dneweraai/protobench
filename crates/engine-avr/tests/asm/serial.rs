@@ -4,6 +4,7 @@
 use protobench_conformance::Trace;
 use protobench_contracts::{Drive, Input, Output, PinId, Time, Volt};
 
+pub(crate) use super::sbrs;
 use super::{ldi, lds, rjmp, sts};
 
 pub(crate) const UCSR0A: u16 = 0xc0;
@@ -35,11 +36,6 @@ pub(crate) const USART_TX: usize = 20;
 /// The pins the port listens and talks on: PD0 and PD1.
 pub(crate) const RXD: PinId = PinId(15);
 pub(crate) const TXD: PinId = PinId(16);
-
-/// Skips the next instruction if a bit of a register is set.
-pub(crate) fn sbrs(r: u16, bit: u16) -> u16 {
-    0xfe00 | r << 4 | bit
-}
 
 pub(crate) fn andi(d: u16, k: u16) -> u16 {
     0x7000 | (k >> 4) << 8 | (d - 16) << 4 | k & 0x0f

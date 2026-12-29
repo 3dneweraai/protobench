@@ -2790,6 +2790,7 @@ version = "0.0.1"
 dependencies = [
  "protobench-conformance",
  "protobench-contracts",
+ "protobench-core",
 ]
 
 [[package]]

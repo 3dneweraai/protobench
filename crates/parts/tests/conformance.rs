@@ -2,7 +2,9 @@
 
 use protobench_conformance::{Scenario, check};
 use protobench_contracts::{Engine, Input, Ohm, PinId, Span, Time, Volt};
-use protobench_parts::{Button, Dial, Load, Motion, Ranger, ServoEar};
+use protobench_parts::{Button, Dial, I2c, Lcd, Load, Motion, Ranger, Screen, ServoEar};
+
+mod wires;
 
 fn at_ms(ms: u64) -> Time {
     Time::ZERO + Span::from_ms(ms)
@@ -114,4 +116,49 @@ fn usb_serial() {
     )
     .unwrap();
     assert_eq!(heard.take(), b"U".repeat(6));
+}
+
+#[test]
+fn lcd() {
+    let (ground, supply) = (I2c::<Lcd>::GND, I2c::<Lcd>::VCC);
+    let (sda, scl) = (I2c::<Lcd>::SDA, I2c::<Lcd>::SCL);
+    let us = |us| Time::ZERO + Span::from_us(us);
+    let mut script = wires::Script::default();
+    script.wait(Span::from_ms(20));
+    // Still taking eight bits at a time, where 0x0F turns it on with a
+    // cursor that blinks: that is something it does by itself.
+    script.write(Lcd::ADDRESS, &[0x0c, 0x08]);
+    script.read(Lcd::ADDRESS, 2);
+    // Somebody else is called, and then power goes in the middle of an answer.
+    script.write(0x3c, &[0xa5]);
+    script.wait(Span::from_ms(600));
+    let cut = script.at + wires::quarters(35);
+    script.write(Lcd::ADDRESS, &[0x00]);
+    script.wait(Span::from_ms(300));
+    script.start();
+    script.send(0x4e);
+    script.again();
+    script.send(0x4f);
+    script.receive(false);
+    script.stop();
+    let mut inputs = vec![
+        volts(ground, us(5), 0.0),
+        volts(supply, us(10), 5.0),
+        volts(sda, us(20), 5.0),
+        volts(scl, us(20), 5.0),
+        volts(supply, cut, 0.0),
+        volts(supply, cut + Span::from_ms(100), 5.0),
+    ];
+    inputs.extend(script.inputs(sda, scl));
+    inputs.sort_by_key(|(at, _)| *at);
+    let scenario = Scenario {
+        length: script.at - Time::ZERO,
+        inputs,
+    };
+    let screen = Screen::new();
+    check(|| Box::new(Lcd::on_bus(screen.clone())), &scenario).unwrap();
+    assert!(scenario.length > Span::from_ms(900));
+    // It ended fed, lit, and as it starts: with nothing on the glass.
+    assert!(screen.is_lit());
+    assert_eq!(screen.lines(), [" ".repeat(16), " ".repeat(16)]);
 }

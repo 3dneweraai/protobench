@@ -11,6 +11,7 @@ mod camera;
 mod decal;
 mod desk;
 mod glass;
+mod lcd;
 mod mesh;
 mod parts;
 mod place;
@@ -19,6 +20,7 @@ mod route;
 mod scene;
 
 pub use camera::{Camera, Ray};
+pub use lcd::Dots;
 pub use place::{fit, fit_across, legs, pins, terminal as place};
 #[cfg(not(target_arch = "wasm32"))]
 pub use render::headless;

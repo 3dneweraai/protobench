@@ -4,6 +4,7 @@ use crate::{
     Port,
     op::{Imm, Mode, One, Op, Two, decode, is_long},
     timer::{ICF, OCF, TOV, Timer},
+    twi::Twi,
     uart::Uart,
 };
 
@@ -59,6 +60,9 @@ const ASSR: u16 = 0xb6;
 const SERIAL: u16 = 0xc0;
 const SERIAL_END: u16 = SERIAL + 6;
 const SERIAL_GAP: u16 = SERIAL + 3;
+/// TWBR, TWSR, TWAR, TWDR, TWCR and TWAMR.
+const TWI: u16 = 0xb8;
+const TWI_END: u16 = TWI + 5;
 const GPIOR0: u16 = IO + 0x1e;
 const GPIOR1: u16 = IO + 0x2a;
 const GPIOR2: u16 = IO + 0x2b;
@@ -70,6 +74,8 @@ const SREG: u16 = IO + 0x3f;
 const TIMERS_OFF: u8 = 1 << 6 | 1 << 5 | 1 << 3;
 /// `PRUSART0`, which stops the serial port.
 const SERIAL_OFF: u8 = 1 << 1;
+/// `PRTWI`, which stops the two-wire interface.
+const TWI_OFF: u8 = 1 << 7;
 /// `TSM`, which holds the prescalers at zero.
 const HELD: u8 = 1 << 7;
 /// `SE`, without which SLEEP does nothing.
@@ -96,6 +102,9 @@ enum Asked {
     /// The serial port and its flag.
     Serial(u8),
     Converter,
+    /// The two-wire interface, which goes on asking until its flag is
+    /// written down.
+    Bus,
 }
 
 const C: u8 = 1 << 0;
@@ -162,6 +171,7 @@ pub(crate) struct Cpu {
     converter: Converter,
     timers: [Timer; 3],
     uart: Uart,
+    twi: Twi,
     /// The high byte of a 16-bit register of timer 1, on its way in or out.
     temp: u8,
     /// `EIFR` and `PCIFR`.
@@ -219,6 +229,7 @@ impl Cpu {
             converter: Converter::default(),
             timers: [0, 1, 2].map(Timer::new),
             uart: Uart::new(),
+            twi: Twi::new(),
             temp: 0,
             outside: 0,
             changed: 0,
@@ -249,6 +260,7 @@ impl Cpu {
         self.converter = Converter::default();
         self.timers = [0, 1, 2].map(Timer::new);
         self.uart = Uart::new();
+        self.twi = Twi::new();
         (self.temp, self.outside, self.changed) = (0, 0, 0);
         (self.rose, self.fell, self.caught) = ([0; 3], [0; 3], None);
         (self.wake, self.when) = (u64::MAX, 0);
@@ -417,6 +429,7 @@ impl Cpu {
             TIMER1..=TIMER1_END => Ok(self.peek_wide(at - TIMER1, when)),
             // Their bits strike once and read as zero.
             GTCCR | ASSR => Ok(0),
+            TWI..=TWI_END => Ok(self.twi.read(at - TWI)),
             EIMSK
             | EICRA
             | PCICR
@@ -535,8 +548,15 @@ impl Cpu {
             PRR if value & SERIAL_OFF != 0 => {
                 return Err("the serial port turned off to save power".into());
             }
+            TWI..=TWI_END => {
+                let off = self.data[usize::from(PRR)] & TWI_OFF != 0;
+                self.twi.write(at - TWI, value, self.when, off)?;
+            }
             PRR if value & TIMERS_OFF != 0 => {
                 return Err("a timer turned off to save power".into());
+            }
+            PRR if value & TWI_OFF != 0 && self.twi.is_on() => {
+                return Err("the two-wire interface turned off to save power".into());
             }
             GPIOR0 | GPIOR1 | GPIOR2 | DIDR0 | PRR => keep(self, 0xff),
             _ => return Err(format!("write to the I/O register at {at:#04x}")),
@@ -636,7 +656,10 @@ impl Cpu {
         if let Some((vector, flag)) = self.uart.asked(at) {
             return Some((vector, Asked::Serial(flag)));
         }
-        (self.converter_asks() <= at).then_some((21, Asked::Converter))
+        if self.converter_asks() <= at {
+            return Some((21, Asked::Converter));
+        }
+        (self.twi.asks() <= at).then_some((24, Asked::Bus))
     }
 
     /// The cycle the converter asks for an interrupt from; `u64::MAX` if it
@@ -662,7 +685,8 @@ impl Cpu {
         self.wake = now
             .min(timers.unwrap_or(u64::MAX))
             .min(self.uart.asks())
-            .min(self.converter_asks());
+            .min(self.converter_asks())
+            .min(self.twi.asks());
     }
 
     /// Whether the next thing it does is to go into an interrupt.
@@ -691,6 +715,7 @@ impl Cpu {
             }
             Asked::Serial(flag) => self.uart.served(flag, at),
             Asked::Converter => self.converter.flagged = false,
+            Asked::Bus => {}
         }
         self.when = end;
         self.push_pc(self.pc)
@@ -725,6 +750,24 @@ impl Cpu {
                 self.refresh();
             }
         }
+        // PC4 and PC5 are the two wires of the bus.
+        if let (1, 4..=5) = (port, bit) {
+            self.twi.pin(usize::from(bit - 4), rising, cycle);
+        }
+    }
+
+    /// The cycle the two-wire interface next does something by itself, and
+    /// what on the bus stopped it, if something did.
+    pub(crate) fn bus_next(&self) -> u64 {
+        self.twi.next()
+    }
+
+    pub(crate) fn bus_stopped(&self) -> bool {
+        self.twi.is_stopped()
+    }
+
+    pub(crate) fn bus_failed(&mut self) -> Option<Unsupported> {
+        self.twi.failed()
     }
 
     /// The levels its input buffers read from now on, and what the edges on
@@ -771,9 +814,15 @@ impl Cpu {
     }
 
     /// The ports as the pins get them at the cycle `when`: a timer that has
-    /// taken an output puts its own level where PORT's would be.
-    pub(crate) fn pads_at(&self, when: u64) -> [Port; 3] {
+    /// taken an output puts its own level where PORT's would be, and the
+    /// two-wire interface, brought up to then, takes its two pins.
+    pub(crate) fn pads_at(&mut self, when: u64) -> [Port; 3] {
+        if self.twi.next() <= when {
+            self.twi.run_to(when);
+            self.refresh();
+        }
         let mut ports = self.ports;
+        self.twi.pads(&mut ports[1]);
         for (timer, pins) in self.timers.iter().zip(OUTPUTS) {
             if !(timer.drives(0) || timer.drives(1)) {
                 continue;
@@ -798,7 +847,8 @@ impl Cpu {
     }
 
     /// The first cycle after `after` at which a timer or the serial port
-    /// moves a pin; `u64::MAX` when none will.
+    /// moves a pin, or the two-wire interface has something to do;
+    /// `u64::MAX` when none will.
     pub(crate) fn next_edge(&self, after: u64) -> u64 {
         let moves = |timer: &Timer| timer.ahead(after).moves();
         self.timers
@@ -807,6 +857,7 @@ impl Cpu {
             .min()
             .unwrap_or(u64::MAX)
             .min(self.uart.moves(after))
+            .min(self.twi.next())
     }
 
     /// How the serial port is set up, as [`crate::Serial`] keeps it.

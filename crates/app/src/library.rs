@@ -39,6 +39,7 @@ pub(crate) fn kinds() -> Vec<Kind> {
         Kind::MotionSensor { moving: false },
         Kind::RgbLed,
         Kind::SevenSegment,
+        Kind::Lcd,
         Kind::Buzzer,
         Kind::Servo,
         Kind::Motor,
@@ -65,6 +66,10 @@ fn hint(kind: Kind) -> &'static str {
         Kind::MotionSensor { .. } => tr("Sees who passes, PIR", "Vê quem passa, PIR"),
         Kind::RgbLed => tr("Any color", "Qualquer cor"),
         Kind::SevenSegment => tr("Shows a digit", "Mostra um número"),
+        Kind::Lcd => tr(
+            "Two lines of text, over I²C",
+            "Duas linhas de texto, por I²C",
+        ),
         Kind::Servo => tr("Goes to an angle", "Vai até um ângulo"),
         Kind::Motor => tr("Turns, with a propeller", "Gira, com hélice"),
         Kind::Relay => tr("Turns on another circuit", "Liga outro circuito"),
@@ -105,6 +110,7 @@ fn words(kind: Kind) -> &'static str {
         Kind::MotionSensor { .. } => "motion movimento presenca pir hc-sr501 sensor",
         Kind::RgbLed => "led rgb color cor colorido",
         Kind::SevenSegment => "display 7 segment segmentos digit numero digito",
+        Kind::Lcd => "lcd display tela texto text 16x2 1602 i2c twi pcf8574 hd44780 visor",
         Kind::Servo => "servo motor sg90 angle angulo",
         Kind::Motor => "motor dc fan helice ventilador",
         Kind::Relay => "relay rele",
@@ -126,7 +132,7 @@ fn section(kind: Kind) -> &'static str {
         | Kind::TemperatureSensor { .. }
         | Kind::DistanceSensor { .. }
         | Kind::MotionSensor { .. } => tr("Inputs and sensors", "Entradas e sensores"),
-        Kind::Led { .. } | Kind::RgbLed | Kind::SevenSegment | Kind::Buzzer => {
+        Kind::Led { .. } | Kind::RgbLed | Kind::SevenSegment | Kind::Lcd | Kind::Buzzer => {
             tr("Light and sound", "Luz e som")
         }
         Kind::Servo | Kind::Motor | Kind::Relay => tr("Movement and power", "Movimento e potência"),

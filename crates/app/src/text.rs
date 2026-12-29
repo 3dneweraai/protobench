@@ -104,6 +104,7 @@ pub(crate) fn describe(kind: Kind) -> String {
         Kind::Servo => "Servo".to_owned(),
         Kind::Motor => tr("DC motor", "Motor DC").to_owned(),
         Kind::Relay => tr("Relay", "Relé").to_owned(),
+        Kind::Lcd => tr("LCD display, 16 × 2", "Display LCD 16 × 2").to_owned(),
     }
 }
 

@@ -539,7 +539,8 @@ impl App {
                 | Kind::SevenSegment
                 | Kind::Servo
                 | Kind::Motor
-                | Kind::Relay => {}
+                | Kind::Relay
+                | Kind::Lcd => {}
             }
         }
         ui.add_space(6.0);

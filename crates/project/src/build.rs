@@ -6,7 +6,9 @@ use protobench_contracts::{
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
-use protobench_parts::{Dial, Framing, Line, Load, Motion, Ranger, ServoEar, UsbSerial};
+use protobench_parts::{
+    Dial, Framing, Lcd, Line, Load, Motion, Ranger, Screen, ServoEar, UsbSerial,
+};
 
 use crate::{Kind, LedColor, Part, Project, Terminal};
 
@@ -51,6 +53,9 @@ struct Made {
     /// What a person sets on a module, or what a servo was told.
     dial: Option<Dial>,
     moves: Moves,
+    /// The glass of a display, and whether the light behind it was on when
+    /// last looked at.
+    screen: Option<(Screen, bool)>,
 }
 
 /// What moves in a part, for whoever draws it.
@@ -90,6 +95,11 @@ const SLEW: f64 = 500.0;
 const COIL: Ohm = Ohm(70.0);
 const PULLS: f64 = 3.5;
 const LETS_GO: f64 = 1.0;
+/// What a display takes with the light behind it on, about 22 mA, and with it
+/// off, 2 mA; and each resistor that pulls its bus up.
+const LCD_LIT: Ohm = Ohm(230.0);
+const LCD_DARK: Ohm = Ohm(2_500.0);
+const PULL_UP: Ohm = Ohm(4_700.0);
 
 impl Built {
     /// The net a terminal is on. `None` when nothing is plugged in there.
@@ -99,7 +109,12 @@ impl Built {
 
     /// Runs everything until `deadline`: the bench, and what moves on it.
     pub fn run_until(&mut self, deadline: Time) -> Result<(), BenchError> {
-        let moves = |made: &Made| matches!(made.kind, Kind::Servo | Kind::Motor | Kind::Relay);
+        let moves = |made: &Made| {
+            matches!(
+                made.kind,
+                Kind::Servo | Kind::Motor | Kind::Relay | Kind::Lcd
+            )
+        };
         if !self.parts.iter().any(moves) {
             return self.bench.run_until(deadline);
         }
@@ -157,6 +172,17 @@ impl Built {
                 let contact = |on| if on { CLOSED } else { OPEN };
                 self.bench.set_resistance(closed, contact(!is_pulled))?;
                 self.bench.set_resistance(open, contact(is_pulled))
+            }
+            Kind::Lcd => {
+                let Some((screen, was_lit)) = &mut made.screen else {
+                    return Ok(());
+                };
+                let is_lit = screen.is_lit();
+                if is_lit == std::mem::replace(was_lit, is_lit) {
+                    return Ok(());
+                }
+                let takes = if is_lit { LCD_LIT } else { LCD_DARK };
+                self.bench.set_resistance(first, takes)
             }
             _ => Ok(()),
         }
@@ -246,6 +272,12 @@ impl Built {
         self.parts
             .get(part)
             .map_or_else(Moves::default, |m| m.moves)
+    }
+
+    /// The glass of a display: what it shows now.
+    pub fn screen(&self, part: usize) -> Option<&Screen> {
+        let (screen, _) = self.parts.get(part)?.screen.as_ref()?;
+        Some(screen)
     }
 
     /// The pin of the chip that gives or takes the most current now.
@@ -601,12 +633,15 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         Kind::Servo => vec![resistor(HOLDING)],
         Kind::Motor => vec![resistor(Ohm(WINDING))],
         Kind::Relay => vec![resistor(COIL), resistor(CLOSED), resistor(OPEN)],
+        // The light behind it is on from when power comes.
+        Kind::Lcd => vec![resistor(LCD_LIT), resistor(PULL_UP), resistor(PULL_UP)],
         Kind::Transistor => Vec::new(),
     };
     let mut branches = Vec::new();
     for (element, &(from, to)) in elements.into_iter().zip(kind.branches()) {
         branches.push(bench.part(element, legs[from], legs[to])?);
     }
+    let screen = (kind == Kind::Lcd).then(Screen::new);
     let engine = match (kind, &dial) {
         (Kind::Transistor, _) => {
             branches.push(bench.transistor(NPN, [legs[0], legs[1], legs[2]])?);
@@ -619,6 +654,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
             dial = Some(told.clone());
             Some(bench.add(ServoEar::new(told)))
         }
+        (Kind::Lcd, _) => screen.clone().map(|screen| bench.add(Lcd::on_bus(screen))),
         _ => None,
     };
     if let Some(engine) = engine {
@@ -632,5 +668,6 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         branches,
         dial,
         moves: Moves::default(),
+        screen: screen.map(|screen| (screen, true)),
     })
 }

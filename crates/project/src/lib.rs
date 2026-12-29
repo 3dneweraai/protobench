@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use paths::{Along, Link, Paths, Route};
-pub use protobench_parts::{Framing, Line};
+pub use protobench_parts::{Framing, Line, Screen};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes.
@@ -204,6 +204,9 @@ pub enum Kind {
     Motor,
     /// A relay with a coil of 5 V.
     Relay,
+    /// A display of two lines of sixteen characters, with the I²C adapter on
+    /// its back, at address 0x27.
+    Lcd,
 }
 
 /// The color of an LED.

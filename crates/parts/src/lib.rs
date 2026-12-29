@@ -1,13 +1,17 @@
 //! Behaviour of the parts on the bench.
 
+mod bus;
 mod button;
 mod dial;
+mod lcd;
 mod load;
 mod modules;
 mod serial;
 
+pub use bus::{Device, I2c};
 pub use button::Button;
 pub use dial::Dial;
+pub use lcd::{Lcd, Screen};
 pub use load::Load;
 pub use modules::{Motion, Ranger, ServoEar};
 pub use serial::{Framing, Line, UsbSerial};

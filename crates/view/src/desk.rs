@@ -28,6 +28,7 @@ fn room(kind: Kind) -> Option<Vec3> {
         Kind::MotionSensor { .. } => Vec3::new(16.0, 17.0, 12.0),
         Kind::Servo => Vec3::new(20.0, 30.0, 12.0),
         Kind::Motor => Vec3::new(17.5, 31.0, 17.5),
+        Kind::Lcd => Vec3::new(40.0, 13.7, 22.5),
         _ => return None,
     })
 }

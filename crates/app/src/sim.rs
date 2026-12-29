@@ -5,7 +5,7 @@ use std::iter;
 
 use protobench_contracts::{Span, Time};
 use protobench_project::{Along, Built, Kind, Paths, Project, Terminal};
-use protobench_view::Scene;
+use protobench_view::{Dots, Scene};
 use web_time::Instant;
 
 use crate::{Opened, monitor::Heard};
@@ -503,6 +503,26 @@ impl Sim {
         all
     }
 
+    /// What each display of the scene shows now.
+    pub(crate) fn screens(&self) -> Vec<Dots> {
+        let blank = Dots {
+            dark: [0; 40],
+            is_lit: false,
+        };
+        let mut all = Vec::new();
+        for (part, screen) in self.scene.screen_of.iter().enumerate() {
+            let (Some(screen), Some(glass)) = (*screen, self.built.screen(part)) else {
+                continue;
+            };
+            all.resize(all.len().max(screen + 1), blank);
+            all[screen] = Dots {
+                dark: glass.dots(),
+                is_lit: glass.is_lit(),
+            };
+        }
+        all
+    }
+
     /// What the eye makes of the current since `before`: an average, so a pin
     /// that flickers fast looks dimmed.
     fn look(&mut self, before: &[f64], seconds: f64) {
@@ -569,6 +589,58 @@ mod tests {
         sim.run_for(Span::from_ms(20));
         assert!(sim.pressed[0] && sim.lamps[0] > 0.3, "{:?}", sim.lamps);
         assert!(sim.lamps[1] > 0.95, "{:?}", sim.lamps);
+    }
+
+    #[test]
+    fn the_thermometer_writes_on_its_display_and_the_picture_gets_the_dots() {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "thermometer.hex")
+            .unwrap();
+        let project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        let place = |id: &str| {
+            let parts = &sim.opened.project.parts;
+            parts.iter().position(|p| p.id == id).unwrap()
+        };
+        let (sensor, lcd) = (place("R1"), place("LCD1"));
+        // Before the program wrote anything: lit, and empty.
+        sim.run_for(Span::from_ms(30));
+        let [glass] = sim.screens()[..] else {
+            panic!("one display");
+        };
+        assert!(glass.is_lit && glass.dark == [0; 40]);
+
+        sim.run_for(Span::from_ms(300));
+        assert_eq!(sim.error, None);
+        let lines = sim.built.screen(lcd).unwrap().lines();
+        // Its own drawing of a thermometer, then 23 °C, and the bar under it.
+        assert_eq!(lines[0], "   \u{fffd}  23.0°C    ");
+        assert_eq!(lines[1], "█████████\u{fffd}      ");
+        let [glass] = sim.screens()[..] else {
+            panic!("one display");
+        };
+        assert!(glass.is_lit);
+        let dot = |x: usize, y: usize| glass.dark[(x + 80 * y) / 32] >> ((x + 80 * y) % 32) & 1;
+        // The first place of the bar is all dark, down to the row of the
+        // cursor; the last is empty; and the 2 has its foot.
+        assert!((0..5).all(|x| (8..16).all(|y| dot(x, y) == 1)));
+        assert!((75..80).all(|x| (8..16).all(|y| dot(x, y) == 0)));
+        let foot: Vec<u32> = (30..35).map(|x| dot(x, 6)).collect();
+        assert_eq!(foot, [1; 5]);
+        assert!((30..35).all(|x| dot(x, 7) == 0));
+
+        // Warmer, and it follows.
+        sim.set(sensor, Kind::TemperatureSensor { celsius: 31.0 });
+        sim.run_for(Span::from_ms(300));
+        assert_eq!(sim.error, None);
+        let lines = sim.built.screen(lcd).unwrap().lines();
+        assert_eq!(lines[0], "   \u{fffd}  31.0°C    ");
+        assert_eq!(lines[1], "████████████\u{fffd}   ");
+        // What it takes, as a meter reads it: the light behind it and little more.
+        let taken = sim.current(lcd);
+        assert!((0.021..0.023).contains(&taken), "{taken} A");
     }
 
     #[test]

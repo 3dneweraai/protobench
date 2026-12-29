@@ -390,7 +390,7 @@ impl Scene {
 
     /// A cable from a row of holes to something on the desk, that ends `reach`
     /// behind its middle. It goes over whatever stands between.
-    fn cable(&mut self, legs: &[Vec3], colors: &[u32], stand: Vec3, reach: f32) {
+    pub(crate) fn cable(&mut self, legs: &[Vec3], colors: &[u32], stand: Vec3, reach: f32) {
         let center = middle(legs);
         let is_loose = self.is_loose;
         let edge = if is_loose {

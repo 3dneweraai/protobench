@@ -7,7 +7,7 @@ use protobench_contracts::{
 
 use crate::Dial;
 
-fn describe(name: &str, pins: &[&str]) -> Descriptor {
+pub(crate) fn describe(name: &str, pins: &[&str]) -> Descriptor {
     let pin = |name: &&str| PinInfo {
         name: (*name).into(),
     };
@@ -20,7 +20,7 @@ fn describe(name: &str, pins: &[&str]) -> Descriptor {
 }
 
 /// Takes the voltage of a pin. One that nothing holds counts as 0 V.
-fn hear(volts: &mut [f64], input: Input) -> Result<usize, EngineError> {
+pub(crate) fn hear(volts: &mut [f64], input: Input) -> Result<usize, EngineError> {
     match input {
         Input::Pin { pin, voltage } if usize::from(pin.0) < volts.len() => {
             let pin = usize::from(pin.0);

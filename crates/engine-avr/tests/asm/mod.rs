@@ -18,6 +18,7 @@ pub(crate) const TCNT0: u16 = 0x26;
 pub(crate) const OCR0A: u16 = 0x27;
 pub(crate) const SMCR: u16 = 0x33;
 // And those further up, which only LDS and STS reach.
+pub(crate) const PRR: u16 = 0x64;
 pub(crate) const PCICR: u16 = 0x68;
 pub(crate) const EICRA: u16 = 0x69;
 pub(crate) const PCMSK2: u16 = 0x6d;
@@ -33,6 +34,12 @@ pub(crate) const OCR1AH: u16 = 0x89;
 pub(crate) const TCCR2A: u16 = 0xb0;
 pub(crate) const TCCR2B: u16 = 0xb1;
 pub(crate) const OCR2B: u16 = 0xb4;
+pub(crate) const TWBR: u16 = 0xb8;
+pub(crate) const TWSR: u16 = 0xb9;
+pub(crate) const TWAR: u16 = 0xba;
+pub(crate) const TWDR: u16 = 0xbb;
+pub(crate) const TWCR: u16 = 0xbc;
+pub(crate) const TWAMR: u16 = 0xbd;
 
 // Vectors, counted from the reset's 0.
 pub(crate) const INT0: usize = 1;
@@ -40,9 +47,11 @@ pub(crate) const PCINT2: usize = 5;
 pub(crate) const TIMER1_COMPA: usize = 11;
 pub(crate) const TIMER0_OVF: usize = 16;
 pub(crate) const ADC: usize = 21;
+pub(crate) const TWI: usize = 24;
 
 pub(crate) const NOP: u16 = 0x0000;
 pub(crate) const SEI: u16 = 0x9478;
+pub(crate) const CLI: u16 = 0x94f8;
 pub(crate) const RETI: u16 = 0x9518;
 pub(crate) const SLEEP: u16 = 0x9588;
 
@@ -64,6 +73,16 @@ pub(crate) fn sbi(a: u16, bit: u16) -> u16 {
 
 pub(crate) fn sbis(a: u16, bit: u16) -> u16 {
     0x9b00 | a << 3 | bit
+}
+
+/// Skips the next instruction if a bit of a register is set.
+pub(crate) fn sbrs(r: u16, bit: u16) -> u16 {
+    0xfe00 | r << 4 | bit
+}
+
+/// Or if it is clear.
+pub(crate) fn sbrc(r: u16, bit: u16) -> u16 {
+    0xfc00 | r << 4 | bit
 }
 
 pub(crate) fn inc(d: u16) -> u16 {
