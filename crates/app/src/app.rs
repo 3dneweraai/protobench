@@ -31,13 +31,15 @@ const TALLEST: f32 = 610.0;
 /// How tall the serial monitor is.
 const MONITOR: f32 = 236.0;
 /// Narrower than this, panels come from below instead of standing beside.
-pub(crate) const NARROW: f32 = 860.0;
+pub(crate) const NARROW: f32 = 980.0;
 /// How much of the past the scope shows, in steps of a millisecond.
 pub(crate) const SCOPE: usize = 2_000;
 /// The side of the picture of a part, in pixels.
 const PORTRAIT: u32 = 160;
 
 /// The window.
+// Each of its switches is a thing of its own that is on or off.
+#[allow(clippy::struct_excessive_bools)]
 pub struct App {
     pub(crate) sim: Sim,
     pub(crate) gpu: RenderState,
@@ -52,7 +54,7 @@ pub struct App {
     /// The view that takes in everything.
     whole: Option<Camera>,
     /// The window.
-    whole_rect: Rect,
+    pub(crate) whole_rect: Rect,
     /// The part on the scope.
     pub(crate) chosen: usize,
     /// What is selected.
@@ -62,7 +64,14 @@ pub struct App {
     /// The part being held down.
     pub(crate) held: Option<usize>,
     /// What the pointer went down on, until it is known what for.
-    grabbed: Option<Thing>,
+    pub(crate) grabbed: Option<Thing>,
+    /// Whether something was just put down, with the pointer still on it:
+    /// the click that put it there asks for nothing else.
+    pub(crate) put: bool,
+    /// The part a value is being typed for.
+    pub(crate) typed_for: Option<usize>,
+    /// Whether something was being typed into in the last frame.
+    pub(crate) typing: bool,
     /// What is in hand.
     pub(crate) carry: Option<Carry>,
     pub(crate) past: Vec<Project>,
@@ -141,6 +150,9 @@ impl App {
             pointed: None,
             held: None,
             grabbed: None,
+            put: false,
+            typed_for: None,
+            typing: false,
             carry: None,
             past: Vec::new(),
             future: Vec::new(),
@@ -213,7 +225,11 @@ impl App {
         // A finger, or a hand in a hurry, lands a little beside.
         let slack = Camera::spread(11.0, rect.height());
         let under = |at: Pos2| self.sim.scene.point(&ray(&camera, at), slack);
-        self.pointed = response.hover_pos().and_then(under);
+        // A finger that lifts is nowhere any more, and what it tapped still
+        // has a place.
+        let tapped = response.clicked() || response.double_clicked();
+        let tapped = response.interact_pointer_pos().filter(|_| tapped);
+        self.pointed = response.hover_pos().or(tapped).and_then(under);
         let origin = ui.input(|i| i.pointer.press_origin());
         let down = response.is_pointer_button_down_on();
         let primary = ui.input(|i| i.pointer.primary_down());
@@ -229,7 +245,10 @@ impl App {
             self.held = None;
             self.grabbed = None;
         }
-        let clicked = response.clicked() && self.carry.is_none();
+        let clicked = response.clicked() && self.carry.is_none() && !self.put;
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.put = false;
+        }
         if clicked || self.held.is_some() && pressed {
             // A click on the empty desk asks nothing.
             self.fresh = false;
@@ -294,7 +313,8 @@ impl App {
             // On the empty desk: back to where everything shows.
             self.flight = self.whole;
         }
-        if response.dragged() || ui.input(|i| i.smooth_scroll_delta().y != 0.0) {
+        let scrolled = response.hovered() && ui.input(|i| i.smooth_scroll_delta().y != 0.0);
+        if response.dragged() || scrolled {
             self.flight = None;
         }
         if let Some(there) = self.flight {
@@ -447,11 +467,13 @@ impl eframe::App for App {
             return;
         }
         self.keys(ui);
+        self.typing = ui.ctx().egui_wants_keyboard_input();
         self.sim.hold(self.held);
         self.sim.frame(f64::from(seconds));
 
         let whole = ui.max_rect();
         let glass = self.bench(ui);
+        self.keep_typed();
         let ctx = ui.ctx().clone();
         let narrow = whole.width() < NARROW;
         let mut panels = Vec::new();
@@ -547,7 +569,16 @@ impl eframe::App for App {
             .interactable(false)
             .show(&ctx, |ui| self.status(ui, glass));
         self.panels = panels;
-        if self.sim.running || self.held.is_some() || self.said.is_some() || self.carry.is_some() {
+        // What was said goes away by itself, and nothing is drawn for it after.
+        match self.said.as_ref().map(|(_, until)| until - self.now) {
+            Some(left) if left > 0.0 => {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+            }
+            Some(_) => self.said = None,
+            None => {}
+        }
+        let runs = self.sim.running && self.sim.error.is_none();
+        if runs || self.held.is_some() || self.carry.is_some() {
             ctx.request_repaint();
         }
     }
@@ -787,6 +818,106 @@ pub(crate) mod tests {
         harness.get_by_label(tr("Undo", "Desfazer")).click();
         harness.run_steps(2);
         assert_eq!(harness.state().sim.opened.project.wires.len(), 3);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn nothing_goes_wrong_under_a_hand_in_a_hurry() {
+        let size = vec2(1360.0, 860.0);
+        let mut harness = window(size, egui::Theme::Dark);
+        harness.run_steps(4);
+        let led = Thing::Part(1);
+
+        // A finger taps: it goes down, comes up, and is nowhere any more.
+        let on = place(&harness, led, size);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: on,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        harness.event(egui::Event::PointerMoved(on));
+        harness.event(button(true));
+        harness.run_steps(1);
+        harness.event(button(false));
+        harness.event(egui::Event::PointerGone);
+        harness.run_steps(2);
+        assert_eq!(harness.state().asked, Some(led));
+
+        // Escape in the search empties it, and what is selected stays so.
+        let field = pos2(130.0, 91.0);
+        harness.hover_at(field);
+        harness.drag_at(field);
+        harness.drop_at(field);
+        harness.run_steps(2);
+        harness.state_mut().query = "led".to_owned();
+        harness.run_steps(1);
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        assert_eq!(harness.state().query, "");
+        assert_eq!(harness.state().asked, Some(led));
+
+        // The bench is built again under a hand that is down on a part: the
+        // hand holds nothing, and nothing breaks when it moves.
+        harness.hover_at(on);
+        harness.drag_at(on);
+        harness.run_steps(1);
+        assert_eq!(harness.state().grabbed, Some(led));
+        // Undo waits for the hand.
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        harness.run_steps(1);
+        assert_eq!(harness.state().sim.opened.project.parts.len(), 3);
+        harness.state_mut().change(|project| {
+            project.remove_part(2);
+            project.remove_part(1);
+        });
+        harness.hover_at(on + vec2(40.0, 0.0));
+        harness.run_steps(2);
+        assert_eq!(harness.state().grabbed, None);
+        assert_eq!(harness.state().carry, None);
+        harness.drop_at(on + vec2(40.0, 0.0));
+        harness.run_steps(2);
+        assert_eq!(harness.state().sim.opened.project.parts.len(), 1);
+
+        // A switch put down with a click is not flipped by that same click.
+        harness
+            .state_mut()
+            .pick_up(Kind::Switch { closed: false }, true);
+        let hole = at(&harness, "c20", size);
+        harness.hover_at(hole);
+        harness.run_steps(2);
+        harness.drag_at(hole);
+        harness.run_steps(1);
+        harness.drop_at(hole);
+        harness.run_steps(2);
+        let app = harness.state();
+        let parts = &app.sim.opened.project.parts;
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[1].kind, Kind::Switch { closed: false });
+        assert_eq!(app.asked, Some(Thing::Part(1)));
+        assert!(app.fresh);
+
+        // What was said goes away by itself, and is not kept after.
+        harness.state_mut().tell("Said.");
+        harness.run_steps(10);
+        assert!(harness.state().said.is_some());
+        harness.run_steps(300);
+        assert_eq!(harness.state().said, None);
+
+        // A name too long for the bar is cut where the bar in the middle
+        // starts, in a wide window and in one that is barely so.
+        for wide in [1360.0, 1000.0] {
+            let mut harness = window(vec2(wide, 760.0), egui::Theme::Dark);
+            let name = "A night light that comes on in the dark, by the hands of an assistant";
+            harness.state_mut().sim.opened.project.name = name.to_owned();
+            harness.run_steps(4);
+            picture(&mut harness, &format!("long-name-{wide}.png"));
+            let panels = &harness.state().panels;
+            let (title, transport) = (panels[0], panels[1]);
+            assert!(title.right() < transport.left(), "{title:?} {transport:?}");
+            let star = harness.get_by_label(tr("Build with AI", "Criar com IA"));
+            assert!(star.rect().right() < transport.left());
+        }
     }
 
     #[test]

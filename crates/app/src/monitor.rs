@@ -308,6 +308,7 @@ impl App {
         let send = ui.interact(at, ui.scope_id().with("send"), Sense::click());
         let name = tr("Send", "Enviar");
         send.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, listens, name));
+        let send = send.on_hover_text(name);
         let ink = match (listens, send.hovered()) {
             (false, _) => t.ink_faint.gamma_multiply(0.45),
             (true, true) => t.accent,

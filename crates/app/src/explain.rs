@@ -296,8 +296,8 @@ fn about_part(kind: Kind) -> &'static str {
         ),
         Kind::LightSensor { .. } => tr(
             "Resists a lot in the dark, 100 kΩ, and little in strong light, 1 kΩ. Move the light \
-             below and watch the current.",
-            "Resiste muito no escuro, 100 kΩ, e pouco com luz forte, 1 kΩ. Mude a luz aqui embaixo \
+             above and watch the current.",
+            "Resiste muito no escuro, 100 kΩ, e pouco com luz forte, 1 kΩ. Mude a luz aqui em cima \
              e veja a corrente.",
         ),
         Kind::Buzzer => tr(
@@ -648,10 +648,9 @@ fn about_pin(pin: Terminal) -> String {
             );
             let analog = tr(
                 "Measures a voltage from 0 to 5 V, as a number from 0 to 1023: a knob, a light \
-                 sensor. It also works as a digital pin, and so far that is all that is simulated.",
+                 sensor. It also works as a digital pin.",
                 "Mede uma tensão de 0 a 5 V, como um número de 0 a 1023: um potenciômetro, um \
-                 sensor de luz. Também funciona como pino digital, e por enquanto só isso é \
-                 simulado.",
+                 sensor de luz. Também funciona como pino digital.",
             );
             return format!("{analog}{}", if n >= 4 { bus } else { "" });
         }

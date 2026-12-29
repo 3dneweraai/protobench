@@ -18,6 +18,16 @@ use crate::{
 
 const CERAMICS: [f64; 5] = [22e-12, 1e-9, 10e-9, 100e-9, 1e-6];
 const ELECTROLYTICS: [f64; 6] = [1e-6, 10e-6, 47e-6, 100e-6, 470e-6, 1_000e-6];
+/// What the colors of a wire are called, in the order of [`WIRE_COLORS`].
+const WIRE_NAMES: [[&str; 2]; 7] = [
+    ["Yellow", "Amarelo"],
+    ["Blue", "Azul"],
+    ["Green", "Verde"],
+    ["Purple", "Roxo"],
+    ["Orange", "Laranja"],
+    ["Teal", "Verde-água"],
+    ["Pink", "Rosa"],
+];
 const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
 
 impl App {
@@ -35,18 +45,28 @@ impl App {
                     }
                     ui.add_space(4.0);
                 }
+                // What it is called ends where the bar in the middle starts,
+                // or where the window does: the rest of a long name is cut.
+                let wide = self.whole_rect.width();
+                let room = if narrow {
+                    wide - 150.0
+                } else {
+                    wide / 2.0 - 376.0
+                };
                 ui.vertical(|ui| {
+                    ui.set_max_width(room.max(96.0));
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.add_space(1.0);
                     let project = &self.sim.opened.project;
                     let name = egui::RichText::new(&project.name).font(theme::bold(13.0));
-                    ui.label(name.color(t.ink));
+                    ui.add(egui::Label::new(name.color(t.ink)).truncate());
                     let author = project.author.as_deref();
                     let author = author.unwrap_or(tr("anonymous", "anônimo"));
                     let open = tr("Open", "Aberto");
                     let text = format!("{open} · {} · {author}", project.license.spdx());
                     let text = egui::RichText::new(text).font(theme::regular(11.0));
-                    ui.label(text.color(t.ink_dim)).on_hover_text(tr(
+                    let text = egui::Label::new(text.color(t.ink_dim)).truncate();
+                    ui.add(text).on_hover_text(tr(
                         "Every Protobench project is open: anyone can use, study, change and share it.",
                         "Todo projeto do Protobench é aberto: qualquer um pode usar, estudar, mudar e compartilhar.",
                     ));
@@ -147,7 +167,13 @@ impl App {
                     (tr("Run", "Rodar"), icon::PLAY)
                 };
                 if theme::icon_button(ui, picture, name, !running).clicked() {
-                    self.sim.running = !self.sim.running;
+                    if self.sim.error.is_some() {
+                        // What stopped it is gone with a start from power-on.
+                        self.sim.restart();
+                        self.sim.running = true;
+                    } else {
+                        self.sim.running = !self.sim.running;
+                    }
                 }
                 ui.add_space(4.0);
                 // The clock, in a screen of its own.
@@ -257,9 +283,10 @@ impl App {
                 let ring = Stroke::new(2.0, t.accent);
                 ui.painter()
                     .rect_stroke(field, 8.0, ring, StrokeKind::Inside);
-                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    self.query.clear();
-                }
+            }
+            // Escape leaves the field before it is asked here.
+            if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.query.clear();
             }
             if !self.query.is_empty() {
                 let at = Rect::from_center_size(
@@ -267,6 +294,9 @@ impl App {
                     Vec2::splat(22.0),
                 );
                 let clear = ui.interact(at, Id::unique("clear"), Sense::click());
+                let name = tr("Clear the search", "Limpar a busca");
+                clear.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                let clear = clear.on_hover_text(name);
                 let ink = if clear.hovered() { t.ink } else { t.ink_faint };
                 ui.painter()
                     .text(at.center(), center, icon::CLOSE, theme::icons(13.0), ink);
@@ -487,7 +517,12 @@ impl App {
             } else {
                 let now = wire.color.clone();
                 let colors = WIRE_COLORS.map(|c| (c, Color32::from_hex(c).unwrap_or(t.ink)));
-                if let Some(color) = swatches(ui, t, &colors, |c| *c == now) {
+                let named = |color: &&str| {
+                    let at = WIRE_COLORS.iter().position(|c| c == color);
+                    let [english, portuguese] = at.map_or(["Wire", "Fio"], |at| WIRE_NAMES[at]);
+                    tr(english, portuguese).to_owned()
+                };
+                if let Some(color) = swatches(ui, t, &colors, |c| *c == now, named) {
                     self.change(|project| color.clone_into(&mut project.wires[n].color));
                 }
             }
@@ -500,7 +535,8 @@ impl App {
                 Kind::Resistor { ohms } => self.resistance(ui, n, ohms),
                 Kind::Led { color } => {
                     let colors = LedColor::ALL.map(|c| (c, swatch(Kind::Led { color: c }, t)));
-                    if let Some(color) = swatches(ui, t, &colors, |c| *c == color) {
+                    let named = |color: &LedColor| describe(Kind::Led { color: *color });
+                    if let Some(color) = swatches(ui, t, &colors, |c| *c == color, named) {
                         self.change(|project| project.parts[n].kind = Kind::Led { color });
                     }
                 }
@@ -528,7 +564,7 @@ impl App {
                     }
                 }
                 Kind::DistanceSensor { cm } => {
-                    if let Some(cm) = slider(ui, cm, 2.0..=150.0, ["2 cm", "1,5 m"]) {
+                    if let Some(cm) = slider(ui, cm, 2.0..=150.0, ["2 cm", tr("1.5 m", "1,5 m")]) {
                         self.set(n, Kind::DistanceSensor { cm });
                     }
                 }
@@ -591,16 +627,41 @@ impl App {
                 .hint_text(egui::RichText::new(nominal(ohms, "Ω")).color(t.ink_faint))
                 .desired_width(90.0)
                 .margin(egui::Margin::symmetric(8, 5));
-            let done = ui.add(field).lost_focus();
+            let field = ui.add(field);
+            let done = field.lost_focus();
+            if field.has_focus() {
+                self.typed_for = Some(part);
+            }
             if done && let Some(value) = library::ohms(&self.typed) {
                 wanted = Some(value);
             }
             if done {
                 self.typed.clear();
+                self.typed_for = None;
             }
         });
         if let Some(ohms) = wanted {
             self.change(|project| project.parts[part].kind = Kind::Resistor { ohms });
+        }
+    }
+
+    /// A value that was being typed for a part when something else was asked
+    /// about is taken as it is, for the part it was typed for.
+    pub(crate) fn keep_typed(&mut self) {
+        let Some(part) = self.typed_for else {
+            return;
+        };
+        if self.asked == Some(Thing::Part(part)) {
+            return;
+        }
+        self.typed_for = None;
+        let typed = std::mem::take(&mut self.typed);
+        let parts = &self.sim.opened.project.parts;
+        let is_resistor = matches!(parts.get(part).map(|p| p.kind), Some(Kind::Resistor { .. }));
+        if is_resistor && let Some(ohms) = library::ohms(&typed) {
+            let asked = self.asked;
+            self.change(|project| project.parts[part].kind = Kind::Resistor { ohms });
+            self.asked = asked;
         }
     }
 
@@ -918,6 +979,7 @@ fn swatches<T: Copy>(
     t: Tokens,
     colors: &[(T, Color32)],
     chosen: impl Fn(&T) -> bool,
+    named: impl Fn(&T) -> String,
 ) -> Option<T> {
     let mut clicked = None;
     ui.horizontal(|ui| {
@@ -935,7 +997,11 @@ fn swatches<T: Copy>(
                 ui.painter()
                     .circle_stroke(center, 12.0, Stroke::new(1.0, t.rule_strong));
             }
-            if response.clicked() {
+            let (name, is_chosen) = (named(value), chosen(value));
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::RadioButton, true, is_chosen, &name)
+            });
+            if response.on_hover_text(&name).clicked() {
                 clicked = Some(*value);
             }
         }

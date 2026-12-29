@@ -154,6 +154,12 @@ impl App {
     /// Another project is on the bench: the picture and what was selected
     /// follow it.
     pub(crate) fn settle(&mut self) {
+        // What was in hand, or about to be, was of the bench as it was.
+        self.grabbed = None;
+        self.carry = None;
+        self.typed_for = None;
+        self.typed.clear();
+        self.renderer.set_ghost(&self.gpu.device, None);
         self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
         store::save(&self.sim.opened.project);
         let project = &self.sim.opened.project;
@@ -254,7 +260,9 @@ impl App {
     pub(crate) fn grab(&mut self, thing: Thing) -> bool {
         self.carry = match thing {
             Thing::Part(n) => {
-                let part = &self.sim.opened.project.parts[n];
+                let Some(part) = self.sim.opened.project.parts.get(n) else {
+                    return false;
+                };
                 Some(Carry::Part {
                     kind: part.kind,
                     turn: if part.is_loose() {
@@ -271,8 +279,14 @@ impl App {
             }
             Thing::Pin(from) | Thing::Hole(from) => Some(Carry::Wire { from, to: None }),
             Thing::Leg { part, leg } => {
-                let from = self.sim.opened.project.parts[part].legs[leg];
-                Some(Carry::Wire { from, to: None })
+                let parts = &self.sim.opened.project.parts;
+                let Some(from) = parts.get(part).and_then(|part| part.legs.get(leg)) else {
+                    return false;
+                };
+                Some(Carry::Wire {
+                    from: *from,
+                    to: None,
+                })
             }
             _ => return false,
         };
@@ -321,7 +335,8 @@ impl App {
             let pointer = &i.pointer;
             let pressed = pointer.primary_pressed();
             (
-                pointer.latest_pos(),
+                // A finger that lifts is nowhere any more: where it was.
+                pointer.latest_pos().or(pointer.interact_pos()),
                 pointer.any_down(),
                 pointer.any_released(),
                 pressed,
@@ -399,6 +414,7 @@ impl App {
         };
         if done {
             self.renderer.set_ghost(&self.gpu.device, None);
+            self.put = true;
             self.put_down(&carry);
         } else {
             self.carry = Some(carry);
@@ -577,13 +593,18 @@ impl App {
 
     /// What the keys do to what is selected.
     pub(crate) fn keys(&mut self, ui: &Ui) {
-        if ui.ctx().egui_wants_keyboard_input() {
+        // Escape leaves a field before this is asked: what was being typed
+        // into a frame ago took the key.
+        if ui.ctx().egui_wants_keyboard_input() || self.typing {
             return;
         }
         let again = Modifiers::COMMAND | Modifiers::SHIFT;
         let hit = |modifiers, key| ui.input_mut(|i| i.consume_key(modifiers, key));
+        // Nothing changes under a hand that holds something.
+        let busy = self.carry.is_some() || self.grabbed.is_some();
         // The longer one first: undo is part of redo.
-        if hit(again, Key::Z) || hit(Modifiers::COMMAND, Key::Y) {
+        if busy {
+        } else if hit(again, Key::Z) || hit(Modifiers::COMMAND, Key::Y) {
             self.redo();
         } else if hit(Modifiers::COMMAND, Key::Z) {
             self.undo();
@@ -597,7 +618,7 @@ impl App {
         if hit(Modifiers::NONE, Key::E) {
             self.show(|shown| shown.current ^= true);
         }
-        if self.carry.is_some() {
+        if busy {
             return;
         }
         if hit(Modifiers::NONE, Key::Escape) {

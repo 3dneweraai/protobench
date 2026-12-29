@@ -93,13 +93,13 @@ pub(crate) fn describe(kind: Kind) -> String {
             let name = tr("Electrolytic capacitor", "Capacitor eletrolítico");
             format!("{name} {}", capacitance(farads))
         }
-        Kind::Transistor => "Transistor NPN".to_owned(),
+        Kind::Transistor => tr("NPN transistor", "Transistor NPN").to_owned(),
         Kind::TemperatureSensor { .. } => {
             tr("Temperature sensor", "Sensor de temperatura").to_owned()
         }
         Kind::DistanceSensor { .. } => tr("Distance sensor", "Sensor de distância").to_owned(),
         Kind::MotionSensor { .. } => tr("Motion sensor", "Sensor de movimento").to_owned(),
-        Kind::RgbLed => "LED RGB".to_owned(),
+        Kind::RgbLed => tr("RGB LED", "LED RGB").to_owned(),
         Kind::SevenSegment => tr("7-segment display", "Display de 7 segmentos").to_owned(),
         Kind::Servo => "Servo".to_owned(),
         Kind::Motor => tr("DC motor", "Motor DC").to_owned(),
