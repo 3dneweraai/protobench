@@ -14,6 +14,7 @@ mod desk;
 mod glass;
 mod lcd;
 mod mesh;
+mod oled;
 mod parts;
 mod place;
 mod render;
@@ -22,6 +23,7 @@ mod scene;
 
 pub use camera::{Camera, Ray};
 pub use lcd::Dots;
+pub use oled::Glow;
 pub use place::{fit, fit_across, legs, pins, terminal as place};
 pub use render::{Frame, Look, Renderer};
 #[cfg(not(target_arch = "wasm32"))]

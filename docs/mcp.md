@@ -187,6 +187,10 @@ register, whether a buzzer sounds, and the board's own LED on D13 when it was
 on. A step `{"type": "on"}` types a line to the board, as a serial monitor
 does.
 
+A display of dots tells in each stretch how many of them are lit and where,
+and at the end of the call it is drawn once, a `#` for each dot that is lit,
+cut to the rows and columns that have any.
+
 And `DANGER` for what would burn on a table: an LED with no resistor, a
 pin asked for more than it gives, a short.
 

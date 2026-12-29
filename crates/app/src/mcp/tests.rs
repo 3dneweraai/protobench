@@ -817,6 +817,36 @@ fn a_run_tells_how_things_end_up() {
 }
 
 #[test]
+fn a_run_tells_what_a_display_of_dots_shows_and_draws_it_once() {
+    let steps = json!([{"ms": 10}, {"ms": 400}, {"set": "R1", "turn": 0.0}, {"ms": 300}]);
+    let (told, wrong) = call("run", &json!({"path": "example:plotter", "steps": steps}));
+    assert!(!wrong, "{told}");
+    let oled: Vec<&str> = told
+        .lines()
+        .filter(|line| line.contains("OLED1 oled"))
+        .collect();
+    // Off until the program turns it on; then how much is lit, and where.
+    assert!(oled[0].ends_with(", its glass is off"), "{told}");
+    assert!(oled[1].contains(", its glass is on, "), "{told}");
+    assert!(oled[1].contains(" dots lit, from x 0 to "), "{told}");
+    // The picture comes once, at the end: the letters at the top, and the
+    // line at the bottom row, where the knob was left.
+    assert_eq!(told.matches("OLED1 shows at the end").count(), 1, "{told}");
+    let rows: Vec<&str> = told
+        .lines()
+        .skip_while(|line| !line.starts_with("OLED1 shows at the end"))
+        .skip(1)
+        .collect();
+    assert_eq!(rows.len(), 64, "{told}");
+    assert!(rows.iter().all(|row| row.starts_with("  |")), "{told}");
+    // "A0", as the program draws it: an A and a 0, each five dots wide.
+    assert!(rows[0].starts_with("  |.###...###."), "{told}");
+    assert!(rows[1].starts_with("  |#...#.#...#."), "{told}");
+    assert!(rows[63].contains("####"), "{told}");
+    assert!(told.contains("to 63 of its 128 x 64"), "{told}");
+}
+
+#[test]
 fn parts_lie_loose_when_asked() {
     let asked = json!({
         "layout": "loose",

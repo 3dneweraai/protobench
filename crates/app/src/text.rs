@@ -183,6 +183,7 @@ pub(crate) fn describe(kind: Kind) -> String {
         Kind::Relay => tr("Relay", "Relé").to_owned(),
         Kind::Lcd => tr("LCD display, 16 × 2", "Display LCD 16 × 2").to_owned(),
         Kind::ShiftRegister => tr("Shift register", "Registrador de deslocamento").to_owned(),
+        Kind::Oled => tr("OLED display, 128 × 64", "Display OLED 128 × 64").to_owned(),
     }
 }
 

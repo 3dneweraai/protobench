@@ -7,7 +7,8 @@ use protobench_contracts::{
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
 use protobench_parts::{
-    Dial, Framing, Lcd, Line, Load, Motion, Ranger, Screen, ServoEar, ShiftRegister, UsbSerial,
+    Dial, Framing, I2c, Lcd, Line, Load, Motion, Oled, Panel, Ranger, Screen, ServoEar,
+    ShiftRegister, UsbSerial,
 };
 
 use crate::{Kind, LedColor, Part, Project, Terminal, kind::SHIFTED};
@@ -58,6 +59,9 @@ struct Made {
     /// The glass of a display, and whether the light behind it was on when
     /// last looked at.
     screen: Option<(Screen, bool)>,
+    /// The glass of a display of dots that shine, and what it took when last
+    /// looked at.
+    panel: Option<(Panel, f64)>,
 }
 
 /// What moves in a part, for whoever draws it.
@@ -102,6 +106,11 @@ const LETS_GO: f64 = 1.0;
 const LCD_LIT: Ohm = Ohm(230.0);
 const LCD_DARK: Ohm = Ohm(2_500.0);
 const PULL_UP: Ohm = Ohm(4_700.0);
+/// What a display of dots that shine takes at 5 V, in amperes: asleep, on
+/// with nothing lit, and for all its dots at their brightest on top of that.
+const OLED_ASLEEP: f64 = 100e-6;
+const OLED_ON: f64 = 1.5e-3;
+const OLED_ALL: f64 = 22e-3;
 /// What a shift register takes for itself: 50 µA at 5 V.
 const QUIESCENT: Ohm = Ohm(100e3);
 
@@ -116,7 +125,7 @@ impl Built {
         let moves = |made: &Made| {
             matches!(
                 made.kind,
-                Kind::Servo | Kind::Motor | Kind::Relay | Kind::Lcd
+                Kind::Servo | Kind::Motor | Kind::Relay | Kind::Lcd | Kind::Oled
             )
         };
         if !self.parts.iter().any(moves) {
@@ -187,6 +196,18 @@ impl Built {
                 }
                 let takes = if is_lit { LCD_LIT } else { LCD_DARK };
                 self.bench.set_resistance(first, takes)
+            }
+            Kind::Oled => {
+                let Some((panel, took)) = &mut made.panel else {
+                    return Ok(());
+                };
+                let takes = oled_takes(panel);
+                // Not for a hair of a change: each one solves the circuit.
+                if (takes - *took).abs() < 20e-6 {
+                    return Ok(());
+                }
+                *took = takes;
+                self.bench.set_resistance(first, Ohm(SUPPLY.0 / takes))
             }
             _ => Ok(()),
         }
@@ -291,6 +312,12 @@ impl Built {
     pub fn screen(&self, part: usize) -> Option<&Screen> {
         let (screen, _) = self.parts.get(part)?.screen.as_ref()?;
         Some(screen)
+    }
+
+    /// The glass of a display of dots that shine: what it shows now.
+    pub fn panel(&self, part: usize) -> Option<&Panel> {
+        let (panel, _) = self.parts.get(part)?.panel.as_ref()?;
+        Some(panel)
     }
 
     /// The pin of the chip that gives or takes the most current now.
@@ -401,6 +428,17 @@ const NPN: TransistorModel = TransistorModel {
     gain: 200.0,
     reverse_gain: 3.0,
 };
+/// What a display of dots that shine takes now, in amperes at 5 V: more the
+/// more of them are lit, and the brighter.
+fn oled_takes(panel: &Panel) -> f64 {
+    if !panel.is_on() {
+        return OLED_ASLEEP;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let share = f64::from(panel.count()) / (Panel::ACROSS * Panel::DOWN) as f64;
+    OLED_ON + OLED_ALL * share * f64::from(panel.brightness())
+}
+
 /// What modules take: the sensors, and the servo at rest.
 const SENSOR: Ohm = Ohm(1_000.0);
 /// The joint between two legs of the same metal.
@@ -649,6 +687,11 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         // The light behind it is on from when power comes.
         Kind::Lcd => vec![resistor(LCD_LIT), resistor(PULL_UP), resistor(PULL_UP)],
         Kind::ShiftRegister => vec![resistor(QUIESCENT)],
+        Kind::Oled => vec![
+            resistor(Ohm(SUPPLY.0 / OLED_ASLEEP)),
+            resistor(PULL_UP),
+            resistor(PULL_UP),
+        ],
         Kind::Transistor => Vec::new(),
     };
     let mut branches = Vec::new();
@@ -656,6 +699,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         branches.push(bench.part(element, legs[from], legs[to])?);
     }
     let screen = (kind == Kind::Lcd).then(Screen::new);
+    let panel = (kind == Kind::Oled).then(Panel::new);
     let engine = match (kind, &dial) {
         (Kind::Transistor, _) => {
             branches.push(bench.transistor(NPN, [legs[0], legs[1], legs[2]])?);
@@ -670,12 +714,19 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         }
         (Kind::Lcd, _) => screen.clone().map(|screen| bench.add(Lcd::on_bus(screen))),
         (Kind::ShiftRegister, _) => Some(bench.add(ShiftRegister::new())),
+        (Kind::Oled, _) => panel.clone().map(|panel| bench.add(Oled::on_bus(panel))),
         _ => None,
     };
     if let Some(engine) = engine {
-        // Its pins are its legs, in the same order.
-        for (pin, leg) in (0..).zip(legs) {
-            bench.connect(*leg, engine, PinId(pin))?;
+        // Its pins are its legs, in the same order: but for a module that
+        // has its clock printed before its data.
+        for (leg, net) in legs.iter().enumerate() {
+            let pin = match (kind, leg) {
+                (Kind::Oled, 2) => I2c::<Oled>::SCL,
+                (Kind::Oled, 3) => I2c::<Oled>::SDA,
+                _ => PinId(u16::try_from(leg).unwrap_or(u16::MAX)),
+            };
+            bench.connect(*net, engine, pin)?;
         }
     }
     Ok(Made {
@@ -685,5 +736,6 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         engine,
         moves: Moves::default(),
         screen: screen.map(|screen| (screen, true)),
+        panel: panel.map(|panel| (panel, OLED_ASLEEP)),
     })
 }

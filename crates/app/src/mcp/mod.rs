@@ -50,13 +50,23 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
 
 /// What an assistant should know of a kind that its name and legs do not say.
-const NOTES: [(&str, &str); 21] = [
+const NOTES: [(&str, &str); 22] = [
     (
         "lcd",
         "16 x 2 characters (HD44780) behind a PCF8574 at I2C address 0x27: SDA to A4, SCL to \
          A5; it pulls both up itself. A byte written to it is the pins of the display: bit 0 \
          RS, 1 RW, 2 E, 3 the backlight, 4 to 7 its data D4 to D7, four bits at a time. `run` \
          tells what it shows",
+    ),
+    (
+        "oled",
+        "128 x 64 dots that shine, an SSD1306 at I2C address 0x3C: SDA to A4, SCL to A5; it \
+         pulls both up itself. After the address comes a control byte: 0x00 and commands \
+         follow, 0x40 and bytes of the picture follow. A byte is 8 dots down, its lowest bit at \
+         the top. It takes what the usual libraries send at the start, and shines once the \
+         charge pump (0x8D 0x14) and the glass (0xAF) are on. It has no scrolling, and no \
+         height but 64: asked for those, the run stops and says so. `run` tells how many dots \
+         are lit, and draws them at the end",
     ),
     (
         "shift_register",

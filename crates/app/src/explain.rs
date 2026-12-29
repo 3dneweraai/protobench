@@ -1,6 +1,6 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
-use protobench_project::{Along, Kind, Screen, Terminal};
+use protobench_project::{Along, Kind, Panel, Screen, Terminal};
 use protobench_view::Thing;
 
 use crate::{
@@ -109,6 +109,7 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         Kind::Motor => "motor".to_owned(),
         Kind::Relay => tr("relay", "relé").to_owned(),
         Kind::Lcd => "LCD".to_owned(),
+        Kind::Oled => "OLED".to_owned(),
         Kind::ShiftRegister => {
             // Which of its legs says more than its name.
             let net = sim.built.net(from);
@@ -392,6 +393,20 @@ fn about_part(kind: Kind) -> &'static str {
              traz os resistores que puxam os dois fios pro 5 V. O programa primeiro configura o \
              display, com algumas esperas, e depois escreve.",
         ),
+        Kind::Oled => tr(
+            "128 by 64 dots that shine by themselves, with no light behind them: a dot that is \
+             dark takes nothing. Its chip, an SSD1306, hears I²C at address 0x3C, so two wires \
+             are enough: SDA on A4 and SCL on A5. The module brings the resistors that pull the \
+             two wires up to 5 V. The program first wakes it with a list of commands, and then \
+             sends the picture a byte at a time: a byte is eight dots, one above the other. It \
+             keeps no letters: the program draws each one.",
+            "128 por 64 pontos que brilham sozinhos, sem luz atrás: ponto apagado não gasta \
+             nada. O chip dele, um SSD1306, escuta I²C no endereço 0x3C, então bastam dois fios: \
+             SDA no A4 e SCL no A5. O módulo já traz os resistores que puxam os dois fios pro \
+             5 V. O programa primeiro acorda o display com uma lista de comandos, e depois manda \
+             o desenho um byte por vez: um byte são oito pontos, um em cima do outro. Ele não \
+             guarda letras: é o programa que desenha cada uma.",
+        ),
         Kind::ShiftRegister => tr(
             "Makes eight outputs out of three pins. Each time SHCP goes up, the bit on DS goes in \
              and the others move one along; when STCP goes up, the eight come out on Q0 to Q7, \
@@ -491,6 +506,23 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
                     tr("Light", "Luz de fundo"),
                     yes(is_lit, tr("on", "acesa"), tr("off", "apagada")).to_owned(),
                 ),
+            ]
+        }
+        Kind::Oled => {
+            let panel = sim.built.panel(n);
+            let is_on = panel.is_some_and(Panel::is_on);
+            let count = panel.map_or(0, Panel::count);
+            let level = panel.map_or(0.0, Panel::brightness);
+            vec![
+                (
+                    tr("Glass", "Tela"),
+                    yes(is_on, tr("on", "ligada"), tr("off", "desligada")).to_owned(),
+                ),
+                (
+                    tr("Dots lit", "Pontos acesos"),
+                    format!("{count} {} 8192", tr("of", "de")),
+                ),
+                (tr("Brightness", "Brilho"), format!("{:.0}%", level * 100.0)),
             ]
         }
         Kind::Transistor => vec![

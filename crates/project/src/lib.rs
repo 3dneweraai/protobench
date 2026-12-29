@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use paths::{Along, Link, Paths, Route};
-pub use protobench_parts::{Framing, Line, Screen};
+pub use protobench_parts::{Framing, Line, Panel, Screen};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes. Version 2 added
@@ -218,6 +218,9 @@ pub enum Kind {
     Lcd,
     /// A shift register, a 74HC595: eight outputs from three pins.
     ShiftRegister,
+    /// A display of 128 by 64 dots that shine by themselves, an SSD1306 on
+    /// I²C at address 0x3C.
+    Oled,
 }
 
 /// The color of an LED.

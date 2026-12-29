@@ -40,6 +40,7 @@ pub(crate) fn kinds() -> Vec<Kind> {
         Kind::RgbLed,
         Kind::SevenSegment,
         Kind::Lcd,
+        Kind::Oled,
         Kind::Buzzer,
         Kind::Servo,
         Kind::Motor,
@@ -71,6 +72,7 @@ fn hint(kind: Kind) -> &'static str {
             "Two lines of text, over I²C",
             "Duas linhas de texto, por I²C",
         ),
+        Kind::Oled => tr("128 × 64 dots, over I²C", "128 × 64 pontos, por I²C"),
         Kind::Servo => tr("Goes to an angle", "Vai até um ângulo"),
         Kind::Motor => tr("Turns, with a propeller", "Gira, com hélice"),
         Kind::Relay => tr("Turns on another circuit", "Liga outro circuito"),
@@ -116,6 +118,9 @@ fn words(kind: Kind) -> &'static str {
         Kind::RgbLed => "led rgb color cor colorido",
         Kind::SevenSegment => "display 7 segment segmentos digit numero digito",
         Kind::Lcd => "lcd display tela texto text 16x2 1602 i2c twi pcf8574 hd44780 visor",
+        Kind::Oled => {
+            "oled display tela ssd1306 128x64 0.96 i2c twi grafico graphic pixels pontos visor"
+        }
         Kind::Servo => "servo motor sg90 angle angulo",
         Kind::Motor => "motor dc fan helice ventilador",
         Kind::Relay => "relay rele",
@@ -140,9 +145,12 @@ fn section(kind: Kind) -> &'static str {
         | Kind::TemperatureSensor { .. }
         | Kind::DistanceSensor { .. }
         | Kind::MotionSensor { .. } => tr("Inputs and sensors", "Entradas e sensores"),
-        Kind::Led { .. } | Kind::RgbLed | Kind::SevenSegment | Kind::Lcd | Kind::Buzzer => {
-            tr("Light and sound", "Luz e som")
-        }
+        Kind::Led { .. }
+        | Kind::RgbLed
+        | Kind::SevenSegment
+        | Kind::Lcd
+        | Kind::Oled
+        | Kind::Buzzer => tr("Light and sound", "Luz e som"),
         Kind::Servo | Kind::Motor | Kind::Relay => tr("Movement and power", "Movimento e potência"),
         Kind::ShiftRegister => "Chips",
     }
@@ -259,7 +267,9 @@ mod tests {
         assert_eq!(found("botão"), [Kind::Button]);
         assert_eq!(found("BOTAO"), [Kind::Button]);
         assert_eq!(found("ldr"), [Kind::LightSensor { light: 0.5 }]);
-        assert_eq!(found("led").len(), 2);
+        // The two LEDs, and the display that has one in its name.
+        assert_eq!(found("led").len(), 3);
+        assert_eq!(found("ssd1306"), [Kind::Oled]);
         assert_eq!(found("capacitor").len(), 2);
         assert_eq!(found("hc-sr04").len(), 1);
         assert_eq!(found("74hc595"), [Kind::ShiftRegister]);

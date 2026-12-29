@@ -32,6 +32,11 @@ struct Globals {
     screens: array<vec4<u32>, 40>,
     // 1 for each display with the light behind it on.
     screen_lit: vec4<f32>,
+    // The dots of each display that shines by itself, a bit for each that is
+    // lit, row after row: 64 vectors a display.
+    panels: array<vec4<u32>, 128>,
+    // How bright each of them shines, from 0 to 1.
+    panel_level: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -199,8 +204,45 @@ fn glass(uv: vec2<f32>, wide: vec2<f32>) -> vec2<f32> {
     return vec2(inside.x * inside.y * mix(0.05, 0.94, on), lit);
 }
 
+/// Whether one dot of a display that shines by itself is lit.
+fn shines(panel: u32, dot: vec2<i32>) -> f32 {
+    if any(dot < vec2(0)) || any(dot >= vec2(128, 64)) {
+        return 0.0;
+    }
+    let bit = u32(dot.x) + u32(dot.y) * 128u;
+    let word = g.panels[panel * 64u + bit / 128u][(bit / 32u) % 4u];
+    return f32((word >> (bit % 32u)) & 1u);
+}
+
+/// How much a point of such a display shines. It is told from the others by
+/// where it is in the decals: from 20 on across, two for each, with its dots
+/// in the middle one. Looked at in nine places, for dots smaller than a pixel
+/// not to flicker.
+fn glow(uv: vec2<f32>, wide: vec2<f32>) -> f32 {
+    let panel = u32((uv.x - 20.0) / 2.0);
+    // One that is being carried shows nothing.
+    if panel >= 2u {
+        return 0.0;
+    }
+    let size = vec2(128.0, 64.0);
+    let at = vec2(uv.x - 20.5 - f32(panel) * 2.0, uv.y) * size;
+    let soft = wide * size;
+    // From far no dot is told from the next: they fill most of the glass.
+    let far = clamp(max(soft.x, soft.y) * 1.2 - 0.2, 0.0, 1.0);
+    var sum = 0.0;
+    for (var n = 0; n < 9; n++) {
+        let aside = vec2(f32(n % 3) - 1.0, f32(n / 3) - 1.0) / 3.0;
+        let here = at + aside * soft;
+        let edge = abs(fract(here) - 0.5);
+        let inside = smoothstep(vec2(0.47) + soft * 0.5, vec2(0.47) - soft * 0.5, edge);
+        sum += shines(panel, vec2<i32>(floor(here))) * mix(inside.x * inside.y, 0.86, far);
+    }
+    return sum / 9.0 * (0.4 + 0.6 * g.panel_level[panel]);
+}
+
 @fragment
 fn fs_main(in: Varying) -> @location(0) vec4<f32> {
+    let is_panel = in.uv.x >= 20.0;
     let is_glass = in.uv.x >= 2.0;
     let wide = fwidth(in.uv);
     // The glass of a display has no print.
@@ -239,7 +281,10 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
         // Colored plastic lets some light through even when it is off.
         light += color * g.above.rgb * 0.35 * (1.0 - lit.a);
     }
-    if is_glass {
+    if is_panel {
+        // Each dot is a light of its own, a little blue.
+        light += vec3(0.78, 0.92, 1.0) * 2.4 * glow(in.uv, wide);
+    } else if is_glass {
         let dots = glass(in.uv, wide);
         // The light behind it comes through, and a dot lets little through.
         light = mix(light, light * 0.35 + vec3(0.36, 0.56, 0.03), dots.y);

@@ -129,6 +129,10 @@ pub struct Scene {
     pub(crate) screens: usize,
     /// Which of them each part of the project is, if it is one.
     pub screen_of: Vec<Option<usize>>,
+    /// How many displays of dots that shine there are.
+    pub(crate) panels: usize,
+    /// Which of them each part of the project is, if it is one.
+    pub panel_of: Vec<Option<usize>>,
     /// The cables of what stands on the desk.
     pub(crate) cables: Vec<Body>,
     /// The way of each thread of the last cable.
@@ -277,6 +281,8 @@ impl Scene {
             spin_of: Vec::new(),
             screens: 0,
             screen_of: Vec::new(),
+            panels: 0,
+            panel_of: Vec::new(),
             cables: Vec::new(),
             threads: Vec::new(),
             desk: Vec::new(),
@@ -623,7 +629,7 @@ impl Scene {
         let stand = stand.unwrap_or_default();
         let [a, b] = [at[0], at[at.len() - 1]];
         let (lamps, spinners) = (self.lamps.len(), self.spinners.len());
-        let screens = self.screens;
+        let (screens, panels) = (self.screens, self.panels);
         let body = match kind {
             Kind::Resistor { ohms } => self.resistor(a, b, ohms),
             Kind::Led { color } => self.led(a, b, color),
@@ -645,6 +651,7 @@ impl Scene {
             Kind::Motor => self.motor(at, stand),
             Kind::Relay => self.relay(at),
             Kind::Lcd => self.lcd(at, stand),
+            Kind::Oled => self.oled(at, stand),
             Kind::ShiftRegister => self.shift_register(at),
         };
         let height = match kind {
@@ -658,6 +665,7 @@ impl Scene {
             // Not across the glass, where there is something to read: it turns
             // back at the pins.
             Kind::Lcd => stand + Vec3::new(0.0, 3.0, -17.0),
+            Kind::Oled => stand + Vec3::new(0.0, 3.0, -12.0),
             _ => ((body.min + body.max) / 2.0).with_y(body.max.y * 0.5),
         };
         let threads = std::mem::take(&mut self.threads);
@@ -679,6 +687,7 @@ impl Scene {
             .push((spinners < self.spinners.len()).then_some(spinners));
         self.screen_of
             .push((screens < self.screens).then_some(screens));
+        self.panel_of.push((panels < self.panels).then_some(panels));
         self.bodies.push(body);
     }
 

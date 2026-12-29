@@ -82,7 +82,32 @@ pub(crate) fn run(sim: &mut Sim, steps: &[Value], budget: Duration) -> Result<St
             break;
         }
     }
+    told += &drawn(sim);
     Ok(told)
+}
+
+/// What each display of dots shows at the end, drawn: once in a call, for it
+/// is long.
+fn drawn(sim: &Sim) -> String {
+    let mut told = String::new();
+    for (part, made) in sim.opened.project.parts.iter().enumerate() {
+        let Some(panel) = sim.built.panel(part) else {
+            continue;
+        };
+        let Some([left, top, right, bottom]) = panel.bounds() else {
+            continue;
+        };
+        let _ = writeln!(
+            told,
+            "{} shows at the end, # for a dot that is lit, from x {left} to {right} and y {top} \
+             to {bottom} of its 128 x 64:",
+            made.id
+        );
+        for row in panel.drawn() {
+            let _ = writeln!(told, "  |{row}|");
+        }
+    }
+    told
 }
 
 /// Every step, checked against the bench as the steps before leave it.
@@ -503,10 +528,29 @@ fn seen(sim: &Sim, part: usize, made: &Part, counted: &Counted) -> String {
         }
         Kind::Buzzer => sound(counted.windows),
         Kind::ShiftRegister => shifted(sim, made),
+        Kind::Oled => shining(sim, part),
         _ => String::new(),
     };
     line += &more;
     line + &pulse(counted.windows)
+}
+
+/// What a display of dots shows, in a few words: the picture comes once, at
+/// the end of the call.
+fn shining(sim: &Sim, part: usize) -> String {
+    let Some(panel) = sim.built.panel(part) else {
+        return String::new();
+    };
+    if !panel.is_on() {
+        return ", its glass is off".to_owned();
+    }
+    match panel.bounds() {
+        None => ", its glass is on, with no dot lit".to_owned(),
+        Some([left, top, right, bottom]) => format!(
+            ", its glass is on, {} dots lit, from x {left} to {right} and y {top} to {bottom}",
+            panel.count()
+        ),
+    }
 }
 
 /// Whether a buzzer is heard: while enough goes through it, as in the window.

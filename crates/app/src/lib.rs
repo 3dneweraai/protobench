@@ -55,7 +55,7 @@ pub(crate) struct Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 11] = [
+pub(crate) const EXAMPLES: [Example; 12] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -127,6 +127,16 @@ pub(crate) const EXAMPLES: [Example; 11] = [
         hex: include_str!("../../../examples/thermometer/thermometer.hex"),
     },
     Example {
+        name: ["Plotter", "Gráfico na tela"],
+        about: [
+            "A small display of dots, over I²C, draws what a knob does as a line that runs",
+            "Um display de pontos, por I²C, desenha o que o potenciômetro faz numa linha que corre",
+        ],
+        project: include_str!("../../../examples/plotter/plotter.json"),
+        firmware: "plotter.hex",
+        hex: include_str!("../../../examples/plotter/plotter.hex"),
+    },
+    Example {
         name: ["Running light", "Luz que corre"],
         about: [
             "Eight LEDs from three pins: a shift register takes each byte by SPI",
@@ -170,7 +180,7 @@ pub(crate) const EXAMPLES: [Example; 11] = [
 
 /// What each program that comes with Protobench was made from, by the name
 /// of what it compiles to.
-pub(crate) const SOURCES: [(&str, &str); 9] = [
+pub(crate) const SOURCES: [(&str, &str); 10] = [
     ("blink.hex", include_str!("../../../examples/blink/blink.c")),
     (
         "crossing.hex",
@@ -197,6 +207,10 @@ pub(crate) const SOURCES: [(&str, &str); 9] = [
     (
         "chaser.hex",
         include_str!("../../../examples/chaser/chaser.c"),
+    ),
+    (
+        "plotter.hex",
+        include_str!("../../../examples/plotter/plotter.c"),
     ),
 ];
 
@@ -348,6 +362,7 @@ fn picture(sim: &sim::Sim, size: (u32, u32), day: bool) -> Result<Vec<u8>, Strin
         pressed: &sim.pressed,
         spins: &sim.spins(),
         screens: &sim.screens(),
+        panels: &sim.panels(),
         focus: &[],
         hidden: None,
     };
