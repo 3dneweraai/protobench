@@ -134,9 +134,10 @@ It finds a place for each part on the breadboard and lays the wires, power
 along the rails. A part given with its `legs` stays where it is, and `wires`
 given are kept, so a circuit made by hand is changed without being laid again.
 `"layout": "loose"` leaves out the breadboard. Nothing is written when
-something is wrong: an unknown leg, a setting its kind does not have, a part
-with no room, a program that does not compile. The answer says what, and what
-there is in its place.
+something is wrong: an unknown leg, a setting its kind does not have or that is
+out of its range, a net of one end, a part with no room, a program that does
+not compile or that is empty. The answer says what, and what there is in its
+place.
 
 `path` is the whole path of the file, and `~/` is the home folder; a path
 that is not whole is taken from the folder the server was started in. It ends

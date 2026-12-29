@@ -23,7 +23,7 @@ use std::{
 
 use protobench_engine_avr::parse_hex;
 use protobench_project::{Paths, Project};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::{EXAMPLES, Example, FLASH, IDLE, Opened, SOURCES, firmware, follow, library, sim::Sim};
 use hosted::Place;
@@ -377,8 +377,32 @@ fn only(tool: &str, args: &Value, takes: &[&str]) -> Result<(), String> {
         Some(key) => Err(format!(
             "`{tool}` has no argument called `{key}`: it takes {takes_told}"
         )),
-        None => Ok(()),
+        None => typed(tool, given),
     }
+}
+
+/// Refuses an argument of another type than its tool says it takes.
+fn typed(tool: &str, given: &Map<String, Value>) -> Result<(), String> {
+    let tools = tools();
+    let mut tools = tools.as_array().into_iter().flatten();
+    let Some(takes) = tools.find(|told| told["name"] == tool) else {
+        return Ok(());
+    };
+    // One that is null is as one left out.
+    for (key, value) in given.iter().filter(|(_, value)| !value.is_null()) {
+        let kind = &takes["inputSchema"]["properties"][key]["type"];
+        let (is_right, is) = match kind.as_str() {
+            Some("string") => (value.is_string(), "a text"),
+            Some("array") => (value.is_array(), "a list"),
+            Some("boolean") => (value.is_boolean(), "true or false"),
+            _ => (true, ""),
+        };
+        if !is_right {
+            let value: String = value.to_string().chars().take(80).collect();
+            return Err(format!("`{key}` is {is}, not {value}"));
+        }
+    }
+    Ok(())
 }
 
 fn words(text: &str) -> Value {
@@ -558,7 +582,10 @@ fn parts() -> String {
             let mut sorts: Vec<&str> = alike.iter().filter_map(|a| a[&key].as_str()).collect();
             sorts.dedup();
             match sorts.len() {
-                0 => format!("{key} {value}"),
+                0 => match circuit::range(&name, &key) {
+                    Some(range) => format!("{key} {value} ({range})"),
+                    None => format!("{key} {value}"),
+                },
                 _ => format!("{key} {}", sorts.join("/")),
             }
         });
@@ -840,7 +867,14 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned());
     let stem = stem.unwrap_or_default();
-    let code = args["code"].as_str().filter(|code| !code.trim().is_empty());
+    let code = args["code"].as_str();
+    if code.is_some_and(|code| code.trim().is_empty()) {
+        return Err(
+            "`code` is empty: leave it out to keep the firmware the project has. One that does \
+             nothing is int main(void) { for (;;) {} }"
+                .to_owned(),
+        );
+    }
     let is_laid = !args["parts"].is_null();
     let was = there(&files.project)?;
     // New code goes in the file of the project's own name, and with none the
@@ -945,6 +979,9 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
         let _ = writeln!(told, "The compiler warns:\n{said}");
     }
     told += &circuit::joined(&project);
+    if is_laid {
+        told += &circuit::mistaken(args);
+    }
     if Paths::new(&project).is_shorted() {
         told += "DANGER: 5V is joined straight to GND, a short circuit.\n";
     }
