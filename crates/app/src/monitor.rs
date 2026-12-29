@@ -23,7 +23,7 @@ const CHARS: usize = 12_000;
 const LONGEST: usize = 400;
 /// Rates a program is likely to have asked for, in bits a second. The chip
 /// divides its clock, so what it makes is near one of them, seldom on it.
-const USUAL: [f64; 18] = [
+pub(crate) const USUAL: [f64; 18] = [
     300.0,
     600.0,
     1_200.0,

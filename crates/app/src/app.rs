@@ -17,6 +17,7 @@ use crate::{
     github::Github,
     library,
     monitor::Talk,
+    scope::Scope,
     sharing,
     sim::Sim,
     sound::Speaker,
@@ -103,10 +104,12 @@ pub struct App {
     pub(crate) inspecting: bool,
     /// And the serial monitor.
     pub(crate) talk: Talk,
+    /// And the oscilloscope.
+    pub(crate) scope: Scope,
     /// And the code of the program.
     pub(crate) code: Code,
     /// Where the panels were last drawn.
-    panels: Vec<Rect>,
+    pub(crate) panels: Vec<Rect>,
     /// The account on GitHub, and what is kept there.
     pub(crate) github: Github,
     /// The link the window was opened by, when it was by one.
@@ -182,6 +185,7 @@ impl App {
             fresh: false,
             inspecting: true,
             talk: Talk::default(),
+            scope: Scope::default(),
             code: Code::default(),
             panels: Vec::new(),
             visit: crate::visit::Visit::default(),
@@ -204,11 +208,21 @@ impl App {
         } else {
             rect.width() - LIST - INSPECTOR - 4.0 * EDGE
         };
-        let aspect = free / rect.height().max(1.0);
+        // The scope takes half of the window, and the bench has what is above:
+        // on a phone, also above the bar at the bottom.
+        let (under, over) = match self.scope.open {
+            true if is_narrow => (self.under(rect) + 2.0 * EDGE + BAR + 8.0, 2.0 * BAR),
+            true => (self.under(rect) + EDGE, BAR),
+            false => (0.0, 0.0),
+        };
+        let tall = (rect.height() - under).max(1.0);
+        let aspect = free / tall;
         // Back as far as it takes when parts stand far out on the desk.
         let mut camera = Camera::whole(aspect).holding(&self.sim.scene.extent(), aspect);
         if is_narrow {
-            camera.target.z += 38.0;
+            if under == 0.0 {
+                camera.target.z += 38.0;
+            }
         } else if !is_beside {
             camera.target.x += 5.0;
             camera.zoom(1.08);
@@ -221,6 +235,12 @@ impl App {
             let aside = room.center().x - rect.center().x;
             camera.pan(glam::Vec2::new(aside, 0.0), rect.height());
         }
+        if under > 0.0 {
+            camera.zoom(tall / rect.height());
+            // The bars at the top are over it as well.
+            let up = (under - EDGE - over) / 2.0;
+            camera.pan(glam::Vec2::new(0.0, -up - 16.0), rect.height());
+        }
         camera
     }
 
@@ -228,6 +248,44 @@ impl App {
     pub(crate) fn see_all(&mut self) {
         let rect = self.whole_rect;
         self.flight = Some(self.view_of_all(rect));
+    }
+
+    /// Whether it is where everything shows, or on its way there.
+    pub(crate) fn is_seeing_all(&self) -> bool {
+        let now = self.flight.or(self.camera).zip(self.whole);
+        now.is_none_or(|(now, whole)| {
+            (now.distance - whole.distance).abs() < 0.5 && now.target.distance(whole.target) < 0.5
+        })
+    }
+
+    /// How tall the instrument under the bench is: the scope or the serial
+    /// monitor, one at a time.
+    fn under(&self, whole: Rect) -> f32 {
+        if self.scope.open && whole.width() < NARROW {
+            // From below the bars at the top, at most.
+            let room = whole.height() - 3.0 * (EDGE + BAR + 8.0);
+            Self::scope_height(whole.width() - 2.0 * EDGE).min(room)
+        } else if self.scope.open {
+            let tall = whole.height() - 2.0 * EDGE - BAR - 8.0;
+            Self::scope_height(self.instrument(whole).0).min(tall)
+        } else if self.talk.open {
+            MONITOR
+        } else {
+            0.0
+        }
+    }
+
+    /// How wide that instrument may be, and how far to the side of the
+    /// middle of the window it is.
+    fn instrument(&self, whole: Rect) -> (f32, f32) {
+        if self.files.open {
+            let room = self.files.free(whole);
+            let aside = room.center().x - whole.center().x;
+            (room.width() - 2.0 * EDGE, aside)
+        } else {
+            // Between the list and the inspector.
+            (whole.width() - LIST - INSPECTOR - 6.0 * EDGE, -22.0)
+        }
     }
 
     /// Whether a panel is over that point.
@@ -265,7 +323,7 @@ impl App {
         let down = response.is_pointer_button_down_on();
         let primary = ui.input(|i| i.pointer.primary_down());
         let pressed = down && ui.input(|i| i.pointer.any_pressed());
-        if pressed && self.carry.is_none() {
+        if pressed && self.carry.is_none() && self.scope.picking.is_none() {
             self.grabbed = origin.and_then(under).filter(|_| primary);
             self.held = match self.grabbed {
                 Some(Thing::Part(part)) if self.sim.is_keypad(part) => {
@@ -291,7 +349,9 @@ impl App {
         if !ui.input(|i| i.pointer.any_down()) {
             self.put = false;
         }
-        if clicked || self.held.is_some() && pressed {
+        if clicked && self.picked(self.pointed, tapped) {
+            // It was for the scope.
+        } else if clicked || self.held.is_some() && pressed {
             // A click on the empty desk asks nothing.
             self.fresh = false;
             self.asked = self.held.map(Thing::Part).or(self.pointed);
@@ -390,6 +450,7 @@ impl App {
         }
         self.pin_names(ui);
         self.tags(ui, circuit.as_deref());
+        self.probes(ui);
         self.in_hand(ui, rect);
         let quiet = self.carry.is_none() && !response.dragged();
         if let Some(thing) = self.pointed.filter(|_| quiet) {
@@ -610,8 +671,14 @@ impl eframe::App for App {
                 panel("monitor", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.monitor(ui, glass, size);
                 });
+            } else if self.scope.open && self.carry.is_none() {
+                let size = vec2(wide, self.under(whole));
+                panel("scope", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.oscilloscope(ui, glass, size);
+                });
             }
         } else {
+            let under = self.under(whole);
             if self.listed && !files {
                 // Never a tower: what does not fit scrolls.
                 let size = vec2(LIST, tall.min(TALLEST));
@@ -622,12 +689,12 @@ impl eframe::App for App {
             // Beside the files the bench is small: the inspector comes over
             // it only for what is asked about.
             if self.inspecting && (!files || self.asked.is_some()) {
-                let under = if files && self.talk.open {
-                    MONITOR + 8.0
+                let under = if files && under > 0.0 {
+                    under + 8.0
                 } else {
                     0.0
                 };
-                let size = vec2(INSPECTOR, tall - under);
+                let size = vec2(INSPECTOR, (tall - under).max(120.0));
                 panel(
                     "inspector",
                     Align2::RIGHT_TOP,
@@ -637,14 +704,14 @@ impl eframe::App for App {
                     },
                 );
             }
-            if self.talk.open {
-                // Between the two, under the bench.
-                let (free, place) = if files {
-                    (room.width() - 2.0 * EDGE, vec2(aside, -EDGE))
-                } else {
-                    let free = whole.width() - LIST - INSPECTOR - 6.0 * EDGE;
-                    (free, vec2(-22.0, -EDGE))
-                };
+            let (free, aside) = self.instrument(whole);
+            let place = vec2(aside, -EDGE);
+            if self.scope.open {
+                let size = vec2(free.clamp(320.0, 760.0), under);
+                panel("scope", Align2::CENTER_BOTTOM, place, &mut |ui| {
+                    self.oscilloscope(ui, glass, size);
+                });
+            } else if self.talk.open {
                 let size = vec2(free.clamp(320.0, 620.0), MONITOR);
                 panel("monitor", Align2::CENTER_BOTTOM, place, &mut |ui| {
                     self.monitor(ui, glass, size);
@@ -653,9 +720,10 @@ impl eframe::App for App {
         }
         let up = if narrow {
             (Align2::CENTER_TOP, vec2(0.0, EDGE + 2.0 * BAR + 20.0))
-        } else if self.talk.open {
+        } else if self.talk.open || self.scope.open {
             let middle = if files { aside } else { -22.0 };
-            (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - MONITOR - 8.0))
+            let above = self.under(whole) + 8.0;
+            (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - above))
         } else {
             let middle = if files { aside } else { -22.0 };
             (Align2::CENTER_BOTTOM, vec2(middle, -EDGE))
