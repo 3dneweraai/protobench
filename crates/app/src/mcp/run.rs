@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use super::circuit::{kind_of, no_part, no_setting, settings, settings_of, tag};
+use super::circuit::{kind_of, no_part, no_setting, settings, settings_of, tag, whole_of};
 use crate::{
     explain::LOUD,
     sim::{Danger, Sim},
@@ -175,7 +175,8 @@ fn step(sim: &Sim, project: &mut Project, told: &Value, left: &mut u64) -> Resul
     };
     match does {
         "ms" => {
-            let ms = told["ms"].as_u64().filter(|ms| *ms > 0);
+            let ms = whole_of(&told["ms"]).and_then(|ms| u64::try_from(ms).ok());
+            let ms = ms.filter(|ms| *ms > 0);
             let ms = ms.ok_or("`ms` is a whole number above 0")?;
             if ms > *left {
                 return Err(format!(

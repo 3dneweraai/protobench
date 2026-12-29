@@ -78,13 +78,30 @@ pub(crate) fn kind_of(id: &str, told: &Map<String, Value>) -> Result<Kind, Strin
         if let Some(takes) = takes {
             return Err(format!("{id}: `{key}` is {takes}, not {value}"));
         }
-        whole.insert(key.clone(), value.clone());
+        // A whole number may come written with a point.
+        let whole_number = whole_of(value).filter(|_| usual.is_i64());
+        let value = whole_number.map_or_else(|| value.clone(), |number| json!(number));
+        whole.insert(key.clone(), value);
     }
     whole.insert("kind".to_owned(), json!(name));
     let kind: Kind =
         serde_json::from_value(Value::Object(whole)).map_err(|e| format!("{id}: a {name}: {e}"))?;
-    kind.check().map_err(|e| format!("{id}: {e}"))?;
+    within(kind)
+        .and_then(|()| kind.check())
+        .map_err(|e| format!("{id}: {e}"))?;
     Ok(kind)
+}
+
+/// A whole number, also when it is written with a point, as 500.0.
+pub(crate) fn whole_of(value: &Value) -> Option<i64> {
+    /// Past this a number with a point does not tell one whole from the next.
+    const EXACT: f64 = 9_007_199_254_740_992.0;
+    value.as_i64().or_else(|| {
+        let number = value.as_f64()?;
+        let is_whole = number.fract() == 0.0 && number.abs() < EXACT;
+        #[allow(clippy::cast_possible_truncation)]
+        is_whole.then_some(number as i64)
+    })
 }
 
 /// What is said of a setting a part does not have.
@@ -102,6 +119,58 @@ pub(crate) fn settings_of(has: &Map<String, Value>) -> String {
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// What each setting that is a number is held to, by its kind and its name:
+/// the least and the most. What has no most is anything above the least.
+const RANGES: [(&str, &str, f64, f64); 13] = [
+    ("resistor", "ohms", 0.0, f64::INFINITY),
+    ("potentiometer", "ohms", 0.0, f64::INFINITY),
+    ("potentiometer", "turn", 0.0, 1.0),
+    ("capacitor", "farads", 0.0, f64::INFINITY),
+    ("electrolytic", "farads", 0.0, f64::INFINITY),
+    ("light_sensor", "light", 0.0, 1.0),
+    ("temperature_sensor", "celsius", -55.0, 150.0),
+    ("distance_sensor", "cm", 2.0, 400.0),
+    // Fifty turns either way: more than a hand does, and a run is short.
+    ("encoder", "position", -1_000.0, 1_000.0),
+    ("dht11", "celsius", 0.0, 50.0),
+    ("dht11", "humidity", 20.0, 90.0),
+    ("dht22", "celsius", -40.0, 80.0),
+    ("dht22", "humidity", 0.0, 100.0),
+];
+
+/// What a setting takes, in words: `from 0 to 1`, `above 0`.
+pub(crate) fn range(kind: &str, key: &str) -> Option<String> {
+    let range = RANGES.iter().find(|row| (row.0, row.1) == (kind, key));
+    range.map(|(.., low, high)| {
+        if high.is_finite() {
+            format!("from {low} to {high}")
+        } else {
+            format!("above {low}")
+        }
+    })
+}
+
+/// Whether each setting is within what the bench takes, and what it takes
+/// when one is not.
+fn within(kind: Kind) -> Result<(), String> {
+    let (name, set) = (tag(kind), settings(kind));
+    for (_, key, low, high) in RANGES.iter().filter(|row| row.0 == name) {
+        let Some(value) = set.get(*key).and_then(Value::as_f64) else {
+            continue;
+        };
+        let is_within = if high.is_finite() {
+            (*low..=*high).contains(&value)
+        } else {
+            value.is_finite() && value > *low
+        };
+        if !is_within {
+            let takes = range(&name, key).unwrap_or_default();
+            return Err(format!("`{key}` is {takes}, not {value}"));
+        }
+    }
+    Ok(())
 }
 
 /// The leg of a kind that goes by a name, or by its place counted from 1. A
@@ -599,6 +668,39 @@ pub(crate) fn kept(told: &Value, mut project: Project) -> Result<Project, String
     Ok(project)
 }
 
+/// What to say of the holes that were named and that nothing else uses, when a
+/// pin is called the same in upper case: `d9` was meant as `D9`.
+pub(crate) fn mistaken(told: &Value) -> String {
+    let lists = |key: &str| told[key].as_array().into_iter().flatten();
+    let parts = lists("parts").filter_map(|part| part["legs"].as_array());
+    let ends = lists("nets")
+        .chain(lists("wires"))
+        .filter_map(Value::as_array);
+    let mut named: Vec<Terminal> = parts
+        .chain(ends)
+        .flatten()
+        .filter_map(|name| Terminal::parse(name.as_str()?))
+        .collect();
+    named.sort_unstable();
+    named.dedup();
+    let mut said = String::new();
+    for hole in named.iter().filter(|end| is_hole(**end)) {
+        let name = hole.to_string();
+        let pin = name.to_ascii_uppercase();
+        let is_shared = named
+            .iter()
+            .any(|other| other != hole && other.strip() == hole.strip());
+        if pin != name && !is_shared && Terminal::parse(&pin).is_some_and(is_pin) {
+            let _ = writeln!(
+                said,
+                "{name} is a hole of the breadboard, and nothing else that was told is joined to \
+                 it. Pin {pin} is written in upper case: was that meant?"
+            );
+        }
+    }
+    said
+}
+
 /// Puts a circuit that was laid again in the project it `was`: all that is no
 /// part of the circuit stays as it is there, but for what was told.
 pub(crate) fn keep(told: &Value, was: &Project, laid: &mut Project) -> Result<(), String> {
@@ -710,6 +812,13 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
         }
         let wire = laying.project.add_wire(from, to);
         if let Some(color) = color {
+            let digits = color.strip_prefix('#').unwrap_or_default();
+            if digits.len() != 6 || !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+                return Err(format!(
+                    "the wire from {from} to {to}: a color is # and six hex digits, such as {RED}, \
+                     a red, or {BLACK}, a black, not {color:?}. Left out, one is chosen"
+                ));
+            }
             laying.project.wires[wire].color = color;
         }
         laying.join(from, to);
@@ -730,6 +839,12 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
             if !whole.contains(&end) {
                 whole.push(end);
             }
+        }
+        if whole.len() < 2 {
+            return Err(format!(
+                "a net joins two ends or more, as [\"D9\", \"R1.1\"], and {net} does not: leave \
+                 it out if nothing is joined there"
+            ));
         }
         apart.push(whole);
         laying.nets = apart;

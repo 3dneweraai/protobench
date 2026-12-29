@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use protobench_project::Project;
 use serde_json::{Value, json};
 
-use super::{EXAMPLES, bench, call};
+use super::{EXAMPLES, bench, call, library};
 
 /// A folder of its own for a test, empty, and a path in it.
 fn folder(name: &str) -> PathBuf {
@@ -195,4 +195,132 @@ fn a_rebuild_keeps_what_it_does_not_set() {
         assert_eq!(on_file()[key], linked[key], "{key}");
     }
     assert_eq!(on_file()["parts"], json!([]));
+}
+
+#[test]
+fn a_hole_that_was_meant_as_a_pin_is_told() {
+    let folder = folder("hole");
+    let mut asked = lamp(&folder.join("lamp"));
+    asked["nets"][0] = json!(["d9", "R1.1"]);
+    let (told, wrong) = call("build", &asked);
+    assert!(
+        !wrong && told.contains("d9 is a hole of the breadboard") && told.contains("Pin D9"),
+        "{told}"
+    );
+    // A hole that something else uses is meant as one, and so is one that is
+    // called like no pin.
+    let mut asked = lamp(&folder.join("lamp"));
+    asked["parts"][0]["legs"] = json!(["b9", "b13"]);
+    asked["nets"] = json!([
+        ["D8", "d9"],
+        ["R1.2", "D1.+"],
+        ["D1.-", "GND"],
+        ["5V", "d25"]
+    ]);
+    let (told, wrong) = call("build", &asked);
+    assert!(!wrong && !told.contains("is a hole of"), "{told}");
+}
+
+/// What `build` says of something it refuses.
+fn refused(folder: &Path, change: Value) -> String {
+    let mut asked = lamp(&folder.join("lamp"));
+    let Value::Object(change) = change else {
+        panic!("{change}");
+    };
+    asked.as_object_mut().unwrap().extend(change);
+    let (told, wrong) = call("build", &asked);
+    assert!(wrong, "{told}");
+    assert_eq!(all(folder), []);
+    told
+}
+
+#[test]
+fn a_net_that_joins_nothing_is_refused() {
+    let folder = folder("one-end");
+    for net in [json!(["D9"]), json!([]), json!(["D9", "D9"])] {
+        let told = refused(&folder, json!({"nets": [["D8", "R1.1"], net]}));
+        assert!(told.contains("a net joins two ends or more"), "{told}");
+    }
+}
+
+#[test]
+fn an_argument_of_the_wrong_type_is_refused() {
+    let folder = folder("types");
+    for (change, said) in [
+        (json!({"code": 5}), "`code` is a text, not 5"),
+        (json!({"name": 5}), "`name` is a text, not 5"),
+        (json!({"author": ["Ada"]}), "`author` is a text, not"),
+        (json!({"layout": true}), "`layout` is a text, not true"),
+        (json!({"nets": "D9"}), "`nets` is a list, not \"D9\""),
+        (json!({"code": ""}), "`code` is empty"),
+        (json!({"code": " \n"}), "`code` is empty"),
+    ] {
+        let told = refused(&folder, change);
+        assert!(told.contains(said), "{told}");
+    }
+    let asked = json!({"path": "example:dimmer", "steps": [{"ms": 5}], "picture": "yes"});
+    let (told, wrong) = call("run", &asked);
+    assert!(
+        wrong && told.contains("`picture` is true or false, not \"yes\""),
+        "{told}"
+    );
+    let (told, wrong) = call("read", &json!({"path": 5}));
+    assert!(wrong && told.contains("`path` is a text, not 5"), "{told}");
+}
+
+#[test]
+fn every_setting_is_held_to_its_range() {
+    let folder = folder("ranges");
+    for cm in [-5.0, 1.9, 500.0] {
+        let part = json!([{"id": "U1", "kind": "distance_sensor", "cm": cm}]);
+        let told = refused(&folder, json!({"parts": part, "nets": []}));
+        let said = format!("U1: `cm` is from 2 to 400, not {cm}");
+        assert!(told.contains(&said), "{told}");
+    }
+    let steps = json!([{"set": "U1", "cm": 500}, {"ms": 5}]);
+    let asked = json!({"path": "example:parking-sensor", "steps": steps});
+    let (told, wrong) = call("run", &asked);
+    assert!(wrong && told.contains("from 2 to 400"), "{told}");
+    // No number a part is set to goes without: one far below what any takes
+    // is refused for every kind.
+    for kind in library::kinds() {
+        let told = serde_json::to_value(kind).unwrap();
+        for (key, usual) in told.as_object().unwrap() {
+            if !usual.is_number() {
+                continue;
+            }
+            let mut part = told.clone();
+            part["id"] = json!("X1");
+            part[key] = json!(-1_000_000);
+            let told = refused(&folder, json!({"parts": [part], "nets": []}));
+            assert!(told.contains(&format!("X1: `{key}` is ")), "{told}");
+        }
+    }
+}
+
+#[test]
+fn a_whole_number_may_be_written_with_a_point() {
+    let run = |steps: Value| call("run", &json!({"path": "example:volume", "steps": steps}));
+    let (told, wrong) = run(json!([{"set": "ENC1", "position": 1.0}, {"ms": 50.0}]));
+    assert!(!wrong && told.contains("after 50 ms"), "{told}");
+    assert!(told.contains("position=1:"), "{told}");
+    for ms in [json!(0.5), json!(0.0), json!(-5.0), json!("5")] {
+        let (told, wrong) = run(json!([{"ms": ms}]));
+        assert!(wrong && told.contains("a whole number above 0"), "{told}");
+    }
+    let (told, wrong) = run(json!([{"ms": 1e30}]));
+    assert!(wrong, "{told}");
+}
+
+#[test]
+fn a_wire_of_no_color_is_refused() {
+    let folder = folder("colors");
+    for color in ["notacolor", "red", "#12", "#gggggg", ""] {
+        let told = refused(&folder, json!({"wires": [["D9", "a20", color]]}));
+        assert!(told.contains("such as #d83a34, a red"), "{told}");
+    }
+    let mut asked = lamp(&folder.join("lamp"));
+    asked["wires"] = json!([["D9", "a20", "#12aBef"]]);
+    let (told, wrong) = call("build", &asked);
+    assert!(!wrong, "{told}");
 }
