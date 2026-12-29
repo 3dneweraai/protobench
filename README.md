@@ -9,8 +9,9 @@ Rust, running on your machine.
 > **Status: early.** You can build a circuit by hand: drag parts from the list
 > onto the breadboard, pull wires from hole to hole, and watch it run with every
 > current measured. The firmware is still fixed (one example, compiled by
-> avr-gcc, on an emulated ATmega328P), the desktop app does not save projects
-> yet, and there is no AI in it yet.
+> avr-gcc, on an emulated ATmega328P) and the desktop app does not save projects
+> yet. An assistant builds, programs and tests a project through
+> `protobench mcp`; there is no assistant inside the window yet.
 
 ## Every project is open
 
@@ -28,6 +29,21 @@ cargo run --release -- shot bench.png     # a picture, with no window
 
 In a browser, with WebGPU or WebGL 2: `scripts/web.sh` builds `web/`, ready to
 be served as it is.
+
+## Build with AI
+
+`protobench mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
+server: an assistant that speaks it builds a circuit from what is joined to
+what, writes the firmware in C, runs it and reads every current back. Point a
+client at it:
+
+```json
+{ "mcpServers": { "protobench": { "command": "protobench", "args": ["mcp"] } } }
+```
+
+Then ask for what you want: "a night light that comes on in the dark".
+[docs/mcp.md](docs/mcp.md) tells what the assistant can do, and what compiling
+needs.
 
 ## Parts
 
@@ -54,7 +70,7 @@ says so.
 | `parts` | A supply and a push button on a timer, for tests. |
 | `project` | The project file, and the bench it describes. |
 | `view` | The bench in 3D, with wgpu. |
-| `app` | The window, on a desktop and in a browser. |
+| `app` | The window, on a desktop and in a browser, and the MCP server. |
 
 [docs/architecture.md](docs/architecture.md) explains how they fit together.
 

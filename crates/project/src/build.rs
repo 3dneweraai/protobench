@@ -62,6 +62,13 @@ pub struct Moves {
     pub is_pulled: bool,
 }
 
+impl Moves {
+    /// How fast a motor turns, from 0, stopped, to 1.
+    pub fn speed(&self) -> f64 {
+        self.spin / FULL_SPIN
+    }
+}
+
 /// How often what moves is looked at.
 const TICK: Span = Span::from_ms(1);
 /// The windings of the motor, and how much of the voltage it gives back at full

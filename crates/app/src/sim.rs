@@ -244,6 +244,18 @@ impl Sim {
         }
     }
 
+    /// Presses or lets go of one button, whatever the others do.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn press(&mut self, part: usize, down: bool) {
+        let Some(button) = self.button_of.get(part).copied().flatten() else {
+            return;
+        };
+        self.pressed[button] = down;
+        if let Err(error) = self.built.press(part, down) {
+            self.error = Some(error.to_string());
+        }
+    }
+
     /// Advances by a frame that took `seconds`.
     pub(crate) fn frame(&mut self, seconds: f64) {
         if !self.running || self.error.is_some() {
