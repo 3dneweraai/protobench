@@ -37,36 +37,113 @@ pub(crate) fn settings(kind: Kind) -> Map<String, Value> {
     told
 }
 
-/// A kind from what was told of it: what is left out is as it comes out of the
-/// box.
-pub(crate) fn kind_of(told: &Map<String, Value>) -> Result<Kind, String> {
+/// What a part is told that is no setting of its kind.
+const PLACED: [&str; 5] = ["id", "kind", "legs", "stand", "quarters"];
+
+/// A kind from what was told of the part called `id`: what is left out is as
+/// it comes out of the box, and what its kind does not have is refused.
+pub(crate) fn kind_of(id: &str, told: &Map<String, Value>) -> Result<Kind, String> {
     let name = told.get("kind").and_then(Value::as_str).unwrap_or_default();
     let kinds = library::kinds();
     let Some(usual) = kinds.iter().find(|kind| tag(**kind) == name) else {
         let mut all: Vec<String> = kinds.iter().map(|kind| tag(*kind)).collect();
         all.dedup();
         return Err(format!(
-            "no kind called {name:?}: there is {}",
+            "{id}: no kind called {name:?}: there is {}",
             all.join(", ")
         ));
     };
     let mut whole = settings(*usual);
-    whole.insert("kind".to_owned(), json!(name));
-    for (key, value) in told {
-        if whole.contains_key(key) {
-            whole.insert(key.clone(), value.clone());
+    let given = told
+        .iter()
+        .filter(|(key, _)| !PLACED.contains(&key.as_str()));
+    for (key, value) in given {
+        let Some(usual) = whole.get(key) else {
+            return Err(no_setting(id, key, &whole));
+        };
+        // What comes in a few sorts, such as the color of an LED.
+        let alike = kinds.iter().filter(|other| tag(**other) == name);
+        let mut sorts: Vec<String> = alike
+            .filter_map(|other| settings(*other).get(key)?.as_str().map(str::to_owned))
+            .collect();
+        sorts.dedup();
+        let takes = match usual {
+            Value::Bool(_) if !value.is_boolean() => Some("true or false".to_owned()),
+            Value::Number(_) if !value.is_number() => Some(format!("a number, such as {usual}")),
+            Value::String(_) if !value.as_str().is_some_and(|v| sorts.iter().any(|s| s == v)) => {
+                Some(format!("one of {}", sorts.join(", ")))
+            }
+            _ => None,
+        };
+        if let Some(takes) = takes {
+            return Err(format!("{id}: `{key}` is {takes}, not {value}"));
         }
+        whole.insert(key.clone(), value.clone());
     }
-    serde_json::from_value(Value::Object(whole)).map_err(|e| format!("a {name}: {e}"))
+    whole.insert("kind".to_owned(), json!(name));
+    let kind: Kind =
+        serde_json::from_value(Value::Object(whole)).map_err(|e| format!("{id}: a {name}: {e}"))?;
+    within(kind).map_err(|e| format!("{id}: {e}"))?;
+    Ok(kind)
 }
 
-/// The leg of a kind that goes by a name, or by its place counted from 1.
+/// What is said of a setting a part does not have.
+pub(crate) fn no_setting(id: &str, key: &str, has: &Map<String, Value>) -> String {
+    let has = settings_of(has);
+    format!("{id} has no setting called {key}: it has {has}")
+}
+
+/// The names of the settings there are, for who asked for another.
+pub(crate) fn settings_of(has: &Map<String, Value>) -> String {
+    if has.is_empty() {
+        return "none".to_owned();
+    }
+    has.keys()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Whether each setting is within what the bench takes, and what it takes
+/// when one is not.
+fn within(kind: Kind) -> Result<(), String> {
+    let above = |key: &str, value: f64| {
+        if value.is_finite() && value > 0.0 {
+            Ok(())
+        } else {
+            Err(format!("`{key}` is above 0, not {value}"))
+        }
+    };
+    let from = |key: &str, value: f64, low: f64, high: f64| {
+        if (low..=high).contains(&value) {
+            Ok(())
+        } else {
+            Err(format!("`{key}` is from {low} to {high}, not {value}"))
+        }
+    };
+    match kind {
+        Kind::Resistor { ohms } => above("ohms", ohms),
+        Kind::Potentiometer { ohms, turn } => above("ohms", ohms).and(from("turn", turn, 0.0, 1.0)),
+        Kind::Capacitor { farads } | Kind::Electrolytic { farads } => above("farads", farads),
+        Kind::LightSensor { light } => from("light", light, 0.0, 1.0),
+        Kind::TemperatureSensor { celsius } => from("celsius", celsius, -55.0, 150.0),
+        _ => Ok(()),
+    }
+}
+
+/// The leg of a kind that goes by a name, or by its place counted from 1. A
+/// kind with numbers for names, as a potentiometer has, goes by them alone:
+/// its `2` is not its second leg.
 fn leg_called(kind: Kind, name: &str) -> Option<usize> {
     let legs = kind.legs();
     let named = legs
         .iter()
         .position(|leg| !leg.is_empty() && leg.eq_ignore_ascii_case(name));
-    let counted = || name.parse().ok().filter(|n| (1..=legs.len()).contains(n));
+    let numbered = legs.iter().any(|leg| leg.parse::<usize>().is_ok());
+    let counted = || {
+        let place = name.parse().ok().filter(|_| !numbered);
+        place.filter(|n| (1..=legs.len()).contains(n))
+    };
     named.or_else(|| counted().map(|n: usize| n - 1))
 }
 
@@ -357,13 +434,19 @@ impl Laying {
     }
 
     fn end(&self, name: &str) -> Result<End, String> {
-        let Some((id, leg)) = name.rsplit_once('.') else {
-            let at = Terminal::parse(name).map(End::At);
-            return at.ok_or_else(|| format!("{name:?} is no pin, hole or leg (a leg is R1.1)"));
-        };
+        if let Some(at) = Terminal::parse(name) {
+            return Ok(End::At(at));
+        }
         let parts = &self.project.parts;
+        // A name with a dot that starts as no part does, such as `3.3V`, was
+        // meant as a pin.
+        let leg = name.rsplit_once('.');
+        let leg = leg.filter(|(id, _)| !id.is_empty() && id.parse::<f64>().is_err());
+        let Some((id, leg)) = leg else {
+            return Err(no_end(name));
+        };
         let Some(part) = parts.iter().position(|part| part.id == id) else {
-            return Err(format!("{name:?}: there is no part called {id}"));
+            return Err(format!("{name:?}: {}", no_part(&self.project, id)));
         };
         let kind = parts[part].kind;
         leg_called(kind, leg)
@@ -376,6 +459,82 @@ impl Laying {
                 )
             })
     }
+}
+
+/// What is said of a part nobody made, with the ones there are.
+pub(crate) fn no_part(project: &Project, id: &str) -> String {
+    let all: Vec<&str> = project.parts.iter().map(|part| &*part.id).collect();
+    if all.is_empty() {
+        format!("there is no part called {id}: there are no parts")
+    } else {
+        format!("there is no part called {id}: there is {}", all.join(", "))
+    }
+}
+
+/// What is said of an end that is nothing on the bench, with what there is
+/// and, where it can be told, what was meant.
+fn no_end(name: &str) -> String {
+    let meant = meant(name).map(|meant| format!(" ({meant})"));
+    format!(
+        "{name:?} is no pin, hole or leg: the pins are D0 to D13, A0 to A5, 5V and GND{}; a hole \
+         is a row a to j and a column 1 to 30, as c10; a leg is a part and its leg, as R1.1",
+        meant.unwrap_or_default()
+    )
+}
+
+/// What a name that is no pin here is called on this board, for the names
+/// other boards, the chip and its buses give the same pins.
+fn meant(name: &str) -> Option<String> {
+    let upper = name.trim().to_ascii_uppercase();
+    let is = |pin: String| Some(format!("{name} is {pin} here"));
+    let number = |digits: &str| digits.parse::<u8>().ok();
+    let plain = upper
+        .trim_start_matches("PIN")
+        .trim_start_matches(['_', ' ', '~']);
+    if matches!(
+        &*upper,
+        "3V3" | "3.3V" | "3V" | "VIN" | "AREF" | "IOREF" | "RESET" | "RST"
+    ) {
+        return Some(format!("there is no {name} on this bench"));
+    }
+    let bus = match &*upper {
+        "SDA" => Some("A4"),
+        "SCL" => Some("A5"),
+        "SS" => Some("D10"),
+        "MOSI" => Some("D11"),
+        "MISO" => Some("D12"),
+        "SCK" | "LED" | "LED_BUILTIN" => Some("D13"),
+        "RX" | "RXD" => Some("D0"),
+        "TX" | "TXD" => Some("D1"),
+        "VCC" | "VDD" | "+5V" | "5V0" | "+5" => Some("5V"),
+        "GROUND" | "VSS" | "0V" | "-" => Some("GND"),
+        _ => None,
+    };
+    if let Some(pin) = bus {
+        return is(pin.to_owned());
+    }
+    // The ports of the chip: D is D0 to D7, B is D8 to D13, C is A0 to A5.
+    let port = upper.strip_prefix('P').and_then(|rest| {
+        let bit = number(rest.get(1..)?)?;
+        match rest.as_bytes().first()? {
+            b'D' if bit < 8 => Some(format!("D{bit}")),
+            b'B' if bit < 6 => Some(format!("D{}", bit + 8)),
+            b'C' if bit < 6 => Some(format!("A{bit}")),
+            _ => None,
+        }
+    });
+    if let Some(pin) = port {
+        return is(pin);
+    }
+    if let Some(pin) = number(plain).filter(|pin| *pin < 14) {
+        return is(format!("D{pin}"));
+    }
+    // Upper case is a pin: lower case is a row of the breadboard.
+    let is_pin = |text: &str| Terminal::parse(text).is_some_and(is_pin);
+    [plain, &*upper]
+        .into_iter()
+        .find(|text| *text != name && is_pin(text))
+        .and_then(|pin| is(pin.to_owned()))
 }
 
 /// The legs of a kind, as they are called.
@@ -436,14 +595,42 @@ fn list<'a>(told: &'a Value, key: &str) -> Result<&'a [Value], String> {
     }
 }
 
-/// The project of what was told: parts in their holes and every wire.
-pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, String> {
-    let mut project = Project::empty(text(told, "name").unwrap_or(name), firmware);
-    project.author = text(told, "author").map(str::to_owned);
+/// Gives a project the name, the author and the license that were told, and
+/// leaves what was not told as it is.
+fn sign(project: &mut Project, told: &Value) -> Result<(), String> {
+    if let Some(name) = text(told, "name") {
+        name.clone_into(&mut project.name);
+    }
+    if let Some(author) = text(told, "author") {
+        project.author = Some(author.to_owned());
+    }
     if let Some(license) = told.get("license").filter(|license| !license.is_null()) {
         let read: Result<License, _> = serde_json::from_value(license.clone());
         project.license = read.map_err(|e| format!("license: {e}"))?;
     }
+    Ok(())
+}
+
+/// The project that is in a file, for who tells no parts: its circuit as it
+/// is, parts and wires where they are, with what was told of the rest.
+pub(crate) fn kept(told: &Value, file: &str) -> Result<Project, String> {
+    for key in ["nets", "wires", "layout"] {
+        if told.get(key).is_some_and(|given| !given.is_null()) {
+            return Err(format!(
+                "`{key}` goes with `parts`: with no `parts`, the circuit in the file is kept as \
+                 it is"
+            ));
+        }
+    }
+    let mut project = Project::read(file).map_err(|e| format!("the project in the file: {e}"))?;
+    sign(&mut project, told)?;
+    Ok(project)
+}
+
+/// The project of what was told: parts in their holes and every wire.
+pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, String> {
+    let mut project = Project::empty(name, firmware);
+    sign(&mut project, told)?;
     let is_loose = match text(told, "layout") {
         None | Some("breadboard") => false,
         Some("loose") => true,
@@ -456,13 +643,22 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
                 "a part is {\"id\": \"R1\", \"kind\": \"resistor\", \"ohms\": 220}".to_owned(),
             );
         };
-        let id = part.get("id").and_then(Value::as_str).unwrap_or_default();
-        if id.is_empty() || id.contains('.') || project.parts.iter().any(|p| p.id == id) {
+        let id = match part.get("id") {
+            Some(Value::String(id)) if !id.is_empty() && !id.contains('.') => id.as_str(),
+            given => {
+                let given = given.map_or("none".to_owned(), ToString::to_string);
+                return Err(format!(
+                    "every part needs an `id` of its own, a text with no dot such as \"R1\": \
+                     one has {given}"
+                ));
+            }
+        };
+        if project.parts.iter().any(|p| p.id == id) {
             return Err(format!(
-                "every part needs an `id` of its own, with no dot: {id:?}"
+                "every part needs an `id` of its own: two are called {id:?}"
             ));
         }
-        let kind = kind_of(part).map_err(|e| format!("{id}: {e}"))?;
+        let kind = kind_of(id, part)?;
         let wrong = |e: serde_json::Error| format!("{id}: {e}");
         let field = |key: &str| part.get(key).filter(|value| !value.is_null()).cloned();
         let legs = field("legs").map(serde_json::from_value::<Vec<Terminal>>);

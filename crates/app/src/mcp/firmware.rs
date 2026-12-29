@@ -23,6 +23,33 @@ const NO_COMPILER: &str = "there is no avr-gcc on this computer to compile the f
     or make the container that has it: `docker build -t protobench-avr-tools tools/avr-tools`. \
     PROTOBENCH_AVR_GCC names another compiler.";
 
+/// What only a sketch for the Arduino IDE has.
+const SKETCH: [&str; 9] = [
+    "Arduino.h",
+    "void setup",
+    "void loop",
+    "pinMode",
+    "digitalWrite",
+    "digitalRead",
+    "analogWrite",
+    "analogRead",
+    "Serial.",
+];
+
+const NO_SKETCH: &str = "This looks like an Arduino sketch, and the firmware here is plain C: \
+    int main(void) with its own loop, and the registers of the chip (DDRB, PORTB, PINB, \
+    _delay_ms from <util/delay.h>) where a sketch has setup(), loop(), pinMode(), \
+    digitalWrite() and Serial. `read` an example to see one.\n";
+
+/// What to say before the errors of code that was written as a sketch.
+pub(crate) fn sketch(code: &str) -> &'static str {
+    if SKETCH.iter().any(|word| code.contains(word)) {
+        NO_SKETCH
+    } else {
+        ""
+    }
+}
+
 /// Compiles a program in C and answers its Intel HEX, and what the compiler
 /// had to say that was not an error.
 pub(crate) fn compile(code: &str) -> Result<(String, String), String> {
@@ -54,7 +81,11 @@ fn within(folder: &Path, code: &str) -> Result<(String, String), String> {
             .map_err(|e| format!("{tool}: {e}"))?;
         said += String::from_utf8_lossy(&output.stderr).trim();
         if !output.status.success() {
-            return Err(format!("the firmware does not compile:\n{}", brief(&said)));
+            return Err(format!(
+                "{}the firmware does not compile:\n{}",
+                sketch(code),
+                brief(&said)
+            ));
         }
     }
     let hex = std::fs::read_to_string(folder.join("main.hex")).map_err(|e| e.to_string())?;
