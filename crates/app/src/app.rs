@@ -243,7 +243,10 @@ impl App {
                 _ => None,
             };
         }
-        if !down {
+        // Two fingers are on the desk to move it, not to take what the first
+        // of them came down on.
+        let fingers = ui.input(egui::InputState::multi_touch);
+        if !down || fingers.is_some() && self.carry.is_none() {
             self.held = None;
             self.grabbed = None;
         }
@@ -281,8 +284,15 @@ impl App {
             self.grab(thing);
         }
         self.carrying(ui, |at| ray(&camera, at));
+        let over_bench = response.hovered() || response.dragged();
 
-        if self.carry.is_none() && !taken {
+        // Two fingers slide the desk, and pinch it nearer further down; one
+        // of them alone turns it.
+        if let Some(fingers) = fingers.filter(|_| over_bench) {
+            let slide = fingers.translation_delta;
+            camera.pan(glam::Vec2::new(slide.x, slide.y), rect.height());
+            self.flight = None;
+        } else if self.carry.is_none() && !taken {
             let drag = response.drag_delta();
             let drag = glam::Vec2::new(drag.x, drag.y);
             let slide = ui.input(|i| i.modifiers.shift)
@@ -920,6 +930,51 @@ pub(crate) mod tests {
             let star = harness.get_by_label(tr("Build with AI", "Criar com IA"));
             assert!(star.rect().right() < transport.left());
         }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn two_fingers_slide_the_desk_and_take_nothing_with_them() {
+        let size = vec2(1360.0, 860.0);
+        let mut harness = window(size, egui::Theme::Dark);
+        harness.run_steps(4);
+        let before = harness.state().camera.unwrap();
+        let project = harness.state().sim.opened.project.clone();
+        // The first finger comes down on a part, as a pointer too, and the
+        // second beside it.
+        let on = place(&harness, Thing::Part(1), size);
+        let finger = |id: u64, phase, pos| egui::Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(id),
+            phase,
+            pos,
+            force: None,
+        };
+        let beside = vec2(60.0, 10.0);
+        harness.event(egui::Event::PointerMoved(on));
+        harness.event(finger(1, egui::TouchPhase::Start, on));
+        harness.event(egui::Event::PointerButton {
+            pos: on,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.event(finger(2, egui::TouchPhase::Start, on + beside));
+        harness.run_steps(1);
+        for step in 1..=6_u8 {
+            let at = on + vec2(12.0, 6.0) * f32::from(step);
+            harness.event(finger(1, egui::TouchPhase::Move, at));
+            harness.event(egui::Event::PointerMoved(at));
+            harness.event(finger(2, egui::TouchPhase::Move, at + beside));
+            harness.run_steps(1);
+        }
+        let app = harness.state();
+        let after = app.camera.unwrap();
+        assert!(after.target.distance(before.target) > 5.0, "{after:?}");
+        assert!((after.yaw - before.yaw).abs() < 1e-6 && (after.pitch - before.pitch).abs() < 1e-6);
+        assert!((after.distance - before.distance).abs() < before.distance * 0.02);
+        assert_eq!((app.carry.clone(), app.grabbed), (None, None));
+        assert_eq!(app.sim.opened.project, project);
     }
 
     #[test]
