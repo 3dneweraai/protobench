@@ -30,6 +30,8 @@ pub(crate) struct Problems {
     /// The one that was clicked, and what that selected: anything else that
     /// is selected after is asked about for itself.
     picked: Option<(Finding, Selected)>,
+    /// Whether the list still has to scroll to it.
+    seeks: bool,
     /// How wide the button that counts them was last drawn.
     wide: f32,
 }
@@ -201,6 +203,7 @@ impl App {
             self.select(finding.parts.clone());
         }
         self.problems.picked = Some((finding, self.selected_now()));
+        self.problems.seeks = true;
         self.frame_places(&places);
     }
 
@@ -367,6 +370,7 @@ impl App {
             .map(|finding| finding.words(project, tr, Part::called))
             .collect();
         let picked = self.picked_problem().cloned();
+        let seeks = std::mem::take(&mut self.problems.seeks);
         let mut clicked = None;
         ui.set_max_height(size.y);
         glass.panel(ui, 16, 14, |ui| {
@@ -400,7 +404,12 @@ impl App {
                             last = Some(severity);
                         }
                         let is_picked = picked.as_ref().is_some_and(|it| it.is_same(finding));
-                        if problem_row(ui, t, severity, words, is_picked) {
+                        let row = problem_row(ui, t, severity, words, is_picked);
+                        if is_picked && seeks {
+                            // All of it, now that it says why.
+                            row.scroll_to_me(None);
+                        }
+                        if row.clicked() {
                             clicked = Some((finding.clone(), is_picked));
                         }
                     }
@@ -550,8 +559,14 @@ fn group_line(ui: &mut Ui, t: Tokens, severity: Severity, count: usize, is_first
 }
 
 /// One problem: what it is and what to do, and why it matters once it is
-/// picked. Answers whether it was clicked.
-fn problem_row(ui: &mut Ui, t: Tokens, severity: Severity, words: &Words, is_picked: bool) -> bool {
+/// picked.
+fn problem_row(
+    ui: &mut Ui,
+    t: Tokens,
+    severity: Severity,
+    words: &Words,
+    is_picked: bool,
+) -> egui::Response {
     let wide = ui.available_width();
     let inner = (wide - 24.0 - 10.0).max(40.0);
     let layout = |text: &str, font, ink| ui.painter().layout(text.to_owned(), font, ink, inner);
@@ -588,7 +603,7 @@ fn problem_row(ui: &mut Ui, t: Tokens, severity: Severity, words: &Words, is_pic
         at.y += down;
     }
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_picked, &words.what));
-    response.clicked()
+    response
 }
 
 #[cfg(test)]
@@ -628,6 +643,9 @@ mod tests {
         project.add_part(Kind::Led { color }, legs.to_vec());
         harness.state_mut().sim.open(opened).unwrap();
         harness.run_steps(6);
+        // The currents that are told stay as they are.
+        harness.state_mut().sim.running = false;
+        harness.run_steps(2);
     }
 
     fn told(harness: &Window) -> Vec<(Finding, String)> {
