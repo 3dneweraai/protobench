@@ -893,6 +893,20 @@ impl App {
         });
     }
 
+    /// Opens the guide of a part where it tells how to wire it.
+    pub(crate) fn tell_how_to_wire(&mut self, kind: Kind) {
+        self.shelf.trail.clear();
+        self.tell_of(kind);
+        self.shelf.page = Page::Wiring;
+    }
+
+    /// What is read of which part in the card that stays.
+    #[cfg(test)]
+    pub(crate) fn is_told(&self) -> Option<(Kind, Page)> {
+        let card = self.shelf.card.filter(|card| card.pinned)?;
+        Some((card.kind, self.shelf.page))
+    }
+
     /// Does what was asked for in a guide.
     pub(crate) fn grant(&mut self, wish: Wish) {
         match wish {
