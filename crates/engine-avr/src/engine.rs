@@ -192,6 +192,11 @@ impl Atmega328p {
         self.serial.clone()
     }
 
+    /// A port as the pins outside last got it: B, C or D.
+    pub(crate) fn shown_port(&self, port: usize) -> Port {
+        self.shown[port]
+    }
+
     #[cfg(test)]
     pub(crate) fn cpu_mut(&mut self) -> &mut Cpu {
         &mut self.cpu
