@@ -236,6 +236,7 @@ impl App {
         if self.inside.open {
             // It takes the place of what is asked about.
             self.asked = None;
+            self.problems.open = false;
             if narrow {
                 // They share the bottom of a narrow window.
                 self.listed = false;

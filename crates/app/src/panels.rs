@@ -240,6 +240,7 @@ impl App {
             // They share the bottom of a narrow window.
             self.listed = false;
             self.inside.open = false;
+            self.problems.open = false;
             self.asked = None;
         }
     }
@@ -249,6 +250,7 @@ impl App {
         self.toggle_scope();
         if narrow && self.scope.open {
             self.listed = false;
+            self.problems.open = false;
             self.asked = None;
         }
     }
@@ -962,7 +964,9 @@ impl App {
         let t = theme::of(ui);
         let now = ui.input(|i| i.time);
         let project = &self.sim.opened.project;
-        let danger = self.sim.danger().map(|danger| {
+        // The list of what is wrong tells it already.
+        let danger = self.sim.danger().filter(|_| !self.shows_problems());
+        let danger = danger.map(|danger| {
             let words = danger.words(project, tr, Part::called);
             format!("{} {}", words.what, words.cure)
         });

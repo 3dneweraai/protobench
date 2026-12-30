@@ -551,6 +551,13 @@ no resistor also takes too much from its pin. It is told once, by its cause,
 with the current that was measured. It is all looked at again only when the
 project or the facts change, and not at every frame.
 
+The window shows it in three places, all in `problems.rs` of the app: the
+button that counts it, the list, and the marks over the bench. A mark stands
+over the parts a finding is about, or over its wires or pins when it is about no
+part, and there is one for each place, of the worst that is wrong there. What is
+only worth knowing is marked while the list is open: a part that was just put
+down is not a mistake yet.
+
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.
