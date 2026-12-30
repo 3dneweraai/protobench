@@ -124,14 +124,12 @@ fn called(version: &Version) -> String {
     called
 }
 
-/// A version by its number, which may come as one or as a text.
-fn numbered(args: &Value, key: &str) -> Option<String> {
-    match &args[key] {
-        Value::String(version) => Some(version.trim().to_owned()),
-        Value::Number(version) => Some(version.to_string()),
-        _ => None,
-    }
-    .filter(|version| !version.is_empty())
+/// The version an argument asks for, by its number.
+fn numbered<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args[key]
+        .as_str()
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
 }
 
 pub(super) fn history(place: Place, args: &Value) -> Result<String, String> {
@@ -150,9 +148,9 @@ pub(super) fn history(place: Place, args: &Value) -> Result<String, String> {
         }
         return Ok(list(&files, &now, &key));
     };
-    let was = open(&one)?;
+    let was = open(one)?;
     let (to, is) = match other {
-        Some(other) => (format!("version {other}"), open(&other)?),
+        Some(other) => (format!("version {other}"), open(other)?),
         None => ("now".to_owned(), now),
     };
     let story = Story::between(side(&was), side(&is));
@@ -251,7 +249,6 @@ pub(super) fn restore(place: Place, args: &Value, act: &mut Act) -> Result<Strin
     let files = files(place, args)?;
     let version = numbered(args, "version")
         .ok_or("`version` is the one to go back to, by the number `history` tells")?;
-    let version = &*version;
     // From here to the last file written, nobody else writes them.
     let _alone = live::hold(&files.project);
     let was = there(&files.project)?.ok_or_else(|| {
@@ -467,8 +464,7 @@ mod tests {
         assert_eq!(back.name, "Lamp of Ada");
         let told = does("history", &json!({"path": path}));
         assert!(told.starts_with("4 versions"), "{told}");
-        // A number is as good as a text.
-        does("restore", &json!({"path": path, "version": 2}));
+        does("restore", &json!({"path": path, "version": "2"}));
         assert_eq!(read(&path).parts[0].kind, ohms(470.0));
         // It runs, whatever it went back to.
         does("run", &json!({"path": path}));
