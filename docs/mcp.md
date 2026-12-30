@@ -75,7 +75,7 @@ builds and tests, and gets no pictures.
 
 ## What it can do
 
-Seven tools for the bench, made to take few words and few turns, and one for
+Nine tools for the bench, made to take few words and few turns, and one for
 when Protobench itself goes wrong.
 
 | Tool | What it does |
@@ -91,7 +91,7 @@ when Protobench itself goes wrong.
 | `history` | Lists the versions of a project kept on this computer, each with what changed in it, or tells what changed from one to another or to now, with the lines of the program. |
 | `restore` | Puts the circuit and the program back as they were in a version. |
 
-A version is kept before and after each `build`, so what the person did in
+A version is kept before and after each `build` and each `fix`, so what the person did in
 between is one too, and a change that made it worse can be undone. They are the
 versions the window shows under **History**, and either side can go back on what
 the other did. `restore` keeps how the project is first, and going back is a new

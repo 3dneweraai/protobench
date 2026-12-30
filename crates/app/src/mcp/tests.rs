@@ -100,7 +100,7 @@ fn it_speaks_the_protocol() {
         .collect();
     assert_eq!(
         reads,
-        ["parts", "read", "check", "run", "report", "history",]
+        ["parts", "read", "check", "run", "report", "history"]
     );
 
     // An example has no file for a window to follow.
