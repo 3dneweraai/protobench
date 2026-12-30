@@ -37,12 +37,17 @@ while IFS= read -r file; do
         # How it is built, what it is built from and how it is checked.
         .github/* | scripts/ci-* | scripts/web.sh | tools/* | deny.toml | rust-toolchain.toml) wide=yes ;;
         Cargo.toml | Cargo.lock | crates/*/Cargo.toml) deps=true ;;
-        # What every window is drawn through.
+        # What every window is drawn through, and what every feature stands on.
         crates/app/src/app.rs | crates/app/src/main.rs) wide=yes ;;
+        crates/app/src/theme.rs | crates/app/src/text.rs) wide=yes ;;
+        crates/app/src/feature.rs | crates/app/src/states.rs) wide=yes ;;
+        crates/app/src/bars.rs | crates/app/src/column.rs | crates/app/src/keys.rs) wide=yes ;;
         # The list of the modules: a line of it comes with the files of its
         # module, and those say what to check.
         crates/app/src/lib.rs) ;;
-        crates/app/src/panels.rs | crates/app/src/theme.rs | crates/app/src/text.rs | crates/app/src/trail.rs) wide=yes ;;
+        # The list of the features: a line of it is checked by what holds for
+        # all of them, and by the tests of the feature that comes with it.
+        crates/app/src/features.rs) modules+=(bars feature keys) ;;
         crates/app/src/*)
             module=${file#crates/app/src/}
             module=${module%%/*}

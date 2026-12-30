@@ -543,6 +543,29 @@ pub(crate) mod tests {
         }
     }
 
+    /// Where the documents have a page for each tool, by its name.
+    const PAGES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/tools");
+
+    #[test]
+    fn every_tool_has_a_page_which_tells_whether_strangers_have_it() {
+        for tool in all() {
+            let name = tool.name;
+            let page = std::fs::read_to_string(format!("{PAGES}/{name}.md"));
+            let page = page.unwrap_or_else(|error| panic!("docs/tools/{name}.md: {error}"));
+            let title = format!("# `{name}`");
+            assert_eq!(page.lines().next(), Some(title.as_str()), "{name}");
+            assert!(page.len() > title.len() + 40, "{name} has an empty page");
+            let is_given = matches!(tool.strangers, Strangers::All(_));
+            let says_not = page.contains("On a server for strangers it is not there.");
+            assert_ne!(is_given, says_not, "{name}: what its page tells strangers");
+        }
+        for page in std::fs::read_dir(PAGES).unwrap() {
+            let page = page.unwrap().path();
+            let name = page.file_stem().unwrap().to_str().unwrap();
+            assert!(tool(name).is_some(), "{} is of no tool", page.display());
+        }
+    }
+
     #[test]
     fn what_a_person_did_meanwhile_is_not_written_over() {
         use super::super::tests::{bench, call};

@@ -85,7 +85,7 @@ that join the net and cross the least.
 
 ## For an assistant
 
-The tool `arrange` of [the MCP server](mcp.md) does this to a project file. It
+The tool [`arrange`](tools/arrange.md) does this to a project file. It
 takes the `path` and the `way`, `breadboard` or `direct`, and answers how many
 wires there were and there are, how long they are together and how many times
 one goes over another, or why it was not done. It is the same on the server that

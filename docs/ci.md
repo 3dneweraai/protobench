@@ -12,11 +12,14 @@ A pull request that keeps to its own files gets:
   documentation.
 - **Test (ubuntu-latest)**: the tests of the whole workspace.
 - **Build for WebAssembly**: Clippy for the browser, the page built, and the
-  page opened in Chrome and used.
+  page opened in Chrome and used, by the tests of `scripts/web-tests/`, one
+  file for each feature.
 - **Window (n of m)**: the window tests of the modules of `crates/app/src` it
   touches, and only those. A change to `shelf.rs` runs `shelf::`; one inside
-  `palette/` runs `palette::`. A change that touches no module of the window
-  runs none.
+  `palette/` runs `palette::`. A line added to the list of the features,
+  `features.rs`, also runs the tests of what holds for every feature, in
+  `bars::`, `feature::` and `keys::`. A change that touches no module of the
+  window runs none.
 
 ## The whole
 
@@ -28,8 +31,8 @@ exported to KiCad opened by KiCad 9. It runs:
 - for every push to `main`, which is also what builds the site;
 - for a pull request that touches what the rest stands on: the workflows, the
   scripts of the CI, `tools/`, or one of the files every window is drawn
-  through (`app.rs`, `main.rs`, `panels.rs`, `theme.rs`, `text.rs`,
-  `trail.rs`);
+  through (`app.rs`, `main.rs`, `theme.rs`, `text.rs`) or every feature stands
+  on (`feature.rs`, `states.rs`, `bars.rs`, `column.rs`, `keys.rs`);
 - for a pull request whose modules hold more than sixty window tests, where
   the whole is as quick;
 - when it is asked for by hand, on any branch:
