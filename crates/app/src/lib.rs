@@ -43,6 +43,7 @@ mod preview;
 mod problems;
 mod projects;
 mod reports;
+mod saves;
 mod scope;
 mod select;
 mod sharing;
