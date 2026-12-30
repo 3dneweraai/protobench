@@ -173,6 +173,19 @@ impl App {
         ui.add_space((AROUND - ui.spacing().item_spacing.x).max(0.0));
     }
 
+    /// As wide as the line under the name has to be for it to tell whose
+    /// account it is and how the project stands, whatever that is.
+    pub(crate) fn name_with_standing(&self, ui: &Ui) -> f32 {
+        let place = self.login().unwrap_or_else(|| "GitHub".to_owned());
+        let wide = |word: &str| {
+            let line = format!("{place} · {word}");
+            let (font, ink) = (theme::regular(11.0), Color32::WHITE);
+            ui.painter().layout_no_wrap(line, font, ink).size().x
+        };
+        let line = words(ui).map(wide).into_iter().fold(0.0, f32::max);
+        line.ceil() + MARK + 1.0 + 2.0 * AROUND
+    }
+
     /// As wide as the name and the line under it are, whatever that line comes
     /// to say: what is beside them on the bar stays where it is.
     pub(crate) fn name_wide(&self, ui: &Ui) -> f32 {

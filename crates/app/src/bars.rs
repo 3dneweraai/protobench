@@ -43,6 +43,9 @@ const BUTTON: f32 = 30.0;
 const LINE: f32 = 9.0;
 /// How tall what is on a bar is, for a finger too.
 pub(crate) const TALL: f32 = 34.0;
+/// The step at which what is told in words is told in a sign, before the
+/// buttons of the bars beside it come any closer.
+pub(crate) const IN_A_SIGN: u16 = 5;
 /// Between two bars, side by side.
 const APART: f32 = 8.0;
 
@@ -442,9 +445,10 @@ fn across(pieces: &[Piece], bar: Bar, taken: &[u16], air: Air) -> f32 {
 
 /// Puts the bars in a window this wide. The one of the run is in its middle,
 /// and the others have what that leaves at each side; in a narrow window each
-/// goes across. What has no room gives up its air first. Then the steps are
-/// taken, from the lowest, until all of it fits, and those that made no
-/// difference are taken back.
+/// goes across. Side by side, what is told in words is told in a sign before
+/// anything else gives. Then what has no room gives up its air, and the steps
+/// are taken, from the lowest, until all of it fits. What left with no
+/// difference made is taken back.
 fn fit(whole: f32, is_narrow: bool, pieces: &[Piece]) -> Fit {
     let all = [Bar::Run, Bar::Project, Bar::Views];
     let all = all.map(|bar| (bar, *bar.airs(is_narrow).last().expect("each has some")));
@@ -463,24 +467,34 @@ fn fit(whole: f32, is_narrow: bool, pieces: &[Piece]) -> Fit {
             across(pieces, *bar, taken, air) <= room(*bar, taken, run)
         })
     };
+    let is_airy = || {
+        all.iter().all(|(bar, _)| {
+            let [air, run] = [*bar, Bar::Run].map(|bar| bar.airs(is_narrow)[0]);
+            across(pieces, *bar, &[], air) <= room(*bar, &[], run)
+        })
+    };
     let tight = all[0].1;
 
     let left = pieces.iter().filter_map(|piece| piece.leaves);
     let short = pieces.iter().filter_map(|piece| piece.short);
+    let short: Vec<u16> = short.map(|(step, _)| step).collect();
     let mut steps: Vec<u16> = left.map(|leaves| leaves.step).collect();
-    steps.extend(short.map(|(step, _)| step));
+    steps.extend(&short);
     steps.sort_unstable();
     steps.dedup();
     let mut taken = Vec::new();
     for step in steps {
-        if fits(&taken, tight) {
+        let is_sooner = step == IN_A_SIGN && !is_narrow && !is_airy();
+        if !is_sooner && fits(&taken, tight) {
             break;
         }
         taken.push(step);
     }
     for n in (0..taken.len()).rev() {
         let step = taken.remove(n);
-        if !fits(&taken, tight) {
+        // What got shorter does not get longer again in a narrower window.
+        let stays = !is_narrow && short.contains(&step);
+        if stays || !fits(&taken, tight) {
             taken.insert(n, step);
         }
     }
@@ -780,6 +794,25 @@ pub(crate) mod tests {
         assert_eq!(seen, in_order);
         // The least of all is what is left where nothing fits.
         assert_eq!(taken(100.0), [5, 10, 20, 40]);
+    }
+
+    #[test]
+    fn words_become_a_sign_before_the_buttons_come_closer() {
+        let mut run = piece("run", Bar::Run, 200.0);
+        run.short = Some((IN_A_SIGN, 160.0));
+        let mut name = piece("name", Bar::Project, 150.0);
+        name.short = Some((7, 100.0));
+        let pieces = [run, name, piece("new", Bar::Project, BUTTON)];
+        let whole = |air: f32| 216.0 + 2.0 * (16.0 + 180.0 + air + APART + EDGE);
+        let set = |whole: f32| {
+            let set = fit(whole, false, &pieces);
+            (set.of(Bar::Project).0, set.taken)
+        };
+        assert_eq!(set(whole(4.0)), (AIRS[0], vec![]));
+        assert_eq!(set(whole(4.0) - 1.0), (AIRS[0], vec![IN_A_SIGN]));
+        // Then the air goes, and only then the words under the name.
+        assert_eq!(set(whole(4.0) - 41.0), (AIRS[1], vec![IN_A_SIGN]));
+        assert_eq!(set(whole(0.0) - 41.0).1, [IN_A_SIGN, 7]);
     }
 
     #[test]

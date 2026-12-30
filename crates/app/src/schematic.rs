@@ -1160,7 +1160,7 @@ mod tests {
         if size.x >= NARROW && harness.query_by_label(name).is_none() {
             harness.key_press(Key::S);
         } else {
-            harness.get_by_label(name).click();
+            crate::bars::tests::press(&mut harness, name);
         }
         harness.run_steps(40);
         assert!(harness.state().states.get::<Diagram>().open);

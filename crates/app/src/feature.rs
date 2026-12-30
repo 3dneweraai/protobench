@@ -699,7 +699,7 @@ mod tests {
         harness.state_mut().open_in_column(&crate::inspect::COLUMN);
         harness.state_mut().browse_projects();
         harness.run_steps(4);
-        harness.state_mut().sim.error = Some("it broke".to_owned());
+        harness.key_press(Key::F1);
         harness.run_steps(4);
         let is_open = |harness: &Harness<'static, App>| {
             let app = harness.state();

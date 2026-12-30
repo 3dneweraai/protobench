@@ -11,7 +11,7 @@ use protobench_view::{Body, Camera, Thing};
 
 use crate::{
     app::{App, BAR, EDGE, NARROW},
-    bars::{Bar, OnBar, Own, Place, TALL},
+    bars::{Bar, IN_A_SIGN, OnBar, Own, Place, TALL},
     column::Column,
     cures::{self, Cure, Fix},
     explain,
@@ -29,7 +29,7 @@ pub(crate) const FEATURE: Feature = Feature::new("problems")
         "problems",
         Bar::Run,
         60,
-        Own::new(count_wide, App::problems_count).short(5, |_, _| COUNT),
+        Own::new(count_wide, App::problems_count).short(IN_A_SIGN, |_, _| COUNT),
     )]);
 
 /// The list, where the inspector is. What was clicked in it does not come

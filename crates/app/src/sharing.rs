@@ -33,14 +33,17 @@ pub(crate) const FEATURE: Feature = Feature::new("sharing")
             "name",
             Bar::Project,
             30,
-            Own::new(|_, _| NAME, App::name_of_project).grows(App::name_wide),
+            Own::new(App::name_with_standing, App::name_of_project)
+                .short(7, |_, _| NAME)
+                .grows(App::name_wide),
         ),
         OnBar::new("github", Bar::Project, 80)
             .called(|_| "GitHub")
             .menu(Menu::new(12, |app, ui, _, _| app.sharing(ui)).stays()),
     ]);
 
-/// How wide the name of the project is at least, with where it is kept.
+/// How wide the name of the project is at least, with where it is kept, and
+/// no room for how that stands.
 const NAME: f32 = 98.0;
 
 const ACTIONS: &[Action] = &[
