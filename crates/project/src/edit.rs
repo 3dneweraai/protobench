@@ -101,12 +101,17 @@ impl Project {
     /// Loose ends nobody uses yet, for the legs of a part that goes on the desk.
     pub fn loose(&self, count: usize) -> Vec<Terminal> {
         let ends = self.parts.iter().flat_map(|p| &p.legs);
-        let last = ends.filter_map(|leg| match leg {
+        let used = ends.filter_map(|leg| match leg {
             Terminal::Loose(n) => Some(*n),
             _ => None,
         });
-        let first = last.max().map_or(1, |n| n.saturating_add(1));
-        (first..).take(count).map(Terminal::Loose).collect()
+        let used: Vec<u16> = used.collect();
+        let last = used.iter().copied().max().unwrap_or(0);
+        // Past the last of them, or, where a file numbers them to the end, in
+        // the gaps it leaves.
+        let all = (last..=u16::MAX).skip(1).chain(1..last);
+        let free = all.filter(|n| !used.contains(n));
+        free.take(count).map(Terminal::Loose).collect()
     }
 
     /// Whether anything is plugged in the breadboard.
@@ -211,6 +216,17 @@ mod tests {
 
     fn blink() -> Project {
         Project::read(include_str!("../../../examples/blink/blink.json")).unwrap()
+    }
+
+    #[test]
+    fn loose_ends_are_free_ones_wherever_a_file_numbers_them_to() {
+        let mut project = Project::empty("Test", "test.hex");
+        let ends = |all: &[u16]| all.iter().copied().map(Terminal::Loose).collect::<Vec<_>>();
+        assert_eq!(project.loose(2), ends(&[1, 2]));
+        project.add_part(Kind::Button, ends(&[3, 4]));
+        assert_eq!(project.loose(2), ends(&[5, 6]));
+        project.add_part(Kind::Button, ends(&[1, u16::MAX - 1]));
+        assert_eq!(project.loose(3), ends(&[u16::MAX, 2, 5]));
     }
 
     #[test]
