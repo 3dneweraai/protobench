@@ -114,7 +114,7 @@ pub(crate) fn kinds() -> Vec<Kind> {
 
 /// What it does, in both languages: in a few words that need no other part to
 /// be understood.
-fn hints(kind: Kind) -> [&'static str; 2] {
+pub(crate) fn hints(kind: Kind) -> [&'static str; 2] {
     match kind {
         Kind::Resistor { .. } => [
             "Limits the current through a circuit",
@@ -447,7 +447,7 @@ pub(crate) fn short(kind: Kind) -> String {
 }
 
 /// More words someone may look for, in both languages.
-fn words(kind: Kind) -> &'static str {
+pub(crate) fn words(kind: Kind) -> &'static str {
     match kind {
         Kind::Resistor { .. } => "resistor resistencia ohm r",
         Kind::Diode => "diode diodo 1n4148 retificador",

@@ -34,6 +34,7 @@ mod mcp;
 mod monitor;
 mod net;
 mod overlay;
+mod palette;
 mod panels;
 mod plot;
 mod preview;

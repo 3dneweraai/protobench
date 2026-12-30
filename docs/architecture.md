@@ -426,6 +426,19 @@ believed only for the very program that is on the bench: a source beside a
 browser has no compiler and a project carries no debug information, so there
 the chip is looked into, and gone through by instructions.
 
+## The palette
+
+What Ctrl+K finds is one list, `ACTIONS` in `app::palette::actions`: each entry
+has its names in both languages, other words for it, its sign, the key that
+does the same, why it cannot be done now, and the function that does it, which
+is the one its button or key calls. A new thing the window can do is one more
+entry there. The parts come from the same catalog as the list of parts, and are
+found by the same words and by what the guide says of them. While the palette
+is open it takes every key before anything else sees one.
+
+An assistant has no use for it: what it can do is told by the tools of the MCP
+server.
+
 ## In a browser
 
 The same window compiles to WebAssembly, and CI opens it in Chrome and watches
