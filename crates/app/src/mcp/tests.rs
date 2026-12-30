@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 
 use super::*;
 
+/// What is wrong with a circuit is told as data, and cured by its name.
+mod problems;
 /// What is of a person is not lost, and what is wrong is said.
 mod safety;
 /// Which side a part is laid on, asked for or not.
@@ -73,7 +75,7 @@ fn it_speaks_the_protocol() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     let all = [
-        "parts", "read", "build", "run", "show", "report", "history", "restore",
+        "parts", "read", "build", "check", "fix", "run", "show", "report", "history", "restore",
     ];
     assert_eq!(names, all);
     for (tool, (name, takes)) in tools.iter().zip(TAKES) {
@@ -96,7 +98,10 @@ fn it_speaks_the_protocol() {
         .filter(|tool| tool["annotations"]["readOnlyHint"] == true)
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(reads, ["parts", "read", "run", "report", "history"]);
+    assert_eq!(
+        reads,
+        ["parts", "read", "check", "run", "report", "history",]
+    );
 
     // An example has no file for a window to follow.
     let (told, wrong) = call("show", &json!({"path": "example:crossing"}));
