@@ -109,7 +109,7 @@ impl App {
                     .open_memory(asked.then_some(egui::SetOpenCommand::Toggle))
                     .gap(14.0)
                     .frame(egui::Frame::NONE)
-                    .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui, folded)));
+                    .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui, glass, folded)));
                 let open = theme::icon_button(ui, icon::SHARE, "GitHub", false);
                 let asked = self.palette.asks_for(Door::Github) || open.clicked() || by_name;
                 egui::Popup::menu(&open)
@@ -152,9 +152,11 @@ impl App {
 
     /// The projects that come with it, and before them, where the title bar
     /// has no button for it, a bench with nothing on it.
-    fn examples(&mut self, ui: &mut Ui, with_new: bool) {
+    fn examples(&mut self, ui: &mut Ui, glass: Glass, with_new: bool) {
         let t = theme::of(ui);
         ui.set_width(300.0);
+        // From under the title to the foot of the window; the rest scrolls.
+        ui.set_max_height((self.whole_rect.height() - 90.0).max(180.0));
         ui.spacing_mut().item_spacing.y = 2.0;
         if with_new {
             let size = vec2(ui.available_width(), 44.0);
@@ -180,32 +182,40 @@ impl App {
             }
             theme::rule(ui);
         }
-        for example in &EXAMPLES {
-            let size = vec2(ui.available_width(), 58.0);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            if response.hovered() || response.has_focus() {
-                ui.painter().rect_filled(rect, 9.0, t.raised);
-            }
-            let name = tr(example.name[0], example.name[1]);
-            ui.painter().text(
-                rect.min + vec2(10.0, 8.0),
-                Align2::LEFT_TOP,
-                name,
-                theme::medium(13.0),
-                t.ink,
-            );
-            let about = tr(example.about[0], example.about[1]).to_owned();
-            let text = ui
-                .painter()
-                .layout(about, theme::regular(11.0), t.ink_dim, 280.0);
-            ui.painter()
-                .galley(rect.min + vec2(10.0, 26.0), text, t.ink_dim);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-            if response.clicked() {
-                self.open_example(example);
-                ui.close();
-            }
-        }
+        // The bar is in the margin, and not over the rows.
+        ui.spacing_mut().scroll.bar_outer_margin = -6.0;
+        let list = egui::ScrollArea::vertical()
+            .id_salt("examples")
+            .show(ui, |ui| {
+                for example in &EXAMPLES {
+                    let size = vec2(ui.available_width(), 58.0);
+                    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                    if response.hovered() || response.has_focus() {
+                        ui.painter().rect_filled(rect, 9.0, t.raised);
+                    }
+                    let name = tr(example.name[0], example.name[1]);
+                    ui.painter().text(
+                        rect.min + vec2(10.0, 8.0),
+                        Align2::LEFT_TOP,
+                        name,
+                        theme::medium(13.0),
+                        t.ink,
+                    );
+                    let about = tr(example.about[0], example.about[1]).to_owned();
+                    let text = ui
+                        .painter()
+                        .layout(about, theme::regular(11.0), t.ink_dim, 280.0);
+                    ui.painter()
+                        .galley(rect.min + vec2(10.0, 26.0), text, t.ink_dim);
+                    response
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                    if response.clicked() {
+                        self.open_example(example);
+                        ui.close();
+                    }
+                }
+            });
+        glass.fade_ends(ui, &list);
     }
 
     /// Puts a project that comes with it on the bench.

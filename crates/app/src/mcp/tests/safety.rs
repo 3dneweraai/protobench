@@ -331,7 +331,7 @@ fn a_wire_of_no_color_is_refused() {
 #[test]
 fn a_project_that_is_not_there_is_told_with_what_makes_one() {
     let path = folder("nowhere").join("lamp.json");
-    for tool in ["read", "run", "show"] {
+    for tool in ["read", "check", "run", "show"] {
         let (told, wrong) = call(tool, &json!({"path": path}));
         assert!(
             wrong && told.contains("there is no project there: `build` makes one"),

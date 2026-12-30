@@ -441,6 +441,18 @@ fn what_was_done_is_told_in_a_line() {
         ..Act::default()
     };
     assert!(told(&run).1 && told(&run).0.contains("2.0 s"));
+    // What a fix changed is told as what a build did.
+    let mut fix = Act {
+        tool: "fix".to_owned(),
+        changes: act.changes.clone(),
+        ..Act::default()
+    };
+    assert!(!told(&fix).1 && told(&fix).0.contains("R3, D2"));
+    fix.tool = "check".to_owned();
+    let looked = tr("looked for problems", "procurou problemas");
+    assert_eq!(told(&fix), (looked.to_owned(), false));
+    fix.danger = true;
+    assert!(told(&fix).1);
     assert_eq!(lasting(400), tr("now", "agora"));
     assert_eq!(lasting(12_400), "12 s");
     assert_eq!(lasting(180_000), "3 min");

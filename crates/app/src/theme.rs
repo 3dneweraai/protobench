@@ -304,6 +304,24 @@ impl Glass {
         }
     }
 
+    /// What a list has above and below what of it shows fades at its edges,
+    /// for it to be seen that the list goes on.
+    pub(crate) fn fade_ends<R>(self, ui: &Ui, list: &egui::scroll_area::ScrollAreaOutput<R>) {
+        let view = list.inner_rect;
+        let above = list.state.clamped_offset().y;
+        let below = list.content_size.y - view.height() - above;
+        let much = |hidden: f32| (hidden / 12.0).clamp(0.0, 1.0);
+        let edge = vec2(view.width(), 20.0_f32.min(view.height() / 2.0));
+        if much(above) > 0.0 {
+            let top = Rect::from_min_size(view.min, edge);
+            self.fade(ui, top, much(above), 0.0);
+        }
+        if much(below) > 0.0 {
+            let foot = Rect::from_min_size(view.max - edge, edge);
+            self.fade(ui, foot, 0.0, much(below));
+        }
+    }
+
     /// A sheet that covers most of the bench. There is a great deal to read
     /// on it, so little of what is behind shows through.
     pub(crate) fn sheet(self, ui: &Ui, rect: Rect, radius: u8) {
