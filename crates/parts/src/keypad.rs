@@ -9,11 +9,21 @@
 //! reads as held too: its row reaches its column the long way around,
 //! through the other three. Nothing in the keypad stops that.
 
-use protobench_contracts::Ohm;
+use protobench_contracts::{Ohm, Unfit, Value};
 
 /// Which keys of a keypad are held down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Keys(u16);
+
+impl Value for Keys {
+    fn to_state(&self, to: &mut Vec<u8>) {
+        self.0.to_state(to);
+    }
+
+    fn from_state(from: &mut &[u8]) -> Result<Self, Unfit> {
+        u16::from_state(from).map(Self)
+    }
+}
 
 impl Keys {
     /// How many keys there are.

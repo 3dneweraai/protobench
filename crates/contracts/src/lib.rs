@@ -8,6 +8,7 @@ extern crate alloc;
 
 mod circuit;
 mod engine;
+mod kept;
 mod signal;
 mod time;
 mod units;
@@ -19,10 +20,11 @@ pub use engine::{
     Capability, Descriptor, Engine, EngineError, Fidelity, Input, Output, PinId, PinInfo,
     Requirement, Stop, Unmet,
 };
+pub use kept::{State, Unfit, Value};
 pub use signal::{Drive, Level, Thresholds};
 pub use time::{Clock, Span, Time};
 pub use units::{Ampere, Coulomb, Farad, Hertz, Joule, Ohm, Volt, Watt};
 
 /// Version of these contracts, `(major, minor)`. While major is 0 they may
 /// still change; 1.0 freezes them.
-pub const CONTRACT_VERSION: (u16, u16) = (0, 3);
+pub const CONTRACT_VERSION: (u16, u16) = (0, 4);

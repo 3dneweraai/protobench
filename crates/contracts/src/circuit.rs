@@ -190,4 +190,17 @@ pub trait Circuit: Send {
 
     /// The current a port pushes into its node.
     fn port_current(&self, port: PortId) -> Ampere;
+
+    /// Appends the state of the circuit it was given, once settled: all that
+    /// decides the solutions that come. What the circuit is made of is not in
+    /// it, but for the resistances that changed.
+    fn snapshot(&self, _to: &mut Vec<u8>) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported("keeping its state".into()))
+    }
+
+    /// Goes to a state [`Circuit::snapshot`] gave of the same circuit, and
+    /// takes it off the front of `from`.
+    fn rewind(&mut self, _from: &mut &[u8]) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported("going back to a state".into()))
+    }
 }

@@ -1,6 +1,6 @@
 use protobench_contracts::{
     Descriptor, Drive, Engine, EngineError, Fidelity, Input, Ohm, Output, PinId, PinInfo, Stop,
-    Time, Volt,
+    Time, Volt, snapshots, state,
 };
 
 /// A resistor from a net to a fixed voltage, such as a load to ground.
@@ -11,6 +11,9 @@ pub struct Load {
     now: Time,
     announced: bool,
 }
+state!(struct Load {
+    now, announced,
+} leaves { descriptor, drive });
 
 impl Load {
     /// Its only pin.
@@ -70,4 +73,6 @@ impl Engine for Load {
         self.now = Time::ZERO;
         self.announced = false;
     }
+
+    snapshots!();
 }

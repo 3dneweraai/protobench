@@ -4,7 +4,7 @@ use std::fmt;
 
 use protobench_contracts::{
     Capability, Descriptor, Drive, Engine, EngineError, Input, Ohm, Output, PinId, Span, Stop,
-    Time, Volt,
+    Time, Unfit, Value, Volt,
 };
 
 use crate::modules::{describe, hear};
@@ -42,6 +42,16 @@ pub trait Device: fmt::Debug + Send {
 
     /// As it is with no power.
     fn reset(&mut self);
+
+    /// Appends its state: see [`Engine::snapshot`].
+    fn snapshot(&self, _to: &mut Vec<u8>) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported("keeping its state".into()))
+    }
+
+    /// Goes to a state it gave: see [`Engine::rewind`].
+    fn rewind(&mut self, _from: &mut &[u8]) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported("going back to a state".into()))
+    }
 }
 
 /// Where it is in a transfer.
@@ -59,6 +69,29 @@ enum State {
     /// In the ninth clock after a byte it sent, where the master says whether
     /// it wants more.
     Waits { more: bool },
+}
+impl Value for State {
+    fn to_state(&self, to: &mut Vec<u8>) {
+        match *self {
+            Self::Idle => (0_u8, false),
+            Self::Hears { address } => (1, address),
+            Self::Answers { reads } => (2, reads),
+            Self::Sends => (3, false),
+            Self::Waits { more } => (4, more),
+        }
+        .to_state(to);
+    }
+
+    fn from_state(from: &mut &[u8]) -> Result<Self, Unfit> {
+        Ok(match <(u8, bool)>::from_state(from)? {
+            (0, _) => Self::Idle,
+            (1, address) => Self::Hears { address },
+            (2, reads) => Self::Answers { reads },
+            (3, _) => Self::Sends,
+            (4, more) => Self::Waits { more },
+            _ => return Err(Unfit),
+        })
+    }
 }
 
 /// A [`Device`] on the two wires of an I²C bus, as an engine on the bench.
@@ -308,5 +341,61 @@ impl<D: Device + 'static> Engine for I2c<D> {
         (self.shift, self.bits) = (0, 0);
         (self.pulls, self.next) = (false, None);
         self.now = Time::ZERO;
+    }
+
+    fn snapshot(&self, to: &mut Vec<u8>) -> Result<(), EngineError> {
+        let Self {
+            descriptor: _,
+            device,
+            volts,
+            fed,
+            high,
+            state,
+            called,
+            shift,
+            bits,
+            pulls,
+            next,
+            now,
+        } = self;
+        volts.to_state(to);
+        fed.to_state(to);
+        high.to_state(to);
+        state.to_state(to);
+        called.to_state(to);
+        shift.to_state(to);
+        bits.to_state(to);
+        pulls.to_state(to);
+        next.to_state(to);
+        now.to_state(to);
+        device.snapshot(to)
+    }
+
+    fn rewind(&mut self, from: &mut &[u8]) -> Result<(), EngineError> {
+        let Self {
+            descriptor: _,
+            device,
+            volts,
+            fed,
+            high,
+            state,
+            called,
+            shift,
+            bits,
+            pulls,
+            next,
+            now,
+        } = self;
+        *volts = Value::from_state(from)?;
+        *fed = Value::from_state(from)?;
+        *high = Value::from_state(from)?;
+        *state = Value::from_state(from)?;
+        *called = Value::from_state(from)?;
+        *shift = Value::from_state(from)?;
+        *bits = Value::from_state(from)?;
+        *pulls = Value::from_state(from)?;
+        *next = Value::from_state(from)?;
+        *now = Value::from_state(from)?;
+        device.rewind(from)
     }
 }

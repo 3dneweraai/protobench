@@ -5,7 +5,7 @@
 //! one bit of it. Which one is found in the instructions that follow the read:
 //! the compiler puts the mask right after it.
 
-use protobench_contracts::PinId;
+use protobench_contracts::{PinId, state};
 
 use crate::{
     Atmega328p, Port,
@@ -78,6 +78,7 @@ pub(crate) struct Uses {
     /// Whether it asked the comparator, which is on PD6 and PD7.
     pub(crate) compared: bool,
 }
+state!(value Uses { outputs, raised, read, whole, measured, compared });
 
 impl Uses {
     /// The ports were written.

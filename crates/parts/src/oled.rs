@@ -16,7 +16,7 @@ use std::sync::{
     atomic::{AtomicU32, Ordering::Relaxed},
 };
 
-use protobench_contracts::{EngineError, Span, Time};
+use protobench_contracts::{EngineError, Span, State, Time, Unfit, Value, snapshots, state};
 
 use crate::{Device, I2c};
 
@@ -136,6 +136,24 @@ impl Panel {
     }
 }
 
+/// Kept and put back in place: whoever holds one goes on seeing this.
+impl State for Panel {
+    fn save(&self, to: &mut Vec<u8>) {
+        for word in &self.0.lit {
+            word.load(Relaxed).to_state(to);
+        }
+        self.0.bright.load(Relaxed).to_state(to);
+    }
+
+    fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
+        for word in &self.0.lit {
+            word.store(u32::from_state(from)?, Relaxed);
+        }
+        self.0.bright.store(u32::from_state(from)?, Relaxed);
+        Ok(())
+    }
+}
+
 /// How the place of the next byte moves on after each one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fills {
@@ -146,6 +164,13 @@ enum Fills {
     /// Along one page, around and around.
     Page,
 }
+state!(
+    enum Fills {
+        Across,
+        Down,
+        Page,
+    }
+);
 
 /// How it scrolls by itself, once it is told to start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +184,7 @@ struct Scroll {
     /// How many rows it goes up in each step.
     up: u8,
 }
+state!(value Scroll { onwards, pages, frames, up });
 
 /// What it does with the next byte of a write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,6 +194,20 @@ enum Next {
     /// A command or dots: one byte and then a control byte again, or all the
     /// bytes there are until the master lets go.
     Byte { dots: bool, once: bool },
+}
+impl Value for Next {
+    fn to_state(&self, to: &mut Vec<u8>) {
+        let byte = match *self {
+            Self::Control => None,
+            Self::Byte { dots, once } => Some((dots, once)),
+        };
+        byte.to_state(to);
+    }
+
+    fn from_state(from: &mut &[u8]) -> Result<Self, Unfit> {
+        let byte = Option::<(bool, bool)>::from_state(from)?;
+        Ok(byte.map_or(Self::Control, |(dots, once)| Self::Byte { dots, once }))
+    }
 }
 
 /// The chip and its glass. On a bus it is an [`I2c`] of this.
@@ -218,6 +258,11 @@ pub struct Oled {
     stale: bool,
     fed: bool,
 }
+state!(struct Oled {
+    panel, memory, fills, columns, pages, column, page, on, pumps, all_lit,
+    inverse, contrast, remapped, backwards, first, scroll, moves, area,
+    risen, clock, charge, next, command, stale, fed,
+});
 
 impl Oled {
     /// Its address on the bus, as the module comes.
@@ -571,6 +616,8 @@ impl Device for Oled {
         *self = Self::new(self.panel.clone());
         self.show();
     }
+
+    snapshots!();
 }
 
 #[cfg(test)]

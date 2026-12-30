@@ -10,7 +10,8 @@ use std::sync::{
 };
 
 use protobench_contracts::{
-    Descriptor, Engine, EngineError, Input, Output, PinId, Span, Stop, Time,
+    Descriptor, Engine, EngineError, Input, Output, PinId, Span, State, Stop, Time, Unfit, Value,
+    snapshots, state,
 };
 
 use crate::modules::{describe, hear};
@@ -81,6 +82,26 @@ impl Tone {
     }
 }
 
+/// Kept and put back in place: whoever holds one goes on seeing this.
+impl State for Tone {
+    fn save(&self, to: &mut Vec<u8>) {
+        for kept in [&self.0.rises, &self.0.last, &self.0.period] {
+            kept.load(Ordering::Relaxed).to_state(to);
+        }
+        self.0.swing.load(Ordering::Relaxed).to_state(to);
+    }
+
+    fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
+        for kept in [&self.0.rises, &self.0.last, &self.0.period] {
+            kept.store(u64::from_state(from)?, Ordering::Relaxed);
+        }
+        self.0
+            .swing
+            .store(u32::from_state(from)?, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
 /// What listens across a passive buzzer. It takes nothing and gives nothing:
 /// the coil is a resistor of its own on the bench.
 #[derive(Debug)]
@@ -94,6 +115,9 @@ pub struct Ear {
     is_up: bool,
     now: Time,
 }
+state!(struct Ear {
+    tone, volts, was, is_up, now,
+} leaves { descriptor });
 
 impl Ear {
     /// The leg marked with a plus.
@@ -157,6 +181,8 @@ impl Engine for Ear {
         tone.forget();
         *self = Self::new(tone);
     }
+
+    snapshots!();
 }
 
 #[cfg(test)]

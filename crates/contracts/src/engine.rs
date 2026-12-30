@@ -170,11 +170,13 @@ impl core::error::Error for EngineError {}
 ///
 /// Rules, checked by `protobench-conformance`:
 ///
-/// - Time starts at zero and never goes back, except on [`Engine::reset`].
+/// - Time starts at zero and never goes back, except on [`Engine::reset`] and
+///   [`Engine::rewind`].
 /// - [`Engine::advance`] never passes the deadline, and never passes the first
 ///   instant with output. All output of that instant comes together.
 /// - How a run is cut into deadlines does not change what happens in it.
 /// - The same inputs at the same instants give the same outputs.
+/// - One that gives its state goes back to it exactly.
 ///
 /// It is [`Any`] so that who put an engine on a bench can look inside it
 /// there, as a debugger does.
@@ -205,6 +207,22 @@ pub trait Engine: Any + Send {
 
     /// Back to power-on, at [`Time::ZERO`].
     fn reset(&mut self);
+
+    /// Appends its state now: all that decides what it does from here on, and
+    /// nothing else, so that two engines in the same state give the same
+    /// bytes. Taken between two calls, never in the middle of an instant with
+    /// more output to come.
+    fn snapshot(&self, _to: &mut Vec<u8>) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported("keeping its state".into()))
+    }
+
+    /// Goes to a state [`Engine::snapshot`] gave, of this engine or of one
+    /// built the same way, and takes it off the front of `from`. What it does
+    /// from there, with the same inputs, is what it did from there. Its time
+    /// is that of the snapshot, before or after now.
+    fn rewind(&mut self, _from: &mut &[u8]) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported("going back to a state".into()))
+    }
 }
 
 #[cfg(test)]

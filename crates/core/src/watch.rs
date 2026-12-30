@@ -2,7 +2,7 @@
 //! change of it: a look every millisecond misses a pulse that is in step with
 //! the looks.
 
-use protobench_contracts::{PinId, Span, Time};
+use protobench_contracts::{PinId, Span, Time, state};
 
 use crate::{Bench, EngineId, NetId, PartId};
 
@@ -50,6 +50,10 @@ pub struct Tally {
     /// Whether it was on at the end.
     pub is_on: bool,
 }
+
+state!(value Tally {
+    span, most, sum, on, over, loose, rises, falls, first, last, gaps, is_on,
+});
 
 impl Tally {
     /// Adds what came right after.
@@ -123,6 +127,10 @@ pub(crate) struct Watch {
     pub(crate) is_waking: bool,
     pub(crate) was_adding: bool,
 }
+
+state!(struct Watch {
+    ever, tally, now, since, is_waking, was_adding,
+} leaves { what, limit });
 
 impl Watch {
     pub(crate) fn new(what: Vec<Watched>, limit: f64) -> Self {

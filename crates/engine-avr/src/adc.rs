@@ -6,6 +6,8 @@
 //! samples it, a clock and a half of the converter into the conversion, so
 //! whoever changes a voltage tells it first, with the voltages as they were.
 
+use protobench_contracts::state;
+
 use crate::cpu::Unsupported;
 
 pub(crate) const ADEN: u8 = 1 << 7;
@@ -36,6 +38,7 @@ pub(crate) struct Analog {
     pub(crate) inputs: [f64; 2],
     pub(crate) supply: f64,
 }
+state!(value Analog { volts, inputs, supply });
 
 impl Analog {
     pub(crate) fn new(supply: f64) -> Self {
@@ -86,6 +89,10 @@ pub(crate) struct Converter {
     /// The cycle its clock stopped in, in a deep sleep.
     stopped: Option<u64>,
 }
+state!(value Converter {
+    mux, control, source, data, locked, busy, using, samples, taken, ends,
+    flagged, warm, trigger, free, stopped,
+});
 
 impl Converter {
     pub(crate) fn new() -> Self {
