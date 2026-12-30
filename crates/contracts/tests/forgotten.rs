@@ -57,6 +57,8 @@ fn who_adds_a_field_is_told_which_and_where_it_goes() {
             &["the state of `Lamp` is", "state!(value Lamp", "leaves"],
         ),
     ];
+    // All of them are tried before any is held against what it should say.
+    let mut wrong = Vec::new();
     for (case, wants) in cases {
         let path = text(&here.join(format!("tests/forgotten/{case}.txt")));
         let (is_made, said) = compile(&[
@@ -77,9 +79,12 @@ fn who_adds_a_field_is_told_which_and_where_it_goes() {
         // Straight to the log, where a test that passes shows nothing: it is
         // there to be read.
         write!(io::stderr(), "{said}").unwrap();
-        assert_eq!(is_made, wants.is_empty(), "{case}: {said}");
-        for want in wants {
-            assert!(said.contains(want), "{case}: no {want} in\n{said}");
+        if is_made != wants.is_empty() {
+            let but = if is_made { "compiles" } else { "does not compile" };
+            wrong.push(format!("{case}: it {but}"));
         }
+        let missing = wants.iter().filter(|want| !said.contains(**want));
+        wrong.extend(missing.map(|want| format!("{case}: no {want}")));
     }
+    assert_eq!(wrong, [""; 0]);
 }
