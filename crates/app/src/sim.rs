@@ -206,7 +206,9 @@ impl Sim {
             late: 0.0,
             paced: 1.0,
             paused: false,
-            budget: BUDGET,
+            // A test is told the same by a slow computer and by a fast one:
+            // it gives a frame the time of a window only when it asks to.
+            budget: if cfg!(test) { f64::INFINITY } else { BUDGET },
             error: None,
             button_of,
             key: 0,
