@@ -7,6 +7,8 @@ use super::*;
 
 /// What is of a person is not lost, and what is wrong is said.
 mod safety;
+/// What to buy, and how to wire it by hand.
+mod shopping;
 /// Which side a part is laid on, asked for or not.
 mod sides;
 /// A person at the window and an assistant on one project.
@@ -72,7 +74,7 @@ fn it_speaks_the_protocol() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["parts", "read", "build", "run", "show"]);
+    assert_eq!(names, ["parts", "read", "build", "run", "show", "shopping"]);
     for (tool, (name, takes)) in tools.iter().zip(TAKES) {
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         assert!(tool["description"].as_str().unwrap().len() > 40);
@@ -93,7 +95,7 @@ fn it_speaks_the_protocol() {
         .filter(|tool| tool["annotations"]["readOnlyHint"] == true)
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(reads, ["parts", "read", "run"]);
+    assert_eq!(reads, ["parts", "read", "run", "shopping"]);
 
     // An example has no file for a window to follow.
     let (told, wrong) = call("show", &json!({"path": "example:crossing"}));

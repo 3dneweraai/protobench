@@ -1,7 +1,7 @@
 # The bench over HTTP, and hosting it
 
 `protobench mcp` speaks to one assistant on its standard input and output.
-`protobench mcp --http` gives the same five tools over HTTP, so an assistant
+`protobench mcp --http` gives the same six tools over HTTP, so an assistant
 that is somewhere else can reach it: the one of a person who only has the
 page in a browser, and nothing installed.
 
