@@ -22,7 +22,7 @@ use protobench_project::Project;
 use protobench_publish::{PROJECT, Repository, slug, write_hex};
 
 use self::draft::{Draft, QUIET, moved};
-pub(crate) use self::view::{Language, Text, View, text_view};
+pub(crate) use self::view::{Language, Text, View, painted, text_view};
 use crate::{
     app::{App, BAR, EDGE, NARROW},
     github::Github,
@@ -335,9 +335,8 @@ fn switch(ui: &mut Ui, on: bool) -> egui::Response {
     })
 }
 
-/// A button to go back to the tree, where it does not show with the text.
-fn back(ui: &mut Ui) -> egui::Response {
-    let name = tr("All the files", "Todos os arquivos");
+/// A button to go back to what was there before.
+pub(crate) fn back(ui: &mut Ui, name: &str) -> egui::Response {
     theme::drawn_button(ui, name, false, |painter, middle, ink| {
         let stroke = Stroke::new(1.6, ink);
         for side in [-5.0, 5.0] {
@@ -347,9 +346,8 @@ fn back(ui: &mut Ui) -> egui::Response {
     })
 }
 
-/// A button to copy a whole file.
-fn copy(ui: &mut Ui) -> egui::Response {
-    let name = tr("Copy the whole file", "Copiar o arquivo inteiro");
+/// A button to copy a whole text.
+pub(crate) fn copy(ui: &mut Ui, name: &str) -> egui::Response {
     theme::drawn_button(ui, name, false, |painter, middle, ink| {
         let stroke = Stroke::new(1.3, ink);
         let size = vec2(9.0, 10.0);
@@ -756,7 +754,7 @@ impl App {
         ui.set_width(wide);
         if entry.what == What::Source && may_type {
             // The code has its own bar: its name, and what builds it.
-            if is_alone && back(ui).clicked() {
+            if is_alone && back(ui, tr("All the files", "Todos os arquivos")).clicked() {
                 self.files.listing = true;
             }
             self.code_editor(ui, vec2(wide, ui.available_height()));
@@ -765,11 +763,11 @@ impl App {
         ui.horizontal(|ui| {
             ui.set_height(30.0);
             ui.spacing_mut().item_spacing.x = 4.0;
-            if is_alone && back(ui).clicked() {
+            if is_alone && back(ui, tr("All the files", "Todos os arquivos")).clicked() {
                 self.files.listing = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if copy(ui).clicked() {
+                if copy(ui, tr("Copy the whole file", "Copiar o arquivo inteiro")).clicked() {
                     let text = match entry.what {
                         What::Project => self.files.draft.text.clone(),
                         _ => entry.text.clone(),

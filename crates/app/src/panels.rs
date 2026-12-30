@@ -8,9 +8,9 @@ use protobench_project::{Kind, LedColor, Project, WIRE_COLORS};
 use protobench_view::Thing;
 
 use crate::{
-    EXAMPLES,
+    EXAMPLES, Example,
     app::{App, Carry, SCOPE},
-    explain, library,
+    card, explain, library,
     sim::Danger,
     text::{capacitance, describe, nominal, quantity, tr},
     theme::{self, Glass, Tokens, icon},
@@ -185,14 +185,19 @@ impl App {
                 .galley(rect.min + vec2(10.0, 26.0), text, t.ink_dim);
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
             if response.clicked() {
-                if let Ok(mut project) = Project::read(example.project) {
-                    name.clone_into(&mut project.name);
-                    self.asked = None;
-                    self.turn_to(project);
-                    self.see_all();
-                }
+                self.open_example(example);
                 ui.close();
             }
+        }
+    }
+
+    /// Puts a project that comes with it on the bench.
+    pub(crate) fn open_example(&mut self, example: &Example) {
+        if let Ok(mut project) = Project::read(example.project) {
+            tr(example.name[0], example.name[1]).clone_into(&mut project.name);
+            self.asked = None;
+            self.turn_to(project);
+            self.see_all();
         }
     }
 
@@ -475,6 +480,20 @@ impl App {
             self.scope(ui, 84.0);
         }
         theme::rule(ui);
+        if let Thing::Part(part) = thing
+            && let Some(part) = self.sim.opened.project.parts.get(part)
+        {
+            // The same guide as in the card of the list.
+            let kind = part.kind;
+            ui.add_space(4.0);
+            card::tabs(ui, &mut self.shelf.placed);
+            ui.add_space(6.0);
+            let page = &mut self.shelf.placed;
+            if let Some(wish) = card::show(ui, kind, &self.portraits, true, page) {
+                self.grant(wish);
+            }
+            return;
+        }
         ui.label(theme::section(t, tr("What it is", "O que é")));
         ui.label(egui::RichText::new(&explained.about).color(t.ink_dim));
         if explained.drawn_only {
