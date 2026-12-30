@@ -760,6 +760,7 @@ impl Sim {
         let (before, passed) = (self.charges(), self.passed());
         let from = self.seconds();
         act(self);
+        self.collect();
         let done = self.seconds() - from;
         self.look(&before, done);
         self.follow(&passed, done, done);
