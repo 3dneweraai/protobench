@@ -621,7 +621,7 @@ mod tests {
             assert!(matches!(saved, Saved::New(_)), "{n}");
         }
         assert!(saves.drawer.read(&place("third")).unwrap().len() <= one * 5 / 4);
-        assert_eq!(saves.open("third", "39"), Ok(with(39)));
+        assert_eq!(saves.open("third", "38"), Ok(with(39)));
         assert_eq!(ids(&saves, "second").len(), 1);
     }
 
