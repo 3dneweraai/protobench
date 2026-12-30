@@ -764,6 +764,41 @@ fn a_link_in_the_folder_of_a_session_is_not_followed() {
 }
 
 #[test]
+fn a_session_goes_on_with_its_own_run_and_no_other() {
+    let server = start(|_| {});
+    let (ada, bob) = (server.begin(), server.begin());
+    for session in [&ada, &bob] {
+        let (told, wrong) = server.call(session, "build", &lamp("lamp"));
+        assert!(!wrong, "{told}");
+    }
+    let run = |session: &str, goes_on: bool| {
+        let asked = json!({"path": "lamp", "steps": [{"ms": 50}], "continue": goes_on});
+        server.call(session, "run", &asked)
+    };
+    let (told, wrong) = run(&ada, false);
+    assert!(!wrong && told.contains("At 0.050 s"), "{told}");
+    let (told, wrong) = run(&ada, true);
+    assert!(!wrong && told.contains("At 0.100 s"), "{told}");
+    let (told, wrong) = run(&bob, true);
+    assert!(wrong && told.contains("no run of this project"), "{told}");
+    // Steps that are wrong leave it where it is, and a start is a start.
+    let wrong_steps = json!({"path": "lamp", "steps": [{"press": "X"}], "continue": true});
+    let (told, wrong) = server.call(&ada, "run", &wrong_steps);
+    assert!(wrong, "{told}");
+    let (told, wrong) = run(&ada, true);
+    assert!(!wrong && told.contains("At 0.150 s"), "{told}");
+    let (told, wrong) = run(&ada, false);
+    assert!(!wrong && told.contains("At 0.050 s"), "{told}");
+    // Another circuit under the same name is not gone on with.
+    let mut other = lamp("lamp");
+    other["parts"][0]["ohms"] = json!(470);
+    let (told, wrong) = server.call(&ada, "build", &other);
+    assert!(!wrong, "{told}");
+    let (told, wrong) = run(&ada, true);
+    assert!(wrong && told.contains("the project changed"), "{told}");
+}
+
+#[test]
 fn a_session_nobody_called_is_forgotten() {
     let server = start(|options| options.limits.idle = Duration::from_millis(1500));
     let session = server.begin();

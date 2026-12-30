@@ -68,8 +68,9 @@ pub(crate) fn run(sim: &mut Sim, steps: &[Value], budget: Duration) -> Result<St
                     let _ = writeln!(
                         told,
                         "STOPPED at {:.3} s: simulating took {} s, the most a call takes. The {left} \
-                         ms that were left are for another call, which starts from power-on again: \
-                         ask for less at a time.",
+                         ms that were left are for another call: with \"continue\": true it goes on \
+                         from here, with the steps that were left, and without it it starts from \
+                         power-on again.",
                         sim.seconds(),
                         budget.as_secs()
                     );
@@ -178,8 +179,8 @@ fn step(sim: &Sim, project: &mut Project, told: &Value, left: &mut u64) -> Resul
             let ms = ms.ok_or("`ms` is a whole number above 0")?;
             if ms > *left {
                 return Err(format!(
-                    "a call runs {MOST} ms at most, all its steps together, and each call starts \
-                     from power-on"
+                    "a call runs {MOST} ms at most, all its steps together: another one, with \
+                     \"continue\": true, goes on from where it ended"
                 ));
             }
             *left -= ms;
