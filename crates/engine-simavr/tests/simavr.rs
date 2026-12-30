@@ -18,6 +18,7 @@ use asm::{
     CLI, DDRB, DDRC, DDRD, EICRA, EIMSK, NOP, PCICR, PCMSK2, PORTB, PORTC, PORTD, RETI, SEI, SLEEP,
     SMCR, TWBR, TWCR, TWDR, TWI, TWSR, inc, inp, ldi, lds, out, rjmp, sbrc, sbrs, sts, words,
 };
+use protobench_accuracy::{Case, Measure, Reference, Unit};
 use protobench_conformance::{Scenario, Trace, check, trace};
 use protobench_contracts::{Engine, EngineError, Hertz, Input, Ohm, PinId, Span, Time, Volt};
 use protobench_core::{Bench, NetId};
@@ -37,6 +38,25 @@ fn clock() -> Hertz {
 
 fn simavr(program: &[u16]) -> Simavr {
     Simavr::new(bridge(), program, clock(), SUPPLY).unwrap()
+}
+
+/// Keeps what a comparison found, all of it having held: over how many
+/// programs, how many things were compared, and the most cycles two of them
+/// were apart. The tests run side by side, so each keeps a measure of its own.
+fn agreed(id: &str, name: &str, programs: u64, compared: usize, worst: u64) {
+    let compared = u64::try_from(compared).unwrap();
+    let mut case = Case::new(name);
+    (case.compared, case.matched) = (compared, compared);
+    case.worst = f64::from(u32::try_from(worst).unwrap());
+    case.facts.insert("programs".into(), programs);
+    let measure = Measure {
+        id: format!("simavr-{id}"),
+        against: Reference::Simavr,
+        unit: Unit::Cycles,
+        cases: vec![case],
+    };
+    println!("{}", measure.told());
+    measure.keep().unwrap();
 }
 
 #[test]
@@ -195,6 +215,7 @@ fn wire(chip: impl Engine + 'static, toggles: Vec<Time>) -> (Bench, Vec<NetId>) 
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_rust_engine_agrees_with_simavr() {
+    let mut compared = 0;
     for seed in 1..=1_000 {
         let mut random = Random(0x9e37_79b9_7f4a_7c15 ^ seed);
         let program = program(&mut random);
@@ -219,9 +240,11 @@ fn the_rust_engine_agrees_with_simavr() {
                     "seed {seed}, cycle {cycle}, {}, program {program:04x?}",
                     ours.net_name(net).unwrap()
                 );
+                compared += 1;
             }
         }
     }
+    agreed("pins", "every pin, at every cycle", 1_000, compared, 0);
 }
 
 /// A register nothing else here touches: the handlers count in it.
@@ -431,8 +454,9 @@ fn on_both(program: &[u16], scenario: &Scenario, what: &str) -> (Trace, Trace) {
 }
 
 /// Checks that two engines did the same to the pins, one after the other,
-/// give or take `slack`.
-fn alike(ours: &Trace, theirs: &Trace, slack: Span, what: &str) {
+/// give or take `slack`. Answers the most cycles two of them were apart.
+fn alike(ours: &Trace, theirs: &Trace, slack: Span, what: &str) -> u64 {
+    let mut most = 0;
     for (n, (ours, theirs)) in ours.iter().zip(theirs).enumerate() {
         let apart = (ours.0 - Time::ZERO)
             .as_ps()
@@ -441,7 +465,9 @@ fn alike(ours: &Trace, theirs: &Trace, slack: Span, what: &str) {
             ours.1 == theirs.1 && apart <= slack.as_ps(),
             "change {n}: {ours:?} and {theirs:?}, {what}"
         );
+        most = most.max(apart.div_ceil(62_500));
     }
+    most
 }
 
 /// simavr 1.6 is not exact about when an interrupt comes: getting to the
@@ -456,7 +482,7 @@ fn alike(ours: &Trace, theirs: &Trace, slack: Span, what: &str) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn timers_interrupt_as_often_as_in_simavr() {
-    let mut compared = 0;
+    let (mut compared, mut worst) = (0, 0);
     for seed in 1..=600 {
         let mut random = Random(0x2545_f491_4f6c_dd1d ^ seed);
         let (program, cycles, what) = timed(&mut random);
@@ -479,10 +505,13 @@ fn timers_interrupt_as_often_as_in_simavr() {
             theirs_after.len()
         );
         // Two cycles: one of the first wake, one of each after it.
-        alike(&ours_after, &theirs_after, Span::from_ps(125_000), &what);
+        let slack = Span::from_ps(125_000);
+        worst = worst.max(alike(&ours_after, &theirs_after, slack, &what));
         compared += both;
     }
     assert!(compared > 600 * 10, "only {compared} changes compared");
+    let name = "the interrupts of the three timers, in any mode";
+    agreed("timers", name, 600, compared, worst);
 }
 
 const EIFR: u16 = 0x1c;
@@ -566,17 +595,19 @@ fn pinned(random: &mut Random) -> (Vec<u16>, Scenario, String) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn pins_interrupt_as_in_simavr() {
-    let mut compared = 0;
+    let (mut compared, mut worst) = (0, 0);
     for seed in 1..=300 {
         let mut random = Random(0x9e37_79b9_7f4a_7c15 ^ seed);
         let (program, scenario, what) = pinned(&mut random);
         let what = format!("{what}, seed {seed}, program {program:04x?}");
         let (ours, theirs) = on_both(&program, &scenario, &what);
         assert_eq!(ours.len(), theirs.len(), "{what}");
-        alike(&ours, &theirs, Span::from_ps(10 * 62_500), &what);
+        let slack = Span::from_ps(10 * 62_500);
+        worst = worst.max(alike(&ours, &theirs, slack, &what));
         compared += ours.len();
     }
     assert!(compared > 300 * 10, "only {compared} changes compared");
+    agreed("edges", "the interrupts of the pins", 300, compared, worst);
 }
 
 /// A timer going back to zero at a match with A, and turning its pins over
@@ -590,7 +621,7 @@ fn pins_interrupt_as_in_simavr() {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn a_timer_turns_its_pins_over_as_in_simavr() {
-    let mut compared = 0;
+    let (mut compared, mut worst) = (0, 0);
     for seed in 1..=200 {
         let mut random = Random(0x6a09_e667_f3bc_c908 ^ seed);
         let timer = random.below(3);
@@ -639,10 +670,13 @@ fn a_timer_turns_its_pins_over_as_in_simavr() {
         assert_eq!(ours, theirs, "{what}");
         let both = ours_after.len().min(theirs_after.len());
         assert!(ours_after.len().abs_diff(theirs_after.len()) <= 2, "{what}");
-        alike(&ours_after, &theirs_after, Span::from_ps(62_500), &what);
+        let slack = Span::from_ps(62_500);
+        worst = worst.max(alike(&ours_after, &theirs_after, slack, &what));
         compared += both;
     }
     assert!(compared > 200 * 10, "only {compared} edges compared");
+    let name = "the pins a timer turns over";
+    agreed("outputs", name, 200, compared, worst);
 }
 
 /// The memory the bridge has on simavr's I²C bus, for the Rust engine: the
@@ -927,6 +961,8 @@ fn the_two_wire_interface_tells_what_simavr_tells() {
     // Every status a master gets when it is alone on the bus.
     let all = [0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x40, 0x48, 0x50, 0x58];
     assert_eq!(statuses.into_iter().collect::<Vec<_>>(), all);
+    let name = "I2C, the status and the byte at every step, not the time";
+    agreed("i2c", name, 300, compared, 0);
 }
 
 /// A master on the SPI in any mode, order and rate, sending a few bytes to
@@ -1105,4 +1141,6 @@ fn the_spi_talks_as_in_simavr() {
         compared += ours.len();
     }
     assert!(compared > 300 * 8, "only {compared} changes compared");
+    let name = "the SPI, what comes and goes, not the time";
+    agreed("spi", name, 300, compared, 0);
 }
