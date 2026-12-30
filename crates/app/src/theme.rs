@@ -376,8 +376,19 @@ pub(crate) fn drawn_button(
     on: bool,
     draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
 ) -> Response {
+    drawn_button_of(ui, 30.0, name, on, draw)
+}
+
+/// The same, with sides of that length.
+pub(crate) fn drawn_button_of(
+    ui: &mut Ui,
+    side: f32,
+    name: &str,
+    on: bool,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> Response {
     let t = of(ui);
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     let enabled = ui.is_enabled();
     let (fill, ink) = match (on, response.hovered() && enabled) {
         (true, _) => (t.accent_soft, t.accent),
@@ -469,6 +480,32 @@ pub(crate) fn padlock(
         shackle.push(at(3.2, 0.0));
     }
     painter.add(Shape::line(shackle, Stroke::new(1.7 * unit, ink)));
+}
+
+/// The button that ends something, with only a word on it.
+pub(crate) fn main_word(ui: &mut Ui, name: &str) -> Response {
+    let t = of(ui);
+    let ink = if t.dark { t.deep } else { Color32::WHITE };
+    let text = ui
+        .painter()
+        .layout_no_wrap(name.to_owned(), medium(13.0), ink);
+    let size = vec2(text.size().x + 26.0, 34.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let fill = if response.is_pointer_button_down_on() {
+        t.accent.lerp_to_gamma(Color32::BLACK, 0.22)
+    } else {
+        t.accent
+    };
+    ui.painter().rect_filled(rect, 9.0, fill);
+    if response.has_focus() {
+        let ring = Stroke::new(2.0, t.ink);
+        ui.painter()
+            .rect_stroke(rect, 9.0, ring, StrokeKind::Outside);
+    }
+    let at = rect.center() - text.size() / 2.0;
+    ui.painter().galley(at, text, ink);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    response
 }
 
 /// The button for what most people came to do: there is one of these in a

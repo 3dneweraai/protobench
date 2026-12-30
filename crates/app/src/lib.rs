@@ -5,6 +5,7 @@ mod assistant;
 mod bundle;
 mod card;
 mod carry;
+mod choose;
 mod code;
 #[cfg(not(target_arch = "wasm32"))]
 mod company;

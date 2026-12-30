@@ -3,7 +3,7 @@
 //! none of them goes.
 
 use eframe::egui::{
-    Align2, Color32, CursorIcon, Key, Modifiers, Painter, Pos2, Rect, Ui, Vec2, vec2,
+    Align2, Color32, CursorIcon, Key, Modifiers, Painter, Popup, Pos2, Rect, Ui, Vec2, vec2,
 };
 use glam::Vec3;
 use protobench_project::{Part, Project, Terminal};
@@ -361,7 +361,8 @@ impl App {
     /// The arrows move what is selected by one hole, and by five with Shift,
     /// to where they point on the screen.
     pub(crate) fn nudge_keys(&mut self, ui: &Ui) {
-        if !matches!(self.asked, Some(Thing::Part(_))) {
+        // With a menu open the arrows are the menu's.
+        if !matches!(self.asked, Some(Thing::Part(_))) || Popup::is_any_open(ui.ctx()) {
             return;
         }
         let (sin, cos) = self.camera.map_or(0.0, |camera| camera.yaw).sin_cos();

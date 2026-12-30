@@ -140,6 +140,13 @@ or takes it out, and a drag with Ctrl held draws a rectangle that selects the
 parts in it. Several are locked, unlocked or removed together. Escape selects
 nothing.
 
+With a finger, press a part and hold it: from then on a tap adds a part or
+takes it out, and a drag over the empty bench draws the rectangle. A bar says
+how many are selected, locks or removes them, and ends it with **Done**. Two
+fingers still slide the bench and bring it nearer. What a finger presses, such
+as a push button, goes on being pressed: start with another part, or with
+**Select several** in the inspector.
+
 Drag one of the selected parts and all of them move, as far apart as they were.
 The wires between them go along, and a wire to anything else stays in its hole,
 as it does when one part is moved. If one of them does not fit, none of them

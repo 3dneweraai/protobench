@@ -746,6 +746,9 @@ impl App {
                 self.name_button(ui, part);
             }
         });
+        if matches!(thing, Thing::Part(_)) {
+            self.choose_button(ui);
+        }
     }
 
     fn resistance(&mut self, ui: &mut Ui, part: usize, ohms: f64) {
