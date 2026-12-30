@@ -5,7 +5,9 @@ use protobench_contracts::Time;
 use protobench_core::Tally;
 use protobench_engine_avr::PinUse;
 
-use crate::{Built, CHIP_LIMIT, Did, Kind, Project, SUPPLY_LIMIT, Terminal, build::chip_pin};
+use crate::{
+    Built, CHIP_LIMIT, Did, Kind, Project, SUPPLY_LIMIT, Terminal, build::chip_pin, lately::History,
+};
 
 /// Over its limit for less than this share of a step, nothing warms: it is
 /// the rush that fills a capacitor.
@@ -84,6 +86,8 @@ pub struct Record {
     /// Steps in a row in which the board gave more than it can.
     heavy: u32,
     uses: [PinUse; 20],
+    /// The last seconds, as they went.
+    pub(crate) history: History,
 }
 
 impl Record {
@@ -91,6 +95,7 @@ impl Record {
     pub fn note(&mut self, project: &Project, built: &Built, did: &Did) {
         self.now = (built.bench.now() - Time::ZERO).as_secs_f64();
         let now = self.now;
+        self.history.note(built, did, now);
         self.parts.resize(project.parts.len(), Worst::default());
         self.reversed.resize(project.parts.len(), Worst::default());
         let worst = self.parts.iter_mut().zip(&mut self.reversed);
