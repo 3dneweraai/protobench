@@ -116,6 +116,12 @@ what moves is looked at every millisecond from there on. So to do a run again
 is to cut it at the same instants. A run that a debugger stopped is one that
 was cut there.
 
+It is the same run on Linux, on Windows and in a browser. A sum, a product and
+a square root are exact everywhere; an exponential or a sine is not, for each
+system has its own last digits. So the crates that simulate take those from
+`libm`, and Clippy refuses the ones of the system there, by the `clippy.toml`
+beside each. `scripts/same.sh` holds a browser to it with every example.
+
 ## Fidelity
 
 Each engine declares how close to the chip it is (`Behaviour`, `Instruction` or

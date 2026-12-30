@@ -87,15 +87,21 @@ fn excess(kind: Kind, way: &Tally) -> f64 {
         return 0.0;
     }
     if matches!(kind, Kind::Resistor { .. }) {
-        return ((steady(way) / limit).powi(2) - 1.0).max(0.0);
+        return over(steady(way) / limit);
     }
     // For as much of the time as it is over.
     let share = way.over.as_secs_f64() / span;
     if share > RUSH {
-        ((way.most / limit).powi(2) - 1.0).max(0.0) * share
+        over(way.most / limit) * share
     } else {
         0.0
     }
+}
+
+/// What warms goes by the square of the current: how much of it is over what
+/// this many times the limit is.
+fn over(times: f64) -> f64 {
+    (times * times - 1.0).max(0.0)
 }
 
 /// A heat a while later.

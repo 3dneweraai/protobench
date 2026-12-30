@@ -1098,7 +1098,7 @@ mod tests {
 
     #[test]
     fn a_pin_hears_a_slow_voltage_move_however_short_the_runs() {
-        let paper = |at: Time| 5.0 * (1.0 - (-(at - Time::ZERO).as_secs_f64() / 0.1).exp());
+        let paper = |at: Time| 5.0 * (1.0 - libm::exp(-(at - Time::ZERO).as_secs_f64() / 0.1));
         for slice in [Span::from_us(250), Span::from_ms(1), Span::from_ms(300)] {
             let heard = charged(1e-5, slice, Span::from_ms(300));
             assert!(heard.len() > 20, "{} at {slice:?}", heard.len());

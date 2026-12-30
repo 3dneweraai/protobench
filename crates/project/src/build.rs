@@ -675,7 +675,7 @@ fn set_to(kind: Kind) -> Vec<Ohm> {
         Kind::Switch { closed } => vec![if closed { CLOSED } else { OPEN }],
         // 100 kΩ in the dark, 1 kΩ in the sun.
         Kind::LightSensor { light } if (0.0..=1.0).contains(&light) => {
-            vec![Ohm(1e5 * 10_f64.powf(-2.0 * light))]
+            vec![Ohm(1e5 * libm::pow(10.0, -2.0 * light))]
         }
         Kind::Potentiometer { ohms, turn } if (0.0..=1.0).contains(&turn) => {
             // The slider never quite gets to an end.
@@ -687,7 +687,7 @@ fn set_to(kind: Kind) -> Vec<Ohm> {
         // 10 kΩ at 25 °C, with a B of 3950 K.
         Kind::TemperatureSensor { celsius } if (-55.0..=150.0).contains(&celsius) => {
             let kelvin = celsius + 273.15;
-            vec![Ohm(1e4 * (3_950.0 * (1.0 / kelvin - 1.0 / 298.15)).exp())]
+            vec![Ohm(1e4 * libm::exp(3_950.0 * (1.0 / kelvin - 1.0 / 298.15)))]
         }
         _ => Vec::new(),
     };
@@ -731,7 +731,7 @@ fn led(color: LedColor) -> DiodeModel {
     };
     let junction = volts - TEST * series;
     DiodeModel {
-        saturation: Ampere(TEST * (-junction / (EMISSION * 0.025_852)).exp()),
+        saturation: Ampere(TEST * libm::exp(-junction / (EMISSION * 0.025_852))),
         emission: EMISSION,
         series: Ohm(series),
     }
