@@ -381,6 +381,7 @@ impl App {
         if self.owns_versions() && project.repository.is_some() {
             self.github.go_back(project, version, self.now);
         }
+        self.history.since.before = None;
         self.see_all();
         let back = tr("Back to the version", "De volta à versão");
         let undo = tr(
