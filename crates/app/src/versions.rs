@@ -231,10 +231,14 @@ impl App {
         if !narrow {
             ui.painter().hline(sheet.x_range(), body.bottom(), across);
             let foot = line(body.bottom(), foot);
-            let keys = tr(
-                "arrows move   ·   Enter looks at it   ·   Esc closes",
-                "setas movem   ·   Enter mostra   ·   Esc fecha",
-            );
+            let keys = if self.history.reader.rows().is_empty() {
+                tr("Esc closes", "Esc fecha")
+            } else {
+                tr(
+                    "arrows move   ·   Enter looks at it   ·   Esc closes",
+                    "setas movem   ·   Enter mostra   ·   Esc fecha",
+                )
+            };
             let (right, font) = (Align2::RIGHT_CENTER, theme::regular(12.0));
             ui.painter()
                 .text(foot.right_center(), right, keys, font, t.ink_dim);
@@ -627,7 +631,11 @@ impl App {
             _ => return,
         };
         if let Some(row) = rows.get(to) {
-            ui.memory_mut(|memory| memory.request_focus(row_id(&row.which)));
+            ui.memory_mut(|memory| {
+                // The arrow was egui's too, which would go on from there.
+                memory.move_focus(egui::FocusDirection::None);
+                memory.request_focus(row_id(&row.which));
+            });
         }
     }
 
@@ -648,7 +656,7 @@ impl App {
                 "Monte alguma coisa. Cada vez que você para um pouco, o jeito que estava fica \
                  guardado aqui sozinho, para olhar e para voltar.",
             );
-            notice(ui, icon::EXAMPLE, title, text, |ui| {
+            notice(ui, icon::UNDO, title, text, |ui| {
                 let build = tr("Go to the bench", "Ir para a bancada");
                 if theme::main_button(ui, icon::NEXT, build).clicked() {
                     self.close_versions();
