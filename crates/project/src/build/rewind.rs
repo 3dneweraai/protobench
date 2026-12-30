@@ -82,8 +82,11 @@ impl State for Made {
             asked: _,
             tone: _,
             engine: _,
+            // On what it is wired to for as long as there is a bench.
+            legs: _,
             knob,
             keys,
+            is_held,
             moves,
             screen,
             panel,
@@ -92,6 +95,7 @@ impl State for Made {
         kind.save(to);
         knob.save(to);
         keys.save(to);
+        is_held.save(to);
         moves.save(to);
         if let Some((_, was_lit)) = screen {
             was_lit.save(to);
@@ -108,6 +112,7 @@ impl State for Made {
         self.kind.restore(from)?;
         self.knob.restore(from)?;
         self.keys.restore(from)?;
+        self.is_held.restore(from)?;
         self.moves.restore(from)?;
         if let Some((_, was_lit)) = &mut self.screen {
             was_lit.restore(from)?;
