@@ -435,10 +435,10 @@ fn a_person_tells_of_a_problem_in_their_words_and_with_what_they_tick() {
         assert!(!sent.contains("project.json"));
         let png = parcel.body.windows(4).position(|four| four == b"\x89PNG");
         let shown = preview::decode(&parcel.body[png.unwrap()..]).unwrap();
-        assert_eq!(shown.size, [960, 600]);
+        assert_eq!(shown.size(), [960, 600]);
         // It is a picture of something, and not one color.
-        let first = shown.pixels.first();
-        assert!(shown.pixels.iter().any(|pixel| Some(pixel) != first));
+        let first = shown.pixels().first();
+        assert!(shown.pixels().iter().any(|pixel| Some(pixel) != first));
         assert!(harness.state().offers.draft.is_empty());
     }
     text::speak(system);
