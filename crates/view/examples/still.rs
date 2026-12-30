@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         spins: &[40.0, 60.0, 20.0],
         screens: &[],
         panels: &[],
-        hidden: None,
+        hidden: &[],
         focus: if args.iter().any(|a| a == "focus") {
             &[
                 Thing::Wire(0),

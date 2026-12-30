@@ -187,6 +187,7 @@ fn it_speaks_the_protocol_over_http() {
         "parts",
         "read",
         "build",
+        "duplicate",
         "check",
         "fix",
         "run",
@@ -542,9 +543,9 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
             "{path}"
         );
     }
-    assert!(tools[6]["description"].as_str().unwrap().contains("link"));
+    assert!(tools[7]["description"].as_str().unwrap().contains("link"));
     // What is plugged into the server is nobody else's to reach.
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 9);
     for tool in ["ports", "send", "hear"] {
         let asked = request("tools/call", &json!({"name": tool, "arguments": {}}));
         let reply = server.post(Some(&session), &[], &asked).json();

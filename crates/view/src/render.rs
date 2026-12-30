@@ -56,8 +56,9 @@ pub struct Frame<'a> {
     pub panels: &'a [Glow],
     /// What to look at: everything else fades. Nothing fades when empty.
     pub focus: &'a [Thing],
-    /// What not to draw: a part while it is being carried.
-    pub hidden: Option<Thing>,
+    /// What not to draw: the parts being carried, and the wires that go with
+    /// them.
+    pub hidden: &'a [Thing],
 }
 
 #[repr(C)]
@@ -261,7 +262,7 @@ impl Renderer {
             screens: &[],
             panels: &[],
             focus: &[],
-            hidden: None,
+            hidden: &[],
         };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("portrait"),
@@ -478,6 +479,12 @@ impl Renderer {
                 four[item % 4] = 1.0;
             }
         }
+        for thing in frame.hidden {
+            let item = item(*thing, self.parts);
+            if let Some(four) = focus.get_mut(item / 4) {
+                four[item % 4] = -1.0;
+            }
+        }
         let mut screens = [[0; 4]; MAX_SCREENS * 10];
         let mut screen_lit = Vec4::ZERO;
         for (index, shown) in frame.screens.iter().take(MAX_SCREENS).enumerate() {
@@ -492,9 +499,6 @@ impl Renderer {
             panels[index * 64..][..64].copy_from_slice(fours);
             panel_level[index] = shown.level.clamp(0.0, 1.0);
         }
-        let parts = self.parts;
-        #[allow(clippy::cast_precision_loss)]
-        let hidden = frame.hidden.map_or(-1.0, |thing| item(thing, parts) as f32);
         let fading = f32::from(u8::from(!frame.focus.is_empty()));
         #[allow(clippy::cast_precision_loss)]
         let count = self.lamps.len() as f32;
@@ -509,7 +513,7 @@ impl Renderer {
             below,
             right: right.extend(0.0),
             up: up.extend(0.0),
-            count: Vec4::new(count, fading, hidden, 0.0),
+            count: Vec4::new(count, fading, 0.0, 0.0),
             lamp_at,
             lamp_light,
             pressed,

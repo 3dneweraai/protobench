@@ -6,9 +6,11 @@ mod board;
 mod bundle;
 mod card;
 mod carry;
+mod choose;
 mod code;
 #[cfg(not(target_arch = "wasm32"))]
 mod company;
+mod copies;
 mod cures;
 mod debug;
 mod decode;
@@ -35,6 +37,7 @@ mod library;
 mod live;
 #[cfg(not(target_arch = "wasm32"))]
 mod mcp;
+mod menu;
 mod monitor;
 mod net;
 mod overlay;
@@ -62,6 +65,7 @@ mod sound;
 mod store;
 mod text;
 mod theme;
+mod together;
 #[cfg(not(target_arch = "wasm32"))]
 mod toolchain;
 mod trail;
@@ -506,7 +510,7 @@ fn picture(sim: &sim::Sim, size: (u32, u32), day: bool) -> Result<Vec<u8>, Strin
         screens: &sim.screens(),
         panels: &sim.panels(),
         focus: &[],
-        hidden: None,
+        hidden: &[],
     };
     headless(&sim.scene, size, &frame)
 }

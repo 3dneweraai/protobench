@@ -1,19 +1,22 @@
 //! Building by hand: picking parts up, putting them down, and taking it back.
 
-use eframe::egui::{self, CursorIcon, Key, Modifiers, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
+use eframe::egui::{
+    self, CursorIcon, Key, Modifiers, Popup, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2,
+};
 use protobench_project::{Kind, Part, Project, Refusal, Terminal};
 use protobench_view::{Ghost, Ray, Scene, Thing, legs, pins};
 
 use crate::{
-    Opened, app::App, facing::Over, library, panels, sides, sim::Sim, store, text::tr, theme,
+    Opened, app::App, copies::Copies, facing::Over, library, panels, sides, sim::Sim, store,
+    text::tr, theme, together::Load,
 };
 
 /// How many changes can be taken back.
 const MEMORY: usize = 100;
 /// The top of the breadboard, where parts are held.
-const TOP: f32 = 8.5;
+pub(crate) const TOP: f32 = 8.5;
 /// The top of the pins of the board.
-const PINS: f32 = 13.5;
+pub(crate) const PINS: f32 = 13.5;
 
 /// What is in the person's hand.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,9 +48,13 @@ pub(crate) enum Carry {
         from: Terminal,
         to: Option<Terminal>,
     },
+    /// Several parts of the bench at once.
+    Several(Box<Load>),
+    /// Copies of parts, that follow the pointer until a click.
+    Copies(Box<Copies>),
 }
 
-fn reason(refusal: Refusal) -> &'static str {
+pub(crate) fn reason(refusal: Refusal) -> &'static str {
     match refusal {
         Refusal::Taken(_) => tr(
             "That one is taken. On the breadboard, any other hole of the same column is the same \
@@ -59,11 +66,15 @@ fn reason(refusal: Refusal) -> &'static str {
             "Those are already the same point: they are joined inside.",
             "Esses já são o mesmo ponto: são ligados por dentro.",
         ),
+        Refusal::NoHole(_) => tr(
+            "One of their wires finds no free hole there.",
+            "Um dos fios deles não acha furo livre ali.",
+        ),
     }
 }
 
 /// Where a ray meets a height over the desk.
-fn at_height(ray: &Ray, height: f32) -> Option<glam::Vec3> {
+pub(crate) fn at_height(ray: &Ray, height: f32) -> Option<glam::Vec3> {
     let along = (height - ray.origin.y) / ray.direction.y;
     (along > 0.0 && along.is_finite()).then(|| ray.origin + ray.direction * along)
 }
@@ -154,6 +165,7 @@ impl App {
     pub(crate) fn turn_to(&mut self, project: Project) {
         #[cfg(not(target_arch = "wasm32"))]
         self.leave_file(&project);
+        self.group.choosing = false;
         match self.program_of(&project) {
             Ok(program) => self.exchange(Opened { project, program }),
             Err(error) => self.tell(&error),
@@ -256,19 +268,26 @@ impl App {
                 })
             }
             wire @ Carry::Wire { .. } => Some(wire),
+            Carry::Several(load) => {
+                let is_free = |n: &usize| now.parts.get(*n).is_some_and(|part| !part.locked);
+                let still = load.parts.iter().copied().filter_map(part);
+                let still: Vec<usize> = still.filter(is_free).collect();
+                load.with(still).map(Carry::Several)
+            }
+            Carry::Copies(copies) => Some(Carry::Copies(copies.again())),
         });
         let (asked, grabbed) = (self.asked.and_then(thing), self.grabbed.and_then(thing));
         let (held, chosen) = (self.held.and_then(part), part(self.chosen));
         let typed_for = self.typed_for.and_then(part);
         let typed = std::mem::take(&mut self.typed);
-        let group = std::mem::take(&mut self.group);
+        let (group, frame) = (self.group.parts.clone(), self.group.frame);
         let naming = self.naming.take().and_then(|mut naming| {
             naming.part = part(naming.part)?;
             Some(naming)
         });
         self.settle();
-        self.group.parts = group.parts.into_iter().filter_map(part).collect();
-        self.group.frame = group.frame;
+        self.group.parts = group.into_iter().filter_map(part).collect();
+        self.group.frame = frame;
         self.naming = naming;
         self.carry = carry;
         self.asked = asked;
@@ -436,28 +455,28 @@ impl App {
             // It finds a place of its own on the desk.
             return None;
         }
-        let bodies = self.sim.scene.bodies.iter().enumerate();
-        let parts = &self.sim.opened.project.parts;
-        let others = bodies
-            .filter(|(n, _)| {
-                let part = &parts[*n];
-                Some(*n) != moving && !part.kind.stands_apart() && !part.is_loose()
-            })
-            .map(|(_, body)| body);
-        Ghost::new(kind, legs, true, &[])
-            .is_inside(others)
-            .then(|| {
-                tr(
-                    "There is another part in the way.",
-                    "Tem outro componente no caminho.",
-                )
-            })
+        self.in_the_way(kind, legs, moving.as_slice())
+    }
+
+    /// Why a part cannot be in the breadboard with its legs there, when
+    /// another one, that is not among those `moving`, takes the room.
+    pub(crate) fn in_the_way(
+        &self,
+        kind: Kind,
+        legs: &[Terminal],
+        moving: &[usize],
+    ) -> Option<&'static str> {
+        let project = &self.sim.opened.project;
+        in_the_way(project, &self.sim.scene, kind, legs, moving)
     }
 
     /// Follows the pointer with what is in hand, and puts it down.
     pub(crate) fn carrying(&mut self, ui: &Ui, ray: impl Fn(Pos2) -> Ray) {
-        let Some(mut carry) = self.carry.take() else {
-            return;
+        let mut carry = match self.carry.take() {
+            Some(Carry::Several(load)) => return self.carrying_several(ui, load, ray),
+            Some(Carry::Copies(copies)) => return self.carrying_copies(ui, copies, ray),
+            Some(carry) => carry,
+            None => return,
         };
         let (pointer, down, released, pressed) = ui.input(|i| {
             let pointer = &i.pointer;
@@ -555,6 +574,7 @@ impl App {
                     .filter(|to| to != from);
                 released || !down
             }
+            Carry::Several(_) | Carry::Copies(_) => return,
         };
         if done {
             self.renderer.set_ghost(&self.gpu.device, None);
@@ -750,6 +770,8 @@ impl App {
                     painter.circle_stroke(at, (scale * 1.7).clamp(6.0, 18.0), ring);
                 }
             }
+            Some(Carry::Several(load)) => self.several_in_hand(ui, &painter, pointer, load),
+            Some(Carry::Copies(copies)) => self.copies_in_hand(ui, &painter, pointer, copies),
             None => {}
         }
     }
@@ -802,11 +824,15 @@ impl App {
         if busy {
             return;
         }
-        if hit(Modifiers::NONE, Key::Escape) && self.scope.picking.take().is_none() {
+        // A menu that is open is what it closes.
+        let in_menu = Popup::is_any_open(ui.ctx());
+        if !in_menu && hit(Modifiers::NONE, Key::Escape) && self.scope.picking.take().is_none() {
             // What is asked about is over the real board, and goes first.
             self.board.open &= self.asked.is_some();
-            self.asked = None;
+            self.stop_choosing();
         }
+        self.nudge_keys(ui);
+        self.clipboard_keys(ui);
         // One at a time is turned, and is called something.
         let alone = self.asked.filter(|_| self.several().is_empty());
         if hit(Modifiers::NONE, Key::R)
@@ -828,6 +854,29 @@ impl App {
             self.remove();
         }
     }
+}
+
+/// Why a part cannot be in the breadboard of a project with its legs there,
+/// when another one, that is not among those `moving`, takes the room.
+pub(crate) fn in_the_way(
+    project: &Project,
+    scene: &Scene,
+    kind: Kind,
+    legs: &[Terminal],
+    moving: &[usize],
+) -> Option<&'static str> {
+    let parts = project.parts.iter().enumerate();
+    let others = parts
+        .filter(|(n, part)| !moving.contains(n) && !part.kind.stands_apart() && !part.is_loose())
+        .filter_map(|(n, _)| scene.bodies.get(n));
+    Ghost::new(kind, legs, true, &[])
+        .is_inside(others)
+        .then(|| {
+            tr(
+                "There is another part in the way.",
+                "Tem outro componente no caminho.",
+            )
+        })
 }
 
 /// Whether a part is one a click flips.

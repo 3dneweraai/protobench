@@ -522,6 +522,8 @@ impl App {
             in_hand: self.carry.as_ref().map(|carry| match carry {
                 Carry::Part { kind, .. } => word(*kind),
                 Carry::Wire { .. } => "wire",
+                Carry::Several(_) => "several parts",
+                Carry::Copies(_) => "copies of parts",
             }),
         };
         if let Some(was) = &self.trail.was {

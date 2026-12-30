@@ -712,6 +712,7 @@ impl App {
             self.talk.open = false;
             if self.whole_rect.width() < crate::app::NARROW {
                 self.clear_column();
+                self.listed = false;
             }
             let is_gone = |sim: &Sim| sim.channels.iter().all(|c| !c.is_wired());
             if is_gone(&self.sim) {
@@ -727,6 +728,10 @@ impl App {
                 self.scope.sets_itself = true;
             }
             self.scope.stale = true;
+            if self.whole_rect.width() < crate::app::NARROW {
+                // It is where they are.
+                self.stop_choosing();
+            }
         }
         self.sim.keeping = self.scope.open && !self.scope.held;
         // Opened, the bench goes to where the scope does not cover it, from

@@ -79,6 +79,20 @@ pub(super) fn built(path: &Path, base: Option<Project>, code: Option<&str>) {
     });
 }
 
+/// The assistant had these put in the project: it knows them too, when it
+/// knows the rest.
+pub(super) fn added(path: &Path, parts: Vec<Part>, wires: Vec<Wire>) {
+    learn(path, |known| {
+        if let Some(project) = &mut known.project {
+            // One of that name that the person took away is not that one.
+            let is_new = |id: &str| parts.iter().any(|part| part.id == id);
+            project.parts.retain(|part| !is_new(&part.id));
+            project.parts.extend(parts);
+            project.wires.extend(wires);
+        }
+    });
+}
+
 /// Whether that code is only what the assistant knew, told again, while the
 /// person wrote another: `there` is the source beside the project now.
 pub(super) fn is_stale(path: &Path, code: &str, there: Option<&str>) -> bool {
