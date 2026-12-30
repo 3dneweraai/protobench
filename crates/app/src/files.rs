@@ -1103,7 +1103,8 @@ mod tests {
         // The project file is published under the name every one has, and
         // is not listed twice.
         let published = names(&listing.published);
-        assert_eq!(published.len(), 2);
+        let published: Vec<&str> = published.iter().map(|(name, ..)| *name).collect();
+        assert_eq!(published, ["LICENSE", "README.md", "schematic.svg"]);
         assert!(text(&listing, "README.md").contains("`lamp.c`"));
         assert!(note(&listing.own[0], &listing, true).contains(PROJECT));
 

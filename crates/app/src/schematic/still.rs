@@ -72,7 +72,7 @@ fn paint(drawing: &Schematic) -> Page {
         screen_rect: Some(rect),
         ..egui::RawInput::default()
     };
-    let output = ctx.run_ui(input, |ui| {
+    let mut output = ctx.run_ui(input, |ui| {
         let easel = Easel {
             painter: &ui.painter().with_clip_rect(rect),
             page: rect,
@@ -97,6 +97,8 @@ fn paint(drawing: &Schematic) -> Page {
             letters = image.as_ref().clone();
         }
     }
+    // No graphics card takes them.
+    output.textures_delta.clear();
     let mut page = Page::new(size);
     for clipped in ctx.tessellate(output.shapes, 1.0) {
         if let Primitive::Mesh(mesh) = &clipped.primitive {
