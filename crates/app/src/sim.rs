@@ -316,6 +316,11 @@ impl Sim {
         &self.findings
     }
 
+    /// What the run told of the circuit up to now.
+    pub(crate) fn facts(&self) -> &Facts {
+        &self.facts
+    }
+
     /// What would break something on a real table: the first of what is wrong.
     pub(crate) fn dangers(&self) -> impl Iterator<Item = &Finding> {
         let all = self.findings.iter();

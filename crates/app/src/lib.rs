@@ -8,6 +8,7 @@ mod carry;
 mod code;
 #[cfg(not(target_arch = "wasm32"))]
 mod company;
+mod cures;
 mod debug;
 mod decode;
 #[cfg(not(target_arch = "wasm32"))]
