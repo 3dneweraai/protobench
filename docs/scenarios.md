@@ -152,3 +152,26 @@ With neither of the last two the program is compiled when its source, the
 `protobench build` only compiles. `protobench run --for 5s --serial` runs a
 project and writes what the board says, and `protobench check` tells what is
 wrong with its circuit.
+
+## In GitHub Actions
+
+```yaml
+- uses: actions/checkout@v7
+- uses: 3dneweraai/protobench@COMMIT
+  with: { project: my-circuit }
+```
+
+`COMMIT` is the whole name of a commit of this repository, all 40 letters of
+it: what it names never changes. The lines that failed are marked in the files
+of the pull request, what came of it is in the summary of the run, and
+`protobench-report/junit.xml` is there for a step that wants it.
+
+What is tried is the `.hex` that is in the repository. To compile it from the
+source beside it, install a compiler in a step before, `sudo apt-get install -y
+gcc-avr avr-libc` for a program in C or `arduino-cli` with the core
+`arduino:avr` for a sketch, and add `build: always`.
+
+There is no release of Protobench to download yet, so the first run builds it,
+in some ten minutes, and keeps it in the cache of the repository: the next ones
+take seconds. When there is a release the action will download it, and nothing
+changes for who uses it.

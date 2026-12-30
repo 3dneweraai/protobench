@@ -22,7 +22,8 @@ A pull request that keeps to its own files gets:
 
 All of the above with every window test, in six shards, and also the tests on
 Windows, the oldest Rust that is supported, the licenses and advisories of what
-it is built from, and a program sent through a real bootloader. It runs:
+it is built from, a program sent through a real bootloader, and the action other
+repositories use, on a project that passes and on one that has to fail. It runs:
 
 - for every push to `main`, which is also what builds the site;
 - for a pull request that touches what the rest stands on: the workflows, the

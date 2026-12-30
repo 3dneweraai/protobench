@@ -30,7 +30,7 @@ wide=
 while IFS= read -r file; do
     case "$file" in
         # How it is built, what it is built from and how it is checked.
-        .github/* | scripts/ci-* | scripts/web.sh | tools/* | deny.toml | rust-toolchain.toml) wide=yes ;;
+        .github/* | action.yml | scripts/ci-* | scripts/web.sh | tools/* | deny.toml | rust-toolchain.toml) wide=yes ;;
         Cargo.toml | Cargo.lock | crates/*/Cargo.toml) wide=yes ;;
         # What every window is drawn through.
         crates/app/src/app.rs | crates/app/src/lib.rs | crates/app/src/main.rs) wide=yes ;;

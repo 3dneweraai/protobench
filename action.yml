@@ -1,0 +1,132 @@
+name: Protobench test
+description: Tries the circuit and the firmware of a Protobench project, with no hardware and no account
+author: 3D New Era AI
+branding:
+  icon: cpu
+  color: green
+
+inputs:
+  project:
+    description: The folder of the project, or its file
+    default: .
+  scenario:
+    description: Only these scenarios, by their names or their files, one a line. All of them when empty
+    default: ""
+  build:
+    description: >-
+      Whether the program is compiled from the source beside it first: never, and the .hex of the
+      repository is what is tried, or always, with the avr-gcc or the arduino-cli an earlier step
+      installed
+    default: never
+  junit:
+    description: Where what came of it is written as JUnit
+    default: protobench-report/junit.xml
+  json:
+    description: Where what came of it is written as JSON
+    default: protobench-report/report.json
+  annotate:
+    description: Whether the lines that failed are marked in the files of a pull request
+    default: "true"
+
+outputs:
+  command:
+    description: The protobench command, for other steps
+    value: ${{ steps.command.outputs.command }}
+  junit:
+    description: Where what came of it is, as JUnit
+    value: ${{ inputs.junit }}
+  json:
+    description: Where what came of it is, as JSON
+    value: ${{ inputs.json }}
+
+runs:
+  using: composite
+  steps:
+    # There is no release yet to download: the command is built from the source
+    # of the commit this action was asked for by, once, and kept. When there is
+    # one, this step and the four after it become a download and a checksum.
+    - id: command
+      shell: bash
+      env:
+        HOME_OF_IT: ${{ runner.temp }}/protobench
+        OS: ${{ runner.os }}
+        ARCH: ${{ runner.arch }}
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        made_of=$(find Cargo.toml Cargo.lock rust-toolchain.toml crates examples tools/avr-tools -type f -print0 |
+          LC_ALL=C sort -z | xargs -0 cat | git hash-object --stdin)
+        ending=
+        if [ "$OS" = Windows ]; then ending=.exe; fi
+        {
+          echo "key=protobench-$OS-$ARCH-$made_of"
+          echo "home=$HOME_OF_IT"
+          echo "command=$HOME_OF_IT/protobench$ending"
+        } >> "$GITHUB_OUTPUT"
+
+    - id: kept
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.command.outputs.home }}
+        key: ${{ steps.command.outputs.key }}
+
+    # The command has the window in it too, which is heard through ALSA: it is
+    # not opened here, and the library still has to be there.
+    - if: runner.os == 'Linux'
+      shell: bash
+      env:
+        IS_KEPT: ${{ steps.kept.outputs.cache-hit }}
+      run: |
+        if [ "$IS_KEPT" = true ] && ldconfig -p | grep 'libasound\.so\.2' > /dev/null; then exit; fi
+        sudo apt-get update -q
+        sudo apt-get install -yq --no-install-recommends libasound2-dev
+
+    - if: steps.kept.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        CARGO_TARGET_DIR: ${{ runner.temp }}/protobench-target
+        COMMAND: ${{ steps.command.outputs.command }}
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        cargo build --release --locked -p protobench --bin protobench
+        mkdir -p "$(dirname "$COMMAND")"
+        cp "$CARGO_TARGET_DIR/release/$(basename "$COMMAND")" "$COMMAND"
+
+    # Kept before anything is tried: one that fails is not to build it again.
+    - if: steps.kept.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.command.outputs.home }}
+        key: ${{ steps.command.outputs.key }}
+
+    # What was asked for comes by the environment: in the script itself it
+    # would be read as part of it.
+    - shell: bash
+      env:
+        COMMAND: ${{ steps.command.outputs.command }}
+        PROJECT: ${{ inputs.project }}
+        SCENARIO: ${{ inputs.scenario }}
+        BUILD: ${{ inputs.build }}
+        JUNIT: ${{ inputs.junit }}
+        JSON: ${{ inputs.json }}
+        ANNOTATE: ${{ inputs.annotate }}
+      run: |
+        asked=(--junit "$JUNIT" --json "$JSON")
+        case "$BUILD" in
+          always) asked+=(--build) ;;
+          never) asked+=(--no-build) ;;
+          *) echo "::error::build is always or never, and not $BUILD"; exit 2 ;;
+        esac
+        while IFS= read -r name; do
+          if [ -n "$name" ]; then asked+=(--scenario "$name"); fi
+        done <<< "$SCENARIO"
+        if [ "$ANNOTATE" != true ]; then unset GITHUB_ACTIONS; fi
+        said=$RUNNER_TEMP/protobench-said.txt
+        ended=0
+        "$COMMAND" test "$PROJECT" "${asked[@]}" > "$said" || ended=$?
+        cat "$said"
+        {
+          echo '### Protobench'
+          echo
+          grep -v '^::' "$said" | sed 's/^/    /' || true
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit "$ended"

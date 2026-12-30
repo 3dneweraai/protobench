@@ -33,6 +33,7 @@ says "the window itself is the whole" pull_request "full=true" crates/app/src/ap
 says "what it is built from is the whole" pull_request "full=true" Cargo.lock
 says "a crate's own dependencies are the whole" pull_request "full=true" crates/project/Cargo.toml
 says "how it is checked is the whole" pull_request "full=true" .github/workflows/ci.yml
+says "the action others use is the whole" pull_request "full=true" action.yml
 says "the scope itself is the whole" pull_request "full=true" scripts/ci-scope.sh
 says "many window tests are the whole" pull_request "full=true" crates/app/src/mcp/mod.rs crates/app/src/sketches.rs crates/app/src/palette.rs crates/app/src/shelf.rs crates/app/src/select.rs crates/app/src/scope.rs crates/app/src/sharing.rs crates/app/src/projects.rs crates/app/src/kept.rs
 says "nothing changed asks for nothing of the window" pull_request "shards=[]"
