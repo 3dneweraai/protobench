@@ -83,8 +83,9 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
   }, "a line of the sample");
   same((await stores("resistor:10 kΩ")).to["mercado-livre"],
     "https://lista.mercadolivre.com.br/resistor-10k-1-4w", "a search");
-  const note = () => evaluate("document.getElementById('foot').textContent.includes('commission')");
-  same(await note(), false, "a note of a commission");
+  const notes = () => told(`[...document.querySelectorAll("#foot p")].map((note) => note.textContent)`);
+  const note = ["The stores set the price, the stock and the delivery. Look at the value and the count before you buy."];
+  same(await notes(), note, "the foot");
 
   // The other region has its own stores, and is the one of the next visit.
   await press('[data-region="world"]');
@@ -108,9 +109,8 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
   same(await told(`[...document.querySelectorAll("input")].map((box) => box.checked)`), [true, false], "what the person has");
   await evaluate("localStorage.removeItem('protobench.shop.have')");
 
-  // A table that pays: a line has its stores and not a word more, the foot of
-  // the page has one note, and the browser is told. A link that is not one is
-  // not used.
+  // A table that pays: a line has its stores and not a word more, the foot is
+  // as it was, and the browser is told. A link that is not one is not used.
   served.set(table, JSON.stringify({
     stores: {
       "amazon-br": { name: "Amazon", region: "br", search: "https://www.amazon.com.br/s?k={query}&tag=made-up-20" },
@@ -126,7 +126,7 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
   }));
   await evaluate("localStorage.setItem('protobench.shop.region', 'br')");
   await visit(LIST);
-  same(await note(), true, "a note of a commission");
+  same(await notes(), note, "the foot with a table that pays");
   same(await stores("uno"), {
     to: {
       "amazon-br": "https://www.amazon.com.br/s?k=arduino%20uno%20r3%20usb%20cable&tag=made-up-20",

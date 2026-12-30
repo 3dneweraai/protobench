@@ -258,11 +258,6 @@ const show = () => {
     notes.push(say(
       "The stores set the price, the stock and the delivery. Look at the value and the count before you buy.",
       "Preço, estoque e entrega são de cada loja. Confira o valor e a quantidade antes de comprar."));
-    if (document.querySelector('a[rel~="sponsored"]')) {
-      notes.push(say(
-        "Protobench is free. The commission from these links helps to keep it going, and you pay nothing more for it.",
-        "O Protobench é gratuito. A comissão destes links ajuda a manter o projeto, e você não paga nada a mais por isso."));
-    }
   }
   at("foot").replaceChildren(...notes.map((text) => element("p", { textContent: text })));
   if (list.length > 0) sum(); else at("sum").textContent = "";
