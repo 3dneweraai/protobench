@@ -34,10 +34,11 @@ impl Caught {
         project.into_iter().chain(code).collect()
     }
 
-    /// All that would be sent, to the letter: what the person is shown.
-    pub(crate) fn text(&self, with_project: bool) -> String {
+    /// All that would be sent with these, to the letter: what the person is
+    /// shown.
+    pub(crate) fn text(&self, with: &[Attachment]) -> String {
         let mut text = self.report.text();
-        for with in self.with().iter().filter(|_| with_project) {
+        for with in with {
             text = format!("{text}\n\n{}:\n{}", with.name(), with.text());
         }
         text
@@ -97,6 +98,25 @@ impl Ready {
             project: project.and_then(|project| project.write().ok()),
             code: bench.code.clone(),
         })
+    }
+
+    /// The report of something the person saw and nothing caught, with what
+    /// is on the bench. They ask for it, as many times as they like.
+    pub(crate) fn told(&self, recorder: &Recorder) -> Caught {
+        let broke = Broke {
+            what: What::Told,
+            message: "",
+            is_written: true,
+            place: None,
+            trace: None,
+        };
+        let bench = self.bench();
+        let project = bench.project.as_ref();
+        Caught {
+            report: recorder.report(drawn(), &broke),
+            project: project.and_then(|project| project.write().ok()),
+            code: bench.code.clone(),
+        }
     }
 
     /// What broke in some corner while the window went on, once.
@@ -308,10 +328,10 @@ mod tests {
         ready.hold_project(&project);
         ready.hold_code(Some("void loop() { porch(); }".to_owned()));
         let caught = ready.catch(&recorder, &BROKE).unwrap();
-        let alone = caught.text(false);
+        let alone = caught.text(&[]);
         assert_eq!(alone, caught.report.text());
         assert!(!alone.contains("porch") && !alone.contains(&project.name));
-        let all = caught.text(true);
+        let all = caught.text(&caught.with());
         assert!(all.starts_with(&alone));
         assert!(all.contains(&project.write().unwrap()));
         assert!(all.contains("void loop() { porch(); }"));
@@ -322,7 +342,7 @@ mod tests {
             ..BROKE
         };
         let caught = ready.catch(&recorder, &other).unwrap();
-        assert!(!caught.text(true).contains("code.txt"));
+        assert!(!caught.text(&caught.with()).contains("code.txt"));
         assert_eq!(caught.with().len(), 1);
     }
 

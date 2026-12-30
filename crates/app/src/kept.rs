@@ -200,7 +200,7 @@ impl App {
             self.pictures.snapshot = None;
             return;
         }
-        let RenderState { device, queue, .. } = &self.gpu;
+        let device = &self.gpu.device;
         if let Some(snapshot) = &mut self.pictures.snapshot {
             if let Some(pixels) = snapshot.take(device) {
                 let size = snapshot.size();
@@ -211,27 +211,33 @@ impl App {
                 self.pictures.snapshot = None;
             }
         } else {
-            // A few hundred pixels: the two are whole numbers a float holds.
-            #[allow(clippy::cast_precision_loss)]
-            let aspect = preview::SIZE.0 as f32 / preview::SIZE.1 as f32;
-            let camera = Camera::whole(aspect).holding(&self.sim.scene.extent(), aspect);
-            let (spins, screens) = (self.sim.spins(), self.sim.screens());
-            let panels = self.sim.panels();
-            let frame = Frame {
-                camera: &camera,
-                look: Look::Day,
-                lamps: &self.sim.lamps,
-                pressed: &[],
-                spins: &spins,
-                screens: &screens,
-                panels: &panels,
-                focus: &[],
-                hidden: None,
-            };
-            let snapshot = self.renderer.snapshot(device, queue, preview::SIZE, &frame);
-            self.pictures.snapshot = Some(snapshot);
+            self.pictures.snapshot = Some(self.shoot_bench(preview::SIZE));
         }
         ctx.request_repaint();
+    }
+
+    /// Starts a picture of the whole bench as it is now, that large: its
+    /// lamps, and nothing held or outlined.
+    pub(crate) fn shoot_bench(&self, size: (u32, u32)) -> Snapshot {
+        let RenderState { device, queue, .. } = &self.gpu;
+        // A thousand pixels at most: the two are whole numbers a float holds.
+        #[allow(clippy::cast_precision_loss)]
+        let aspect = size.0 as f32 / size.1 as f32;
+        let camera = Camera::whole(aspect).holding(&self.sim.scene.extent(), aspect);
+        let (spins, screens) = (self.sim.spins(), self.sim.screens());
+        let panels = self.sim.panels();
+        let frame = Frame {
+            camera: &camera,
+            look: Look::Day,
+            lamps: &self.sim.lamps,
+            pressed: &[],
+            spins: &spins,
+            screens: &screens,
+            panels: &panels,
+            focus: &[],
+            hidden: None,
+        };
+        self.renderer.snapshot(device, queue, size, &frame)
     }
 
     /// The picture of a published project, for a list: the one its repository
