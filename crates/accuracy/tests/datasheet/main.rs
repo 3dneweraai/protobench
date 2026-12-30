@@ -25,6 +25,7 @@ mod converter;
 mod i2c;
 mod interrupts;
 mod power;
+mod programs;
 mod pwm;
 mod refused;
 mod serial_port;
