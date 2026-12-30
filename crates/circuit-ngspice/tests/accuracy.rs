@@ -490,7 +490,8 @@ fn the_circuits_of_the_examples_are_as_in_ngspice() {
     let cases = std::thread::scope(|scope| {
         let running: Vec<_> = names
             .iter()
-            .map(|name| scope.spawn(|| play(name, &examples.join(name))))
+            .map(|name| (name, examples.join(name)))
+            .map(|(name, folder)| scope.spawn(move || play(name, &folder)))
             .collect();
         let found = running.into_iter().map(|one| one.join().unwrap());
         found.flat_map(Compared::cases).collect()
