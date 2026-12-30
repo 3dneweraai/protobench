@@ -37,6 +37,9 @@ struct Kept {
     missing: u32,
     /// When it was last changed: a count, not a time.
     changed: u64,
+    /// When that was, in seconds since 1970, if a test said so.
+    pushed: Option<u64>,
+    stars: u64,
     /// Files that are not text, by the name GitHub gave their bytes.
     blobs: BTreeMap<String, Vec<u8>>,
 }
@@ -66,6 +69,11 @@ pub struct GitHub {
     pub slow: u32,
     /// Whether it answers that there were too many requests.
     pub limited: bool,
+    /// When it says it answers again, in seconds since 1970, while it does
+    /// not.
+    pub again: Option<u64>,
+    /// Whether files as they are cannot be had, while the API answers.
+    pub fileless: bool,
     /// Whether tokens it gives for a code run out, as those of an app
     /// registered from 2027 on do.
     pub expiring: bool,
@@ -116,9 +124,45 @@ fn decoded(text: &str) -> String {
 
 fn answer(status: u16, body: &Value) -> Response {
     Response {
+        again: None,
         status,
         body: body.to_string(),
     }
+}
+
+/// A moment in seconds since 1970 as GitHub writes one.
+fn written(seconds: u64) -> String {
+    let mut days = seconds / 86_400;
+    let leap = |year: u64| {
+        year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
+    };
+    let mut year = 1970;
+    while days >= 365 + u64::from(leap(year)) {
+        days -= 365 + u64::from(leap(year));
+        year += 1;
+    }
+    let long = [
+        31,
+        28 + u64::from(leap(year)),
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    let mut month = 0;
+    while days >= long[month] {
+        days -= long[month];
+        month += 1;
+    }
+    let (hour, minute) = (seconds / 3_600 % 24, seconds / 60 % 60);
+    let (month, day, second) = (month + 1, days + 1, seconds % 60);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 fn not_found() -> Response {
@@ -280,6 +324,54 @@ impl GitHub {
         self.moved.insert(old, new);
     }
 
+    /// Someone put a repository up by themselves, with the topic of
+    /// Protobench on it, and in it this `project.json` or none.
+    pub fn hold_up(&mut self, owner: &str, name: &str, project: Option<&str>) {
+        self.count += 1;
+        let mut kept = Kept {
+            full: format!("{owner}/{name}"),
+            about: String::new(),
+            license: String::new(),
+            topics: vec![crate::TOPIC.to_owned()],
+            head: String::new(),
+            commits: BTreeMap::new(),
+            trees: BTreeMap::new(),
+            history: Vec::new(),
+            missing: 0,
+            changed: self.count,
+            pushed: None,
+            stars: 0,
+            blobs: BTreeMap::new(),
+        };
+        let project = project.map(|text| (crate::PROJECT.to_owned(), text.to_owned()));
+        let readme = ("README.md".to_owned(), format!("# {name}\n"));
+        let files = [readme].into_iter().chain(project).collect();
+        kept.commit(files, "By hand", self.count);
+        self.kept.insert(kept.full.to_lowercase(), kept);
+    }
+
+    /// People star a repository.
+    pub fn star(&mut self, repository: &str, stars: u64) {
+        if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
+            kept.stars = stars;
+        }
+    }
+
+    /// Someone writes what a repository is, on its page.
+    pub fn describe(&mut self, repository: &str, about: &str) {
+        if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
+            about.clone_into(&mut kept.about);
+        }
+    }
+
+    /// A repository was last written to at that moment, in seconds since
+    /// 1970.
+    pub fn date(&mut self, repository: &str, pushed: u64) {
+        if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
+            kept.pushed = Some(pushed);
+        }
+    }
+
     /// Someone puts a topic on a repository, by hand.
     pub fn tag(&mut self, repository: &str, topic: &str) {
         if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
@@ -331,7 +423,10 @@ impl GitHub {
         self.asked.push(format!("{} {path}", request.method.name()));
         if self.limited {
             let said = "API rate limit exceeded for this user.";
-            return answer(403, &json!({ "message": said }));
+            return Response {
+                again: self.again,
+                ..answer(403, &json!({ "message": said }))
+            };
         }
         if site.is_some() {
             return self.sign_in(path, request);
@@ -398,6 +493,9 @@ impl GitHub {
     /// whatever sends a request for one makes of them.
     fn file(&mut self, path: &str, is_picture: bool) -> Response {
         self.asked.push(format!("GET file {path}"));
+        if self.fileless {
+            return answer(429, &json!({ "message": "Too Many Requests" }));
+        }
         let pieces: Vec<&str> = path.trim_matches('/').split('/').collect();
         let found = match pieces.as_slice() {
             [owner, name, "HEAD", file] => {
@@ -418,10 +516,12 @@ impl GitHub {
         };
         match found {
             Some(text) => Response {
+                again: None,
                 status: 200,
                 body: text,
             },
             None => Response {
+                again: None,
                 status: 404,
                 body: "404: Not Found".to_owned(),
             },
@@ -485,6 +585,8 @@ impl GitHub {
             history: Vec::new(),
             missing: self.slow,
             changed: self.count,
+            pushed: None,
+            stars: 0,
             blobs: BTreeMap::new(),
         };
         let first = [
@@ -519,14 +621,25 @@ impl GitHub {
                 found.retain(has);
             }
         }
-        found.sort_by_key(|kept| std::cmp::Reverse(kept.changed));
+        found.sort_by_key(|kept| std::cmp::Reverse((kept.pushed, kept.changed)));
+        let part = |name: &str| query.split('&').find_map(|pair| pair.strip_prefix(name));
+        if part("sort=") == Some("stars") {
+            found.sort_by_key(|kept| std::cmp::Reverse(kept.stars));
+        }
+        let number = |name: &str, or: usize| part(name).and_then(|n| n.parse().ok()).unwrap_or(or);
+        let (per, page) = (number("per_page=", 30), number("page=", 1).max(1));
         let items: Vec<Value> = found
             .iter()
+            .skip(per * (page - 1))
+            .take(per)
             .map(|kept| {
-                json!({ "full_name": kept.full, "description": kept.about, "stargazers_count": 0 })
+                json!({
+                    "full_name": kept.full, "description": kept.about,
+                    "stargazers_count": kept.stars, "pushed_at": kept.pushed.map(written),
+                })
             })
             .collect();
-        answer(200, &json!({ "total_count": items.len(), "items": items }))
+        answer(200, &json!({ "total_count": found.len(), "items": items }))
     }
 
     fn sign_in(&mut self, path: &str, request: &Request) -> Response {
@@ -709,6 +822,7 @@ impl Kept {
                 let files = tree.and_then(|tree| self.trees.get(tree));
                 match files.and_then(|files| files.get(*path)) {
                     Some(text) => Response {
+                        again: None,
                         status: 200,
                         body: text.clone(),
                     },

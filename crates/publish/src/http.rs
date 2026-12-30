@@ -108,6 +108,43 @@ pub struct Response {
     pub status: u16,
     /// The text of it.
     pub body: String,
+    /// When GitHub said it answers again, in seconds since 1970, if it asked
+    /// to wait.
+    pub again: Option<u64>,
+}
+
+/// When GitHub answers again, in seconds since 1970, read from the headers of
+/// an answer: it names a number of seconds to wait, or, when there is nothing
+/// left of what it answers in an hour, the moment there is again. `now` is the
+/// time, counted the same way.
+pub fn answers_again(header: impl Fn(&str) -> Option<String>, now: u64) -> Option<u64> {
+    let number = |name: &str| header(name)?.trim().parse::<u64>().ok();
+    if let Some(seconds) = number("retry-after") {
+        return Some(now.saturating_add(seconds));
+    }
+    (number("x-ratelimit-remaining") == Some(0))
+        .then(|| number("x-ratelimit-reset"))
+        .flatten()
+}
+
+/// A time as GitHub writes it, `2026-12-30T09:58:16Z`, in seconds since 1970.
+pub(crate) fn seconds(text: &str) -> Option<u64> {
+    let number = |from: usize, to: usize| text.get(from..to)?.parse::<u64>().ok();
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
+    if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // Years that start in March have their leap day at the end.
+    let (years, months) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let leaps = years / 4 - years / 100 + years / 400;
+    let days = years * 365 + leaps + (153 * months + 2) / 5 + day - 1;
+    let since = days.checked_sub(719_468)?;
+    Some(since * 86_400 + hour * 3_600 + minute * 60 + second)
 }
 
 /// What a flow of requests wants next.
@@ -132,4 +169,44 @@ pub(crate) fn encoded(text: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_is_read_as_github_writes_it() {
+        assert_eq!(seconds("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(seconds("2000-02-29T12:00:00Z"), Some(951_825_600));
+        assert_eq!(seconds("2026-12-30T09:58:16Z"), Some(1_798_624_696));
+        for wrong in ["", "yesterday", "2026-13-01T00:00:00Z", "2026-12-30"] {
+            assert_eq!(seconds(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn when_github_answers_again_is_read_from_what_it_says() {
+        let told = |pairs: &[(&str, &str)]| {
+            let find = |name: &str| {
+                let found = pairs.iter().find(|(key, _)| *key == name);
+                found.map(|(_, value)| (*value).to_owned())
+            };
+            answers_again(find, 1_000)
+        };
+        assert_eq!(told(&[("retry-after", "60")]), Some(1_060));
+        let spent = [
+            ("x-ratelimit-remaining", "0"),
+            ("x-ratelimit-reset", "2400"),
+        ];
+        assert_eq!(told(&spent), Some(2_400));
+        // Every answer names the moment: it is no reason to wait while there
+        // is something left.
+        let left = [
+            ("x-ratelimit-remaining", "12"),
+            ("x-ratelimit-reset", "2400"),
+        ];
+        assert_eq!(told(&left), None);
+        assert_eq!(told(&[]), None);
+    }
 }

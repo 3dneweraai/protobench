@@ -101,9 +101,12 @@ fn line(text: &str) -> String {
     kept.collect::<String>().trim().to_owned()
 }
 
+/// How what a repository says it is ends, when Protobench wrote it.
+pub(crate) const MADE_WITH: &str = ": a circuit made with Protobench";
+
 /// What a repository says it is, under its name.
 pub(crate) fn description(project: &Project) -> String {
-    let text = format!("{}: a circuit made with Protobench", line(&project.name));
+    let text = format!("{}{MADE_WITH}", line(&project.name));
     text.chars().take(200).collect()
 }
 

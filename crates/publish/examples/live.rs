@@ -21,7 +21,7 @@ use std::{
 use protobench_engine_avr::parse_hex;
 use protobench_project::Project;
 use protobench_publish::{
-    Account, Fetch, Fetched, Problem, Publish, Published, Repository, Work,
+    Account, Fetch, Fetched, Problem, Publish, Published, Repository, Search, Work,
     device::{self, Grant, Poll},
     explore, native, read_found, read_who, who,
 };
@@ -152,7 +152,14 @@ fn main() -> Result<(), Problem> {
         fetched.source == work.source
     );
 
-    let found = read_found(&native::send(&explore(Some(&account), Some(&login), ""))?)?;
+    let found = read_found(&native::send(&explore(
+        Some(&account),
+        &Search {
+            of: Some(login.clone()),
+            ..Search::default()
+        },
+    ))?)?
+    .found;
     let listed = found
         .iter()
         .any(|found| found.repository == first.repository);

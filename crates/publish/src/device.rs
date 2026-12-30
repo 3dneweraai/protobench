@@ -173,6 +173,7 @@ mod tests {
 
     fn answer(body: &str) -> Response {
         Response {
+            again: None,
             status: 200,
             body: body.to_owned(),
         }
