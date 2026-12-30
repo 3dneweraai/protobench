@@ -778,12 +778,9 @@ impl Kept {
         let part = |name: &str| query.split('&').find_map(|pair| pair.strip_prefix(name));
         let number = |name: &str, or: usize| part(name).and_then(|n| n.parse().ok()).unwrap_or(or);
         let (per, page) = (number("per_page=", 30), number("page=", 1).max(1));
-        let mut next = Some(part("sha=").unwrap_or(&self.head).to_owned());
+        let mut name = part("sha=").unwrap_or(&self.head).to_owned();
         let mut found = Vec::new();
-        while let Some((name, commit)) =
-            next.and_then(|name| Some((name.clone(), self.commits.get(&name)?)))
-        {
-            next = commit.parent.clone();
+        while let Some(commit) = self.commits.get(&name) {
             let (Ok(signed) | Err(signed)) = &commit.by;
             let login = commit
                 .by
@@ -791,7 +788,8 @@ impl Kept {
                 .ok()
                 .map(|login| json!({ "login": login }));
             let when = written(commit.when);
-            let parents: Vec<Value> = next.iter().map(|sha| json!({ "sha": sha })).collect();
+            let parents = commit.parent.iter();
+            let parents: Vec<Value> = parents.map(|sha| json!({ "sha": sha })).collect();
             found.push(json!({
                 "sha": name,
                 "commit": {
@@ -802,6 +800,10 @@ impl Kept {
                 "author": login,
                 "parents": parents,
             }));
+            let Some(parent) = &commit.parent else {
+                break;
+            };
+            name.clone_from(parent);
         }
         if found.is_empty() {
             return not_found();
