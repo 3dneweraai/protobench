@@ -114,6 +114,28 @@ the title bar of the window, **Build with AI**, has all of this ready to copy.
 needs. `protobench mcp --http` gives the same over HTTP, also to people it does
 not know: [docs/mcp-hosting.md](docs/mcp-hosting.md).
 
+## Names, locks and several at once
+
+Every part has an `id`, such as `R1`, which wires, the program and assistants
+know it by. It can also have a name of your own, up to 40 letters: select it
+and press F2, or double-click its title in the inspector. Enter or a click
+anywhere else keeps what you typed, Escape gives up, and nothing typed takes
+the name away. The name is what the tags on the bench, the measurements and
+the oscilloscope show from then on, with the `id` beside it.
+
+Shift+click, or Ctrl+click (Command on a Mac), adds a part to what is selected
+or takes it out, and a drag with Ctrl held draws a rectangle that selects the
+parts in it. Several are locked, unlocked or removed together; each one is
+moved by itself. Escape selects nothing.
+
+The padlock in the inspector, or Shift+L, locks what is selected where it is.
+A locked part is not dragged, turned or removed until it is unlocked, neither
+by you nor by an assistant. All else goes on: its button is pressed, its values
+change, wires go to it. The board and the breadboard have no padlock: the board
+never moves, and the breadboard is only taken away with nothing plugged in it.
+Names and locks are kept in the project file as `name` and `locked`, and undo
+takes them back like any change.
+
 ## The program
 
 Among the files of the project is what the program on the bench was made from:

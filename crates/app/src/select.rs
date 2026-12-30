@@ -515,3 +515,376 @@ fn pencil(painter: &egui::Painter, middle: Pos2, ink: egui::Color32) {
     painter.add(egui::Shape::closed_line(body, stroke));
     painter.line_segment([at(0.8, -3.6), at(3.6, -0.8)], stroke);
 }
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{Event, Modifiers, PointerButton, Theme};
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    use super::*;
+    use crate::app::tests::{at, drag, picture, place, window};
+
+    const WIDE: Vec2 = vec2(1360.0, 860.0);
+    /// The resistor, the light and the button of the first project.
+    const RESISTOR: usize = 0;
+    const LIGHT: usize = 1;
+    const BUTTON: usize = 2;
+
+    type Window = Harness<'static, App>;
+
+    fn part(harness: &Window, n: usize) -> &Part {
+        &harness.state().sim.opened.project.parts[n]
+    }
+
+    /// Clicks once, with those keys held, and waits for it not to be the
+    /// first half of a double click.
+    fn click(harness: &mut Window, at: Pos2, modifiers: Modifiers) {
+        press(harness, at, modifiers);
+        harness.event(button(at, false, modifiers));
+        harness.run_steps(1);
+        harness.event(Event::ModifiersChanged(Modifiers::NONE));
+        harness.run_steps(24);
+    }
+
+    fn button(pos: Pos2, pressed: bool, modifiers: Modifiers) -> Event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        }
+    }
+
+    fn press(harness: &mut Window, at: Pos2, modifiers: Modifiers) {
+        harness.event(Event::ModifiersChanged(modifiers));
+        harness.event(Event::PointerMoved(at));
+        harness.run_steps(1);
+        harness.event(button(at, true, modifiers));
+        harness.run_steps(1);
+    }
+
+    fn click_part(harness: &mut Window, n: usize, modifiers: Modifiers) {
+        let at = place(harness, Thing::Part(n), WIDE);
+        click(harness, at, modifiers);
+    }
+
+    fn undo(harness: &mut Window) {
+        harness.get_by_label(tr("Undo", "Desfazer")).click();
+        harness.run_steps(3);
+    }
+
+    fn shows(harness: &Window, label: &str) -> usize {
+        harness.query_all_by_label(label).count()
+    }
+
+    /// Types in the field that has the keyboard, and presses that key.
+    fn types(harness: &mut Window, text: &str, then: Key) {
+        harness.event(Event::Text(text.to_owned()));
+        harness.run_steps(2);
+        harness.key_press(then);
+        harness.run_steps(3);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_part_is_given_a_name_and_it_leads_everywhere() {
+        let mut harness = window(WIDE, Theme::Light);
+        harness.run_steps(6);
+        click_part(&mut harness, LIGHT, Modifiers::NONE);
+        let seconds = harness.state().sim.seconds();
+        harness.key_press(Key::F2);
+        harness.run_steps(3);
+        assert_eq!(
+            shows(&harness, tr("Name of the part", "Nome do componente")),
+            1
+        );
+        types(&mut harness, "  Porch   light ", Key::Enter);
+        assert_eq!(part(&harness, LIGHT).name.as_deref(), Some("Porch light"));
+        assert_eq!(part(&harness, LIGHT).id, "D1");
+        // It is only called something else: it did not start over.
+        assert!(harness.state().sim.seconds() > seconds);
+        // At the top of the inspector, and on its tag over the bench.
+        assert_eq!(harness.state().asked, Some(Thing::Part(LIGHT)));
+        assert_eq!(shows(&harness, "Porch light"), 2);
+        picture(&mut harness, "name-inspector-day.png");
+
+        // Escape gives up what was typed, and leaves it selected.
+        harness.key_press(Key::F2);
+        harness.run_steps(3);
+        types(&mut harness, "Nope", Key::Escape);
+        assert_eq!(part(&harness, LIGHT).name.as_deref(), Some("Porch light"));
+        assert_eq!(harness.state().asked, Some(Thing::Part(LIGHT)));
+        assert!(harness.state().naming.is_none());
+
+        // Among the measurements, before what it is known by.
+        harness.key_press(Key::Escape);
+        harness.run_steps(3);
+        assert_eq!(harness.state().asked, None);
+        assert_eq!(shows(&harness, "Porch light · D1"), 1);
+        assert_eq!(shows(&harness, "R1"), 1);
+        assert_eq!(shows(&harness, "Porch light"), 1);
+
+        // With nothing typed it has none again, and undo brings it back.
+        click_part(&mut harness, LIGHT, Modifiers::NONE);
+        harness.key_press(Key::F2);
+        harness.run_steps(3);
+        harness.key_press(Key::Backspace);
+        harness.run_steps(2);
+        harness.key_press(Key::Enter);
+        harness.run_steps(3);
+        assert_eq!(part(&harness, LIGHT).name, None);
+        undo(&mut harness);
+        assert_eq!(part(&harness, LIGHT).name.as_deref(), Some("Porch light"));
+        undo(&mut harness);
+        assert_eq!(part(&harness, LIGHT).name, None);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_double_click_on_the_name_starts_typing_it_and_a_click_elsewhere_keeps_it() {
+        let mut harness = window(WIDE, Theme::Dark);
+        harness.run_steps(6);
+        click_part(&mut harness, RESISTOR, Modifiers::NONE);
+        let called = crate::explain::name(Thing::Part(RESISTOR), &harness.state().sim);
+        let title = harness.get_by_label(&called).rect().left_center() + vec2(20.0, 0.0);
+        for _ in 0..2 {
+            press(&mut harness, title, Modifiers::NONE);
+            harness.event(button(title, false, Modifiers::NONE));
+            harness.run_steps(1);
+        }
+        harness.run_steps(3);
+        assert!(harness.state().naming.is_some());
+        harness.event(Event::Text("Limits the light".to_owned()));
+        harness.run_steps(2);
+        // On another part, which is then the one that is selected.
+        click_part(&mut harness, LIGHT, Modifiers::NONE);
+        assert_eq!(
+            part(&harness, RESISTOR).name.as_deref(),
+            Some("Limits the light")
+        );
+        assert_eq!(harness.state().asked, Some(Thing::Part(LIGHT)));
+        assert_eq!(part(&harness, LIGHT).name, None);
+        harness.key_press(Key::Escape);
+        harness.run_steps(3);
+        picture(&mut harness, "name-tag-night.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_long_name_leaves_no_panel() {
+        let long = "W".repeat(NAME_LIMIT);
+        for size in [WIDE, vec2(1000.0, 700.0), vec2(390.0, 760.0)] {
+            let mut harness = window(size, Theme::Light);
+            harness.run_steps(6);
+            harness.state_mut().lock(&[LIGHT], true);
+            harness.state_mut().name_part(LIGHT, &long);
+            assert_eq!(part(&harness, LIGHT).name.as_deref(), Some(long.as_str()));
+            for asked in [None, Some(Thing::Part(LIGHT))] {
+                harness.state_mut().asked = asked;
+                harness.run_steps(4);
+                let row = format!("{long} · D1");
+                let tag = format!("{long} · {}", locked_word());
+                let mut seen = 0;
+                for label in [long.as_str(), &row, &tag] {
+                    for node in harness.query_all_by_label(label) {
+                        let rect = node.rect();
+                        assert!(rect.left() >= 0.0 && rect.right() <= size.x, "{rect:?}");
+                        let panels = &harness.state().panels;
+                        // The tag is on the bench, and the others in a panel.
+                        let is_in = panels.iter().any(|panel| panel.contains_rect(rect));
+                        assert!(is_in || label == tag, "{label}: {rect:?} in {panels:?}");
+                        seen += 1;
+                    }
+                }
+                assert!(seen > 0, "{size:?} {asked:?}");
+                if size == WIDE && asked.is_some() {
+                    picture(&mut harness, "name-long.png");
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn shift_and_a_click_select_two_and_one_click_locks_both() {
+        let mut harness = window(WIDE, Theme::Dark);
+        harness.run_steps(6);
+        click_part(&mut harness, LIGHT, Modifiers::NONE);
+        assert!(harness.state().several().is_empty());
+        click_part(&mut harness, RESISTOR, Modifiers::SHIFT);
+        assert_eq!(harness.state().several(), [LIGHT, RESISTOR]);
+        let title = tr("2 parts selected", "2 componentes selecionados");
+        assert_eq!(shows(&harness, title), 1);
+        picture(&mut harness, "several-selected.png");
+
+        let is_locked = |harness: &Window| [0, 1, 2].map(|n| part(harness, n).locked);
+        harness.get_by_label(tr("Lock", "Travar")).click();
+        harness.run_steps(3);
+        assert_eq!(is_locked(&harness), [true, true, false]);
+        assert_eq!(harness.state().several(), [LIGHT, RESISTOR]);
+        // One step to take back, for both.
+        undo(&mut harness);
+        assert_eq!(is_locked(&harness), [false; 3]);
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::L);
+        harness.run_steps(3);
+        assert_eq!(is_locked(&harness), [true, true, false]);
+        assert!(harness.state().shown.labels);
+
+        // Another one is added with Command as well, without being pressed,
+        // and Delete takes away only what is not locked.
+        click_part(&mut harness, BUTTON, Modifiers::COMMAND);
+        assert_eq!(harness.state().several(), [LIGHT, RESISTOR, BUTTON]);
+        harness.key_press(Key::Delete);
+        harness.run_steps(3);
+        let parts = &harness.state().sim.opened.project.parts;
+        let ids: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
+        assert_eq!(ids, ["R1", "D1"]);
+        assert_eq!(harness.state().several(), [LIGHT, RESISTOR]);
+        assert!(harness.state().said.is_some());
+        undo(&mut harness);
+        assert_eq!(harness.state().sim.opened.project.parts.len(), 3);
+
+        // Taken out again, one is left; and Escape leaves none.
+        click_part(&mut harness, RESISTOR, Modifiers::NONE);
+        click_part(&mut harness, LIGHT, Modifiers::SHIFT);
+        click_part(&mut harness, RESISTOR, Modifiers::SHIFT);
+        assert!(harness.state().several().is_empty());
+        assert_eq!(harness.state().asked, Some(Thing::Part(LIGHT)));
+        click_part(&mut harness, RESISTOR, Modifiers::SHIFT);
+        harness.key_press(Key::Escape);
+        harness.run_steps(2);
+        assert_eq!(harness.state().asked, None);
+        assert!(harness.state().several().is_empty());
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_rectangle_selects_what_is_in_it_and_the_view_stays() {
+        let mut harness = window(WIDE, Theme::Light);
+        harness.run_steps(6);
+        let places = [RESISTOR, LIGHT].map(|n| place(&harness, Thing::Part(n), WIDE));
+        let around = Rect::from_two_pos(places[0], places[1]).expand2(vec2(30.0, 45.0));
+        let view = harness.state().camera;
+        press(&mut harness, around.min, Modifiers::COMMAND);
+        harness.event(Event::PointerMoved(around.center()));
+        harness.run_steps(1);
+        harness.event(Event::PointerMoved(around.max));
+        harness.run_steps(2);
+        picture(&mut harness, "several-frame.png");
+        assert_eq!(harness.state().carry, None);
+        harness.event(button(around.max, false, Modifiers::COMMAND));
+        harness.run_steps(1);
+        harness.event(Event::ModifiersChanged(Modifiers::NONE));
+        harness.run_steps(3);
+        assert_eq!(harness.state().several(), [RESISTOR, LIGHT]);
+        assert_eq!(harness.state().camera, view);
+        assert!(harness.state().group.frame.is_none());
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_locked_part_stays_until_it_is_unlocked() {
+        let mut harness = window(WIDE, Theme::Light);
+        harness.run_steps(6);
+        click_part(&mut harness, RESISTOR, Modifiers::NONE);
+        let lock = tr("Lock in place (Shift+L)", "Travar no lugar (Shift+L)");
+        harness.get_by_label(lock).click();
+        harness.run_steps(3);
+        assert!(part(&harness, RESISTOR).locked);
+        let tag = format!("R1 · {}", locked_word());
+        assert_eq!(shows(&harness, &tag), 1);
+        picture(&mut harness, "locked-tag.png");
+
+        // Dragged, neither it nor the view moves, and it says why.
+        let whole = harness.state().sim.opened.project.clone();
+        let (from, view) = (
+            place(&harness, Thing::Part(RESISTOR), WIDE),
+            harness.state().camera,
+        );
+        let to = at(&harness, "b25", WIDE);
+        drag(&mut harness, from, to);
+        assert_eq!(harness.state().carry, None);
+        assert!(shows(&harness, stays_there()) > 0);
+        picture(&mut harness, "locked-refused.png");
+        harness.drop_at(to);
+        harness.run_steps(3);
+        assert_eq!(harness.state().camera, view);
+        // Nor is it turned or taken away.
+        assert_eq!(harness.state().asked, Some(Thing::Part(RESISTOR)));
+        harness.key_press(Key::R);
+        harness.run_steps(2);
+        harness.key_press(Key::Delete);
+        harness.run_steps(2);
+        assert_eq!(harness.state().sim.opened.project, whole);
+        assert!(shows(&harness, App::kept_there(1)) > 0);
+
+        // Unlocked, it moves again.
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::L);
+        harness.run_steps(3);
+        assert!(!part(&harness, RESISTOR).locked);
+        drag(&mut harness, from, to);
+        harness.drop_at(to);
+        harness.run_steps(3);
+        let legs = whole.parts[RESISTOR].legs.clone();
+        assert_ne!(part(&harness, RESISTOR).legs, legs);
+
+        // And undo takes back each: the move, the unlocking, the locking.
+        undo(&mut harness);
+        assert_eq!(part(&harness, RESISTOR).legs, legs);
+        assert!(!part(&harness, RESISTOR).locked);
+        undo(&mut harness);
+        assert!(part(&harness, RESISTOR).locked);
+        undo(&mut harness);
+        assert!(!part(&harness, RESISTOR).locked);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_locked_button_is_pressed_all_the_same() {
+        let mut harness = window(WIDE, Theme::Dark);
+        harness.run_steps(6);
+        harness.state_mut().lock(&[BUTTON], true);
+        harness.run_steps(2);
+        let at = place(&harness, Thing::Part(BUTTON), WIDE);
+        press(&mut harness, at, Modifiers::NONE);
+        harness.run_steps(3);
+        assert_eq!(harness.state().held, Some(BUTTON));
+        assert!(harness.state().sim.lamps[0] > 0.3);
+        harness.drop_at(at);
+        harness.run_steps(3);
+        assert_eq!(harness.state().held, None);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_locked_part_with_a_name_fits_a_phone() {
+        let size = vec2(390.0, 760.0);
+        let mut harness = window(size, Theme::Dark);
+        harness.run_steps(6);
+        harness.state_mut().lock(&[LIGHT], true);
+        harness
+            .state_mut()
+            .name_part(LIGHT, "Red light of the roof");
+        harness.state_mut().asked = Some(Thing::Part(LIGHT));
+        harness.run_steps(4);
+        for name in [
+            tr("Unlock (Shift+L)", "Destravar (Shift+L)"),
+            tr("Rename (F2)", "Renomear (F2)"),
+        ] {
+            let rect = harness.get_by_label(name).rect();
+            assert!(rect.left() >= 0.0 && rect.right() <= size.x, "{rect:?}");
+        }
+        assert!(shows(&harness, locked_word()) > 0);
+        picture(&mut harness, "locked-phone.png");
+    }
+
+    #[test]
+    fn a_row_says_the_name_and_then_the_id() {
+        let mut part = crate::Opened::blink().unwrap().project.parts[0].clone();
+        assert_eq!(row_name(&part), "R1");
+        part.name = Some("Limits the light".to_owned());
+        assert_eq!(row_name(&part), "Limits the light · R1");
+        assert_eq!(crate::text::short(part.called(), 20), "Limits the light");
+        assert_eq!(crate::text::short(part.called(), 8), "Limits…");
+    }
+}
