@@ -1,0 +1,11 @@
+name: It plays the start of the Ode to Joy
+steps:
+  - expect:
+      B1: { sounds: 330 Hz ± 2% }
+    within: 300 ms
+  - expect:
+      B1: { sounds: 392 Hz ± 2% }
+    within: 2 s
+  - expect: { B1: silent }
+    within: 8 s
+    for: 500 ms

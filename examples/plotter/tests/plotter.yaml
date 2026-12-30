@@ -1,0 +1,5 @@
+name: It draws where the knob is
+steps:
+  - expect:
+      OLED1: { dots: above 60 }
+    within: 1 s

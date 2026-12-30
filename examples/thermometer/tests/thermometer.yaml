@@ -1,0 +1,10 @@
+name: The display says how warm it is
+steps:
+  - expect:
+      LCD1: { shows: ["<22 to 24>°C", "█*"] }
+    within: 1 s
+  - set: R1
+    celsius: 31 °C
+  - expect:
+      LCD1: { shows: <30 to 32>°C }
+    within: 1 s

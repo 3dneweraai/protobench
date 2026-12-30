@@ -1,0 +1,21 @@
+name: Each click is one light, and the button turns it down
+steps:
+  - expect:
+      D1: dark
+      serial: { prints: "0" }
+    within: 100 ms
+  - set: ENC1
+    position: 3
+  - expect:
+      D1: lit
+      D2: lit
+      D3: lit
+      D4: dark
+      serial: { prints: ["1", "2", "3"] }
+    within: 300 ms
+  - press: ENC1
+    for: 100 ms
+  - expect:
+      D1: dark
+      serial: { prints: "0" }
+    within: 100 ms

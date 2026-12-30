@@ -1,0 +1,19 @@
+# What the light does by itself, and what the button does to it.
+name: The light blinks by itself
+steps:
+  - expect:
+      D1: { blinks: 2 Hz }
+      L: dark
+    within: 2 s
+---
+name: The button holds it on
+steps:
+  - expect: { pin 2: high }
+    within: 50 ms
+  - press: S1
+  - expect: { D1: lit, L: lit, pin 2: low, pin 8: high }
+    within: 50 ms
+    for: 1 s
+  - release: S1
+  - expect: { D1: blinking, L: dark }
+    within: 2 s

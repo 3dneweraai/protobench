@@ -1,0 +1,9 @@
+name: It says how the air is, and the light tells when it is damp
+steps:
+  - set: U1
+    celsius: 24
+    humidity: 70%
+  - expect:
+      D1: lit
+      serial: { prints: "24 C, 70 %" }
+    within: 2 s

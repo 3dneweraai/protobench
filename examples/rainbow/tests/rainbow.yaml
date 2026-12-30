@@ -1,0 +1,7 @@
+name: The strip shows a rainbow
+steps:
+  - expect:
+      PX1:
+        colors: [red, any, any, any, any, blue]
+        current: below 90 mA
+    within: 3 s

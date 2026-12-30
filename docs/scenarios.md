@@ -1,0 +1,123 @@
+# Scenarios
+
+A scenario says what a person does on the bench and what must then be true. It
+is a text file, kept with the project in `tests/`, and tried as often as anyone
+wants.
+
+```yaml
+# tests/button.yaml
+name: The button holds the light on
+steps:
+  - press: S1
+  - expect:
+      D1: lit
+      pin 8: high
+    within: 50 ms
+  - release: S1
+  - expect:
+      D1: { blinks: about 2 Hz }
+    within: 2 s
+```
+
+Every example of the repository has one, in `examples/<name>/tests/`.
+
+## Time
+
+Time is that of the simulation, a millisecond at a time from when the board is
+turned on. The bench is a calculation: it has no clock and no chance in it. A
+scenario does the same things at the same instants on any computer, and ends
+the same. The tests of `crates/scenario` try each scenario of the examples
+twice and compare all of what came of it.
+
+## A file
+
+The file is YAML. `---` on a line of its own begins another scenario, which
+starts with the board turned off and on again and every part as the project has
+it.
+
+| | |
+| --- | --- |
+| `name` | What it is called. Left out, it is called as the file is. |
+| `steps` | What is done and expected, in order. |
+| `always` | What must be true from the first millisecond to the last, written as under `expect`. |
+| `dangers: allowed` | For a circuit that is meant to be wrong. Without it, a scenario fails as soon as something would break on a real table: an LED with no resistor, 5 V joined to ground. |
+
+A text with a `#`, or that begins with a sign such as `*` or `>`, goes between
+quotes.
+
+## What is done
+
+A part is called by its id, such as `S1`, or by the name it was given, when no
+other has it.
+
+| Step | |
+| --- | --- |
+| `wait: 500 ms` | Lets time go by. Times have their unit: `ms`, `s` or `min`. |
+| `press: S1` | Holds down a button, or the knob of an encoder, until `release: S1`. |
+| `press: S1`, `for: 100 ms` | Presses it and lets go. |
+| `press: KP1`, `key: 5` | A key of a keypad, with `for` or until it is released with the same `key`. |
+| `press: KP1`, `keys: 1234` | One after the other, 100 ms each and 100 ms apart. |
+| `type: on` | Types a line to the board and presses Enter, once the program listens. |
+| `set: R1`, `turn: 80%` | Sets a part at once. |
+| `set: R1`, `turn: 80%`, `over: 2 s` | Takes it there little by little. |
+
+What is set, by the part:
+
+| Part | |
+| --- | --- |
+| Potentiometer | `turn: 80%` |
+| Light sensor | `light: 20%` |
+| Temperature sensor | `celsius: 31` |
+| DHT11, DHT22 | `celsius: 24`, `humidity: 70%` |
+| Distance sensor | `cm: 12` |
+| Motion sensor | `moving: yes` |
+| Switch | `closed: yes` |
+| Encoder | `position: 3`, in clicks |
+
+## What must be true
+
+Everything under one `expect` is true at the same instant.
+
+- `within: 2 s` waits for it for up to that long. Without it, it must be true a
+  millisecond after what was done before.
+- `for: 1 s` wants it to stay true for that long.
+
+| What is looked at | It is | It has |
+| --- | --- | --- |
+| An LED, `L` for the one on the board | `lit`, `dark`, `blinking` | `blinks: 2 Hz` |
+| RGB LED | the same | `color: red`, `blinks` |
+| Digit of seven segments | `lit`, `dark` | `shows: 7` |
+| Display of two lines | `lit`, `dark` | `shows: Hello`, on any line, or `shows: [first, second]` |
+| Display of dots | `lit`, `dark` | `dots: above 100`, how many are lit |
+| Strip of lights | `lit`, `dark` | `colors: [red, any, "#0000ff"]` |
+| Servo | | `angle: 90°` |
+| Motor | `turning`, `stopped` | `speed: above 80%` |
+| Relay | `pulled`, `released` | |
+| Buzzer | `sounding`, `silent` | `sounds: 440 Hz`, one with no oscillator |
+| Shift register | | `outputs: 1000 000x`, from Q7 to Q0 |
+| Any part | `burning` | `current: below 20 mA`, `peak`, `voltage` |
+| `pin 9`, `pin A0` | `high`, `low`, `floating` | `voltage`, `duty: 50%`, `frequency: 490 Hz`, `current`, `peak` |
+| `serial` | | `prints: ready`, `prints: [one, two]`, `does not print: error` |
+| `problems`, `dangers` | `none` | `found: no-resistor:D1` |
+
+`problems` are those the window lists, and `dangers` the ones among them that
+would break something.
+
+An amount is `2 Hz`, `about 2 Hz`, `above 3 V`, `at least 3 V`, `below 20 mA`,
+`at most 20 mA`, `between 2 and 3 V`, `2 to 3 V`, `20 mA ± 2` or
+`20 mA ± 10%`. One alone has some slack: 10% of a current or of a frequency, 5%
+of a voltage, 5 points of a percentage and 3° of an angle.
+
+In a text to look for, `*` is anything, `<number>` is any number and
+`<20 to 25>` is one between those two: `T = <20 to 25> C`. `<*>` is an
+asterisk. A line that was found is not found again by the next `prints`.
+
+## How it is measured
+
+- A light is as an eye sees it: the average of the last 20 ms. More than 0.3 mA
+  is lit, and less than 0.05 mA is dark.
+- A current and a voltage are as a meter shows them: the average of the last
+  100 ms, and never of what came before the last thing that was done. `peak` is
+  the most there was since then, with every pulse in it.
+- A blink takes three times of coming on to be one.
+- A pin is `high` or `low` when it was so for all of the last millisecond.

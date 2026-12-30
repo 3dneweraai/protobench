@@ -1,0 +1,29 @@
+name: It does what it is told
+steps:
+  - expect:
+      serial: { prints: Hello }
+    within: 200 ms
+  - type: on
+  - expect:
+      D1: lit
+      serial: { prints: The light is on. }
+    within: 200 ms
+  - type: off
+  - expect:
+      D1: dark
+      serial: { prints: The light is off. }
+    within: 200 ms
+  - type: dance
+  - expect:
+      serial: { prints: 'What is "dance"?' }
+    within: 200 ms
+---
+name: It says where the knob is
+steps:
+  - set: R1
+    turn: 80%
+    over: 1 s
+  - type: knob
+  - expect:
+      serial: { prints: The knob is at <810 to 826> of 1023. }
+    within: 500 ms
