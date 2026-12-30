@@ -13,7 +13,7 @@ use crate::{
     card, explain,
     files::one_line,
     library,
-    select::{row_name, stays_there},
+    select::row_name,
     sim::Danger,
     text::{capacitance, describe, nominal, quantity, tr},
     theme::{self, Glass, Tokens, icon},
