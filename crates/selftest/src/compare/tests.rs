@@ -220,7 +220,7 @@ fn how_two_pins_part_is_told_by_its_kind() {
     let Parting::Unlike { at } = apart(&ends) else {
         panic!("{:?}", apart(&ends));
     };
-    assert_eq!(at, Duration::from_micros(768 * 1_500));
+    assert_eq!(at, ms(1_152));
 
     // Too fast to follow: by how much of the time it is high.
     let share = |of: u32| levels(4_000, move |frame| u32::from(frame * 7 % 10 < of) << 8);
