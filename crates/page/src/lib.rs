@@ -41,7 +41,7 @@ struct Sheet {
     /// The list of the page where parts are bought, as it goes in its address.
     list: String,
     buy: Vec<Line>,
-    legs: Vec<Leg>,
+    legs: Vec<Placed>,
     wires: Vec<Wire>,
 }
 
@@ -58,7 +58,7 @@ struct Line {
 
 /// One leg of a part, and where it goes.
 #[derive(Debug, Serialize)]
-struct Leg {
+struct Placed {
     /// The part, by its place in the project.
     part: usize,
     /// What the part is called there.
@@ -124,7 +124,7 @@ impl Sheet {
                 .map(|(_, list)| list.to_owned())
                 .unwrap_or_default(),
             buy: list.iter().map(line).collect(),
-            legs: Leg::all(project),
+            legs: Placed::all(project),
             wires: Wire::all(project),
         }
     }
@@ -145,7 +145,7 @@ impl Line {
     }
 }
 
-impl Leg {
+impl Placed {
     fn all(project: &Project) -> Vec<Self> {
         let rows = project.wiring();
         let told = rows.iter().filter_map(|row| {
