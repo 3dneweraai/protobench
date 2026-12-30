@@ -243,7 +243,11 @@ fn a_strip_of_lights_is_read_as_the_colors_it_shows() {
     let mut built = build(&project, &program).unwrap();
     let decoder = Decoder::Ws2812 { line: 0 };
     let items = read(&mut built, &[at("D6")], &decoder, Span::from_ms(100));
-    assert!(items.len() >= 16 && items.len() % 8 == 0, "{}", items.len());
+    assert!(
+        items.len() >= 16 && items.len().is_multiple_of(8),
+        "{}",
+        items.len()
+    );
     assert!(items.iter().all(|item| item.fault.is_none()), "{items:?}");
     // The last eight are what the strip itself says it shows.
     let strip = project.parts.iter().position(|p| p.kind == Kind::Ws2812);
