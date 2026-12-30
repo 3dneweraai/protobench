@@ -52,14 +52,29 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       - run: cargo test --workspace --locked
-      # A person's hand on the window, drawn by lavapipe, firmware compiled
-      # from C by avr-gcc, and Arduino sketches by the arduino-cli of the
-      # container `protobench mcp` compiles in. A mirror that does not answer
-      # is asked again.
-      - if: runner.os == 'Linux'
-        run: |
+
+  # A person's hand on the window, drawn by lavapipe, firmware compiled from C
+  # by avr-gcc, and Arduino sketches by the arduino-cli of the container
+  # `protobench mcp` compiles in. They are slow one after another, so they are
+  # dealt into shards that run side by side.
+  window:
+    name: Window (${{ matrix.shard }} of 6)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: window
+          save-if: ${{ matrix.shard == 1 }}
+      # A mirror that does not answer is asked again.
+      - run: |
           for try in 1 2 3; do
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers gcc-avr avr-libc && break
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev mesa-vulkan-drivers gcc-avr avr-libc && break
             [ "$try" = 3 ] && exit 1
             sleep 15
           done
@@ -69,13 +84,23 @@ jobs:
             [ "$try" = 3 ] && exit 1
             sleep 15
           done
+      - run: cargo test -p protobench --lib --locked --no-run
+      - env:
+          SHARD: ${{ matrix.shard }}
+        run: |
           mkdir -p pictures
-          PROTOBENCH_PICTURES=$PWD/pictures cargo test -p protobench --lib --locked -- --ignored --test-threads 1
-          cargo run -p protobench --locked -- shot pictures/shot.png --at 100
-      - if: runner.os == 'Linux'
+          cargo test -p protobench --lib --locked -- --ignored --list \
+            | sed -n 's/: test$//p' \
+            | awk -v shard="$SHARD" 'NR % 6 == shard - 1' > mine
+          echo "$(wc -l < mine) tests in this shard"
+          test -s mine
+          PROTOBENCH_PICTURES=$PWD/pictures xargs -a mine cargo test -p protobench --lib --locked -- --ignored --test-threads 1 --exact
+      - if: matrix.shard == 1
+        run: cargo run -p protobench --locked -- shot pictures/shot.png --at 100
+      - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: pictures
+          name: pictures-${{ matrix.shard }}
           path: pictures
 
   wasm:
