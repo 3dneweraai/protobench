@@ -43,7 +43,7 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
     // Nothing goes out of the window, or over what is beside it.
     const wide = await told(`[document.documentElement.scrollWidth, innerWidth]`);
     if (wide[0] > wide[1]) throw new Error(`the shop is ${wide[0]} wide in a window of ${wide[1]}`);
-    const cut = await told(`[...document.querySelectorAll("a, button, h1, h2, .count, .have")]
+    const cut = await told(`[...document.querySelectorAll("a, button, h1, h2, .count, .have, #paid")]
       .filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== "inline")
       .map((one) => one.textContent)`);
     same(cut, [], "what is cut");
@@ -86,6 +86,9 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
   const notes = () => told(`[...document.querySelectorAll("#foot p")].map((note) => note.textContent)`);
   const note = ["The stores set the price, the stock and the delivery. Look at the value and the count before you buy."];
   same(await notes(), note, "the foot");
+  // Said over the list, once, and only when some link on it pays.
+  const over = () => evaluate(`document.getElementById("paid").hidden ? null : document.getElementById("paid").textContent`);
+  same(await over(), null, "what is said over plain links");
 
   // The other region has its own stores, and is the one of the next visit.
   await press('[data-region="world"]');
@@ -109,9 +112,10 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
   same(await told(`[...document.querySelectorAll("input")].map((box) => box.checked)`), [true, false], "what the person has");
   await evaluate("localStorage.removeItem('protobench.shop.have')");
 
-  // A table that pays: a line has its stores and not a word more, the foot is
-  // as it was, and the browser is told. A link that is not one is not used.
-  served.set(table, JSON.stringify({
+  // A table that pays: it is said once over the list, Amazon has its
+  // sentence at the foot, and a line has its stores and not a word more. A
+  // link that is not one is not used.
+  const paying = JSON.stringify({
     stores: {
       "amazon-br": { name: "Amazon", region: "br", search: "https://www.amazon.com.br/s?k={query}&tag=made-up-20" },
       "shopee-br": { name: "Shopee", region: "br", paid: false, search: "https://shopee.com.br/search?keyword={query}" },
@@ -123,10 +127,13 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
       breadboard: { "amazon-br": { url: "https://www.amazon.com.br/dp/MADEUP", paid: false } },
       lcd: 7,
     },
-  }));
+  });
+  served.set(table, paying);
   await evaluate("localStorage.setItem('protobench.shop.region', 'br')");
   await visit(LIST);
-  same(await notes(), note, "the foot with a table that pays");
+  const associate = "As an Amazon Associate I earn from qualifying purchases.";
+  same(await over(), "Ads: links that pay a commission", "what is said over links that pay");
+  same(await notes(), [...note, associate], "the foot with a table that pays");
   same(await stores("uno"), {
     to: {
       "amazon-br": "https://www.amazon.com.br/s?k=arduino%20uno%20r3%20usb%20cable&tag=made-up-20",
@@ -143,12 +150,58 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
   }, "a line that does not pay");
   same((await stores("lcd")).rel[0], "sponsored noopener", "a line whose links are no links");
 
+  // A link is known by its address, whatever the table says of it.
+  const search = { "k": "amazon.com.br/s", "keyword": "shopee.com.br/search", "SearchText": "www.aliexpress.com/wholesale" };
+  for (const [url, told, paid] of [
+    ["https://www.amazon.com.br/dp/MADEUP?tag=made-up-20", false, true],
+    ["https://amzn.to/madeup", false, true],
+    ["https://www.amazon.com.br/dp/MADEUP", undefined, false],
+    ["https://www.amazon.com.br/dp/MADEUP", true, true],
+    ["https://www.amazon.com.br/dp/MADEUP?tag=", undefined, true],
+    ["https://www.amazon.com.br/dp/MADEUP?new_mark=1", undefined, true],
+    ["https://www.amazon.com.br/dp/MADEUP?new_mark=1", false, false],
+    ["https://mercadolivre.com/sec/madeup", false, true],
+    ["https://meli.la/madeup", false, true],
+    ["https://www.mercadolivre.com.br/p/MADEUP?matt_tool=1", false, true],
+    ["https://lista.mercadolivre.com.br/led", undefined, false],
+    ["https://s.shopee.com.br/madeup", false, true],
+    ["https://shopee.com.br/a?utm_source=an_1&utm_medium=affiliates", false, true],
+    ["https://s.click.aliexpress.com/e/_madeup", false, true],
+    ["https://amazon.com.br.example/dp/MADEUP", undefined, true],
+    ["https://store.example/led", undefined, true],
+    ["https://store.example/led", false, false],
+    ...Object.entries(search).map(([key, at]) => [`https://${at}?${key}=led`, undefined, false]),
+  ]) {
+    served.set(table, JSON.stringify({ stores: { one: { name: "One", region: "br" } }, links: { uno: { one: { url, paid: told } } } }));
+    await visit("uno=1");
+    same((await stores("uno")).rel, [paid ? "sponsored noopener" : "noopener"], `${url}, told ${told}`);
+    same(await over() !== null, paid, `what is said over ${url}`);
+    same((await notes()).includes(associate), paid && /^https:\/\/(www\.amazon\.com\.br|amzn\.to)\//.test(url), `the foot with ${url}`);
+  }
+
+  // Outside Brazil each link of Amazon that pays has a word by it, and no
+  // other link has.
+  served.set(table, JSON.stringify({ stores: {
+    amazon: { name: "Amazon", region: "world", search: "https://www.amazon.com/s?k={query}&tag=made-up-20" },
+    other: { name: "AliExpress", region: "world", search: "https://s.click.aliexpress.com/e/_madeup" },
+  } }));
+  await evaluate("localStorage.setItem('protobench.shop.region', 'world')");
+  await visit(LIST);
+  same((await stores("uno")).said, ["Amazon", "ad", "AliExpress"], "a line somewhere else that pays");
+  await look("world", 1280, 860, "dark");
+
   // As it looks, in either language, by night and by day.
+  served.set(table, paying);
+  await evaluate("localStorage.setItem('protobench.shop.region', 'br')");
+  await visit(LIST);
   await press('[data-id="breadboard"] input');
   await look("night", 1280, 860, "dark");
   await look("narrow-day", 760, 900, "light");
   await press('[data-language="pt"]');
   same((await rows())[4][1], "LED vermelho de 5 mm", "a name in Portuguese");
+  same(await over(), "Publicidade: links com comissão", "what is said over links that pay, in Portuguese");
+  same((await notes())[1], "Como participante do Programa de Associados da Amazon, sou remunerado pelas compras qualificadas efetuadas.",
+    "the sentence of Amazon in Portuguese");
   await look("day", 1280, 860, "light");
   await look("phone-night", 390, 844, "dark");
   await look("phone-day", 390, 844, "light");

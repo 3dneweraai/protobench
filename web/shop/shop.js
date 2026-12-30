@@ -28,12 +28,42 @@ const PLAIN = {
   "aliexpress": { name: "AliExpress", region: "world", search: { url: "https://www.aliexpress.com/wholesale?SearchText={query}", paid: false } },
 };
 
-// A link of the table: an address, or an address and whether it pays. One
-// that does not say so counts as paid.
+// How the links of each store look. `plain` is what may follow the ? of one
+// that pays nobody; `pays` is the mark of whoever sends the buyer, there or in
+// a short address of the affiliates.
+const LOOKS = [
+  { host: /(^|\.)amazon\.com(\.br)?$/, short: /^amzn\.to$/, plain: ["k"], pays: ["tag"], amazon: true },
+  { host: /(^|\.)mercadolivre\.com(\.br)?$/, short: /^meli\.la$/, plain: [], pays: ["matt_tool", "matt_word"], path: /^\/(sec|social)\// },
+  { host: /(^|\.)shopee\.com\.br$/, short: /^(s\.shopee\.com\.br|shope\.ee)$/, plain: ["keyword"], pays: ["affiliate_id", "mmp_pid"] },
+  { host: /(^|\.)aliexpress\.com$/, short: /^s\.click\.aliexpress\.com$/, plain: ["SearchText"], pays: ["aff_fcid", "aff_short_key", "aff_trace_key"] },
+];
+
+// Whether buying through an address pays a commission. One with the mark of an
+// affiliate does, whatever the table says, and one that is surely plain does
+// not, unless the table says so. Of the rest the table is believed, and with
+// nothing said it counts as paid: a notice too many is no harm.
+const pays = (url, told) => {
+  const { hostname, pathname, searchParams } = new URL(url);
+  const look = LOOKS.find(({ host, short }) => host.test(hostname) || short.test(hostname));
+  if (look) {
+    const isMarked = look.short.test(hostname) || look.path?.test(pathname) || look.pays.some((key) => searchParams.get(key))
+      || searchParams.get("utm_medium") === "affiliates";
+    if (isMarked) return true;
+    const isPlain = [...searchParams.keys()].every((key) => look.plain.includes(key));
+    if (isPlain) return told === true;
+  }
+  return told !== false;
+};
+const isAmazon = (url) => {
+  const { hostname } = new URL(url);
+  return LOOKS.some(({ host, short, amazon }) => amazon && (host.test(hostname) || short.test(hostname)));
+};
+
+// A link of the table: an address, or an address and whether it pays.
 const link = (told, paid) => {
   const url = typeof told === "string" ? told : has(told, "url") ? told.url : null;
   if (typeof url !== "string" || !url.startsWith("https://") || !URL.canParse(url)) return null;
-  return { url, paid: has(told, "paid") ? told.paid !== false : paid };
+  return { url, paid: has(told, "paid") ? told.paid : paid };
 };
 
 // The table with only what is right in it.
@@ -41,7 +71,7 @@ const read = (table) => {
   const stores = {};
   for (const [id, told] of Object.entries((has(table, "stores") && table.stores) || {})) {
     if (typeof told?.name !== "string" || !told.name.trim() || !has(REGIONS, told.region)) continue;
-    const paid = told.paid !== false;
+    const { paid } = told;
     stores[id] = { name: told.name.trim().slice(0, 40), region: told.region, paid, search: link(told.search, paid) };
   }
   for (const region of Object.keys(REGIONS)) {
@@ -109,13 +139,13 @@ const where = (table, item, id) => {
   const store = table.stores[id];
   for (const key of [item.id, item.kind]) {
     const links = has(table.links, key) ? table.links[key] : null;
-    const found = has(links, id) && link(links[id], store.paid ?? false);
-    if (found) return found;
+    const found = has(links, id) && link(links[id], store.paid);
+    if (found) return { url: found.url, paid: pays(found.url, found.paid) };
   }
   if (!store.search) return null;
   const text = query(item);
   const url = store.search.url.replace("{query}", encodeURIComponent(text)).replace("{slug}", slug(text));
-  return { url, paid: store.search.paid };
+  return { url, paid: pays(url, store.search.paid) };
 };
 
 const element = (name, set = {}, ...inside) => {
@@ -163,7 +193,11 @@ const row = (item, have) => {
       className: "store", href: found.url, target: "_blank", textContent: store.name,
       rel: found.paid ? "sponsored noopener" : "noopener",
     });
-    button.setAttribute("aria-label", `${store.name}: ${name}`);
+    button.setAttribute("aria-label", `${store.name}: ${name}${found.paid ? say(" (paid link)", " (link pago)") : ""}`);
+    // Outside Brazil Amazon asks for a word near each of its links.
+    if (found.paid && store.region === "world" && isAmazon(found.url)) {
+      button.append(element("small", { textContent: say("ad", "publi") }));
+    }
     button.dataset.store = id;
     buy.append(button);
   }
@@ -258,6 +292,15 @@ const show = () => {
     notes.push(say(
       "The stores set the price, the stock and the delivery. Look at the value and the count before you buy.",
       "Preço, estoque e entrega são de cada loja. Confira o valor e a quantidade antes de comprar."));
+  }
+  const sponsored = [...document.querySelectorAll('#list a[rel~="sponsored"]')];
+  at("paid").hidden = sponsored.length === 0;
+  at("paid").textContent = say("Ads: links that pay a commission", "Publicidade: links com comissão");
+  // Word by word what the contract of Amazon asks for, in either language.
+  if (sponsored.some((button) => isAmazon(button.href))) {
+    notes.push(say(
+      "As an Amazon Associate I earn from qualifying purchases.",
+      "Como participante do Programa de Associados da Amazon, sou remunerado pelas compras qualificadas efetuadas."));
   }
   at("foot").replaceChildren(...notes.map((text) => element("p", { textContent: text })));
   if (list.length > 0) sum(); else at("sum").textContent = "";
