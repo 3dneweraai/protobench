@@ -53,7 +53,7 @@ fn turn(harness: &Harness<'static, App>, part: usize) -> u8 {
     harness.state().sim.opened.project.parts[part].turn
 }
 
-fn said(harness: &Harness<'static, App>) -> &str {
+fn said<'a>(harness: &'a Harness<'static, App>) -> &'a str {
     let said = harness.state().said.as_ref();
     said.map_or("", |(text, _)| text)
 }

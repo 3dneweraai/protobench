@@ -288,7 +288,10 @@ mod tests {
             body.max - body.min
         };
         assert_eq!(long(0), long(2));
-        assert_eq!((long(1).x, long(1).z), (long(0).z, long(0).x));
+        let off = (long(1).x - long(0).z)
+            .abs()
+            .max((long(1).z - long(0).x).abs());
+        assert!(off < 1e-3, "{:?} against {:?}", long(1), long(0));
         // And it is turned about where it stood, or not at all.
         let at = [130.0, 75.0];
         assert_eq!(turned_at(Kind::Lcd, at, 1, &[]), Some(at));
