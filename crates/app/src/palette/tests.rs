@@ -588,7 +588,9 @@ fn the_key_told_beside_an_action_does_the_same() {
     harness.run_steps(4);
     harness.state_mut().select(vec![1]);
     harness.run_steps(2);
-    for id in ["lock", "labels", "current", "scope", "inside", "files"] {
+    for id in [
+        "lock", "labels", "current", "scope", "inside", "files", "shopping",
+    ] {
         let action = actions::action(id).unwrap();
         let before = (action.on)(harness.state());
         asks(&mut harness, action.called().0);
@@ -664,15 +666,6 @@ fn what_opens_a_menu_or_a_field_leaves_it_ready() {
     assert!(harness.state().projects.open && !is_open(&harness));
     opens(&mut harness);
     assert!(!harness.state().projects.open);
-    // And so is the shopping list, by its name and by its key.
-    types(&mut harness, tr("Shopping list", "Lista de compras"));
-    hits(&mut harness, Key::Enter);
-    assert!(harness.state().shopping.open && !is_open(&harness));
-    opens(&mut harness);
-    assert!(!harness.state().shopping.open);
-    hits(&mut harness, Key::Escape);
-    hits(&mut harness, Key::B);
-    assert!(harness.state().shopping.open);
 }
 
 #[test]

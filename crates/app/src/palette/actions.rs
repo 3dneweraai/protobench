@@ -632,6 +632,21 @@ pub(super) static ACTIONS: &[Action] = &[
     .key(NONE, Key::I)
     .on(|app| app.inside.open && !is_behind(app)),
     Action::new(
+        "shopping",
+        Section::Panels,
+        ["Shopping list", "Lista de compras"],
+        "buy purchase cart store materials bom wiring comprar carrinho loja onde materiais \
+         montagem",
+        Sign::Drawn(shopping::cart),
+        |app, _| {
+            if comes_forward(app, |app| app.shopping.open) {
+                app.toggle_shopping();
+            }
+        },
+    )
+    .key(NONE, Key::B)
+    .on(|app| app.shopping.open && app.asked.is_none() && !is_behind(app)),
+    Action::new(
         "files",
         Section::Panels,
         ["Code and files", "Código e arquivos"],
@@ -697,16 +712,6 @@ pub(super) static ACTIONS: &[Action] = &[
         Sign::Drawn(tiles),
         |app, _| app.browse_projects(),
     ),
-    Action::new(
-        "shopping",
-        Section::Project,
-        ["Shopping list", "Lista de compras"],
-        "buy purchase cart store materials bom wiring comprar carrinho loja onde materiais \
-         montagem",
-        Sign::Drawn(shopping::cart),
-        |app, _| app.open_shopping(),
-    )
-    .key(NONE, Key::B),
     Action::new(
         "github",
         Section::Project,

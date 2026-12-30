@@ -354,7 +354,6 @@ impl App {
     fn open_palette(&mut self, ctx: &Context) {
         Popup::close_all(ctx);
         self.projects.open = false;
-        self.shopping.open = false;
         self.held = None;
         self.grabbed = None;
         self.group.frame = None;

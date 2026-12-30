@@ -248,6 +248,7 @@ impl App {
             // They share the bottom of a narrow window.
             self.listed = false;
             self.inside.open = false;
+            self.shopping.open = false;
             self.asked = None;
         }
     }

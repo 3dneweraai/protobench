@@ -690,15 +690,15 @@ impl eframe::App for App {
             return;
         }
         self.palette_keys(ui.ctx());
-        // With the projects or the shopping list over the bench, the keys are
-        // theirs; and with the palette there, its own.
-        let covered = self.projects.open || self.shopping.open;
+        // With the projects over the bench, the keys are theirs; and with
+        // the palette there, its own.
+        let covered = self.projects.open;
         if !covered && !self.palette.has_the_keys() {
             // Before the rest: Escape puts away the card of a part first.
             self.shelf_keys(ui);
+            self.shopping_keys(ui);
             self.keys(ui);
             self.files_keys(ui);
-            self.shopping_keys(ui);
             self.step_keys(ui);
         }
         self.typing = ui.ctx().egui_wants_keyboard_input();
@@ -773,6 +773,11 @@ impl eframe::App for App {
                 panel("inspector", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.inspector(ui, glass, size);
                 });
+            } else if self.shopping.open && self.carry.is_none() {
+                let size = vec2(wide, whole.height() * 0.56);
+                panel("shopping", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.shopping(ui, glass, size);
+                });
             } else if self.inside.open && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.46);
                 panel("inside", Align2::CENTER_BOTTOM, above, &mut |ui| {
@@ -810,7 +815,8 @@ impl eframe::App for App {
             // it only for what is asked about.
             let is_asked = self.inspecting && self.asked.is_some();
             // What is asked about comes over the chip, until it is closed.
-            if is_asked || self.inside.open || self.inspecting && !files {
+            let is_open = self.shopping.open || self.inside.open;
+            if is_asked || is_open || self.inspecting && !files {
                 let under = if files && under > 0.0 {
                     under + 8.0
                 } else {
@@ -822,7 +828,9 @@ impl eframe::App for App {
                     Align2::RIGHT_TOP,
                     vec2(-EDGE, below),
                     &mut |ui| {
-                        if self.inside.open && !is_asked {
+                        if self.shopping.open && !is_asked {
+                            self.shopping(ui, glass, size);
+                        } else if self.inside.open && !is_asked {
                             self.inside(ui, glass, size);
                         } else {
                             self.inspector(ui, glass, size);
@@ -891,7 +899,6 @@ impl eframe::App for App {
                 }
             });
         self.projects(&ctx, glass);
-        self.shopping(&ctx, glass);
         self.palette(&ctx, glass);
         self.panels = panels;
         // What was said goes away by itself, and nothing is drawn for it after.

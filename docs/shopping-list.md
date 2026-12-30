@@ -1,11 +1,13 @@
 # The shopping list
 
 What to buy to make a project on a real table, and how to wire it there. The
-cart in the title bar, or the key B, shows it over the bench; in a window
-barely wide, it is in the menu of the examples. `Copy as text` copies both
-tables, for a message or a sheet of paper. An assistant gets the same two
-tables as data, from the tool `shopping` of [`protobench mcp`](mcp.md).
-`Where to buy` opens [the page](#where-to-buy) where each thing is bought.
+cart in the title bar, or the key B, shows it beside the bench, in the place of
+the inspector, and puts it away; in a window barely wide, it is in the menu of
+the examples. A part that is selected comes over it, and Escape goes back to the
+list. `Copy` copies both tables as text, for a message or a sheet of paper. An
+assistant gets the same two tables as data, from the tool `shopping` of
+[`protobench mcp`](mcp.md). `Where to buy` opens [the page](#where-to-buy) where
+each thing is bought.
 
 The README of a [published project](open-projects.md#the-readme) has both tables
 too, and the link to that page.
