@@ -545,7 +545,7 @@ fn names_it(repository: &Repository, at: &str) -> bool {
 // A test runner on a pull request may have no GPU, so these wait to be asked
 // for, like the others that open a window.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_project::{Kind, Part, Terminal};
     use protobench_publish::{Account, PREVIEW, Publish, Work};
@@ -561,7 +561,7 @@ mod tests {
 
     /// The person puts one more resistor on the bench: from then on the
     /// project is theirs.
-    fn build(harness: &mut Harness<'static, App>) {
+    pub(crate) fn build(harness: &mut Harness<'static, App>) {
         let mut project = harness.state().sim.opened.project.clone();
         let n = project.parts.len();
         let hole = |column: usize| Terminal::parse(&format!("j{column}")).unwrap();

@@ -161,6 +161,10 @@ fn what_an_assistant_builds_shows_within_a_second_and_nothing_is_lost_of_the_win
         near.zoom(1.4);
         app.camera = Some(near);
     }
+    // A wire stays in hand for as long as the button is down: here it is
+    // held on the edge of a panel, where nothing answers it.
+    let edge = harness.state().panels[1].left_top() + vec2(3.0, 3.0);
+    harness.drag_at(edge);
     harness.run_steps(2);
     harness.state_mut().carry = Some(Carry::Wire { from, to: None });
     let camera = harness.state().camera.unwrap();
@@ -193,6 +197,7 @@ fn what_an_assistant_builds_shows_within_a_second_and_nothing_is_lost_of_the_win
     assert!(marks.contains(&(super::Marked::Part("S1".to_owned()), marks[0].1)));
     picture(&mut harness, "company-files.png");
     harness.state_mut().carry = None;
+    harness.drop_at(edge);
     harness.run_steps(8 * SECOND);
     assert_eq!(harness.state().company.marks, []);
     live::leave();
