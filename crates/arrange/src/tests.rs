@@ -157,7 +157,12 @@ fn all_examples() -> Vec<(&'static str, Way, Project, Arranged)> {
             running.push(scope.spawn(move || {
                 let project = Project::read(text).unwrap();
                 WAYS.map(|way| {
+                    let start = std::time::Instant::now();
                     let arranged = arrange(&project, way);
+                    say(&format!(
+                        "arrange: {name} {way:?} took {:?}",
+                        start.elapsed()
+                    ));
                     let arranged = arranged.unwrap_or_else(|why| panic!("{name} {way:?}: {why:?}"));
                     (name, way, project.clone(), arranged)
                 })
@@ -197,6 +202,10 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
                 part.id
             );
             assert!(part.kind != Kind::Lcd || part.turn == 0, "{name}");
+            if *way == Way::Breadboard && part.kind == Kind::SevenSegment {
+                let is_up = matches!(part.legs[0], Terminal::Hole { row: 3, .. });
+                assert!(is_up, "{name}: {}", part.id);
+            }
         }
     }
 }
@@ -317,7 +326,7 @@ fn many(way: Way, seeds: std::ops::Range<u64>) -> usize {
                 let parts = usize::try_from(seed % 12).unwrap() + 1;
                 let mut project = nonsense(seed, parts);
                 // Some of them locked where they lie.
-                if way == Way::Direct && seed % 3 == 0 {
+                if way == Way::Direct && seed.is_multiple_of(3) {
                     let scene = Scene::new(&project);
                     project.parts[0].stand = scene.stand(0);
                     project.parts[0].locked = true;
@@ -557,11 +566,18 @@ fn the_total_is_what_adding_everything_up_again_gives() {
         let piece = dice.throw(board.pieces.len());
         let choice = dice.throw(board.pieces[piece].choices.len());
         let before = board.total;
-        let Some(change) = board.attempt(&[(piece, choice)]) else {
-            assert_eq!(board.total, before);
+        let there = board.at.clone();
+        let Some(change) = board.attempt(&[(piece, choice)], || i64::MAX) else {
+            assert_eq!((board.total, &board.at), (before, &there));
             continue;
         };
         assert_eq!(board.total, before + change);
+        // With a limit it is the same, or nothing at all.
+        board.undo();
+        assert_eq!(board.attempt(&[(piece, choice)], || change - 1), None);
+        assert_eq!((board.total, &board.at), (before, &there));
+        let again = board.attempt(&[(piece, choice)], || change);
+        assert_eq!(again, Some(change));
         if dice.throw(2) == 0 {
             board.undo();
             assert_eq!(board.total, before);

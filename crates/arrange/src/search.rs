@@ -28,10 +28,10 @@ impl Dice {
         usize::try_from(self.0).unwrap_or(0) % sides.max(1)
     }
 
-    /// Whether a change that costs so much more is kept, when it is this warm.
-    pub(crate) fn keeps(&mut self, more: i64, warmth: i64) -> bool {
+    /// How much more something may cost to be kept, when it is this warm.
+    pub(crate) fn limit(&mut self, warmth: i64) -> i64 {
         let luck = i64::try_from(self.throw(1_024)).unwrap_or(0);
-        more <= warmth * luck / 1_024 * luck / 1_024
+        warmth * luck / 1_024 * luck / 1_024
     }
 }
 
@@ -142,12 +142,9 @@ impl Search<'_> {
                     warmth = warmth * 892 / 1_000;
                 }
                 let Some(moves) = self.think() else { continue };
-                let Some(change) = self.board.attempt(&moves) else {
-                    continue;
-                };
-                if !self.dice.keeps(change, warmth) {
-                    self.board.undo();
-                } else if self.board.total < own.0 {
+                let dice = &mut self.dice;
+                let kept = self.board.attempt(&moves, || dice.limit(warmth));
+                if kept.is_some() && self.board.total < own.0 {
                     own = (self.board.total, self.board.at.clone());
                 }
             }
@@ -184,26 +181,26 @@ impl Search<'_> {
             let best = left.iter().map(weigh).max();
             let next = left.iter().position(|piece| Some(weigh(piece)) == best);
             let piece = left.remove(next.unwrap_or(0));
-            if let Some((_, choice)) = self.best_of(piece) {
-                self.board.attempt(&[(piece, choice)]);
+            if let Some(choice) = self.best_of(piece, i64::MAX) {
+                self.board.attempt(&[(piece, choice)], || i64::MAX);
             }
             there.push(piece);
         }
     }
 
-    /// The best place for a piece with all others where they are, and by how
-    /// much it changes the total.
-    fn best_of(&mut self, piece: usize) -> Option<(i64, usize)> {
-        let mut best: Option<(i64, usize)> = None;
+    /// The best place for a piece with all others where they are, if one adds
+    /// no more than that to the total.
+    fn best_of(&mut self, piece: usize, mut most: i64) -> Option<usize> {
+        let mut best = None;
         for choice in 0..self.board.pieces[piece].choices.len() {
             if self.board.at[piece] == Some(choice) {
                 continue;
             }
-            if let Some(change) = self.board.attempt(&[(piece, choice)]) {
+            if let Some(change) = self.board.attempt(&[(piece, choice)], || most) {
                 self.board.undo();
-                if best.is_none_or(|(least, _)| change < least) {
-                    best = Some((change, choice));
-                }
+                best = Some(choice);
+                // The next one has to be better than this.
+                most = change - 1;
             }
         }
         best
@@ -215,10 +212,8 @@ impl Search<'_> {
         while helped {
             helped = false;
             for piece in self.moving {
-                if let Some((change, choice)) = self.best_of(*piece)
-                    && change < 0
-                {
-                    self.board.attempt(&[(*piece, choice)]);
+                if let Some(choice) = self.best_of(*piece, -1) {
+                    self.board.attempt(&[(*piece, choice)], || i64::MAX);
                     helped = true;
                 }
             }

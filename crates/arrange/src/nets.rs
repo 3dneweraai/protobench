@@ -12,8 +12,6 @@ pub(crate) type Port = (Terminal, Point);
 /// One net that has something to join.
 #[derive(Debug, Clone)]
 pub(crate) struct Joint {
-    /// Which net of the project it is.
-    pub(crate) net: usize,
     pub(crate) kind: NetKind,
     /// Groups of pins that are joined inside the board, and which of each are
     /// free. Power is the first, and only the grounds are more than one.
@@ -62,9 +60,8 @@ pub(crate) fn joints(
     stays: &[bool],
 ) -> Result<Vec<Joint>, Stuck> {
     let mut joints = Vec::new();
-    for (n, net) in netlist.nets().iter().enumerate() {
+    for net in netlist.nets() {
         let mut joint = Joint {
-            net: n,
             kind: net.kind,
             pins: Vec::new(),
             legs: Vec::new(),

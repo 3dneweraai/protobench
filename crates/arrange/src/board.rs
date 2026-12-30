@@ -79,16 +79,13 @@ enum Node<'a> {
     Strip(usize),
 }
 
-impl Node<'_> {
-    /// Where it is from left to right, for all but a rail.
-    fn middle(&self) -> Option<i32> {
-        match self {
-            Self::Pins(pins) => pins.first().map(|(_, at)| at.x),
-            Self::Loose((_, at)) => Some(at.x),
-            Self::Strip(strip) if rail(*strip).is_some() => None,
-            Self::Strip(strip) => Some(point(terminal(strip % WIDE)).x),
-        }
-    }
+/// Where the legs of a net are.
+#[derive(Debug)]
+struct Spots {
+    strips: Vec<usize>,
+    rails: Vec<usize>,
+    /// Whether it is power for more than one, which goes by the rails.
+    is_by_rail: bool,
 }
 
 /// What a change took away, to put it back.
@@ -272,6 +269,16 @@ impl Board {
         self.all();
     }
 
+    /// Where a node is from left to right, for all but a rail.
+    fn middle(&self, node: Node<'_>) -> Option<i32> {
+        match node {
+            Node::Pins(pins) => pins.first().map(|(_, at)| at.x),
+            Node::Loose((_, at)) => Some(at.x),
+            Node::Strip(strip) if rail(strip).is_some() => None,
+            Node::Strip(strip) => Some(self.points[strip % WIDE].x),
+        }
+    }
+
     /// The best places for a wire to end on a node, on its way to a column.
     fn ends(&self, node: Node<'_>, toward: i32, used: &[Terminal], ends: &mut Vec<(Port, i64)>) {
         ends.clear();
@@ -292,7 +299,8 @@ impl Board {
             }
             Node::Strip(strip) => {
                 // From the nearest hole of the rail outwards.
-                let (near, first) = (column_at(toward), holes_of(strip).next().unwrap_or(0));
+                let near = column_at(toward - self.points[0].x);
+                let first = holes_of(strip).next().unwrap_or(0);
                 let sides = |far: usize| [near.checked_sub(far), Some(near + far)];
                 let columns = (1..WIDE).flat_map(sides).flatten();
                 let columns = std::iter::once(near).chain(columns);
@@ -311,7 +319,8 @@ impl Board {
 
     /// The best wire between two nodes, if there is any.
     fn edge(&self, a: Node<'_>, b: Node<'_>, used: &[Terminal]) -> Option<Strand> {
-        let (Some(from), Some(to)) = (a.middle().or(b.middle()), b.middle().or(a.middle())) else {
+        let (from, to) = (self.middle(a), self.middle(b));
+        let (Some(from), Some(to)) = (from.or(to), to.or(from)) else {
             return self.bridge(a, b, used);
         };
         let (mut starts, mut stops) = (Vec::new(), Vec::new());
@@ -365,10 +374,9 @@ impl Board {
         best
     }
 
-    /// Joins a net, with its legs where they are.
-    fn lay(&self, net: usize) -> Laid {
+    /// Where the legs of a net are now.
+    fn spots(&self, net: usize) -> Spots {
         let joint = &self.joints[net];
-        let mut laid = Laying::default();
         let (mut strips, mut rails) = (Vec::new(), Vec::new());
         let mut parts: Vec<usize> = Vec::new();
         for (piece, leg) in &joint.legs {
@@ -387,14 +395,38 @@ impl Board {
             all.sort_unstable();
             all.dedup();
         }
-        let loose = joint.loose.iter().map(|port| Node::Loose(*port));
-        let pins = joint.pins.iter().map(|pins| Node::Pins(pins));
         let uses = parts.len() + joint.loose.len();
         let mut is_by_rail = joint.is_power() && uses > 1 && strips.len() + rails.len() > 0;
         if is_by_rail && rails.is_empty() {
             rails.extend(self.rail_for(net, &strips));
             is_by_rail = !rails.is_empty();
         }
+        Spots {
+            strips,
+            rails,
+            is_by_rail,
+        }
+    }
+
+    /// What the wires of a net cost at least: there is always one less than
+    /// there are things to join.
+    fn least(&self, net: usize, spots: &Spots) -> i64 {
+        let joint = &self.joints[net];
+        let things = spots.strips.len() + spots.rails.len() + joint.loose.len() + joint.pins.len();
+        i64::try_from(things.saturating_sub(1)).unwrap_or(0) * WIRE
+    }
+
+    /// Joins a net, with its legs where they are.
+    fn lay(&self, net: usize, spots: Spots) -> Laid {
+        let joint = &self.joints[net];
+        let mut laid = Laying::default();
+        let Spots {
+            mut strips,
+            rails,
+            is_by_rail,
+        } = spots;
+        let loose = joint.loose.iter().map(|port| Node::Loose(*port));
+        let pins = joint.pins.iter().map(|pins| Node::Pins(pins));
         if is_by_rail {
             self.lay_rails(&mut laid, joint, &strips, &rails);
             for node in loose {
@@ -578,7 +610,7 @@ impl Board {
             total += (0..piece).map(|other| self.pair(piece, other)).sum::<i64>();
         }
         for net in 0..nets {
-            self.laid[net] = self.lay(net);
+            self.laid[net] = self.lay(net, self.spots(net));
             total += self.laid[net].cost;
         }
         for net in 0..nets {
@@ -636,9 +668,9 @@ impl Board {
         let mut cost = 0;
         for net in nets {
             cost += self.laid[*net].cost;
-            for other in 0..self.joints.len() {
+            for (other, count) in self.crossings[*net].iter().enumerate() {
                 if other < *net || other > *net && !nets.contains(&other) {
-                    cost += self.crossings[*net][other] * CROSSING;
+                    cost += count * CROSSING;
                 }
             }
             cost += self.over[*net].iter().sum::<i64>() * OVER;
@@ -646,14 +678,24 @@ impl Board {
         cost
     }
 
-    /// Moves pieces and answers by how much the total changed, or `None` with
-    /// everything as it was when they do not fit.
-    pub(crate) fn attempt(&mut self, moves: &[(usize, usize)]) -> Option<i64> {
+    /// Moves pieces and answers by how much the total changed. `None`, with
+    /// everything as it was, when they do not fit, or when it would grow by
+    /// more than `limit`, which is asked for once and only if they fit.
+    ///
+    /// Most moves are far worse than what there is, and it shows long before
+    /// all of it is known: from how many wires there would be, and then from
+    /// the first of them.
+    pub(crate) fn attempt(
+        &mut self,
+        moves: &[(usize, usize)],
+        limit: impl FnOnce() -> i64,
+    ) -> Option<i64> {
         let moved: Vec<usize> = moves.iter().map(|(piece, _)| *piece).collect();
         let at: Vec<(usize, Option<usize>)> = moved.iter().map(|n| (*n, self.at[*n])).collect();
         if !self.all_fit(moves, &at) {
             return None;
         }
+        let limit = limit();
 
         let mut nets = Vec::new();
         for piece in &moved {
@@ -675,13 +717,35 @@ impl Board {
         nets.dedup();
 
         change -= self.cost_of_nets(&nets);
+        // What is added from here on is never less than nothing, but for the
+        // wires of other nets that a part is no longer under.
+        let others = (0..self.joints.len()).filter(|net| !nets.contains(net));
+        let freed = others.flat_map(|net| moved.iter().map(move |piece| (net, *piece)));
+        let freed: i64 = freed.map(|(net, piece)| self.over[net][piece]).sum();
+        let spots: Vec<Spots> = nets.iter().map(|net| self.spots(*net)).collect();
+        let least = nets.iter().zip(&spots);
+        let least: Vec<i64> = least.map(|(net, spots)| self.least(*net, spots)).collect();
+        let mut sure = change - freed * OVER + least.iter().sum::<i64>();
+        let mut all = Vec::new();
+        for ((net, spots), least) in nets.iter().zip(spots).zip(least) {
+            if sure > limit {
+                break;
+            }
+            let laid = self.lay(*net, spots);
+            sure += laid.cost - least;
+            all.push(laid);
+        }
+        if sure > limit {
+            self.restore(&at);
+            return None;
+        }
+
         let mut undo = Undo {
             at,
             total: self.total,
             ..Undo::default()
         };
-        for net in &nets {
-            let laid = self.lay(*net);
+        for (net, laid) in nets.iter().zip(all) {
             let laid = std::mem::replace(&mut self.laid[*net], laid);
             let (crossings, over) = (self.crossings[*net].clone(), self.over[*net].clone());
             undo.nets.push((*net, laid, crossings, over));
@@ -711,6 +775,10 @@ impl Board {
         }
         self.total += change;
         self.undo = undo;
+        if change > limit {
+            self.undo();
+            return None;
+        }
         Some(change)
     }
 
@@ -777,8 +845,7 @@ impl Laying {
     }
 }
 
-/// The column nearest to a point, counting from 0.
+/// The column nearest to what is so far from the first one, counting from 0.
 fn column_at(x: i32) -> usize {
-    let first = point(terminal(0)).x;
-    usize::try_from((x - first + PITCH / 2) / PITCH).map_or(0, |column| column.min(WIDE - 1))
+    usize::try_from((x + PITCH / 2) / PITCH).map_or(0, |column| column.min(WIDE - 1))
 }

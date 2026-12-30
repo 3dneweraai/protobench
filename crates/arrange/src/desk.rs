@@ -36,8 +36,9 @@ const DESK: Point = Point {
     z: 12_600,
 };
 const OUT: i64 = 10_000_000;
-/// Facing away, or a display that lies on its side.
-const BACK: i64 = 15_000;
+/// Facing away, or a display that lies on its side: no wire is worth it, for
+/// there is room all around.
+const BACK: i64 = 1_000_000;
 const SIDE: i64 = 6_000;
 /// Anything else that is not along the row.
 const ACROSS: i64 = 600;
@@ -186,8 +187,9 @@ impl Table {
         &self.ways[part][usize::from(plan.turns[part])]
     }
 
-    /// Puts every row in its place and joins everything.
-    fn lay(&self, plan: &Plan) -> Laid {
+    /// Puts every row in its place and joins everything. `None` as soon as it
+    /// shows that it costs more than `most`.
+    fn lay(&self, plan: &Plan, most: i64) -> Option<Laid> {
         let mut laid = Laid::default();
         let mut at = vec![Point::default(); self.ways.len()];
         let mut z = FIRST_ROW;
@@ -227,6 +229,9 @@ impl Table {
             }
             z += deepest + LANE;
         }
+        if laid.cost > most {
+            return None;
+        }
         for (n, joint) in self.joints.iter().enumerate() {
             let legs = joint.legs.iter().map(|(part, leg)| {
                 let tip = self.way(plan, *part).tips[*leg];
@@ -241,20 +246,24 @@ impl Table {
             .iter()
             .map(|(_, strand)| strand.cost)
             .sum::<i64>();
+        let moving = self.moving.iter().map(|part| {
+            let at = at[*part];
+            self.way(plan, *part).body.moved(at.x, at.z)
+        });
+        let bodies: Vec<Area> = moving.chain(self.held.iter().copied()).collect();
         for (n, (_, strand)) in laid.strands.iter().enumerate() {
+            if laid.cost > most {
+                return None;
+            }
             let line = strand.line();
             for (_, other) in &laid.strands[..n] {
                 laid.cost += i64::from(crosses(line, other.line())) * CROSSING;
             }
-            let bodies = self.moving.iter().map(|part| {
-                let at = at[*part];
-                self.way(plan, *part).body.moved(at.x, at.z)
-            });
-            for body in bodies.chain(self.held.iter().copied()) {
+            for body in &bodies {
                 laid.cost += i64::from(body.is_under(line.0, line.1)) * OVER;
             }
         }
-        laid
+        (laid.cost <= most).then_some(laid)
     }
 
     /// The best plan that is found.
@@ -268,13 +277,14 @@ impl Table {
             rows: self.moving.chunks(wide).map(<[usize]>::to_vec).collect(),
             turns: vec![0; self.ways.len()],
         };
-        let mut best = self.lay(&start);
+        let mut best = self.lay(&start, i64::MAX).unwrap_or_default();
         if count == 0 {
             return best;
         }
+        let first = best.cost;
         let mut dice = Dice::new();
         for _ in 0..effort.rounds {
-            let mut now = (self.lay(&start).cost, start.clone());
+            let mut now = (first, start.clone());
             let mut warmth = WARM;
             for n in 0..effort.tries {
                 if n % (effort.tries / COOLINGS).max(1) == 0 && n > 0 {
@@ -283,8 +293,8 @@ impl Table {
                 let Some(plan) = self.think(&now.1, &mut dice) else {
                     continue;
                 };
-                let laid = self.lay(&plan);
-                if dice.keeps(laid.cost - now.0, warmth) {
+                let most = now.0 + dice.limit(warmth);
+                if let Some(laid) = self.lay(&plan, most) {
                     now = (laid.cost, plan);
                     if laid.cost < best.cost {
                         best = laid;

@@ -6,7 +6,7 @@ use std::mem::discriminant;
 
 use glam::Vec3;
 use protobench_project::{Kind, Terminal};
-use protobench_view::{Ghost, legs, place};
+use protobench_view::{Ghost, fit_across, legs, place};
 
 use crate::place::{Area, HOLES, PITCH, Point, WIDE, flat, hole, point, strip, terminal};
 
@@ -44,6 +44,8 @@ const BENT_LEGS: i64 = 300;
 /// The + on the right.
 const REVERSED: i64 = 800;
 const BACK: i64 = 15_000;
+/// Digits that stand on their heads: no wire is worth it.
+const UPSIDE_DOWN: i64 = 1_000_000;
 const CABLE_REVERSED: i64 = 300;
 const CABLE_ROW: i64 = 150;
 /// A cable that starts on the far half covers all of the near one.
@@ -84,7 +86,7 @@ fn is_polar(kind: Kind) -> bool {
 /// Every choice of a kind of part.
 pub(crate) fn choices(kind: Kind) -> Vec<Choice> {
     let middle = place(Terminal::Hole { row: 0, column: 15 });
-    let mut found: Vec<(Vec<Terminal>, Vec3, u8)> = Vec::new();
+    let mut found: Vec<(Vec<Terminal>, Option<Vec3>, u8)> = Vec::new();
     for turn in 0..4 {
         for step in 0..=240_u8 {
             // From behind the breadboard to in front of it, a little aside so
@@ -97,7 +99,17 @@ pub(crate) fn choices(kind: Kind) -> Vec<Choice> {
             let is_joined = |n: usize| holes[n + 1..].iter().any(|leg| leg.is_joined_to(holes[n]));
             let is_known = found.iter().any(|(known, ..)| *known == holes);
             if !is_known && !(0..holes.len()).any(is_joined) {
-                found.push((holes, over, turn));
+                found.push((holes, Some(over), turn));
+            }
+        }
+    }
+    // Bent to stand in the two holes by the gap, the way an assistant puts it
+    // and with the least room of all.
+    if let Some(holes) = fit_across(kind, 15) {
+        let back = holes.iter().rev().copied().collect();
+        for (holes, turn) in [(back, 1), (holes, 3)] {
+            if found.iter().all(|(known, ..)| *known != holes) {
+                found.push((holes, None, turn));
             }
         }
     }
@@ -108,8 +120,9 @@ pub(crate) fn choices(kind: Kind) -> Vec<Choice> {
     all
 }
 
-/// The same holes in every column a hand can put them in.
-fn along(kind: Kind, base: &[Terminal], over: Vec3, turn: u8, shape: usize) -> Vec<Choice> {
+/// The same holes in every column a hand can put them in, held over a point,
+/// or in every one across the gap.
+fn along(kind: Kind, base: &[Terminal], over: Option<Vec3>, turn: u8, shape: usize) -> Vec<Choice> {
     let holes: Vec<usize> = base.iter().filter_map(|leg| hole(*leg)).collect();
     let columns = holes.iter().map(|hole| hole % WIDE);
     let (Some(low), Some(high)) = (columns.clone().min(), columns.max()) else {
@@ -131,8 +144,12 @@ fn along(kind: Kind, base: &[Terminal], over: Vec3, turn: u8, shape: usize) -> V
         let moved: Vec<usize> = holes.iter().map(|hole| hole - low + column).collect();
         let by = steps(low, column);
         // Some do not go in the first or the last column.
-        let there = over + (place(terminal(moved[0])) - place(base[0]));
-        let hand = legs(kind, there, turn).unwrap_or_default();
+        let there = over.map(|over| over + (place(terminal(moved[0])) - place(base[0])));
+        let hand = there.map_or_else(
+            || Some(moved.iter().map(|hole| terminal(*hole)).collect()),
+            |there| legs(kind, there, turn),
+        );
+        let hand = hand.unwrap_or_default();
         if !hand
             .iter()
             .map(|leg| hole(*leg))
@@ -211,7 +228,11 @@ fn style(kind: Kind, holes: &[usize], points: &[Point], turn: u8) -> i64 {
         style += CABLE_ROW * i64::from(steps(0, line));
         style += i64::from(line >= 5) * CABLE_FAR;
     } else if is_turned && has_front(kind) {
-        style += BACK;
+        style += if kind == Kind::SevenSegment {
+            UPSIDE_DOWN
+        } else {
+            BACK
+        };
     }
     style
 }
