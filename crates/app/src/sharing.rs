@@ -150,6 +150,13 @@ pub(crate) fn say(problem: &Problem) -> String {
                 "não está mais no seu GitHub."
             ),
         ),
+        Problem::NotYours(at) => format!(
+            "{at} {}",
+            tr(
+                "is someone else's: only its owner changes it.",
+                "é de outra pessoa: só quem é dono pode mudar.",
+            ),
+        ),
         Problem::NotAnAddress(_) => tr(
             "Write the address as owner/name, or paste the address of the repository.",
             "Escreva o endereço como dono/nome, ou cole o endereço do repositório.",
@@ -274,6 +281,7 @@ impl App {
             // Something else is on the bench by now.
             return;
         }
+        let whose = self.whose_versions();
         let source = &published.project.source;
         let stamp = |project: &mut Project| {
             if is_it(project) {
@@ -285,6 +293,7 @@ impl App {
             stamp(&mut step.project);
         }
         stamp(&mut self.sim.opened.project);
+        self.versions_went(whose.as_ref(), &at);
         self.keep();
         if published.is_new {
             let kept = tr(
@@ -334,6 +343,7 @@ impl App {
         }
         self.sim.opened.project.name.clone_from(&name);
         self.github.renamed(&old, &name);
+        self.versions_renamed();
         self.keep();
     }
 

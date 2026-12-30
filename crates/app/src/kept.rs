@@ -333,6 +333,7 @@ impl App {
     /// Every version of the project that names a repository stops naming it,
     /// and stays apart: here, and in what can be taken back.
     fn set_apart(&mut self, at: &str) {
+        let was_here = names(&self.sim.opened.project, at);
         let apart = |project: &mut Project| {
             if names(project, at) {
                 project.repository = None;
@@ -341,6 +342,9 @@ impl App {
         };
         self.each_step(apart);
         apart(&mut self.sim.opened.project);
+        if was_here {
+            self.versions_came_back(at);
+        }
         self.keep();
     }
 

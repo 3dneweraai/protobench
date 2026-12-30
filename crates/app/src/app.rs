@@ -147,6 +147,8 @@ pub struct App {
     pub(crate) pictures: crate::kept::Pictures,
     /// What was done last, for a report of what breaks.
     pub(crate) trail: crate::trail::Trail,
+    /// The versions of the project that are kept on this computer.
+    pub(crate) saves: crate::saves::Keeper,
 }
 
 impl std::fmt::Debug for App {
@@ -230,6 +232,7 @@ impl App {
             files: crate::files::Files::default(),
             projects: crate::projects::Browser::default(),
             pictures: crate::kept::Pictures::default(),
+            saves: crate::saves::keeper(),
         })
     }
 
@@ -676,6 +679,7 @@ impl eframe::App for App {
             self.watch(ui.ctx());
         }
         self.code_frame(ui.ctx());
+        self.keep_versions(ui.ctx());
         let seconds = ui.input(|i| i.stable_dt);
         if self.github.account.is_none() {
             // Nothing is built before an account is connected. A button of a
