@@ -28,7 +28,7 @@ use super::asm::{
     TIMSK0, TIMSK1, WDR, WDTCSR, brne, cbi, inc, inp, ldi, lds, out, rjmp, sbi, sbic, sbiw, sbrc,
     sts, words,
 };
-use super::{PCIFR, Random, handled, on_both};
+use super::{PCIFR, Random, agreed, handled, on_both};
 
 /// A cycle of the clock, in picoseconds.
 const CYCLE: u64 = 62_500;
@@ -87,11 +87,12 @@ fn seen_at(trace: &Trace, cycles: &[u64]) -> Vec<[u8; 3]> {
 /// Checks that two engines did the same to the pins, one change after the
 /// other, and each as long after the one before it, give or take the cycles
 /// `slack` gives for it. Not each at the same cycle: where simavr is a few
-/// cycles off at every interrupt, that adds up.
-fn paced(ours: &Trace, theirs: &Trace, slack: impl Fn(usize) -> u64, what: &str) {
+/// cycles off at every interrupt, that adds up. Answers the most cycles one
+/// of them was off.
+fn paced(ours: &Trace, theirs: &Trace, slack: impl Fn(usize) -> u64, what: &str) -> u64 {
     assert_eq!(ours.len(), theirs.len(), "{what}");
     let cycle = |at: Time| (at - Time::ZERO).as_ps() / CYCLE;
-    let mut last = (0, 0);
+    let (mut last, mut most) = ((0, 0), 0);
     for (n, (ours, theirs)) in ours.iter().zip(theirs).enumerate() {
         let now = (cycle(ours.0), cycle(theirs.0));
         let apart = (now.0 - last.0).abs_diff(now.1 - last.1);
@@ -99,8 +100,9 @@ fn paced(ours: &Trace, theirs: &Trace, slack: impl Fn(usize) -> u64, what: &str)
             ours.1 == theirs.1 && apart <= slack(n),
             "change {n}: {ours:?} and {theirs:?}, {what}"
         );
-        last = now;
+        (last, most) = (now, most.max(apart));
     }
+    most
 }
 
 /// Points `EEAR` at a byte.
@@ -183,6 +185,8 @@ fn the_eeprom_keeps_what_it_keeps_in_simavr() {
         compared += ours.len();
     }
     assert!(compared > 150 * 6, "only {compared} changes compared");
+    let name = "what the EEPROM keeps, not the time";
+    agreed("eeprom", name, 150, compared, 0);
 }
 
 /// Three bytes written one after the other, the program asleep until the
@@ -329,7 +333,7 @@ fn watched(random: &mut Random) -> (Vec<u16>, u64, String) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_watchdog_bites_when_it_does_in_simavr() {
-    let mut compared = 0;
+    let (mut compared, mut worst) = (0, 0);
     for seed in 1..=90 {
         let mut random = Random(0x1f83_d9ab_fb41_bd6b ^ seed);
         let (program, length, what) = watched(&mut random);
@@ -340,10 +344,11 @@ fn the_watchdog_bites_when_it_does_in_simavr() {
         let what = format!("{what}, seed {seed}, program {program:04x?}");
         let (ours, theirs) = on_both(&program, &scenario, &what);
         assert_eq!(story(&ours), story(&theirs), "{what}");
-        paced(&ours, &theirs, |_| 12, &what);
+        worst = worst.max(paced(&ours, &theirs, |_| 12, &what));
         compared += ours.len();
     }
     assert!(compared > 90 * 8, "only {compared} changes compared");
+    agreed("watchdog", "the watchdog", 90, compared, worst);
 }
 
 /// Voltages on PC0 to PC5, half of them below the 1.1 V of the chip, and a
@@ -419,7 +424,7 @@ fn numbers(trace: &Trace) -> Vec<(u64, u16)> {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_converter_measures_what_simavr_measures() {
-    let mut compared = 0;
+    let (mut compared, mut worst) = (0, 0);
     for seed in 1..=200 {
         let mut random = Random(0x6a09_e667_f3bc_c908 ^ seed);
         let (program, scenario, what) = measured(&mut random);
@@ -435,11 +440,13 @@ fn the_converter_measures_what_simavr_measures() {
                 ours.1.abs_diff(theirs.1) <= 1 && apart <= 5,
                 "{ours:?} and {theirs:?}, {what}"
             );
-            last = (ours.0, theirs.0);
+            (last, worst) = ((ours.0, theirs.0), worst.max(apart));
         }
         compared += ours.len();
     }
     assert_eq!(compared, 200 * 8);
+    let name = "the numbers of the converter, to one step";
+    agreed("converter", name, 200, compared, worst);
 }
 
 /// The converter running free on one input, the program asleep but for an
@@ -498,7 +505,7 @@ fn running_free(random: &mut Random) -> (Vec<u16>, Scenario, String) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_converter_runs_free_at_the_pace_of_simavr() {
-    let mut compared = 0;
+    let (mut compared, mut worst) = (0, 0);
     for seed in 1..=120 {
         let mut random = Random(0xbb67_ae85_84ca_a73b ^ seed);
         let (program, scenario, what) = running_free(&mut random);
@@ -506,10 +513,13 @@ fn the_converter_runs_free_at_the_pace_of_simavr() {
         let (ours, theirs) = on_both(&program, &scenario, &what);
         assert_eq!(story(&ours), story(&theirs), "{what}");
         // Two ports made outputs, then the first interrupt.
-        paced(&ours, &theirs, |n| if n == 2 { 10 } else { 2 }, &what);
+        let slack = |n| if n == 2 { 10 } else { 2 };
+        worst = worst.max(paced(&ours, &theirs, slack, &what));
         compared += ours.len();
     }
     assert!(compared > 120 * 30, "only {compared} changes compared");
+    let name = "the converter one number after the other";
+    agreed("converter-free", name, 120, compared, worst);
 }
 
 /// A program asleep in any of the six ways, woken by the watchdog or not,
@@ -594,6 +604,8 @@ fn what_wakes_every_sleep_wakes_it_in_simavr() {
         compared += ours.len();
     }
     assert!(compared > 120 * 10, "only {compared} changes compared");
+    let name = "what wakes each sleep, not the time";
+    agreed("sleeps", name, 120, compared, 0);
 }
 
 /// The comparator told to interrupt at a rise, a fall or any change of its
@@ -681,6 +693,8 @@ fn the_comparator_compares_as_in_simavr() {
         interrupts > 200 * 4,
         "only {interrupts} interrupts compared"
     );
+    let name = "the interrupts of the comparator, not the time";
+    agreed("comparator", name, 200, interrupts.try_into().unwrap(), 0);
 }
 
 /// Timer 0 or timer 1 counting the rises or the falls of its pin, from a
@@ -776,4 +790,6 @@ fn a_timer_counts_its_pin_as_in_simavr() {
         interrupts += u32::from(ours.last().unwrap()[2] & 0x0f);
     }
     assert!(interrupts > 150, "only {interrupts} interrupts compared");
+    let name = "the interrupts of a timer counting its pin, not the time";
+    agreed("counted", name, 200, interrupts.try_into().unwrap(), 0);
 }
