@@ -186,6 +186,9 @@ there, so what goes is the program the project came with, or the `.hex` given to
 it. Safari, Firefox and phones may have no way to a board, and the panel says
 so.
 
+An assistant can do it when you ask: it lists the ports, sends a project to the
+one you name and tells what the board prints. See [docs/mcp.md](docs/mcp.md#on-a-real-uno).
+
 ## Instruments
 
 The square wave at the top of the window, or the key O, opens an oscilloscope
