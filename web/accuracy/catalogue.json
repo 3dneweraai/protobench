@@ -480,8 +480,8 @@
           ],
           "known": [
             [
-              "The current of a capacitor that is almost charged ends a little sooner here: when it is 2 thousandths of a volt from the end, Protobench takes it as charged. In the fan that is a small current, for some millionths of a second.",
-              "A corrente de um capacitor quase carregado acaba um pouco antes aqui: quando faltam 2 milésimos de volt, o Protobench o dá como carregado. No ventilador isso é uma corrente pequena, por alguns milionésimos de segundo."
+              "The current of a capacitor that is almost charged is a little lower here and ends sooner: Protobench moves its voltage by 20 thousandths of a volt or more at a time, and takes it as charged 2 thousandths from the end. In the fan that lasts some millionths of a second.",
+              "A corrente de um capacitor quase carregado é um pouco menor aqui e acaba antes: o Protobench muda a tensão dele de 20 em 20 milésimos de volt, ou mais, e o dá como carregado quando faltam 2 milésimos. No ventilador isso dura alguns milionésimos de segundo."
             ],
             [
               "A wire that is joined to nothing has no voltage of its own, so it is not compared.",
