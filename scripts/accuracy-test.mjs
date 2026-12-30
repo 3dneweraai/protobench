@@ -62,6 +62,11 @@ export const accuracy = async ({ call, evaluate, page, picture, served }) => {
     const letters = await told(`[...document.querySelectorAll(".chart text")].map((one) => {
       const { left, right, height } = one.getBoundingClientRect();
       return height > 10 && height < 20 && left >= 0 && right <= innerWidth; })`);
+    const over = await told(`(() => {
+      const boxes = [...document.querySelectorAll(".chart text")].map((one) => one.getBoundingClientRect());
+      return boxes.some((a, n) => boxes.slice(n + 1).some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+    })()`);
+    if (over) throw new Error(`how accurate it is, ${name}: letters of the chart over others`);
     if (letters.includes(false)) throw new Error(`how accurate it is, ${name}: the letters of the chart`);
     // Nothing goes out of the window, or over what is beside it.
     const wide = await told(`[document.documentElement.scrollWidth, innerWidth]`);
