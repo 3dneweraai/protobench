@@ -699,7 +699,7 @@ impl App {
             self.undo();
         }
         if hit(Modifiers::NONE, Key::Space) {
-            self.sim.running = !self.sim.running;
+            self.sim.run_or_pause();
         }
         if hit(Modifiers::NONE, Key::L) {
             self.show(|shown| shown.labels ^= true);
@@ -709,6 +709,10 @@ impl App {
         }
         if hit(Modifiers::NONE, Key::O) {
             self.toggle_scope();
+        }
+        if hit(Modifiers::NONE, Key::I) {
+            let narrow = self.whole_rect.width() < crate::app::NARROW;
+            self.look_inside(narrow);
         }
         if busy {
             return;

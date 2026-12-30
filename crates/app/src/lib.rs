@@ -7,6 +7,7 @@ mod carry;
 mod code;
 #[cfg(not(target_arch = "wasm32"))]
 mod company;
+mod debug;
 mod decode;
 #[cfg(not(target_arch = "wasm32"))]
 mod doctor;
@@ -18,6 +19,7 @@ mod firmware;
 mod follow;
 mod gallery;
 mod github;
+mod inspect;
 mod kept;
 mod language;
 #[cfg(not(target_arch = "wasm32"))]
