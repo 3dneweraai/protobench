@@ -121,3 +121,21 @@ the plain searches: a line always has somewhere to go.
   ones that go through another site on the way. So the program opens the page,
   and there the person clicks the final address of the store. A test looks for
   store addresses in the code.
+
+### What each affiliate programme asks for
+
+What a site that earns a commission has to say, as each programme had it on
+2026-12-30. The page says none of it today. Read the terms again before putting
+a real table online: they are what counts, and they change.
+
+| Programme | What it asks for |
+| --- | --- |
+| [Amazon, Brazil](https://associados.amazon.com.br/help/operating/agreement) | Section 5: this sentence on the site, "Como participante do Programa de Associados da Amazon, sou remunerado pelas compras qualificadas efetuadas." |
+| [Amazon, United States](https://affiliate-program.amazon.com/help/operating/agreement) | Section 5: this sentence on the site, "As an Amazon Associate I earn from qualifying purchases." Its [help](https://affiliate-program.amazon.com/help/node/topic/GHQNZAU6669EZS98) also asks for a short notice near each link, such as "(paid link)". |
+| [Mercado Livre](https://www.mercadolivre.com.br/l/boas-praticas-links) | Its good practices ask that what has an affiliate link be clearly marked as advertising. No sentence was found. |
+| Shopee, Brazil | Not found in what is public: see the terms in the affiliate's own panel. |
+| AliExpress | Not found in what is public: see the advertising rules in the help of [its portal](https://portals.aliexpress.com/help.htm). |
+
+A sentence goes in the foot of the page, in `notes` of `web/shop/shop.js`, in
+both languages. `scripts/shop-test.mjs` holds what the foot says, so it changes
+with it.
