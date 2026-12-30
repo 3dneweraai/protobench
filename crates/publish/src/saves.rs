@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(history.versions[2].before, None);
         assert_eq!(saves.open("lamp", "1"), Ok(with(330)));
         // Another project has versions of its own.
-        assert!(ids(&saves, "Lamp").is_empty());
+        assert_eq!(ids(&saves, "Lamp"), [""; 0]);
         for wrong in ["3", "", "-1", "01", "one"] {
             let missing = saves.open("lamp", wrong);
             assert!(matches!(missing, Err(Problem::NotFound(_))), "{wrong}");
@@ -613,7 +613,7 @@ mod tests {
         for (n, of) in ["first", "second", "third"].into_iter().enumerate() {
             saves.save(of, &with(1), n as u64);
         }
-        assert!(ids(&saves, "first").is_empty());
+        assert_eq!(ids(&saves, "first"), [""; 0]);
         assert_eq!(ids(&saves, "second").len(), 1);
         // One project with many versions keeps to its own room.
         for n in 2..40 {
@@ -643,7 +643,7 @@ mod tests {
             let saved = saves.save("lamp", &different(n), u64::from(n));
             assert!(matches!(saved, Saved::New(_)), "{n}: {saved:?}");
         }
-        assert!(ids(&saves, "other").is_empty());
+        assert_eq!(ids(&saves, "other"), [""; 0]);
         let versions = saves.versions("lamp").versions;
         assert!((2..18).contains(&versions.len()), "{}", versions.len());
         assert_eq!(saves.open("lamp", &versions[0].id), Ok(different(19)));
@@ -663,7 +663,7 @@ mod tests {
         saves.save("lamp", &with(1), 1);
         saves.save("night light", &with(2), 2);
         saves.moved("lamp", "night light");
-        assert!(ids(&saves, "lamp").is_empty());
+        assert_eq!(ids(&saves, "lamp"), [""; 0]);
         assert_eq!(ids(&saves, "night light"), ["0"]);
         assert_eq!(saves.open("night light", "0"), Ok(with(1)));
         // The ones that had that name are put aside, not lost.
@@ -671,7 +671,7 @@ mod tests {
         saves.moved("nothing", "night light");
         assert_eq!(ids(&saves, "night light"), ["0"]);
         saves.aside("night light");
-        assert!(ids(&saves, "night light").is_empty());
+        assert_eq!(ids(&saves, "night light"), [""; 0]);
         assert_eq!(saves.open("night light (1, 0)", "0"), Ok(with(1)));
     }
 
@@ -706,7 +706,7 @@ mod tests {
         ));
         // One that points at nothing is passed over.
         saves.drawer.write(&place, &old(1, "[]", line));
-        assert!(ids(&saves, "lamp").is_empty());
+        assert_eq!(ids(&saves, "lamp"), [""; 0]);
         assert!(matches!(saves.save("lamp", &with(1), 9), Saved::New(_)));
         // What is not a history begins again.
         saves.drawer.write(&place, "not json");
