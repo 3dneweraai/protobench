@@ -28,6 +28,9 @@ const KNOWN: [&str; 9] = [
     "`async fn`",
 ];
 
+/// The folder that the ones of people are in, on any system.
+const HOMES: [&str; 3] = ["home", "users", "usuarios"];
+
 /// What the tokens of GitHub start with.
 const TOKENS: [&str; 6] = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"];
 
@@ -73,7 +76,8 @@ impl Scrub {
         let places = Self {
             words: places.cloned().collect(),
         };
-        let text = places.without_words(text);
+        // A page does not know where a person's folder is, but knows one.
+        let text = without_homes(&places.without_words(text));
         let words = text.split_inclusive(char::is_whitespace).map(|word| {
             let bare = word.trim_end();
             if has_a_key(bare) {
@@ -112,8 +116,56 @@ impl Scrub {
     }
 }
 
+/// A letter as it is compared. A path is the same with either slash.
 fn small(letter: char) -> char {
-    letter.to_lowercase().next().unwrap_or(letter)
+    match letter {
+        '\\' => '/',
+        letter => letter.to_lowercase().next().unwrap_or(letter),
+    }
+}
+
+/// Without the paths under the folder of a person, whoever they are.
+fn without_homes(text: &str) -> String {
+    let letters: Vec<char> = text.chars().collect();
+    let low: Vec<char> = letters.iter().copied().map(small).collect();
+    let mut out = String::new();
+    let mut at = 0;
+    while let Some(letter) = letters.get(at) {
+        if let Some(long) = home(&low, at) {
+            out.push_str(GONE);
+            at += long;
+        } else {
+            out.push(*letter);
+            at += 1;
+        }
+    }
+    out
+}
+
+/// How many letters the path has that starts there, when it is one under the
+/// folder of a person.
+fn home(text: &[char], at: usize) -> Option<usize> {
+    let rest = text.get(at..)?;
+    let run = |from: usize, is: fn(char) -> bool| {
+        let run = rest.iter().skip(from);
+        run.take_while(|letter| is(**letter)).count()
+    };
+    let slashes = |from| Some(run(from, |letter| letter == '/')).filter(|run| *run > 0);
+    let before = at.checked_sub(1).and_then(|before| text.get(before));
+    let is_drive = before.is_none_or(|letter| !letter.is_alphanumeric())
+        && rest.first().is_some_and(char::is_ascii_alphabetic)
+        && rest.get(1) == Some(&':');
+    let mut long = if is_drive { 2 } else { 0 };
+    long += slashes(long)?;
+    let folder = run(long, char::is_alphanumeric);
+    let name: String = rest.iter().skip(long).take(folder).collect();
+    if !HOMES.contains(&name.as_str()) {
+        return None;
+    }
+    long += folder;
+    long += slashes(long)?;
+    let whose = run(long, |c| !c.is_whitespace() && !"\"'`<>|".contains(c));
+    (whose > 0).then_some(long + whose)
 }
 
 /// Whether that word is there: by itself, or anywhere when it is long.
@@ -333,6 +385,29 @@ mod tests {
         let token = format!("gho_{}", "a1".repeat(18));
         let wrote = format!("in /home/ada/lamp.json\nit says {token}, at ada/lamp");
         assert_eq!(scrub.told(&wrote), "in …/lamp.json\nit says … at …");
+    }
+
+    #[test]
+    fn a_folder_of_a_person_is_taken_out_with_nobody_known() {
+        let none = scrub(&[]);
+        for (wrote, goes) in [
+            ("in /home/ada/porch.ino it fails", "in … it fails"),
+            (r"see C:\Users\Ada\porch.ino", "see …"),
+            (r"see c:\\users\\ada\\porch.ino", "see …"),
+            ("see C:/Users/Ada/porch.ino", "see …"),
+            ("see \"/Users/ada/porch.ino\" there", "see \"…\" there"),
+            ("file:///home/ada%20maria/x", "file:…"),
+            ("\n/home/ada", "\n…"),
+            // What only looks like it stays.
+            ("go /home and on/off, 5:/2", "go /home and on/off, 5:/2"),
+            ("/home/", "/home/"),
+            ("/homes/ada", "/homes/ada"),
+        ] {
+            assert_eq!(none.told(wrote), goes, "{wrote}");
+        }
+        // One that is known is, whichever slash it is written with.
+        let known = scrub(&[r"D:\Ada\lamp"]);
+        assert_eq!(known.told("in d:/ada/lamp/x.ino"), "in …/x.ino");
     }
 
     #[test]
