@@ -22,6 +22,8 @@
   #stopped > div { box-sizing: border-box; width: 100%; max-width: 480px; max-height: 100%; overflow: auto;
     padding: 20px; border: 1px solid var(--rule); border-radius: 16px; background: var(--paper);
     color: var(--ink); }
+  /* A bar with a background of its own would cover the round corners. */
+  #stopped > div, #stopped pre { scrollbar-width: thin; scrollbar-color: var(--dim) transparent; }
   #stopped h1 { margin: 0 0 8px; font-size: 18px; }
   #stopped p { margin: 8px 0; }
   #stopped .dim, #stopped small { color: var(--dim); }
@@ -32,7 +34,9 @@
   #stopped label { display: flex; gap: 10px; margin: 12px 0; }
   #stopped input { flex: none; width: 16px; height: 16px; margin: 2px 0; accent-color: var(--accent); }
   #stopped nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  #stopped nav:last-child { justify-content: flex-end; }
+  /* What answers is always there, however much is shown over it. */
+  #stopped nav:last-child { position: sticky; bottom: -20px; justify-content: flex-end;
+    margin: 0 -20px -20px; padding: 12px 20px 20px; background: var(--paper); }
   #stopped nav > * { padding: 7px 14px; border: 0; border-radius: 8px; background: var(--field);
     color: var(--ink); font: 500 13.5px/1.4 system-ui, sans-serif; text-decoration: none; cursor: pointer; }
   #stopped nav > .main { background: var(--accent); color: var(--on-accent); }
