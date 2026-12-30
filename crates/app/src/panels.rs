@@ -109,7 +109,7 @@ impl App {
                     .open_memory(asked.then_some(egui::SetOpenCommand::Toggle))
                     .gap(14.0)
                     .frame(egui::Frame::NONE)
-                    .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui, folded)));
+                    .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui, glass, folded)));
                 let open = theme::icon_button(ui, icon::SHARE, "GitHub", false);
                 let asked = self.palette.asks_for(Door::Github) || open.clicked() || by_name;
                 egui::Popup::menu(&open)
@@ -152,9 +152,11 @@ impl App {
 
     /// The projects that come with it, and before them, where the title bar
     /// has no button for it, a bench with nothing on it.
-    fn examples(&mut self, ui: &mut Ui, with_new: bool) {
+    fn examples(&mut self, ui: &mut Ui, glass: Glass, with_new: bool) {
         let t = theme::of(ui);
         ui.set_width(300.0);
+        // From under the title to the foot of the window; the rest scrolls.
+        ui.set_max_height((self.whole_rect.height() - 90.0).max(180.0));
         ui.spacing_mut().item_spacing.y = 2.0;
         if with_new {
             let size = vec2(ui.available_width(), 44.0);
@@ -180,13 +182,10 @@ impl App {
             }
             theme::rule(ui);
         }
-        // From under the title to the foot of the window, and the rest of them
-        // scrolls. The bar is in the margin, and not over the rows.
-        let above = if with_new { 154.0 } else { 100.0 };
+        // The bar is in the margin, and not over the rows.
         ui.spacing_mut().scroll.bar_outer_margin = -6.0;
-        egui::ScrollArea::vertical()
+        let list = egui::ScrollArea::vertical()
             .id_salt("examples")
-            .max_height((self.whole_rect.height() - above).max(120.0))
             .show(ui, |ui| {
                 for example in &EXAMPLES {
                     let size = vec2(ui.available_width(), 58.0);
@@ -216,6 +215,7 @@ impl App {
                     }
                 }
             });
+        glass.fade_ends(ui, &list);
     }
 
     /// Puts a project that comes with it on the bench.

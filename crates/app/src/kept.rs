@@ -758,9 +758,14 @@ pub(crate) mod tests {
             let title = harness.state().panels[0];
             assert!(harness.get_by_label(new).rect().top() > title.bottom());
             let last = crate::EXAMPLES[crate::EXAMPLES.len() - 1].name;
-            harness.get_by_label(tr(last[0], last[1])).scroll_to_me();
-            harness.run_steps(20);
-            let line = harness.get_by_label(tr(last[0], last[1])).rect();
+            let last = tr(last[0], last[1]);
+            let button = egui::accesskit::Role::Button;
+            let line = harness.get_by_role_and_label(button, last);
+            assert!(line.rect().top() > size.y, "it was in sight");
+            line.scroll_to_me();
+            harness.run_steps(30);
+            picture(&mut harness, &format!("title-folded-end-{}.png", size.x));
+            let line = harness.get_by_role_and_label(button, last).rect();
             assert!(line.bottom() <= size.y, "{line:?}");
             harness.get_by_label(new).click();
             harness.run_steps(3);
