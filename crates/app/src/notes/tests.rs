@@ -165,7 +165,8 @@ fn a_note_of_a_part_goes_where_the_part_goes() {
     let part = place(&harness, Thing::Part(1), WIDE);
     tap(&mut harness, part);
     harness.run_steps(20);
-    press(&mut harness, tr("Write a note", "Escrever uma nota"));
+    harness.key_press(Key::M);
+    harness.run_steps(3);
     types(&mut harness, "The long leg is +");
     done(&mut harness);
     let id = project(&harness).parts[1].id.clone();

@@ -689,7 +689,6 @@ impl App {
                 None => {
                     self.measurements(ui);
                     self.paste_button(ui);
-                    self.note_button(ui);
                 }
             });
         });
@@ -767,9 +766,6 @@ impl App {
         }
         ui.label(theme::section(t, tr("What it is", "O que é")));
         ui.label(egui::RichText::new(&explained.about).color(t.ink_dim));
-        if matches!(thing, Thing::Pin(_) | Thing::Hole(_) | Thing::Leg { .. }) {
-            self.note_button(ui);
-        }
         if explained.drawn_only {
             ui.add_space(4.0);
             let note = tr(
