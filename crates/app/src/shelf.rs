@@ -468,10 +468,15 @@ impl App {
             i.consume_key(Modifiers::NONE, Key::Slash) || written
         });
         if asked {
-            self.listed = true;
-            self.shelf.wanted = true;
-            self.shelf.card = None;
+            self.seek_parts();
         }
+    }
+
+    /// Shows the list of parts, with its search ready to be typed into.
+    pub(crate) fn seek_parts(&mut self) {
+        self.listed = true;
+        self.shelf.wanted = true;
+        self.shelf.card = None;
     }
 
     /// What there is to show, for what is looked for and the group picked;

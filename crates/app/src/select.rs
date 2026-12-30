@@ -63,7 +63,7 @@ impl App {
     }
 
     /// The parts that are selected, be they one or more.
-    fn selection(&self) -> Vec<usize> {
+    pub(crate) fn selection(&self) -> Vec<usize> {
         match self.asked {
             Some(Thing::Part(one)) if self.several().is_empty() => vec![one],
             _ => self.several().to_vec(),
@@ -502,7 +502,7 @@ pub(crate) fn row_name(part: &Part) -> String {
 }
 
 /// A pencil, around a point.
-fn pencil(painter: &egui::Painter, middle: Pos2, ink: egui::Color32) {
+pub(crate) fn pencil(painter: &egui::Painter, middle: Pos2, ink: egui::Color32) {
     let at = |x: f32, y: f32| middle + vec2(x, y);
     let stroke = Stroke::new(1.5, ink);
     let body = vec![

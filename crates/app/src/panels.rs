@@ -13,6 +13,7 @@ use crate::{
     card, explain,
     files::one_line,
     library,
+    palette::Door,
     select::row_name,
     text::{capacitance, describe, nominal, quantity, tr},
     theme::{self, Glass, Tokens, icon},
@@ -33,7 +34,15 @@ const WIRE_NAMES: [[&str; 2]; 7] = [
 const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
 /// How wide a window is before the title bar has a button of its own to
 /// start a new project: under it, that is in the menu of the examples.
-const FOLDED: f32 = 1180.0;
+const FOLDED: f32 = 1248.0;
+/// How fast time can be made to go, and what each pace is called.
+pub(crate) const SPEEDS: [(f64, &str); 5] = [
+    (0.01, "1/100×"),
+    (0.1, "1/10×"),
+    (1.0, "1×"),
+    (2.0, "2×"),
+    (4.0, "4×"),
+];
 
 impl App {
     /// What is open, and starting another.
@@ -42,31 +51,32 @@ impl App {
         glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
             ui.horizontal(|ui| {
                 ui.set_height(34.0);
-                ui.spacing_mut().item_spacing.x = 4.0;
+                let wide = self.whole_rect.width();
+                // A window barely wide has no room for every button and a
+                // name that can be read: there, starting a new project is
+                // in with the examples.
+                let folded = !narrow && wide < FOLDED;
+                let is_close = narrow || folded;
+                ui.spacing_mut().item_spacing.x = if is_close { 0.0 } else { 4.0 };
                 self.files_switch(ui);
                 if !narrow {
                     let name = tr("List of parts", "Lista de componentes");
                     if theme::icon_button(ui, icon::SIDEBAR, name, self.listed).clicked() {
                         self.listed = !self.listed;
                     }
-                    ui.add_space(4.0);
                 }
+                ui.add_space(if folded { 2.0 } else { 4.0 });
                 // What it is called ends where the bar in the middle starts,
                 // or where the window does: the rest of a long name is cut.
                 let mut by_name = false;
-                let wide = self.whole_rect.width();
-                // A window barely wide has no room for every button and a
-                // name that can be read: there, starting a new project is
-                // in with the examples.
-                let folded = !narrow && wide < FOLDED;
                 let room = if narrow {
-                    wide - 188.0
+                    wide - 194.0
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at.
                     let slow = self.sim.reached.map_or(0.0, |_| 25.0);
-                    let spared = if folded { 34.0 } else { 0.0 };
-                    wide / 2.0 - 450.0 - slow + spared
+                    let taken = if folded { 420.0 } else { 484.0 };
+                    wide / 2.0 - taken - slow
                 };
                 ui.vertical(|ui| {
                     // The title ends before the clock begins, down to where the
@@ -81,7 +91,8 @@ impl App {
                     // the name has. A click shows all of it.
                     by_name = self.kept_line(ui, room);
                 });
-                ui.add_space(6.0);
+                ui.add_space(if is_close { 2.0 } else { 6.0 });
+                self.palette_button(ui);
                 let open = if folded {
                     let name = tr("New project or an example", "Projeto novo ou um exemplo");
                     theme::icon_button(ui, icon::NEW, name, false)
@@ -93,12 +104,15 @@ impl App {
                     let name = tr("Examples", "Exemplos");
                     theme::icon_button(ui, icon::EXAMPLE, name, false)
                 };
+                // Asked for from the palette, each opens as if it was pressed.
+                let asked = self.palette.asks_for(Door::Examples) || open.clicked();
                 egui::Popup::menu(&open)
+                    .open_memory(asked.then_some(egui::SetOpenCommand::Toggle))
                     .gap(14.0)
                     .frame(egui::Frame::NONE)
                     .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui, folded)));
                 let open = theme::icon_button(ui, icon::SHARE, "GitHub", false);
-                let asked = open.clicked() || by_name;
+                let asked = self.palette.asks_for(Door::Github) || open.clicked() || by_name;
                 egui::Popup::menu(&open)
                     .open_memory(asked.then_some(egui::SetOpenCommand::Toggle))
                     .gap(14.0)
@@ -113,7 +127,9 @@ impl App {
                     #[cfg(target_arch = "wasm32")]
                     let connected = false;
                     let open = crate::assistant::button(ui, name, connected);
+                    let asked = self.palette.asks_for(Door::Assistant) || open.clicked();
                     egui::Popup::menu(&open)
+                        .open_memory(asked.then_some(egui::SetOpenCommand::Toggle))
                         .gap(14.0)
                         .frame(egui::Frame::NONE)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -125,7 +141,7 @@ impl App {
 
     /// An empty bench takes the place of what is there, which undo brings
     /// back.
-    fn start_empty(&mut self) {
+    pub(crate) fn start_empty(&mut self) {
         let name = tr("Untitled", "Sem nome");
         // Its program does nothing until one is written.
         self.turn_to(Project::empty(name, crate::code::START));
@@ -203,6 +219,40 @@ impl App {
         }
     }
 
+    /// Runs what is on the bench, or pauses it.
+    pub(crate) fn press_run(&mut self) {
+        if self.sim.error.is_some() {
+            // What stopped it is gone with a start from power-on.
+            self.sim.restart();
+            self.sim.running = true;
+        } else {
+            self.sim.run_or_pause();
+        }
+    }
+
+    /// Opens the serial monitor, or puts it away.
+    pub(crate) fn press_monitor(&mut self, narrow: bool) {
+        self.talk.open = !self.talk.open;
+        if self.talk.open && self.scope.open {
+            self.toggle_scope();
+        }
+        if narrow && self.talk.open {
+            // They share the bottom of a narrow window.
+            self.listed = false;
+            self.inside.open = false;
+            self.asked = None;
+        }
+    }
+
+    /// Opens the oscilloscope, or puts it away.
+    pub(crate) fn press_scope(&mut self, narrow: bool) {
+        self.toggle_scope();
+        if narrow && self.scope.open {
+            self.listed = false;
+            self.asked = None;
+        }
+    }
+
     /// Run, pause, start over, and how fast.
     pub(crate) fn transport(&mut self, ui: &mut Ui, glass: Glass) {
         let t = theme::of(ui);
@@ -221,13 +271,7 @@ impl App {
                     (tr("Run", "Rodar"), icon::PLAY)
                 };
                 if theme::icon_button(ui, picture, name, !running).clicked() {
-                    if self.sim.error.is_some() {
-                        // What stopped it is gone with a start from power-on.
-                        self.sim.restart();
-                        self.sim.running = true;
-                    } else {
-                        self.sim.run_or_pause();
-                    }
+                    self.press_run();
                 }
                 ui.add_space(4.0);
                 // The clock, in a screen of its own. A narrow window has
@@ -261,14 +305,7 @@ impl App {
                     );
                 }
                 ui.add_space(4.0);
-                let speeds = [
-                    (0.01, "1/100×"),
-                    (0.1, "1/10×"),
-                    (1.0, "1×"),
-                    (2.0, "2×"),
-                    (4.0, "4×"),
-                ];
-                if let Some(speed) = theme::segmented(ui, &speeds, self.sim.speed) {
+                if let Some(speed) = theme::segmented(ui, &SPEEDS, self.sim.speed) {
                     self.sim.speed = speed;
                 }
                 if let Some(reached) = slow.filter(|_| !narrow) {
@@ -282,7 +319,12 @@ impl App {
 
 /// A loudspeaker seen from the side, with the sound that leaves it, or
 /// crossed out when it is muted.
-fn speaker(painter: &egui::Painter, middle: egui::Pos2, ink: egui::Color32, muted: bool) {
+pub(crate) fn speaker(
+    painter: &egui::Painter,
+    middle: egui::Pos2,
+    ink: egui::Color32,
+    muted: bool,
+) {
     let at = |x: f32, y: f32| middle + vec2(x, y);
     let stroke = egui::Stroke::new(1.5, ink);
     // Its magnet, and the cone that opens from it.
@@ -381,16 +423,7 @@ impl App {
                 let name = tr("Serial monitor", "Monitor serial");
                 let monitor = theme::icon_button(ui, icon::SERIAL, name, self.talk.open);
                 if monitor.clicked() {
-                    self.talk.open = !self.talk.open;
-                    if self.talk.open && self.scope.open {
-                        self.toggle_scope();
-                    }
-                    if narrow && self.talk.open {
-                        // They share the bottom of a narrow window.
-                        self.listed = false;
-                        self.inside.open = false;
-                        self.asked = None;
-                    }
+                    self.press_monitor(narrow);
                 }
                 if self.sim.heard.fresh && !self.talk.open {
                     // The board said something nobody has read.
@@ -400,11 +433,7 @@ impl App {
                 let name = tr("Oscilloscope (O)", "Osciloscópio (O)");
                 let open = self.scope.open;
                 if theme::drawn_button(ui, name, open, crate::scope::wave).clicked() {
-                    self.toggle_scope();
-                    if narrow && self.scope.open {
-                        self.listed = false;
-                        self.asked = None;
-                    }
+                    self.press_scope(narrow);
                 }
                 let name = tr("Inside the chip (I)", "Dentro do chip (I)");
                 let draw = crate::inspect::drawn_chip;

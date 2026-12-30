@@ -125,6 +125,8 @@ pub struct App {
     pub(crate) inside: Inside,
     /// And the code of the program.
     pub(crate) code: Code,
+    /// The palette over it all.
+    pub(crate) palette: crate::palette::Palette,
     /// Where the panels were last drawn.
     pub(crate) panels: Vec<Rect>,
     /// The account on GitHub, and what is kept there.
@@ -215,6 +217,7 @@ impl App {
             scope: Scope::default(),
             inside: Inside::default(),
             code: Code::default(),
+            palette: crate::palette::Palette::kept(),
             panels: Vec::new(),
             visit: crate::visit::Visit::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -280,6 +283,15 @@ impl App {
     pub(crate) fn see_all(&mut self) {
         let rect = self.whole_rect;
         self.flight = Some(self.view_of_all(rect));
+    }
+
+    /// Goes near something of the bench. Whether it has a place to go to.
+    pub(crate) fn see_up_close(&mut self, thing: Thing) -> bool {
+        let body = self.sim.scene.body(thing);
+        let near = self.camera.zip(body);
+        let near = near.map(|(camera, body)| camera.close_to(&body));
+        self.flight = near.or(self.flight);
+        near.is_some()
     }
 
     /// Whether it is where everything shows, or on its way there.
@@ -480,9 +492,9 @@ impl App {
         let twice = response.double_clicked() && !adds;
         if twice
             && let Some(thing) = self.pointed
-            && let Some(body) = self.sim.scene.body(thing)
+            && self.see_up_close(thing)
         {
-            self.flight = Some(camera.close_to(&body));
+            // On its way there.
         } else if twice {
             // On the empty desk: back to where everything shows.
             self.flight = self.whole;
@@ -673,8 +685,10 @@ impl eframe::App for App {
             }
             return;
         }
-        // With the projects over the bench, the keys are theirs.
-        if !self.projects.open {
+        self.palette_keys(ui.ctx());
+        // With the projects over the bench, the keys are theirs; and with
+        // the palette there, its own.
+        if !self.projects.open && !self.palette.has_the_keys() {
             // Before the rest: Escape puts away the card of a part first.
             self.shelf_keys(ui);
             self.keys(ui);
@@ -871,6 +885,7 @@ impl eframe::App for App {
                 }
             });
         self.projects(&ctx, glass);
+        self.palette(&ctx, glass);
         self.panels = panels;
         // What was said goes away by itself, and nothing is drawn for it after.
         match self.said.as_ref().map(|(_, until)| until - self.now) {

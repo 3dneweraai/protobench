@@ -260,7 +260,7 @@ fn best_name() -> &'static str {
 }
 
 /// Two arrows, each to where the other one comes from.
-fn two_arrows(painter: &Painter, middle: Pos2, ink: Color32) {
+pub(crate) fn two_arrows(painter: &Painter, middle: Pos2, ink: Color32) {
     let stroke = Stroke::new(1.6, ink);
     for way in [-1.0, 1.0] {
         let tip = middle + vec2(6.5, 3.5) * way;

@@ -165,9 +165,9 @@ fn name_of(repository: &Repository) -> String {
     repository.to_string().to_lowercase()
 }
 
-/// Text as it is looked for: with no capitals and no accents.
-pub(crate) fn plain(text: &str) -> String {
-    let letter = |c: char| match c {
+/// A small letter without its accent.
+pub(crate) fn bare(letter: char) -> char {
+    match letter {
         'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
         'é' | 'è' | 'ê' | 'ë' => 'e',
         'í' | 'ì' | 'î' | 'ï' => 'i',
@@ -176,10 +176,14 @@ pub(crate) fn plain(text: &str) -> String {
         'ç' => 'c',
         'ñ' => 'n',
         other => other,
-    };
+    }
+}
+
+/// Text as it is looked for: with no capitals and no accents.
+pub(crate) fn plain(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)
-        .map(letter)
+        .map(bare)
         .collect()
 }
 

@@ -177,6 +177,19 @@ try {
   await writeFile(picture.replace(/(\.png)?$/, "-inside.png"), Buffer.from(stepped, "base64"));
   if (stepped === still) throw new Error("an instruction more changed nothing that is shown");
 
+  // Ctrl+K is the palette's, and not the browser's.
+  await evaluate(`addEventListener("keydown", (event) => { window.taken = event.defaultPrevented; }, true)`);
+  const k = { key: "k", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 };
+  await call("Input.dispatchKeyEvent", { type: "rawKeyDown", ...k });
+  await call("Input.dispatchKeyEvent", { type: "keyUp", ...k });
+  if (!(await evaluate("window.taken"))) throw new Error("the browser keeps Ctrl+K for itself");
+  const palette = await settled();
+  await writeFile(picture.replace(/(\.png)?$/, "-palette.png"), Buffer.from(palette, "base64"));
+  if (palette === stepped) throw new Error("Ctrl+K opened nothing");
+  const escape = { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 };
+  await call("Input.dispatchKeyEvent", { type: "rawKeyDown", ...escape });
+  await call("Input.dispatchKeyEvent", { type: "keyUp", ...escape });
+
   // A program built elsewhere, let go over the page, becomes the program of
   // the project, the crossing here, and is still it on the next visit: a
   // page that came back to the program of the example would have forgotten

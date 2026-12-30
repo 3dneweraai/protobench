@@ -751,7 +751,7 @@ impl App {
 
     /// Asks the browser for a `.hex` file of the person's.
     #[cfg(target_arch = "wasm32")]
-    fn pick(&self, ctx: &egui::Context) {
+    pub(crate) fn pick(&self, ctx: &egui::Context) {
         use eframe::wasm_bindgen::{JsCast, closure::Closure};
         let document = web_sys::window().and_then(|window| window.document());
         let input = document.and_then(|document| document.create_element("input").ok());

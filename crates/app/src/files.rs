@@ -322,17 +322,20 @@ fn sheet(painter: &egui::Painter, middle: Pos2, tall: f32, ink: Color32) {
     painter.line_segment([corner, pos2(max.x, min.y + fold)], stroke);
 }
 
+/// A sheet with something written on it, around a point.
+pub(crate) fn written_sheet(painter: &egui::Painter, middle: Pos2, ink: Color32) {
+    sheet(painter, middle, 16.0, ink);
+    let stroke = Stroke::new(1.3, ink);
+    for down in [1.5, 4.5] {
+        let line = [vec2(-3.5, down), vec2(3.5, down)].map(|by| middle + by);
+        painter.line_segment(line, stroke);
+    }
+}
+
 /// The button that shows the files, or the bench alone again.
 fn switch(ui: &mut Ui, on: bool) -> egui::Response {
     let name = tr("Files (F)", "Arquivos (F)");
-    theme::drawn_button(ui, name, on, |painter, middle, ink| {
-        sheet(painter, middle, 16.0, ink);
-        let stroke = Stroke::new(1.3, ink);
-        for down in [1.5, 4.5] {
-            let line = [vec2(-3.5, down), vec2(3.5, down)].map(|by| middle + by);
-            painter.line_segment(line, stroke);
-        }
-    })
+    theme::drawn_button(ui, name, on, written_sheet)
 }
 
 /// A button to go back to what was there before.

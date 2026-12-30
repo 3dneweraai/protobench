@@ -28,6 +28,12 @@
     "Build a circuit, run its firmware and see it work, in 3D, in your browser.",
     "Monte um circuito, rode o firmware e veja funcionar, em 3D, no seu navegador.");
   document.getElementById("note").textContent = say("Loading the bench…", "Carregando a bancada…");
+  // Ctrl+K, or Command+K, opens the palette of the bench. Some browsers would
+  // go to their own search with it.
+  addEventListener("keydown", (event) => {
+    const isOurs = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey;
+    if (isOurs && event.key.toLowerCase() === "k") event.preventDefault();
+  }, { capture: true });
 </script>
 <script type="module">
   import init, { start } from "./pkg/protobench.js";

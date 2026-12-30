@@ -1,7 +1,7 @@
 //! Keeping the project between visits, in a browser, and how it is looked at
 //! and in what language, there and on a desktop.
 
-use crate::{carry::Shown, shelf, text::Language};
+use crate::{carry::Shown, palette, shelf, text::Language};
 
 /// What was kept last time.
 #[cfg(target_arch = "wasm32")]
@@ -40,6 +40,7 @@ pub(crate) mod kept {
     use crate::{shelf, text::Language};
 
     thread_local! {
+        static PALETTE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
         static PARTS: RefCell<Option<shelf::Kept>> = const { RefCell::new(None) };
         static PROJECT: RefCell<Option<Project>> = const { RefCell::new(None) };
         static PROGRAM: RefCell<Option<(Option<String>, Vec<u16>)>> = const { RefCell::new(None) };
@@ -61,6 +62,15 @@ pub(crate) mod kept {
 
     pub(crate) fn keep_parts(parts: &shelf::Kept) {
         PARTS.with(|kept| *kept.borrow_mut() = Some(parts.clone()));
+    }
+
+    pub(crate) fn keep_palette(used: &[String]) {
+        PALETTE.with(|kept| *kept.borrow_mut() = used.to_vec());
+    }
+
+    /// What was used last from the palette.
+    pub(crate) fn palette() -> Vec<String> {
+        PALETTE.with(|kept| kept.borrow().clone())
     }
 
     /// How the list of parts was kept last.
@@ -195,6 +205,60 @@ pub(crate) fn save_parts(parts: &shelf::Kept) {
 fn parts_in(settings: &str) -> shelf::Kept {
     let settings: serde_json::Value = serde_json::from_str(settings).unwrap_or_default();
     shelf::Kept::read(&settings[PARTS])
+}
+
+/// Under what name what was used last from the palette is in the settings.
+#[cfg(not(target_arch = "wasm32"))]
+const PALETTE: &str = "palette";
+
+#[cfg(target_arch = "wasm32")]
+const PALETTE: &str = "protobench.palette";
+
+/// What was used last from the palette, the last first.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn load_palette() -> Vec<String> {
+    let file = protobench_publish::native::folder().map(|folder| folder.join(SETTINGS));
+    let settings = file.and_then(|file| std::fs::read_to_string(file).ok());
+    palette_in(&settings.unwrap_or_default())
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn save_palette(used: &[String]) {
+    let kept = write_settings(|before| with_setting(before, PALETTE, used.into()));
+    if let Err(error) = kept {
+        eprintln!("protobench: what was used from the palette was not kept: {error}");
+    }
+}
+
+/// How the settings have what was used from the palette.
+#[cfg(not(target_arch = "wasm32"))]
+fn palette_in(settings: &str) -> Vec<String> {
+    let settings: serde_json::Value = serde_json::from_str(settings).unwrap_or_default();
+    palette::read_used(&settings[PALETTE])
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_palette() -> Vec<String> {
+    let kept = storage().and_then(|storage| storage.get_item(PALETTE).ok()?);
+    let kept = kept.and_then(|kept| serde_json::from_str(&kept).ok());
+    palette::read_used(&kept.unwrap_or_default())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn save_palette(used: &[String]) {
+    if let (Some(storage), Ok(text)) = (storage(), serde_json::to_string(used)) {
+        let _ = storage.set_item(PALETTE, &text);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn load_palette() -> Vec<String> {
+    kept::palette()
+}
+
+#[cfg(test)]
+pub(crate) fn save_palette(used: &[String]) {
+    kept::keep_palette(used);
 }
 
 /// A test speaks the language of the system, and keeps what is picked where
@@ -431,5 +495,17 @@ mod tests {
         let odd = r#"{"parts":{"grid":true,"used":[{"kind":"warp"},{"kind":"resistor","ohms":-1},
             {"kind":"servo"}]}}"#;
         assert_eq!(parts_in(odd).used, [Kind::Servo]);
+    }
+
+    #[test]
+    fn what_was_used_from_the_palette_is_kept_with_the_rest() {
+        assert_eq!(palette_in(""), [] as [String; 0]);
+        assert_eq!(palette_in(r#"{"palette":"run"}"#), [] as [String; 0]);
+        let used = ["scope".to_owned(), "run".to_owned()];
+        let settings = with_setting(r#"{"language":"pt"}"#, PALETTE, serde_json::json!(used));
+        assert_eq!(palette_in(&settings), used);
+        assert_eq!(language_in(&settings), Some(Language::Portuguese));
+        // What is not a name is passed over.
+        assert_eq!(palette_in(r#"{"palette":[7,"run",null]}"#), ["run"]);
     }
 }

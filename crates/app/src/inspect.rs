@@ -158,7 +158,7 @@ pub(crate) fn drawn_chip(painter: &egui::Painter, middle: egui::Pos2, ink: Color
 
 /// The ways to go on from a stop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
+pub(crate) enum Step {
     Over,
     Into,
     Out,
@@ -191,7 +191,7 @@ impl Step {
     }
 
     /// A point for where the program is, and an arrow for where it goes.
-    fn draw(self, painter: &egui::Painter, middle: egui::Pos2, ink: Color32) {
+    pub(crate) fn draw(self, painter: &egui::Painter, middle: egui::Pos2, ink: Color32) {
         let stroke = Stroke::new(1.5, ink);
         let at = |x: f32, y: f32| middle + vec2(x, y);
         let head = |tip: egui::Pos2, from: Vec2| {
@@ -303,7 +303,7 @@ impl App {
         }
     }
 
-    fn go(&mut self, step: Step) {
+    pub(crate) fn go(&mut self, step: Step) {
         match step {
             Step::Over => self.sim.step_line(false),
             Step::Into => self.sim.step_line(true),
