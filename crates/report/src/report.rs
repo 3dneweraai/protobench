@@ -1,5 +1,7 @@
 //! What a report says.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -16,6 +18,14 @@ const FUNCTION: usize = 240;
 const FACT: usize = 120;
 /// How many calls deep a report goes: Sentry keeps no more.
 const FRAMES: usize = 50;
+/// How long an address is at most, in letters: a browser and GitHub both take
+/// one that long.
+const ADDRESS: usize = 6_000;
+/// How many calls, and how many things done, an issue tells at most.
+const TOLD: usize = 15;
+
+/// Where an issue is opened.
+const ISSUES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new");
 
 /// What the app is and what it runs on. What is not known is left empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,7 +84,8 @@ pub struct Broke<'a> {
     pub is_written: bool,
     /// Where: the file of the code, and the line.
     pub place: Option<(&'a str, u32)>,
-    /// The calls it was in, as [`std::backtrace::Backtrace`] writes them.
+    /// The calls it was in, as [`std::backtrace::Backtrace`] writes them, or
+    /// a browser does.
     pub trace: Option<&'a str>,
 }
 
@@ -96,6 +107,16 @@ impl Place {
     /// Whether it is in the code of Protobench.
     fn is_ours(&self) -> bool {
         self.file.starts_with("crates/")
+    }
+}
+
+impl fmt::Display for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.file)?;
+        match self.line {
+            Some(line) => write!(f, ":{line}"),
+            None => Ok(()),
+        }
     }
 }
 
@@ -130,6 +151,16 @@ pub struct Did {
     pub what: String,
     /// How many times in a row.
     pub times: u32,
+}
+
+impl Did {
+    /// What it was, and how many times when they are more than one.
+    fn said(&self) -> String {
+        match self.times {
+            0 | 1 => self.what.clone(),
+            times => format!("{} ({times} times)", self.what),
+        }
+    }
 }
 
 /// Something that went wrong, as its makers are told of it, once the person
@@ -220,6 +251,77 @@ impl Report {
         serde_json::to_string_pretty(&self.event()).unwrap_or_default()
     }
 
+    /// The address that opens an issue on GitHub with the short of this
+    /// already in it, for the person to say the rest and to post or not.
+    /// Opening it tells GitHub what is in the address, and nobody else.
+    pub fn issue(&self) -> String {
+        let Facts {
+            version,
+            commit,
+            on,
+            system,
+            system_version,
+            browser,
+            browser_version,
+            gpu,
+            language,
+            window: [wide, tall],
+        } = &self.facts;
+        let fault = &self.fault;
+        let what = match fault.what {
+            What::Stopped => "Protobench broke",
+            What::Simulation => "The simulation stopped",
+        };
+        let message = match fault.message.as_str() {
+            "" => "it said nothing",
+            message => message,
+        };
+        let first = message.lines().next().unwrap_or_default();
+        let title = format!("{what}: {}", short(first, 80));
+        let mut lines = vec![
+            "**What I was doing**".to_owned(),
+            String::new(),
+            String::new(),
+            String::new(),
+            "**What Protobench says of it**".to_owned(),
+            String::new(),
+            "```text".to_owned(),
+            short(message, 400),
+        ];
+        lines.extend(fault.place.as_ref().map(|place| format!("in {place}")));
+        lines.push(format!("protobench {version} {commit}, {on}"));
+        for (name, of) in [(system, system_version), (browser, browser_version)] {
+            lines.extend((!name.is_empty()).then(|| format!("{name} {of}")));
+        }
+        lines.push(format!("{gpu}, {wide}x{tall}, {language}"));
+        if !fault.frames.is_empty() {
+            lines.extend([String::new(), "calls, the last one first:".to_owned()]);
+            lines.extend(fault.frames.iter().take(TOLD).map(|frame| {
+                let place = frame.place.as_ref();
+                let place = place.map(|place| format!(" {place}")).unwrap_or_default();
+                format!("  {}{place}", short(&frame.function, 120))
+            }));
+        }
+        if !self.did.is_empty() {
+            lines.extend([
+                String::new(),
+                "done before, the last thing last:".to_owned(),
+            ]);
+            let last = self.did.iter().skip(self.did.len().saturating_sub(TOLD));
+            lines.extend(last.map(|did| format!("  {}", did.said())));
+        }
+        let mut address = format!("{ISSUES}?title={}&body=", in_an_address(&title));
+        let end = in_an_address("```\n");
+        for line in lines {
+            let line = in_an_address(&(line + "\n"));
+            if address.len() + line.len() + end.len() > ADDRESS {
+                break;
+            }
+            address.push_str(&line);
+        }
+        address + &end
+    }
+
     /// The person agrees that it is sent, and these with it. Only whoever
     /// asked them may say so.
     pub fn agreed(self, with: Vec<Attachment>) -> Agreed {
@@ -274,21 +376,14 @@ impl Report {
             exception["stacktrace"] = json!({ "frames": [written(&only)] });
         }
         let did = self.did.iter().map(|did| {
-            let times = match did.times {
-                0 | 1 => String::new(),
-                times => format!(" ({times} times)"),
-            };
             json!({
                 "timestamp": self.made - did.ago,
                 "category": "did",
-                "message": format!("{}{times}", did.what),
+                "message": did.said(),
             })
         });
         let did: Vec<Value> = did.collect();
-        let place = self.fault.place.as_ref().map(|place| match place.line {
-            Some(line) => format!("{}:{line}", place.file),
-            None => place.file.clone(),
-        });
+        let place = self.fault.place.as_ref().map(Place::to_string);
         let commit: String = commit.chars().take(12).collect();
         let release = match commit.as_str() {
             "" => format!("protobench@{version}"),
@@ -341,6 +436,51 @@ fn written(frame: &Frame) -> Value {
 /// The calls in a backtrace, the last one first, without those that only
 /// carry a panic to whoever catches it.
 fn frames(trace: &str) -> Vec<Frame> {
+    let mut frames = if trace.contains(WASM) {
+        trace.lines().filter_map(in_a_page).collect()
+    } else {
+        on_a_desktop(trace)
+    };
+    let first = frames
+        .iter()
+        .position(|frame| !carries_a_panic(&frame.function));
+    frames.drain(..first.unwrap_or(0));
+    frames.truncate(FRAMES);
+    frames
+}
+
+/// What every browser calls a function of a module, when it has no name.
+const WASM: &str = "wasm-function[";
+
+/// A call as a browser writes it in a stack. Chrome has
+/// `at protobench.wasm.name (wasm://wasm/protobench.wasm-0a1b:wasm-function[7]:0x1f)`,
+/// Firefox `name@http://host/pkg/protobench_bg.wasm:wasm-function[7]:0x1f`, and
+/// Safari `<?>.wasm-function[name]@[wasm code]`. The address the page is at
+/// is not told.
+fn in_a_page(line: &str) -> Option<Frame> {
+    let line = line.trim();
+    let (name, at) = match line.strip_prefix("at ") {
+        Some(call) => call.rsplit_once(" (").unwrap_or(("", call)),
+        None => line.split_once('@')?,
+    };
+    let name = match name.split_once(WASM) {
+        Some((_, name)) => name.trim_end_matches(']'),
+        None => name.split_once(".wasm.").map_or(name, |(_, name)| name),
+    };
+    let is_a_name = !name.is_empty() && !name.contains("://");
+    let function = if is_a_name {
+        plain(name)
+    } else {
+        // Which one it is, to be looked for in the build.
+        at[at.find(WASM)?..].trim_end_matches(')')
+    };
+    Some(Frame {
+        function: short(function, FUNCTION),
+        place: None,
+    })
+}
+
+fn on_a_desktop(trace: &str) -> Vec<Frame> {
     let mut frames: Vec<Frame> = Vec::new();
     for line in trace.lines().map(str::trim) {
         if let Some(at) = line.strip_prefix("at ") {
@@ -357,12 +497,20 @@ fn frames(trace: &str) -> Vec<Frame> {
             });
         }
     }
-    let first = frames
-        .iter()
-        .position(|frame| !carries_a_panic(&frame.function));
-    frames.drain(..first.unwrap_or(0));
-    frames.truncate(FRAMES);
     frames
+}
+
+/// A text as it goes in an address.
+fn in_an_address(text: &str) -> String {
+    use fmt::Write as _;
+    text.bytes().fold(String::new(), |mut out, byte| {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+        out
+    })
 }
 
 /// The name of a function without the number a build gives it.
@@ -389,6 +537,19 @@ fn carries_a_panic(function: &str) -> bool {
         "__rust",
         "<alloc::boxed::Box<",
         "<std::backtrace",
+        "protobench::faults",
+        // And on a page.
+        "console_error_panic_hook",
+        "<console_error_panic_hook",
+        "eframe::web::panic_handler",
+        "js_sys",
+        "<js_sys",
+        "web_sys",
+        "wasm_bindgen",
+        "<wasm_bindgen",
+        "imports.wbg",
+        "__wbg",
+        "__wbindgen",
     ];
     ways.iter().any(|way| function.starts_with(way))
 }
@@ -488,6 +649,105 @@ mod tests {
         let calls = &event["exception"]["values"][0]["stacktrace"]["frames"];
         assert_eq!(calls[0]["filename"], "crates/app/src/carry.rs");
         assert_eq!(calls[0]["lineno"], 312);
+    }
+
+    #[test]
+    fn the_calls_of_a_page_are_told_whatever_the_browser_and_never_where_it_is() {
+        let ours = "protobench::carry::<impl protobench::app::App>::remove";
+        let chrome = format!(
+            "Error
+    at imports.wbg.__wbg_new_0a1b (http://ada.example/pkg/protobench.js:3:1)
+    at protobench.wasm.js_sys::Error::new::h0123456789abcdef (wasm://wasm/protobench.wasm-0a1b:wasm-function[9]:0x1f)
+    at protobench.wasm.{ours}::h0123456789abcdef (wasm://wasm/protobench.wasm-0a1b:wasm-function[7]:0x2f)
+    at wasm://wasm/0a1b:wasm-function[8]:0x3f
+    at frame (http://ada.example/pkg/protobench.js:4:1)"
+        );
+        let firefox = format!(
+            "__wbg_new_0a1b@http://ada.example/pkg/protobench.js:3:1
+{ours}::h0123456789abcdef@http://ada.example/pkg/protobench_bg.wasm:wasm-function[7]:0x2f
+@http://ada.example/pkg/protobench_bg.wasm:wasm-function[8]:0x3f
+frame@http://ada.example/pkg/protobench.js:4:1"
+        );
+        let safari = format!(
+            "__wbg_new_0a1b@http://ada.example/pkg/protobench.js:3:1
+<?>.wasm-function[{ours}]@[wasm code]
+<?>.wasm-function[8]@[wasm code]
+frame@http://ada.example/pkg/protobench.js:4:1"
+        );
+        for (trace, unnamed) in [
+            (chrome, "wasm-function[8]:0x3f"),
+            (firefox, "wasm-function[8]:0x3f"),
+            (safari, "8"),
+        ] {
+            let broke = Broke {
+                trace: Some(&trace),
+                ..broke("no")
+            };
+            let report = recorder().report([7; 16], &broke);
+            let calls = report.fault.frames.iter();
+            let calls: Vec<&str> = calls.map(|frame| frame.function.as_str()).collect();
+            assert_eq!(calls, [ours, unnamed, "frame"]);
+            assert!(!report.text().contains("ada.example"));
+        }
+    }
+
+    /// What an address says, read back.
+    fn from_an_address(text: &str) -> String {
+        let mut bytes = Vec::new();
+        let mut rest = text;
+        while let Some(letter) = rest.chars().next() {
+            let long = if letter == '%' { 3 } else { letter.len_utf8() };
+            let (one, after) = rest.split_at(long);
+            match one.strip_prefix('%') {
+                Some(code) => bytes.push(u8::from_str_radix(code, 16).unwrap()),
+                None => bytes.extend(one.bytes()),
+            }
+            rest = after;
+        }
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn an_issue_starts_with_the_short_of_the_report_and_is_an_address() {
+        let recorder = recorder();
+        recorder.note("placed a part", "led");
+        let report = recorder.report([7; 16], &broke("the len is 3 & the index is 7, não é?"));
+        let issue = report.issue();
+        let start = "https://github.com/3dneweraai/protobench/issues/new?title=";
+        let (title, body) = issue
+            .strip_prefix(start)
+            .and_then(|rest| rest.split_once("&body="))
+            .unwrap();
+        assert_eq!(
+            from_an_address(title),
+            "Protobench broke: the len is 3 & the index is 7, não é?"
+        );
+        let body = from_an_address(body);
+        for told in [
+            "**What I was doing**",
+            "in crates/app/src/carry.rs:312",
+            "protobench 0.1.0 0123456789abcdef",
+            "Ubuntu 24.04",
+            "llvmpipe, 1360x860, pt",
+            "  protobench::carry::<impl protobench::app::App>::remove crates/app/src/carry.rs:312",
+            "  placed a part: led",
+        ] {
+            assert!(body.contains(told), "{told} is not in {body}");
+        }
+        assert!(body.ends_with("```\n"), "{body}");
+        // However much there is to tell, it is an address a browser takes.
+        let deep: String = (0..FRAMES)
+            .map(|n| format!("{n}: protobench::{}\n", "é".repeat(200)))
+            .collect();
+        let long = "é".repeat(900);
+        let broke = Broke {
+            trace: Some(&deep),
+            ..broke(&long)
+        };
+        let issue = recorder.report([7; 16], &broke).issue();
+        assert!(issue.len() <= ADDRESS, "{}", issue.len());
+        assert!(issue.is_ascii());
+        assert!(from_an_address(&issue).ends_with("```\n"));
     }
 
     #[test]
