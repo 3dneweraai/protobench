@@ -586,6 +586,7 @@ pub(crate) mod tests {
             turn: 0,
             name: None,
             locked: false,
+            notes: Vec::new(),
         });
         harness.state_mut().turn_to(project);
         harness.run_steps(3);

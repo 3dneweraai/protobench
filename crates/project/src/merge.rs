@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Part, Project, Terminal, Wire};
+use crate::{BENCH_NOTES, PART_NOTES, Part, Project, Terminal, Wire, note::both};
 
 /// Which of the two did what it did last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +40,8 @@ pub struct Changes {
     pub wired: Vec<[Terminal; 2]>,
     /// Wires that are there no more.
     pub unwired: Vec<[Terminal; 2]>,
+    /// Whether what is written on the bench is another thing.
+    pub noted: bool,
 }
 
 impl Changes {
@@ -86,11 +88,12 @@ impl Project {
         self.wires.iter().find(|wire| wire.is_along(ends))
     }
 
-    /// Whether the two are the same but for what their parts are called and
-    /// which are locked: one that runs goes on as the other.
+    /// Whether the two are the same but for what their parts are called,
+    /// which are locked and what is written on them: one that runs goes on as
+    /// the other.
     pub fn runs_as(&self, other: &Self) -> bool {
         let plain = |project: &Self| {
-            let mut project = project.clone();
+            let mut project = project.clone().unnoted();
             for part in &mut project.parts {
                 (part.name, part.locked) = (None, false);
             }
@@ -120,6 +123,7 @@ impl Project {
         };
         changes.wired = only(after, self);
         changes.unwired = only(self, after);
+        changes.noted = self.notes != after.notes;
         changes
     }
 
@@ -149,6 +153,7 @@ impl Project {
         whole.repository = pick(&base.repository, &ours.repository, &theirs.repository, last);
         whole.apart = pick(&base.apart, &ours.apart, &theirs.apart, last);
         whole.breadboard = pick(&base.breadboard, &ours.breadboard, &theirs.breadboard, last);
+        whole.notes = both(&base.notes, &ours.notes, &theirs.notes, BENCH_NOTES);
         let circuit = |project: &Self| (project.parts.clone(), project.wires.clone());
         let mut lost = Vec::new();
         if circuit(ours) != circuit(base) {
@@ -217,6 +222,7 @@ fn join(
             // One changed what it is and the other where it goes.
             made = if ours_is_last { own } else { part }.clone();
         }
+        made.notes = both(&was.notes, &own.notes, &part.notes, PART_NOTES);
         // Moved by the one that was not the last: it can go back.
         let (first, second) = if ours_is_last {
             (part, own)
@@ -362,11 +368,12 @@ fn apart(base: &Project, ours: &Project, theirs: &Project) -> Project {
             }
         }
     }
-    for wire in &mut own.wires {
-        for end in [&mut wire.from, &mut wire.to] {
-            if let Some((_, to)) = moved.iter().find(|(from, _)| from == end) {
-                *end = *to;
-            }
+    let ends = own.wires.iter_mut();
+    let ends = ends.flat_map(|wire| [&mut wire.from, &mut wire.to]);
+    let arrows = own.notes.iter_mut().filter_map(|note| note.to.as_mut());
+    for end in ends.chain(arrows) {
+        if let Some((_, to)) = moved.iter().find(|(from, _)| from == end) {
+            *end = *to;
         }
     }
     own

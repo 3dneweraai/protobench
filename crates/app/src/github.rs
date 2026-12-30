@@ -1331,6 +1331,7 @@ mod tests {
                 turn: 0,
                 name: None,
                 locked: false,
+                notes: Vec::new(),
             });
         }
 
@@ -1466,6 +1467,7 @@ mod tests {
             turn: 0,
             name: None,
             locked: false,
+            notes: Vec::new(),
         });
         world.pass(600.0);
         let n = world.bench.project.parts.len() - 1;
@@ -2350,6 +2352,7 @@ mod tests {
             turn: 0,
             name: None,
             locked: false,
+            notes: Vec::new(),
         });
         world.pass(QUIET + 10.0);
         assert_eq!(

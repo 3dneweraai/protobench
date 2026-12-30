@@ -55,6 +55,7 @@ impl Project {
             breadboard: true,
             parts: Vec::new(),
             wires: Vec::new(),
+            notes: Vec::new(),
         }
     }
 
@@ -96,6 +97,7 @@ impl Project {
             turn: 0,
             name: None,
             locked: false,
+            notes: Vec::new(),
         });
         self.parts.len() - 1
     }
@@ -129,6 +131,9 @@ impl Project {
         if gone.is_loose() {
             let held = |t: &Terminal| gone.legs.contains(t);
             self.wires.retain(|w| !held(&w.from) && !held(&w.to));
+            for note in &mut self.notes {
+                note.to = note.to.filter(|to| !held(to));
+            }
         }
     }
 
@@ -140,6 +145,11 @@ impl Project {
         let after = self.parts[part].legs.clone();
         if before == after || !matches!(before.first(), Some(Terminal::Loose(_))) {
             return;
+        }
+        for end in self.notes.iter_mut().filter_map(|note| note.to.as_mut()) {
+            if let Some(leg) = before.iter().position(|leg| leg == end) {
+                *end = after[leg];
+            }
         }
         let mut wires = std::mem::take(&mut self.wires);
         wires.sort_by_key(|w| before.contains(&w.from) || before.contains(&w.to));

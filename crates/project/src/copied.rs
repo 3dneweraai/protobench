@@ -8,16 +8,15 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{FORMAT, NAME_LIMIT, Part, Project, Refusal, Terminal, Wire, together::lead};
+use crate::{
+    FORMAT, NAME_LIMIT, Part, Project, Refusal, Terminal, Wire, note::FAR, together::lead,
+};
 
 /// How long the text of a copy is at most, in bytes, and how many parts and
 /// wires are in it: far more than anyone selects, and nothing that takes long.
 const LONGEST: usize = 1 << 20;
 const MOST: usize = 256;
 const MOST_WIRES: usize = 2_048;
-/// How far from the corner of the desk something may say it stands, in
-/// millimeters: farther than there is desk.
-const FAR: f64 = 10_000.0;
 
 /// Parts with their values, names and sides, and the wires among them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -69,6 +68,7 @@ impl Copied {
         for part in &mut copied.parts {
             part.locked = false;
             part.turn %= 4;
+            part.tidy_notes();
         }
         let is_near = |at: &f64| at.abs() <= FAR;
         let mut stands = copied.parts.iter().filter_map(|part| part.stand);
@@ -172,6 +172,7 @@ impl Project {
             names.extend(name.clone());
             if let Some(added) = project.parts.get_mut(index) {
                 (added.stand, added.turn, added.name) = (part.stand, part.turn, name);
+                added.notes.clone_from(&part.notes);
             }
         }
         let wires = copied.wires.iter().cloned().enumerate().collect();

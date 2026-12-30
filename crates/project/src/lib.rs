@@ -10,6 +10,7 @@ mod check;
 mod copied;
 mod cost;
 mod edit;
+mod filed;
 mod findings;
 mod harm;
 mod heed;
@@ -18,6 +19,7 @@ mod lately;
 mod merge;
 mod needs;
 mod netlist;
+mod note;
 mod paths;
 mod record;
 mod shopping;
@@ -30,6 +32,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use filed::Filed;
+
 pub use amount::capacitance;
 pub use build::{Built, Moves, Problem, build, build_on};
 pub use copied::{Copied, Pasted};
@@ -41,6 +45,7 @@ pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
 pub use merge::{Changes, Last, Merged};
 pub use needs::{Deed, Need, Talk};
 pub use netlist::{Net, NetKind, Netlist};
+pub use note::{BENCH_NOTES, NOTE_LIMIT, Note, PART_NOTES, Paper};
 pub use paths::{Along, Link, Paths, Route};
 pub use protobench_core::Tally;
 pub use protobench_engine_avr::{PinUse, Reads};
@@ -104,7 +109,7 @@ impl License {
 
 /// A project.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "Filed", into = "Filed")]
 pub struct Project {
     /// Version of the format, [`FORMAT`].
     pub format: u32,
@@ -113,35 +118,28 @@ pub struct Project {
     /// The open license it is under. Required.
     pub license: License,
     /// Who made it. Left out, the project is anonymous, and just as open.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
     /// The program, an Intel HEX file next to this one.
     pub firmware: String,
     /// What the program was made from, a file next to this one. Left out, the
     /// project carries only what was compiled.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// The public repository it is kept in, such as `ada/dimmer`. Left out, it
     /// was not published yet.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
     /// Whether whoever made it let it go from their GitHub. It stays on the
     /// bench it is on, in no repository, and is not published by itself
     /// until they ask for that again. A published project never says this.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub apart: bool,
     /// Whether there is a breadboard on the desk. Without one, parts lie on the
     /// desk or go straight into the pins of the board.
-    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
     pub breadboard: bool,
     /// What is on the desk.
     pub parts: Vec<Part>,
     /// What joins it.
     pub wires: Vec<Wire>,
-}
-
-fn yes() -> bool {
-    true
+    /// What was written on the bench, and on no part of it.
+    pub notes: Vec<Note>,
 }
 
 /// A part.
@@ -171,6 +169,9 @@ pub struct Part {
     /// until it is unlocked. All else about it can change.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
+    /// What was written on it. It goes where the part goes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
 }
 
 /// How long the name a person gives a part is at most, in letters.
