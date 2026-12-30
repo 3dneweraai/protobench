@@ -245,7 +245,39 @@ fn is_sound(name: &str, project: &Project) -> Schematic {
             assert!(!is_over || is_own, "{name}: a wire at {at:?}");
         }
     }
+    has_clear_notes(name, &drawing);
     drawing
+}
+
+/// Checks that what is measured is written over nothing, and nearer to what
+/// it is of than to any other.
+fn has_clear_notes(name: &str, drawing: &Schematic) {
+    let notes = drawing.notes();
+    let rooms = drawing.symbols.iter().flat_map(|symbol| &symbol.room);
+    let flags = drawing.flags.iter().map(|flag| &flag.area);
+    let own = || notes.nets.iter().chain(&notes.parts).map(|(_, area)| area);
+    let rooms: Vec<&Area> = rooms.chain(flags).chain(own()).collect();
+    for area in own() {
+        let over = rooms.iter().filter(|room| area.meets(***room));
+        assert_eq!(over.count(), 1, "{name}: {area:?}");
+        let is_struck = drawing.wires.iter().any(|wire| {
+            let lines = wire.points.array_windows();
+            let mut lines = lines.map(|[one, other]| Area::between(*one, *other));
+            lines.any(|line| {
+                let wide = line.to.x.min(area.to.x) - line.from.x.max(area.from.x);
+                let high = line.to.y.min(area.to.y) - line.from.y.max(area.from.y);
+                wide >= 0.0 && high >= 0.0
+            })
+        });
+        assert!(!is_struck, "{name}: a wire goes by {area:?}");
+    }
+    for (net, area) in &notes.nets {
+        let middle = Point::new(
+            f64::midpoint(area.from.x, area.to.x),
+            f64::midpoint(area.from.y, area.to.y),
+        );
+        assert_eq!(drawing.net_at(middle, 9.0), Some(*net), "{name}");
+    }
 }
 
 /// A drawing in words: where the pins are, how the wires go.
@@ -289,6 +321,23 @@ fn every_example_is_drawn_as_it_is_joined() {
         assert_eq!(named.count(), 0, "{name}");
         assert_eq!(drawing, drawn(&project), "{name}");
     }
+}
+
+#[test]
+fn there_is_room_for_what_is_measured_in_every_example() {
+    let mut without = Vec::new();
+    for (name, text) in EXAMPLES {
+        let project = Project::read(text).unwrap();
+        let drawing = drawn(&project);
+        let notes = drawing.notes();
+        let nets: BTreeSet<usize> = drawing.wires.iter().map(|wire| wire.net).collect();
+        let (many, parts) = (nets.len(), project.parts.len());
+        if (notes.nets.len(), notes.parts.len()) != (many, parts) {
+            let found = (notes.nets.len(), notes.parts.len());
+            without.push(format!("{name}: {found:?} of {:?}", (many, parts)));
+        }
+    }
+    assert_eq!(without, [""; 0]);
 }
 
 #[test]
