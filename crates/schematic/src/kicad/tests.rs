@@ -1,0 +1,478 @@
+//! What is written is read again as KiCad reads it, by code that shares none
+//! of what wrote it but the reader of lists, and is the same circuit. That
+//! KiCad opens it, and finds the same, is for `scripts/kicad-check.sh`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use protobench_project::{Kind, LedColor};
+
+use super::{sx::Sx, *};
+use crate::{
+    Area, Symbol, What, size,
+    tests::{EXAMPLES, kinds, nonsense},
+};
+
+/// A pin, by the reference of its symbol and its number.
+type Pin = (String, String);
+type Nets = BTreeSet<BTreeSet<Pin>>;
+
+fn example(name: &str) -> Project {
+    let (_, text) = EXAMPLES.iter().find(|(own, _)| *own == name).unwrap();
+    Project::read(text).unwrap()
+}
+
+/// One of each kind, joined to nothing.
+fn loose() -> Project {
+    let mut project = Project::empty("all", "all.hex");
+    for kind in kinds() {
+        let legs = project.loose(kind.legs().len());
+        project.add_part(kind, legs);
+    }
+    project
+}
+
+fn file<'a>(export: &'a Export, end: &str) -> &'a str {
+    let file = export.files.iter().find(|file| file.name.ends_with(end));
+    &file.unwrap().text
+}
+
+/// Where something of a file is, on the grid, which it has to be on.
+fn at(of: &Sx) -> Spot {
+    let (x, y) = of.pair().unwrap();
+    let spot = [x, y].map(|at| library::nearest(at / library::GRID));
+    let is_on = |at: f64, spot: i32| (at - f64::from(spot) * library::GRID).abs() < 1e-3;
+    assert!(is_on(x, spot[0]) && is_on(y, spot[1]), "{x} {y}");
+    (spot[0], spot[1])
+}
+
+/// What a file says once it is read.
+#[derive(Default)]
+struct Read {
+    /// Those with more than one pin.
+    nets: Nets,
+    /// The value and the footprint of each reference.
+    parts: BTreeMap<String, [String; 2]>,
+}
+
+/// Puts together all that share something.
+fn merged(groups: Vec<BTreeSet<String>>) -> Vec<BTreeSet<String>> {
+    let mut all: Vec<BTreeSet<String>> = Vec::new();
+    for mut group in groups {
+        while let Some(n) = all.iter().position(|one| !one.is_disjoint(&group)) {
+            group.extend(all.swap_remove(n));
+        }
+        all.push(group);
+    }
+    all
+}
+
+fn read(text: &str) -> Read {
+    let sheet = Sx::read(text).unwrap();
+    assert_eq!(sheet.head(), Some("kicad_sch"));
+    let mut found = Read::default();
+
+    let mut library: BTreeMap<&str, Vec<(String, Spot, String)>> = BTreeMap::new();
+    for symbol in sheet.get("lib_symbols").unwrap().all("symbol") {
+        let pins = symbol.all("symbol").flat_map(|unit| unit.all("pin"));
+        let pin = |pin: &Sx| {
+            let (x, y) = at(pin.get("at").unwrap());
+            let number = pin.get("number").unwrap().text(1).unwrap();
+            // Up in a library is down in a sheet.
+            (number.to_owned(), (x, -y), pin.text(1).unwrap().to_owned())
+        };
+        library.insert(symbol.text(1).unwrap(), pins.map(pin).collect());
+    }
+
+    // What is at each point: pins, and names that are the same anywhere.
+    let mut points: BTreeMap<Spot, BTreeSet<String>> = BTreeMap::new();
+    let mut roles: BTreeMap<String, String> = BTreeMap::new();
+    let mut ids: BTreeSet<&str> = BTreeSet::new();
+    for id in sheet.within().into_iter().filter_map(|one| one.get("uuid")) {
+        assert!(ids.insert(id.text(1).unwrap()), "{id:?} is there twice");
+    }
+    for symbol in sheet.all("symbol") {
+        let id = symbol.get("lib_id").unwrap().text(1).unwrap();
+        let place = symbol.get("at").unwrap();
+        let property = |name: &str| {
+            let own = symbol.all("property").find(|p| p.text(1) == Some(name));
+            own.unwrap().text(2).unwrap().to_owned()
+        };
+        let reference = property("Reference");
+        let origin = at(place);
+        for (number, own, role) in &library[id] {
+            let (mut x, mut y) = *own;
+            // To the left, a quarter of a turn at a time, and then mirrored.
+            let mut angle = place.number(3).unwrap();
+            while angle > 0.0 {
+                (x, y) = (y, -x);
+                angle -= 90.0;
+            }
+            if symbol.get("mirror").is_some_and(|m| m.text(1) == Some("y")) {
+                x = -x;
+            }
+            let pin = format!("{reference} {number}");
+            roles.insert(pin.clone(), role.clone());
+            let here = points.entry((origin.0 + x, origin.1 + y)).or_default();
+            here.insert(pin);
+            if id == "power:GND" || id == "power:+5V" {
+                here.insert(format!("name {id}"));
+            }
+        }
+        if !reference.starts_with('#') {
+            let own = [property("Value"), property("Footprint")];
+            let before = found.parts.insert(reference.clone(), own);
+            assert!(before.is_none(), "{reference} is there twice");
+        }
+    }
+    for label in sheet.all("label") {
+        let here = points.entry(at(label.get("at").unwrap())).or_default();
+        here.insert(format!("name {}", label.text(1).unwrap()));
+    }
+    let dots: BTreeSet<Spot> = sheet
+        .all("junction")
+        .map(|dot| at(dot.get("at").unwrap()))
+        .collect();
+    let open: BTreeSet<Spot> = sheet
+        .all("no_connect")
+        .map(|one| at(one.get("at").unwrap()))
+        .collect();
+
+    let mut wires: Vec<[Spot; 2]> = Vec::new();
+    for wire in sheet.all("wire") {
+        let ends: Vec<Spot> = wire.get("pts").unwrap().all("xy").map(at).collect();
+        wires.push([ends[0], ends[1]]);
+    }
+    let mut ends: BTreeSet<Spot> = points.keys().copied().collect();
+    ends.extend(wires.iter().flatten());
+    assert!(ends.is_superset(&dots), "a dot on nothing");
+    let called = |at: &Spot| format!("at {at:?}");
+    let mut groups: Vec<BTreeSet<String>> = Vec::new();
+    for (at, here) in &points {
+        groups.push(here.iter().cloned().chain([called(at)]).collect());
+    }
+    for [one, other] in &wires {
+        assert!(one.0 == other.0 || one.1 == other.1, "a wire goes askew");
+        let (low, high) = (one.min(other), one.max(other));
+        let mut group = BTreeSet::from([called(one), called(other)]);
+        for end in &ends {
+            let is_in = (low.0..=high.0).contains(&end.0) && (low.1..=high.1).contains(&end.1);
+            if is_in && end != one && end != other {
+                assert!(dots.contains(end), "{end:?} is on a wire with no dot");
+                group.insert(called(end));
+            }
+        }
+        groups.push(group);
+    }
+    for group in merged(groups) {
+        let is_open = open.iter().any(|at| group.contains(&called(at)));
+        let pins = group.iter().filter_map(|one| one.split_once(' '));
+        let pins = pins.filter(|(of, _)| !matches!(*of, "at" | "name") && !of.starts_with('#'));
+        let pins: BTreeSet<Pin> = pins.map(|(r, n)| (r.to_owned(), n.to_owned())).collect();
+        let is_alone = pins.len() == 1;
+        assert!(!is_open || is_alone, "{pins:?} is told to be open");
+        if let (true, Some((reference, number))) = (is_alone, pins.first()) {
+            let is_never = roles[&format!("{reference} {number}")] == "no_connect";
+            let is_fed = group.iter().any(|one| one.starts_with("name power"));
+            assert!(
+                is_open || is_never || is_fed,
+                "{reference} {number} is left as it is"
+            );
+        } else if !pins.is_empty() {
+            found.nets.insert(pins);
+        }
+    }
+    found
+}
+
+/// The nets of a project, by the pins its parts have in KiCad.
+fn joined(project: &Project) -> Nets {
+    let netlist = Netlist::new(project);
+    let names = references(&project.parts);
+    let mut nets = Nets::new();
+    for net in netlist.nets() {
+        let board = net.pins.iter().flat_map(|t| parts::board_pins(*t));
+        let mut pins: BTreeSet<Pin> = board
+            .map(|pin| ("A1".to_owned(), (*pin).to_owned()))
+            .collect();
+        for (part, leg) in &net.legs {
+            let entry = parts::of(project.parts[*part].kind, is_spare_free(&netlist, *part));
+            let own = entry.pins[*leg].iter();
+            pins.extend(own.map(|pin| (names[*part].clone(), (*pin).to_owned())));
+        }
+        if pins.len() > 1 {
+            nets.insert(pins);
+        }
+    }
+    nets
+}
+
+/// The nets of the netlist that is written.
+fn listed(text: &str) -> Nets {
+    let all = Sx::read(text).unwrap();
+    let net = |net: &Sx| {
+        let of = |node: &Sx, what| node.get(what).unwrap().text(1).unwrap().to_owned();
+        net.all("node")
+            .map(|node| (of(node, "ref"), of(node, "pin")))
+            .collect()
+    };
+    all.get("nets").unwrap().all("net").map(net).collect()
+}
+
+/// Checks all that has to be true of any export.
+fn is_sound(name: &str, project: &Project) -> Export {
+    let export = export(project).unwrap_or_else(|| panic!("{name} is not written"));
+    let found = read(file(&export, ".kicad_sch"));
+    let nets = joined(project);
+    assert_eq!(found.nets, nets, "{name}");
+    assert_eq!(listed(file(&export, ".net")), nets, "{name}");
+    assert_eq!(found.parts.len(), project.parts.len() + 1, "{name}");
+    is_clear(name, project);
+    export
+}
+
+/// Checks that nothing is over anything else.
+fn is_clear(name: &str, project: &Project) {
+    let netlist = Netlist::new(project);
+    let kit = Kit::new(project, &netlist).unwrap();
+    let mut told = project.clone();
+    for (part, id) in told.parts.iter_mut().zip(references(&project.parts)) {
+        (part.id, part.name) = (id, None);
+    }
+    let look = Look::Kicad {
+        parts: &kit.outlines,
+        board: &kit.board.1,
+    };
+    let drawing = Schematic::with(&told, &netlist, &parts::value, look);
+    // Of the board there is also a room around it all, for its signs.
+    let rooms = |symbol: &Symbol| -> Vec<Area> {
+        let is_kept = |n: &usize| symbol.what != What::Board || *n != 1;
+        let rooms = symbol.room.iter().enumerate();
+        let rooms = rooms.filter(|(n, _)| is_kept(n));
+        rooms.map(|(_, room)| *room).collect()
+    };
+    let mut all: Vec<(String, Area)> = Vec::new();
+    for symbol in &drawing.symbols {
+        let own = rooms(symbol);
+        all.extend(
+            own.into_iter()
+                .map(|room| (format!("{:?}", symbol.what), room)),
+        );
+    }
+    let flags = drawing.flags.iter();
+    all.extend(flags.map(|flag| (format!("{:?} {:?}", flag.sign, flag.at), flag.area)));
+    for (n, (one, room)) in all.iter().enumerate() {
+        for (other, under) in &all[..n] {
+            let wide = room.to.x.min(under.to.x) - room.from.x.max(under.from.x);
+            let high = room.to.y.min(under.to.y) - room.from.y.max(under.from.y);
+            // The line of a sign is at its middle: its corners are free.
+            let is_over = one != other && wide > 0.35 && high > 0.55;
+            assert!(!is_over, "{name}: {one} {room:?} on {other} {under:?}");
+        }
+    }
+    let pins = drawing.symbols.iter().flat_map(|symbol| &symbol.pins);
+    let pins: BTreeSet<_> = pins
+        .map(|pin| (size::down(pin.at.x), size::down(pin.at.y)))
+        .collect();
+    for wire in &drawing.wires {
+        for at in &wire.points {
+            let is_over = all.iter().any(|(_, room)| {
+                room.from.x + 0.01 < at.x
+                    && at.x < room.to.x - 0.01
+                    && room.from.y + 0.01 < at.y
+                    && at.y < room.to.y - 0.01
+            });
+            let is_own = pins.contains(&(size::down(at.x), size::down(at.y)));
+            assert!(!is_over || is_own, "{name}: a wire at {at:?}");
+        }
+    }
+}
+
+#[test]
+fn every_example_is_the_same_circuit_in_kicad() {
+    for (name, text) in EXAMPLES {
+        let project = Project::read(text).unwrap();
+        let one = is_sound(name, &project);
+        assert_eq!(Some(one), export(&project), "{name}");
+    }
+}
+
+#[test]
+fn every_part_on_the_shelf_has_a_symbol_and_a_footprint_with_all_its_pins() {
+    for kind in kinds() {
+        for is_spare_free in [true, false] {
+            let entry = parts::of(kind, is_spare_free);
+            let drawing = library::find(entry.library, entry.name);
+            let drawing = drawing.unwrap_or_else(|| panic!("no {}", entry.name));
+            assert_eq!(entry.pins.len(), kind.legs().len(), "{kind:?}");
+            // Each pin is one leg, and none is left.
+            let ours: Vec<&str> = entry.pins.iter().copied().flatten().copied().collect();
+            let once: BTreeSet<&str> = ours.iter().copied().collect();
+            let all: BTreeSet<&str> = drawing.pins.iter().map(|pin| &pin.number[..]).collect();
+            assert_eq!(ours.len(), once.len(), "{kind:?}");
+            assert_eq!(once, all, "{kind:?}");
+            let (library, name) = entry.footprint.split_once(':').unwrap();
+            assert!(!library.is_empty() && !name.is_empty(), "{kind:?}");
+            assert!(!drawing.description.is_empty(), "{kind:?}");
+        }
+    }
+    let board = library::find(parts::BOARD.library, parts::BOARD.name).unwrap();
+    assert_eq!(board.pins.len(), 32);
+}
+
+#[test]
+fn every_kind_of_part_is_written_joined_or_not() {
+    is_sound("all of them, loose", &loose());
+    for ends in [["5V", "GND"], ["GND", "5V"], ["D3", "A1"], ["GND", "D7"]] {
+        for kind in kinds() {
+            let mut project = Project::empty("one", "one.hex");
+            let legs = project.loose(kind.legs().len());
+            for (n, leg) in legs.iter().enumerate() {
+                project.add_wire(Terminal::parse(ends[n % 2]).unwrap(), *leg);
+            }
+            project.add_part(kind, legs);
+            is_sound(&format!("{kind:?} on {ends:?}"), &project);
+        }
+    }
+}
+
+#[test]
+fn any_circuit_at_all_is_the_same_in_kicad() {
+    for seed in 0..120 {
+        let project = nonsense(seed, 1 + usize::try_from(seed).unwrap() % 24);
+        is_sound(&format!("nonsense {seed}"), &project);
+    }
+}
+
+#[test]
+fn parts_are_called_as_they_are_here_where_kicad_can() {
+    let mut project = example("blink");
+    let sheet = |project: &Project| export(project).unwrap();
+    let before = read(file(&sheet(&project), ".kicad_sch"));
+    for part in &project.parts {
+        assert!(before.parts.contains_key(&part.id), "{}", part.id);
+    }
+    let resistor = "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal";
+    assert_eq!(before.parts["R1"], ["220".to_owned(), resistor.to_owned()]);
+    // One with a name of its own, and those KiCad would not take.
+    project.parts[0].id = "the first".to_owned();
+    project.parts[1].id = "A1".to_owned();
+    project.parts[2].id = "R1".to_owned();
+    project.parts[2].name = Some("A \"light\" ${HOME}\\".to_owned());
+    let names = references(&project.parts);
+    assert_eq!(names[2], "R1");
+    let once: BTreeSet<&String> = names.iter().collect();
+    assert_eq!(once.len(), names.len());
+    assert!(names.iter().all(|name| is_reference(name) && name != "A1"));
+    let text = sheet(&project);
+    let text = file(&text, ".kicad_sch");
+    assert!(text.contains(r#""A \"light\" $(HOME}\\""#), "{text}");
+    is_sound("names", &project);
+}
+
+#[test]
+fn values_are_written_as_people_do_in_kicad() {
+    let color = LedColor::Red;
+    for (kind, text) in [
+        (Kind::Resistor { ohms: 220.0 }, "220"),
+        (Kind::Resistor { ohms: 4_700.0 }, "4.7k"),
+        (Kind::Resistor { ohms: 1e6 }, "1M"),
+        (Kind::Capacitor { farads: 100e-9 }, "100nF"),
+        (Kind::Electrolytic { farads: 470e-6 }, "470uF"),
+        (Kind::Led { color }, "red"),
+        (Kind::Button, ""),
+    ] {
+        assert_eq!(parts::value(kind), text);
+    }
+    for kind in kinds() {
+        assert!(parts::value(kind).is_ascii(), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_board_made_before_still_knows_its_parts() {
+    // KiCad tells a part by its number, which another part does not change.
+    let id = |project: &Project| {
+        let export = export(project).unwrap();
+        let sheet = Sx::read(file(&export, ".kicad_sch")).unwrap();
+        let own = sheet.all("symbol").find(|symbol| {
+            let mut properties = symbol.all("property");
+            properties.any(|p| p.text(1) == Some("Reference") && p.text(2) == Some("R1"))
+        });
+        let id = own.unwrap().get("uuid").unwrap().text(1).unwrap();
+        (id.to_owned(), sheet.get("uuid").unwrap().clone())
+    };
+    let mut project = example("blink");
+    let before = id(&project);
+    let legs = project.loose(2);
+    project.add_wire(Terminal::Digital(9), legs[0]);
+    project.add_part(Kind::Motor, legs);
+    assert_eq!(id(&project), before);
+}
+
+#[test]
+fn the_list_of_what_to_buy_is_the_one_of_the_project() {
+    let project = example("dimmer");
+    let export = export(&project).unwrap();
+    let bill = file(&export, ".csv");
+    let mut lines = bill.lines();
+    let head = "Reference,Quantity,Value,Description,Symbol,Footprint";
+    assert_eq!(lines.next(), Some(head));
+    assert!(lines.next().unwrap().starts_with("\"A1\",\"1\","), "{bill}");
+    let count = |line: &str| -> usize {
+        let cell = line.split("\",\"").nth(1).unwrap();
+        cell.parse().unwrap()
+    };
+    assert_eq!(lines.map(count).sum::<usize>(), project.parts.len());
+    assert!(!bill.contains("readboard") && !bill.contains("umper"));
+}
+
+#[test]
+fn its_own_symbols_go_with_the_projects_that_use_them() {
+    let names = |project: &Project| -> Vec<String> {
+        let export = export(project).unwrap();
+        export.files.into_iter().map(|file| file.name).collect()
+    };
+    let blink = names(&example("blink"));
+    assert_eq!(blink.len(), 4, "{blink:?}");
+    assert!(names(&example("parking")).contains(&"sym-lib-table".to_owned()));
+}
+
+#[test]
+fn a_project_is_called_what_any_system_takes() {
+    for (name, own) in [
+        ("Night light", "Night-light"),
+        ("../../etc/passwd", "etc-passwd"),
+        ("Luz: \"noite\"?", "Luz-noite"),
+        ("Semáforo e ação", "Semaforo-e-acao"),
+        ("灯 1", "1"),
+        ("…", "project"),
+    ] {
+        assert_eq!(file_name(name), own);
+    }
+    assert_eq!(export(&Project::empty("empty", "empty.hex")), None);
+}
+
+/// Writes them all where KiCad will open them: `scripts/kicad-check.sh`.
+#[test]
+#[ignore = "writes what KiCad is asked to open, in the folder `KICAD_OUT`"]
+fn everything_is_written_for_kicad_to_open() {
+    let Some(out) = std::env::var_os("KICAD_OUT") else {
+        return;
+    };
+    let write = |group: &str, name: &str, project: &Project| {
+        let export = export(project).unwrap();
+        let folder = std::path::Path::new(&out).join(group).join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        for file in export.files {
+            std::fs::write(folder.join(file.name), file.text).unwrap();
+        }
+    };
+    for (name, text) in EXAMPLES {
+        write("clean", name, &Project::read(text).unwrap());
+    }
+    write("clean", "all-loose", &loose());
+    for seed in 0..40 {
+        let project = nonsense(seed, 1 + usize::try_from(seed).unwrap() % 24);
+        write("any", &format!("nonsense-{seed}"), &project);
+    }
+}
