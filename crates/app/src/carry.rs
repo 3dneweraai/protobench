@@ -265,8 +265,9 @@ impl App {
             wire @ Carry::Wire { .. } => Some(wire),
             Carry::Several(load) => {
                 let is_free = |n: &usize| now.parts.get(*n).is_some_and(|part| !part.locked);
-                let still = load.parts.iter().copied().filter_map(part).filter(is_free);
-                load.with(still.collect()).map(Carry::Several)
+                let still = load.parts.iter().copied().filter_map(part);
+                let still: Vec<usize> = still.filter(is_free).collect();
+                load.with(still).map(Carry::Several)
             }
         });
         let (asked, grabbed) = (self.asked.and_then(thing), self.grabbed.and_then(thing));
