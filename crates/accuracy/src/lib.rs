@@ -7,6 +7,8 @@
 //! [`FOLDER`] names one, and what is published is put together from there. So
 //! no number is published that no run found.
 
+pub mod report;
+
 use std::{
     collections::BTreeMap,
     env, fs, io,
