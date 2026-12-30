@@ -80,7 +80,11 @@ fn who_adds_a_field_is_told_which_and_where_it_goes() {
         // there to be read.
         write!(io::stderr(), "{said}").unwrap();
         if is_made != wants.is_empty() {
-            let but = if is_made { "compiles" } else { "does not compile" };
+            let but = if is_made {
+                "compiles"
+            } else {
+                "does not compile"
+            };
             wrong.push(format!("{case}: it {but}"));
         }
         let missing = wants.iter().filter(|want| !said.contains(**want));
