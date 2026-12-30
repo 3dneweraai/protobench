@@ -2,11 +2,14 @@
 //!
 //! It is someone else's, and it is only being looked at. So it does not take
 //! the place of what the page kept from last time until the person builds on
-//! it, and with nobody connected it still shows and runs: the bench can be
-//! turned around, a button pressed and a switch flipped, which is playing and
-//! not building. Building asks for an account, as it does everywhere.
+//! it, and with nobody connected it still shows, runs and sounds: the bench can
+//! be turned around, a button pressed, a knob turned, and what it says read,
+//! which is playing and not building. Building asks for an account, as it does
+//! everywhere.
 
-use eframe::egui::{self, Align2, Id, OpenUrl, Pos2, Rect, RichText, Sense, Ui, vec2};
+use eframe::egui::{
+    self, Align2, Color32, Id, OpenUrl, Painter, Pos2, Rect, RichText, Sense, Ui, pos2, vec2,
+};
 use protobench_project::Project;
 use protobench_publish::Repository;
 use protobench_view::{Camera, Thing};
@@ -14,9 +17,11 @@ use protobench_view::{Camera, Thing};
 use crate::{
     app::{App, NARROW},
     carry,
-    feature::Feature,
+    feature::{self, Feature},
     github::design,
-    language, store,
+    hands, language,
+    panels::speaker,
+    store,
     text::tr,
     theme::{self, Glass, icon},
 };
@@ -25,13 +30,21 @@ use crate::{
 pub(crate) const FEATURE: Feature = Feature::new("visit").places(&[
     ("visited", "the project being visited"),
     ("visit transport", "the bar of the run"),
+    ("visit tools", "the tools of a visit"),
+    ("visit hands", "the controls of a visit"),
+    ("visit serial", "the serial monitor"),
     ("visit connect", "the gate"),
+    ("visit connect small", "the gate"),
 ]);
 
 /// Between a card and the edge of the window.
 const EDGE: f32 = 10.0;
 /// How tall a bar is, with the room under it.
 const BAR: f32 = 54.0;
+/// How wide the controls are beside the bench, and how wide anything under it
+/// is at most.
+const HANDS: f32 = 264.0;
+const WIDEST: f32 = 620.0;
 /// How long what a link has to say stays, in seconds: it is said when the
 /// page opens, and the person may not be looking yet.
 const LONG: f64 = 12.0;
@@ -53,6 +66,25 @@ pub(crate) struct Visit {
     titled: String,
     /// Whether the person, with no account, asked how to connect one.
     connecting: bool,
+    /// Whether the controls show. Until that is said, where they have room.
+    pub(crate) hands: Option<bool>,
+    /// The part held down from its control, and which key of it.
+    pub(crate) pressed: Option<(usize, usize)>,
+    pub(crate) sound: Sound,
+    /// How wide the bar of the run is.
+    run: f32,
+}
+
+/// How a visit is heard.
+#[derive(Debug, Default)]
+pub(crate) struct Sound {
+    /// Whether it began to be. From then on it is as the person left it.
+    pub(crate) began: bool,
+    /// Whether the browser holds it back until a click, as of the last
+    /// picture.
+    waits: bool,
+    /// And whether it did when something was last pressed.
+    waited: bool,
 }
 
 /// Whether what is on the bench is the project that came by a link, with
@@ -292,32 +324,123 @@ impl App {
         (glass, taken)
     }
 
+    /// Whether whoever is here has no account, and came to see a project.
+    pub(crate) fn is_visitor(&self) -> bool {
+        self.visit.here && self.github.account.is_none()
+    }
+
     /// With no account, a project that came by a link is shown and runs: its
-    /// name and whose it is, the bench to look at, and how to connect an
-    /// account to build on it.
+    /// name and whose it is, the bench to look at and play with, what it says
+    /// and how it sounds, and how to connect an account to build on it.
     pub(crate) fn visiting(&mut self, ui: &mut Ui) {
         let rect = ui.max_rect();
         let narrow = rect.width() < NARROW;
+        // As it was in the last picture: the press that is the first click
+        // may already let it be heard in this one.
+        if ui.input(|i| i.pointer.any_pressed()) {
+            self.visit.sound.waited = self.visit.sound.waits;
+        }
+        self.visit.sound.waits = self.speaker.is_held_back();
         let (glass, _) = self.look(ui);
         let ctx = ui.ctx().clone();
-        let t = theme::of(ui);
+
+        let mut panels = vec![self.visited(&ctx, glass)];
+        let below = if narrow { EDGE + BAR } else { EDGE };
+        let run = egui::Area::new(Id::unique("visit transport"))
+            .anchor(Align2::CENTER_TOP, vec2(0.0, below))
+            .show(&ctx, |ui| self.run_alone(ui, glass));
+        self.visit.run = run.response.rect.width();
+        panels.push(run.response.rect);
+        // On a phone each has a line of its own.
+        let tools = if narrow { below + BAR } else { EDGE };
+        let shown = egui::Area::new(Id::unique("visit tools"))
+            .anchor(Align2::RIGHT_TOP, vec2(-EDGE, tools))
+            .show(&ctx, |ui| self.visit_tools(ui, glass, narrow));
+        panels.push(shown.response.rect);
+        let below = if narrow { tools + BAR } else { below + BAR };
+        egui::Area::new(Id::unique("visit status"))
+            .anchor(Align2::CENTER_TOP, vec2(0.0, below))
+            .interactable(false)
+            .show(&ctx, |ui| self.status(ui, glass, glass.whole.width()));
+
+        // One thing at a time comes from below, and connecting before any.
+        let asked = self.visit.connecting || self.github.code.is_some();
+        let serial = self.talk.open && !asked;
+        let hands = self.shows_hands(narrow) && !(narrow && (asked || serial));
+        let wide = rect.width() - 2.0 * EDGE;
+        if hands {
+            let (at, offset, size) = if narrow {
+                let size = vec2(wide.min(WIDEST), rect.height() * 0.45);
+                (Align2::CENTER_BOTTOM, vec2(0.0, -EDGE), size)
+            } else {
+                let size = vec2(HANDS, rect.height() - 2.0 * EDGE - BAR);
+                (Align2::RIGHT_TOP, vec2(-EDGE, EDGE + BAR), size)
+            };
+            let shown = egui::Area::new(Id::unique("visit hands"))
+                .anchor(at, offset)
+                .show(&ctx, |ui| self.hands(ui, glass, size));
+            panels.push(shown.response.rect);
+        } else {
+            self.visit.pressed = None;
+        }
+        if serial {
+            // Beside the controls, where they are.
+            let aside = if hands { HANDS + EDGE } else { 0.0 };
+            let tall = (rect.height() * 0.4).clamp(200.0, 300.0);
+            let size = vec2((wide - aside).min(WIDEST), tall);
+            let shown = egui::Area::new(Id::unique("visit serial"))
+                .anchor(Align2::CENTER_BOTTOM, vec2(-aside / 2.0, -EDGE))
+                .show(&ctx, |ui| self.monitor(ui, glass, size));
+            panels.push(shown.response.rect);
+        }
+        if !serial && !(narrow && hands) {
+            let wide = (rect.width() - 64.0).min(400.0);
+            let shown = egui::Area::new(Id::unique("visit connect"))
+                .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -28.0))
+                .show(&ctx, |ui| self.visit_connects(ui, glass, wide, asked));
+            panels.push(shown.response.rect);
+        } else if !(narrow && self.visit.sound.waits) {
+            // Its place is taken, and there is still a way to it. A sound that
+            // waits for a click says so there, and there was none yet.
+            let below = if narrow { tools } else { EDGE + BAR };
+            let shown = egui::Area::new(Id::unique("visit connect small"))
+                .anchor(Align2::LEFT_TOP, vec2(EDGE, below))
+                .show(&ctx, |ui| {
+                    glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
+                        self.connect_to_build(ui, theme::FINGER);
+                    });
+                });
+            panels.push(shown.response.rect);
+        }
+        self.panels = panels;
+    }
+
+    /// Whether there is anything to press or to turn, and it shows: from the
+    /// start where there is room beside the bench.
+    fn shows_hands(&self, narrow: bool) -> bool {
+        hands::has_any(&self.sim.opened.project) && self.visit.hands.unwrap_or(!narrow)
+    }
+
+    /// What the project is called, whose it is, and its link.
+    fn visited(&mut self, ctx: &egui::Context, glass: Glass) -> Rect {
         let project = self.sim.opened.project.clone();
         let at = project.repository.as_deref();
         let at = at.and_then(|at| Repository::parse(at).ok());
-
-        egui::Area::new(Id::unique("visited"))
+        let wide = glass.whole.width();
+        let room = if wide < NARROW {
+            wide - 124.0
+        } else {
+            // Up to the bar of the run, which is in the middle.
+            ((wide - self.visit.run) / 2.0 - EDGE - 8.0 - 116.0).min(350.0)
+        };
+        let shown = egui::Area::new(Id::unique("visited"))
             .anchor(Align2::LEFT_TOP, vec2(EDGE, EDGE))
-            .show(&ctx, |ui| {
+            .show(ctx, |ui| {
+                let t = theme::of(ui);
                 glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
                     ui.horizontal(|ui| {
                         ui.set_height(34.0);
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        let wide = rect.width();
-                        let room = if narrow {
-                            wide - 124.0
-                        } else {
-                            wide / 2.0 - 330.0
-                        };
                         ui.vertical(|ui| {
                             ui.set_max_width(room.max(96.0));
                             ui.spacing_mut().item_spacing.y = 0.0;
@@ -346,53 +469,313 @@ impl App {
                     });
                 });
             });
-        let below = if narrow { EDGE + BAR } else { EDGE };
-        egui::Area::new(Id::unique("visit transport"))
-            .anchor(Align2::CENTER_TOP, vec2(0.0, below))
-            .show(&ctx, |ui| self.run_alone(ui, glass));
-        egui::Area::new(Id::unique("visit status"))
-            .anchor(Align2::CENTER_TOP, vec2(0.0, below + BAR))
-            .interactable(false)
-            .show(&ctx, |ui| self.status(ui, glass, glass.whole.width()));
+        shown.response.rect
+    }
 
-        let wide = (rect.width() - 64.0).min(400.0);
-        let asked = self.visit.connecting || self.github.code.is_some();
-        egui::Area::new(Id::unique("visit connect"))
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -28.0))
-            .show(&ctx, |ui| {
-                glass.panel(ui, 18, if asked { 22 } else { 14 }, |ui| {
-                    ui.set_width(wide);
-                    if asked {
-                        self.connecting(ui);
-                        let look = tr("Keep looking", "Continuar olhando");
-                        if self.github.code.is_none() && ui.link(look).clicked() {
-                            self.visit.connecting = false;
+    /// What opens what there is to turn and what the board says, and the
+    /// loudspeaker.
+    fn visit_tools(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
+        let project = &self.sim.opened.project;
+        let (any, voice) = (hands::has_any(project), hands::has_a_voice(project));
+        let t = theme::of(ui);
+        glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
+            ui.horizontal(|ui| {
+                ui.set_height(34.0);
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if any {
+                    let name = tr("Controls", "Controles");
+                    let on = self.shows_hands(narrow) && !(narrow && self.talk.open);
+                    if theme::drawn_button(ui, name, on, sliders).clicked() {
+                        self.visit.hands = Some(!on);
+                        if narrow && !on {
+                            self.talk.open = false;
                         }
-                        return;
+                        self.visit.connecting &= !narrow || on;
                     }
-                    ui.spacing_mut().item_spacing.y = 8.0;
-                    let looking = tr(
-                        "You are looking at a project someone shared. Turn it around, press its \
-                         buttons. To change it, or to build your own, connect your GitHub.",
-                        "Você está olhando um projeto que alguém compartilhou. Gire, aperte os \
-                         botões. Para mudar algo, ou montar o seu, conecte seu GitHub.",
-                    );
-                    ui.label(RichText::new(looking).color(t.ink_dim));
-                    let connect = tr("Connect to build", "Conectar para montar");
-                    if theme::button(ui, icon::SHARE, connect, t.ink).clicked() {
-                        self.visit.connecting = true;
+                }
+                for (id, plots) in [("monitor", false), ("plotter", true)] {
+                    let Some(action) = feature::action(id) else {
+                        continue;
+                    };
+                    let on = self.talk.open && self.talk.plots == plots;
+                    let sign = |painter: &Painter, at, ink| action.sign.paint(painter, at, ink);
+                    if theme::drawn_button(ui, action.called().0, on, sign).clicked() {
+                        (self.talk.open, self.talk.plots) = (!on, plots);
+                        self.visit.connecting &= on;
                     }
-                });
+                }
+                if !voice {
+                    return;
+                }
+                if self.visit.sound.waits && !self.muted {
+                    // Any click lets it be heard, and this is one.
+                    let hear = tr("Click to hear it", "Clique para ouvir");
+                    theme::button_as_tall(ui, 30.0, hear, t.accent, |painter, at, ink| {
+                        speaker(painter, at, ink, false);
+                    });
+                    return;
+                }
+                let muted = self.muted;
+                let name = if muted {
+                    tr("Turn the sound on", "Ligar o som")
+                } else {
+                    tr("Turn the sound off", "Desligar o som")
+                };
+                let draw = |painter: &Painter, at, ink| speaker(painter, at, ink, muted);
+                if theme::drawn_button(ui, name, !muted, draw).clicked() && !self.visit.sound.waited
+                {
+                    self.muted = !muted;
+                }
             });
+        });
+    }
+
+    /// The card that says what a visit is, and how to build: or, once that
+    /// was asked for, what it takes.
+    fn visit_connects(&mut self, ui: &mut Ui, glass: Glass, wide: f32, asked: bool) {
+        let t = theme::of(ui);
+        glass.panel(ui, 18, if asked { 22 } else { 14 }, |ui| {
+            ui.set_width(wide);
+            if asked {
+                self.connecting(ui);
+                let look = tr("Keep looking", "Continuar olhando");
+                if self.github.code.is_none() && ui.link(look).clicked() {
+                    self.visit.connecting = false;
+                }
+                return;
+            }
+            ui.spacing_mut().item_spacing.y = 8.0;
+            let looking = tr(
+                "You are looking at a project someone shared. Turn it around, press its \
+                 buttons. To change it, or to build your own, connect your GitHub.",
+                "Você está olhando um projeto que alguém compartilhou. Gire, aperte os \
+                 botões. Para mudar algo, ou montar o seu, conecte seu GitHub.",
+            );
+            ui.label(RichText::new(looking).color(t.ink_dim));
+            self.connect_to_build(ui, 28.0);
+        });
+    }
+
+    fn connect_to_build(&mut self, ui: &mut Ui, tall: f32) {
+        let ink = theme::of(ui).ink;
+        let connect = tr("Connect to build", "Conectar para montar");
+        let sign = |painter: &Painter, at, ink| {
+            let font = theme::icons(15.0);
+            painter.text(at, Align2::CENTER_CENTER, icon::SHARE, font, ink);
+        };
+        if theme::button_as_tall(ui, tall, connect, ink, sign).clicked() {
+            self.visit.connecting = true;
+        }
+    }
+}
+
+/// Two sliders, one over the other.
+fn sliders(painter: &Painter, middle: Pos2, ink: Color32) {
+    for (down, at) in [(-3.5, 3.0), (3.5, -3.0)] {
+        let y = middle.y + down;
+        let line = egui::Rangef::new(middle.x - 7.5, middle.x + 7.5);
+        painter.hline(line, y, egui::Stroke::new(1.5, ink));
+        painter.circle_filled(pos2(middle.x + at, y), 2.8, ink);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::{Theme, Vec2};
+    use egui_kittest::{Harness, kittest::Queryable};
     use protobench_project::Kind;
 
     use super::*;
-    use crate::Opened;
+    use crate::{Opened, app::tests::picture};
+
+    type Window = Harness<'static, App>;
+
+    /// Somebody with no account, who came by a link to one of the examples.
+    fn visit(example: &str, size: Vec2, theme: Theme) -> Window {
+        let example = crate::EXAMPLES.iter().find(|e| e.firmware == example);
+        let example = example.unwrap();
+        let mut opened = Opened::read(example.project, |_| Ok(example.hex.to_owned())).unwrap();
+        opened.project.repository = Some("grace/shared".to_owned());
+        let mut harness = Harness::builder()
+            .with_size(size)
+            .with_theme(theme)
+            .with_step_dt(1.0 / 60.0)
+            .with_max_steps(2)
+            .wgpu()
+            .build_eframe(|cc| {
+                let project = opened.project.clone();
+                let mut app = App::new(cc, opened).unwrap();
+                (app.visit.linked, app.visit.here) = (Some(project), true);
+                app.github.account = None;
+                // As it is in a browser.
+                app.muted = true;
+                app
+            });
+        // On any computer it gets as far.
+        harness.state_mut().sim.budget = f64::INFINITY;
+        harness.run_steps(8);
+        harness
+    }
+
+    fn shows(harness: &Window, name: &str) -> bool {
+        harness.query_all_by_label(name).next().is_some()
+    }
+
+    fn press(harness: &mut Window, name: &str) {
+        harness.get_by_label(name).click();
+        harness.run_steps(3);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_visit_sounds_until_it_is_muted() {
+        let (off, on) = (
+            tr("Turn the sound off", "Desligar o som"),
+            tr("Turn the sound on", "Ligar o som"),
+        );
+        let hear = tr("Click to hear it", "Clique para ouvir");
+        let mut harness = visit("melody.hex", vec2(1000.0, 648.0), Theme::Dark);
+        let heard = |harness: &Window| harness.state().speaker.playing().len();
+        assert_eq!(heard(&harness), 1);
+        press(&mut harness, off);
+        assert_eq!(heard(&harness), 0);
+        press(&mut harness, on);
+        assert_eq!(heard(&harness), 1);
+
+        // Where the browser holds it back it says so, and the click that lets
+        // it be heard does not mute it.
+        harness.state_mut().speaker.is_held_back = true;
+        harness.run_steps(2);
+        picture(&mut harness, "visit-hushed.png");
+        let at = harness.get_by_label(hear).rect().center();
+        harness.hover_at(at);
+        harness.drag_at(at);
+        harness.run_steps(1);
+        harness.state_mut().speaker.is_held_back = false;
+        harness.run_steps(2);
+        harness.drop_at(at);
+        harness.run_steps(2);
+        assert!(!shows(&harness, hear) && shows(&harness, off));
+        assert_eq!(heard(&harness), 1);
+
+        // With no project being visited, what is behind the gate is silent.
+        harness.state_mut().visit.here = false;
+        harness.run_steps(2);
+        assert_eq!(heard(&harness), 0);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_visitor_turns_what_there_is_to_turn_and_changes_nothing_of_it() {
+        let mut harness = visit("talk.hex", vec2(1360.0, 748.0), Theme::Light);
+        let kept = crate::store::kept::project();
+        let slider = harness.get_by_role(egui::Role::Slider).rect();
+        let end = slider.right_center() - vec2(1.0, 0.0);
+        harness.hover_at(end);
+        harness.drag_at(end);
+        harness.run_steps(2);
+        harness.drop_at(end);
+        // The board sees it, and says so.
+        press(&mut harness, tr("Serial monitor", "Monitor serial"));
+        harness.run_steps(90);
+        let app = harness.state();
+        let turned = app.sim.opened.project.parts.iter().map(|part| part.kind);
+        let mut turned = turned.filter_map(|kind| match kind {
+            Kind::Potentiometer { turn, .. } => Some(turn),
+            _ => None,
+        });
+        assert!(turned.next().unwrap() > 0.98);
+        assert!(app.sim.heard.said().contains("The knob is at 10"));
+        assert!(app.visit.here);
+        assert_eq!(crate::store::kept::project(), kept);
+        picture(&mut harness, "visit-serial.png");
+        // It is not asked which board it is that talks.
+        assert!(!shows(&harness, tr("Real board", "Real")));
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_button_and_a_key_are_held_from_their_controls() {
+        let mut harness = visit("safe.hex", vec2(1360.0, 748.0), Theme::Dark);
+        let is_key = |harness: &Window| {
+            let sim = &harness.state().sim;
+            let parts = 0..sim.opened.project.parts.len();
+            let held = parts.into_iter().any(|part| sim.is_held(part));
+            held.then_some(sim.key)
+        };
+        assert_eq!(is_key(&harness), None);
+        let at = harness.get_by_label("KP1, 5").rect().center();
+        harness.hover_at(at);
+        harness.drag_at(at);
+        harness.run_steps(3);
+        picture(&mut harness, "visit-keys.png");
+        assert_eq!(is_key(&harness), Some(5));
+        harness.drop_at(at);
+        harness.run_steps(3);
+        assert_eq!(is_key(&harness), None);
+        // With the controls put away none is left held.
+        press(&mut harness, tr("Close", "Fechar"));
+        assert!(!shows(&harness, "KP1, 5"));
+        press(&mut harness, tr("Controls", "Controles"));
+        assert!(shows(&harness, "KP1, 5"));
+    }
+
+    /// Every panel of a visit is in the window whole, and over no other: at
+    /// the heights that are left under a bar of the site.
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn nothing_of_a_visit_is_cut_or_covered_at_any_width() {
+        let (serial, plotter) = (
+            tr("Serial monitor", "Monitor serial"),
+            tr("Serial plotter", "Plotter serial"),
+        );
+        let connect = tr("Connect to build", "Conectar para montar");
+        let apart = |harness: &Window, when: &str| {
+            let app = harness.state();
+            for (n, panel) in app.panels.iter().enumerate() {
+                let whole = app.whole_rect;
+                assert!(whole.contains_rect(*panel), "{when}: {n} {panel:?}");
+                for (m, other) in app.panels.iter().enumerate().skip(n + 1) {
+                    let is_over = panel.shrink(0.5).intersects(other.shrink(0.5));
+                    assert!(!is_over, "{when}: {n} {panel:?} and {m} {other:?}");
+                }
+            }
+        };
+        for (size, theme) in [
+            (vec2(1360.0, 748.0), Theme::Dark),
+            (vec2(1000.0, 648.0), Theme::Light),
+            (vec2(390.0, 708.0), Theme::Dark),
+        ] {
+            for example in ["parking.hex", "filter.hex", "crossing.hex"] {
+                let mut harness = visit(example, size, theme);
+                let name = format!("visit-{}-{}", example.trim_end_matches(".hex"), size.x);
+                apart(&harness, &name);
+                assert!(shows(&harness, connect), "{name}");
+                picture(&mut harness, &format!("{name}.png"));
+                if size.x < NARROW {
+                    press(&mut harness, tr("Controls", "Controles"));
+                    assert!(harness.state().shows_hands(true));
+                    apart(&harness, &format!("{name}, its controls"));
+                    assert!(shows(&harness, connect), "{name}, its controls");
+                    picture(&mut harness, &format!("{name}-hands.png"));
+                }
+                press(&mut harness, serial);
+                apart(&harness, &format!("{name}, its serial port"));
+                press(&mut harness, plotter);
+                harness.run_steps(60);
+                apart(&harness, &format!("{name}, its plotter"));
+                assert!(shows(&harness, connect), "{name}, its plotter");
+                picture(&mut harness, &format!("{name}-plot.png"));
+                // Whoever wants to connect gets the whole card.
+                press(&mut harness, connect);
+                assert!(shows(
+                    &harness,
+                    tr("Connect your GitHub", "Conecte seu GitHub")
+                ));
+                apart(&harness, &format!("{name}, connecting"));
+            }
+        }
+    }
 
     fn crossing() -> Project {
         let mut project =

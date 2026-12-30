@@ -34,6 +34,7 @@ mod follow;
 mod gallery;
 mod github;
 mod guide;
+mod hands;
 mod history;
 mod inspect;
 mod kept;
