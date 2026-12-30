@@ -348,21 +348,24 @@ pub(crate) fn back(ui: &mut Ui, name: &str) -> egui::Response {
 
 /// A button to copy a whole text.
 pub(crate) fn copy(ui: &mut Ui, name: &str) -> egui::Response {
-    theme::drawn_button(ui, name, false, |painter, middle, ink| {
-        let stroke = Stroke::new(1.3, ink);
-        let size = vec2(9.0, 10.0);
-        let behind = Rect::from_center_size(middle + vec2(2.0, -2.0), size);
-        let front = Rect::from_center_size(middle + vec2(-2.0, 2.0), size);
-        // What is behind shows only past the one in front.
-        let (right, top) = (behind.right(), behind.top());
-        let shows = [
-            pos2(front.left() + 2.0, top),
-            pos2(right, top),
-            pos2(right, front.bottom() - 2.0),
-        ];
-        painter.add(Shape::line(shows.to_vec(), stroke));
-        painter.rect_stroke(front, 2.0, stroke, StrokeKind::Middle);
-    })
+    theme::drawn_button(ui, name, false, copy_sign)
+}
+
+/// Two sheets, one over the other, around a point.
+pub(crate) fn copy_sign(painter: &egui::Painter, middle: Pos2, ink: Color32) {
+    let stroke = Stroke::new(1.3, ink);
+    let size = vec2(9.0, 10.0);
+    let behind = Rect::from_center_size(middle + vec2(2.0, -2.0), size);
+    let front = Rect::from_center_size(middle + vec2(-2.0, 2.0), size);
+    // What is behind shows only past the one in front.
+    let (right, top) = (behind.right(), behind.top());
+    let shows = [
+        pos2(front.left() + 2.0, top),
+        pos2(right, top),
+        pos2(right, front.bottom() - 2.0),
+    ];
+    painter.add(Shape::line(shows.to_vec(), stroke));
+    painter.rect_stroke(front, 2.0, stroke, StrokeKind::Middle);
 }
 
 /// One line of text, cut short where the room for it ends.
