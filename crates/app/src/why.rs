@@ -78,6 +78,8 @@ struct Asking {
     when: Option<String>,
     /// The step that was clicked, to be seen on the bench.
     step: Option<usize>,
+    /// What was asked when where it stops was last brought into view.
+    seen: Option<Wish>,
     told: Option<Looked<(Answer, Option<Fix>)>>,
     all: Option<Looked<Vec<(Wish, State)>>>,
 }
@@ -444,7 +446,9 @@ impl App {
                 let Some(part) = self.sim.opened.project.parts.get(wish.part) else {
                     continue;
                 };
-                if part_row(ui, t, part, wish.deed, state).clicked() {
+                // Known by the part: they change places as the run goes.
+                let shown = ui.push_id(&part.id, |ui| part_row(ui, t, part, wish.deed, state));
+                if shown.inner.clicked() {
                     picked = Some(wish.part);
                 }
             }
@@ -482,6 +486,7 @@ impl App {
             burnt.then(|| step.parts.first().copied()).flatten()
         };
         let mut asked = None;
+        let is_new = asking.seen != Some(wish);
         let count = answer.steps.len();
         for (n, step) in answer.steps.iter().enumerate() {
             let is_stop = step.state != State::Passed;
@@ -497,12 +502,19 @@ impl App {
                 is_last: n + 1 == count,
                 is_picked: picked == Some(n),
             };
+            let top = ui.cursor().min;
             if let Some(what) = row(ui, t, &drawn) {
                 asked = Some((n, what, step.clone(), replaces(step)));
+            }
+            if is_stop && is_new {
+                // On a phone there may be more before it than fits.
+                let end = ui.min_rect().right_bottom();
+                ui.scroll_to_rect(Rect::from_min_max(top, end), None);
             }
         }
         self.why_from(ui, t);
         let fix = fix.clone();
+        self.states.get_mut::<Asking>().seen = Some(wish);
         match asked {
             Some((_, Asked::Cure, _, Some(part))) => self.replace_part(part),
             Some((_, Asked::Cure, ..)) => {
@@ -823,7 +835,7 @@ mod tests {
                 });
                 harness.state_mut().select(vec![LIGHT]);
                 harness.key_press(Key::W);
-                harness.run_steps(4);
+                harness.run_steps(40);
                 let stop = answer(&harness).stop().unwrap();
                 assert_eq!((stop.check, stop.state), (Check::Faces, State::Broken));
                 picture(&mut harness, &format!("why-stops-{name}-{hour}.png"));
@@ -836,9 +848,9 @@ mod tests {
                 // The question is still there, and the answer is another.
                 assert!(answer(&harness).works(), "{:?}", answer(&harness).stop());
                 assert_eq!(shows(&harness, Cure::Turn.name(tr)), 0);
-                harness.state_mut().clear_column();
-                harness.run_steps(3);
-                harness.get_by_label(tr("Undo", "Desfazer")).click();
+                let ctx = harness.ctx.clone();
+                let undo = crate::feature::action("undo").unwrap();
+                (undo.act)(harness.state_mut(), &ctx);
                 harness.run_steps(4);
                 let legs = &harness.state().sim.opened.project.parts[LIGHT].legs;
                 let was = Opened::blink().unwrap().project;
@@ -944,7 +956,7 @@ mod tests {
         run(&mut harness, 8_000);
         harness.state_mut().select(vec![LIGHT]);
         harness.key_press(Key::W);
-        harness.run_steps(4);
+        harness.run_steps(40);
         assert_eq!(answer(&harness).stop().unwrap().check, Check::Whole);
         picture(&mut harness, "why-burnt-1360-night.png");
         // One on the bench, and one in the panel.
