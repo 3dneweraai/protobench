@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use eframe::{
-    egui::{self, Color32, Id, RichText, Sense, Stroke, Ui, UiBuilder, pos2, vec2},
+    egui::{self, Align, Color32, Id, Layout, RichText, Sense, Stroke, Ui, UiBuilder, pos2, vec2},
     egui_wgpu::RenderState,
 };
 use protobench_project::Project;
@@ -157,15 +157,19 @@ impl App {
         let wide = place.wide - 2.0 * AROUND;
         ui.add_space((AROUND - ui.spacing().item_spacing.x).max(0.0));
         let (room, _) = ui.allocate_exact_size(vec2(wide, TALL), Sense::hover());
-        ui.scope_builder(UiBuilder::new().max_rect(room), |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ui.add_space(1.0);
-            let name = RichText::new(&self.sim.opened.project.name).font(theme::bold(13.0));
-            ui.add(egui::Label::new(name.color(t.ink)).truncate());
-            if self.kept_line(ui, wide) {
-                self.open_menu("github");
-            }
-        });
+        // One under the other, in the room that was taken for the two whatever
+        // they say: nothing beside them moves.
+        let lines = UiBuilder::new()
+            .max_rect(room)
+            .layout(Layout::top_down(Align::Min));
+        let mut lines = ui.new_child(lines);
+        lines.spacing_mut().item_spacing.y = 0.0;
+        lines.add_space(1.0);
+        let name = RichText::new(&self.sim.opened.project.name).font(theme::bold(13.0));
+        lines.add(egui::Label::new(name.color(t.ink)).truncate());
+        if self.kept_line(&mut lines, wide) {
+            self.open_menu("github");
+        }
         ui.add_space((AROUND - ui.spacing().item_spacing.x).max(0.0));
     }
 
