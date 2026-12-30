@@ -319,7 +319,10 @@ mod tests {
             "void setup() {}".to_owned(),
             "{\"parts\":[]}".to_owned(),
             two().write().unwrap(),
-            but("\"protobench_parts\":1", "\"protobench_parts\":99"),
+            but(
+                &format!("\"protobench_parts\":{FORMAT}"),
+                "\"protobench_parts\":99",
+            ),
             // A value no part has, a leg too few, a hole that is not there.
             but("330.0", "-1.0"),
             but("[\"c1\",\"c5\"]", "[\"c1\"]"),

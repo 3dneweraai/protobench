@@ -529,7 +529,7 @@ pub(super) static ACTIONS: &[Action] = &[
         ["Copy", "Copiar"],
         "clipboard area transferencia selected selecionado",
         Sign::Drawn(copies::sheets),
-        |app, ctx| app.copy_parts(ctx),
+        App::copy_parts,
     )
     .key(COMMAND, Key::C)
     .unless(|app| app.selection().is_empty().then(select_a_part)),
@@ -539,7 +539,7 @@ pub(super) static ACTIONS: &[Action] = &[
         ["Cut", "Recortar"],
         "clipboard scissors area transferencia tesoura selected selecionado",
         Sign::Drawn(copies::scissors),
-        |app, ctx| app.cut_parts(ctx),
+        App::cut_parts,
     )
     .key(COMMAND, Key::X)
     .unless(no_move),

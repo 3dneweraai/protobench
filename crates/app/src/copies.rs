@@ -309,7 +309,7 @@ impl App {
 
     /// Puts these parts on the clipboard, and keeps them for the button that
     /// pastes. Answers how many they are.
-    fn to_clipboard(&mut self, ctx: &Context, parts: &[usize]) -> Option<usize> {
+    fn put_on_clipboard(&mut self, ctx: &Context, parts: &[usize]) -> Option<usize> {
         let copied = self.copied_from(parts)?;
         let text = copied.write().ok()?;
         ctx.copy_text(text);
@@ -320,7 +320,7 @@ impl App {
 
     pub(crate) fn copy_parts(&mut self, ctx: &Context) {
         let parts = self.selection();
-        if let Some(count) = self.to_clipboard(ctx, &parts) {
+        if let Some(count) = self.put_on_clipboard(ctx, &parts) {
             let done = if count == 1 {
                 tr("copied", "copiado")
             } else {
@@ -336,7 +336,7 @@ impl App {
         let selected = self.selection();
         let open = selected.iter().copied().filter(|n| !self.is_locked(*n));
         let open: Vec<usize> = open.collect();
-        let count = self.to_clipboard(ctx, &open);
+        let count = self.put_on_clipboard(ctx, &open);
         // It says so itself when something stays.
         self.remove_selected();
         if let Some(count) = count.filter(|count| *count == selected.len()) {
