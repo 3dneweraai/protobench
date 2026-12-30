@@ -794,6 +794,9 @@ impl App {
             let narrow = self.whole_rect.width() < crate::app::NARROW;
             self.look_inside(narrow);
         }
+        if hit(Modifiers::NONE, Key::P) {
+            self.toggle_problems();
+        }
         if busy {
             return;
         }

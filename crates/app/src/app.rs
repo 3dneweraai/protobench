@@ -19,6 +19,7 @@ use crate::{
     inspect::Inside,
     library,
     monitor::Talk,
+    problems::Problems,
     scope::Scope,
     select::{Group, Naming},
     sharing,
@@ -127,6 +128,8 @@ pub struct App {
     pub(crate) code: Code,
     /// The palette over it all.
     pub(crate) palette: crate::palette::Palette,
+    /// And what is wrong with the circuit.
+    pub(crate) problems: Problems,
     /// Where the panels were last drawn.
     pub(crate) panels: Vec<Rect>,
     /// The account on GitHub, and what is kept there.
@@ -221,6 +224,7 @@ impl App {
             inside: Inside::default(),
             code: Code::default(),
             palette: crate::palette::Palette::kept(),
+            problems: Problems::default(),
             panels: Vec::new(),
             visit: crate::visit::Visit::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -307,7 +311,7 @@ impl App {
 
     /// How tall the instrument under the bench is: the scope or the serial
     /// monitor, one at a time.
-    fn under(&self, whole: Rect) -> f32 {
+    pub(crate) fn under(&self, whole: Rect) -> f32 {
         if self.scope.open && whole.width() < NARROW {
             // From below the bars at the top, at most.
             let room = whole.height() - 3.0 * (EDGE + BAR + 8.0);
@@ -340,6 +344,21 @@ impl App {
             // They are not as wide as each other.
             (free, (list - INSPECTOR) / 2.0)
         }
+    }
+
+    /// From where to where the bench is free, between what stands at the left
+    /// of a window that is not narrow and, if it is there, what stands at the
+    /// right.
+    pub(crate) fn between_panels(&self, whole: Rect, is_beside: bool) -> (f32, f32) {
+        let left = if self.files.open {
+            self.files.free(whole).left() + EDGE
+        } else if self.listed {
+            whole.left() + list_width(whole.width()) + 2.0 * EDGE
+        } else {
+            whole.left() + EDGE
+        };
+        let beside = if is_beside { INSPECTOR + EDGE } else { 0.0 };
+        (left, whole.right() - EDGE - beside)
     }
 
     /// Whether a panel is over that point.
@@ -534,7 +553,8 @@ impl App {
             self.outline(ui, thing, around);
         }
         self.pin_names(ui);
-        self.tags(ui, circuit.as_deref());
+        let taken = self.tags(ui, circuit.as_deref());
+        self.problem_marks(ui, taken);
         self.probes(ui);
         #[cfg(not(target_arch = "wasm32"))]
         self.marked(ui);
@@ -720,6 +740,7 @@ impl eframe::App for App {
                 .constrain(true)
                 .show(&ctx, add);
             panels.push(shown.response.rect);
+            shown.response.rect
         };
 
         panel("title", Align2::LEFT_TOP, vec2(EDGE, EDGE), &mut |ui| {
@@ -753,6 +774,8 @@ impl eframe::App for App {
                 self.browse(ui, glass, size);
             });
         }
+        // Whether something stands at the right of the bench.
+        let mut is_beside = false;
         if narrow && files {
             // They take the window: nothing else comes from below.
         } else if narrow {
@@ -765,6 +788,11 @@ impl eframe::App for App {
                 let size = vec2(wide, (whole.height() * 0.56).min(most).max(180.0));
                 panel("list", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.list(ui, glass, size, true);
+                });
+            } else if self.shows_problems() && self.carry.is_none() {
+                let size = Self::problems_size(whole);
+                panel("problems", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.problems_list(ui, glass, size);
                 });
             } else if self.asked.is_some() && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
@@ -808,7 +836,9 @@ impl eframe::App for App {
             // it only for what is asked about.
             let is_asked = self.inspecting && self.asked.is_some();
             // What is asked about comes over the chip, until it is closed.
-            if is_asked || self.inside.open || self.inspecting && !files {
+            let problems = self.shows_problems();
+            is_beside = is_asked || problems || self.inside.open || self.inspecting && !files;
+            if is_beside {
                 let under = if files && under > 0.0 {
                     under + 8.0
                 } else {
@@ -820,7 +850,9 @@ impl eframe::App for App {
                     Align2::RIGHT_TOP,
                     vec2(-EDGE, below),
                     &mut |ui| {
-                        if self.inside.open && !is_asked {
+                        if problems {
+                            self.problems_list(ui, glass, size);
+                        } else if self.inside.open && !is_asked {
                             self.inside(ui, glass, size);
                         } else {
                             self.inspector(ui, glass, size);
@@ -845,7 +877,7 @@ impl eframe::App for App {
         // Who else is at work, beside the title: after the list of parts, or
         // after the files.
         #[cfg(not(target_arch = "wasm32"))]
-        let lower = {
+        let (lower, company) = {
             let with = self.has_company() && !(narrow && files);
             let (at, free) = if narrow {
                 let at = vec2(EDGE, EDGE + 2.0 * (BAR + 8.0));
@@ -858,15 +890,28 @@ impl eframe::App for App {
             } else {
                 (vec2(EDGE, below), f32::INFINITY)
             };
-            if with {
+            let company = with.then(|| {
                 panel("company", Align2::LEFT_TOP, at, &mut |ui| {
                     self.company(ui, glass, free);
-                });
-            }
-            if narrow && with { 42.0 } else { 0.0 }
+                })
+            });
+            (if narrow && with { 42.0 } else { 0.0 }, company)
         };
         #[cfg(target_arch = "wasm32")]
-        let lower = 0.0;
+        let (lower, company) = (0.0, None);
+        // How many problems there are: under the bar in the middle, or beside
+        // the title of a narrow window.
+        let (corner, at) = if narrow {
+            (Align2::RIGHT_TOP, vec2(-EDGE, EDGE))
+        } else {
+            let at = self.problems_spot(whole, is_beside, company);
+            (Align2::LEFT_TOP, at - whole.min)
+        };
+        if self.has_a_circuit() && !self.shelf.covers(whole.min + at) {
+            panel("problems button", corner, at, &mut |ui| {
+                self.problems_button(ui, glass, narrow);
+            });
+        }
         let up = if narrow {
             let down = EDGE + 2.0 * BAR + 20.0 + lower;
             (Align2::CENTER_TOP, vec2(0.0, down))
