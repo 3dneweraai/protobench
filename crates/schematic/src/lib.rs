@@ -265,8 +265,8 @@ impl Schematic {
     /// Draws a project. `value` says what each part is or measures, such as
     /// `220 Ω`, in the language of whoever reads it; it may be nothing.
     ///
-    /// A project that is no circuit, one [`Project::check`] refuses, gives a
-    /// drawing with nothing on it.
+    /// With a netlist that is not of this project, one with no net for a leg
+    /// that is in it, there is nothing on the drawing.
     pub fn new(project: &Project, netlist: &Netlist, value: &dyn Fn(Kind) -> String) -> Self {
         let legs = |part: usize| project.parts[part].kind.legs().len();
         let is_whole = |part| (0..legs(part)).all(|leg| netlist.of_leg(part, leg).is_some());
