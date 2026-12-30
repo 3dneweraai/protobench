@@ -177,7 +177,7 @@ try {
   const save = async (name) =>
     writeFile(picture.replace(/(\.png)?$/, `-${name}.png`), Buffer.from(await shoot(), "base64"));
   const clickAt = async ([x, y]) => press((await evaluate("innerWidth")) - x, y);
-  const places = { board: [858, 33], choose: [990, 270], send: [990, 250] };
+  const places = { board: [858, 33], choose: [1124, 278], send: [1124, 258] };
   await clickAt(places.board);
   await new Promise((later) => setTimeout(later, 1500));
   await save("board");
@@ -201,7 +201,6 @@ try {
     throw new Error("the board does not have the program that was sent to it");
   }
   if (!(await evaluate("uno.isRunning && uno.baud === 115200"))) throw new Error("the program was not started");
-  // The panel goes with a click anywhere else.
   await type("Escape", "Escape", 27);
 
   // The chip can be looked into: with the bench paused the picture stands

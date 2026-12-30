@@ -5,19 +5,17 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use eframe::egui::{
     self, Align, Color32, Layout, OpenUrl, Pos2, Rect, Response, RichText, Sense, Shape, Stroke,
-    StrokeKind, Ui, pos2, vec2,
+    StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use protobench_flash::{Failure, Image, LARGEST, Problem, Progress, Sent};
 
 use crate::{
-    app::App,
+    app::{App, NARROW},
     files::{copy, one_line},
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
 
-/// How wide the panel is, inside.
-const WIDE: f32 = 292.0;
 /// How to get the app.
 const INSTALL: &str = "https://github.com/3dneweraai/protobench#install-it";
 /// Seconds between two looks at what is plugged in, while the panel shows.
@@ -216,8 +214,10 @@ pub(crate) struct Board {
     outcome: Option<Result<Sent, Trouble>>,
     /// Whether that is still to be seen.
     is_news: bool,
-    /// Whether the panel shows.
+    /// Whether the panel was asked for, and whether it shows: a part that is
+    /// selected comes over it.
     pub(crate) open: bool,
+    shown: bool,
 }
 
 impl Default for Board {
@@ -236,6 +236,7 @@ impl Default for Board {
             outcome: None,
             is_news: false,
             open: false,
+            shown: false,
         }
     }
 }
@@ -284,7 +285,7 @@ impl Board {
             }
         }
         // While a program goes, its port may come and go.
-        if !self.open || self.sending.is_some() {
+        if !self.shown || self.sending.is_some() {
             return;
         }
         if now >= self.next {
@@ -342,7 +343,7 @@ impl Board {
         };
         self.sending = None;
         self.outcome = Some(done);
-        self.is_news = !self.open;
+        self.is_news = !self.shown;
         // The board may have come back by another name.
         self.next = 0.0;
         true
@@ -599,7 +600,7 @@ fn say_problem(problem: Problem) -> (&'static str, String) {
 
 /// The sign of USB around a point: a stem with an arrow, and a branch to each
 /// side.
-fn trident(painter: &egui::Painter, middle: Pos2, ink: Color32) {
+pub(crate) fn trident(painter: &egui::Painter, middle: Pos2, ink: Color32) {
     let at = |x: f32, y: f32| middle + vec2(x, y);
     let line = Stroke::new(1.5, ink);
     painter.line_segment([at(0.0, 6.0), at(0.0, -5.0)], line);
@@ -680,6 +681,13 @@ impl App {
     /// Takes in what the board had to say since the last frame, and looks at
     /// what is plugged in while its panel shows.
     pub(crate) fn board_frame(&mut self, ctx: &egui::Context) {
+        let shows = self.shows_board();
+        if shows && !self.board.shown {
+            // What was plugged in before is of before.
+            self.board.next = 0.0;
+        }
+        self.board.shown = shows;
+        self.board.is_news &= !shows;
         if self.board.hear() && self.board.is_news {
             // Nobody is looking at the panel.
             let words = match &self.board.outcome {
@@ -692,10 +700,42 @@ impl App {
         self.board.look(ctx, self.now);
     }
 
-    /// The button of the real board, and the panel it opens.
-    pub(crate) fn board_button(&mut self, ui: &mut Ui, glass: Glass) {
-        let name = tr("Real board (USB)", "Placa de verdade (USB)");
-        let button = theme::drawn_button(ui, name, self.board.sending.is_some(), trident);
+    /// Whether the panel of the real board is what shows in its place:
+    /// something of the bench that is asked about comes over it, until that is
+    /// closed.
+    pub(crate) fn shows_board(&self) -> bool {
+        // With the inspector put away there is nothing to come over it.
+        let is_alone = !self.inspecting && self.whole_rect.width() >= NARROW;
+        self.board.open && (self.asked.is_none() || is_alone)
+    }
+
+    /// Shows the panel of the real board, or puts it away.
+    pub(crate) fn toggle_board(&mut self) {
+        let shows = self.shows_board();
+        self.board.open = !shows;
+        if shows {
+            return;
+        }
+        // It takes the place of what is asked about, and of the inside of the
+        // chip.
+        self.asked = None;
+        self.group.parts.clear();
+        self.inside.open = false;
+        if self.whole_rect.width() < NARROW {
+            // They share the bottom of a narrow window.
+            self.listed = false;
+            self.talk.open = false;
+            if self.scope.open {
+                self.toggle_scope();
+            }
+        }
+    }
+
+    /// The button of the real board.
+    pub(crate) fn board_button(&mut self, ui: &mut Ui) {
+        let name = tr("Real board (U)", "Placa de verdade (U)");
+        let is_on = self.shows_board() || self.board.sending.is_some();
+        let button = theme::drawn_button(ui, name, is_on, trident);
         if self.board.is_news {
             // It is done, and nobody has seen what came of it.
             let t = theme::of(ui);
@@ -704,26 +744,41 @@ impl App {
             let at = button.rect.right_top() + vec2(-6.0, 7.0);
             ui.painter().circle_filled(at, 3.0, ink);
         }
-        let shown = egui::Popup::menu(&button)
-            .gap(14.0)
-            .frame(egui::Frame::NONE)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| glass.panel(ui, 14, 12, |ui| self.board_panel(ui)));
-        let is_open = shown.is_some();
-        if is_open && !self.board.open {
-            self.board.next = 0.0;
+        if button.clicked() {
+            self.toggle_board();
         }
-        self.board.open = is_open;
-        self.board.is_news &= !is_open;
+    }
+
+    /// The panel of the real board, where the inspector is.
+    pub(crate) fn board_panel(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
+        let t = theme::of(ui);
+        ui.set_max_height(size.y);
+        glass.panel(ui, 16, 14, |ui| {
+            ui.set_width(size.x - 28.0);
+            ui.horizontal(|ui| {
+                ui.set_height(28.0);
+                let name = tr("Real board", "Placa de verdade");
+                let name = RichText::new(name).font(theme::bold(14.0));
+                ui.label(name.color(t.ink));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::icon_button(ui, icon::CLOSE, tr("Close", "Fechar"), false).clicked() {
+                        self.board.open = false;
+                    }
+                });
+            });
+            egui::ScrollArea::vertical()
+                .id_salt("board")
+                .max_height((size.y - 28.0 - 34.0).max(60.0))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    self.board_ports(ui, t);
+                });
+        });
     }
 
     /// What is plugged in, the button that sends, and what came of it.
-    fn board_panel(&mut self, ui: &mut Ui) {
-        let t = theme::of(ui);
-        ui.set_width(WIDE);
-        ui.spacing_mut().item_spacing.y = 4.0;
-        ui.label(theme::section(t, tr("REAL BOARD", "PLACA DE VERDADE")));
-        ui.add_space(2.0);
+    fn board_ports(&mut self, ui: &mut Ui, t: Tokens) {
         let Some(found) = self.board.found.clone() else {
             let looking = tr("Looking for a board…", "Procurando uma placa…");
             ui.label(RichText::new(looking).color(t.ink_dim));
@@ -751,16 +806,11 @@ impl App {
             return;
         };
         ui.add_enabled_ui(self.board.sending.is_none(), |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(4.0 * 48.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    for port in &found.ports {
-                        if port_row(ui, port, *port == picked).clicked() {
-                            self.board.pick(port.name.clone());
-                        }
-                    }
-                });
+            for port in &found.ports {
+                if port_row(ui, port, *port == picked).clicked() {
+                    self.board.pick(port.name.clone());
+                }
+            }
             if found.asks {
                 let name = tr("Another one…", "Outra…");
                 if theme::button(ui, icon::PLUS, name, t.ink_dim).clicked() {
@@ -989,7 +1039,7 @@ fn bytes(count: usize) -> String {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use eframe::egui::{Key, Role, Theme, Vec2};
+    use eframe::egui::{Key, Role, Theme};
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_flash::{
         Chip,
@@ -1097,7 +1147,7 @@ mod tests {
     }
 
     fn open(harness: &mut Harness<'static, App>) {
-        let name = tr("Real board (USB)", "Placa de verdade (USB)");
+        let name = tr("Real board (U)", "Placa de verdade (U)");
         harness.get_by_role_and_label(Role::Button, name).click();
         harness.run_steps(2);
         until(harness, |app| app.board.found.is_some());
@@ -1313,13 +1363,14 @@ mod tests {
         picture(&mut harness, "board-ask.png");
         let choose = tr("Choose the board…", "Escolher a placa…");
         // Where that test clicks.
-        let is_at = |harness: &Harness<'static, App>, name: &str, x: f32, y: f32| {
+        let mut places = Vec::new();
+        let mut is_at = |harness: &Harness<'static, App>, name: &str, x: f32, y: f32| {
             let place = harness.get_by_role_and_label(Role::Button, name).rect();
-            assert!(place.contains(pos2(x, y)), "{name}: {place:?}");
+            places.push((pos2(x, y), place));
         };
-        let name = tr("Real board (USB)", "Placa de verdade (USB)");
+        let name = tr("Real board (U)", "Placa de verdade (U)");
         is_at(&harness, name, 858.0, 33.0);
-        is_at(&harness, choose, 990.0, 270.0);
+        is_at(&harness, choose, 1124.0, 278.0);
         // Nothing picked: it can be asked again.
         harness.get_by_label(choose).click();
         harness.run_steps(3);
@@ -1328,7 +1379,9 @@ mod tests {
         harness.get_by_label(choose).click();
         until(&mut harness, |app| app.board.port().is_some());
         let name = tr("Send to the board", "Enviar para a placa");
-        is_at(&harness, name, 990.0, 250.0);
+        is_at(&harness, name, 1124.0, 258.0);
+        let is_there = |(at, place): &(Pos2, Rect)| place.contains(*at);
+        assert!(places.iter().all(is_there), "{places:?}");
         // Another one, and that is what is picked, for all that an Uno is
         // there.
         *bench.lets.lock().unwrap() = Some(port("USB 2", 0x1a86, 0x7523));
@@ -1354,6 +1407,51 @@ mod tests {
         let choose = tr("Choose the board…", "Escolher a placa…");
         assert!(harness.query_by_label(choose).is_none());
         picture(&mut harness, "board-no-way-phone.png");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn its_panel_shares_the_place_of_the_inspector() {
+        use protobench_view::Thing;
+        for (size, name) in [
+            (vec2(1360.0, 860.0), "1360"),
+            (vec2(1000.0, 700.0), "1000"),
+            (vec2(600.0, 760.0), "600"),
+            (vec2(390.0, 760.0), "phone"),
+        ] {
+            let ports = vec![port("COM3", 0x2341, 0x0043)];
+            let (mut harness, _bench) = bench(size, Theme::Dark, ports);
+            let title = tr("Real board", "Placa de verdade");
+            harness.state_mut().look_inside(size.x < NARROW);
+            harness.run_steps(2);
+            harness.key_press(Key::U);
+            harness.run_steps(2);
+            until(&mut harness, |app| app.board.found.is_some());
+            fits(&harness, size, "Arduino Uno");
+            assert!(!harness.state().inside.open);
+            // What is selected comes over it, and gives the place back.
+            harness.state_mut().asked = Some(Thing::Part(0));
+            harness.run_steps(3);
+            assert!(harness.query_by_label(title).is_none());
+            harness.key_press(Key::Escape);
+            harness.run_steps(3);
+            assert!(harness.query_by_label(title).is_some());
+            picture(&mut harness, &format!("board-place-{name}.png"));
+            harness.state_mut().look_inside(size.x < NARROW);
+            harness.run_steps(3);
+            assert!(harness.query_by_label(title).is_none());
+            open(&mut harness);
+            // The button is whole, and in the bar.
+            let button = tr("Real board (U)", "Placa de verdade (U)");
+            let button = harness.get_by_role_and_label(Role::Button, button).rect();
+            let app = harness.state();
+            let bar = usize::from(size.x >= 440.0);
+            assert!(app.panels[bar].contains_rect(button), "{name}: {button:?}");
+            assert!(app.whole_rect.contains_rect(app.panels[bar]));
+            harness.key_press(Key::Escape);
+            harness.run_steps(3);
+            assert!(harness.query_by_label(title).is_none());
+        }
     }
 
     #[test]
@@ -1401,7 +1499,7 @@ mod tests {
             port("/dev/ttyUSB0", 0x1a86, 0x7523),
         ];
         let (mut harness, bench) = bench(vec2(1360.0, 860.0), Theme::Dark, ports);
-        let name = tr("Real board (USB)", "Placa de verdade (USB)");
+        let name = tr("Real board (U)", "Placa de verdade (U)");
         harness.get_by_label(name).focus();
         harness.run_steps(2);
         harness.key_press(Key::Enter);

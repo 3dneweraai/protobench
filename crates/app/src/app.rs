@@ -766,6 +766,12 @@ impl eframe::App for App {
                 panel("list", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.list(ui, glass, size, true);
                 });
+            } else if self.shows_board() && self.carry.is_none() {
+                let most = tall - 2.0 * (BAR + 8.0);
+                let size = vec2(wide, (whole.height() * 0.56).min(most).max(180.0));
+                panel("board", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.board_panel(ui, glass, size);
+                });
             } else if self.asked.is_some() && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
                 panel("inspector", Align2::CENTER_BOTTOM, above, &mut |ui| {
@@ -808,7 +814,8 @@ impl eframe::App for App {
             // it only for what is asked about.
             let is_asked = self.inspecting && self.asked.is_some();
             // What is asked about comes over the chip, until it is closed.
-            if is_asked || self.inside.open || self.inspecting && !files {
+            let board = self.shows_board();
+            if is_asked || board || self.inside.open || self.inspecting && !files {
                 let under = if files && under > 0.0 {
                     under + 8.0
                 } else {
@@ -820,7 +827,9 @@ impl eframe::App for App {
                     Align2::RIGHT_TOP,
                     vec2(-EDGE, below),
                     &mut |ui| {
-                        if self.inside.open && !is_asked {
+                        if board {
+                            self.board_panel(ui, glass, size);
+                        } else if self.inside.open && !is_asked {
                             self.inside(ui, glass, size);
                         } else {
                             self.inspector(ui, glass, size);
