@@ -149,6 +149,34 @@ try {
   // An example as it comes is nobody's to publish.
   if (asked.length) throw new Error(`GitHub was asked for ${asked[0].url} with nothing built`);
 
+  // The chip can be looked into: with the bench paused the picture stands
+  // still, and one instruction more changes what is shown of it.
+  const press = async (fromRight, y) => {
+    const at = { x: (await evaluate("innerWidth")) - fromRight, y, button: "left", clickCount: 1 };
+    await call("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: "none" });
+    await call("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+    await call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+  };
+  const type = async (key, code, windowsVirtualKeyCode) => {
+    const pressed = { key, code, windowsVirtualKeyCode, text: key };
+    await call("Input.dispatchKeyEvent", { type: "keyDown", ...pressed });
+    await call("Input.dispatchKeyEvent", { type: "keyUp", ...pressed });
+  };
+  const settled = async () => {
+    await new Promise((later) => setTimeout(later, 1500));
+    return shoot();
+  };
+  await type("i", "KeyI", 73);
+  await type(" ", "Space", 32);
+  // The hand is over the button before the first picture, as after it.
+  await press(146, 129);
+  const still = await settled();
+  if ((await settled()) !== still) throw new Error("a paused bench does not stand still");
+  await press(146, 129);
+  const stepped = await settled();
+  await writeFile(picture.replace(/(\.png)?$/, "-inside.png"), Buffer.from(stepped, "base64"));
+  if (stepped === still) throw new Error("an instruction more changed nothing that is shown");
+
   // A program built elsewhere, let go over the page, becomes the program of
   // the project, the crossing here, and is still it on the next visit: a
   // page that came back to the program of the example would have forgotten
@@ -181,12 +209,7 @@ try {
   await started();
   await new Promise((later) => setTimeout(later, 1500));
   if (await evaluate("sound.contexts.length")) throw new Error("the page sounds before a click");
-  const click = async () => {
-    const at = { x: (await evaluate("innerWidth")) - 182, y: 33, button: "left", clickCount: 1 };
-    await call("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: "none" });
-    await call("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
-    await call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
-  };
+  const click = () => press(216, 33);
   await click();
   // The tune is of these five notes, in hertz, a little under their names:
   // a beat of the chip is not quite a millionth of a second.

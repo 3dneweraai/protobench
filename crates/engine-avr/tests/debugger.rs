@@ -108,3 +108,18 @@ fn a_timer_tells_the_pulses_it_makes_and_the_stack_how_deep_it_went() {
     assert_eq!(chip.data(0x900), None);
     assert_eq!(chip.eeprom()[0], 0xff);
 }
+
+#[test]
+fn a_stop_in_a_loop_that_only_counts_down_is_met_at_every_turn() {
+    // ldi r24,5; dec r24; brne .-4; rjmp .-2
+    let (mut bench, id) = bench(&[0xe085, 0x958a, 0xf7f1, 0xcfff]);
+    bench.engine_mut::<Atmega328p>(id).unwrap().stop_at(&[2]);
+    let end = Time::ZERO + Span::from_ms(1);
+    for left in (1..=5).rev() {
+        assert_eq!(bench.run_until(end), Err(BenchError::Paused));
+        let chip = chip(&bench, id);
+        assert_eq!((chip.program_counter(), chip.data(24)), (2, Some(left)));
+    }
+    assert_eq!(bench.run_until(end), Ok(()));
+    assert_eq!(chip(&bench, id).data(24), Some(0));
+}
