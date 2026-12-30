@@ -43,34 +43,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
 
-  # What is exported to KiCad is opened by KiCad itself, in each version people
-  # have: see docs/kicad.md.
+  # In each version of KiCad people have.
   kicad:
-    name: Schematics opened by KiCad ${{ matrix.version }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        version: ["8.0", "9.0", "10.0"]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Export every example
-        env:
-          KICAD_OUT: ${{ runner.temp }}/kicad
-        run: cargo test -p protobench-schematic --locked -- --ignored for_kicad_to_open
-      - name: Get KiCad
-        run: time docker pull --quiet kicad/kicad:${{ matrix.version }}
-      - name: Open them in KiCad
-        run: |
-          docker run --rm --network none --user root --env HOME=/root \
-            --volume "$PWD/scripts:/scripts:ro" --volume "$RUNNER_TEMP/kicad:/out" \
-            kicad/kicad:${{ matrix.version }} sh /scripts/kicad-check.sh /out
-      - run: python3 scripts/kicad-check.py "$RUNNER_TEMP/kicad"
-      - run: sudo rm -rf "$RUNNER_TEMP/kicad/footprints"
-        if: always()
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: kicad-${{ matrix.version }}
-          path: ${{ runner.temp }}/kicad
+    uses: ./.github/workflows/kicad.yml
+    with:
+      versions: '["8.0", "9.0", "10.0"]'

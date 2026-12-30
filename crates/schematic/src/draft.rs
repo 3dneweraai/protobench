@@ -161,6 +161,12 @@ impl<'a> Draft<'a> {
         }
     }
 
+    /// How far from the end of a part that hangs its sign is.
+    pub(crate) fn past(&self, part: usize, end: End) -> i32 {
+        let is_past = self.outline(part).is_some_and(Outline::is_past);
+        i32::from(is_past && end.is(Sign::Name))
+    }
+
     /// How much a sign takes over or under the end of a pin that faces it.
     pub(crate) fn beyond(&self, end: End) -> i32 {
         if let Look::Kicad { .. } = self.look {

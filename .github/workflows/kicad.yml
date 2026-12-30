@@ -1,0 +1,45 @@
+# What is exported to KiCad is opened by KiCad itself: see docs/kicad.md. Its
+# image is taken in some fifteen seconds, and all of it is done in two minutes.
+name: KiCad
+
+on:
+  workflow_call:
+    inputs:
+      versions:
+        description: The versions that open it, as a list in JSON
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  open:
+    name: Schematics opened by KiCad ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(inputs.versions) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Export every example
+        env:
+          KICAD_OUT: ${{ runner.temp }}/kicad
+        run: cargo test -p protobench-schematic --locked -- --ignored for_kicad_to_open
+      - name: Get KiCad
+        run: docker pull --quiet kicad/kicad:${{ matrix.version }}
+      - name: Open them in KiCad
+        run: |
+          docker run --rm --network none --user root --env HOME=/root \
+            --volume "$PWD/scripts:/scripts:ro" --volume "$RUNNER_TEMP/kicad:/out" \
+            kicad/kicad:${{ matrix.version }} sh /scripts/kicad-check.sh /out
+      - run: python3 scripts/kicad-check.py "$RUNNER_TEMP/kicad"
+      - run: sudo rm -rf "$RUNNER_TEMP/kicad/footprints"
+        if: always()
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: kicad-${{ matrix.version }}
+          path: ${{ runner.temp }}/kicad

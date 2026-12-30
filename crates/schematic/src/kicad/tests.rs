@@ -8,7 +8,7 @@ use protobench_project::{Kind, LedColor};
 
 use super::{sx::Sx, *};
 use crate::{
-    Area, Sign, Symbol, What, look, size,
+    Area, Flag, Sign, Symbol, What, look, size,
     tests::{EXAMPLES, kinds, nonsense},
 };
 
@@ -272,12 +272,28 @@ fn is_clear(name: &str, project: &Project) {
     };
     let mut all: Vec<(String, Area)> = Vec::new();
     for symbol in &drawing.symbols {
-        let own = rooms(symbol);
-        all.extend(
-            own.into_iter()
-                .map(|room| (format!("{:?}", symbol.what), room)),
-        );
+        for room in rooms(symbol) {
+            all.push((format!("{:?}", symbol.what), room));
+        }
     }
+    // The arrows of a light go a little past its leg, at one side of the line.
+    // Only a name that goes up or down from there is where they are.
+    let beside = |flag: &Flag, mut room: Area| {
+        let face = look::face(flag);
+        let is_own = |symbol: &&Symbol| symbol.pins.iter().any(|pin| pin.at == flag.at);
+        let own = drawing.symbols.iter().find(is_own);
+        let is_of = own.is_some_and(|symbol| rooms(symbol).contains(&room));
+        if is_of && (flag.sign != Sign::Name || face.1 == 0) {
+            match face {
+                (1, _) => room.to.x = room.to.x.min(flag.at.x),
+                (-1, _) => room.from.x = room.from.x.max(flag.at.x),
+                (_, 1) => room.to.y = room.to.y.min(flag.at.y),
+                _ => room.from.y = room.from.y.max(flag.at.y),
+            }
+        }
+        room
+    };
+    let symbols = all.len();
     for flag in &drawing.flags {
         let mut area = flag.area;
         if let Sign::Ground | Sign::Supply = flag.sign {
@@ -292,7 +308,9 @@ fn is_clear(name: &str, project: &Project) {
         all.push((format!("{:?} {:?}", flag.sign, flag.at), area));
     }
     for (n, (one, room)) in all.iter().enumerate() {
+        let flag = n.checked_sub(symbols).map(|n| &drawing.flags[n]);
         for (other, under) in &all[..n] {
+            let under = flag.map_or(*under, |flag| beside(flag, *under));
             let wide = room.to.x.min(under.to.x) - room.from.x.max(under.from.x);
             let high = room.to.y.min(under.to.y) - room.from.y.max(under.from.y);
             let is_over = one != other && wide > 0.05 && high > 0.05;
