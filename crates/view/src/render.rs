@@ -497,7 +497,10 @@ impl Renderer {
             }
             for (lamp, left) in &shown.lamps {
                 if let Some(light) = lamp_light.get_mut(*lamp) {
-                    *light *= *left;
+                    // Past what it gives at most, there is more light and no
+                    // more of the lamp that is lit: both multiply in a halo,
+                    // which would end in a hard edge on the board.
+                    *light = (light.truncate() * *left).extend(light.w * left.min(1.0));
                 }
             }
         }
