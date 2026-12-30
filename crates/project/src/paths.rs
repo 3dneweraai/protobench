@@ -57,7 +57,7 @@ pub struct Paths {
     share: Vec<Vec<f64>>,
 }
 
-fn on_board(terminal: Terminal) -> bool {
+pub(crate) fn on_board(terminal: Terminal) -> bool {
     !matches!(
         terminal,
         Terminal::Hole { .. } | Terminal::Rail { .. } | Terminal::Loose(_)

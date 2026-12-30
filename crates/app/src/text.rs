@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use protobench_project::{Kind, LedColor};
+pub(crate) use protobench_project::{capacitance, nominal, quantity};
 
 /// A language the window speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,51 +95,12 @@ pub(crate) fn tr(english: &'static str, portuguese: &'static str) -> &'static st
     language().pick(english, portuguese)
 }
 
-/// A quantity with three digits and a prefix, such as `12.9 mA`.
-pub(crate) fn quantity(value: f64, unit: &str) -> String {
-    let size = value.abs();
-    // Less than this is what a solver leaves behind, or no meter shows.
-    if size < 5e-9 || unit == "V" && size < 5e-4 {
-        return format!("0 {unit}");
+/// Picks the English or the Portuguese of two texts.
+pub(crate) fn of([english, portuguese]: [String; 2]) -> String {
+    match language() {
+        Language::English => english,
+        Language::Portuguese => portuguese,
     }
-    // The first prefix with which it does not round to a thousand.
-    let prefixes = [(1e9, "n"), (1e6, "µ"), (1e3, "m"), (1.0, ""), (1e-3, "k")];
-    let fits = prefixes.into_iter().find(|(scale, _)| size * scale < 999.5);
-    let (scale, prefix) = fits.unwrap_or((1e-6, "M"));
-    let shown = value * scale;
-    let digits = match shown.abs() {
-        s if s < 9.995 => 2,
-        s if s < 99.95 => 1,
-        _ => 0,
-    };
-    format!("{shown:.digits$} {prefix}{unit}")
-}
-
-/// The same without zeros that say nothing, for a value someone chose.
-pub(crate) fn nominal(value: f64, unit: &str) -> String {
-    let text = quantity(value, unit);
-    match text.split_once(' ') {
-        Some((number, unit)) if number.contains('.') => {
-            let number = number.trim_end_matches('0').trim_end_matches('.');
-            format!("{number} {unit}")
-        }
-        _ => text,
-    }
-}
-
-/// A capacitance as people write it: in farads there are only tiny ones, and
-/// nobody says millifarad.
-pub(crate) fn capacitance(farads: f64) -> String {
-    let (value, unit) = match farads {
-        f if f < 0.999e-9 => (f * 1e12, "pF"),
-        f if f < 0.999e-6 => (f * 1e9, "nF"),
-        f => (f * 1e6, "µF"),
-    };
-    let text = format!("{value:.1}");
-    format!(
-        "{} {unit}",
-        text.trim_end_matches('0').trim_end_matches('.')
-    )
 }
 
 /// A name of a person's own cut to this many letters, where there is no room
