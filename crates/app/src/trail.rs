@@ -53,7 +53,7 @@ const PLACES: [(&str, &str); 16] = [
 
 /// The keys that do something in the window when nothing is being typed. Any
 /// other is not told.
-const KEYS: [Key; 19] = [
+const KEYS: [Key; 20] = [
     Key::Space,
     Key::Escape,
     Key::Delete,
@@ -67,6 +67,7 @@ const KEYS: [Key; 19] = [
     Key::E,
     Key::F,
     Key::I,
+    Key::K,
     Key::L,
     Key::O,
     Key::R,

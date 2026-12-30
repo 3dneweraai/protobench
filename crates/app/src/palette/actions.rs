@@ -744,6 +744,15 @@ pub(super) static ACTIONS: &[Action] = &[
     }),
     // The window.
     Action::new(
+        "report",
+        Section::Window,
+        ["Report a problem", "Relatar um problema"],
+        "bug issue crash feedback erro falha defeito suporte",
+        Sign::Icon(icon::INFO),
+        |app, _| app.ask_to_tell(),
+    )
+    .desk_key(NONE, Key::F1),
+    Action::new(
         "english",
         Section::Window,
         ["Speak English", "Falar inglês (English)"],

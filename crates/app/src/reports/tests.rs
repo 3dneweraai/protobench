@@ -1,4 +1,4 @@
-use eframe::egui::{Event, Key, OutputCommand, Theme, vec2};
+use eframe::egui::{Event, Key, Modifiers, OutputCommand, Theme, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use protobench_report::{Facts, Outcome, Recorder, fake::Pretend};
 
@@ -382,6 +382,39 @@ fn asks_to_tell(harness: &mut Window) {
 fn writes(harness: &mut Window, text: &str) {
     harness.event(Event::Text(text.to_owned()));
     harness.run_steps(3);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_problem_is_told_of_from_the_palette_and_by_a_key_that_is_not_its_own() {
+    let mut harness = window(vec2(1360.0, 860.0), Theme::Dark);
+    harness.run_steps(3);
+    let opens = |harness: &mut Window| {
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
+        harness.run_steps(3);
+    };
+    opens(&mut harness);
+    // The palette has the keys while it is there.
+    harness.key_press(Key::F1);
+    harness.run_steps(3);
+    assert!(!harness.state().offers.is_asking());
+    writes(&mut harness, tell());
+    harness.key_press(Key::Enter);
+    harness.run_steps(6);
+    assert!(harness.state().offers.is_asking());
+    // What is written goes in the report, and the palette does not come over
+    // it.
+    opens(&mut harness);
+    writes(&mut harness, "It is dark");
+    let offer = harness.state().offers.showing.as_ref().unwrap();
+    assert_eq!(offer.saw, "It is dark");
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    assert!(!harness.state().offers.is_asking());
+
+    harness.key_press(Key::F1);
+    harness.run_steps(6);
+    assert!(harness.state().offers.is_asking());
 }
 
 #[test]

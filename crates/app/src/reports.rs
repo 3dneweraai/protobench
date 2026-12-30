@@ -514,9 +514,12 @@ impl App {
         let elsewhere = self.offers.ready.take().map(|caught| (caught, When::Now));
         self.offers.waiting.extend(elsewhere);
 
-        // A browser has help of its own under that key.
+        // A browser has help of its own under that key. With the palette there
+        // the keys are its own.
         #[cfg(not(target_arch = "wasm32"))]
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+        if !self.palette.has_the_keys()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1))
+        {
             self.offers.asked = true;
         }
         if std::mem::take(&mut self.offers.asked) && !self.offers.is_asking() {
@@ -529,6 +532,11 @@ impl App {
             || self.projects.is_asking();
         self.offers.next(!is_busy);
         self.ask_about_a_report(ctx);
+    }
+
+    /// Asks for what [`tell`] is the name of, from anywhere in the window.
+    pub(crate) fn ask_to_tell(&mut self) {
+        self.offers.asked = true;
     }
 
     /// Opens the report of something the person saw, for them to write in.
