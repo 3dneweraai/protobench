@@ -22,6 +22,10 @@ services:
       - ${PROTOBENCH_PAGE:?the address of the Protobench page}
       - --public
       - ${PROTOBENCH_PUBLIC:-http://127.0.0.1:8787}
+      # The header a proxy in front tells the client's address in. Without
+      # one, every client counts as the same address.
+      - --address-header
+      - "${PROTOBENCH_ADDRESS_HEADER:-}"
     environment:
       # When set, every caller is asked for it.
       PROTOBENCH_MCP_TOKEN: ${PROTOBENCH_MCP_TOKEN:-}

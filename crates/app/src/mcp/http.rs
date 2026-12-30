@@ -15,7 +15,7 @@
 use std::fmt::Write as _;
 use std::{
     io::{Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
     sync::{
@@ -29,7 +29,7 @@ use serde_json::Value;
 
 use super::{
     VERSIONS, answer_at, failed,
-    hosted::{Hosted, Limits, Place, address},
+    hosted::{Hosted, Limits, Place, Refused, address},
 };
 
 /// Bytes of the first line and the headers of a request.
@@ -50,8 +50,8 @@ const ANSWER_TIME: Duration = Duration::from_secs(30);
 const TOKEN: usize = 16;
 
 const USAGE: &str = "protobench mcp --http ADDRESS [--origin ORIGIN]... [--token-file FILE] \
-    [--hosted --root FOLDER --page URL [--public URL] [--sessions N] [--idle SECONDS] \
-    [--projects N] [--at-once N] [--rate N]]";
+    [--hosted --root FOLDER --page URL [--public URL] [--sessions N] [--per-address N] \
+    [--address-header NAME] [--idle SECONDS] [--projects N] [--at-once N] [--rate N]]";
 
 /// What a server over HTTP is started with.
 #[derive(Debug)]
@@ -68,6 +68,8 @@ struct Options {
     /// The address it is reached at from elsewhere, when that is not the one
     /// it listens on.
     public: Option<String>,
+    /// The header a proxy in front tells the address of a caller in.
+    address_header: Option<String>,
     limits: Limits,
 }
 
@@ -79,6 +81,7 @@ impl Options {
             token: None,
             hosted: None,
             public: None,
+            address_header: None,
             limits: Limits::default(),
         }
     }
@@ -123,6 +126,11 @@ impl Options {
                 "--root" => root = Some(PathBuf::from(value?)),
                 "--page" => page = Some(address(value?, "--page")?),
                 "--sessions" => options.limits.sessions = count(1)?,
+                "--per-address" => options.limits.per_address = count(1)?,
+                "--address-header" => {
+                    // One that is empty is none, as with the token.
+                    options.address_header = header_name(value?)?;
+                }
                 "--idle" => options.limits.idle = Duration::from_secs(number(1)?),
                 "--projects" => options.limits.projects = count(1)?,
                 "--at-once" => options.limits.at_once = count(1)?,
@@ -165,6 +173,16 @@ impl Options {
     }
 }
 
+/// The name of a header, in lower case. None when it is empty.
+fn header_name(name: &str) -> Result<Option<String>, String> {
+    if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return Err(format!(
+            "--address-header takes the name of a header, such as X-Forwarded-For, not {name:?}"
+        ));
+    }
+    Ok(Some(name.to_ascii_lowercase()).filter(|name| !name.is_empty()))
+}
+
 /// The start of an address, up to its host and port: what a browser sends as
 /// the `Origin` of a page.
 fn origin_of(url: &str) -> Result<String, String> {
@@ -199,7 +217,18 @@ pub(super) fn serve(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
     let token = std::env::var("PROTOBENCH_MCP_TOKEN").ok();
-    let server = Server::bind(Options::read(args, token)?)?;
+    let options = Options::read(args, token)?;
+    // It does not encrypt: reached by https, something in front of it does.
+    let is_behind = options.public.as_deref();
+    let is_behind = is_behind.is_some_and(|public| public.starts_with("https://"));
+    if options.hosted.is_some() && options.address_header.is_none() && is_behind {
+        eprintln!(
+            "protobench: behind a proxy every caller has the address of the proxy, and all of them \
+             together get {} sessions: name the header it tells theirs in with --address-header",
+            options.limits.per_address
+        );
+    }
+    let server = Server::bind(options)?;
     let state = &server.state;
     eprintln!(
         "protobench: the bench is at http://{}/mcp{}{}",
@@ -236,6 +265,8 @@ struct State {
     /// The page that reads what a link answers.
     page: Option<String>,
     hosted: Option<Hosted>,
+    /// The header that tells the address of a caller, in lower case.
+    address_header: Option<String>,
     /// Connections that are open.
     open: AtomicUsize,
 }
@@ -278,6 +309,7 @@ impl Server {
                 name: Some(host_of(name).to_owned()),
                 page,
                 hosted,
+                address_header: options.address_header,
                 open: AtomicUsize::new(0),
             }),
         })
@@ -334,6 +366,8 @@ impl Drop for Open {
 /// A request, as it came.
 #[derive(Debug)]
 struct Request {
+    /// The address at the other end of the connection.
+    from: IpAddr,
     method: String,
     /// Where it is for, with nothing after a `?`.
     path: String,
@@ -408,6 +442,7 @@ impl Reply {
             411 => "Length Required",
             413 => "Content Too Large",
             415 => "Unsupported Media Type",
+            429 => "Too Many Requests",
             431 => "Request Header Fields Too Large",
             500 => "Internal Server Error",
             501 => "Not Implemented",
@@ -542,7 +577,9 @@ fn read(stream: &mut TcpStream) -> Result<Option<Request>, Reply> {
         }
         headers.push((name.to_ascii_lowercase(), value.trim().to_owned()));
     }
+    let from = stream.peer_addr().map(|peer| peer.ip());
     let mut request = Request {
+        from: from.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
         method: method.to_owned(),
         path: target.split('?').next().unwrap_or_default().to_owned(),
         headers,
@@ -603,6 +640,20 @@ impl State {
                 .parse::<std::net::Ipv4Addr>()
                 .is_ok_and(|ip| ip.is_loopback());
         is_here || self.name.as_deref() == Some(host.as_str())
+    }
+
+    /// The address of who asks: the one at the other end, or the one the
+    /// proxy there tells, when it was said in which header it does. A proxy
+    /// adds what it saw after what it was sent, so the last one is its own,
+    /// and the ones before it are only what somebody claims.
+    fn caller(&self, request: &Request) -> IpAddr {
+        let told = self.address_header.as_ref().and_then(|name| {
+            let mut all = request.headers.iter().filter(|(header, _)| header == name);
+            let last = all.next_back()?.1.rsplit(',').next()?.trim();
+            let with_port = || last.parse::<SocketAddr>().ok().map(|at| at.ip());
+            last.parse().ok().or_else(with_port)
+        });
+        told.unwrap_or(request.from)
     }
 
     /// Whether who asks has the token, where one is asked for.
@@ -725,10 +776,24 @@ fn post(state: &State, request: &Request) -> Reply {
         },
         // Only the first message of a client comes with none.
         None if message["method"] == "initialize" && message.get("id").is_some() => {
-            match hosted.begin() {
+            match hosted.begin(state.caller(request)) {
                 Ok(session) => session,
-                Err(full) => {
-                    return Reply::json(503, &failed(&message["id"], -32000, &full))
+                Err(refused) => {
+                    let (status, why) = match refused {
+                        Refused::Address(most) => (
+                            429,
+                            format!(
+                                "your address has {most} sessions here, the most it may: end one, \
+                                 or try again later"
+                            ),
+                        ),
+                        Refused::Full(most) => (
+                            503,
+                            format!("this server has its {most} sessions taken: try again later"),
+                        ),
+                        Refused::Failed(why) => (503, why),
+                    };
+                    return Reply::json(status, &failed(&message["id"], -32000, &why))
                         .with("Retry-After", "60");
                 }
             }
