@@ -175,6 +175,12 @@ and `build` takes both with each part. Left out, they stay as they are in the
 file, so a circuit told again loses no name and opens no lock; `"name": ""`
 takes a name away. Nets and wires still go by the `id`.
 
+**Notes.** A person leaves notes on the bench, with an arrow to a pin or a hole
+when they are about it, and on the parts. `read` tells them, the ones of the
+bench in `notes` and the others with their part, and `build` writes them the
+same way. Left out, they stay; `[]` takes them away. What a person wrote after
+the assistant last read the project stays too, when the same is told again.
+
 A `build` that moves a locked part, takes it away or puts something in its
 holes is refused, writes nothing and says which part it is. Told with no
 `legs`, a locked part stays where it is, and its settings can change. To move

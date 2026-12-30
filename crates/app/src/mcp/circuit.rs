@@ -763,6 +763,12 @@ fn sign(project: &mut Project, told: &Value) -> Result<(), String> {
         let read: Result<License, _> = serde_json::from_value(license.clone());
         project.license = read.map_err(|e| format!("license: {e}"))?;
     }
+    if let Some(notes) = told.get("notes").filter(|notes| !notes.is_null()) {
+        let read: Result<Vec<Note>, _> = serde_json::from_value(notes.clone());
+        project.notes = read.map_err(|e| {
+            format!("`notes` is a list of {{\"text\": \"...\", \"to\": \"D9\"}}: {e}")
+        })?;
+    }
     Ok(())
 }
 
@@ -1047,10 +1053,14 @@ fn pin(project: &mut Project) {
 
 /// What was told, with what goes without saying of the parts that are in the
 /// file, `was`: the name each one has, what is written on it, whether it is
-/// locked, and where a locked one is. `known` is the project as the assistant knew it: what is
-/// told as it was there is no change of it.
+/// locked, and where a locked one is. `known` is the project as the assistant
+/// knew it: what is told as it was there is no change of it.
 pub(super) fn held(told: &Value, was: &Project, known: Option<&Project>) -> Value {
     let mut told = told.clone();
+    // The notes of the bench as they were known: what was written since stays.
+    if known.is_some_and(|known| told["notes"] == json!(known.notes)) {
+        told["notes"] = json!(was.notes);
+    }
     for part in told["parts"].as_array_mut().into_iter().flatten() {
         let Some(there) = part["id"].as_str().and_then(|id| was.part(id)) else {
             continue;
@@ -1146,6 +1156,9 @@ pub(crate) fn told(project: &Project) -> Value {
     });
     if let Some(author) = &project.author {
         all["author"] = json!(author);
+    }
+    if !project.notes.is_empty() {
+        all["notes"] = json!(project.notes);
     }
     all
 }
