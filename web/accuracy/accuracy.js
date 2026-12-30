@@ -35,11 +35,13 @@ const number = (value, digits = 0) =>
 // Small ones by their first two digits, or 0.0004% would be told as 0%.
 const small = (value) =>
   new Intl.NumberFormat(portuguese ? "pt-BR" : "en", { maximumSignificantDigits: 2 }).format(value);
-const day = (date) => {
+const day = (date, how = { day: "numeric", month: "short", year: "numeric" }) => {
   const when = new Date(`${date}T12:00:00Z`);
   return Number.isNaN(when.getTime()) ? date
-    : when.toLocaleDateString(portuguese ? "pt-BR" : "en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    : when.toLocaleDateString(portuguese ? "pt-BR" : "en", { ...how, timeZone: "UTC" });
 };
+const MONTH = { month: "short", year: "numeric" };
+const DAY = { day: "numeric", month: "short" };
 
 const AGAINST = {
   simavr: ["simavr", "simavr"],
@@ -191,8 +193,11 @@ const history = (days) => {
     picture.append(draw("line", { class: "grid", x1: LEFT, x2: WIDE - RIGHT, y1: y(value), y2: y(value) }),
       draw("text", { x: LEFT - 10, y: y(value) + 4, "text-anchor": "end" }, number(value)));
   }
-  picture.append(draw("text", { x: LEFT, y: HIGH - 6 }, day(runs[0].date)),
-    draw("text", { x: WIDE - RIGHT, y: HIGH - 6, "text-anchor": "end" }, day(runs.at(-1).date)));
+  // The month is enough of a history that is longer than a year.
+  const [from, to] = [runs[0].date, runs.at(-1).date];
+  const how = from.slice(0, 4) === to.slice(0, 4) ? DAY : MONTH;
+  picture.append(draw("text", { x: LEFT, y: HIGH - 6 }, day(from, how)),
+    draw("text", { x: WIDE - RIGHT, y: HIGH - 6, "text-anchor": "end" }, day(to, how)));
   const hair = draw("line", { class: "hair", y1: TOP, y2: HIGH - BOTTOM, visibility: "hidden" });
   const last = runs.length - 1;
   const dot = draw("circle", { class: "dot", r: 5, cx: x(last), cy: y(runs[last].off) });
