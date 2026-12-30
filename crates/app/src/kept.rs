@@ -740,21 +740,23 @@ pub(crate) mod tests {
             }
         }
 
-        // Barely wide, a new project is started from the menu of the
-        // examples, and the examples are still there.
-        let mut harness = window(vec2(1000.0, 760.0), egui::Theme::Light);
-        harness.run_steps(4);
+        // Barely wide, and on a phone, a new project is started from the menu
+        // of the examples, and the examples are still there.
         let new = tr("New project", "Projeto novo");
-        assert!(!shows(&harness, new));
-        let both = tr("New project or an example", "Projeto novo ou um exemplo");
-        harness.get_by_label(both).click();
-        harness.run_steps(3);
-        picture(&mut harness, "title-folded-1000.png");
-        let example = crate::EXAMPLES[0].name;
-        assert!(shows(&harness, tr(example[0], example[1])));
-        harness.get_by_label(new).click();
-        harness.run_steps(3);
-        assert_eq!(harness.state().sim.opened.project.parts, []);
+        for size in [vec2(1000.0, 760.0), vec2(390.0, 760.0)] {
+            let mut harness = window(size, egui::Theme::Light);
+            harness.run_steps(4);
+            assert!(!shows(&harness, new));
+            let both = tr("New project or an example", "Projeto novo ou um exemplo");
+            harness.get_by_label(both).click();
+            harness.run_steps(3);
+            picture(&mut harness, &format!("title-folded-{}.png", size.x));
+            let example = crate::EXAMPLES[0].name;
+            assert!(shows(&harness, tr(example[0], example[1])));
+            harness.get_by_label(new).click();
+            harness.run_steps(3);
+            assert_eq!(harness.state().sim.opened.project.parts, []);
+        }
         // Wide, it has a button of its own.
         let mut harness = window(SIZE, egui::Theme::Light);
         harness.run_steps(4);
