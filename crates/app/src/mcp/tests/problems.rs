@@ -70,6 +70,21 @@ fn what_is_wrong_is_told_as_data_and_cured_by_its_name() {
 }
 
 #[test]
+fn a_fix_is_a_version_to_go_back_from() {
+    let path = bench("check-version");
+    built(&bare(&path));
+    let before = on_file(&path);
+    let (told, wrong) = call("fix", &json!({"path": path, "id": "no-resistor:D1"}));
+    assert!(!wrong, "{told}");
+    let (told, wrong) = call("history", &json!({"path": path}));
+    assert!(!wrong && told.starts_with("2 versions"), "{told}");
+    assert!(told.contains("since the newest: nothing changed"), "{told}");
+    let (told, wrong) = call("restore", &json!({"path": path, "version": "0"}));
+    assert!(!wrong, "{told}");
+    assert_eq!(on_file(&path).parts, before.parts);
+}
+
+#[test]
 fn what_no_change_surely_cures_is_only_told() {
     let path = bench("check-advice");
     built(&json!({
