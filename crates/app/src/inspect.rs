@@ -1525,6 +1525,12 @@ mod tests {
             assert!(harness.query_by_label(labels).is_some());
             picture(&mut harness, &format!("tools-{wide}.png"));
         }
+        // On a small phone all of it is there.
+        let mut harness = window(vec2(360.0, 640.0), egui::Theme::Dark);
+        harness.run_steps(4);
+        let tools = harness.state().panels[2];
+        assert!(tools.left() >= 0.0 && tools.right() <= 360.0, "{tools:?}");
+        picture(&mut harness, "tools-360.png");
     }
 
     #[test]
