@@ -138,6 +138,7 @@ fn doing(tool: &str) -> &'static str {
         "build" => tr("building…", "montando…"),
         "run" => tr("trying it…", "testando…"),
         "show" => tr("opening the window…", "abrindo a janela…"),
+        "report" => tr("writing a report…", "escrevendo um relato…"),
         _ => tr("reading…", "lendo…"),
     }
 }
