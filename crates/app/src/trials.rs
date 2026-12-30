@@ -12,9 +12,10 @@ use std::{
 };
 
 use protobench_contracts::Span;
+use protobench_instruments::vcd;
 use protobench_project::{Finding, Pick, Project, Severity};
 use protobench_publish::{PROJECT, Repository, Scenarios, native};
-use protobench_scenario::{Act, Outcome, Report, Scenario, Table, Tried, read, run};
+use protobench_scenario::{Act, Outcome, Report, Scenario, Table, Tried, read, run, waves};
 use serde_json::{Value, json};
 
 use crate::{IDLE, Opened, firmware, follow, picture, sim::Sim};
@@ -83,6 +84,7 @@ struct Asked {
     junit: Option<PathBuf>,
     json: Option<PathBuf>,
     pictures: Option<PathBuf>,
+    waves: Option<PathBuf>,
     /// Whether the scenarios are only told, and not tried.
     list: bool,
     /// How long to run for, in simulated milliseconds.
@@ -107,6 +109,7 @@ fn asked(mut args: impl Iterator<Item = String>, takes: &[&str]) -> Result<Asked
             "--junit" if is_ours => asked.junit = Some(value("a file to write")?.into()),
             "--json" if is_ours => asked.json = Some(value("a file to write")?.into()),
             "--pictures" if is_ours => asked.pictures = Some(value("a folder")?.into()),
+            "--vcd" if is_ours => asked.waves = Some(value("a folder")?.into()),
             "--for" if is_ours => {
                 let text = value("how long, such as 5s")?;
                 asked.ms = Some(lasting(&text).ok_or_else(|| {
@@ -405,7 +408,14 @@ pub(crate) fn chosen(
 }
 
 fn test(args: impl Iterator<Item = String>) -> Result<bool, String> {
-    let takes = ["--scenario", "--junit", "--json", "--pictures", "--list"];
+    let takes = [
+        "--scenario",
+        "--junit",
+        "--json",
+        "--pictures",
+        "--vcd",
+        "--list",
+    ];
     let mut asked = asked(args, &takes)?;
     if asked.list {
         // What they are called has nothing to do with the program.
@@ -462,6 +472,9 @@ fn test(args: impl Iterator<Item = String>) -> Result<bool, String> {
     if let Some(folder) = &asked.pictures {
         draw(&target.opened, &report, folder)?;
     }
+    if let Some(folder) = &asked.waves {
+        record(&target.opened, &report, folder)?;
+    }
     if report.is_read() || report.outcomes().any(|outcome| !outcome.is_passed()) {
         return Ok(report.is_passed());
     }
@@ -500,6 +513,20 @@ fn on_github(folder: Option<&Path>) -> Option<String> {
     let from_top = folder.strip_prefix(top).ok()?;
     let names = from_top.iter().map(|name| name.to_string_lossy());
     Some(names.collect::<Vec<_>>().join("/"))
+}
+
+/// Writes what every pin did in each scenario that failed, up to there.
+fn record(opened: &Opened, report: &Report, folder: &Path) -> Result<(), String> {
+    for tried in &report.tried {
+        for outcome in tried.outcomes.iter().filter(|outcome| !outcome.is_passed()) {
+            let file = folder.join(format!("{}-line-{}.vcd", stem(&tried.file), outcome.line));
+            let capture = waves(&opened.project, &opened.program, outcome)?;
+            let (from, to) = capture.range();
+            write(&file, vcd(&capture, from, to).as_bytes())?;
+            println!("{}", file.display());
+        }
+    }
+    Ok(())
 }
 
 /// Draws the bench as it was when each scenario failed.

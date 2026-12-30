@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use protobench_contracts::{Span, Time};
-use protobench_core::BenchError;
+use protobench_core::{BenchError, Moment, ProbeId};
 use protobench_project::{
-    Built, Did, Facts, Finding, Pick, Problem, Project, Record, build, fill, findings,
+    Built, Did, Facts, Finding, Pick, Problem, Project, Record, Terminal, build, fill, findings,
 };
 use web_time::Instant;
 
@@ -97,6 +97,16 @@ impl Table {
                 Ok(())
             }
         }
+    }
+
+    /// Watches a pin from now on. `None` for one that cannot be.
+    pub(crate) fn watch(&mut self, pin: Terminal) -> Option<ProbeId> {
+        self.built.watch(pin)
+    }
+
+    /// What a probe saw since this was last asked.
+    pub(crate) fn seen(&mut self, probe: ProbeId) -> Vec<Moment> {
+        self.built.bench.seen(probe)
     }
 
     /// Sends what was typed, once the board listens: a person waits for it to
