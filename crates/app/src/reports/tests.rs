@@ -372,3 +372,134 @@ fn whether_they_go_without_asking_is_changed_where_the_language_is() {
         assert!(!harness.state().offers.always && !store::load_reports());
     }
 }
+
+/// Opens the place to tell of a problem from the menu it is in.
+fn asks_to_tell(harness: &mut Window) {
+    click(harness, tr("Language", "Idioma"));
+    click(harness, tell());
+    // The picture of the bench comes a frame or two later.
+    harness.run_steps(6);
+    assert!(harness.state().offers.is_asking());
+}
+
+fn writes(harness: &mut Window, text: &str) {
+    harness.event(Event::Text(text.to_owned()));
+    harness.run_steps(3);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_person_tells_of_a_problem_in_their_words_and_with_what_they_tick() {
+    let system = text::language();
+    for (size, theme, language) in [
+        (vec2(1360.0, 860.0), Theme::Dark, Language::Portuguese),
+        (vec2(1360.0, 860.0), Theme::Light, Language::English),
+        (vec2(390.0, 760.0), Theme::Light, Language::Portuguese),
+        (vec2(390.0, 760.0), Theme::Dark, Language::English),
+        (vec2(520.0, 420.0), Theme::Light, Language::English),
+    ] {
+        text::speak(language);
+        let name = format!("report-tell-{}-{}", size.x, language.code());
+        let mut harness = window(size, theme);
+        let line = sends(&mut harness);
+        harness.run_steps(4);
+        asks_to_tell(&mut harness);
+        let (send, not_now) = (tr("Send", "Enviar"), tr("Not now", "Agora não"));
+        fits(&harness, &[send, not_now, what_you_saw()]);
+        picture(&mut harness, &format!("{name}.png"));
+
+        // With nothing written there is nothing to send.
+        click(&mut harness, send);
+        assert!(harness.state().offers.is_asking());
+        assert_eq!(line.sent(), []);
+
+        harness.get_by_label(what_you_saw()).click();
+        harness.run_steps(2);
+        writes(&mut harness, "The LED o/ is dark");
+        // A slash is a letter here, and goes to no search.
+        let offer = harness.state().offers.showing.as_ref().unwrap();
+        assert_eq!(offer.saw, "The LED o/ is dark");
+        assert!(offer.lines.join("\n").contains("The LED o/ is dark"));
+
+        let (photo, _) = with_picture();
+        harness.get_by_label(photo).scroll_to_me();
+        harness.run_steps(3);
+        click(&mut harness, photo);
+        fits(&harness, &[send, not_now, photo]);
+        picture(&mut harness, &format!("{name}-photo.png"));
+        // The next ones are asked about whatever is said here.
+        assert!(!shows(&harness, without_asking().0));
+
+        click(&mut harness, send);
+        assert!(!harness.state().offers.is_asking());
+        let [parcel] = line.sent().try_into().unwrap();
+        let sent = String::from_utf8_lossy(&parcel.body);
+        assert!(sent.contains("The LED o/ is dark") && sent.contains("screenshot.png"));
+        assert!(!sent.contains("project.json"));
+        let png = parcel.body.windows(4).position(|four| four == b"\x89PNG");
+        let shown = preview::decode(&parcel.body[png.unwrap()..]).unwrap();
+        assert_eq!(shown.size, [960, 600]);
+        // It is a picture of something, and not one color.
+        let first = shown.pixels.first();
+        assert!(shown.pixels.iter().any(|pixel| Some(pixel) != first));
+        assert!(harness.state().offers.draft.is_empty());
+    }
+    text::speak(system);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn what_was_written_and_not_sent_is_there_the_next_time() {
+    let mut harness = window(vec2(1360.0, 860.0), Theme::Dark);
+    harness.run_steps(3);
+    // The keyboard alone is enough, and the field is ready to be written in.
+    harness.key_press(Key::F1);
+    harness.run_steps(4);
+    assert!(harness.state().offers.is_asking());
+    writes(&mut harness, "It is dark");
+    // With nowhere to send it, no picture is taken: it could not go.
+    assert!(!shows(&harness, with_picture().0));
+    assert!(!shows(&harness, tr("Send", "Enviar")));
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    assert!(!harness.state().offers.is_asking());
+    harness.key_press(Key::F1);
+    harness.run_steps(4);
+    let offer = harness.state().offers.showing.as_ref().unwrap();
+    assert_eq!(offer.saw, "It is dark");
+    assert!(offer.lines.join("\n").contains("It is dark"));
+    // As often as they like: it is not a fault that was told of already.
+    let first = offer.caught.report.id.clone();
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    harness.key_press(Key::F1);
+    harness.run_steps(4);
+    let offer = harness.state().offers.showing.as_ref().unwrap();
+    assert_ne!(offer.caught.report.id, first);
+}
+
+#[test]
+fn what_a_person_tells_never_goes_by_itself() {
+    let (mut offers, line) = offers(Some(SOMEWHERE), &[]);
+    offers.always = true;
+    let recorder = Recorder::new(Facts::default());
+    let mut offer = Offer::new(offers.ready.told(&recorder), When::Now);
+    assert!(offer.is_empty());
+    "it is dark".clone_into(&mut offer.saw);
+    offer.tell(&recorder);
+    assert!(!offer.is_empty());
+    offers.showing = Some(offer);
+    for _ in 0..3 {
+        offers.next(true);
+    }
+    assert_eq!(line.sent(), []);
+    // One that does not go is still there, with all that was written.
+    line.answers(Outcome::Offline);
+    let offer = offers.showing.take().unwrap();
+    offers.send(offer);
+    assert_eq!(offers.arrived(), None);
+    let offer = offers.showing.take().unwrap();
+    assert_eq!(offer.saw, "it is dark");
+    offers.put_away(offer);
+    assert_eq!(offers.draft, "it is dark");
+}
