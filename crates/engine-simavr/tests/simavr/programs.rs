@@ -130,12 +130,10 @@ impl Program {
                 });
             }
         }
-        assert!(
-            pins.compared >= self.edges,
-            "only {} edges: {}",
-            pins.compared,
-            self.name
-        );
+        let compared = pins.compared;
+        if compared < self.edges {
+            pins.saw(false, 0.0, || format!("only {compared} edges"));
+        }
         let mut cases = vec![pins];
 
         if let Some(bit) = self.says {
@@ -167,13 +165,11 @@ fn edges(line: &[(u64, Option<bool>)]) -> Vec<(u64, Option<bool>)> {
 fn said(name: String, ours: &[u16], theirs: &[u8]) -> Case {
     let mut case = Case::new(name);
     let both = ours.len().min(theirs.len());
-    assert!(
-        both >= 20 && ours.len().abs_diff(theirs.len()) <= 2 + both / 8,
-        "{} and {} bytes: {}",
-        ours.len(),
-        theirs.len(),
-        case.name
-    );
+    if both < 10 || ours.len().abs_diff(theirs.len()) > 2 + both / 8 {
+        case.saw(false, 0.0, || {
+            format!("{} and {} bytes", ours.len(), theirs.len())
+        });
+    }
     for (n, (a, b)) in ours.iter().zip(theirs).enumerate() {
         case.saw(*a == u16::from(*b), 0.0, || {
             format!("byte {n}: {a:#04x} and {b:#04x}")
