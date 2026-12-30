@@ -1,6 +1,8 @@
 //! Building by hand: picking parts up, putting them down, and taking it back.
 
-use eframe::egui::{self, CursorIcon, Key, Modifiers, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
+use eframe::egui::{
+    self, CursorIcon, Key, Modifiers, Popup, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2,
+};
 use protobench_project::{Kind, Part, Project, Refusal, Terminal};
 use protobench_view::{Ghost, Ray, Scene, Thing, legs, pins};
 
@@ -820,7 +822,9 @@ impl App {
         if busy {
             return;
         }
-        if hit(Modifiers::NONE, Key::Escape) && self.scope.picking.take().is_none() {
+        // A menu that is open is what it closes.
+        let in_menu = Popup::is_any_open(ui.ctx());
+        if !in_menu && hit(Modifiers::NONE, Key::Escape) && self.scope.picking.take().is_none() {
             self.stop_choosing();
         }
         self.nudge_keys(ui);
