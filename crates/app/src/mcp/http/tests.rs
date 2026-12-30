@@ -1007,6 +1007,25 @@ fn a_session_keeps_only_so_much_and_asks_only_so_often() {
 }
 
 #[test]
+fn a_stranger_changes_a_project_of_their_own_and_waits_for_a_turn_to() {
+    let server = start(|options| options.limits.per_minute = 2);
+    let session = server.begin();
+    let (told, wrong) = server.call(&session, "build", &lamp("lamp"));
+    assert!(!wrong, "{told}");
+    let asked = json!({"path": "lamp", "way": "direct"});
+    let (told, wrong) = server.call(&session, "arrange", &asked);
+    assert!(!wrong && told.contains("Now: "), "{told}");
+    // There are no versions there to go back to.
+    assert!(!told.contains("`restore`"), "{told}");
+    let (told, wrong) = server.call(&session, "read", &json!({"path": "lamp"}));
+    assert!(!wrong && !told.contains("[\"a"), "{told}");
+    let (told, wrong) = server.call(&session, "arrange", &asked);
+    assert!(!wrong && told.contains("Nothing was written"), "{told}");
+    let (told, wrong) = server.call(&session, "arrange", &asked);
+    assert!(wrong && told.contains("2 times in a minute"), "{told}");
+}
+
+#[test]
 fn a_session_keeps_only_so_many_bytes() {
     let server = start(|options| options.limits.bytes = 6_000);
     let session = server.begin();

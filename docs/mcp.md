@@ -96,9 +96,11 @@ The tools are made to take few words and few turns.
 | `history` | Lists the versions of a project kept on this computer, each with what changed in it, or tells what changed from one to another or to now, with the lines of the program. |
 | `restore` | Puts the circuit and the program back as they were in a version. |
 
-A version is kept before and after each `build`, `duplicate` and `fix`, so what
-the person did in between is one too, and a change that made it worse can be
-undone. They are the versions the window shows under **History**, and either
+A version is kept before and after each change that a tool makes to a project,
+such as a `build` or a `fix`, so what the person did in between is one too, and
+a change that made it worse can be undone. [How a circuit is put in
+order](arrange.md#for-an-assistant) tells of the tool that moves the parts and
+lays the wires again. They are the versions the window shows under **History**, and either
 side can go back on what the other did. `restore` keeps how the project is first, and going back is a new
 version: nothing is lost by it. The name of the project, its license, who made
 it and its repository stay as they are. The versions a project has on GitHub are
