@@ -1,0 +1,25 @@
+[package]
+name = "protobench-flash"
+description = "Sending a program to a real Arduino Uno, through its bootloader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# A board with no board, for the tests of whoever uses this.
+fake = []
+
+[dependencies]
+# How Intel HEX is read.
+protobench-engine-avr.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true
+protobench-contracts.workspace = true
+
+[lints]
+workspace = true
