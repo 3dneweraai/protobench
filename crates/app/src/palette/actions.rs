@@ -946,7 +946,7 @@ fn curve(painter: &Painter, middle: Pos2, ink: Color32) {
 }
 
 /// Cards side by side.
-fn tiles(painter: &Painter, middle: Pos2, ink: Color32) {
+pub(super) fn tiles(painter: &Painter, middle: Pos2, ink: Color32) {
     for (x, y) in [(-4.0, -4.0), (4.0, -4.0), (-4.0, 4.0), (4.0, 4.0)] {
         let tile = Rect::from_center_size(middle + vec2(x, y), vec2(5.6, 5.6));
         painter.rect_stroke(tile, 1.4, Stroke::new(1.4, ink), StrokeKind::Middle);

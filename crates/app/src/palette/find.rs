@@ -6,10 +6,15 @@ use crate::gallery;
 
 /// Words of a sentence that name nothing: they do not have to be found when
 /// the others are.
-const LIGHT: [&str; 22] = [
+const LIGHT: [&str; 24] = [
     "a", "an", "the", "to", "of", "in", "on", "open", "show", "how", "o", "os", "as", "de", "do",
-    "da", "em", "no", "na", "abrir", "mostrar", "como",
+    "da", "em", "no", "na", "um", "uma", "abrir", "mostrar", "como",
 ];
+
+/// Whether a word names nothing by itself.
+pub(super) fn is_light(word: &str) -> bool {
+    LIGHT.contains(&word)
+}
 
 /// As near as something may be: this is it, letter by letter.
 pub(super) const WHOLE: i32 = 100;
@@ -212,7 +217,7 @@ impl Wanted {
         for word in &self.words {
             let Some((score, places)) = one(word, [&name, &other, &more, &hint, &about]) else {
                 let text: String = word.iter().collect();
-                if LIGHT.contains(&text.as_str()) {
+                if is_light(&text) {
                     continue;
                 }
                 return None;
