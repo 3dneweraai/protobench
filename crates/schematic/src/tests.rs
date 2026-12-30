@@ -294,13 +294,33 @@ fn every_example_is_drawn_as_it_is_joined() {
 #[test]
 fn a_light_and_a_button_are_always_drawn_like_this() {
     let project = example("blink");
-    assert_eq!(told(&project, &drawn(&project)), [""]);
+    let drawing = [
+        "Uno: D2 -1,4 | D8 16,4 | GND 7,12",
+        "S1: -2,4 | -8,4",
+        "R1: 17,4 | 23,4",
+        "D1: 24,4 | 30,4",
+        "D2 by -2,4 -1,4",
+        "D8 by 16,4 17,4",
+        "N1 by 23,4 24,4",
+    ];
+    assert_eq!(told(&project, &drawn(&project)), drawing);
 }
 
 #[test]
 fn a_knob_a_light_and_a_button_are_always_drawn_like_this() {
     let project = example("dimmer");
-    assert_eq!(told(&project, &drawn(&project)), [""]);
+    let drawing = [
+        "Uno: D2 -1,4 | D9 16,4 | A0 -1,13 | GND 7,18 | 5V 7,-1",
+        "S1: -2,4 | -8,4",
+        "R1: -5,16 | -2,13 | -5,10",
+        "R2: 17,4 | 23,4",
+        "D1: 24,4 | 30,4",
+        "D2 by -2,4 -1,4",
+        "D9 by 16,4 17,4",
+        "A0 by -2,13 -1,13",
+        "N1 by 23,4 24,4",
+    ];
+    assert_eq!(told(&project, &drawn(&project)), drawing);
 }
 
 #[test]
@@ -473,10 +493,12 @@ fn any_circuit_at_all_is_drawn_as_it_is_joined() {
 }
 
 #[test]
-fn what_is_no_circuit_gives_an_empty_drawing() {
+fn a_netlist_of_something_else_gives_an_empty_drawing() {
     let mut project = example("blink");
-    project.parts[1].legs.pop();
-    assert_eq!(drawn(&project), Schematic::default());
+    let netlist = Netlist::new(&project);
+    project.parts[1].kind = Kind::Relay;
+    let drawing = Schematic::new(&project, &netlist, &value);
+    assert_eq!(drawing, Schematic::default());
     // With nothing on the desk there is still the board.
     let empty = drawn(&Project::empty("empty", "empty.hex"));
     assert_eq!(empty.symbols.len(), 1);

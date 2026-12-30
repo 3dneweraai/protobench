@@ -20,7 +20,6 @@ protobench-flash = { path = "crates/flash" }
 protobench-parts = { path = "crates/parts" }
 protobench-project = { path = "crates/project" }
 protobench-publish = { path = "crates/publish" }
-protobench-schematic = { path = "crates/schematic" }
 protobench-view = { path = "crates/view" }
 
 ab_glyph = "0.2.32"
