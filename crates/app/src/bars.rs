@@ -766,8 +766,9 @@ pub(crate) mod tests {
         }
         // The one in the middle gets shorter before anything leaves, and
         // that is not undone by what leaves after.
-        assert_eq!(seen[..3], [vec![], vec![5], vec![10]], "{seen:?}");
-        assert_eq!(seen.last().unwrap(), &[5, 10, 20, 40]);
+        let all = [5, 10, 20, 40];
+        let in_order: Vec<&[u16]> = (0..=all.len()).map(|n| &all[..n]).collect();
+        assert_eq!(seen, in_order);
         // The least of all is what is left where nothing fits.
         assert_eq!(taken(100.0), [5, 10, 20, 40]);
     }
