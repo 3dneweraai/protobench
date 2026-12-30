@@ -4,7 +4,9 @@ use eframe::egui::{self, CursorIcon, Key, Modifiers, Pos2, Rect, Shape, Stroke, 
 use protobench_project::{Kind, Part, Project, Refusal, Terminal};
 use protobench_view::{Ghost, Ray, Thing, legs, pins};
 
-use crate::{Opened, app::App, library, panels, sim::Sim, store, text::tr, theme};
+use crate::{
+    Opened, app::App, facing::Over, library, panels, sides, sim::Sim, store, text::tr, theme,
+};
 
 /// How many changes can be taken back.
 const MEMORY: usize = 100;
@@ -19,8 +21,13 @@ pub(crate) enum Carry {
     /// A part, new or already on the bench.
     Part {
         kind: Kind,
-        /// In quarters.
+        /// In quarters: of its legs, or on the desk for what is on a cable.
         turn: u8,
+        /// Whether a cable goes in end for end.
+        flip: bool,
+        /// Whether the person chose the side. Until they do, it is chosen for
+        /// a new part, wherever it is held.
+        by_hand: bool,
         /// The one being moved, by index.
         moving: Option<usize>,
         /// It follows the pointer until a click, instead of until it is let go.
@@ -72,7 +79,7 @@ fn hole(end: Terminal) -> glam::Vec3 {
 }
 
 /// The middle of the legs of a part, where it is held.
-fn middle(legs: &[Terminal]) -> glam::Vec3 {
+pub(crate) fn middle(legs: &[Terminal]) -> glam::Vec3 {
     let places = legs.iter().map(|leg| hole(*leg));
     let (low, high) = places.fold(
         (glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY),
@@ -82,7 +89,7 @@ fn middle(legs: &[Terminal]) -> glam::Vec3 {
 }
 
 /// Quarters a part is turned by, from its legs.
-fn turned(kind: Kind, legs: &[Terminal]) -> u8 {
+pub(crate) fn turned(kind: Kind, legs: &[Terminal]) -> u8 {
     let middle = middle(legs);
     let same = |turn: &u8| protobench_view::legs(kind, middle, *turn).as_deref() == Some(legs);
     (0..4).find(same).unwrap_or_else(|| {
@@ -222,6 +229,8 @@ impl App {
             Carry::Part {
                 kind,
                 turn,
+                flip,
+                by_hand,
                 moving,
                 follows,
                 ..
@@ -230,6 +239,8 @@ impl App {
                 (still != Some(None)).then(|| Carry::Part {
                     kind,
                     turn,
+                    flip,
+                    by_hand,
                     moving: still.flatten(),
                     follows,
                     // Where it goes is looked for again, among what is there.
@@ -302,11 +313,12 @@ impl App {
         let Some(what) = self.sim.opened.project.parts.get(part).cloned() else {
             return;
         };
-        if what.is_loose() {
-            self.change(|project| {
-                let turn = &mut project.parts[part].turn;
-                *turn = (*turn + 1) % 4;
-            });
+        if what.is_loose() || what.kind.stands_apart() {
+            self.stand_turned(part, what.turn % 4 + 1, None);
+            return;
+        }
+        if let Some(why) = sides::fixed(&what) {
+            self.tell(why);
             return;
         }
         let middle = middle(&what.legs);
@@ -319,10 +331,7 @@ impl App {
             .find(|legs| *legs != what.legs && self.refusal(what.kind, legs, Some(part)).is_none());
         match next {
             Some(legs) => self.change(|project| project.parts[part].legs = legs),
-            None => self.tell(tr(
-                "There is no room to turn it here.",
-                "Não tem espaço pra girar aqui.",
-            )),
+            None => self.tell(sides::no_room()),
         }
     }
 
@@ -332,6 +341,8 @@ impl App {
         self.carry = Some(Carry::Part {
             kind,
             turn: 0,
+            flip: false,
+            by_hand: false,
             moving: None,
             follows,
             legs: None,
@@ -348,13 +359,23 @@ impl App {
                 let Some(part) = self.sim.opened.project.parts.get(n) else {
                     return false;
                 };
+                let is_loose = part.is_loose();
+                let of_legs = if is_loose {
+                    0
+                } else {
+                    turned(part.kind, &part.legs)
+                };
+                let is_apart = part.kind.stands_apart();
                 Some(Carry::Part {
                     kind: part.kind,
-                    turn: if part.is_loose() {
-                        part.turn
+                    turn: if is_loose || is_apart {
+                        part.turn % 4
                     } else {
-                        turned(part.kind, &part.legs)
+                        of_legs
                     },
+                    flip: is_apart && of_legs >= 2,
+                    // It keeps the side it is on.
+                    by_hand: true,
                     moving: Some(n),
                     follows: false,
                     legs: None,
@@ -380,7 +401,7 @@ impl App {
         true
     }
 
-    fn refusal(
+    pub(crate) fn refusal(
         &self,
         kind: Kind,
         legs: &[Terminal],
@@ -427,11 +448,12 @@ impl App {
                 pressed,
             )
         });
-        let (cancel, turn) = ui.input(|i| {
+        let (cancel, turn, end_for_end) = ui.input(|i| {
             let away = i.pointer.secondary_pressed();
             (
                 away || i.key_pressed(egui::Key::Escape),
                 i.key_pressed(egui::Key::R),
+                i.key_pressed(egui::Key::V),
             )
         });
         if cancel {
@@ -445,18 +467,31 @@ impl App {
             Carry::Part {
                 kind,
                 turn: quarters,
+                flip,
+                by_hand,
                 moving,
                 follows,
                 legs: place,
                 desk,
                 refused,
             } => {
+                let mut side = (*quarters, *flip);
                 if turn {
-                    *quarters = (*quarters + 1) % 4;
+                    side = self.next_side(*kind, under.as_ref(), side);
                 }
-                *place = under
-                    .as_ref()
-                    .and_then(|ray| self.holes(*kind, ray, *quarters));
+                if end_for_end {
+                    side = sides::other_end(*kind, place.is_some(), side);
+                }
+                *by_hand |= turn || end_for_end;
+                let was = place.as_deref().map(Over::Holes);
+                let was = was.or(desk.map(|_| Over::Desk));
+                (side, *place) = match &under {
+                    // Chosen for them, until they choose.
+                    Some(ray) if !*by_hand => self.chosen_side(*kind, ray, side, was),
+                    Some(ray) => (side, self.holes(*kind, ray, sides::of_legs(*kind, side))),
+                    None => (side, None),
+                };
+                (*quarters, *flip) = side;
                 let below = under.as_ref().and_then(|ray| at_height(ray, 0.0));
                 let below = below.filter(|at| place.is_none() && on_desk(at));
                 *desk = below.map(|at| glam::Vec2::new(at.x, at.z));
@@ -464,6 +499,8 @@ impl App {
                 let now = Carry::Part {
                     kind: *kind,
                     turn: *quarters,
+                    flip: *flip,
+                    by_hand: *by_hand,
                     moving: *moving,
                     follows: *follows,
                     legs: place.clone(),
@@ -476,7 +513,7 @@ impl App {
                         .and_then(|legs| self.refusal(*kind, legs, *moving));
                     let ghost = place
                         .as_ref()
-                        .map(|legs| Ghost::new(*kind, legs, refused.is_none(), &beside));
+                        .map(|legs| Ghost::turned(*kind, legs, side.0, refused.is_none(), &beside));
                     let ghost = ghost.or_else(|| {
                         let at = desk.map(|at| glam::Vec3::new(at.x, 0.0, at.y))?;
                         Some(Ghost::loose(*kind, at, *quarters, &beside))
@@ -507,7 +544,7 @@ impl App {
     }
 
     /// The holes, or the pins of the board, a part would go in.
-    fn holes(&self, kind: Kind, ray: &Ray, turn: u8) -> Option<Vec<Terminal>> {
+    pub(crate) fn holes(&self, kind: Kind, ray: &Ray, turn: u8) -> Option<Vec<Terminal>> {
         let board = at_height(ray, TOP).filter(|_| self.sim.scene.has_breadboard());
         let holes = board.and_then(|at| legs(kind, at, turn));
         holes.or_else(|| pins(kind, at_height(ray, PINS)?, turn))
@@ -577,6 +614,7 @@ impl App {
             }
             Carry::Part {
                 kind,
+                turn,
                 moving,
                 legs: Some(legs),
                 refused,
@@ -589,7 +627,7 @@ impl App {
                 let index = moving.unwrap_or(self.sim.opened.project.parts.len());
                 // It stays where it was shown, and nothing else moves for it.
                 let beside = self.sim.scene.standing(moving);
-                let stand = Ghost::new(kind, &legs, true, &beside).stand();
+                let stand = Ghost::turned(kind, &legs, turn, true, &beside).stand();
                 self.change(|project| {
                     let part = match moving {
                         Some(part) => {
@@ -599,7 +637,8 @@ impl App {
                         None => project.add_part(kind, legs),
                     };
                     project.parts[part].stand = stand;
-                    project.parts[part].turn = 0;
+                    // What goes in the holes is turned by its legs alone.
+                    project.parts[part].turn = if kind.stands_apart() { turn } else { 0 };
                 });
                 if moving.is_none() {
                     self.used(kind);
@@ -720,6 +759,11 @@ impl App {
             && let Some(Thing::Part(part)) = self.asked
         {
             self.turn(part);
+        }
+        if hit(Modifiers::NONE, Key::V)
+            && let Some(Thing::Part(part)) = self.asked
+        {
+            self.flip(part);
         }
         if (hit(Modifiers::NONE, Key::Delete) || hit(Modifiers::NONE, Key::Backspace))
             && let Some(thing @ (Thing::Part(_) | Thing::Wire(_))) = self.asked

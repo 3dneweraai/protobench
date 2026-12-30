@@ -636,10 +636,7 @@ impl App {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if let Thing::Part(part) = thing {
-                let turn = theme::button(ui, icon::TURN, tr("Turn", "Girar"), t.ink);
-                if turn.on_hover_text(tr("Key R", "Tecla R")).clicked() {
-                    self.turn(part);
-                }
+                self.side_buttons(ui, part);
             }
             let remove = theme::button(ui, icon::TRASH, tr("Remove", "Apagar"), t.danger);
             if remove
@@ -895,8 +892,9 @@ impl App {
             (Some(text), ..) => (icon::WARNING, t.warn, text),
             (_, _, Some(Carry::Part { .. })) => {
                 let text = tr(
-                    "Let go on the breadboard, the pins or the desk. R turns it, Esc cancels.",
-                    "Solte na protoboard, nos pinos ou na mesa. R gira, Esc cancela.",
+                    "Let go on the breadboard, the pins or the desk. R turns it, V flips it, Esc \
+                     cancels.",
+                    "Solte na protoboard, nos pinos ou na mesa. R gira, V vira, Esc cancela.",
                 );
                 (icon::INFO, t.accent, text.to_owned())
             }
