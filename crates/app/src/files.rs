@@ -368,7 +368,7 @@ fn copy(ui: &mut Ui) -> egui::Response {
 }
 
 /// One line of text, cut short where the room for it ends.
-fn one_line(
+pub(crate) fn one_line(
     ui: &Ui,
     text: &str,
     font: egui::FontId,

@@ -171,7 +171,31 @@ impl Code {
     /// known now, or be another text.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn ask_again(&mut self) {
-        self.of = None;
+        // What is being compiled is of the text that is there.
+        if self.job.is_none() {
+            self.of = None;
+        }
+    }
+
+    /// An assistant put another program on the bench. What a person is
+    /// writing, or has with the compiler, stays: built, it is the last one.
+    /// Answers whether there was such.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn stay(
+        &mut self,
+        before: &[u16],
+        now: &[u16],
+        source: Option<(String, String)>,
+    ) -> bool {
+        if !self.is_of(before) || !self.is_edited() && self.job.is_none() {
+            return false;
+        }
+        self.known = source.is_some();
+        if let Some(source) = source {
+            (self.name, self.clean) = source;
+        }
+        self.of = Some(now.to_vec());
+        true
     }
 
     /// Another program is on the bench: its source takes the place of the

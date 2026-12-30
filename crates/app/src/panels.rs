@@ -110,7 +110,11 @@ impl App {
                 if !narrow {
                     // A phone has no assistant to give the bench to.
                     let name = tr("Build with AI", "Criar com IA");
-                    let open = crate::assistant::button(ui, name);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let connected = self.has_company();
+                    #[cfg(target_arch = "wasm32")]
+                    let connected = false;
+                    let open = crate::assistant::button(ui, name, connected);
                     egui::Popup::menu(&open)
                         .gap(14.0)
                         .frame(egui::Frame::NONE)

@@ -545,6 +545,12 @@ impl Session {
 }
 
 impl Place<'_> {
+    /// Whether it is this computer, where a person may be at the window on
+    /// the same project.
+    pub(super) fn is_here(&self) -> bool {
+        matches!(self, Self::Local)
+    }
+
     /// What an assistant is told on arriving.
     pub(super) fn how(&self) -> &'static str {
         match self {

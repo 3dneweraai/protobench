@@ -7,9 +7,11 @@ use super::*;
 
 /// What is of a person is not lost, and what is wrong is said.
 mod safety;
+/// A person at the window and an assistant on one project.
+mod together;
 mod truth;
 
-fn ask(method: &str, params: &Value) -> Value {
+pub(crate) fn ask(method: &str, params: &Value) -> Value {
     let message = json!({"jsonrpc": "2.0", "id": 7, "method": method, "params": params});
     let reply = answer(&message).unwrap();
     assert_eq!(reply["id"], 7);
@@ -17,7 +19,7 @@ fn ask(method: &str, params: &Value) -> Value {
 }
 
 /// What a tool answers, and whether it said that something is wrong.
-fn call(name: &str, args: &Value) -> (String, bool) {
+pub(crate) fn call(name: &str, args: &Value) -> (String, bool) {
     let reply = ask("tools/call", &json!({"name": name, "arguments": args}));
     let result = &reply["result"];
     let text = result["content"][0]["text"].as_str().unwrap().to_owned();

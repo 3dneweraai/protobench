@@ -2932,6 +2932,7 @@ dependencies = [
  "protobench-project",
  "protobench-publish",
  "protobench-view",
+ "serde",
  "serde_json",
  "sys-locale",
  "wasm-bindgen",
