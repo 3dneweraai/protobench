@@ -104,6 +104,11 @@ const SUSPECTS: usize = 6;
 /// Puts a circuit in order, or tells why not. The project is as good as it was
 /// in either case: what is new is a copy.
 pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
+    arrange_with(project, way, Effort::whole(project.parts.len()))
+}
+
+/// The same, looking for so long.
+fn arrange_with(project: &Project, way: Way, effort: Effort) -> Result<Arranged, Why> {
     if project.parts.is_empty() {
         return Err(Why::Empty);
     }
@@ -116,7 +121,7 @@ pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
         netlist: Netlist::new(project),
         way,
     };
-    let after = job.run()?;
+    let after = job.run(effort)?;
 
     if !is_same_circuit(project, &after) {
         return Err(Why::NotTheSame);
@@ -208,7 +213,7 @@ struct Job<'a> {
 }
 
 impl Job<'_> {
-    fn run(&self) -> Result<Project, Why> {
+    fn run(&self, effort: Effort) -> Result<Project, Why> {
         let parts = &self.project.parts;
         let is_in_hole = |end: &Terminal| !end.is_on_board() && !matches!(end, Terminal::Loose(_));
         if self.way == Way::Direct {
@@ -222,7 +227,6 @@ impl Job<'_> {
             .map(|n| parts[n].locked || is_plugged(self.project, n))
             .collect();
         loop {
-            let effort = Effort::whole(parts.len());
             match self.lay(&stays, effort) {
                 Ok(project) => return Ok(project),
                 Err(Stopped::Stuck(Stuck::Pins(pins))) => return Err(Why::Pins { pins }),

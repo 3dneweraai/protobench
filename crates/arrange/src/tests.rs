@@ -55,6 +55,14 @@ fn say(text: &str) {
     let _ = writeln!(std::io::stderr(), "{text}");
 }
 
+/// How long this thread had a processor, in milliseconds, where that is told:
+/// with so many threads at once the clock says little.
+fn busy() -> Option<u64> {
+    let told = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let nanoseconds: u64 = told.split_whitespace().next()?.parse().ok()?;
+    Some(nanoseconds / 1_000_000)
+}
+
 /// Which legs and pins are together, told another way than the crate does: by
 /// walking the wires one at a time.
 fn groups(project: &Project) -> BTreeSet<BTreeSet<String>> {
@@ -157,12 +165,11 @@ fn all_examples() -> Vec<(&'static str, Way, Project, Arranged)> {
             running.push(scope.spawn(move || {
                 let project = Project::read(text).unwrap();
                 WAYS.map(|way| {
-                    let start = std::time::Instant::now();
+                    let start = busy();
                     let arranged = arrange(&project, way);
-                    say(&format!(
-                        "arrange: {name} {way:?} took {:?}",
-                        start.elapsed()
-                    ));
+                    if let Some((start, end)) = start.zip(busy()) {
+                        say(&format!("arrange: {name} {way:?} took {} ms", end - start));
+                    }
                     let arranged = arranged.unwrap_or_else(|why| panic!("{name} {way:?}: {why:?}"));
                     (name, way, project.clone(), arranged)
                 })
@@ -317,7 +324,8 @@ fn nonsense(seed: u64, parts: usize) -> Project {
 }
 
 /// Runs many random circuits at the same time, and answers how many could be
-/// arranged.
+/// arranged. It looks for a short while: what matters here is that whatever is
+/// found is right, and not how good it is.
 fn many(way: Way, seeds: std::ops::Range<u64>) -> usize {
     let tried: Vec<bool> = thread::scope(|scope| {
         let mut running = Vec::new();
@@ -331,7 +339,7 @@ fn many(way: Way, seeds: std::ops::Range<u64>) -> usize {
                     project.parts[0].stand = scene.stand(0);
                     project.parts[0].locked = true;
                 }
-                match arrange(&project, way) {
+                match arrange_with(&project, way, Effort::short(parts)) {
                     Ok(arranged) => {
                         assert_sound(&format!("seed {seed}"), &project, way, &arranged);
                         true

@@ -34,7 +34,8 @@ An arrangement is a sum of costs, and the lowest one wins. From what matters
 most to what matters least:
 
 1. **Fewer wires.** One wire costs more than anything below it, so none is ever
-   added to make things prettier. Legs of the same net go in the same row, and
+   added to make things prettier, but for one case: digits are never upside
+   down. Legs of the same net go in the same row, and
    a leg can go straight in a rail. When more than one part uses 5 V or ground,
    it goes from the pin to a rail, and from the rail to each part.
 2. **Short and straight wires, and few crossings.** A crossing costs as much as
@@ -52,7 +53,8 @@ most to what matters least:
 ## How it looks for it
 
 Each part has a list of places: every one where a hand could put it, in any row
-and column, either way around, along a row or from the front to the back.
+and column, either way around, along a row, from the front to the back, or
+standing over the gap.
 
 First, one part after another goes where it costs the least with those already
 there. Then parts are moved at random, thousands of times: one alone, two that
