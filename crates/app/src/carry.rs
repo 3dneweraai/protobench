@@ -500,7 +500,10 @@ impl App {
                     refused: None,
                 })
             }
-            Thing::Pin(from) | Thing::Hole(from) => Some(Carry::Wire { from, to: None }),
+            Thing::Pin(at) | Thing::Hole(at) => Some(Carry::Wire {
+                from: self.wire_start(at),
+                to: None,
+            }),
             Thing::Leg { part, leg } => {
                 let parts = &self.sim.opened.project.parts;
                 let Some(from) = parts.get(part).and_then(|part| part.legs.get(leg)) else {
@@ -602,11 +605,19 @@ impl App {
                 *by_hand |= turn || end_for_end;
                 let was = place.as_deref().map(Over::Holes);
                 let was = was.or(desk.map(|_| Over::Desk));
-                (side, *place) = match &under {
+                let snap = self.snap(ui);
+                // Where it fits, there or near there.
+                let lands = |turn: u8| {
+                    let landing = snap.part(*kind, under.as_ref()?, turn, *moving)?;
+                    Some(landing.legs)
+                };
+                (side, *place) = if under.is_none() {
+                    (side, None)
+                } else if *by_hand {
+                    (side, lands(sides::of_legs(*kind, side)))
+                } else {
                     // Chosen for them, until they choose.
-                    Some(ray) if !*by_hand => self.chosen_side(*kind, ray, side, was),
-                    Some(ray) => (side, self.holes(*kind, ray, sides::of_legs(*kind, side))),
-                    None => (side, None),
+                    self.chosen_side(*kind, &lands, side, was)
                 };
                 (*quarters, *flip) = side;
                 let below = under.as_ref().and_then(|ray| at_height(ray, 0.0));
@@ -644,10 +655,9 @@ impl App {
                 }
             }
             Carry::Wire { from, to } => {
-                *to = under
-                    .as_ref()
-                    .and_then(|ray| self.end_under(ray))
-                    .filter(|to| to != from);
+                let (snap, reach) = (self.snap(ui), Self::wire_reach(ui));
+                let end = under.as_ref().and_then(|ray| snap.end(ray, *from, reach));
+                *to = end.map(|end| end.at);
                 released || !down
             }
             Carry::Several(_) | Carry::Copies(_) => return,
@@ -666,20 +676,6 @@ impl App {
         let board = at_height(ray, TOP).filter(|_| self.sim.scene.has_breadboard());
         let holes = board.and_then(|at| legs(kind, at, turn));
         holes.or_else(|| pins(kind, at_height(ray, PINS)?, turn))
-    }
-
-    /// The hole, the pin or the loose leg a wire would go in.
-    fn end_under(&self, ray: &Ray) -> Option<Terminal> {
-        let scene = &self.sim.scene;
-        let picked = scene.pick(ray).and_then(|(thing, _)| match thing {
-            Thing::Pin(end) | Thing::Hole(end) => Some(end),
-            Thing::Leg { part, leg } => Some(self.sim.opened.project.parts[part].legs[leg]),
-            _ => None,
-        });
-        // A part in front does not hide the hole.
-        picked
-            .or_else(|| scene.hole(at_height(ray, TOP)?))
-            .or_else(|| scene.leg_near(at_height(ray, 0.75)?))
     }
 
     /// Puts the breadboard on the desk, or takes it away.
@@ -850,6 +846,7 @@ impl App {
             Some(Carry::Copies(copies)) => self.copies_in_hand(ui, &painter, pointer, copies),
             None => {}
         }
+        self.landing_in_hand(ui, &painter, rect, pointer);
     }
 }
 

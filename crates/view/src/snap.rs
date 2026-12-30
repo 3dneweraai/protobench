@@ -176,11 +176,13 @@ impl Snap<'_> {
         let under = self.under(ray);
         let reach = if self.is_free { 0.0 } else { reach };
         let at = under.or_else(|| self.nearest(ray, reach))?;
-        // The hole it comes from is no place to go to.
-        if at == from {
+        // The hole it comes from is no place to go to, and nor is the one of
+        // the leg it was pulled out of.
+        let room = self.room(at);
+        if at == from || room == from {
             return None;
         }
-        let at = self.room(at);
+        let at = room;
         let blocked = self.project.allows(&[from, at], None).err();
         Some(End { at, blocked })
     }
@@ -455,5 +457,6 @@ mod tests {
         };
         assert_eq!(snap.room(at("c12")), at("b12"));
         assert_eq!(snap.room(at("a20")), at("a20"));
+        assert_eq!(end(&project, false, &held("c12"), "b12"), None);
     }
 }
