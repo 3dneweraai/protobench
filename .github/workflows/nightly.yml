@@ -28,6 +28,12 @@ jobs:
       - run: cargo test -p protobench-engine-simavr --locked --no-fail-fast -- --ignored
         env:
           PROTOBENCH_ACCURACY: ${{ github.workspace }}/measures
+      # What simavr has no answer for is held to the datasheet. This runs in
+      # every pull request too, and is only kept here.
+      - if: always()
+        run: cargo test -p protobench-accuracy --locked --no-fail-fast --test datasheet
+        env:
+          PROTOBENCH_ACCURACY: ${{ github.workspace }}/measures
       - if: always()
         run: cargo run -p protobench-accuracy --locked -- show measures
       - if: always()
