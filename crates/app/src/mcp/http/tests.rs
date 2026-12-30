@@ -186,7 +186,7 @@ fn it_speaks_the_protocol_over_http() {
     assert_eq!(
         names,
         [
-            "parts", "read", "build", "check", "fix", "run", "show", "report"
+            "parts", "read", "build", "check", "fix", "run", "show", "shopping", "report",
         ]
     );
     // Here a path is a path.

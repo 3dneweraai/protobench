@@ -18,7 +18,7 @@ use crate::{
     panels::{self, SPEEDS},
     scope,
     select::{self, stays_there},
-    sides,
+    shopping, sides,
     text::{self, Language, tr},
     theme::{self, icon},
 };
@@ -646,6 +646,21 @@ pub(super) static ACTIONS: &[Action] = &[
     )
     .key(NONE, Key::P)
     .on(|app| app.shows_problems() && !is_behind(app)),
+    Action::new(
+        "shopping",
+        Section::Panels,
+        ["Shopping list", "Lista de compras"],
+        "buy purchase cart store materials bom wiring comprar carrinho loja onde materiais \
+         montagem",
+        Sign::Drawn(shopping::cart),
+        |app, _| {
+            if comes_forward(app, App::shows_shopping) {
+                app.toggle_shopping();
+            }
+        },
+    )
+    .key(NONE, Key::B)
+    .on(|app| app.shows_shopping() && !is_behind(app)),
     Action::new(
         "files",
         Section::Panels,

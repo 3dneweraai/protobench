@@ -1,12 +1,13 @@
 //! `protobench mcp`: the bench as tools for an assistant, by the Model Context
 //! Protocol on standard input and output, or over HTTP.
 //!
-//! Seven tools make a whole project with nobody at the window: `parts` tells
+//! The tools make a whole project with nobody at the window: `parts` tells
 //! what there is, `build` puts parts in holes, lays the wires and compiles the
 //! firmware, `check` tells what is wrong with the circuit and `fix` does what
 //! surely cures it, `run` plays with it and tells what happened, `read` gives
-//! back a project, and `show` opens the window for whoever asked. An eighth,
-//! `report`, is for when Protobench itself goes wrong.
+//! back a project, `show` opens the window for whoever asked, and `shopping`
+//! tells what to buy to make it on a real table.
+//! `report` is for when Protobench itself goes wrong.
 
 mod check;
 mod circuit;
@@ -18,6 +19,7 @@ mod report;
 mod run;
 mod sandbox;
 mod shared;
+mod shopping;
 mod watch;
 
 use std::fmt::Write as _;
@@ -62,7 +64,8 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     file, and shows each later `build` by itself. The person works on the same project at the \
     same time, by hand in that window: what they do is written to the same file, a `build` \
     keeps it and says so, and `read` tells how it all is. `read` before you change what they \
-    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it. \
+    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it. When \
+    they want to make it for real, `shopping` tells what to buy and how to wire it by hand. \
     When Protobench itself is what goes wrong, and not the circuit or its program, `report` \
     writes that down for the person, and sends nothing.";
 
@@ -404,6 +407,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                     "check" => check::check(place, args, &mut act).map(|told| vec![words(&told)]),
                     "fix" => check::fix(place, args, &mut act).map(|told| vec![words(&told)]),
                     "run" => run(place, args, &mut act),
+                    "shopping" => shop(place, args).map(|told| vec![words(&told)]),
                     "report" => report::report(args).map(|told| vec![words(&told)]),
                     _ => show(place, args).map(|told| vec![words(&told)]),
                 })
@@ -428,7 +432,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 8] = [
+const TAKES: [(&str, &[&str]); 9] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -441,6 +445,7 @@ const TAKES: [(&str, &[&str]); 8] = [
     ("fix", &["path", "id"]),
     ("run", &["path", "steps", "watch", "picture", "continue"]),
     ("show", &["path"]),
+    ("shopping", &["path"]),
     ("report", &["saw"]),
 ];
 
@@ -719,6 +724,18 @@ fn tools() -> Value {
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
         },
         {
+            "name": "shopping",
+            "title": "What to buy, and how to wire it by hand",
+            "annotations": reads,
+            "description": "For someone who wants the circuit on a real table: what there is to \
+                buy (`buy`: the board, the breadboard, each kind of part with its value and how \
+                many, and the jumper wires by their ends and colors), and how it is wired \
+                (`wiring`: the hole each leg goes in and what that joins it to, and each wire \
+                from end to end). It names no shop: the person has `Where to buy` for that, in the \
+                shopping list of the window. Also takes `example:<name>`.",
+            "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
+        },
+        {
             "name": "report",
             "title": "Write down a fault of Protobench",
             "annotations": reads,
@@ -937,6 +954,12 @@ fn read(place: Place, args: &Value) -> Result<String, String> {
         );
     }
     Ok(told)
+}
+
+/// What to buy for a project, and how to wire it by hand.
+fn shop(place: Place, args: &Value) -> Result<String, String> {
+    let (opened, _) = open(place, args)?;
+    serde_json::to_string(&shopping::tables(&opened.project)).map_err(|e| e.to_string())
 }
 
 /// The project a file has now, when there is a file. What is there and is no

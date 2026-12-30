@@ -501,6 +501,30 @@ pub(crate) fn main_button(ui: &mut Ui, icon: char, name: &str) -> Response {
 
 /// The same, of that width.
 pub(crate) fn main_button_as_wide(ui: &mut Ui, icon: char, name: &str, wide: f32) -> Response {
+    main_button_drawn(ui, name, wide, |painter, sign, ink| {
+        let center = egui::Align2::CENTER_CENTER;
+        painter.text(sign, center, icon, icons(15.0), ink);
+    })
+}
+
+/// The same, with what `draw` puts around the point it is given for a sign.
+pub(crate) fn main_button_with(
+    ui: &mut Ui,
+    name: &str,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> Response {
+    let text = ui
+        .painter()
+        .layout_no_wrap(name.to_owned(), medium(13.0), Color32::WHITE);
+    main_button_drawn(ui, name, text.size().x + 52.0, draw)
+}
+
+fn main_button_drawn(
+    ui: &mut Ui,
+    name: &str,
+    wide: f32,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> Response {
     let t = of(ui);
     let (rect, response) = ui.allocate_exact_size(vec2(wide, 32.0), Sense::click());
     // Words that can be read on the accent, by day and by night.
@@ -525,9 +549,7 @@ pub(crate) fn main_button_as_wide(ui: &mut Ui, icon: char, name: &str, wide: f32
         .layout_no_wrap(name.to_owned(), medium(13.0), ink);
     // The sign and the words, together in the middle.
     let left = rect.center().x - text.size().x / 2.0 - 11.0;
-    let sign = pos2(left + 7.0, rect.center().y);
-    let center = egui::Align2::CENTER_CENTER;
-    ui.painter().text(sign, center, icon, icons(15.0), ink);
+    draw(ui.painter(), pos2(left + 7.0, rect.center().y), ink);
     let at = pos2(left + 22.0, rect.center().y - text.size().y / 2.0);
     ui.painter().galley(at, text, ink);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));

@@ -130,8 +130,9 @@ impl App {
         if shows {
             return;
         }
-        // It takes the place of the inside of the chip.
+        // It takes the place of the inside of the chip, and of what to buy.
         self.inside.open = false;
+        self.shopping.open = false;
         if self.whole_rect.width() < NARROW {
             // They share the bottom of a narrow window.
             self.listed = false;
@@ -195,6 +196,7 @@ impl App {
     fn go_to_problem(&mut self, finding: Finding) {
         self.problems.open = true;
         self.inside.open = false;
+        self.shopping.open = false;
         if self.whole_rect.width() < NARROW {
             self.listed = false;
         }

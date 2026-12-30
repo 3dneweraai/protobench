@@ -11,7 +11,7 @@ use crate::{
     Account, Problem, Repository,
     address::{is_plain, slug},
     base64,
-    files::{MADE_WITH, PREVIEW, PROJECT, TOPIC, Work, description, readme_renamed},
+    files::{MADE_WITH, PREVIEW, PROJECT, TOPIC, Work, description, lists, readme_after},
     http::{Body, FILES, Method, Request, Response, Step, encoded, seconds},
 };
 
@@ -118,7 +118,8 @@ enum Stage {
     /// Saying what the project is called now, under a name that stayed.
     Describing,
     /// Asking for the README, to see whether it is still the one written
-    /// here: then it follows a new name, and shows a picture that comes.
+    /// here: then it follows a new name and the parts and wires there are
+    /// now, and shows a picture that comes.
     Readme,
     /// Asking whether the nth name is free.
     Looking(u32),
@@ -201,6 +202,15 @@ impl Publish {
 
     fn ask(&self, path: &str) -> Request {
         get(path, Some(&self.token), JSON)
+    }
+
+    /// Whether the README may have to change with the project: one written
+    /// before there was a picture shows it from now on, and what there is to
+    /// buy, or how it is wired, may not be what it was.
+    fn follows(&self) -> bool {
+        self.there.as_ref().is_some_and(|there| {
+            self.work.picture.is_some() || lists(there) != lists(&self.work.project)
+        })
     }
 
     /// A file of the repository, as it is.
@@ -317,9 +327,7 @@ impl Publish {
                 self.there = there;
                 if renamed {
                     Ok(Step::Send(self.renamed()?))
-                } else if self.there.is_some() && self.work.picture.is_some() {
-                    // A README written before there was a picture shows it
-                    // from now on, while it is still the one written here.
+                } else if self.follows() {
                     Ok(Step::Send(self.file("README.md", Stage::Readme)?))
                 } else {
                     Ok(Step::Send(self.branch(1)?))
@@ -373,7 +381,7 @@ impl Publish {
                 if let (200, Some(there)) = (response.status, &self.there) {
                     let (project, _) = self.work.files(&target, false)?;
                     let now = (&project, &target);
-                    self.readme = readme_renamed(&response.body, there, &was, now, pictured);
+                    self.readme = readme_after(&response.body, there, &was, now, pictured);
                 }
                 Ok(Step::Send(self.branch(1)?))
             }
@@ -1037,6 +1045,38 @@ mod tests {
         let last = github.history("ada/blink").last().unwrap();
         assert_eq!(last, "Blink, changed in Protobench");
         assert_eq!(github.repositories(), ["ada/blink"]);
+    }
+
+    #[test]
+    fn the_readme_tells_what_the_project_takes_now() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        let readme = |github: &GitHub| github.files("ada/blink").unwrap()["README.md"].clone();
+        assert!(!readme(&github).contains("Resistor 330 Ω"));
+        // One more part, and no picture this time: the list has it.
+        let mut work = changed(&work);
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        let now = readme(&github);
+        assert!(now.contains("| 1 | Resistor 330 Ω | R9 |"), "{now}");
+        assert!(now.contains("resistor:330%20%CE%A9=1"), "{now}");
+        // Nothing changed: the README is not even asked for.
+        github.asked.clear();
+        assert!(!publish(&mut github, &ada, &work).unwrap().changed);
+        assert!(github.asked.iter().all(|asked| !asked.contains("README")));
+
+        // What was published before there were lists still opens, and gains
+        // them the next time it changes.
+        let (before, _) = now.split_once("\n## What to buy").unwrap();
+        github.push("ada/blink", "README.md", before);
+        let fetched = fetch(&mut github, "ada/blink", None).unwrap();
+        assert_eq!(fetched.project, work.project);
+        work.project.parts.pop();
+        publish(&mut github, &ada, &work).unwrap();
+        let after = readme(&github);
+        assert!(after.contains("## What to buy"), "{after}");
+        assert!(!after.contains("Resistor 330 Ω"), "{after}");
     }
 
     #[test]

@@ -195,7 +195,7 @@ fn leg_called(kind: Kind, name: &str) -> Option<usize> {
 
 /// What a leg is called: `R1.2`, `D1.+`. The second of two with one name goes
 /// by its place.
-fn leg_name(part: &Part, leg: usize) -> String {
+pub(super) fn leg_name(part: &Part, leg: usize) -> String {
     let legs = part.kind.legs();
     match legs.get(leg) {
         Some(name) if !name.is_empty() && !legs[..leg].contains(name) => {
