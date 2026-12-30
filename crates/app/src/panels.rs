@@ -55,9 +55,8 @@ impl App {
                 // A window barely wide has no room for every button and a
                 // name that can be read: there, starting a new project is
                 // in with the examples.
-                let folded = !narrow && wide < FOLDED;
-                let is_close = narrow || folded;
-                ui.spacing_mut().item_spacing.x = if is_close { 0.0 } else { 4.0 };
+                let folded = wide < FOLDED;
+                ui.spacing_mut().item_spacing.x = if folded { 0.0 } else { 4.0 };
                 self.files_switch(ui);
                 if !narrow {
                     let name = tr("List of parts", "Lista de componentes");
@@ -70,7 +69,7 @@ impl App {
                 // or where the window does: the rest of a long name is cut.
                 let mut by_name = false;
                 let room = if narrow {
-                    wide - 194.0 - self.problems_beside_title()
+                    wide - 164.0 - self.problems_beside_title()
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at.
@@ -91,7 +90,7 @@ impl App {
                     // the name has. A click shows all of it.
                     by_name = self.kept_line(ui, room);
                 });
-                ui.add_space(if is_close { 2.0 } else { 6.0 });
+                ui.add_space(if folded { 2.0 } else { 6.0 });
                 self.palette_button(ui);
                 let open = if folded {
                     let name = tr("New project or an example", "Projeto novo ou um exemplo");

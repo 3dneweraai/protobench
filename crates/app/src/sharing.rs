@@ -895,6 +895,7 @@ pub(crate) mod tests {
             for building in [
                 "GitHub",
                 tr("New project", "Projeto novo"),
+                tr("New project or an example", "Projeto novo ou um exemplo"),
                 tr("Examples", "Exemplos"),
                 tr("Undo", "Desfazer"),
                 tr("List of parts", "Lista de componentes"),
