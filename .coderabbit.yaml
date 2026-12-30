@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# How CodeRabbit reviews a pull request here. While the repository has fewer
+# than ten stars it reviews only when asked, with a comment that says
+# `@coderabbitai review`.
+language: en-US
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  review_status: true
+  collapse_walkthrough: false
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: "crates/**/*.rs"
+      instructions: >-
+        Rust 2024, MSRV 1.95, clippy pedantic with warnings denied on native and
+        on wasm32. Look for panics a person could reach (indexing, unwrap,
+        arithmetic that overflows), for behaviour with no test, and for text a
+        person reads that does not go through `tr` in English and Portuguese.
+    - path: "crates/app/src/mcp/**"
+      instructions: >-
+        Tools an AI assistant calls. Look for anything that reads or writes
+        outside the project folder, runs what it was not asked to, or trusts
+        what it was sent.
+    - path: ".github/workflows/**"
+      instructions: >-
+        Look for secrets that could leak, permissions wider than needed and
+        actions that are not pinned to a major version.
+chat:
+  auto_reply: true
