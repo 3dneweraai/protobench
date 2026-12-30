@@ -281,8 +281,17 @@ impl Sim {
     }
 
     /// Puts a project on the bench with its program, and turns it on, keeping
-    /// the pace. One that cannot be built changes nothing.
+    /// the pace. One that cannot be built changes nothing, and one where only
+    /// names and locks are others goes on from where it is.
     pub(crate) fn open(&mut self, opened: Opened) -> Result<(), String> {
+        let was = &self.opened;
+        if opened != *was
+            && opened.program == was.program
+            && opened.project.runs_as(&was.project)
+        {
+            self.opened = opened;
+            return Ok(());
+        }
         let fresh = Self::new(opened)?;
         let (running, speed, budget) = (self.running, self.speed, self.budget);
         let watched: Vec<Terminal> = self.channels.iter().map(|c| c.at).collect();
