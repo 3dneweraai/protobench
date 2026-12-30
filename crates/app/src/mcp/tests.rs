@@ -72,7 +72,7 @@ fn it_speaks_the_protocol() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["parts", "read", "build", "run", "show"]);
+    assert_eq!(names, ["parts", "read", "build", "run", "show", "report"]);
     for (tool, (name, takes)) in tools.iter().zip(TAKES) {
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         assert!(tool["description"].as_str().unwrap().len() > 40);
@@ -93,11 +93,38 @@ fn it_speaks_the_protocol() {
         .filter(|tool| tool["annotations"]["readOnlyHint"] == true)
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(reads, ["parts", "read", "run"]);
+    assert_eq!(reads, ["parts", "read", "run", "report"]);
 
     // An example has no file for a window to follow.
     let (told, wrong) = call("show", &json!({"path": "example:crossing"}));
     assert!(wrong && told.contains("`build`"), "{told}");
+}
+
+#[test]
+fn a_report_is_written_for_the_person_and_says_that_nothing_was_sent() {
+    let saw = "The LED stays dark at 5 V.\nIt should shine.";
+    let (told, wrong) = call("report", &json!({ "saw": saw }));
+    assert!(!wrong, "{told}");
+    assert!(told.starts_with("Nothing was sent"), "{told}");
+    let (_, event) = told.split_once("where they like:\n").unwrap();
+    let event: Value = serde_json::from_str(event).unwrap();
+    assert_eq!(event["logentry"]["formatted"], saw);
+    assert_eq!(event["environment"], "mcp");
+    // Of what was called only the names are there.
+    let did = event["breadcrumbs"]["values"].as_array().unwrap();
+    let last = did.last().unwrap()["message"].as_str().unwrap();
+    assert!(last.starts_with("called a tool: "), "{last}");
+    let issue = "https://github.com/3dneweraai/protobench/issues/new?title=The%20LED";
+    assert!(told.contains(issue), "{told}");
+
+    for nothing in [
+        json!({}),
+        json!({"saw": "  "}),
+        json!({"saw": "é".repeat(4001)}),
+    ] {
+        let (told, wrong) = call("report", &nothing);
+        assert!(wrong && told.contains("`saw` is"), "{told}");
+    }
 }
 
 #[test]

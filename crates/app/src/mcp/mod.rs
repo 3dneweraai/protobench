@@ -4,13 +4,15 @@
 //! Five tools make a whole project with nobody at the window: `parts` tells
 //! what there is, `build` puts parts in holes, lays the wires and compiles the
 //! firmware, `run` plays with it and tells what happened, `read` gives back a
-//! project, and `show` opens the window for whoever asked.
+//! project, and `show` opens the window for whoever asked. A sixth, `report`,
+//! is for when Protobench itself goes wrong.
 
 mod circuit;
 mod hosted;
 mod http;
 mod inside;
 mod kept;
+mod report;
 mod run;
 mod sandbox;
 mod shared;
@@ -57,7 +59,9 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     file, and shows each later `build` by itself. The person works on the same project at the \
     same time, by hand in that window: what they do is written to the same file, a `build` \
     keeps it and says so, and `read` tells how it all is. `read` before you change what they \
-    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it.";
+    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it. \
+    When Protobench itself is what goes wrong, and not the circuit or its program, `report` \
+    writes that down for the person, and sends nothing.";
 
 /// The windows that were opened from here, by the file each one follows.
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
@@ -268,6 +272,7 @@ types a line to it, ended by a line feed. Nothing else needs wiring to D0 and D1
 /// address among `args`, the ones that come to that address, for as long as
 /// it runs.
 pub fn serve(args: &[String]) -> Result<(), String> {
+    report::watch();
     if args.is_empty() {
         let served = serve_on(std::io::stdin().lock(), &mut std::io::stdout().lock());
         live::leave();
@@ -376,9 +381,11 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or_default();
             let args = params.get("arguments").unwrap_or(&Value::Null);
-            let Some((_, takes)) = TAKES.iter().find(|(tool, _)| *tool == name) else {
+            let known = TAKES.iter().find(|(tool, _)| *tool == name);
+            let Some((tool, takes)) = known.filter(|(tool, _)| place.has(tool)) else {
                 return Some(failed(id, -32602, &format!("no tool called {name}")));
             };
+            report::called(*tool);
             let allowed = only(name, args, takes).and_then(|()| place.allows(name, args));
             // Whoever is at the window sees what is being done, and to what.
             let of = files(place, args).ok().filter(|_| place.is_here());
@@ -392,6 +399,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                     "read" => read(place, args).map(|told| vec![words(&told)]),
                     "build" => build(place, args, &mut act).map(|told| vec![words(&told)]),
                     "run" => run(place, args, &mut act),
+                    "report" => report::report(args).map(|told| vec![words(&told)]),
                     _ => show(place, args).map(|told| vec![words(&told)]),
                 })
             });
@@ -415,7 +423,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 5] = [
+const TAKES: [(&str, &[&str]); 6] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -426,6 +434,7 @@ const TAKES: [(&str, &[&str]); 5] = [
     ),
     ("run", &["path", "steps", "watch", "picture", "continue"]),
     ("show", &["path"]),
+    ("report", &["saw"]),
 ];
 
 /// Refuses an argument a tool does not have: one that was misspelled would
@@ -661,6 +670,28 @@ fn tools() -> Value {
                 the person to look at and touch. Once is enough: the window follows the file, \
                 and shows every later `build` by itself.",
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
+        },
+        {
+            "name": "report",
+            "title": "Write down a fault of Protobench",
+            "annotations": reads,
+            "description": "For when Protobench itself goes wrong: a part that does not behave \
+                as the real one, a call that failed in the middle, a simulation that stopped at \
+                something it should do. Not for a circuit or a program that is wrong. Answers a \
+                report with what you saw, the version and the system, what broke if something \
+                did, and the tools that were called, by name; and a link that opens an issue \
+                with it on GitHub. It sends nothing: show both to the person, who decides. Do \
+                not open the link or post the report for them.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"saw": {
+                    "type": "string",
+                    "description": "What went wrong, what was expected instead, and the \
+                                    shortest steps that lead there, in 4000 letters at most. \
+                                    Nothing private: anyone may read it.",
+                }},
+                "required": ["saw"],
+            },
         },
     ])
 }
