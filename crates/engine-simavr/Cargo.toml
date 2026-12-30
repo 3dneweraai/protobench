@@ -14,6 +14,7 @@ protobench-contracts.workspace = true
 protobench-engine-avr.workspace = true
 
 [dev-dependencies]
+protobench-accuracy.workspace = true
 protobench-conformance.workspace = true
 protobench-core.workspace = true
 protobench-parts.workspace = true

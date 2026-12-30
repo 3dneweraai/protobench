@@ -3032,6 +3032,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-accuracy"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "protobench-arrange"
 version = "0.1.0"
 dependencies = [
@@ -3056,8 +3064,6 @@ name = "protobench-conformance"
 version = "0.1.0"
 dependencies = [
  "protobench-contracts",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -3085,6 +3091,7 @@ dependencies = [
 name = "protobench-engine-simavr"
 version = "0.1.0"
 dependencies = [
+ "protobench-accuracy",
  "protobench-conformance",
  "protobench-contracts",
  "protobench-core",
