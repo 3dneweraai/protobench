@@ -22,6 +22,7 @@ mod place;
 mod render;
 mod route;
 mod scene;
+mod snap;
 mod strip;
 mod together;
 
@@ -34,4 +35,5 @@ pub use render::{Frame, Look, Renderer, Snapshot};
 #[cfg(not(target_arch = "wasm32"))]
 pub use render::{Gpu, gpu, headless};
 pub use scene::{Body, Ghost, Lamp, Scene, Thing, shown_color};
+pub use snap::{Blocked, End, Landing, Snap};
 pub use together::{Shift, shift_along, shift_to, shifts};
