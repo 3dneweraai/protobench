@@ -27,6 +27,10 @@ opens a port, and it runs in the desktop app and in a browser alike.
    and then all are told, the likeliest first. Up to three things are found,
    one after the other.
 
+The test program takes the place of the person's on the board for some three
+seconds. Then theirs goes back, also when the test broke off half way; if that
+fails, they are told, and sending it again is all it takes.
+
 ## What is safe
 
 A test must not harm a circuit, whatever is wrong on the table. So:
