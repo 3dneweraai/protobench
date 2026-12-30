@@ -270,15 +270,15 @@ impl App {
     }
 
     /// What each long wire is for, written on it; and over the parts, what
-    /// they are called and what they feel.
-    pub(crate) fn tags(&self, ui: &Ui, circuit: Option<&[bool]>) {
+    /// they are called and what they feel. Answers the room all that takes.
+    pub(crate) fn tags(&self, ui: &Ui, circuit: Option<&[bool]>) -> Vec<Rect> {
+        let mut taken: Vec<Rect> = Vec::new();
         if !self.shown.labels {
-            return;
+            return taken;
         }
         let t = theme::of(ui);
         let rect = ui.max_rect();
         let project = self.projection(rect);
-        let mut taken: Vec<Rect> = Vec::new();
         // What each sensor feels, over it; and over that, clear of it, the
         // names people gave and what is locked.
         for with_name in [false, true] {
@@ -363,6 +363,7 @@ impl App {
             );
             ui.painter().galley(label.min + vec2(7.0, 3.0), text, t.ink);
         }
+        taken
     }
 
     /// The tag of a part that has a name of its own or is locked, over the
