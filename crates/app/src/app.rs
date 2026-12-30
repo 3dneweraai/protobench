@@ -1503,6 +1503,8 @@ pub(crate) mod tests {
             .with_max_steps(2)
             .wgpu()
             .build_eframe(move |cc| App::new(cc, Opened { project, program }).unwrap());
+        // On any computer it gets as far in the tune, and not to a rest.
+        harness.state_mut().sim.budget = f64::INFINITY;
         harness.run_steps(8);
         assert_eq!(harness.state().sim.error, None);
         assert_eq!(harness.state().sim.voices().len(), 2);
