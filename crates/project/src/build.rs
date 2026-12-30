@@ -670,14 +670,15 @@ fn led(color: LedColor) -> DiodeModel {
 }
 
 /// Nets being joined as wires are read.
-#[derive(Default)]
-struct Joined {
+#[derive(Debug, Default)]
+pub(crate) struct Joined {
     index: HashMap<Terminal, usize>,
     parent: Vec<usize>,
 }
 
 impl Joined {
-    fn of(&mut self, terminal: Terminal) -> usize {
+    /// What stands for all that is joined to a terminal.
+    pub(crate) fn of(&mut self, terminal: Terminal) -> usize {
         let next = self.parent.len();
         let mut at = *self.index.entry(strip(terminal)).or_insert(next);
         if at == next {
@@ -687,6 +688,12 @@ impl Joined {
             at = self.parent[at];
         }
         at
+    }
+
+    /// Joins two terminals, and all that each is joined to.
+    pub(crate) fn join(&mut self, one: Terminal, other: Terminal) {
+        let (one, other) = (self.of(one), self.of(other));
+        self.parent[one] = other;
     }
 }
 
@@ -698,8 +705,7 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
         joined.of(terminal);
     }
     for wire in &project.wires {
-        let (a, b) = (joined.of(wire.from), joined.of(wire.to));
-        joined.parent[a] = b;
+        joined.join(wire.from, wire.to);
     }
     for leg in project.parts.iter().flat_map(|p| p.legs.iter().copied()) {
         joined.of(leg);
