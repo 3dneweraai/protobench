@@ -26,16 +26,22 @@ fn star(painter: &egui::Painter, middle: Pos2, long: f32, ink: Color32) {
     }
 }
 
+/// The sign of the assistants: a star, and a small one beside it.
+pub(crate) fn stars(painter: &egui::Painter, middle: Pos2, ink: Color32) {
+    star(painter, middle + vec2(-1.5, 1.5), 6.5, ink);
+    star(painter, middle + vec2(5.0, -5.0), 3.0, ink);
+}
+
 /// The button that tells how to build with an assistant, with a light on it
 /// while there is one connected.
 pub(crate) fn button(ui: &mut Ui, name: &str, connected: bool) -> egui::Response {
     let light = theme::of(ui).ok;
     theme::drawn_button(ui, name, false, |painter, middle, ink| {
-        star(painter, middle + vec2(-1.5, 1.5), 6.5, ink);
         if connected {
+            star(painter, middle + vec2(-1.5, 1.5), 6.5, ink);
             painter.circle_filled(middle + vec2(6.5, -6.5), 3.5, light);
         } else {
-            star(painter, middle + vec2(5.0, -5.0), 3.0, ink);
+            stars(painter, middle, ink);
         }
     })
 }
