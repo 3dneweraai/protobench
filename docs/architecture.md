@@ -462,10 +462,30 @@ the chip is looked into, and gone through by instructions.
 What Ctrl+K finds is one list, `ACTIONS` in `app::palette::actions`: each entry
 has its names in both languages, other words for it, its sign, the key that
 does the same, why it cannot be done now, and the function that does it, which
-is the one its button or key calls. A new thing the window can do is one more
-entry there. The parts come from the same catalog as the list of parts, and are
-found by the same words and by what the guide says of them. While the palette
+is the one its button or key calls. The parts come from the same catalog as the list of parts, and are
+found by the same words and by what the guide says of them. What is on the
+bench, the examples, one's own projects and the guides are in
+`app::palette::places`. While the palette
 is open it takes every key before anything else sees one.
+
+A new thing the window can do is one more entry of `ACTIONS`, and nothing else:
+
+```rust
+Action::new(
+    "scope",                             // what it is remembered by: never changes
+    Section::Panels,                     // where it stands when all of them show
+    ["Oscilloscope", "Osciloscópio"],    // its names, with no other action's
+    "waves signal probe ondas sinal",    // other words, both languages, no accents
+    Sign::Drawn(scope::wave),            // or Sign::Icon(icon::…), Sign::Word("2×")
+    |app, _| app.toggle_scope(),         // the function its button calls
+)
+.key(NONE, Key::O)                       // only told of: the key is read in `App::keys`
+.on(|app| app.scope.open)                // for what is on or off
+.unless(|app| …),                        // why it cannot be done now, if it cannot
+```
+
+The three last are left out where there is nothing to say. What a phone or a
+browser does not have says so in `unless`, and stays in the list, dimmed.
 
 An assistant has no use for it: what it can do is told by the tools of the MCP
 server.

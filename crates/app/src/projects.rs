@@ -522,6 +522,22 @@ impl App {
         }
     }
 
+    /// Opens a project from outside the browser. When it has to ask first,
+    /// it asks over the projects, as it does from there.
+    pub(crate) fn open_or_ask(&mut self, at: Repository) {
+        if self.is_unsaved() {
+            self.browse_projects();
+        }
+        self.open_project(at);
+    }
+
+    /// Asks GitHub for the projects of who is connected, if it was not asked
+    /// yet.
+    pub(crate) fn want_own_projects(&mut self) {
+        let shelf = &mut self.github.shelf;
+        shelf.want(shelf.key(Whose::Mine, "", Sort::Recent));
+    }
+
     fn open_now(&mut self, at: &Repository) {
         if let Err(problem) = self.github.open(&at.to_string()) {
             self.tell(&sharing::say(&problem));
@@ -1575,7 +1591,7 @@ fn answers(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> bool) -> bool {
 // A test runner on a pull request may have no GPU, so these wait to be asked
 // for, like the others that open a window.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_project::Project;
     use protobench_publish::{Account, Publish, Work};
@@ -1604,7 +1620,7 @@ mod tests {
 
     /// Someone publishes an example under a name of theirs, that many hours
     /// ago.
-    fn publishes(login: &str, name: &str, example: usize, hours: u64) -> String {
+    pub(crate) fn publishes(login: &str, name: &str, example: usize, hours: u64) -> String {
         let account = account(login);
         let mut project = Project::read(EXAMPLES[example].project).unwrap();
         name.clone_into(&mut project.name);
