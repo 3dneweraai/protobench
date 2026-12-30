@@ -335,6 +335,18 @@ impl Opened {
         follow::read(path)
     }
 
+    /// Reads the example of that name, as `parts` of `protobench mcp` lists it:
+    /// `crossing`, `parking-sensor`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_example(name: &str) -> Result<Self, String> {
+        let example = EXAMPLES.iter().find(|example| mcp::slug(example) == name);
+        let example = example.ok_or_else(|| {
+            let all: Vec<String> = EXAMPLES.iter().map(mcp::slug).collect();
+            format!("no example called {name}: there is {}", all.join(", "))
+        })?;
+        Self::read(example.project, |_| Ok(example.hex.to_owned()))
+    }
+
     /// The program of that name that comes with Protobench: one of an
     /// example, or the one a new project starts with.
     pub(crate) fn program_called(name: &str) -> Option<Vec<u16>> {
