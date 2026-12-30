@@ -72,6 +72,8 @@ mod sim;
 #[cfg(not(target_arch = "wasm32"))]
 mod sketches;
 mod sound;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod stage;
 mod store;
 mod text;
 mod theme;

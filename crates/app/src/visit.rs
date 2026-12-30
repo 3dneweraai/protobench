@@ -207,6 +207,13 @@ impl App {
         let (pressed, primary) = ui.input(|i| (i.pointer.any_pressed(), i.pointer.primary_down()));
         if down && pressed && primary {
             self.held = match origin.and_then(under) {
+                Some(Thing::Part(part)) if self.sim.is_keypad(part) => {
+                    // The key under the finger, and none between two.
+                    let finger = origin.map(|at| ray(&camera, at));
+                    let key = finger.and_then(|ray| self.sim.scene.key_at(part, &ray));
+                    self.sim.key = key.unwrap_or(0);
+                    key.map(|_| part)
+                }
                 Some(Thing::Part(part)) if self.sim.is_button(part) => Some(part),
                 _ => None,
             };
