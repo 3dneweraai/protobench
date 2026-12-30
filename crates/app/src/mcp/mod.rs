@@ -1,10 +1,11 @@
 //! `protobench mcp`: the bench as tools for an assistant, by the Model Context
 //! Protocol on standard input and output, or over HTTP.
 //!
-//! Five tools make a whole project with nobody at the window: `parts` tells
+//! Six tools make a whole project with nobody at the window: `parts` tells
 //! what there is, `build` puts parts in holes, lays the wires and compiles the
 //! firmware, `run` plays with it and tells what happened, `read` gives back a
-//! project, and `show` opens the window for whoever asked.
+//! project, `show` opens the window for whoever asked, and `shopping` tells
+//! what to buy to make it on a real table.
 
 mod circuit;
 mod hosted;
@@ -14,6 +15,7 @@ mod kept;
 mod run;
 mod sandbox;
 mod shared;
+mod shopping;
 mod watch;
 
 use std::fmt::Write as _;
@@ -57,7 +59,8 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     file, and shows each later `build` by itself. The person works on the same project at the \
     same time, by hand in that window: what they do is written to the same file, a `build` \
     keeps it and says so, and `read` tells how it all is. `read` before you change what they \
-    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it.";
+    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it. When \
+    they want to make it for real, `shopping` tells what to buy and how to wire it by hand.";
 
 /// The windows that were opened from here, by the file each one follows.
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
@@ -392,6 +395,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                     "read" => read(place, args).map(|told| vec![words(&told)]),
                     "build" => build(place, args, &mut act).map(|told| vec![words(&told)]),
                     "run" => run(place, args, &mut act),
+                    "shopping" => shop(place, args).map(|told| vec![words(&told)]),
                     _ => show(place, args).map(|told| vec![words(&told)]),
                 })
             });
@@ -415,7 +419,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 5] = [
+const TAKES: [(&str, &[&str]); 6] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -426,6 +430,7 @@ const TAKES: [(&str, &[&str]); 5] = [
     ),
     ("run", &["path", "steps", "watch", "picture", "continue"]),
     ("show", &["path"]),
+    ("shopping", &["path"]),
 ];
 
 /// Refuses an argument a tool does not have: one that was misspelled would
@@ -659,6 +664,17 @@ fn tools() -> Value {
                 and shows every later `build` by itself.",
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
         },
+        {
+            "name": "shopping",
+            "title": "What to buy, and how to wire it by hand",
+            "annotations": reads,
+            "description": "For someone who wants the circuit on a real table: what there is to \
+                buy (`buy`: the board, the breadboard, each kind of part with its value and how \
+                many, and the jumper wires by their ends and colors), and how it is wired \
+                (`wiring`: the hole each leg goes in and what that joins it to, and each wire \
+                from end to end). It names no shop. Also takes `example:<name>`.",
+            "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
+        },
     ])
 }
 
@@ -856,6 +872,12 @@ fn read(place: Place, args: &Value) -> Result<String, String> {
         );
     }
     Ok(told)
+}
+
+/// What to buy for a project, and how to wire it by hand.
+fn shop(place: Place, args: &Value) -> Result<String, String> {
+    let (opened, _) = open(place, args)?;
+    serde_json::to_string(&shopping::tables(&opened.project)).map_err(|e| e.to_string())
 }
 
 /// The project a file has now, when there is a file. What is there and is no

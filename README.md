@@ -136,6 +136,14 @@ never moves, and the breadboard is only taken away with nothing plugged in it.
 Names and locks are kept in the project file as `name` and `locked`, and undo
 takes them back like any change.
 
+## Make it on a real table
+
+The cart in the title bar, or the key B, shows the shopping list of the
+project: the board, the breadboard, every part with its value and how many, and
+the jumper wires. Its other page tells how to wire it, leg by leg and wire by
+wire, in the words printed on a breadboard. Both can be copied as text, and an
+assistant can read them too. See [docs/shopping-list.md](docs/shopping-list.md).
+
 ## The program
 
 Among the files of the project is what the program on the bench was made from:

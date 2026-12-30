@@ -42,6 +42,7 @@ mod scope;
 mod select;
 mod sharing;
 mod shelf;
+mod shopping;
 mod signal;
 mod sim;
 #[cfg(not(target_arch = "wasm32"))]
