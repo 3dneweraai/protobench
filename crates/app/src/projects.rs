@@ -579,15 +579,31 @@ impl App {
         #[cfg(test)]
         self.projects.texts.clear();
         let search = Id::unique("search the projects");
+        // Takes away the slash that a key wrote, and says whether there was one.
+        let unwrite = |ui: &Ui| {
+            ui.input_mut(|i| {
+                let before = i.events.len();
+                i.events
+                    .retain(|event| !matches!(event, egui::Event::Text(text) if text == "/"));
+                before != i.events.len()
+            })
+        };
+        // What the key writes may come a frame after the key: until then, or
+        // until the key is let go, a slash is still owed.
+        let owed = Id::unique("a slash owed to the projects");
+        let keep = |ui: &Ui, is_owed: bool| ui.data_mut(|data| data.insert_temp(owed, is_owed));
+        if ui.data(|data| data.get_temp::<bool>(owed)) == Some(true) {
+            let written = unwrite(ui);
+            let held = ui.input(|i| i.key_down(Key::Slash));
+            keep(ui, held && !written);
+        }
         if ui.memory(egui::Memory::focused) != Some(search)
             && self.projects.asking.is_none()
             && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Slash))
         {
             // The key goes to the field, and what it writes does not.
-            ui.input_mut(|i| {
-                i.events
-                    .retain(|event| !matches!(event, egui::Event::Text(text) if text == "/"));
-            });
+            let written = unwrite(ui);
+            keep(ui, !written);
             self.projects.seek = true;
         }
 
@@ -2129,6 +2145,7 @@ mod tests {
 
         // A slash goes back to the search and is not written in it.
         press(&mut harness, Key::ArrowDown);
+        assert!(focused(&harness, &labels[0]));
         harness.key_down(Key::Slash);
         harness.event(egui::Event::Text("/".to_owned()));
         harness.key_up(Key::Slash);

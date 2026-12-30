@@ -1159,12 +1159,14 @@ pub(crate) mod tests {
         for (tag, size, theme) in layouts {
             let mut harness = window(size, theme);
             harness.run_steps(4);
-            build(&mut harness);
+            // Built by its parts and not by the hand, which would need to
+            // know where the bench is in each of these windows.
+            crate::kept::tests::build(&mut harness);
             harness
                 .state_mut()
                 .rename("A night light that comes on in the dark by itself");
             harness.state_mut().github.send_now();
-            harness.run_steps(30);
+            harness.run_steps(40);
             harness.get_by_label("GitHub").click();
             harness.run_steps(4);
             picture(&mut harness, &format!("github-panel-{tag}.png"));
