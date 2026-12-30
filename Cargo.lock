@@ -3091,6 +3091,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-instruments"
+version = "0.1.0"
+dependencies = [
+ "protobench-contracts",
+ "protobench-core",
+]
+
+[[package]]
 name = "protobench-parts"
 version = "0.1.0"
 dependencies = [
@@ -3106,6 +3114,7 @@ dependencies = [
  "protobench-contracts",
  "protobench-core",
  "protobench-engine-avr",
+ "protobench-instruments",
  "protobench-parts",
  "serde",
  "serde_json",

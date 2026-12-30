@@ -104,6 +104,22 @@ Each engine declares how close to the chip it is (`Behaviour`, `Instruction` or
 An engine that meets something it does not simulate stops with an error. It
 never guesses.
 
+## Instruments
+
+`instruments` is what a bench has beside the board, with no window: it takes
+what the probes of the core saw and says what is in it. A real logic analyser
+looks at a line so many times a second, and what comes and goes between two
+looks it never sees. Here nothing is sampled: a line is the list of instants at
+which it changed, in picoseconds, and a glitch of one cycle is as sure to be
+there as a pulse of a second. What is found, a trigger or a frame, is the same
+however the run was cut.
+
+A recording is written as CSV, with every instant exact, and as VCD, which
+GTKWave and PulseView open. A VCD file is exact too, but for a long one:
+PulseView makes a sample of every step of the file, so past a thousand million
+of them the times are rounded, a comment in the file says so, and two edges
+that round to the same step are kept apart.
+
 ## A bus on two wires
 
 I²C needed nothing new from the contracts. A device on the bus only ever pulls

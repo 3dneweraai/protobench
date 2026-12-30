@@ -17,6 +17,7 @@ protobench-core = { path = "crates/core" }
 protobench-conformance = { path = "crates/conformance" }
 protobench-engine-avr = { path = "crates/engine-avr" }
 protobench-flash = { path = "crates/flash" }
+protobench-instruments = { path = "crates/instruments" }
 protobench-parts = { path = "crates/parts" }
 protobench-project = { path = "crates/project" }
 protobench-publish = { path = "crates/publish" }
