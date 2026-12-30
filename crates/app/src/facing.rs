@@ -311,7 +311,7 @@ fn supply(points: &[Terminal]) -> Option<f32> {
 }
 
 /// Every point wires tie to this one, itself first, each as its strip.
-fn tied(project: &Project, at: Terminal) -> Vec<Terminal> {
+pub(crate) fn tied(project: &Project, at: Terminal) -> Vec<Terminal> {
     let mut all = vec![at.strip()];
     let mut next = 0;
     while let Some(here) = all.get(next).copied() {

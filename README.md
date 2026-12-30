@@ -106,8 +106,9 @@ used last and every action there is.
 
 `protobench mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
 server: an assistant that speaks it builds a circuit from what is joined to
-what, writes the firmware as an Arduino sketch or in C, runs it and reads every
-current back. Point a client at it:
+what, looks for what is wrong with it and cures it, writes the firmware as an
+Arduino sketch or in C, runs it and reads every current back. Point a client at
+it:
 
 ```json
 { "mcpServers": { "protobench": { "command": "protobench", "args": ["mcp"] } } }
@@ -204,7 +205,9 @@ lists all of it, the worst first, each with what to do about it. A click on one
 goes to its part on the bench and says why it matters. There is a mark over each
 of those parts too, and a click on the mark opens the list at it. What would
 burn on a real table is told apart from what only does not work, and from what
-is just worth knowing. It is looked at again with each change, and while the
+is just worth knowing. Where a change is certain to put it right, the list has a
+button that does it: turn the part around, or put in the resistor that is
+missing. Undo takes it back. It is looked at again with each change, and while the
 circuit runs, by what goes through its parts and pins.
 
 ## Inside the chip
