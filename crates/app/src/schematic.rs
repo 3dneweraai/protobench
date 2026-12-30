@@ -71,6 +71,15 @@ struct Made {
     notes: Notes,
 }
 
+impl Made {
+    /// All that shows: the drawing, and what is measured when that does too.
+    fn area(&self, measures: bool) -> Area {
+        let notes = self.notes.nets.iter().chain(&self.notes.parts);
+        let notes = notes.map(|(_, area)| *area).filter(|_| measures);
+        notes.fold(self.drawing.area, Area::with)
+    }
+}
+
 /// What of a part changes how it is drawn: what it is called, its value, what
 /// it is, and whether it is a switch that is closed.
 type Fact = (String, String, Discriminant<Kind>, bool);
@@ -465,7 +474,9 @@ impl App {
         response: &egui::Response,
         step: Option<f32>,
     ) {
-        let Some(area) = self.diagram.made.as_ref().map(|made| made.drawing.area) else {
+        let measures = self.diagram.measures;
+        let made = self.diagram.made.as_ref();
+        let Some(area) = made.map(|made| made.area(measures)) else {
             return;
         };
         let whole = Sight::whole(area, page);
@@ -1224,6 +1235,16 @@ mod tests {
             harness.get_by_label(name).click();
             harness.run_steps(30);
             assert!(harness.state().diagram.measures);
+            // None of it is cut by the edge of the page.
+            let made = harness.state().diagram.made.as_ref().unwrap();
+            let sight = Sight::whole(made.area(true), page(WIDE));
+            let notes = made.notes.nets.iter().chain(&made.notes.parts);
+            for (_, area) in notes {
+                for corner in [area.from, area.to] {
+                    assert!(page(WIDE).contains(sight.at(page(WIDE), corner)));
+                }
+            }
+            assert_eq!(harness.state().diagram.moved, None);
             let theme = if theme == Theme::Dark { "night" } else { "day" };
             picture(
                 &mut harness,
