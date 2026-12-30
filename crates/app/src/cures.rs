@@ -18,6 +18,9 @@ use crate::facing::tied;
 const SERIES: f64 = 220.0;
 /// What holds a pin up, or down, while a button is open, in ohms.
 const PULL: f64 = 10_000.0;
+/// Under this, in ohms, a resistor alone on 5 V does not keep an LED within
+/// the 30 mA it stands.
+const ENOUGH: f64 = 120.0;
 /// The colors of the wires of the supply.
 const RED: &str = "#d83a34";
 const BLACK: &str = "#2b2d31";
@@ -121,7 +124,7 @@ pub(crate) fn fix(
             let part = part?;
             let turned = turned_around(project, part)?;
             let alone = made(Cure::Turn, (turned.clone(), part));
-            if sure(&alone) {
+            if sure(&alone) && is_held_back(&turned, &facts, part) {
                 return Some(alone);
             }
             let (project, _) = resisted(&turned, bodies, part)?;
@@ -141,6 +144,33 @@ pub(crate) fn fix(
         }
         _ => None,
     }
+}
+
+/// Whether an LED still has a resistor in line when those too small to be one
+/// for it are taken for wires. Any other part has nothing to hold back.
+fn is_held_back(project: &Project, facts: &Facts, part: usize) -> bool {
+    let what = project.parts.get(part).map(|part| part.kind);
+    if !matches!(what, Some(Kind::Led { .. })) {
+        return true;
+    }
+    let mut made = project.clone();
+    for small in &project.parts {
+        let is_small = matches!(small.kind, Kind::Resistor { ohms } if ohms < ENOUGH);
+        if let (true, [from, to]) = (is_small, &small.legs[..]) {
+            made.wires.push(Wire {
+                from: *from,
+                to: *to,
+                color: BLACK.to_owned(),
+            });
+        }
+    }
+    !findings(&made, Some(facts))
+        .iter()
+        .any(|found| match found.trouble {
+            Trouble::Short => true,
+            Trouble::NoResistor { .. } => found.parts.contains(&part),
+            _ => false,
+        })
 }
 
 /// A part of two legs, end for end: each leg where the other was. One that
@@ -560,6 +590,22 @@ mod tests {
         is_sound(&fix);
         let through = current(&fix.project, 0);
         assert!((0.005..0.02).contains(&through), "{through}");
+    }
+
+    #[test]
+    fn a_resistor_too_small_for_an_led_is_as_none_when_it_is_turned() {
+        for (small, cure) in [(1.0, Cure::TurnAndResist), (150.0, Cure::Turn)] {
+            let ohms = Kind::Resistor { ohms: small };
+            let wrong = bench(
+                &[(LED, &["c11", "c10"]), (ohms, &["d11", "d15"])],
+                &[["5V", "a10"], ["GND", "a15"]],
+            );
+            let fix = fixed(&wrong).unwrap();
+            assert_eq!((fix.cure, fix.part), (cure, 0), "{small}");
+            is_sound(&fix);
+            let through = current(&fix.project, 0);
+            assert!((0.005..0.03).contains(&through), "{small}: {through}");
+        }
     }
 
     #[test]
