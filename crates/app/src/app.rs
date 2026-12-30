@@ -610,9 +610,10 @@ impl eframe::App for App {
             }
             return;
         }
+        // Before the rest: Escape puts away the card of a part first.
+        self.shelf_keys(ui);
         self.keys(ui);
         self.files_keys(ui);
-        self.shelf_keys(ui);
         self.typing = ui.ctx().egui_wants_keyboard_input();
         self.sim.hold(self.held);
         self.sim.frame(f64::from(seconds));

@@ -436,6 +436,11 @@ impl App {
         {
             return;
         }
+        if self.shelf.card.is_some_and(|card| card.pinned)
+            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.shelf.card = None;
+        }
         // By what is written, for the key it is on is not the same on every
         // keyboard; and taken away, or it would be the first letter typed.
         let is_slash = |event: &Event| matches!(event, Event::Text(text) if text == "/");
@@ -1058,13 +1063,10 @@ impl App {
             return;
         };
         let walked = self.shelf.walked && self.shelf.cursor.is_some();
-        let left_alone = if card.pinned {
-            ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
-        } else {
-            // The keys keep it where they are, while they are in the search.
-            let typed = ui.memory(|m| m.has_focus(Id::unique("search the parts")));
-            !(on_list || walked && typed)
-        };
+        // The keys keep it where they are, while they are in the search. One
+        // that was asked for goes by Escape, in `shelf_keys`, or its button.
+        let typed = ui.memory(|m| m.has_focus(Id::unique("search the parts")));
+        let left_alone = !(card.pinned || on_list || walked && typed);
         if left_alone || self.carry.is_some() {
             self.shelf.card = None;
             return;
@@ -1457,6 +1459,16 @@ mod tests {
             harness.hover_at(size.to_pos2() - vec2(400.0, 30.0));
             harness.run_steps(4);
             assert!(shows(&harness, need));
+            // Escape puts it away, and what is selected stays so.
+            harness.state_mut().asked = Some(protobench_view::Thing::Chip);
+            harness.key_press(Key::Escape);
+            harness.run_steps(2);
+            assert!(!shows(&harness, need));
+            assert!(harness.state().asked.is_some());
+            harness.hover_at(row.center());
+            harness.run_steps(3);
+            harness.get_by_label(&about).click();
+            harness.run_steps(3);
             let put = tr("Put it on the bench", "Pôr na bancada");
             harness.get_by_label(put).click();
             harness.run_steps(2);
