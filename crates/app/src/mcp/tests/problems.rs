@@ -4,6 +4,10 @@ use protobench_project::{Kind, Project, Terminal};
 use serde_json::{Value, json};
 
 use super::{bench, call};
+use crate::{
+    live::Act,
+    mcp::{check, hosted::Place},
+};
 
 fn built(args: &Value) {
     let (told, wrong) = call("build", args);
@@ -51,6 +55,7 @@ fn what_is_wrong_is_told_as_data_and_cured_by_its_name() {
     let (told, wrong) = call("fix", &args);
     assert!(!wrong && told.contains("220 Ω"), "{told}");
     assert!(told.contains("Nothing else looks wrong"), "{told}");
+    assert!(told.contains("not measured again"), "{told}");
     let project = on_file(&path);
     assert_eq!(project.parts.len(), 2);
     assert_eq!(project.parts[1].kind, Kind::Resistor { ohms: 220.0 });
@@ -107,6 +112,22 @@ fn a_fix_keeps_what_the_person_did_meanwhile_and_says_it() {
     let project = on_file(&path);
     assert!(project.parts.contains(&added), "{project:?}");
     assert_eq!(project.parts.len(), 3);
+}
+
+#[test]
+fn nothing_is_written_over_what_changed_while_it_was_looked_at() {
+    let path = bench("check-race");
+    built(&bare(&path));
+    let mut theirs = on_file(&path);
+    theirs.name = "Of the person".to_owned();
+    let theirs = theirs.write().unwrap();
+    let args = json!({"path": path, "id": "no-resistor:D1"});
+    let told = check::fix_while(Place::Local, &args, &mut Act::default(), || {
+        std::fs::write(&path, &theirs).unwrap();
+    });
+    let why = told.unwrap_err();
+    assert!(why.contains("`check` it again"), "{why}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs);
 }
 
 #[test]

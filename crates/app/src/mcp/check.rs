@@ -120,6 +120,17 @@ pub(super) fn check(place: Place, args: &Value, act: &mut Act) -> Result<String,
 
 /// Does what surely cures something `check` told of, and writes the project.
 pub(super) fn fix(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
+    fix_while(place, args, act, || {})
+}
+
+/// The same, with what someone else does between the look at the project and
+/// the writing of it.
+pub(super) fn fix_while(
+    place: Place,
+    args: &Value,
+    act: &mut Act,
+    meanwhile: impl FnOnce(),
+) -> Result<String, String> {
     let files = files(place, args)?;
     let asked = args["id"].as_str().filter(|id| !id.is_empty());
     let asked = asked.ok_or("`id` is that of a problem, as `check` tells it")?;
@@ -152,6 +163,7 @@ pub(super) fn fix(place: Place, args: &Value, act: &mut Act) -> Result<String, S
     protobench_project::build(&fix.project, program).map_err(|e| e.to_string())?;
     let text = fix.project.write().map_err(|e| e.to_string())?;
 
+    meanwhile();
     // That took a while: from here on nobody else writes the project.
     let _alone = place.is_here().then(|| live::hold(&files.project));
     let beside = follow::ENDINGS.map(|ending| files.project.with_extension(ending));
@@ -194,17 +206,19 @@ pub(super) fn fix(place: Place, args: &Value, act: &mut Act) -> Result<String, S
     Ok(said)
 }
 
-/// What is still wrong after a fix, by its name: what was measured before it
-/// is no longer so.
+/// What is still wrong after a fix, by its name, from how it is joined: what
+/// was measured before it is no longer so.
 fn left(project: &Project, facts: &Facts) -> String {
     let found = findings(project, Some(&facts.of_the_program()));
-    if found.is_empty() {
-        return "Nothing else looks wrong.\n".to_owned();
-    }
-    let mut said = String::from("What is left:\n");
+    let mut said = String::from(if found.is_empty() {
+        "Nothing else looks wrong with how it is joined.\n"
+    } else {
+        "What is left:\n"
+    });
     for finding in found {
         let words = finding.words(project, ENGLISH, |part| &part.id);
         let _ = writeln!(said, "  {}: {}", finding.id(project), words.what);
     }
+    said += "The currents were not measured again: `check` it for that.\n";
     said
 }
