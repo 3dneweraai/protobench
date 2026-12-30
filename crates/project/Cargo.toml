@@ -13,13 +13,13 @@ publish.workspace = true
 protobench-contracts.workspace = true
 protobench-core.workspace = true
 protobench-engine-avr.workspace = true
+protobench-instruments.workspace = true
 protobench-parts.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
 # Only to measure: a clock and a console, in a browser too.
 [dev-dependencies]
-protobench-instruments.workspace = true
 web-time.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
