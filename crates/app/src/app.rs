@@ -19,6 +19,7 @@ use crate::{
     monitor::Talk,
     scope::Scope,
     sharing,
+    shelf::Shelf,
     sim::Sim,
     sound::Speaker,
     store,
@@ -29,13 +30,18 @@ use crate::{
 pub(crate) const EDGE: f32 = 10.0;
 /// How tall the toolbar is, with its margins.
 pub(crate) const BAR: f32 = 46.0;
-const LIST: f32 = 246.0;
 const INSPECTOR: f32 = 292.0;
-const TALLEST: f32 = 610.0;
+const TALLEST: f32 = 700.0;
 /// How tall the serial monitor is.
 const MONITOR: f32 = 236.0;
 /// Narrower than this, panels come from below instead of standing beside.
 pub(crate) const NARROW: f32 = 980.0;
+
+/// How wide the list of parts is in a window this wide.
+fn list_width(whole: f32) -> f32 {
+    (whole * 0.22).round().clamp(280.0, 312.0)
+}
+
 /// How much of the past the scope shows, in steps of a millisecond.
 pub(crate) const SCOPE: usize = 2_000;
 /// The side of the picture of a part, in pixels.
@@ -91,6 +97,8 @@ pub struct App {
     pub(crate) now: f64,
     /// What is being looked for.
     pub(crate) query: String,
+    /// How the list of parts is, besides.
+    pub(crate) shelf: Shelf,
     /// A value being typed.
     pub(crate) typed: String,
     /// What shows over the bench.
@@ -181,6 +189,7 @@ impl App {
             said: None,
             now: 0.0,
             query: String::new(),
+            shelf: Shelf::kept(),
             typed: String::new(),
             shown: store::load_shown(),
             listed: true,
@@ -209,7 +218,7 @@ impl App {
         } else if is_beside {
             room.width() - 2.0 * EDGE
         } else {
-            rect.width() - LIST - INSPECTOR - 4.0 * EDGE
+            rect.width() - list_width(rect.width()) - INSPECTOR - 4.0 * EDGE
         };
         // The scope takes half of the window, and the bench has what is above:
         // on a phone, also above the bar at the bottom.
@@ -287,7 +296,10 @@ impl App {
             (room.width() - 2.0 * EDGE, aside)
         } else {
             // Between the list and the inspector.
-            (whole.width() - LIST - INSPECTOR - 6.0 * EDGE, -22.0)
+            let list = list_width(whole.width());
+            let free = whole.width() - list - INSPECTOR - 6.0 * EDGE;
+            // They are not as wide as each other.
+            (free, (list - INSPECTOR) / 2.0)
         }
     }
 
@@ -600,6 +612,7 @@ impl eframe::App for App {
         }
         self.keys(ui);
         self.files_keys(ui);
+        self.shelf_keys(ui);
         self.typing = ui.ctx().egui_wants_keyboard_input();
         self.sim.hold(self.held);
         self.sim.frame(f64::from(seconds));
@@ -611,6 +624,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.files_frame(&ctx);
         let narrow = whole.width() < NARROW;
+        let list = list_width(whole.width());
         let mut panels = Vec::new();
         let mut panel = |name: &str, corner: Align2, offset: Vec2, add: &mut dyn FnMut(&mut Ui)| {
             let shown = egui::Area::new(Id::unique(name))
@@ -645,8 +659,6 @@ impl eframe::App for App {
         // The files stand beside the bench, or over it in a narrow window:
         // the list of parts gives them its place.
         let files = self.files.open;
-        let room = self.files.free(whole);
-        let aside = room.center().x - whole.center().x;
         if files {
             let (corner, offset, size) = crate::files::place(whole, false);
             panel("files", corner, offset, &mut |ui| {
@@ -660,9 +672,11 @@ impl eframe::App for App {
             let above = vec2(0.0, -EDGE - BAR - 8.0);
             let part = matches!(self.carry, Some(Carry::Part { .. }));
             if self.listed && !part {
-                let size = vec2(wide, whole.height() * 0.42);
+                // Up to the tools, in a window that is not tall.
+                let most = tall - 2.0 * (BAR + 8.0);
+                let size = vec2(wide, (whole.height() * 0.56).min(most).max(180.0));
                 panel("list", Align2::CENTER_BOTTOM, above, &mut |ui| {
-                    self.list(ui, glass, size);
+                    self.list(ui, glass, size, true);
                 });
             } else if self.asked.is_some() && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
@@ -684,9 +698,9 @@ impl eframe::App for App {
             let under = self.under(whole);
             if self.listed && !files {
                 // Never a tower: what does not fit scrolls.
-                let size = vec2(LIST, tall.min(TALLEST));
+                let size = vec2(list, tall.min(TALLEST));
                 panel("list", Align2::LEFT_TOP, vec2(EDGE, below), &mut |ui| {
-                    self.list(ui, glass, size);
+                    self.list(ui, glass, size, false);
                 });
             }
             // Beside the files the bench is small: the inspector comes over
@@ -724,11 +738,11 @@ impl eframe::App for App {
         let up = if narrow {
             (Align2::CENTER_TOP, vec2(0.0, EDGE + 2.0 * BAR + 20.0))
         } else if self.talk.open || self.scope.open {
-            let middle = if files { aside } else { -22.0 };
+            let (_, middle) = self.instrument(whole);
             let above = self.under(whole) + 8.0;
             (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - above))
         } else {
-            let middle = if files { aside } else { -22.0 };
+            let (_, middle) = self.instrument(whole);
             (Align2::CENTER_BOTTOM, vec2(middle, -EDGE))
         };
         // Not among the panels: a part can be put down through it.

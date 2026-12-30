@@ -1,8 +1,8 @@
-//! The panels: toolbar, list of parts, inspector.
+//! The panels: toolbar and inspector. The list of parts is in `shelf`.
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CursorIcon, Id, Layout, Pos2, Rect, Sense, Shape, Stroke,
-    StrokeKind, TextureId, Ui, Vec2, pos2, vec2,
+    self, Align, Align2, Color32, Layout, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextureId,
+    Ui, Vec2, pos2, vec2,
 };
 use protobench_project::{Kind, LedColor, Project, WIRE_COLORS};
 use protobench_view::Thing;
@@ -408,165 +408,6 @@ impl App {
         });
     }
 
-    /// The parts there are, to drag onto the breadboard.
-    pub(crate) fn list(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
-        let t = theme::of(ui);
-        // An area offers only the height it last had: what it shows may be
-        // taller now.
-        ui.set_max_height(size.y);
-        glass.panel(ui, 16, 12, |ui| {
-            ui.set_width(size.x - 24.0);
-            // The field, with its icon inside.
-            let (field, _) =
-                ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-            ui.painter().rect_filled(field, 8.0, t.inset);
-            let at = field.left_center() + vec2(16.0, 0.0);
-            let center = Align2::CENTER_CENTER;
-            ui.painter()
-                .text(at, center, icon::SEARCH, theme::icons(15.0), t.ink_faint);
-            let mut inside = field;
-            inside.min.x += 28.0;
-            inside.max.x -= if self.query.is_empty() { 6.0 } else { 30.0 };
-            let hint = tr("Search: LED, 10k, button", "Buscar: LED, 10k, botão");
-            let text = egui::TextEdit::singleline(&mut self.query)
-                .hint_text(egui::RichText::new(hint).color(t.ink_faint))
-                .frame(egui::Frame::NONE)
-                .margin(egui::Margin::ZERO);
-            inside = inside.shrink2(vec2(0.0, 7.0));
-            let edit = ui.put(inside, text);
-            if edit.has_focus() {
-                let ring = Stroke::new(2.0, t.accent);
-                ui.painter()
-                    .rect_stroke(field, 8.0, ring, StrokeKind::Inside);
-            }
-            // Escape leaves the field before it is asked here.
-            if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.query.clear();
-            }
-            if !self.query.is_empty() {
-                let at = Rect::from_center_size(
-                    field.right_center() - vec2(16.0, 0.0),
-                    Vec2::splat(22.0),
-                );
-                let clear = ui.interact(at, Id::unique("clear"), Sense::click());
-                let name = tr("Clear the search", "Limpar a busca");
-                clear.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-                let clear = clear.on_hover_text(name);
-                let ink = if clear.hovered() { t.ink } else { t.ink_faint };
-                ui.painter()
-                    .text(at.center(), center, icon::CLOSE, theme::icons(13.0), ink);
-                if clear.clicked() {
-                    self.query.clear();
-                }
-            }
-            ui.add_space(6.0);
-
-            let sections = library::find(&self.query);
-            // As tall as what is in it, up to the window: then it scrolls. The
-            // field is above and the tip below.
-            let room = (size.y - 24.0 - 36.0 - 58.0).max(80.0);
-            egui::ScrollArea::vertical()
-                .max_height(room)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    if sections.is_empty() {
-                        ui.add_space(24.0);
-                        ui.vertical_centered(|ui| {
-                            let none = tr(
-                                "Nothing by that name yet.",
-                                "Ainda não tem nada com esse nome.",
-                            );
-                            ui.label(egui::RichText::new(none).color(t.ink_dim));
-                        });
-                    }
-                    for (title, entries) in sections {
-                        ui.add_space(8.0);
-                        ui.label(theme::section(t, title));
-                        ui.add_space(3.0);
-                        for entry in entries {
-                            self.entry(ui, &entry);
-                        }
-                    }
-                });
-
-            theme::rule(ui);
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(icon::WIRE)
-                        .font(theme::icons(18.0))
-                        .color(t.accent),
-                );
-                let tip = tr(
-                    "To add a wire, drag from any hole, pin or leg to another.",
-                    "Pra ligar um fio, puxe de um furo, pino ou perna até outro.",
-                );
-                ui.add(egui::Label::new(egui::RichText::new(tip).small().color(t.ink_dim)).wrap());
-            });
-            let (sign, text) = if self.sim.scene.has_breadboard() {
-                let text = tr("Remove the breadboard", "Tirar a protoboard");
-                (icon::TRASH, text)
-            } else {
-                (icon::PLUS, tr("Add a breadboard", "Pôr a protoboard"))
-            };
-            ui.add_space(4.0);
-            if theme::button(ui, sign, text, t.ink).clicked() {
-                self.toggle_breadboard();
-            }
-        });
-    }
-
-    fn entry(&mut self, ui: &mut Ui, entry: &library::Entry) {
-        let t = theme::of(ui);
-        let size = vec2(ui.available_width(), 46.0);
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-        let carried = matches!(&self.carry, Some(Carry::Part { kind, moving: None, .. })
-            if *kind == entry.kind);
-        let fill = if carried {
-            t.accent_soft
-        } else if response.hovered() {
-            t.raised
-        } else {
-            Color32::TRANSPARENT
-        };
-        ui.painter().rect_filled(rect, 10.0, fill);
-        if response.has_focus() {
-            let ring = Stroke::new(2.0, t.accent);
-            ui.painter()
-                .rect_stroke(rect, 10.0, ring, StrokeKind::Inside);
-        }
-        let picture =
-            Rect::from_center_size(rect.left_center() + vec2(24.0, 0.0), Vec2::splat(42.0));
-        portrait(
-            ui.painter(),
-            self.portraits[entry.picture],
-            picture,
-            Color32::WHITE,
-        );
-        let left = rect.left_center() + vec2(56.0, 0.0);
-        ui.painter().text(
-            left - vec2(0.0, 0.5),
-            Align2::LEFT_BOTTOM,
-            &entry.name,
-            theme::medium(13.0),
-            t.ink,
-        );
-        ui.painter().text(
-            left + vec2(0.0, 1.5),
-            Align2::LEFT_TOP,
-            entry.hint,
-            theme::regular(11.0),
-            t.ink_dim,
-        );
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &entry.name));
-        let response = response.on_hover_cursor(CursorIcon::Grab);
-        // Dragged, it goes down where it is let go; clicked, it follows the
-        // pointer until the next click.
-        if response.drag_started() || response.clicked() {
-            self.pick_up(entry.kind, response.clicked());
-        }
-    }
-
     /// What is selected, or everything there is to measure.
     pub(crate) fn inspector(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
         ui.set_max_height(size.y);
@@ -589,8 +430,8 @@ impl App {
         ui.horizontal(|ui| {
             if let Thing::Part(part) = thing
                 && let Some(part) = self.sim.opened.project.parts.get(part)
-                && let Some(picture) = picture_of(part.kind)
             {
+                let picture = library::picture_of(part.kind);
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
                 ui.painter().rect_filled(rect, 10.0, t.inset);
                 portrait(
@@ -894,7 +735,8 @@ impl App {
                     };
                     let painter = ui.painter();
                     painter.rect_filled(rect, 9.0, fill);
-                    if let Some(picture) = picture_of(part.kind) {
+                    {
+                        let picture = library::picture_of(part.kind);
                         let at = Rect::from_center_size(
                             rect.left_center() + vec2(20.0, 0.0),
                             Vec2::splat(36.0),
@@ -1197,13 +1039,6 @@ fn swatches<T: Copy>(
         }
     });
     clicked
-}
-
-pub(crate) fn picture_of(kind: Kind) -> Option<usize> {
-    library::kinds().iter().position(|k| match (k, kind) {
-        (Kind::Led { color }, Kind::Led { color: other }) => *color == other,
-        (k, kind) => std::mem::discriminant(k) == std::mem::discriminant(&kind),
-    })
 }
 
 pub(crate) fn portrait(painter: &egui::Painter, id: TextureId, rect: Rect, tint: Color32) {
