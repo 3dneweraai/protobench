@@ -8,7 +8,7 @@
 pub(crate) mod wiring;
 pub(crate) mod words;
 
-pub use words::{Pick, Words, nominal, quantity};
+pub use words::{Pick, Words, fill, nominal, quantity};
 
 use std::mem::discriminant;
 

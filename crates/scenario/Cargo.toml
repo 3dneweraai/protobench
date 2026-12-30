@@ -1,0 +1,24 @@
+[package]
+name = "protobench-scenario"
+description = "What a person does on the bench and what must then be true, written in a file and tried"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+protobench-contracts.workspace = true
+protobench-core.workspace = true
+protobench-parts.workspace = true
+protobench-project.workspace = true
+saphyr-parser.workspace = true
+web-time.workspace = true
+
+[dev-dependencies]
+protobench-engine-avr.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+name: The knob says how bright
+steps:
+  - expect:
+      D1: lit
+      pin 9: { duty: 30%, frequency: 490 Hz }
+    within: 300 ms
+  - set: R1
+    turn: 80%
+    over: 500 ms
+  - expect:
+      pin 9: { duty: 80% }
+    within: 200 ms
+  - set: R1
+    turn: 0%
+  - expect: { D1: dark, pin 9: low }
+    within: 200 ms
+---
+name: The button makes it breathe
+steps:
+  - wait: 100 ms
+  - press: S1
+    for: 100 ms
+  - expect:
+      pin 9: { duty: above 95% }
+    within: 3 s
+  - expect:
+      pin 9: { duty: below 5% }
+    within: 3 s
