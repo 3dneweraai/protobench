@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use eframe::{
-    egui::{Id, InputState, Key, Order, Ui},
+    egui::{InputState, Order, Ui},
     egui_wgpu::RenderState,
 };
 use protobench_project::{Kind, Part, Project};
@@ -14,7 +14,7 @@ use protobench_view::Thing;
 
 use crate::{
     app::{App, Carry},
-    text,
+    feature, text,
 };
 
 /// The commit this was built from, when whoever built it said so. GitHub
@@ -29,64 +29,6 @@ const MANY: usize = 8;
 
 /// How many words of the person are remembered: many projects of them.
 const WORDS: usize = 4_000;
-
-/// What a click can land on, by the name of its area, and what it is called
-/// in a report.
-const PLACES: [(&str, &str); 23] = [
-    ("title", "the title bar"),
-    ("transport", "the bar of the run"),
-    ("tools", "the tools"),
-    ("files", "the files"),
-    ("schematic", "the schematic"),
-    ("list", "the list of parts"),
-    ("part card", "the list of parts"),
-    ("part guide", "the guide of a part"),
-    ("inspector", "the inspector"),
-    ("inside", "the inside of the chip"),
-    ("shopping", "the shopping list"),
-    ("board", "the real board"),
-    ("monitor", "the serial monitor"),
-    ("scope", "the oscilloscope"),
-    ("company", "the assistants"),
-    ("gate", "the gate"),
-    ("visited", "the project being visited"),
-    ("visit transport", "the bar of the run"),
-    ("visit connect", "the gate"),
-    ("versions", "the history"),
-    ("asking the name of a version", "the history"),
-    ("the version looked at", "the version looked at"),
-    ("the clock of the version", "the bar of the run"),
-];
-
-/// The keys that do something in the window when nothing is being typed. Any
-/// other is not told.
-const KEYS: [Key; 25] = [
-    Key::Space,
-    Key::Escape,
-    Key::Delete,
-    Key::Backspace,
-    Key::Slash,
-    Key::F1,
-    Key::F2,
-    Key::F9,
-    Key::F10,
-    Key::F11,
-    Key::B,
-    Key::E,
-    Key::F,
-    Key::H,
-    Key::I,
-    Key::K,
-    Key::L,
-    Key::O,
-    Key::P,
-    Key::R,
-    Key::S,
-    Key::U,
-    Key::V,
-    Key::Y,
-    Key::Z,
-];
 
 /// What the window was like in the last frame, to tell what changed.
 #[derive(Debug)]
@@ -105,7 +47,7 @@ pub(crate) struct Trail {
 /// How the window is.
 #[derive(Debug, Clone, PartialEq)]
 struct Standing {
-    shows: [(&'static str, bool); 15],
+    shows: Vec<(&'static str, bool)>,
     runs: bool,
     broke: bool,
     connected: bool,
@@ -392,7 +334,8 @@ fn words_of(project: &Project) -> Vec<String> {
 
 /// The keys pressed now that do something, and whether with Ctrl or Command.
 fn keys(input: &InputState) -> Vec<(&'static str, &'static str)> {
-    let all = KEYS.into_iter().filter(|key| input.key_pressed(*key));
+    let all = feature::told_keys().iter();
+    let all = all.filter(|key| input.key_pressed(**key));
     let held = if input.modifiers.command {
         "pressed Ctrl or Command and"
     } else {
@@ -435,11 +378,7 @@ impl App {
             let over = ctx.layer_id_at(at);
             let on = match over.filter(|layer| layer.order != Order::Background) {
                 None => "the bench",
-                Some(layer) => {
-                    let mut places = PLACES.iter();
-                    let place = places.find(|(area, _)| Id::unique(*area) == layer.id);
-                    place.map_or("a menu or a window", |(_, name)| *name)
-                }
+                Some(layer) => feature::place(layer.id).unwrap_or("a menu or a window"),
             };
             self.trail.note("clicked on", on);
         }
@@ -512,23 +451,7 @@ impl App {
             _ => ("selected the board", ""),
         });
         let is = Standing {
-            shows: [
-                ("the files", self.files.open),
-                ("the schematic", self.diagram.open),
-                ("the serial monitor", self.talk.open),
-                ("the oscilloscope", self.scope.open),
-                ("the inside of the chip", self.inside.open),
-                ("the shopping list", self.shopping.open),
-                ("the real board", self.board.open),
-                ("the projects", self.projects.open),
-                ("the history", self.history.sheet.open),
-                ("an older version", self.history.looked_at().is_some()),
-                ("the list of parts", self.listed),
-                ("the inspector", self.inspecting),
-                ("the labels", self.shown.labels),
-                ("the current", self.shown.current),
-                ("the sound", !self.muted),
-            ],
+            shows: feature::shows(self).collect(),
             runs: self.sim.running,
             broke: self.sim.error.is_some(),
             connected: self.github.account.is_some(),
@@ -593,7 +516,7 @@ fn differs(was: &Standing, is: &Standing) -> Vec<(&'static str, &'static str)> {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::{Event, Modifiers, Theme, vec2};
+    use eframe::egui::{Event, Key, Modifiers, Theme, vec2};
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_project::Terminal;
     use protobench_report::{Broke, What};

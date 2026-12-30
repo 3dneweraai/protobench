@@ -3,8 +3,8 @@
 
 use eframe::egui::{
     self, Align, Align2, Color32, Context, CornerRadius, EventFilter, Id, Key, Layout, Modal,
-    Modifiers, OpenUrl, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind,
-    TextEdit, Ui, UiBuilder, Vec2, epaint::CubicBezierShape, pos2, vec2,
+    Modifiers, OpenUrl, Painter, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Stroke,
+    StrokeKind, TextEdit, Ui, UiBuilder, Vec2, epaint::CubicBezierShape, pos2, vec2,
 };
 use protobench_project::WIRE_COLORS;
 use protobench_publish::{Problem, Published, Repository};
@@ -12,12 +12,60 @@ use web_time::{SystemTime, UNIX_EPOCH};
 
 use crate::{
     app::{App, NARROW},
+    feature::{self, Feature, Section, Sign},
     gallery::{Card, Sort, View, Whose},
     github::{Doing, Standing},
-    kept, sharing,
+    kept,
+    palette::Door,
+    sharing,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("projects")
+    .actions(ACTIONS)
+    .shows(&[("the projects", |app| app.projects.open)]);
+
+const ACTIONS: &[feature::Action] = &[
+    feature::Action::new(
+        "new",
+        Section::Project,
+        ["New project", "Projeto novo"],
+        "empty blank create criar vazio bancada limpar",
+        Sign::Icon(icon::NEW),
+        |app, _| app.start_empty(),
+    )
+    .at(10),
+    feature::Action::new(
+        "examples",
+        Section::Project,
+        ["Examples", "Exemplos"],
+        "samples demo learn projects aprender prontos projetos",
+        Sign::Icon(icon::EXAMPLE),
+        |app, _| app.palette.open_door(Door::Examples),
+    )
+    .at(20)
+    .suggested(80),
+    feature::Action::new(
+        "projects",
+        Section::Project,
+        ["Browse projects", "Ver projetos"],
+        "open my mine community gallery github load abrir meus comunidade galeria carregar",
+        Sign::Drawn(tiles),
+        |app, _| app.browse_projects(),
+    )
+    .at(30)
+    .suggested(110),
+];
+
+/// Cards side by side.
+pub(crate) fn tiles(painter: &Painter, middle: Pos2, ink: Color32) {
+    for (x, y) in [(-4.0, -4.0), (4.0, -4.0), (-4.0, 4.0), (4.0, 4.0)] {
+        let tile = Rect::from_center_size(middle + vec2(x, y), vec2(5.6, 5.6));
+        painter.rect_stroke(tile, 1.4, Stroke::new(1.4, ink), StrokeKind::Middle);
+    }
+}
 
 /// How narrow a card may be: as many go side by side as fit.
 const CARD: f32 = 240.0;
@@ -1738,6 +1786,12 @@ pub(crate) mod tests {
         project.parts.pop();
         harness.state_mut().turn_to(project);
         harness.run_steps(3);
+    }
+
+    #[test]
+    fn a_new_project_is_found_by_its_words() {
+        use crate::palette::tests::finds;
+        finds(&[("projeto novo", "new"), ("new project", "new")]);
     }
 
     #[test]

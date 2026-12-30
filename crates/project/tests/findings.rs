@@ -1,111 +1,14 @@
 //! What is wrong with a circuit is found: each kind of it in the smallest one
 //! that has it, and not in the nearest one that is right.
 
+mod table;
+
 use protobench_contracts::Span;
 use protobench_engine_avr::parse_hex;
 use protobench_project::{
-    Facts, Finding, Kind, LedColor, PIN_LIMIT, Part, Project, Record, Severity, Terminal, Trouble,
-    Wire, build, findings,
+    Facts, Finding, Kind, PIN_LIMIT, Project, Record, Severity, Terminal, Trouble, build, findings,
 };
-
-const RED: Kind = Kind::Led {
-    color: LedColor::Red,
-};
-
-fn ohms(ohms: f64) -> Kind {
-    Kind::Resistor { ohms }
-}
-
-/// These parts, their legs loose on the desk, and wires between them and the
-/// board: `D1.+` and `S1.1` are legs.
-fn table(parts: &[(&str, Kind)], wires: &[[&str; 2]]) -> Project {
-    let mut project = Project::empty("Test", "test.hex");
-    let mut leg = 0;
-    for (id, kind) in parts {
-        let legs = kind.legs().iter().map(|_| {
-            leg += 1;
-            Terminal::Loose(leg)
-        });
-        project.parts.push(Part {
-            id: (*id).to_owned(),
-            kind: *kind,
-            legs: legs.collect(),
-            stand: None,
-            turn: 0,
-            name: None,
-            locked: false,
-        });
-    }
-    for ends in wires {
-        let [from, to] = ends.map(|end| point(&project, end));
-        let color = "#2b2d31".to_owned();
-        project.wires.push(Wire { from, to, color });
-    }
-    project.check().unwrap();
-    project
-}
-
-/// A leg by its name, or by its number where it has none.
-fn point(project: &Project, end: &str) -> Terminal {
-    let Some((id, leg)) = end.split_once('.') else {
-        return Terminal::parse(end).unwrap();
-    };
-    let part = project.parts.iter().find(|part| part.id == id).unwrap();
-    let named = part.kind.legs().iter().position(|name| *name == leg);
-    part.legs[named.unwrap_or_else(|| leg.parse::<usize>().unwrap() - 1)]
-}
-
-/// The registers of a pin, as an instruction names them, and its bit: where
-/// it is read, and the two after it.
-fn place(pin: u16) -> (u16, u16) {
-    match pin {
-        0..8 => (0x09, pin),
-        8..14 => (0x03, pin - 8),
-        _ => (0x06, pin - 14),
-    }
-}
-
-/// `sbi`: sets a bit of a register.
-fn sbi(register: u16, bit: u16) -> u16 {
-    0x9a00 | register << 3 | bit
-}
-
-/// Makes a pin an output, low.
-fn output(pin: u16) -> Vec<u16> {
-    let (register, bit) = place(pin);
-    vec![sbi(register + 1, bit)]
-}
-
-/// Makes a pin an output, high.
-fn high(pin: u16) -> Vec<u16> {
-    [output(pin), pulled_up(pin)].concat()
-}
-
-/// Sets a pin high: the pull-up of one that is an input.
-fn pulled_up(pin: u16) -> Vec<u16> {
-    let (register, bit) = place(pin);
-    vec![sbi(register + 2, bit)]
-}
-
-/// Looks at a pin, and does nothing with it.
-fn reads(pin: u16) -> Vec<u16> {
-    let (register, bit) = place(pin);
-    // `sbic`, and the `nop` it may skip.
-    vec![0x9900 | register << 3 | bit, 0x0000]
-}
-
-/// Puts a value in a register that only `sts` gets to.
-fn sts(register: u16, value: u16) -> Vec<u16> {
-    // `ldi r24`, and `sts` of it.
-    let ldi = 0xe080 | (value >> 4) << 8 | value & 0x0f;
-    vec![ldi, 0x9380, register]
-}
-
-/// Measures A0 with the converter.
-fn measures() -> Vec<u16> {
-    // ADMUX to AVcc and the first input; ADCSRA on, and started.
-    [sts(0x7c, 0x40), sts(0x7a, 0xc7)].concat()
-}
+use table::{RED, high, measures, ohms, output, pulled_up, reads, sts, table};
 
 /// What a run of a program, which then does nothing else, tells of a project.
 fn ran(project: &Project, program: &[Vec<u16>], ms: u64) -> Facts {

@@ -4,8 +4,8 @@
 //! marked.
 
 use eframe::egui::{
-    self, Align, Align2, Color32, FontId, Key, Layout, Rect, Sense, Shape, Stroke, StrokeKind,
-    TextFormat, Ui, Vec2, pos2, text::LayoutJob, vec2,
+    self, Align, Align2, Color32, FontId, Key, Layout, Modifiers, Rect, Sense, Shape, Stroke,
+    StrokeKind, TextFormat, Ui, Vec2, pos2, text::LayoutJob, vec2,
 };
 use protobench_engine_avr::{Atmega328p, Counts, TimerLook, Wave};
 
@@ -13,11 +13,116 @@ use crate::{
     FLASH,
     app::App,
     debug::{self, DATA, Held, Image, Reading, Unread, Variable, Why, chip},
+    feature::{self, Action, Feature, Heard, Sign},
     monitor,
     panels::Column,
     text::{quantity, tr},
     theme::{self, Glass, Tokens, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("inspect")
+    .actions(ACTIONS)
+    .places(&[("inside", "the inside of the chip")])
+    .shows(&[("the inside of the chip", |app| app.inside.open)]);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "inside",
+        feature::Section::Panels,
+        ["Inside the chip", "Dentro do chip"],
+        "debugger debug registers memory variables timers ports depurador depurar registradores \
+         memoria variaveis portas atmega328p",
+        Sign::Drawn(drawn_chip),
+        |app, _| {
+            if app.comes_forward(|app| app.inside.open) {
+                app.look_inside();
+            }
+        },
+    )
+    .key(Modifiers::NONE, Key::I)
+    .on(|app| app.inside.open && !app.is_behind())
+    .at(70),
+    Action::new(
+        "step over",
+        feature::Section::Run,
+        ["Next line", "Próxima linha"],
+        STEP,
+        Sign::Drawn(|painter, at, ink| Step::Over.draw(painter, at, ink)),
+        |app, _| app.go(Step::Over),
+    )
+    .desk_key(Modifiers::NONE, Key::F10)
+    .unless(no_step)
+    .at(90)
+    .heard(Heard::Typing)
+    .when(|app, _| app.is_still()),
+    Action::new(
+        "step into",
+        feature::Section::Run,
+        ["Into the function", "Entrar na função"],
+        STEP,
+        Sign::Drawn(|painter, at, ink| Step::Into.draw(painter, at, ink)),
+        |app, _| app.go(Step::Into),
+    )
+    .desk_key(Modifiers::NONE, Key::F11)
+    .unless(no_step)
+    .at(100)
+    .heard(Heard::Typing)
+    .when(|app, _| app.is_still()),
+    Action::new(
+        "step out",
+        feature::Section::Run,
+        ["Out of the function", "Sair da função"],
+        STEP,
+        Sign::Drawn(|painter, at, ink| Step::Out.draw(painter, at, ink)),
+        |app, _| app.go(Step::Out),
+    )
+    .desk_key(Modifiers::SHIFT, Key::F11)
+    .unless(|app| {
+        let outside = || {
+            tr(
+                "It is not inside a function",
+                "Não está dentro de uma função",
+            )
+        };
+        no_step(app).or_else(|| (!app.sim.can_step_out()).then(outside))
+    })
+    .at(110)
+    .heard(Heard::Typing)
+    .when(|app, _| app.is_still()),
+    Action::new(
+        "step instruction",
+        feature::Section::Run,
+        ["One instruction", "Uma instrução"],
+        STEP,
+        Sign::Drawn(|painter, at, ink| Step::Instruction.draw(painter, at, ink)),
+        |app, _| app.go(Step::Instruction),
+    )
+    .desk_key(Modifiers::NONE, Key::F9)
+    .unless(no_step)
+    .at(120)
+    .heard(Heard::Typing)
+    .when(|app, _| app.is_still()),
+];
+
+/// The steps come after the debugger itself for whoever types its name: it is
+/// not a word of theirs, but the start of one.
+const STEP: &str = "step passo code codigo debugger-step depurador-passo";
+
+/// Why the program cannot go one step on.
+fn no_step(app: &App) -> Option<&'static str> {
+    if app.sim.error.is_some() {
+        let text = tr(
+            "The program stopped at an error: start over",
+            "O programa parou num erro: recomece",
+        );
+        Some(text)
+    } else if app.sim.running {
+        Some(tr("Pause it first", "Pause antes"))
+    } else {
+        None
+    }
+}
 
 /// How tall the bar of the steps is.
 pub(crate) const STEPS: f32 = 30.0;
@@ -276,24 +381,6 @@ impl App {
             return None;
         }
         self.sim.standing()?.0.line
-    }
-
-    /// The keys that go on from a stop. A browser keeps them for itself.
-    pub(crate) fn step_keys(&mut self, ui: &Ui) {
-        if cfg!(target_arch = "wasm32") || !self.is_still() {
-            return;
-        }
-        let hit = |modifiers, key| ui.input_mut(|i| i.consume_key(modifiers, key));
-        // The longer one first: into is part of out.
-        if hit(egui::Modifiers::SHIFT, Key::F11) {
-            self.go(Step::Out);
-        } else if hit(egui::Modifiers::NONE, Key::F11) {
-            self.go(Step::Into);
-        } else if hit(egui::Modifiers::NONE, Key::F10) {
-            self.go(Step::Over);
-        } else if hit(egui::Modifiers::NONE, Key::F9) {
-            self.go(Step::Instruction);
-        }
     }
 
     pub(crate) fn go(&mut self, step: Step) {
@@ -1381,6 +1468,15 @@ mod tests {
     };
 
     const WIDE: Vec2 = vec2(1360.0, 860.0);
+
+    #[test]
+    fn the_inside_of_the_chip_is_found_by_its_words() {
+        use crate::palette::tests::{finds, found_ids as found};
+        finds(&[("debugger", "inside"), ("depurador", "inside")]);
+        // The steps come with it, after it.
+        let steps = found("debugger").into_iter();
+        assert_eq!(steps.filter(|id| id.starts_with("step")).count(), 4);
+    }
 
     #[test]
     fn a_long_number_has_its_thousands_apart() {

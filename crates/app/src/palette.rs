@@ -2,14 +2,13 @@
 //! do and the parts there are, and does it or takes them in hand.
 //!
 //! Ctrl+K opens it from anywhere, Command+K on a Mac. What can be asked for
-//! is in [`actions`], one line for each thing, and how near it is to what
-//! was typed is in [`find`].
+//! is every action there is, from [`crate::feature`], and how near each is to
+//! what was typed is in [`find`].
 
-mod actions;
 mod find;
 mod places;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use eframe::egui::{
     self, Align, Align2, Color32, Context, CornerRadius, Event, Id, Key, Modal, Modifiers, Popup,
@@ -23,13 +22,13 @@ use protobench_view::Thing;
 use crate::{
     Example,
     app::{App, NARROW},
+    feature::{self, Action, Feature, Heard, Section, Shortcut, Sign},
     files::one_line,
     gallery::{Sort, Whose},
-    guide, library, shelf, store,
+    guide, library, projects, shelf, store,
     text::{self, Language, describe, tr},
     theme::{self, Glass, Tokens, icon},
 };
-use actions::{ACTIONS, Action, Section, Shortcut, Sign};
 use find::{Called, Wanted};
 
 /// How large it is in a window with room for it, and how much of the window
@@ -53,6 +52,21 @@ const USED: usize = 12;
 
 /// The key that opens it.
 const SHORTCUT: Shortcut = Shortcut::new(Modifiers::COMMAND, Key::K);
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("palette").actions(ACTIONS);
+
+const ACTIONS: &[Action] = &[Action::new(
+    "palette",
+    Section::Window,
+    ["Search everything", "Buscar tudo"],
+    "",
+    Sign::Icon(icon::SEARCH),
+    App::open_palette,
+)
+.key(SHORTCUT.modifiers, SHORTCUT.key)
+.heard(Heard::Itself)
+.unlisted()];
 
 /// All that what is found comes from: with the same of it, the same is found.
 #[derive(Debug, PartialEq)]
@@ -123,7 +137,7 @@ impl Choice {
         } else if let Some(at) = id.strip_prefix(PROJECT) {
             Repository::parse(at).ok().map(Self::Visit)
         } else {
-            actions::action(id).map(Self::Act)
+            feature::action(id).map(Self::Act)
         }
     }
 
@@ -300,7 +314,7 @@ impl Palette {
     }
 
     /// Asks for a menu of the title bar.
-    fn open_door(&mut self, door: Door) {
+    pub(crate) fn open_door(&mut self, door: Door) {
         self.door = Some(door);
     }
 
@@ -362,7 +376,7 @@ impl App {
         ctx.input_mut(|i| {
             i.events.retain(|event| {
                 let Event::Key {
-                    key: Key::K,
+                    key,
                     pressed: true,
                     repeat,
                     modifiers,
@@ -371,7 +385,7 @@ impl App {
                 else {
                     return true;
                 };
-                let is_ours = modifiers.command && !modifiers.shift && !modifiers.alt;
+                let is_ours = *key == SHORTCUT.key && modifiers.matches_exact(SHORTCUT.modifiers);
                 asked |= is_ours && !repeat;
                 !is_ours
             });
@@ -470,11 +484,11 @@ impl App {
         match choice {
             Choice::Act(action) => (action.act)(self, ctx),
             Choice::Take(kind) => {
-                actions::clear_the_bench(self);
+                self.clear_the_bench();
                 self.pick_up(kind, true);
             }
             Choice::Read(kind) => {
-                actions::clear_the_bench(self);
+                self.clear_the_bench();
                 self.tell_how_to_wire(kind);
             }
             Choice::See(id) => {
@@ -499,7 +513,7 @@ impl App {
     /// Puts away what covers the bench of a phone, for what comes on it to be
     /// seen.
     fn make_way(&mut self) {
-        actions::clear_the_bench(self);
+        self.clear_the_bench();
         if self.whole_rect.width() < NARROW {
             self.listed = false;
             self.clear_column();
@@ -703,21 +717,7 @@ impl App {
             used.iter().any(|other| other.id() == id)
         };
         // What can be done to a part is only there with one selected.
-        let likely = [
-            "rename",
-            "turn",
-            "lock",
-            "remove",
-            "run",
-            "pause",
-            "search the parts",
-            "examples",
-            "files",
-            "scope",
-            "projects",
-        ];
-        let likely = likely.into_iter().filter_map(actions::action);
-        let likely = likely.map(Choice::Act);
+        let likely = feature::suggested().iter().copied().map(Choice::Act);
         let likely = likely.filter(|choice| can(choice) && !is_used(choice));
         let likely: Vec<Choice> = likely.take(6).collect();
 
@@ -736,7 +736,7 @@ impl App {
             }
         }
         for section in Section::ALL {
-            let of = ACTIONS.iter().filter(|action| action.section == section);
+            let of = feature::listed().filter(|action| action.section == section);
             let of = of.filter(|action| !told.iter().any(|id| id == action.id));
             let mut of = of.peekable();
             if of.peek().is_some() {
@@ -923,7 +923,7 @@ impl App {
             Choice::Act(action) => Ok(action.sign),
             Choice::Read(_) => Ok(Sign::Icon(icon::WIRE)),
             Choice::Open(_) => Ok(Sign::Icon(icon::EXAMPLE)),
-            Choice::Visit(_) => Ok(Sign::Drawn(actions::tiles)),
+            Choice::Visit(_) => Ok(Sign::Drawn(projects::tiles)),
             Choice::Take(kind) => Err(Some(kind)),
             Choice::See(_) => Err(part.map(|part| part.kind)),
         };
@@ -984,7 +984,7 @@ impl App {
             .text(at, Align2::RIGHT_CENTER, sort, font, t.ink_faint);
         right -= LABEL;
         if let Choice::Act(action) = item.choice
-            && let Some(shortcut) = action.shortcut
+            && let Some(shortcut) = action.shortcut()
         {
             let keys = shortcut.caps(ui.ctx().os().is_mac());
             right = caps(ui, t, &keys, right, rect.center().y) - 10.0;
@@ -1045,7 +1045,7 @@ fn actions_found(wanted: &Wanted) -> Vec<(i32, Item)> {
         item.marks = near.marks;
         Some((near.score, item))
     };
-    ACTIONS.iter().filter_map(near).collect()
+    feature::listed().filter_map(near).collect()
 }
 
 /// The parts that were typed: by name, by other words for them, by what they

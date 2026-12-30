@@ -13,7 +13,6 @@ use crate::{
         tests::{at, picture, window},
     },
     code::Built,
-    panels::SPEEDS,
     sharing::tests::github,
     store::kept,
 };
@@ -36,104 +35,31 @@ fn first(query: &str) -> String {
     found(query).first().map_or_else(String::new, Choice::id)
 }
 
-#[test]
-fn every_action_has_an_id_of_its_own_and_a_name_in_both_languages() {
-    for (n, action) in ACTIONS.iter().enumerate() {
-        assert!(!action.id.starts_with(PART), "{}", action.id);
-        let again = ACTIONS
-            .iter()
-            .skip(n + 1)
-            .any(|other| other.id == action.id);
-        assert!(!again, "{} is there twice", action.id);
-        let [english, portuguese] = action.names;
-        assert!(!english.is_empty() && !portuguese.is_empty());
-        let again = ACTIONS.iter().skip(n + 1);
-        let again = again.filter(|other| {
-            let [other_english, other_portuguese] = other.names;
-            other_english == english || other_portuguese == portuguese
-        });
-        assert_eq!(again.count(), 0, "{english} is the name of two");
-    }
-    let speeds = ACTIONS
-        .iter()
-        .filter(|action| action.id.starts_with("speed"));
-    let names: Vec<[&str; 2]> = speeds.map(|action| action.names).collect();
-    assert_eq!(names.len(), SPEEDS.len());
-    for (names, (_, shown)) in names.iter().zip(SPEEDS) {
-        for name in names {
-            let says = name.split([' ', ',']).any(|word| word == shown);
-            assert!(says, "{name} is not {shown}");
-        }
+/// The ids of what a query finds, the nearest first.
+pub(crate) fn found_ids(query: &str) -> Vec<String> {
+    found(query).iter().map(Choice::id).collect()
+}
+
+/// Each of these words finds, before anything else there is, the action of
+/// that id: for a feature to say that its own are found.
+pub(crate) fn finds(words: &[(&str, &str)]) {
+    for (query, id) in words {
+        assert_eq!(first(query), *id, "{query}");
     }
 }
 
 #[test]
-fn an_action_is_found_in_either_language_with_no_accents_and_by_other_words() {
-    for (query, id) in [
-        ("run", "run"),
-        ("rodar", "run"),
-        ("PAUSAR", "pause"),
-        ("pause", "pause"),
-        ("osciloscópio", "scope"),
-        ("osciloscopio", "scope"),
-        ("oscilloscope", "scope"),
-        ("osclscp", "scope"),
-        ("abrir o osciloscópio", "scope"),
-        ("monitor serial", "monitor"),
-        ("serial monitor", "monitor"),
-        ("legendas", "labels"),
-        ("labels", "labels"),
-        ("desfazer", "undo"),
-        ("undo", "undo"),
-        ("cadeado", "lock"),
-        ("destravar", "lock"),
-        ("unlock", "lock"),
-        ("mute", "sound"),
-        ("debugger", "inside"),
-        ("depurador", "inside"),
-        ("problems", "problems"),
-        ("problemas", "problems"),
-        ("2x", "speed 2"),
-        ("1/100", "speed 1/100"),
-        ("projeto novo", "new"),
-        ("new project", "new"),
-        ("renomear", "rename"),
-        ("girar", "turn"),
-        ("flip", "flip"),
-        ("virar ao contrario", "flip"),
-        ("melhor lado", "best side"),
-        ("duplicate", "duplicate"),
-        ("duplicar", "duplicate"),
-        ("copy", "copy"),
-        ("copiar", "copy"),
-        ("recortar", "cut"),
-        ("paste", "paste"),
-        ("colar", "paste"),
-        ("move left", "move left"),
-        ("mover para a direita", "move right"),
-        ("publicar", "github"),
-        ("claude", "assistant"),
-        ("lista de compras", "shopping"),
-        ("shopping list", "shopping"),
-        ("comprar", "shopping"),
-        ("onde comprar", "shopping"),
-        ("schematic", "schematic"),
-        ("esquematico", "schematic"),
-        ("diagrama", "schematic"),
-        ("multimetro", "measures"),
-        ("esquematico svg", "schematic svg"),
-        ("save as png", "schematic png"),
-    ] {
-        assert_eq!(first(query), id, "{query}");
+fn an_action_is_found_by_either_of_its_names_and_is_not_taken_for_a_part() {
+    for action in feature::listed() {
+        assert!(!action.id.contains(':'), "{}", action.id);
+        for name in action.names {
+            let ids = found_ids(name);
+            assert!(ids.iter().any(|id| id == action.id), "{name} finds {ids:?}");
+        }
     }
     // The pace of the bench does not stand before what measures the heat.
-    let heat = found("temp");
-    let is_pace = |choice: &Choice| choice.id().starts_with("speed ");
-    assert!(heat.iter().filter(|choice| is_pace(choice)).count() < 2);
-    // The steps come with the debugger, after it.
-    let steps = found("debugger");
-    let steps = steps.iter().map(Choice::id);
-    assert_eq!(steps.filter(|id| id.starts_with("step")).count(), 4);
+    let paces = found_ids("temp").into_iter();
+    assert!(paces.filter(|id| id.starts_with("speed ")).count() < 2);
     assert!(found("xqzw").is_empty());
 }
 
@@ -204,7 +130,7 @@ fn a_part_is_found_by_its_name_by_what_it_does_and_by_its_value() {
 
 #[test]
 fn what_was_used_is_remembered_by_what_it_is_and_not_by_what_it_is_called() {
-    let actions = ACTIONS.iter().map(Choice::Act);
+    let actions = feature::listed().map(Choice::Act);
     let parts = library::kinds().into_iter().map(Choice::Take);
     let guides = library::kinds().into_iter().map(Choice::Read);
     let examples = places::examples().iter().map(Choice::Open);
@@ -338,9 +264,9 @@ fn the_keys_go_through_the_list_and_never_out_of_it() {
 fn a_shortcut_is_told_as_the_keyboard_has_it() {
     assert_eq!(SHORTCUT.caps(false), ["Ctrl", "K"]);
     assert_eq!(SHORTCUT.caps(true), ["⌘", "K"]);
-    let left = actions::action("move left").and_then(|action| action.shortcut);
+    let left = feature::action("move left").and_then(Action::shortcut);
     assert_eq!(left.map(|left| left.caps(false)), Some(vec!["←"]));
-    let redo = actions::action("redo").and_then(|action| action.shortcut);
+    let redo = feature::action("redo").and_then(Action::shortcut);
     assert_eq!(redo.unwrap().caps(false), ["Ctrl", "Shift", "Z"]);
 }
 
@@ -424,7 +350,7 @@ fn chosen(harness: &Window) -> String {
 
 /// What a line is called for whoever cannot see it.
 fn label(id: &str) -> String {
-    let action = actions::action(id).unwrap();
+    let action = feature::action(id).unwrap();
     format!("{}, {}", action.called().0, tr("Action", "Ação"))
 }
 
@@ -493,7 +419,7 @@ fn an_action_is_typed_and_done_and_the_next_time_it_is_the_first() {
     let listed = listed(&harness);
     assert_eq!(listed[..2], ["labels", "scope"]);
     // Every action is there, and once.
-    assert_eq!(listed.len(), ACTIONS.len());
+    assert_eq!(listed.len(), feature::listed().count());
     hits(&mut harness, Key::ArrowDown);
     assert_eq!(chosen(&harness), "scope");
     hits(&mut harness, Key::End);
@@ -591,7 +517,7 @@ fn what_cannot_be_done_now_says_why_and_is_not_done() {
     // What is done to a part asks for one, and for one that is not locked.
     opens(&mut harness);
     types(&mut harness, "girar");
-    let first = actions::action("turn").unwrap();
+    let first = feature::action("turn").unwrap();
     assert_eq!(
         (first.stop)(harness.state()),
         Some(tr("Select a part first", "Selecione um componente antes",))
@@ -601,7 +527,7 @@ fn what_cannot_be_done_now_says_why_and_is_not_done() {
     harness.state_mut().lock(&[1], true);
     let locked = crate::select::stays_there();
     assert_eq!((first.stop)(harness.state()), Some(locked));
-    let remove = actions::action("remove").unwrap();
+    let remove = feature::action("remove").unwrap();
     assert!((remove.stop)(harness.state()).is_some());
 }
 
@@ -619,59 +545,36 @@ fn no_key_reaches_the_bench_while_it_is_open_and_the_field_from_before_has_them_
     harness.state_mut().select(vec![1]);
     let now = |harness: &Window| {
         let app = harness.state();
+        let on = feature::actions().iter().map(|action| (action.on)(app));
         (
             app.sim.opened.project.clone(),
             (app.past.len(), app.future.len()),
-            (app.shown, app.listed, app.asked),
-            (app.files.open, app.scope.open, app.inside.open),
-            app.shows_problems(),
-            app.diagram.open,
+            (on.collect::<Vec<bool>>(), app.asked, app.carry.is_some()),
             (app.sim.running, app.naming.is_some(), app.query.clone()),
         )
     };
     let before = now(&harness);
     opens(&mut harness);
-    for key in [
-        Key::Space,
-        Key::L,
-        Key::E,
-        Key::O,
-        Key::I,
-        Key::P,
-        Key::F,
-        Key::S,
-        Key::R,
-        Key::V,
-        Key::F2,
-        Key::F9,
-        Key::F10,
-        Key::F11,
-        Key::Slash,
-        Key::Tab,
-        Key::Delete,
-        Key::Backspace,
-        Key::ArrowLeft,
-        Key::ArrowDown,
-        Key::Home,
-    ] {
-        hits(&mut harness, key);
-        assert!(is_open(&harness), "{key:?}");
-        assert_eq!(now(&harness), before, "{key:?}");
-    }
-    for (modifiers, key) in [
-        (Modifiers::COMMAND, Key::Z),
-        (Modifiers::COMMAND, Key::Y),
-        (Modifiers::COMMAND | Modifiers::SHIFT, Key::Z),
-        (Modifiers::SHIFT, Key::L),
-    ] {
+    // Every key that does something on the bench, and two that go through what
+    // is there. The two that are the palette's own are pressed further down.
+    let own = [Key::K, Key::Escape];
+    let all = feature::actions()
+        .iter()
+        .flat_map(|action| action.shortcuts());
+    let all = all.filter(|shortcut| !own.contains(&shortcut.key));
+    let others = [Key::Tab, Key::Home].map(|key| Shortcut::new(Modifiers::NONE, key));
+    let build = Shortcut::new(Modifiers::COMMAND, Key::Enter);
+    let all = all.filter(|shortcut| shortcut.key != build.key);
+    for Shortcut { modifiers, key } in all.chain(others) {
         harness.key_press_modifiers(modifiers, key);
         harness.run_steps(2);
+        assert!(is_open(&harness), "{key:?}");
         assert_eq!(now(&harness), before, "{key:?}");
     }
     // Something that cannot be done is first, so that Enter does nothing by
     // itself; and it does not build what is under it either.
     types(&mut harness, "refazer");
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    harness.key_press_modifiers(build.modifiers, build.key);
     harness.run_steps(2);
     assert_eq!(harness.state().code.built, Built::Not);
     assert_eq!(now(&harness), before);
@@ -705,39 +608,41 @@ fn the_key_told_beside_an_action_does_the_same() {
     harness.run_steps(4);
     harness.state_mut().select(vec![1]);
     harness.run_steps(2);
-    for id in [
-        "lock",
-        "labels",
-        "current",
-        "scope",
-        "inside",
-        "problems",
-        "board",
-        "shopping",
-        "schematic",
-        "files",
-    ] {
-        let action = actions::action(id).unwrap();
+    // Whatever stays on until it is asked for again, on the bench.
+    let bench = feature::listed().filter(|action| action.heard == Heard::Bench);
+    for action in bench.filter(|action| action.shortcut().is_some()) {
+        let id = action.id;
+        harness.state_mut().select(vec![1]);
+        harness.run_steps(2);
         let before = (action.on)(harness.state());
         asks(&mut harness, action.called().0);
-        assert_ne!((action.on)(harness.state()), before, "{id} by its name");
-        let shortcut = action.shortcut.unwrap();
-        harness.key_press_modifiers(shortcut.modifiers, shortcut.key);
+        if (action.on)(harness.state()) == before {
+            // One that is done once, and is never on: it leaves the bench as
+            // it was for the next.
+            assert!(!before, "{id} by its name");
+            harness = fresh(WIDE, Theme::Dark);
+            harness.run_steps(4);
+            continue;
+        }
+        let Shortcut { modifiers, key } = action.shortcut().unwrap();
+        harness.key_press_modifiers(modifiers, key);
         harness.run_steps(3);
         assert_eq!((action.on)(harness.state()), before, "{id} by its key");
     }
+    let mut harness = fresh(WIDE, Theme::Dark);
+    harness.run_steps(4);
     // Turned end for end and back, by its name and by its key.
     let legs = |harness: &Window| harness.state().sim.opened.project.parts[1].legs.clone();
     let before = legs(&harness);
     harness.state_mut().select(vec![1]);
-    asks(&mut harness, actions::action("flip").unwrap().called().0);
+    asks(&mut harness, feature::action("flip").unwrap().called().0);
     assert_ne!(legs(&harness), before);
     hits(&mut harness, Key::V);
     assert_eq!(legs(&harness), before);
     // One hole to a side and back, by its name and by its key.
     asks(
         &mut harness,
-        actions::action("move right").unwrap().called().0,
+        feature::action("move right").unwrap().called().0,
     );
     assert_ne!(legs(&harness), before);
     hits(&mut harness, Key::ArrowLeft);
@@ -760,7 +665,7 @@ fn the_key_told_beside_an_action_does_the_same() {
     hits(&mut harness, Key::Space);
     assert!(harness.state().sim.running);
     harness.state_mut().select(vec![1]);
-    asks(&mut harness, actions::action("remove").unwrap().called().0);
+    asks(&mut harness, feature::action("remove").unwrap().called().0);
     assert_eq!(harness.state().sim.opened.project.parts.len(), 2);
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     harness.run_steps(3);
@@ -782,7 +687,7 @@ fn what_opens_a_menu_or_a_field_leaves_it_ready() {
         // Opened, it puts away the menu that was there.
         opens(&mut harness);
         assert!(!has_menu(&harness));
-        types(&mut harness, actions::action(id).unwrap().called().0);
+        types(&mut harness, feature::action(id).unwrap().called().0);
         hits(&mut harness, Key::Enter);
         assert!(!is_open(&harness) && has_menu(&harness), "{id}");
         picture(&mut harness, &format!("palette-opened-{id}.png"));
@@ -1120,7 +1025,7 @@ fn on_a_phone_it_comes_from_above_and_shows_the_bench_what_it_opens() {
     let app = harness.state();
     assert!(app.scope.open && !app.files.open);
     // What a phone has no room for says so.
-    let stop = actions::action("assistant").unwrap().stop;
+    let stop = feature::action("assistant").unwrap().stop;
     assert!(stop(harness.state()).is_some());
 }
 

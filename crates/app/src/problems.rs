@@ -3,8 +3,8 @@
 //! every place of the bench they are at.
 
 use eframe::egui::{
-    self, Align, Layout, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-    pos2, vec2,
+    self, Align, Key, Layout, Modifiers, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use protobench_project::{Finding, Part, Project, Severity, Terminal, Words};
 use protobench_view::{Body, Camera, Thing};
@@ -13,10 +13,31 @@ use crate::{
     app::{App, BAR, EDGE, NARROW},
     cures::{self, Cure, Fix},
     explain,
+    feature::{Action, Feature, Section, Sign},
     panels::Column,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("problems").actions(ACTIONS);
+
+const ACTIONS: &[Action] = &[Action::new(
+    "problems",
+    Section::Panels,
+    ["Problems of the circuit", "Problemas do circuito"],
+    "wrong error mistake check warning burn fix erro errado defeito verificar aviso queimar \
+         consertar",
+    Sign::Icon(icon::WARNING),
+    |app, _| {
+        if app.comes_forward(App::shows_problems) {
+            app.toggle_problems();
+        }
+    },
+)
+.key(Modifiers::NONE, Key::P)
+.on(|app| app.shows_problems() && !app.is_behind())
+.at(80)];
 
 /// The closest and the farthest the bench is looked at from to show a
 /// problem, in millimeters: a tiny part still shows what is around it.
@@ -739,6 +760,12 @@ mod tests {
         let name = button_name(harness.state().sim.findings());
         harness.get_by_label(&name).click();
         harness.run_steps(4);
+    }
+
+    #[test]
+    fn the_list_of_problems_is_found_by_its_words() {
+        use crate::palette::tests::finds;
+        finds(&[("problems", "problems"), ("problemas", "problems")]);
     }
 
     #[test]

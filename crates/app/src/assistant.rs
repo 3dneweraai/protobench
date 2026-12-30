@@ -5,9 +5,33 @@ use eframe::egui::{self, Color32, Pos2, RichText, Sense, Shape, Stroke, Ui, vec2
 
 use crate::{
     app::App,
+    feature::{Action, Feature, Section, Sign},
+    palette::Door,
     text::tr,
     theme::{self, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("assistant").actions(ACTIONS);
+
+const ACTIONS: &[Action] = &[Action::new(
+    "assistant",
+    Section::Project,
+    ["Build with AI", "Criar com IA"],
+    "assistant claude mcp agent assistente agente inteligencia artificial",
+    Sign::Drawn(stars),
+    |app, _| app.palette.open_door(Door::Assistant),
+)
+.unless(|app| {
+    let elsewhere = || {
+        tr(
+            "It is set up in a wider window, on a computer",
+            "Isso se faz numa janela mais larga, num computador",
+        )
+    };
+    app.is_narrow().then(elsewhere)
+})
+.at(70)];
 
 /// Where it is told how to put Protobench on a computer.
 const INSTALL: &str = "https://github.com/3dneweraai/protobench#build-with-ai";
@@ -179,6 +203,12 @@ mod tests {
 
     use super::*;
     use crate::app::tests::{picture, window};
+
+    #[test]
+    fn the_assistant_is_found_by_its_words() {
+        use crate::palette::tests::finds;
+        finds(&[("claude", "assistant")]);
+    }
 
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]

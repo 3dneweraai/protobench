@@ -5,8 +5,9 @@
 use std::collections::VecDeque;
 
 use eframe::egui::{
-    self, Align, Color32, Context, FontId, Id, Layout, Modal, OpenUrl, Rect, RichText, ScrollArea,
-    Sense, Shape, Stroke, StrokeKind, TextEdit, TextureHandle, Ui, Vec2, vec2,
+    self, Align, Color32, Context, FontId, Id, Key, Layout, Modal, Modifiers, OpenUrl, Rect,
+    RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, TextureHandle, Ui, Vec2,
+    vec2,
 };
 use protobench_project::Project;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -17,10 +18,26 @@ use protobench_view::Snapshot;
 use crate::{
     App, Opened,
     faults::{Caught, Ready},
+    feature::{Action, Feature, Heard, Section, Sign},
     preview, store,
     text::tr,
     theme::{self, Tokens, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("reports").actions(ACTIONS);
+
+const ACTIONS: &[Action] = &[Action::new(
+    "report",
+    Section::Window,
+    ["Report a problem", "Relatar um problema"],
+    "bug issue crash feedback erro falha defeito suporte",
+    Sign::Icon(icon::INFO),
+    |app, _| app.ask_to_tell(),
+)
+.desk_key(Modifiers::NONE, Key::F1)
+.at(10)
+.heard(Heard::Anywhere)];
 
 /// Where reports go: what Sentry calls a DSN. A build that is not given one,
 /// `PROTOBENCH_REPORTS_DSN=…`, sends nothing to anybody. A test has none.
@@ -576,14 +593,6 @@ impl App {
         let elsewhere = elsewhere.map(|caught| (caught, When::Now));
         self.offers.waiting.extend(elsewhere);
 
-        // A browser has help of its own under that key. With the palette there
-        // the keys are its own.
-        #[cfg(not(target_arch = "wasm32"))]
-        if !self.palette.has_the_keys()
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1))
-        {
-            self.offers.asked = true;
-        }
         if std::mem::take(&mut self.offers.asked) && !self.offers.is_asking() {
             self.report_a_problem();
         }

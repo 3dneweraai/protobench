@@ -755,6 +755,7 @@ impl eframe::App for App {
         self.now = ui.input(|i| i.time);
         self.trail_frame(ui);
         self.finger_stays(ui.ctx());
+        self.keys_anywhere(ui.ctx());
         self.reports_frame(ui.ctx());
         self.hear(ui.ctx());
         self.board_frame(ui.ctx());
@@ -794,13 +795,8 @@ impl eframe::App for App {
         }
         let is_covered = self.projects.open || self.history.sheet.open || is_asking;
         if !is_covered && !self.palette.has_the_keys() {
-            // Before the rest: Escape puts away the card of a part first.
-            self.shelf_keys(ui);
-            self.shopping_keys(ui);
-            self.keys(ui);
-            self.files_keys(ui);
-            self.schematic_keys(ui);
-            self.step_keys(ui);
+            self.bench_keys(ui.ctx());
+            self.one_beside();
         }
         self.typing = ui.ctx().egui_wants_keyboard_input();
         self.sim.hold(self.held);

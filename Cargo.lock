@@ -3032,6 +3032,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-arrange"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "protobench-project",
+ "protobench-view",
+]
+
+[[package]]
 name = "protobench-circuit-ngspice"
 version = "0.1.0"
 dependencies = [
@@ -3088,6 +3097,18 @@ dependencies = [
  "pollster",
  "protobench-contracts",
  "protobench-engine-avr",
+]
+
+[[package]]
+name = "protobench-page"
+version = "0.1.0"
+dependencies = [
+ "protobench-project",
+ "protobench-publish",
+ "protobench-schematic",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

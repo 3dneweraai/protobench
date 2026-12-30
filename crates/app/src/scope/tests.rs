@@ -33,6 +33,18 @@ fn watched(name: &str, points: &[&str], ms: u64) -> (Sim, Scope) {
     (sim, scope)
 }
 
+#[test]
+fn the_oscilloscope_is_found_by_its_words() {
+    use crate::palette::tests::finds;
+    finds(&[
+        ("osciloscópio", "scope"),
+        ("osciloscopio", "scope"),
+        ("oscilloscope", "scope"),
+        ("osclscp", "scope"),
+        ("abrir o osciloscópio", "scope"),
+    ]);
+}
+
 /// `OCR1A` is a quarter of what the converter reads of a knob at 0.3, and
 /// Timer 1 goes up and down in 510 of 4 µs.
 #[test]

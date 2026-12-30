@@ -12,7 +12,9 @@ use protobench_publish::{Fetched, LONGEST_NAME, Problem, tidy};
 use crate::{
     Opened,
     app::App,
+    feature::{self, Feature, Section, Sign},
     history::{About, Place, Reader, Row, Which, side},
+    keys::hands_free,
     past::clock,
     projects::{answers, lines, notice, ring, wrong},
     sharing,
@@ -20,6 +22,28 @@ use crate::{
     theme::{self, Glass, Tokens, icon},
     when::{self, Moment},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("versions")
+    .actions(ACTIONS)
+    .places(&[
+        ("versions", "the history"),
+        ("asking the name of a version", "the history"),
+    ])
+    .shows(&[("the history", |app| app.history.sheet.open)]);
+
+const ACTIONS: &[feature::Action] = &[feature::Action::new(
+    "history",
+    Section::Project,
+    ["History", "Histórico"],
+    "versions version before go back restore undo saves older versao versoes antes voltar \
+         restaurar anterior antigo",
+    Sign::Drawn(clock),
+    |app, _| app.browse_versions(),
+)
+.key(Modifiers::NONE, Key::H)
+.at(40)
+.when(hands_free)];
 
 /// How round a line of the list is.
 const ROUND: u8 = 12;
