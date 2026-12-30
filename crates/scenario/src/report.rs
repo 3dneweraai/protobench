@@ -57,10 +57,10 @@ impl Report {
     pub fn human(&self, seconds: f64, pick: Pick) -> String {
         let mut text = String::new();
         for tried in &self.tried {
-            let _ = writeln!(text, "{}", tried.file);
+            let _ = writeln!(text, "{}", plain(&tried.file));
             for flaw in &tried.flaws {
                 let line = pick("line", "linha");
-                let _ = writeln!(text, "  {line} {}: {}", flaw.line, flaw.said);
+                let _ = writeln!(text, "  {line} {}: {}", flaw.line, plain(&flaw.said));
             }
             for outcome in &tried.outcomes {
                 tell(&mut text, outcome, pick);
@@ -236,6 +236,13 @@ fn sentence(text: &str) -> String {
     text
 }
 
+/// A text as a terminal shows it, on one line. A project may come from anyone,
+/// and what it is called or says is not to move the cursor, nor to give a
+/// command to the log of a CI.
+fn plain(text: &str) -> String {
+    text.replace(|c: char| c.is_control() && c != '\t', "\u{fffd}")
+}
+
 /// A scenario, for a person.
 fn tell(text: &mut String, outcome: &Outcome, pick: Pick) {
     let word = if outcome.is_passed() {
@@ -243,11 +250,16 @@ fn tell(text: &mut String, outcome: &Outcome, pick: Pick) {
     } else {
         pick("FAIL", "FALHA")
     };
-    let _ = writeln!(text, "  {word} {} ({})", outcome.name, lasting(outcome.ms));
+    let _ = writeln!(
+        text,
+        "  {word} {} ({})",
+        plain(&outcome.name),
+        lasting(outcome.ms)
+    );
     match &outcome.end {
         End::Passed => return,
         End::Broke(why) => {
-            let _ = writeln!(text, "       {}", sentence(why));
+            let _ = writeln!(text, "       {}", plain(&sentence(why)));
         }
         End::Failed(failure) => {
             let at = pick("line {line}, at {ms}", "linha {line}, em {ms}");
@@ -256,15 +268,16 @@ fn tell(text: &mut String, outcome: &Outcome, pick: Pick) {
             let step = if failure.step.is_empty() {
                 String::new()
             } else {
-                format!(": {}", failure.step)
+                format!(": {}", plain(&failure.step))
             };
             let _ = writeln!(text, "       {at}{step}");
             for missed in &failure.missed {
                 let (expected, seen) = (sentence(&missed.expected), sentence(&missed.seen));
-                let _ = writeln!(text, "         {expected} {seen}");
+                let told = format!("{expected} {seen}");
+                let _ = writeln!(text, "         {}", plain(&told));
             }
             if let Some(hint) = &failure.hint {
-                let _ = writeln!(text, "         {hint}");
+                let _ = writeln!(text, "         {}", plain(hint));
             }
         }
     }
@@ -272,9 +285,7 @@ fn tell(text: &mut String, outcome: &Outcome, pick: Pick) {
         let last = pick("The last the board said:", "O último que a placa disse:");
         let _ = writeln!(text, "       {last}");
         for line in &outcome.said {
-            // What a board says is not to move the cursor of a terminal.
-            let line = line.replace(|c: char| c.is_control() && c != '\t', "\u{fffd}");
-            let _ = writeln!(text, "         | {line}");
+            let _ = writeln!(text, "         | {}", plain(line));
         }
     }
 }
