@@ -75,8 +75,7 @@ builds and tests, and gets no pictures.
 
 ## What it can do
 
-Seven tools for the bench, made to take few words and few turns, and one for
-when Protobench itself goes wrong.
+The tools are made to take few words and few turns.
 
 | Tool | What it does |
 | --- | --- |
@@ -87,6 +86,7 @@ when Protobench itself goes wrong.
 | `fix` | Cures one of those by its `id`, where a change is certain to: turns a part around, or puts in the resistor that is missing. |
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
+| `shopping` | Tells what to buy to make the project, or `example:<name>`, on a real table, and how to wire it by hand: the two tables of [the shopping list](shopping-list.md), as data. |
 | `report` | Writes down a fault of Protobench, with what the assistant saw, the version, the system and what broke. It sends nothing: it answers the text and a link that opens an issue with it, for the person to read and to post or not. |
 | `history` | Lists the versions of a project kept on this computer, each with what changed in it, or tells what changed from one to another or to now, with the lines of the program. |
 | `restore` | Puts the circuit and the program back as they were in a version. |

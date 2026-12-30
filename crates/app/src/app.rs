@@ -24,6 +24,7 @@ use crate::{
     select::{Group, Naming},
     sharing,
     shelf::Shelf,
+    shopping::Shopping,
     sim::Sim,
     sound::Speaker,
     store,
@@ -150,6 +151,8 @@ pub struct App {
     pub(crate) files: crate::files::Files,
     /// The projects on GitHub, to look through.
     pub(crate) projects: crate::projects::Browser,
+    /// What to buy to make the project, and how to wire it.
+    pub(crate) shopping: Shopping,
     /// The picture of the bench that goes to GitHub, and those of others.
     pub(crate) pictures: crate::kept::Pictures,
     /// What was done last, for a report of what breaks.
@@ -242,6 +245,7 @@ impl App {
             company: crate::company::Company::default(),
             files: crate::files::Files::default(),
             projects: crate::projects::Browser::default(),
+            shopping: Shopping::default(),
             pictures: crate::kept::Pictures::default(),
         })
     }
@@ -749,6 +753,7 @@ impl eframe::App for App {
         if !is_covered && !self.palette.has_the_keys() {
             // Before the rest: Escape puts away the card of a part first.
             self.shelf_keys(ui);
+            self.shopping_keys(ui);
             self.keys(ui);
             self.files_keys(ui);
             self.step_keys(ui);
@@ -833,6 +838,11 @@ impl eframe::App for App {
                 panel("inspector", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.inspector(ui, glass, size);
                 });
+            } else if self.shopping.open && self.carry.is_none() {
+                let size = vec2(wide, whole.height() * 0.56);
+                panel("shopping", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.shopping(ui, glass, size);
+                });
             } else if self.inside.open && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.46);
                 panel("inside", Align2::CENTER_BOTTOM, above, &mut |ui| {
@@ -871,7 +881,9 @@ impl eframe::App for App {
             let is_asked = self.inspecting && self.asked.is_some();
             // What is asked about comes over the chip, until it is closed.
             let problems = self.shows_problems();
-            is_beside = is_asked || problems || self.inside.open || self.inspecting && !files;
+            let shopping = self.shows_shopping();
+            let is_open = problems || shopping || self.inside.open;
+            is_beside = is_asked || is_open || self.inspecting && !files;
             if is_beside {
                 let under = if files && under > 0.0 {
                     under + 8.0
@@ -886,6 +898,8 @@ impl eframe::App for App {
                     &mut |ui| {
                         if problems {
                             self.problems_list(ui, glass, size);
+                        } else if shopping {
+                            self.shopping(ui, glass, size);
                         } else if self.inside.open && !is_asked {
                             self.inside(ui, glass, size);
                         } else {
