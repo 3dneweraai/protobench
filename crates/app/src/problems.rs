@@ -276,11 +276,7 @@ impl App {
         company: Option<Rect>,
     ) -> Pos2 {
         let (left, right) = self.between_panels(whole, is_beside);
-        let middle = if self.files.open {
-            self.files.free(whole).center().x
-        } else {
-            whole.center().x
-        };
+        let middle = self.room_beside(whole).center().x;
         let below = EDGE + BAR + 8.0;
         let wide = self.problems.wide.max(60.0);
         button_spot(wide, (left, right), middle, below, company)

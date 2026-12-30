@@ -175,6 +175,17 @@ such as `512` or `asked:4000,there:2722`, become curves, as in the Arduino
 IDE. The example *Filter* shows both: a fast PWM that a capacitor makes into a
 steady voltage.
 
+## The schematic
+
+The resistor on its way to ground, in the title bar, or the key S, draws the
+circuit on the bench as an electrical diagram, with nothing to arrange. It is
+beside the bench, or in its place on a phone, and follows every change. What
+the pointer is on in one is marked in the other, and a click on a symbol opens
+the inspector of its part. Drag it to move it, scroll or pinch to come nearer,
+and double-click the empty page to see all of it. The **V** writes the voltage
+of each wire and the current of each part on it. The circuit is still changed
+on the bench: the schematic only shows it.
+
 ## Arduino sketches
 
 What a tutorial tells you to paste runs here, on the simulated chip and
@@ -247,7 +258,7 @@ does not do yet, such as being a slave on a bus, stops the program and says so.
 | `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. The window does not use it yet. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
 | `project` | The project file, and the bench it describes. |
-| `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. The window does not show it yet. |
+| `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |
 | `publish` | A project in a public repository on GitHub: putting it there, and opening one. |
 | `report` | What a report of a fault says, what is taken out of it, and how it is sent. |
 | `view` | The bench in 3D, with wgpu. |

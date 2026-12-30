@@ -144,6 +144,8 @@ pub struct App {
     pub(crate) company: crate::company::Company,
     /// The files of the project, beside the bench.
     pub(crate) files: crate::files::Files,
+    /// The circuit as an electrical diagram, in the same place.
+    pub(crate) diagram: crate::schematic::Diagram,
     /// The projects on GitHub, to look through.
     pub(crate) projects: crate::projects::Browser,
     /// The picture of the bench that goes to GitHub, and those of others.
@@ -232,6 +234,7 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             company: crate::company::Company::default(),
             files: crate::files::Files::default(),
+            diagram: crate::schematic::Diagram::default(),
             projects: crate::projects::Browser::default(),
             pictures: crate::kept::Pictures::default(),
         })
@@ -240,8 +243,8 @@ impl App {
     /// Everything on the bench, in what the panels leave free.
     pub(crate) fn view_of_all(&self, rect: Rect) -> Camera {
         let is_narrow = rect.width() < NARROW;
-        // With the files beside it, the bench has what they leave.
-        let room = self.files.free(rect);
+        // With something beside it, the bench has what that leaves.
+        let room = self.room_beside(rect);
         let is_beside = room.width() < rect.width();
         let free = if is_narrow {
             rect.width()
@@ -333,8 +336,8 @@ impl App {
     /// How wide that instrument may be, and how far to the side of the
     /// middle of the window it is.
     fn instrument(&self, whole: Rect) -> (f32, f32) {
-        if self.files.open {
-            let room = self.files.free(whole);
+        if self.has_beside() {
+            let room = self.room_beside(whole);
             let aside = room.center().x - whole.center().x;
             (room.width() - 2.0 * EDGE, aside)
         } else {
@@ -350,8 +353,8 @@ impl App {
     /// of a window that is not narrow and, if it is there, what stands at the
     /// right.
     pub(crate) fn between_panels(&self, whole: Rect, is_beside: bool) -> (f32, f32) {
-        let left = if self.files.open {
-            self.files.free(whole).left() + EDGE
+        let left = if self.has_beside() {
+            self.room_beside(whole).left() + EDGE
         } else if self.listed {
             whole.left() + list_width(whole.width()) + 2.0 * EDGE
         } else {
@@ -552,6 +555,7 @@ impl App {
         if let Some(thing) = self.asked.filter(|_| alone) {
             self.outline(ui, thing, around);
         }
+        self.mark_on_bench(ui);
         self.pin_names(ui);
         let taken = self.tags(ui, circuit.as_deref());
         self.problem_marks(ui, taken);
@@ -717,6 +721,7 @@ impl eframe::App for App {
             self.shelf_keys(ui);
             self.keys(ui);
             self.files_keys(ui);
+            self.schematic_keys(ui);
             self.step_keys(ui);
         }
         self.typing = ui.ctx().egui_wants_keyboard_input();
@@ -768,6 +773,9 @@ impl eframe::App for App {
         // The files stand beside the bench, or over it in a narrow window:
         // the list of parts gives them its place.
         let files = self.files.open;
+        let schematic = self.has_schematic(narrow);
+        // What comes from below in a narrow window.
+        let mut low = None;
         if files {
             let (corner, offset, size) = crate::files::place(whole, false);
             panel("files", corner, offset, &mut |ui| {
@@ -791,33 +799,39 @@ impl eframe::App for App {
                 });
             } else if self.shows_problems() && self.carry.is_none() {
                 let size = Self::problems_size(whole);
-                panel("problems", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                low = Some(panel("problems", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.problems_list(ui, glass, size);
-                });
+                }));
             } else if self.asked.is_some() && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
-                panel("inspector", Align2::CENTER_BOTTOM, above, &mut |ui| {
-                    self.inspector(ui, glass, size);
-                });
+                low = Some(panel(
+                    "inspector",
+                    Align2::CENTER_BOTTOM,
+                    above,
+                    &mut |ui| {
+                        self.inspector(ui, glass, size);
+                    },
+                ));
             } else if self.inside.open && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.46);
-                panel("inside", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                low = Some(panel("inside", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.inside(ui, glass, size);
-                });
+                }));
             } else if self.talk.open && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
-                panel("monitor", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                low = Some(panel("monitor", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.monitor(ui, glass, size);
-                });
+                }));
             } else if self.scope.open && self.carry.is_none() {
                 let size = vec2(wide, self.under(whole));
-                panel("scope", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                low = Some(panel("scope", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.oscilloscope(ui, glass, size);
-                });
+                }));
             }
         } else {
             let under = self.under(whole);
-            if self.listed && !files {
+            let beside = files || schematic;
+            if self.listed && !beside {
                 // Never a tower: what does not fit scrolls.
                 let size = vec2(list, tall.min(TALLEST));
                 panel("list", Align2::LEFT_TOP, vec2(EDGE, below), &mut |ui| {
@@ -825,21 +839,17 @@ impl eframe::App for App {
                 });
             } else {
                 // A guide asked for from the inspector shows by itself.
-                let left = if files {
-                    self.files.free(whole).left()
-                } else {
-                    0.0
-                };
+                let left = self.room_beside(whole).left();
                 self.card_that_stays(&ctx, glass, pos2(left + EDGE, below));
             }
-            // Beside the files the bench is small: the inspector comes over
-            // it only for what is asked about.
+            // Beside something the bench is small: the inspector comes over it
+            // only for what is asked about.
             let is_asked = self.inspecting && self.asked.is_some();
             // What is asked about comes over the chip, until it is closed.
             let problems = self.shows_problems();
-            is_beside = is_asked || problems || self.inside.open || self.inspecting && !files;
+            is_beside = is_asked || problems || self.inside.open || self.inspecting && !beside;
             if is_beside {
-                let under = if files && under > 0.0 {
+                let under = if beside && under > 0.0 {
                     under + 8.0
                 } else {
                     0.0
@@ -874,16 +884,28 @@ impl eframe::App for App {
                 });
             }
         }
+        if schematic {
+            let (corner, offset, mut size) = crate::files::place(whole, false);
+            if let Some(low) = low {
+                // It ends where that starts.
+                size.y = (low.top() - 8.0 - offset.y).max(120.0);
+            }
+            panel("schematic", corner, offset, &mut |ui| {
+                self.schematic(ui, glass, size);
+            });
+        } else {
+            self.nothing_pointed();
+        }
         // Who else is at work, beside the title: after the list of parts, or
         // after the files.
         #[cfg(not(target_arch = "wasm32"))]
         let (lower, company) = {
-            let with = self.has_company() && !(narrow && files);
+            let with = self.has_company() && !(narrow && (files || schematic));
             let (at, free) = if narrow {
                 let at = vec2(EDGE, EDGE + 2.0 * (BAR + 8.0));
                 (at, whole.width() - 2.0 * EDGE)
-            } else if files {
-                let room = self.files.free(whole);
+            } else if self.has_beside() {
+                let room = self.room_beside(whole);
                 (vec2(room.left() + EDGE, below), room.width() - 2.0 * EDGE)
             } else if self.listed {
                 (vec2(list + 2.0 * EDGE, below), f32::INFINITY)

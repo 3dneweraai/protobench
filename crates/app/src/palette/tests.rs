@@ -105,6 +105,10 @@ fn an_action_is_found_in_either_language_with_no_accents_and_by_other_words() {
         ("melhor lado", "best side"),
         ("publicar", "github"),
         ("claude", "assistant"),
+        ("schematic", "schematic"),
+        ("esquematico", "schematic"),
+        ("diagrama", "schematic"),
+        ("multimetro", "measures"),
     ] {
         assert_eq!(first(query), id, "{query}");
     }
@@ -510,6 +514,7 @@ fn no_key_reaches_the_bench_while_it_is_open_and_the_field_from_before_has_them_
             (app.shown, app.listed, app.asked),
             (app.files.open, app.scope.open, app.inside.open),
             app.shows_problems(),
+            app.diagram.open,
             (app.sim.running, app.naming.is_some(), app.query.clone()),
         )
     };
@@ -523,6 +528,7 @@ fn no_key_reaches_the_bench_while_it_is_open_and_the_field_from_before_has_them_
         Key::I,
         Key::P,
         Key::F,
+        Key::S,
         Key::R,
         Key::V,
         Key::F2,
@@ -589,7 +595,14 @@ fn the_key_told_beside_an_action_does_the_same() {
     harness.state_mut().select(vec![1]);
     harness.run_steps(2);
     for id in [
-        "lock", "labels", "current", "scope", "inside", "problems", "files",
+        "lock",
+        "labels",
+        "current",
+        "scope",
+        "inside",
+        "problems",
+        "schematic",
+        "files",
     ] {
         let action = actions::action(id).unwrap();
         let before = (action.on)(harness.state());
@@ -656,8 +669,14 @@ fn what_opens_a_menu_or_a_field_leaves_it_ready() {
     let part = &harness.state().sim.opened.project.parts[1];
     assert_eq!(part.name.as_deref(), Some("Lamp"));
 
-    // And so is what is looked for among the parts.
+    // What is measured shows with the schematic, which it opens.
+    asks(&mut harness, "multimetro");
+    let diagram = &harness.state().diagram;
+    assert!(diagram.open && diagram.measures);
+
+    // And so is what is looked for among the parts, that come in its place.
     asks(&mut harness, "search the parts");
+    assert!(harness.state().listed && !harness.state().diagram.open);
     types(&mut harness, "servo");
     assert_eq!(harness.state().query, "servo");
 
