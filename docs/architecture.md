@@ -543,6 +543,11 @@ drawing. What is written of a net is its average voltage, as the inspector
 tells it, found from ground up through the parts whose voltage is known.
 `Schematic::notes` finds the empty places for it.
 
+It leaves the window as an SVG, which `schematic` writes, or as a PNG. For that
+one egui is asked for the same painting in a context of its own, and its
+triangles are filled in by the processor: with no graphics card in it, a
+drawing gives the same bytes anywhere, a browser too.
+
 ## What is wrong with a circuit
 
 `findings` in `protobench-project` looks at a project and lists what is wrong

@@ -57,6 +57,7 @@ web-sys = { version = "0.3", features = [
   "GainNode",
   "Headers",
   "History",
+  "HtmlAnchorElement",
   "HtmlCanvasElement",
   "HtmlElement",
   "HtmlInputElement",
@@ -70,6 +71,7 @@ web-sys = { version = "0.3", features = [
   "RequestInit",
   "Response",
   "Storage",
+  "Url",
   "Window",
 ] }
 # Not called from here: it turns on wgpu's WebGL backend, for a browser with no

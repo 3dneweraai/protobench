@@ -2,6 +2,8 @@
 //! window, in its place. It is the same project: what is pointed at or
 //! selected in one is marked in the other.
 
+mod still;
+
 use std::mem::{Discriminant, discriminant};
 
 use eframe::egui::{
@@ -22,6 +24,8 @@ use crate::{
     text::{Language, describe, language, quantity, tr},
     theme::{self, Glass, Tokens, icon},
 };
+
+pub(crate) use still::Kept;
 
 /// How large the side of a square of the grid is at most when all of it is
 /// shown, in points: a drawing of two parts does not fill the window.
@@ -58,6 +62,9 @@ pub(crate) struct Diagram {
     /// Where a person moved it to. All of it shows when nobody did.
     moved: Option<Sight>,
     made: Option<Made>,
+    /// The folder it is saved in, when it is not where downloads go.
+    #[cfg(not(target_arch = "wasm32"))]
+    folder: Option<std::path::PathBuf>,
 }
 
 /// The drawing of a project, for as long as it is the same.
@@ -286,6 +293,18 @@ fn whole_button(ui: &mut Ui, name: &str) -> egui::Response {
     })
 }
 
+/// What is saved, around a point: an arrow into a tray.
+pub(crate) fn tray(painter: &Painter, middle: Pos2, ink: Color32) {
+    let stroke = Stroke::new(1.5, ink);
+    let line = |points: &[(f32, f32)]| {
+        let points = points.iter().map(|(x, y)| middle + vec2(*x, *y));
+        painter.add(Shape::line(points.collect(), stroke));
+    };
+    line(&[(0.0, -7.0), (0.0, 2.5)]);
+    line(&[(-3.6, -1.0), (0.0, 2.6), (3.6, -1.0)]);
+    line(&[(-6.5, 2.5), (-6.5, 6.5), (6.5, 6.5), (6.5, 2.5)]);
+}
+
 impl App {
     /// Shows the schematic, or the bench alone again. The files, which stand
     /// in the same place, give it to it.
@@ -420,7 +439,7 @@ impl App {
             ui.set_height(inside.y);
             ui.spacing_mut().item_spacing.y = 8.0;
             self.draw_schematic();
-            let step = self.schematic_bar(ui);
+            let step = self.schematic_bar(ui, glass);
             let (page, response) =
                 ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
             self.schematic_page(ui, page, &response, step);
@@ -429,7 +448,7 @@ impl App {
 
     /// The buttons over the page. Answers how much nearer one of them asks to
     /// come.
-    fn schematic_bar(&mut self, ui: &mut Ui) -> Option<f32> {
+    fn schematic_bar(&mut self, ui: &mut Ui, glass: Glass) -> Option<f32> {
         let t = theme::of(ui);
         let mut step = None;
         ui.horizontal(|ui| {
@@ -444,6 +463,14 @@ impl App {
                 if theme::icon_button(ui, icon::CLOSE, name, false).clicked() {
                     self.toggle_schematic();
                 }
+                let open = {
+                    let name = tr("Save the schematic", "Salvar o esquemático");
+                    theme::drawn_button(ui, name, false, tray)
+                };
+                egui::Popup::menu(&open)
+                    .gap(8.0)
+                    .frame(egui::Frame::NONE)
+                    .show(|ui| glass.panel(ui, 14, 8, |ui| self.schematic_files(ui)));
                 let name = tr("Show the whole schematic", "Mostrar o esquemático inteiro");
                 if whole_button(ui, name).clicked() {
                     self.diagram.moved = None;
@@ -655,13 +682,6 @@ impl App {
         let near = self.pointed.and_then(|thing| self.mark_of(thing));
         let over = self.diagram.over.or(near);
         let is_marked = |mark: Mark| over == Some(mark) || chosen.contains(&mark);
-        let ink = |net: Option<usize>, is_part: bool| {
-            if is_part || net.is_some_and(|net| is_marked(Mark::Net(net))) {
-                t.accent
-            } else {
-                t.ink
-            }
-        };
 
         for symbol in &made.drawing.symbols {
             let mark = match symbol.what {
@@ -685,36 +705,7 @@ impl App {
                 painter.rect_filled(place.expand(5.0), 8.0, t.accent_soft);
             }
         }
-        for wire in &made.drawing.wires {
-            let is_on = is_marked(Mark::Net(wire.net));
-            easel.wire(&wire.points, ink(Some(wire.net), false), is_on);
-        }
-        for symbol in &made.drawing.symbols {
-            let (is_on, light) = match symbol.what {
-                What::Board => (is_marked(Mark::Board), 0.0),
-                What::Part(part) => (is_marked(Mark::Part(part)), self.shine(part)),
-            };
-            for stroke in &symbol.strokes {
-                let wide = stroke.net.is_some_and(|net| is_marked(Mark::Net(net)));
-                easel.stroke(stroke, ink(stroke.net, is_on), wide, light);
-            }
-            for text in &symbol.texts {
-                easel.text(text, is_on);
-            }
-        }
-        for flag in &made.drawing.flags {
-            let is_on = is_marked(Mark::Net(flag.net));
-            for stroke in &flag.strokes {
-                easel.stroke(stroke, ink(Some(flag.net), false), is_on, 0.0);
-            }
-            for text in &flag.texts {
-                easel.text(text, is_on);
-            }
-        }
-        for dot in &made.drawing.dots {
-            let radius = easel.long(drawing::DOT).max(1.6);
-            painter.circle_filled(easel.at(dot.at), radius, ink(Some(dot.net), false));
-        }
+        easel.draw(&made.drawing, &is_marked, &|part| self.shine(part));
         if self.diagram.measures {
             let read = volts(&self.sim, &made.netlist);
             for (net, area) in &made.notes.nets {
@@ -795,6 +786,49 @@ impl Easel<'_> {
 
     fn area(&self, area: Area) -> Rect {
         Rect::from_min_max(self.at(area.from), self.at(area.to))
+    }
+
+    /// All of a drawing, with what is marked in another color and the lamps
+    /// as they shine.
+    fn draw(
+        &self,
+        drawing: &Schematic,
+        is_marked: &dyn Fn(Mark) -> bool,
+        shine: &dyn Fn(usize) -> f32,
+    ) {
+        let is_net = |net: Option<usize>| net.is_some_and(|net| is_marked(Mark::Net(net)));
+        let ink = |is_on: bool| if is_on { self.t.accent } else { self.t.ink };
+        for wire in &drawing.wires {
+            let is_on = is_net(Some(wire.net));
+            self.wire(&wire.points, ink(is_on), is_on);
+        }
+        for symbol in &drawing.symbols {
+            let (is_on, light) = match symbol.what {
+                What::Board => (is_marked(Mark::Board), 0.0),
+                What::Part(part) => (is_marked(Mark::Part(part)), shine(part)),
+            };
+            for stroke in &symbol.strokes {
+                let wide = is_net(stroke.net);
+                self.stroke(stroke, ink(is_on || wide), wide, light);
+            }
+            for text in &symbol.texts {
+                self.text(text, is_on);
+            }
+        }
+        for flag in &drawing.flags {
+            let is_on = is_net(Some(flag.net));
+            for stroke in &flag.strokes {
+                self.stroke(stroke, ink(is_on), is_on, 0.0);
+            }
+            for text in &flag.texts {
+                self.text(text, is_on);
+            }
+        }
+        for dot in &drawing.dots {
+            let radius = self.long(drawing::DOT).max(1.6);
+            let ink = ink(is_net(Some(dot.net)));
+            self.painter.circle_filled(self.at(dot.at), radius, ink);
+        }
     }
 
     /// The faint points of squared paper.
@@ -1251,6 +1285,45 @@ mod tests {
                 &format!("schematic-measures-{example}-{theme}.png"),
             );
         }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_schematic_is_saved_as_a_file_and_the_window_says_where() {
+        let folder = std::env::temp_dir().join(format!("protobench-saved-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (size, theme) in [(WIDE, Theme::Light), (PHONE, Theme::Dark)] {
+            let mut harness = shown("dimmer", size, theme);
+            harness.state_mut().diagram.folder = Some(folder.clone());
+            for ending in ["svg", "png"] {
+                let name = tr("Save the schematic", "Salvar o esquemático");
+                harness.get_by_label(name).click();
+                harness.run_steps(4);
+                picture(&mut harness, &format!("schematic-save-{}.png", size.x));
+                let name = tr("Save as", "Salvar como");
+                let name = format!("{name} {}", ending.to_uppercase());
+                harness.get_by_label(&name).click();
+                harness.run_steps(4);
+                let said = harness.state().said.clone().unwrap().0;
+                assert!(said.contains("dimmer") && said.ends_with(ending), "{said}");
+            }
+        }
+        // It can be asked for by its name too, with the drawing not in sight.
+        let mut harness = window(WIDE, Theme::Light);
+        harness.state_mut().diagram.folder = Some(folder.clone());
+        harness.run_steps(4);
+        for text in ["schematic svg", "esquematico png"] {
+            harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
+            harness.run_steps(3);
+            harness.event(Event::Text(text.into()));
+            harness.run_steps(3);
+            harness.key_press(Key::Enter);
+            harness.run_steps(3);
+        }
+        assert!(!harness.state().diagram.open);
+        // Three windows saved two files each, and none over another.
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 6);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
