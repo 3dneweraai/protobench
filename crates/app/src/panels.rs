@@ -59,6 +59,10 @@ impl App {
                 let is_close = narrow || folded;
                 ui.spacing_mut().item_spacing.x = if is_close { 0.0 } else { 4.0 };
                 self.files_switch(ui);
+                // In a window barely wide it is with what shows over the bench.
+                if !folded {
+                    self.schematic_switch(ui);
+                }
                 if !narrow {
                     let name = tr("List of parts", "Lista de componentes");
                     if theme::icon_button(ui, icon::SIDEBAR, name, self.listed).clicked() {
@@ -70,12 +74,12 @@ impl App {
                 // or where the window does: the rest of a long name is cut.
                 let mut by_name = false;
                 let room = if narrow {
-                    wide - 194.0
+                    wide - 224.0
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at.
                     let slow = self.sim.reached.map_or(0.0, |_| 25.0);
-                    let taken = if folded { 420.0 } else { 484.0 };
+                    let taken = if folded { 420.0 } else { 518.0 };
                     wide / 2.0 - taken - slow
                 };
                 ui.vertical(|ui| {
@@ -410,7 +414,12 @@ impl App {
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
                             glass.panel(ui, 14, 8, |ui| {
-                                ui.horizontal(|ui| self.over_the_bench(ui));
+                                ui.horizontal(|ui| {
+                                    if self.whole_rect.width() < FOLDED {
+                                        self.schematic_switch(ui);
+                                    }
+                                    self.over_the_bench(ui);
+                                });
                             });
                         });
                 } else {

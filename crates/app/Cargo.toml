@@ -21,6 +21,7 @@ protobench-core.workspace = true
 protobench-engine-avr.workspace = true
 protobench-project.workspace = true
 protobench-publish.workspace = true
+protobench-schematic.workspace = true
 protobench-view.workspace = true
 serde_json.workspace = true
 sys-locale.workspace = true
