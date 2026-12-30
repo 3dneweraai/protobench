@@ -451,6 +451,37 @@ One thing a browser cannot ask GitHub itself: to connect an account with a
 code. `services/github-relay` passes those two requests on, and nothing else.
 It is the only part of Protobench that runs on a server, and it holds nothing.
 
+## What is wrong with a circuit
+
+`findings` in `protobench-project` looks at a project and lists what is wrong
+with it. It is the only place that decides that: the window and an assistant
+both tell what it found. Each finding has what is wrong and how much it
+matters: it breaks something, it does not work, or it is worth knowing. It also
+has the parts, the wires and the pins it is about, and `Finding::words` puts it
+in words: what is wrong, why it matters and what to do.
+
+Most of it is in the wiring. Wires make nets, and each way through a part is
+metal, a contact, a transistor, a diode, an LED or something that resists. What
+is wrong is then what can be reached from where: an LED is bare when there is a
+way from something that feeds it, through it, to something that takes the
+current, with nothing on it that resists. Nothing is simulated for this, so it
+holds for a button nobody pressed yet.
+
+The rest takes a run. A `Record` takes note of each step of a run, and its
+`Facts` tell what went over a limit in the last second: a part, a pin, all the
+pins together or the supply. They also tell what the program does with each pin.
+The simulated chip is asked for that, not the source, so it is the same for C,
+for a sketch and for a file somebody compiled elsewhere. A port is read whole,
+all eight pins of it, so the bit a program is after is found in the mask that
+follows the read. Where there is none that can be told, the pin counts as used
+and is not said to be read. A pin is said not to be used only after three
+simulated seconds, because some programs wait before they get to all of theirs.
+
+What was measured and what the wiring shows can be the same thing: an LED with
+no resistor also takes too much from its pin. It is told once, by its cause,
+with the current that was measured. It is all looked at again only when the
+project or the facts change, and not at every frame.
+
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.

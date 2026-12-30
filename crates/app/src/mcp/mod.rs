@@ -27,7 +27,7 @@ use std::{
 };
 
 use protobench_engine_avr::parse_hex;
-use protobench_project::{Paths, Project};
+use protobench_project::{Project, Severity, findings};
 use serde_json::{Map, Value, json};
 
 use crate::{
@@ -1193,8 +1193,11 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     if is_laid {
         told += &circuit::mistaken(args);
     }
-    if Paths::new(&project).is_shorted() {
-        told += "DANGER: 5V is joined straight to GND, a short circuit.\n";
+    // What the wiring alone shows, before anything runs.
+    let found = findings(&project, None);
+    let dangers = found.iter().filter(|f| f.severity == Severity::Breaks);
+    for danger in dangers {
+        let _ = writeln!(told, "{}", run::warning(&project, danger));
     }
     Ok(told)
 }

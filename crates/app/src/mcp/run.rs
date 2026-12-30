@@ -2,7 +2,7 @@
 //! what was seen.
 
 use protobench_contracts::Span;
-use protobench_project::{Did, Keys, Kind, Knob, Part, Project, Tally, Terminal, build};
+use protobench_project::{Did, Finding, Keys, Kind, Knob, Part, Project, Tally, Terminal, build};
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -10,11 +10,7 @@ use std::time::{Duration, Instant};
 use super::circuit::{kind_of, no_part, no_setting, settings, settings_of, tag, whole_of};
 use super::inside::{self, Look, Source};
 use super::watch::Watch;
-use crate::{
-    explain::LOUD,
-    sim::{Danger, Sim},
-    text::quantity,
-};
+use crate::{explain::LOUD, sim::Sim, text::quantity};
 
 /// The most a call runs, in simulated milliseconds. A second of a busy
 /// circuit can take as long to simulate, so there is also a limit to how
@@ -368,7 +364,7 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant, watch: &mut Watch) -> (String
     let mut windows: Vec<Vec<Window>> = vec![Vec::new(); parts];
     let mut charge = charges(sim);
     sim.did = Did::default();
-    let mut dangers: Vec<Danger> = Vec::new();
+    let mut dangers: Vec<Finding> = Vec::new();
     let last = (ms / 2).clamp(1, LAST);
     let mut end = Count::now(sim);
     let (mut asked, mut done) = (ms, 0);
@@ -390,10 +386,10 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant, watch: &mut Watch) -> (String
             }
             charge = after;
         }
-        if (done.is_multiple_of(LOOK) || done >= asked)
-            && let Some(danger) = sim.danger()
-        {
-            worst(&mut dangers, danger);
+        if done.is_multiple_of(LOOK) || done >= asked {
+            for danger in sim.dangers() {
+                worst(&mut dangers, danger);
+            }
         }
         if asked - done > last && Instant::now() >= until {
             // Out of time: it ends as any stretch does, and goes no further.
@@ -460,8 +456,8 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant, watch: &mut Watch) -> (String
         let _ = writeln!(told, "  pins now: {}", pins.join(", "));
     }
     told += &watch.tell(sim, from);
-    for danger in dangers {
-        let _ = writeln!(told, "  DANGER: {}", warning(sim, danger));
+    for danger in &dangers {
+        let _ = writeln!(told, "  {}", warning(&sim.opened.project, danger));
     }
     (told, ran)
 }
@@ -479,24 +475,19 @@ pub(super) fn said(sim: &Sim) -> (String, bool) {
     (new.join("\n"), true)
 }
 
-/// Keeps one danger for each pin and each part: the worst there was.
-fn worst(dangers: &mut Vec<Danger>, danger: Danger) {
-    let most = |danger: &Danger| match danger {
-        Danger::Burns { most, .. } | Danger::Pin { most, .. } => *most,
-        Danger::Short | Danger::Reversed { .. } => 0.0,
-    };
-    let is_same = |known: &Danger| match (known, &danger) {
-        (Danger::Short, Danger::Short) => true,
-        (Danger::Burns { part: a, .. }, Danger::Burns { part: b, .. })
-        | (Danger::Reversed { part: a }, Danger::Reversed { part: b }) => a == b,
-        (Danger::Pin { pin: a, .. }, Danger::Pin { pin: b, .. }) => a == b,
-        _ => false,
-    };
-    match dangers.iter_mut().find(|known| is_same(known)) {
-        Some(known) if most(&danger) > most(known) => *known = danger,
+/// Keeps each thing that is wrong once: at the worst there was of it.
+fn worst(dangers: &mut Vec<Finding>, danger: &Finding) {
+    match dangers.iter_mut().find(|known| known.is_same(danger)) {
+        Some(known) if danger.trouble.most() > known.trouble.most() => *known = danger.clone(),
         Some(_) => {}
-        None => dangers.push(danger),
+        None => dangers.push(danger.clone()),
     }
+}
+
+/// What a real table would not forgive, in words.
+pub(super) fn warning(project: &Project, danger: &Finding) -> String {
+    let words = danger.words(project, |english, _| english, |part| &part.id);
+    format!("DANGER: {} {}", words.what, words.cure)
 }
 
 /// What was counted of a part in a stretch.
@@ -842,37 +833,4 @@ fn pins(sim: &Sim) -> Vec<String> {
         None => format!("{pin} floats"),
     };
     all.into_iter().map(told).collect()
-}
-
-/// What a real table would not forgive, in words.
-fn warning(sim: &Sim, danger: Danger) -> String {
-    let made = |part: usize| &sim.opened.project.parts[part];
-    let amps = |amps: f64| quantity(amps, "A");
-    match danger {
-        Danger::Short => "5V is joined straight to GND: a short circuit".to_owned(),
-        // What has no limit of its own took more than the board can give.
-        Danger::Burns { part, most, limit } if made(part).kind.limit().is_none() => format!(
-            "{} took {}, and the board gives {} at most: a short circuit through it. Put a \
-             resistor on the way",
-            made(part).id,
-            amps(most),
-            amps(limit)
-        ),
-        Danger::Burns { part, most, limit } => format!(
-            "{} took {}, and it burns above {}: give it a resistor, or a larger one",
-            made(part).id,
-            amps(most),
-            amps(limit)
-        ),
-        Danger::Pin { pin, most } => format!(
-            "pin {pin} gave {}, and a pin of the chip gives 40 mA at most: use a resistor, or \
-             a transistor for what takes more",
-            amps(most)
-        ),
-        Danger::Reversed { part } => format!(
-            "{} is the wrong way around: the + of an electrolytic capacitor goes to the higher \
-             voltage",
-            made(part).id
-        ),
-    }
 }

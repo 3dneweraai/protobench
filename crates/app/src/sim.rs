@@ -5,7 +5,9 @@ use std::iter;
 
 use protobench_contracts::{Span, Time};
 use protobench_core::{BenchError, ProbeId};
-use protobench_project::{Along, Built, Did, Keys, Kind, Paths, SUPPLY_LIMIT, Tally, Terminal};
+use protobench_project::{
+    Along, Built, Did, Facts, Finding, Keys, Kind, Paths, Record, Severity, Terminal, findings,
+};
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
@@ -51,60 +53,6 @@ pub(crate) fn no_program(name: &str) -> String {
         "o programa deste projeto não está aqui:",
     );
     format!("{said} {name}")
-}
-
-/// What a real table would not forgive.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Danger {
-    /// 5 V straight into ground.
-    Short,
-    /// More current than a part takes, in amperes.
-    Burns {
-        /// Which.
-        part: usize,
-        /// How much went through it lately.
-        most: f64,
-        /// How much it takes.
-        limit: f64,
-    },
-    /// More current than a pin of the chip takes, in amperes.
-    Pin {
-        /// Which.
-        pin: Terminal,
-        /// How much.
-        most: f64,
-    },
-    /// An electrolytic capacitor the wrong way around.
-    Reversed {
-        /// Which.
-        part: usize,
-    },
-}
-
-/// Over its limit for less than this share of a step, nothing warms: it is
-/// the rush that fills a capacitor.
-const RUSH: f64 = 0.02;
-/// What has no limit of its own shorts the supply when it does for as good
-/// as all of a step.
-const SHORTS: f64 = 0.9;
-/// How long the most something took is told, in simulated seconds.
-const HELD: f64 = 1.0;
-
-/// The most something took while it was over its limit, and when.
-#[derive(Debug, Clone, Copy, Default)]
-struct Worst(Option<(f64, f64)>);
-
-impl Worst {
-    /// Takes note of a step that ended `now`, when it was over its limit for
-    /// more than `share` of it.
-    fn note(&mut self, step: &Tally, share: f64, now: f64) {
-        let is_over = step.over.as_secs_f64() > step.span.as_secs_f64() * share;
-        let kept = self.0.filter(|(_, at)| now - at < HELD);
-        self.0 = match kept {
-            Some((most, _)) if !is_over || most > step.most => kept,
-            _ => is_over.then_some((step.most, now)),
-        };
-    }
 }
 
 /// A point of the circuit an instrument is on, and what it did.
@@ -165,10 +113,11 @@ pub(crate) struct Sim {
     pub(crate) flow: Vec<f64>,
     /// How far the current has moved along each, in millimeters.
     pub(crate) moved: Vec<f32>,
-    /// What burns: the worst each part and each pin of the chip had to take
-    /// lately.
-    worst: Vec<Worst>,
-    worst_pins: Vec<(Terminal, Worst)>,
+    /// What the run told of the circuit up to now.
+    record: Record,
+    /// What is wrong with it, and what was known when that was looked for.
+    findings: Vec<Finding>,
+    facts: Facts,
     /// What everything did since this was last emptied.
     pub(crate) did: Did,
     /// The current through each part, in milliamperes, step by step.
@@ -234,6 +183,8 @@ impl Sim {
         let links = paths.links().len();
         let parts = 0..opened.project.parts.len();
         let read = parts.map(|n| (built.currents(n), built.voltage(n)));
+        let record = Record::default();
+        let facts = record.facts();
         let mut sim = Self {
             read: read.collect(),
             counted: VecDeque::new(),
@@ -242,8 +193,9 @@ impl Sim {
             moved: vec![0.0; links],
             lamps: vec![0.0; scene.lamps.len()],
             pressed: vec![false; scene.buttons],
-            worst: vec![Worst::default(); opened.project.parts.len()],
-            worst_pins: Vec::new(),
+            findings: findings(&opened.project, Some(&facts)),
+            record,
+            facts,
             did: Did::default(),
             traces: vec![VecDeque::new(); opened.project.parts.len()],
             running: true,
@@ -359,32 +311,30 @@ impl Sim {
         }
     }
 
-    /// What would go wrong with this on a real table, if anything.
-    pub(crate) fn danger(&self) -> Option<Danger> {
-        if self.paths.is_shorted() {
-            return Some(Danger::Short);
-        }
-        let pins = self.worst_pins.iter();
-        let pins = pins.filter_map(|(pin, worst)| Some((*pin, worst.0?.0)));
-        if let Some((pin, most)) = pins.max_by(|a, b| a.1.total_cmp(&b.1)) {
-            return Some(Danger::Pin { pin, most });
-        }
-        let parts = self.opened.project.parts.iter().zip(&self.worst);
-        parts.enumerate().find_map(|(part, (what, worst))| {
-            if matches!(what.kind, Kind::Electrolytic { .. }) {
-                let is_reversed = self.built.voltage(part) < -0.8;
-                return is_reversed.then_some(Danger::Reversed { part });
-            }
-            let limit = what.kind.limit().unwrap_or(SUPPLY_LIMIT);
-            let (most, _) = worst.0?;
-            Some(Danger::Burns { part, most, limit })
-        })
+    /// What would break something on a real table: the first of what is wrong.
+    pub(crate) fn dangers(&self) -> impl Iterator<Item = &Finding> {
+        let all = self.findings.iter();
+        all.take_while(|finding| finding.severity == Severity::Breaks)
+    }
+
+    /// The first of that, if anything.
+    pub(crate) fn danger(&self) -> Option<&Finding> {
+        self.dangers().next()
     }
 
     /// Whether a part took more than it takes, or than the board gives, in the
     /// last moments.
     pub(crate) fn burns(&self, part: usize) -> bool {
-        self.worst.get(part).is_some_and(|worst| worst.0.is_some())
+        self.record.burns(part)
+    }
+
+    /// Looks again for what is wrong, when the run told something new.
+    fn check(&mut self) {
+        let facts = self.record.facts();
+        if facts != self.facts {
+            self.findings = findings(&self.opened.project, Some(&facts));
+            self.facts = facts;
+        }
     }
 
     pub(crate) fn seconds(&self) -> f64 {
@@ -511,6 +461,7 @@ impl Sim {
         self.follow(&passed, done, seconds);
         self.meter();
         self.listen();
+        self.check();
     }
 
     /// Takes note of a frame: the time it simulated, the time it took, and
@@ -560,6 +511,7 @@ impl Sim {
         self.follow(&passed, done, 1.0);
         self.meter();
         self.listen();
+        self.check();
     }
 
     /// Takes in what the board said on its serial port since the last look.
@@ -744,21 +696,7 @@ impl Sim {
             }
         }
         let did = self.built.did();
-        let now = self.seconds();
-        for (part, worst) in self.worst.iter_mut().enumerate() {
-            let has_limit = self.opened.project.parts[part].kind.limit().is_some();
-            let share = if has_limit { RUSH } else { SHORTS };
-            for way in &did.parts[part].ways {
-                worst.note(way, share, now);
-            }
-        }
-        let pins = did.pins.iter();
-        self.worst_pins
-            .resize(did.pins.len(), (Terminal::Five, Worst::default()));
-        for ((pin, worst), did) in self.worst_pins.iter_mut().zip(pins) {
-            *pin = did.pin;
-            worst.note(&did.current, RUSH, now);
-        }
+        self.record.note(&self.opened.project, &self.built, &did);
         self.did.add(&did);
     }
 
@@ -791,6 +729,7 @@ impl Sim {
         self.follow(&passed, done, done);
         self.meter();
         self.listen();
+        self.check();
     }
 
     /// What went through each lamp of the scene since the start.
@@ -894,7 +833,7 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
-    use protobench_project::Project;
+    use protobench_project::{Project, Trouble};
 
     use super::*;
 
@@ -1138,7 +1077,7 @@ mod tests {
     }
 
     #[test]
-    fn a_button_from_the_supply_to_ground_is_a_short_while_it_is_held() {
+    fn a_button_from_the_supply_to_ground_is_a_short_and_burns_while_it_is_held() {
         // The button of the blink example, with the pin it was read by
         // taken off and 5 V put there instead.
         let blink = Opened::blink().unwrap();
@@ -1149,22 +1088,23 @@ mod tests {
             .find(|w| w.from.to_string() == "D2");
         wire.unwrap().from = Terminal::parse("5V").unwrap();
         let mut sim = Sim::new(Opened { project, ..blink }).unwrap();
+        // It is known before anyone presses it, and before it runs.
+        let shorts = |sim: &Sim| match sim.danger() {
+            Some(Finding {
+                trouble: Trouble::ShortsWhenClosed { most },
+                parts,
+                ..
+            }) if *parts == [2] => *most,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(shorts(&sim), None);
         sim.run_for(Span::from_ms(50));
-        assert_eq!(sim.danger(), None);
+        assert_eq!(shorts(&sim), None);
+        assert!(!sim.burns(2));
         sim.press(2, true);
         sim.run_for(Span::from_ms(50));
-        let Some(Danger::Burns {
-            part: 2,
-            most,
-            limit,
-        }) = sim.danger()
-        else {
-            panic!("{:?}", sim.danger());
-        };
-        assert!(
-            most > 1.0 && (limit - SUPPLY_LIMIT).abs() < 1e-9,
-            "{most} {limit}"
-        );
+        assert!(shorts(&sim).is_some_and(|most| most > 1.0));
+        assert!(sim.burns(2));
     }
 
     #[test]
@@ -1306,7 +1246,7 @@ mod tests {
         let program = Opened::program_called(&project.firmware).unwrap();
         let mut sim = Sim::new(Opened { project, program }).unwrap();
         sim.run_for(Span::from_ms(100));
-        let Some(Danger::Pin { most, .. }) = sim.danger() else {
+        let Some(Trouble::PinOver { most, .. }) = sim.danger().map(|danger| danger.trouble) else {
             panic!("{:?}", sim.danger());
         };
         assert!(most > 0.1, "{most} A");
