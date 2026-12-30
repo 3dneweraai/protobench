@@ -992,14 +992,16 @@ impl Maker<'_> {
         let mut after = body.to.x;
         let [mut top, mut bottom] = [-body.from.y, body.to.y];
         let mut ports = Vec::new();
-        for &Tip { of, at, face, .. } in &outline.tips {
+        for tip in &outline.tips {
+            let Tip { of, at, face, .. } = *tip;
             let Some(PinOf::Leg(leg)) = of else {
                 continue;
             };
             let end = ends[leg];
             let (x, y) = (f64::from(at.0), f64::from(at.1));
             if face.1 == 0 {
-                let beside = self.draft.beside(end);
+                let stub = self.draft.stub(self.part, &outline, tip);
+                let beside = self.draft.beside(end) + f64::from(stub);
                 let sign = [self.draft.over(end.sign), self.draft.under(end.sign)];
                 top = top.max(f64::from(sign[0]) - y);
                 bottom = bottom.max(f64::from(sign[1]) + y);

@@ -77,10 +77,19 @@ struct Put<'a> {
 struct Body {
     symbols: BTreeMap<(String, String), &'static str>,
     text: String,
-    /// The lines of wires that are there already.
+    /// The lines of wires, and where they are joined.
     lines: BTreeSet<(Spot, Spot)>,
+    dots: BTreeSet<Spot>,
     /// How many signs there are of the supply, and what tells of it.
     signs: usize,
+}
+
+impl Body {
+    fn line(&mut self, one: Spot, other: Spot) {
+        if one != other {
+            self.lines.insert((one.min(other), one.max(other)));
+        }
+    }
 }
 
 impl Sheet<'_> {
@@ -168,12 +177,13 @@ impl Sheet<'_> {
         }
         for wire in &self.drawing.wires {
             for [one, other] in wire.points.array_windows() {
-                self.line(&mut body, spot(*one, from), spot(*other, from));
+                body.line(spot(*one, from), spot(*other, from));
             }
         }
         for dot in &self.drawing.dots {
-            self.dot(&mut body, spot(dot.at, from));
+            body.dots.insert(spot(dot.at, from));
         }
+        self.wires(&mut body);
 
         let mut out = format!(
             "(kicad_sch\n\t(version {VERSION})\n\t(generator \"protobench\")\n\t\
@@ -254,7 +264,7 @@ impl Sheet<'_> {
             on((pin.0 + at.0, pin.1 + at.1))
         };
         for own in outline.tips.iter().filter(|own| own.at != own.pin) {
-            self.line(body, tip(own.at), tip(own.pin));
+            body.line(tip(own.at), tip(own.pin));
         }
         if symbol.what == What::Board {
             self.grounds(body, outline, symbol, &tip)?;
@@ -280,16 +290,13 @@ impl Sheet<'_> {
         for tip in &outline.tips {
             if let Some(PinOf::Board(Terminal::GroundAlso(_))) = tip.of {
                 let at = on(tip.at);
-                self.line(body, at, first);
+                body.line(at, first);
                 last = last.max(at);
             }
         }
         let end = (last.0 + 5, last.1);
-        self.line(body, last, end);
-        self.dot(body, first);
-        if last != first {
-            self.dot(body, last);
-        }
+        body.line(last, end);
+        body.dots.extend([first, last]);
         self.sign(body, FED, end, (0, 1))
     }
 
@@ -390,27 +397,41 @@ impl Sheet<'_> {
         );
     }
 
-    fn line(&self, body: &mut Body, one: Spot, other: Spot) {
-        if one == other || !body.lines.insert((one.min(other), one.max(other))) {
-            return;
+    /// Writes the wires and the dots on them. KiCad 8 and 9 only join what is
+    /// at the end of a wire, so each one ends wherever there is a dot.
+    fn wires(&self, body: &mut Body) {
+        let mut lines = BTreeSet::new();
+        for (from, to) in &body.lines {
+            // It goes right or down.
+            let is_on =
+                |dot: &&Spot| (from.0..=to.0).contains(&dot.0) && (from.1..=to.1).contains(&dot.1);
+            let mut start = *from;
+            for at in body.dots.iter().filter(is_on).chain([to]) {
+                if start != *at {
+                    lines.insert((start, *at));
+                }
+                start = *at;
+            }
         }
-        let id = self.id(&format!("wire {one:?} {other:?}"));
-        let _ = writeln!(
-            body.text,
-            "\t(wire\n\t\t(pts\n\t\t\t(xy {}) (xy {})\n\t\t)\n\t\t(stroke\n\t\t\t(width 0)\n\t\t\t\
-             (type default)\n\t\t)\n\t\t(uuid \"{id}\")\n\t)",
-            place(one),
-            place(other),
-        );
-    }
-
-    fn dot(&self, body: &mut Body, at: Spot) {
-        let _ = writeln!(
-            body.text,
-            "\t(junction\n\t\t(at {})\n\t\t(diameter 0)\n\t\t(color 0 0 0 0)\n\t\t(uuid \"{}\")\n\t)",
-            place(at),
-            self.id(&format!("junction {at:?}")),
-        );
+        for (one, other) in lines {
+            let id = self.id(&format!("wire {one:?} {other:?}"));
+            let _ = writeln!(
+                body.text,
+                "\t(wire\n\t\t(pts\n\t\t\t(xy {}) (xy {})\n\t\t)\n\t\t(stroke\n\t\t\t(width 0)\n\t\t\t\
+                 (type default)\n\t\t)\n\t\t(uuid \"{id}\")\n\t)",
+                place(one),
+                place(other),
+            );
+        }
+        for at in &body.dots {
+            let _ = writeln!(
+                body.text,
+                "\t(junction\n\t\t(at {})\n\t\t(diameter 0)\n\t\t(color 0 0 0 0)\n\t\t\
+                 (uuid \"{}\")\n\t)",
+                place(*at),
+                self.id(&format!("junction {at:?}")),
+            );
+        }
     }
 
     fn unjoined(&self, body: &mut Body, at: Spot) {
@@ -470,6 +491,8 @@ impl Sheet<'_> {
                 NetKind::Supply => SUPPLY.to_owned(),
                 NetKind::Signal | NetKind::Open => format!("/{}", net.name),
             };
+            // One with nothing inside the part joins nothing, whatever is at it.
+            pins.retain(|[.., role]| role != "no_connect");
             if pins.len() > 1 {
                 nets.push((name, pins));
             }

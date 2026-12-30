@@ -150,31 +150,42 @@ fn read(text: &str) -> Read {
     for (at, here) in &points {
         groups.push(here.iter().cloned().chain([called(at)]).collect());
     }
+    let mut meet: BTreeMap<Spot, usize> = BTreeMap::new();
     for [one, other] in &wires {
         assert!(one.0 == other.0 || one.1 == other.1, "a wire goes askew");
         let (low, high) = (one.min(other), one.max(other));
-        let mut group = BTreeSet::from([called(one), called(other)]);
+        // KiCad 8 and 9 join what is at the ends of a wire, and nothing else.
         for end in &ends {
             let is_in = (low.0..=high.0).contains(&end.0) && (low.1..=high.1).contains(&end.1);
-            if is_in && end != one && end != other {
-                assert!(dots.contains(end), "{end:?} is on a wire with no dot");
-                group.insert(called(end));
-            }
+            let is_end = end == one || end == other;
+            assert!(!is_in || is_end, "{end:?} is in the middle of a wire");
         }
-        groups.push(group);
+        for end in [one, other] {
+            *meet.entry(*end).or_default() += 1;
+        }
+        groups.push(BTreeSet::from([called(one), called(other)]));
+    }
+    for (at, count) in meet {
+        assert!(count < 3 || dots.contains(&at), "no dot at {at:?}");
     }
     for group in merged(groups) {
         let is_open = open.iter().any(|at| group.contains(&called(at)));
         let pins = group.iter().filter_map(|one| one.split_once(' '));
         let pins = pins.filter(|(of, _)| !matches!(*of, "at" | "name") && !of.starts_with('#'));
-        let pins: BTreeSet<Pin> = pins.map(|(r, n)| (r.to_owned(), n.to_owned())).collect();
-        let is_alone = pins.len() == 1;
+        let mut pins: BTreeSet<Pin> = pins.map(|(r, n)| (r.to_owned(), n.to_owned())).collect();
         // Two pins of a symbol that are one over the other are left as one.
         let points = group.iter().filter(|one| one.starts_with("at "));
-        let is_one_point = points.count() == 1;
-        assert!(!is_open || is_one_point, "{pins:?} is told to be open");
-        if let (true, Some((reference, number))) = (is_alone, pins.first()) {
-            let is_never = roles[&format!("{reference} {number}")] == "no_connect";
+        let is_left = points.count() == 1 || pins.len() == 1;
+        let is_named = group.iter().any(|one| one.starts_with("name "));
+        assert!(
+            !is_open || (is_left && !is_named),
+            "{pins:?} is told to be open"
+        );
+        // KiCad counts none of those that have nothing inside.
+        let before = pins.len();
+        pins.retain(|(reference, number)| roles[&format!("{reference} {number}")] != "no_connect");
+        let is_never = pins.len() < before;
+        if let (1, Some((reference, number))) = (pins.len(), pins.first()) {
             let is_fed = group.iter().any(|one| one.starts_with("name power"));
             assert!(
                 is_open || is_never || is_fed,
@@ -200,6 +211,12 @@ fn joined(project: &Project) -> Nets {
         for (part, leg) in &net.legs {
             let entry = parts::of(project.parts[*part].kind, is_spare_free(&netlist, *part));
             let own = entry.pins[*leg].iter();
+            let drawing = library::find(entry.library, entry.name).unwrap();
+            let has_inside = |number: &&&str| {
+                let mut pins = drawing.pins.iter();
+                pins.any(|pin| pin.number == **number && pin.role != "no_connect")
+            };
+            let own = own.filter(has_inside);
             pins.extend(own.map(|pin| (names[*part].clone(), (*pin).to_owned())));
         }
         if pins.len() > 1 {

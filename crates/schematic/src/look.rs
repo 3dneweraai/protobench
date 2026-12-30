@@ -177,6 +177,13 @@ impl Outline {
         }
     }
 
+    /// The pin right under one that is at a side of it.
+    pub(crate) fn under(&self, tip: &Tip) -> Option<PinOf> {
+        let is_under = |own: &&Tip| own.face == tip.face && own.at == (tip.at.0, tip.at.1 + 2);
+        let own = self.tips.iter().filter(|_| tip.face.1 == 0).find(is_under);
+        own.and_then(|own| own.of)
+    }
+
     /// What of it is taken by its pins: nobody else's wire goes over one.
     pub(crate) fn stems(&self) -> impl Iterator<Item = Area> {
         self.tips.iter().map(|tip| {
@@ -229,6 +236,15 @@ pub(crate) fn beyond(sign: Option<Sign>, name: &str) -> i32 {
         Some(Sign::Supply) => 4,
         Some(Sign::Name) => up(width(name) + 0.6),
         Some(Sign::Open) | None => 1,
+    }
+}
+
+/// How far from the pin it is of a sign goes, when what is right under it is a
+/// name: past the name, that it would touch.
+pub(crate) fn stub(sign: Option<Sign>, under: Option<Sign>, name: &str) -> i32 {
+    match (sign, under) {
+        (Some(Sign::Ground | Sign::Supply), Some(Sign::Name)) => up(width(name) + 0.6),
+        _ => 0,
     }
 }
 
