@@ -13,6 +13,8 @@ publish.workspace = true
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
+# What time it is where the person is: the system knows, and this asks it.
+chrono = { version = "0.4", default-features = false, features = ["clock", "wasmbind"] }
 eframe.workspace = true
 glam.workspace = true
 png.workspace = true
