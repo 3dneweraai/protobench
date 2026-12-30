@@ -389,12 +389,18 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant) -> (String, u64) {
     // The LED of the board has no part to be told with: only when it was on.
     let led = &sim.did.led;
     if led.most >= STILL {
+        // Said once is enough.
+        let ends = if led.is_on {
+            ", on at the end"
+        } else {
+            ", off at the end"
+        };
         let _ = writeln!(
             told,
             "  the board's own LED, on D13: {}, {} at the end{}",
             quantity(led.sum / led.span.as_secs_f64(), "A"),
             if led.is_on { "on" } else { "off" },
-            pulse(led)
+            pulse(led).replace(ends, "")
         );
     }
     let (said, is_whole) = said(sim);
@@ -714,6 +720,15 @@ fn shifted(sim: &Sim, made: &Part) -> String {
     format!(", Q7 to Q0: {} {}", bits(4, 7), bits(0, 3))
 }
 
+/// So many seconds in milliseconds, as a run is asked for.
+fn lasting(seconds: f64) -> String {
+    let ms = seconds * 1e3;
+    if ms < 10.0 {
+        return quantity(seconds, "s");
+    }
+    format!("{ms:.0} ms")
+}
+
 /// What a current that comes and goes did, by every change of it.
 pub(super) fn pulse(did: &Tally) -> String {
     let all = did.span.as_secs_f64();
@@ -722,14 +737,34 @@ pub(super) fn pulse(did: &Tally) -> String {
     }
     let share = did.on.as_secs_f64() / all * 100.0;
     let peak = quantity(did.most, "A");
-    if did.rises + did.falls < 2 {
-        // On all the while, and maybe for more at the start than later.
-        let is_surge = did.most > did.sum / all * SURGE;
-        return if is_surge && share > 99.0 {
-            format!(" — on all the time, peak {peak}")
+    let on = did.on.as_secs_f64();
+    let changes = did.rises + did.falls;
+    if changes <= 2 && on > 0.0 {
+        // With more at the start than later, the most is told too.
+        let mean = did.sum / on;
+        let surge = if did.most > mean * SURGE {
+            format!(", peak {peak}")
         } else {
             String::new()
         };
+        // On since the program began is on all the while.
+        if changes == 0 || (did.falls == 0 && share > 98.0) {
+            return if surge.is_empty() {
+                surge
+            } else {
+                format!(" — on all the time{surge}")
+            };
+        }
+        let ends = if did.is_on { "on" } else { "off" };
+        return format!(
+            " — on for {} of the {}, {ends} at the end, {} while on{surge}",
+            lasting(on),
+            lasting(all),
+            quantity(mean, "A")
+        );
+    }
+    if changes == 0 {
+        return String::new();
     }
     if f64::from(did.rises) / all > SEEN {
         // Faster than an eye can follow.

@@ -705,7 +705,12 @@ fn a_fast_flicker_is_not_told_as_a_slow_blink() {
         told.contains("came on 24 times, on 25% of the time"),
         "{told}"
     );
-    // Nor did what fills a capacitor, beside another or not.
+    // Once is for how long, and with how much.
+    assert_eq!(
+        pulse(&did(200, 1)),
+        " — on for 200 ms of the 1000 ms, off at the end, 10.0 mA while on"
+    );
+    // Nor did what fills a capacitor pulse, beside another or not.
     let path = bench("fills");
     let asked = json!({
         "path": path,
