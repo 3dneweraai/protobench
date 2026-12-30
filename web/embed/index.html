@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<!-- The page stands alone, wherever it is put: a site that adds a bar of its
+     own to its pages, as ours does, leaves this one without. The policy below
+     would take the style from it. -->
+<meta name="paginas-barra" content="nao">
 <!-- Nothing of a project is of this site: it is read from GitHub, shown as
      text, and can run nothing. 'wasm-unsafe-eval' is what lets the bench, a
      WebAssembly of this site, be compiled. See docs/project-page.md. -->
@@ -20,7 +24,9 @@
   <a id="open" target="_blank" rel="noopener"></a>
   <div id="panels" hidden>
     <section id="inputs" hidden><h2></h2><ul></ul></section>
-    <section id="serial" hidden><h2></h2><pre tabindex="0"></pre>
+    <section id="serial" hidden><div class="top"><h2></h2><span class="views" role="group"><button type="button" data-view="text"></button><button type="button" data-view="plot"></button></span></div>
+      <pre tabindex="0"></pre>
+      <div id="plot" hidden><ul></ul><svg role="img"></svg><p></p></div>
       <form><input type="text" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="submit" class="wide"></button></form></section>
     <section id="code" hidden><h2></h2><pre id="source" tabindex="0"></pre></section>
   </div>
@@ -28,7 +34,7 @@
     <button type="button" id="run"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="pause" d="M6 4h3v12H6zM11 4h3v12h-3z"/><path class="play" d="M6 3.5v13l10.5-6.5z"/></svg></button>
     <button type="button" id="again"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4a6 6 0 1 1-5.7 4.1l1.7.6A4.2 4.2 0 1 0 10 5.8V8.2L6 5l4-3.2z"/></svg></button>
     <span id="clock"></span>
-    <button type="button" id="sound" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5v5h3l4 3.5V4L6 7.5z"/><path class="loud" d="M12 7a4 4 0 0 1 0 6l1.1 1.2a5.7 5.7 0 0 0 0-8.4z"/><path class="mute" d="m12.2 8.3 1.1-1.1 1.8 1.8 1.8-1.8L18 8.3l-1.8 1.8 1.8 1.8-1.1 1.1-1.8-1.8-1.8 1.8-1.1-1.1L14 10.1z"/></svg></button>
+    <button type="button" id="sound" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5v5h3l4 3.5V4L6 7.5z"/><path class="loud" d="M12 7a4 4 0 0 1 0 6l1.1 1.2a5.7 5.7 0 0 0 0-8.4z"/><path class="mute" d="m12.2 8.3 1.1-1.1 1.8 1.8 1.8-1.8L18 8.3l-1.8 1.8 1.8 1.8-1.1 1.1-1.8-1.8-1.8 1.8-1.1-1.1L14 10.1z"/></svg><span></span></button>
     <span class="tabs" id="tabs">
       <button type="button" data-panel="inputs" aria-controls="inputs"></button>
       <button type="button" data-panel="serial" aria-controls="serial"></button>

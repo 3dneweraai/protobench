@@ -87,7 +87,7 @@ const frame = (address, name, ways) => {
     + 'style="width: 100%; aspect-ratio: 16 / 10; min-height: 340px; border: 0; border-radius: 12px"></iframe>';
 };
 
-const ways = { inputs: true, serial: false, code: false, theme: "" };
+const ways = { inputs: true, serial: false, plot: false, code: false, theme: "" };
 const showEmbed = () => {
   const { at: address, project } = known;
   at("embed-title").textContent = say("Put it in your page", "Coloque na sua página");
@@ -105,10 +105,10 @@ const showEmbed = () => {
   const theme = element("select", { onchange: () => { ways.theme = theme.value; write(); } },
     ...themes.map(([value, name]) => element("option", { value, textContent: name, selected: value === ways.theme })));
   theme.setAttribute("aria-label", say("Colors", "Cores"));
-  at("embed-ways").replaceChildren(tick("inputs", say("Controls", "Controles")), tick("serial", "Serial"),
+  at("embed-ways").replaceChildren(tick("inputs", say("Controls", "Controles")), tick("serial", "Serial"), tick("plot", say("Plot", "Gráfico")),
     tick("code", say("Code", "Código")), theme);
   const write = () => {
-    const asked = ["inputs", "serial", "code"].filter((id) => ways[id]).map((id) => `&${id}`).join("") + (ways.theme && `&theme=${ways.theme}`);
+    const asked = ["inputs", "serial", "plot", "code"].filter((id) => ways[id]).map((id) => `&${id}`).join("") + (ways.theme && `&theme=${ways.theme}`);
     const code = frame(address, line(project.name) || address, asked);
     at("embed-code").value = code;
     copies(at("embed-copy"), say("Copy the code", "Copiar o código"), () => code);

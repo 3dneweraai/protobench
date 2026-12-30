@@ -1,8 +1,10 @@
 // Puts the bench of a project in a page of another site, in a headless
 // Chrome, and fails unless it costs that page nothing until play is pressed,
 // runs and is played with after that, and lets the page around it scroll, be
-// read with the keyboard and choose the colors. And unless the public page of
-// a project runs it too, and gives the code to embed it. GitHub is played here.
+// read with the keyboard and choose the colors. Unless it is heard after a
+// click, draws the numbers it says, and has nothing the site adds to its other
+// pages. And unless the public page of a project runs it too, and gives the
+// code to embed it. GitHub is played here.
 // Usage: node scripts/embed-test.mjs pictures-begin-with-this
 
 import { readFile } from "node:fs/promises";
@@ -23,6 +25,8 @@ const repositories = {
   "grace/talk": talk,
   "grace/crossing": await example("crossing"),
   "grace/safe": await example("safe"),
+  "grace/melody": await example("melody"),
+  "grace/filter": await example("filter"),
   "mallory/evil": { ...talk, "project.json": JSON.stringify({ ...JSON.parse(talk["project.json"]), name: EVIL,
     parts: JSON.parse(talk["project.json"]).parts.map((part) => ({ ...part, name: "<svg onload=alert(3)>" })) }) },
   "mallory/broken": { ...talk, "talk.hex": "this is no program" },
@@ -39,7 +43,15 @@ const github = ({ url }) => {
   return repositories[api] ? { body: JSON.stringify({ full_name: api }) } : { code: 404, body: "{}" };
 };
 
-const site = await serve(new URL("web/", root).pathname);
+// The place all of it is served from adds a script to each page, first in its
+// head, that puts a bar over those that do not say they go without.
+const bar = `addEventListener("DOMContentLoaded", () => {
+  if (document.querySelector('meta[name="paginas-barra"][content="nao"]')) return;
+  document.body.prepend(document.createElement("site-bar"));
+});`;
+const withBar = async (path) => String(await bytes(path)).replace("<head>", '<head><script src="/bar.js"></script>');
+const site = await serve(new URL("web/", root).pathname, new Map([["/bar.js", bar],
+  ["/embed/", await withBar("web/embed/index.html")], ["/p/", await withBar("web/p/index.html")]]));
 // The page of somebody else, at another address: three of them, and room to
 // scroll past.
 const stands = new Map();
@@ -54,6 +66,14 @@ const around = (inside, scheme = "light") => `<!doctype html><meta name="viewpor
 
 const tab = await browser(github);
 const { evaluate, until, asked } = tab;
+// Takes note of the sound a page asks the browser for: each note, and how loud.
+await tab.call("Page.addScriptToEvaluateOnNewDocument", { source: `
+  window.sound = { contexts: [], notes: [], loud: [] };
+  window.AudioContext = class extends AudioContext { constructor(...given) { super(...given); sound.contexts.push(this); } };
+  for (const [name, kept] of [["setValueAtTime", "notes"], ["setTargetAtTime", "loud"]]) {
+    const real = AudioParam.prototype[name];
+    AudioParam.prototype[name] = function (value, ...rest) { sound[kept].push(value); return real.call(this, value, ...rest); };
+  }` });
 const TALK = "embed/?grace/talk";
 const open = async (url, scheme = "dark", width = 1000, height = 800) => {
   asked.length = 0;
@@ -71,6 +91,13 @@ const click = (selector, inside) => evaluate(`document.querySelector(${JSON.stri
 const middle = (selector) => evaluate(`(() => { const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
   return [x + width / 2, y + height / 2]; })()`);
 const mouse = (type, [x, y], more = {}) => tab.call("Input.dispatchMouseEvent", { type, x, y, ...more });
+const clickAt = async (at) => {
+  for (const type of ["mousePressed", "mouseReleased"]) await mouse(type, at, { button: "left", clickCount: 1 });
+};
+// The notes of the tune, a little under their names: a beat of the chip is not
+// quite a millionth of a second.
+const HEARD = `sound.contexts.length === 1 && sound.contexts[0].state === "running" && sound.loud.some((loud) => loud > 0)
+  && sound.notes.some((note) => [261.6, 293.7, 329.6, 349.2, 392.0].some((one) => Math.abs(note - one) < 1))`;
 const wheel = async (at) => {
   await mouse("mouseWheel", at, { deltaX: 0, deltaY: 120 });
   await wait(400);
@@ -210,6 +237,39 @@ try {
   await tab.call("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
   same(await evaluate("document.querySelectorAll('.held').length"), 0, "how many keys are held after");
 
+  // The numbers it says are curves, with a name and a color each.
+  await open(`${site.url}embed/?grace/filter&play&plot&language=en`, "dark", 900, 600);
+  await runs();
+  const curves = "[...document.querySelectorAll('#plot polyline')].map((one) => one.getAttribute('points').split(' ').length)";
+  await until(`${curves}.length === 2 && ${curves}[0] > 20`, "the numbers it says are not drawn", 40);
+  same(await evaluate("[...document.querySelectorAll('#plot li b')].map((one) => one.textContent)"), ["asked", "there"], "the names of the curves");
+  same(await evaluate(`(() => { const box = document.querySelector("#plot svg").getBoundingClientRect();
+    return [...document.querySelectorAll("#plot svg *")].every((one) => { const { left, right, top, bottom } = one.getBoundingClientRect();
+      return left >= box.left - 1 && right <= box.right + 1 && top >= box.top - 1 && bottom <= box.bottom + 1; }); })()`), true, "whether all of it is in its place");
+  await tab.shoot(`${picture}-plot.png`, false);
+  await click('[data-view="text"]');
+  await until("/asked:\\d+,there:\\d+/.test(document.querySelector('#serial pre').textContent)", "the text does not come back");
+  same(await evaluate("document.querySelector('#plot').checkVisibility()"), false, "whether the curves are still there");
+
+  // One that runs by itself is held back by the browser, and says so. The
+  // click that lets it be heard does not mute it, and the next one does.
+  await open(`${site.url}embed/?grace/melody&play&language=en`, "dark", 640, 400);
+  await runs();
+  await until("document.querySelector('#sound').dataset.waits === 'yes'", "it does not say that it waits for a click", 30);
+  same(await evaluate("document.querySelector('#sound').innerText.trim()"), "Click to hear it", "what it says");
+  await tab.shoot(`${picture}-waits.png`, false);
+  await clickAt(await middle("#sound"));
+  await until(HEARD, "no tune after a click", 30);
+  await until("document.querySelector('#sound').dataset.waits === 'no'", "it still says that it waits");
+  same(await evaluate("document.querySelector('#sound').getAttribute('aria-pressed')"), "true", "whether it is on after the click");
+  await clickAt(await middle("#sound"));
+  same(await evaluate("document.querySelector('#sound').getAttribute('aria-pressed')"), "false", "whether it is on after another");
+  await wait(500);
+  await evaluate("sound.loud.length = 0");
+  await wait(1000);
+  same(await evaluate("sound.loud.some((loud) => loud > 0)"), false, "whether it sounds when it is muted");
+  same(await evaluate("document.querySelectorAll('site-bar').length"), 0, "how many bars of the site it has");
+
   // One made to do harm is only words, and what does not open says so.
   await open(`${site.url}embed/?mallory/evil&play&inputs&code&serial&language=en`);
   await runs();
@@ -234,6 +294,14 @@ try {
   await runs("/embed/");
   same(await evaluate("document.querySelector('#inputs').checkVisibility()", "/embed/"), true, "whether what there is to touch shows");
   await tab.shoot(`${picture}-page.png`, false);
+  same(await evaluate("document.querySelectorAll('site-bar').length"), 0, "how many bars of the site the page has");
+  // The click that runs it there is the one that lets it be heard.
+  await open(`${site.url}p/?grace/melody`, "light", 1280, 900);
+  await ready(null);
+  await clickAt(await middle("#run"));
+  await runs("/embed/");
+  await until(HEARD, "a click on the page does not let it be heard", 30, "/embed/");
+  same(await evaluate("document.querySelector('#sound').dataset.waits", "/embed/"), "no", "whether it waits for another click");
 
   // And gives what puts it in another page, which does.
   await open(`${site.url}p/?mallory/evil`, "dark", 1280, 900);

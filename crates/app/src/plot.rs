@@ -141,6 +141,28 @@ impl Plot {
             .clone()
             .unwrap_or_else(|| before.count().to_string())
     }
+
+    /// The last of it, for a page that draws it: what each curve is called,
+    /// its values, line by line, and the round numbers to draw it between,
+    /// each with how it is said.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn told(&self) -> serde_json::Value {
+        let names: Vec<_> = (0..self.names.len())
+            .map(|curve| self.name(curve))
+            .collect();
+        let first = self.lines.len().saturating_sub(SHOWN);
+        let lines = self.lines.range(first..).map(|line| &line[..names.len()]);
+        let lines: Vec<_> = lines.collect();
+        let said = lines.iter().copied().flatten().filter(|v| !v.is_nan());
+        let ends = said.fold(None, |ends: Option<(f32, f32)>, v| {
+            let (low, high) = ends.unwrap_or((*v, *v));
+            Some((low.min(*v), high.max(*v)))
+        });
+        let marks = ends.map_or_else(Vec::new, |(low, high)| ticks(low, high));
+        let step = marks.get(1).zip(marks.first()).map_or(1.0, |(b, a)| b - a);
+        let marks: Vec<_> = marks.iter().map(|m| (*m, number(*m, step))).collect();
+        serde_json::json!({ "names": names, "lines": lines, "marks": marks, "shown": SHOWN })
+    }
 }
 
 /// Round numbers from below the least to above the most, at most six.
@@ -362,6 +384,8 @@ fn stretch(painter: &Painter, points: Vec<Pos2>, curve: usize, ink: Color32) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn told(lines: &str) -> Plot {
@@ -407,6 +431,27 @@ mod tests {
         assert_eq!(said(0), [1.0, 3.0]);
         assert_eq!(said(1), [2.0, 4.0]);
         assert_eq!((said(2), said(3)), (vec![5.0, 6.0], vec![7.0]));
+    }
+
+    #[test]
+    fn a_page_is_told_the_last_of_it_with_numbers_to_draw_it_between() {
+        let empty = Plot::default().told();
+        assert_eq!((&empty["names"], &empty["marks"]), (&json!([]), &json!([])));
+        // What was not said in a line is nothing, and not a zero.
+        let two = told("a:1,b:2\nb:4\n").told();
+        assert_eq!(two["names"], json!(["a", "b"]));
+        assert_eq!(two["lines"], json!([[1.0, 2.0], [null, 4.0]]));
+        let marks = two["marks"].as_array().unwrap();
+        assert_eq!(marks[0], json!([1.0, "1"]));
+        assert_eq!(*marks.last().unwrap(), json!([4.0, "4"]));
+
+        let mut flood = Plot::default();
+        for n in 0..1_000 {
+            format!("{n}\n").chars().for_each(|c| flood.put(c));
+        }
+        let flood = flood.told();
+        assert_eq!(flood["lines"].as_array().unwrap().len(), SHOWN);
+        assert_eq!(flood["lines"][SHOWN - 1], json!([999.0]));
     }
 
     #[test]

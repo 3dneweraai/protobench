@@ -9,9 +9,10 @@ https://paginas.leandroferreira.me/protobench/p/?owner/name
 It shows what the project is, whose, under which license, what its author says
 of it, its picture, its schematic, its code, what there is to buy and how to
 wire it. It opens at once, on a phone too: it is a page of plain HTML, and the
-bench is loaded when somebody presses "Run it", and runs right there. Nobody needs an account to see it, and its author
-does nothing to have it: it is made, in the browser of whoever opens it, from
-what is already in the repository the project is published in.
+bench is loaded when somebody presses "Run it", and runs right there. Nobody
+needs an account to see it, and its author does nothing to have it: it is made,
+in the browser of whoever opens it, from what is already in the repository the
+project is published in.
 
 It is `web/p/`, with nothing to build but one small WebAssembly, and the bench
 in it is [the one other sites have in theirs](#in-another-page).
@@ -113,6 +114,7 @@ project, gives the code and shows how it looks:
 | --- | --- |
 | `&inputs` | What there is to press and to turn is open beside the bench |
 | `&serial` | So is the serial port, with a line to write to the board |
+| `&plot` | So is the serial port, with the numbers it says as curves |
 | `&code` | So is the program |
 | `&theme=light`, `&theme=dark` | These colors, and not those of the page around it |
 | `&language=en`, `&language=pt` | This language, and not the browser's |
@@ -130,6 +132,9 @@ The three that open are always a click away, asked for or not. With less than
   scrolls the page, and two fingers, or a pinch, are always the bench's.
 - **Tab goes through it and out**: the drawing takes no key, and all there is to
   touch in it has a button or a slider in "Controls".
+- **It is heard**, when it has a buzzer: the click on play is what a browser
+  waits for. With `&play` there was none, and the loudspeaker says "Click to
+  hear it" until there is. It mutes it, too.
 - **Out of sight it stands still**, and takes no processor.
 - **Its colors are those of the page around it**, by the `color-scheme` that
   page declares, and else by the computer's.
@@ -154,6 +159,10 @@ Files, and nothing else is needed:
 - **No `Cross-Origin-Resource-Policy: same-origin`, nor
   `Cross-Origin-Embedder-Policy`.** The bench runs in one thread and needs
   neither.
+- **What the site adds to its pages stays out of these two.** Ours puts a bar
+  over each; `p/` and `embed/` ask to go without it
+  (`<meta name="paginas-barra" content="nao">`): their policy would take the
+  style from it, and in another site it would be the bar of a stranger.
 - **`.wasm` as `application/wasm`**, compressed, as for the app.
 - **Nobody may be asked to sign in** to get `p/`, `embed/`, `shop/` and `pkg/`:
   a frame of another site sends no cookie, and would show the sign-in page.

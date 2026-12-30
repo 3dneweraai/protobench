@@ -212,6 +212,8 @@ impl Stage {
         app.visit.linked = Some(project);
         app.visit.here = true;
         app.github.account = None;
+        // Somebody pressed play to be here, and it is heard from then on.
+        app.muted = false;
         Ok(Self {
             app,
             ctx: cc.egui_ctx.clone(),
@@ -293,6 +295,7 @@ impl Stage {
             "error": sim.error,
             "pace": sim.reached,
             "sounds": sim.opened.project.parts.iter().any(sounds),
+            "held_back": self.app.speaker.is_held_back(),
         })
         .to_string()
     }
@@ -302,6 +305,11 @@ impl Stage {
     pub(crate) fn serial(&self) -> String {
         let lines: Vec<_> = self.app.sim.heard.lines().collect();
         json!(lines).to_string()
+    }
+
+    /// The curves of the numbers it says, as JSON.
+    pub(crate) fn plot(&self) -> String {
+        self.app.sim.heard.plot.told().to_string()
     }
 
     pub(crate) fn controls(&self) -> String {
@@ -497,6 +505,10 @@ mod web {
             self.stage().map(|stage| stage.serial())
         }
 
+        pub fn plot(&self) -> Option<String> {
+            self.stage().map(|stage| stage.plot())
+        }
+
         pub fn controls(&self) -> Option<String> {
             self.stage().map(|stage| stage.controls())
         }
@@ -666,6 +678,40 @@ mod tests {
         harness.state_mut().restart();
         harness.run_steps(1);
         assert!(seconds(&harness) < before);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_buzzer_is_heard_from_the_start_and_until_it_is_muted() {
+        let mut harness = Harness::builder()
+            .with_size(vec2(640.0, 400.0))
+            .with_step_dt(1.0 / 60.0)
+            .with_max_steps(2)
+            .wgpu()
+            .build_eframe(|cc| Stage::new(cc, example("melody.hex")).unwrap());
+        harness.state_mut().app.sim.budget = f64::INFINITY;
+        harness.run_steps(8);
+        let voices =
+            |harness: &Harness<'static, Stage>| harness.state().app.speaker.playing().len();
+        assert_eq!(voices(&harness), 1);
+        let told = |harness: &Harness<'static, Stage>, what: &str| {
+            let told: Value = serde_json::from_str(&harness.state().state()).unwrap();
+            told[what].clone()
+        };
+        assert_eq!(told(&harness, "sounds"), true);
+        assert_eq!(told(&harness, "held_back"), false);
+        harness.state_mut().app.speaker.is_held_back = true;
+        assert_eq!(told(&harness, "held_back"), true);
+        harness.state_mut().mute(true);
+        harness.run_steps(2);
+        assert_eq!(voices(&harness), 0);
+        harness.state_mut().mute(false);
+        harness.run_steps(2);
+        assert_eq!(voices(&harness), 1);
+        // Nobody hears one that is out of sight.
+        harness.state_mut().rest(true);
+        harness.run_steps(2);
+        assert_eq!(voices(&harness), 0);
     }
 
     #[test]

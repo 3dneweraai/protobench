@@ -4,7 +4,7 @@
 // docs/project-page.md.
 //
 // What follows the project in the address is `&inputs`, `&serial` and `&code`,
-// which open with the bench; `&theme=light` or `&theme=dark`, instead of the
+// which open with the bench; `&plot`, the serial port as curves; `&theme=light` or `&theme=dark`, instead of the
 // one of the page around it; `&language=en` or `&language=pt`; and `&play`,
 // which waits for nobody.
 
@@ -181,6 +181,55 @@ const followSerial = () => {
   if (wasAtEnd) pre.scrollTop = pre.scrollHeight;
 };
 
+// The numbers it says, as curves: drawn as the plotter of the window does,
+// with the round numbers that one draws them between.
+let views = asked.has("plot") ? "plot" : "text";
+const drawing = (name, set) => {
+  const made = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [key, value] of Object.entries(set)) made.setAttribute(key, value);
+  return made;
+};
+let drawn = "";
+const followPlot = () => {
+  const svg = at("plot").querySelector("svg");
+  const { clientWidth: wide, clientHeight: tall } = svg;
+  const told = bench.plot() ?? "";
+  if (`${told} ${wide} ${tall}` === drawn) return;
+  drawn = `${told} ${wide} ${tall}`;
+  const { names, lines, marks, shown } = JSON.parse(told || "{}");
+  at("plot").dataset.empty = lines?.length > 0 ? "no" : "yes";
+  if (!lines?.length || wide < 40 || tall < 40) return;
+  const [low, high] = [marks[0][0], marks.at(-1)[0]];
+  const left = 8 + 6.5 * Math.max(...marks.map(([, words]) => words.length));
+  const x = (n) => left + (wide - left - 6) * (shown - lines.length + n) / (shown - 1);
+  const y = (value) => 8 + (tall - 16) * (1 - (value - low) / (high - low));
+  const near = (number) => number.toFixed(1);
+  svg.replaceChildren(...marks.flatMap(([value, words]) => {
+    const label = drawing("text", { x: left - 6, y: near(y(value) + 3.5), "text-anchor": "end" });
+    label.textContent = words;
+    return [drawing("line", { x1: left, x2: wide - 6, y1: near(y(value)), y2: near(y(value)) }), label];
+  }), ...names.map((_, curve) => {
+    // What was not said in a line goes on in the next.
+    const points = lines.flatMap((line, n) => (line[curve] === null ? [] : [`${near(x(n))},${near(y(line[curve]))}`]));
+    if (points.length === 1) points.push(points[0]);
+    return drawing("polyline", { points: points.join(" "), class: `curve c${curve % 4}${curve > 3 ? " dashed" : ""}` });
+  }));
+  const last = lines.at(-1);
+  const digits = Math.min(6, Math.max(0, 1 - Math.floor(Math.log10((high - low) / 5))));
+  const said = names.map((name, curve) => element("li", { className: `c${curve % 4}${curve > 3 ? " dashed" : ""}` },
+    element("b", { textContent: name.slice(0, 40), dir: "auto" }),
+    ` ${last[curve] === null ? "–" : last[curve].toLocaleString(portuguese ? "pt-BR" : "en", { maximumFractionDigits: digits })}`));
+  at("plot").querySelector("ul").replaceChildren(...said);
+  svg.setAttribute("aria-label", `${say("Plot", "Gráfico")}: ${said.map((one) => one.textContent).join(", ")}`);
+};
+const view = (which) => {
+  views = which;
+  for (const button of at("serial").querySelectorAll("[data-view]")) button.setAttribute("aria-pressed", String(button.dataset.view === which));
+  at("serial").querySelector("pre").hidden = which === "plot";
+  at("plot").hidden = which !== "plot";
+  follow();
+};
+
 let written = null;
 let source;
 const showCode = async () => {
@@ -213,6 +262,9 @@ const follow = () => {
   at("run").setAttribute("aria-label", name);
   at("run").title = name;
   at("sound").hidden = !state.sounds;
+  // A browser lets a page be heard only after a click, and the one that
+  // started this may have been in another page.
+  at("sound").dataset.waits = state.held_back ? "yes" : "no";
   const number = (value, digits) => value.toLocaleString(portuguese ? "pt-BR" : "en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
   at("clock").textContent = `${number(state.seconds, 1)} s${state.running && state.pace ? ` · ${number(state.pace, 2)}×` : ""}`;
   if ((at("said").dataset.error ?? "") !== (state.error ?? "")) {
@@ -220,7 +272,7 @@ const follow = () => {
     tell((state.error ?? "").slice(0, 300));
   }
   if (open.has("inputs")) followControls();
-  if (open.has("serial")) followSerial();
+  if (open.has("serial")) if (views === "plot") followPlot(); else followSerial();
   if (open.has("code")) showCode();
 };
 let clock = 0;
@@ -305,7 +357,7 @@ const begin = async () => {
   live(canvas);
   makeControls();
   at("tabs").querySelector('[data-panel="inputs"]').hidden = controls.length === 0;
-  const wanted = PANELS.filter((id) => asked.has(id) && (id !== "inputs" || controls.length > 0));
+  const wanted = PANELS.filter((id) => (asked.has(id) || (id === "serial" && asked.has("plot"))) && (id !== "inputs" || controls.length > 0));
   for (const id of innerWidth < NARROW ? wanted.slice(0, 1) : wanted) open.add(id);
   show();
   clock = setInterval(follow, 150);
@@ -337,14 +389,28 @@ for (const [id, english, inPortuguese] of [["again", "Start over", "Recomeçar"]
   at(id).title = say(english, inPortuguese);
 }
 at("again").onclick = () => { bench?.restart(); follow(); };
-at("sound").setAttribute("aria-pressed", "false");
+at("sound").setAttribute("aria-pressed", "true");
+at("sound").lastElementChild.textContent = say("Click to hear it", "Clique pra ouvir");
+// Any click or key lets it be heard. One on the button that asks for it does
+// that, and does not mute it at once.
+let waited = false;
+for (const kind of ["pointerdown", "keydown"]) at("sound").addEventListener(kind, () => { waited = at("sound").dataset.waits === "yes"; });
 at("sound").onclick = () => {
+  if (waited) { waited = false; return; }
   const loud = at("sound").getAttribute("aria-pressed") !== "true";
   at("sound").setAttribute("aria-pressed", String(loud));
   bench?.mute(!loud);
 };
 at("large").hidden = !document.fullscreenEnabled;
 at("large").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : at("all").requestFullscreen()).catch(() => {});
+for (const [which, english, inPortuguese] of [["text", "Text", "Texto"], ["plot", "Plot", "Gráfico"]]) {
+  const button = at("serial").querySelector(`[data-view="${which}"]`);
+  button.textContent = say(english, inPortuguese);
+  button.onclick = () => view(which);
+}
+at("plot").lastElementChild.textContent = say("Lines of numbers become curves here: 512, or 1.2, 3.4, or light:512,warm:23.5",
+  "Linhas de números viram curvas aqui: 512, ou 1.2, 3.4, ou luz:512,calor:23.5");
+view(views);
 const typed = at("serial").querySelector("input");
 typed.placeholder = say("Write to the board", "Escreva pra placa");
 typed.setAttribute("aria-label", typed.placeholder);

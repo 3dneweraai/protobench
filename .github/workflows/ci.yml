@@ -187,6 +187,8 @@ jobs:
       - run: node scripts/page-test.mjs web-test-page
       # Its bench, in a page of another site.
       - run: node scripts/embed-test.mjs web-test-embed
+      # A project opened by its link, by somebody with no account.
+      - run: node scripts/visit-test.mjs web-test-visit
       # What lets a page connect a GitHub account with a code.
       - run: node --test services/github-relay/worker.test.mjs
       - uses: actions/upload-artifact@v7
