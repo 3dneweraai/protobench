@@ -930,8 +930,8 @@ impl App {
     }
 
     /// A line at the bottom: what is wrong, what just happened, or what can be
-    /// done.
-    pub(crate) fn status(&mut self, ui: &mut Ui, glass: Glass) {
+    /// done. It is in a stretch of the window that is as wide as `room`.
+    pub(crate) fn status(&mut self, ui: &mut Ui, glass: Glass, room: f32) {
         let t = theme::of(ui);
         let now = ui.input(|i| i.time);
         let project = &self.sim.opened.project;
@@ -963,7 +963,7 @@ impl App {
             }
             _ => return,
         };
-        let widest = (glass.whole.width() - 60.0).min(640.0);
+        let widest = (room - 60.0).clamp(200.0, 640.0);
         glass.panel(ui, 14, egui::Margin::symmetric(14, 9), |ui| {
             ui.set_max_width(widest);
             ui.horizontal(|ui| {
@@ -1165,6 +1165,14 @@ mod tests {
                 let line = harness.get_by_label_contains(told).rect();
                 let inside = Rect::from_min_size(Pos2::ZERO, size).shrink(10.0);
                 assert!(inside.contains_rect(line), "{line:?} in {size:?}");
+                // It hides nothing that is there to be used.
+                let around = line.expand(8.0);
+                for corner in [around.left_top(), around.right_top(), around.center()] {
+                    assert!(!harness.state().is_covered(corner), "{line:?} in {size:?}");
+                }
+                for corner in [around.left_bottom(), around.right_bottom()] {
+                    assert!(!harness.state().is_covered(corner), "{line:?} in {size:?}");
+                }
                 picture(&mut harness, &format!("danger-{name}-{hour}.png"));
             }
         }
