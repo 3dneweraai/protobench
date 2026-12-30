@@ -497,7 +497,7 @@ impl App {
         if copies.is_away()
             && let Some(kind) = copies.first()
         {
-            self.badge(ui, painter, at, kind, copies.count());
+            self.held_badge(ui, painter, at, kind, copies.count());
         }
     }
 
