@@ -1,10 +1,7 @@
 //! The real board: which one is plugged into this computer, and sending the
 //! program of the bench to it.
 
-use std::sync::{
-    Arc,
-    mpsc::{Receiver, TryRecvError, channel},
-};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use eframe::egui::{
     self, Align, Color32, Layout, OpenUrl, Pos2, Rect, Response, RichText, Sense, Shape, Stroke,
@@ -21,6 +18,8 @@ use crate::{
 
 /// How wide the panel is, inside.
 const WIDE: f32 = 292.0;
+/// How to get the app.
+const INSTALL: &str = "https://github.com/3dneweraai/protobench#install-it";
 /// Seconds between two looks at what is plugged in, while the panel shows.
 const LOOKS: f64 = 1.0;
 
@@ -53,6 +52,7 @@ impl What {
             (0x1a86, 0x5523 | 0x7522 | 0x7523) => Self::Bridge("CH340"),
             (0x1a86, 0x55d3 | 0x55d4) => Self::Bridge("CH9102"),
             (0x0403, 0x6001 | 0x6015) => Self::Bridge("FTDI"),
+            (0x067b, 0x2303 | 0x23a3) => Self::Bridge("PL2303"),
             (0x10c4, 0xea60) => Self::Bridge("CP2102"),
             _ => {
                 let name = name.map(str::trim).filter(|name| !name.is_empty());
@@ -96,7 +96,8 @@ impl What {
 /// A port with something on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Port {
-    /// What the system calls it: `/dev/ttyACM0`, `COM3`.
+    /// What the system calls it: `/dev/ttyACM0`, `COM3`. A browser does not
+    /// tell, and they are numbered here.
     pub(crate) name: String,
     pub(crate) what: What,
 }
@@ -110,6 +111,8 @@ pub(crate) enum Hint {
     Driver(&'static str),
     /// There is a clone, and what reads braille displays on Linux took it.
     Braille,
+    /// This browser has no way to a serial port.
+    NoWay,
 }
 
 /// What a look at the ports found.
@@ -117,6 +120,9 @@ pub(crate) enum Hint {
 pub(crate) struct Found {
     pub(crate) ports: Vec<Port>,
     pub(crate) hint: Hint,
+    /// Whether these are only those the person let this page use, so that
+    /// another has to be asked for.
+    pub(crate) asks: bool,
 }
 
 /// Why nothing was sent, or not all of it.
@@ -130,26 +136,53 @@ pub(crate) enum Trouble {
     Gone,
     /// It did not open: what the system said.
     Unopened(String),
+    /// The browser did not open it, and does not say why. `is_linux` is
+    /// whether it may be for the lack of a group.
+    Refused {
+        is_linux: bool,
+    },
     Failed(Failure),
 }
 
-/// The ports of a computer, or those of a test.
-pub(crate) trait Ports: std::fmt::Debug + Send + Sync {
-    /// What is plugged in now. It opens no port.
-    fn list(&self) -> Found;
+/// The ports of a computer, those a browser lets a page use, or those of a
+/// test. Nothing here waits: what comes of it is posted.
+pub(crate) trait Ports: std::fmt::Debug {
+    /// Sees what is plugged in now. It opens no port.
+    fn look(&self, found: Post<Found>);
 
-    /// Sends a program to the board on a port, and waits for it to be done.
-    fn send(
-        &self,
-        port: &str,
-        image: &Image,
-        tell: &mut dyn FnMut(Progress),
-    ) -> Result<Sent, Trouble>;
+    /// Has the browser ask the person which port this page may use. It is
+    /// posted by its name, or nothing is if none was picked. Only a click
+    /// may do this.
+    fn ask(&self, picked: Post<String>);
+
+    /// Sends a program to the board on a port.
+    fn send(&self, port: &str, image: Image, news: Post<News>);
 }
 
-/// What comes from the thread that sends.
+/// Where to post something for the window, which wakes to read it.
 #[derive(Debug)]
-enum News {
+pub(crate) struct Post<T> {
+    to: Sender<T>,
+    ctx: egui::Context,
+}
+
+impl<T> Post<T> {
+    fn new(ctx: &egui::Context) -> (Self, Receiver<T>) {
+        let (to, from) = channel();
+        let ctx = ctx.clone();
+        (Self { to, ctx }, from)
+    }
+
+    pub(crate) fn say(&self, what: T) {
+        // Whoever asked may have gone.
+        let _ = self.to.send(what);
+        self.ctx.request_repaint();
+    }
+}
+
+/// What comes from a program on its way.
+#[derive(Debug)]
+pub(crate) enum News {
     At(Progress),
     Done(Result<Sent, Trouble>),
 }
@@ -164,10 +197,12 @@ struct Sending {
 /// The real board, as the window sees it.
 #[derive(Debug)]
 pub(crate) struct Board {
-    pub(crate) ports: Arc<dyn Ports>,
+    pub(crate) ports: Box<dyn Ports>,
     /// What the last look found, once there was one.
     found: Option<Found>,
     looking: Option<Receiver<Found>>,
+    /// The browser is asking which port to use.
+    asking: Option<Receiver<String>>,
     /// When it looks again.
     next: f64,
     /// The port the person picked, while it is there.
@@ -184,9 +219,13 @@ pub(crate) struct Board {
 impl Default for Board {
     fn default() -> Self {
         Self {
-            ports: Arc::new(crate::ports::Real),
+            #[cfg(not(target_arch = "wasm32"))]
+            ports: Box::new(crate::ports::Real),
+            #[cfg(target_arch = "wasm32")]
+            ports: Box::new(crate::webports::Page::default()),
             found: None,
             looking: None,
+            asking: None,
             next: 0.0,
             picked: None,
             sending: None,
@@ -206,8 +245,15 @@ impl Board {
         ports.iter().find(picked).or(ports.first())
     }
 
-    /// Looks at what is plugged in, on a thread of its own: some systems take
-    /// their time.
+    /// Picks a port. What came of the last sending was about another.
+    fn pick(&mut self, name: String) {
+        if self.port().is_none_or(|port| port.name != name) {
+            self.outcome = None;
+        }
+        self.picked = Some(name);
+    }
+
+    /// Keeps up with what is plugged in.
     fn look(&mut self, ctx: &egui::Context, now: f64) {
         if let Some(looking) = &self.looking {
             match looking.try_recv() {
@@ -222,24 +268,31 @@ impl Board {
                 Err(TryRecvError::Disconnected) => self.looking = None,
             }
         }
+        if let Some(asking) = &self.asking {
+            match asking.try_recv() {
+                Ok(name) => {
+                    self.asking = None;
+                    self.pick(name);
+                    self.next = 0.0;
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.asking = None,
+            }
+        }
         // While a program goes, its port may come and go.
         if !self.open || self.sending.is_some() {
             return;
         }
         if now >= self.next {
             self.next = now + LOOKS;
-            let (found, looking) = channel();
+            let (found, looking) = Post::new(ctx);
             self.looking = Some(looking);
-            let (ports, ctx) = (Arc::clone(&self.ports), ctx.clone());
-            std::thread::spawn(move || {
-                let _ = found.send(ports.list());
-                ctx.request_repaint();
-            });
+            self.ports.look(found);
         }
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(LOOKS));
     }
 
-    /// Sends a program to a port, on a thread of its own.
+    /// Sends a program to a port.
     fn send(&mut self, ctx: &egui::Context, port: &str, program: &[u16]) {
         if self.sending.is_some() {
             return;
@@ -255,24 +308,16 @@ impl Board {
                 return;
             }
         };
-        let (told, news) = channel();
+        let (post, news) = Post::new(ctx);
         self.sending = Some(Sending {
             news,
             at: Progress::Calling(1),
         });
-        let (ports, port, ctx) = (Arc::clone(&self.ports), port.to_owned(), ctx.clone());
-        std::thread::spawn(move || {
-            let done = ports.send(&port, &image, &mut |progress| {
-                let _ = told.send(News::At(progress));
-                ctx.request_repaint();
-            });
-            let _ = told.send(News::Done(done));
-            ctx.request_repaint();
-        });
+        self.ports.send(port, image, post);
     }
 
-    /// Takes in what the thread that sends had to say. Answers whether it is
-    /// done just now.
+    /// Takes in what there is to say of the program on its way. Answers
+    /// whether it is done just now.
     fn hear(&mut self) -> bool {
         let Some(sending) = &mut self.sending else {
             return false;
@@ -397,6 +442,30 @@ fn say(trouble: &Trouble) -> Said {
                 said = said.trim_end_matches('.')
             ),
         ),
+        Trouble::Refused { is_linux } => {
+            let title = tr(
+                "The browser could not open the port",
+                "O navegador não conseguiu abrir a porta",
+            );
+            let busy = tr(
+                "Another program may be using it: close the Arduino IDE, or its serial monitor, \
+                 and send again.",
+                "Outro programa pode estar usando: feche a IDE do Arduino, ou o monitor serial \
+                 dela, e envie de novo.",
+            );
+            let group = tr(
+                "If none is, Linux may not let you use it yet: run this once in a terminal, then \
+                 log out and back in.",
+                "Se não houver nenhum, talvez o Linux ainda não deixe você usar a porta: rode \
+                 isto uma vez num terminal, saia da sua conta e entre de novo.",
+            );
+            if *is_linux {
+                command = Some("sudo usermod -aG dialout $USER".to_owned());
+                (title, format!("{busy} {group}"))
+            } else {
+                (title, busy.to_owned())
+            }
+        }
         Trouble::Failed(failure) => {
             let (title, mut cure) = say_problem(failure.problem);
             if failure.is_halfway {
@@ -658,7 +727,19 @@ impl App {
         };
         let picked = self.board.port().cloned();
         let Some(picked) = picked else {
-            no_board(ui, t, found.hint);
+            if found.hint == Hint::NoWay {
+                no_way(ui, t);
+                return;
+            }
+            no_board(ui, t, &found);
+            if found.asks {
+                ui.add_space(6.0);
+                let name = tr("Choose the board…", "Escolher a placa…");
+                let wide = ui.available_width();
+                if theme::main_button_as_wide(ui, icon::SEARCH, name, wide).clicked() {
+                    self.board_ask(ui.ctx());
+                }
+            }
             // Of a board that is not there, only what went wrong matters.
             if matches!(self.board.outcome, Some(Err(_))) {
                 self.board_outcome(ui, t);
@@ -671,16 +752,17 @@ impl App {
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     for port in &found.ports {
-                        let is_picked = *port == picked;
-                        if port_row(ui, port, is_picked).clicked() {
-                            self.board.picked = Some(port.name.clone());
-                            if !is_picked {
-                                // That was about the other one.
-                                self.board.outcome = None;
-                            }
+                        if port_row(ui, port, *port == picked).clicked() {
+                            self.board.pick(port.name.clone());
                         }
                     }
                 });
+            if found.asks {
+                let name = tr("Another one…", "Outra…");
+                if theme::button(ui, icon::PLUS, name, t.ink_dim).clicked() {
+                    self.board_ask(ui.ctx());
+                }
+            }
         });
         theme::rule(ui);
         let opened = &self.sim.opened;
@@ -738,6 +820,13 @@ impl App {
         self.board_outcome(ui, t);
     }
 
+    /// Has the browser ask which port to use.
+    fn board_ask(&mut self, ctx: &egui::Context) {
+        let (picked, asking) = Post::new(ctx);
+        self.board.asking = Some(asking);
+        self.board.ports.ask(picked);
+    }
+
     /// What came of the last program that was sent, if one was.
     fn board_outcome(&self, ui: &mut Ui, t: Tokens) {
         let Some(outcome) = &self.board.outcome else {
@@ -772,8 +861,52 @@ impl App {
     }
 }
 
+/// This browser cannot, and what can.
+fn no_way(ui: &mut Ui, t: Tokens) {
+    let title = tr(
+        "This browser cannot reach a board",
+        "Este navegador não alcança uma placa",
+    );
+    ui.label(RichText::new(title).font(theme::medium(13.0)).color(t.ink));
+    let words = tr(
+        "Chrome and Edge can, on a computer. So can the Protobench app, which also builds what \
+         you write.",
+        "O Chrome e o Edge alcançam, num computador. O aplicativo do Protobench também, e ele \
+         ainda compila o que você escreve.",
+    );
+    ui.label(RichText::new(words).color(t.ink_dim));
+    ui.add_space(6.0);
+    let get = tr("Get the app", "Baixar o aplicativo");
+    if theme::button(ui, icon::SHARE, get, t.ink)
+        .on_hover_text(INSTALL)
+        .clicked()
+    {
+        ui.ctx().open_url(OpenUrl::new_tab(INSTALL));
+    }
+}
+
 /// Nothing is plugged in, or nothing that shows.
-fn no_board(ui: &mut Ui, t: Tokens, hint: Hint) {
+fn no_board(ui: &mut Ui, t: Tokens, found: &Found) {
+    if found.asks {
+        let title = tr("Which one is the board?", "Qual é a placa?");
+        ui.label(RichText::new(title).font(theme::medium(13.0)).color(t.ink));
+        let words = tr(
+            "Plug the Uno into this computer with its USB cable, and pick it in the list the \
+             browser shows. This page only sees what you pick.",
+            "Plugue o Uno neste computador com o cabo USB, e escolha ele na lista que o \
+             navegador mostra. Esta página só vê o que você escolher.",
+        );
+        ui.label(RichText::new(words).color(t.ink_dim));
+        ui.add_space(4.0);
+        let words = tr(
+            "Not in the list? Some cables only carry power, and on Windows and macOS a clone \
+             may need the driver of its CH340 chip.",
+            "Não está na lista? Alguns cabos só passam energia, e no Windows e no macOS um \
+             clone pode precisar do driver do chip CH340.",
+        );
+        ui.label(RichText::new(words).color(t.ink_dim));
+        return;
+    }
     let title = tr("No board found", "Nenhuma placa encontrada");
     ui.label(RichText::new(title).font(theme::medium(13.0)).color(t.ink));
     let plug = tr(
@@ -782,7 +915,7 @@ fn no_board(ui: &mut Ui, t: Tokens, hint: Hint) {
     );
     ui.label(RichText::new(plug).color(t.ink_dim));
     ui.add_space(4.0);
-    match hint {
+    match found.hint {
         Hint::Braille => {
             let words = tr(
                 "One is plugged in, and Linux took it for a braille display. If you do not use \
@@ -793,7 +926,7 @@ fn no_board(ui: &mut Ui, t: Tokens, hint: Hint) {
             ui.label(RichText::new(words).color(t.ink_dim));
             command_line(ui, t, "sudo apt remove brltty");
         }
-        Hint::None | Hint::Driver(_) => {
+        Hint::None | Hint::NoWay | Hint::Driver(_) => {
             let words = tr(
                 "Nothing yet? Some cables only carry power: try another one.",
                 "Ainda nada? Alguns cabos só passam energia: tente outro.",
@@ -801,7 +934,7 @@ fn no_board(ui: &mut Ui, t: Tokens, hint: Hint) {
             ui.label(RichText::new(words).color(t.ink_dim));
         }
     }
-    if let Hint::Driver(page) = hint {
+    if let Hint::Driver(page) = found.hint {
         let words = tr(
             "A clone may need the driver of its CH340 chip.",
             "Um clone pode precisar do driver do chip CH340.",
@@ -850,7 +983,7 @@ fn bytes(count: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     use eframe::egui::{Key, Role, Theme, Vec2};
     use egui_kittest::{Harness, kittest::Queryable};
@@ -875,18 +1008,39 @@ mod tests {
         held: Mutex<Option<(Progress, Receiver<()>)>>,
         /// The ports that were opened.
         opened: Mutex<Vec<String>>,
+        /// The port the person picks when the browser asks.
+        lets: Mutex<Option<Port>>,
     }
 
-    impl Ports for Bench {
-        fn list(&self) -> Found {
-            self.found.lock().unwrap().clone()
+    impl Ports for Arc<Bench> {
+        fn look(&self, found: Post<Found>) {
+            found.say(self.found.lock().unwrap().clone());
         }
 
-        fn send(
+        fn ask(&self, picked: Post<String>) {
+            // Who cancels picks nothing.
+            if let Some(port) = self.lets.lock().unwrap().take() {
+                let mut found = self.found.lock().unwrap();
+                picked.say(port.name.clone());
+                found.ports.push(port);
+            }
+        }
+
+        fn send(&self, port: &str, image: Image, news: Post<News>) {
+            let (bench, port) = (Self::clone(self), port.to_owned());
+            std::thread::spawn(move || {
+                let sent = bench.send_to(&port, &image, |at| news.say(News::At(at)));
+                news.say(News::Done(sent));
+            });
+        }
+    }
+
+    impl Bench {
+        fn send_to(
             &self,
             port: &str,
             image: &Image,
-            tell: &mut dyn FnMut(Progress),
+            tell: impl Fn(Progress),
         ) -> Result<Sent, Trouble> {
             self.opened.lock().unwrap().push(port.to_owned());
             if let Some(trouble) = self.trouble.lock().unwrap().clone() {
@@ -919,7 +1073,7 @@ mod tests {
         let mut harness = window(size, theme);
         let bench = Arc::new(Bench::default());
         bench.found.lock().unwrap().ports = ports;
-        harness.state_mut().board.ports = Arc::clone(&bench) as Arc<dyn Ports>;
+        harness.state_mut().board.ports = Box::new(Arc::clone(&bench));
         harness.run_steps(6);
         (harness, bench)
     }
@@ -1017,6 +1171,8 @@ mod tests {
             failed(Problem::Garbled, true),
             failed(Problem::Differs { at: 0x120 }, true),
             failed(Problem::Unplugged, true),
+            Trouble::Refused { is_linux: true },
+            Trouble::Refused { is_linux: false },
         ];
         for trouble in &troubles {
             let said = say(trouble);
@@ -1025,6 +1181,8 @@ mod tests {
         }
         let command = say(&troubles[0]).command;
         assert_eq!(command.as_deref(), Some("sudo usermod -aG dialout $USER"));
+        assert_eq!(say(&troubles[15]).command, command);
+        assert_eq!(say(&troubles[16]).command, None);
         assert!(say(&troubles[10]).cure.contains("Arduino Mega 2560"));
         assert!(say(&troubles[13]).cure.contains("0x0120"));
     }
@@ -1138,6 +1296,60 @@ mod tests {
             until(&mut harness, |app| app.board.port().is_some());
             assert!(shows(&harness, "Arduino Uno"));
         }
+    }
+
+    /// In a browser, whose window is as large as in `scripts/web-test.mjs`.
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_browser_is_told_which_port_to_use_before_anything_is_sent() {
+        let size = vec2(1280.0, 800.0);
+        let (mut harness, bench) = bench(size, Theme::Dark, Vec::new());
+        bench.found.lock().unwrap().asks = true;
+        open(&mut harness);
+        picture(&mut harness, "board-ask.png");
+        let choose = tr("Choose the board…", "Escolher a placa…");
+        // Where that test clicks.
+        let is_at = |harness: &Harness<'static, App>, name: &str, x: f32, y: f32| {
+            let place = harness.get_by_role_and_label(Role::Button, name).rect();
+            assert!(place.contains(pos2(x, y)), "{name}: {place:?}");
+        };
+        let name = tr("Real board (USB)", "Placa de verdade (USB)");
+        is_at(&harness, name, 858.0, 33.0);
+        is_at(&harness, choose, 990.0, 270.0);
+        // Nothing picked: it can be asked again.
+        harness.get_by_label(choose).click();
+        harness.run_steps(3);
+        assert!(harness.state().board.asking.is_none());
+        *bench.lets.lock().unwrap() = Some(port("USB 1", 0x2341, 0x0043));
+        harness.get_by_label(choose).click();
+        until(&mut harness, |app| app.board.port().is_some());
+        let name = tr("Send to the board", "Enviar para a placa");
+        is_at(&harness, name, 990.0, 250.0);
+        // Another one, and that is what is picked, for all that an Uno is
+        // there.
+        *bench.lets.lock().unwrap() = Some(port("USB 2", 0x1a86, 0x7523));
+        harness.get_by_label(tr("Another one…", "Outra…")).click();
+        until(&mut harness, |app| {
+            app.board.port().is_some_and(|port| port.name == "USB 2")
+        });
+        picture(&mut harness, "board-asked.png");
+        send(&mut harness);
+        until(&mut harness, |app| app.board.outcome.is_some());
+        assert_eq!(*bench.opened.lock().unwrap(), ["USB 2"]);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_browser_that_cannot_says_what_can() {
+        let size = vec2(390.0, 760.0);
+        let (mut harness, bench) = bench(size, Theme::Light, Vec::new());
+        bench.found.lock().unwrap().hint = Hint::NoWay;
+        open(&mut harness);
+        fits(&harness, size, tr("Chrome and Edge", "O Chrome e o Edge"));
+        fits(&harness, size, tr("Get the app", "Baixar o aplicativo"));
+        let choose = tr("Choose the board…", "Escolher a placa…");
+        assert!(harness.query_by_label(choose).is_none());
+        picture(&mut harness, "board-no-way-phone.png");
     }
 
     #[test]

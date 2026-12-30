@@ -19,6 +19,7 @@ png.workspace = true
 protobench-contracts.workspace = true
 protobench-core.workspace = true
 protobench-engine-avr.workspace = true
+protobench-flash.workspace = true
 protobench-project.workspace = true
 protobench-publish.workspace = true
 protobench-report.workspace = true
@@ -35,7 +36,6 @@ serde.workspace = true
 cpal.workspace = true
 image.workspace = true
 pollster.workspace = true
-protobench-flash.workspace = true
 serde_json.workspace = true
 # Without what it has by default, which on Linux asks for libudev: it finds the
 # ports in /sys by itself.
@@ -69,12 +69,16 @@ web-sys = { version = "0.3", features = [
   "Node",
   "OscillatorNode",
   "OscillatorType",
+  "ReadableStream",
+  "ReadableStreamDefaultReader",
   "Request",
   "RequestCache",
   "RequestInit",
   "Response",
   "Storage",
   "Window",
+  "WritableStream",
+  "WritableStreamDefaultWriter",
 ] }
 # Not called from here: it turns on wgpu's WebGL backend, for a browser with no
 # WebGPU. egui prefers WebGPU and falls back to this on its own.

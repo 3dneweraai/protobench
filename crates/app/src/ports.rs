@@ -9,7 +9,7 @@ use std::{
 use protobench_flash::{BAUD, Image, Lost, Progress, Sent, Transport, send};
 use serialport::{SerialPort, SerialPortType};
 
-use crate::board::{Found, Hint, Port, Ports, Trouble, What};
+use crate::board::{Found, Hint, News, Port, Ports, Post, Trouble, What};
 
 /// How long a write may take. What is written is a page at most, which goes
 /// out in 12 ms.
@@ -20,21 +20,34 @@ const WRITING: Duration = Duration::from_secs(1);
 pub(crate) struct Real;
 
 impl Ports for Real {
-    fn list(&self) -> Found {
-        let ports = usb_ports();
-        let hint = hint(&ports);
-        Found { ports, hint }
+    // Some systems take their time to list them, and all to send: each goes
+    // on a thread of its own.
+    fn look(&self, found: Post<Found>) {
+        std::thread::spawn(move || {
+            let ports = usb_ports();
+            let hint = hint(&ports);
+            found.say(Found {
+                ports,
+                hint,
+                asks: false,
+            });
+        });
     }
 
-    fn send(
-        &self,
-        port: &str,
-        image: &Image,
-        tell: &mut dyn FnMut(Progress),
-    ) -> Result<Sent, Trouble> {
-        let mut cable = Cable::open(port)?;
-        pollster::block_on(send(&mut cable, image, tell)).map_err(Trouble::Failed)
+    fn ask(&self, _: Post<String>) {}
+
+    fn send(&self, port: &str, image: Image, news: Post<News>) {
+        let port = port.to_owned();
+        std::thread::spawn(move || {
+            let sent = send_to(&port, &image, |progress| news.say(News::At(progress)));
+            news.say(News::Done(sent));
+        });
     }
+}
+
+fn send_to(port: &str, image: &Image, tell: impl FnMut(Progress)) -> Result<Sent, Trouble> {
+    let mut cable = Cable::open(port)?;
+    pollster::block_on(send(&mut cable, image, tell)).map_err(Trouble::Failed)
 }
 
 /// Every port that is of something on USB, as a board always is.

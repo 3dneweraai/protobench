@@ -1,7 +1,8 @@
 // Opens web/ in a headless Chrome and fails unless the bench draws and runs,
 // unless a buzzer is heard after a click and not before, unless the page
 // talks to GitHub as GitHub expects, and unless a link opens a project for
-// someone with no account. GitHub here is this script: what the page asks
+// someone with no account, and unless the program goes to an Uno on a USB
+// port. The Uno is `fake-uno.js`. GitHub here is this script: what the page asks
 // of it is answered here and never leaves.
 // Usage: node scripts/web-test.mjs picture.png
 
@@ -122,6 +123,8 @@ try {
       if (errors.length || tries > 90) throw new Error("the bench did not start");
     }
   };
+  const uno = await readFile(new URL("fake-uno.js", import.meta.url), "utf8");
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: uno });
   await call("Page.navigate", { url: page });
   await started();
   // Nobody is connected: the bench is behind glass, and GitHub is not asked
@@ -149,8 +152,6 @@ try {
   // An example as it comes is nobody's to publish.
   if (asked.length) throw new Error(`GitHub was asked for ${asked[0].url} with nothing built`);
 
-  // The chip can be looked into: with the bench paused the picture stands
-  // still, and one instruction more changes what is shown of it.
   const press = async (fromRight, y) => {
     const at = { x: (await evaluate("innerWidth")) - fromRight, y, button: "left", clickCount: 1 };
     await call("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: "none" });
@@ -158,10 +159,53 @@ try {
     await call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
   };
   const type = async (key, code, windowsVirtualKeyCode) => {
-    const pressed = { key, code, windowsVirtualKeyCode, text: key };
+    const text = key.length === 1 ? { text: key } : {};
+    const pressed = { key, code, windowsVirtualKeyCode, ...text };
     await call("Input.dispatchKeyEvent", { type: "keyDown", ...pressed });
     await call("Input.dispatchKeyEvent", { type: "keyUp", ...pressed });
   };
+
+  // The program goes to a real board: the browser is asked for the port only
+  // when the button is clicked, and what is sent is what arrives. Where the
+  // buttons are is what a test in crates/app/src/board.rs holds them to.
+  const until = async (what, why) => {
+    for (let tries = 0; !(await evaluate(what)); tries++) {
+      if (tries > 60) throw new Error(`${why}: ${await evaluate("JSON.stringify({ ...uno, flash: 0, out: 0 })")}`);
+      await new Promise((later) => setTimeout(later, 250));
+    }
+  };
+  const save = async (name) =>
+    writeFile(picture.replace(/(\.png)?$/, `-${name}.png`), Buffer.from(await shoot(), "base64"));
+  const clickAt = async ([x, y]) => press((await evaluate("innerWidth")) - x, y);
+  const places = { board: [858, 33], choose: [990, 270], send: [990, 250] };
+  await clickAt(places.board);
+  await new Promise((later) => setTimeout(later, 1500));
+  await save("board");
+  if (await evaluate("uno.asked.length + uno.opened")) throw new Error("a port was asked for before a click");
+  await clickAt(places.choose);
+  await until("uno.asked.length === 1", "the browser was not asked for a port");
+  await new Promise((later) => setTimeout(later, 2000));
+  await save("board-chosen");
+  if (await evaluate("uno.opened")) throw new Error("the port was opened before anything was to be sent");
+  await clickAt(places.send);
+  await until("uno.opened === 1 && !uno.isOpen", "nothing was sent, or the port was kept");
+  await new Promise((later) => setTimeout(later, 1000));
+  await save("board-sent");
+  const crossing = await readFile(new URL("../examples/crossing/crossing.hex", import.meta.url), "utf8");
+  const code = crossing.split(/\r?\n/).filter((line) => /^:.{6}00/.test(line)).flatMap((line) => {
+    const at = parseInt(line.slice(3, 7), 16);
+    return [...Buffer.from(line.slice(9, -2), "hex")].map((byte, n) => [at + n, byte]);
+  });
+  const flash = await evaluate("[...uno.flash].join()").then((text) => text.split(",").map(Number));
+  if (!code.length || code.some(([at, byte]) => flash[at] !== byte)) {
+    throw new Error("the board does not have the program that was sent to it");
+  }
+  if (!(await evaluate("uno.isRunning && uno.baud === 115200"))) throw new Error("the program was not started");
+  // The panel goes with a click anywhere else.
+  await type("Escape", "Escape", 27);
+
+  // The chip can be looked into: with the bench paused the picture stands
+  // still, and one instruction more changes what is shown of it.
   const settled = async () => {
     await new Promise((later) => setTimeout(later, 1500));
     return shoot();

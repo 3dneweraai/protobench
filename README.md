@@ -172,7 +172,13 @@ no other tool has to be installed.
 When it does not go, the panel says why and what to do: the command that lets a
 Linux account use the port, another program that holds it, a cable that only
 carries power, the driver of a clone, a board that is not an Uno. Only an Uno
-can be sent to, and only from the desktop for now.
+can be sent to.
+
+In a browser it works the same in Chrome and Edge on a computer, which have Web
+Serial: the browser asks once which port the page may use. There is no compiler
+there, so what goes is the program the project came with, or the `.hex` given to
+it. Safari, Firefox and phones may have no way to a board, and the panel says
+so.
 
 ## Instruments
 
