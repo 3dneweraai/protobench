@@ -321,7 +321,7 @@ impl App {
 
     /// Whether a panel is over that point.
     pub(crate) fn is_covered(&self, at: Pos2) -> bool {
-        self.panels.iter().any(|panel| panel.contains(at))
+        self.panels.iter().any(|panel| panel.contains(at)) || self.shelf.covers(at)
     }
 
     /// The bench itself, filling the window. Answers its glass, for the panels.
@@ -734,6 +734,14 @@ impl eframe::App for App {
                 panel("list", Align2::LEFT_TOP, vec2(EDGE, below), &mut |ui| {
                     self.list(ui, glass, size, false);
                 });
+            } else {
+                // A guide asked for from the inspector shows by itself.
+                let left = if files {
+                    self.files.free(whole).left()
+                } else {
+                    0.0
+                };
+                self.card_that_stays(&ctx, glass, pos2(left + EDGE, below));
             }
             // Beside the files the bench is small: the inspector comes over
             // it only for what is asked about.
