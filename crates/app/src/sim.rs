@@ -4,14 +4,14 @@ use std::collections::VecDeque;
 use std::iter;
 
 use protobench_contracts::{Span, Time};
-use protobench_core::ProbeId;
+use protobench_core::{BenchError, ProbeId};
 use protobench_project::{Along, Built, Did, Keys, Kind, Paths, SUPPLY_LIMIT, Tally, Terminal};
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::signal::Count;
-use crate::{Opened, explain::LOUD, monitor::Heard, signal::Trace, sound::Voice};
+use crate::{Opened, debug::Debugger, explain::LOUD, monitor::Heard, signal::Trace, sound::Voice};
 
 /// How much of a frame the simulator may take, in seconds.
 const BUDGET: f64 = 0.011;
@@ -185,6 +185,8 @@ pub(crate) struct Sim {
     pub(crate) channels: Vec<Channel>,
     /// Whether what they do is kept: not while someone looks at what was.
     pub(crate) keeping: bool,
+    /// Where the program stops, and the way back to its source.
+    pub(crate) debug: Debugger,
 }
 
 /// How fast current is shown moving, in millimeters a second. Real charge
@@ -250,6 +252,7 @@ impl Sim {
             heard: Heard::default(),
             channels: Vec::new(),
             keeping: true,
+            debug: Debugger::default(),
             opened,
             built,
             scene,
@@ -271,13 +274,18 @@ impl Sim {
         let fresh = Self::new(opened)?;
         let (running, speed, budget) = (self.running, self.speed, self.budget);
         let watched: Vec<Terminal> = self.channels.iter().map(|c| c.at).collect();
+        // What was asked of a program is asked of it again, and of no other.
+        let same = fresh.opened.program == self.opened.program;
+        let debug = std::mem::take(&mut self.debug);
         *self = Self {
             running,
             speed,
             budget,
+            debug: debug.kept(same),
             ..fresh
         };
         self.watch(&watched);
+        self.arm();
         Ok(())
     }
 
@@ -444,13 +452,17 @@ impl Sim {
         let before = self.charges();
         let passed = self.passed();
         let mut done = 0.0;
-        while self.owed >= STEP.as_secs_f64() && self.error.is_none() {
+        while self.owed >= STEP.as_secs_f64() && self.error.is_none() && self.running {
             self.step(STEP);
             self.owed -= STEP.as_secs_f64();
             done += STEP.as_secs_f64();
             if started.elapsed().as_secs_f64() > self.budget {
                 break;
             }
+        }
+        if !self.running {
+            // It stopped where it was asked to: the rest is not owed.
+            self.owed = 0.0;
         }
         if self.speed < 1.0 && done == 0.0 && self.owed > 0.0 {
             // Slower than a step a frame: go by what there is.
@@ -506,19 +518,21 @@ impl Sim {
     /// Runs for a while, however long it takes: for a picture with no window.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn run_for(&mut self, span: Span) {
-        let before = self.charges();
+        let (before, from) = (self.charges(), self.seconds());
         let passed = self.passed();
         // A meter reads the whole of this run, and nothing of before it.
         self.counted.clear();
         self.counted.push_back(self.count());
         let mut left = span.as_ps();
-        while left > 0 && self.error.is_none() {
+        while left > 0 && self.error.is_none() && self.debug.why.is_none() {
             let step = left.min(STEP.as_ps());
             self.step(Span::from_ps(step));
             left -= step;
         }
-        self.look(&before, span.as_secs_f64());
-        self.follow(&passed, span.as_secs_f64(), 1.0);
+        // Less than was asked, when the program stopped before.
+        let done = self.seconds() - from;
+        self.look(&before, done);
+        self.follow(&passed, done, 1.0);
         self.meter();
         self.listen();
     }
@@ -725,10 +739,32 @@ impl Sim {
 
     fn advance(&mut self, span: Span) {
         let until = self.built.bench.now() + span;
-        if let Err(error) = self.built.run_until(until) {
-            self.error = Some(error.to_string());
+        loop {
+            match self.built.run_until(until) {
+                Ok(()) => break,
+                Err(BenchError::Paused) if self.halts() => break,
+                // On the way to where a step ends, it goes on.
+                Err(BenchError::Paused) => {}
+                Err(error) => {
+                    self.error = Some(error.to_string());
+                    break;
+                }
+            }
         }
         self.collect();
+    }
+
+    /// Does something that takes a little of the time of the bench, and shows
+    /// what came of it.
+    pub(crate) fn show_after(&mut self, act: impl FnOnce(&mut Self)) {
+        let (before, passed) = (self.charges(), self.passed());
+        let from = self.seconds();
+        act(self);
+        let done = self.seconds() - from;
+        self.look(&before, done);
+        self.follow(&passed, done, done);
+        self.meter();
+        self.listen();
     }
 
     /// What went through each lamp of the scene since the start.
