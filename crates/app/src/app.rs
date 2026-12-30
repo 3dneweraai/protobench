@@ -130,6 +130,8 @@ pub struct App {
     pub(crate) company: crate::company::Company,
     /// The files of the project, beside the bench.
     pub(crate) files: crate::files::Files,
+    /// The projects on GitHub, to look through.
+    pub(crate) projects: crate::projects::Browser,
     /// The picture of the bench that goes to GitHub, and those of others.
     pub(crate) pictures: crate::kept::Pictures,
 }
@@ -208,6 +210,7 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             company: crate::company::Company::default(),
             files: crate::files::Files::default(),
+            projects: crate::projects::Browser::default(),
             pictures: crate::kept::Pictures::default(),
         })
     }
@@ -624,10 +627,13 @@ impl eframe::App for App {
             }
             return;
         }
-        // Before the rest: Escape puts away the card of a part first.
-        self.shelf_keys(ui);
-        self.keys(ui);
-        self.files_keys(ui);
+        // With the projects over the bench, the keys are theirs.
+        if !self.projects.open {
+            // Before the rest: Escape puts away the card of a part first.
+            self.shelf_keys(ui);
+            self.keys(ui);
+            self.files_keys(ui);
+        }
         self.typing = ui.ctx().egui_wants_keyboard_input();
         self.sim.hold(self.held);
         self.sim.frame(f64::from(seconds));
@@ -789,7 +795,13 @@ impl eframe::App for App {
         egui::Area::new(Id::unique("status"))
             .anchor(up.0, up.1)
             .interactable(false)
-            .show(&ctx, |ui| self.status(ui, glass));
+            .show(&ctx, |ui| {
+                // Over the projects, it is said there.
+                if !self.projects.open {
+                    self.status(ui, glass);
+                }
+            });
+        self.projects(&ctx, glass);
         self.panels = panels;
         // What was said goes away by itself, and nothing is drawn for it after.
         match self.said.as_ref().map(|(_, until)| until - self.now) {
