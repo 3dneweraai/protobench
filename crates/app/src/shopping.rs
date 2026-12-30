@@ -943,8 +943,23 @@ mod window_tests {
                 pixel.0 = [full(red), full(green), full(blue), alpha];
             }
             let good = Good::Part(kind);
-            let drawn = alone.pixels().filter(|pixel| pixel.0[3] > 128).count();
-            assert!((400..24_000).contains(&drawn), "{good:?}: {drawn} pixels");
+            let drawn = alone.enumerate_pixels().filter(|(.., p)| p.0[3] > 8);
+            let drawn: Vec<(u32, u32)> = drawn.map(|(x, y, _)| (x, y)).collect();
+            let count = drawn.len();
+            assert!((400..24_000).contains(&count), "{good:?}: {count} pixels");
+            // As large as it can be in a square, and in the middle of it.
+            let span = |of: fn(&(u32, u32)) -> u32| {
+                let ends = drawn.iter().map(of);
+                let (low, high) = ends.fold((160, 0), |(l, h), n| (l.min(n), h.max(n)));
+                (low, high + 1 - low)
+            };
+            let ((left, wide), (top, tall)) = (span(|p| p.0), span(|p| p.1));
+            let side = wide.max(tall);
+            let mut square = image::RgbaImage::new(side, side);
+            for (x, y) in &drawn {
+                let to = (x - left + (side - wide) / 2, y - top + (side - tall) / 2);
+                square.put_pixel(to.0, to.1, *alone.get_pixel(*x, *y));
+            }
             if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
                 let name = match kind {
                     protobench_project::Kind::Led { .. } => {
@@ -953,7 +968,7 @@ mod window_tests {
                     _ => good.key(),
                 };
                 let path = std::path::Path::new(&folder).join(format!("part-{name}.png"));
-                alone.save(path).unwrap();
+                square.save(path).unwrap();
             }
         }
     }
