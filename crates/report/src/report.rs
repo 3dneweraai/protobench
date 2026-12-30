@@ -257,14 +257,8 @@ impl Report {
             ];
         }
         let file = self.fault.place.as_ref().map(|place| place.file.clone());
-        let mut message = String::new();
-        for letter in self.fault.message.chars() {
-            let letter = if letter.is_ascii_digit() { '0' } else { letter };
-            if letter != '0' || !message.ends_with('0') {
-                message.push(letter);
-            }
-        }
         let name = self.fault.what.name().to_owned();
+        let message = without_numbers(&self.fault.message);
         [name, file.unwrap_or_default(), message]
     }
 
@@ -614,6 +608,24 @@ fn carries_a_panic(function: &str) -> bool {
     ways.iter().any(|way| function.starts_with(way))
 }
 
+/// The same text for any numbers in it, those with letters of an address too.
+fn without_numbers(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text.chars().peekable();
+    while let Some(letter) = rest.next() {
+        if !letter.is_ascii_digit() {
+            out.push(letter);
+            continue;
+        }
+        let is_address = letter == '0' && rest.next_if_eq(&'x').is_some();
+        let is_of_it =
+            |letter: &char| letter.is_ascii_digit() || is_address && letter.is_ascii_hexdigit();
+        while rest.next_if(is_of_it).is_some() {}
+        out.push('0');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -857,6 +869,9 @@ frame@http://ada.example/pkg/protobench.js:4:1"
         let one = key("the len is 3 but the index is 7");
         assert_eq!(one, key("the len is 12 but the index is 40"));
         assert_ne!(one, key("attempt to divide by zero"));
+        let one = key("not simulated: SLEEP, at 0x01ab");
+        assert_eq!(one, key("not simulated: SLEEP, at 0x1cd0"));
+        assert_ne!(one, key("not simulated: BREAK, at 0x01ab"));
         let elsewhere = Broke {
             place: Some(("crates/app/src/app.rs", 1)),
             ..broke("the len is 3 but the index is 7")
