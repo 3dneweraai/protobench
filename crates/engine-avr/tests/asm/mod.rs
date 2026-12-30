@@ -31,6 +31,7 @@ pub(crate) const SPDR: u16 = 0x2e;
 pub(crate) const SMCR: u16 = 0x33;
 pub(crate) const MCUSR: u16 = 0x34;
 pub(crate) const MCUCR: u16 = 0x35;
+pub(crate) const SPMCSR: u16 = 0x37;
 // And those further up, which only LDS and STS reach.
 pub(crate) const WDTCSR: u16 = 0x60;
 pub(crate) const PRR: u16 = 0x64;
@@ -93,6 +94,8 @@ pub(crate) const RETI: u16 = 0x9518;
 pub(crate) const SLEEP: u16 = 0x9588;
 pub(crate) const WDR: u16 = 0x95a8;
 pub(crate) const BREAK: u16 = 0x9598;
+pub(crate) const SPM: u16 = 0x95e8;
+pub(crate) const IJMP: u16 = 0x9409;
 
 pub(crate) fn ldi(d: u16, k: u16) -> u16 {
     0xe000 | (k >> 4) << 8 | (d - 16) << 4 | k & 0x0f

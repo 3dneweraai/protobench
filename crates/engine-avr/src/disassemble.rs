@@ -146,6 +146,7 @@ fn write(op: Op, word: u16, at: u16) -> String {
         Op::Sts { r, k } => format!("sts {}, r{r}", data(k)),
         // The first of the three names no register: it is always r0.
         Op::Lpm { .. } if word == 0x95c8 => "lpm".into(),
+        Op::Spm => "spm".into(),
         Op::Lpm { d, after } => format!("lpm r{d}, Z{}", if after { "+" } else { "" }),
     }
 }
@@ -203,6 +204,7 @@ mod tests {
             (0x9518, 0, 0, "reti"),
             (0x94f8, 0, 0, "cli"),
             (0x95c8, 0, 0, "lpm"),
+            (0x95e8, 0, 0, "spm"),
             (0x9598, 0, 0, "break"),
             (0xffff, 0, 0, ".word 0xffff"),
         ] {

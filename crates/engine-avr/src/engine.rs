@@ -6,7 +6,7 @@ use protobench_contracts::{
 
 use crate::{
     PINS, Pads, Port, Serial,
-    cpu::{Cpu, FLASH_WORDS},
+    cpu::{Cpu, FLASH_WORDS, PULLED},
     pads::place,
     pc, pd,
 };
@@ -159,6 +159,31 @@ impl Atmega328p {
             edge: u64::MAX,
             now: Time::ZERO,
         })
+    }
+
+    /// The chip fused as the one of an Uno is, with a bootloader: every reset,
+    /// and power coming on, starts in the last 512 bytes of the flash and not
+    /// at address 0. The program it was given has to have one there.
+    #[must_use]
+    pub fn with_bootloader(mut self) -> Self {
+        self.cpu.boot();
+        self
+    }
+
+    /// Pulls its pin RESET low and lets it go, now: what the button of an Uno
+    /// does, and the computer at the other end of its cable. The program
+    /// starts again with `EXTRF` up in `MCUSR`, which is how a bootloader
+    /// knows somebody may want to talk to it; the RAM, the EEPROM and the
+    /// flash keep what they held. The time the crystal is waited for, 65 ms on
+    /// an Uno, is not counted.
+    pub fn pull_reset(&mut self) {
+        let cycle = self.clock.cycles_at(self.now).max(self.cpu.cycles);
+        self.cpu.restart(cycle, PULLED);
+        self.cpu.see(self.levels);
+        self.tell();
+        // What it was doing to its pins it no longer does, from the next
+        // cycle on.
+        self.edge = cycle + 1;
     }
 
     /// The chip's serial port, to follow from outside the bench: how fast it
