@@ -450,6 +450,7 @@ impl App {
                 }
             });
         });
+        self.copy_buttons(ui);
         ui.add_space(6.0);
         let hint = tr(
             "Drag one of them, or use the arrow keys, and all of them move. Shift+click adds a \

@@ -30,6 +30,13 @@ pub fn shift_to(legs: &[Vec<Terminal>], want: Vec3, has_breadboard: bool) -> Opt
     first(legs, has_breadboard, |by| Some(by.distance(want)))
 }
 
+/// Every move that takes each leg to a hole or a pin, the shortest first, and
+/// none that leaves them where they are.
+pub fn shifts(legs: &[Vec<Terminal>], has_breadboard: bool) -> Vec<Shift> {
+    let far = |by: Vec3| Some(by.length()).filter(|far| *far > NEAR);
+    ways(legs, has_breadboard, far).collect()
+}
+
 /// The same, straight along `way`, of length 1, and as long as possible to
 /// `far`: over the gap there is no hole, and it goes on to the next one.
 pub fn shift_along(
@@ -60,8 +67,17 @@ fn first(
     has_breadboard: bool,
     cost: impl Fn(Vec3) -> Option<f32>,
 ) -> Option<Shift> {
+    ways(legs, has_breadboard, cost).next()
+}
+
+/// The moves every leg can make, the one that costs the least first.
+fn ways(
+    legs: &[Vec<Terminal>],
+    has_breadboard: bool,
+    cost: impl Fn(Vec3) -> Option<f32>,
+) -> impl Iterator<Item = Shift> {
     let all: Vec<Terminal> = legs.iter().flatten().copied().collect();
-    let start = terminal(*all.first()?);
+    let start = all.first().map(|leg| terminal(*leg));
     let pins = board_pins();
     let holes = (0..10).flat_map(|row| (1..=COLUMNS).map(move |column| (row, column)));
     let holes = holes.map(|(row, column)| Terminal::Hole { row, column });
@@ -73,12 +89,12 @@ fn first(
     let mut ways: Vec<(f32, Vec3)> = ends
         .chain(pins.iter().copied())
         .filter_map(|end| {
-            let by = (terminal(end) - start).with_y(0.0);
+            let by = (terminal(end) - start?).with_y(0.0);
             Some((cost(by)?, by))
         })
         .collect();
     ways.sort_by(|a, b| a.0.total_cmp(&b.0));
-    ways.into_iter().find_map(|(_, by)| {
+    ways.into_iter().filter_map(move |(_, by)| {
         let there = all
             .iter()
             .map(|leg| socket(terminal(*leg) + by, has_breadboard, &pins));
@@ -183,5 +199,18 @@ mod tests {
         let led = legs(&[&["GND3", "D13"]]);
         let step = shift_along(&led, Vec3::X, PITCH, true);
         assert_eq!(names(step), [["D13", "D12"]]);
+    }
+
+    #[test]
+    fn every_place_they_fit_is_told_the_nearest_first() {
+        let led = legs(&[&["a1", "a2"]]);
+        let all = shifts(&led, true);
+        // Not where they are.
+        assert!(all.iter().all(|shift| shift.legs != led));
+        let far: Vec<f32> = all.iter().map(|shift| shift.by.length()).collect();
+        assert!(far.is_sorted(), "{far:?}");
+        assert!((far[0] - PITCH).abs() < 0.01, "{far:?}");
+        assert!(all.len() > 200);
+        assert_eq!(shifts(&[], true).len(), 0);
     }
 }

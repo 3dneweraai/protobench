@@ -136,6 +136,7 @@ fn file_name(path: &str) -> String {
 fn doing(tool: &str) -> &'static str {
     match tool {
         "build" => tr("building…", "montando…"),
+        "duplicate" => tr("copying parts…", "copiando componentes…"),
         "run" => tr("trying it…", "testando…"),
         "show" => tr("opening the window…", "abrindo a janela…"),
         _ => tr("reading…", "lendo…"),
@@ -152,7 +153,7 @@ fn told(act: &Act) -> (String, bool) {
         return (format!("{what} {why}"), true);
     }
     let text = match act.tool.as_str() {
-        "build" => {
+        "build" | "duplicate" => {
             let changes = &act.changes;
             let mut all = Vec::new();
             for (names, what) in [

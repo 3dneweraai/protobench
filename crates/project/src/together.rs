@@ -55,6 +55,48 @@ fn as_before(end: Terminal, was: Terminal, is: Terminal) -> Option<Terminal> {
     there.is_joined_to(is).then_some(there)
 }
 
+/// Plugs these wires in a project where the parts they are on have their legs
+/// already: each end as far from the leg it was at as before, or in the
+/// nearest free hole beside it. They keep the numbers they come with.
+pub(crate) fn lead(
+    project: &mut Project,
+    wires: Vec<(usize, Wire)>,
+    before: &[Terminal],
+    after: &[Terminal],
+) -> (Vec<(usize, Wire)>, Option<Refusal>) {
+    let mut refused = None;
+    let mut led = Vec::new();
+    for (n, mut wire) in wires {
+        let follow = |end: Terminal| {
+            let leg = held_by(before, end)?;
+            let (was, is) = (before[leg], after[leg]);
+            if matches!(is, Terminal::Loose(_)) {
+                return Some(is);
+            }
+            let free = |hole: &Terminal| project.allows(&[*hole], None).is_ok();
+            let there = as_before(end, was, is).filter(free);
+            there.or_else(|| project.beside(is))
+        };
+        let (from, to) = (follow(wire.from), follow(wire.to));
+        // With no hole for it, it is shown at its leg.
+        let mut or_leg = |found: Option<Terminal>, end: Terminal| {
+            found.unwrap_or_else(|| {
+                let leg = held_by(before, end).map_or(end, |leg| after[leg]);
+                refused = refused.or(Some(Refusal::NoHole(leg)));
+                leg
+            })
+        };
+        let (from, to) = (or_leg(from, wire.from), or_leg(to, wire.to));
+        if from.is_joined_to(to) {
+            refused = refused.or(Some(Refusal::AlreadyJoined));
+        }
+        (wire.from, wire.to) = (from, to);
+        project.wires.push(wire.clone());
+        led.push((n, wire));
+    }
+    (led, refused)
+}
+
 impl Project {
     /// The wires with both ends on these parts, by index: clipped to their
     /// loose legs, or in holes the breadboard joins to their legs.
@@ -107,34 +149,9 @@ impl Project {
 
         project.wires = staying.iter().map(|(_, wire)| wire.clone()).collect();
         let mut all: Vec<(usize, Wire)> = staying;
-        for (n, mut wire) in going {
-            let follow = |end: Terminal| {
-                let leg = held_by(&before, end)?;
-                let (was, is) = (before[leg], after[leg]);
-                if matches!(is, Terminal::Loose(_)) {
-                    return Some(is);
-                }
-                let free = |hole: &Terminal| project.allows(&[*hole], None).is_ok();
-                let there = as_before(end, was, is).filter(free);
-                there.or_else(|| project.beside(is))
-            };
-            let (from, to) = (follow(wire.from), follow(wire.to));
-            // With no hole for it, it is shown at its leg.
-            let mut or_leg = |found: Option<Terminal>, end: Terminal| {
-                found.unwrap_or_else(|| {
-                    let leg = held_by(&before, end).map_or(end, |leg| after[leg]);
-                    refused = refused.or(Some(Refusal::NoHole(leg)));
-                    leg
-                })
-            };
-            let (from, to) = (or_leg(from, wire.from), or_leg(to, wire.to));
-            if from.is_joined_to(to) {
-                refused = refused.or(Some(Refusal::AlreadyJoined));
-            }
-            (wire.from, wire.to) = (from, to);
-            project.wires.push(wire.clone());
-            all.push((n, wire));
-        }
+        let (led, no) = lead(&mut project, going, &before, &after);
+        refused = refused.or(no);
+        all.extend(led);
         // In the order they were in: whoever knows one by its place finds it.
         all.sort_by_key(|(n, _)| *n);
         project.wires = all.into_iter().map(|(_, wire)| wire).collect();

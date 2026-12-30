@@ -9,6 +9,7 @@ mod choose;
 mod code;
 #[cfg(not(target_arch = "wasm32"))]
 mod company;
+mod copies;
 mod debug;
 mod decode;
 #[cfg(not(target_arch = "wasm32"))]

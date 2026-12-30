@@ -19,12 +19,12 @@ const REST: f64 = 0.5;
 /// How tall the bar is.
 pub(crate) const TALL: f32 = 46.0;
 /// How tall what is in it is: as much as a finger needs.
-const TOUCH: f32 = 38.0;
+pub(crate) const TOUCH: f32 = 38.0;
 
 /// How many are selected, in words.
 fn count(parts: usize) -> String {
     match parts {
-        0 => tr("None selected", "Nenhum selecionado").to_owned(),
+        0 => tr("None selected", "Nenhum").to_owned(),
         1 => tr("1 selected", "1 selecionado").to_owned(),
         n => format!("{n} {}", tr("selected", "selecionados")),
     }
@@ -108,7 +108,7 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 // As wide for any number: what is beside it does not move
                 // away from under the finger.
-                let size = vec2(122.0, TOUCH);
+                let size = vec2(106.0, TOUCH);
                 ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
                     ui.set_width(size.x);
                     let text = RichText::new(count(parts.len())).font(theme::bold(12.5));
@@ -129,6 +129,7 @@ impl App {
                     if button.on_hover_text(key).clicked() {
                         self.toggle_lock();
                     }
+                    self.duplicate_button(ui);
                 });
                 ui.add_enabled_ui(!all, |ui| {
                     let draw = |painter: &Painter, middle: Pos2, ink: Color32| {
@@ -183,4 +184,4 @@ fn two_with_a_tick(painter: &Painter, middle: Pos2, ink: Color32) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

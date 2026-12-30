@@ -34,4 +34,4 @@ pub use render::{Frame, Look, Renderer, Snapshot};
 #[cfg(not(target_arch = "wasm32"))]
 pub use render::{Gpu, gpu, headless};
 pub use scene::{Body, Ghost, Lamp, Scene, Thing, shown_color};
-pub use together::{Shift, shift_along, shift_to};
+pub use together::{Shift, shift_along, shift_to, shifts};

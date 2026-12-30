@@ -9,7 +9,7 @@ use crate::app::{
     tests::{at, picture, place, window},
 };
 
-const PHONE: Vec2 = vec2(390.0, 760.0);
+pub(crate) const PHONE: Vec2 = vec2(390.0, 760.0);
 const TABLET: Vec2 = vec2(1180.0, 820.0);
 /// The resistor, the light and the button of the first project.
 const RESISTOR: usize = 0;
@@ -68,19 +68,19 @@ fn slide(harness: &mut Window, from: Pos2, to: Pos2) {
     }
 }
 
-fn up(harness: &mut Window, pos: Pos2) {
+pub(crate) fn up(harness: &mut Window, pos: Pos2) {
     touch(harness, 1, TouchPhase::End, pos);
     // Long enough not to be the first half of a double tap.
     harness.run_steps(24);
 }
 
-fn tap(harness: &mut Window, pos: Pos2) {
+pub(crate) fn tap(harness: &mut Window, pos: Pos2) {
     down(harness, pos);
     up(harness, pos);
 }
 
 /// Rests a finger there for longer than it takes.
-fn rest(harness: &mut Window, pos: Pos2) {
+pub(crate) fn rest(harness: &mut Window, pos: Pos2) {
     down(harness, pos);
     harness.run_steps(36);
 }
@@ -90,7 +90,7 @@ fn press(harness: &mut Window, name: &str) {
     harness.run_steps(3);
 }
 
-fn on(harness: &Window, part: usize, size: Vec2) -> Pos2 {
+pub(crate) fn on(harness: &Window, part: usize, size: Vec2) -> Pos2 {
     let pos = place(harness, Thing::Part(part), size);
     assert!(!harness.state().is_covered(pos), "{part} is under a panel");
     pos
