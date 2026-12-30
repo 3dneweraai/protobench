@@ -1189,7 +1189,9 @@ mod tests {
                 continue;
             };
             let bounds = mesh.calc_bounds();
-            if clip.contains(at) && bounds.width() > 200.0 {
+            // The picture of the bench is as wide, and much taller.
+            let is_edge = bounds.width() > 200.0 && bounds.height() < 40.0;
+            if clip.contains(at) && is_edge {
                 found[0] |= (bounds.top() - clip.top()).abs() < 1.0;
                 found[1] |= (bounds.bottom() - clip.bottom()).abs() < 1.0;
             }
@@ -1236,8 +1238,9 @@ mod tests {
             let top = harness.get_by_label(called(first)).rect();
             assert!(top.top() > bar, "{name}: {top:?}");
             let inside = top.center() + vec2(0.0, 40.0);
-            assert_eq!(fades(&harness, inside), [false, true], "{name}");
+            let edges = fades(&harness, inside);
             picture(&mut harness, &format!("examples-{name}.png"));
+            assert_eq!(edges, [false, true], "{name}");
 
             // The arrows go down to the last one, which comes into view.
             let new = usize::from(harness.query_by_label(folded).is_some());
@@ -1250,8 +1253,9 @@ mod tests {
             assert!(row.is_focused(), "{name}");
             let place = row.rect();
             assert!(place.top() > bar && place.bottom() < size.y, "{place:?}");
-            assert_eq!(fades(&harness, inside), [true, false], "{name}");
+            let edges = fades(&harness, inside);
             picture(&mut harness, &format!("examples-{name}-end.png"));
+            assert_eq!(edges, [true, false], "{name}");
             harness.key_press(egui::Key::Enter);
             harness.run_steps(4);
             let project = &harness.state().sim.opened.project;
@@ -1292,11 +1296,13 @@ mod tests {
             assert!(panel.bottom() < size.y, "{name}: {panel:?}");
             let inside = panel.center();
             // What is cut at the bottom fades, until the end is reached.
-            assert_eq!(fades(&harness, inside), [false, true], "{name}");
+            let edges = fades(&harness, inside);
             picture(&mut harness, &format!("inspector-{name}.png"));
+            assert_eq!(edges, [false, true], "{name}");
             to_the_end(&mut harness, inside);
-            assert_eq!(fades(&harness, inside), [true, false], "{name}");
+            let edges = fades(&harness, inside);
             picture(&mut harness, &format!("inspector-{name}-end.png"));
+            assert_eq!(edges, [true, false], "{name}");
         }
     }
 }
