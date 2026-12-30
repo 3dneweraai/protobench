@@ -203,6 +203,8 @@ pub(crate) struct Github {
     /// window, and what each was made from: the name of the file and its
     /// text. The newest is the last.
     beside: Vec<(Vec<u16>, (String, String))>,
+    /// How many times something was learned of what a program was made from.
+    pub(crate) heard: u64,
     /// A repository to let go of.
     leaving: Option<Repository>,
     /// What became of the repository the last time the project went with a
@@ -301,6 +303,7 @@ impl Github {
             shelf: Shelf::default(),
             programs: Vec::new(),
             beside: Vec::new(),
+            heard: 0,
             leaving: None,
             rename: None,
             shot: Shot::Never,
@@ -563,6 +566,7 @@ impl Github {
         program: &[u16],
         source: Option<(String, String)>,
     ) {
+        self.heard += 1;
         let repository = repository.to_lowercase();
         let before = self
             .programs
@@ -587,6 +591,7 @@ impl Github {
         let Some(source) = source else {
             return;
         };
+        self.heard += 1;
         self.beside.retain(|(of, _)| of != program);
         self.beside.push((program.to_vec(), source));
         if self.beside.len() > MEMORY {

@@ -101,10 +101,11 @@ impl Kind {
     }
 }
 
-/// A number with no more digits than it needs.
+/// A number with the digits it was written with, and none that only come of
+/// counting in twos.
 fn plain(value: f64) -> String {
-    let text = format!("{value:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    let text = format!("{value:.5e}");
+    text.parse::<f64>().unwrap_or(value).to_string()
 }
 
 fn resistance(ohms: f64) -> String {
@@ -457,31 +458,65 @@ fn end(project: &Project, at: Terminal) -> String {
 
 /// An end that is the same in both moments: the ends of a part on the desk
 /// are only numbers, and it may have been given others.
-#[derive(PartialEq)]
 enum End<'a> {
     At(Terminal),
-    Leg(&'a str, usize),
+    /// Every leg there, by its part and which of its legs it is.
+    Legs(Vec<(&'a str, usize)>),
+}
+
+impl End<'_> {
+    fn is(&self, other: &End<'_>) -> bool {
+        match (self, other) {
+            (Self::At(one), End::At(two)) => one == two,
+            (Self::Legs(some), End::Legs(others)) => some.iter().any(|leg| others.contains(leg)),
+            _ => false,
+        }
+    }
 }
 
 fn ends<'a>(project: &'a Project, wire: &Wire) -> [End<'a>; 2] {
     [wire.from, wire.to].map(|at| {
         let on = |part: &'a Part| {
-            let leg = part.legs.iter().position(|leg| *leg == at)?;
-            Some(End::Leg(&part.id, leg))
+            let legs = part.legs.iter().enumerate();
+            let there = legs.filter(move |(_, leg)| **leg == at);
+            there.map(|(n, _)| (part.id.as_str(), n))
         };
-        let leg = || project.parts.iter().find_map(on);
         let is_loose = matches!(at, Terminal::Loose(_));
-        is_loose.then(leg).flatten().unwrap_or(End::At(at))
+        let parts = project.parts.iter().filter(|_| is_loose);
+        let legs: Vec<_> = parts.flat_map(on).collect();
+        if legs.is_empty() {
+            End::At(at)
+        } else {
+            End::Legs(legs)
+        }
     })
 }
 
-/// The wire of a project that goes where this one of another goes.
-fn twin<'a>(wire: &Wire, of: &Project, among: &'a Project) -> Option<&'a Wire> {
-    let [from, to] = ends(of, wire);
-    among.wires.iter().find(|other| {
-        let [one, two] = ends(among, other);
-        from == one && to == two || from == two && to == one
-    })
+/// Which wire of before each one of now is, by where they go. There may be
+/// several between the same two ends: each is one, of its own color first.
+fn twins(before: &Project, after: &Project) -> Vec<Option<usize>> {
+    let was: Vec<_> = before.wires.iter().map(|w| ends(before, w)).collect();
+    let now: Vec<_> = after.wires.iter().map(|w| ends(after, w)).collect();
+    let mut twins = vec![None; now.len()];
+    let mut is_taken = vec![false; was.len()];
+    for of_its_color in [true, false] {
+        for ((twin, [from, to]), wire) in twins.iter_mut().zip(&now).zip(&after.wires) {
+            if twin.is_some() {
+                continue;
+            }
+            let mut others = was.iter().zip(&before.wires).zip(&mut is_taken).enumerate();
+            let found = others.find(|(_, (([one, two], other), is_taken))| {
+                !**is_taken
+                    && (!of_its_color || other.color == wire.color)
+                    && (from.is(one) && to.is(two) || from.is(two) && to.is(one))
+            });
+            if let Some((n, (_, is_taken))) = found {
+                *is_taken = true;
+                *twin = Some(n);
+            }
+        }
+    }
+    twins
 }
 
 fn parts(before: &Project, after: &Project, changes: &mut Vec<Change>) {
@@ -527,18 +562,20 @@ fn parts(before: &Project, after: &Project, changes: &mut Vec<Change>) {
 
 fn wires(before: &Project, after: &Project, changes: &mut Vec<Change>) {
     let called = |project: &Project, wire: &Wire| [wire.from, wire.to].map(|at| end(project, at));
-    for wire in &after.wires {
-        if twin(wire, after, before).is_none() {
+    let twins = twins(before, after);
+    for (wire, twin) in after.wires.iter().zip(&twins) {
+        if twin.is_none() {
             changes.push(Change::Wired(wire.clone(), called(after, wire)));
         }
     }
-    for wire in &before.wires {
-        if twin(wire, before, after).is_none() {
+    for (n, wire) in before.wires.iter().enumerate() {
+        if !twins.contains(&Some(n)) {
             changes.push(Change::Unwired(wire.clone(), called(before, wire)));
         }
     }
-    for wire in &after.wires {
-        if twin(wire, after, before).is_some_and(|was| was.color != wire.color) {
+    for (wire, twin) in after.wires.iter().zip(&twins) {
+        let was = twin.and_then(|n| before.wires.get(n));
+        if was.is_some_and(|was| was.color != wire.color) {
             changes.push(Change::Recolored(wire.clone(), called(after, wire)));
         }
     }
@@ -681,7 +718,10 @@ mod tests {
     #[test]
     fn values_are_written_the_way_people_write_them() {
         for (ohms, said) in [
+            (0.001, "0.001 Ω"),
+            (0.002, "0.002 Ω"),
             (4.7, "4.7 Ω"),
+            (1_234.0, "1.234 kΩ"),
             (999.0, "999 Ω"),
             (4_700.0, "4.7 kΩ"),
             (10e3, "10 kΩ"),
@@ -690,6 +730,7 @@ mod tests {
             assert_eq!(resistance(ohms), said);
         }
         for (farads, said) in [
+            (0.001e-12, "0.001 pF"),
             (22e-12, "22 pF"),
             (100e-9, "100 nF"),
             (1e-6, "1 µF"),
@@ -792,6 +833,39 @@ mod tests {
         now.parts[0].stand = Some([10.0, 20.0]);
         let said = Story::between(side(&was), side(&now)).told(ENGLISH);
         assert_eq!(said, ["B1 moved", "a wire from B1 (-) to GND added"]);
+    }
+
+    #[test]
+    fn two_wires_between_the_same_ends_are_two() {
+        let mut was = blink();
+        for color in ["#ff0000", "#0000ff"] {
+            was.add_wire(at("D2"), at("D3"));
+            was.wires.last_mut().unwrap().color = color.to_owned();
+        }
+        let told = |now: &Project| Story::between(side(&was), side(now)).told(ENGLISH);
+        assert_eq!(told(&was), [""; 0]);
+        let mut now = was.clone();
+        now.wires.swap(2, 3);
+        assert_eq!(told(&now), [""; 0]);
+        now.wires.pop();
+        assert_eq!(told(&now), ["the wire from D2 to D3 removed"]);
+        let mut now = was.clone();
+        now.wires[3].color = "#00ff00".to_owned();
+        assert_eq!(told(&now), ["the wire from D2 to D3 has another color"]);
+    }
+
+    #[test]
+    fn an_end_that_two_parts_share_is_the_same_in_any_order() {
+        let mut was = Project::empty("Two", "two.hex");
+        for other in [2, 3] {
+            let legs = vec![Terminal::Loose(1), Terminal::Loose(other)];
+            was.add_part(Kind::Buzzer, legs);
+        }
+        was.add_wire(at("D2"), Terminal::Loose(1));
+        let mut now = was.clone();
+        now.parts.reverse();
+        let story = Story::between(side(&was), side(&now));
+        assert!(story.is_empty(), "{story:?}");
     }
 
     #[test]

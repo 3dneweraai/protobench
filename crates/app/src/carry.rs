@@ -152,10 +152,10 @@ impl App {
     /// changed: an example, an empty bench, one that came from GitHub. It
     /// runs its own program, whatever the one that leaves was called.
     pub(crate) fn turn_to(&mut self, project: Project) {
+        self.leave_version();
+        self.versions_turn();
         #[cfg(not(target_arch = "wasm32"))]
         self.leave_file(&project);
-        self.leave_version();
-        self.saves.turn();
         match self.program_of(&project) {
             Ok(program) => self.exchange(Opened { project, program }),
             Err(error) => self.tell(&error),
