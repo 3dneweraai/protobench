@@ -29,7 +29,7 @@ pub(crate) fn call(name: &str, args: &Value) -> (String, bool) {
 }
 
 /// A folder of its own for a test, and a project file in it.
-fn bench(name: &str) -> String {
+pub(super) fn bench(name: &str) -> String {
     let folder =
         std::env::temp_dir().join(format!("protobench-test-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -72,7 +72,10 @@ fn it_speaks_the_protocol() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["parts", "read", "build", "run", "show", "report"]);
+    let all = [
+        "parts", "read", "build", "run", "show", "report", "history", "restore",
+    ];
+    assert_eq!(names, all);
     for (tool, (name, takes)) in tools.iter().zip(TAKES) {
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         assert!(tool["description"].as_str().unwrap().len() > 40);
@@ -93,7 +96,7 @@ fn it_speaks_the_protocol() {
         .filter(|tool| tool["annotations"]["readOnlyHint"] == true)
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(reads, ["parts", "read", "run", "report"]);
+    assert_eq!(reads, ["parts", "read", "run", "report", "history"]);
 
     // An example has no file for a window to follow.
     let (told, wrong) = call("show", &json!({"path": "example:crossing"}));

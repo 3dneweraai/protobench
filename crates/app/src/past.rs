@@ -13,14 +13,15 @@ use std::time::Duration;
 use eframe::egui::{
     self, Align2, Id, Key, Modifiers, Pos2, RichText, Sense, Shape, Stroke, Ui, Vec2, vec2,
 };
-use protobench_project::Project;
+use protobench_project::{Project, Side};
 use protobench_publish::{Fetched, Problem, Repository};
 
 use crate::{
     Opened,
     app::{App, BAR, EDGE, NARROW},
     github::Standing,
-    history::{Event, Of, Place, Reader, Row, Which},
+    history::{Event, Of, Place, Reader, Row, Which, side},
+    marks::{Marks, Sign, room_for_code},
     net::Net,
     saves, sharing,
     sim::Sim,
@@ -48,6 +49,10 @@ pub(crate) struct Past {
     is_in_place: bool,
     /// How many versions this computer had kept when they were last read.
     counted: usize,
+    /// Whether what is different now is not marked on the version.
+    is_plain: bool,
+    /// Whether what became of the program since shows beside it.
+    shows_code: bool,
 }
 
 /// A version that is being looked at.
@@ -55,6 +60,8 @@ struct Looking {
     row: Row,
     work: Fetched,
     sim: Sim,
+    /// What is different on the bench now.
+    marks: Option<Marks>,
     /// Since when the bench is being saved, to go back to this one after.
     restoring: Option<f64>,
 }
@@ -65,6 +72,10 @@ enum Choice {
     Restore,
     Leave,
     Versions,
+    /// To have the marks, or not.
+    Marks,
+    /// To have the program beside it, or not.
+    Code,
 }
 
 impl Past {
@@ -77,6 +88,8 @@ impl Past {
             is_drawn: false,
             is_in_place: false,
             counted: 0,
+            is_plain: false,
+            shows_code: false,
         }
     }
 
@@ -89,6 +102,21 @@ impl Past {
     /// The renderer was given the bench that is in place.
     pub(crate) fn was_drawn(&mut self) {
         self.is_drawn = self.is_in_place;
+    }
+
+    /// What is different now from the version that is looked at.
+    #[cfg(test)]
+    pub(crate) fn marks(&self) -> Option<&Marks> {
+        self.looking.as_ref()?.marks.as_ref()
+    }
+
+    /// As if these were the programs of then and of now.
+    #[cfg(test)]
+    pub(crate) fn as_if_from(&mut self, was: &str, now: &str) {
+        if let Some(looking) = &mut self.looking {
+            let marks = looking.marks.take();
+            looking.marks = marks.map(|marks| marks.with_code(Some(was), Some(now)));
+        }
     }
 
     /// The version that is looked at.
@@ -230,6 +258,7 @@ impl App {
             row,
             work,
             sim,
+            marks: None,
             restoring: None,
         });
     }
@@ -359,6 +388,7 @@ impl App {
             return false;
         };
         let ctx = ui.ctx().clone();
+        self.compare(&mut looking);
         let mut choice = None;
         // The sheet, and a report that is being asked about, have the keys.
         let is_covered = self.history.sheet.open || self.offers.is_asking();
@@ -375,8 +405,12 @@ impl App {
         self.sim.frame(f64::from(ui.input(|i| i.stable_dt)));
         self.play();
         let glass = self.look(ui);
+        let marks = looking.marks.as_ref();
+        if let Some(marks) = marks.filter(|_| !self.history.is_plain) {
+            self.draw_marks(ui, marks);
+        }
         let runs = self.sim.running && self.sim.error.is_none();
-        let clicked = self.around_the_past(ui, glass, &looking.row, looking.restoring.is_some());
+        let clicked = self.around_the_past(ui, glass, &looking);
         std::mem::swap(&mut self.sim, &mut looking.sim);
         self.history.is_in_place = false;
         self.history.looking = Some(looking);
@@ -386,12 +420,34 @@ impl App {
             Some(Choice::Restore) => self.restore_version(),
             Some(Choice::Leave) => self.leave_version(),
             Some(Choice::Versions) => self.browse_versions(),
+            Some(Choice::Marks) => self.history.is_plain ^= true,
+            Some(Choice::Code) => self.history.shows_code ^= true,
             None => {}
         }
         if runs {
             ctx.request_repaint();
         }
         true
+    }
+
+    /// Works out what is different on the bench now, when that is not known
+    /// of it as it is.
+    fn compare(&self, looking: &mut Looking) {
+        let opened = &self.sim.opened;
+        let marks = looking.marks.as_ref();
+        if marks.is_some_and(|marks| marks.is_of(opened)) {
+            return;
+        }
+        let source = self.github.source_of(&opened.project, &opened.program);
+        let source = source.map(|(_, text)| text);
+        let now = Side {
+            project: &opened.project,
+            program: &opened.program,
+            source: source.as_deref(),
+        };
+        let then = side(&looking.work);
+        let marks = Marks::new((&looking.sim, then), (&self.sim, now));
+        looking.marks = Some(marks.with_code(then.source, now.source));
     }
 
     /// The keys that do something with a bench that is only looked at.
@@ -414,13 +470,9 @@ impl App {
 
     /// What stands around the version: which one it is, and what can be done
     /// with it. The bench that is in place is the old one.
-    fn around_the_past(
-        &mut self,
-        ui: &Ui,
-        glass: Glass,
-        row: &Row,
-        is_saving: bool,
-    ) -> Option<Choice> {
+    fn around_the_past(&mut self, ui: &Ui, glass: Glass, looking: &Looking) -> Option<Choice> {
+        let (row, is_saving) = (&looking.row, looking.restoring.is_some());
+        let marks = looking.marks.as_ref();
         let whole = ui.max_rect();
         let ctx = ui.ctx().clone();
         let narrow = whole.width() < NARROW;
@@ -434,10 +486,12 @@ impl App {
                         ui.set_width((whole.width() - 2.0 * EDGE - 28.0).min(480.0));
                         Self::which_version(ui, row, is_saving);
                         ui.add_space(6.0);
-                        ui.horizontal_wrapped(|ui| Self::what_to_do(ui, is_saving))
-                            .inner
+                        let what = ui.horizontal_wrapped(|ui| Self::what_to_do(ui, is_saving));
+                        ui.add_space(4.0);
+                        let since = ui.horizontal_wrapped(|ui| self.since_then(ui, marks));
+                        what.inner.or(since.inner)
                     } else {
-                        ui.horizontal(|ui| {
+                        let what = ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 10.0;
                             ui.vertical(|ui| {
                                 ui.set_max_width((whole.width() - 460.0).min(520.0));
@@ -445,19 +499,34 @@ impl App {
                             });
                             ui.add_space(14.0);
                             Self::what_to_do(ui, is_saving)
-                        })
-                        .inner
+                        });
+                        ui.add_space(6.0);
+                        let since = ui.horizontal(|ui| self.since_then(ui, marks));
+                        what.inner.or(since.inner)
                     }
                 })
             });
+        let mut choice = banner.inner;
         let below = banner.response.rect.bottom() + 8.0 - whole.top();
+        let is_seen = self.history.shows_code && !self.history.sheet.open;
+        let code = marks.filter(|marks| is_seen && marks.has_code());
+        let mut aside = 0.0;
+        if let Some(marks) = code {
+            let (room, is_beside) = room_for_code(whole, below);
+            if is_beside {
+                aside = -room.width() / 2.0;
+            }
+            if marks.show_code(ui, glass, room) {
+                choice = Some(Choice::Code);
+            }
+        }
         egui::Area::new(Id::unique("the clock of the version"))
             .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -EDGE))
             .show(&ctx, |ui| self.transport(ui, glass));
         let place = if narrow {
-            (Align2::CENTER_TOP, vec2(0.0, below))
+            (Align2::CENTER_TOP, vec2(aside, below))
         } else {
-            (Align2::CENTER_BOTTOM, vec2(0.0, -EDGE - BAR - 8.0))
+            (Align2::CENTER_BOTTOM, vec2(aside, -EDGE - BAR - 8.0))
         };
         egui::Area::new(Id::unique("the status of the version"))
             .anchor(place.0, place.1)
@@ -467,7 +536,62 @@ impl App {
                     self.status(ui, glass, whole.width() - 2.0 * EDGE);
                 }
             });
-        banner.inner
+        choice
+    }
+
+    /// What is different now: what the marks mean, and the way to do without
+    /// them and to see what became of the program.
+    fn since_then(&self, ui: &mut Ui, marks: Option<&Marks>) -> Option<Choice> {
+        let t = theme::of(ui);
+        let marks = marks?;
+        ui.spacing_mut().item_spacing = vec2(12.0, 6.0);
+        if marks.is_empty() {
+            let same = tr(
+                "It is as your bench is now.",
+                "Está igual à sua bancada de agora.",
+            );
+            ui.label(RichText::new(same).color(t.ink_dim));
+            return None;
+        }
+        let mut choice = None;
+        let is_plain = self.history.is_plain;
+        let is_marked = Sign::ALL.iter().any(|sign| marks.count(*sign) > 0);
+        if !is_marked && !marks.has_code() {
+            // Something with no place on the bench, such as the name.
+            let words = RichText::new(marks.words().replace('\n', ", ")).color(t.ink_dim);
+            ui.add(egui::Label::new(words).wrap());
+            return None;
+        }
+        marks.legend(ui, is_plain);
+        if is_marked {
+            let name = if is_plain {
+                tr("Show the marks", "Mostrar as marcas")
+            } else {
+                tr("Hide the marks", "Esconder as marcas")
+            };
+            let button = theme::button_with(ui, name, t.ink, |painter, middle, ink| {
+                let stroke = Stroke::new(1.4, ink);
+                let around = egui::Rect::from_center_size(middle, vec2(13.0, 10.0));
+                painter.rect_stroke(around, 3.0, stroke, egui::StrokeKind::Middle);
+                if !is_plain {
+                    painter.line_segment([around.left_bottom(), around.right_top()], stroke);
+                }
+            });
+            if button.clicked() {
+                choice = Some(Choice::Marks);
+            }
+        }
+        if marks.has_code() {
+            let name = if self.history.shows_code {
+                tr("Hide the program", "Esconder o programa")
+            } else {
+                tr("What changed in the program", "O que mudou no programa")
+            };
+            if theme::button(ui, icon::SERIAL, name, t.ink).clicked() {
+                choice = Some(Choice::Code);
+            }
+        }
+        choice
     }
 
     fn which_version(ui: &mut Ui, row: &Row, is_saving: bool) {

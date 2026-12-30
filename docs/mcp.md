@@ -75,7 +75,7 @@ builds and tests, and gets no pictures.
 
 ## What it can do
 
-Five tools for the bench, made to take few words and few turns, and one for
+Seven tools for the bench, made to take few words and few turns, and one for
 when Protobench itself goes wrong.
 
 | Tool | What it does |
@@ -86,6 +86,16 @@ when Protobench itself goes wrong.
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
 | `report` | Writes down a fault of Protobench, with what the assistant saw, the version, the system and what broke. It sends nothing: it answers the text and a link that opens an issue with it, for the person to read and to post or not. |
+| `history` | Lists the versions of a project kept on this computer, each with what changed in it, or tells what changed from one to another or to now, with the lines of the program. |
+| `restore` | Puts the circuit and the program back as they were in a version. |
+
+A version is kept before and after each `build`, so what the person did in
+between is one too, and a change that made it worse can be undone. They are the
+versions the window shows under **History**, and either side can go back on what
+the other did. `restore` keeps how the project is first, and going back is a new
+version: nothing is lost by it. The name of the project, its license, who made
+it and its repository stay as they are. The versions a project has on GitHub are
+seen in the window only.
 
 The window that `show` opens follows the project file. Each time `build`
 writes it again, the bench changes within about a second to what it holds now,

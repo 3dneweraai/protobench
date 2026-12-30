@@ -124,18 +124,98 @@ fn capacitance(farads: f64) -> String {
     }
 }
 
+/// A line of a program next to another program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edit<'a> {
+    /// It is in both.
+    Same(&'a str),
+    /// It was not there.
+    Added(&'a str),
+    /// It is there no more.
+    Removed(&'a str),
+}
+
+/// The lines of two texts, with those that are alike at the start and at the
+/// end apart: nothing has to be looked for there.
+struct Apart<'a> {
+    start: Vec<&'a str>,
+    was: Vec<&'a str>,
+    now: Vec<&'a str>,
+    end: Vec<&'a str>,
+}
+
+impl<'a> Apart<'a> {
+    fn new(was: &'a str, now: &'a str) -> Self {
+        let (was, now): (Vec<&str>, Vec<&str>) = (was.lines().collect(), now.lines().collect());
+        let pairs = was.iter().zip(&now);
+        let alike = pairs.take_while(|(was, now)| was == now).count();
+        let (was, (start, now)) = (&was[alike..], now.split_at(alike));
+        let pairs = was.iter().rev().zip(now.iter().rev());
+        let alike = pairs.take_while(|(was, now)| was == now).count();
+        let (was, _) = was.split_at(was.len() - alike);
+        let (now, end) = now.split_at(now.len() - alike);
+        Self {
+            start: start.to_vec(),
+            was: was.to_vec(),
+            now: now.to_vec(),
+            end: end.to_vec(),
+        }
+    }
+}
+
+/// One program made into another, line by line, by the least that does it.
+/// A line that was changed is taken away and put in again. Of two that have
+/// little in common, all of the first goes and all of the second comes.
+pub fn diff<'a>(was: &'a str, now: &'a str) -> Vec<Edit<'a>> {
+    let Apart {
+        start,
+        was,
+        now,
+        end,
+    } = Apart::new(was, now);
+    let mut all: Vec<Edit<'a>> = start.into_iter().map(Edit::Same).collect();
+    if let Some(rounds) = rounds(&was, &now) {
+        // Found from the end, back to the start.
+        let mut back = Vec::new();
+        let (mut x, mut y) = (was.len(), now.len());
+        for edits in (1..rounds.len()).rev() {
+            let at = (edits + x - y) / 2;
+            let before = &rounds[edits - 1];
+            let puts_in = puts_in(before, at, edits);
+            let from = if puts_in {
+                before[at]
+            } else {
+                before[at - 1] + 1
+            };
+            while x > from {
+                (x, y) = (x - 1, y - 1);
+                back.push(Edit::Same(was[x]));
+            }
+            if puts_in {
+                y -= 1;
+                back.push(Edit::Added(now[y]));
+            } else {
+                x -= 1;
+                back.push(Edit::Removed(was[x]));
+            }
+        }
+        back.extend(was[..x].iter().rev().map(|line| Edit::Same(line)));
+        all.extend(back.into_iter().rev());
+    } else {
+        all.extend(was.into_iter().map(Edit::Removed));
+        all.extend(now.into_iter().map(Edit::Added));
+    }
+    all.extend(end.into_iter().map(Edit::Same));
+    all
+}
+
 /// How many lines are different between two texts, counted by the least that
 /// makes one of the other.
 fn lines(was: &str, now: &str) -> Lines {
-    let (was, now): (Vec<&str>, Vec<&str>) = (was.lines().collect(), now.lines().collect());
-    let pairs = was.iter().zip(&now);
-    let start = pairs.take_while(|(was, now)| was == now).count();
-    let (was, now) = (&was[start..], &now[start..]);
-    let pairs = was.iter().rev().zip(now.iter().rev());
-    let end = pairs.take_while(|(was, now)| was == now).count();
-    let (was, now) = (&was[..was.len() - end], &now[..now.len() - end]);
+    let Apart { was, now, .. } = Apart::new(was, now);
     // As many are added as removed, and as many more as one is longer.
-    let added = edits(was, now).map(|edits| (edits + now.len()).saturating_sub(was.len()) / 2);
+    let edits = rounds(&was, &now).map(|rounds| rounds.len() - 1);
+    let added = edits.map(|edits| (edits + now.len()).saturating_sub(was.len()) / 2);
     let added = added.unwrap_or(now.len());
     Lines {
         added,
@@ -143,32 +223,42 @@ fn lines(was: &str, now: &str) -> Lines {
     }
 }
 
+/// Whether the way that gets the farthest on a diagonal comes to it by
+/// putting a line in, and not by taking one away.
+fn puts_in(before: &[usize], at: usize, edits: usize) -> bool {
+    at == 0 || at != edits && before[at - 1] < before[at]
+}
+
 /// The least lines to take away and to put in to make one text of another,
 /// the way Myers finds them, or nothing when they are too many to look for.
-fn edits(was: &[&str], now: &[&str]) -> Option<usize> {
+/// There is a round for each, and the first is for none: how far into the
+/// first text each diagonal got. In the round of `n` they go from `n` more
+/// lines put in than taken away to `n` more taken away, two apart.
+fn rounds(was: &[&str], now: &[&str]) -> Option<Vec<Vec<usize>>> {
     let most = (was.len() + now.len()).min(EDITS);
-    // How far into the first text each diagonal got. The one where both are
-    // at the same line is the one in the middle, and there is room for one
-    // more at each end.
-    let middle = most + 1;
-    let mut far = vec![0_usize; 2 * middle + 1];
+    let mut rounds: Vec<Vec<usize>> = Vec::new();
     for edits in 0..=most {
-        let (first, last) = (middle - edits, middle + edits);
-        for at in (first..=last).step_by(2) {
-            let puts_in = at == first || at != last && far[at - 1] < far[at + 1];
-            let mut x = if puts_in {
-                far[at + 1]
-            } else {
-                far[at - 1] + 1
+        let mut far = Vec::with_capacity(edits + 1);
+        let mut is_there = false;
+        for at in 0..=edits {
+            let mut x = match rounds.last() {
+                None => 0,
+                Some(before) if puts_in(before, at, edits) => before[at],
+                Some(before) => before[at - 1] + 1,
             };
-            let mut y = x + middle - at;
+            let mut y = x + edits - 2 * at;
             while x < was.len() && y < now.len() && was[x] == now[y] {
                 (x, y) = (x + 1, y + 1);
             }
-            far[at] = x;
+            far.push(x);
             if x >= was.len() && y >= now.len() {
-                return Some(edits);
+                is_there = true;
+                break;
             }
+        }
+        rounds.push(far);
+        if is_there {
+            return Some(rounds);
         }
     }
     None
@@ -825,6 +915,57 @@ mod tests {
         assert_eq!(count("aab", "ab"), (0, 1));
         // A line that was moved is out of one place and in another.
         assert_eq!(count("abcdef", "bcdeaf"), (1, 1));
+    }
+
+    /// The lines of a letter each, `+` before one that came and `-` before
+    /// one that went.
+    fn beside(was: &str, now: &str) -> String {
+        let split = |text: &str| -> String { text.chars().flat_map(|c| [c, '\n']).collect() };
+        let (was, now) = (split(was), split(now));
+        let lines = diff(&was, &now);
+        // Each side is whole in it.
+        let side = |is_now: bool| -> String {
+            let text = |line: &Edit<'_>| match *line {
+                Edit::Added(_) if !is_now => None,
+                Edit::Removed(_) if is_now => None,
+                Edit::Same(text) | Edit::Added(text) | Edit::Removed(text) => {
+                    Some(format!("{text}\n"))
+                }
+            };
+            lines.iter().filter_map(text).collect()
+        };
+        assert_eq!((side(false), side(true)), (was.clone(), now.clone()));
+        let told = lines.iter().map(|line| match *line {
+            Edit::Same(text) => text.to_owned(),
+            Edit::Added(text) => format!("+{text}"),
+            Edit::Removed(text) => format!("-{text}"),
+        });
+        told.collect()
+    }
+
+    #[test]
+    fn two_programs_are_told_line_by_line() {
+        assert_eq!(beside("", ""), "");
+        assert_eq!(beside("", "ab"), "+a+b");
+        assert_eq!(beside("ab", ""), "-a-b");
+        assert_eq!(beside("abc", "abc"), "abc");
+        assert_eq!(beside("abc", "axc"), "a-b+xc");
+        assert_eq!(beside("abcdef", "bcdeaf"), "-abcde+af");
+        assert_eq!(beside("abc", "xabcy"), "+xabc+y");
+        // Whatever the two are, each is whole in what is told of both.
+        for (was, now) in [
+            ("abcabba", "cbabac"),
+            ("aaaa", "aa"),
+            ("xaxbxc", "abc"),
+            ("abab", "baba"),
+            ("abcdefgh", "hgfedcba"),
+        ] {
+            let told = beside(was, now);
+            let count = |sign: char| told.chars().filter(|c| *c == sign).count();
+            let split = |text: &str| -> String { text.chars().flat_map(|c| [c, '\n']).collect() };
+            let lines = lines(&split(was), &split(now));
+            assert_eq!((count('+'), count('-')), (lines.added, lines.removed));
+        }
     }
 
     #[test]
