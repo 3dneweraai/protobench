@@ -160,12 +160,14 @@ does one thing:
 | `{"press": "KP1", "key": "5"}`, `{"release": "KP1", "key": "5"}` | Holds a key of a keypad down, and lets go of it. |
 | `{"set": "R1", "turn": 0.8}` | Changes settings of a part: a knob, a sensor, a switch. |
 | `{"type": "on"}` | Types a line to the serial port, ended by a line feed. |
+| `{"until": 24}`, `{"step": "line"}`, `{"read": "count"}` | Looks inside the program: see [Finding out why](#finding-out-why). |
 
-The last step is an `ms` step, which tells what the ones before it did. All
-of them are checked before the first one runs. A call runs 120 seconds of the
-circuit's time at most, all its steps together. It also takes 40 seconds at
-most on the clock of whoever waits: a busy circuit that is not done by then
-stops where it is, tells what it saw up to there, and says how much was left.
+The last step is an `ms` step, which tells what the ones before it did, or one
+that looks inside. All of them are checked before the first one runs. A call
+runs 120 seconds of the circuit's time at most, all its steps together. It also
+takes 40 seconds at most on the clock of whoever waits: a busy circuit that is
+not done by then stops where it is, tells what it saw up to there, and says how
+much was left.
 With `"picture": true` the answer has a picture of the bench as it ends up,
 a PNG of 960 by 600.
 
@@ -198,6 +200,45 @@ cut to the rows and columns that have any.
 
 And `DANGER` for what would burn on a table: an LED with no resistor, a
 pin asked for more than it gives, a short.
+
+### Finding out why
+
+When a program does not do what it should, a `run` stops it where it matters
+and reads what it holds there:
+
+| Step | What it does |
+| --- | --- |
+| `{"until": 24}` | Runs until it is about to do line 24 of its source, or the next line that does something. Also the name of a function, `"loop"`, or the address of an instruction, `"0x1a4"`. `"times": 3` is the third time it gets there, and `"ms": 5000` waits for longer than the usual second. |
+| `{"step": "line"}` | Goes on to the next line, over what this one calls. `"into"` goes into the function it calls, `"out"` out of the one it is in, and `"instruction"` does one instruction. `"times"` does it again. |
+| `{"read": ["count", "where.x", "hits[2]"]}` | Tells variables by name, with their types. Also a static one inside a function, `"twice::calls"`; a register, `"PORTB"`, `"TCNT1"`, `"r24"`, `"SP"`; and bytes, `"0x100:16"`, `"eeprom:0:8"`, `"flash:0:32"`. |
+
+`read` takes whole groups too: `variables`, all those of the source;
+`registers`; `stack`, with the most it ever held and whether it met the
+variables; `pins`, by their Arduino names; `timers`, with the PWM they make in
+Hz and percent; `peripherals`, the converter, the serial port and the
+interrupts; and `program`, the instructions it is about to do.
+
+```json
+[{ "until": 16, "times": 3 }, { "read": ["count", "PORTB"] }, { "step": "line" }]
+```
+
+```
+At 0.040009 s, stopped at line 16: line 16 in main()
+  16: if (count == 5) {
+At 0.040009 s, line 16 in main():
+  count = 6 (uint8_t)
+  PORTB = 0x00 (0b00000000)
+At 0.040009 s, line 19 in main()
+  19: _delay_ms(20);
+```
+
+A line that is never reached is told as that, with where the program is
+instead, which is often the answer. The lines are those of the source `build`
+was given, a sketch or plain C. Where the source is not beside the firmware, or
+makes another program, the answer says so, and addresses, instructions,
+registers and memory still work. A local variable the compiler keeps in a
+register has no place to be read from: make it `volatile` and global for as
+long as you look.
 
 ## Compiling
 

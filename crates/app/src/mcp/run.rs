@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use super::circuit::{kind_of, no_part, no_setting, settings, settings_of, tag};
+use super::inside::{self, Look, Source};
 use crate::{
     explain::LOUD,
     sim::{Danger, Sim},
@@ -32,8 +33,9 @@ const STILL: f32 = 0.01;
 const SEEN: f32 = 40.0;
 
 const SHAPE: &str = "a step is {\"ms\": 500}, {\"press\": \"S1\"}, {\"release\": \"S1\"}, \
-                     {\"press\": \"KP1\", \"key\": \"5\"}, {\"set\": \"R1\", \"turn\": 0.8} or \
-                     {\"type\": \"a line\"}";
+                     {\"press\": \"KP1\", \"key\": \"5\"}, {\"set\": \"R1\", \"turn\": 0.8}, \
+                     {\"type\": \"a line\"}, {\"until\": 24}, {\"step\": \"line\"} or \
+                     {\"read\": \"count\"}";
 /// What a step can do: one of these names it.
 const DOES: [&str; 5] = ["ms", "press", "release", "set", "type"];
 
@@ -45,13 +47,20 @@ enum Step {
     Key(usize, usize, bool),
     Set(usize, Kind),
     Type(String),
+    /// Into the program that runs.
+    Look(Look),
 }
 
 /// Does each step and tells what happened in each stretch of time. Every step
 /// is checked before the first is done. Past `budget`, on the clock of who
 /// waits, it stops and says how far it got.
-pub(crate) fn run(sim: &mut Sim, steps: &[Value], budget: Duration) -> Result<String, String> {
-    let steps = read(sim, steps)?;
+pub(crate) fn run(
+    sim: &mut Sim,
+    steps: &[Value],
+    source: &Source,
+    budget: Duration,
+) -> Result<String, String> {
+    let steps = read(sim, source, steps)?;
     let until = Instant::now() + budget;
     let mut told = String::new();
     for (n, step) in steps.iter().enumerate() {
@@ -80,6 +89,7 @@ pub(crate) fn run(sim: &mut Sim, steps: &[Value], budget: Duration) -> Result<St
             Step::Key(part, key, down) => sim.press_key(*part, *key, *down),
             Step::Set(part, kind) => sim.set(*part, *kind),
             Step::Type(line) => sim.type_line(line),
+            Step::Look(look) => told += &inside::look(sim, source, look, until),
         }
         if let Some(error) = &sim.error {
             let _ = writeln!(told, "STOPPED at {:.3} s: {error}", sim.seconds());
@@ -115,17 +125,17 @@ fn drawn(sim: &Sim) -> String {
 }
 
 /// Every step, checked against the bench as the steps before leave it.
-fn read(sim: &Sim, steps: &[Value]) -> Result<Vec<Step>, String> {
+fn read(sim: &Sim, source: &Source, steps: &[Value]) -> Result<Vec<Step>, String> {
     let mut project = sim.opened.project.clone();
     let mut left = MOST;
     let mut all = Vec::new();
     for (n, told) in steps.iter().enumerate() {
-        let step = step(sim, &mut project, told, &mut left);
+        let step = step(sim, source, &mut project, told, &mut left);
         let wrong = |e| format!("step {} of {}, {told}: {e}", n + 1, steps.len());
         all.push(step.map_err(wrong)?);
     }
     match steps.last() {
-        Some(last) if !matches!(all.last(), Some(Step::Wait(_))) => Err(format!(
+        Some(last) if !matches!(all.last(), Some(Step::Wait(_) | Step::Look(_))) => Err(format!(
             "the steps end with {last}, and nothing runs after it to tell what it did: add an \
              `ms` step after it, such as {{\"ms\": 200}}"
         )),
@@ -134,10 +144,22 @@ fn read(sim: &Sim, steps: &[Value]) -> Result<Vec<Step>, String> {
 }
 
 /// One step, which does one thing.
-fn step(sim: &Sim, project: &mut Project, told: &Value, left: &mut u64) -> Result<Step, String> {
+fn step(
+    sim: &Sim,
+    source: &Source,
+    project: &mut Project,
+    told: &Value,
+    left: &mut u64,
+) -> Result<Step, String> {
     let Value::Object(told) = told else {
         return Err(SHAPE.to_owned());
     };
+    let looks = inside::DOES
+        .into_iter()
+        .find(|does| told.contains_key(*does));
+    if let Some(does) = looks {
+        return inside::step(sim, source, does, told, left).map(Step::Look);
+    }
     let does: Vec<&str> = DOES
         .into_iter()
         .filter(|key| told.contains_key(*key))

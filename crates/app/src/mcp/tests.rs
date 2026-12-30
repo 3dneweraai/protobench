@@ -655,7 +655,7 @@ fn a_run_stops_when_it_takes_too_long_and_says_how_far_it_got() {
         json!({"ms": 1000}),
     ];
     // With no time at all, it still ends the stretch it is in as any other.
-    let told = run::run(&mut sim, &steps, Duration::ZERO).unwrap();
+    let told = run::run(&mut sim, &steps, &inside::Source::default(), Duration::ZERO).unwrap();
     assert!(told.contains("after 21 ms of the 5000 asked for"), "{told}");
     assert!(told.contains("D1 led color=white: "), "{told}");
     assert!(told.contains("STOPPED at 0.021 s"), "{told}");
@@ -671,7 +671,13 @@ fn a_run_stops_when_it_takes_too_long_and_says_how_far_it_got() {
             .0,
     )
     .unwrap();
-    let told = run::run(&mut sim, &steps, Duration::from_secs(60)).unwrap();
+    let told = run::run(
+        &mut sim,
+        &steps,
+        &inside::Source::default(),
+        Duration::from_secs(60),
+    )
+    .unwrap();
     assert!(
         !told.contains("STOPPED") && told.contains("At 6.000 s, after 1000 ms:"),
         "{told}"
@@ -1539,4 +1545,217 @@ fn a_sketch_measures_a_distance_with_pulse_in() {
         said[0].contains("25 cm") || said[0].contains("24 cm"),
         "{told}"
     );
+}
+
+/// A program that does not do what it says: it counts to 5 and never lights
+/// its LED, for the limit is one it steps over.
+const WRONG: &str = "#include <avr/io.h>
+#include <util/delay.h>
+
+volatile uint8_t count;
+uint8_t seen[4];
+
+__attribute__((noinline)) void next(void) {
+    count += 2;
+    seen[count & 3]++;
+}
+
+int main(void) {
+    DDRB |= 1 << PB5;
+    for (;;) {
+        next();
+        if (count == 5) {
+            PORTB |= 1 << PB5;
+        }
+        _delay_ms(20);
+    }
+}
+";
+
+#[test]
+fn a_program_with_no_source_is_looked_into_by_its_instructions() {
+    let path = bench("inside-hex");
+    let (told, wrong) = call(
+        "build",
+        &json!({"path": path, "parts": [{"id": "R1", "kind": "resistor"}]}),
+    );
+    assert!(!wrong, "{told}");
+    let run = |steps: Value| call("run", &json!({"path": path, "steps": steps}));
+    // It does one thing for ever: jump to where it is.
+    let (told, wrong) = run(json!([
+        {"until": "0x0"},
+        {"step": "instruction", "times": 2},
+        {"read": ["registers", "SP", "0x100:4", "program", "stack", "pins", "timers",
+                  "peripherals", "variables"]},
+    ]));
+    assert!(!wrong, "{told}");
+    for part in [
+        "At 0.000000 s, stopped at 0x0000: next is 0x0000 rjmp 0x0000",
+        "PC 0x0000, SP 0x08ff, SREG ········ (ITHSVNZC), 6 cycles",
+        "SP = 0x08ff",
+        "0x0100: 00 00 00 00",
+        "the stack holds 0 bytes",
+        "timer 1: stopped",
+        "converter: off",
+        "serial port: off",
+        "D13 reads",
+        "interrupts: off (cli)",
+    ] {
+        assert!(told.contains(part), "{part}: {told}");
+    }
+    // What cannot be done is said before anything is, and how to do it.
+    for (steps, why) in [
+        (
+            json!([{"until": 12}]),
+            "the source of this firmware is not beside it",
+        ),
+        (json!([{"until": "loop"}]), "`build` it with its `code`"),
+        (json!([{"until": true}]), "`until` is a line"),
+        (json!([{"until": "0x8000"}]), "below 0x8000"),
+        (json!([{"until": "0x0", "for": 3}]), "`until` has no `for`"),
+        (
+            json!([{"until": "0x0", "times": 0}]),
+            "`times` is a whole number",
+        ),
+        (json!([{"until": "0x0", "ms": 200_000}]), "ms left"),
+        (
+            json!([{"step": "line"}]),
+            "`\"step\": \"instruction\"` works",
+        ),
+        (json!([{"step": "back"}]), "`step` is \"line\""),
+        (
+            json!([{"step": "instruction", "times": 1_000}]),
+            "100 at most",
+        ),
+        (json!([{"read": []}]), "`read` is a name"),
+        (json!([{"read": "count"}]), "nothing is called `count`"),
+        (json!([{"read": "0x900"}]), "outside of what is there"),
+    ] {
+        let (told, wrong) = run(steps.clone());
+        assert!(wrong && told.contains(why), "{steps}: {told}");
+    }
+}
+
+#[test]
+#[ignore = "needs avr-gcc, or the container of tools/avr-tools"]
+fn an_assistant_stops_at_a_line_and_reads_why() {
+    let path = bench("inside-c");
+    let parts = json!([{"id": "R1", "kind": "resistor"}]);
+    let (told, wrong) = call(
+        "build",
+        &json!({"path": path, "parts": parts, "code": WRONG}),
+    );
+    assert!(!wrong, "{told}");
+    let run = |steps: Value| call("run", &json!({"path": path, "steps": steps}));
+    let line = |what: &str| crate::debug::tests::line(WRONG, what);
+    let limit = line("count == 5");
+    let (told, wrong) = run(json!([
+        {"until": limit, "times": 3},
+        {"read": ["count", "seen", "seen[2]", "PORTB"]},
+    ]));
+    assert!(!wrong, "{told}");
+    for part in [
+        format!("stopped at line {limit}: line {limit} in main()\n  {limit}: if (count == 5) {{"),
+        "count = 6 (uint8_t)".to_owned(),
+        "seen = {1, 0, 2, 0} (uint8_t[4])".to_owned(),
+        "seen[2] = 2".to_owned(),
+        "PORTB = 0x00 (0b00000000)".to_owned(),
+    ] {
+        assert!(told.contains(&part), "{part}: {told}");
+    }
+    // The line that lights it is never reached, and it is told so.
+    let light = line("PORTB |=");
+    let (told, wrong) = run(json!([{"until": light, "ms": 300}]));
+    assert!(
+        !wrong && told.contains(&format!("NOT REACHED: line {light}, in 300 ms")),
+        "{told}"
+    );
+
+    // Into the function, by its name and by steps, and out of it.
+    let (told, wrong) = run(json!([
+        {"until": "next"},
+        {"step": "line"},
+        {"step": "out"},
+        {"until": line("next();")},
+        {"step": "line"},
+        {"until": line("next();")},
+        {"step": "into"},
+        {"read": "variables"},
+        {"ms": 50},
+    ]));
+    assert!(!wrong, "{told}");
+    let calls = line("next();");
+    for part in [
+        "stopped at next(): ".to_owned(),
+        format!("called from line {calls} in main()"),
+        format!("  {}: seen[count & 3]++;", line("seen[count")),
+        "count = 4 (uint8_t at 0x01".to_owned(),
+        "after 50 ms:".to_owned(),
+    ] {
+        assert!(told.contains(&part), "{part}: {told}");
+    }
+    let (told, wrong) = run(json!([{"until": "nothing"}]));
+    assert!(
+        wrong && told.contains("no function `nothing`. Those of the source: next, main"),
+        "{told}"
+    );
+    let (told, wrong) = run(json!([{"until": 99}]));
+    assert!(
+        wrong && told.contains("It can stop at the lines 8-9"),
+        "{told}"
+    );
+    let (told, wrong) = run(json!([{"read": "cuont"}]));
+    assert!(
+        wrong && told.contains("the variables of the source: count, seen"),
+        "{told}"
+    );
+}
+
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn an_assistant_goes_by_the_lines_of_a_sketch() {
+    const CODE: &str = "int level = 3;
+String word_said = \"go\";
+
+void setup() {
+  Serial.begin(9600);
+  Serial.println(word_said);
+}
+
+void loop() {
+  level = level * 2;
+  if (level > 20) {
+    level = 0;
+  }
+  delay(100);
+}
+";
+    let path = bench("inside-sketch");
+    let parts = json!([{"id": "R1", "kind": "resistor"}]);
+    let (told, wrong) = call(
+        "build",
+        &json!({"path": path, "parts": parts, "code": CODE}),
+    );
+    assert!(!wrong, "{told}");
+    let (told, wrong) = call(
+        "run",
+        &json!({"path": path, "steps": [
+            {"until": 14, "times": 3},
+            {"read": ["level", "word_said", "timers"]},
+            {"step": "line"},
+            {"until": 12},
+        ]}),
+    );
+    assert!(!wrong, "{told}");
+    for part in [
+        "stopped at line 14: line 14 in loop()",
+        "14: delay(100);",
+        "serial said: \"go\"",
+        "level = 0 (int)",
+        "word_said = \"go\" (String)",
+        "timer 0: fast PWM, clk/64",
+        "10: level = level * 2;",
+    ] {
+        assert!(told.contains(part), "{part}: {told}");
+    }
 }
