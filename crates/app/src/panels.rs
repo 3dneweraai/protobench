@@ -32,8 +32,9 @@ const WIRE_NAMES: [[&str; 2]; 7] = [
     ["Pink", "Rosa"],
 ];
 const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
-/// How wide a window is before the title bar has a button of its own to
-/// start a new project: under it, that is in the menu of the examples.
+/// How wide a window is before the bars have every button: under it, a new
+/// project is in the menu of the examples, and the schematic is with what shows
+/// over the bench, behind one button.
 const FOLDED: f32 = 1248.0;
 /// How fast time can be made to go, and what each pace is called.
 pub(crate) const SPEEDS: [(f64, &str); 5] = [
@@ -382,7 +383,7 @@ impl App {
     pub(crate) fn tools(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
         // In a window that is barely wide the bar in the middle is close, and
         // what shows over the bench is behind one button.
-        let tight = !narrow && self.whole_rect.width() < 1_240.0;
+        let tight = !narrow && self.whole_rect.width() < FOLDED;
         // On a phone all of it has to go across.
         let is_close = narrow || tight;
         glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
@@ -416,9 +417,7 @@ impl App {
                         .show(|ui| {
                             glass.panel(ui, 14, 8, |ui| {
                                 ui.horizontal(|ui| {
-                                    if self.whole_rect.width() < FOLDED {
-                                        self.schematic_switch(ui);
-                                    }
+                                    self.schematic_switch(ui);
                                     self.over_the_bench(ui);
                                 });
                             });
