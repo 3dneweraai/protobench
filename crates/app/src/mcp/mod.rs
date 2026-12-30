@@ -1,13 +1,15 @@
 //! `protobench mcp`: the bench as tools for an assistant, by the Model Context
 //! Protocol on standard input and output, or over HTTP.
 //!
-//! Seven tools make a whole project with nobody at the window: `parts` tells
+//! The tools make a whole project with nobody at the window: `parts` tells
 //! what there is, `build` puts parts in holes, lays the wires and compiles the
-//! firmware, `run` plays with it and tells what happened, `read` gives back a
-//! project, `show` opens the window for whoever asked, and `history` and
-//! `restore` go back on what turned out worse. An eighth, `report`, is for when
-//! Protobench itself goes wrong.
+//! firmware, `check` tells what is wrong with the circuit and `fix` does what
+//! surely cures it, `run` plays with it and tells what happened, `read` gives
+//! back a project, `show` opens the window for whoever asked, and `history` and
+//! `restore` go back on what turned out worse. `report` is for when Protobench
+//! itself goes wrong.
 
+mod check;
 mod circuit;
 mod hosted;
 mod http;
@@ -53,7 +55,8 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     shows it in 3D. To make something for a person: call `parts` once to see what there is; \
     `build` the circuit by naming its parts and what is joined to what (holes and wires are \
     found for you), with its firmware as an Arduino sketch, with setup() and loop(), or in \
-    plain C; `run` it with steps that wait, press, set and type, \
+    plain C; `check` it after each `build` that changes the circuit, which tells what is wrong \
+    with it, and cure what is, with `fix` where it names one; `run` it with steps that wait, press, set and type, \
     and read what happened; fix and `build` again (with no `parts`, only the firmware changes) \
     until a `run` shows it doing what was asked; when the program is not doing what it should, \
     stop it at a line and read its variables, with the `until`, `step` and `read` steps of \
@@ -401,6 +404,8 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                     "parts" => Ok(vec![words(&parts())]),
                     "read" => read(place, args).map(|told| vec![words(&told)]),
                     "build" => build(place, args, &mut act).map(|told| vec![words(&told)]),
+                    "check" => check::check(place, args, &mut act).map(|told| vec![words(&told)]),
+                    "fix" => check::fix(place, args, &mut act).map(|told| vec![words(&told)]),
                     "run" => run(place, args, &mut act),
                     "report" => report::report(args).map(|told| vec![words(&told)]),
                     "history" => past::history(place, args).map(|told| vec![words(&told)]),
@@ -430,7 +435,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 8] = [
+const TAKES: [(&str, &[&str]); 10] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -439,6 +444,8 @@ const TAKES: [(&str, &[&str]); 8] = [
             "path", "name", "parts", "nets", "wires", "code", "layout", "author", "license",
         ],
     ),
+    ("check", &["path"]),
+    ("fix", &["path", "id"]),
     ("run", &["path", "steps", "watch", "picture", "continue"]),
     ("show", &["path"]),
     ("report", &["saw"]),
@@ -601,6 +608,46 @@ fn tools() -> Value {
                     },
                 },
                 "required": ["path"],
+            },
+        },
+        {
+            "name": "check",
+            "title": "Look for what is wrong with a circuit",
+            "annotations": reads,
+            "description": "Everything that is wrong with the circuit of a project, or will not \
+                work, the worst first: an LED with no resistor, a part the wrong way around, a \
+                short, a leg that is loose, a button with nothing that holds its pin, a pin that \
+                gives too much, one the program never touches. It looks at the wiring, and at \
+                what 3 seconds of the program do, with nobody touching anything. Answers \
+                `problems`, each with its `id`, its `severity` (`breaks`: on a real table \
+                something is damaged; `fails`: it does not work; `note`: worth knowing, and it \
+                may be meant), `what` is wrong, `why`, the `cure`, and the `parts`, the `wires` \
+                and the points, `at`, it is about. `fix` is there when a change surely cures it, \
+                and `fix` does it; with none, the cure is yours to `build`. No problems means \
+                the circuit looks right, and not that the program does what was asked: `run` \
+                shows that.",
+            "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
+        },
+        {
+            "name": "fix",
+            "title": "Cure what is wrong with a circuit",
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+            "description": "Does what surely cures one problem of a project and writes it: turns \
+                a part around, puts 220 Ω in line with an LED, or 10 kΩ that hold the pin of a \
+                button. Only for a problem that `check` told with a `fix`. All else stays where \
+                it is, but for the wires that have to go to the new part. Answers how the \
+                circuit is after it, and what is left.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": path,
+                    "id": {
+                        "type": "string",
+                        "description": "The `id` of the problem, as `check` tells it, such as \
+                            \"no-resistor:D1\".",
+                    },
+                },
+                "required": ["path", "id"],
             },
         },
         {

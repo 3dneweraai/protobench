@@ -136,6 +136,8 @@ fn file_name(path: &str) -> String {
 fn doing(tool: &str) -> &'static str {
     match tool {
         "build" => tr("building…", "montando…"),
+        "check" => tr("looking for problems…", "procurando problemas…"),
+        "fix" => tr("fixing it…", "consertando…"),
         "run" => tr("trying it…", "testando…"),
         "show" => tr("opening the window…", "abrindo a janela…"),
         "report" => tr("writing a report…", "escrevendo um relato…"),
@@ -153,7 +155,7 @@ fn told(act: &Act) -> (String, bool) {
         return (format!("{what} {why}"), true);
     }
     let text = match act.tool.as_str() {
-        "build" => {
+        "build" | "fix" => {
             let changes = &act.changes;
             let mut all = Vec::new();
             for (names, what) in [
@@ -200,6 +202,14 @@ fn told(act: &Act) -> (String, bool) {
             }
             ran
         }
+        "check" if act.danger => {
+            let burns = tr(
+                "found something that would burn",
+                "achou algo que queimaria",
+            );
+            return (burns.to_owned(), true);
+        }
+        "check" => tr("looked for problems", "procurou problemas").to_owned(),
         "show" => tr("opened it in the window", "abriu na janela").to_owned(),
         _ => tr("read the project", "leu o projeto").to_owned(),
     };
@@ -280,7 +290,8 @@ impl App {
         here.any(|there| is_then(there.state.seen))
             || feed.any(|line| {
                 let act = &line.act;
-                act.project == key && act.tool == "build" && is_then(act.at)
+                let is_written = matches!(&*act.tool, "build" | "fix");
+                act.project == key && is_written && is_then(act.at)
             })
     }
 
