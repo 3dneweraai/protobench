@@ -80,7 +80,7 @@ impl App {
         let wanted: Vec<(f32, f32)> = notes
             .iter()
             .zip(&said)
-            .map(|((_, at), text)| (high(*at).clamp(first, last), text.size().y + 10.0))
+            .map(|((_, at), text)| (high(*at).min(last).max(first), text.size().y + 10.0))
             .collect();
         let tops = apart(&wanted, first, last);
         for (n, (((note, at), text), top)) in notes.iter().zip(said).zip(tops).enumerate() {
