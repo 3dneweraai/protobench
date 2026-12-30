@@ -13,6 +13,7 @@ mod decode;
 #[cfg(not(target_arch = "wasm32"))]
 mod doctor;
 mod explain;
+mod facing;
 mod files;
 #[cfg(not(target_arch = "wasm32"))]
 mod firmware;
@@ -42,6 +43,7 @@ mod scope;
 mod select;
 mod sharing;
 mod shelf;
+mod sides;
 mod signal;
 mod sim;
 #[cfg(not(target_arch = "wasm32"))]
