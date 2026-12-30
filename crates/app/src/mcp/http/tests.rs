@@ -480,7 +480,9 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
         .unwrap()
         .to_owned();
     assert!(
-        how.contains("answers a link") && !how.contains("window"),
+        how.contains("answers a link")
+            && how.contains("as an Arduino sketch")
+            && !how.contains("window"),
         "{how}"
     );
 

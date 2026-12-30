@@ -32,8 +32,8 @@ pub(super) enum Place<'a> {
 const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around it, exactly, and \
     shows it in 3D. To make something for a person: call `parts` once to see what there is; \
     `build` the circuit by naming its parts and what is joined to what (holes and wires are \
-    found for you), with its firmware in C; `run` it with steps that wait, press, set and type, \
-    and read what happened; fix and `build` again (with no `parts`, only the firmware changes) \
+    found for you), with its firmware as an Arduino sketch, with setup() and loop(), or in \
+    plain C; `run` it with steps that wait, press, set and type, and read what happened; fix and `build` again (with no `parts`, only the firmware changes) \
     until a `run` shows it doing what was asked; then `show` it, which answers a link: give the \
     link to the person, it opens the project in the Protobench page, in their browser, in 3D \
     and running. This server keeps a project by its name, for this session only, and forgets it \

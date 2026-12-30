@@ -225,8 +225,8 @@ EEPROM and SoftwareSerial, as far as the chip under them is simulated. No other 
 there, and none is fetched; the Uno is the only board. The display is `LiquidCrystal_I2C \
 lcd(0x27, 16, 2)`, with lcd.init() and lcd.backlight(). Servo.write() makes pulses of 544 to \
 2400 µs, 4° to 171° of the servo here: attach(pin, 500, 2500) turns it all the way. tone() \
-pulses a pin, and a run tells that it pulses, not the note; the buzzer here beeps by itself at \
-5 V. Plain C is for avr-gcc with avr-libc (<avr/io.h>, <avr/interrupt.h>, <util/delay.h>), \
+plays on a `passive_buzzer`, and a run tells its note in Hz; a `buzzer` beeps by itself at 5 V. \
+Plain C is for avr-gcc with avr-libc (<avr/io.h>, <avr/interrupt.h>, <util/delay.h>), \
 with int main(void), the registers of the chip and F_CPU already 16000000UL: it is the \
 smaller of the two. Simulated: the ports, the analog \
 converter, the three timers with PWM, the serial port (D0 RX, D1 TX), I2C as a master (A4 SDA, \

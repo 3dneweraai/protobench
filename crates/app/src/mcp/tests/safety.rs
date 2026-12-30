@@ -439,3 +439,16 @@ fn an_example_is_opened_by_its_name() {
     let wrong = crate::Opened::from_example("toaster").unwrap_err();
     assert!(wrong.contains("crossing"), "{wrong}");
 }
+
+#[test]
+fn what_is_told_of_the_bench_is_what_a_run_shows() {
+    let (told, wrong) = call("parts", &json!({}));
+    assert!(!wrong && !told.contains("not the note"), "{told}");
+    assert!(told.contains("a run tells its note in Hz"), "{told}");
+    // The melody is played on the passive buzzer: the run says the note.
+    let (told, wrong) = call(
+        "run",
+        &json!({"path": "example:melody", "steps": [{"ms": 100}]}),
+    );
+    assert!(!wrong && told.contains(" Hz"), "{told}");
+}
