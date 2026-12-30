@@ -22,8 +22,15 @@
   #stopped > div { box-sizing: border-box; width: 100%; max-width: 480px; max-height: 100%; overflow: auto;
     padding: 20px; border: 1px solid var(--rule); border-radius: 16px; background: var(--paper);
     color: var(--ink); }
-  /* A bar with a background of its own would cover the round corners. */
-  #stopped > div, #stopped pre { scrollbar-width: thin; scrollbar-color: var(--dim) transparent; }
+  /* A bar with a background or arrows of its own would cover the round corners. */
+  #stopped ::-webkit-scrollbar { width: 10px; height: 10px; }
+  #stopped ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px;
+    background: var(--dim) content-box; }
+  #stopped ::-webkit-scrollbar-track { margin: 14px 0; }
+  #stopped ::-webkit-scrollbar-corner { background: transparent; }
+  @supports not selector(::-webkit-scrollbar) {
+    #stopped * { scrollbar-width: thin; scrollbar-color: var(--dim) transparent; }
+  }
   #stopped h1 { margin: 0 0 8px; font-size: 18px; }
   #stopped p { margin: 8px 0; }
   #stopped .dim, #stopped small { color: var(--dim); }
