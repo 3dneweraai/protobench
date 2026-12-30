@@ -189,8 +189,8 @@ is still the one Protobench wrote, the next time a picture of the bench goes.
 
 ### A gallery
 
-The picture is all a gallery of open projects needs, and Protobench has no server
-for one to ask:
+The picture is all a gallery of open projects needs, and Protobench has no
+server for one to ask:
 
 1. `GET https://api.github.com/search/repositories?q=topic:protobench&sort=updated`
    lists the projects, newest first, thirty a page: `full_name` is the
