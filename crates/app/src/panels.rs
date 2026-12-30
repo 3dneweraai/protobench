@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, Layout, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextureId,
     Ui, Vec2, pos2, vec2,
 };
-use protobench_project::{Kind, LedColor, Project, WIRE_COLORS};
+use protobench_project::{Kind, LedColor, Part, Project, WIRE_COLORS};
 use protobench_view::Thing;
 
 use crate::{
@@ -14,7 +14,6 @@ use crate::{
     files::one_line,
     library,
     select::row_name,
-    sim::Danger,
     text::{capacitance, describe, nominal, quantity, tr},
     theme::{self, Glass, Tokens, icon},
 };
@@ -933,42 +932,10 @@ impl App {
     pub(crate) fn status(&mut self, ui: &mut Ui, glass: Glass) {
         let t = theme::of(ui);
         let now = ui.input(|i| i.time);
-        let parts = &self.sim.opened.project.parts;
-        let danger = self.sim.danger().map(|danger| match danger {
-            Danger::Short => tr(
-                "Short circuit: 5V goes straight into GND. On a real board this burns something.",
-                "Curto-circuito: o 5V vai direto pro GND. Numa placa de verdade isso queima alguma coisa.",
-            )
-            .to_owned(),
-            Danger::Burns { part, most, limit } => format!(
-                "{} {}: {} {}, {} {}. {}",
-                parts[part].called(),
-                tr("would burn", "queimaria"),
-                quantity(most, "A"),
-                tr("go through it", "passando"),
-                tr("and it takes", "e aguenta"),
-                nominal(limit, "A"),
-                tr("Put a resistor on the way.", "Ponha um resistor no caminho."),
-            ),
-            Danger::Pin { pin, most } => format!(
-                "{} {pin} {}: {} {}. {}",
-                tr("Pin", "O pino"),
-                tr("would burn", "queimaria"),
-                quantity(most, "A"),
-                tr("on it, and it takes 40 mA", "nele, e ele aguenta 40 mA"),
-                tr(
-                    "Use a transistor for something this strong.",
-                    "Use um transistor pra algo forte assim.",
-                ),
-            ),
-            Danger::Reversed { part } => format!(
-                "{} {}",
-                parts[part].called(),
-                tr(
-                    "is the wrong way around, and would burst. The stripe goes to GND.",
-                    "está ao contrário, e estouraria. A faixa vai no GND.",
-                ),
-            ),
+        let project = &self.sim.opened.project;
+        let danger = self.sim.danger().map(|danger| {
+            let words = danger.words(project, tr, Part::called);
+            format!("{} {}", words.what, words.cure)
         });
         let danger = self.sim.error.clone().or(danger);
         let said = self.said.as_ref().filter(|(_, until)| *until > now);
