@@ -103,6 +103,8 @@ pub(crate) struct Port {
 }
 
 /// What to say to who plugged a board in and does not see it.
+// Each system has its own of these, and a browser another.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Hint {
     #[default]
@@ -126,6 +128,8 @@ pub(crate) struct Found {
 }
 
 /// Why nothing was sent, or not all of it.
+// Each system has its own of these, and a browser another.
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Trouble {
     /// The person may not use the port. On Linux, only who is in this group.
