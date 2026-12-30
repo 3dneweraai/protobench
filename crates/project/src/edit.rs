@@ -27,6 +27,11 @@ impl Terminal {
         strip(self)
     }
 
+    /// Whether it is a pin of the board, and not a hole or a loose leg.
+    pub fn is_on_board(self) -> bool {
+        !matches!(self, Self::Hole { .. } | Self::Rail { .. } | Self::Loose(_))
+    }
+
     /// Whether the breadboard, or being the same pin, already joins the two.
     pub fn is_joined_to(self, other: Self) -> bool {
         strip(self) == strip(other)

@@ -58,10 +58,7 @@ pub struct Paths {
 }
 
 fn on_board(terminal: Terminal) -> bool {
-    !matches!(
-        terminal,
-        Terminal::Hole { .. } | Terminal::Rail { .. } | Terminal::Loose(_)
-    )
+    terminal.is_on_board()
 }
 
 fn is_power(terminal: Terminal) -> bool {
@@ -187,6 +184,11 @@ impl Paths {
         // Power first: a pin tied to ground is at ground.
         let first = pins.by_ref().map(|(t, _)| strip(*t));
         first.min_by_key(|t| (!is_power(*t), *t))
+    }
+
+    /// The net of every terminal in use, counting from 0.
+    pub(crate) fn nets(&self) -> &HashMap<Terminal, usize> {
+        &self.net
     }
 
     /// Whether something joins 5 V straight to ground.
