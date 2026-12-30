@@ -35,8 +35,9 @@ pub struct Copied {
 pub struct Pasted {
     /// With all of it there, even where it cannot stay, for it to be shown.
     pub project: Project,
-    /// Which parts and which wires are the ones that came.
+    /// Which parts are the ones that came.
     pub parts: Vec<usize>,
+    /// Which wires came with them.
     pub wires: Vec<usize>,
     /// Why they cannot stay there, if they cannot.
     pub refused: Option<Refusal>,
