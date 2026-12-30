@@ -141,6 +141,7 @@ all.
 | `--junit FILE` | What came of it, as `JUnit` writes it, for a CI. |
 | `--json FILE` | The same with each step, for a program. |
 | `--pictures FOLDER` | The bench as it was when each one failed. This does need something to draw with. |
+| `--list` | Tells which scenarios there are, as JSON, and tries none. |
 | `--build` | Compiles the program first, always. |
 | `--no-build` | Never. |
 
@@ -148,5 +149,5 @@ With neither of the last two the program is compiled when its source, the
 `.ino` or the `.c` beside it, was written after it. That takes `avr-gcc` or
 `arduino-cli`: `protobench doctor` tells whether one is there.
 
-`protobench run --for 5s --serial` runs a project and writes what the board
+`protobench build` only compiles. `protobench run --for 5s --serial` runs a project and writes what the board
 says, and `protobench check` tells what is wrong with its circuit.

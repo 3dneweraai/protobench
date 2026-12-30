@@ -17,7 +17,7 @@ use protobench_publish::{PROJECT, Repository, Scenarios, native};
 use protobench_scenario::{Act, Outcome, Report, Scenario, Table, Tried, read, run};
 use serde_json::{Value, json};
 
-use crate::{Opened, firmware, follow, picture, sim::Sim};
+use crate::{IDLE, Opened, firmware, follow, picture, sim::Sim};
 
 /// Something was not as it should be.
 const FAILED: u8 = 1;
@@ -42,13 +42,13 @@ const SIZE: (u32, u32) = (1280, 800);
 /// an eye sees at once.
 const EYE: u64 = 20;
 
-/// `protobench test`, `protobench run` or `protobench check`, by its name. It
-/// answers 0 when all is as it should be, 1 when something is not, and 2 when
+/// `protobench test`, `run`, `check` or `build`, by its name. It answers 0 when all is as it should be, 1 when something is not, and 2 when
 /// that could not be told.
 pub fn trial(command: &str, args: impl Iterator<Item = String>) -> ExitCode {
     let ended = match command {
         "test" => test(args),
         "run" => go(args),
+        "build" => compile(args),
         _ => check(args),
     };
     match ended {
@@ -82,6 +82,8 @@ struct Asked {
     junit: Option<PathBuf>,
     json: Option<PathBuf>,
     pictures: Option<PathBuf>,
+    /// Whether the scenarios are only told, and not tried.
+    list: bool,
     /// How long to run for, in simulated milliseconds.
     ms: Option<u64>,
     serial: bool,
@@ -110,6 +112,7 @@ fn asked(mut args: impl Iterator<Item = String>, takes: &[&str]) -> Result<Asked
                     format!("--for takes how long, such as 5s, 500ms or 2min, and not {text}")
                 })?);
             }
+            "--list" if is_ours => asked.list = true,
             "--serial" if is_ours => asked.serial = true,
             _ if arg.starts_with('-') => {
                 return Err(format!("no option called {arg}: see protobench --help"));
@@ -181,8 +184,15 @@ fn target(asked: &Asked) -> Result<Target, String> {
     let path = std::path::absolute(path).map_err(|e| format!("{of}: {e}"))?;
     let file = if path.is_dir() { inside(&path)? } else { path };
     build(&file, asked.build)?;
+    let opened = if asked.list {
+        // It may be one that was never compiled.
+        let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        Opened::read(&text, |_| Ok(IDLE.to_owned()))?
+    } else {
+        Opened::from_file(&file)?
+    };
     Ok(Target {
-        opened: Opened::from_file(&file)?,
+        opened,
         scenarios: beside(&file)?,
         folder: file.parent().map(Path::to_owned),
     })
@@ -341,7 +351,8 @@ fn stem(file: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
-/// Keeps the scenarios that were asked for, by their names or their files.
+/// Keeps the scenarios that were asked for, by their names, by their files or
+/// by the line each begins on, as `tests/button.yaml:12`.
 fn chosen(all: Vec<(String, Scenes)>, asked: &[String]) -> Result<Vec<(String, Scenes)>, String> {
     if asked.is_empty() {
         return Ok(all);
@@ -366,7 +377,10 @@ fn chosen(all: Vec<(String, Scenes)>, asked: &[String]) -> Result<Vec<(String, S
             kept.push((file, scenes));
         } else if let Ok(mut scenes) = scenes {
             names.extend(scenes.iter().map(|scene| scene.name.clone()));
-            scenes.retain(|scene| is_asked(&[scene.name.as_str()]));
+            scenes.retain(|scene| {
+                let place = format!("{file}:{}", scene.line);
+                is_asked(&[scene.name.as_str(), &place])
+            });
             if !scenes.is_empty() {
                 kept.push((file, Ok(scenes)));
             }
@@ -383,8 +397,12 @@ fn chosen(all: Vec<(String, Scenes)>, asked: &[String]) -> Result<Vec<(String, S
 }
 
 fn test(args: impl Iterator<Item = String>) -> Result<bool, String> {
-    let takes = ["--scenario", "--junit", "--json", "--pictures"];
-    let asked = asked(args, &takes)?;
+    let takes = ["--scenario", "--junit", "--json", "--pictures", "--list"];
+    let mut asked = asked(args, &takes)?;
+    if asked.list {
+        // What they are called has nothing to do with the program.
+        asked.build = Build::Never;
+    }
     let target = target(&asked)?;
     if target.scenarios.is_empty() {
         return Err(format!(
@@ -398,6 +416,10 @@ fn test(args: impl Iterator<Item = String>) -> Result<bool, String> {
         (file.clone(), scenes)
     });
     let scenes = chosen(scenes.collect(), &asked.scenarios)?;
+    if asked.list {
+        print(written(&listed(&scenes))?.as_bytes());
+        return Ok(true);
+    }
     let start = Instant::now();
     let tried = scenes.into_iter().map(|(file, scenes)| {
         let (scenes, flaws) = match scenes {
@@ -436,6 +458,27 @@ fn test(args: impl Iterator<Item = String>) -> Result<bool, String> {
         return Ok(report.is_passed());
     }
     Err("what could not be read was not tried".to_owned())
+}
+
+/// The scenarios there are, for a program: what an editor shows before any is
+/// tried.
+fn listed(all: &[(String, Scenes)]) -> Value {
+    let files = all.iter().map(|(file, scenes)| {
+        let (scenes, flaws) = match scenes {
+            Ok(scenes) => (&scenes[..], &[][..]),
+            Err(flaws) => (&[][..], &flaws[..]),
+        };
+        let scenes = scenes.iter();
+        let scenes = scenes.map(|scene| json!({ "name": scene.name, "line": scene.line }));
+        let flaws = flaws.iter();
+        let flaws = flaws.map(|flaw| json!({ "line": flaw.line, "said": flaw.said }));
+        json!({
+            "file": file,
+            "scenarios": scenes.collect::<Vec<_>>(),
+            "flaws": flaws.collect::<Vec<_>>(),
+        })
+    });
+    json!({ "files": files.collect::<Vec<_>>() })
 }
 
 /// The folder of the project from the top of the repository, when this runs
@@ -503,6 +546,24 @@ fn as_it_was(opened: &Opened, outcome: &Outcome) -> Result<Sim, String> {
     }
     go(&mut sim, &mut at, outcome.ms);
     Ok(sim)
+}
+
+/// Compiles the program of a project from the source beside it, whenever
+/// either was written.
+fn compile(args: impl Iterator<Item = String>) -> Result<bool, String> {
+    let mut asked = asked(args, &[])?;
+    asked.build = Build::Always;
+    let target = target(&asked)?;
+    if target.folder.is_none() {
+        return Err("only a project of this computer has a program to compile".to_owned());
+    }
+    let Opened { project, program } = &target.opened;
+    println!(
+        "{}: {} bytes of program.",
+        project.firmware,
+        program.len() * 2
+    );
+    Ok(true)
 }
 
 /// Runs a project for a while.
@@ -678,6 +739,8 @@ mod tests {
         assert_eq!(files(&["first"]).unwrap(), ["tests/one.yaml"]);
         assert_eq!(files(&["two", "First"]).unwrap().len(), 2);
         assert_eq!(files(&["tests/two.yaml"]).unwrap(), ["tests/two.yaml"]);
+        assert_eq!(files(&["tests/two.yaml:1"]).unwrap(), ["tests/two.yaml"]);
+        assert!(files(&["tests/two.yaml:2"]).is_err());
         assert_eq!(files(&["broken"]).unwrap(), ["tests/broken.yaml"]);
         let none = files(&["First", "third"]).unwrap_err();
         assert!(none.contains("no scenario called third"), "{none}");
