@@ -271,6 +271,9 @@ impl App {
         let reader = &mut self.history.reader;
         // From here on what shows is what is read, the first ones first.
         reader.want_nothing();
+        if let Some(which) = &self.history.opening {
+            reader.want(which);
+        }
         let rows = reader.rows();
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             let area = ScrollArea::vertical()
