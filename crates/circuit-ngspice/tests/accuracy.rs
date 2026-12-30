@@ -226,7 +226,7 @@ fn go(circuit: &mut dyn Circuit, to: Time) -> Result<(), EngineError> {
 /// Keeps a measure, and holds it to ngspice: everything as it says but the
 /// cases named, of which at least the share beside each is, in parts in a
 /// hundred.
-fn keep(id: &str, cases: Vec<Case>, known: &[(&str, usize)]) {
+fn keep(id: &str, cases: Vec<Case>, known: &[(&str, u64)]) {
     let measure = Measure {
         id: id.into(),
         against: Reference::Ngspice,
