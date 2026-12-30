@@ -3,7 +3,7 @@
 //! mcp` compiles for an assistant. A page in a browser has no compiler: it
 //! shows the source, and takes a program built elsewhere as a `.hex` file.
 
-use std::ops::Range;
+use std::{collections::BTreeSet, ops::Range};
 
 use eframe::egui::{
     self, Align, Color32, FontId, Layout, Rect, Sense, TextFormat, Ui, Vec2, pos2, text::LayoutJob,
@@ -16,6 +16,7 @@ use protobench_engine_avr::parse_hex;
 use crate::{
     FLASH, Opened,
     app::App,
+    debug::Why,
     store,
     text::tr,
     theme::{self, Tokens, icon},
@@ -47,6 +48,8 @@ const DRAFTS: usize = 8;
 /// How tall the room under the text is, with something to read in it.
 const SAID: f32 = 104.0;
 const BAR: f32 = 28.0;
+/// How wide the room of the dots before the numbers is.
+const DOT: f32 = 14.0;
 
 /// What compiles a source: its HEX and what the compiler warned, or why not.
 #[cfg(not(target_arch = "wasm32"))]
@@ -59,6 +62,24 @@ type Answer = Result<(String, String), String>;
 /// A source that is being compiled, and where the answer comes.
 #[cfg(not(target_arch = "wasm32"))]
 type Job = (String, std::sync::mpsc::Receiver<Answer>);
+
+/// The way back from the program on the bench to the lines of its source.
+#[derive(Debug, Default)]
+#[cfg_attr(
+    target_arch = "wasm32",
+    expect(dead_code, reason = "a page in a browser builds nothing")
+)]
+pub(crate) enum Way {
+    /// Nobody needed it yet.
+    #[default]
+    Unasked,
+    /// The source is being compiled again, only for it.
+    Asked(std::sync::mpsc::Receiver<()>),
+    /// The source makes another program here than the one on the bench.
+    Differs,
+    /// There is none.
+    None,
+}
 
 /// Files that were given to the page, as they are read: the name of each and
 /// what it holds.
@@ -117,6 +138,10 @@ pub(crate) struct Code {
     drafts: Vec<(Vec<u16>, String)>,
     /// A line to bring into view.
     jump: Option<usize>,
+    /// The lines the program is to stop before, counted from 1, in the text
+    /// as it is being written.
+    pub(crate) marks: BTreeSet<u32>,
+    way: Way,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) compiler: Compiler,
     #[cfg(not(target_arch = "wasm32"))]
@@ -146,6 +171,8 @@ impl Default for Code {
             notes: Vec::new(),
             drafts: Vec::new(),
             jump: None,
+            marks: BTreeSet::new(),
+            way: Way::Unasked,
             #[cfg(not(target_arch = "wasm32"))]
             compiler: crate::firmware::compile,
             #[cfg(not(target_arch = "wasm32"))]
@@ -160,6 +187,81 @@ impl Code {
     /// Whether the text is not what the program on the bench was made from.
     pub(crate) fn is_edited(&self) -> bool {
         self.text != self.clean
+    }
+
+    /// Brings a line into view, counted from 1.
+    pub(crate) fn bring(&mut self, line: u32) {
+        self.jump = usize::try_from(line).ok();
+    }
+
+    /// Whether the lines of the program are being found.
+    pub(crate) fn is_finding_lines(&self) -> bool {
+        matches!(self.way, Way::Asked(_))
+    }
+
+    /// Why the program does not go by the lines of its source.
+    pub(crate) fn why_no_lines(&self) -> &'static str {
+        if !self.known {
+            return tr(
+                "What this program was made from is not known: it goes by instructions.",
+                "Não se sabe de que código este programa foi feito: ele anda por instruções.",
+            );
+        }
+        match self.way {
+            Way::Unasked if cfg!(target_arch = "wasm32") => tr(
+                "A browser has no compiler to tell the lines of the source: it goes by \
+                 instructions.",
+                "O navegador não tem compilador para dizer as linhas do código: ele anda por \
+                 instruções.",
+            ),
+            Way::Unasked | Way::Asked(_) => tr(
+                "Finding which line each instruction came from…",
+                "Descobrindo de que linha veio cada instrução…",
+            ),
+            Way::Differs => tr(
+                "Your compiler makes another program of this source. Build it to go by its \
+                 lines.",
+                "O seu compilador faz outro programa deste código. Compile para andar pelas \
+                 linhas dele.",
+            ),
+            Way::None => tr(
+                "The lines of the source could not be told: it goes by instructions.",
+                "Não deu para saber as linhas do código: ele anda por instruções.",
+            ),
+        }
+    }
+
+    /// The text changed by hand: the marks go with their lines.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn moved(&mut self, before: &str) {
+        let same = |a: &str, b: &str| a == b;
+        let (old, new): (Vec<_>, Vec<_>) = (
+            before.split('\n').collect(),
+            self.text.split('\n').collect(),
+        );
+        if old.len() == new.len() || self.marks.is_empty() {
+            return;
+        }
+        let shorter = old.len().min(new.len());
+        let first = old.iter().zip(&new).take_while(|(a, b)| same(a, b)).count();
+        let last = old.iter().rev().zip(new.iter().rev());
+        let last = last.take(shorter - first.min(shorter));
+        let last = last.take_while(|(a, b)| same(a, b)).count();
+        // What is before the change stays, what is after it moves, and what
+        // was in lines that are gone goes with them.
+        let marks = self.marks.iter().filter_map(|mark| {
+            let line = usize::try_from(*mark).ok()?;
+            if line <= first {
+                Some(*mark)
+            } else if line > old.len() - last {
+                u32::try_from(line + new.len() - old.len()).ok()
+            } else {
+                u32::try_from(line.min(new.len() - last))
+                    .ok()
+                    .filter(|line| usize::try_from(*line).is_ok_and(|line| line > first))
+            }
+        });
+        self.marks = marks.collect();
     }
 
     /// Whether the text is of this program.
@@ -200,6 +302,8 @@ impl Code {
         self.built = Built::Not;
         self.notes.clear();
         self.jump = None;
+        self.marks.clear();
+        self.way = Way::Unasked;
         #[cfg(not(target_arch = "wasm32"))]
         {
             // What was being compiled was for the program that left.
@@ -221,6 +325,7 @@ impl Code {
         (self.name, self.clean) = source;
         self.known = true;
         self.of = Some(program.to_vec());
+        self.way = Way::Unasked;
         self.notes = notes(&said);
         self.built = Built::Done {
             bytes: program.len() * 2,
@@ -423,10 +528,73 @@ impl App {
             self.keep();
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some((text, answer)) = self.code.take() {
-            self.built(text, answer);
+        {
+            if let Some((text, answer)) = self.code.take() {
+                self.built(text, answer);
+            }
+            self.find_lines(ctx);
         }
+        self.mark_lines();
         self.given(ctx);
+    }
+
+    /// Finds the way back from the program to the lines of its source, once a
+    /// person wants to go by them: it is known of what was built here, and of
+    /// anything else the source is compiled again to know.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn find_lines(&mut self, ctx: &egui::Context) {
+        use std::sync::mpsc::TryRecvError;
+        if self.sim.debug.map.is_some() || !self.code.known {
+            return;
+        }
+        let was_asked = match &self.code.way {
+            Way::Unasked => false,
+            Way::Asked(done) => match done.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Ok(()) | Err(TryRecvError::Disconnected) => true,
+            },
+            Way::Differs | Way::None => return,
+        };
+        let is_wanted = self.inside.open || !self.code.marks.is_empty();
+        if !was_asked && !is_wanted {
+            return;
+        }
+        match crate::firmware::way_back(&self.code.clean) {
+            Some((program, map)) if program == self.sim.opened.program => {
+                self.sim.debug.map = Some(map);
+                self.code.way = Way::Unasked;
+            }
+            Some(_) => self.code.way = Way::Differs,
+            None if was_asked => self.code.way = Way::None,
+            None => {
+                let (tell, done) = std::sync::mpsc::channel();
+                let (compiler, text) = (self.code.compiler, self.code.clean.clone());
+                let ctx = ctx.clone();
+                std::thread::spawn(move || {
+                    // What it is for is remembered where it is compiled.
+                    let _ = compiler(&text);
+                    let _ = tell.send(());
+                    ctx.request_repaint();
+                });
+                self.code.way = Way::Asked(done);
+            }
+        }
+    }
+
+    /// Tells the program to stop at the lines that are marked. Those of a
+    /// text that was not built yet wait for it.
+    fn mark_lines(&mut self) {
+        if self.code.is_edited() || self.sim.debug.lines == self.code.marks {
+            return;
+        }
+        if let Some(map) = &self.sim.debug.map {
+            // A line with nothing in the program gives the next that has.
+            let lines = self.code.marks.iter();
+            let lines = lines.filter_map(|line| Some(map.stops_of(*line)?.0));
+            self.code.marks = lines.collect();
+        }
+        self.sim.debug.lines.clone_from(&self.code.marks);
+        self.sim.arm();
     }
 
     /// Compiles what is written, unless it is being compiled already.
@@ -612,10 +780,14 @@ impl App {
                 });
             },
         );
+        // The steps come when there is something to step through: a line it
+        // stops at, or the program standing still.
+        let steps = !self.code.marks.is_empty() || !self.sim.running || self.inside.open;
+        let steps = if steps { self.code_steps(ui, t) } else { 0.0 };
         ui.add_space(4.0);
         // The text takes what the bar over it and the room under it leave.
         let said = self.code_said_height();
-        let gaps = 2.0 * ui.spacing().item_spacing.y + 4.0 + 6.0;
+        let gaps = 2.0 * ui.spacing().item_spacing.y + 4.0 + 6.0 + steps;
         let tall = (size.y - BAR - gaps - 16.0 - said).max(60.0);
         if self.code.known || cfg!(not(target_arch = "wasm32")) {
             let screen = egui::Frame::new()
@@ -643,6 +815,48 @@ impl App {
             .min_scrolled_height(said)
             .auto_shrink([false, false])
             .show(ui, |ui| self.code_said(ui, t));
+    }
+
+    /// The bar of the steps over the text, with where the program is. Answers
+    /// how tall it is, with what is between it and the rest.
+    fn code_steps(&mut self, ui: &mut Ui, t: Tokens) -> f32 {
+        let tall = crate::inspect::STEPS;
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), tall),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                self.steps(ui);
+                ui.add_space(6.0);
+                let (words, ink) = match self.line_now() {
+                    Some(line) if self.sim.debug.why == Some(Why::Breakpoint) => {
+                        let at = tr("Stopped at the mark of line", "Parado na marca da linha");
+                        (format!("{at} {line}"), t.danger)
+                    }
+                    Some(line) => {
+                        let at = tr("Stopped at line", "Parado na linha");
+                        (format!("{at} {line}"), t.ink_dim)
+                    }
+                    None if self.code.is_edited() && !self.code.marks.is_empty() => {
+                        let build = tr(
+                            "Build to stop at the marks",
+                            "Compile para parar nas marcas",
+                        );
+                        (build.to_owned(), t.warn)
+                    }
+                    None if self.code.is_finding_lines() => (
+                        tr("Finding the lines…", "Procurando as linhas…").to_owned(),
+                        t.ink_dim,
+                    ),
+                    None if self.sim.running && self.sim.error.is_none() => {
+                        (tr("Running", "Rodando").to_owned(), t.ink_faint)
+                    }
+                    None => (tr("Stopped", "Parado").to_owned(), t.ink_dim),
+                };
+                let words = egui::RichText::new(words).small().color(ink);
+                ui.add(egui::Label::new(words).truncate());
+            },
+        );
+        tall + ui.spacing().item_spacing.y
     }
 
     /// What the file is called, and whether it was changed since it was built.
@@ -722,11 +936,18 @@ impl App {
         // Counted in the hundreds at most: a program for this chip is short.
         #[allow(clippy::cast_precision_loss)]
         let margin = lines.to_string().len().max(2) as f32 * digit + 10.0;
+        // Room for the dot of a line the program stops before.
+        let margin = margin + DOT;
         let mut layouter =
             |ui: &Ui, text: &dyn egui::TextBuffer, _: f32| laid(ui, text.as_str(), &font);
+        let at = self.line_now().and_then(|line| usize::try_from(line).ok());
+        let is_pointed = self.sim.debug.why == Some(Why::Breakpoint);
+        let mut toggled = None;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let (numbers, _) = ui.allocate_exact_size(vec2(margin, 1.0), Sense::hover());
+            // Behind the text, for it to be read over it.
+            let behind = ui.painter().add(egui::Shape::Noop);
             let id = egui::Id::unique("code-text");
             let mut edit = |text: &mut dyn egui::TextBuffer, ui: &mut Ui| {
                 egui::TextEdit::multiline(text)
@@ -740,10 +961,16 @@ impl App {
                     .show(ui)
             };
             // A page can read it, and copy it, and has nothing to build it with.
-            let shown = if cfg!(target_arch = "wasm32") {
-                edit(&mut self.code.text.as_str(), ui)
-            } else {
-                edit(&mut self.code.text, ui)
+            #[cfg(target_arch = "wasm32")]
+            let shown = edit(&mut self.code.text.as_str(), ui);
+            #[cfg(not(target_arch = "wasm32"))]
+            let shown = {
+                let before = (!self.code.marks.is_empty()).then(|| self.code.text.clone());
+                let shown = edit(&mut self.code.text, ui);
+                if let Some(before) = before.filter(|_| shown.response.response.changed()) {
+                    self.code.moved(&before);
+                }
+                shown
             };
             let jump = self.code.jump.take();
             let (mut line, mut starts) = (1, true);
@@ -754,6 +981,17 @@ impl App {
                     vec2(margin - 10.0, row.row.size.y),
                 );
                 if starts {
+                    let mark = u32::try_from(line).unwrap_or(0);
+                    if at == Some(line) {
+                        let mut band = place;
+                        band.max.x = ui.clip_rect().right().max(shown.response.rect.right());
+                        let ink = if is_pointed { t.danger } else { t.accent };
+                        let band = egui::Shape::rect_filled(band, 2.0, ink.gamma_multiply(0.22));
+                        ui.painter().set(behind, band);
+                    }
+                    if self.dot(ui, t, place, mark, at == Some(line)) {
+                        toggled = Some(mark);
+                    }
                     let note = self.code.notes.iter().find(|note| note.line == line);
                     let ink = match note {
                         Some(note) if note.is_error => t.danger,
@@ -781,6 +1019,73 @@ impl App {
                 line += usize::from(starts);
             }
         });
+        if let Some(line) = toggled {
+            self.toggle(line);
+        }
+    }
+
+    /// The margin of a line: the dot of one the program stops before, and
+    /// the arrow of the one it is at. Answers whether it was clicked.
+    fn dot(&self, ui: &Ui, t: Tokens, place: Rect, line: u32, is_at: bool) -> bool {
+        let is_on = self.code.marks.contains(&line);
+        let id = ui.scope_id().with(("stop", line));
+        let response = ui.interact(place.expand2(vec2(4.0, 0.0)), id, Sense::click());
+        let middle = pos2(place.left() + DOT / 2.0 - 1.0, place.center().y);
+        // One the compiler left out of the program is not a place to stop,
+        // and one of a text that was not built waits for it.
+        let ink = if self.code.is_edited() {
+            t.danger.gamma_multiply(0.5)
+        } else {
+            t.danger
+        };
+        if is_on {
+            ui.painter().circle_filled(middle, 4.5, ink);
+        } else if response.hovered() {
+            ui.painter()
+                .circle_filled(middle, 4.0, t.danger.gamma_multiply(0.35));
+        }
+        if is_at {
+            // Over the dot too: it is both.
+            let at = |x: f32, y: f32| middle + vec2(x, y);
+            let points = vec![at(-3.0, -4.0), at(4.5, 0.0), at(-3.0, 4.0)];
+            let fill = if is_on { Color32::WHITE } else { t.accent };
+            let small = if is_on { 0.6 } else { 1.0 };
+            let points = points.into_iter().map(|p| middle + (p - middle) * small);
+            let arrow = egui::Shape::convex_polygon(points.collect(), fill, egui::Stroke::NONE);
+            ui.painter().add(arrow);
+        }
+        let name = format!("{} {line}", tr("Stop at line", "Parar na linha"));
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, true, is_on, name.clone())
+        });
+        response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(name)
+            .clicked()
+    }
+
+    /// Marks a line for the program to stop before it, or no longer.
+    pub(crate) fn toggle(&mut self, line: u32) {
+        let map = self
+            .sim
+            .debug
+            .map
+            .as_ref()
+            .filter(|_| !self.code.is_edited());
+        let line = match map.map(|map| map.stops_of(line)) {
+            Some(Some((line, _))) => line,
+            // Nothing from there on is in the program.
+            Some(None) => return,
+            None => line,
+        };
+        if !self.code.marks.remove(&line) {
+            self.code.marks.insert(line);
+        }
+        if cfg!(target_arch = "wasm32") && self.sim.debug.map.is_none() {
+            // It would never stop there.
+            self.code.marks.clear();
+            self.tell(self.code.why_no_lines());
+        }
     }
 
     /// What there is to say of the text: how the build went, or how to get

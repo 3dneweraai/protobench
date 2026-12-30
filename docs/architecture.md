@@ -287,6 +287,37 @@ The compiler is the server's, `firmware` in `app`, called on a thread of its
 own so the window goes on drawing. Nothing else compiles: a browser has no
 compiler, and there the code is read and the page takes a `.hex`.
 
+## Looking inside
+
+`engine-avr` lets anyone look at the chip and changes nothing by being looked
+at: reading a register that way does not do what reading it does to a program.
+
+A place to stop is an instruction taken out of the table of decoded ones. The
+engine already had to look whether there is one, for what lies past the end of
+a program, and only when there is none does it ask whether it is to stop. So a
+program with no place to stop pays nothing, and one with some pays only there.
+It stops before the instruction, with `Paused`, and does it when it goes on.
+
+The way from an instruction to a line is the debug information the compiler
+leaves in the ELF, DWARF, which `app::debug` reads by itself: lines, functions
+put inside others, where the way back is on the stack, and the variables with
+their types. It is read rather than asked of `avr-objdump` because it is then
+the same whichever compiler was found, it has the types, which the text of
+those tools does not, and there is nothing to run at each stop. `-g` changes no
+byte of the program. A sketch comes mapped to the lines the person wrote,
+since what is generated from it says so.
+
+A step by a line puts a place to stop at every other line and runs to the first
+it meets; over a call, the ones met deeper in the stack do not count. What the
+compiler moved, joined or kept in registers is told as it is: a variable with
+no place in the memory is named among those that have none.
+
+`firmware` keeps the way back of the last programs it built, in memory. It is
+believed only for the very program that is on the bench: a source beside a
+`.hex` that no longer makes it says so instead of showing wrong lines. A
+browser has no compiler and a project carries no debug information, so there
+the chip is looked into, and gone through by instructions.
+
 ## In a browser
 
 The same window compiles to WebAssembly, and CI opens it in Chrome and watches

@@ -5,11 +5,19 @@
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU32, Ordering},
+    },
 };
 
-/// For an Uno: its chip and its crystal.
-const COMPILE: &str = "avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL -Os -std=gnu11 -Wall \
+use protobench_engine_avr::parse_hex;
+
+use crate::debug::Map;
+
+/// For an Uno: its chip and its crystal. `-g` tells which line each
+/// instruction came from, beside the program, and changes none of it.
+const COMPILE: &str = "avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL -Os -g -std=gnu11 -Wall \
                        -o main.elf main.c";
 const COPY: &str = "avr-objcopy -O ihex -R .eeprom main.elf main.hex";
 /// A sketch, for an Uno, as the Arduino IDE compiles it: the Arduino core and
@@ -118,6 +126,15 @@ impl Written {
         }
     }
 
+    /// What the steps leave with the program and all that is known of it. The
+    /// Arduino core asks for that by itself.
+    pub(super) fn elf(self) -> &'static str {
+        match self {
+            Self::C => "main.elf",
+            Self::Sketch => "out/sketch.ino.elf",
+        }
+    }
+
     /// The Intel HEX the steps leave.
     pub(super) fn hex(self) -> &'static str {
         match self {
@@ -125,6 +142,50 @@ impl Written {
             Self::Sketch => "out/sketch.ino.hex",
         }
     }
+}
+
+/// How many programs are remembered with the way back to their source.
+const REMEMBERED: usize = 16;
+
+/// A source, the program it made, and the way back from one to the other.
+struct Way {
+    code: String,
+    program: Vec<u16>,
+    map: Arc<Map>,
+}
+
+/// The ways back of the last programs that were compiled, whoever asked. By
+/// the source and not by the program: two sources that differ in the name of
+/// a variable make the same program.
+static WAYS: Mutex<Vec<Way>> = Mutex::new(Vec::new());
+
+/// Remembers which line each instruction came from, read from what the
+/// compiler left beside the program. With nothing there that can be read the
+/// program runs all the same, and has no lines.
+pub(super) fn remember(code: &str, hex: &str, elf: &[u8]) {
+    let mine = Written::of(code).file();
+    let mine = mine.rsplit_once('/').map_or(mine, |(_, name)| name);
+    let (Some(map), Ok(program)) = (Map::read(elf, mine), parse_hex(hex)) else {
+        return;
+    };
+    let mut ways = WAYS.lock().unwrap_or_else(PoisonError::into_inner);
+    ways.retain(|way| way.code != code);
+    ways.push(Way {
+        code: code.to_owned(),
+        program,
+        map: Arc::new(map),
+    });
+    if ways.len() > REMEMBERED {
+        ways.remove(0);
+    }
+}
+
+/// The program a source last made here, and the way back from it, once it
+/// was compiled.
+pub(crate) fn way_back(code: &str) -> Option<(Vec<u16>, Arc<Map>)> {
+    let ways = WAYS.lock().unwrap_or_else(PoisonError::into_inner);
+    let way = ways.iter().find(|way| way.code == code);
+    way.map(|way| (way.program.clone(), way.map.clone()))
 }
 
 /// Code with its comments taken out, and what is between quotes too unless
@@ -246,6 +307,9 @@ fn within(folder: &Path, code: &str) -> Result<(String, String), String> {
         }
     }
     let hex = std::fs::read_to_string(folder.join(written.hex())).map_err(|e| e.to_string())?;
+    if let Ok(elf) = std::fs::read(folder.join(written.elf())) {
+        remember(code, &hex, &elf);
+    }
     Ok((hex, brief(&plain(&said, folder))))
 }
 

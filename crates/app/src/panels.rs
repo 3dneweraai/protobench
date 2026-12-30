@@ -179,7 +179,7 @@ impl App {
                         self.sim.restart();
                         self.sim.running = true;
                     } else {
-                        self.sim.running = !self.sim.running;
+                        self.sim.run_or_pause();
                     }
                 }
                 ui.add_space(4.0);
@@ -286,10 +286,13 @@ impl App {
     /// Undo, redo, what shows over the bench and whether it is heard, and the
     /// inspector.
     pub(crate) fn tools(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
+        // In a window that is barely wide the bar in the middle is close, and
+        // what shows over the bench is behind one button.
+        let tight = !narrow && self.whole_rect.width() < 1_240.0;
         glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
             ui.horizontal(|ui| {
                 ui.set_height(34.0);
-                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().item_spacing.x = if tight { 0.0 } else { 4.0 };
                 ui.add_enabled_ui(!self.past.is_empty(), |ui| {
                     if theme::icon_button(ui, icon::UNDO, tr("Undo", "Desfazer"), false).clicked() {
                         self.undo();
@@ -300,29 +303,32 @@ impl App {
                         self.redo();
                     }
                 });
-                theme::divider(ui);
-                let name = tr("Labels (L)", "Legendas (L)");
-                if theme::icon_button(ui, icon::LABELS, name, self.shown.labels).clicked() {
-                    self.show(|shown| shown.labels ^= true);
+                if !tight {
+                    theme::divider(ui);
                 }
-                let name = tr("Current moving (E)", "Energia passando (E)");
-                if theme::icon_button(ui, icon::CURRENT, name, self.shown.current).clicked() {
-                    self.show(|shown| shown.current ^= true);
-                }
-                // What is heard of the bench, beside what is seen of it.
-                let name = if self.muted {
-                    tr("Turn the sound on", "Ligar o som")
+                if tight {
+                    let name = tr("What shows and is heard", "O que aparece e se ouve");
+                    let open = theme::drawn_button(ui, name, false, |painter, middle, ink| {
+                        for x in [-5.5, 0.0, 5.5] {
+                            painter.circle_filled(middle + vec2(x, 0.0), 1.6, ink);
+                        }
+                    });
+                    egui::Popup::menu(&open)
+                        .gap(14.0)
+                        .frame(egui::Frame::NONE)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .show(|ui| {
+                            glass.panel(ui, 14, 8, |ui| {
+                                ui.horizontal(|ui| self.over_the_bench(ui));
+                            });
+                        });
                 } else {
-                    tr("Turn the sound off", "Desligar o som")
-                };
-                let muted = self.muted;
-                let draw =
-                    |painter: &egui::Painter, middle, ink| speaker(painter, middle, ink, muted);
-                if theme::drawn_button(ui, name, !muted, draw).clicked() {
-                    self.muted = !self.muted;
+                    self.over_the_bench(ui);
                 }
                 crate::language::button(ui, glass);
-                theme::divider(ui);
+                if !tight {
+                    theme::divider(ui);
+                }
                 let name = tr("Serial monitor", "Monitor serial");
                 let monitor = theme::icon_button(ui, icon::SERIAL, name, self.talk.open);
                 if monitor.clicked() {
@@ -330,6 +336,7 @@ impl App {
                     if narrow && self.talk.open {
                         // They share the bottom of a narrow window.
                         self.listed = false;
+                        self.inside.open = false;
                         self.asked = None;
                     }
                 }
@@ -337,6 +344,11 @@ impl App {
                     // The board said something nobody has read.
                     let at = monitor.rect.right_top() + vec2(-7.0, 7.0);
                     ui.painter().circle_filled(at, 3.0, theme::of(ui).accent);
+                }
+                let name = tr("Inside the chip (I)", "Dentro do chip (I)");
+                let draw = crate::inspect::drawn_chip;
+                if theme::drawn_button(ui, name, self.inside.open, draw).clicked() {
+                    self.look_inside(narrow);
                 }
                 if narrow {
                     let name = tr("List of parts", "Lista de componentes");
@@ -352,6 +364,29 @@ impl App {
                 }
             });
         });
+    }
+
+    /// What shows over the bench, and whether it is heard.
+    fn over_the_bench(&mut self, ui: &mut Ui) {
+        let name = tr("Labels (L)", "Legendas (L)");
+        if theme::icon_button(ui, icon::LABELS, name, self.shown.labels).clicked() {
+            self.show(|shown| shown.labels ^= true);
+        }
+        let name = tr("Current moving (E)", "Energia passando (E)");
+        if theme::icon_button(ui, icon::CURRENT, name, self.shown.current).clicked() {
+            self.show(|shown| shown.current ^= true);
+        }
+        // What is heard of the bench, beside what is seen of it.
+        let name = if self.muted {
+            tr("Turn the sound on", "Ligar o som")
+        } else {
+            tr("Turn the sound off", "Desligar o som")
+        };
+        let muted = self.muted;
+        let draw = |painter: &egui::Painter, middle, ink| speaker(painter, middle, ink, muted);
+        if theme::drawn_button(ui, name, !muted, draw).clicked() {
+            self.muted = !self.muted;
+        }
     }
 
     /// The parts there are, to drag onto the breadboard.

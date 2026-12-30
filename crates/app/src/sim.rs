@@ -4,11 +4,12 @@ use std::collections::VecDeque;
 use std::iter;
 
 use protobench_contracts::{Span, Time};
+use protobench_core::BenchError;
 use protobench_project::{Along, Built, Keys, Kind, Paths, Terminal};
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
-use crate::{Opened, explain::LOUD, monitor::Heard, sound::Voice};
+use crate::{Opened, debug::Debugger, explain::LOUD, monitor::Heard, sound::Voice};
 
 /// How much of a frame the simulator may take, in seconds.
 const BUDGET: f64 = 0.011;
@@ -131,6 +132,8 @@ pub(crate) struct Sim {
     unsent: Vec<u8>,
     /// What the board said on its serial port, and what was typed to it.
     pub(crate) heard: Heard,
+    /// Where the program stops, and the way back to its source.
+    pub(crate) debug: Debugger,
 }
 
 /// How fast current is shown moving, in millimeters a second. Real charge
@@ -193,6 +196,7 @@ impl Sim {
             fine: 0.0,
             unsent: Vec::new(),
             heard: Heard::default(),
+            debug: Debugger::default(),
             opened,
             built,
             scene,
@@ -213,12 +217,17 @@ impl Sim {
     pub(crate) fn open(&mut self, opened: Opened) -> Result<(), String> {
         let fresh = Self::new(opened)?;
         let (running, speed, budget) = (self.running, self.speed, self.budget);
+        // What was asked of a program is asked of it again, and of no other.
+        let same = fresh.opened.program == self.opened.program;
+        let debug = std::mem::take(&mut self.debug);
         *self = Self {
             running,
             speed,
             budget,
+            debug: debug.kept(same),
             ..fresh
         };
+        self.arm();
         Ok(())
     }
 
@@ -341,13 +350,17 @@ impl Sim {
         let before = self.charges();
         let passed = self.passed();
         let mut done = 0.0;
-        while self.owed >= STEP.as_secs_f64() && self.error.is_none() {
+        while self.owed >= STEP.as_secs_f64() && self.error.is_none() && self.running {
             self.step(STEP);
             self.owed -= STEP.as_secs_f64();
             done += STEP.as_secs_f64();
             if started.elapsed().as_secs_f64() > self.budget {
                 break;
             }
+        }
+        if !self.running {
+            // It stopped where it was asked to: the rest is not owed.
+            self.owed = 0.0;
         }
         if self.speed < 1.0 && done == 0.0 && self.owed > 0.0 {
             // Slower than a step a frame: go by what there is.
@@ -409,7 +422,7 @@ impl Sim {
         self.counted.clear();
         self.counted.push_back(self.count());
         let mut left = span.as_ps();
-        while left > 0 && self.error.is_none() {
+        while left > 0 && self.error.is_none() && self.debug.why.is_none() {
             let step = left.min(STEP.as_ps());
             self.step(Span::from_ps(step));
             left -= step;
@@ -612,9 +625,31 @@ impl Sim {
 
     fn advance(&mut self, span: Span) {
         let until = self.built.bench.now() + span;
-        if let Err(error) = self.built.run_until(until) {
-            self.error = Some(error.to_string());
+        loop {
+            match self.built.run_until(until) {
+                Ok(()) => return,
+                Err(BenchError::Paused) if self.halts() => return,
+                // On the way to where a step ends, it goes on.
+                Err(BenchError::Paused) => {}
+                Err(error) => {
+                    self.error = Some(error.to_string());
+                    return;
+                }
+            }
         }
+    }
+
+    /// Does something that takes a little of the time of the bench, and shows
+    /// what came of it.
+    pub(crate) fn watch(&mut self, act: impl FnOnce(&mut Self)) {
+        let (before, passed) = (self.charges(), self.passed());
+        let from = self.seconds();
+        act(self);
+        let done = self.seconds() - from;
+        self.look(&before, done);
+        self.follow(&passed, done, done);
+        self.meter();
+        self.listen();
     }
 
     /// What went through each lamp of the scene since the start.
