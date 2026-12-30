@@ -174,7 +174,7 @@ impl App {
     /// The bench to be looked at and played with, and nothing more: it turns,
     /// comes nearer, a button on it is held down and a switch flipped.
     /// Nothing is picked up, put down or asked about.
-    fn look(&mut self, ui: &mut Ui) -> Glass {
+    pub(crate) fn look(&mut self, ui: &mut Ui) -> Glass {
         let rect = ui.max_rect();
         let response = ui.interact(rect, Id::unique("looked at"), Sense::click_and_drag());
         let aspect = rect.width() / rect.height().max(1.0);

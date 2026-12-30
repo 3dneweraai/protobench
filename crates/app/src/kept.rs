@@ -218,7 +218,9 @@ impl App {
 
     /// Starts a picture of the whole bench as it is now, that large: its
     /// lamps, and nothing held or outlined.
-    pub(crate) fn shoot_bench(&self, size: (u32, u32)) -> Snapshot {
+    pub(crate) fn shoot_bench(&mut self, size: (u32, u32)) -> Snapshot {
+        // It is of the bench, whatever is being looked at.
+        self.draw_what_is_here();
         let RenderState { device, queue, .. } = &self.gpu;
         // A thousand pixels at most: the two are whole numbers a float holds.
         #[allow(clippy::cast_precision_loss)]
