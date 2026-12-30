@@ -1,16 +1,18 @@
 //! `protobench mcp`: the bench as tools for an assistant, by the Model Context
 //! Protocol on standard input and output, or over HTTP.
 //!
-//! Five tools make a whole project with nobody at the window: `parts` tells
+//! Eight tools make a whole project with nobody at the window: `parts` tells
 //! what there is, `build` puts parts in holes, lays the wires and compiles the
 //! firmware, `run` plays with it and tells what happened, `read` gives back a
-//! project, and `show` opens the window for whoever asked.
+//! project, and `show` opens the window for whoever asked. `ports`, `send` and
+//! `hear` are for a real Uno on this computer.
 
 mod circuit;
 mod hosted;
 mod http;
 mod inside;
 mod kept;
+mod real;
 mod run;
 mod sandbox;
 mod shared;
@@ -57,7 +59,10 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     file, and shows each later `build` by itself. The person works on the same project at the \
     same time, by hand in that window: what they do is written to the same file, a `build` \
     keeps it and says so, and `read` tells how it all is. `read` before you change what they \
-    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it.";
+    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it. \
+    With a real Uno plugged in, `ports` lists where, `send` puts the program on it and `hear` \
+    tells what it prints. That changes what the person has on their desk: do it only when they \
+    ask for it, on the port they mean, and ask which when there are several.";
 
 /// The windows that were opened from here, by the file each one follows.
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
@@ -376,7 +381,8 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or_default();
             let args = params.get("arguments").unwrap_or(&Value::Null);
-            let Some((_, takes)) = TAKES.iter().find(|(tool, _)| *tool == name) else {
+            let known = TAKES.iter().find(|(tool, _)| *tool == name);
+            let Some((_, takes)) = known.filter(|_| place.has(name)) else {
                 return Some(failed(id, -32602, &format!("no tool called {name}")));
             };
             let allowed = only(name, args, takes).and_then(|()| place.allows(name, args));
@@ -392,6 +398,13 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                     "read" => read(place, args).map(|told| vec![words(&told)]),
                     "build" => build(place, args, &mut act).map(|told| vec![words(&told)]),
                     "run" => run(place, args, &mut act),
+                    "ports" => Ok(vec![words(&real::list(&real::Usb))]),
+                    "send" => {
+                        let (opened, _) = open(place, args)?;
+                        let sent = real::send(&real::Usb, &opened.program, args);
+                        sent.map(|told| vec![words(&told)])
+                    }
+                    "hear" => real::hear(&real::Usb, args).map(|told| vec![words(&told)]),
                     _ => show(place, args).map(|told| vec![words(&told)]),
                 })
             });
@@ -415,7 +428,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 5] = [
+const TAKES: [(&str, &[&str]); 8] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -426,6 +439,9 @@ const TAKES: [(&str, &[&str]); 5] = [
     ),
     ("run", &["path", "steps", "watch", "picture", "continue"]),
     ("show", &["path"]),
+    ("ports", &[]),
+    ("send", &["path", "port"]),
+    ("hear", &["port", "ms", "baud", "type"]),
 ];
 
 /// Refuses an argument a tool does not have: one that was misspelled would
@@ -463,6 +479,7 @@ fn typed(tool: &str, given: &Map<String, Value>) -> Result<(), String> {
             Some("string") => (value.is_string(), "a text"),
             Some("array") => (value.is_array(), "a list"),
             Some("boolean") => (value.is_boolean(), "true or false"),
+            Some("integer") => (value.is_u64(), "a whole number"),
             _ => (true, ""),
         };
         if !is_right {
@@ -484,6 +501,11 @@ fn tools() -> Value {
                         /home/me/bench/lamp.json or ~/bench/lamp.json. Its firmware and the \
                         source of it are kept beside it, with the same name: lamp.hex, and \
                         lamp.ino for a sketch or lamp.c for plain C.",
+    });
+    let port = json!({
+        "type": "string",
+        "description": "The port of the board, as `ports` names it, such as /dev/ttyACM0 or \
+                        COM3. No other is touched.",
     });
     // What changes nothing: a client may let these go with no asking.
     let reads = json!({"readOnlyHint": true, "openWorldHint": false});
@@ -661,6 +683,66 @@ fn tools() -> Value {
                 the person to look at and touch. Once is enough: the window follows the file, \
                 and shows every later `build` by itself.",
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
+        },
+        {
+            "name": "ports",
+            "title": "See which boards are plugged in",
+            "annotations": reads,
+            "description": "The USB serial ports of this computer, with what is on each: an \
+                Arduino Uno, a clone by its chip, or something else. It opens none of them.",
+            "inputSchema": {"type": "object", "properties": {}},
+        },
+        {
+            "name": "send",
+            "title": "Send a project's program to a real Uno",
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": true,
+                "openWorldHint": false,
+            },
+            "description": "Puts the program of a project, or of `example:<name>`, on the real \
+                Arduino Uno at a port, in place of the one it has, and reads it back to be \
+                sure. Only when the person asks for it: the program it had is gone, and the \
+                wiring on their desk is not seen from here. `run` the project first.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"path": path, "port": port},
+                "required": ["path", "port"],
+            },
+        },
+        {
+            "name": "hear",
+            "title": "Hear what a real Uno prints",
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false,
+            },
+            "description": "Starts the program of the real board at a port over, and tells what \
+                it prints on its serial port for a while. The port is given back at the end.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "port": port,
+                    "ms": {
+                        "type": "integer",
+                        "description": "For how long, 30000 at most. Left out, 3000. The \
+                            bootloader takes the first second or two.",
+                    },
+                    "baud": {
+                        "type": "integer",
+                        "description": "The number the program gives to Serial.begin(). Left \
+                            out, 9600.",
+                    },
+                    "type": {
+                        "type": "string",
+                        "description": "A line to type to it, 2 seconds after it starts over.",
+                    },
+                },
+                "required": ["port"],
+            },
         },
     ])
 }

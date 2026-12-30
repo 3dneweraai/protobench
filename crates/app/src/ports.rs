@@ -66,7 +66,7 @@ fn send_to(port: &str, image: &Image, tell: impl FnMut(Progress)) -> Result<Sent
 }
 
 /// Every port that is of something on USB, as a board always is.
-fn usb_ports() -> Vec<Port> {
+pub(crate) fn usb_ports() -> Vec<Port> {
     // What lists them takes for granted that this is there, and in some
     // containers it is not.
     if cfg!(target_os = "linux") && !std::path::Path::new("/sys/class/tty").is_dir() {
@@ -159,13 +159,13 @@ fn group_called(groups: &str, number: u32) -> Option<String> {
 }
 
 /// A port that is open.
-struct Cable {
+pub(crate) struct Cable {
     port: Box<dyn SerialPort>,
     start: Instant,
 }
 
 impl Cable {
-    fn open(name: &str, baud: u32) -> Result<Self, Trouble> {
+    pub(crate) fn open(name: &str, baud: u32) -> Result<Self, Trouble> {
         let port = serialport::new(name, baud).timeout(WRITING).open();
         let port = port.map_err(|error| {
             let is_there = usb_ports().iter().any(|port| port.name == name);

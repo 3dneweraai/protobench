@@ -544,6 +544,9 @@ impl Session {
     }
 }
 
+/// The tools that reach the ports of the computer.
+const USB: [&str; 3] = ["ports", "send", "hear"];
+
 impl Place<'_> {
     /// Whether it is this computer, where a person may be at the window on
     /// the same project.
@@ -565,6 +568,9 @@ impl Place<'_> {
         if matches!(self, Self::Local) {
             return tools;
         }
+        if let Some(tools) = tools.as_array_mut() {
+            tools.retain(|tool| !USB.contains(&tool["name"].as_str().unwrap_or_default()));
+        }
         for tool in tools.as_array_mut().into_iter().flatten() {
             let name = tool["name"].as_str().unwrap_or_default().to_owned();
             // Only where there is one: asking for it by its name would make it.
@@ -579,6 +585,12 @@ impl Place<'_> {
             }
         }
         tools
+    }
+
+    /// Whether there is a tool of this name here. A stranger is given none
+    /// that reaches what is plugged into the server.
+    pub(super) fn has(&self, tool: &str) -> bool {
+        self.is_here() || !USB.contains(&tool)
     }
 
     /// Refuses a call that asks for more than a stranger is given.
