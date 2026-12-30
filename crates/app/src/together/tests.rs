@@ -16,6 +16,9 @@ const RESISTOR: Kind = Kind::Resistor { ohms: 220.0 };
 
 type Window = Harness<'static, App>;
 
+/// A part, and where its legs are.
+type Placed<'a> = (Kind, &'a [&'a str]);
+
 /// Two resistors with a light between them, one wire among them and one out
 /// of each end.
 const CHAIN: [(Kind, &[&str]); 3] = [
@@ -164,7 +167,7 @@ fn when_one_of_them_does_not_fit_none_moves_and_it_says_why() {
         "There is another part in the way.",
         "Tem outro componente no caminho.",
     );
-    let cases: [(Theme, (Kind, &[&str]), f32, &str, &str); 2] = [
+    let cases: [(Theme, Placed, f32, &str, &str); 2] = [
         (
             Theme::Dark,
             (RESISTOR, &["c22", "c26"]),
