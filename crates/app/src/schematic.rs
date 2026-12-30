@@ -2,6 +2,7 @@
 //! window, in its place. It is the same project: what is pointed at or
 //! selected in one is marked in the other.
 
+mod kicad;
 mod still;
 
 use std::mem::{Discriminant, discriminant};
@@ -81,6 +82,16 @@ const ACTIONS: &[Action] = &[
         |app, _| app.save_schematic(Kept::Png),
     )
     .at(150),
+    Action::new(
+        "kicad",
+        Section::Panels,
+        ["Export to KiCad", "Exportar para o KiCad"],
+        "pcb board printed circuit gerber save download placa impressa circuito impresso salvar \
+         baixar",
+        Sign::Drawn(tray),
+        |app, _| app.save_for_kicad(),
+    )
+    .at(160),
 ];
 
 pub(crate) use still::Kept;
@@ -1047,6 +1058,8 @@ mod tests {
             ("multimetro", "measures"),
             ("esquematico svg", "schematic svg"),
             ("save as png", "schematic png"),
+            ("kicad", "kicad"),
+            ("placa impressa", "kicad"),
         ]);
     }
 
@@ -1398,6 +1411,34 @@ mod tests {
         assert!(!harness.state().diagram.open);
         // Three windows saved two files each, and none over another.
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 6);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_project_goes_to_kicad_from_the_menu_and_the_window_says_what_to_open() {
+        let folder =
+            std::env::temp_dir().join(format!("protobench-to-kicad-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (size, theme) in [
+            (WIDE, Theme::Light),
+            (Vec2::new(1000.0, 700.0), Theme::Dark),
+            (PHONE, Theme::Dark),
+        ] {
+            let mut harness = shown("dimmer", size, theme);
+            harness.state_mut().diagram.folder = Some(folder.clone());
+            let name = tr("Save the schematic", "Salvar o esquemático");
+            harness.get_by_label(name).click();
+            harness.run_steps(4);
+            picture(&mut harness, &format!("kicad-menu-{}.png", size.x));
+            let name = tr("Export to KiCad", "Exportar para o KiCad");
+            harness.get_by_label(name).click();
+            harness.run_steps(4);
+            let said = harness.state().said.clone().unwrap().0;
+            assert!(said.ends_with(".kicad_pro"), "{said}");
+            picture(&mut harness, &format!("kicad-said-{}.png", size.x));
+        }
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

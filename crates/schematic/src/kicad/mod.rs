@@ -16,6 +16,7 @@ mod sx;
 #[cfg(test)]
 mod tests;
 mod write;
+mod zip;
 
 use std::collections::BTreeSet;
 
@@ -41,11 +42,19 @@ pub struct File {
 /// The files of a project for KiCad, which all go in one folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Export {
-    /// What the folder is called, and every file of the project in it. It is
-    /// one any system takes as the name of a file.
+    /// What every file of the project is called, and its folder begins with.
+    /// Any system takes it as the name of a file.
     pub name: String,
     /// The files, the one a person opens first.
     pub files: Vec<File>,
+}
+
+impl Export {
+    /// What the folder of the files is called.
+    #[must_use]
+    pub fn folder(&self) -> String {
+        format!("{}-kicad", self.name)
+    }
 }
 
 /// Writes a project for KiCad 8 or a later one. `None` for one with nothing on

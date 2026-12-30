@@ -1,8 +1,11 @@
 # From the bench to a board, with KiCad
 
 A project that works on the bench can go on to [KiCad](https://www.kicad.org),
-where a circuit becomes a board that a factory makes. `crates/schematic` writes
-it as a project of KiCad 8 or later:
+where a circuit becomes a board that a factory makes. *Export to KiCad* is in
+the menu that saves the schematic, and in the palette (Ctrl+K). On a computer
+it writes a folder among the downloads, and in a browser it gives a ZIP of it.
+Nothing that is there is written over: the second one is `-2`. It is a project
+of KiCad 8 or later:
 
 | File | What it is |
 | --- | --- |
