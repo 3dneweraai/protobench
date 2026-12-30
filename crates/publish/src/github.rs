@@ -11,8 +11,8 @@ use crate::{
     Account, Problem, Repository,
     address::{is_plain, slug},
     base64,
-    files::{PREVIEW, PROJECT, TOPIC, Work, description, readme_renamed},
-    http::{Body, FILES, Method, Request, Response, Step, encoded},
+    files::{MADE_WITH, PREVIEW, PROJECT, TOPIC, Work, description, readme_renamed},
+    http::{Body, FILES, Method, Request, Response, Step, encoded, seconds},
 };
 
 const API: &str = "https://api.github.com";
@@ -657,7 +657,8 @@ impl Fetch {
 
     /// Takes the answer to the last request, and says what comes next.
     pub fn answer(&mut self, response: &Response) -> Result<Step<Fetched>, Problem> {
-        let waits = matches!(response.status, 403 | 429) && Problem::of(response) == Problem::Busy;
+        let waits = matches!(response.status, 403 | 429)
+            && matches!(Problem::of(response), Problem::Busy(_));
         if waits && self.token.is_none() && !self.plain {
             // Nobody signed this, and the API has answered this address
             // enough for now. The files are public: they are read as they are.
@@ -734,7 +735,53 @@ impl Fetch {
     }
 }
 
-/// A published project, as GitHub lists it.
+/// What a project is, read from its `project.json` alone: enough to show it
+/// in a list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sheet {
+    /// What it is called.
+    pub name: String,
+    /// How many parts are on its bench, the board and the breadboard aside.
+    pub parts: usize,
+    /// Whether what its program was made from is there to be read.
+    pub has_code: bool,
+}
+
+impl Sheet {
+    /// The one of a project.
+    pub fn of(project: &Project) -> Self {
+        Self {
+            name: project.name.clone(),
+            parts: project.parts.len(),
+            has_code: project.source.is_some(),
+        }
+    }
+}
+
+/// Asks for the project a repository holds, to be shown in a list. Like its
+/// picture it is read as it is, with nothing signed, and counts nothing.
+pub fn sheet(repository: &Repository) -> Request {
+    Request {
+        method: Method::Get,
+        url: format!("{FILES}/{repository}/HEAD/{PROJECT}"),
+        token: None,
+        accept: "*/*",
+        body: None,
+    }
+}
+
+/// What the project that came is, or nothing when there is none: anyone may
+/// put the topic on any repository, and one is a project of Protobench only
+/// when it holds a `project.json` that opens.
+pub fn read_sheet(response: &Response) -> Result<Option<Sheet>, Problem> {
+    match response.status {
+        404 => Ok(None),
+        200 => Ok(Project::read(&response.body).ok().as_ref().map(Sheet::of)),
+        _ => Err(Problem::of(response)),
+    }
+}
+
+/// A repository with the topic of Protobench, as GitHub lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     /// Where it is.
@@ -743,34 +790,84 @@ pub struct Found {
     pub about: String,
     /// How many people starred it.
     pub stars: u64,
+    /// When it was last written to, in seconds since 1970, when that is known.
+    pub changed: Option<u64>,
 }
 
-/// Asks for the published projects, the ones last changed first: of one
-/// account or of everyone, with these words in them or any.
-pub fn explore(account: Option<&Account>, of: Option<&str>, words: &str) -> Request {
+impl Found {
+    /// What its owner wrote of it, when that is not only the line every
+    /// published project starts with.
+    pub fn words(&self) -> Option<&str> {
+        let about = self.about.trim();
+        (!about.is_empty() && !about.ends_with(MADE_WITH)).then_some(about)
+    }
+}
+
+/// How many projects GitHub is asked for at a time.
+pub const PER_PAGE: u32 = 30;
+/// GitHub answers no more than this many of what a search finds.
+const DEEPEST: u64 = 1_000;
+
+/// Which of the published projects to ask for.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Search {
+    /// Those of this account, or of anyone.
+    pub of: Option<String>,
+    /// With these words in their name or in what they say they are.
+    pub words: String,
+    /// The ones most people starred first, and not the last changed.
+    pub by_stars: bool,
+    /// Which page of them, the first being 1. Nothing is before the first.
+    pub page: u32,
+}
+
+/// A page of what a search found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    /// The ones on this page.
+    pub found: Vec<Found>,
+    /// How many there are on all of them.
+    pub total: u64,
+}
+
+impl Listing {
+    /// Whether there is another page after that one.
+    pub fn goes_on(&self, page: u32) -> bool {
+        let seen = u64::from(page.max(1)) * u64::from(PER_PAGE);
+        !self.found.is_empty() && seen < self.total.min(DEEPEST)
+    }
+}
+
+/// Asks for a page of the published projects.
+pub fn explore(account: Option<&Account>, search: &Search) -> Request {
     let mut query = format!("topic:{TOPIC}");
-    if let Some(login) = of {
+    if let Some(login) = &search.of {
         let _ = write!(query, " user:{login}");
     }
-    for word in words.split_whitespace().take(8) {
+    for word in search.words.split_whitespace().take(8) {
         // A word with a colon in it would be an instruction to the search.
         let word: String = word.chars().filter(|c| c.is_alphanumeric()).collect();
         if !word.is_empty() {
             let _ = write!(query, " {word}");
         }
     }
+    let sort = if search.by_stars { "stars" } else { "updated" };
     let path = format!(
-        "/search/repositories?q={}&sort=updated&order=desc&per_page=30",
-        encoded(&query)
+        "/search/repositories?q={}&sort={sort}&order=desc&per_page={PER_PAGE}&page={}",
+        encoded(&query),
+        search.page.max(1),
     );
     get(&path, account.map(|account| account.token.as_str()), JSON)
 }
 
-/// The projects a search found.
-pub fn read_found(response: &Response) -> Result<Vec<Found>, Problem> {
+/// The page of projects a search found.
+pub fn read_found(response: &Response) -> Result<Listing, Problem> {
     // A search for an account with nothing public answers 422.
     if response.status == 422 {
-        return Ok(Vec::new());
+        return Ok(Listing {
+            found: Vec::new(),
+            total: 0,
+        });
     }
     let value = read(response, 200)?;
     let items = value.get("items").and_then(Value::as_array);
@@ -779,13 +876,20 @@ pub fn read_found(response: &Response) -> Result<Vec<Found>, Problem> {
         let name = item.get("full_name")?.as_str()?;
         let about = item.get("description").and_then(Value::as_str);
         let stars = item.get("stargazers_count").and_then(Value::as_u64);
+        let time = |key: &str| seconds(item.get(key)?.as_str()?);
         Some(Found {
             repository: Repository::parse(name).ok()?,
             about: about.unwrap_or_default().chars().take(200).collect(),
             stars: stars.unwrap_or(0),
+            changed: time("pushed_at").or_else(|| time("updated_at")),
         })
     };
-    Ok(items.iter().filter_map(found).collect())
+    let found: Vec<Found> = items.iter().filter_map(found).collect();
+    let total = value.get("total_count").and_then(Value::as_u64);
+    Ok(Listing {
+        total: total.unwrap_or(found.len() as u64),
+        found,
+    })
 }
 
 #[cfg(test)]
@@ -805,6 +909,15 @@ mod tests {
             program: parse_hex(include_str!("../../../examples/blink/blink.hex")).unwrap(),
             source: Some(include_str!("../../../examples/blink/blink.c").to_owned()),
             picture: None,
+        }
+    }
+
+    /// The first page of the projects of an account, or of anyone.
+    fn of(login: Option<&str>, words: &str) -> Search {
+        Search {
+            of: login.map(str::to_owned),
+            words: words.to_owned(),
+            ..Search::default()
         }
     }
 
@@ -1265,11 +1378,13 @@ mod tests {
     #[test]
     fn what_is_not_a_picture_is_not_read_as_one() {
         let none = Response {
+            again: None,
             status: 404,
             body: "404: Not Found".to_owned(),
         };
         assert_eq!(read_preview(&none), Ok(None));
         let wrong = Response {
+            again: None,
             status: 200,
             body: "not base64!".to_owned(),
         };
@@ -1278,10 +1393,11 @@ mod tests {
             Err(Problem::Unexpected { .. })
         ));
         let slow = Response {
+            again: None,
             status: 429,
             body: "Too Many Requests".to_owned(),
         };
-        assert_eq!(read_preview(&slow), Err(Problem::Busy));
+        assert_eq!(read_preview(&slow), Err(Problem::Busy(None)));
     }
 
     #[test]
@@ -1305,8 +1421,8 @@ mod tests {
         assert_eq!(github.about("ada/blink").map(|(a, _)| a.to_owned()), about);
         assert_eq!(github.topics("ada/blink"), ["arduino"]);
         // It is not listed any more, and still opens for whoever has the link.
-        let found = read_found(&github.answer(&explore(None, Some("ada"), ""))).unwrap();
-        assert_eq!(found, []);
+        let found = read_found(&github.answer(&explore(None, &of(Some("ada"), "")))).unwrap();
+        assert_eq!(found.found, []);
         assert!(fetch(&mut github, "ada/blink", None).is_ok());
         let wrote = |asked: &&String| !asked.starts_with("GET ");
         github.asked.clear();
@@ -1415,7 +1531,10 @@ mod tests {
 
         let ada = account(&mut github, "ada");
         github.limited = true;
-        assert_eq!(publish(&mut github, &ada, &blink()), Err(Problem::Busy));
+        assert_eq!(
+            publish(&mut github, &ada, &blink()),
+            Err(Problem::Busy(None))
+        );
         assert_eq!(github.repositories(), [""; 0]);
     }
 
@@ -1496,7 +1615,7 @@ mod tests {
         // Signed, GitHub counts by the account, and being told to wait is
         // being told to wait.
         let busy = fetch(&mut github, "ada/blink", Some(&ada));
-        assert_eq!(busy, Err(Problem::Busy));
+        assert_eq!(busy, Err(Problem::Busy(None)));
     }
 
     #[test]
@@ -1505,6 +1624,7 @@ mod tests {
         let first = flow.start();
         assert!(!first.is_for_a_file());
         let limited = Response {
+            again: None,
             status: 403,
             body: r#"{"message":"API rate limit exceeded for 203.0.113.7."}"#.to_owned(),
         };
@@ -1519,10 +1639,11 @@ mod tests {
         assert_eq!((plain.token.as_ref(), plain.body.as_ref()), (None, None));
         // There too an address can be told to wait, and then that is said.
         let slow = Response {
+            again: None,
             status: 429,
             body: "Too Many Requests".to_owned(),
         };
-        assert!(matches!(flow.answer(&slow), Err(Problem::Busy)));
+        assert!(matches!(flow.answer(&slow), Err(Problem::Busy(None))));
     }
 
     #[test]
@@ -1607,9 +1728,9 @@ mod tests {
         dimmer.project.name = "Luz com dimmer".to_owned();
         publish(&mut github, &bob, &dimmer).unwrap();
         publish(&mut github, &ada, &dimmer).unwrap();
-        let names = |github: &mut GitHub, of: Option<&str>, words: &str| {
-            let found = read_found(&github.answer(&explore(None, of, words))).unwrap();
-            let names = found.iter().map(|found| found.repository.to_string());
+        let names = |github: &mut GitHub, whose: Option<&str>, words: &str| {
+            let found = read_found(&github.answer(&explore(None, &of(whose, words)))).unwrap();
+            let names = found.found.iter().map(|found| found.repository.to_string());
             names.collect::<Vec<_>>()
         };
         // The last one changed comes first.
@@ -1624,15 +1745,99 @@ mod tests {
         assert_eq!(names(&mut github, None, "nothing"), [""; 0]);
 
         // Words go in as words, never as instructions to the search.
-        let request = explore(Some(&ada), Some("ada"), "luz user:bob  é");
+        let request = explore(Some(&ada), &of(Some("ada"), "luz user:bob  é"));
         assert_eq!(
             request.url,
             "https://api.github.com/search/repositories?q=topic%3Aprotobench%20user%3Aada%20luz\
-             %20userbob%20%C3%A9&sort=updated&order=desc&per_page=30"
+             %20userbob%20%C3%A9&sort=updated&order=desc&per_page=30&page=1"
         );
         assert_eq!(request.token.as_deref(), Some(ada.token.as_str()));
         let found = read_found(&github.answer(&request)).unwrap();
-        assert_eq!(found, []);
+        assert_eq!(found.found, []);
+    }
+
+    #[test]
+    fn a_long_list_comes_a_page_at_a_time_and_ends() {
+        let mut github = GitHub::new();
+        for n in 0..70 {
+            github.hold_up("grace", &format!("lamp-{n:02}"), None);
+        }
+        let mut seen = Vec::new();
+        for page in 1..=3 {
+            let search = Search {
+                page,
+                ..of(None, "")
+            };
+            let listing = read_found(&github.answer(&explore(None, &search))).unwrap();
+            assert_eq!(listing.total, 70);
+            assert_eq!(listing.goes_on(page), page < 3);
+            seen.extend(
+                listing
+                    .found
+                    .iter()
+                    .map(|found| found.repository.to_string()),
+            );
+        }
+        assert_eq!(seen.len(), 70);
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), 70);
+        // The most starred first, when that is what is asked.
+        github.star("grace/lamp-07", 12);
+        github.star("grace/lamp-31", 40);
+        let search = Search {
+            by_stars: true,
+            ..of(None, "")
+        };
+        let listing = read_found(&github.answer(&explore(None, &search))).unwrap();
+        let first: Vec<(&str, u64)> = listing.found[..2]
+            .iter()
+            .map(|found| (found.repository.name.as_str(), found.stars))
+            .collect();
+        assert_eq!(first, [("lamp-31", 40), ("lamp-07", 12)]);
+    }
+
+    #[test]
+    fn a_repository_is_a_project_only_when_its_project_opens() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        publish(&mut github, &ada, &blink()).unwrap();
+        // The topic and the name, and something else altogether.
+        github.hold_up("grace", "protobench", None);
+        github.hold_up("grace", "broken", Some("{\"format\": 1}"));
+        let mut read = |at: &str| {
+            let request = sheet(&Repository::parse(at).unwrap());
+            assert!(request.is_for_a_file() && request.token.is_none());
+            read_sheet(&github.answer(&request)).unwrap()
+        };
+        let blink = Sheet {
+            name: "Blink".to_owned(),
+            parts: 3,
+            has_code: true,
+        };
+        assert_eq!(read("ada/blink"), Some(blink));
+        assert_eq!(read("grace/protobench"), None);
+        assert_eq!(read("grace/broken"), None);
+        // Being told to wait says nothing of what it is.
+        let slow = Response {
+            again: Some(90),
+            status: 429,
+            body: "Too Many Requests".to_owned(),
+        };
+        assert_eq!(read_sheet(&slow), Err(Problem::Busy(Some(90))));
+    }
+
+    #[test]
+    fn what_a_repository_says_of_itself_is_shown_only_when_its_owner_wrote_it() {
+        let found = |about: &str| Found {
+            repository: Repository::parse("ada/blink").unwrap(),
+            about: about.to_owned(),
+            stars: 0,
+            changed: None,
+        };
+        assert_eq!(found("Blink: a circuit made with Protobench").words(), None);
+        assert_eq!(found(" ").words(), None);
+        assert_eq!(found("For the hall").words(), Some("For the hall"));
     }
 
     #[test]

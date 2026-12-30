@@ -31,9 +31,9 @@ pub use account::Account;
 pub use address::{PAGE, Repository, slug};
 pub use files::{File, LARGEST_PICTURE, PREVIEW, PROJECT, TOPIC, Work};
 pub use github::{
-    Fetch, Fetched, Found, Publish, Published, Release, Rename, explore, preview, read_found,
-    read_preview, read_who, who,
+    Fetch, Fetched, Found, Listing, PER_PAGE, Publish, Published, Release, Rename, Search, Sheet,
+    explore, preview, read_found, read_preview, read_sheet, read_who, sheet, who,
 };
 pub use hex::write_hex;
-pub use http::{Body, Method, Request, Response, Step, VERSION};
+pub use http::{Body, Method, Request, Response, Step, VERSION, answers_again};
 pub use problem::Problem;

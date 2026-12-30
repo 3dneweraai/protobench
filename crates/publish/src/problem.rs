@@ -12,8 +12,9 @@ pub enum Problem {
     /// The account may not do this: what it was connected with does not let
     /// it make public repositories.
     NotAllowed,
-    /// Too many requests: GitHub asks to wait.
-    Busy,
+    /// Too many requests: GitHub asks to wait, until this moment when it says
+    /// one, in seconds since 1970.
+    Busy(Option<u64>),
     /// There is no project at that address.
     NotFound(String),
     /// What is there is not a project Protobench can open, and why.
@@ -45,8 +46,8 @@ impl Problem {
         let limited = said.to_lowercase().contains("rate limit");
         match response.status {
             401 => Self::Refused,
-            429 => Self::Busy,
-            403 if limited => Self::Busy,
+            429 => Self::Busy(response.again),
+            403 if limited => Self::Busy(response.again),
             403 => Self::NotAllowed,
             status => Self::Unexpected { status, said },
         }
@@ -72,7 +73,7 @@ impl fmt::Display for Problem {
             Self::NotAllowed => f.write_str(
                 "this account may not make public repositories with what it was connected with",
             ),
-            Self::Busy => f.write_str("GitHub asks to wait: too many requests"),
+            Self::Busy(_) => f.write_str("GitHub asks to wait: too many requests"),
             Self::NotFound(what) => write!(f, "there is no project at {what}"),
             Self::NotAProject(why) => write!(f, "that is not a Protobench project: {why}"),
             Self::NotAnAddress(text) => {
