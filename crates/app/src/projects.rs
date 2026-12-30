@@ -153,7 +153,7 @@ fn hsv(hue: f32, saturation: f32, value: f32) -> Color32 {
 }
 
 /// Text in at most that many lines, cut short where the last one ends.
-fn lines(
+pub(crate) fn lines(
     ui: &Ui,
     text: &str,
     font: egui::FontId,
@@ -270,7 +270,7 @@ fn star(painter: &egui::Painter, middle: Pos2, radius: f32, ink: Color32) {
 }
 
 /// A ring around what has the keyboard.
-fn ring(ui: &Ui, rect: Rect, round: u8) {
+pub(crate) fn ring(ui: &Ui, rect: Rect, round: u8) {
     let t = theme::of(ui);
     let stroke = Stroke::new(2.0, t.accent);
     ui.painter()
@@ -420,7 +420,7 @@ fn skeleton(ui: &Ui, rect: Rect) {
 }
 
 /// Something said in the middle of the sheet, when there is no card to show.
-fn notice(ui: &mut Ui, sign: char, title: &str, text: &str, add: impl FnOnce(&mut Ui)) {
+pub(crate) fn notice(ui: &mut Ui, sign: char, title: &str, text: &str, add: impl FnOnce(&mut Ui)) {
     let t = theme::of(ui);
     let above = ((ui.available_height() - 232.0) * 0.42).max(16.0);
     ui.add_space(above);
@@ -441,7 +441,7 @@ fn notice(ui: &mut Ui, sign: char, title: &str, text: &str, add: impl FnOnce(&mu
 }
 
 /// What went wrong with a list: its sign, its title, and what to make of it.
-fn wrong(problem: &Problem) -> (char, String, String) {
+pub(crate) fn wrong(problem: &Problem) -> (char, String, String) {
     match problem {
         Problem::Offline(_) => (
             icon::WARNING,
@@ -1399,7 +1399,7 @@ impl App {
     }
 
     /// What was just said, over the projects: the bench is behind them.
-    fn said_over(&self, ui: &mut Ui, body: Rect) {
+    pub(crate) fn said_over(&self, ui: &mut Ui, body: Rect) {
         let said = self.said.as_ref().filter(|(_, until)| *until > self.now);
         let Some((text, _)) = said else {
             return;
@@ -1566,7 +1566,7 @@ impl App {
 }
 
 /// The buttons that answer a question, at its right. Whether one did.
-fn answers(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> bool) -> bool {
+pub(crate) fn answers(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> bool) -> bool {
     let size = vec2(ui.available_width(), 32.0);
     let layout = Layout::right_to_left(Align::Center);
     ui.allocate_ui_with_layout(size, layout, add).inner

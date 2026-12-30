@@ -154,6 +154,7 @@ impl App {
     pub(crate) fn turn_to(&mut self, project: Project) {
         #[cfg(not(target_arch = "wasm32"))]
         self.leave_file(&project);
+        self.leave_version();
         self.saves.turn();
         match self.program_of(&project) {
             Ok(program) => self.exchange(Opened { project, program }),
@@ -192,6 +193,7 @@ impl App {
         self.group.frame = None;
         self.renderer.set_ghost(&self.gpu.device, None);
         self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
+        self.history.was_drawn();
         self.keep();
         #[cfg(not(target_arch = "wasm32"))]
         self.file_put();
@@ -306,10 +308,11 @@ impl App {
         self.sim.set(part, kind);
         if matches!(kind, Kind::Switch { .. }) {
             self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
+            self.history.was_drawn();
         }
         // Playing with a project that is only visited does not make it the
-        // one that is kept.
-        if !self.visit.here {
+        // one that is kept, and nor does playing with an older version.
+        if !self.visit.here && !self.history.is_in_place() {
             store::save(&self.sim.opened.project);
         }
     }
@@ -790,6 +793,9 @@ impl App {
         }
         if hit(Modifiers::NONE, Key::O) {
             self.toggle_scope();
+        }
+        if hit(Modifiers::NONE, Key::H) && !busy {
+            self.browse_versions();
         }
         if hit(Modifiers::NONE, Key::I) {
             let narrow = self.whole_rect.width() < crate::app::NARROW;

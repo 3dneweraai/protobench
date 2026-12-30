@@ -271,12 +271,13 @@ impl Code {
 
     /// Asks again what the program on the bench was made from: it may be
     /// known now, or be another text.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn ask_again(&mut self) {
         // What is being compiled is of the text that is there.
-        if self.job.is_none() {
-            self.of = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.job.is_some() {
+            return;
         }
+        self.of = None;
     }
 
     /// An assistant put another program on the bench. What a person is
