@@ -30,6 +30,7 @@ mod judge;
 mod ledger;
 mod pattern;
 mod player;
+mod report;
 mod run;
 mod step;
 mod tree;
@@ -40,6 +41,7 @@ use protobench_project::{Pick, Project, fill};
 
 pub use judge::View;
 pub use player::{Act, End, Failure, Mark, Missed, Player};
+pub use report::{Report, Tried};
 pub use run::{Outcome, Table, run};
 pub use step::Step;
 
