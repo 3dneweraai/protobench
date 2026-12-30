@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>How accurate it is · Protobench</title>
+<meta name="description" content="What Protobench is compared with, how close it comes, and what it does not simulate. Every number is from a run anyone can repeat.">
+<link rel="stylesheet" href="accuracy.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="../">Protobench</a>
+  <div class="segments" id="languages" role="group">
+    <button type="button" data-language="en" lang="en" aria-label="English">EN</button>
+    <button type="button" data-language="pt" lang="pt" aria-label="Português">PT</button>
+  </div>
+</header>
+<main>
+  <div class="top">
+    <h1 id="title"></h1>
+    <p id="about"></p>
+    <p id="run" role="status"></p>
+  </div>
+  <div id="nothing" class="sheet nothing" hidden></div>
+  <div id="groups"></div>
+  <section id="missing" hidden><h2></h2><p class="about"></p><ul class="sheet plain"></ul></section>
+  <section id="history" hidden><h2></h2><p class="about"></p><div class="sheet chart"></div></section>
+  <section id="again"><h2></h2><p class="about"></p>
+    <div class="sheet command"><pre><code id="command"></code></pre><button type="button" id="copy"></button></div>
+    <p class="note" id="needs"></p>
+  </section>
+</main>
+<noscript><p class="nothing">This page needs JavaScript. Esta página precisa de JavaScript.</p></noscript>
+<script type="module" src="accuracy.js"></script>
+</body>
+</html>

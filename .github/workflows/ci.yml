@@ -183,6 +183,8 @@ jobs:
       - run: node scripts/web-test.mjs web-test.png
         env:
           SENDS_REPORTS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.PROTOBENCH_REPORTS_DSN != '' && 'yes' || '' }}
+      # The page that tells how accurate it is, with numbers made up.
+      - run: node scripts/accuracy-test.mjs web-test.png
       # What lets a page connect a GitHub account with a code.
       - run: node --test services/github-relay/worker.test.mjs
       - uses: actions/upload-artifact@v7
