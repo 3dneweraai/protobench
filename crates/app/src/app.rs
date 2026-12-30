@@ -145,6 +145,8 @@ pub struct App {
     pub(crate) pictures: crate::kept::Pictures,
     /// What was done last, for a report of what breaks.
     pub(crate) trail: crate::trail::Trail,
+    /// What broke, and what the person says is done with it.
+    pub(crate) offers: crate::reports::Offers,
 }
 
 impl std::fmt::Debug for App {
@@ -180,6 +182,7 @@ impl App {
             .position(|p| matches!(p.kind, Kind::Led { .. }));
         Ok(Self {
             trail: crate::trail::Trail::new(&gpu),
+            offers: crate::reports::Offers::new(&cc.egui_ctx),
             github: sharing::connect(&cc.egui_ctx, &sim.opened),
             chosen: led.unwrap_or(0),
             sim,
@@ -657,6 +660,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.now = ui.input(|i| i.time);
         self.trail_frame(ui);
+        self.reports_frame(ui.ctx());
         self.hear(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -677,8 +681,9 @@ impl eframe::App for App {
             }
             return;
         }
-        // With the projects over the bench, the keys are theirs.
-        if !self.projects.open {
+        // With the projects over the bench, the keys are theirs. So are they
+        // of a report that is being asked about.
+        if !self.projects.open && !self.offers.is_asking() {
             // Before the rest: Escape puts away the card of a part first.
             self.shelf_keys(ui);
             self.keys(ui);
@@ -885,7 +890,7 @@ impl eframe::App for App {
             None => {}
         }
         let runs = self.sim.running && self.sim.error.is_none();
-        if runs || self.held.is_some() || self.carry.is_some() {
+        if runs || self.held.is_some() || self.carry.is_some() || self.has_just_broken() {
             ctx.request_repaint();
         }
     }

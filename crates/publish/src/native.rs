@@ -89,6 +89,17 @@ fn agent(patience: Duration) -> ureq::Agent {
         .into()
 }
 
+/// Posts something to an address that is not GitHub's, and answers the status
+/// it was met with. It signs nothing, follows nobody to another address, and
+/// gives up soon.
+pub fn post(url: &str, kind: &str, body: &[u8]) -> Result<u16, String> {
+    let asked = agent(Duration::from_secs(10)).post(url);
+    let asked = asked.config().max_redirects(0).build();
+    let answer = asked.header("Content-Type", kind).send(body);
+    let answer = answer.map_err(|error| error.to_string())?;
+    Ok(answer.status().as_u16())
+}
+
 /// Gets what is at an address into a file, and answers its SHA-256, in
 /// hexadecimal: whoever asked knows which file it expected. It signs
 /// nothing, and an answer that says no leaves no file. This one is not for
@@ -202,10 +213,15 @@ fn write_account(file: &Path, account: Option<&Account>) -> io::Result<()> {
             _ => Ok(()),
         };
     };
+    let text = serde_json::to_string(account).map_err(io::Error::other)?;
+    write_private(file, &text)
+}
+
+/// Writes a file that only the person can read, and the folder it is in.
+pub fn write_private(file: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let text = serde_json::to_string(account).map_err(io::Error::other)?;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -287,6 +303,29 @@ mod tests {
         ] {
             assert!(asked.contains(line), "{line:?} is not in {asked:?}");
         }
+    }
+
+    #[test]
+    fn what_is_posted_elsewhere_goes_as_it_is_and_signs_nothing() {
+        let (url, serving) = server("no");
+        let status = post(
+            &format!("{url}/api/7/envelope/?k=1"),
+            "text/x-kind",
+            b"{}\n{}",
+        );
+        assert_eq!(status, Ok(404));
+        let asked = serving.join().unwrap();
+        for line in [
+            "post /api/7/envelope/?k=1 http/1.1\r\n",
+            "content-type: text/x-kind\r\n",
+            "user-agent: protobench\r\n",
+            "\r\n{}\n{}",
+        ] {
+            assert!(asked.contains(line), "{line:?} is not in {asked:?}");
+        }
+        assert!(!asked.contains("authorization") && !asked.contains("cookie"));
+        // Nobody listens there any more.
+        assert!(post(&url, "text/x-kind", b"").is_err());
     }
 
     #[test]

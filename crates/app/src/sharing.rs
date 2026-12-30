@@ -371,7 +371,7 @@ impl App {
             .anchor(Align2::RIGHT_TOP, vec2(-10.0, 10.0))
             .show(&ctx, |ui| {
                 glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
-                    crate::language::button(ui, glass);
+                    crate::language::button(ui, glass, |ui| self.offers.choice(ui));
                 });
             });
         // And what there is to say is said here too: a link that names

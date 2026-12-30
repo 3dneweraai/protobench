@@ -44,6 +44,16 @@ pub(crate) mod kept {
         static PROJECT: RefCell<Option<Project>> = const { RefCell::new(None) };
         static PROGRAM: RefCell<Option<(Option<String>, Vec<u16>)>> = const { RefCell::new(None) };
         static LANGUAGE: Cell<Option<Language>> = const { Cell::new(None) };
+        static REPORTS: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(crate) fn keep_reports(go: bool) {
+        REPORTS.with(|kept| kept.set(go));
+    }
+
+    /// Whether reports of faults go without asking, as it was kept last.
+    pub(crate) fn reports() -> bool {
+        REPORTS.with(Cell::get)
     }
 
     pub(crate) fn keep_project(project: &Project) {
@@ -235,6 +245,60 @@ fn with_setting(settings: &str, name: &str, value: serde_json::Value) -> String 
     text + "\n"
 }
 
+/// Under what name it is that reports of faults go without asking.
+#[cfg(not(target_arch = "wasm32"))]
+const REPORTS: &str = "reports";
+
+#[cfg(target_arch = "wasm32")]
+const REPORTS: &str = "protobench.reports";
+
+/// Whether the person said that reports of faults go without asking. Until
+/// they say so, they do not.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn load_reports() -> bool {
+    let file = protobench_publish::native::folder().map(|folder| folder.join(SETTINGS));
+    let settings = file.and_then(|file| std::fs::read_to_string(file).ok());
+    reports_in(&settings.unwrap_or_default())
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn save_reports(go: bool) {
+    let kept = write_settings(|before| with_setting(before, REPORTS, go.into()));
+    if let Err(error) = kept {
+        eprintln!("protobench: whether reports are sent was not kept: {error}");
+    }
+}
+
+/// How the settings have it.
+#[cfg(not(target_arch = "wasm32"))]
+fn reports_in(settings: &str) -> bool {
+    let settings: serde_json::Value = serde_json::from_str(settings).unwrap_or_default();
+    settings.get(REPORTS) == Some(&serde_json::Value::Bool(true))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_reports() -> bool {
+    let kept = storage().and_then(|storage| storage.get_item(REPORTS).ok()?);
+    kept.as_deref() == Some("true")
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn save_reports(go: bool) {
+    if let Some(storage) = storage() {
+        let _ = storage.set_item(REPORTS, &go.to_string());
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn load_reports() -> bool {
+    kept::reports()
+}
+
+#[cfg(test)]
+pub(crate) fn save_reports(go: bool) {
+    kept::keep_reports(go);
+}
+
 #[cfg(target_arch = "wasm32")]
 const HIDDEN: &str = "protobench.hidden";
 
@@ -414,6 +478,18 @@ mod tests {
         let mended = with_language("[1, 2]", Language::English);
         assert_eq!(language_in(&mended), Some(Language::English));
     }
+
+    #[test]
+    fn reports_go_without_asking_only_where_the_settings_say_so_outright() {
+        for unsaid in ["", "[1]", "{}", r#"{"reports":"true"}"#, r#"{"reports":1}"#] {
+            assert!(!reports_in(unsaid), "{unsaid}");
+        }
+        let yes = with_setting(r#"{"language":"pt"}"#, REPORTS, true.into());
+        assert!(reports_in(&yes));
+        assert_eq!(language_in(&yes), Some(Language::Portuguese));
+        assert!(!reports_in(&with_setting(&yes, REPORTS, false.into())));
+    }
+
     #[test]
     fn how_the_list_of_parts_is_left_is_kept_with_the_rest() {
         use protobench_project::Kind;

@@ -14,6 +14,7 @@ mod decode;
 mod doctor;
 mod explain;
 mod facing;
+mod faults;
 mod files;
 #[cfg(not(target_arch = "wasm32"))]
 mod firmware;
@@ -39,6 +40,7 @@ mod panels;
 mod plot;
 mod preview;
 mod projects;
+mod reports;
 mod scope;
 mod select;
 mod sharing;
@@ -454,6 +456,8 @@ pub fn run(opened: Opened, file: Option<std::path::PathBuf>) -> eframe::Result {
         options,
         Box::new(move |cc| {
             let mut app = App::new(cc, opened)?;
+            let (recorder, ready) = (app.trail.recorder.clone(), app.offers.ready.clone());
+            faults::watch(recorder, ready, faults::file());
             if let Some(file) = file {
                 app.follow(file);
             }
@@ -543,6 +547,8 @@ mod web {
                 eframe::WebOptions::default(),
                 Box::new(move |cc| {
                     let mut app = App::new(cc, opened)?;
+                    let recorder = app.trail.recorder.clone();
+                    crate::faults::watch(recorder, app.offers.ready.clone());
                     if let Some(link) = link {
                         app.open_link(link);
                     }
@@ -550,5 +556,13 @@ mod web {
                 }),
             )
             .await
+    }
+
+    /// Breaks, for `scripts/web-test.mjs` to see what the page says then. The
+    /// page itself never calls it.
+    #[wasm_bindgen]
+    #[allow(unreachable_pub)]
+    pub fn break_for_a_test() {
+        panic!("broken on purpose, for a test");
     }
 }

@@ -64,8 +64,10 @@ web-sys = { version = "0.3", features = [
   "Node",
   "OscillatorNode",
   "OscillatorType",
+  "ReferrerPolicy",
   "Request",
   "RequestCache",
+  "RequestCredentials",
   "RequestInit",
   "Response",
   "Storage",
@@ -77,6 +79,7 @@ wgpu = { workspace = true, features = ["webgl"] }
 
 [dev-dependencies]
 protobench-publish = { workspace = true, features = ["fake"] }
+protobench-report = { workspace = true, features = ["fake"] }
 egui_kittest = { version = "0.38.0", features = ["eframe", "wgpu", "snapshot"] }
 image.workspace = true
 

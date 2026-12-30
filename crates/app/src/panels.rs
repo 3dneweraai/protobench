@@ -375,7 +375,7 @@ impl App {
                 } else {
                     self.over_the_bench(ui);
                 }
-                crate::language::button(ui, glass);
+                crate::language::button(ui, glass, |ui| self.offers.choice(ui));
                 if !is_close {
                     theme::divider(ui);
                 }

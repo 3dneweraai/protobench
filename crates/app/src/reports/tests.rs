@@ -1,0 +1,374 @@
+use eframe::egui::{Event, Key, OutputCommand, Theme, vec2};
+use egui_kittest::{Harness, kittest::Queryable};
+use protobench_report::{Facts, Outcome, Recorder, fake::Pretend};
+
+use super::*;
+use crate::{
+    app::tests::{picture, window},
+    text::{self, Language},
+};
+
+/// Made up: nothing is there, and nothing is ever sent by a test.
+const SOMEWHERE: &str = "https://0a1b@reports.example/7";
+
+/// What an engine says when it meets something that is not simulated yet.
+const STOPS: &str = "not simulated: the two-wire bus as a slave, at 0x0412";
+
+/// Something that broke on a bench full of what is the person's.
+fn caught(message: &str) -> Caught {
+    let recorder = Recorder::new(Facts::default());
+    let ready = Ready::default();
+    ready.hold_project(&Opened::blink().unwrap().project);
+    ready.hold_code(Some("void loop() { porch(); }".to_owned()));
+    let broke = Broke {
+        what: What::Stopped,
+        message,
+        is_written: true,
+        place: None,
+        trace: None,
+    };
+    ready.catch(&recorder, &broke).unwrap()
+}
+
+/// Offers of a build that has somewhere to send, or not, with these waiting.
+fn offers(address: Option<&str>, messages: &[&str]) -> (Offers, Pretend) {
+    let line = Pretend::default();
+    let mut offers = Offers::of(Post::new(address, Box::new(line.clone())));
+    let all = messages.iter();
+    offers
+        .waiting
+        .extend(all.map(|message| (caught(message), When::Now)));
+    (offers, line)
+}
+
+fn sent(line: &Pretend) -> Vec<String> {
+    let sent = line.sent().into_iter();
+    sent.map(|parcel| String::from_utf8(parcel.body).unwrap())
+        .collect()
+}
+
+#[test]
+fn nothing_goes_before_the_person_says_so_and_then_only_what_they_said() {
+    let (mut offers, line) = offers(Some(SOMEWHERE), &["one", "two"]);
+    // In the middle of something, they are not even asked.
+    offers.next(false);
+    assert!(!offers.is_asking());
+    for _ in 0..3 {
+        offers.next(true);
+        assert_eq!(offers.arrived(), None);
+    }
+    assert!(offers.is_asking());
+    assert_eq!(sent(&line), [""; 0]);
+
+    // They send it as it is: the project stays.
+    let offer = offers.showing.take().unwrap();
+    let shown = offer.lines.join("\n");
+    offers.send(offer);
+    let [first] = sent(&line).try_into().unwrap();
+    assert!(first.contains(&shown));
+    assert!(!first.contains("porch") && !first.contains("project.json"));
+    assert!(offers.arrived().is_some());
+    // The next one is asked about too, and goes with the project.
+    offers.next(true);
+    let mut offer = offers.showing.take().unwrap();
+    offer.with_project = true;
+    offers.send(offer);
+    let second = sent(&line).pop().unwrap();
+    assert!(second.contains("porch") && second.contains("project.json"));
+    assert!(!store::load_reports());
+}
+
+#[test]
+fn with_nowhere_to_send_it_nothing_goes_whatever_was_said() {
+    let (mut offers, line) = offers(None, &["one", "two"]);
+    offers.always = true;
+    offers.next(true);
+    // It still asks: the report can be copied.
+    let offer = offers.showing.take().unwrap();
+    offers.send(offer);
+    assert_eq!(line.sent(), []);
+    let offer = offers.showing.as_ref().unwrap();
+    assert_eq!(offer.said, Some(did_not_go()));
+}
+
+#[test]
+fn once_the_person_says_so_the_next_ones_go_by_themselves_with_no_project() {
+    let (mut offers, line) = offers(Some(SOMEWHERE), &["one", "two", "three"]);
+    offers.next(true);
+    let mut offer = offers.showing.take().unwrap();
+    (offer.always, offer.with_project) = (true, true);
+    offers.send(offer);
+    assert!(store::load_reports());
+    for _ in 0..4 {
+        // Even with the person in the middle of something: nobody is asked.
+        offers.arrived();
+        offers.next(false);
+        assert!(!offers.is_asking());
+    }
+    let sent = sent(&line);
+    assert_eq!(sent.len(), 3);
+    assert!(sent[0].contains("porch"));
+    assert!(!sent[1].contains("porch") && !sent[2].contains("porch"));
+    // And they can say otherwise at any time.
+    offers.agree(false);
+    assert!(!store::load_reports());
+    offers.waiting.push_back((caught("four"), When::Now));
+    offers.next(true);
+    assert!(offers.is_asking());
+    assert_eq!(line.sent().len(), 3);
+}
+
+#[test]
+fn one_that_does_not_go_is_said_only_to_who_sent_it() {
+    let (mut offers, line) = offers(Some(SOMEWHERE), &["one", "two"]);
+    line.answers(Outcome::Offline);
+    offers.next(true);
+    let offer = offers.showing.take().unwrap();
+    offers.send(offer);
+    assert_eq!(offers.arrived(), None);
+    assert_eq!(offers.showing.take().unwrap().said, Some(did_not_go()));
+    // One that goes by itself gives up without a word.
+    offers.always = true;
+    offers.next(true);
+    assert_eq!(line.sent().len(), 2);
+    assert_eq!(offers.arrived(), None);
+    offers.next(true);
+    assert!(!offers.is_asking());
+    assert_eq!(line.sent().len(), 2);
+}
+
+#[test]
+fn a_page_is_given_what_it_shows_and_what_it_would_send_and_no_more() {
+    let caught = caught("it broke");
+    let bare = page(&caught, None, true);
+    assert!(bare["post"].is_null());
+    assert_eq!(bare["always"], false);
+    let address = Address::read(SOMEWHERE).unwrap();
+    let given = page(&caught, Some(&address), false);
+    assert_eq!(given["always"], false);
+    let post = &given["post"];
+    let url = post["url"].as_str().unwrap();
+    assert!(url.starts_with("https://reports.example/api/7/envelope/"));
+    let [alone, whole] = ["alone", "whole"].map(|which| {
+        let shown = given[which].as_str().unwrap();
+        let posted = post[which].as_str().unwrap();
+        assert!(posted.contains(&caught.report.text()));
+        [shown, posted].map(|text| text.contains("porch"))
+    });
+    assert_eq!((alone, whole), ([false, false], [true, true]));
+    // Every word the page asks for is there.
+    let words = given["words"].as_object().unwrap();
+    let asked = include_str!("../../../../web/index.html").split("words.");
+    for asked in asked.skip(1) {
+        let end = asked.find(|c: char| !c.is_ascii_lowercase() && c != '_');
+        let word = &asked[..end.unwrap()];
+        assert!(words[word].is_string(), "{word}");
+    }
+}
+
+type Window = Harness<'static, App>;
+
+fn shows(harness: &Window, label: &str) -> bool {
+    harness.query_all_by_label(label).next().is_some()
+}
+
+fn click(harness: &mut Window, label: &str) {
+    harness.get_by_label(label).click();
+    harness.run_steps(3);
+}
+
+/// A window of a build that has somewhere to send.
+fn sends(harness: &mut Window) -> Pretend {
+    let line = Pretend::default();
+    harness.state_mut().offers.post = Post::new(Some(SOMEWHERE), Box::new(line.clone()));
+    line
+}
+
+fn stops(harness: &mut Window, error: &str) {
+    harness.state_mut().sim.error = Some(error.to_owned());
+    harness.run_steps(4);
+}
+
+/// Every button and every tick is whole inside of the window.
+fn fits(harness: &Window, labels: &[&str]) {
+    let screen = harness.ctx.content_rect();
+    for label in labels {
+        let rect = harness.get_by_label(label).rect();
+        assert!(screen.contains_rect(rect), "{label}: {rect:?}");
+    }
+}
+
+// A test runner on a pull request may have no GPU, so these wait to be asked
+// for, like the others that open a window.
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_simulation_that_stops_by_our_fault_is_asked_about_once() {
+    let system = text::language();
+    for (size, theme, language) in [
+        (vec2(1360.0, 860.0), Theme::Dark, Language::English),
+        (vec2(1360.0, 860.0), Theme::Light, Language::Portuguese),
+        (vec2(390.0, 760.0), Theme::Dark, Language::Portuguese),
+        (vec2(390.0, 760.0), Theme::Light, Language::English),
+        (vec2(520.0, 420.0), Theme::Dark, Language::Portuguese),
+    ] {
+        text::speak(language);
+        let name = format!("report-{}-{}", size.x, language.code());
+        let mut harness = window(size, theme);
+        let line = sends(&mut harness);
+        harness.run_steps(4);
+        assert!(!harness.state().offers.is_asking());
+        stops(&mut harness, STOPS);
+        let title = title(What::Simulation, When::Now);
+        assert!(shows(&harness, title));
+        let (project, _) = with_project();
+        let (always, _) = without_asking();
+        let (send, not_now) = (tr("Send", "Enviar"), tr("Not now", "Agora não"));
+        fits(&harness, &[send, not_now, tr("Copy", "Copiar")]);
+        picture(&mut harness, &format!("{name}.png"));
+
+        // What would go shows whole, and the project in it only when ticked.
+        let see = tr("See exactly what goes", "Ver exatamente o que vai");
+        harness.get_by_label(see).scroll_to_me();
+        harness.run_steps(3);
+        click(&mut harness, see);
+        harness.get_by_label(project).scroll_to_me();
+        harness.run_steps(3);
+        let lines = |harness: &Window| {
+            let offer = harness.state().offers.showing.as_ref();
+            offer.unwrap().lines.join("\n")
+        };
+        assert!(!lines(&harness).contains("project.json"));
+        click(&mut harness, project);
+        assert!(lines(&harness).contains("project.json"));
+        fits(&harness, &[send, not_now, project]);
+        picture(&mut harness, &format!("{name}-open.png"));
+        assert_eq!(line.sent(), []);
+        assert!(shows(&harness, always));
+
+        click(&mut harness, send);
+        assert!(!shows(&harness, title));
+        let sent = sent(&line);
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].contains("not simulated") && sent[0].contains("project.json"));
+        let said = harness.state().said.clone().unwrap().0;
+        assert_eq!(
+            said,
+            tr(
+                "The report was sent. Thank you.",
+                "O relato foi enviado. Obrigado."
+            )
+        );
+
+        // Started over, it stops the same way: nobody is asked again.
+        harness.state_mut().sim.error = None;
+        harness.run_steps(2);
+        stops(&mut harness, STOPS);
+        assert!(!shows(&harness, title));
+        assert_eq!(line.sent().len(), 1);
+    }
+    text::speak(system);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn with_nowhere_to_send_it_a_report_is_copied_or_told_in_an_issue() {
+    for (size, theme) in [
+        (vec2(1360.0, 860.0), Theme::Light),
+        (vec2(390.0, 760.0), Theme::Dark),
+    ] {
+        let mut harness = window(size, theme);
+        harness.run_steps(3);
+        let stopped = caught("it broke");
+        let report = stopped.report.clone();
+        let waiting = &mut harness.state_mut().offers.waiting;
+        waiting.push_back((stopped, When::LastTime));
+        harness.run_steps(4);
+        assert!(shows(&harness, title(What::Stopped, When::LastTime)));
+        assert!(shows(&harness, ways(false)));
+        assert!(!shows(&harness, tr("Send", "Enviar")));
+        assert!(!shows(&harness, without_asking().0));
+        picture(&mut harness, &format!("report-nowhere-{}.png", size.x));
+
+        let commands = |harness: &Window| harness.output().platform_output.commands.clone();
+        harness.get_by_label(tr("Copy", "Copiar")).click();
+        harness.step();
+        let copied = |command: &OutputCommand| matches!(command, OutputCommand::CopyText(text) if *text == report.text());
+        let mut found = commands(&harness).iter().any(copied);
+        harness.step();
+        found |= commands(&harness).iter().any(copied);
+        assert!(found, "the report was not copied");
+        assert!(shows(&harness, tr("Copied.", "Copiado.")));
+
+        harness
+            .get_by_label(tr("Open an issue", "Abrir uma issue"))
+            .click();
+        let opened = |command: &OutputCommand| matches!(command, OutputCommand::OpenUrl(open) if open.url == report.issue());
+        harness.step();
+        let mut found = commands(&harness).iter().any(opened);
+        harness.step();
+        found |= commands(&harness).iter().any(opened);
+        assert!(found, "no issue was opened");
+        // It is still there, until it is put away: by Escape as well.
+        assert!(harness.state().offers.is_asking());
+        harness.key_press(Key::Escape);
+        harness.run_steps(3);
+        assert!(!harness.state().offers.is_asking());
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn nobody_is_interrupted_and_the_keys_are_not_of_the_bench_while_asking() {
+    let mut harness = window(vec2(1360.0, 860.0), Theme::Dark);
+    let line = sends(&mut harness);
+    harness.run_steps(3);
+    // A name is being typed: it is asked about after.
+    harness.state_mut().asked = Some(protobench_view::Thing::Part(1));
+    harness.key_press(Key::F2);
+    harness.run_steps(3);
+    harness.event(Event::Text("Porch".to_owned()));
+    stops(&mut harness, STOPS);
+    assert!(!harness.state().offers.is_asking());
+    harness.key_press(Key::Enter);
+    harness.run_steps(4);
+    assert!(harness.state().offers.is_asking());
+    // The one that is safe has the focus. With none on it, a key that does
+    // something on the bench does nothing there.
+    harness.key_press(Key::Tab);
+    harness.run_steps(2);
+    let was = harness.state().scope.open;
+    harness.key_press(Key::O);
+    harness.run_steps(2);
+    assert_eq!(harness.state().scope.open, was);
+    click(&mut harness, tr("Not now", "Agora não"));
+    assert!(!harness.state().offers.is_asking());
+    assert_eq!(line.sent(), []);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn whether_they_go_without_asking_is_changed_where_the_language_is() {
+    let name = tr("Send crash reports", "Enviar relatos de falha");
+    for size in [vec2(1360.0, 860.0), vec2(390.0, 760.0)] {
+        let mut harness = window(size, Theme::Light);
+        harness.run_steps(3);
+        // A build that sends nothing has nothing to say of it.
+        click(&mut harness, tr("Language", "Idioma"));
+        assert!(!shows(&harness, name));
+        harness.key_press(Key::Escape);
+        harness.run_steps(3);
+
+        sends(&mut harness);
+        click(&mut harness, tr("Language", "Idioma"));
+        fits(&harness, &[name]);
+        picture(&mut harness, &format!("report-choice-{}.png", size.x));
+        assert!(!harness.state().offers.always);
+        click(&mut harness, name);
+        assert!(harness.state().offers.always && store::load_reports());
+        if !shows(&harness, name) {
+            click(&mut harness, tr("Language", "Idioma"));
+        }
+        click(&mut harness, name);
+        assert!(!harness.state().offers.always && !store::load_reports());
+    }
+}
