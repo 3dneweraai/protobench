@@ -60,6 +60,35 @@ Protobench keeps nothing of anyone's on a server of its own.
 `crates/publish` does all of it and has no window in it, so a program can
 publish and open projects the same way.
 
+### Browsing the projects
+
+`Browse projects`, in the panel of GitHub under the name of the project, opens
+them over the bench: the person's own, in `Mine`, and everyone's.
+
+- **A card says what a project is**: its picture, its name, whose it is, when
+  it last changed, how many parts it has, whether what its program was made
+  from is there, its stars, and what its owner wrote about it on GitHub. The
+  one on the bench is marked.
+- **Only what is a project is listed.** Anyone can put the topic on any
+  repository, so the `project.json` of each is read before it shows, and one
+  with none, or with one that does not open, never does.
+- **The search looks at names, owners and descriptions**, accents and
+  capitals aside, first in what already came and, while there is more on
+  GitHub, there too. An address, `owner/name` or a link of GitHub, opens the
+  project that is there: pasted, at once; typed, with Enter.
+- **They come thirty at a time**, the last changed first, by name or by
+  stars. What came is kept while the window is open, so opening them again is
+  instant; the button beside the one that closes asks GitHub again.
+- **Of one's own**, a card can open, be renamed, have its link copied, show
+  on GitHub and be unlinked, whether it is on the bench or not. **Of someone
+  else's**, it opens as a copy to work on.
+- **Work that is not on GitHub yet is asked about** before another project
+  takes its place, and undo brings it back.
+- **What goes wrong is said in place**: no network, and GitHub asking to wait,
+  with when it answers again. What had come stays.
+- **By the keyboard**: `/` goes to the search, the arrows from card to card,
+  Enter opens and Escape closes.
+
 ### A new name
 
 A project given a new name is owed like any other change, and the next time
@@ -140,13 +169,12 @@ README shows it at the top.
 - **It never holds a project back.** The window is given five seconds to draw
   it; a project goes without one after that, and the one that is there
   stays.
-- **The lists show it**: each project in `Mine` and `Everyone's` has its
-  picture beside it, asked for when the row comes in sight, one at a time,
-  and kept. While it comes, and for a project with none, a small drawing of
-  an empty bench is in its place.
+- **The cards show it**, asked for when the card comes in sight and kept.
+  While it comes, and for a project with none, a drawing made from the name
+  of the project is in its place.
 - **It is read with nothing signed**, from
   `https://raw.githubusercontent.com/{owner}/{name}/HEAD/preview.png`, on a
-  line of its own that carries no token. A picture is at most 512 kB and 1024
+  line that carries no token. A picture is at most 512 kB and 1024
   pixels a side, or it is not shown.
 
 That is all a gallery of open projects needs, and Protobench has no server
@@ -160,7 +188,8 @@ for one to ask:
 3. `https://paginas.leandroferreira.me/protobench/?open={owner}/{name}` opens
    it.
 
-`explore`, `preview` and `read_preview` in `crates/publish` are the first two.
+`explore`, `sheet` and `preview` in `crates/publish` are the first two, with
+what reads each answer.
 A project that was unlinked leaves the search when GitHub notices its topic
 is gone. Anyone can put the topic on any repository, so a gallery shows what
 has a `project.json` that opens, not all that the search answers.
@@ -262,7 +291,12 @@ is public is read with nothing signed.
 - **The relay answers a page at any address.** The page has none of its own
   yet to keep it to.
 - **The list of one's own projects is GitHub's search**, which takes a while
-  to learn of a new repository.
+  to learn of a new repository. The window adds what it sent itself.
+- **By name, only what already came is in order.** GitHub does not sort by
+  name, so the next thirty may go between the ones that show.
+- **A card may be five minutes old**: its `project.json` is read from where
+  GitHub serves files as they are.
+- **The browser of projects was only run against a GitHub in memory.**
 - **A changed copy is not a fork.** It goes to a new repository, with nothing
   on GitHub that says where it came from.
 - **A file the project no longer uses stays in the repository**, such as

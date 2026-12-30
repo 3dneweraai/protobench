@@ -28,7 +28,8 @@ which repository the project is kept in, and whether what is on the bench is
 there yet. A project given a new name has its repository renamed after it. A
 project can be unlinked from Protobench: its repository stays on GitHub as it
 is, and the bench stops sending to it. Each published project carries a
-picture of its bench, which the lists in the window show. See
+picture of its bench. `Browse projects` shows yours and everyone's as cards
+over the bench, to search, sort, open, rename and unlink. See
 [docs/open-projects.md](docs/open-projects.md).
 
 ## Install it

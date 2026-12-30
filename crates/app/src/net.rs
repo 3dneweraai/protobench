@@ -136,6 +136,10 @@ mod web {
         let answer = JsFuture::from(window.fetch_with_request(&asked)).await;
         let answer: web_sys::Response = answer.map_err(said)?.dyn_into().map_err(said)?;
         let status = answer.status();
+        let header = |name: &str| answer.headers().get(name).ok().flatten();
+        let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH);
+        let now = now.map_or(0, |since| since.as_secs());
+        let again = protobench_publish::answers_again(header, now);
         if request.is_for_a_picture() && status == 200 {
             // A picture is bytes: they are written as base64, the way
             // whoever reads the answer expects them. And no more of them
@@ -146,12 +150,17 @@ mod web {
                 return Err("the picture is too large".to_owned());
             }
             let body = protobench_publish::base64::encode(&bytes.to_vec());
-            return Ok(Response { status, body });
+            return Ok(Response {
+                status,
+                body,
+                again,
+            });
         }
         let body = JsFuture::from(answer.text().map_err(said)?).await;
         Ok(Response {
             status,
             body: body.map_err(said)?.as_string().unwrap_or_default(),
+            again,
         })
     }
 }

@@ -93,11 +93,12 @@ fn day() -> Tokens {
 
 /// The colors of whatever theme is on screen.
 pub(crate) fn of(ui: &Ui) -> Tokens {
-    if ui.visuals().dark_mode {
-        night()
-    } else {
-        day()
-    }
+    tokens(ui.visuals().dark_mode)
+}
+
+/// The same, for whoever has no panel yet.
+pub(crate) fn tokens(dark: bool) -> Tokens {
+    if dark { night() } else { day() }
 }
 
 /// The icons, by what they do. Phosphor, drawn as a font.
@@ -271,6 +272,16 @@ impl Glass {
         ])
     }
 
+    /// A sheet that covers most of the bench. There is a great deal to read
+    /// on it, so little of what is behind shows through.
+    pub(crate) fn sheet(self, ui: &Ui, rect: Rect, radius: u8) {
+        let t = of(ui);
+        let (red, green, blue, _) = t.surface.to_tuple();
+        let veil = Color32::from_rgba_unmultiplied(red, green, blue, 214);
+        ui.painter().add(self.pane(t, rect, radius));
+        ui.painter().rect_filled(rect, radius, veil);
+    }
+
     /// A panel of glass as large as what is in it.
     pub(crate) fn panel<R>(
         self,
@@ -385,6 +396,51 @@ pub(crate) fn button(ui: &mut Ui, icon: char, name: &str, ink: Color32) -> Respo
     let center = egui::Align2::CENTER_CENTER;
     ui.painter().text(left, center, icon, icons(15.0), ink);
     let at = pos2(rect.left() + 30.0, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, ink);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    response
+}
+
+/// The button for what most people came to do: there is one of these in a
+/// panel, at most.
+pub(crate) fn main_button(ui: &mut Ui, icon: char, name: &str) -> Response {
+    let font = medium(13.0);
+    let text = ui
+        .painter()
+        .layout_no_wrap(name.to_owned(), font, Color32::WHITE);
+    main_button_as_wide(ui, icon, name, text.size().x + 52.0)
+}
+
+/// The same, of that width.
+pub(crate) fn main_button_as_wide(ui: &mut Ui, icon: char, name: &str, wide: f32) -> Response {
+    let t = of(ui);
+    let (rect, response) = ui.allocate_exact_size(vec2(wide, 32.0), Sense::click());
+    // Words that can be read on the accent, by day and by night.
+    let ink = if t.dark { t.deep } else { Color32::WHITE };
+    let fill = if response.is_pointer_button_down_on() {
+        t.accent.lerp_to_gamma(Color32::BLACK, 0.22)
+    } else if response.hovered() {
+        t.accent.lerp_to_gamma(Color32::BLACK, 0.10)
+    } else {
+        t.accent
+    };
+    let fade = if ui.is_enabled() { 1.0 } else { 0.45 };
+    ui.painter()
+        .rect_filled(rect, 8.0, fill.gamma_multiply(fade));
+    if response.has_focus() {
+        let ring = Stroke::new(2.0, t.ink);
+        ui.painter()
+            .rect_stroke(rect, 8.0, ring, StrokeKind::Outside);
+    }
+    let text = ui
+        .painter()
+        .layout_no_wrap(name.to_owned(), medium(13.0), ink);
+    // The sign and the words, together in the middle.
+    let left = rect.center().x - text.size().x / 2.0 - 11.0;
+    let sign = pos2(left + 7.0, rect.center().y);
+    let center = egui::Align2::CENTER_CENTER;
+    ui.painter().text(sign, center, icon, icons(15.0), ink);
+    let at = pos2(left + 22.0, rect.center().y - text.size().y / 2.0);
     ui.painter().galley(at, text, ink);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     response
