@@ -3032,6 +3032,7 @@ version = "0.1.0"
 dependencies = [
  "protobench-engine-avr",
  "protobench-project",
+ "protobench-schematic",
  "ring",
  "rustls",
  "serde",

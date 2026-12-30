@@ -1056,6 +1056,7 @@ mod tests {
             [
                 ("LICENSE", What::License, Mark::Made),
                 ("README.md", What::Readme, Mark::Made),
+                ("schematic.svg", What::Published, Mark::Made),
             ]
         );
         // Each holds what it would hold there.

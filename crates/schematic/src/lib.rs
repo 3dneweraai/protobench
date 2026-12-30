@@ -264,6 +264,16 @@ pub const DOT: f64 = 0.28;
 pub const PEN: f64 = 0.16;
 
 impl Schematic {
+    /// Draws a project as it is, with each value as [`value`] writes it.
+    /// `None` for one with nothing on the bench, and for one that is not
+    /// sound: see [`Project::check`].
+    pub fn of(project: &Project) -> Option<Self> {
+        if project.parts.is_empty() || project.check().is_err() {
+            return None;
+        }
+        Some(Self::new(project, &Netlist::new(project), &value))
+    }
+
     /// Draws a project. `value` says what each part is or measures, such as
     /// `220 Ω`, in the language of whoever reads it; it may be nothing.
     ///
