@@ -28,6 +28,9 @@ const HIGH: f64 = 2.5;
 const RAISED: f64 = 1.0;
 /// Less than this is no current.
 const LEAKS: f64 = 1e-5;
+/// What lasts no longer than this in all, in seconds, is only what happens
+/// between two instructions of a program that starts.
+const GLIMPSE: f64 = 1e-6;
 /// A capacitor with less than this across it is empty, in volts.
 const EMPTY: f64 = 0.1;
 
@@ -248,6 +251,16 @@ impl<'a> Trace<'a> {
     fn looks(&self, pin: Terminal) -> bool {
         let does = self.does(pin);
         does.reads != Reads::No || does.is_measured || does.is_on_bus
+    }
+
+    /// Whether something else is on a leg, or on another that is the same metal.
+    fn is_joined(&self, part: usize, leg: usize) -> bool {
+        let net = self.net(part, leg);
+        let own = |way: &&Way| way.part == part && way.how == How::Metal;
+        let same = self.wiring.ways.iter().filter(own);
+        let same = same.filter(|way| way.from == net || way.to == net);
+        let mut nets = same.flat_map(|way| [way.from, way.to]).chain([net]);
+        nets.any(|net| self.wiring.is_joined(part, net))
     }
 
     /// The nearest pin to a leg.
@@ -623,7 +636,7 @@ impl<'a> Trace<'a> {
         let volts = self.lately.pin(pin);
         let step = |check| Step::on(check, pin);
         if high {
-            let is_so = volts.on.as_ps() > 0 || volts.most > RAISED;
+            let is_so = volts.on.as_secs_f64() > GLIMPSE || volts.most > RAISED;
             return self.check(is_so, step(Check::High).proof(Proof::Volts(volts.most)));
         }
         if share(&volts) < 0.999 {
@@ -666,7 +679,7 @@ impl<'a> Trace<'a> {
     fn opens(&mut self, part: usize) -> Goes {
         self.load(part, 1, true)?;
         let base = self.lately.base(part);
-        let is_open = base > LEAKS || self.lately.way(part, 0).on.as_ps() > 0;
+        let is_open = base > LEAKS || self.lately.way(part, 0).on.as_secs_f64() > GLIMPSE;
         let step = Step::of(Check::Opens, part).proof(Proof::Amps(base));
         self.check(is_open, step)
     }
@@ -686,7 +699,7 @@ impl<'a> Trace<'a> {
             let Some((plus, minus)) = self.kind(part).branches().get(branch).copied() else {
                 continue;
             };
-            let is_joined = |leg| self.wiring.is_joined(part, self.net(part, leg));
+            let is_joined = |leg| self.is_joined(part, leg);
             if ways > 1 && !(is_joined(plus) && is_joined(minus)) {
                 continue;
             }
@@ -722,7 +735,7 @@ impl<'a> Trace<'a> {
         is_polar: bool,
     ) -> Goes {
         let tally = self.lately.way(part, branch);
-        let is_enough = tally.on.as_ps() > 0 && tally.most >= least;
+        let is_enough = tally.on.as_secs_f64() > GLIMPSE && tally.most >= least;
         let before = self.is_proven;
         self.is_proven |= is_enough;
         let goes = self.load(part, branch, is_polar);
