@@ -91,10 +91,11 @@ go, before it does.
 ## Where it goes
 
 To [Sentry](https://sentry.io), a service that keeps faults for whoever makes a
-program, and only from a build that was given an address there. A build made
-from this repository has none, and sends nothing. A report names nobody, and
-asks Sentry not to keep the internet address it came from; like any page you
-open, Sentry does see that address while it is being talked to.
+program, and only from a build that was given an address there: the page at the
+site of Protobench, and the commands of its releases. A build of your own has
+none, and sends nothing. A report names nobody, and asks Sentry not to keep the
+internet address it came from; like any page you open, Sentry does see that
+address while it is being talked to.
 
 The code of all this is in [`crates/report`](../crates/report), and in
 `trail.rs`, `faults.rs` and `reports.rs` of `crates/app/src`.
