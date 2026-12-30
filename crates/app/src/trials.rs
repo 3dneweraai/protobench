@@ -770,7 +770,7 @@ mod tests {
 
     #[test]
     fn done_again_it_leads_to_the_same_bench() {
-        let opened = Opened::from_example("blink").unwrap();
+        let opened = Opened::from_example("blink-with-a-button").unwrap();
         let text = "steps:\n  - press: S1\n  - wait: 30 ms\n  - expect: { D1: dark }\n";
         let scenes = read(text, "held", &opened.project, ENGLISH).unwrap();
         let scene = Arc::new(scenes.into_iter().next().unwrap());
