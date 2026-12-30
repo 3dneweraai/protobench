@@ -55,9 +55,9 @@ mod tests {
         let found = project.on_i2c(data, clock);
         assert_eq!(found.keys().copied().collect::<Vec<_>>(), [0x3C]);
         // The wrong way around it is not on it, nor where nothing is.
-        assert!(project.on_i2c(clock, data).is_empty());
+        assert_eq!(project.on_i2c(clock, data), BTreeMap::new());
         let (one, other) = (Terminal::Digital(5), Terminal::Digital(6));
-        assert!(project.on_i2c(one, other).is_empty());
+        assert_eq!(project.on_i2c(one, other), BTreeMap::new());
         // By the name a person gave it.
         let display = project.parts.iter_mut().find(|p| p.kind == Kind::Oled);
         display.unwrap().name = Some("Screen".to_owned());
