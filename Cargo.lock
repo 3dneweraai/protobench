@@ -3056,6 +3056,8 @@ name = "protobench-conformance"
 version = "0.1.0"
 dependencies = [
  "protobench-contracts",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
