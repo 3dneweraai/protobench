@@ -135,7 +135,18 @@ pub struct Part {
     /// How many quarters it is turned by, when its legs are loose.
     #[serde(default, rename = "quarters", skip_serializing_if = "is_zero")]
     pub turn: u8,
+    /// What whoever made it calls it, such as `Red light of the roof`. Wires,
+    /// the program and assistants go on knowing it by its `id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Whether it stays where it is: it is not moved, turned or taken away
+    /// until it is unlocked. All else about it can change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
 }
+
+/// How long the name a person gives a part is at most, in letters.
+pub const NAME_LIMIT: usize = 40;
 
 // Serde asks for a reference.
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -147,6 +158,20 @@ impl Part {
     /// Whether it lies on the desk, its legs plugged in nothing.
     pub fn is_loose(&self) -> bool {
         matches!(self.legs.first(), Some(Terminal::Loose(_)))
+    }
+
+    /// A name as it is kept, from what was typed: in one line, with nothing
+    /// around it. Nothing typed is no name.
+    pub fn name_from(typed: &str) -> Option<String> {
+        let plain = |letter: char| if letter.is_control() { ' ' } else { letter };
+        let typed: String = typed.chars().map(plain).collect();
+        let words: Vec<&str> = typed.split_whitespace().collect();
+        (!words.is_empty()).then(|| words.join(" "))
+    }
+
+    /// What it is called: by the name it was given, or by its `id`.
+    pub fn called(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id)
     }
 }
 
