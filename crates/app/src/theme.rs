@@ -306,7 +306,8 @@ impl Glass {
 
     /// What may be taller than there is room for: past `tall` it scrolls, and
     /// what an edge cuts fades into the glass there, for it to be seen that
-    /// there is more.
+    /// there is more. The bar is beside what scrolls, over the margin of the
+    /// pane.
     pub(crate) fn scroll<R>(
         self,
         ui: &mut Ui,
@@ -314,29 +315,43 @@ impl Glass {
         tall: f32,
         add: impl FnOnce(&mut Ui) -> R,
     ) -> R {
+        /// How much of the margin the bar has.
+        const BESIDE: f32 = 10.0;
+        /// Where it stops is rounded to a pixel: less than one is no more.
+        const HAIR: f32 = 1.0;
+        let mut room = ui.available_rect_before_wrap();
+        let wide = room.width();
+        room.max.x += BESIDE;
+        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room));
+        // The edges fade into the glass, and not into a color.
+        inner.spacing_mut().scroll.fade.strength = 0.0;
         let area = egui::ScrollArea::vertical()
             .id_salt(name)
             .max_height(tall)
             .auto_shrink([false, true]);
-        let shown = area.show(ui, |ui| {
+        let shown = area.show(&mut inner, |ui| {
+            ui.set_max_width(wide);
             // It clips only the way it scrolls.
             let view = ui.clip_rect();
             let view = Rect::from_x_y_ranges(ui.max_rect().x_range(), view.y_range());
             let start = ui.cursor().top();
             let added = add(ui);
             let end = ui.min_rect().bottom();
-            let above = ((view.top() - start) / 12.0).clamp(0.0, 1.0);
-            let below = ((end - view.bottom()) / 12.0).clamp(0.0, 1.0);
+            let above = ((view.top() - start - HAIR) / 12.0).clamp(0.0, 1.0);
+            let below = ((end - view.bottom() - HAIR) / 12.0).clamp(0.0, 1.0);
             let deep = vec2(view.width(), 26.0);
-            if above > 0.01 {
+            if above > 0.0 {
                 self.fade(ui, Rect::from_min_size(view.min, deep), above, 0.0);
             }
-            if below > 0.01 {
+            if below > 0.0 {
                 let edge = Rect::from_min_size(view.left_bottom() - vec2(0.0, deep.y), deep);
                 self.fade(ui, edge, 0.0, below);
             }
             added
         });
+        let mut taken = shown.inner_rect;
+        taken.max.x -= BESIDE;
+        ui.advance_cursor_after_rect(taken);
         shown.inner
     }
 

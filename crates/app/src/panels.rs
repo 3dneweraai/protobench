@@ -1244,6 +1244,20 @@ mod tests {
         found
     }
 
+    /// Where the bar starts of what scrolls there.
+    fn bar_of(harness: &Harness<'static, App>, at: Pos2) -> f32 {
+        let shapes = harness.output().shapes.iter();
+        let bars = shapes.filter_map(|shown| match &shown.shape {
+            Shape::Rect(bar) => Some(bar.rect),
+            _ => None,
+        });
+        let bars = bars.filter(|bar| {
+            let is_tall = bar.height() > 40.0 && bar.width() < 12.0;
+            is_tall && (at.x + 80.0..at.x + 200.0).contains(&bar.left())
+        });
+        bars.map(|bar| bar.left()).fold(f32::NAN, f32::min)
+    }
+
     /// Turns the wheel there, down to the end.
     fn to_the_end(harness: &mut Harness<'static, App>, at: Pos2) {
         harness.hover_at(at);
@@ -1261,6 +1275,8 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn the_examples_are_all_reached_in_a_low_window() {
+        // The title over the bench may say the same.
+        const ROW: egui::accesskit::Role = egui::accesskit::Role::Button;
         let [first, last] = [&EXAMPLES[0], &EXAMPLES[EXAMPLES.len() - 1]];
         let called = |example: &Example| tr(example.name[0], example.name[1]);
         for (size, theme, name) in [
@@ -1270,6 +1286,7 @@ mod tests {
             (vec2(390.0, 760.0), Theme::Dark, "phone"),
         ] {
             let mut harness = window(size, theme);
+            harness.state_mut().open_example(first);
             harness.run_steps(3);
             let folded = tr("New project or an example", "Projeto novo ou um exemplo");
             let open = harness
@@ -1280,7 +1297,7 @@ mod tests {
             open.click();
             harness.run_steps(4);
             // Under the bar, with its end hidden and seen to be.
-            let top = harness.get_by_label(called(first)).rect();
+            let top = harness.get_by_role_and_label(ROW, called(first)).rect();
             assert!(top.top() > bar, "{name}: {top:?}");
             let inside = top.center() + vec2(0.0, 40.0);
             let edges = fades(&harness, inside);
@@ -1294,7 +1311,7 @@ mod tests {
                 harness.run_steps(2);
             }
             harness.run_steps(30);
-            let row = harness.get_by_label(called(last));
+            let row = harness.get_by_role_and_label(ROW, called(last));
             assert!(row.is_focused(), "{name}");
             let place = row.rect();
             assert!(place.top() > bar && place.bottom() < size.y, "{place:?}");
@@ -1305,17 +1322,23 @@ mod tests {
             harness.run_steps(4);
             let project = &harness.state().sim.opened.project;
             assert_eq!(project.name, called(last), "{name}");
-            assert!(harness.query_by_label(called(first)).is_none());
+            let gone = harness.query_by_role_and_label(ROW, called(first));
+            assert!(gone.is_none(), "{name}");
         }
         // The wheel goes there too.
         let mut harness = window(vec2(1360.0, 480.0), Theme::Dark);
+        harness.state_mut().open_example(first);
         harness.run_steps(3);
         harness.get_by_label(tr("Examples", "Exemplos")).click();
         harness.run_steps(4);
-        let inside = harness.get_by_label(called(first)).rect().center() + vec2(0.0, 40.0);
+        let inside = harness
+            .get_by_role_and_label(ROW, called(first))
+            .rect()
+            .center()
+            + vec2(0.0, 40.0);
         to_the_end(&mut harness, inside);
         assert_eq!(fades(&harness, inside), [true, false]);
-        harness.get_by_label(called(last)).click();
+        harness.get_by_role_and_label(ROW, called(last)).click();
         harness.run_steps(4);
         assert_eq!(harness.state().sim.opened.project.name, called(last));
     }
@@ -1347,6 +1370,7 @@ mod tests {
             to_the_end(&mut harness, inside);
             let edges = fades(&harness, inside);
             picture(&mut harness, &format!("inspector-{name}-end.png"));
+            assert!(bar_of(&harness, inside) > panel.right() - 14.0, "{name}");
             assert_eq!(edges, [true, false], "{name}");
         }
     }
