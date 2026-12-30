@@ -4,9 +4,29 @@ Nothing, unless you say yes. When Protobench breaks it can make a report of
 it, which helps whoever maintains it to find the fault. This is what one of
 those has in it, what it never has, and where it goes.
 
-Protobench can already make a report, and has nowhere to send one: the window
-that shows it to you, and asks, comes next. Until then nothing leaves your
-computer.
+## When it asks
+
+When Protobench breaks, or when a simulation stops by a fault of ours and not
+of your circuit, a window says what happened and shows the report. You can send
+it, copy it, open an issue on GitHub with the short of it, or say not now, and
+the same fault is not asked about again until you open Protobench anew.
+
+- **Send** sends that one report, and nothing else.
+- **With my project too** is off each time. Ticked, the circuit and the code
+  that were on the bench go with that report, and are shown with it.
+- **Send the next ones without asking** is off until you tick it. From then on
+  reports go by themselves, never with your project, and the window says when
+  one went. To change it, open the menu of the language and find **Send crash
+  reports**. If there is no network it gives up without a word.
+- **Open an issue** opens GitHub in your browser with the message, the place
+  and the last things done already written. Nothing is posted until you post
+  it, and then anyone can read it.
+
+On a desktop, what stopped the window is asked about the next time it opens.
+Until then the report waits in `stopped.json`, beside Protobench's settings in
+your own folder, with the project that was on the bench. Only you can read that
+file. It is erased when you answer, or when the report was sent. In a browser
+the page asks at once, over the bench that stopped, and keeps nothing.
 
 ## What a report has
 
@@ -60,5 +80,5 @@ from this repository has none, and sends nothing. A report names nobody, and
 asks Sentry not to keep the internet address it came from; like any page you
 open, Sentry does see that address while it is being talked to.
 
-The code of all this is in [`crates/report`](../crates/report) and in
-`crates/app/src/trail.rs`.
+The code of all this is in [`crates/report`](../crates/report), and in
+`trail.rs`, `faults.rs` and `reports.rs` of `crates/app/src`.
