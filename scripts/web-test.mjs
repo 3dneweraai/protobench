@@ -33,6 +33,8 @@ const page = `http://127.0.0.1:${server.address().port}/`;
 const chrome = spawn(process.env.CHROME ?? "google-chrome", [
   "--headless=new", "--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader",
   "--window-size=1280,800", "--remote-debugging-port=0",
+  // No name but this machine is found, whatever the page asks for.
+  "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
   `--user-data-dir=${await mkdtemp(join(tmpdir(), "protobench-"))}`, "about:blank",
 ]);
 const address = await new Promise((found, failed) => {
@@ -57,6 +59,12 @@ const errors = [];
 // is told.
 const asked = [];
 const leaves = [];
+// The places that are played here, and how many times the page asked for any
+// other. A build of the site knows where real reports go, and nothing it does
+// here may get there. Which place it was is not told: it may be that one.
+const played = (host) => host === "github.com" || host.endsWith(".github.com")
+  || host === "raw.githubusercontent.com" || host === "reports.example";
+let strays = 0;
 let said = () => ({ code: 401, body: { message: "Bad credentials" } });
 const allowed = [
   { name: "Access-Control-Allow-Origin", value: "*" },
@@ -69,6 +77,15 @@ socket.addEventListener("message", ({ data }) => {
   if (message.id) waiting.get(message.id)?.(message.result);
   if (message.method === "Fetch.requestPaused") {
     const { requestId, request } = message.params;
+    if (!request.url.startsWith("http") || request.url.startsWith(page)) {
+      call("Fetch.continueRequest", { requestId });
+      return;
+    }
+    if (!played(new URL(request.url).hostname)) {
+      strays++;
+      call("Fetch.failRequest", { requestId, errorReason: "AccessDenied" });
+      return;
+    }
     // A browser asks leave first, for a request that carries a token or
     // anything else it does not send by itself.
     const leave = request.method === "OPTIONS";
@@ -99,10 +116,7 @@ let failed;
 try {
   await call("Runtime.enable");
   await call("Page.enable");
-  await call("Fetch.enable", {
-    patterns: [{ urlPattern: "*://*.github.com/*" }, { urlPattern: "*://raw.githubusercontent.com/*" },
-      { urlPattern: "*://reports.example/*" }],
-  });
+  await call("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
   // Takes note of the sound the page asks the browser for: each note an
   // oscillator is given, and how loud each is to be.
   await call("Page.addScriptToEvaluateOnNewDocument", { source: `
@@ -365,6 +379,11 @@ try {
   for (const secret of ["127.0.0.1", "wasm://", account.token]) {
     if (letter.includes(secret)) throw new Error(`${secret} is in the report: ${letter}`);
   }
+  // In a build of the site there is a real place to send it, and nobody has
+  // said yes.
+  await new Promise((later) => setTimeout(later, 1500));
+  if (strays || asked.length) throw new Error("the page asked for something when it broke, before the person said so");
+  if (!!given.post !== !!process.env.SENDS_REPORTS) throw new Error("whether this build sends reports is not what was asked of it");
   if (!given.post && (await seen_there(".main"))) throw new Error("a build with nowhere to send it offers to send it");
   const photograph = async (name) => {
     for (const [scheme, width, height] of [["dark", 1280, 800], ["light", 390, 760]]) {
@@ -420,6 +439,7 @@ try {
   if (reports().length !== 1 || reports()[0].postData !== post.alone) {
     throw new Error(`a report that was to go by itself did not: ${JSON.stringify(reports())}`);
   }
+  if (strays) throw new Error("the page asked for something from a place that is not played here");
   errors.length = 0;
   console.log(`the bench runs in the browser, is heard, talks to GitHub, opens a link, and asks when it breaks: ${picture}`);
 } catch (error) {
