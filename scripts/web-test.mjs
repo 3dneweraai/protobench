@@ -1,7 +1,9 @@
 // Opens web/ in a headless Chrome and fails unless the bench draws and runs,
 // unless a buzzer is heard after a click and not before, unless the page
 // talks to GitHub as GitHub expects, and unless a link opens a project for
-// someone with no account. GitHub here is this script: what the page asks
+// someone with no account. It breaks the bench on purpose, too, and fails
+// unless the page asks what is done with the report, and unless nothing goes
+// before a person says so. GitHub here is this script: what the page asks
 // of it is answered here and never leaves.
 // Usage: node scripts/web-test.mjs picture.png
 
@@ -98,7 +100,8 @@ try {
   await call("Runtime.enable");
   await call("Page.enable");
   await call("Fetch.enable", {
-    patterns: [{ urlPattern: "*://*.github.com/*" }, { urlPattern: "*://raw.githubusercontent.com/*" }],
+    patterns: [{ urlPattern: "*://*.github.com/*" }, { urlPattern: "*://raw.githubusercontent.com/*" },
+      { urlPattern: "*://reports.example/*" }],
   });
   // Takes note of the sound the page asks the browser for: each note an
   // oscillator is given, and how loud each is to be.
@@ -354,7 +357,84 @@ try {
   if (asked.length) throw new Error(`GitHub was asked for ${asked[0].url} by a link that names nothing`);
 
   if (errors.length) throw new Error("the page logged errors");
-  console.log(`the bench runs in the browser, is heard, talks to GitHub, and opens a link: ${picture}`);
+
+  // The bench breaks: the page says so and shows the report, which has the
+  // calls it was in and nothing that says where the page is or whose. A
+  // build with nowhere to send it does not offer to.
+  await evaluate(`{
+    const real = window.protobenchStopped;
+    window.protobenchStopped = (given) => { window.given = given; real(given); };
+  }`);
+  await evaluate(`import("${page}pkg/protobench.js").then((bench) => {
+    try { bench.break_for_a_test(); } catch {}
+  })`);
+  const seen_there = (what) => evaluate(`document.querySelector("#stopped ${what}")?.textContent`);
+  const given = JSON.parse((await evaluate("window.given")) ?? "null");
+  if (!given) throw new Error("the page did not hear that the bench broke");
+  const letter = await seen_there("pre");
+  for (const there of ["broken on purpose, for a test", "break_for_a_test", '"environment": "web"']) {
+    if (!letter?.includes(there)) throw new Error(`${there} is not in the report: ${letter}`);
+  }
+  for (const secret of ["127.0.0.1", "wasm://", account.token]) {
+    if (letter.includes(secret)) throw new Error(`${secret} is in the report: ${letter}`);
+  }
+  if (!given.post && (await seen_there(".main"))) throw new Error("a build with nowhere to send it offers to send it");
+  const photograph = async (name) => {
+    for (const [scheme, width, height] of [["dark", 1280, 800], ["light", 390, 760]]) {
+      const features = [{ name: "prefers-color-scheme", value: scheme }];
+      await call("Emulation.setEmulatedMedia", { features });
+      await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+      await new Promise((later) => setTimeout(later, 300));
+      const place = picture.replace(/(\.png)?$/, `-${name}-${scheme}.png`);
+      await writeFile(place, Buffer.from(await shoot(), "base64"));
+    }
+    await call("Emulation.clearDeviceMetricsOverride");
+  };
+  await photograph("stopped");
+
+  // The same from a build that sends, to a place made up for this. Nothing
+  // goes until Send, and what goes is what was shown.
+  const post = { url: "https://reports.example/api/7/envelope/?k=1", alone: "the report", whole: "all" };
+  const breaks = async (more) => {
+    errors.length = 0;
+    await call("Page.reload");
+    await started();
+    asked.length = 0;
+    leaves.length = 0;
+    said = () => ({ code: 200, body: {} });
+    const again = JSON.stringify(JSON.stringify({ ...given, post, ...more }));
+    await evaluate(`window.protobenchStopped(${again})`);
+    await new Promise((later) => setTimeout(later, 1500));
+  };
+  const reports = () => asked.filter((one) => one.url.startsWith("https://reports.example/"));
+  const click_on = async (what) => {
+    await evaluate(`document.querySelector("#stopped ${what}").click()`);
+    await new Promise((later) => setTimeout(later, 1000));
+  };
+  await breaks({});
+  await click_on("summary");
+  await click_on("input");
+  if ((await seen_there("pre")) !== given.whole) throw new Error("what goes with the project is not shown");
+  await photograph("asks");
+  await click_on("input");
+  if (reports().length) throw new Error("a report went before the person said so");
+  await click_on(".main");
+  const [one, ...more] = reports();
+  if (more.length || one?.method !== "POST" || one.url !== post.url || one.postData !== post.alone) {
+    throw new Error(`what was sent is not what was shown: ${JSON.stringify(reports())}`);
+  }
+  if (carries(one, "referer") || carries(one, "cookie") || carries(one, "authorization")) {
+    throw new Error("a report says where it comes from");
+  }
+  if (leaves.some((leave) => leave.url === post.url)) throw new Error("a report asked leave first");
+  if ((await seen_there("[role=status]")) !== given.words.sent) throw new Error("the page does not say it was sent");
+  // Told before to send them without asking, it does, and not the project.
+  await breaks({ always: true });
+  if (reports().length !== 1 || reports()[0].postData !== post.alone) {
+    throw new Error(`a report that was to go by itself did not: ${JSON.stringify(reports())}`);
+  }
+  errors.length = 0;
+  console.log(`the bench runs in the browser, is heard, talks to GitHub, opens a link, and asks when it breaks: ${picture}`);
 } catch (error) {
   failed = error;
 }
