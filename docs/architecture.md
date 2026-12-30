@@ -325,6 +325,25 @@ The compiler is the server's, `firmware` in `app`, called on a thread of its
 own so the window goes on drawing. Nothing else compiles: a browser has no
 compiler, and there the code is read and the page takes a `.hex`.
 
+## Two hands on one project
+
+A window and `protobench mcp` are two processes, and what they share is the
+project file. Each remembers the project as it and the file last agreed, so it
+can tell what it changed from what the other did. `Project::merge`, in
+`project`, puts the two together part by part and wire by wire, by name and by
+ends. The window does it when the file was written again; the server does it
+before it lays a circuit, in what the assistant told, so that wires and places
+are found around what the person did. A lock on a file in Protobench's own
+folder keeps the two from writing at the same moment, and is held only for that.
+
+The same merge makes undo of one hand only: when an assistant changes the
+project, its change goes in every version undo keeps, and what is left between
+two of them is the person's.
+
+Who is connected is told in that folder too, a file for each server and a lock
+it holds while it runs. The system lets go of the lock of a process that was
+killed, so nobody is said to be there who is not, with no heartbeat to miss.
+
 ## In a browser
 
 The same window compiles to WebAssembly, and CI opens it in Chrome and watches
