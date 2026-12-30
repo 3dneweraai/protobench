@@ -55,12 +55,12 @@ fn touch(harness: &mut Window, id: u64, phase: TouchPhase, pos: Pos2) {
     }
 }
 
-fn down(harness: &mut Window, pos: Pos2) {
+pub(crate) fn down(harness: &mut Window, pos: Pos2) {
     touch(harness, 1, TouchPhase::Start, pos);
     harness.run_steps(1);
 }
 
-fn slide(harness: &mut Window, from: Pos2, to: Pos2) {
+pub(crate) fn slide(harness: &mut Window, from: Pos2, to: Pos2) {
     for step in 1..=4_u8 {
         let pos = from.lerp(to, f32::from(step) / 4.0);
         touch(harness, 1, TouchPhase::Move, pos);

@@ -14,7 +14,8 @@ struct Globals {
     // Right and up of the picture, for halos.
     right: vec4<f32>,
     up: vec4<f32>,
-    // x: how many lamps are in use; y: 1 when what is not in focus fades.
+    // x: how many lamps are in use; y: 1 when what is not in focus fades;
+    // z: from which thing on there is an edge around each, or 0 for none.
     count: vec4<f32>,
     // xyz: middle; w: reach.
     lamp_at: array<vec4<f32>, 64>,
@@ -299,6 +300,10 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
     }
     var shown = film(light);
     let item = u32(in.item);
+    if g.count.z > 0.0 && in.item >= g.count.z && in.item < 999.0 {
+        // The sides of a wire fall away from the eye: a dark line along it.
+        shown *= mix(0.32, 1.0, smoothstep(0.42, 0.68, n.y));
+    }
     if g.count.y > 0.0 && item < 256u && g.focus[item / 4u][item % 4u] < 0.5 {
         // Still there, only far from what matters now.
         let gray = vec3(dot(shown, vec3(0.3, 0.59, 0.11)));
