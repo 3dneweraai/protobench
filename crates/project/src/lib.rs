@@ -13,6 +13,7 @@ mod merge;
 mod netlist;
 mod paths;
 mod record;
+mod story;
 mod terminal;
 
 use std::fmt;
@@ -30,6 +31,7 @@ pub use protobench_core::Tally;
 pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
 pub use record::{Facts, Record};
+pub use story::{Change, Lines, Side, Story};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes. Version 2 added
