@@ -1,0 +1,3 @@
+::error file=examples/blink/tests/blink.yaml,line=10,title=The button & the light::D1 should be lit. It was dark, with 0 A through it.%0AIt came true 20 ms later: `within: 30 ms` waits for it.
+::error file=examples/blink/tests/blink.yaml,line=14,title=It goes on::simulating it took too long
+::error file=examples/blink/tests/other.yaml,line=3,title=This is not a scenario yet::there is no part called `D9`: there is D1

@@ -528,7 +528,8 @@ impl GitHub {
         }
         let pieces: Vec<&str> = path.trim_matches('/').split('/').collect();
         let found = match pieces.as_slice() {
-            [owner, name, version, file] => {
+            [owner, name, version, file @ ..] if !file.is_empty() => {
+                let file = file.join("/");
                 let mut at = format!("{owner}/{name}").to_lowercase();
                 if let Some(now) = self.moved.get(&at) {
                     at.clone_from(now);
@@ -536,7 +537,7 @@ impl GitHub {
                 let version = Some(*version).filter(|version| *version != "HEAD");
                 let kept = self.kept.get(&at);
                 let files = kept.and_then(|kept| kept.files_at(version));
-                let text = files.and_then(|files| files.get(*file));
+                let text = files.and_then(|files| files.get(&file));
                 let bytes = kept.zip(text).and_then(|(kept, text)| kept.bytes(text));
                 let bytes = bytes.map(base64::encode);
                 let text = text.filter(|text| !text.starts_with(BLOB));
@@ -983,14 +984,34 @@ impl Kept {
             (Method::Get, ["contents", path]) => {
                 let version = query.split('&').find_map(|pair| pair.strip_prefix("ref="));
                 let files = self.files_at(version);
-                match files.and_then(|files| files.get(*path)) {
-                    Some(text) => Response {
+                let Some(files) = files else {
+                    return not_found();
+                };
+                if let Some(text) = files.get(*path) {
+                    return Response {
                         again: None,
                         status: 200,
                         body: text.clone(),
-                    },
-                    None => not_found(),
+                    };
                 }
+                // A folder is answered as the list of what is in it.
+                let mut inside: Vec<Value> = Vec::new();
+                for (file, text) in files {
+                    let Some(rest) = file.strip_prefix(&format!("{path}/")) else {
+                        continue;
+                    };
+                    let (name, kind, size) = match rest.split_once('/') {
+                        Some((folder, _)) => (folder, "dir", 0),
+                        None => (rest, "file", text.len()),
+                    };
+                    if inside.last().is_none_or(|last| last["name"] != name) {
+                        inside.push(json!({ "name": name, "type": kind, "size": size }));
+                    }
+                }
+                if inside.is_empty() {
+                    return not_found();
+                }
+                answer(200, &Value::Array(inside))
             }
             _ => not_found(),
         }
