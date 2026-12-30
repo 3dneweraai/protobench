@@ -102,12 +102,23 @@ impl Finding {
             parts: listed(&names, pick),
             pins: listed(&pins, pick),
             fighting: self.fighting(names, pins),
+            generators: self.generators(project),
         };
         Words {
             what: about.what(),
             why: about.why().to_owned(),
             cure: about.cure(),
         }
+    }
+
+    /// The names of the generators it is about.
+    fn generators(&self, project: &Project) -> Vec<String> {
+        let Trouble::GeneratorFights { generator, other } = self.trouble else {
+            return Vec::new();
+        };
+        let all = [Some(generator), other].into_iter().flatten();
+        let all = all.filter_map(|n| project.generators.get(n));
+        all.map(|one| one.id.clone()).collect()
     }
 
     /// Everything that pushes the same row: the supply, pins and parts.
@@ -142,6 +153,7 @@ struct About {
     parts: String,
     pins: String,
     fighting: Vec<String>,
+    generators: Vec<String>,
 }
 
 impl About {
@@ -200,6 +212,14 @@ impl About {
             ),
             Trouble::Backwards => self.backwards(),
             Trouble::Fight => self.fight(),
+            Trouble::GeneratorFights { .. } => {
+                let all = [&self.generators[..], &self.fighting[..]].concat();
+                self.with(
+                    "{all} drive the same point, and push against each other.",
+                    "{all} mandam no mesmo ponto, e um empurra contra o outro.",
+                    &[("all", &listed(&all, self.pick))],
+                )
+            }
             Trouble::DrivenStraight { most: None, .. } => self.say(
                 "{part} takes its power straight from pin {pins}.",
                 "{part} puxa a energia direto do pino {pins}.",
@@ -402,6 +422,14 @@ impl About {
                 "Quando uma está em nível alto e a outra em nível baixo, nada segura a corrente \
                  entre elas, e uma das duas queima.",
             ),
+            Trouble::GeneratorFights { .. } => (
+                "When one is high and the other is low, only the output resistance of the \
+                 generator holds back the current between them, and the voltage there is \
+                 neither of the two.",
+                "Quando um está em nível alto e o outro em nível baixo, só a resistência de saída \
+                 do gerador segura a corrente entre eles, e a tensão ali não é a de nenhum dos \
+                 dois.",
+            ),
             Trouble::DrivenStraight { .. } => (
                 "A pin of the chip gives 40 mA at most. Motors, servos and relays take much more, \
                  most of all when they start, and the pin burns.",
@@ -554,6 +582,12 @@ impl About {
             Trouble::Fight => self.say(
                 "Take away the wire that joins them: each output has a row of its own.",
                 "Tire o fio que junta as duas: cada saída tem a própria fileira.",
+            ),
+            Trouble::GeneratorFights { .. } => self.say(
+                "Turn the generator off, or put it on a point nothing else drives. With 1 kΩ of \
+                 output resistance it gives way to a pin.",
+                "Desligue o gerador, ou coloque ele num ponto em que nada mais manda. Com 1 kΩ de \
+                 resistência de saída ele cede pro pino.",
             ),
             Trouble::DrivenStraight { .. } if self.kind == Some(Kind::Servo) => self.say(
                 "Take its VCC to 5V, and leave only SIG on a pin.",
@@ -714,6 +748,10 @@ mod tests {
             Trouble::OffBus { is_swapped: false },
             Trouble::UnfedRail { plus: true },
             Trouble::UnfedRail { plus: false },
+            Trouble::GeneratorFights {
+                generator: 0,
+                other: None,
+            },
         ];
         let english: Pick = |english, _| english;
         let portuguese: Pick = |_, portuguese| portuguese;

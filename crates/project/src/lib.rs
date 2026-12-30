@@ -11,6 +11,7 @@ mod copied;
 mod cost;
 mod edit;
 mod findings;
+mod generators;
 mod harm;
 mod heed;
 mod kind;
@@ -37,6 +38,7 @@ pub use copied::{Copied, Pasted};
 pub use cost::{Cost, Day, Estimate, Offer, Prices, Region, Span};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use findings::{Finding, Pick, Severity, Trouble, Words, fill, findings, nominal, quantity};
+pub use generators::Generator;
 pub use harm::{Harm, Harms, Hurt, Suffers};
 pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
 pub use merge::{Changes, Last, Merged};
@@ -45,6 +47,7 @@ pub use netlist::{Net, NetKind, Netlist};
 pub use paths::{Along, Link, Paths, Route};
 pub use protobench_core::Tally;
 pub use protobench_engine_avr::{PinUse, Reads};
+pub use protobench_instruments::Wave;
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
 pub use record::{Facts, Record};
 pub use recording::Recording;
@@ -106,7 +109,6 @@ impl License {
 
 /// A project.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Project {
     /// Version of the format, [`FORMAT`].
     pub format: u32,
@@ -140,6 +142,13 @@ pub struct Project {
     pub parts: Vec<Part>,
     /// What joins it.
     pub wires: Vec<Wire>,
+    /// What drives a point of it with no program for it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub generators: Vec<Generator>,
+    /// What a later version wrote that this one does not know: it is kept as
+    /// it came, for that version to find it again.
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, serde_json::Value>,
 }
 
 fn yes() -> bool {

@@ -193,6 +193,8 @@ fn alone(kind: Kind) -> Project {
             locked: false,
         }],
         wires,
+        generators: Vec::new(),
+        rest: serde_json::Map::new(),
     }
 }
 

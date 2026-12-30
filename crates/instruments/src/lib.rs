@@ -9,10 +9,14 @@ mod capture;
 mod decode;
 mod export;
 mod line;
+mod player;
 mod trigger;
+mod wave;
 
 pub use capture::{Capture, MOST_EDGES};
 pub use decode::{Decoded, Decoder, Fault, Item, Names, Read, Row, Said, What, hertz, rows, time};
 pub use export::{csv, vcd};
 pub use line::{Edge, Level, Line, Measure};
+pub use player::Player;
 pub use trigger::{Limit, Look, Trigger, Want, Way};
+pub use wave::{MOST_VOLTS, Wave};

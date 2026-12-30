@@ -7,7 +7,7 @@ use std::{
     thread,
 };
 
-use protobench_project::{LedColor, Wire};
+use protobench_project::{LedColor, Wave, Wire};
 
 use super::*;
 use crate::shapes::has_front;
@@ -627,4 +627,35 @@ fn the_total_is_what_adding_everything_up_again_gives() {
         }
     }
     assert!(taken > 50 && undone > 50, "{taken} {undone}");
+}
+
+#[test]
+fn a_generator_goes_along_with_what_it_is_clipped_to() {
+    let mut project = example("dimmer");
+    let leg = |project: &Project, part: usize| project.parts[part].legs[0];
+    let square = Wave::Square {
+        hertz: 50.0,
+        duty: 0.5,
+    };
+    let nothing = Terminal::Loose(u16::MAX);
+    let (first, last) = (0, project.parts.len() - 1);
+    for to in [leg(&project, first), leg(&project, last), at("D2"), nothing] {
+        project.add_generator(square.clone(), vec![Some(to)]);
+    }
+    for way in WAYS {
+        let after = arrange(&project, way).unwrap().project;
+        assert!(is_same_circuit(&project, &after), "{way:?}");
+        let to: Vec<Option<Terminal>> = after.generators.iter().map(|one| one.to[0]).collect();
+        let on = [
+            Some(leg(&after, first)),
+            Some(leg(&after, last)),
+            Some(at("D2")),
+            None,
+        ];
+        assert_eq!(to, on, "{way:?}");
+        // On another leg it would be another circuit.
+        let mut other = after.clone();
+        other.generators[0].to[0] = Some(leg(&after, last));
+        assert!(!is_same_circuit(&project, &other), "{way:?}");
+    }
 }

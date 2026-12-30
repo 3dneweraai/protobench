@@ -123,6 +123,6 @@ impl Project {
                 ));
             }
         }
-        Ok(())
+        self.check_generators()
     }
 }
