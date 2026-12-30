@@ -6,17 +6,18 @@ use std::collections::VecDeque;
 
 use eframe::egui::{
     self, Align, Color32, Context, FontId, Id, Layout, Modal, OpenUrl, Rect, RichText, ScrollArea,
-    Sense, Shape, Stroke, StrokeKind, Ui, Vec2, vec2,
+    Sense, Shape, Stroke, StrokeKind, TextEdit, TextureHandle, Ui, Vec2, vec2,
 };
 use protobench_project::Project;
 #[cfg(any(target_arch = "wasm32", test))]
 use protobench_report::Address;
-use protobench_report::{Broke, Post, What};
+use protobench_report::{Attachment, Broke, Post, Recorder, SAW, What};
+use protobench_view::Snapshot;
 
 use crate::{
     App, Opened,
     faults::{Caught, Ready},
-    store,
+    preview, store,
     text::tr,
     theme::{self, Tokens, icon},
 };
@@ -29,6 +30,9 @@ const ADDRESS: Option<&str> = if cfg!(test) {
     option_env!("PROTOBENCH_REPORTS_DSN")
 };
 
+/// How large the picture of the bench that goes with a report is, in pixels.
+const PICTURE: (u32, u32) = (960, 600);
+
 /// When it broke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum When {
@@ -38,16 +42,26 @@ enum When {
     Now,
 }
 
+/// A picture of the bench: the file that would go, and the same to show.
+struct Picture {
+    png: Vec<u8>,
+    shown: TextureHandle,
+}
+
 /// What the person is being asked about.
-#[derive(Debug, Clone)]
 // Each is something to tick, open or do once, and none rules out another.
 #[allow(clippy::struct_excessive_bools)]
 struct Offer {
     caught: Caught,
     when: When,
-    /// What they ticked: that the project goes with it, and that the next
-    /// ones go without asking.
+    /// What they are writing of it, when it is them who tell.
+    saw: String,
+    /// What the bench looks like, once it was drawn.
+    picture: Option<Picture>,
+    /// What they ticked: that the project goes with it, the picture too, and
+    /// that the next ones go without asking.
     with_project: bool,
+    with_picture: bool,
     always: bool,
     /// Whether the report itself shows, and what it says.
     is_open: bool,
@@ -63,7 +77,10 @@ impl Offer {
         let mut offer = Self {
             caught,
             when,
+            saw: String::new(),
+            picture: None,
             with_project: false,
+            with_picture: false,
             always: false,
             is_open: false,
             lines: Vec::new(),
@@ -74,15 +91,28 @@ impl Offer {
         offer
     }
 
+    /// Whether it is the person who tells, and nothing was caught.
+    fn is_told(&self) -> bool {
+        self.caught.report.fault.what == What::Told
+    }
+
+    /// What goes with it, of what they ticked.
+    fn with(&self) -> Vec<Attachment> {
+        let project = self.with_project.then(|| self.caught.with());
+        let picture = self.picture.as_ref().filter(|_| self.with_picture);
+        let picture = picture.and_then(|picture| Attachment::picture(&picture.png));
+        let project = project.into_iter().flatten();
+        project.chain(picture).collect()
+    }
+
     /// Reads again what would go, to the letter.
     fn read(&mut self) {
-        let text = self.caught.text(self.with_project);
+        let text = self.caught.text(&self.with());
         self.lines = text.lines().map(str::to_owned).collect();
     }
 }
 
 /// One that is on its way.
-#[derive(Debug)]
 struct Sending {
     offer: Offer,
     /// Whether it went without asking, as the person said it should.
@@ -109,6 +139,12 @@ pub(crate) struct Offers {
     was_broken: bool,
     /// What whatever breaks was told is on the bench.
     held: Option<Opened>,
+    /// Whether the person asked to tell of a problem, and what they had
+    /// written the last time, if it did not go.
+    asked: bool,
+    draft: String,
+    /// The picture of the bench that is being drawn for it.
+    snapshot: Option<Snapshot>,
 }
 
 impl Offers {
@@ -134,6 +170,9 @@ impl Offers {
             sending: None,
             was_broken: false,
             held: None,
+            asked: false,
+            draft: String::new(),
+            snapshot: None,
         }
     }
 
@@ -148,14 +187,25 @@ impl Offers {
         store::save_reports(always);
     }
 
-    /// Whether they go without asking, to be changed at any time. A build
-    /// that sends nothing has nothing to ask.
+    /// The way to tell of a problem, and whether reports go without asking,
+    /// to be changed at any time. A build that sends nothing has nothing to
+    /// ask.
     pub(crate) fn choice(&mut self, ui: &mut Ui) {
+        ui.set_max_width(230.0);
+        theme::rule(ui);
+        let t = theme::of(ui);
+        let mut tell = theme::button(ui, icon::INFO, tell(), t.ink);
+        if cfg!(not(target_arch = "wasm32")) {
+            tell = tell.on_hover_text("F1");
+        }
+        if tell.clicked() {
+            self.asked = true;
+            ui.close();
+        }
         if !self.post.has_address() {
             return;
         }
-        ui.set_max_width(230.0);
-        theme::rule(ui);
+        ui.add_space(4.0);
         let mut always = self.always;
         let name = tr("Send crash reports", "Enviar relatos de falha");
         let what = tr(
@@ -196,11 +246,7 @@ impl Offers {
         if offer.always {
             self.agree(true);
         }
-        let with = if offer.with_project {
-            offer.caught.with()
-        } else {
-            Vec::new()
-        };
+        let with = offer.with();
         if self.post.send(&offer.caught.report.clone().agreed(with)) {
             self.sending = Some(Sending {
                 offer,
@@ -223,6 +269,9 @@ impl Offers {
         } = self.sending.take()?;
         if went {
             forget(&offer.caught);
+            if offer.is_told() {
+                self.draft.clear();
+            }
             Some(if by_itself {
                 tr(
                     "Something broke, and a report of it was sent, as you asked.",
@@ -240,6 +289,15 @@ impl Offers {
                 self.showing = Some(offer);
             }
             None
+        }
+    }
+
+    /// The person puts it away: what they had written is there the next time.
+    fn put_away(&mut self, offer: Offer) {
+        forget(&offer.caught);
+        self.snapshot = None;
+        if offer.is_told() {
+            self.draft = offer.saw;
         }
     }
 }
@@ -261,9 +319,15 @@ fn did_not_go() -> &'static str {
     )
 }
 
+/// What it is called where the person asks for it.
+pub(crate) fn tell() -> &'static str {
+    tr("Report a problem", "Relatar um problema")
+}
+
 /// What happened, in one sentence.
 fn title(what: What, when: When) -> &'static str {
     match (what, when) {
+        (What::Told, _) => tell(),
         (What::Simulation, _) => tr(
             "The simulation stopped, and the fault is ours",
             "A simulação parou, e a falha é nossa",
@@ -280,7 +344,17 @@ fn title(what: What, when: When) -> &'static str {
 }
 
 /// What a report has in it, and what it never has.
-fn about() -> &'static str {
+fn about(what: What) -> &'static str {
+    if what == What::Told {
+        return tr(
+            "What you write goes as it is. With it go the version, your system, and the last \
+             things you did, by names like “placed a part: led”. Nothing else you typed goes, \
+             nor your GitHub account, nor your files.",
+            "O que você escreve vai como está. Vão junto a versão, o seu sistema e as últimas \
+             coisas que você fez, com nomes como “placed a part: led”. Não vai mais nada que \
+             você digitou, nem sua conta do GitHub, nem seus arquivos.",
+        );
+    }
     tr(
         "The report says what broke, on what system, and the last things you did, by names like \
          “placed a part: led”. It has nothing you typed, nor your GitHub account, nor your files.",
@@ -314,6 +388,24 @@ fn with_project() -> (&'static str, &'static str) {
             "The circuit and the code that were on the bench.",
             "O circuito e o código que estavam na bancada.",
         ),
+    )
+}
+
+fn with_picture() -> (&'static str, &'static str) {
+    (
+        tr("With a picture of the bench", "Com uma foto da bancada"),
+        tr(
+            "This one. Nothing else of the window is in it.",
+            "Esta. Nada mais da janela aparece nela.",
+        ),
+    )
+}
+
+/// What there is to write in the report.
+fn what_you_saw() -> &'static str {
+    tr(
+        "What went wrong, and what did you expect?",
+        "O que deu errado, e o que você esperava?",
     )
 }
 
@@ -354,8 +446,8 @@ fn page(caught: &Caught, address: Option<&Address>, always: bool) -> serde_json:
     let (with, with_what) = with_project();
     let (next, next_what) = without_asking();
     serde_json::json!({
-        "alone": caught.text(false),
-        "whole": caught.text(true),
+        "alone": caught.text(&[]),
+        "whole": caught.text(&caught.with()),
         "has_project": !caught.with().is_empty(),
         "post": post,
         "always": always && address.is_some(),
@@ -366,7 +458,7 @@ fn page(caught: &Caught, address: Option<&Address>, always: bool) -> serde_json:
                 "The bench stopped. What the page keeps is still there when it opens again.",
                 "A bancada parou. O que a página guarda ainda estará aqui quando ela abrir de novo.",
             ),
-            "about": about(),
+            "about": about(What::Stopped),
             "ways": ways(address.is_some()),
             "see": tr("See exactly what goes", "Ver exatamente o que vai"),
             "with": with,
@@ -422,12 +514,62 @@ impl App {
         let elsewhere = self.offers.ready.take().map(|caught| (caught, When::Now));
         self.offers.waiting.extend(elsewhere);
 
+        // A browser has help of its own under that key.
+        #[cfg(not(target_arch = "wasm32"))]
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+            self.offers.asked = true;
+        }
+        if std::mem::take(&mut self.offers.asked) && !self.offers.is_asking() {
+            self.report_a_problem();
+        }
+        self.reports_picture(ctx);
         let is_busy = ctx.input(|i| i.pointer.any_down())
             || ctx.text_edit_focused()
             || self.carry.is_some()
             || self.projects.is_asking();
         self.offers.next(!is_busy);
         self.ask_about_a_report(ctx);
+    }
+
+    /// Opens the report of something the person saw, for them to write in.
+    fn report_a_problem(&mut self) {
+        let recorder = &self.trail.recorder;
+        let mut offer = Offer::new(self.offers.ready.told(recorder), When::Now);
+        offer.saw = std::mem::take(&mut self.offers.draft);
+        offer.tell(recorder);
+        self.offers.showing = Some(offer);
+        // It is drawn now, and goes only if they tick it.
+        self.offers.snapshot = self
+            .offers
+            .post
+            .has_address()
+            .then(|| self.shoot_bench(PICTURE));
+    }
+
+    /// Takes the picture of the bench, once it was drawn, to the report that
+    /// waits for it. With none, there is nothing to tick.
+    fn reports_picture(&mut self, ctx: &Context) {
+        let Some(snapshot) = &mut self.offers.snapshot else {
+            return;
+        };
+        let Some(pixels) = snapshot.take(&self.gpu.device) else {
+            ctx.request_repaint();
+            return;
+        };
+        let size = snapshot.size();
+        self.offers.snapshot = None;
+        let png = pixels
+            .ok()
+            .and_then(|pixels| preview::encode(&pixels, size));
+        // What is shown is read from what would go.
+        let shown = png.as_deref().and_then(preview::decode);
+        let offer = self.offers.showing.as_mut();
+        let offer = offer.filter(|offer| offer.is_told());
+        if let (Some(offer), Some(png), Some(image)) = (offer, png, shown) {
+            let smooth = egui::TextureOptions::LINEAR;
+            let shown = ctx.load_texture("the picture of a report", image, smooth);
+            offer.picture = Some(Picture { png, shown });
+        }
     }
 
     /// Whether something broke in this frame, and the next has to come for it
@@ -470,6 +612,7 @@ impl App {
             return;
         };
         let sends = self.offers.post.has_address();
+        let recorder = self.trail.recorder.clone();
         let t = theme::tokens(ctx.global_style().visuals.dark_mode);
         let whole = ctx.content_rect();
         let frame = egui::Frame::new()
@@ -491,7 +634,7 @@ impl App {
                 ScrollArea::vertical()
                     .id_salt("what a report says")
                     .max_height(room)
-                    .show(ui, |ui| offer.show(ui, t, sends, room));
+                    .show(ui, |ui| offer.show(ui, t, sends, room, &recorder));
                 offer.answers(ui, t, sends)
             });
         let answer = if shown.should_close() {
@@ -501,7 +644,7 @@ impl App {
         };
         match answer {
             None => self.offers.showing = Some(offer),
-            Some(Answer::NotNow) => forget(&offer.caught),
+            Some(Answer::NotNow) => self.offers.put_away(offer),
             Some(Answer::Send) => self.offers.send(offer),
         }
     }
@@ -509,9 +652,9 @@ impl App {
 
 impl Offer {
     /// What happened, what a report of it says and what goes with it.
-    fn show(&mut self, ui: &mut Ui, t: Tokens, sends: bool, room: f32) {
+    fn show(&mut self, ui: &mut Ui, t: Tokens, sends: bool, room: f32, recorder: &Recorder) {
         ui.set_width(ui.available_width());
-        let fault = &self.caught.report.fault;
+        let fault = self.caught.report.fault.clone();
         let title = title(fault.what, self.when);
         ui.label(RichText::new(title).font(theme::bold(16.0)).color(t.ink));
         if !fault.message.is_empty() {
@@ -519,8 +662,11 @@ impl Offer {
             let said = RichText::new(said).font(FontId::monospace(11.5));
             ui.label(said.color(t.ink_dim));
         }
+        if self.is_told() {
+            self.field(ui, t, recorder);
+        }
         ui.label(RichText::new(ways(sends)).color(t.ink));
-        ui.label(RichText::new(about()).color(t.ink_dim));
+        ui.label(RichText::new(about(fault.what)).color(t.ink_dim));
         ui.add_space(2.0);
 
         let name = if self.is_open {
@@ -542,11 +688,70 @@ impl Offer {
                 self.read();
             }
         }
-        if sends {
+        if let Some(shown) = self.picture.as_ref().map(|picture| picture.shown.clone()) {
+            let (name, what) = with_picture();
+            if tick(ui, &mut self.with_picture, name, what) {
+                self.read();
+            }
+            let wide = (ui.available_width() - 26.0).clamp(80.0, 200.0);
+            ui.horizontal(|ui| {
+                ui.add_space(18.0);
+                let image = egui::Image::new(&shown).max_width(wide).corner_radius(8);
+                ui.add(image.alt_text(tr("The picture of the bench", "A foto da bancada")));
+            });
+        }
+        if sends && !self.is_told() {
             let (name, what) = without_asking();
             tick(ui, &mut self.always, name, what);
         }
         ui.add_space(2.0);
+    }
+
+    /// Puts in the report what the person has written so far.
+    fn tell(&mut self, recorder: &Recorder) {
+        recorder.tell(&mut self.caught.report, self.saw.trim());
+        self.read();
+    }
+
+    /// Where the person writes what they saw.
+    fn field(&mut self, ui: &mut Ui, t: Tokens, recorder: &Recorder) {
+        let frame = egui::Frame::new()
+            .fill(t.inset)
+            .corner_radius(8)
+            .inner_margin(10);
+        let shown = frame.show(ui, |ui| {
+            let hint = RichText::new(what_you_saw()).color(t.ink_faint);
+            let field = TextEdit::multiline(&mut self.saw)
+                .id_salt("what a person saw")
+                .hint_text(hint)
+                .char_limit(SAW)
+                .desired_rows(4)
+                .desired_width(f32::INFINITY)
+                .frame(egui::Frame::NONE)
+                .margin(egui::Margin::ZERO);
+            ui.add(field)
+        });
+        let edit = shown.inner;
+        let name = what_you_saw();
+        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, name));
+        if self.is_new {
+            edit.request_focus();
+        }
+        if edit.has_focus() {
+            let ring = Stroke::new(2.0, t.accent);
+            ui.painter()
+                .rect_stroke(shown.response.rect, 8.0, ring, StrokeKind::Inside);
+        }
+        if edit.changed() {
+            self.said = None;
+            self.tell(recorder);
+        }
+    }
+
+    /// Whether the person is to write something first: a report with neither
+    /// a fault nor a word of theirs says nothing.
+    fn is_empty(&self) -> bool {
+        self.is_told() && self.caught.report.saw.is_empty()
     }
 
     /// What would go, to the letter.
@@ -608,10 +813,16 @@ impl Offer {
             let sent = sends && theme::main_button(ui, icon::NEXT, tr("Send", "Enviar")).clicked();
             let not_now = tr("Not now", "Agora não");
             let not_now = theme::button(ui, icon::CLOSE, not_now, t.ink);
-            if is_new {
+            if is_new && !self.is_told() {
                 not_now.request_focus();
             }
-            if sent {
+            if sent && self.is_empty() {
+                self.said = Some(tr(
+                    "Write what went wrong first.",
+                    "Escreva antes o que deu errado.",
+                ));
+                None
+            } else if sent {
                 Some(Answer::Send)
             } else {
                 not_now.clicked().then_some(Answer::NotNow)
