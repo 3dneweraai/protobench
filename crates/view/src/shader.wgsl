@@ -14,8 +14,7 @@ struct Globals {
     // Right and up of the picture, for halos.
     right: vec4<f32>,
     up: vec4<f32>,
-    // x: how many lamps are in use; y: 1 when what is not in focus fades;
-    // z: the thing that is not drawn, or -1.
+    // x: how many lamps are in use; y: 1 when what is not in focus fades.
     count: vec4<f32>,
     // xyz: middle; w: reach.
     lamp_at: array<vec4<f32>, 64>,
@@ -25,7 +24,8 @@ struct Globals {
     pressed: array<vec4<f32>, 16>,
     // What turns around the vertical: xyz where, w how far, in radians.
     spins: array<vec4<f32>, 32>,
-    // 1 for each thing in focus, four to a vector.
+    // 1 for each thing in focus and -1 for each that is not drawn, four to a
+    // vector.
     focus: array<vec4<f32>, 64>,
     // The dots of each display that are dark, a bit each, row after row: ten
     // vectors a display.
@@ -71,7 +71,8 @@ fn spun(at: vec3<f32>, angle: f32) -> vec3<f32> {
 }
 
 fn placed(v: Vertex) -> vec3<f32> {
-    if v.item == g.count.z {
+    let item = u32(v.item);
+    if item < 256u && g.focus[item / 4u][item % 4u] < -0.5 {
         // All in one point: no triangle is left.
         return vec3(0.0, -900.0, 0.0);
     }

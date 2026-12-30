@@ -63,7 +63,7 @@ impl App {
     }
 
     /// The parts that are selected, be they one or more.
-    fn selection(&self) -> Vec<usize> {
+    pub(crate) fn selection(&self) -> Vec<usize> {
         match self.asked {
             Some(Thing::Part(one)) if self.several().is_empty() => vec![one],
             _ => self.several().to_vec(),
@@ -445,8 +445,10 @@ impl App {
         });
         ui.add_space(6.0);
         let hint = tr(
-            "Shift+click adds a part or takes it out. Each one is moved by itself.",
-            "Shift+clique põe ou tira um componente. Cada um é movido sozinho.",
+            "Drag one of them, or use the arrow keys, and all of them move. Shift+click adds a \
+             part or takes it out.",
+            "Arraste um deles, ou use as setas, e todos se movem. Shift+clique põe ou tira um \
+             componente.",
         );
         ui.label(RichText::new(hint).small().color(t.ink_dim));
         if let Some(only) = only {

@@ -406,7 +406,12 @@ impl App {
             if let Some(Thing::Part(part)) = self.pointed {
                 self.toggle_selected(part);
             }
-        } else if clicked || self.held.is_some() && pressed {
+        } else if clicked
+            || pressed
+                && self
+                    .held
+                    .is_some_and(|part| !self.several().contains(&part))
+        {
             // A click on the empty desk asks nothing.
             self.fresh = false;
             self.group.parts.clear();
@@ -441,7 +446,10 @@ impl App {
             } else {
                 self.grabbed = None;
                 self.held = None;
-                self.grab(thing);
+                let from = origin.map(|at| ray(&camera, at));
+                if !self.grab_together(thing, from) {
+                    self.grab(thing);
+                }
             }
         }
         self.carrying(ui, |at| ray(&camera, at));
@@ -511,8 +519,11 @@ impl App {
         self.sound(ui);
         // What fades around it already says what a circuit is.
         let around = Stroke::new(1.8, t.accent);
-        for part in self.several() {
-            self.outline(ui, Thing::Part(*part), around);
+        let away = self.away();
+        for part in self.several().iter().copied().map(Thing::Part) {
+            if !away.contains(&part) {
+                self.outline(ui, part, around);
+            }
         }
         let alone = circuit.is_none() && self.several().is_empty();
         if let Some(thing) = self.asked.filter(|_| alone) {
@@ -567,10 +578,7 @@ impl App {
             Look::Day
         };
         let focus = self.focus(self.circuit().as_deref());
-        let hidden = match &self.carry {
-            Some(Carry::Part { moving, .. }) => moving.map(Thing::Part),
-            _ => None,
-        };
+        let hidden = self.away();
         let spins = self.sim.spins();
         let screens = self.sim.screens();
         let panels = self.sim.panels();
@@ -579,7 +587,7 @@ impl App {
             screens: &screens,
             panels: &panels,
             focus: &focus,
-            hidden,
+            hidden: &hidden,
             camera,
             look,
             lamps: &self.sim.lamps,
@@ -740,7 +748,7 @@ impl eframe::App for App {
         } else if narrow {
             let wide = whole.width() - 2.0 * EDGE;
             let above = vec2(0.0, -EDGE - BAR - 8.0);
-            let part = matches!(self.carry, Some(Carry::Part { .. }));
+            let part = matches!(self.carry, Some(Carry::Part { .. } | Carry::Several(_)));
             if self.listed && !part {
                 // Up to the tools, in a window that is not tall.
                 let most = tall - 2.0 * (BAR + 8.0);

@@ -125,8 +125,16 @@ the oscilloscope show from then on, with the `id` beside it.
 
 Shift+click, or Ctrl+click (Command on a Mac), adds a part to what is selected
 or takes it out, and a drag with Ctrl held draws a rectangle that selects the
-parts in it. Several are locked, unlocked or removed together; each one is
-moved by itself. Escape selects nothing.
+parts in it. Several are locked, unlocked or removed together. Escape selects
+nothing.
+
+Drag one of the selected parts and all of them move, as far apart as they were.
+The wires between them go along, and a wire to anything else stays in its hole,
+as it does when one part is moved. If one of them does not fit, none of them
+moves, and the window says why. What is locked stays where it is. The arrow
+keys move what is selected by one hole, and by five with Shift, to where they
+point on the screen. Each move is one step to undo. Parts that lie on the desk
+move together too.
 
 The padlock in the inspector, or Shift+L, locks what is selected where it is.
 A locked part is not dragged, turned or removed until it is unlocked, neither

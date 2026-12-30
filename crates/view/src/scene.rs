@@ -1,7 +1,7 @@
 //! From a project to things on a desk.
 
 use glam::{Quat, Vec2, Vec3};
-use protobench_project::{Kind, LedColor, Paths, Project, Terminal};
+use protobench_project::{Kind, LedColor, Part, Paths, Project, Terminal, Wire};
 
 use crate::{
     Ray,
@@ -180,6 +180,19 @@ pub struct Scene {
     pub buttons: usize,
 }
 
+/// The color a wire is drawn in: power has the colors everyone knows, and
+/// signals keep their own.
+pub fn shown_color(wire: &Wire, paths: &Paths) -> u32 {
+    let color = wire.color.strip_prefix('#').unwrap_or(&wire.color);
+    let color = u32::from_str_radix(color, 16).unwrap_or(0x88_88_88) & 0xff_ff_ff;
+    match paths.pin(wire.from) {
+        // Not quite black, to be seen on a dark desk.
+        Some(Terminal::Ground) => 0x4b_4e_56,
+        Some(Terminal::Five) => 0xd8_3a_34,
+        _ => color,
+    }
+}
+
 /// How much of a scene there was at some point.
 struct Drawn {
     vertices: usize,
@@ -271,6 +284,45 @@ impl Ghost {
         Self::of(scene, Some(stand), true)
     }
 
+    /// Several parts as they would be with their legs where they say, or
+    /// lying where they stand, and the wires among them, each with its ends
+    /// and its color. All of it is drawn `by` that far from there: over
+    /// nothing they could be plugged in.
+    pub fn together(
+        parts: &[Part],
+        wires: &[([Terminal; 2], u32)],
+        by: Vec3,
+        fits: bool,
+        has_breadboard: bool,
+    ) -> Self {
+        let mut scene = Scene::bare();
+        scene.has_breadboard = has_breadboard;
+        #[allow(clippy::cast_possible_truncation)]
+        let left = |part: &Part| part.stand.map(|[x, z]| Vec3::new(x as f32, 0.0, z as f32));
+        for (n, part) in parts.iter().enumerate() {
+            scene.put(n, part, left(part));
+        }
+        if !wires.is_empty() {
+            scene.run(wires);
+        }
+        let mut all = scene.bodies.clone().into_iter();
+        let body = all.next().map(|first| {
+            all.fold(first, |room, body| Body {
+                min: room.min.min(body.min),
+                max: room.max.max(body.max),
+            })
+        });
+        let mut ghost = Self::of(scene, None, fits);
+        for vertex in &mut ghost.mesh.vertices {
+            vertex.position = (Vec3::from(vertex.position) + by).into();
+        }
+        ghost.body = body.map_or(ghost.body, |body| Body {
+            min: body.min + by,
+            max: body.max + by,
+        });
+        ghost
+    }
+
     fn of(scene: Scene, stand: Option<Vec3>, fits: bool) -> Self {
         let mut mesh = scene.mesh;
         for vertex in &mut mesh.vertices {
@@ -284,9 +336,13 @@ impl Ghost {
                 vertex.extra[0] = 0.0;
             }
         }
+        let nothing = Body {
+            min: Vec3::ZERO,
+            max: Vec3::ZERO,
+        };
         Self {
             mesh,
-            body: scene.bodies[0],
+            body: scene.bodies.first().copied().unwrap_or(nothing),
             stand,
         }
     }
@@ -356,25 +412,39 @@ impl Scene {
             scene.mesh.item += 1;
             let others = (0..stands.len()).filter(|other| *other != n);
             scene.desk = others.filter_map(taken).collect();
-            let stand = stands[n].map(|(at, _)| at);
-            if part.is_loose() {
-                let ends = scene.lying(part.kind, stand.unwrap_or_default(), part.turn);
-                let tips = part.legs.iter().zip(ends).enumerate();
-                scene.tips.extend(tips.map(|(leg, (end, at))| Tip {
-                    part: n,
-                    leg,
-                    end: *end,
-                    at,
-                }));
-            } else {
-                let holes: Vec<Vec3> = part.legs.iter().map(|leg| terminal(*leg)).collect();
-                scene.facing = part.turn;
-                scene.part(part.kind, &holes, stand);
-            }
+            scene.put(n, part, stands[n].map(|(at, _)| at));
         }
         scene.stands = stands;
-        let mut ground = Ground::new(project.breadboard);
-        for (thing, body) in &scene.fixed {
+        let paths = Paths::new(project);
+        let wires = project.wires.iter();
+        let wires = wires.map(|wire| ([wire.from, wire.to], shown_color(wire, &paths)));
+        scene.run(&wires.collect::<Vec<_>>());
+        scene
+    }
+
+    /// Draws a part of a project where it is, or where it stands.
+    fn put(&mut self, n: usize, part: &Part, stand: Option<Vec3>) {
+        if !part.is_loose() {
+            let holes: Vec<Vec3> = part.legs.iter().map(|leg| terminal(*leg)).collect();
+            self.facing = part.turn;
+            self.part(part.kind, &holes, stand);
+            return;
+        }
+        let ends = self.lying(part.kind, stand.unwrap_or_default(), part.turn);
+        let tips = part.legs.iter().zip(ends).enumerate();
+        self.tips.extend(tips.map(|(leg, (end, at))| Tip {
+            part: n,
+            leg,
+            end: *end,
+            at,
+        }));
+    }
+
+    /// Draws wires between these ends, each of its color, around what is
+    /// there.
+    fn run(&mut self, wires: &[([Terminal; 2], u32)]) {
+        let mut ground = Ground::new(self.has_breadboard);
+        for (thing, body) in &self.fixed {
             match thing {
                 Thing::Breadboard => {}
                 Thing::Board => ground.cover(body, 0.6, 2.8),
@@ -382,16 +452,16 @@ impl Scene {
                 _ => ground.cover(body, 0.6, 9.0),
             }
         }
-        for body in &scene.bodies {
+        for body in &self.bodies {
             ground.cover(body, 0.9, 30.0);
         }
-        for cable in &scene.cables {
+        for cable in &self.cables {
             ground.cover(cable, 0.4, 12.0);
         }
-        for tip in &scene.tips {
+        for tip in &self.tips {
             // Their bare metal, up to the part: a wire over it would look joined.
             let eye = Vec3::new(1.2, 0.6, 1.2);
-            let part = scene.bodies[tip.part];
+            let part = self.bodies[tip.part];
             let root = tip.at.clamp(part.min, part.max).with_y(tip.at.y);
             let body = Body {
                 min: tip.at.min(root) - eye,
@@ -401,27 +471,15 @@ impl Scene {
         }
         let end = |t: Terminal| match t {
             // It starts at the end of the leg, and not on a pin over a hole.
-            Terminal::Loose(_) => scene.place(t) - Vec3::Y * BARE,
+            Terminal::Loose(_) => self.place(t) - Vec3::Y * BARE,
             _ => terminal(t),
         };
-        let ends = project.wires.iter();
-        let ends: Vec<_> = ends.map(|w| (end(w.from), end(w.to))).collect();
-        scene.wires = route(&mut ground, &ends);
-        let paths = Paths::new(project);
-        for wire in &project.wires {
-            scene.mesh.item += 1;
-            let color = wire.color.strip_prefix('#').unwrap_or(&wire.color);
-            let color = u32::from_str_radix(color, 16).unwrap_or(0x88_88_88) & 0xff_ff_ff;
-            // Power has the colors everyone knows; signals keep their own.
-            let color = match paths.pin(wire.from) {
-                // Not quite black, to be seen on a dark desk.
-                Some(Terminal::Ground) => 0x4b_4e_56,
-                Some(Terminal::Five) => 0xd8_3a_34,
-                _ => color,
-            };
-            scene.wire([wire.from, wire.to], color);
+        let ends: Vec<_> = wires.iter().map(|([a, b], _)| (end(*a), end(*b))).collect();
+        self.wires = route(&mut ground, &ends);
+        for (ends, color) in wires {
+            self.mesh.item += 1;
+            self.wire(*ends, *color);
         }
-        scene
     }
 
     /// What a person means when they point along a ray: what it meets, or
@@ -580,8 +638,13 @@ impl Scene {
 
     /// The room taken on the desk, without that of a part.
     pub fn standing(&self, except: Option<usize>) -> Vec<Body> {
+        self.standing_without(except.as_slice())
+    }
+
+    /// The room taken on the desk, without that of these parts.
+    pub fn standing_without(&self, except: &[usize]) -> Vec<Body> {
         let stands = self.stands.iter().enumerate();
-        let others = stands.filter(|(n, _)| Some(*n) != except);
+        let others = stands.filter(|(n, _)| !except.contains(n));
         let others = others.filter_map(|(_, stand)| stand.map(|(_, body)| body));
         self.base().into_iter().chain(others).collect()
     }
@@ -591,6 +654,11 @@ impl Scene {
     pub fn stand(&self, part: usize) -> Option<[f64; 2]> {
         let (at, _) = (*self.stands.get(part)?)?;
         Some([f64::from(at.x), f64::from(at.z)])
+    }
+
+    /// The room a part takes on the desk, if it stands there.
+    pub fn foot(&self, part: usize) -> Option<Body> {
+        self.stands.get(part)?.map(|(_, body)| body)
     }
 
     /// The room of all there is: the boards, every part where it is, every

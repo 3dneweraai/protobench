@@ -12,6 +12,7 @@ mod merge;
 mod netlist;
 mod paths;
 mod terminal;
+mod together;
 
 use std::fmt;
 
@@ -26,6 +27,7 @@ pub use paths::{Along, Link, Paths, Route};
 pub use protobench_core::Tally;
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
 pub use terminal::{COLUMNS, Terminal};
+pub use together::Moved;
 
 /// The version of the file format this crate writes. Version 2 added
 /// `repository` and `source`; a file of version 1 still opens.
