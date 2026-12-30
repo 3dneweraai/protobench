@@ -51,6 +51,20 @@ fn click(harness: &mut Window, to: Pos2) {
 }
 
 #[test]
+fn copying_is_found_by_its_words() {
+    use crate::palette::tests::finds;
+    finds(&[
+        ("duplicate", "duplicate"),
+        ("duplicar", "duplicate"),
+        ("copy", "copy"),
+        ("copiar", "copy"),
+        ("recortar", "cut"),
+        ("paste", "paste"),
+        ("colar", "paste"),
+    ]);
+}
+
+#[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn what_is_copied_is_pasted_under_the_pointer_and_put_down_with_a_click() {
     for (theme, name) in [(Theme::Dark, "night"), (Theme::Light, "day")] {

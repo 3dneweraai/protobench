@@ -10,19 +10,42 @@ use std::{
 };
 
 use eframe::egui::{
-    self, Align, Color32, Layout, OpenUrl, Pos2, Rect, Response, RichText, Sense, Shape, Stroke,
-    StrokeKind, Ui, Vec2, pos2, vec2,
+    self, Align, Color32, Key, Layout, Modifiers, OpenUrl, Pos2, Rect, Response, RichText, Sense,
+    Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use protobench_flash::{Failure, Image, LARGEST, Problem, Progress, Sent, Transport};
 
 use crate::{
     app::{App, NARROW},
+    feature::{Action, Feature, Section, Sign},
     files::{copy, one_line},
     monitor::Heard,
     panels::Column,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("board")
+    .actions(ACTIONS)
+    .places(&[("board", "the real board")])
+    .shows(&[("the real board", |app| app.board.open)]);
+
+const ACTIONS: &[Action] = &[Action::new(
+    "board",
+    Section::Panels,
+    ["Real board", "Placa de verdade"],
+    "arduino uno usb upload flash send port enviar gravar porta clone ch340",
+    Sign::Drawn(trident),
+    |app, _| {
+        if app.comes_forward(App::shows_board) {
+            app.toggle_board();
+        }
+    },
+)
+.key(Modifiers::NONE, Key::U)
+.on(|app| app.shows_board() && !app.is_behind())
+.at(100)];
 
 /// The rates to listen at, in bits a second.
 pub(crate) const RATES: [u32; 14] = [

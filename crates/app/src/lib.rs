@@ -2,6 +2,7 @@
 
 mod app;
 mod assistant;
+mod bench;
 mod board;
 mod bundle;
 mod card;
@@ -19,6 +20,8 @@ mod doctor;
 mod explain;
 mod facing;
 mod faults;
+mod feature;
+mod features;
 mod files;
 #[cfg(not(target_arch = "wasm32"))]
 mod firmware;
@@ -30,6 +33,7 @@ mod guide;
 mod history;
 mod inspect;
 mod kept;
+mod keys;
 mod language;
 #[cfg(not(target_arch = "wasm32"))]
 mod libraries;
@@ -53,6 +57,7 @@ mod preview;
 mod problems;
 mod projects;
 mod reports;
+mod run;
 mod saves;
 mod schematic;
 mod scope;

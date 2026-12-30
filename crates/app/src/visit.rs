@@ -14,11 +14,19 @@ use protobench_view::{Camera, Thing};
 use crate::{
     app::{App, NARROW},
     carry,
+    feature::Feature,
     github::design,
     language, store,
     text::tr,
     theme::{self, Glass, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("visit").places(&[
+    ("visited", "the project being visited"),
+    ("visit transport", "the bar of the run"),
+    ("visit connect", "the gate"),
+]);
 
 /// Between a card and the edge of the window.
 const EDGE: f32 = 10.0;

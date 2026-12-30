@@ -1,15 +1,87 @@
 //! Building by hand: picking parts up, putting them down, and taking it back.
 
-use eframe::egui::{
-    self, CursorIcon, Key, Modifiers, Popup, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2,
-};
+use eframe::egui::{self, CursorIcon, Key, Modifiers, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
 use protobench_project::{Kind, Part, Project, Refusal, Terminal};
 use protobench_view::{Ghost, Ray, Scene, Thing, legs, pins};
 
 use crate::{
-    Opened, app::App, copies::Copies, facing::Over, library, panels, sides, sim::Sim, store,
-    text::tr, theme, together::Load,
+    Opened,
+    app::App,
+    copies::Copies,
+    facing::Over,
+    feature::{Action, Feature, Section, Sign},
+    keys::hands_free,
+    library, panels, sides,
+    sim::Sim,
+    store,
+    text::tr,
+    theme::{self, icon},
+    together::Load,
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("carry").actions(ACTIONS);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "undo",
+        Section::Bench,
+        ["Undo", "Desfazer"],
+        "back take voltar reverter ctrl z",
+        Sign::Icon(icon::UNDO),
+        |app, _| app.undo(),
+    )
+    .key(Modifiers::COMMAND, Key::Z)
+    .unless(|app| {
+        let none = || tr("There is nothing to undo", "Não tem nada pra desfazer");
+        app.past.is_empty().then(none)
+    })
+    .at(10)
+    .when(hands_free),
+    Action::new(
+        "redo",
+        Section::Bench,
+        ["Redo", "Refazer"],
+        "again forward repetir ctrl y",
+        Sign::Icon(icon::REDO),
+        |app, _| app.redo(),
+    )
+    .key(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z)
+    .unless(|app| {
+        let none = || tr("There is nothing to redo", "Não tem nada pra refazer");
+        app.future.is_empty().then(none)
+    })
+    .at(20)
+    .or_key(Modifiers::COMMAND, Key::Y)
+    .when(hands_free),
+    Action::new(
+        "remove",
+        Section::Selected,
+        ["Remove what is selected", "Apagar o que está selecionado"],
+        "delete erase trash part wire excluir deletar remover tirar componente fio",
+        Sign::Icon(icon::TRASH),
+        |app, _| app.remove(),
+    )
+    .key(Modifiers::NONE, Key::Delete)
+    .unless(|app| {
+        let parts = app.selection();
+        if matches!(app.asked, Some(Thing::Wire(_))) {
+            None
+        } else if parts.is_empty() {
+            Some(tr(
+                "Select a part or a wire first",
+                "Selecione um componente ou um fio antes",
+            ))
+        } else {
+            let locked = parts.iter().all(|part| app.is_locked(*part));
+            locked.then(|| App::kept_there(parts.len()))
+        }
+    })
+    .at(70)
+    .or_key(Modifiers::NONE, Key::Backspace)
+    .when(hands_free)
+    .suggested(40),
+];
 
 /// How many changes can be taken back.
 const MEMORY: usize = 100;
@@ -779,88 +851,6 @@ impl App {
             None => {}
         }
     }
-
-    /// What the keys do to what is selected.
-    pub(crate) fn keys(&mut self, ui: &Ui) {
-        // Escape leaves a field before this is asked: what was being typed
-        // into a frame ago took the key.
-        if ui.ctx().egui_wants_keyboard_input() || self.typing {
-            return;
-        }
-        let again = Modifiers::COMMAND | Modifiers::SHIFT;
-        let hit = |modifiers, key| ui.input_mut(|i| i.consume_key(modifiers, key));
-        // Nothing changes under a hand that holds something.
-        let framing = self.group.frame.is_some();
-        let busy = self.carry.is_some() || self.grabbed.is_some() || framing;
-        // The longer one first: undo is part of redo.
-        if busy {
-        } else if hit(again, Key::Z) || hit(Modifiers::COMMAND, Key::Y) {
-            self.redo();
-        } else if hit(Modifiers::COMMAND, Key::Z) {
-            self.undo();
-        }
-        if hit(Modifiers::NONE, Key::Space) {
-            self.sim.run_or_pause();
-        }
-        // Before the labels: a key with nothing held is also hit with Shift.
-        if hit(Modifiers::SHIFT, Key::L) {
-            if !busy {
-                self.toggle_lock();
-            }
-        } else if hit(Modifiers::NONE, Key::L) {
-            self.show(|shown| shown.labels ^= true);
-        }
-        if hit(Modifiers::NONE, Key::E) {
-            self.show(|shown| shown.current ^= true);
-        }
-        if hit(Modifiers::NONE, Key::O) {
-            self.toggle_scope();
-        }
-        if hit(Modifiers::NONE, Key::H) && !busy {
-            self.browse_versions();
-        }
-        if hit(Modifiers::NONE, Key::I) {
-            self.look_inside();
-        }
-        if hit(Modifiers::NONE, Key::P) {
-            self.toggle_problems();
-        }
-        if hit(Modifiers::NONE, Key::U) {
-            self.toggle_board();
-        }
-        if busy {
-            return;
-        }
-        // A menu that is open is what it closes.
-        let in_menu = Popup::is_any_open(ui.ctx());
-        if !in_menu && hit(Modifiers::NONE, Key::Escape) && self.scope.picking.take().is_none() {
-            // What is asked about is over the real board, and goes first.
-            self.board.open &= self.asked.is_some();
-            self.stop_choosing();
-        }
-        self.nudge_keys(ui);
-        self.clipboard_keys(ui);
-        // One at a time is turned, and is called something.
-        let alone = self.asked.filter(|_| self.several().is_empty());
-        if hit(Modifiers::NONE, Key::R)
-            && let Some(Thing::Part(part)) = alone
-        {
-            self.turn(part);
-        }
-        if hit(Modifiers::NONE, Key::V)
-            && let Some(Thing::Part(part)) = alone
-        {
-            self.flip(part);
-        }
-        if hit(Modifiers::NONE, Key::F2)
-            && let Some(Thing::Part(part)) = alone
-        {
-            self.start_naming(part);
-        }
-        if hit(Modifiers::NONE, Key::Delete) || hit(Modifiers::NONE, Key::Backspace) {
-            self.remove();
-        }
-    }
 }
 
 /// Why a part cannot be in the breadboard of a project with its legs there,
@@ -894,5 +884,14 @@ pub(crate) fn flips(sim: &Sim, thing: Thing) -> Option<(usize, Kind)> {
     match sim.opened.project.parts.get(n)?.kind {
         Kind::Switch { closed } => Some((n, Kind::Switch { closed: !closed })),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn taking_back_is_found_by_its_words() {
+        use crate::palette::tests::finds;
+        finds(&[("desfazer", "undo"), ("undo", "undo")]);
     }
 }

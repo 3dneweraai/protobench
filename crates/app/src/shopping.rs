@@ -15,12 +15,38 @@ use protobench_publish::shop;
 
 use crate::{
     app::{App, NARROW},
+    feature::{Action, Feature, Section, Sign},
     files::copy_sign,
+    keys::hands_free,
     library,
     panels::{Column, portrait},
     text::{Language, language, of, tr},
     theme::{self, Glass, Tokens, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("shopping")
+    .actions(ACTIONS)
+    .places(&[("shopping", "the shopping list")])
+    .shows(&[("the shopping list", |app| app.shopping.open)]);
+
+const ACTIONS: &[Action] = &[Action::new(
+    "shopping",
+    Section::Panels,
+    ["Shopping list", "Lista de compras"],
+    "buy purchase cart store materials bom wiring comprar carrinho loja onde materiais \
+         montagem",
+    Sign::Drawn(cart),
+    |app, _| {
+        if app.comes_forward(App::shows_shopping) {
+            app.toggle_shopping();
+        }
+    },
+)
+.key(Modifiers::NONE, Key::B)
+.on(|app| app.shows_shopping() && !app.is_behind())
+.at(90)
+.when(hands_free)];
 
 /// The side of the picture of what is bought.
 const PICTURE: f32 = 40.0;
@@ -465,24 +491,6 @@ impl App {
         }
     }
 
-    /// The key that does the same, and the one that puts it away, while
-    /// nothing is being typed or held.
-    pub(crate) fn shopping_keys(&mut self, ui: &Ui) {
-        if ui.ctx().egui_wants_keyboard_input() || self.typing || self.carry.is_some() {
-            return;
-        }
-        let hit = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-        if hit(Key::B) {
-            self.toggle_shopping();
-        }
-        // What is asked about is over it, and goes first; and so does a menu.
-        let is_seen = self.shopping.open && self.asked.is_none();
-        let is_seen = is_seen && !egui::Popup::is_any_open(ui.ctx());
-        if is_seen && self.scope.picking.is_none() && hit(Key::Escape) {
-            self.shopping.open = false;
-        }
-    }
-
     /// The list, in the column of the inspector, or from below on a phone.
     pub(crate) fn shopping(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
         /// What is over and under the tables, with the edges of the panel.
@@ -600,6 +608,17 @@ mod tests {
     fn example(name: &str) -> Project {
         let example = crate::EXAMPLES.iter().find(|e| e.name[0] == name);
         Project::read(example.unwrap().project).unwrap()
+    }
+
+    #[test]
+    fn the_shopping_list_is_found_by_its_words() {
+        use crate::palette::tests::finds;
+        finds(&[
+            ("lista de compras", "shopping"),
+            ("shopping list", "shopping"),
+            ("comprar", "shopping"),
+            ("onde comprar", "shopping"),
+        ]);
     }
 
     #[test]

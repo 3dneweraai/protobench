@@ -12,12 +12,17 @@ use protobench_view::Thing;
 
 use crate::{
     App, Opened,
+    feature::Feature,
     files::one_line,
     follow,
     live::{self, Act, Present},
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature =
+    Feature::new("company").places(&[("company", "the assistants")]);
 
 /// How often it is asked who is there, in seconds.
 const LOOK: f64 = 0.4;

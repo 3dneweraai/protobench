@@ -2,8 +2,8 @@
 //! in volts or as logic levels, and what a bus among them says.
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CursorIcon, FontId, Layout, Painter, Pos2, Rect, Sense, Shape,
-    Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    self, Align, Align2, Color32, CursorIcon, FontId, Key, Layout, Modifiers, Painter, Pos2, Rect,
+    Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use protobench_project::Terminal;
 use protobench_view::Thing;
@@ -13,12 +13,36 @@ use crate::{
     app::App,
     decode::{self, Frame, Item, Row, Spi},
     explain::pin_name,
+    feature::{Action, Feature, Section, Sign},
     monitor::USUAL,
     signal::{Tally, Trace, Wire, hertz, seconds},
     sim::Sim,
     text::{nominal, quantity, short, tr},
     theme::{self, Glass, Tokens, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("scope")
+    .actions(ACTIONS)
+    .places(&[("scope", "the oscilloscope")])
+    .shows(&[("the oscilloscope", |app| app.scope.open)]);
+
+const ACTIONS: &[Action] = &[Action::new(
+    "scope",
+    Section::Panels,
+    ["Oscilloscope", "Osciloscópio"],
+    "scope signal wave voltage logic analyzer sinal onda tensao analisador logico i2c spi uart",
+    Sign::Drawn(wave),
+    |app, _| {
+        if app.comes_forward(|app| app.scope.open) {
+            app.toggle_scope();
+        }
+    },
+)
+.key(Modifiers::NONE, Key::O)
+.on(|app| app.scope.open && !app.is_behind())
+.at(40)
+.suggested(100)];
 
 /// How many points it is on at most.
 const CHANNELS: usize = 4;

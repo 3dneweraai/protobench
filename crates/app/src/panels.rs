@@ -1,23 +1,68 @@
 //! The panels: toolbar and inspector. The list of parts is in `shelf`.
 
 use eframe::egui::{
-    self, Align, Align2, Color32, Layout, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextureId,
-    Ui, Vec2, pos2, vec2,
+    self, Align, Align2, Color32, Key, Layout, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
+    StrokeKind, TextureId, Ui, Vec2, pos2, vec2,
 };
 use protobench_project::{Kind, LedColor, Part, Project, WIRE_COLORS};
 use protobench_view::Thing;
 
 use crate::{
     EXAMPLES, Example,
-    app::{App, Carry, EDGE, SCOPE},
+    app::{App, Carry, EDGE, NARROW, SCOPE},
     card, explain,
+    feature::{Action, Feature, Section, Sign},
     files::one_line,
-    library, menu,
+    keys, library, menu,
     palette::Door,
     select::row_name,
     text::{capacitance, describe, nominal, quantity, tr},
     theme::{self, Glass, Tokens, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("panels")
+    .actions(ACTIONS)
+    .places(&[
+        ("title", "the title bar"),
+        ("tools", "the tools"),
+        ("inspector", "the inspector"),
+    ])
+    .shows(&[("the inspector", |app| app.inspecting)]);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "inspector",
+        Section::Panels,
+        ["Inspector", "Inspetor"],
+        "details properties settings measurements panel detalhes propriedades ajustes medidas \
+         painel",
+        Sign::Icon(icon::INSPECTOR),
+        |app, _| app.toggle_inspector(),
+    )
+    .on(|app| app.inspecting && !app.is_narrow())
+    .unless(|app| {
+        let by_itself = || {
+            tr(
+                "In a narrow window it comes with what is selected",
+                "Numa janela estreita ele vem com o que está selecionado",
+            )
+        };
+        app.is_narrow().then(by_itself)
+    })
+    .at(30),
+    Action::new(
+        "put away",
+        Section::Window,
+        ["Close what is on top", "Fechar o que está por cima"],
+        "",
+        Sign::Icon(icon::CLOSE),
+        |app, _| app.put_away_the_top(),
+    )
+    .key(Modifiers::NONE, Key::Escape)
+    .when(keys::no_menu)
+    .unlisted(),
+];
 
 const CERAMICS: [f64; 5] = [22e-12, 1e-9, 10e-9, 100e-9, 1e-6];
 const ELECTROLYTICS: [f64; 6] = [1e-6, 10e-6, 47e-6, 100e-6, 470e-6, 1_000e-6];
@@ -292,13 +337,69 @@ impl App {
         self.problems.open = which == Column::Problems;
         self.board.open = which == Column::Board;
         self.shopping.open = which == Column::Shopping;
-        if self.whole_rect.width() < crate::app::NARROW {
+        if self.whole_rect.width() < NARROW {
             // They share the bottom of a narrow window.
             self.listed = false;
             self.talk.open = false;
             if self.scope.open {
                 self.toggle_scope();
             }
+        }
+    }
+
+    /// Whether it is a phone, or a window as narrow as one.
+    pub(crate) fn is_narrow(&self) -> bool {
+        self.whole_rect.width() < NARROW
+    }
+
+    /// Whether the list of parts is there to be seen: the files and the
+    /// schematic take its place.
+    pub(crate) fn is_listed(&self) -> bool {
+        self.listed && !self.has_beside()
+    }
+
+    /// Puts away what is in the place of the list of parts.
+    pub(crate) fn put_away_beside(&mut self) {
+        if self.files.open {
+            self.toggle_files();
+        }
+        if self.diagram.open {
+            self.toggle_schematic();
+        }
+    }
+
+    /// Whether the files cover the bench, and what comes from below with it.
+    pub(crate) fn is_behind(&self) -> bool {
+        self.is_narrow() && self.files.open
+    }
+
+    /// Puts away the files where they cover the bench.
+    pub(crate) fn clear_the_bench(&mut self) {
+        if self.is_behind() {
+            self.toggle_files();
+        }
+    }
+
+    /// Puts away what covers a panel. Whether it is still to be opened or put
+    /// away: one that was open under the files only comes into sight.
+    pub(crate) fn comes_forward(&mut self, is_open: fn(&Self) -> bool) -> bool {
+        let was_behind = self.is_behind() && is_open(self);
+        self.clear_the_bench();
+        !was_behind
+    }
+
+    /// Puts away what is over the rest, and that alone.
+    fn put_away_the_top(&mut self) {
+        if self.leave_card() {
+            // A guide that stays is over the panels.
+        } else if self.scope.picking.take().is_some() {
+            // Only the point that was being picked for it.
+        } else if self.asked.is_none() && self.shopping.open {
+            self.shopping.open = false;
+        } else {
+            // What is asked about is over the real board, and goes first.
+            self.board.open &= self.asked.is_some();
+            self.stop_choosing();
         }
     }
 

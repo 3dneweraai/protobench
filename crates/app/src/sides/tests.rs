@@ -70,6 +70,17 @@ fn click(harness: &mut Harness<'static, App>, name: &str) {
 }
 
 #[test]
+fn turning_a_part_is_found_by_its_words() {
+    use crate::palette::tests::finds;
+    finds(&[
+        ("girar", "turn"),
+        ("flip", "flip"),
+        ("virar ao contrario", "flip"),
+        ("melhor lado", "best side"),
+    ]);
+}
+
+#[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_part_turns_and_flips_from_the_keys_and_from_the_inspector() {
     let straight = ["c12", "c13", "c14", "c15"];

@@ -5,6 +5,27 @@
 //! On a desktop the waves are made here, sample by sample, and handed to the
 //! sound card; in a browser they are oscillators of its own.
 
+use crate::{
+    feature::{Action, Feature, Section, Sign},
+    panels::speaker,
+};
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("sound")
+    .actions(ACTIONS)
+    .shows(&[("the sound", |app| !app.muted)]);
+
+const ACTIONS: &[Action] = &[Action::new(
+    "sound",
+    Section::Bench,
+    ["Sound of the bench", "Som da bancada"],
+    "mute unmute volume audio buzzer hear silenciar mudo ouvir ligar desligar",
+    Sign::Drawn(|painter, at, ink| speaker(painter, at, ink, false)),
+    |app, _| app.muted = !app.muted,
+)
+.on(|app| !app.muted)
+.at(50)];
+
 /// A buzzer that sounds: its note, and how loud, from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Voice {
@@ -453,6 +474,12 @@ mod tests {
         samples
             .iter()
             .fold(0.0, |most, sample| most.max(sample.abs()))
+    }
+
+    #[test]
+    fn the_sound_is_found_by_its_words() {
+        use crate::palette::tests::finds;
+        finds(&[("mute", "sound")]);
     }
 
     #[test]

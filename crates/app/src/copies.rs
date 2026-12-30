@@ -18,10 +18,79 @@ use crate::{
     app::{App, NARROW},
     carry::{Carry, PINS, TOP, at_height, in_the_way, middle, reason},
     choose::TOUCH,
+    feature::{Action, Feature, Heard, Section, Sign},
+    keys::hands_free,
+    select::{no_move, select_a_part},
     text::tr,
     theme::{self, Glass},
     together::{PULL, no_room_there, point, stand_of},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("copies").actions(ACTIONS);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "duplicate",
+        Section::Selected,
+        ["Duplicate", "Duplicar"],
+        "copy again another clone twin copiar repetir outro igual clonar selected selecionado",
+        Sign::Drawn(one_more),
+        |app, _| {
+            app.clear_the_bench();
+            app.duplicate_parts();
+        },
+    )
+    .key(Modifiers::COMMAND, Key::D)
+    .unless(|app| app.selection().is_empty().then(select_a_part))
+    .at(80)
+    .untold()
+    .when(hands_free),
+    Action::new(
+        "copy",
+        Section::Selected,
+        ["Copy", "Copiar"],
+        "clipboard area transferencia selected selecionado",
+        Sign::Drawn(sheets),
+        App::copy_parts,
+    )
+    .key(Modifiers::COMMAND, Key::C)
+    .unless(|app| app.selection().is_empty().then(select_a_part))
+    .at(90)
+    .untold()
+    .heard(Heard::Itself),
+    Action::new(
+        "cut",
+        Section::Selected,
+        ["Cut", "Recortar"],
+        "clipboard scissors area transferencia tesoura selected selecionado",
+        Sign::Drawn(scissors),
+        App::cut_parts,
+    )
+    .key(Modifiers::COMMAND, Key::X)
+    .unless(no_move)
+    .at(100)
+    .untold()
+    .heard(Heard::Itself),
+    Action::new(
+        "paste",
+        Section::Bench,
+        ["Paste", "Colar"],
+        "clipboard put copy area transferencia copia componentes",
+        Sign::Drawn(clipboard),
+        |app, _| {
+            app.clear_the_bench();
+            app.paste_parts();
+        },
+    )
+    .key(Modifiers::COMMAND, Key::V)
+    .unless(|app| {
+        let none = || tr("Nothing was copied yet", "Nada foi copiado ainda");
+        app.copied.is_none().then(none)
+    })
+    .at(80)
+    .heard(Heard::Itself),
+];
 
 /// Copies of parts that are not on the bench yet.
 #[derive(Debug, Clone, PartialEq)]
@@ -409,10 +478,11 @@ impl App {
         }
     }
 
-    /// What the keys of the clipboard do, and the one that duplicates.
-    pub(crate) fn clipboard_keys(&mut self, ui: &Ui) {
+    /// What the keys of the clipboard do. A browser and a desktop each tell of
+    /// them in their own way, and not as keys.
+    pub(crate) fn clipboard_keys(&mut self, ctx: &Context) {
         let (mut copies, mut cuts, mut pasted) = (false, false, None);
-        ui.input(|i| {
+        ctx.input(|i| {
             for event in &i.events {
                 match event {
                     Event::Copy => copies = true,
@@ -423,17 +493,14 @@ impl App {
             }
         });
         // Words that are selected in a panel are what is copied then.
-        let words = ui.ctx().plugin_opt::<LabelSelectionState>();
+        let words = ctx.plugin_opt::<LabelSelectionState>();
         let has_words = words.is_some_and(|words| words.lock().has_selection());
         if let Some(text) = pasted {
             self.paste_text(&text);
         } else if cuts && !has_words {
-            self.cut_parts(ui.ctx());
+            self.cut_parts(ctx);
         } else if copies && !has_words {
-            self.copy_parts(ui.ctx());
-        }
-        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D)) {
-            self.duplicate_parts();
+            self.copy_parts(ctx);
         }
     }
 

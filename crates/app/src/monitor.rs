@@ -4,18 +4,70 @@
 use std::collections::VecDeque;
 
 use eframe::egui::{
-    self, Align, Align2, FontId, Key, Layout, Sense, Stroke, StrokeKind, TextFormat, Ui, Vec2,
-    text::LayoutJob, vec2,
+    self, Align, Align2, Color32, FontId, Key, Layout, Painter, Pos2, Sense, Shape, Stroke,
+    StrokeKind, TextFormat, Ui, Vec2, text::LayoutJob, vec2,
 };
 use protobench_project::Framing;
 
 use crate::{
     app::App,
     board::RATES,
+    feature::{Action, Feature, Section, Sign},
     plot::{self, Plot},
     text::tr,
     theme::{self, Glass, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("monitor")
+    .actions(ACTIONS)
+    .places(&[("monitor", "the serial monitor")])
+    .shows(&[("the serial monitor", |app| app.talk.open)]);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "monitor",
+        Section::Panels,
+        ["Serial monitor", "Monitor serial"],
+        "console terminal print uart usb text texto println",
+        Sign::Icon(icon::SERIAL),
+        |app, _| {
+            let shows = app.talk.open && !app.talk.plots;
+            app.talk.plots = false;
+            if app.comes_forward(|app| app.talk.open) && (shows || !app.talk.open) {
+                app.press_monitor(app.is_narrow());
+            }
+        },
+    )
+    .on(|app| app.talk.open && !app.talk.plots && !app.is_behind())
+    .at(50),
+    Action::new(
+        "plotter",
+        Section::Panels,
+        ["Serial plotter", "Plotter serial"],
+        "graph chart numbers plot grafico numeros curva desenhar",
+        Sign::Drawn(curve),
+        |app, _| {
+            let shows = app.talk.open && app.talk.plots;
+            app.talk.plots = true;
+            if app.comes_forward(|app| app.talk.open) && (shows || !app.talk.open) {
+                app.press_monitor(app.is_narrow());
+            }
+        },
+    )
+    .on(|app| app.talk.open && app.talk.plots && !app.is_behind())
+    .at(60),
+];
+
+/// Numbers drawn as a line, over the two lines they are measured from.
+fn curve(painter: &Painter, middle: Pos2, ink: Color32) {
+    let stroke = Stroke::new(1.5, ink);
+    let at = |(x, y): (f32, f32)| middle + vec2(x, y);
+    let sides = [(-7.5, -7.0), (-7.5, 7.0), (7.5, 7.0)].map(at);
+    painter.add(Shape::line(sides.to_vec(), stroke));
+    let line = [(-4.5, 3.0), (-1.5, -2.0), (1.5, 1.0), (6.5, -5.5)].map(at);
+    painter.add(Shape::line(line.to_vec(), stroke));
+}
 
 /// How many lines are kept, and how many characters in all: what a person
 /// scrolls back through, not a log.
@@ -506,6 +558,12 @@ mod tests {
 
     fn lines(heard: &Heard) -> Vec<(&str, bool)> {
         heard.lines().collect()
+    }
+
+    #[test]
+    fn the_serial_monitor_is_found_by_its_words() {
+        use crate::palette::tests::finds;
+        finds(&[("monitor serial", "monitor"), ("serial monitor", "monitor")]);
     }
 
     #[test]

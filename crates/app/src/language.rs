@@ -3,9 +3,38 @@
 use eframe::egui::{self, Align2, Ui};
 
 use crate::{
+    feature::{Action, Feature, Section, Sign},
     text::{self, Language, tr},
     theme::{self, Glass},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("language").actions(ACTIONS);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "english",
+        Section::Window,
+        ["Speak English", "Falar inglês (English)"],
+        LANGUAGE,
+        Sign::Word("EN"),
+        |_, _| text::speak(Language::English),
+    )
+    .on(|_| text::language() == Language::English)
+    .at(20),
+    Action::new(
+        "portuguese",
+        Section::Window,
+        ["Speak Portuguese (Português)", "Falar português"],
+        LANGUAGE,
+        Sign::Word("PT"),
+        |_, _| text::speak(Language::Portuguese),
+    )
+    .on(|_| text::language() == Language::Portuguese)
+    .at(30),
+];
+
+const LANGUAGE: &str = "language idioma lingua translate traduzir";
 
 /// A button that says the language being spoken, and offers the other. What
 /// is picked is spoken at once, and the next time too. What `more` adds is

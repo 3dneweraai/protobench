@@ -5,7 +5,8 @@
 use std::time::Duration;
 
 use eframe::egui::{
-    self, Align2, Color32, Id, Layout, OpenUrl, RichText, Sense, TextEdit, Ui, vec2,
+    self, Align2, Color32, Id, Layout, OpenUrl, Painter, Pos2, Rect, RichText, Sense, Stroke,
+    StrokeKind, TextEdit, Ui, vec2,
 };
 use protobench_project::Project;
 use protobench_publish::{Fetched, Problem, Published, Repository};
@@ -14,11 +15,64 @@ use web_time::{SystemTime, UNIX_EPOCH};
 use crate::{
     Opened,
     app::App,
+    feature::{Action, Feature, Section, Sign},
     github::{Event, Github, Standing},
+    palette::Door,
     store,
     text::tr,
     theme::{self, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("sharing")
+    .actions(ACTIONS)
+    .places(&[("gate", "the gate")]);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "github",
+        Section::Project,
+        ["Share and publish", "Compartilhar e publicar"],
+        "github save account repository license salvar guardar conta repositorio licenca nome \
+         rename project",
+        Sign::Icon(icon::SHARE),
+        |app, _| app.palette.open_door(Door::Github),
+    )
+    .at(50),
+    Action::new(
+        "link",
+        Section::Project,
+        ["Copy the link", "Copiar o link"],
+        "url address share send endereco compartilhar enviar mandar",
+        Sign::Drawn(chain),
+        |app, ctx| {
+            if let Standing::Kept(at) | Standing::Theirs(at) = standing(app) {
+                app.copy_link(ctx, &at);
+            }
+        },
+    )
+    .unless(|app| match standing(app) {
+        Standing::Kept(_) | Standing::Theirs(_) => None,
+        _ => Some(tr(
+            "What is on the bench is not on GitHub yet",
+            "O que está na bancada ainda não está no GitHub",
+        )),
+    })
+    .at(60),
+];
+
+/// Two links of a chain.
+fn chain(painter: &Painter, middle: Pos2, ink: Color32) {
+    let stroke = Stroke::new(1.5, ink);
+    for x in [-3.8, 3.8] {
+        let link = Rect::from_center_size(middle + vec2(x, 0.0), vec2(9.0, 6.4));
+        painter.rect_stroke(link, 3.2, stroke, StrokeKind::Middle);
+    }
+}
+
+fn standing(app: &App) -> Standing {
+    app.github.standing(&app.sim.opened.project)
+}
 
 /// By how many lines other projects are read: a list of thirty comes in the
 /// time of a few.
@@ -772,6 +826,12 @@ pub(crate) mod tests {
         let first = publish.start();
         let (published, _) = github.run(first, |answer| publish.answer(answer));
         published.unwrap().repository.to_string()
+    }
+
+    #[test]
+    fn publishing_is_found_by_its_words() {
+        use crate::palette::tests::finds;
+        finds(&[("publicar", "github")]);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Turning a part, by hand or to the side it reads best from: what the keys,
 //! the hand and the inspector do with what [`facing`](crate::facing) answers.
 
-use eframe::egui::{Color32, Painter, Pos2, Stroke, Ui, vec2};
+use eframe::egui::{Color32, Key, Modifiers, Painter, Pos2, Stroke, Ui, vec2};
 use protobench_project::{Kind, Part, Terminal};
 use protobench_view::{Body, Ray, turned_at};
 
@@ -9,9 +9,68 @@ use crate::{
     app::App,
     carry::turned,
     facing::{Bench, Over, Way, best, flipped, is_the_same_around},
+    feature::{Action, Feature, Section, Sign},
+    keys::hands_free,
+    select::no_turn,
     text::tr,
     theme::{self, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("sides").actions(ACTIONS);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "turn",
+        Section::Selected,
+        ["Turn the part", "Girar o componente"],
+        "rotate spin rotacionar virar rodar selected selecionado",
+        Sign::Icon(icon::TURN),
+        |app, _| {
+            if let [part] = app.selection()[..] {
+                app.turn(part);
+            }
+        },
+    )
+    .key(Modifiers::NONE, Key::R)
+    .unless(no_turn)
+    .at(30)
+    .when(hands_free)
+    .suggested(20),
+    Action::new(
+        "flip",
+        Section::Selected,
+        [
+            "Flip the part end for end",
+            "Virar o componente ao contrário",
+        ],
+        "reverse invert swap legs polarity inverter trocar pernas polaridade selected selecionado",
+        Sign::Drawn(two_arrows),
+        |app, _| {
+            if let [part] = app.selection()[..] {
+                app.flip(part);
+            }
+        },
+    )
+    .key(Modifiers::NONE, Key::V)
+    .unless(no_turn)
+    .at(40)
+    .when(hands_free),
+    Action::new(
+        "best side",
+        Section::Selected,
+        ["Best side of the part", "Melhor lado do componente"],
+        "auto automatic face turn automatico frente virar girar selected selecionado",
+        Sign::Word("Auto"),
+        |app, _| {
+            if let [part] = app.selection()[..] {
+                app.best_side(part);
+            }
+        },
+    )
+    .unless(no_turn)
+    .at(50),
+];
 
 /// A side something in hand has: its quarters, and whether its cable goes in
 /// end for end.

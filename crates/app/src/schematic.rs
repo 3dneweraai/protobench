@@ -18,12 +18,69 @@ use protobench_view::Thing;
 
 use crate::{
     app::{App, Carry, NARROW},
-    explain, files,
+    explain,
+    feature::{Action, Feature, Section, Sign},
+    files,
     select::row_name,
     sim::Sim,
     text::{Language, describe, language, quantity, tr},
     theme::{self, Glass, Tokens, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("schematic")
+    .actions(ACTIONS)
+    .places(&[("schematic", "the schematic")])
+    .shows(&[("the schematic", |app| app.diagram.open)]);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "schematic",
+        Section::Panels,
+        ["Schematic", "Esquemático"],
+        "diagram circuit symbols electrical drawing esquema diagrama circuito simbolos eletrico \
+         desenho",
+        Sign::Drawn(ground),
+        |app, _| app.toggle_schematic(),
+    )
+    .key(Modifiers::NONE, Key::S)
+    .on(|app| app.diagram.open)
+    .at(120),
+    Action::new(
+        "measures",
+        Section::Panels,
+        ["Measure on the schematic", "Medir no esquemático"],
+        "volts amperes voltage multimeter numbers tensao multimetro numeros medidas",
+        Sign::Drawn(meter),
+        |app, _| {
+            let shows = app.diagram.open && app.diagram.measures;
+            app.diagram.measures = !shows;
+            if !app.diagram.open {
+                app.toggle_schematic();
+            }
+        },
+    )
+    .on(|app| app.diagram.open && app.diagram.measures)
+    .at(130),
+    Action::new(
+        "schematic svg",
+        Section::Panels,
+        ["Save the schematic as SVG", "Salvar o esquemático como SVG"],
+        "export download file vector drawing exportar baixar arquivo vetor desenho",
+        Sign::Drawn(tray),
+        |app, _| app.save_schematic(Kept::Svg),
+    )
+    .at(140),
+    Action::new(
+        "schematic png",
+        Section::Panels,
+        ["Save the schematic as PNG", "Salvar o esquemático como PNG"],
+        "export download file picture image drawing exportar baixar arquivo imagem figura desenho",
+        Sign::Drawn(tray),
+        |app, _| app.save_schematic(Kept::Png),
+    )
+    .at(150),
+];
 
 pub(crate) use still::Kept;
 
@@ -328,18 +385,9 @@ impl App {
         }
     }
 
-    /// The key that does the same, while nothing is being typed. And the
-    /// files, when they were opened over the schematic, take its place.
-    pub(crate) fn schematic_keys(&mut self, ui: &Ui) {
-        if self.files.open && self.diagram.open {
-            self.diagram.open = false;
-        }
-        if ui.ctx().egui_wants_keyboard_input() || self.typing {
-            return;
-        }
-        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::S)) {
-            self.toggle_schematic();
-        }
+    /// The files, when they were opened over the schematic, take its place.
+    pub(crate) fn one_beside(&mut self) {
+        self.diagram.open &= !self.files.open;
     }
 
     /// Whether something stands beside the bench: the files or the schematic.
@@ -987,6 +1035,19 @@ mod tests {
         from: Point { x: -10.0, y: -5.0 },
         to: Point { x: 90.0, y: 35.0 },
     };
+
+    #[test]
+    fn the_schematic_is_found_by_its_words() {
+        use crate::palette::tests::finds;
+        finds(&[
+            ("schematic", "schematic"),
+            ("esquematico", "schematic"),
+            ("diagrama", "schematic"),
+            ("multimetro", "measures"),
+            ("esquematico svg", "schematic svg"),
+            ("save as png", "schematic png"),
+        ]);
+    }
 
     #[test]
     fn all_of_a_drawing_shows_and_what_is_nearer_stays_under_the_hand() {

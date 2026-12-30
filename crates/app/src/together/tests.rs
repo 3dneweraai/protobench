@@ -114,6 +114,15 @@ pub(crate) fn press(harness: &mut Window, modifiers: Modifiers, key: Key) {
 }
 
 #[test]
+fn moving_by_a_hole_is_found_by_its_words() {
+    use crate::palette::tests::finds;
+    finds(&[
+        ("move left", "move left"),
+        ("mover para a direita", "move right"),
+    ]);
+}
+
+#[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn one_of_them_is_dragged_and_all_of_them_move_with_the_wires_among_them() {
     for (theme, name) in [(Theme::Dark, "night"), (Theme::Light, "day")] {

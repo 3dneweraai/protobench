@@ -22,10 +22,32 @@ use protobench_project::Project;
 use protobench_publish::{PROJECT, Repository, slug, write_hex};
 
 use self::draft::{Draft, QUIET, moved};
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("files")
+    .actions(ACTIONS)
+    .places(&[("files", "the files")])
+    .shows(&[("the files", |app| app.files.open)]);
+
+const ACTIONS: &[Action] = &[Action::new(
+    "files",
+    Section::Panels,
+    ["Code and files", "Código e arquivos"],
+    "editor program sketch source json readme programa fonte escrever write \
+         breakpoint",
+    Sign::Drawn(written_sheet),
+    |app, _| app.toggle_files(),
+)
+.key(Modifiers::NONE, Key::F)
+.on(|app| app.files.open)
+.at(110)
+.suggested(90)];
 pub(crate) use self::view::{Language, Text, View, painted, text_view};
 use crate::{
     app::{App, BAR, EDGE, NARROW},
+    feature::{Action, Feature, Section, Sign},
     github::Github,
+    keys,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
@@ -551,16 +573,6 @@ impl App {
         }
     }
 
-    /// The key that does the same, while nothing is being typed.
-    pub(crate) fn files_keys(&mut self, ui: &Ui) {
-        if ui.ctx().egui_wants_keyboard_input() || self.typing {
-            return;
-        }
-        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F)) {
-            self.toggle_files();
-        }
-    }
-
     /// Keeps the project file and the bench together: what changed on the
     /// bench is written in the text, and what was typed goes on the bench
     /// once the typing stopped.
@@ -948,9 +960,11 @@ impl App {
     pub(crate) fn files_behind_glass(&mut self, ui: &mut Ui, glass: Glass) {
         let whole = glass.whole;
         let was_open = self.files.open;
-        self.typing = ui.ctx().egui_wants_keyboard_input();
-        self.files_keys(ui);
         let ctx = ui.ctx().clone();
+        self.typing = ctx.egui_wants_keyboard_input();
+        if !self.typing && keys::is_pressed(&ctx, "files") {
+            self.toggle_files();
+        }
         egui::Area::new(Id::unique("files switch"))
             .anchor(Align2::LEFT_TOP, vec2(EDGE, EDGE))
             .show(&ctx, |ui| {
