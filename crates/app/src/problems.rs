@@ -293,6 +293,16 @@ impl App {
         !is_empty || !self.sim.findings().is_empty()
     }
 
+    /// How much of a narrow window the button that counts them takes from the
+    /// title beside it.
+    pub(crate) fn problems_beside_title(&self) -> f32 {
+        if self.has_a_circuit() {
+            self.problems.wide.max(52.0) + 6.0
+        } else {
+            0.0
+        }
+    }
+
     /// How many problems there are. A click lists them.
     pub(crate) fn problems_button(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
         let t = theme::of(ui);

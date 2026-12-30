@@ -70,7 +70,7 @@ impl App {
                 // or where the window does: the rest of a long name is cut.
                 let mut by_name = false;
                 let room = if narrow {
-                    wide - 194.0
+                    wide - 194.0 - self.problems_beside_title()
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at.
@@ -81,7 +81,7 @@ impl App {
                 ui.vertical(|ui| {
                     // The title ends before the clock begins, down to where the
                     // window turns narrow.
-                    ui.set_max_width(room.max(if narrow { 96.0 } else { 40.0 }));
+                    ui.set_max_width(room.max(if narrow { 60.0 } else { 40.0 }));
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.add_space(1.0);
                     let project = &self.sim.opened.project;
