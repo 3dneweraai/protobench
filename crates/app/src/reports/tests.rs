@@ -355,11 +355,8 @@ fn whether_they_go_without_asking_is_changed_where_the_language_is() {
         // A build that sends nothing has nothing to say of it.
         click(&mut harness, tr("Language", "Idioma"));
         assert!(!shows(&harness, name));
-        harness.key_press(Key::Escape);
-        harness.run_steps(3);
-
         sends(&mut harness);
-        click(&mut harness, tr("Language", "Idioma"));
+        harness.run_steps(3);
         fits(&harness, &[name]);
         picture(&mut harness, &format!("report-choice-{}.png", size.x));
         assert!(!harness.state().offers.always);
