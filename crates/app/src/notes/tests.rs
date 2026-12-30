@@ -229,3 +229,36 @@ fn a_finger_writes_a_note_and_moves_it() {
     let now = card(&harness, "Buy more LEDs").center();
     assert!(now.distance(to) < 3.0, "{now} {to}");
 }
+
+#[test]
+fn only_a_project_with_notes_gives_them_a_margin() {
+    let page = Rect::from_min_size(Pos2::ZERO, vec2(600.0, 700.0));
+    assert!(margin::margin(false, page).abs() < f32::EPSILON);
+    let wide = margin::margin(true, page);
+    assert!((88.0..=170.0).contains(&wide));
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn the_schematic_has_the_notes_in_its_margin() {
+    for (theme, size) in [
+        (Theme::Light, WIDE),
+        (Theme::Dark, vec2(1000.0, 700.0)),
+        (Theme::Dark, PHONE),
+    ] {
+        let mut harness = start(size, theme);
+        harness.state_mut().change(|project| {
+            project.notes = vec![
+                note("Built on a Sunday", Paper::Yellow, None),
+                note("PWM pin", Paper::Green, Some("D9")),
+            ];
+            project.parts[1].notes = vec![note("The long leg is +", Paper::Pink, None)];
+        });
+        harness.key_press(Key::S);
+        harness.run_steps(20);
+        picture(&mut harness, &format!("notes-schematic-{}.png", size.x));
+        let name = format!("{}: The long leg is +", tr("Note", "Nota"));
+        let mut cards = harness.query_all_by_label(&name);
+        assert!(cards.any(|card| card.rect().right() <= size.x));
+    }
+}

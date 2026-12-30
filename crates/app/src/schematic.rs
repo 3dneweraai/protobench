@@ -21,6 +21,7 @@ use crate::{
     explain,
     feature::{Action, Feature, Section, Sign, on_desk},
     files,
+    notes::margin::margin,
     select::row_name,
     sim::Sim,
     text::{Language, describe, language, quantity, tr},
@@ -559,7 +560,11 @@ impl App {
         let Some(area) = made.map(|made| made.area(measures)) else {
             return;
         };
-        let whole = Sight::whole(area, page);
+        // The notes have the margin, when there are any.
+        let has_notes = self.sim.opened.project.all_notes().next().is_some();
+        let margin = margin(has_notes, page);
+        let mut whole = Sight::whole(area, page.with_max_x(page.right() - margin));
+        whole.center.x += margin / 2.0 / whole.scale;
         let mut sight = self.diagram.moved.unwrap_or(whole);
         let before = sight;
         let least = whole.scale * 0.6;
@@ -759,6 +764,12 @@ impl App {
             }
         }
         easel.draw(&made.drawing, &is_marked, &|part| self.shine(part));
+        self.notes_in_margin(ui, &painter, page, &|part| {
+            let what = part.map_or(What::Board, What::Part);
+            let mut symbols = made.drawing.symbols.iter();
+            let symbol = symbols.find(|symbol| symbol.what == what)?;
+            Some(easel.area(symbol.area))
+        });
         if self.diagram.measures {
             let read = volts(&self.sim, &made.netlist);
             for (net, area) in &made.notes.nets {

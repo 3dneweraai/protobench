@@ -4,6 +4,8 @@
 //! What a note is and where it is kept is the project's, in
 //! [`protobench_project::Note`]. One of a part goes where the part goes.
 
+pub(crate) mod margin;
+
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -231,7 +233,12 @@ impl App {
             let Some(middle) = middle.or_else(|| Some(project(place)?.0)) else {
                 continue;
             };
-            let target = match (part, note.to) {
+            // A leg that is gone is nowhere to point at.
+            let has_leg = |to: &Terminal| {
+                let mut parts = self.sim.opened.project.parts.iter();
+                !matches!(to, Terminal::Loose(_)) || parts.any(|part| part.legs.contains(to))
+            };
+            let target = match (part, note.to.filter(has_leg)) {
                 (Some(part), _) => self.sim.scene.top(part),
                 (None, Some(to)) => Some(self.sim.scene.place(to)),
                 (None, None) => None,
