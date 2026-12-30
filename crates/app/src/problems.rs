@@ -441,7 +441,7 @@ impl App {
             });
             // The bar is in the margin of the panel, and not over the rows.
             ui.spacing_mut().scroll.bar_outer_margin = -9.0;
-            egui::ScrollArea::vertical()
+            let list = egui::ScrollArea::vertical()
                 .id_salt("problems")
                 .max_height((size.y - 28.0 - 34.0).max(60.0))
                 .auto_shrink([false, true])
@@ -466,14 +466,16 @@ impl App {
                             fixed = Some(n);
                         }
                         if is_picked && seeks {
-                            // All of it, now that it says why.
-                            row.scroll_to_me(None);
+                            // All of it, now that it says why, and clear of
+                            // where the list fades.
+                            ui.scroll_to_rect(row.rect.expand(16.0), None);
                         }
                         if row.clicked() {
                             clicked = Some((finding.clone(), is_picked));
                         }
                     }
                 });
+            glass.fade_ends(ui, &list);
         });
         let fix = fixed.and_then(|n| self.problems.fixes.get(n).cloned().flatten());
         if let Some(fix) = fix {
