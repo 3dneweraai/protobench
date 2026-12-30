@@ -410,6 +410,21 @@ fn a_motor_a_servo_and_a_relay_are_too_much_for_a_pin() {
         matches!(found.trouble, Trouble::DrivenStraight { most: Some(most), .. } if most > PIN_LIMIT)
     );
 
+    // Two of them on one pin are two problems, each with its name.
+    let motors = table(
+        &[("M1", Kind::Motor), ("M2", Kind::Motor)],
+        &[
+            ["D9", "M1.1"],
+            ["M1.2", "GND"],
+            ["D9", "M2.1"],
+            ["M2.2", "GND"],
+        ],
+    );
+    let found = findings(&motors, None);
+    let names: Vec<String> = found.iter().map(|found| found.id(&motors)).collect();
+    assert_eq!(names, ["driven-straight:M1", "driven-straight:M2"]);
+    assert!(!found[0].is_same(&found[1]));
+
     let relay = table(&[("K1", Kind::Relay)], &[["D9", "K1.S1"], ["K1.S2", "GND"]]);
     assert_eq!(only(&relay, None).trouble, straight);
 

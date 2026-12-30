@@ -187,6 +187,7 @@ impl Finding {
             Trouble::Short | Trouble::ChipOver { .. } | Trouble::Sags { .. } => (&[], &[]),
             Trouble::ShortsWhenClosed { .. }
             | Trouble::NoResistor { .. }
+            | Trouble::DrivenStraight { .. }
             | Trouble::Backwards
             | Trouble::PartOver { .. }
             | Trouble::LooseLegs { .. }
