@@ -57,8 +57,8 @@ impl App {
             .map(|(part, note)| (note, place(note, part.map(|part| part.id.as_str()))))
             .collect();
         // From the top down by what each is about, and then those of nothing.
-        let high = |at: &Option<Rect>| at.map_or(f32::INFINITY, |at| at.center().y);
-        notes.sort_by(|a, b| high(&a.1).total_cmp(&high(&b.1)));
+        let high = |at: Option<Rect>| at.map_or(f32::INFINITY, |at| at.center().y);
+        notes.sort_by(|a, b| high(a.1).total_cmp(&high(b.1)));
         let texts = |lines: usize| {
             let texts = notes.iter().map(|(note, _)| {
                 let ink = theme::paper(t.dark, note.color).1;
@@ -80,7 +80,7 @@ impl App {
         let wanted: Vec<(f32, f32)> = notes
             .iter()
             .zip(&said)
-            .map(|((_, at), text)| (high(at).clamp(first, last), text.size().y + 10.0))
+            .map(|((_, at), text)| (high(*at).clamp(first, last), text.size().y + 10.0))
             .collect();
         let tops = apart(&wanted, first, last);
         for (n, (((note, at), text), top)) in notes.iter().zip(said).zip(tops).enumerate() {
