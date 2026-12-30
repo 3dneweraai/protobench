@@ -34,7 +34,7 @@ pub(crate) fn get(path: &str, token: Option<&str>, accept: &'static str) -> Requ
     }
 }
 
-fn send(method: Method, path: &str, token: &str, body: &Value) -> Request {
+pub(crate) fn send(method: Method, path: &str, token: &str, body: &Value) -> Request {
     Request {
         method,
         url: format!("{API}{path}"),
@@ -164,6 +164,8 @@ pub struct Publish {
     entries: Vec<Value>,
     /// The version the project goes back to, when that is what this is.
     back: Option<String>,
+    /// The version it is said to be again.
+    told: Option<String>,
 }
 
 impl Publish {
@@ -185,6 +187,7 @@ impl Publish {
             readme: None,
             entries: Vec::new(),
             back: None,
+            told: None,
         }
     }
 
@@ -196,8 +199,17 @@ impl Publish {
     #[must_use]
     pub fn back_to(mut self, version: &str) -> Self {
         self.back = Some(version.to_owned());
+        self = self.told_back_to(version);
         // One written long ago is written now as any other.
         self.work.project.format = FORMAT;
+        self
+    }
+
+    /// Says of what is saved that it is that version again. The project goes
+    /// as it was given, with the name it has on the bench.
+    #[must_use]
+    pub fn told_back_to(mut self, version: &str) -> Self {
+        self.told = Some(version.to_owned());
         self
     }
 
@@ -469,7 +481,7 @@ impl Publish {
                 let name = &self.work.project.name;
                 let message = if self.is_new {
                     format!("{name}, from Protobench")
-                } else if let Some(version) = &self.back {
+                } else if let Some(version) = &self.told {
                     format!("{name}, back to {version}")
                 } else {
                     format!("{name}, changed in Protobench")
@@ -662,6 +674,9 @@ impl Fetch {
         let version = checked(&repository, version)?;
         Ok(Self {
             version: Some(version),
+            // A version never changes, so where the files are served as they
+            // are is never behind, and nobody has to sign for them.
+            plain: account.is_none(),
             ..Self::new(repository, account)
         })
     }

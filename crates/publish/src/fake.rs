@@ -55,6 +55,8 @@ struct Kept {
     stars: u64,
     /// Files that are not text, by the name GitHub gave their bytes.
     blobs: BTreeMap<String, Vec<u8>>,
+    /// The commits that have a tag, by its name.
+    tags: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -356,6 +358,7 @@ impl GitHub {
             pushed: None,
             stars: 0,
             blobs: BTreeMap::new(),
+            tags: BTreeMap::new(),
         };
         let project = project.map(|text| (crate::PROJECT.to_owned(), text.to_owned()));
         let readme = ("README.md".to_owned(), format!("# {name}\n"));
@@ -384,6 +387,13 @@ impl GitHub {
     pub fn date(&mut self, repository: &str, pushed: u64) {
         if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
             kept.pushed = Some(pushed);
+        }
+    }
+
+    /// Someone puts a tag on a commit, by hand.
+    pub fn mark(&mut self, repository: &str, commit: &str, tag: &str) {
+        if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
+            kept.tags.insert(tag.to_owned(), commit.to_owned());
         }
     }
 
@@ -612,6 +622,7 @@ impl GitHub {
             pushed: None,
             stars: 0,
             blobs: BTreeMap::new(),
+            tags: BTreeMap::new(),
         };
         let first = [
             (
@@ -727,6 +738,23 @@ impl GitHub {
         }
         answer(200, &granted)
     }
+}
+
+/// Whether git takes that as the name of a tag, by the rules of
+/// `git check-ref-format`.
+pub(crate) fn is_tag(tag: &str) -> bool {
+    let is_piece = |piece: &str| {
+        let ends = piece.to_lowercase().ends_with(".lock");
+        !piece.is_empty() && !piece.starts_with('.') && !ends
+    };
+    let is_sign = |c: char| c.is_ascii_control() || " ~^:?*[\\".contains(c);
+    tag.split('/').all(is_piece)
+        && !tag.contains(is_sign)
+        && !tag.contains("..")
+        && !tag.contains("@{")
+        && !tag.starts_with('-')
+        && !tag.ends_with('.')
+        && tag.len() < 256
 }
 
 /// When a request came, and whose it is.
@@ -920,6 +948,38 @@ impl Kept {
                 )
             }
             (Method::Get, ["commits"]) => self.log(query),
+            (Method::Get, ["tags"]) => {
+                let part = |name: &str| query.split('&').find_map(|pair| pair.strip_prefix(name));
+                let number = |name: &str| part(name).and_then(|n| n.parse().ok());
+                let per: usize = number("per_page=").unwrap_or(30);
+                let page = number("page=").unwrap_or(1).max(1);
+                let tags = self.tags.iter().rev().skip(per * (page - 1)).take(per);
+                let tags = tags.map(|(tag, sha)| json!({ "name": tag, "commit": { "sha": sha } }));
+                answer(200, &tags.collect())
+            }
+            (Method::Post, ["git", "refs"]) => {
+                let Some(tag) = text("ref").strip_prefix("refs/tags/") else {
+                    return invalid();
+                };
+                if !is_tag(tag) || !self.commits.contains_key(text("sha")) {
+                    return invalid();
+                }
+                if self.tags.contains_key(tag) {
+                    return answer(422, &json!({ "message": "Reference already exists" }));
+                }
+                self.tags.insert(tag.to_owned(), text("sha").to_owned());
+                answer(201, &json!({ "ref": text("ref") }))
+            }
+            (Method::Delete, ["git", "refs", "tags", tag]) => {
+                if self.tags.remove(&decoded(tag)).is_none() {
+                    return answer(422, &json!({ "message": "Reference does not exist" }));
+                }
+                Response {
+                    again: None,
+                    status: 204,
+                    body: String::new(),
+                }
+            }
             (Method::Get, ["contents", path]) => {
                 let version = query.split('&').find_map(|pair| pair.strip_prefix("ref="));
                 let files = self.files_at(version);
