@@ -16,7 +16,7 @@ use crate::{
     github::Standing,
     inspect::{self, Step},
     panels::{self, SPEEDS},
-    scope,
+    past, scope,
     select::{self, stays_there},
     sides,
     text::{self, Language, tr},
@@ -712,6 +712,16 @@ pub(super) static ACTIONS: &[Action] = &[
         Sign::Drawn(tiles),
         |app, _| app.browse_projects(),
     ),
+    Action::new(
+        "history",
+        Section::Project,
+        ["History", "Histórico"],
+        "versions version before go back restore undo saves older versao versoes antes voltar \
+         restaurar anterior antigo",
+        Sign::Drawn(past::clock),
+        |app, _| app.browse_versions(),
+    )
+    .key(NONE, Key::H),
     Action::new(
         "github",
         Section::Project,

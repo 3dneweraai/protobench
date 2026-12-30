@@ -200,6 +200,10 @@ impl App {
             self.pictures.snapshot = None;
             return;
         }
+        if self.pictures.snapshot.is_none() {
+            // The picture is of the bench, whatever is being looked at.
+            self.draw_what_is_here();
+        }
         let RenderState { device, queue, .. } = &self.gpu;
         if let Some(snapshot) = &mut self.pictures.snapshot {
             if let Some(pixels) = snapshot.take(device) {

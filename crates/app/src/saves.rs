@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use eframe::egui;
 use protobench_publish::{Fetched, Saved, Saves};
-use web_time::{SystemTime, UNIX_EPOCH};
 
 use crate::{
     App, Opened,
@@ -28,7 +27,7 @@ pub(crate) enum Whose {
 
 impl Whose {
     /// What its versions go by.
-    fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         match self {
             Self::File(key) => format!("file:{key}"),
             Self::Bench(name) => format!("bench:{name}"),
@@ -46,7 +45,7 @@ impl Whose {
 }
 
 /// What the versions of a project that went to a repository go by.
-fn there(at: &str) -> String {
+pub(crate) fn there(at: &str) -> String {
     format!("at:{}", at.to_lowercase())
 }
 
@@ -71,6 +70,10 @@ pub(crate) struct Keeper {
     changed: f64,
     /// Since when it is not the last version.
     since: Option<f64>,
+    /// The version it just went back to, until that is kept as a new one.
+    back: Option<String>,
+    /// How many versions were kept so far.
+    pub(crate) count: usize,
     /// Whether it could not be kept: it is tried once more as it leaves.
     owed: bool,
 }
@@ -95,8 +98,32 @@ impl Keeper {
             heard: 0,
             changed: 0.0,
             since: None,
+            back: None,
+            count: 0,
             owed: false,
         }
+    }
+
+    /// The versions there are, to be read and named.
+    pub(crate) fn saves(&self) -> &Saves {
+        &self.saves
+    }
+
+    pub(crate) fn saves_mut(&mut self) -> &mut Saves {
+        &mut self.saves
+    }
+
+    /// The bench just went back to a version of its own: that is a version
+    /// at once.
+    pub(crate) fn went_back(&mut self, version: &str) {
+        self.back = Some(version.to_owned());
+    }
+
+    /// Keeps the bench of a project that GitHub has the versions of, because
+    /// GitHub cannot be reached to do it.
+    pub(crate) fn keep_for(&mut self, at: &str, work: &Fetched, clock: u64) {
+        self.saves.save(&there(at), work, clock);
+        self.count += 1;
     }
 
     fn newest(&self) -> Option<(Opened, Option<String>)> {
@@ -143,20 +170,22 @@ impl Keeper {
             (self.seen, self.owed) = (None, false);
         }
         let Some(whose) = &self.whose else {
+            self.back = None;
             return;
         };
+        let is_back = self.back.is_some();
         let is_heard = std::mem::replace(&mut self.heard, heard) == heard;
         let is_there = |(seen, _): &(Opened, _)| is_heard && seen == opened;
-        if !self.seen.as_ref().is_some_and(is_there) {
+        if is_back || !self.seen.as_ref().is_some_and(is_there) {
             let now_is = (opened.clone(), source());
-            if self.seen.as_ref() != Some(&now_is) {
+            if is_back || self.seen.as_ref() != Some(&now_is) {
                 let is_last = |last| is_same(last, &now_is.0, now_is.1.as_deref());
                 let is_last = self.last.as_ref().is_some_and(is_last);
                 self.seen = Some(now_is);
                 self.changed = now;
-                if is_last {
+                if is_last && !is_back {
                     (self.begins, self.since, self.owed) = (false, None, false);
-                } else if whose.is_worth(opened) {
+                } else if is_back || whose.is_worth(opened) {
                     self.since.get_or_insert(now);
                 } else {
                     (self.since, self.owed) = (None, false);
@@ -164,13 +193,14 @@ impl Keeper {
             }
         }
         let is_time = |since| now - self.changed >= QUIET || now - since >= LONGEST;
-        if self.since.is_some_and(is_time) {
+        if is_back || self.since.is_some_and(is_time) {
             self.put_away(clock);
         }
     }
 
     /// Keeps the bench as it was seen last, if that is no version yet.
-    fn put_away(&mut self, clock: u64) {
+    pub(crate) fn put_away(&mut self, clock: u64) {
+        let back = self.back.take();
         let is_owed = std::mem::take(&mut self.owed);
         if self.since.take().is_none() && !is_owed {
             return;
@@ -192,9 +222,14 @@ impl Keeper {
         };
         // With no room for it there will be none in a moment either: the
         // next change is tried again.
-        if self.saves.save(&key, &work, clock) == Saved::NotKept {
+        let saved = match back {
+            Some(version) => self.saves.save_back(&key, &work, clock, &version),
+            None => self.saves.save(&key, &work, clock),
+        };
+        if saved == Saved::NotKept {
             self.owed = true;
         } else {
+            self.count += 1;
             self.last = Some((opened.clone(), work.source));
         }
     }
@@ -273,8 +308,7 @@ impl App {
     }
 
     fn see_versions(&mut self) {
-        let clock = SystemTime::now().duration_since(UNIX_EPOCH);
-        let clock = clock.map_or(0, |since| since.as_secs());
+        let clock = crate::when::clock();
         let whose = self.whose_versions();
         let (opened, github) = (&self.sim.opened, &self.github);
         let source = || {

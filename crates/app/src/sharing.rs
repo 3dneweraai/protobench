@@ -57,6 +57,25 @@ pub(crate) fn connect(ctx: &egui::Context, opened: &Opened) -> Github {
     github
 }
 
+/// The lines the versions of a project are read by.
+#[cfg(not(test))]
+pub(crate) fn lines(ctx: &egui::Context) -> Vec<Box<dyn crate::net::Net>> {
+    let line = |_| Box::new(crate::net::Line::new(ctx)) as Box<dyn crate::net::Net>;
+    (0..LINES).map(line).collect()
+}
+
+/// In a test they go to the GitHub in memory the window talks to.
+#[cfg(test)]
+pub(crate) fn lines(_: &egui::Context) -> Vec<Box<dyn crate::net::Net>> {
+    let there = PRETEND.with(|pretend| pretend.borrow().clone());
+    let offline = OFFLINE.with(|offline| offline.borrow().clone());
+    let line = |_| {
+        let line = crate::net::pretend::Pretend::on(&there, &offline);
+        Box::new(line) as Box<dyn crate::net::Net>
+    };
+    (0..LINES).map(line).collect()
+}
+
 #[cfg(test)]
 thread_local! {
     /// The GitHub in memory that the window made last on this thread talks to.
@@ -173,6 +192,18 @@ pub(crate) fn say(problem: &Problem) -> String {
                 "estão ocupados. Dê outro nome ao projeto.",
             ),
         ),
+        Problem::Taken(name) => format!(
+            "{} “{name}”.",
+            tr(
+                "Another version is already called",
+                "Outra versão já se chama",
+            ),
+        ),
+        Problem::NoRoom => tr(
+            "There is no room left on this computer to write that down.",
+            "Não há mais espaço neste computador para guardar isso.",
+        )
+        .to_owned(),
         Problem::Denied => tr(
             "The connection was refused on GitHub.",
             "A conexão foi recusada no GitHub.",
@@ -303,6 +334,10 @@ impl App {
             self.tell(&format!("{kept} {at}."));
         }
         self.moved(published, from);
+        if self.history.sheet.open {
+            // There is one more of them.
+            self.read_versions();
+        }
     }
 
     /// A project came from GitHub: it goes on the bench, and what was there
@@ -552,6 +587,14 @@ impl App {
                  compartilhar.",
             ));
         self.standing(ui);
+        let about = tr(
+            "Every version of this project, to look at and to go back to. (H)",
+            "Todas as versões deste projeto, para olhar e para voltar. (H)",
+        );
+        if crate::versions::button(ui).on_hover_text(about).clicked() {
+            ui.close();
+            self.browse_versions();
+        }
 
         theme::rule(ui);
         let browse = tr("Browse projects", "Ver os projetos");
