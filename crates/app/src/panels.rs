@@ -135,7 +135,6 @@ impl App {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| glass.panel(ui, 14, 12, |ui| self.sharing(ui)));
                 // On a phone the bar with the clock has no room for it.
-                #[cfg(not(target_arch = "wasm32"))]
                 if narrow {
                     self.board_button(ui, glass);
                 }
@@ -333,7 +332,6 @@ impl App {
                     let (place, _) = ui.allocate_exact_size(vec2(46.0, 28.0), Sense::hover());
                     self.pace(ui, place, Align2::CENTER_CENTER, reached);
                 }
-                #[cfg(not(target_arch = "wasm32"))]
                 if whole >= crate::app::NARROW {
                     if !narrow {
                         theme::divider(ui);

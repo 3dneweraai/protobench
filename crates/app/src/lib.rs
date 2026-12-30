@@ -2,7 +2,6 @@
 
 mod app;
 mod assistant;
-#[cfg(not(target_arch = "wasm32"))]
 mod board;
 mod bundle;
 mod card;
@@ -60,6 +59,8 @@ mod theme;
 #[cfg(not(target_arch = "wasm32"))]
 mod toolchain;
 mod visit;
+#[cfg(target_arch = "wasm32")]
+mod webports;
 mod wiring;
 
 use protobench_engine_avr::parse_hex;
