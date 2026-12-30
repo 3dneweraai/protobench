@@ -55,5 +55,8 @@ module, and the whole on `main` is what finds it. The site is only built from
 a `main` whose checks all passed, so a break does not reach people; it is
 mended by the next pull request.
 
+A run on `main` is never stopped by the next thing that reaches it: that one
+waits, and when several are waiting only the newest runs.
+
 Each nightly run (`.github/workflows/nightly.yml`) adds what needs C libraries
 or a machine that is not always free: simavr, ngspice and macOS.

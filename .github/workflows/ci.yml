@@ -12,9 +12,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A pull request that is pushed again is checked anew, and what was running for
+# it is stopped. What reaches main is never stopped: it is what builds the
+# site, and one more thing reaching main waits for it, the newest one alone.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
