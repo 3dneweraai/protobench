@@ -33,6 +33,7 @@ mod library;
 mod live;
 #[cfg(not(target_arch = "wasm32"))]
 mod mcp;
+mod menu;
 mod monitor;
 mod net;
 mod overlay;
