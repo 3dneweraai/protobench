@@ -22,6 +22,7 @@ protobench-project = { path = "crates/project" }
 protobench-publish = { path = "crates/publish" }
 protobench-report = { path = "crates/report" }
 protobench-schematic = { path = "crates/schematic" }
+protobench-selftest = { path = "crates/selftest" }
 protobench-view = { path = "crates/view" }
 
 ab_glyph = "0.2.32"
