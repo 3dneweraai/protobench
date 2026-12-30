@@ -324,3 +324,108 @@ fn a_wire_of_no_color_is_refused() {
     let (told, wrong) = call("build", &asked);
     assert!(!wrong, "{told}");
 }
+
+#[test]
+fn a_project_that_is_not_there_is_told_with_what_makes_one() {
+    let path = folder("nowhere").join("lamp.json");
+    for tool in ["read", "run", "show"] {
+        let (told, wrong) = call(tool, &json!({"path": path}));
+        assert!(
+            wrong && told.contains("there is no project there: `build` makes one"),
+            "{tool}: {told}"
+        );
+        assert!(!told.contains("os error"), "{told}");
+    }
+}
+
+#[test]
+fn a_press_on_what_is_no_button_names_what_is_set() {
+    let folder = folder("switch");
+    let path = folder.join("lamp.json");
+    let asked = json!({
+        "path": path,
+        "parts": [{"id": "S1", "kind": "switch"}, {"id": "D1", "kind": "diode"}],
+    });
+    let (told, wrong) = call("build", &asked);
+    assert!(!wrong, "{told}");
+    let press = |id: &str| {
+        let steps = json!([{"press": id}, {"ms": 5}]);
+        let (told, wrong) = call("run", &json!({"path": path, "steps": steps}));
+        assert!(wrong, "{told}");
+        told
+    };
+    let told = press("S1");
+    assert!(
+        told.contains("{\"set\": \"S1\", \"closed\": true}"),
+        "{told}"
+    );
+    let told = press("D1");
+    assert!(told.contains("nothing on it is set"), "{told}");
+}
+
+/// What a build of code that does not compile says.
+fn broken(folder: &Path, code: &str) -> String {
+    let told = refused(folder, json!({"code": code}));
+    for hidden in ["/work", "/opt/", "/usr/", "/tmp/", "http"] {
+        assert!(!told.contains(hidden), "{hidden}: {told}");
+    }
+    told
+}
+
+#[test]
+#[ignore = "needs arduino-cli and avr-gcc, or the container of tools/avr-tools"]
+fn what_a_compiler_says_is_told_by_its_cause() {
+    let folder = folder("causes");
+    let told = broken(&folder, "int x;\n");
+    assert!(told.contains("there is no main()"), "{told}");
+    let told = broken(&folder, "#include <Arduino.h>\nvoid setup() {}\n");
+    assert!(told.contains("there is no loop()"), "{told}");
+    let told = broken(&folder, "#include <Arduino.h>\nvoid loop() {}\n");
+    assert!(told.contains("there is no setup()"), "{told}");
+
+    // More than the chip holds, in numbers.
+    let big = "char big[3000];\nvoid setup() { big[millis() % 3000] = 1; Serial.begin(9600); \
+               Serial.println(big[5]); }\nvoid loop() {}\n";
+    let told = broken(&folder, big);
+    assert!(
+        told.contains("bytes of RAM, and an Uno has 2048") && told.contains("take 3188 bytes"),
+        "{told}"
+    );
+    let big = "#include <avr/io.h>\nchar big[3000];\nint main(void) { big[PINB] = 1; for (;;) PORTB \
+               = big[PINC]; }\n";
+    let told = broken(&folder, big);
+    assert!(
+        told.contains("take 3000 bytes of RAM, and an Uno has 2048"),
+        "{told}"
+    );
+    let two = "const char a[20000] PROGMEM = {1};\nconst char b[20000] PROGMEM = {1};\n";
+    let sketch = format!(
+        "{two}void setup() {{ Serial.begin(9600); Serial.println(pgm_read_byte(&a[millis()]) + \
+         pgm_read_byte(&b[millis()])); }}\nvoid loop() {{}}\n"
+    );
+    let c = format!(
+        "#include <avr/io.h>\n#include <avr/pgmspace.h>\n{two}int main(void) {{ for (;;) PORTB = \
+         pgm_read_byte(&a[PINC]) + pgm_read_byte(&b[PINC]); }}\n"
+    );
+    for code in [sketch, c] {
+        let told = broken(&folder, &code);
+        assert!(
+            told.contains("bytes of flash, and an Uno has 32256"),
+            "{told}"
+        );
+        assert!(told.contains("takes 4"), "{told}");
+    }
+
+    // The file and the line of the person, and none of the folders.
+    let told = broken(
+        &folder,
+        "#include <Wire.h>\nvoid setup() { Serial.begin(\"a\"); foo(); }\nvoid loop() {}\n",
+    );
+    assert!(
+        told.contains("sketch.ino:2:35: error: 'foo' was not declared"),
+        "{told}"
+    );
+    assert!(!told.contains("sketch.ino.cpp"), "{told}");
+    let told = broken(&folder, "void h(void);\nint main(void) { h(); }\n");
+    assert!(told.contains("undefined reference to `h'"), "{told}");
+}

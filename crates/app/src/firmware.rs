@@ -10,12 +10,14 @@ use std::{
 
 /// For an Uno: its chip and its crystal.
 const COMPILE: &str = "avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL -Os -std=gnu11 -Wall \
-                       -o main.elf main.c";
+                       -Wl,--print-memory-usage -o main.elf main.c";
 const COPY: &str = "avr-objcopy -O ihex -R .eeprom main.elf main.hex";
 /// A sketch, for an Uno, as the Arduino IDE compiles it: the Arduino core and
 /// the libraries the sketch includes come with arduino-cli.
-const SKETCH: &str = "arduino-cli compile --fqbn arduino:avr:uno --warnings more --quiet \
+const SKETCH: &str = "arduino-cli compile --fqbn arduino:avr:uno --warnings more \
                       --no-color --build-path build --output-dir out sketch";
+/// Bytes of RAM of an Uno.
+const RAM: usize = 2_048;
 /// The image `tools/avr-tools/Dockerfile` makes.
 pub(super) const IMAGE: &str = "protobench-avr-tools";
 
@@ -59,6 +61,13 @@ const NOT_A_SKETCH: &str = "This was compiled as plain C, and it looks like an A
 const NO_LIBRARY: &str = "The libraries there are for a sketch: Wire, SPI, EEPROM and \
     SoftwareSerial, which come with the Arduino core, Servo and LiquidCrystal_I2C. With the \
     arduino-cli of this computer, also the ones installed in it.\n";
+
+const NO_MAIN: &str = "In plain C there is no main(): the program starts at int main(void), and has \
+    its own loop in it. A sketch has setup() and loop(), and no main().\n";
+const NO_SETUP: &str = "In the sketch there is no setup(): it runs once, at the start, and may be \
+    empty, void setup() {}.\n";
+const NO_LOOP: &str = "In the sketch there is no loop(): it runs over and over after setup(), and \
+    may be empty, void loop() {}.\n";
 
 const NO_CORE: &str = "The arduino-cli of this computer has no core for the Uno: `arduino-cli \
     core install arduino:avr`.\n";
@@ -192,10 +201,69 @@ fn has(code: &str, name: &str) -> bool {
 pub(super) fn hint(written: Written, code: &str, said: &str) -> &'static str {
     match written {
         Written::C if ARDUINO.iter().any(|word| code.contains(word)) => NOT_A_SKETCH,
+        Written::C if said.contains("undefined reference to `main'") => NO_MAIN,
+        Written::Sketch if said.contains("undefined reference to `setup'") => NO_SETUP,
+        Written::Sketch if said.contains("undefined reference to `loop'") => NO_LOOP,
         Written::Sketch if said.contains("not installed") => NO_CORE,
         Written::Sketch if said.contains(".h: No such file or directory") => NO_LIBRARY,
         _ => "",
     }
+}
+
+/// What to say of code that did not compile, from what the tools said: its
+/// cause first, where it is known.
+pub(super) fn refused(written: Written, code: &str, said: &str, folder: &Path) -> String {
+    let too_large = too_large(said);
+    let plain = plain(said, folder);
+    match too_large {
+        // There is nothing in the code to point at.
+        Some(told) if plain.is_empty() || written == Written::C => told,
+        told => format!(
+            "{}{}the firmware does not compile:\n{}",
+            hint(written, code, &plain),
+            told.unwrap_or_default(),
+            brief(&plain)
+        ),
+    }
+}
+
+/// What a program takes of the chip and what the chip has, when it does not
+/// fit: arduino-cli and the linker of avr-gcc each tell it in their own way.
+fn too_large(said: &str) -> Option<String> {
+    let is_full = [
+        "exceeds available space in board",
+        "is not within region `data'",
+        "will not fit in region `",
+    ];
+    if !is_full.iter().any(|full| said.contains(full)) {
+        return None;
+    }
+    let taken = |sketch: &str, c: &str| {
+        said.lines().find_map(|line| {
+            let line = line.trim_start();
+            let rest = line.strip_prefix(sketch).or_else(|| line.strip_prefix(c))?;
+            let mut words = rest.split_whitespace();
+            let number: usize = words.next()?.parse().ok()?;
+            let unit = if words.next()? == "KB" { 1024 } else { 1 };
+            Some(number * unit)
+        })
+    };
+    let flash = taken("Sketch uses ", "text:").filter(|bytes| *bytes > crate::FLASH);
+    let ram = taken("Global variables use ", "data:").filter(|bytes| *bytes > RAM);
+    let flash = flash.map(|bytes| {
+        format!(
+            "The program does not fit: it takes {bytes} bytes of flash, and an Uno has {}.\n",
+            crate::FLASH
+        )
+    });
+    let ram = ram.map(|bytes| {
+        format!(
+            "The program does not fit: its variables take {bytes} bytes of RAM, and an Uno has \
+             {RAM}, for the stack too. What does not change can stay in flash, with PROGMEM.\n"
+        )
+    });
+    let told: String = flash.into_iter().chain(ram).collect();
+    Some(told).filter(|told| !told.is_empty())
 }
 
 /// Compiles a program, in C or as a sketch, and answers its Intel HEX, and
@@ -237,12 +305,9 @@ fn within(folder: &Path, code: &str) -> Result<(String, String), String> {
             if written == Written::Sketch && said.contains(NOT_IN_IMAGE) {
                 return Err(OLD_IMAGE.to_owned());
             }
-            let said = plain(&said, folder);
-            return Err(format!(
-                "{}the firmware does not compile:\n{}",
-                hint(written, code, &said),
-                brief(&said)
-            ));
+            // How much a program takes is no error, and is told apart.
+            said = said + "\n" + &String::from_utf8_lossy(&output.stdout);
+            return Err(refused(written, code, &said, folder));
         }
     }
     let hex = std::fs::read_to_string(folder.join(written.hex())).map_err(|e| e.to_string())?;
@@ -355,19 +420,97 @@ fn command(compiler: &Compiler, tool: &str, folder: &Path) -> Result<Command, St
 }
 
 /// What a compiler said, with the file as who wrote it knows it: not the
-/// folder it was compiled in, and not what arduino-cli adds to say it failed.
+/// folder it was compiled in, not where the compiler is, and not what the
+/// tools add of themselves.
 pub(super) fn plain(said: &str, folder: &Path) -> String {
+    /// What only tells that it failed, or how large it is.
+    const NOISE: [&str; 8] = [
+        "Error during build: exit status",
+        "Error during build: data section exceeds",
+        "Error during build: text section exceeds",
+        "Sketch uses ",
+        "Global variables use ",
+        "Not enough memory; see ",
+        "Sketch too big; see ",
+        "collect2: error: ld returned ",
+    ];
     let sketch = Path::new(Written::Sketch.file()).parent();
     let sketch = sketch.unwrap_or_else(|| Path::new(""));
     let here = folder.join(sketch).display().to_string() + std::path::MAIN_SEPARATOR_STR;
     let there = format!("/work/{}/", sketch.display());
-    let lines = said.lines().filter(|line| {
-        !line.starts_with("Error during build: exit status")
-            && !line.starts_with("Used platform")
-            && !line.starts_with("Used library")
+    let said = said.replace(&here, "").replace(&there, "");
+    let mut lines: Vec<String> = Vec::new();
+    // How much is used, and of what, comes in tables, by how they start.
+    let mut table = "";
+    for line in said.lines() {
+        let starts = |all: &[&'static str]| all.iter().copied().find(|text| line.starts_with(text));
+        if let Some(header) = starts(&["Memory region ", "Used platform", "Used library"]) {
+            table = header;
+            continue;
+        }
+        table = match table {
+            "Memory region " if line.trim_end().ends_with('%') => continue,
+            "Used platform" | "Used library"
+                if !line.is_empty() && !line.starts_with("Error during build") =>
+            {
+                continue;
+            }
+            _ => "",
+        };
+        if starts(&NOISE).is_some() {
+            continue;
+        }
+        lines.extend(named(line));
+    }
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    lines.join("\n")
+}
+
+/// A line of a compiler with the files in it by their names alone. None for
+/// one that only tells of files the person did not write.
+fn named(line: &str) -> Option<String> {
+    const FROM: &str = "In file included from ";
+    let trimmed = line.trim_start();
+    // By which files another was reached: only the ones of the person count.
+    let from = line.strip_prefix(FROM).or_else(|| {
+        let is_more = trimmed.starts_with("from ") && trimmed.len() < line.len();
+        is_more.then(|| &trimmed["from ".len()..])
     });
-    let said: Vec<&str> = lines.collect();
-    said.join("\n").replace(&here, "").replace(&there, "")
+    if let Some(from) = from {
+        return bare_file(from).is_none().then(|| format!("{FROM}{from}"));
+    }
+    let Some((file, rest)) = bare_file(line) else {
+        return Some(line.to_owned());
+    };
+    match file.strip_suffix(".exe").unwrap_or(file) {
+        // The linker names itself first.
+        "ld" | "avr-ld" => named(rest.trim_start()),
+        _ if file
+            .rsplit_once('.')
+            .is_some_and(|(_, ending)| ending == "o")
+            && rest.to_ascii_lowercase().contains("in function `") =>
+        {
+            None
+        }
+        // arduino-cli compiles a sketch from a copy of it.
+        "sketch.ino.cpp" => Some(format!("sketch.ino:{rest}")),
+        _ => Some(format!("{file}:{rest}")),
+    }
+}
+
+/// The name of the file a line starts with the whole path of, and what comes
+/// after its colon.
+fn bare_file(line: &str) -> Option<(&str, &str)> {
+    let has_drive =
+        matches!(line.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic());
+    if !has_drive && !line.starts_with('/') {
+        return None;
+    }
+    let start = if has_drive { 2 } else { 0 };
+    let (path, rest) = line[start..].split_once(':')?;
+    Some((path.rsplit(['/', '\\']).next()?, rest))
 }
 
 /// The start of what a compiler said: the first errors are the ones to fix.
@@ -565,6 +708,63 @@ mod tests {
             "sketch.ino:3:3: error: expected ';'\nsketch.ino: In function 'void setup()':"
         );
         assert_eq!(plain("main.c:1:5: error", &folder), "main.c:1:5: error");
+        // Nor where the compiler and its own files are.
+        let core = "/opt/arduino/data/packages/arduino/hardware/avr/1.8.8/cores/arduino";
+        let said = format!(
+            "/work/sketch/sketch.ino:2:31: warning: invalid conversion\n void setup() {{ \
+             Serial.begin(\"a\"); }}\nIn file included from {core}/Arduino.h:233:0,\n                 \
+             from /work/build/sketch/sketch.ino.cpp:1:\n{core}/HardwareSerial.h:121:10: note:   \
+             initializing argument 1\nIn file included from /work/sketch/sketch.ino:1:0:\n\
+             /tmp/ccUl.ltrans0.ltrans.o: In function `setup':\n/work/sketch/sketch.ino:2: \
+             undefined reference to `helper()'\ncollect2: error: ld returned 1 exit status\nUsed \
+             library Version Path\nServo        1.3.0   /opt/arduino/user/libraries/Servo\n\nUsed \
+             platform Version Path\narduino:avr   1.8.8   /opt/arduino/hardware/avr/1.8.8\n"
+        );
+        assert_eq!(
+            plain(&said, &folder),
+            "sketch.ino:2:31: warning: invalid conversion\n void setup() { Serial.begin(\"a\"); }\n\
+             HardwareSerial.h:121:10: note:   initializing argument 1\nIn file included from \
+             sketch.ino:1:0:\nsketch.ino:2: undefined reference to `helper()'"
+        );
+        let ld = "/usr/lib/gcc/avr/14.2.0/../../../avr/bin/ld: ";
+        let said = format!(
+            "{ld}/tmp/cc9i.o: in function `main':\nmain.c:(.text.startup+0x0): undefined reference \
+             to `h'\nC:\\avr\\bin\\ld.exe: C:/avr/lib/crt.o:(.init9+0x0): undefined reference to \
+             `main'\nMemory region         Used Size  Region Size  %age Used\n            text:         \
+             174 B        32 KB      0.53%\n"
+        );
+        assert_eq!(
+            plain(&said, &folder),
+            "main.c:(.text.startup+0x0): undefined reference to `h'\ncrt.o:(.init9+0x0): undefined \
+             reference to `main'"
+        );
+    }
+
+    #[test]
+    fn a_program_that_does_not_fit_is_told_in_numbers() {
+        let sketch = "Not enough memory; see https://support.arduino.cc/ for tips.\nError during \
+                      build: data section exceeds available space in board\nSketch uses 1582 bytes \
+                      (4%) of program storage space. Maximum is 32256 bytes.\nGlobal variables use \
+                      3188 bytes (155%) of dynamic memory, leaving -1140 bytes.\n";
+        let told = refused(Written::Sketch, "", sketch, Path::new("/work"));
+        assert!(
+            told.contains("take 3188 bytes of RAM, and an Uno has 2048"),
+            "{told}"
+        );
+        assert!(
+            !told.contains("flash, and") && !told.contains("http"),
+            "{told}"
+        );
+        let c = "/usr/bin/ld: main.elf section `.text' will not fit in region `text'\nMemory region  \
+                 Used Size  Region Size  %age Used\n   text:          40 KB        32 KB    \
+                 125.00%\n   data:         0 B         2 KB      0.00%\n";
+        let told = refused(Written::C, "", c, Path::new("/work"));
+        assert!(
+            told.contains("takes 40960 bytes of flash, and an Uno has 32256"),
+            "{told}"
+        );
+        assert!(!told.contains("RAM") && !told.contains('%'), "{told}");
+        assert_eq!(too_large("main.c:1:5: error: expected ';'"), None);
     }
 
     #[test]
