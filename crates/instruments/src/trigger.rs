@@ -1,6 +1,6 @@
 //! What a recording waits for.
 
-use crate::{Edge, Level, Line};
+use crate::{Decoder, Edge, Item, Level, Line, What};
 
 /// Which way a line goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -34,7 +34,7 @@ pub enum Limit {
 }
 
 /// What is waited for. A line is told by its place in the recording.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Trigger {
     /// A line changes.
     Edge {
@@ -54,6 +54,45 @@ pub enum Trigger {
         /// For how long.
         limit: Limit,
     },
+    /// Something is said on a bus.
+    Frame {
+        /// How it is read.
+        decoder: Decoder,
+        /// What has to be said.
+        want: Want,
+    },
+}
+
+/// What has to be said on a bus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Want {
+    /// Anything: where the first frame begins.
+    Any,
+    /// A talk with this address of an I²C bus.
+    Address(u8),
+    /// This byte.
+    Value(u16),
+    /// Something that is wrong.
+    Broken,
+}
+
+impl Want {
+    fn takes(self, item: &Item) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Address(wanted) => {
+                matches!(item.what, What::Address { address, .. } if address == wanted)
+            }
+            Self::Value(wanted) => match item.what {
+                What::Frame { value } => value == wanted,
+                What::Data { value, .. } | What::Byte(value) | What::Slots { value, .. } => {
+                    u16::from(value) == wanted
+                }
+                _ => false,
+            },
+            Self::Broken => item.fault.is_some(),
+        }
+    }
 }
 
 /// What came of looking for it.
@@ -88,6 +127,13 @@ impl Trigger {
             Self::Pulse { line, level, limit } => {
                 let line = lines.get(*line);
                 line.and_then(|line| pulse(line, *level, *limit, from))
+            }
+            Self::Frame { decoder, want } => {
+                let read = decoder.read(lines, from);
+                let mut items = read.items.iter();
+                let found = items.find(|item| item.from >= from && want.takes(item));
+                // What is not over yet is read again with what comes.
+                return found.map_or(Look::From(read.next), |item| Look::Found(item.from));
             }
         };
         let until = lines.iter().map(|line| line.until).max().unwrap_or(from);

@@ -6,11 +6,13 @@
 //! chip is as sure to be there as a pulse of a second.
 
 mod capture;
+mod decode;
 mod export;
 mod line;
 mod trigger;
 
 pub use capture::{Capture, MOST_EDGES};
+pub use decode::{Decoded, Decoder, Fault, Item, Names, Read, Row, Said, What, hertz, rows, time};
 pub use export::{csv, vcd};
 pub use line::{Edge, Level, Line, Measure};
-pub use trigger::{Limit, Look, Trigger, Way};
+pub use trigger::{Limit, Look, Trigger, Want, Way};

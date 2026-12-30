@@ -107,7 +107,7 @@ never guesses.
 ## Instruments
 
 `instruments` is what a bench has beside the board, with no window: it takes
-what the probes of the core saw and says what is in it. A real logic analyser
+what the probes of the core saw and says what is in it. A real logic analyzer
 looks at a line so many times a second, and what comes and goes between two
 looks it never sees. Here nothing is sampled: a line is the list of instants at
 which it changed, in picoseconds, and a glitch of one cycle is as sure to be
@@ -119,6 +119,18 @@ GTKWave and PulseView open. A VCD file is exact too, but for a long one:
 PulseView makes a sample of every step of the file, so past a thousand million
 of them the times are rounded, a comment in the file says so, and two edges
 that round to the same step are kept apart.
+
+A decoder reads those instants as a device on the bus reads the wires: a serial
+port, I²C, SPI, 1-Wire, the frame of a DHT, the colors of a WS2812, a duty and
+the angle of a servo. It answers with what was said, from when to when, and with
+what is wrong with it, in words that say what that usually means. It also says
+how much of the answer nothing that comes later can change, so a recording that
+grows is read once: what is read a little at a time is what is read of the whole
+at once, and the tests hold every decoder to that. The rate of a serial port is
+found from its shortest pulse. When no bit is alone, as in a row of 0xF0, that
+pulse is several bits long, and the rate is the usual one that breaks the fewest
+frames. Who answers at an address of I²C comes from the project, by the parts
+that are on those two wires.
 
 ## A bus on two wires
 

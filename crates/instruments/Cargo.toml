@@ -1,6 +1,6 @@
 [package]
 name = "protobench-instruments"
-description = "The instruments of the bench: a logic analyser, what drives a line, and the spectrum of a signal"
+description = "The instruments of the bench: a logic analyzer, what drives a line, and the spectrum of a signal"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
