@@ -20,6 +20,7 @@ use protobench_view::Camera;
 use crate::{
     Opened,
     app::{App, BAR, EDGE, NARROW},
+    files::written_sheet,
     github::Standing,
     history::{Event, Of, Place, Reader, Row, Which, side},
     marks::{Marks, Sign, room_for_code},
@@ -416,9 +417,9 @@ impl App {
         self.play();
         let marks = looking.marks.as_ref();
         self.make_room_for_code(ui.max_rect(), marks.is_some_and(Marks::has_code));
-        let glass = self.look(ui);
+        let (glass, taken) = self.look(ui);
         if let Some(marks) = marks.filter(|_| !self.history.since.is_plain) {
-            self.draw_marks(ui, marks);
+            self.draw_marks(ui, marks, &taken);
         }
         let runs = self.sim.running && self.sim.error.is_none();
         let clicked = self.around_the_past(ui, glass, &looking);
@@ -619,7 +620,7 @@ impl App {
             } else {
                 tr("What changed in the program", "O que mudou no programa")
             };
-            if theme::button(ui, icon::SERIAL, name, t.ink).clicked() {
+            if theme::button_with(ui, name, t.ink, written_sheet).clicked() {
                 choice = Some(Choice::Code);
             }
         }

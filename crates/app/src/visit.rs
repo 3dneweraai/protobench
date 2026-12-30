@@ -6,7 +6,7 @@
 //! turned around, a button pressed and a switch flipped, which is playing and
 //! not building. Building asks for an account, as it does everywhere.
 
-use eframe::egui::{self, Align2, Id, OpenUrl, Pos2, RichText, Sense, Ui, vec2};
+use eframe::egui::{self, Align2, Id, OpenUrl, Pos2, Rect, RichText, Sense, Ui, vec2};
 use protobench_project::Project;
 use protobench_publish::Repository;
 use protobench_view::{Camera, Thing};
@@ -173,8 +173,9 @@ impl App {
 
     /// The bench to be looked at and played with, and nothing more: it turns,
     /// comes nearer, a button on it is held down and a switch flipped.
-    /// Nothing is picked up, put down or asked about.
-    pub(crate) fn look(&mut self, ui: &mut Ui) -> Glass {
+    /// Nothing is picked up, put down or asked about. Answers the room the
+    /// labels take as well.
+    pub(crate) fn look(&mut self, ui: &mut Ui) -> (Glass, Vec<Rect>) {
         let rect = ui.max_rect();
         let response = ui.interact(rect, Id::unique("looked at"), Sense::click_and_drag());
         let aspect = rect.width() / rect.height().max(1.0);
@@ -269,11 +270,11 @@ impl App {
         self.stores(ui, None);
         self.sound(ui);
         self.pin_names(ui);
-        self.tags(ui, None);
+        let taken = self.tags(ui, None);
         if self.held.is_some() || response.dragged() {
             ui.ctx().request_repaint();
         }
-        glass
+        (glass, taken)
     }
 
     /// With no account, a project that came by a link is shown and runs: its
@@ -282,7 +283,7 @@ impl App {
     pub(crate) fn visiting(&mut self, ui: &mut Ui) {
         let rect = ui.max_rect();
         let narrow = rect.width() < NARROW;
-        let glass = self.look(ui);
+        let (glass, _) = self.look(ui);
         let ctx = ui.ctx().clone();
         let t = theme::of(ui);
         let project = self.sim.opened.project.clone();
