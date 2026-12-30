@@ -1029,6 +1029,11 @@ pub(crate) mod tests {
             let speed = tr("Speed:", "Velocidade:");
             press(&mut harness, &format!("{speed} 1×"));
             picture(&mut harness, &format!("bars-speeds-{wide}.png"));
+            // The five of them are off the edges of the window.
+            for name in ["1/100×", "4×"] {
+                let at = harness.get_by_label(name).rect();
+                assert!(at.left() > EDGE && at.right() < wide - EDGE, "{at:?}");
+            }
             harness.get_by_label("1/10×").click();
             harness.run_steps(3);
             assert!((harness.state().sim.speed - 0.1).abs() < 1e-9);

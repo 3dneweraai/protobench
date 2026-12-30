@@ -1,7 +1,7 @@
 //! Running what is on the bench, and how fast time goes there.
 
 use eframe::egui::{
-    self, Align2, Key, Margin, Modifiers, Popup, Rect, Sense, Ui, WidgetInfo, vec2,
+    self, Align2, Key, Margin, Modifiers, Popup, Rect, RectAlign, Sense, Ui, WidgetInfo, vec2,
 };
 
 use crate::{
@@ -235,6 +235,7 @@ impl App {
         open.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
         let open = open.on_hover_text(&name);
         Popup::menu(&open)
+            .align(RectAlign::TOP)
             .gap(12.0)
             .frame(egui::Frame::NONE)
             .show(|ui| {
