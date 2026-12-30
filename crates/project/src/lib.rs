@@ -11,7 +11,9 @@ mod edit;
 mod findings;
 mod heed;
 mod kind;
+mod lately;
 mod merge;
+mod needs;
 mod netlist;
 mod paths;
 mod record;
@@ -19,6 +21,7 @@ mod shopping;
 mod story;
 mod terminal;
 mod together;
+mod why;
 
 use std::fmt;
 
@@ -31,6 +34,7 @@ pub use edit::{Refusal, WIRE_COLORS};
 pub use findings::{Finding, Pick, Severity, Trouble, Words, findings, nominal, quantity};
 pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
 pub use merge::{Changes, Last, Merged};
+pub use needs::{Deed, Need, Talk};
 pub use netlist::{Net, NetKind, Netlist};
 pub use paths::{Along, Link, Paths, Route};
 pub use protobench_core::Tally;
@@ -41,6 +45,7 @@ pub use shopping::{Both, Buy, End, Good, Jumper, Placed, WIRE_NAMES, wire_color,
 pub use story::{Change, Edit, Lines, Side, Story, diff};
 pub use terminal::{COLUMNS, Terminal};
 pub use together::Moved;
+pub use why::{Answer, Check, Proof, State, Step, Stray, Told, Wish, why};
 
 /// The version of the file format this crate writes. Version 2 added
 /// `repository` and `source`; a file of version 1 still opens.

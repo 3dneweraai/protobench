@@ -66,6 +66,10 @@ struct Made {
     knob: Option<Knob>,
     /// The keys of a keypad that are held.
     keys: Option<Keys>,
+    /// Whether a button is held.
+    is_held: bool,
+    /// What each of its legs is on.
+    legs: Vec<NetId>,
     /// What drives its legs, if anything does.
     engine: Option<EngineId>,
     moves: Moves,
@@ -423,6 +427,45 @@ impl Built {
         lights.map(charge).collect()
     }
 
+    /// How many parts there are.
+    pub(crate) fn part_count(&self) -> usize {
+        self.parts.len()
+    }
+
+    /// How many legs a part has.
+    pub(crate) fn leg_count(&self, part: usize) -> usize {
+        self.parts.get(part).map_or(0, |made| made.legs.len())
+    }
+
+    /// The voltage of a leg of a part now. `None` while nothing holds it.
+    pub(crate) fn leg_voltage(&self, part: usize, leg: usize) -> Option<f64> {
+        let net = self.parts.get(part)?.legs.get(leg)?;
+        self.bench.voltage(*net).map(|volts| volts.0)
+    }
+
+    /// What goes into the base of a transistor now, in amperes.
+    pub(crate) fn base(&self, part: usize) -> f64 {
+        let made = self.parts.get(part);
+        let made = made.filter(|made| made.kind == Kind::Transistor);
+        let base = made.and_then(|made| self.bench.base_current(*made.branches.first()?));
+        base.map_or(0.0, |i| i.0)
+    }
+
+    /// Whether a part is closed now: a button or a key held, a switch left so,
+    /// a relay pulled, or a motion sensor that sees something.
+    pub(crate) fn is_closed(&self, part: usize) -> bool {
+        let Some(made) = self.parts.get(part) else {
+            return false;
+        };
+        match made.kind {
+            Kind::Switch { closed } => closed,
+            Kind::Relay => made.moves.is_pulled,
+            Kind::Keypad => made.keys.is_some_and(|keys| keys.held().next().is_some()),
+            Kind::MotionSensor { .. } => self.leg_voltage(part, 1).is_some_and(|v| v > 2.5),
+            _ => made.is_held,
+        }
+    }
+
     /// What moves in a part.
     pub fn moves(&self, part: usize) -> Moves {
         self.parts
@@ -495,11 +538,13 @@ impl Built {
     /// Presses or lets go of a button, or of the knob of an encoder.
     pub fn press(&mut self, button: usize, pressed: bool) -> Result<(), BenchError> {
         let to = if pressed { CLOSED } else { OPEN };
-        let button = self.parts.get(button).ok_or(BenchError::UnknownPin)?;
+        let button = self.parts.get_mut(button).ok_or(BenchError::UnknownPin)?;
         // The button of an encoder comes after its contacts.
         let branch = usize::from(matches!(button.kind, Kind::Encoder { .. })) * 4;
-        let branch = button.branches.get(branch).ok_or(BenchError::UnknownPin)?;
-        self.bench.set_resistance(*branch, to)
+        let branch = button.branches.get(branch).copied();
+        let branch = branch.ok_or(BenchError::UnknownPin)?;
+        button.is_held = pressed;
+        self.bench.set_resistance(branch, to)
     }
 
     /// Sets what a person sets on a part, with everything running: a switch, a
@@ -957,6 +1002,8 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         },
         knob,
         keys: (kind == Kind::Keypad).then(Keys::default),
+        is_held: false,
+        legs: legs.to_vec(),
         screen: screen.map(|screen| (screen, true)),
         panel: panel.map(|panel| (panel, OLED_ASLEEP)),
         pixels: pixels.map(|pixels| {

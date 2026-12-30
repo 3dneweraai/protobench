@@ -665,6 +665,36 @@ they do: each one is made on a copy, `findings` looks at the copy with what is
 known of the program, and the change is offered only when the finding is gone and
 nothing that matters is new.
 
+## Why a part does not work
+
+`why` in `protobench-project` answers a question a person asks of one part: this
+light should blink, this motor should turn when that button is pressed. It
+follows what the part needs, from what drives it to what it shows, and stops at
+the first thing that is missing. Each `Step` says what was looked at, whether it
+passed, and what was measured that tells: a voltage, a current, how often a
+second, or the bit of the register that makes a pin an output. `Step::words`
+puts it in words, and a step that broke on something `findings` knows of carries
+that finding, so that its fix is one click away here too.
+
+What each part is there to do and what it needs for that is a table, in
+`needs.rs`: a servo wants its legs joined, 4 V, a pin that sends it pulses of the
+right length, and to have moved. The table is a `match` with an arm for every
+kind of part, so one that is added does not compile until it says what it needs.
+
+Where the current of a part comes from and where it goes is found in the wiring,
+through resistors, contacts, transistors and relays, and each of those that is on
+the way has to do its share: a transistor its base fed, a relay its coil. What
+the pins do is asked of the chip, never of the source. What was measured comes
+before what was reasoned: when enough current goes through a light, nothing that
+is not understood of the way there is told as a fault.
+
+A `Record` keeps the last ten simulated seconds for this, in pieces of a fifth
+of a second that also end when something is pressed or let go. So a light that
+was lit an hour ago does not count as working, and what the circuit does with a
+button held can be told from what it does without. When what is missing is only
+that nobody pressed the button, the step says that, and not that something is
+wrong.
+
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.

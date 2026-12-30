@@ -5,8 +5,8 @@
 //! with the pins, and some takes measuring: that is in the [`Facts`] of a run,
 //! and with none of them only the wiring is looked at.
 
-mod wiring;
-mod words;
+pub(crate) mod wiring;
+pub(crate) mod words;
 
 pub use words::{Pick, Words, nominal, quantity};
 
@@ -300,21 +300,13 @@ impl Search<'_> {
         }
     }
 
-    /// Whether another part, a pin or the supply is on the net of a leg. A
-    /// rail that nothing feeds is told by itself.
-    fn is_joined(&self, part: usize, net: usize) -> bool {
-        let wiring = &self.wiring;
-        let mut others = wiring.legs.iter().enumerate();
-        wiring.is_power(net)
-            || wiring.pins_on(net).next().is_some()
-            || wiring.rails.iter().any(|(_, at)| *at == net)
-            || others.any(|(other, legs)| other != part && legs.contains(&net))
-    }
-
     /// Legs joined to nothing. Answers whether there are any.
     fn loose(&mut self, part: usize) -> bool {
         let legs = &self.wiring.legs[part];
-        let joined: Vec<bool> = legs.iter().map(|net| self.is_joined(part, *net)).collect();
+        let joined: Vec<bool> = legs
+            .iter()
+            .map(|net| self.wiring.is_joined(part, *net))
+            .collect();
         let kind = self.wiring.project.parts[part].kind;
         if !joined.contains(&true) {
             let at = self.legs_of(part);
