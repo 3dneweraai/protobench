@@ -4,7 +4,7 @@
 
 use serde_json::json;
 
-use crate::Report;
+use crate::{Parcel, Report};
 
 /// How large something that goes with a report is at most, in bytes. The
 /// largest project that is of any use to look at is a small part of it.
@@ -48,7 +48,7 @@ impl Address {
 
     /// Where an envelope is posted. The key goes in the address, and not in
     /// a header, so that a browser asks no leave before it sends.
-    pub(crate) fn endpoint(&self) -> String {
+    fn endpoint(&self) -> String {
         format!(
             "{}/api/{}/envelope/?sentry_version=7&sentry_key={}&sentry_client=protobench%2F{}",
             self.root,
@@ -57,6 +57,14 @@ impl Address {
             env!("CARGO_PKG_VERSION"),
         )
     }
+
+    /// What is posted for a report the person agreed to send.
+    pub fn parcel(&self, agreed: &Agreed) -> Parcel {
+        Parcel {
+            url: self.endpoint(),
+            body: agreed.envelope(),
+        }
+    }
 }
 
 /// Something that goes with a report because the person said so.
@@ -64,27 +72,38 @@ impl Address {
 pub struct Attachment {
     name: &'static str,
     kind: &'static str,
-    bytes: Vec<u8>,
+    text: String,
 }
 
 impl Attachment {
-    /// The project: the circuit, as it is written in its file.
-    pub fn project(text: &str) -> Self {
-        Self {
-            name: "project.json",
-            kind: "application/json",
-            bytes: text.as_bytes().to_vec(),
-        }
+    /// The project: the circuit, as it is written in its file. None that is
+    /// too large to go.
+    pub fn project(text: &str) -> Option<Self> {
+        Self::of("project.json", "application/json", text)
     }
 
     /// What its program was made from. What the person called the file is
     /// not told.
-    pub fn code(text: &str) -> Self {
-        Self {
-            name: "code.txt",
-            kind: "text/plain",
-            bytes: text.as_bytes().to_vec(),
-        }
+    pub fn code(text: &str) -> Option<Self> {
+        Self::of("code.txt", "text/plain", text)
+    }
+
+    fn of(name: &'static str, kind: &'static str, text: &str) -> Option<Self> {
+        (text.len() <= LARGEST).then(|| Self {
+            name,
+            kind,
+            text: text.to_owned(),
+        })
+    }
+
+    /// What it is called where it arrives.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// All that is in it.
+    pub fn text(&self) -> &str {
+        &self.text
     }
 }
 
@@ -100,8 +119,7 @@ impl Agreed {
         Self { report, with }
     }
 
-    /// The whole of it, as it is posted. What is too large to go with it is
-    /// left out.
+    /// The whole of it, as it is posted.
     pub(crate) fn envelope(&self) -> Vec<u8> {
         let event = self.report.text().into_bytes();
         let mut envelope = json!({ "event_id": self.report.id })
@@ -119,17 +137,14 @@ impl Agreed {
             "content_type": "application/json",
         });
         put(head, &event);
-        for Attachment { name, kind, bytes } in &self.with {
-            if bytes.len() > LARGEST {
-                continue;
-            }
+        for Attachment { name, kind, text } in &self.with {
             let head = json!({
                 "type": "attachment",
-                "length": bytes.len(),
+                "length": text.len(),
                 "filename": name,
                 "content_type": kind,
             });
-            put(head, bytes);
+            put(head, text.as_bytes());
         }
         envelope.push(b'\n');
         envelope
@@ -230,11 +245,13 @@ mod tests {
         assert_eq!(kind["type"], "event");
         assert_eq!(String::from_utf8(event.clone()).unwrap(), shown);
 
-        let with = vec![
+        // One that is too large to go is not shown as if it did.
+        assert_eq!(Attachment::code(&"x".repeat(LARGEST + 1)), None);
+        let with = [
             Attachment::project("{\n}"),
-            Attachment::code(&"x".repeat(LARGEST + 1)),
             Attachment::code("void loop() {}\n"),
         ];
+        let with = with.into_iter().flatten().collect();
         let (_, things) = opened(&report.agreed(with).envelope());
         let names: Vec<&Value> = things.iter().map(|(head, _)| &head["filename"]).collect();
         assert_eq!(
