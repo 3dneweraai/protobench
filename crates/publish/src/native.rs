@@ -453,7 +453,8 @@ mod tests {
                 "{of}"
             );
         }
-        // Another window finds them, and a file is all there is of each.
+        // Another window finds them, and a file is all there is of each,
+        // beside the one by which a window holds the folder.
         assert_eq!(open().versions("lamp").versions.len(), 2);
         assert_eq!(open().open("lamp", "1"), Ok(work));
         let mut names = Folder::new(folder.clone()).names();
@@ -461,11 +462,11 @@ mod tests {
         assert_eq!(names.len(), 2);
         assert!(names[0].starts_with("home-ada-lamp-json-"), "{names:?}");
         assert!(names[1].starts_with("lamp-"), "{names:?}");
-        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3);
         // A folder that cannot be made keeps nothing, and says so.
         let file = folder.join(format!("{}.json", names[0]));
         let mut nowhere = Folder::new(file.join("history"));
-        assert!(!nowhere.write("lamp", "{}"));
+        assert_eq!(nowhere.write("lamp", "{}"), Put::Refused);
         assert_eq!(nowhere.names(), [""; 0]);
     }
 
