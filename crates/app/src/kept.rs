@@ -759,6 +759,15 @@ pub(crate) mod tests {
             picture(&mut harness, &format!("title-folded-{}.png", size.x));
             let example = crate::EXAMPLES[0].name;
             assert!(shows(&harness, tr(example[0], example[1])));
+            // The menu is under the title and in the window, and its last
+            // line is reached.
+            let title = harness.state().panels[0];
+            assert!(harness.get_by_label(new).rect().top() > title.bottom());
+            let last = crate::EXAMPLES[crate::EXAMPLES.len() - 1].name;
+            harness.get_by_label(tr(last[0], last[1])).scroll_to_me();
+            harness.run_steps(20);
+            let line = harness.get_by_label(tr(last[0], last[1])).rect();
+            assert!(line.bottom() <= size.y, "{line:?}");
             harness.get_by_label(new).click();
             harness.run_steps(3);
             assert_eq!(harness.state().sim.opened.project.parts, []);
