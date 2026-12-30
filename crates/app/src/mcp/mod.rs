@@ -115,7 +115,7 @@ const NOTES: [(&str, &str); 28] = [
     ("capacitor", "ceramic, no sides"),
     (
         "electrolytic",
-        "stores more; its + goes to the higher voltage",
+        "1 to 1000 µF, with sides: its + goes to the higher voltage, or it bursts",
     ),
     ("diode", "lets current from + to - only"),
     (
@@ -183,11 +183,13 @@ const NOTES: [(&str, &str); 28] = [
     ),
     (
         "dht22",
-        "as the dht11, but DATA is held low for 1 ms, and the bytes are humidity x 10 and \
-         degrees x 10, two bytes each with the high one first and the top bit of the degrees \
-         set below zero, then the sum of the four. Tenths, -40 to 80 °C and 0 to 100 %. It \
-         measures every 2 s: asked sooner, it says the same again. In a sketch: \
-         DHT sensor(2, DHT22)",
+        "temperature and humidity on one wire, in tenths. Hold DATA low for 1 ms and let it go: \
+         30 µs later it holds it low for 80 µs and leaves it high for 80 µs, then come 40 bits, \
+         each 50 µs low and then high for 27 µs (a 0) or 70 µs (a 1), the highest first: \
+         humidity x 10 and degrees x 10, two bytes each with the high one first and the top bit \
+         of the degrees set below zero, then the sum of the four. DATA needs 10 kΩ to 5V, or the \
+         pin's own pull-up. -40 to 80 °C and 0 to 100 %. It measures every 2 s: asked sooner, \
+         it says the same again. In a sketch, from DHT.h: DHT sensor(2, DHT22)",
     ),
     (
         "rgb_led",
