@@ -145,6 +145,20 @@ told again as it was before the person built another does not replace theirs.
 A server that just started knows nothing yet, and a `build` with `parts` over a
 project it did not read replaces the circuit.
 
+**What it is called, and what is locked.** A part has an `id`, and may have a
+`name` of the person's own, 40 letters at most, which is what the window shows
+first. It may also be `locked`: then it stays where it is. `read` tells both,
+and `build` takes both with each part. Left out, they stay as they are in the
+file, so a circuit told again loses no name and opens no lock; `"name": ""`
+takes a name away. Nets and wires still go by the `id`.
+
+A `build` that moves a locked part, takes it away or puts something in its
+holes is refused, writes nothing and says which part it is. Told with no
+`legs`, a locked part stays where it is, and its settings can change. To move
+it, the assistant tells it with `"locked": false`; to take it away, it does
+that in one `build` and leaves the part out of the next. The answer asks it to
+do so only if the person wants it.
+
 **Undo.** Undo and redo in the window are of what the person did there. What an
 assistant did stays through them. To take that back, open the panel with the name
 of the assistant: **Take back its last change** does it, one change at a time,
