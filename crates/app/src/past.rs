@@ -15,6 +15,7 @@ use eframe::egui::{
 };
 use protobench_project::{Project, Side};
 use protobench_publish::{Fetched, Problem, Repository};
+use protobench_view::Camera;
 
 use crate::{
     Opened,
@@ -59,6 +60,8 @@ struct Since {
     is_plain: bool,
     /// Whether what became of the program shows beside it.
     shows_code: bool,
+    /// From where the bench was seen before it made room for that.
+    before: Option<Camera>,
 }
 
 /// A version that is being looked at.
@@ -289,6 +292,7 @@ impl App {
     /// Goes back to the bench as it is now.
     pub(crate) fn leave_version(&mut self) {
         self.history.opening = None;
+        self.flight = self.history.since.before.take().or(self.flight);
         if self.history.looking.take().is_some() {
             self.held = None;
             self.draw_what_is_here();
@@ -409,8 +413,9 @@ impl App {
         self.sim.hold(self.held);
         self.sim.frame(f64::from(ui.input(|i| i.stable_dt)));
         self.play();
-        let glass = self.look(ui);
         let marks = looking.marks.as_ref();
+        self.make_room_for_code(ui.max_rect(), marks.is_some_and(Marks::has_code));
+        let glass = self.look(ui);
         if let Some(marks) = marks.filter(|_| !self.history.since.is_plain) {
             self.draw_marks(ui, marks);
         }
@@ -433,6 +438,27 @@ impl App {
             ctx.request_repaint();
         }
         true
+    }
+
+    /// The bench moves aside for what became of the program to stand beside
+    /// it, and goes back after.
+    fn make_room_for_code(&mut self, whole: egui::Rect, has_code: bool) {
+        let (room, is_beside) = room_for_code(whole, 0.0);
+        let is_there = is_beside && has_code && self.history.since.shows_code;
+        if is_there == self.history.since.before.is_some() {
+            return;
+        }
+        if let Some(before) = self.history.since.before.take() {
+            self.flight = Some(before);
+            return;
+        }
+        let taken = room.width() + 2.0 * EDGE;
+        let aspect = (whole.width() - taken) / whole.height().max(1.0);
+        let mut camera = Camera::whole(aspect).holding(&self.sim.scene.extent(), aspect);
+        camera.pan(glam::Vec2::new(-taken / 2.0, 0.0), whole.height());
+        let here = self.camera.unwrap_or_else(|| self.view_of_all(whole));
+        self.history.since.before = Some(self.flight.unwrap_or(here));
+        self.flight = Some(camera);
     }
 
     /// Works out what is different on the bench now, when that is not known

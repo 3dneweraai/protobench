@@ -859,7 +859,7 @@ pub(crate) fn button(ui: &mut Ui) -> egui::Response {
 #[cfg(test)]
 mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
-    use protobench_project::Kind;
+    use protobench_project::{Kind, LedColor};
     use protobench_publish::Fetched;
     use protobench_report::{Broke, What};
 
@@ -1133,6 +1133,7 @@ mod tests {
                         .as_if_from(&was.join("\n"), &now);
                     harness.run_steps(2);
                     click(&mut harness, what_changed());
+                    harness.run_steps(60);
                     picture(&mut harness, &format!("history-program-{tag}.png"));
                     let whole = Rect::from_min_size(egui::Pos2::ZERO, size);
                     let marks = harness.state().history.marks().unwrap();
@@ -1140,7 +1141,7 @@ mod tests {
                     let told = told.into_iter().filter(|(count, _)| *count > 0);
                     let mut told: Vec<String> =
                         told.map(|(count, sign)| sign.told(count)).collect();
-                    assert!(told.len() > 1, "{tag}: {told:?}");
+                    assert_eq!(told.len(), 3, "{tag}: {told:?}");
                     told.push(tr("Hide the marks", "Esconder as marcas").to_owned());
                     told.push(tr("Hide the program", "Esconder o programa").to_owned());
                     told.push(tr("Close the program", "Fechar o programa").to_owned());
@@ -1202,11 +1203,19 @@ mod tests {
         picture(&mut harness, "history-marks.png");
 
         assert!(!shows(&harness, "- // As it was."));
+        let camera = harness.state().camera.unwrap();
         click(&mut harness, what_changed());
         assert!(shows(&harness, "- // As it was."));
+        // The bench moves out from under it, and back when it is closed.
+        harness.run_steps(60);
+        let aside = harness.state().camera.unwrap();
+        assert!(aside.target.x > camera.target.x + 5.0, "{aside:?}");
         picture(&mut harness, "history-program.png");
         click(&mut harness, tr("Close the program", "Fechar o programa"));
         assert!(!shows(&harness, "- // As it was."));
+        harness.run_steps(60);
+        let back = harness.state().camera.unwrap();
+        assert!(back.target.distance(camera.target) < 1.0, "{back:?}");
 
         // The bench of then with nothing over it, and with the marks again.
         click(&mut harness, tr("Hide the marks", "Esconder as marcas"));
@@ -1256,6 +1265,17 @@ mod tests {
         }
         harness.key_press(Key::Escape);
         harness.run_steps(4);
+        // One thing of each sort: something new, something gone, another value.
+        harness.state_mut().change(|project| {
+            project.parts.pop();
+            let legs = project.loose(2);
+            project.add_part(
+                Kind::Led {
+                    color: LedColor::Green,
+                },
+                legs,
+            );
+        });
         resistor(harness, 1_000.0);
         harness.run_steps(2);
     }

@@ -358,7 +358,7 @@ impl Marks {
         for (sign, count) in signs.into_iter().filter(|(_, count)| *count > 0) {
             let ink = if is_plain { t.ink_dim } else { t.ink };
             let text = lines(ui, &sign.told(count), theme::regular(12.5), ink, (220.0, 1));
-            let size = vec2(text.size().x + 22.0, 24.0);
+            let size = vec2(text.size().x + 22.0, 28.0);
             let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
             let label = text.text().to_owned();
             sign.draw(ui.painter(), rect.left_center() + vec2(9.0, 0.0), t);
