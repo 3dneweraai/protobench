@@ -1162,7 +1162,10 @@ fn hanging(draft: &Draft, net: usize, hung: &[Hung], column: usize) -> Node {
     }
     let room = |hung: &[Hung]| {
         let signs = hung.iter();
-        let signs = signs.map(|hung| draft.long(hung.0) + draft.beyond(far(hung)));
+        let signs = signs.map(|hung| {
+            let end = far(hung);
+            draft.long(hung.0) + draft.past(hung.0, end) + draft.beyond(end)
+        });
         signs.max().unwrap_or(1)
     };
     Node {

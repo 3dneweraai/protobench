@@ -177,6 +177,14 @@ impl Outline {
         }
     }
 
+    /// Whether what stands out of it goes past its legs, as the arrows of a
+    /// light do: a name that goes up or down from there would touch it.
+    pub(crate) fn is_past(&self) -> bool {
+        let long = self.long();
+        let body = self.between([(0, 0), (0, long)]);
+        body.from.y < -1e-6 || body.to.y > f64::from(long) + 1e-6
+    }
+
     /// The pin right under one that is at a side of it.
     pub(crate) fn under(&self, tip: &Tip) -> Option<PinOf> {
         let is_under = |own: &&Tip| own.face == tip.face && own.at == (tip.at.0, tip.at.1 + 2);

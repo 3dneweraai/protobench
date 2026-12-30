@@ -418,6 +418,7 @@ impl Sheet {
         maker.beside(draft, draft.label(part), x, y);
         self.symbols.push(maker.finish());
         let end = draft.ends(part)[1 - leg];
+        let far = self.stub(end.net, far, (0, side), draft.past(part, end));
         self.end(draft, end.sign, end.net, far, (0, side));
     }
 

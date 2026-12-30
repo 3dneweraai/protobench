@@ -239,3 +239,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  # The other versions of KiCad open it every night.
+  kicad:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    uses: ./.github/workflows/kicad.yml
+    with:
+      versions: '["9.0"]'

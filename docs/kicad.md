@@ -44,11 +44,11 @@ of a potentiometer, which it describes in other words.
 
 The tests of `crates/schematic/src/kicad` read each file again and compare what
 is joined, for every example, every part on the shelf and circuits thrown by
-dice. Every night KiCad 8, 9 and 10 themselves open them too
-(`scripts/kicad-check.sh`): what each says is joined has to be what Protobench
-says, pin by pin, each footprint has to have a pad for every pin, and the
-electrical rules check of the examples has to have nothing to say, not even a
-warning, but for those of the five symbols above.
+dice. KiCad 9 itself opens them in the whole of the [CI](ci.md), and KiCad 8, 9
+and 10 every night (`scripts/kicad-check.sh`): what each says is joined has to
+be what Protobench says, pin by pin, each footprint has to have a pad for every
+pin, and the electrical rules check of the examples has to have nothing to say,
+not even a warning, but for those of the five symbols above.
 
 The table of parts is in `crates/schematic/src/kicad/parts.rs`. The symbols
 come from the libraries of KiCad, under
