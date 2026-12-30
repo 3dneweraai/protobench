@@ -1,0 +1,7 @@
+# This one is wrong on purpose: the CI of Protobench uses the action on it, and
+# wants it to fail and to say why.
+name: The button turns the light off
+steps:
+  - press: S1
+  - expect: { D1: dark }
+    within: 100 ms
