@@ -4,8 +4,9 @@ A project that works on the bench can go on to [KiCad](https://www.kicad.org),
 where a circuit becomes a board that a factory makes. *Export to KiCad* is in
 the menu that saves the schematic, and in the palette (Ctrl+K). On a computer
 it writes a folder among the downloads, and in a browser it gives a ZIP of it.
-Nothing that is there is written over: the second one is `-2`. It is a project
-of KiCad 8 or later:
+Nothing that is there is written over: the second one is `-2`. An assistant
+gets the same files as text, from the tool `schematic` of the
+[MCP server](mcp.md). It is a project of KiCad 8 or later:
 
 | File | What it is |
 | --- | --- |
@@ -52,6 +53,9 @@ and 10 every night (`scripts/kicad-check.sh`): what each says is joined has to
 be what Protobench says, pin by pin, each footprint has to have a pad for every
 pin, and the electrical rules check of the examples has to have nothing to say,
 not even a warning, but for those of the five symbols above.
+
+The ZIP is saved from the page by a real Chrome in every pull request
+(`scripts/saves-test.mjs`), and opened by another program.
 
 The table of parts is in `crates/schematic/src/kicad/parts.rs`. The symbols
 come from the libraries of KiCad, under
