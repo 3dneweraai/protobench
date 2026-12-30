@@ -585,6 +585,11 @@ impl Uart {
         self.control & RXEN != 0
     }
 
+    /// Whether it is turned on to send.
+    pub(crate) fn sends(&self) -> bool {
+        self.control & TXEN != 0
+    }
+
     /// The level it puts on `TXD` at `cycle`; `None` when the pin is the
     /// port's.
     pub(crate) fn drives(&self, cycle: u64) -> Option<bool> {

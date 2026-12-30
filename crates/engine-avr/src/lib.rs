@@ -56,6 +56,9 @@
 //! the looking, and tells it where to stop the program:
 //! [`Atmega328p::stop_at`].
 //!
+//! It also tells what the program does with each pin, for who says what is
+//! wired where the program does not expect it: [`Atmega328p::pin_use`].
+//!
 //! [`EngineError::Unsupported`]: protobench_contracts::EngineError::Unsupported
 
 mod adc;
@@ -75,6 +78,7 @@ mod spi;
 mod timer;
 mod twi;
 mod uart;
+mod uses;
 mod watchdog;
 
 pub use disassemble::disassemble;
@@ -83,3 +87,4 @@ pub use look::{ConverterLook, register_name};
 pub use pads::{PINS, Pads, Port, pb, pc, pd};
 pub use serial::{Serial, SerialSetup};
 pub use timer::{Counts, Look as TimerLook, OutputLook, Wave};
+pub use uses::{PinUse, Reads};
