@@ -43,7 +43,8 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
         Tries the scenarios of a project, the files tests/*.yaml beside it,
         with no window: the project of this folder, when none is named.
         --scenario tries one of them, by its name or its file, and may be
-        given again, and --list only tells which there are. --pictures draws the bench as it was when one failed.
+        given again, and --list only tells which there are. --pictures draws
+        the bench as it was when one failed.
         docs/scenarios.md tells how one is written.
 
     protobench run [project] [--for 5s] [--serial] [--build | --no-build]
