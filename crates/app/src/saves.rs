@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use eframe::egui;
 use protobench_publish::{Fetched, Saves};
 use web_time::{SystemTime, UNIX_EPOCH};
 
@@ -337,11 +338,11 @@ mod tests {
         let mut world = World::new();
         // An example as it comes is nobody's work.
         world.pass(QUIET + 5.0);
-        assert!(world.kept(BLINK).is_empty());
+        assert_eq!(world.kept(BLINK), ohms([]));
         world.resistor(330);
         world.pass(QUIET - 5.0);
         assert!(world.keeper.is_waiting());
-        assert!(world.kept(BLINK).is_empty());
+        assert_eq!(world.kept(BLINK), ohms([]));
         world.pass(10.0);
         assert_eq!(world.kept(BLINK), ohms([330]));
         // Nothing changes, and nothing more is kept.
@@ -430,7 +431,7 @@ mod tests {
         world.whose = Some(Whose::Bench("Lamp".to_owned()));
         world.keeper.renamed(world.whose.clone());
         world.pass(QUIET + 5.0);
-        assert!(world.kept(BLINK).is_empty());
+        assert_eq!(world.kept(BLINK), ohms([]));
         // The name is news too.
         assert_eq!(world.kept("bench:Lamp"), ohms([330, 330]));
 
@@ -455,7 +456,7 @@ mod tests {
         world.keeper.went(&whose, "Ada/Blink");
         world.resistor(470);
         world.pass(QUIET + 5.0);
-        assert!(world.kept(BLINK).is_empty());
+        assert_eq!(world.kept(BLINK), ohms([]));
         assert_eq!(world.kept("at:ada/blink"), ohms([330]));
 
         // Let go from there, it goes on with them, and not with those of
@@ -481,7 +482,7 @@ mod tests {
         world.whose = Some(Whose::File("/home/ada/lamp.json".to_owned()));
         world.pass(QUIET + 5.0);
         assert_eq!(world.kept("file:/home/ada/lamp.json").len(), 1);
-        assert!(world.kept(BLINK).is_empty());
+        assert_eq!(world.kept(BLINK), ohms([]));
     }
 
     #[test]
