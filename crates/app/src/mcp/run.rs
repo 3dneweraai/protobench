@@ -8,9 +8,99 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use super::circuit::{kind_of, no_part, no_setting, settings, settings_of, tag, whole_of};
+use super::hosted::{STEPS, WATCHED};
 use super::inside::{self, Look, Source};
+use super::tool::{Done, Effect, Given, PATH_TOO, Takes, Tool};
 use super::watch::Watch;
-use crate::{explain::LOUD, sim::Sim, text::quantity};
+use crate::{
+    explain::LOUD,
+    live::Act,
+    sim::Sim,
+    text::{quantity, tr},
+};
+
+/// What a run adds to the server.
+pub(crate) const TOOLS: &[Tool] = &[Tool::new(
+    "run",
+    "Run a project and tell what happened",
+    "Runs a project, or `example:<name>`, with no window and tells \
+                what happened in each stretch of time: the average current and voltage of each \
+                part, what pulsed or blinked, what moved, the voltage at the pins, and what a \
+                real table would not forgive (a short, a burnt LED, an overloaded pin). It is \
+                how to know that a circuit does what was asked. A call starts from power-on, \
+                unless it says `continue`, and runs two minutes of the circuit's time at most, \
+                and 40 seconds of the clock: a busy circuit stops before that, and says where.",
+    Effect::Reads,
+    |call| super::run(call.place, call.args, call.act),
+)
+.at(70)
+.takes(&[
+    PATH_TOO,
+    Takes::new(
+        "steps",
+        Given::Objects,
+        "Done in order, each doing one thing: {\"ms\": 500} \
+                            runs and reports; {\"press\": \"S1\"} and {\"release\": \"S1\"} \
+                            hold and let go of a button, and with \"key\": \"5\" of a key of \
+                            a keypad; {\"set\": \"R1\", \"turn\": 0.8} \
+                            changes settings of a part; {\"type\": \"on\"} types a line to \
+                            the serial port. To find out why a program misbehaves, look \
+                            inside it: {\"until\": 24} runs until it is about to do line 24 \
+                            of its source, or a function, \"loop\", or an address, \
+                            \"0x1a4\"; with \"times\": 3 for the third time it gets there, \
+                            and \"ms\": 5000 to wait more than the usual 1000. \
+                            {\"step\": \"line\"} goes on to the next line, over what it \
+                            calls; also \"into\", \"out\" and \"instruction\", with \
+                            \"times\". {\"read\": [\"count\", \"buf[2]\", \"PORTB\", \
+                            \"0x100:16\"]} tells variables, registers and memory as they \
+                            are there; also the groups \"variables\", \"registers\", \
+                            \"stack\", \"pins\", \"timers\", \"peripherals\" and \
+                            \"program\". The last is one of these or an `ms` step, which \
+                            tells what the ones before it did. Left out, it runs one second.",
+    )
+    .at_most(STEPS),
+    Takes::new(
+        "watch",
+        Given::TextsOrObjects,
+        "Points to measure in each stretch, as an oscilloscope \
+                            would: \"D9\", \"R1.1\" or \"c10\" tells its edges, frequency, \
+                            duty, and shortest and longest pulse. Or a bus, and what it said: \
+                            {\"uart\": \"D1\"}, with \"baud\" when it is not found; {\"i2c\": \
+                            [\"A4\", \"A5\"]}; {\"spi\": [\"D13\", \"D11\"], \"select\": \
+                            \"D10\", \"mode\": 0}.",
+    )
+    .at_most(WATCHED),
+    Takes::new(
+        "picture",
+        Given::YesOrNo,
+        "Also answer a picture of the bench as it ends up, \
+                            960 by 600.",
+    ),
+    Takes::new(
+        "continue",
+        Given::YesOrNo,
+        "Go on from where the last `run` of this project ended, \
+                            or was stopped, with its time, its knobs and its program as they \
+                            were. Only the last run is kept, and only while the project stays \
+                            as it was.",
+    ),
+])
+.for_strangers()
+.doing(["trying it…", "testando…"])
+.did(Done::By(tried))];
+
+/// What the window says of a run.
+fn tried(act: &Act) -> (String, bool) {
+    // Two minutes at most: a float holds it.
+    #[allow(clippy::cast_precision_loss)]
+    let seconds = act.ran.unwrap_or(0) as f64 / 1e3;
+    let ran = format!("{} {seconds:.1} s", tr("tried it for", "testou por"));
+    if act.danger {
+        let burns = tr("something would burn", "algo queimaria");
+        return (format!("{ran}: {burns}"), true);
+    }
+    (ran, false)
+}
 
 /// The most a call runs, in simulated milliseconds. A second of a busy
 /// circuit can take as long to simulate, so there is also a limit to how
@@ -53,7 +143,7 @@ enum Step {
 /// Does each step and tells what happened in each stretch of time. Every step
 /// is checked before the first is done. Past `budget`, on the clock of who
 /// waits, it stops and says how far it got.
-pub(crate) fn run(
+pub(super) fn run(
     sim: &mut Sim,
     steps: &[Value],
     source: &Source,
@@ -833,4 +923,13 @@ fn pins(sim: &Sim) -> Vec<String> {
         None => format!("{pin} floats"),
     };
     all.into_iter().map(told).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn anybody_may_run_a_project() {
+        use super::super::tool::tests::has;
+        has("run", true);
+    }
 }

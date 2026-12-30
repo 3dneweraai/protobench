@@ -13,14 +13,16 @@ use crate::{
     app::{App, BAR, EDGE, NARROW},
     cures::{self, Cure, Fix},
     explain,
-    feature::{Action, Feature, Section, Sign},
+    feature::{Action, Feature, Section, Sign, on_desk},
     panels::Column,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
 
 /// What it adds to the window.
-pub(crate) const FEATURE: Feature = Feature::new("problems").actions(ACTIONS);
+pub(crate) const FEATURE: Feature = Feature::new("problems")
+    .actions(ACTIONS)
+    .tools(on_desk!(crate::mcp::check::TOOLS));
 
 const ACTIONS: &[Action] = &[Action::new(
     "problems",

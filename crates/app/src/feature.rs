@@ -8,11 +8,29 @@ use std::sync::LazyLock;
 
 use eframe::egui::{Color32, Context, Id, Key, Modifiers, Painter, Pos2};
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::mcp::tool::Tool;
 use crate::{
     app::App,
     features::FEATURES,
     text::{self, Language, tr},
 };
+
+/// What only a desktop has, and in a browser is nothing: the tools of a
+/// feature, whose server is not there.
+#[cfg(not(target_arch = "wasm32"))]
+macro_rules! on_desk {
+    ($all:expr) => {
+        $all
+    };
+}
+#[cfg(target_arch = "wasm32")]
+macro_rules! on_desk {
+    ($all:expr) => {
+        &[]
+    };
+}
+pub(crate) use on_desk;
 
 /// Something the window opens and closes, as a report calls it, and whether it
 /// is open.
@@ -27,6 +45,9 @@ pub(crate) struct Feature {
     actions: &'static [Action],
     places: &'static [(&'static str, &'static str)],
     shows: &'static [Shows],
+    /// A browser serves no assistant.
+    #[cfg(not(target_arch = "wasm32"))]
+    tools: &'static [Tool],
 }
 
 impl Feature {
@@ -37,6 +58,8 @@ impl Feature {
             actions: &[],
             places: &[],
             shows: &[],
+            #[cfg(not(target_arch = "wasm32"))]
+            tools: &[],
         }
     }
 
@@ -56,6 +79,19 @@ impl Feature {
     /// What it opens and closes.
     pub(crate) const fn shows(mut self, shows: &'static [Shows]) -> Self {
         self.shows = shows;
+        self
+    }
+
+    /// What an assistant can ask of it, inside of [`on_desk`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) const fn tools(mut self, tools: &'static [Tool]) -> Self {
+        self.tools = tools;
+        self
+    }
+
+    /// A browser serves no assistant.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) const fn tools(self, _: &'static [()]) -> Self {
         self
     }
 }
@@ -322,6 +358,12 @@ impl Action {
     fn has_keys(&self) -> bool {
         !(self.only_on_desk && cfg!(target_arch = "wasm32"))
     }
+}
+
+/// The tools of all of them.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn tools() -> impl Iterator<Item = &'static Tool> {
+    FEATURES.iter().flat_map(|feature| feature.tools)
 }
 
 /// Every action there is, by its section and its place there.
