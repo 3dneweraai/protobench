@@ -481,7 +481,7 @@ mod tests {
     #[test]
     fn a_part_that_is_not_there_is_on_no_circuit() {
         let empty = Paths::new(&Project::empty("Empty", "blink.hex"));
-        assert!(empty.circuit(Along::Part(0), None).is_empty());
+        assert_eq!(empty.circuit(Along::Part(0), None), [] as [bool; 0]);
         let paths = Paths::new(&blink());
         let marked = paths.circuit(Along::Part(3), None);
         assert!(marked.iter().all(|on| !on));
