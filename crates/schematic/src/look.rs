@@ -7,7 +7,7 @@ use protobench_project::Terminal;
 use crate::{
     Area, Flag, PinOf, Point, Sign,
     draft::End,
-    size::{Spot, count, point, up},
+    size::{Spot, point, up},
 };
 
 /// Whose symbols a circuit is drawn with.
@@ -192,9 +192,22 @@ impl Outline {
     }
 }
 
-/// About how wide a text is in the letters KiCad draws, which are of a pen.
+/// How wide a text is in the letters KiCad draws, to a few hundredths each.
 pub(crate) fn width(text: &str) -> f64 {
-    f64::from(count(text.chars().count()))
+    let wide = |letter: char| match letter {
+        'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '\'' | '!' => 0.5,
+        'f' | 't' | 'r' | '(' | ')' => 0.62,
+        ' ' | 'J' | 'T' | 'v' | 'y' | '_' => 0.76,
+        'k' | 's' | 'x' | 'z' | 'L' => 0.81,
+        'A' | 'E' | 'F' | 'V' | 'Y' => 0.87,
+        'M' | 'W' => 1.14,
+        '+' | '-' => 1.24,
+        'm' => 1.33,
+        letter if letter.is_ascii_lowercase() => 0.9,
+        letter if letter.is_ascii_uppercase() => 1.02,
+        _ => 0.95,
+    };
+    text.chars().map(wide).sum()
 }
 
 /// How far a sign goes, out of the pin it is at. KiCad has one at the end of a

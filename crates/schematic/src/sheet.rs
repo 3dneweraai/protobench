@@ -68,7 +68,15 @@ impl Sheet {
             }
         }
         // What has no pin of the board goes under it all, in lines.
-        let wide = (sides.1 - sides.0).max(50);
+        let least = match draft.look {
+            Look::Own => 50,
+            // The board is narrow there, and high, and sheets lie.
+            Look::Kicad { .. } => 130,
+        };
+        let wide = (sides.1 - sides.0).max(least);
+        if let Look::Kicad { .. } = draft.look {
+            sides.0 = i32::midpoint(sides.0, sides.1) - wide / 2;
+        }
         let (mut x, mut y, mut high) = (sides.0, bottom + 2, 0);
         for parts in free {
             let cluster = Cluster::new(draft, &parts, Vec::new());

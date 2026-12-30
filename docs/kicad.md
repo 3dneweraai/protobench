@@ -35,7 +35,9 @@ tells by name is a label, and so is each pin of the Arduino.
 5. Plot the Gerber files, and send them to whoever makes the board.
 
 KiCad 9 and later say that the file was made by an older version. Saving it
-there is all it takes.
+there is all it takes. KiCad 8 warns, in its electrical rules check, that the symbol of
+an LED, a 2N2222, a thermistor or a servo is not the one in its library: they
+were drawn again in KiCad 9, and the pins are the same.
 
 ## How it is known to work
 
