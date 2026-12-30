@@ -159,6 +159,7 @@ struct Part {
     base: Ampere,
     takes: Watt,
     usage: Usage,
+    is_open: bool,
 }
 
 /// What is on one piece of the circuit, which nothing on another moves.
@@ -329,6 +330,7 @@ impl Bench {
             base: Ampere(0.0),
             takes: Watt(0.0),
             usage: Usage::default(),
+            is_open: false,
         });
         self.wired = false;
         Ok(PartId(self.parts.len() - 1))
@@ -371,6 +373,24 @@ impl Bench {
         let change = Change::Resistance {
             element: element_id(part.0),
             resistance: to,
+        };
+        self.circuit.change(change).map_err(BenchError::Circuit)?;
+        self.touch(self.parts[part.0].element.nodes().0);
+        self.settle()
+    }
+
+    /// Opens a part now, as one that burned: nothing goes through it. Or makes
+    /// it whole again.
+    pub fn set_open(&mut self, part: PartId, is_open: bool) -> Result<(), BenchError> {
+        let known = self.parts.get_mut(part.0).ok_or(BenchError::UnknownPin)?;
+        known.is_open = is_open;
+        if !self.wired {
+            return Ok(());
+        }
+        self.meter()?;
+        let change = Change::Open {
+            element: element_id(part.0),
+            is_open,
         };
         self.circuit.change(change).map_err(BenchError::Circuit)?;
         self.touch(self.parts[part.0].element.nodes().0);
@@ -703,6 +723,13 @@ impl Bench {
             let change = Change::Drive {
                 port: pin.port,
                 drive: pin.drive,
+            };
+            self.circuit.change(change).map_err(BenchError::Circuit)?;
+        }
+        for (index, _) in self.parts.iter().enumerate().filter(|(_, p)| p.is_open) {
+            let change = Change::Open {
+                element: element_id(index),
+                is_open: true,
             };
             self.circuit.change(change).map_err(BenchError::Circuit)?;
         }

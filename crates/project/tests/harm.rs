@@ -6,8 +6,8 @@ mod table;
 use protobench_contracts::Span;
 use protobench_engine_avr::parse_hex;
 use protobench_project::{
-    Built, Harm, Harms, Hurt, Kind, Project, Record, Severity, Suffers, Terminal, Trouble, build,
-    findings,
+    Built, Check, Deed, Harm, Harms, Hurt, Kind, Project, Record, Severity, State, Suffers,
+    Terminal, Trouble, Wish, build, findings, why,
 };
 use table::{RED, forever, high, ohms, table, toggle, wait};
 
@@ -152,6 +152,63 @@ fn a_short_circuit_heats_the_wires_that_carry_it_and_no_other() {
     run.built.press(0, false).unwrap();
     run.run(4_000);
     assert_eq!(run.all(), []);
+}
+
+#[test]
+fn a_part_that_burns_opens_the_circuit_until_another_takes_its_place() {
+    let mut run = Run::new(lamp(47.0), &forever(&[], &[]));
+    let lights = |run: &Run| run.built.current(0) > 0.001;
+    assert_eq!(run.harms.lost().count(), 0);
+    run.run(8_000);
+    assert!(lights(&run));
+    assert_eq!(run.harms.lost().collect::<Vec<_>>(), [0]);
+    assert!(run.built.burn(0).unwrap() && run.built.is_burnt(0));
+    run.run(4_000);
+    assert!(!lights(&run) && run.harms.lost().next().is_none());
+    // Cold, it is still burnt.
+    let all = run.all();
+    assert!(
+        all.len() == 1 && all[0].is_burnt && all[0].heat <= 0.0,
+        "{all:?}"
+    );
+
+    // Asked why it does not light, that is what is told, and what did it.
+    let wish = Wish {
+        part: 0,
+        deed: Deed::Lights,
+        when: None,
+    };
+    let answer = why(&run.project, &run.built, &run.record, wish).unwrap();
+    let stop = answer.stop().unwrap();
+    assert_eq!((stop.check, stop.state), (Check::Whole, State::Broken));
+    // And so when it is another that it is in line with.
+    let line = [("D1", RED), ("R1", ohms(220.0)), ("D2", RED)];
+    let wires = [
+        ["5V", "R1.1"],
+        ["R1.2", "D1.+"],
+        ["D1.-", "D2.+"],
+        ["D2.-", "GND"],
+    ];
+    let mut two = Run::new(table(&line, &wires), &forever(&[], &[]));
+    two.built.burn(2).unwrap();
+    two.run(400);
+    let answer = why(&two.project, &two.built, &two.record, wish).unwrap();
+    let stop = answer.stop().unwrap();
+    assert_eq!((stop.check, &stop.parts[..]), (Check::Whole, &[2][..]));
+
+    run.built.replace(0).unwrap();
+    run.harms.replaced(0);
+    assert_eq!(run.all(), []);
+    run.run(100);
+    assert!(lights(&run) && !run.harms.is_lost(0));
+}
+
+#[test]
+fn what_has_a_chip_inside_does_not_burn() {
+    let parts = [("U1", Kind::ShiftRegister)];
+    let wires = [["5V", "U1.VCC"], ["U1.GND", "GND"]];
+    let mut run = Run::new(table(&parts, &wires), &forever(&[], &[]));
+    assert!(!run.built.burn(0).unwrap() && !run.built.is_burnt(0));
 }
 
 macro_rules! example {

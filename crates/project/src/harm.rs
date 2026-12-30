@@ -53,12 +53,15 @@ pub struct Harm {
     pub hurt: Hurt,
     /// How far it went, from 0 to 1. At 1 the real one is lost.
     pub heat: f64,
+    /// Whether it burned here too: it is of no use, hot or cold.
+    pub is_burnt: bool,
 }
 
 /// How hot each thing on the bench is, step after step.
 #[derive(Debug, Clone, Default)]
 pub struct Harms {
     parts: Vec<f64>,
+    burnt: Vec<bool>,
     pins: Vec<(Terminal, f64)>,
     wires: Vec<f64>,
     /// The wires between 5 V and ground, once they were looked for.
@@ -112,6 +115,9 @@ impl Harms {
     /// Of another circuit, there are others.
     pub fn note(&mut self, project: &Project, built: &Built, did: &Did) {
         self.parts.resize(project.parts.len(), 0.0);
+        self.burnt.clear();
+        self.burnt
+            .extend((0..project.parts.len()).map(|part| built.is_burnt(part)));
         let mut seconds = did.led.span.as_secs_f64();
         let mut shorts = None;
         let parts = project.parts.iter().zip(&did.parts).enumerate();
@@ -165,7 +171,16 @@ impl Harms {
 
     /// What is hot now. Nothing, on a bench where all is well.
     pub fn all(&self, project: &Project) -> Vec<Harm> {
-        let harm = |what, hurt, heat: f64| (heat > 0.0).then_some(Harm { what, hurt, heat });
+        let burnt = |part: usize| self.burnt.get(part) == Some(&true);
+        let harm = |what, hurt, heat: f64| {
+            let is_burnt = matches!(what, Suffers::Part(part) if burnt(part));
+            (heat > 0.0 || is_burnt).then_some(Harm {
+                what,
+                hurt,
+                heat,
+                is_burnt,
+            })
+        };
         let parts = project.parts.iter().zip(&self.parts).enumerate();
         let parts =
             parts.filter_map(|(n, (part, heat))| harm(Suffers::Part(n), hurts(part.kind)?, *heat));
@@ -174,6 +189,23 @@ impl Harms {
         let pins = self.pins.iter();
         let pins = pins.filter_map(|(pin, heat)| harm(Suffers::Pin(*pin), Hurt::Glows, *heat));
         parts.chain(wires).chain(pins).collect()
+    }
+
+    /// The parts that take no more, and are not burnt yet: for who lets parts
+    /// burn to open them, with [`Built::burn`].
+    pub fn lost(&self) -> impl Iterator<Item = usize> {
+        let burnt = |part: &usize| self.burnt.get(*part) == Some(&true);
+        (0..self.parts.len()).filter(move |part| self.is_lost(*part) && !burnt(part))
+    }
+
+    /// Another part was put in the place of one that burned: it is cold.
+    pub fn replaced(&mut self, part: usize) {
+        if let Some(heat) = self.parts.get_mut(part) {
+            *heat = 0.0;
+        }
+        if let Some(burnt) = self.burnt.get_mut(part) {
+            *burnt = false;
+        }
     }
 
     /// Whether a part took all it could: the real one no longer works.
