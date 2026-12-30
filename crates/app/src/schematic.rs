@@ -1368,9 +1368,12 @@ mod tests {
     #[ignore = "needs a GPU, or lavapipe"]
     fn there_is_one_button_for_the_schematic_in_a_window_of_any_width() {
         let name = tr("Schematic (S)", "Esquemático (S)");
-        let more = tr("What shows and is heard", "O que aparece e se ouve");
+        let more = tr(
+            "More: what shows and is heard",
+            "Mais: o que aparece e se ouve",
+        );
         for wide in [
-            360.0, 376.0, 390.0, 820.0, 1000.0, 1239.0, 1240.0, 1307.0, 1308.0, 1360.0,
+            360.0, 376.0, 390.0, 820.0, 1000.0, 1239.0, 1240.0, 1331.0, 1332.0, 1360.0,
         ] {
             let mut harness = window(vec2(wide, 760.0), Theme::Light);
             harness.run_steps(4);

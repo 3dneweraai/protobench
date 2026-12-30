@@ -780,6 +780,9 @@ pub(crate) mod tests {
             picture(&mut harness, &format!("title-folded-end-{}.png", size.x));
             let line = harness.get_by_role_and_label(button, last).rect();
             assert!(line.bottom() <= size.y, "{line:?}");
+            // And the first one again.
+            harness.get_by_label(new).scroll_to_me();
+            harness.run_steps(30);
             harness.get_by_label(new).click();
             harness.run_steps(3);
             assert_eq!(harness.state().sim.opened.project.parts, []);
