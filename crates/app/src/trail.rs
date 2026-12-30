@@ -59,6 +59,7 @@ const KEYS: [Key; 18] = [
     Key::Delete,
     Key::Backspace,
     Key::Slash,
+    Key::F1,
     Key::F2,
     Key::F9,
     Key::F10,
@@ -103,18 +104,13 @@ struct Standing {
 impl Trail {
     /// The trail of a window that is about to open.
     pub(crate) fn new(gpu: &RenderState) -> Self {
-        let recorder = Recorder::new(facts(gpu.adapter.get_info().name));
-        // Asking the system what it is can take a moment, and nobody waits.
-        #[cfg(all(not(target_arch = "wasm32"), not(test)))]
-        {
-            let recorder = recorder.clone();
-            std::thread::spawn(move || {
-                let version = system_version();
-                recorder.learn(|facts| facts.system_version = version);
-            });
-        }
+        let on = if cfg!(target_arch = "wasm32") {
+            "web"
+        } else {
+            "desktop"
+        };
         Self {
-            recorder,
+            recorder: recorder(gpu.adapter.get_info().name, on),
             words: own().into_iter().collect(),
             typed: Default::default(),
             was: None,
@@ -127,17 +123,34 @@ impl Trail {
     }
 }
 
+/// What keeps what goes in a report, knowing what this is and runs on and who
+/// the person is on this computer.
+pub(crate) fn recorder(gpu: String, on: &str) -> Recorder {
+    let recorder = Recorder::new(facts(gpu, on));
+    recorder.hide(own());
+    // Asking the system what it is can take a moment, and nobody waits.
+    #[cfg(all(not(target_arch = "wasm32"), not(test)))]
+    {
+        let recorder = recorder.clone();
+        std::thread::spawn(move || {
+            let version = system_version();
+            recorder.learn(|facts| facts.system_version = version);
+        });
+    }
+    recorder
+}
+
 /// What this is and what it runs on, as far as that is known at once.
-fn facts(gpu: String) -> Facts {
+fn facts(gpu: String, on: &str) -> Facts {
     let mut facts = Facts {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         commit: COMMIT.to_owned(),
+        on: on.to_owned(),
         gpu,
         ..Facts::default()
     };
     #[cfg(target_arch = "wasm32")]
     {
-        "web".clone_into(&mut facts.on);
         let window = web_sys::window();
         let agent = window.and_then(|window| window.navigator().user_agent().ok());
         let agent = agent.unwrap_or_default();
@@ -148,7 +161,6 @@ fn facts(gpu: String) -> Facts {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        "desktop".clone_into(&mut facts.on);
         let system = match std::env::consts::OS {
             "linux" => "Linux",
             "macos" => "macOS",
