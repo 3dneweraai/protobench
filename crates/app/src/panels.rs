@@ -39,17 +39,9 @@ const FOLDED: f32 = 1180.0;
 /// under it, that shows under the time.
 const CLOSE: f32 = 1300.0;
 /// What the button of the real board takes of a bar, and the line before it
-/// where there is room for one. A browser has none of it yet.
-const BOARD: f32 = if cfg!(target_arch = "wasm32") {
-    0.0
-} else {
-    34.0
-};
-const LINE: f32 = if cfg!(target_arch = "wasm32") {
-    0.0
-} else {
-    13.0
-};
+/// where there is room for one.
+const BOARD: f32 = 34.0;
+const LINE: f32 = 13.0;
 
 impl App {
     /// What is open, and starting another.
@@ -127,7 +119,6 @@ impl App {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| glass.panel(ui, 14, 12, |ui| self.sharing(ui)));
                 // On a phone the bar with the clock has no room for it.
-                #[cfg(not(target_arch = "wasm32"))]
                 if narrow {
                     self.board_button(ui, glass);
                 }
@@ -302,7 +293,6 @@ impl App {
                     let (place, _) = ui.allocate_exact_size(vec2(46.0, 28.0), Sense::hover());
                     self.pace(ui, place, Align2::CENTER_CENTER, reached);
                 }
-                #[cfg(not(target_arch = "wasm32"))]
                 if whole >= crate::app::NARROW {
                     if !narrow {
                         theme::divider(ui);
