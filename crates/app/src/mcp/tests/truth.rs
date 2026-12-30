@@ -348,3 +348,40 @@ fn a_motor_on_half_of_the_time_is_told_so() {
         assert!(line.contains("too fast to see, on about 50%"), "{told}");
     }
 }
+
+#[test]
+#[ignore = "needs arduino-cli, or docker with the image of tools/avr-tools"]
+fn a_part_on_for_a_piece_of_the_run_is_told_for_how_long() {
+    let code = "void setup() {
+  pinMode(9, OUTPUT);
+  digitalWrite(9, HIGH);
+  delay(500);
+  digitalWrite(9, LOW);
+}
+void loop() {}
+";
+    let steps = json!([{"ms": 200}, {"ms": 800}]);
+    let told = tried("piece", &led("D9"), code, &steps);
+    let (first, second) = told.split_once("At 1.000 s").unwrap();
+    assert!(!line(first, "D1").contains(" — "), "{told}");
+    let line = line(second, "D1");
+    assert!(
+        line.contains("on for 300 ms of the 800 ms, off at the end, 13.3 mA while on"),
+        "{told}"
+    );
+}
+
+#[test]
+fn a_light_that_goes_out_once_is_not_told_as_dim() {
+    let steps =
+        json!([{"ms": 1000}, {"press": "S1"}, {"ms": 300}, {"release": "S1"}, {"ms": 6000}]);
+    let (told, wrong) = call("run", &json!({"path": "example:crossing", "steps": steps}));
+    assert!(!wrong, "{told}");
+    let (_, last) = told.split_once("At 7.300 s").unwrap();
+    for (part, said) in [
+        ("D1", "ms of the 6000 ms, on at the end, 13.3 mA while on"),
+        ("D2", "ms of the 6000 ms, off at the end, 12.5 mA while on"),
+    ] {
+        assert!(line(last, part).ends_with(said), "{told}");
+    }
+}
