@@ -451,6 +451,21 @@ One thing a browser cannot ask GitHub itself: to connect an account with a
 code. `services/github-relay` passes those two requests on, and nothing else.
 It is the only part of Protobench that runs on a server, and it holds nothing.
 
+## When it breaks
+
+`report` makes a report of a fault out of three things: what the app runs on,
+the last things the person did, and the fault itself. The window compares what
+it is like on each frame with what it was like on the one before, and tells
+what changed by names written in the code; a click and a key are told before
+anything is done with them, since that may be what breaks. No other part of the
+window has to say what it does.
+
+Whoever catches a fault hands it over raw, and the only way to make a report of
+it takes out what is private. A report is sent only as something a person agreed
+to, by a line the app gives: a test has one that keeps what it is given. The
+person is shown the event of Sentry itself, to the letter, and not a text that
+stands for it. [privacy.md](privacy.md) says what is in it.
+
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.
