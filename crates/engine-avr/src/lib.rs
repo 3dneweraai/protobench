@@ -1,10 +1,10 @@
 //! `ATmega328P` engine, in Rust, exact to the cycle.
 //!
-//! The whole instruction set but SPM, the RAM, the three ports as digital
-//! pins, the analog converter, the three timers with their PWM, the serial
-//! port, SPI as the master of its bus, I²C as a master, the EEPROM, the
-//! watchdog, the analog comparator, every sleep, and the interrupts of them
-//! all. BREAK stops the run and says what it is: no debugger is connected.
+//! The whole instruction set, the RAM, the three ports as digital pins, the
+//! analog converter, the three timers with their PWM, the serial port, SPI as
+//! the master of its bus, I²C as a master, the EEPROM, the watchdog, the
+//! analog comparator, every sleep, and the interrupts of them all. BREAK stops
+//! the run and says what it is: no debugger is connected.
 //!
 //! The EEPROM starts erased and lasts for the run: a write takes its 3.4 ms,
 //! and a reset keeps what was written. The watchdog interrupts, resets, or
@@ -17,6 +17,10 @@
 //! 0 or timer 1. A sleep is woken only by what wakes it on the chip, and
 //! where it stops the crystal the program goes on 16 384 cycles later, as an
 //! Uno is fused. Timers 0 and 1 count the edges of T0 and T1.
+//!
+//! A program in the boot section writes to the flash with SPM, page by page, as
+//! the bootloader of an Uno does: [`Atmega328p::with_bootloader`] starts it
+//! there. Power coming on again finds the program the chip was given.
 //!
 //! The serial port is the asynchronous one: frames of 5 to 9 bits, with or
 //! without parity and with one or two stop bits, at any rate. What it sends
@@ -33,9 +37,10 @@
 //! Of what is there a few corners are left out: timer 2 on a watch crystal,
 //! the noise canceler of the capture, a converter started by the comparator,
 //! by INT0 or by a capture, or reading the temperature of the chip, an EEPROM
-//! write in the mode the chip has not, the interrupt vectors moved to the
-//! boot section, a sleep that begins in the middle of a frame or of a byte
-//! on a bus; and a serial port that is synchronous, an SPI master, in
+//! write in the mode the chip has not, the lock bits, the fuses and the
+//! signature read by the program, the interrupt of SPM, the interrupt vectors
+//! moved to the boot section, a sleep that begins in the middle of a frame or
+//! of a byte on a bus; and a serial port that is synchronous, an SPI master, in
 //! multi-processor mode, or turned off in `PRR`. Of I²C: the chip as a slave, called by its own address or by the
 //! general call; going on after refusing a byte as master receiver, which the
 //! datasheet does not define; a START or a STOP another master puts in the
@@ -60,6 +65,7 @@ mod cpu;
 mod disassemble;
 mod eeprom;
 mod engine;
+mod flash;
 mod look;
 mod names;
 mod op;

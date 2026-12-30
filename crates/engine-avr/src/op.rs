@@ -179,6 +179,7 @@ pub(crate) enum Op {
         d: u8,
         after: bool,
     },
+    Spm,
 }
 
 /// Whether the instruction takes a second word: LDS, STS, JMP and CALL.
@@ -349,11 +350,12 @@ fn misc(word: u16, next: u16, d: u8) -> Option<Op> {
             0x9588 => Some(Op::Sleep),
             0x95a8 => Some(Op::Wdr),
             0x95c8 => Some(Op::Lpm { d: 0, after: false }),
+            0x95e8 => Some(Op::Spm),
             _ if word & 0xff0f == 0x9408 => Some(Op::Flag {
                 flag: (word >> 4 & 7) as u8,
                 on: word & 0x80 == 0,
             }),
-            // BREAK, SPM and what does not exist.
+            // BREAK and what does not exist.
             _ => None,
         },
     }
@@ -492,6 +494,8 @@ mod tests {
         assert_eq!(decode(0x940e, 0x0040), Some(Op::Call { k: 0x40 }));
         assert_eq!(decode(0xffff, 0), None);
         assert_eq!(decode(0x9588, 0), Some(Op::Sleep));
+        assert_eq!(decode(0x95e8, 0), Some(Op::Spm));
+        assert_eq!(decode(0x95f8, 0), None); // spm Z+, of larger chips
         assert_eq!(decode(0x9598, 0), None); // break
     }
 }

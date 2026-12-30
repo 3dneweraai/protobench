@@ -6,6 +6,7 @@ use crate::{
     burst::{Watch, countdowns},
     comparator::Comparator,
     eeprom::Eeprom,
+    flash::{BOOT, Burner, PAGE, RESIDENT, Struck},
     names,
     op::{Imm, Mode, One, Op, Two, decode, is_long},
     spi::Spi,
@@ -47,6 +48,7 @@ const ACSR: u16 = 0x50;
 const SMCR: u16 = 0x53;
 const MCUSR: u16 = 0x54;
 const MCUCR: u16 = 0x55;
+const SPMCSR: u16 = 0x57;
 const WDTCSR: u16 = 0x60;
 pub(crate) const PCICR: u16 = 0x68;
 pub(crate) const EICRA: u16 = 0x69;
@@ -99,8 +101,10 @@ const SPI_OFF: u8 = 1 << 2;
 const HELD: u8 = 1 << 7;
 /// `SE`, without which SLEEP does nothing.
 const SLEEP_ENABLED: u8 = 1 << 0;
-/// `PORF` and `WDRF`, in `MCUSR`: power came on, the watchdog reset the chip.
+/// `PORF`, `EXTRF` and `WDRF`, in `MCUSR`: power came on, the pin RESET was
+/// pulled low, the watchdog reset the chip.
 const POWERED: u8 = 1 << 0;
+pub(crate) const PULLED: u8 = 1 << 1;
 const BITTEN: u8 = 1 << 3;
 /// `PUD`, in `MCUCR`, which turns every pull-up off, and `IVSEL`, which
 /// moves the vectors to the boot section. Its other bits only save power.
@@ -182,6 +186,12 @@ pub(crate) struct Cpu {
     pub(crate) ops: Vec<Option<Op>>,
     /// The loops that only count down, by the instruction that ends them.
     pub(crate) countdowns: Vec<u8>,
+    /// What was in it at first, once the program has written to it.
+    given: Option<Vec<u16>>,
+    burner: Burner,
+    /// The word any reset starts at: the bootloader's, if it was told there
+    /// is one.
+    first: usize,
     pub(crate) data: Box<[u8; DATA]>,
     pub(crate) sreg: u8,
     pub(crate) sp: u16,
@@ -277,6 +287,9 @@ impl Cpu {
             .collect();
         let mut cpu = Self {
             flash,
+            given: None,
+            burner: Burner::new(16_000_000),
+            first: 0,
             countdowns: countdowns(&ops),
             ops,
             data: Box::new([0; DATA]),
@@ -331,11 +344,22 @@ impl Cpu {
         self.analog.supply = supply;
         self.eeprom = Eeprom::new(hertz);
         self.watchdog = Watchdog::new(hertz);
+        self.burner = Burner::new(hertz);
     }
 
-    /// Power comes on: nothing is left of what was before, and the EEPROM is
-    /// as it left the factory.
+    /// Every reset starts in the boot section from now on, and so does the
+    /// program, which has not begun.
+    pub(crate) fn boot(&mut self) {
+        (self.first, self.pc) = (BOOT, BOOT);
+    }
+
+    /// Power comes on: nothing is left of what was before, the EEPROM is as it
+    /// left the factory, and the flash has the program it was given.
     pub(crate) fn reset(&mut self) {
+        if let Some(given) = self.given.take() {
+            self.flash = given;
+            self.learn();
+        }
         self.data.fill(0);
         self.cycles = 0;
         self.pins = [0; 3];
@@ -360,7 +384,12 @@ impl Cpu {
         self.sreg = 0;
         // The stack starts at the end of the RAM.
         self.sp = 0x8ff;
-        self.pc = 0;
+        self.pc = self.first;
+        let was_closed = self.burner.is_closed();
+        self.burner.restart();
+        if was_closed {
+            self.learn();
+        }
         self.ports = [Port::default(); 3];
         self.converter = Converter::new();
         self.timers = [0, 1, 2].map(|n| Timer::starting(n, cycle));
@@ -372,11 +401,12 @@ impl Cpu {
         (self.depth, self.roused, self.nap) = (IDLE, None, 0);
     }
 
-    /// The watchdog resets the chip, in the cycle that ends at `end`. The
-    /// registers, the RAM and the EEPROM keep what they held, `MCUSR` says
-    /// what it was, and the watchdog stays on, at its shortest.
+    /// The watchdog resets the chip, or its pin does, in the cycle that ends
+    /// at `end`: `cause` is the bit of `MCUSR` that says which. The registers,
+    /// the RAM, the EEPROM and the flash keep what they held. After the
+    /// watchdog's it stays on, at its shortest.
     #[cold]
-    fn restart(&mut self, end: u64) {
+    pub(crate) fn restart(&mut self, end: u64, cause: u8) {
         self.start(end);
         self.cycles = end;
         // The pins outside are where they were.
@@ -384,8 +414,8 @@ impl Cpu {
         self.twi.restart();
         self.spi.restart();
         (self.rose, self.fell) = ([0; 3], [0; 3]);
-        self.cause |= BITTEN;
-        self.watchdog.restart(end, true);
+        self.cause |= cause;
+        self.watchdog.restart(end, cause == BITTEN);
         self.comparator = Comparator::new();
         self.compare(end);
         self.touched = true;
@@ -489,6 +519,7 @@ impl Cpu {
             ACSR => Ok(self.comparator.read(when)),
             MCUSR => Ok(self.cause),
             WDTCSR => Ok(self.watchdog.read(when)),
+            SPMCSR => Ok(self.burner.read(when)),
             TIFR..=TIFR_END => Ok(self.timers[usize::from(at - TIFR)].flags_at(when)),
             TIMSK..=TIMSK_END => Ok(self.timers[usize::from(at - TIMSK)].mask),
             EIFR => Ok(self.outside),
@@ -601,6 +632,11 @@ impl Cpu {
                 written.map_err(told)?;
             }
             ADCSRA..=ADMUX => self.write_converter(at, value).map_err(told)?,
+            EEPROM if self.burner.is_busy(self.when) => {
+                return Err(told(
+                    "the EEPROM used while a page of flash is written".into(),
+                ));
+            }
             EEPROM..=EEPROM_END => {
                 let written = self.eeprom.write(at - EEPROM, value, self.when);
                 let halt = written.map_err(told)?;
@@ -627,6 +663,7 @@ impl Cpu {
                 let written = self.watchdog.write(value, self.when, bitten);
                 written.map_err(told)?;
             }
+            SPMCSR => self.burner.write(value, self.when).map_err(told)?,
             // A one written to a flag takes it down.
             TIFR..=TIFR_END => self.timer(usize::from(at - TIFR)).flags &= !value,
             TIMSK..=TIMSK_END => {
@@ -962,7 +999,7 @@ impl Cpu {
         }
         let now = if asleep { end - RESET } else { self.cycles };
         if self.bite <= now {
-            self.restart(end);
+            self.restart(end, BITTEN);
             return Ok(());
         }
         if asleep && self.depth != IDLE {
@@ -1489,6 +1526,79 @@ impl Cpu {
         for at in &self.stops {
             self.ops[*at] = None;
         }
+        if self.burner.is_closed() {
+            self.ops[..RESIDENT].fill(None);
+        }
+    }
+
+    /// Decodes the flash again, after it changed or was let in again.
+    #[cold]
+    fn learn(&mut self) {
+        self.ops = (0..FLASH_WORDS).map(|at| self.decoded(at)).collect();
+        self.countdowns = countdowns(&self.ops);
+        for at in &self.stops {
+            self.ops[*at] = None;
+        }
+        // With nothing decoded there, whatever goes there is caught at no
+        // cost to a program that does not.
+        if self.burner.is_closed() {
+            self.ops[..RESIDENT].fill(None);
+        }
+    }
+
+    /// Whether part of the flash is shut, because of a page that was written.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.burner.is_closed()
+    }
+
+    /// Whether the word `at` cannot be run nor read, because of a page that
+    /// was written.
+    fn is_shut(&self, at: usize) -> bool {
+        self.burner.is_closed() && at < RESIDENT
+    }
+
+    /// SPM: the program writes to its own flash.
+    #[cold]
+    fn burn(&mut self) -> Result<(), Unsupported> {
+        if self.pc < BOOT {
+            return Err(
+                "SPM outside the last 512 bytes of the flash, where the chip of an Uno \
+                 ignores it"
+                    .into(),
+            );
+        }
+        // EEPE.
+        if self.eeprom.read(0, self.when) & 1 << 1 != 0 {
+            return Err("SPM while the EEPROM is written".into());
+        }
+        let (z, word) = (self.pair(30), self.pair(0));
+        let struck = self.burner.strike(z, word, self.when)?;
+        let page = match struck {
+            Struck::Nothing => return Ok(()),
+            Struck::Opened => {
+                self.learn();
+                return Ok(());
+            }
+            Struck::Erased(page) | Struck::Written(page, _) => page,
+        };
+        if self.given.is_none() {
+            self.given = Some(self.flash.clone());
+        }
+        let cells = &mut self.flash[page..page + PAGE];
+        match struck {
+            Struck::Written(_, words) => {
+                for (cell, word) in cells.iter_mut().zip(words) {
+                    *cell &= word;
+                }
+            }
+            _ => cells.fill(0xffff),
+        }
+        self.learn();
+        // The part it runs from cannot be written under it: it stops.
+        if page >= RESIDENT {
+            (self.asleep, self.nap) = (true, self.burner.done());
+        }
+        Ok(())
     }
 
     /// It does not stop where it is now, only when it comes back.
@@ -1509,7 +1619,7 @@ impl Cpu {
     /// The instruction it stopped before, once it is told to go on.
     #[cold]
     fn passing(&self, at: usize) -> Option<Op> {
-        let goes = self.passed == self.cycles && self.stops.contains(&at);
+        let goes = self.passed == self.cycles && self.stops.contains(&at) && !self.is_shut(at);
         goes.then(|| self.decoded(at)).flatten()
     }
 
@@ -1517,6 +1627,13 @@ impl Cpu {
     /// before it, or it is no instruction.
     #[cold]
     fn absent(&mut self, at: usize) -> Unsupported {
+        if self.is_shut(at) {
+            return format!(
+                "the program going to {:#06x}, in the flash it wrote to and did not open again \
+                 (RWWSRE)",
+                at * 2
+            );
+        }
         if self.stops.contains(&at) && self.decoded(at).is_some() {
             (self.paused, self.passed) = (true, self.cycles);
             return String::new();
@@ -1549,6 +1666,12 @@ impl Cpu {
                 if mode & SLEEP_ENABLED != 0 {
                     self.sink(mode >> 1)?;
                 }
+            }
+            Op::Spm => self.burn()?,
+            Op::Lpm { .. } if self.is_shut(usize::from(self.pair(30) >> 1) % FLASH_WORDS) => {
+                return Err(
+                    "a read of the flash it wrote to and did not open again (RWWSRE)".into(),
+                );
             }
             Op::In { d, a } => {
                 let value = self.read(IO + u16::from(a))?;
@@ -1893,11 +2016,11 @@ mod tests {
     fn stops_at_what_it_does_not_know() {
         let error = Cpu::new(&[]).go().unwrap_err();
         assert_eq!(error, "instruction 0xffff at 0x0000");
-        // out SPMCSR, r16
-        let error = Cpu::new(&[0xbf07]).go().unwrap_err();
+        // sts CLKPR, r16
+        let error = Cpu::new(&[0x9300, 0x0061]).go().unwrap_err();
         assert_eq!(
             error,
-            "write to SPMCSR, of the program writing to its own flash, at 0x57, by the \
+            "write to CLKPR, of the clock divided for the whole chip, at 0x61, by the \
              instruction at 0x0000"
         );
         // in r16, 0x18

@@ -402,7 +402,9 @@ impl Cpu {
                 | Op::Bit { .. }
                 | Op::Wdr
                 | Op::Sleep
+                | Op::Spm
                 | Op::Ret { interrupt: true } => break Next::Step,
+                Op::Lpm { .. } if self.is_closed() => break Next::Step,
                 Op::Word { .. } | Op::Mul { .. } => {
                     self.registers(op);
                     cycles += 2;
