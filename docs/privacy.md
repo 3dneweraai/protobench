@@ -30,11 +30,12 @@ the page asks at once, over the bench that stopped, and keeps nothing.
 
 ## When you ask
 
-**Report a problem**, in the menu of the language, or F1 on a desktop, opens
-the same window with a place to write what you saw. It is there for what
-Protobench does not notice by itself: a part that does not behave as the real
-one, something that looks wrong. What you write goes as you wrote it, but for
-the keys of an account and the folders of your computer, which are taken out.
+**Report a problem**, in the menu of the language and under Ctrl+K, or F1 on a
+desktop, opens the same window with a place to write what you saw. It is there
+for what Protobench does not notice by itself: a part that does not behave as
+the real one, something that looks wrong. What you write goes as you wrote it,
+but for the keys of an account and the folders of your computer, which are
+taken out.
 With it goes what is listed below, and two things only when you tick them,
 each time: your project, and a picture of the bench, which is shown there
 before it goes. What you wrote and did not send is there if you open it again,
