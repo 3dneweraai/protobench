@@ -491,10 +491,12 @@ impl App {
         self.carry = Some(Carry::Copies(copies));
     }
 
-    /// Copies under a pointer that is over a panel: how many they are.
+    /// Copies under a pointer that is over a panel: how many they are. The bar
+    /// of who touches says it already, and nothing is to be over its button.
     pub(crate) fn copies_in_hand(&self, ui: &Ui, painter: &Painter, at: Pos2, copies: &Copies) {
         ui.set_cursor_icon(CursorIcon::Grabbing);
         if copies.is_away()
+            && !self.has_copies_by_touch(ui)
             && let Some(kind) = copies.first()
         {
             self.held_badge(ui, painter, at, kind, copies.count());
