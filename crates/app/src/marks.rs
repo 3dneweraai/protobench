@@ -240,8 +240,9 @@ impl Sign {
 }
 
 impl App {
-    /// The marks over the bench of the version that is in place.
-    pub(crate) fn draw_marks(&self, ui: &Ui, marks: &Marks) {
+    /// The marks over the bench of the version that is in place, whose labels
+    /// have `taken` that room.
+    pub(crate) fn draw_marks(&self, ui: &Ui, marks: &Marks, taken: &[Rect]) {
         let t = theme::of(ui);
         let painter = ui.painter();
         let project = self.projection(ui.max_rect());
@@ -290,10 +291,13 @@ impl App {
                 Spot::Along(path) => {
                     let path: Vec<(Pos2, f32)> =
                         path.iter().filter_map(|at| project(*at)).collect();
-                    let Some((middle, scale)) = path.get(path.len() / 2).copied() else {
+                    let Some((_, scale)) = path.get(path.len() / 2).copied() else {
                         continue;
                     };
                     let path: Vec<Pos2> = path.into_iter().map(|(at, _)| at).collect();
+                    let Some(at) = clear_of(&path, taken) else {
+                        continue;
+                    };
                     let wide = (scale * 2.6).clamp(4.0, 12.0);
                     let glow = Stroke::new(wide, ink.gamma_multiply(0.35));
                     painter.add(Shape::line(path.clone(), glow));
@@ -303,7 +307,7 @@ impl App {
                     } else {
                         painter.add(Shape::line(path, stroke));
                     }
-                    signs.push((*sign, middle));
+                    signs.push((*sign, at));
                 }
             }
         }
@@ -311,6 +315,22 @@ impl App {
             sign.draw(painter, at, t);
         }
     }
+}
+
+/// Where on a wire its sign goes: in the middle, or as near to it as it covers
+/// none of the labels. With no such place, in the middle.
+fn clear_of(path: &[Pos2], taken: &[Rect]) -> Option<Pos2> {
+    let clear = |at: &Pos2| {
+        let sign = Rect::from_center_size(*at, Vec2::splat(19.0));
+        taken.iter().all(|label| !label.intersects(sign))
+    };
+    let middle = path.len() / 2;
+    let around = (0..=middle).flat_map(|far| [middle.checked_sub(far), middle.checked_add(far)]);
+    let mut around = around.flatten().filter_map(|n| path.get(n));
+    around
+        .find(|at| clear(at))
+        .or_else(|| path.get(middle))
+        .copied()
 }
 
 /// Where the program goes, under what is `top` points tall: beside the bench
@@ -496,6 +516,23 @@ mod tests {
             }
         }
         Marks::new((then, side(then)), (now, side(now)))
+    }
+
+    #[test]
+    fn the_sign_of_a_wire_covers_no_label() {
+        let path: Vec<Pos2> = (0_u8..=20)
+            .map(|n| pos2(f32::from(n) * 10.0, 50.0))
+            .collect();
+        assert_eq!(clear_of(&path, &[]), Some(pos2(100.0, 50.0)));
+        let label = Rect::from_center_size(pos2(100.0, 50.0), vec2(40.0, 20.0));
+        let at = clear_of(&path, &[label]).unwrap();
+        let sign = Rect::from_center_size(at, Vec2::splat(17.0));
+        assert!(!label.intersects(sign), "{at:?}");
+        assert!((at.x - 100.0).abs() < 50.0, "{at:?}");
+        // With no room on all of it, it is still marked.
+        let all = Rect::from_min_max(pos2(-50.0, 0.0), pos2(300.0, 100.0));
+        assert_eq!(clear_of(&path, &[all]), Some(pos2(100.0, 50.0)));
+        assert_eq!(clear_of(&[], &[]), None);
     }
 
     #[test]
