@@ -217,9 +217,10 @@ does not do yet, such as being a slave on a bus, stops the program and says so.
 | `contracts` | Time, signals, units, and the `Engine` and `Circuit` traits. No dependencies. |
 | `core` | The bench: event scheduler, a circuit solver, and the power in every part. |
 | `conformance` | The checks every engine has to pass. |
-| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction but SPM, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. |
+| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. |
 | `engine-simavr` | The same chip run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
+| `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. The window does not use it yet. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
 | `project` | The project file, and the bench it describes. |
 | `publish` | A project in a public repository on GitHub: putting it there, and opening one. |
@@ -262,6 +263,14 @@ And ngspice, its own (`libngspice0`):
 cargo test -p protobench-circuit-ngspice -- --ignored
 ```
 
+Sending a program to an Uno is tested against the bootloader a real one has,
+running in the simulated chip. That is optiboot, from the Arduino core for AVR:
+
+```sh
+curl -fsSLo optiboot.hex https://raw.githubusercontent.com/arduino/ArduinoCore-avr/1.8.8/bootloaders/optiboot/optiboot_atmega328.hex
+PROTOBENCH_OPTIBOOT=$PWD/optiboot.hex cargo test -p protobench-flash -- --ignored
+```
+
 ## License
 
 [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The exception is
@@ -273,3 +282,7 @@ with the Arduino core for AVR (LGPL-2.1) and libraries, each with a license of
 its own. None of them is in this repository: `tools/avr-tools/Dockerfile`
 names them with their licenses, and fetches them when its image is made. A
 firmware compiled from a sketch has their code in it.
+
+optiboot, the bootloader of an Uno, is under the GPL-2.0-or-later. It is not in
+this repository, nor in anything built from it: the tests above fetch it, and
+`crates/flash` was written from what it answers.

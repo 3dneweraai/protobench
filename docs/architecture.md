@@ -297,9 +297,13 @@ measures against 3.3 V; what does not wake a sleep and how long the crystal
 takes, every sleep being the idle one to simavr; a match of a timer that counts
 its pin, which simavr tells of a count late; and BREAK, which simavr steps over.
 
-What was decided where the datasheet leaves room. A reset by the watchdog takes
-one cycle, with no start-up time and no bootloader, and leaves the watchdog on
-at 16 ms. Waking from power-down or power-save takes 16 384 cycles, the start-up
+What was decided where the datasheet leaves room. A reset, by the watchdog or
+by the pin, takes one cycle, with no start-up time, and the watchdog's leaves it
+on at 16 ms. A program starts at address 0, with no bootloader before it, unless
+the engine is told there is one. SPM takes one cycle, and a page 4.5 ms to erase
+and as long to write, the most the datasheet gives. Going to the part of the
+flash that was written, or reading it, before it is let in again stops the run:
+the chip reads something there, and nobody says what. Waking from power-down or power-save takes 16 384 cycles, the start-up
 of the crystal as an Uno is fused, and 6 from standby; a wake once begun goes to
 its end, and if the level that began it is gone by then the program goes on
 with no interrupt. An edge of INT0 or INT1 does not wake a sleep deeper than
@@ -333,6 +337,33 @@ and at most a short unit after; any other is text and draws nothing. A curve
 goes by its name, or by its place among those with none. There are eight at
 most, over the last 2000 lines, and the line, not the time, is across: what a
 program says at each turn is evenly spaced, as in the Arduino IDE.
+
+## A real board
+
+An Uno has a small program in the last 512 bytes of its flash, optiboot. A line
+of the serial port resets the board, through a capacitor, and after an external
+reset optiboot listens for a second at 115200 baud, to a part of STK500, the
+protocol of a programmer of Atmel's. `flash` speaks it: it resets the board, sees
+that the chip is the one of an Uno, writes page by page, reads everything back,
+and lets the program run. What was not read back equal is not called sent.
+
+It opens no port. Whoever has one lends it as a `Transport`: write, read for so
+long at most, move the lines, tell the time. It is `async`, as a browser needs;
+on a desktop nothing in it ever has to be waited for twice.
+
+optiboot forgives little. A command that does not end where it takes it to end
+makes it give up and start the old program, and before it listens it blinks the
+LED for 0.4 s, in which the chip keeps three bytes. So there is never more than
+one command on its way, and the first is asked again only after the blinking.
+
+It is tested against two boards. `Fake` answers as optiboot does, with time that
+is counted and not waited for, and can be made to lose any byte, stop, be
+unplugged, or have a page that is worn out. And the real optiboot runs in
+`engine-avr`, with each bit put on its pins: the blink is sent to it, the page is
+written by its own SPM, and the chip then blinks. The largest program
+goes the same way. What only a board on the desk can say is what is around the
+chip: the capacitor, how long the crystal takes, what the chip on the USB side
+does with the lines, and what each system does with the port.
 
 ## The oscilloscope
 
