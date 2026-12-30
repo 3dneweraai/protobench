@@ -77,11 +77,13 @@ int main(void) {
     UBRR0 = 16;
     UCSR0B = 1 << TXEN0;
 
-    // Half a microsecond a step, 40000 a turn.
-    ICR1 = 39999;
+    // Half a microsecond a step, 40000 a turn. ICR1 takes nothing until the
+    // timer is in a mode that turns there.
     OCR1A = 2999;
     TCCR1A = 1 << COM1A1 | 1 << WGM11;
-    TCCR1B = 1 << WGM13 | 1 << WGM12 | 1 << CS11;
+    TCCR1B = 1 << WGM13 | 1 << WGM12;
+    ICR1 = 39999;
+    TCCR1B |= 1 << CS11;
 
     TWBR = 72;
 
