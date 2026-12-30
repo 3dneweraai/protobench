@@ -1,0 +1,714 @@
+{
+  "groups": [
+    {
+      "id": "instructions",
+      "title": [
+        "Instructions",
+        "Instruções"
+      ],
+      "about": [
+        "Everything a program does comes down to the instructions of the chip. Each one is run in every form it can be written in, with values that try its limits.",
+        "Tudo o que um programa faz se resume às instruções do chip. Cada uma é executada em todas as formas em que pode ser escrita, com valores que testam os limites dela."
+      ],
+      "measures": [
+        {
+          "id": "instructions",
+          "title": [
+            "Every instruction",
+            "Todas as instruções"
+          ],
+          "about": [
+            "The registers, the flags, the stack, the memory and the cycles after each instruction are compared with those of simavr.",
+            "Os registradores, os sinalizadores, a pilha, a memória e os ciclos depois de cada instrução são comparados com os do simavr."
+          ],
+          "known": [
+            [
+              "The upper four bits of the stack pointer are not compared. The memory of the chip does not need them, and the datasheet does not say what they hold.",
+              "Os quatro bits de cima do ponteiro de pilha não são comparados. A memória do chip não precisa deles, e a folha de dados não diz o que guardam."
+            ]
+          ]
+        },
+        {
+          "id": "instructions-datasheet",
+          "title": [
+            "Where simavr is wrong",
+            "Onde o simavr erra"
+          ],
+          "about": [
+            "Two things that simavr 1.6 gets wrong are compared with the datasheet instead: turning a pin over by writing to its PIN register, and skipping an ADIW or an SBIW.",
+            "Duas coisas que o simavr 1.6 faz errado são comparadas com a folha de dados: inverter um pino escrevendo no registrador PIN dele e pular uma instrução ADIW ou SBIW."
+          ]
+        },
+        {
+          "id": "simavr-pins",
+          "title": [
+            "Made-up programs, cycle by cycle",
+            "Programas sorteados, ciclo a ciclo"
+          ],
+          "about": [
+            "Programs drawn at random, always the same ones, run side by side. Every pin is compared at every cycle.",
+            "Programas sorteados, sempre os mesmos, rodam lado a lado. Cada pino é comparado em cada ciclo."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "programs",
+      "title": [
+        "Whole programs",
+        "Programas inteiros"
+      ],
+      "about": [
+        "Sketches made with the Arduino core and the libraries people use, and the programs of the examples, run whole on both sides.",
+        "Sketches feitos com o núcleo do Arduino e as bibliotecas que as pessoas usam, e os programas dos exemplos, rodam inteiros dos dois lados."
+      ],
+      "measures": [
+        {
+          "id": "programs",
+          "title": [
+            "Sketches and examples",
+            "Sketches e exemplos"
+          ],
+          "about": [
+            "Every time a pin goes up or down, its level and its time are compared, and so is every byte sent to the serial port.",
+            "Toda vez que um pino sobe ou desce, o nível e o instante são comparados, e também cada byte enviado pela porta serial."
+          ],
+          "known": [
+            [
+              "simavr answers an interrupt in no time. The chip takes at least 4 cycles, and more to wake up, as Protobench does. The clock behind millis() interrupts about a thousand times a second, so a program that counts its own cycles drifts a little from the one in simavr.",
+              "O simavr atende uma interrupção sem gastar tempo. O chip leva pelo menos 4 ciclos, e mais alguns para acordar, como o Protobench faz. O relógio por trás de millis() interrompe umas mil vezes por segundo, então um programa que conta os próprios ciclos se afasta um pouco do que roda no simavr."
+            ],
+            [
+              "simavr does not put on the pins the pulses of analogWrite, nor the wires of SPI and I²C. Those are compared with the datasheet, further down.",
+              "O simavr não põe nos pinos os pulsos de analogWrite nem os fios do SPI e do I²C. Esses são comparados com a folha de dados, mais abaixo."
+            ]
+          ]
+        },
+        {
+          "id": "fade",
+          "title": [
+            "A light that fades",
+            "Uma luz que acende aos poucos"
+          ],
+          "about": [
+            "The Fade example of the Arduino IDE. The width of each pulse of its light is compared with the one the datasheet gives.",
+            "O exemplo Fade da IDE do Arduino. A largura de cada pulso da luz é comparada com a que a folha de dados dá."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "peripherals",
+      "title": [
+        "The parts inside the chip",
+        "As partes dentro do chip"
+      ],
+      "about": [
+        "Timers, serial port, analog converter and the rest, each compared with what the datasheet says, worked out by hand.",
+        "Temporizadores, porta serial, conversor analógico e o resto, cada um comparado com o que a folha de dados diz, calculado à mão."
+      ],
+      "measures": [
+        {
+          "id": "pwm",
+          "title": [
+            "Pulses of the three timers",
+            "Pulsos dos três temporizadores"
+          ],
+          "about": [
+            "How often each wave repeats and how long it stays high, in every mode, at every speed and on both outputs of each timer.",
+            "De quanto em quanto tempo cada onda se repete e quanto dura em nível alto, em todos os modos, em todas as velocidades e nas duas saídas de cada temporizador."
+          ]
+        },
+        {
+          "id": "analog-write",
+          "title": [
+            "analogWrite",
+            "analogWrite"
+          ],
+          "about": [
+            "Every value from 1 to 254 on each of the six pins that take it, set up as the Arduino core does.",
+            "Todos os valores de 1 a 254 em cada um dos seis pinos que aceitam, configurados como o núcleo do Arduino faz."
+          ]
+        },
+        {
+          "id": "interrupts",
+          "title": [
+            "Interrupts",
+            "Interrupções"
+          ],
+          "about": [
+            "How many cycles pass from what asks for an interrupt to the first instruction that answers it.",
+            "Quantos ciclos passam entre o que pede uma interrupção e a primeira instrução que a atende."
+          ],
+          "known": [
+            [
+              "A change on a pin (PCINT) is answered a few cycles sooner than the datasheet draws: the chip takes three edges of its clock to notice it. This is an error of Protobench, and is known.",
+              "Uma mudança em um pino (PCINT) é atendida alguns ciclos antes do que a folha de dados desenha: o chip leva três bordas do relógio para notá-la. É um erro do Protobench, já conhecido."
+            ],
+            [
+              "For INT0 and INT1 the datasheet gives no such delay, so they are held to the least an interrupt takes.",
+              "Para INT0 e INT1 a folha de dados não dá esse atraso, então eles são comparados com o mínimo que uma interrupção leva."
+            ]
+          ]
+        },
+        {
+          "id": "converter",
+          "title": [
+            "The number analogRead gives",
+            "O número que analogRead dá"
+          ],
+          "about": [
+            "Voltages at the bottom, in the middle and at the top of each of the 1,024 steps, on all six pins.",
+            "Tensões no começo, no meio e no fim de cada um dos 1.024 degraus, nos seis pinos."
+          ]
+        },
+        {
+          "id": "converter-time",
+          "title": [
+            "How long analogRead takes",
+            "Quanto tempo analogRead leva"
+          ],
+          "about": [
+            "The cycles from the start of a conversion to its end, however it is started and at every speed of its clock.",
+            "Os ciclos do começo ao fim de uma conversão, de qualquer jeito que ela comece e em todas as velocidades do relógio dela."
+          ],
+          "known": [
+            [
+              "A conversion that the program starts begins at once here. On the chip it waits for the next edge of the converter's own clock, so it ends up to one period of that clock sooner here. This is an error of Protobench, and is known.",
+              "Uma conversão que o programa inicia começa na hora aqui. No chip ela espera a próxima borda do relógio do próprio conversor, então aqui ela termina até um período desse relógio antes. É um erro do Protobench, já conhecido."
+            ],
+            [
+              "One started by a timer lacks the three cycles the chip takes to notice it. This too is an error of Protobench.",
+              "Uma iniciada por um temporizador não tem os três ciclos que o chip leva para notá-lo. Isso também é um erro do Protobench."
+            ]
+          ]
+        },
+        {
+          "id": "serial",
+          "title": [
+            "Serial port",
+            "Porta serial"
+          ],
+          "about": [
+            "The length of each bit it sends, at every usual speed and in every format, and what it still understands from a sender that is a little too fast or too slow.",
+            "A duração de cada bit que ela envia, em todas as velocidades comuns e em todos os formatos, e o que ela ainda entende de quem envia um pouco rápido ou devagar demais."
+          ]
+        },
+        {
+          "id": "spi",
+          "title": [
+            "SPI",
+            "SPI"
+          ],
+          "about": [
+            "Its clock at every speed, and each bit at the instant the other side reads it, in the four modes.",
+            "O relógio em todas as velocidades, e cada bit no instante em que o outro lado o lê, nos quatro modos."
+          ]
+        },
+        {
+          "id": "i2c",
+          "title": [
+            "I²C",
+            "I²C"
+          ],
+          "about": [
+            "The length of its clock, at the speeds its registers give.",
+            "A duração do relógio, nas velocidades que os registradores dão."
+          ]
+        },
+        {
+          "id": "power",
+          "title": [
+            "Watchdog, EEPROM and sleep",
+            "Watchdog, EEPROM e sono"
+          ],
+          "about": [
+            "How long the watchdog waits, how long a write to the EEPROM takes, and how long the chip takes to wake up from each kind of sleep.",
+            "Quanto o watchdog espera, quanto leva uma escrita na EEPROM e quanto o chip leva para acordar de cada tipo de sono."
+          ],
+          "known": [
+            [
+              "The watchdog and the EEPROM of a real chip run on an oscillator that changes with heat and voltage. Here they take the typical times of the datasheet.",
+              "O watchdog e a EEPROM de um chip real usam um oscilador que varia com o calor e a tensão. Aqui eles levam os tempos típicos da folha de dados."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "simavr",
+      "title": [
+        "The same parts, against simavr",
+        "As mesmas partes, contra o simavr"
+      ],
+      "about": [
+        "Programs drawn at random that use each part of the chip, always the same ones. Where simavr does not follow the times of the chip, only values and order are compared.",
+        "Programas sorteados que usam cada parte do chip, sempre os mesmos. Onde o simavr não segue os tempos do chip, só os valores e a ordem são comparados."
+      ],
+      "measures": [
+        {
+          "id": "simavr-timers",
+          "title": [
+            "Timer interrupts",
+            "Interrupções dos temporizadores"
+          ],
+          "about": [
+            "The three timers in the modes simavr has right.",
+            "Os três temporizadores nos modos que o simavr faz certo."
+          ],
+          "known": [
+            [
+              "simavr answers an interrupt in no time. The chip takes at least 4 cycles, and more to wake up, as Protobench does.",
+              "O simavr atende uma interrupção sem gastar tempo. O chip leva pelo menos 4 ciclos, e mais alguns para acordar, como o Protobench faz."
+            ]
+          ]
+        },
+        {
+          "id": "simavr-outputs",
+          "title": [
+            "Pins moved by a timer",
+            "Pinos movidos por um temporizador"
+          ],
+          "about": [
+            "The square waves a timer makes by itself.",
+            "As ondas quadradas que um temporizador faz sozinho."
+          ],
+          "known": [
+            [
+              "simavr does not make the pulses of PWM on the pins.",
+              "O simavr não faz os pulsos de PWM nos pinos."
+            ]
+          ]
+        },
+        {
+          "id": "simavr-edges",
+          "title": [
+            "Pin interrupts",
+            "Interrupções dos pinos"
+          ],
+          "about": [
+            "INT0, INT1 and the interrupts of a pin that changes.",
+            "INT0, INT1 e as interrupções de um pino que muda."
+          ],
+          "known": [
+            [
+              "simavr answers an interrupt in no time. The chip takes at least 4 cycles, and more to wake up, as Protobench does.",
+              "O simavr atende uma interrupção sem gastar tempo. O chip leva pelo menos 4 ciclos, e mais alguns para acordar, como o Protobench faz."
+            ]
+          ]
+        },
+        {
+          "id": "simavr-counted",
+          "title": [
+            "A timer that counts a pin",
+            "Um temporizador que conta um pino"
+          ],
+          "about": [
+            "The interrupts of a timer fed by pulses from outside.",
+            "As interrupções de um temporizador alimentado por pulsos de fora."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-converter",
+          "title": [
+            "Numbers of the analog converter",
+            "Números do conversor analógico"
+          ],
+          "about": [
+            "The same voltages on both sides.",
+            "As mesmas tensões dos dois lados."
+          ],
+          "untimed": true,
+          "known": [
+            [
+              "simavr divides by 1,023 where the datasheet divides by 1,024, so a number may be one step away.",
+              "O simavr divide por 1.023 onde a folha de dados divide por 1.024, então um número pode ficar a um degrau de distância."
+            ]
+          ]
+        },
+        {
+          "id": "simavr-converter-free",
+          "title": [
+            "The converter without a pause",
+            "O conversor sem pausa"
+          ],
+          "about": [
+            "When each number is ready, one conversion after the other.",
+            "Quando cada número fica pronto, uma conversão atrás da outra."
+          ]
+        },
+        {
+          "id": "simavr-comparator",
+          "title": [
+            "Analog comparator",
+            "Comparador analógico"
+          ],
+          "about": [
+            "Which changes interrupt.",
+            "Quais mudanças interrompem."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-sent",
+          "title": [
+            "Serial port, sending",
+            "Porta serial, enviando"
+          ],
+          "about": [
+            "Every byte, in every format.",
+            "Cada byte, em todos os formatos."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-sent-time",
+          "title": [
+            "Serial port, room for the next byte",
+            "Porta serial, lugar para o próximo byte"
+          ],
+          "about": [
+            "When the port can take another byte, in the formats simavr times right.",
+            "Quando a porta pode receber outro byte, nos formatos cujo tempo o simavr acerta."
+          ]
+        },
+        {
+          "id": "simavr-received",
+          "title": [
+            "Serial port, receiving",
+            "Porta serial, recebendo"
+          ],
+          "about": [
+            "What a program sees of each byte that comes.",
+            "O que um programa vê de cada byte que chega."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-spi",
+          "title": [
+            "SPI",
+            "SPI"
+          ],
+          "about": [
+            "The bytes that go and come.",
+            "Os bytes que vão e vêm."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-i2c",
+          "title": [
+            "I²C",
+            "I²C"
+          ],
+          "about": [
+            "The status and the byte at every step of a talk.",
+            "O estado e o byte em cada passo de uma conversa."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-eeprom",
+          "title": [
+            "EEPROM",
+            "EEPROM"
+          ],
+          "about": [
+            "What it keeps after writes of every kind.",
+            "O que ela guarda depois de escritas de todo tipo."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-watchdog",
+          "title": [
+            "Watchdog",
+            "Watchdog"
+          ],
+          "about": [
+            "When it interrupts and when it starts the program again.",
+            "Quando ele interrompe e quando reinicia o programa."
+          ]
+        },
+        {
+          "id": "simavr-sleeps",
+          "title": [
+            "Sleep",
+            "Sono"
+          ],
+          "about": [
+            "What wakes the chip up from each kind of sleep.",
+            "O que acorda o chip de cada tipo de sono."
+          ],
+          "untimed": true
+        }
+      ]
+    },
+    {
+      "id": "circuits",
+      "title": [
+        "Circuits",
+        "Circuitos"
+      ],
+      "about": [
+        "Protobench works out every voltage and every current by itself. ngspice, the simulator engineers use, works out the same circuits.",
+        "O Protobench calcula sozinho cada tensão e cada corrente. O ngspice, o simulador que os engenheiros usam, calcula os mesmos circuitos."
+      ],
+      "measures": [
+        {
+          "id": "circuits",
+          "title": [
+            "Circuits of a textbook",
+            "Circuitos de livro"
+          ],
+          "about": [
+            "Each circuit with the values people use. Voltages are compared as a part of 5 V, and currents as a part of what ngspice says, or of 1 mA when it is less than that.",
+            "Cada circuito com os valores que as pessoas usam. As tensões são comparadas como parte de 5 V, e as correntes como parte do que o ngspice diz, ou de 1 mA quando é menos que isso."
+          ]
+        },
+        {
+          "id": "examples",
+          "title": [
+            "Circuits of the examples",
+            "Circuitos dos exemplos"
+          ],
+          "about": [
+            "Every example runs with its program, with its knobs turned and its buttons pressed, and ngspice is asked about the states it goes through.",
+            "Cada exemplo roda com o seu programa, com os botões apertados e os potenciômetros girados, e o ngspice é consultado sobre os estados por que ele passa."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "refused",
+      "title": [
+        "What it says it cannot do",
+        "O que ele diz que não faz"
+      ],
+      "about": [
+        "What is not simulated has to stop the program and say so.",
+        "O que não é simulado precisa parar o programa e avisar."
+      ],
+      "measures": [
+        {
+          "id": "not-simulated",
+          "title": [
+            "Programs that must be stopped",
+            "Programas que precisam ser parados"
+          ],
+          "about": [
+            "Each program uses something Protobench does not simulate. It counts as right when the run stops and says what it was.",
+            "Cada programa usa algo que o Protobench não simula. Conta como certo quando a execução para e diz o que foi."
+          ],
+          "untimed": true
+        }
+      ]
+    }
+  ],
+  "cases": {
+    "BRBC s, k, not taken": "BRBC s, k, sem desviar",
+    "BRBC s, k, taken": "BRBC s, k, desviando",
+    "BRBS s, k, not taken": "BRBS s, k, sem desviar",
+    "BRBS s, k, taken": "BRBS s, k, desviando",
+    "CPSE Rd, Rr, no skip": "CPSE Rd, Rr, sem pular",
+    "CPSE Rd, Rr, over one word": "CPSE Rd, Rr, pulando uma palavra",
+    "CPSE Rd, Rr, over two words": "CPSE Rd, Rr, pulando duas palavras",
+    "I2C turned off in PRR": "o I²C desligado em PRR",
+    "I2C, the status and the byte at every step, not the time": "I²C, o estado e o byte em cada passo, sem o tempo",
+    "SBI on PINx turns over one pin": "SBI em PINx inverte um pino só",
+    "SBIC A, b, no skip": "SBIC A, b, sem pular",
+    "SBIC A, b, over one word": "SBIC A, b, pulando uma palavra",
+    "SBIC A, b, over two words": "SBIC A, b, pulando duas palavras",
+    "SBIS A, b, no skip": "SBIS A, b, sem pular",
+    "SBIS A, b, over one word": "SBIS A, b, pulando uma palavra",
+    "SBIS A, b, over two words": "SBIS A, b, pulando duas palavras",
+    "SBRC Rr, b, no skip": "SBRC Rr, b, sem pular",
+    "SBRC Rr, b, over one word": "SBRC Rr, b, pulando uma palavra",
+    "SBRC Rr, b, over two words": "SBRC Rr, b, pulando duas palavras",
+    "SBRS Rr, b, no skip": "SBRS Rr, b, sem pular",
+    "SBRS Rr, b, over one word": "SBRS Rr, b, pulando uma palavra",
+    "SBRS Rr, b, over two words": "SBRS Rr, b, pulando duas palavras",
+    "SLEEP that is not let sleep": "SLEEP sem permissão para dormir",
+    "SPM outside the bootloader": "SPM fora do bootloader",
+    "a capacitor that charges, currents": "um capacitor que carrega, correntes",
+    "a capacitor that charges, voltages": "um capacitor que carrega, tensões",
+    "a clamp of two diodes, currents": "uma proteção de dois diodos, correntes",
+    "a clamp of two diodes, voltages": "uma proteção de dois diodos, tensões",
+    "a conversion started by INT0": "uma conversão iniciada por INT0",
+    "a conversion started by a capture": "uma conversão iniciada por uma captura",
+    "a conversion started by the comparator": "uma conversão iniciada pelo comparador",
+    "a divider, currents": "um divisor, correntes",
+    "a divider, voltages": "um divisor, tensões",
+    "a pin that changes": "um pino que muda",
+    "a skip over ADIW or SBIW goes over one word": "um salto sobre ADIW ou SBIW pula uma palavra só",
+    "a sleep in the middle of a frame": "dormir no meio de um byte da serial",
+    "a timer turned off in PRR": "um temporizador desligado em PRR",
+    "a transistor as a switch, currents": "um transistor como chave, correntes",
+    "a transistor as a switch, voltages": "um transistor como chave, tensões",
+    "a write to the EEPROM": "uma escrita na EEPROM",
+    "against the 1.1 V of the chip": "contra o 1,1 V do chip",
+    "against the supply": "contra a alimentação",
+    "an LED and its resistor, currents": "um LED e o resistor dele, correntes",
+    "an LED and its resistor, voltages": "um LED e o resistor dele, tensões",
+    "an edge on INT0 or INT1": "uma borda em INT0 ou INT1",
+    "analogWrite on pin 10": "analogWrite no pino 10",
+    "analogWrite on pin 11": "analogWrite no pino 11",
+    "analogWrite on pin 3": "analogWrite no pino 3",
+    "analogWrite on pin 5": "analogWrite no pino 5",
+    "analogWrite on pin 6": "analogWrite no pino 6",
+    "analogWrite on pin 9": "analogWrite no pino 9",
+    "blink, currents": "blink, correntes",
+    "blink, voltages": "blink, tensões",
+    "chaser, currents": "chaser, correntes",
+    "chaser, voltages": "chaser, tensões",
+    "crossing, currents": "crossing, correntes",
+    "crossing, voltages": "crossing, tensões",
+    "dimmer, currents": "dimmer, correntes",
+    "dimmer, voltages": "dimmer, tensões",
+    "every pin, at every cycle": "cada pino, em cada ciclo",
+    "example blink": "exemplo blink",
+    "example crossing": "exemplo crossing",
+    "example fan": "exemplo fan",
+    "example melody": "exemplo melody",
+    "example nightlight": "exemplo nightlight",
+    "example parking": "exemplo parking",
+    "example rainbow": "exemplo rainbow",
+    "example safe": "exemplo safe",
+    "example volume": "exemplo volume",
+    "example volume, what it says": "exemplo volume, o que diz",
+    "fan, currents": "fan, correntes",
+    "fan, voltages": "fan, tensões",
+    "filter, currents": "filter, correntes",
+    "filter, voltages": "filter, tensões",
+    "how often": "a repetição",
+    "how wide": "a largura",
+    "loose, currents": "loose, correntes",
+    "loose, voltages": "loose, tensões",
+    "melody, currents": "melody, correntes",
+    "melody, voltages": "melody, tensões",
+    "nightlight, currents": "nightlight, correntes",
+    "nightlight, voltages": "nightlight, tensões",
+    "one after the other": "uma atrás da outra",
+    "parking, currents": "parking, correntes",
+    "parking, voltages": "parking, tensões",
+    "plotter, currents": "plotter, correntes",
+    "plotter, voltages": "plotter, tensões",
+    "rainbow, currents": "rainbow, correntes",
+    "rainbow, voltages": "rainbow, tensões",
+    "receiving": "recebendo",
+    "receiving at twice the speed": "recebendo na velocidade dobrada",
+    "safe, currents": "safe, correntes",
+    "safe, voltages": "safe, tensões",
+    "sending at 1000000": "enviando a 1000000",
+    "sending at 115200": "enviando a 115200",
+    "sending at 19200": "enviando a 19200",
+    "sending at 2000000": "enviando a 2000000",
+    "sending at 57600": "enviando a 57600",
+    "sending at 9600": "enviando a 9600",
+    "sending at 9600, not doubled": "enviando a 9600, sem dobrar",
+    "sketch blink": "sketch blink",
+    "sketch button": "sketch button",
+    "sketch echo, what it says": "sketch echo, o que diz",
+    "sketch knob": "sketch knob",
+    "sketch numbers": "sketch numbers",
+    "sketch numbers, what it says": "sketch numbers, o que diz",
+    "sketch pulses": "sketch pulses",
+    "sketch second": "sketch second",
+    "sketch shift": "sketch shift",
+    "sketch states": "sketch states",
+    "sketch strip": "sketch strip",
+    "sketch sweep": "sketch sweep",
+    "sketch tones": "sketch tones",
+    "started by a timer": "iniciada por um temporizador",
+    "started by the program": "iniciada pelo programa",
+    "stored, currents": "stored, correntes",
+    "stored, voltages": "stored, tensões",
+    "talk, currents": "talk, correntes",
+    "talk, voltages": "talk, tensões",
+    "the BREAK of a debugger": "o BREAK de um depurador",
+    "the SPI as a slave": "o SPI como escravo",
+    "the SPI turned off in PRR": "o SPI desligado em PRR",
+    "the SPI, what comes and goes, not the time": "o SPI, o que vai e vem, sem o tempo",
+    "the bits, where they are sampled": "os bits, onde são lidos",
+    "the bytes the serial port sends, not the time": "os bytes que a porta serial envia, sem o tempo",
+    "the bytes the serial port takes": "os bytes que a porta serial recebe",
+    "the clock": "o relógio",
+    "the converter one number after the other": "o conversor, um número atrás do outro",
+    "the first, to a clock of the converter": "a primeira, até um pulso do relógio do conversor",
+    "the interrupt vectors moved": "os vetores de interrupção mudados de lugar",
+    "the interrupts of a timer counting its pin, not the time": "as interrupções de um temporizador que conta o pino, sem o tempo",
+    "the interrupts of the comparator, not the time": "as interrupções do comparador, sem o tempo",
+    "the interrupts of the pins": "as interrupções dos pinos",
+    "the interrupts of the three timers, in any mode": "as interrupções dos três temporizadores, em qualquer modo",
+    "the noise canceler of the capture": "o filtro de ruído da captura",
+    "the numbers of the converter, to one step": "os números do conversor, com um degrau de folga",
+    "the pins a timer turns over": "os pinos que um temporizador inverte",
+    "the serial port among many": "a porta serial entre muitas",
+    "the serial port as an SPI": "a porta serial como SPI",
+    "the serial port turned off in PRR": "a porta serial desligada em PRR",
+    "the serial port with a clock": "a porta serial com relógio",
+    "the temperature of the chip": "a temperatura do chip",
+    "the time-outs of the watchdog": "os tempos do watchdog",
+    "the timers held together by TSM": "os temporizadores parados juntos por TSM",
+    "the watchdog": "o watchdog",
+    "thermometer, currents": "thermometer, correntes",
+    "thermometer, voltages": "thermometer, tensões",
+    "timer 0": "temporizador 0",
+    "timer 0, a square wave": "temporizador 0, onda quadrada",
+    "timer 0, fast PWM": "temporizador 0, PWM rápido",
+    "timer 0, phase correct PWM": "temporizador 0, PWM de fase correta",
+    "timer 1": "temporizador 1",
+    "timer 1, a square wave": "temporizador 1, onda quadrada",
+    "timer 1, fast PWM": "temporizador 1, PWM rápido",
+    "timer 1, phase correct PWM": "temporizador 1, PWM de fase correta",
+    "timer 2": "temporizador 2",
+    "timer 2 on a watch crystal": "temporizador 2 em um cristal de relógio",
+    "timer 2, a square wave": "temporizador 2, onda quadrada",
+    "timer 2, fast PWM": "temporizador 2, PWM rápido",
+    "timer 2, phase correct PWM": "temporizador 2, PWM de fase correta",
+    "volume, currents": "volume, correntes",
+    "volume, voltages": "volume, tensões",
+    "waking from each sleep": "acordar de cada sono",
+    "weather, currents": "weather, correntes",
+    "weather, voltages": "weather, tensões",
+    "what the EEPROM keeps, not the time": "o que a EEPROM guarda, sem o tempo",
+    "what wakes each sleep, not the time": "o que acorda de cada sono, sem o tempo",
+    "when the serial port has room for the next byte": "quando a porta serial tem lugar para o próximo byte"
+  },
+  "missing": [
+    [
+      "The chip as the one that answers on SPI or on I²C. It always leads the talk.",
+      "O chip como quem responde no SPI ou no I²C. Ele sempre conduz a conversa."
+    ],
+    [
+      "The serial port in its rarer uses: with a clock wire, as an SPI, or with many on the same line.",
+      "A porta serial nos usos mais raros: com um fio de relógio, como SPI ou com vários na mesma linha."
+    ],
+    [
+      "Reading the temperature of the chip itself.",
+      "Ler a temperatura do próprio chip."
+    ],
+    [
+      "A reading of the analog converter that is started by a pin, by the comparator or by a capture.",
+      "Uma leitura do conversor analógico iniciada por um pino, pelo comparador ou por uma captura."
+    ],
+    [
+      "Timer 2 on a watch crystal, and the noise canceler of timer 1.",
+      "O temporizador 2 em um cristal de relógio, e o filtro de ruído do temporizador 1."
+    ],
+    [
+      "Turning off a timer, the serial port, SPI or I²C to save power.",
+      "Desligar um temporizador, a porta serial, o SPI ou o I²C para economizar energia."
+    ],
+    [
+      "A program that writes over itself, but for the bootloader.",
+      "Um programa que escreve sobre si mesmo, a não ser o bootloader."
+    ],
+    [
+      "A debugger wired to the chip.",
+      "Um depurador ligado ao chip."
+    ]
+  ]
+}
