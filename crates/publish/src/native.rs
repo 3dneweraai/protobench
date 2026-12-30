@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn a_folder_keeps_the_versions_of_each_project_in_a_file() {
-        use crate::{Fetched, Limits, Saved, Saves};
+        use crate::{Fetched, History, Limits, Saved, Saves};
         use protobench_project::Project;
 
         let folder = scratch("history").join("deep");
@@ -454,7 +454,7 @@ mod tests {
         };
         let open = || Saves::new(Box::new(Folder::new(folder.clone())), limits);
         // Nothing is made before there is something to keep.
-        assert!(open().versions("lamp").versions.is_empty());
+        assert_eq!(open().versions("lamp"), History::default());
         assert!(!folder.exists());
         let mut work = Fetched {
             project: Project::empty("Lamp", "lamp.hex"),
