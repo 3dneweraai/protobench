@@ -6,7 +6,9 @@
 # A pull request that keeps to its own files is checked in minutes: the lint,
 # the tests of the workspace, the page, and the window tests of the modules it
 # touches. All of it runs for what reaches main, for what is asked by hand, and
-# for a pull request that touches what everything else stands on.
+# for a pull request that touches what everything else stands on. One that
+# changes what the workspace is built from also has its licenses and its oldest
+# compiler checked, and no more of the window than its own files ask for.
 set -euo pipefail
 
 event=${1:?the event that began the run}
@@ -14,6 +16,7 @@ event=${1:?the event that began the run}
 # The six shards the whole of the window tests is dealt into.
 whole() {
     echo "full=true"
+    echo "deps=true"
     echo "shards=[1,2,3,4,5,6]"
     echo "of=6"
     echo "filter="
@@ -24,16 +27,21 @@ if [ "$event" != pull_request ]; then
     exit
 fi
 
-# The modules of the window that changed, and whether anything wide did.
+# The modules of the window that changed, whether anything wide did, and
+# whether what it is built from did.
 modules=()
 wide=
+deps=false
 while IFS= read -r file; do
     case "$file" in
         # How it is built, what it is built from and how it is checked.
         .github/* | scripts/ci-* | scripts/web.sh | tools/* | deny.toml | rust-toolchain.toml) wide=yes ;;
-        Cargo.toml | Cargo.lock | crates/*/Cargo.toml) wide=yes ;;
+        Cargo.toml | Cargo.lock | crates/*/Cargo.toml) deps=true ;;
         # What every window is drawn through.
-        crates/app/src/app.rs | crates/app/src/lib.rs | crates/app/src/main.rs) wide=yes ;;
+        crates/app/src/app.rs | crates/app/src/main.rs) wide=yes ;;
+        # The list of the modules: a line of it comes with the files of its
+        # module, and those say what to check.
+        crates/app/src/lib.rs) ;;
         crates/app/src/panels.rs | crates/app/src/theme.rs | crates/app/src/text.rs | crates/app/src/trail.rs) wide=yes ;;
         crates/app/src/*)
             module=${file#crates/app/src/}
@@ -51,6 +59,7 @@ fi
 # The lint, the tests of the workspace and the page, and nothing of the window.
 narrow() {
     echo "full=false"
+    echo "deps=$deps"
     echo "shards=$1"
     echo "of=$2"
     echo "filter=$3"
