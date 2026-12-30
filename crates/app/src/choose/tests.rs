@@ -111,7 +111,10 @@ fn on_a_phone_a_finger_that_rests_starts_selecting_and_taps_go_on() {
     for (theme, name) in [(Theme::Dark, "night"), (Theme::Light, "day")] {
         let mut harness = start(PHONE, theme);
         let first = on(&harness, RESISTOR, PHONE);
+        let view = harness.state().camera;
         rest(&mut harness, first);
+        // The view does not move under the finger.
+        assert_eq!(harness.state().camera, view);
         assert!(harness.state().group.choosing);
         assert_eq!(harness.state().selection(), [RESISTOR]);
         // The finger that lifts is not a tap that takes it out again.
@@ -210,6 +213,8 @@ fn a_finger_that_does_not_rest_does_what_it_did() {
     let button = on(&harness, BUTTON, PHONE);
     rest(&mut harness, button);
     assert_eq!(harness.state().held, Some(BUTTON));
+    harness.run_steps(60);
+    assert_eq!(harness.state().held, Some(BUTTON));
     assert!(!harness.state().group.choosing);
     up(&mut harness, button);
     assert_eq!(harness.state().held, None);
@@ -237,6 +242,8 @@ fn a_part_that_is_dragged_after_the_finger_rested_is_only_moved() {
     let from = on(&harness, RESISTOR, PHONE);
     let far = at(&harness, "c14", PHONE) - at(&harness, "c8", PHONE);
     rest(&mut harness, from);
+    // However long it rested.
+    harness.run_steps(60);
     slide(&mut harness, from, from + far);
     assert!(matches!(harness.state().carry, Some(Carry::Part { .. })));
     up(&mut harness, from + far);

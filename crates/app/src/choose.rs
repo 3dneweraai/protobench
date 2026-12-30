@@ -2,8 +2,8 @@
 //! and a bar says how many are selected and what can be done to them.
 
 use eframe::egui::{
-    Align, Align2, Color32, InputState, Label, Layout, Margin, Painter, Pos2, Rect, RichText,
-    Shape, Stroke, StrokeKind, Ui, vec2,
+    Align, Align2, Color32, Context, InputOptions, InputState, Label, Layout, Margin, Painter,
+    Pos2, Rect, RichText, Shape, Stroke, StrokeKind, Ui, vec2,
 };
 use protobench_view::Thing;
 
@@ -87,6 +87,16 @@ impl App {
         // It is not a tap any more when it lifts.
         self.put = true;
         self.start_choosing(part);
+    }
+
+    /// A finger may stay on a part for as long as it likes. A window takes
+    /// one that does for a click with the other button, and lets go of what
+    /// is under it: a push button would come up by itself.
+    pub(crate) fn finger_stays(&self, ctx: &Context) {
+        let usual = InputOptions::default().max_click_duration;
+        let is_held = self.held.is_some() || self.grabbed.is_some();
+        let longest = if is_held { f64::INFINITY } else { usual };
+        ctx.options_mut(|options| options.input_options.max_click_duration = longest);
     }
 
     /// What it rested on is dragged away: it was to move it.

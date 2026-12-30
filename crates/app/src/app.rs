@@ -708,6 +708,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.now = ui.input(|i| i.time);
         self.trail_frame(ui);
+        self.finger_stays(ui.ctx());
         self.hear(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
         {
