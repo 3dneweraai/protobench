@@ -302,3 +302,49 @@ fn a_pulse_in_step_with_the_milliseconds_is_told_and_so_is_its_danger() {
     );
     assert!(!told.contains("DANGER"), "{told}");
 }
+
+/// The line of a run about a part.
+fn line<'a>(told: &'a str, id: &str) -> &'a str {
+    let id = format!("  {id} ");
+    let found = told.lines().find(|line| line.starts_with(&id));
+    found.unwrap_or_else(|| panic!("{told}"))
+}
+
+#[test]
+fn what_starts_with_a_rush_is_told_as_on_all_the_time() {
+    let asked = json!({"path": "example:automatic-fan", "steps": [{"ms": 3000}]});
+    let (told, wrong) = call("run", &asked);
+    assert!(!wrong, "{told}");
+    for part in ["M1", "Q1"] {
+        let line = line(&told, part);
+        assert!(line.ends_with("on all the time, peak 246 mA"), "{told}");
+    }
+    let servo = line(&told, "M2");
+    assert!(servo.ends_with("on all the time, peak 178 mA"), "{told}");
+}
+
+#[test]
+#[ignore = "needs arduino-cli, or docker with the image of tools/avr-tools"]
+fn a_motor_on_half_of_the_time_is_told_so() {
+    let motor = (
+        json!([
+            {"id": "M1", "kind": "motor"},
+            {"id": "Q1", "kind": "transistor"},
+            {"id": "R1", "kind": "resistor", "ohms": 1000},
+            {"id": "D1", "kind": "diode"},
+        ]),
+        json!([
+            ["5V", "M1.1", "D1.-"],
+            ["M1.2", "Q1.C", "D1.+"],
+            ["Q1.E", "GND"],
+            ["D9", "R1.1"],
+            ["R1.2", "Q1.B"],
+        ]),
+    );
+    let code = "void setup() { analogWrite(9, 128); }\nvoid loop() {}\n";
+    let told = tried("half", &motor, code, &json!([{"ms": 1000}]));
+    for part in ["M1", "Q1", "R1"] {
+        let line = line(&told, part);
+        assert!(line.contains("too fast to see, on about 50%"), "{told}");
+    }
+}

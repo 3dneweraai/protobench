@@ -99,8 +99,11 @@ fn wider(a: Option<(Span, Span)>, b: Option<(Span, Span)>) -> Option<(Span, Span
 
 /// A current below this is none, in amperes: what leaks.
 const LEAKS: f64 = 1e-5;
-/// And so is one below this share of the most there was.
-const TRACE: f64 = 0.5;
+/// And so is one this much smaller than the most there was, up to a
+/// milliampere: a motor that takes four times as much to start is on all the
+/// while.
+const TRACE: f64 = 0.01;
+const TRACE_MOST: f64 = 1e-3;
 /// A voltage above this is high: half of the supply of a board of 5 V.
 const HIGH: f64 = 2.5;
 
@@ -153,7 +156,7 @@ impl Watch {
         let is_on = if matches!(self.what[..], [Watched::Net(_)]) {
             now > HIGH
         } else {
-            now > (self.ever * TRACE).max(LEAKS)
+            now > (self.ever * TRACE).clamp(LEAKS, TRACE_MOST)
         };
         if is_on {
             tally.on = plus(tally.on, span);
@@ -219,6 +222,21 @@ mod tests {
         assert!(whole.is_even() && !whole.is_on);
         // Taken, it starts again.
         assert_eq!(watch.take(), Tally::default());
+    }
+
+    #[test]
+    fn what_starts_with_a_rush_is_on_all_the_while() {
+        let mut watch = Watch::new(vec![Watched::Part(PartId(0))], 0.5);
+        counted(
+            &mut watch,
+            0,
+            &[Some(0.25), Some(0.07), Some(0.07), Some(5e-4)],
+        );
+        let did = watch.take();
+        assert_eq!((did.on, did.falls), (Span::from_us(300), 1));
+        // What leaks is off, however little there is of anything else.
+        counted(&mut watch, 4, &[Some(5e-6)]);
+        assert_eq!(watch.take().on, Span::from_ps(0));
     }
 
     #[test]
