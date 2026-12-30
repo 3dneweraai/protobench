@@ -190,6 +190,13 @@ mod tests {
 
         harness.state_mut().sim.error = Some("it broke".to_owned());
         harness.run_steps(2);
+        // It is asked about first, and has the keys until it is answered.
+        assert!(harness.state().offers.is_asking());
+        harness.key_press(Key::Space);
+        harness.run_steps(2);
+        assert!(harness.state().sim.error.is_some());
+        harness.key_press(Key::Escape);
+        harness.run_steps(2);
         harness.key_press(Key::Space);
         harness.run_steps(2);
         let sim = &harness.state().sim;
