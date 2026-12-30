@@ -175,6 +175,18 @@ fixed version, and compiling reaches no network. `examples/sketches` has one
 for each part, and `protobench doctor` tells which are there.
 [docs/mcp.md](docs/mcp.md#what-a-sketch-has) has the rest.
 
+## What is wrong with a circuit
+
+While you build, the button under the run controls counts what is wrong: an LED
+with no resistor, 5V joined to GND, a part the wrong way around, a leg left
+loose, a button with nothing that holds its pin. A click on it, or the key P,
+lists all of it, the worst first, each with what to do about it. A click on one
+goes to its part on the bench and says why it matters. There is a mark over each
+of those parts too, and a click on the mark opens the list at it. What would
+burn on a real table is told apart from what only does not work, and from what
+is just worth knowing. It is looked at again with each change, and while the
+circuit runs, by what goes through its parts and pins.
+
 ## Inside the chip
 
 The chip in the tools at the top right, or the key I, shows what is inside the

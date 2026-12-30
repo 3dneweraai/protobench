@@ -38,6 +38,7 @@ mod overlay;
 mod panels;
 mod plot;
 mod preview;
+mod problems;
 mod projects;
 mod scope;
 mod select;
