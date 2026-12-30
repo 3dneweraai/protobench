@@ -3035,6 +3035,10 @@ dependencies = [
 name = "protobench-accuracy"
 version = "0.1.0"
 dependencies = [
+ "protobench-conformance",
+ "protobench-contracts",
+ "protobench-core",
+ "protobench-engine-avr",
  "serde",
  "serde_json",
 ]
