@@ -535,7 +535,6 @@ impl App {
     /// yet.
     pub(crate) fn want_own_projects(&mut self) {
         let shelf = &mut self.github.shelf;
-        shelf.show(Whose::Mine);
         shelf.want(shelf.key(Whose::Mine, "", Sort::Recent));
     }
 

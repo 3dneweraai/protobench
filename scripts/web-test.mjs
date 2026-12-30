@@ -179,6 +179,9 @@ try {
 
   // Ctrl+K is the palette's, and not the browser's.
   await evaluate(`addEventListener("keydown", (event) => { window.taken = event.defaultPrevented; }, true)`);
+  // Opened, it asks GitHub for the projects of the person, who has none.
+  const refused = said;
+  said = () => ({ code: 200, body: { total_count: 0, items: [] } });
   const k = { key: "k", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 };
   await call("Input.dispatchKeyEvent", { type: "rawKeyDown", ...k });
   await call("Input.dispatchKeyEvent", { type: "keyUp", ...k });
@@ -189,6 +192,13 @@ try {
   const escape = { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 };
   await call("Input.dispatchKeyEvent", { type: "rawKeyDown", ...escape });
   await call("Input.dispatchKeyEvent", { type: "keyUp", ...escape });
+  const own = "https://api.github.com/search/repositories?q=topic%3Aprotobench%20user%3Aada&";
+  if (asked.length !== 1 || !asked[0].url.startsWith(own)) {
+    throw new Error(`the palette asked GitHub for ${JSON.stringify(asked.map((a) => a.url))}`);
+  }
+  asked.length = 0;
+  leaves.length = 0;
+  said = refused;
 
   // A program built elsewhere, let go over the page, becomes the program of
   // the project, the crossing here, and is still it on the next visit: a

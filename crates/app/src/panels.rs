@@ -45,6 +45,8 @@ const TOOLS_APART: f32 = 1240.0;
 const SEARCH_APART: f32 = 1050.0;
 /// How wide a phone is before the bar of the tools has the margin of the others.
 const SMALL_PHONE: f32 = 366.0;
+/// And how wide before what shows over the bench has a button each.
+const TINY_PHONE: f32 = 360.0;
 /// How fast time can be made to go, and what each pace is called.
 pub(crate) const SPEEDS: [(f64, &str); 5] = [
     (0.01, "1/100×"),
@@ -386,7 +388,7 @@ impl App {
         // In a window that is barely wide the bar in the middle is close, and
         // what shows over the bench is behind one button.
         let wide = self.whole_rect.width();
-        let tight = !narrow && wide < TOOLS_APART;
+        let tight = wide < if narrow { TINY_PHONE } else { TOOLS_APART };
         let has_search = narrow || wide >= SEARCH_APART;
         // On a phone all of it has to go across.
         let is_close = narrow || tight;

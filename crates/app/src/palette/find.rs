@@ -6,9 +6,9 @@ use crate::gallery;
 
 /// Words of a sentence that name nothing: they do not have to be found when
 /// the others are.
-const LIGHT: [&str; 22] = [
+const LIGHT: [&str; 24] = [
     "a", "an", "the", "to", "of", "in", "on", "open", "show", "how", "o", "os", "as", "de", "do",
-    "da", "em", "no", "na", "abrir", "mostrar", "como",
+    "da", "em", "no", "na", "um", "uma", "abrir", "mostrar", "como",
 ];
 
 /// Whether a word names nothing by itself.

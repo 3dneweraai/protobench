@@ -1543,6 +1543,18 @@ mod tests {
         let search = tr("Search everything (Ctrl+K)", "Buscar tudo (Ctrl+K)");
         assert!(tools.contains_rect(harness.get_by_label(search).rect()));
         picture(&mut harness, "tools-360.png");
+        // On the smallest one some of it is behind a button.
+        let mut harness = window(vec2(320.0, 640.0), egui::Theme::Light);
+        harness.run_steps(4);
+        let tools = harness.state().panels[2];
+        assert!(tools.left() >= 8.0 && tools.right() <= 320.0, "{tools:?}");
+        assert!(tools.contains_rect(harness.get_by_label(search).rect()));
+        assert!(
+            harness
+                .query_by_label(tr("Labels (L)", "Legendas (L)"))
+                .is_none()
+        );
+        picture(&mut harness, "tools-320.png");
     }
 
     #[test]

@@ -33,9 +33,7 @@ fn found(query: &str) -> Vec<Choice> {
 
 /// What it finds first, by what it is remembered by.
 fn first(query: &str) -> String {
-    found(query)
-        .first()
-        .map_or_else(String::new, |choice| choice.id())
+    found(query).first().map_or_else(String::new, Choice::id)
 }
 
 #[test]
@@ -113,7 +111,7 @@ fn an_action_is_found_in_either_language_with_no_accents_and_by_other_words() {
     assert!(heat.iter().filter(|choice| is_pace(choice)).count() < 2);
     // The steps come with the debugger, after it.
     let steps = found("debugger");
-    let steps = steps.iter().map(|choice| choice.id());
+    let steps = steps.iter().map(Choice::id);
     assert_eq!(steps.filter(|id| id.starts_with("step")).count(), 4);
     assert!(found("xqzw").is_empty());
 }
@@ -204,7 +202,7 @@ fn what_was_used_is_remembered_by_what_it_is_and_not_by_what_it_is_called() {
     // What is no more, or never was.
     for id in [
         "guide:",
-        "example:gone.hex",
+        "example:blink.hex",
         "project:not an address",
         "bench:D1",
         "",
@@ -226,6 +224,7 @@ fn how_a_part_is_wired_is_found_by_asking_so() {
     for query in [
         "how to wire a DHT22",
         "como ligar o dht22",
+        "como ligar um DHT22",
         "dht22 wiring",
         "ligação dht22",
     ] {
@@ -244,6 +243,14 @@ fn how_a_part_is_wired_is_found_by_asking_so() {
     let leds = places::guides_found("como ligar led");
     let is_led = |item: &Item| matches!(item.choice, Choice::Read(Kind::Led { .. }));
     assert_eq!(leds.iter().filter(|(_, item)| is_led(item)).count(), 1);
+    for (query, id) in [
+        ("como ligar um LED", "LED"),
+        ("como ligar um buzzer", "Buzzer"),
+        ("how to wire an LED", "LED"),
+    ] {
+        let found = ranked(places::guides_found(query));
+        assert!(found[0].name.starts_with(id), "{query}: {found:?}");
+    }
     // It has to say of what, and to ask.
     for query in ["ligar", "como ligar", "how to wire a", "dht22", "", "how"] {
         assert!(places::guides_found(query).is_empty(), "{query}");
@@ -263,10 +270,16 @@ fn an_example_is_found_by_its_name_in_both_languages_and_by_what_it_shows() {
         "Semáforo com pedestre",
         "a button to cross",
     ] {
-        assert_eq!(finds(query), "example:crossing.hex", "{query}");
+        assert_eq!(finds(query), "example:Crossing", "{query}");
     }
-    assert_eq!(finds("parking"), "example:parking.hex");
-    assert_eq!(finds("sensor de re"), "example:parking.hex");
+    assert_eq!(finds("parking"), "example:Parking sensor");
+    assert_eq!(finds("sensor de re"), "example:Parking sensor");
+    // Each is opened again as itself, and not as another with its program.
+    for example in &EXAMPLES {
+        let again = Choice::read(&Choice::Open(example).id());
+        let again = again.map(|choice| choice.name());
+        assert_eq!(again.as_deref(), Some(tr(example.name[0], example.name[1])));
+    }
     // All of them, by what they are.
     let all = places::examples_found(&Wanted::of("exemplo"));
     assert_eq!(all.len(), EXAMPLES.len());
@@ -788,9 +801,44 @@ fn a_part_of_the_bench_is_found_by_its_name_and_by_its_id_and_is_gone_to() {
 
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
+fn the_bench_may_change_under_it_and_what_the_keys_are_at_stays_in_sight() {
+    let mut harness = fresh(WIDE, Theme::Dark);
+    harness.run_steps(4);
+    opens(&mut harness);
+    types(&mut harness, "led");
+    hits(&mut harness, Key::End);
+    let last = harness.state().palette.items().last().cloned().unwrap();
+    // An assistant puts more of the same on the bench.
+    harness.state_mut().change(|project| {
+        let light = project.parts[1].clone();
+        for n in 20..34 {
+            let id = format!("D{n}");
+            project.parts.push(Part {
+                id,
+                ..light.clone()
+            });
+        }
+    });
+    harness.run_steps(4);
+    let more = listed(&harness);
+    assert!(more.contains(&"bench:D33".to_owned()), "{more:?}");
+    assert_eq!(chosen(&harness), last.choice.id());
+    let line = format!("{}, {}", last.name, last.choice.sort());
+    let place = harness.get_by_label(&line).rect();
+    assert!(place.top() > 180.0 && place.bottom() < 680.0, "{place:?}");
+    // And with another bench, none of the one before is offered.
+    harness.state_mut().start_empty();
+    harness.run_steps(4);
+    let left = listed(&harness);
+    assert!(!left.iter().any(|id| id.starts_with("bench:")), "{left:?}");
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
 fn an_example_and_a_project_of_ones_own_are_opened_by_name() {
     let mut harness = fresh(WIDE, Theme::Light);
     harness.run_steps(4);
+    publishes("Luz do corredor", "hallway-light");
     let before = harness.state().sim.opened.project.clone();
     asks(&mut harness, "semaforo com pedestre");
     let [english, portuguese] = EXAMPLES[0].name;
@@ -801,8 +849,7 @@ fn an_example_and_a_project_of_ones_own_are_opened_by_name() {
     harness.run_steps(3);
     assert_eq!(harness.state().sim.opened.project, before);
 
-    publishes("Luz do corredor", "hallway-light");
-    // It comes while the palette is open, with what was typed there before.
+    // It comes from GitHub, asked for when the palette is first opened.
     opens(&mut harness);
     types(&mut harness, "corredor");
     harness.run_steps(40);

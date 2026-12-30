@@ -54,6 +54,18 @@ const USED: usize = 12;
 /// The key that opens it.
 const SHORTCUT: Shortcut = Shortcut::new(Modifiers::COMMAND, Key::K);
 
+/// All that what is found comes from: with the same of it, the same is found.
+#[derive(Debug, PartialEq)]
+struct Sought {
+    query: String,
+    spoken: Language,
+    /// How many projects of one's own came.
+    projects: usize,
+    /// What is on the bench, which may change under it: a project that was
+    /// asked for comes, or an assistant builds.
+    parts: Vec<Part>,
+}
+
 /// A menu of the title bar that is asked for from here. It opens under its
 /// own button, the next time that is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,7 +100,8 @@ impl Choice {
             Self::Take(kind) => format!("{PART}{}", written(kind)),
             Self::Read(kind) => format!("{GUIDE}{}", written(kind)),
             Self::See(id) => format!("{BENCH}{id}"),
-            Self::Open(example) => format!("{EXAMPLE}{}", example.firmware),
+            // Some have the same program: the name is what tells them apart.
+            Self::Open(example) => format!("{EXAMPLE}{}", example.name[0]),
             Self::Visit(at) => format!("{PROJECT}{at}"),
         }
     }
@@ -103,9 +116,9 @@ impl Choice {
             kind(part).map(Self::Take)
         } else if let Some(part) = id.strip_prefix(GUIDE) {
             kind(part).map(Self::Read)
-        } else if let Some(file) = id.strip_prefix(EXAMPLE) {
+        } else if let Some(name) = id.strip_prefix(EXAMPLE) {
             let mut examples = places::examples().iter();
-            let example = examples.find(|example| example.firmware == file);
+            let example = examples.find(|example| example.name[0] == name);
             example.map(Self::Open)
         } else if let Some(at) = id.strip_prefix(PROJECT) {
             Repository::parse(at).ok().map(Self::Visit)
@@ -249,9 +262,8 @@ pub(crate) struct Palette {
     pub(crate) open: bool,
     query: String,
     lines: Vec<Line>,
-    /// What the lines are for: what was typed, in which language, and among
-    /// how many projects.
-    of: Option<(String, Language, usize)>,
+    /// What the lines are for.
+    of: Option<Sought>,
     /// Which of the items the keys are at.
     cursor: usize,
     /// Whether the keys brought it there: it is kept in sight then.
@@ -641,25 +653,35 @@ impl App {
             .iter()
             .filter(|card| card.sheet.is_some())
             .count();
+        let parts = &self.sim.opened.project.parts;
         let of = self.palette.of.as_ref();
-        let is_same = of.is_some_and(|(of, language, _)| of == query && *language == spoken);
-        if is_same && of.is_some_and(|(_, _, projects)| *projects == mine) {
+        let is_same = of.is_some_and(|of| of.query == query && of.spoken == spoken);
+        if is_same && of.is_some_and(|of| of.projects == mine && of.parts == *parts) {
             return;
         }
         let at = self.palette.items().nth(self.palette.cursor);
         let at = at.map(|item| item.choice.id()).filter(|_| is_same);
         let query = query.to_owned();
+        let parts = parts.clone();
         let wanted = Wanted::of(&query);
         self.palette.lines = if wanted.is_empty() {
             self.lines_of_all()
         } else {
             self.lines_found(&query, &wanted)
         };
-        self.palette.of = Some((query, spoken, mine));
+        self.palette.of = Some(Sought {
+            query,
+            spoken,
+            projects: mine,
+            parts,
+        });
         if let Some(at) = at {
-            // More of the same: the keys stay at what they were at.
+            // More of the same: the keys stay at what they were at, and it
+            // stays in sight.
             let place = self.palette.items().position(|item| item.choice.id() == at);
-            self.palette.cursor = place.unwrap_or(0);
+            let place = place.unwrap_or(0);
+            self.palette.walked |= place != self.palette.cursor;
+            self.palette.cursor = place;
             return;
         }
         self.palette.cursor = 0;
