@@ -2931,6 +2931,7 @@ dependencies = [
  "protobench-engine-avr",
  "protobench-project",
  "protobench-publish",
+ "protobench-report",
  "protobench-view",
  "serde",
  "serde_json",
@@ -3035,6 +3036,15 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "protobench-report"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "web-time",
 ]
 
 [[package]]
