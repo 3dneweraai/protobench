@@ -517,7 +517,7 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
     let tools = server.post(Some(&session), &[], &request("tools/list", &Value::Null));
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
     // What went wrong on this computer is not for a stranger to be told.
-    assert_eq!(tools.len(), 5);
+    assert_eq!(tools.len(), 7);
     let report = json!({"name": "report", "arguments": {"saw": "it is dark"}});
     let none = server.post(Some(&session), &[], &request("tools/call", &report));
     assert_eq!(none.json()["error"]["code"], -32602);
