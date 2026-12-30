@@ -712,6 +712,7 @@ impl App {
             self.talk.open = false;
             if self.whole_rect.width() < crate::app::NARROW {
                 self.inside.open = false;
+                self.board.open = false;
             }
             let is_gone = |sim: &Sim| sim.channels.iter().all(|c| !c.is_wired());
             if is_gone(&self.sim) {

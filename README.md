@@ -150,12 +150,12 @@ does nothing.
 
 ## On a real Uno
 
-With an Arduino Uno plugged into the computer, the USB sign beside the clock
-(in the title bar of a narrow window) sends it the program on the bench. The
-panel lists what is plugged in by what it is, an Arduino Uno or a clone by its
-chip, finds a board that is plugged in while it is open, and says how far the
-sending is. Each byte is read back from the board before it is called sent, and
-no other tool has to be installed.
+With an Arduino Uno plugged into the computer, the USB sign at the end of the
+bar with the clock, or the key U, opens a panel that sends it the program on the
+bench. The panel lists what is plugged in by what it is, an Arduino Uno or a
+clone by its chip, finds a board that is plugged in while it is open, and says
+how far the sending is. Each byte is read back from the board before it is
+called sent, and no other tool has to be installed.
 
 When it does not go, the panel says why and what to do: the command that lets a
 Linux account use the port, another program that holds it, a cable that only

@@ -41,6 +41,9 @@ const CLOSE: f32 = 1300.0;
 /// What the button of the real board takes of a bar, and the line before it
 /// where there is room for one.
 const BOARD: f32 = 34.0;
+/// How wide a window is before the bar at its bottom has room for that button:
+/// under it, that is beside the name of the project.
+const PHONE: f32 = 440.0;
 const LINE: f32 = 13.0;
 
 impl App {
@@ -68,7 +71,7 @@ impl App {
                 // in with the examples.
                 let folded = !narrow && wide < FOLDED;
                 let room = if narrow {
-                    wide - 188.0 - BOARD
+                    wide - 188.0 - if wide < PHONE { BOARD } else { 0.0 }
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at, and has a smaller clock where that
@@ -119,8 +122,8 @@ impl App {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| glass.panel(ui, 14, 12, |ui| self.sharing(ui)));
                 // On a phone the bar with the clock has no room for it.
-                if narrow {
-                    self.board_button(ui, glass);
+                if wide < PHONE {
+                    self.board_button(ui);
                 }
                 if !narrow {
                     // A phone has no assistant to give the bench to.
@@ -293,11 +296,11 @@ impl App {
                     let (place, _) = ui.allocate_exact_size(vec2(46.0, 28.0), Sense::hover());
                     self.pace(ui, place, Align2::CENTER_CENTER, reached);
                 }
-                if whole >= crate::app::NARROW {
+                if whole >= PHONE {
                     if !narrow {
                         theme::divider(ui);
                     }
-                    self.board_button(ui, glass);
+                    self.board_button(ui);
                 }
             });
         });
@@ -413,6 +416,7 @@ impl App {
                         // They share the bottom of a narrow window.
                         self.listed = false;
                         self.inside.open = false;
+                        self.board.open = false;
                         self.asked = None;
                     }
                 }
