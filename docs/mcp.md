@@ -75,7 +75,7 @@ builds and tests, and gets no pictures.
 
 ## What it can do
 
-Five tools, made to take few words and few turns.
+Seven tools, made to take few words and few turns.
 
 | Tool | What it does |
 | --- | --- |
@@ -84,6 +84,16 @@ Five tools, made to take few words and few turns.
 | `build` | Writes a project: the parts, what is joined, and the firmware, as an Arduino sketch or in plain C. With no `parts`, the circuit stays and only what is given changes. |
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
+| `history` | Lists the versions of a project kept on this computer, each with what changed in it, or tells what changed from one to another or to now, with the lines of the program. |
+| `restore` | Puts the circuit and the program back as they were in a version. |
+
+A version is kept before and after each `build`, so what the person did in
+between is one too, and a change that made it worse can be undone. They are the
+versions the window shows under **History**, and either side can go back on what
+the other did. `restore` keeps how the project is first, and going back is a new
+version: nothing is lost by it. The name of the project, its license, who made
+it and its repository stay as they are. The versions a project has on GitHub are
+seen in the window only.
 
 The window that `show` opens follows the project file. Each time `build`
 writes it again, the bench changes within about a second to what it holds now,

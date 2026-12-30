@@ -840,11 +840,13 @@ pub(crate) fn button(ui: &mut Ui) -> egui::Response {
 mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_project::Kind;
+    use protobench_publish::Fetched;
 
     use super::*;
     use crate::{
         app::tests::{picture, window},
         github::Standing,
+        marks::Sign,
         sharing::tests::{github, offline, shows},
         text::{self, Language},
     };
@@ -1075,10 +1077,97 @@ mod tests {
                     harness.run_steps(20);
                     assert!(shows(&harness, nothing_changes()), "{tag}");
                     picture(&mut harness, &format!("history-looking-{tag}.png"));
+                    // With a long program beside it, or under it.
+                    let was: Vec<String> = (1..90)
+                        .map(|n| format!("  digitalWrite({n}, analogRead(A0) > {n} ? HIGH : LOW);"))
+                        .collect();
+                    let now = was.join("\n").replace("(4", "(14").replace("(60,", "(61,");
+                    harness
+                        .state_mut()
+                        .history
+                        .as_if_from(&was.join("\n"), &now);
+                    harness.run_steps(2);
+                    click(&mut harness, what_changed());
+                    picture(&mut harness, &format!("history-program-{tag}.png"));
+                    let whole = Rect::from_min_size(egui::Pos2::ZERO, size);
+                    let marks = harness.state().history.marks().unwrap();
+                    let told = Sign::ALL.map(|sign| (marks.count(sign), sign));
+                    let told = told.into_iter().filter(|(count, _)| *count > 0);
+                    let mut told: Vec<String> =
+                        told.map(|(count, sign)| sign.told(count)).collect();
+                    assert!(told.len() > 1, "{tag}: {told:?}");
+                    told.push(tr("Hide the marks", "Esconder as marcas").to_owned());
+                    told.push(tr("Hide the program", "Esconder o programa").to_owned());
+                    told.push(tr("Close the program", "Fechar o programa").to_owned());
+                    for label in &told {
+                        let at = harness.get_by_label(label).rect();
+                        assert!(whole.contains_rect(at), "{tag}: {label} at {at:?}");
+                    }
                 }
             }
         }
         text::speak(system);
+    }
+
+    fn what_changed() -> &'static str {
+        tr("What changed in the program", "O que mudou no programa")
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn what_is_different_since_is_marked_and_the_program_told_by_its_lines() {
+        let mut harness = window(SIZE, egui::Theme::Dark);
+        harness.run_steps(4);
+        *offline().borrow_mut() = true;
+        // How it was: another value, a button that is gone, and one more line.
+        let app = harness.state_mut();
+        let key = app.whose_versions().unwrap().key();
+        let opened = app.sim.opened.clone();
+        let source = app.github.source_of(&opened.project, &opened.program);
+        let (_, source) = source.unwrap();
+        let mut project = opened.project;
+        project.parts[0].kind = Kind::Resistor { ohms: 330.0 };
+        let legs = project.loose(2);
+        project.add_part(Kind::Button, legs);
+        let was = Fetched {
+            project,
+            program: opened.program,
+            source: Some(format!("// As it was.\n{source}")),
+        };
+        let clock = when::clock() - 30 * HOURS;
+        app.saves.saves_mut().save(&key, &was, clock);
+        // And how it is: a wire less, and that value.
+        app.change(|project| {
+            project.parts[0].kind = Kind::Resistor { ohms: 1_000.0 };
+            project.wires.pop();
+        });
+        harness.run_steps(2);
+        open(&mut harness);
+        let last = harness.state().history.reader.rows().len() - 1;
+        let first = called(&harness, last);
+        click(&mut harness, &first);
+        harness.run_steps(20);
+
+        let marks = harness.state().history.marks().unwrap();
+        // The button and the wire of then, and the resistor.
+        assert_eq!(Sign::ALL.map(|sign| marks.count(sign)), [0, 2, 1]);
+        assert!(shows(&harness, &Sign::Removed.told(2)));
+        assert!(shows(&harness, &Sign::Changed.told(1)));
+        assert!(!shows(&harness, &Sign::Added.told(0)));
+        picture(&mut harness, "history-marks.png");
+
+        assert!(!shows(&harness, "- // As it was."));
+        click(&mut harness, what_changed());
+        assert!(shows(&harness, "- // As it was."));
+        picture(&mut harness, "history-program.png");
+        click(&mut harness, tr("Close the program", "Fechar o programa"));
+        assert!(!shows(&harness, "- // As it was."));
+
+        // The bench of then with nothing over it, and with the marks again.
+        click(&mut harness, tr("Hide the marks", "Esconder as marcas"));
+        picture(&mut harness, "history-plain.png");
+        click(&mut harness, tr("Show the marks", "Mostrar as marcas"));
+        assert!(shows(&harness, tr("Hide the marks", "Esconder as marcas")));
     }
 
     /// Versions with little to tell and with much, with names and without,
