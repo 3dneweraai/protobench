@@ -10,7 +10,7 @@ use eframe::egui::{
     RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextureId, Ui, UiBuilder, pos2,
     text::LayoutJob, vec2,
 };
-use protobench_project::{Buy, End, Good, Project, WIRE_NAMES, Words, wire_color};
+use protobench_project::{Buy, End, Good, Project, WIRE_NAMES, Words, wire_color, wires_words};
 
 use crate::{
     app::App,
@@ -66,9 +66,7 @@ fn purpose(project: &Project, buy: &Buy, pick: &dyn Fn(Words) -> String) -> Stri
     };
     let mut all: Vec<String> = Vec::new();
     for (color, count) in &buy.colors {
-        if let Some((_, names)) = WIRE_NAMES.get(*color) {
-            all.push(format!("{count} {}", pick(names.map(str::to_owned))));
-        }
+        all.extend(wires_words(*color, *count).map(pick));
     }
     if !parts.is_empty() {
         let by = pick(["for".to_owned(), "para".to_owned()]);
@@ -273,7 +271,7 @@ impl Tables<'_> {
         for (n, buy) in self.project.shopping().iter().enumerate() {
             let wide = ui.available_width();
             let count = format!("{} ×", buy.count);
-            let font = FontId::monospace(14.0);
+            let font = theme::medium(14.0);
             let count = laid(ui, &count, font, t.ink, (80.0, 1));
             let left = PICTURE + 14.0;
             let room = wide - left - count.size().x - 16.0;
@@ -374,6 +372,9 @@ impl Tables<'_> {
             };
             if row.leg == 0 {
                 self.heading(ui, row.part);
+            }
+            // What each column is, once: further down it speaks for itself.
+            if row.leg == 0 && row.part == 0 {
                 let [one, two, three] = heads;
                 let [a, b, c] = SHARES;
                 let ink = t.ink_faint;
@@ -593,7 +594,11 @@ impl App {
                 } else {
                     (tr("Copy as text", "Copiar como texto"), t.ink)
                 };
-                if theme::button_with(ui, name, ink, copy_sign).clicked() {
+                // A little off the words, for it is wider than a letter.
+                let sign = |painter: &egui::Painter, middle: Pos2, ink| {
+                    copy_sign(painter, middle - vec2(3.0, 0.0), ink);
+                };
+                if theme::button_with(ui, name, ink, sign).clicked() {
                     let text = as_text(&self.sim.opened.project, language());
                     ui.ctx().copy_text(text);
                     self.shopping.copied = Some(self.now + COPIED);
@@ -636,6 +641,8 @@ mod tests {
         for line in [
             "Lista de compras: Crossing",
             "2 × LED vermelho de 5 mm (Stop (D1), D4)",
+            "21 × Fios jumper macho-macho (9 pretos, 3 vermelhos, 2 amarelos, 2 roxos, 1 azul, \
+             1 verde, 1 laranja, 1 verde-água, 1 rosa)",
             "Como ligar",
             "  + (perna comprida): furo c3 → R1 perna 2",
             "  pino D2 → furo j3 (laranja)",
@@ -752,6 +759,10 @@ mod window_tests {
                 let menu = tr("New project or an example", "Projeto novo ou um exemplo");
                 click(&mut harness, menu);
                 picture(&mut harness, "shopping-menu-1000.png");
+                // The menu hangs from the title bar, however many examples
+                // there are, and ends inside the window.
+                let first = tr("New project", "Projeto novo");
+                assert!(harness.get_by_label(first).rect().top() > 50.0);
                 click(&mut harness, title());
             } else {
                 click(&mut harness, &format!("{} (B)", title()));

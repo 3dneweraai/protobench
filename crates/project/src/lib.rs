@@ -26,7 +26,7 @@ pub use merge::{Changes, Last, Merged};
 pub use paths::{Along, Link, Paths, Route};
 pub use protobench_core::Tally;
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
-pub use shopping::{Buy, End, Good, Jumper, Placed, WIRE_NAMES, Words, wire_color};
+pub use shopping::{Buy, End, Good, Jumper, Placed, WIRE_NAMES, Words, wire_color, wires_words};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes. Version 2 added

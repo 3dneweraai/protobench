@@ -165,32 +165,41 @@ impl App {
             }
             theme::rule(ui);
         }
-        for example in &EXAMPLES {
-            let size = vec2(ui.available_width(), 58.0);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            if response.hovered() || response.has_focus() {
-                ui.painter().rect_filled(rect, 9.0, t.raised);
-            }
-            let name = tr(example.name[0], example.name[1]);
-            ui.painter().text(
-                rect.min + vec2(10.0, 8.0),
-                Align2::LEFT_TOP,
-                name,
-                theme::medium(13.0),
-                t.ink,
-            );
-            let about = tr(example.about[0], example.about[1]).to_owned();
-            let text = ui
-                .painter()
-                .layout(about, theme::regular(11.0), t.ink_dim, 280.0);
-            ui.painter()
-                .galley(rect.min + vec2(10.0, 26.0), text, t.ink_dim);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-            if response.clicked() {
-                self.open_example(example);
-                ui.close();
-            }
-        }
+        // There are more than fit in a window: what is over them stays, and
+        // they scroll.
+        let above = if with_new { 188.0 } else { 88.0 };
+        let room = ui.ctx().content_rect().height() - above;
+        egui::ScrollArea::vertical()
+            .max_height(room.max(120.0))
+            .show(ui, |ui| {
+                for example in &EXAMPLES {
+                    let size = vec2(ui.available_width(), 58.0);
+                    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                    if response.hovered() || response.has_focus() {
+                        ui.painter().rect_filled(rect, 9.0, t.raised);
+                    }
+                    let name = tr(example.name[0], example.name[1]);
+                    ui.painter().text(
+                        rect.min + vec2(10.0, 8.0),
+                        Align2::LEFT_TOP,
+                        name,
+                        theme::medium(13.0),
+                        t.ink,
+                    );
+                    let about = tr(example.about[0], example.about[1]).to_owned();
+                    let text = ui
+                        .painter()
+                        .layout(about, theme::regular(11.0), t.ink_dim, 280.0);
+                    ui.painter()
+                        .galley(rect.min + vec2(10.0, 26.0), text, t.ink_dim);
+                    response
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                    if response.clicked() {
+                        self.open_example(example);
+                        ui.close();
+                    }
+                }
+            });
     }
 
     /// Puts a project that comes with it on the bench.
