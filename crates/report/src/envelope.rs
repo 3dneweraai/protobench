@@ -72,27 +72,33 @@ impl Address {
 pub struct Attachment {
     name: &'static str,
     kind: &'static str,
-    text: String,
+    bytes: Vec<u8>,
 }
 
 impl Attachment {
     /// The project: the circuit, as it is written in its file. None that is
     /// too large to go.
     pub fn project(text: &str) -> Option<Self> {
-        Self::of("project.json", "application/json", text)
+        Self::of("project.json", "application/json", text.as_bytes())
     }
 
     /// What its program was made from. What the person called the file is
     /// not told.
     pub fn code(text: &str) -> Option<Self> {
-        Self::of("code.txt", "text/plain", text)
+        Self::of("code.txt", "text/plain", text.as_bytes())
     }
 
-    fn of(name: &'static str, kind: &'static str, text: &str) -> Option<Self> {
-        (text.len() <= LARGEST).then(|| Self {
+    /// A picture of the bench, as a PNG. Sentry shows one by this name beside
+    /// the report.
+    pub fn picture(png: &[u8]) -> Option<Self> {
+        Self::of("screenshot.png", "image/png", png)
+    }
+
+    fn of(name: &'static str, kind: &'static str, bytes: &[u8]) -> Option<Self> {
+        (bytes.len() <= LARGEST).then(|| Self {
             name,
             kind,
-            text: text.to_owned(),
+            bytes: bytes.to_vec(),
         })
     }
 
@@ -101,9 +107,13 @@ impl Attachment {
         self.name
     }
 
-    /// All that is in it.
-    pub fn text(&self) -> &str {
-        &self.text
+    /// All that is in it, but of a picture only how large it is: that is for
+    /// whoever shows this to draw.
+    pub fn text(&self) -> String {
+        if self.kind == "image/png" {
+            return format!("a picture, {} bytes", self.bytes.len());
+        }
+        String::from_utf8_lossy(&self.bytes).into_owned()
     }
 }
 
@@ -137,14 +147,14 @@ impl Agreed {
             "content_type": "application/json",
         });
         put(head, &event);
-        for Attachment { name, kind, text } in &self.with {
+        for Attachment { name, kind, bytes } in &self.with {
             let head = json!({
                 "type": "attachment",
-                "length": text.len(),
+                "length": bytes.len(),
                 "filename": name,
                 "content_type": kind,
             });
-            put(head, text.as_bytes());
+            put(head, bytes);
         }
         envelope.push(b'\n');
         envelope
@@ -250,15 +260,22 @@ mod tests {
         let with = [
             Attachment::project("{\n}"),
             Attachment::code("void loop() {}\n"),
+            Attachment::picture(b"\x89PNG\n\xff"),
         ];
         let with = with.into_iter().flatten().collect();
         let (_, things) = opened(&report.agreed(with).envelope());
         let names: Vec<&Value> = things.iter().map(|(head, _)| &head["filename"]).collect();
         assert_eq!(
             names,
-            [&Value::Null, &json!("project.json"), &json!("code.txt")]
+            [
+                &Value::Null,
+                &json!("project.json"),
+                &json!("code.txt"),
+                &json!("screenshot.png")
+            ]
         );
         assert_eq!(things[1].1, b"{\n}");
         assert_eq!(things[2].1, b"void loop() {}\n");
+        assert_eq!(things[3].1, b"\x89PNG\n\xff");
     }
 }

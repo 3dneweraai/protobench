@@ -21,8 +21,15 @@ const FRAMES: usize = 50;
 /// How long an address is at most, in letters: a browser and GitHub both take
 /// one that long.
 const ADDRESS: usize = 6_000;
+/// How much of an address what the person wrote takes at most.
+const WROTE: usize = 3_000;
+/// How long what the person writes is at most, in letters.
+pub const SAW: usize = 4_000;
 /// How many calls, and how many things done, an issue tells at most.
 const TOLD: usize = 15;
+
+/// What starts the part of an issue that is shown letter by letter.
+const FENCE: &str = "```text";
 
 /// Where an issue is opened.
 const ISSUES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new");
@@ -60,6 +67,8 @@ pub enum What {
     Stopped,
     /// The simulation, by an error of ours: the app goes on.
     Simulation,
+    /// Nothing that was caught: the person tells of something they saw.
+    Told,
 }
 
 impl What {
@@ -67,6 +76,7 @@ impl What {
         match self {
             Self::Stopped => "panic",
             Self::Simulation => "simulation",
+            Self::Told => "told",
         }
     }
 }
@@ -177,6 +187,10 @@ pub struct Report {
     pub fault: Fault,
     /// What the person did before, the last thing last.
     pub did: Vec<Did>,
+    /// What the person wrote of it, for whoever reads this.
+    /// [`crate::Recorder::tell`] puts it here.
+    #[serde(default)]
+    pub saw: String,
 }
 
 impl Report {
@@ -222,6 +236,7 @@ impl Report {
                 frames: frames(broke.trace.unwrap_or_default()),
             },
             did,
+            saw: String::new(),
         }
     }
 
@@ -233,6 +248,14 @@ impl Report {
     }
 
     fn fingerprint(&self) -> [String; 3] {
+        if self.fault.what == What::Told {
+            // What two people tell is not the same because neither broke.
+            return [
+                self.fault.what.name().to_owned(),
+                self.id.clone(),
+                String::new(),
+            ];
+        }
         let file = self.fault.place.as_ref().map(|place| place.file.clone());
         let mut message = String::new();
         for letter in self.fault.message.chars() {
@@ -268,32 +291,43 @@ impl Report {
             window: [wide, tall],
         } = &self.facts;
         let fault = &self.fault;
-        let what = match fault.what {
-            What::Stopped => "Protobench broke",
-            What::Simulation => "The simulation stopped",
+        let saw = as_long_as(self.saw.trim(), WROTE);
+        let message = match (fault.what, fault.message.as_str()) {
+            (What::Told, _) => "",
+            (_, "") => "it said nothing",
+            (_, message) => message,
         };
-        let message = match fault.message.as_str() {
-            "" => "it said nothing",
-            message => message,
+        let first = |text: &str| short(text.lines().next().unwrap_or_default(), 80);
+        let title = match fault.what {
+            What::Stopped => format!("Protobench broke: {}", first(message)),
+            What::Simulation => format!("The simulation stopped: {}", first(message)),
+            What::Told => first(&saw),
         };
-        let first = message.lines().next().unwrap_or_default();
-        let title = format!("{what}: {}", short(first, 80));
-        let mut lines = vec![
-            "**What I was doing**".to_owned(),
-            String::new(),
-            String::new(),
+        let asked = if saw.is_empty() {
+            "**What I was doing**"
+        } else {
+            "**What I saw**"
+        };
+        let mut lines = vec![asked.to_owned(), String::new()];
+        // A line to write in, when nothing was written.
+        let wrote = if saw.is_empty() { "\n" } else { saw.as_str() };
+        lines.extend(wrote.lines().map(str::to_owned));
+        lines.extend([
             String::new(),
             "**What Protobench says of it**".to_owned(),
             String::new(),
-            "```text".to_owned(),
-            short(message, 400),
-        ];
+            FENCE.to_owned(),
+        ]);
+        lines.extend((!message.is_empty()).then(|| short(message, 400)));
         lines.extend(fault.place.as_ref().map(|place| format!("in {place}")));
         lines.push(format!("protobench {version} {commit}, {on}"));
         for (name, of) in [(system, system_version), (browser, browser_version)] {
             lines.extend((!name.is_empty()).then(|| format!("{name} {of}")));
         }
-        lines.push(format!("{gpu}, {wide}x{tall}, {language}"));
+        // With no window there is none of these.
+        if !gpu.is_empty() {
+            lines.push(format!("{gpu}, {wide}x{tall}, {language}"));
+        }
         if !fault.frames.is_empty() {
             lines.extend([String::new(), "calls, the last one first:".to_owned()]);
             lines.extend(fault.frames.iter().take(TOLD).map(|frame| {
@@ -357,11 +391,12 @@ impl Report {
         if !language.is_empty() {
             contexts["culture"] = json!({ "locale": language });
         }
-        let is_over = self.fault.what == What::Stopped;
+        let what = self.fault.what;
+        let is_over = what == What::Stopped;
         let mut exception = json!({
-            "type": self.fault.what.name(),
+            "type": what.name(),
             "value": self.fault.message,
-            "mechanism": { "type": self.fault.what.name(), "handled": !is_over },
+            "mechanism": { "type": what.name(), "handled": !is_over },
         });
         // The last call goes last there.
         let frames: Vec<Value> = self.fault.frames.iter().rev().map(written).collect();
@@ -389,18 +424,21 @@ impl Report {
             "" => format!("protobench@{version}"),
             commit => format!("protobench@{version}+{commit}"),
         };
-        json!({
+        let mut event = json!({
             "event_id": self.id,
             "timestamp": self.made,
             "platform": "other",
-            "level": if is_over { "fatal" } else { "error" },
+            "level": match what {
+                What::Stopped => "fatal",
+                What::Simulation => "error",
+                What::Told => "info",
+            },
             "release": release,
             "environment": on,
-            "exception": { "values": [exception] },
             "breadcrumbs": { "values": did },
             "contexts": contexts,
             "tags": {
-                "window": format!("{wide}x{tall}"),
+                "window": (*wide > 0).then(|| format!("{wide}x{tall}")),
                 "language": language,
                 "place": place,
             },
@@ -411,7 +449,14 @@ impl Report {
                 "version": env!("CARGO_PKG_VERSION"),
                 "settings": { "infer_ip": "never" },
             },
-        })
+        });
+        if what != What::Told {
+            event["exception"] = json!({ "values": [exception] });
+        }
+        if !self.saw.is_empty() || what == What::Told {
+            event["logentry"] = json!({ "formatted": self.saw });
+        }
+        event
     }
 }
 
@@ -511,6 +556,21 @@ fn in_an_address(text: &str) -> String {
         }
         out
     })
+}
+
+/// As much of a text as takes no more than that many letters of an address.
+fn as_long_as(text: &str, most: usize) -> String {
+    let mut out = String::new();
+    let mut long = 0;
+    for letter in text.chars() {
+        long += in_an_address(letter.encode_utf8(&mut [0; 4])).len();
+        if long > most {
+            out.push_str(scrub::GONE);
+            break;
+        }
+        out.push(letter);
+    }
+    out
 }
 
 /// The name of a function without the number a build gives it.
@@ -747,6 +807,47 @@ frame@http://ada.example/pkg/protobench.js:4:1"
         assert!(issue.len() <= ADDRESS, "{}", issue.len());
         assert!(issue.is_ascii());
         assert!(from_an_address(&issue).ends_with("```\n"));
+    }
+
+    #[test]
+    fn what_a_person_tells_goes_in_their_words_and_is_no_fault() {
+        let recorder = recorder();
+        let told = Broke {
+            what: What::Told,
+            message: "",
+            is_written: true,
+            place: None,
+            trace: None,
+        };
+        let wrote = "The red LED is dark.\n\nIt \"should\" shine at 5 V, não é?";
+        let mut report = recorder.report([7; 16], &told);
+        recorder.tell(&mut report, wrote);
+        let event = report.event();
+        assert_eq!(event["logentry"]["formatted"], wrote);
+        assert_eq!(event["level"], "info");
+        assert!(event["exception"].is_null());
+        // Two of them are two, even when they say the same.
+        let mut other = recorder.report([8; 16], &told);
+        recorder.tell(&mut other, wrote);
+        assert_ne!(event["fingerprint"], other.event()["fingerprint"]);
+
+        let issue = from_an_address(&report.issue());
+        assert!(issue.contains("?title=The red LED is dark.&body=**What I saw**"));
+        assert!(issue.contains(wrote) && issue.contains("llvmpipe, 1360x860, pt"));
+        assert!(!issue.contains("said nothing"));
+        // However long it is, the rest fits after it.
+        recorder.tell(&mut report, &"é".repeat(SAW * 2));
+        assert_eq!(report.saw.chars().count(), SAW);
+        let issue = report.issue();
+        assert!(issue.len() <= ADDRESS, "{}", issue.len());
+        let issue = from_an_address(&issue);
+        assert!(issue.contains("llvmpipe") && issue.ends_with("```\n"));
+        // Of something that did break, both are told.
+        let mut report = recorder.report([7; 16], &broke("no"));
+        recorder.tell(&mut report, "it was dark");
+        let event = report.event();
+        assert_eq!(event["logentry"]["formatted"], "it was dark");
+        assert_eq!(event["exception"]["values"][0]["value"], "no");
     }
 
     #[test]
