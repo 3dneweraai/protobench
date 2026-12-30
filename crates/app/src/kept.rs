@@ -226,7 +226,7 @@ impl App {
                 screens: &screens,
                 panels: &panels,
                 focus: &[],
-                hidden: None,
+                hidden: &[],
             };
             let snapshot = self.renderer.snapshot(device, queue, preview::SIZE, &frame);
             self.pictures.snapshot = Some(snapshot);

@@ -14,6 +14,7 @@ mod netlist;
 mod paths;
 mod record;
 mod terminal;
+mod together;
 
 use std::fmt;
 
@@ -31,6 +32,7 @@ pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
 pub use record::{Facts, Record};
 pub use terminal::{COLUMNS, Terminal};
+pub use together::Moved;
 
 /// The version of the file format this crate writes. Version 2 added
 /// `repository` and `source`; a file of version 1 still opens.

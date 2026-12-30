@@ -970,7 +970,14 @@ impl App {
             format!("{} {}", words.what, words.cure)
         });
         let danger = self.sim.error.clone().or(danger);
-        let said = self.said.as_ref().filter(|(_, until)| *until > now);
+        // What several parts in hand do not fit by is said while they are held.
+        let held = match &self.carry {
+            Some(Carry::Several(load)) => load.refused(),
+            _ => None,
+        };
+        let danger = held.map(str::to_owned).or(danger);
+        let said = self.said.as_ref();
+        let said = said.filter(|(_, until)| *until > now && held.is_none());
         let (sign, ink, text) = match (danger, said, &self.carry) {
             (_, Some((text, _)), _) => (icon::INFO, t.accent, text.clone()),
             (Some(text), ..) => (icon::WARNING, t.warn, text),
@@ -979,6 +986,13 @@ impl App {
                     "Let go on the breadboard, the pins or the desk. R turns it, V flips it, Esc \
                      cancels.",
                     "Solte na protoboard, nos pinos ou na mesa. R gira, V vira, Esc cancela.",
+                );
+                (icon::INFO, t.accent, text.to_owned())
+            }
+            (_, _, Some(Carry::Several(_))) => {
+                let text = tr(
+                    "Let go where all of them fit. Esc cancels.",
+                    "Solte onde todos couberem. Esc cancela.",
                 );
                 (icon::INFO, t.accent, text.to_owned())
             }

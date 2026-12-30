@@ -23,13 +23,15 @@ mod render;
 mod route;
 mod scene;
 mod strip;
+mod together;
 
 pub use camera::{Camera, Ray};
-pub use desk::turned_at;
+pub use desk::{Foot, have_room, slide, stand_near, turned_at};
 pub use lcd::Dots;
 pub use oled::Glow;
-pub use place::{fit, fit_across, legs, pins, terminal as place};
+pub use place::{fit, fit_across, is_over_breadboard, legs, pins, terminal as place};
 pub use render::{Frame, Look, Renderer, Snapshot};
 #[cfg(not(target_arch = "wasm32"))]
 pub use render::{Gpu, gpu, headless};
-pub use scene::{Body, Ghost, Lamp, Scene, Thing};
+pub use scene::{Body, Ghost, Lamp, Scene, Thing, shown_color};
+pub use together::{Shift, shift_along, shift_to};
