@@ -55,7 +55,12 @@ impl Post {
         }
     }
 
-    /// Whether it would send a report. With no address it never does; it
+    /// Whether there is anywhere to send a report to.
+    pub fn has_address(&self) -> bool {
+        self.address.is_some()
+    }
+
+    /// Whether it would send a report now. With no address it never does; it
     /// sends one at a time, and only so many.
     pub fn is_open(&self) -> bool {
         self.address.is_some() && !self.is_busy && self.sent < MOST
@@ -66,11 +71,10 @@ impl Post {
         let Some(address) = self.address.as_ref().filter(|_| self.is_open()) else {
             return false;
         };
-        let url = address.endpoint();
-        let body = agreed.envelope();
+        let parcel = address.parcel(agreed);
         self.is_busy = true;
         self.sent += 1;
-        self.line.send(Parcel { url, body });
+        self.line.send(parcel);
         true
     }
 
