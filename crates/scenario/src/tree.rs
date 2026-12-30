@@ -86,33 +86,36 @@ impl Open {
     }
 
     fn take(&mut self, node: Node, pick: Pick) -> Result<(), Flaw> {
-        match self {
-            Self::List(_, all) => all.push(node),
-            Self::Map(_, all, waiting) => match waiting.take() {
-                Some((line, key)) => all.push(Entry {
-                    line,
-                    key,
-                    value: node,
-                }),
-                None => {
-                    let What::Text(key) = node.what else {
-                        let said = pick(
-                            "a name comes before a colon, and here there is none",
-                            "antes dos dois-pontos vem um nome, e aqui não há nenhum",
-                        );
-                        return Err(Flaw::new(node.line, said));
-                    };
-                    if all.iter().any(|entry| entry.key == key) {
-                        let said = pick(
-                            "`{key}` is here twice: only one of them would count",
-                            "`{key}` aparece duas vezes: só uma delas valeria",
-                        );
-                        return Err(Flaw::new(node.line, fill(said, &[("key", &key)])));
-                    }
-                    *waiting = Some((node.line, key));
-                }
-            },
+        let (all, waiting) = match self {
+            Self::List(_, all) => {
+                all.push(node);
+                return Ok(());
+            }
+            Self::Map(_, all, waiting) => (all, waiting),
+        };
+        if let Some((line, key)) = waiting.take() {
+            all.push(Entry {
+                line,
+                key,
+                value: node,
+            });
+            return Ok(());
         }
+        let What::Text(key) = node.what else {
+            let said = pick(
+                "a name comes before a colon, and here there is none",
+                "antes dos dois-pontos vem um nome, e aqui não há nenhum",
+            );
+            return Err(Flaw::new(node.line, said));
+        };
+        if all.iter().any(|entry| entry.key == key) {
+            let said = pick(
+                "`{key}` is here twice: only one of them would count",
+                "`{key}` aparece duas vezes: só uma delas valeria",
+            );
+            return Err(Flaw::new(node.line, fill(said, &[("key", &key)])));
+        }
+        *waiting = Some((node.line, key));
         Ok(())
     }
 }

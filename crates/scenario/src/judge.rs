@@ -106,14 +106,12 @@ fn mark(segments: u8) -> String {
     let shown = segments & 0x7f;
     let point = if segments & 0x80 == 0 { "" } else { "." };
     let found = MARKS.iter().find(|(_, ways)| ways.contains(&shown));
-    match found {
-        Some((mark, _)) => format!("{mark}{point}"),
-        None => {
-            let lit = "ABCDEFG".chars().enumerate();
-            let lit = lit.filter(|(n, _)| shown >> n & 1 == 1);
-            lit.map(|(_, name)| name).collect::<String>() + point
-        }
+    if let Some((mark, _)) = found {
+        return format!("{mark}{point}");
     }
+    let lit = "ABCDEFG".chars().enumerate();
+    let lit = lit.filter(|(n, _)| shown >> n & 1 == 1);
+    lit.map(|(_, name)| name).collect::<String>() + point
 }
 
 /// What a check goes by, all of it as it is now.
