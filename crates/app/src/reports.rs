@@ -591,7 +591,8 @@ impl App {
         let is_busy = ctx.input(|i| i.pointer.any_down())
             || ctx.text_edit_focused()
             || self.carry.is_some()
-            || self.projects.is_asking();
+            || self.projects.is_asking()
+            || self.history.sheet.is_asking();
         self.offers.next(!is_busy);
         self.ask_about_a_report(ctx);
     }

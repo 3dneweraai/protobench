@@ -57,6 +57,11 @@ pub(crate) struct Sheet {
 }
 
 impl Sheet {
+    /// Whether a version is being given a name.
+    pub(crate) fn is_asking(&self) -> bool {
+        self.asking.is_some()
+    }
+
     /// The name that is being typed, or nothing.
     pub(crate) fn naming(&self) -> &str {
         self.asking.as_ref().map_or("", |asking| &asking.name)
@@ -624,7 +629,7 @@ impl App {
 
     /// The arrows go from version to version.
     fn version_arrows(&self, ui: &Ui, rows: &[Row]) {
-        if self.history.sheet.asking.is_some() || rows.is_empty() {
+        if self.history.sheet.is_asking() || self.offers.is_asking() || rows.is_empty() {
             return;
         }
         let hit = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
@@ -1027,6 +1032,17 @@ mod tests {
         keeps(&mut harness, 470.0, 2 * HOURS);
         open(&mut harness);
         assert_eq!(harness.state().history.reader.rows().len(), 2);
+        // A report asked for over it has the keys, and leaves it as it was.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            harness.key_press(Key::F1);
+            harness.run_steps(4);
+            assert!(harness.state().offers.is_asking());
+            harness.key_press(Key::Escape);
+            harness.run_steps(4);
+            let app = harness.state();
+            assert!(!app.offers.is_asking() && app.history.sheet.open);
+        }
         // The older one gets a name.
         let hour = hour(&harness.state().history.reader.rows()[1]);
         let name = tr("Give a name to the version of", "Dar um nome à versão das");

@@ -360,7 +360,9 @@ impl App {
         };
         let ctx = ui.ctx().clone();
         let mut choice = None;
-        if !self.history.sheet.open && !ctx.egui_wants_keyboard_input() {
+        // The sheet, and a report that is being asked about, have the keys.
+        let is_covered = self.history.sheet.open || self.offers.is_asking();
+        if !is_covered && !ctx.egui_wants_keyboard_input() {
             choice = self.keys_of_the_past(ui, &mut looking.sim);
         }
         std::mem::swap(&mut self.sim, &mut looking.sim);
