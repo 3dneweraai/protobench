@@ -1,0 +1,178 @@
+//! What takes too much gets hot, in the time it takes to see it, and only
+//! that: on a bench where all is well nothing does.
+
+mod table;
+
+use protobench_contracts::Span;
+use protobench_engine_avr::parse_hex;
+use protobench_project::{
+    Built, Harm, Harms, Hurt, Kind, Project, Record, Severity, Suffers, Terminal, Trouble, build,
+    findings,
+};
+use table::{RED, forever, high, ohms, table, toggle, wait};
+
+struct Run {
+    project: Project,
+    built: Built,
+    harms: Harms,
+    record: Record,
+}
+
+impl Run {
+    fn new(project: Project, program: &[u16]) -> Self {
+        let built = build(&project, program).unwrap();
+        Self {
+            project,
+            built,
+            harms: Harms::default(),
+            record: Record::default(),
+        }
+    }
+
+    fn run(&mut self, ms: u64) {
+        for _ in 0..ms / 5 {
+            let until = self.built.bench.now() + Span::from_ms(5);
+            self.built.run_until(until).unwrap();
+            let did = self.built.did();
+            self.harms.note(&self.project, &self.built, &did);
+            self.record.note(&self.project, &self.built, &did);
+        }
+    }
+
+    fn after(mut self, ms: u64) -> Self {
+        self.run(ms);
+        self
+    }
+
+    fn all(&self) -> Vec<Harm> {
+        self.harms.all(&self.project)
+    }
+
+    /// What happens to a part, and how far it went.
+    fn part(&self, part: usize) -> Option<(Hurt, f64)> {
+        let all = self.all();
+        let found = all.iter().find(|harm| harm.what == Suffers::Part(part));
+        found.map(|harm| (harm.hurt, harm.heat))
+    }
+}
+
+/// A light on 5 V with this much in line with it.
+fn lamp(value: f64) -> Project {
+    let parts = [("D1", RED), ("R1", ohms(value))];
+    table(&parts, &[["5V", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]])
+}
+
+#[test]
+fn a_light_with_too_much_through_it_is_lost_in_seconds_and_a_right_one_never() {
+    let idle = forever(&[], &[]);
+    let mut run = Run::new(lamp(47.0), &idle).after(200);
+    let (hurt, heat) = run.part(0).unwrap();
+    assert!(
+        hurt == Hurt::Glares && (0.01..0.5).contains(&heat),
+        "{heat}"
+    );
+    assert!(!run.harms.is_lost(0));
+    run.run(8_000);
+    assert!(run.harms.is_lost(0));
+    // The resistor stands it: a quarter of a watt is more than that.
+    assert_eq!(run.part(1), None);
+
+    assert_eq!(Run::new(lamp(220.0), &idle).after(2_000).all(), []);
+}
+
+#[test]
+fn a_resistor_is_warmed_by_what_goes_through_it_on_average() {
+    let across = |value| table(&[("R1", ohms(value))], &[["5V", "R1.1"], ["R1.2", "GND"]]);
+    let idle = forever(&[], &[]);
+    // Half a watt.
+    let run = Run::new(across(50.0), &idle).after(6_000);
+    assert_eq!(run.part(0).unwrap().0, Hurt::Chars);
+    assert!(run.harms.is_lost(0));
+    // The checker says the same of it.
+    let found = findings(&run.project, Some(&run.record.facts()));
+    assert_eq!((found.len(), found[0].severity), (1, Severity::Breaks));
+    let limit = (0.25_f64 / 50.0).sqrt();
+    assert!(matches!(
+        found[0].trouble,
+        Trouble::PartOver { limit: Some(told), .. } if (told - limit).abs() < 1e-9
+    ));
+    // A quarter of it.
+    let run = Run::new(across(200.0), &idle).after(1_000);
+    assert_eq!(run.all(), []);
+}
+
+#[test]
+fn a_capacitor_the_wrong_way_around_swells_and_one_that_is_right_does_not() {
+    let kind = Kind::Electrolytic { farads: 1e-4 };
+    let on = |plus, minus| table(&[("C1", kind)], &[[plus, "C1.+"], [minus, "C1.-"]]);
+    let idle = forever(&[], &[]);
+    let run = Run::new(on("GND", "5V"), &idle).after(1_500);
+    let (hurt, heat) = run.part(0).unwrap();
+    assert!(hurt == Hurt::Swells && (0.3..0.7).contains(&heat), "{heat}");
+    assert_eq!(Run::new(on("5V", "GND"), &idle).after(1_500).all(), []);
+}
+
+#[test]
+fn a_pin_that_gives_too_much_glows_and_cools_once_it_stops() {
+    let project = table(&[("R1", ohms(30.0))], &[["D8", "R1.1"], ["R1.2", "GND"]]);
+    let run = Run::new(project, &forever(&[high(8)], &[])).after(600);
+    let pin = |run: &Run| {
+        let all = run.all();
+        let found = all
+            .iter()
+            .find(|harm| harm.what == Suffers::Pin(Terminal::Digital(8)));
+        found.copied()
+    };
+    let hot = pin(&run).unwrap();
+    assert!(hot.hurt == Hurt::Glows && hot.heat >= 1.0);
+    // On for a while, and then never again.
+    let project = run.project.clone();
+    let once = [high(8), wait(40), toggle(8)];
+    let mut run = Run::new(project, &forever(&once, &[])).after(480);
+    assert!(pin(&run).is_some());
+    run.run(4_000);
+    assert_eq!(run.all(), []);
+}
+
+#[test]
+fn a_short_circuit_heats_the_wires_that_carry_it_and_no_other() {
+    let wires = [["5V", "a1"], ["b1", "GND"], ["D8", "a9"]];
+    let idle = forever(&[], &[]);
+    let run = Run::new(table(&[], &wires), &idle).after(600);
+    let hot = |run: &Run| -> Vec<Suffers> { run.all().iter().map(|harm| harm.what).collect() };
+    assert_eq!(hot(&run), [Suffers::Wire(0), Suffers::Wire(1)]);
+
+    // By a button, only while it is held.
+    let wires = [["5V", "S1.1"], ["S1.2", "GND"], ["D8", "a9"]];
+    let mut run = Run::new(table(&[("S1", Kind::Button)], &wires), &idle).after(100);
+    assert_eq!(run.all(), []);
+    run.built.press(0, true).unwrap();
+    run.run(600);
+    assert_eq!(hot(&run), [Suffers::Wire(0), Suffers::Wire(1)]);
+    run.built.press(0, false).unwrap();
+    run.run(4_000);
+    assert_eq!(run.all(), []);
+}
+
+macro_rules! example {
+    ($name:literal) => {{
+        let project = include_str!(concat!("../../../examples/", $name, "/", $name, ".json"));
+        let hex = include_str!(concat!("../../../examples/", $name, "/", $name, ".hex"));
+        Run::new(Project::read(project).unwrap(), &parse_hex(hex).unwrap())
+    }};
+}
+
+#[test]
+fn nothing_gets_hot_in_the_examples() {
+    for run in [
+        example!("blink"),
+        example!("chaser"),
+        example!("fan"),
+        example!("filter"),
+        example!("parking"),
+        example!("thermometer"),
+    ] {
+        let run = run.after(1_000);
+        assert_eq!(run.all(), [], "{}", run.project.name);
+    }
+}
