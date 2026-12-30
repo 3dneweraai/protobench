@@ -1,0 +1,22 @@
+[package]
+name = "protobench-report"
+description = "What Protobench tells its makers when it goes wrong, and what it never tells"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# A line that keeps what it is given, for the tests of whoever uses this.
+fake = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+web-time.workspace = true
+
+[lints]
+workspace = true

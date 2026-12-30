@@ -21,6 +21,7 @@ protobench-core.workspace = true
 protobench-engine-avr.workspace = true
 protobench-project.workspace = true
 protobench-publish.workspace = true
+protobench-report.workspace = true
 protobench-view.workspace = true
 serde_json.workspace = true
 sys-locale.workspace = true
@@ -59,6 +60,7 @@ web-sys = { version = "0.3", features = [
   "HtmlElement",
   "HtmlInputElement",
   "Location",
+  "Navigator",
   "Node",
   "OscillatorNode",
   "OscillatorType",
