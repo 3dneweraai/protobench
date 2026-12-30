@@ -1,0 +1,17 @@
+// The Sweep example of the Servo library, in larger steps.
+#include <Servo.h>
+
+Servo servo;
+
+void setup() { servo.attach(9); }
+
+void loop() {
+  for (int angle = 0; angle <= 180; angle += 15) {
+    servo.write(angle);
+    delay(40);
+  }
+  for (int angle = 180; angle >= 0; angle -= 15) {
+    servo.write(angle);
+    delay(40);
+  }
+}
