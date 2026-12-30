@@ -12,6 +12,7 @@ use crate::{
     timer::{ICF, OCF, TOV, Timer},
     twi::Twi,
     uart::Uart,
+    uses::Uses,
     watchdog::Watchdog,
 };
 
@@ -27,6 +28,9 @@ pub(crate) const RAM: u16 = 0x100;
 /// PINB, DDRB, PORTB, then the same for C and D.
 pub(crate) const PORTS: u16 = IO + 0x03;
 pub(crate) const PORTS_END: u16 = PORTS + 9;
+const PINB: u16 = PORTS;
+const PINC: u16 = PORTS + 3;
+const PIND: u16 = PORTS + 6;
 /// TIFR0, TIFR1 and TIFR2.
 pub(crate) const TIFR: u16 = 0x35;
 pub(crate) const TIFR_END: u16 = TIFR + 2;
@@ -251,6 +255,8 @@ pub(crate) struct Cpu {
     pub(crate) deepest: u16,
     /// The loop it may be going around in.
     pub(crate) watch: Watch,
+    /// What the program did with the pins.
+    pub(crate) uses: Uses,
     /// Never in bursts, for a test to compare with.
     #[cfg(test)]
     pub(crate) is_slow: bool,
@@ -318,6 +324,7 @@ impl Cpu {
             paused: false,
             deepest: 0x8ff,
             watch: Watch::NEW,
+            uses: Uses::default(),
             #[cfg(test)]
             is_slow: false,
         };
@@ -349,6 +356,7 @@ impl Cpu {
         self.watchdog.restart(0, false);
         self.comparator = Comparator::new();
         self.cause = POWERED;
+        self.uses = Uses::default();
         (self.stale, self.touched, self.ported) = (false, false, false);
         (self.passed, self.paused, self.deepest) = (u64::MAX, false, self.sp);
     }
@@ -436,6 +444,11 @@ impl Cpu {
             };
         }
         let when = self.when - 1;
+        match at {
+            PINB | PINC | PIND => self.look_at(usize::from(at - PORTS) / 3),
+            ACSR => self.uses.compared = true,
+            _ => {}
+        }
         // The timer catches up, so the next look at it is from close by.
         if let Some(n) = Self::timer_of(at) {
             self.timers[n].run_to(when);
@@ -587,6 +600,7 @@ impl Cpu {
                 // Port C has no eighth pin.
                 self.ports[1].ddr &= 0x7f;
                 self.ports[1].port &= 0x7f;
+                self.uses.set(self.ports);
                 self.spi.held(self.ports[0].ddr, self.when).map_err(told)?;
                 // With the SPI off, a port moves its own pins and nothing
                 // else. What starts a conversion is looked for at every write.
@@ -611,6 +625,7 @@ impl Cpu {
                 }
             }
             ACSR => {
+                self.uses.compared = true;
                 self.comparator.write(value, self.when).map_err(told)?;
                 self.compare(self.when);
             }
@@ -696,6 +711,10 @@ impl Cpu {
         let was = self.is_triggered();
         // What the program starts is timed from where its instruction began.
         self.converter.write(at - ADCSRA, value, self.cycles)?;
+        let shown = self.converter.shown();
+        if shown.on && (shown.busy || self.converter.source().is_some()) {
+            self.uses.measured |= 1 << shown.input;
+        }
         // Going over to a flag that is up is an edge, and starts it.
         if at == ADCSRB && !was && self.is_triggered() {
             self.converter.start(self.when);
@@ -1432,6 +1451,48 @@ impl Cpu {
         }
     }
 
+    /// Takes note that the program looks at one bit of a register, which may
+    /// be a pin.
+    #[inline]
+    pub(crate) fn look_at_bit(&mut self, at: u16, bit: u8) {
+        if matches!(at, PINB | PINC | PIND) {
+            self.uses.look(usize::from(at - PORTS) / 3, bit);
+        }
+    }
+
+    /// The pins the serial port, the SPI and the two-wire interface have, a
+    /// byte for each port.
+    pub(crate) fn on_bus(&self) -> [u8; 3] {
+        [
+            flag(self.spi.is_on(), 0x3c),
+            flag(self.twi.is_on(), 0x30),
+            flag(self.uart.listens(), 0x01) | flag(self.uart.sends(), 0x02),
+        ]
+    }
+
+    /// The pins an interrupt or a counter waits for, a byte for each port.
+    pub(crate) fn awaited(&self) -> [u8; 3] {
+        let kept = |at: u16| self.data[usize::from(at)];
+        let mut all = [0, 1, 2].map(|port: u8| {
+            let mask = kept(PCMSK + u16::from(port));
+            flag(kept(PCICR) >> port & 1 == 1, 0xff) & mask
+        });
+        // INT0 and INT1 are on PD2 and PD3.
+        all[2] |= (kept(EIMSK) & 0x03) << 2;
+        // The count of timer 1 is caught by PB0.
+        all[0] |= flag(self.timers[1].mask & ICF != 0, 0x01);
+        for (n, pin) in COUNTED.into_iter().enumerate() {
+            all[2] |= flag(self.timers[n].control(1) & 0x07 >= 6, 1 << pin);
+        }
+        all
+    }
+
+    /// The instruction at a word of the flash, wherever a debugger stops.
+    pub(crate) fn op_at(&self, at: usize) -> Option<Op> {
+        let at = at % FLASH_WORDS;
+        self.ops[at].or_else(|| self.decoded(at))
+    }
+
     /// The word it does next.
     pub(crate) fn program_counter(&self) -> usize {
         self.pc
@@ -1563,12 +1624,13 @@ impl Cpu {
                 let mask = 1 << bit;
                 self.write(at, if set { old | mask } else { old & !mask })?;
             }
-            Op::SkipBit { a, .. } => {
+            Op::SkipBit { a, bit, .. } => {
                 let at = IO + u16::from(a);
                 if let Some(n) = Self::timer_of(at) {
                     self.timers[n].run_to(self.cycles);
                 }
                 self.peek(at, self.cycles)?;
+                self.look_at_bit(at, bit);
                 if self.skips(op) == Some(true) {
                     return Ok(next + self.skipped_words());
                 }

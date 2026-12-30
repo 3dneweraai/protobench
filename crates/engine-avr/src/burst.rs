@@ -287,6 +287,7 @@ impl Cpu {
                         break Next::Step;
                     };
                     self.watch.read(at, value);
+                    self.look_at_bit(at, bit);
                     cycles += 1;
                     if (value >> bit & 1 == 1) == set {
                         let words = self.skipped_words();
