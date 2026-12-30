@@ -232,3 +232,124 @@ fn what_an_assistant_does_is_told_to_the_window() {
     }
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn a_name_and_a_lock_are_told_read_and_kept_when_they_are_not_told() {
+    let path = file("together-named");
+    let mut named = lamp(&path);
+    named["parts"][0]["locked"] = json!(true);
+    named["parts"][1]["name"] = json!("  Red light ");
+    let told = built(&named);
+    assert!(told.contains("\"Red light\""), "{told}");
+    assert!(told.contains(", locked"), "{told}");
+    let was = on_file(&path);
+    assert_eq!(was.part("D1").unwrap().called(), "Red light");
+    assert!(was.part("R1").unwrap().locked);
+    let (read, _) = call("read", &json!({"path": path}));
+    let read: Value = serde_json::from_str(read.split_once("\n\n").unwrap().0).unwrap();
+    assert_eq!(read["parts"][0]["locked"], true);
+    assert_eq!(read["parts"][1]["name"], "Red light");
+    assert!(read["parts"][1]["locked"].is_null());
+
+    // Told again with neither, and with only the color of one changed.
+    let mut again = lamp(&path);
+    again["parts"][1]["color"] = json!("green");
+    built(&again);
+    let now = on_file(&path);
+    assert_eq!(now.part("R1"), was.part("R1"));
+    assert_eq!(now.part("D1").unwrap().called(), "Red light");
+    assert_eq!(now.part("D1").unwrap().kind, GREEN);
+    // A name of nothing is none.
+    again["parts"][1]["name"] = json!("");
+    built(&again);
+    assert_eq!(on_file(&path).part("D1").unwrap().name, None);
+
+    for (key, value, why) in [
+        ("name", json!(5), "`name` is a text"),
+        (
+            "name",
+            json!("a".repeat(41)),
+            "`name` is 40 letters at most",
+        ),
+        ("locked", json!("yes"), "`locked` is true or false"),
+    ] {
+        let mut wrong = lamp(&path);
+        wrong["parts"][1][key] = value;
+        let (told, is_wrong) = call("build", &wrong);
+        assert!(is_wrong && told.contains(why), "{told}");
+    }
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_part_the_person_locked_is_not_moved_or_taken_away_until_it_is_unlocked() {
+    let path = file("together-locked");
+    built(&lamp(&path));
+    let theirs = by_hand(&path, |project| {
+        project.parts[0].locked = true;
+        project.parts[1].name = Some("Porch".to_owned());
+    });
+    // Moved, and then left out: neither is done, and how to do it is said.
+    let mut moved = lamp(&path);
+    moved["parts"][0]["legs"] = json!(["c20", "c24"]);
+    let mut gone = lamp(&path);
+    gone["parts"].as_array_mut().unwrap().remove(0);
+    gone["nets"] = json!([["D8", "D1.+"], ["D1.-", "GND"]]);
+    for (args, why) in [
+        (&moved, "R1 is locked where it is"),
+        (&gone, "R1 is locked, and what was told takes it away"),
+    ] {
+        let (told, is_wrong) = call("build", args);
+        assert!(is_wrong && told.contains(why), "{told}");
+        assert!(told.contains("\"locked\": false"), "{told}");
+        assert_eq!(on_file(&path), theirs);
+    }
+    // Set to something else, it stays where it is, and so does the name the
+    // person gave the other one.
+    let mut set = lamp(&path);
+    set["parts"][0]["ohms"] = json!(330);
+    let told = built(&set);
+    assert!(told.contains("R1 locked"), "{told}");
+    assert!(told.contains("D1 named \"Porch\""), "{told}");
+    let whole = on_file(&path);
+    let resistor = whole.part("R1").unwrap();
+    assert!(resistor.locked && resistor.is_placed_as(&theirs.parts[0]));
+    assert_eq!(resistor.kind, Kind::Resistor { ohms: 330.0 });
+    assert_eq!(whole.part("D1").unwrap().called(), "Porch");
+
+    // Unlocked, it goes where it is told, and can be taken away after.
+    moved["parts"][0]["locked"] = json!(false);
+    built(&moved);
+    let whole = on_file(&path);
+    assert!(!whole.part("R1").unwrap().locked);
+    assert_eq!(whole.part("R1").unwrap().legs, legs(["c20", "c24"]));
+    built(&gone);
+    assert!(on_file(&path).part("R1").is_none());
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn what_the_person_unlocked_or_renamed_is_not_undone_by_what_was_known() {
+    let path = file("together-unlocked");
+    let mut named = lamp(&path);
+    named["parts"][0]["locked"] = json!(true);
+    named["parts"][1]["name"] = json!("Lamp");
+    built(&named);
+    by_hand(&path, |project| {
+        project.parts[0].locked = false;
+        project.parts[1].name = Some("Porch".to_owned());
+    });
+    // Twice: the first answer said it, and nothing was read since.
+    for _ in 0..2 {
+        let told = built(&named);
+        assert!(told.contains("R1 unlocked"), "{told}");
+        let whole = on_file(&path);
+        assert!(!whole.part("R1").unwrap().locked);
+        assert_eq!(whole.part("D1").unwrap().called(), "Porch");
+    }
+    // Another name is a change of the assistant's, and the last one.
+    named["parts"][1]["name"] = json!("Garden");
+    built(&named);
+    assert_eq!(on_file(&path).part("D1").unwrap().called(), "Garden");
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
