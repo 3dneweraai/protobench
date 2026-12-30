@@ -664,10 +664,6 @@ fn at_home(path: &str, home: Option<&Path>) -> PathBuf {
     }
 }
 
-fn text_of(path: &Path) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
-}
-
 /// A project and its program, and the source of it when there is one.
 fn open(place: Place, args: &Value) -> Result<(Opened, Option<String>), String> {
     if let Some(name) = args["path"]
@@ -683,13 +679,19 @@ fn open(place: Place, args: &Value) -> Result<(Opened, Option<String>), String> 
     let files = files(place, args)?;
     let _held = place.hold();
     let folder = files.project.clone();
-    let text = text_of(&files.project).map_err(|error| {
+    let text = std::fs::read_to_string(&files.project).map_err(|error| {
+        let path = files.project.display();
+        if error.kind() != ErrorKind::NotFound {
+            return format!("{path}: {error}");
+        }
         // A bare name that is an example was meant as one.
         let name = args["path"].as_str().unwrap_or_default();
-        match EXAMPLES.iter().find(|example| slug(example) == name) {
-            Some(_) => format!("{error}. The example of that name is `example:{name}`"),
-            None => error,
-        }
+        let meant = EXAMPLES.iter().find(|example| slug(example) == name);
+        let meant = meant.map(|_| format!(". The example of that name is `example:{name}`"));
+        format!(
+            "{path}: there is no project there: `build` makes one{}",
+            meant.unwrap_or_default()
+        )
     })?;
     let opened = Opened::read(&text, |firmware| {
         let path = place.beside(&folder, firmware)?;

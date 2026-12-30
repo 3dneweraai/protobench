@@ -208,9 +208,22 @@ fn step(sim: &Sim, project: &mut Project, told: &Value, left: &mut u64) -> Resul
                 return Err(format!("{id} has no keys: `key` is for a keypad"));
             }
             if !sim.is_button(part) {
-                return Err(format!(
-                    "{id} is no button, nor an encoder with one: a `set` step changes other parts"
-                ));
+                let made = project.parts[part].kind;
+                let set = settings(made);
+                let set = match set.iter().next() {
+                    None => "nothing on it is set".to_owned(),
+                    Some((key, now)) => {
+                        // Another than it has, where there are only two.
+                        let to = now.as_bool().map_or_else(|| now.clone(), |now| json!(!now));
+                        format!(
+                            "it is a {}: a `set` step changes its {}, as {{\"set\": \"{id}\", \
+                                 \"{key}\": {to}}}",
+                            tag(made),
+                            settings_of(&set)
+                        )
+                    }
+                };
+                return Err(format!("{id} is no button, nor an encoder with one: {set}"));
             }
             Ok(Step::Hold(part, does == "press"))
         }

@@ -134,11 +134,11 @@ pub(super) fn compile(code: &str) -> Result<(String, String), String> {
     docker.args(asked(&name, &image, written));
     let (ended, hex, said) = within(docker, code, &name, PATIENCE)?;
     let said = String::from_utf8_lossy(&said);
-    let said = firmware::plain(said.trim(), Path::new(WORK));
+    let work = Path::new(WORK);
     match ended {
         Ended::Well => {
             let hex = String::from_utf8(hex).map_err(|_| "the compiler answered no program")?;
-            Ok((hex, firmware::brief(&said)))
+            Ok((hex, firmware::brief(&firmware::plain(&said, work))))
         }
         // What `timeout` and the kernel answer for one they stopped, and what
         // the compiler says when it was a part of it that they stopped.
@@ -151,11 +151,7 @@ pub(super) fn compile(code: &str) -> Result<(String, String), String> {
             eprintln!("protobench: the compiler did not start ({code}): {said}");
             Err(NO_CONTAINER.to_owned())
         }
-        Ended::With(_) => Err(format!(
-            "{}the firmware does not compile:\n{}",
-            firmware::hint(written, code, &said),
-            firmware::brief(&said)
-        )),
+        Ended::With(_) => Err(firmware::refused(written, code, &said, work)),
     }
 }
 
