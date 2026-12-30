@@ -426,13 +426,20 @@ impl App {
         }
         let first = load.parts.first();
         if let Some(part) = first.and_then(|n| self.sim.opened.project.parts.get(*n)) {
-            self.badge(ui, painter, at, part.kind, load.parts.len());
+            self.held_badge(ui, painter, at, part.kind, load.parts.len());
         }
     }
 
     /// The first of what is in hand, under the pointer, and how many they are
     /// when it is not alone.
-    pub(crate) fn badge(&self, ui: &Ui, painter: &Painter, at: Pos2, first: Kind, count: usize) {
+    pub(crate) fn held_badge(
+        &self,
+        ui: &Ui,
+        painter: &Painter,
+        at: Pos2,
+        first: Kind,
+        count: usize,
+    ) {
         let picture = self.portraits[library::picture_of(first)];
         let place = Rect::from_center_size(at - vec2(0.0, 6.0), Vec2::splat(76.0));
         panels::portrait(painter, picture, place, Color32::from_white_alpha(225));
