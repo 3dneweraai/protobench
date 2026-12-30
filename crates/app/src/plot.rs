@@ -32,7 +32,7 @@ pub(crate) struct Plot {
     /// What each is called: by the board, or `None` for one it gives no name.
     names: Vec<Option<String>>,
     /// The values of each line. One that was not said is no number.
-    lines: VecDeque<[f32; CURVES]>,
+    pub(crate) lines: VecDeque<[f32; CURVES]>,
     /// How many lines there were in all.
     count: u64,
     /// The line being said, until it is too long.
