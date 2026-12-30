@@ -484,7 +484,9 @@ impl App {
                 ui.set_width((whole.width() - 72.0).min(440.0));
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                 // What is said scrolls in a low window, and the buttons are
-                // always there.
+                // always there. So is the bar, or nobody would know there is
+                // more under what shows.
+                ui.spacing_mut().scroll.dormant_handle_opacity = 0.5;
                 let room = (whole.height() - 210.0).max(120.0);
                 ScrollArea::vertical()
                     .id_salt("what a report says")
@@ -573,8 +575,22 @@ impl Offer {
     /// The buttons, and what was just said.
     fn answers(&mut self, ui: &mut Ui, t: Tokens, sends: bool) -> Option<Answer> {
         ui.horizontal_wrapped(|ui| {
-            let copy = tr("Copy", "Copiar");
-            if theme::button(ui, icon::EXAMPLE, copy, t.ink).clicked() {
+            let copy = theme::button_with(ui, tr("Copy", "Copiar"), t.ink, |painter, at, ink| {
+                // Two sheets, one over the other.
+                let line = Stroke::new(1.3, ink);
+                let sheet = |by: f32| Rect::from_center_size(at + Vec2::splat(by), vec2(8.0, 8.0));
+                let under = sheet(-2.0);
+                let corner = [
+                    under.right_top() + vec2(0.0, 1.0),
+                    under.right_top(),
+                    under.left_top(),
+                    under.left_bottom(),
+                    under.left_bottom() + vec2(1.0, 0.0),
+                ];
+                painter.add(Shape::line(corner.to_vec(), line));
+                painter.rect_stroke(sheet(2.0), 1.5, line, StrokeKind::Middle);
+            });
+            if copy.clicked() {
                 ui.ctx().copy_text(self.lines.join("\n"));
                 self.said = Some(tr("Copied.", "Copiado."));
             }
