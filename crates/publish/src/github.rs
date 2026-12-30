@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use protobench_engine_avr::parse_hex;
-use protobench_project::Project;
+use protobench_project::{FORMAT, Project};
 use serde_json::{Value, json};
 
 use crate::{
@@ -12,18 +12,19 @@ use crate::{
     address::{is_plain, slug},
     base64,
     files::{MADE_WITH, PREVIEW, PROJECT, TOPIC, Work, description, readme_renamed},
+    history::{checked, short},
     http::{Body, FILES, Method, Request, Response, Step, encoded, seconds},
 };
 
 const API: &str = "https://api.github.com";
-const JSON: &str = "application/vnd.github+json";
+pub(crate) const JSON: &str = "application/vnd.github+json";
 const RAW: &str = "application/vnd.github.raw+json";
 /// How many names are tried for a new repository: `dimmer`, `dimmer-2`, …
 const NAMES: u32 = 20;
 /// How many times a repository just made is asked for its branch.
 const TRIES: u32 = 6;
 
-fn get(path: &str, token: Option<&str>, accept: &'static str) -> Request {
+pub(crate) fn get(path: &str, token: Option<&str>, accept: &'static str) -> Request {
     Request {
         method: Method::Get,
         url: format!("{API}{path}"),
@@ -44,14 +45,14 @@ fn send(method: Method, path: &str, token: &str, body: &Value) -> Request {
 }
 
 /// The answer, when it is the one hoped for.
-fn read(response: &Response, hoped: u16) -> Result<Value, Problem> {
+pub(crate) fn read(response: &Response, hoped: u16) -> Result<Value, Problem> {
     if response.status != hoped {
         return Err(Problem::of(response));
     }
     serde_json::from_str(&response.body).map_err(|_| unexpected(response))
 }
 
-fn unexpected(response: &Response) -> Problem {
+pub(crate) fn unexpected(response: &Response) -> Problem {
     Problem::Unexpected {
         status: response.status,
         said: response.body.chars().take(160).collect(),
@@ -161,6 +162,8 @@ pub struct Publish {
     readme: Option<String>,
     /// What goes in the tree, while the picture is on its way.
     entries: Vec<Value>,
+    /// The version the project goes back to, when that is what this is.
+    back: Option<String>,
 }
 
 impl Publish {
@@ -181,7 +184,21 @@ impl Publish {
             rename: None,
             readme: None,
             entries: Vec::new(),
+            back: None,
         }
+    }
+
+    /// The project is as it was at that version of it, and its commit says
+    /// so. It goes on top of all the others like any change. What it is
+    /// called, its license and whose it is stay as they are now: going back
+    /// is about what was built, and does not move the project to the address
+    /// it had.
+    #[must_use]
+    pub fn back_to(mut self, version: &str) -> Self {
+        self.back = Some(version.to_owned());
+        // One written long ago is written now as any other.
+        self.work.project.format = FORMAT;
+        self
     }
 
     /// The first request.
@@ -310,6 +327,12 @@ impl Publish {
                     .flatten();
                 if response.status != 200 && response.status != 404 {
                     return Err(Problem::of(response));
+                }
+                if let (Some(_), Some(there)) = (&self.back, &there) {
+                    let project = &mut self.work.project;
+                    project.name.clone_from(&there.name);
+                    project.author.clone_from(&there.author);
+                    project.license = there.license;
                 }
                 let renamed = there
                     .as_ref()
@@ -446,6 +469,8 @@ impl Publish {
                 let name = &self.work.project.name;
                 let message = if self.is_new {
                     format!("{name}, from Protobench")
+                } else if let Some(version) = &self.back {
+                    format!("{name}, back to {version}")
                 } else {
                     format!("{name}, changed in Protobench")
                 };
@@ -551,9 +576,14 @@ impl Release {
 /// from where GitHub serves files as they are, with nothing signed: whoever
 /// lists projects reads it the same way, with no account.
 pub fn preview(repository: &Repository) -> Request {
+    picture_at(repository, "HEAD")
+}
+
+/// The same, of the project as it was at one version.
+pub(crate) fn picture_at(repository: &Repository, version: &str) -> Request {
     Request {
         method: Method::Get,
-        url: format!("{FILES}/{repository}/HEAD/{PREVIEW}"),
+        url: format!("{FILES}/{repository}/{version}/{PREVIEW}"),
         token: None,
         accept: "image/png",
         body: None,
@@ -599,6 +629,8 @@ enum Reading {
 pub struct Fetch {
     repository: Repository,
     token: Option<String>,
+    /// The version that is read, when it is not the last one.
+    version: Option<String>,
     /// Whether the files are read as they are, not through the API.
     plain: bool,
     reading: Reading,
@@ -612,10 +644,34 @@ impl Fetch {
         Self {
             repository,
             token: account.map(|account| account.token.clone()),
+            version: None,
             plain: false,
             reading: Reading::Project,
             project: None,
             program: Vec::new(),
+        }
+    }
+
+    /// Gets ready to open the project as it was at one of its versions, by
+    /// the `id` the list of them gives.
+    pub fn at(
+        repository: Repository,
+        version: &str,
+        account: Option<&Account>,
+    ) -> Result<Self, Problem> {
+        let version = checked(&repository, version)?;
+        Ok(Self {
+            version: Some(version),
+            ..Self::new(repository, account)
+        })
+    }
+
+    /// What it opens, in words: the address, and the version when it is not
+    /// the last one.
+    fn asked(&self) -> String {
+        match &self.version {
+            Some(version) => format!("{}, version {}", self.repository, short(version)),
+            None => self.repository.to_string(),
         }
     }
 
@@ -626,15 +682,19 @@ impl Fetch {
 
     fn file(&self, name: &str) -> Request {
         if self.plain {
+            let version = self.version.as_deref().unwrap_or("HEAD");
             return Request {
                 method: Method::Get,
-                url: format!("{FILES}/{}/HEAD/{name}", self.repository),
+                url: format!("{FILES}/{}/{version}/{name}", self.repository),
                 token: None,
                 accept: "*/*",
                 body: None,
             };
         }
-        let path = format!("/repos/{}/contents/{name}", self.repository);
+        let mut path = format!("/repos/{}/contents/{name}", self.repository);
+        if let Some(version) = &self.version {
+            let _ = write!(path, "?ref={version}");
+        }
         get(&path, self.token.as_deref(), RAW)
     }
 
@@ -668,7 +728,7 @@ impl Fetch {
         let missing = response.status == 404;
         let wrong = |why: String| Problem::NotAProject(why);
         match self.reading {
-            Reading::Project if missing => Err(Problem::NotFound(self.repository.to_string())),
+            Reading::Project if missing => Err(Problem::NotFound(self.asked())),
             Reading::Project => {
                 let body = Self::body(response)?;
                 let mut project = Project::read(body).map_err(|e| wrong(e.to_string()))?;
