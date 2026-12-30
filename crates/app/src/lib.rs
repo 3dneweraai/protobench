@@ -35,7 +35,6 @@ mod gallery;
 mod github;
 mod guide;
 mod history;
-#[cfg(test)]
 mod hurts;
 mod inspect;
 mod kept;
@@ -51,6 +50,7 @@ mod marks;
 mod mcp;
 mod menu;
 mod monitor;
+mod motion;
 mod net;
 mod overlay;
 mod palette;

@@ -54,6 +54,7 @@ pub(crate) mod kept {
         static LANGUAGE: Cell<Option<Language>> = const { Cell::new(None) };
         static REPORTS: Cell<bool> = const { Cell::new(false) };
         static REGION: Cell<Option<Region>> = const { Cell::new(None) };
+        static FLAGS: RefCell<Vec<(&'static str, bool)>> = const { RefCell::new(Vec::new()) };
     }
 
     pub(crate) fn keep_region(region: Region) {
@@ -63,6 +64,19 @@ pub(crate) mod kept {
     /// Where parts are bought, as it was kept last.
     pub(crate) fn region() -> Option<Region> {
         REGION.with(Cell::get)
+    }
+
+    pub(crate) fn keep_flag(name: &'static str, on: bool) {
+        FLAGS.with(|kept| kept.borrow_mut().push((name, on)));
+    }
+
+    /// Whether something of that name is on, as it was kept last.
+    pub(crate) fn flag(name: &str) -> Option<bool> {
+        FLAGS.with(|kept| {
+            let kept = kept.borrow();
+            let mut last = kept.iter().rev();
+            last.find(|(known, _)| *known == name).map(|(_, on)| *on)
+        })
     }
 
     pub(crate) fn keep_reports(go: bool) {
@@ -324,6 +338,51 @@ fn with_setting(settings: &str, name: &str, value: serde_json::Value) -> String 
     settings.insert(name.to_owned(), value);
     let text = serde_json::to_string_pretty(&settings).unwrap_or_default();
     text + "\n"
+}
+
+/// Whether something a feature lets be turned on or off is on, by the name it
+/// has in the settings. `None` until the person said.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn load_flag(name: &'static str) -> Option<bool> {
+    let file = protobench_publish::native::folder()?.join(SETTINGS);
+    flag_in(&std::fs::read_to_string(file).ok()?, name)
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn save_flag(name: &'static str, on: bool) {
+    let kept = write_settings(|before| with_setting(before, name, on.into()));
+    if let Err(error) = kept {
+        eprintln!("protobench: the setting {name} was not kept: {error}");
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn flag_in(settings: &str, name: &str) -> Option<bool> {
+    let settings: serde_json::Value = serde_json::from_str(settings).ok()?;
+    settings.get(name)?.as_bool()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_flag(name: &'static str) -> Option<bool> {
+    let kept = storage()?.get_item(&format!("protobench.{name}")).ok()??;
+    kept.parse().ok()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn save_flag(name: &'static str, on: bool) {
+    if let Some(storage) = storage() {
+        let _ = storage.set_item(&format!("protobench.{name}"), &on.to_string());
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn load_flag(name: &'static str) -> Option<bool> {
+    kept::flag(name)
+}
+
+#[cfg(test)]
+pub(crate) fn save_flag(name: &'static str, on: bool) {
+    kept::keep_flag(name, on);
 }
 
 /// Under what name it is that reports of faults go without asking.
@@ -719,6 +778,18 @@ mod tests {
         assert!(reports_in(&yes));
         assert_eq!(language_in(&yes), Some(Language::Portuguese));
         assert!(!reports_in(&with_setting(&yes, REPORTS, false.into())));
+    }
+
+    #[test]
+    fn what_is_on_or_off_is_kept_with_the_rest_and_is_neither_until_it_is_said() {
+        for unsaid in ["", "[1]", "{}", r#"{"calm":"true"}"#, r#"{"burn":true}"#] {
+            assert_eq!(flag_in(unsaid, "calm"), None, "{unsaid}");
+        }
+        for on in [true, false] {
+            let kept = with_setting(r#"{"language":"pt"}"#, "calm", on.into());
+            assert_eq!(flag_in(&kept, "calm"), Some(on));
+            assert_eq!(language_in(&kept), Some(Language::Portuguese));
+        }
     }
 
     #[test]
