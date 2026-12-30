@@ -253,7 +253,7 @@ impl App {
 
     /// Gives a part the name that was typed: none when it is empty, or when
     /// it is only its `id` again.
-    fn name_part(&mut self, part: usize, typed: &str) {
+    pub(crate) fn name_part(&mut self, part: usize, typed: &str) {
         let short: String = typed.chars().take(NAME_LIMIT).collect();
         let name = Part::name_from(&short);
         self.mark(|project| {

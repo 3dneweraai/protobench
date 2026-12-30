@@ -7,6 +7,7 @@
 
 mod actions;
 mod find;
+mod places;
 #[cfg(test)]
 mod tests;
 
@@ -15,11 +16,15 @@ use eframe::egui::{
     Rect, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Vec2,
     pos2, text::LayoutJob, vec2,
 };
-use protobench_project::Kind;
+use protobench_project::{Kind, Part};
+use protobench_publish::Repository;
+use protobench_view::Thing;
 
 use crate::{
-    app::App,
+    Example,
+    app::{App, NARROW},
     files::one_line,
+    gallery::{Sort, Whose},
     guide, library, shelf, store,
     text::{self, Language, describe, tr},
     theme::{self, Glass, Tokens, icon},
@@ -49,6 +54,18 @@ const USED: usize = 12;
 /// The key that opens it.
 const SHORTCUT: Shortcut = Shortcut::new(Modifiers::COMMAND, Key::K);
 
+/// All that what is found comes from: with the same of it, the same is found.
+#[derive(Debug, PartialEq)]
+struct Sought {
+    query: String,
+    spoken: Language,
+    /// How many projects of one's own came.
+    projects: usize,
+    /// What is on the bench, which may change under it: a project that was
+    /// asked for comes, or an assistant builds.
+    parts: Vec<Part>,
+}
+
 /// A menu of the title bar that is asked for from here. It opens under its
 /// own button, the next time that is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,37 +76,73 @@ pub(crate) enum Door {
 }
 
 /// What a line of the list does when it is chosen.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Choice {
     Act(&'static Action),
     /// Takes a part in hand, to be put down.
     Take(Kind),
+    /// Tells how a part is wired.
+    Read(Kind),
+    /// Goes to the part of the bench of that `id`.
+    See(String),
+    /// Puts an example on the bench.
+    Open(&'static Example),
+    /// Opens a project that is on GitHub.
+    Visit(Repository),
 }
 
 impl Choice {
     /// What it is remembered by.
-    fn id(self) -> String {
+    fn id(&self) -> String {
+        let written = |kind: &Kind| serde_json::to_string(kind).unwrap_or_default();
         match self {
             Self::Act(action) => action.id.to_owned(),
-            Self::Take(kind) => {
-                let kind = serde_json::to_string(&kind).unwrap_or_default();
-                format!("{PART}{kind}")
-            }
+            Self::Take(kind) => format!("{PART}{}", written(kind)),
+            Self::Read(kind) => format!("{GUIDE}{}", written(kind)),
+            Self::See(id) => format!("{BENCH}{id}"),
+            // Some have the same program: the name is what tells them apart.
+            Self::Open(example) => format!("{EXAMPLE}{}", example.name[0]),
+            Self::Visit(at) => format!("{PROJECT}{at}"),
         }
     }
 
     /// The one that was remembered so, while there still is one.
     fn read(id: &str) -> Option<Self> {
-        let Some(kind) = id.strip_prefix(PART) else {
-            return actions::action(id).map(Self::Act);
+        let kind = |written: &str| {
+            let kind: Kind = serde_json::from_str(written).ok()?;
+            kind.check().is_ok().then_some(kind)
         };
-        let kind: Kind = serde_json::from_str(kind).ok()?;
-        kind.check().is_ok().then_some(Self::Take(kind))
+        if let Some(part) = id.strip_prefix(PART) {
+            kind(part).map(Self::Take)
+        } else if let Some(part) = id.strip_prefix(GUIDE) {
+            kind(part).map(Self::Read)
+        } else if let Some(name) = id.strip_prefix(EXAMPLE) {
+            let mut examples = places::examples().iter();
+            let example = examples.find(|example| example.name[0] == name);
+            example.map(Self::Open)
+        } else if let Some(at) = id.strip_prefix(PROJECT) {
+            Repository::parse(at).ok().map(Self::Visit)
+        } else {
+            actions::action(id).map(Self::Act)
+        }
+    }
+
+    /// Whether it is there to be asked for again another day: a part of the
+    /// bench goes with its project.
+    fn is_kept(&self) -> bool {
+        !matches!(self, Self::See(_))
     }
 
     /// What it is called.
-    fn name(self) -> String {
-        match self {
+    fn name(&self) -> String {
+        match *self {
+            Self::Read(kind) => places::guide_name(kind),
+            Self::See(ref id) => id.clone(),
+            Self::Open(example) => {
+                let [english, portuguese] = example.name;
+                tr(english, portuguese).to_owned()
+            }
+            Self::Visit(ref at) => at.name.clone(),
             Self::Act(action) => action.called().0.to_owned(),
             // The usual one is called what it is in the list of parts.
             Self::Take(kind) if library::kinds().contains(&kind) => match kind {
@@ -101,28 +154,36 @@ impl Choice {
     }
 
     /// What sort of thing it is.
-    fn sort(self) -> &'static str {
+    fn sort(&self) -> &'static str {
         match self {
             Self::Act(_) => tr("Action", "Ação"),
             Self::Take(_) => tr("Part", "Componente"),
+            Self::Read(_) => tr("Guide", "Guia"),
+            Self::See(_) => tr("On the bench", "Na bancada"),
+            Self::Open(_) => tr("Example", "Exemplo"),
+            Self::Visit(_) => tr("Project", "Projeto"),
         }
     }
 
     /// Why it cannot be done now.
-    fn stop(self, app: &App) -> Option<&'static str> {
+    fn stop(&self, app: &App) -> Option<&'static str> {
         match self {
             Self::Act(action) => (action.stop)(app),
-            Self::Take(_) => None,
+            _ => None,
         }
     }
 
-    fn is_on(self, app: &App) -> bool {
+    fn is_on(&self, app: &App) -> bool {
         matches!(self, Self::Act(action) if (action.on)(app))
     }
 }
 
-/// What the id of a part starts with. No action is called so.
+/// What the id of each sort of thing starts with. No action is called so.
 const PART: &str = "part:";
+const GUIDE: &str = "guide:";
+const BENCH: &str = "bench:";
+const EXAMPLE: &str = "example:";
+const PROJECT: &str = "project:";
 
 /// A line of the list that can be chosen.
 #[derive(Debug, Clone)]
@@ -136,8 +197,8 @@ struct Item {
 impl Item {
     fn of(choice: Choice) -> Self {
         Self {
-            choice,
             name: choice.name(),
+            choice,
             marks: Vec::new(),
         }
     }
@@ -201,8 +262,8 @@ pub(crate) struct Palette {
     pub(crate) open: bool,
     query: String,
     lines: Vec<Line>,
-    /// What the lines are for: what was typed, in which language.
-    of: Option<(String, Language)>,
+    /// What the lines are for.
+    of: Option<Sought>,
     /// Which of the items the keys are at.
     cursor: usize,
     /// Whether the keys brought it there: it is kept in sight then.
@@ -275,7 +336,7 @@ pub(crate) fn read_used(kept: &serde_json::Value) -> Vec<String> {
     used.take(USED).map(str::to_owned).collect()
 }
 
-/// The button of the title bar that opens it. It tells of the key.
+/// The button of the bar of the tools that opens it. It tells of the key.
 fn button_name(is_mac: bool) -> &'static str {
     if is_mac {
         tr("Search everything (⌘K)", "Buscar tudo (⌘K)")
@@ -369,6 +430,7 @@ impl App {
         palette.door = None;
         let owed = palette.owed.take();
         palette.before = owed.or_else(|| ctx.memory(egui::Memory::focused));
+        self.want_own_projects();
     }
 
     /// Puts it away. What was being typed into has the keyboard again, when
@@ -401,7 +463,9 @@ impl App {
 
     /// Does what a line of the list is for.
     fn choose_from_palette(&mut self, ctx: &Context, choice: Choice) {
-        self.palette.remember(choice.id());
+        if choice.is_kept() {
+            self.palette.remember(choice.id());
+        }
         self.close_palette(ctx, false);
         match choice {
             Choice::Act(action) => (action.act)(self, ctx),
@@ -409,6 +473,36 @@ impl App {
                 actions::clear_the_bench(self);
                 self.pick_up(kind, true);
             }
+            Choice::Read(kind) => {
+                actions::clear_the_bench(self);
+                self.tell_how_to_wire(kind);
+            }
+            Choice::See(id) => {
+                self.make_way();
+                let parts = &self.sim.opened.project.parts;
+                if let Some(part) = parts.iter().position(|part| part.id == id) {
+                    self.select(vec![part]);
+                    self.see_up_close(Thing::Part(part));
+                }
+            }
+            Choice::Open(example) => {
+                self.make_way();
+                self.open_example(example);
+            }
+            Choice::Visit(at) => {
+                self.make_way();
+                self.open_or_ask(at);
+            }
+        }
+    }
+
+    /// Puts away what covers the bench of a phone, for what comes on it to be
+    /// seen.
+    fn make_way(&mut self) {
+        actions::clear_the_bench(self);
+        if self.whole_rect.width() < NARROW {
+            self.listed = false;
+            self.problems.open = false;
         }
     }
 
@@ -470,7 +564,7 @@ impl App {
                     return None;
                 }
                 Step::Choose => {
-                    let choice = self.palette.items().nth(at).map(|item| item.choice);
+                    let choice = self.palette.items().nth(at).map(|item| item.choice.clone());
                     let choice = choice.filter(|choice| choice.stop(self).is_none());
                     if choice.is_some() {
                         return choice;
@@ -516,8 +610,8 @@ impl App {
         );
         let hint = if rect.width() > 460.0 {
             tr(
-                "Search for a part, or for anything to do",
-                "Busque um componente, ou o que quiser fazer",
+                "Search for a part, a project, or anything to do",
+                "Busque um componente, um projeto ou o que quiser fazer",
             )
         } else {
             tr("A part, or anything to do", "Componente ou ação")
@@ -554,18 +648,44 @@ impl App {
     fn look_up(&mut self) {
         let query = self.palette.query.trim();
         let spoken = text::language();
-        let is_done = |(of, language): &(String, Language)| of == query && *language == spoken;
-        if self.palette.of.as_ref().is_some_and(is_done) {
+        // The projects come from GitHub while it is open.
+        let mine = self.github.shelf.view(Whose::Mine, "", Sort::Recent);
+        let mine = mine
+            .cards
+            .iter()
+            .filter(|card| card.sheet.is_some())
+            .count();
+        let parts = &self.sim.opened.project.parts;
+        let of = self.palette.of.as_ref();
+        let is_same = of.is_some_and(|of| of.query == query && of.spoken == spoken);
+        if is_same && of.is_some_and(|of| of.projects == mine && of.parts == *parts) {
             return;
         }
+        let at = self.palette.items().nth(self.palette.cursor);
+        let at = at.map(|item| item.choice.id()).filter(|_| is_same);
         let query = query.to_owned();
+        let parts = parts.clone();
         let wanted = Wanted::of(&query);
         self.palette.lines = if wanted.is_empty() {
             self.lines_of_all()
         } else {
             self.lines_found(&query, &wanted)
         };
-        self.palette.of = Some((query, spoken));
+        self.palette.of = Some(Sought {
+            query,
+            spoken,
+            projects: mine,
+            parts,
+        });
+        if let Some(at) = at {
+            // More of the same: the keys stay at what they were at, and it
+            // stays in sight.
+            let place = self.palette.items().position(|item| item.choice.id() == at);
+            let place = place.unwrap_or(0);
+            self.palette.walked |= place != self.palette.cursor;
+            self.palette.cursor = place;
+            return;
+        }
         self.palette.cursor = 0;
         self.palette.walked = false;
         self.palette.from_the_top = true;
@@ -612,7 +732,7 @@ impl App {
             }
             for choice in choices {
                 told.push(choice.id());
-                lines.push(Line::Item(Item::of(choice)));
+                lines.push(Line::Item(self.item_of(choice)));
             }
         }
         for section in Section::ALL {
@@ -632,6 +752,10 @@ impl App {
     fn lines_found(&self, query: &str, wanted: &Wanted) -> Vec<Line> {
         let mut found = actions_found(wanted);
         found.extend(parts_found(query, wanted));
+        found.extend(places::bench_found(self, query, wanted));
+        found.extend(places::examples_found(wanted));
+        found.extend(places::projects_found(self, wanted));
+        found.extend(places::guides_found(query));
         for (score, item) in &mut found {
             let id = item.choice.id();
             let mut used = self.palette.used.iter().take(8);
@@ -642,6 +766,16 @@ impl App {
             if item.choice.stop(self).is_some() {
                 *score -= 4;
             }
+        }
+        // With a part that is surely the one, how to wire it.
+        let nearest = |(score, item): &&(i32, Item)| (-score, item.name.chars().count());
+        let best = found.iter().min_by_key(nearest);
+        if let Some((score, item)) = best
+            && let Choice::Take(kind) = item.choice
+            && *score >= 80
+        {
+            let guide = (score - 1, places::guide_of(kind, wanted));
+            found.push(guide);
         }
         let mut lines: Vec<Line> = ranked(found).into_iter().map(Line::Item).collect();
         if lines.is_empty() {
@@ -654,6 +788,29 @@ impl App {
             }
         }
         lines
+    }
+
+    /// The part of the bench a line is of.
+    fn part_of(&self, choice: &Choice) -> Option<&Part> {
+        let Choice::See(id) = choice else {
+            return None;
+        };
+        let mut parts = self.sim.opened.project.parts.iter();
+        parts.find(|part| part.id == *id)
+    }
+
+    /// A line of something, by the name it has now.
+    fn item_of(&self, choice: Choice) -> Item {
+        let mut item = Item::of(choice);
+        if let Choice::Visit(at) = &item.choice {
+            let mine = self.github.shelf.view(Whose::Mine, "", Sort::Recent);
+            let mut cards = mine.cards.into_iter();
+            let sheet = cards.find(|card| card.found.repository == *at);
+            if let Some(sheet) = sheet.and_then(|card| card.sheet) {
+                item.name = sheet.name;
+            }
+        }
+        item
     }
 
     /// The lines, to go through and to choose from.
@@ -716,7 +873,7 @@ impl App {
                 if response.clicked() {
                     self.palette.cursor = n;
                     if row.stop.is_none() {
-                        chosen = Some(item.choice);
+                        chosen = Some(item.choice.clone());
                     }
                 }
                 n += 1;
@@ -761,13 +918,23 @@ impl App {
             (None, true) => t.accent,
             (None, false) => t.ink_dim,
         };
-        match item.choice {
-            Choice::Act(action) => {
+        let part = self.part_of(&item.choice);
+        let sign = match item.choice {
+            Choice::Act(action) => Ok(action.sign),
+            Choice::Read(_) => Ok(Sign::Icon(icon::WIRE)),
+            Choice::Open(_) => Ok(Sign::Icon(icon::EXAMPLE)),
+            Choice::Visit(_) => Ok(Sign::Drawn(actions::tiles)),
+            Choice::Take(kind) => Err(Some(kind)),
+            Choice::See(_) => Err(part.map(|part| part.kind)),
+        };
+        match sign {
+            Ok(sign) => {
                 ui.painter().rect_filled(plate, 8.0, t.inset);
-                signed(ui, action.sign, middle, ink);
+                signed(ui, sign, middle, ink);
             }
-            Choice::Take(kind) => {
-                let picture = self.portraits.get(library::picture_of(kind));
+            Err(kind) => {
+                let picture = kind.map(library::picture_of);
+                let picture = picture.and_then(|picture| self.portraits.get(picture));
                 if let Some(picture) = picture {
                     shelf::plate(ui, t, plate, *picture);
                 }
@@ -775,10 +942,19 @@ impl App {
         }
         let left = plate.right() + 12.0;
         let mut right = rect.right() - 12.0;
-        let detail = match (stop, item.choice) {
-            (Some(why), _) => why,
-            (None, Choice::Take(kind)) => library::entry(kind).hint,
-            (None, Choice::Act(_)) => "",
+        let detail = match (stop, &item.choice) {
+            (Some(why), _) => why.to_owned(),
+            (None, Choice::Take(kind)) => library::entry(*kind).hint.to_owned(),
+            (None, Choice::Open(example)) => {
+                let [english, portuguese] = example.about;
+                tr(english, portuguese).to_owned()
+            }
+            (None, Choice::Visit(at)) => at.to_string(),
+            // One with no name of its own is called what it is already.
+            (None, Choice::See(_)) => part
+                .filter(|part| part.name.is_some())
+                .map_or_else(String::new, |part| describe(part.kind)),
+            (None, Choice::Act(_) | Choice::Read(_)) => String::new(),
         };
 
         if row.is_small {
@@ -787,9 +963,10 @@ impl App {
                 right -= 26.0;
             }
             let name = named(ui, t, row, 14.5, right - left);
-            let under = match detail {
-                "" => sort.to_owned(),
-                detail => format!("{sort} · {detail}"),
+            let under = if detail.is_empty() {
+                sort.to_owned()
+            } else {
+                format!("{sort} · {detail}")
             };
             let font = theme::regular(11.5);
             let under = one_line(ui, &under, font, t.ink_dim, right - left);
@@ -822,7 +999,7 @@ impl App {
         ui.painter().galley(pos2(left, top), name, t.ink);
         if !detail.is_empty() && right - after > 60.0 {
             let font = theme::regular(12.0);
-            let detail = one_line(ui, detail, font, t.ink_dim, right - after);
+            let detail = one_line(ui, &detail, font, t.ink_dim, right - after);
             let top = rect.center().y - detail.size().y / 2.0 + 0.5;
             ui.painter().galley(pos2(after, top), detail, t.ink_dim);
         }
