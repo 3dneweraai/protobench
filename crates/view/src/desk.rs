@@ -37,9 +37,20 @@ fn room(kind: Kind) -> Option<Vec3> {
     })
 }
 
-/// The room something takes when it stands there.
-pub(crate) fn taken(kind: Kind, stand: Vec3) -> Option<Body> {
-    let half = room(kind)?;
+/// A step on the desk, as it is after so many quarters of a turn: one to the
+/// right goes to the back, as the second leg of a part does.
+pub(crate) fn quarter(by: Vec3, turn: u8) -> Vec3 {
+    match turn % 4 {
+        0 => by,
+        1 => Vec3::new(by.z, by.y, -by.x),
+        2 => Vec3::new(-by.x, by.y, -by.z),
+        _ => Vec3::new(-by.z, by.y, by.x),
+    }
+}
+
+/// The room something takes when it stands there, turned by so many quarters.
+pub(crate) fn taken(kind: Kind, stand: Vec3, turn: u8) -> Option<Body> {
+    let half = quarter(room(kind)?, turn).abs();
     Some(Body {
         min: stand - half.with_y(0.0),
         max: stand + half,
@@ -51,8 +62,9 @@ fn overlap(a: &Body, b: &Body) -> bool {
     deep.x > -GAP && deep.z > -GAP
 }
 
-/// The free place nearest to its holes.
-pub(crate) fn spot(kind: Kind, legs: &[Vec3], others: &[Body]) -> Vec3 {
+/// The free place nearest to its holes, for something turned by so many
+/// quarters.
+pub(crate) fn spot(kind: Kind, legs: &[Vec3], turn: u8, others: &[Body]) -> Vec3 {
     let center = (legs[0] + legs[legs.len() - 1]) / 2.0;
     let first = Vec3::new(center.x, 0.0, BREADBOARD.z + BREADBOARD_SIZE.1 + AWAY);
     let mut best = (f32::INFINITY, first);
@@ -60,7 +72,7 @@ pub(crate) fn spot(kind: Kind, legs: &[Vec3], others: &[Body]) -> Vec3 {
         for column in -60..=60_i8 {
             let aside = Vec2::new(f32::from(column), f32::from(row)) * STEP;
             let stand = first + Vec3::new(aside.x, 0.0, aside.y);
-            let Some(body) = taken(kind, stand) else {
+            let Some(body) = taken(kind, stand, turn) else {
                 return first;
             };
             let before_board = if body.min.x < BEFORE_BOARD { 60.0 } else { 0.0 };
@@ -80,12 +92,18 @@ const DESK: Body = Body {
     min: Vec3::new(-20.0, 0.0, -27.0),
     max: Vec3::new(196.0, 100.0, 128.0),
 };
+/// Where what is on a cable can stand, which goes farther to the front.
+const REACH: Body = Body {
+    min: DESK.min,
+    max: Vec3::new(196.0, 100.0, 190.0),
+};
 /// How high the legs of a part start when they touch the desk.
 const LEGS: f32 = 2.2;
 /// From something on a cable to the end of its cable.
 const CABLE: f32 = 38.0;
 
-/// Where the legs of a part are when it lies on the desk at `stand`.
+/// Where the legs of a part are when it lies on the desk at `stand`. What is
+/// on a cable is turned whole, cable and all, by who draws it.
 pub(crate) fn loose_legs(kind: Kind, stand: Vec3, turn: u8) -> Vec<Vec3> {
     // As they are in a breadboard, taken from there.
     let middle = BREADBOARD + Vec3::new(BREADBOARD_SIZE.0, 0.0, BREADBOARD_SIZE.1) / 2.0;
@@ -102,7 +120,12 @@ pub(crate) fn loose_legs(kind: Kind, stand: Vec3, turn: u8) -> Vec<Vec3> {
 /// The free place on the desk nearest to `want`, for something that takes the
 /// room `foot` around itself.
 pub(crate) fn free(foot: &Body, want: Vec3, others: &[Body]) -> Vec3 {
-    let (low, high) = (DESK.min - foot.min, DESK.max - foot.max);
+    free_on(&DESK, foot, want, others)
+}
+
+/// The same, on that much of the desk.
+fn free_on(desk: &Body, foot: &Body, want: Vec3, others: &[Body]) -> Vec3 {
+    let (low, high) = (desk.min - foot.min, desk.max - foot.max);
     let want = want.clamp(low.with_y(0.0), high.max(low).with_y(0.0));
     let mut best = (f32::INFINITY, want);
     for deep in -50..=50_i8 {
@@ -124,6 +147,25 @@ pub(crate) fn free(foot: &Body, want: Vec3, others: &[Body]) -> Vec3 {
         }
     }
     best.1
+}
+
+/// How far something moves aside, at most, to be turned.
+const ASIDE: f32 = 45.0;
+
+/// Where something on a cable stands once it is turned to so many quarters: as
+/// near as there is room to where it stood, `None` when there is none around.
+/// `beside` is the room already taken on the desk.
+pub fn turned_at(kind: Kind, stood: [f64; 2], turn: u8, beside: &[Body]) -> Option<[f64; 2]> {
+    let foot = taken(kind, Vec3::ZERO, turn)?;
+    #[allow(clippy::cast_possible_truncation)]
+    let want = Vec3::new(stood[0] as f32, 0.0, stood[1] as f32);
+    let stand = free_on(&REACH, &foot, want, beside);
+    let body = Body {
+        min: foot.min + stand,
+        max: foot.max + stand,
+    };
+    let fits = !beside.iter().any(|other| overlap(&body, other));
+    (fits && stand.distance(want) <= ASIDE).then(|| [f64::from(stand.x), f64::from(stand.z)])
 }
 
 /// Something on the desk: where it stands, and the room it takes.
@@ -160,8 +202,8 @@ pub(crate) fn arrange(parts: &[Part], fixed: &[Body]) -> Vec<Standing> {
                 Some((at, body))
             } else if part.kind.stands_apart() {
                 let legs: Vec<Vec3> = part.legs.iter().map(|leg| terminal(*leg)).collect();
-                let at = left(part).unwrap_or_else(|| spot(part.kind, &legs, &others));
-                taken(part.kind, at).map(|body| (at, body))
+                let at = left(part).unwrap_or_else(|| spot(part.kind, &legs, part.turn, &others));
+                taken(part.kind, at, part.turn).map(|body| (at, body))
             } else {
                 None
             };
@@ -238,6 +280,29 @@ mod tests {
             assert_ne!(at(1 - locked), at(locked));
             two[locked].locked = false;
         }
+        // Turned a quarter it takes the room of its other side.
+        let long = |turn: u8| {
+            let mut display = part(Kind::Lcd, 13);
+            display.turn = turn;
+            let body = arrange(&[display], &[])[0].unwrap().1;
+            body.max - body.min
+        };
+        assert_eq!(long(0), long(2));
+        assert_eq!((long(1).x, long(1).z), (long(0).z, long(0).x));
+        // And it is turned about where it stood, or not at all.
+        let at = [130.0, 75.0];
+        assert_eq!(turned_at(Kind::Lcd, at, 1, &[]), Some(at));
+        let wall = |x: f32| Body {
+            min: Vec3::new(x, 0.0, -80.0),
+            max: Vec3::new(x + 10.0, 20.0, 400.0),
+        };
+        let aside = turned_at(Kind::Lcd, at, 1, &[wall(150.0)]).unwrap();
+        assert!(aside[0] < 130.0, "{aside:?}");
+        let everywhere = Body {
+            min: Vec3::splat(-900.0),
+            max: Vec3::splat(900.0),
+        };
+        assert_eq!(turned_at(Kind::Lcd, at, 1, &[everywhere]), None);
         // Alone, it is right in front of its holes.
         let alone = arrange(&[part(Kind::Motor, 13)], &[])[0].unwrap().0;
         let holes = terminal(Terminal::Hole { row: 0, column: 13 });
