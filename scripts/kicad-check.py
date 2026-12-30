@@ -57,14 +57,19 @@ def circuit(path):
     return nets, parts
 
 
-def is_older(found):
-    """Whether it is KiCad 8 saying that a symbol is not drawn as in its own
-    library: these four were changed in KiCad 9, and one file has one of the
-    two. Nothing else is let by."""
-    if version != "8.0" or found["type"] != "lib_symbol_issues":
-        return False
-    changed = ("LED", "PN2222A", "Thermistor_NTC", "Motor_Servo")
-    return any(f"'{name}' has been modified" in found["description"] for name in changed)
+# What was drawn or described again from one KiCad to the next, with its pins
+# where they were. One file has one of the two, that of KiCad 9, and the others
+# say that it is not the one in their library. Nothing else is let by.
+CHANGED = {
+    "8.0": ("lib_symbol_issues", ("LED", "PN2222A", "Thermistor_NTC", "Motor_Servo")),
+    "10.0": ("lib_symbol_mismatch", ("R_Potentiometer",)),
+}
+
+
+def is_changed(found):
+    kind, names = CHANGED.get(version, ("", ()))
+    told = found["description"]
+    return found["type"] == kind and any(told.startswith(f"Symbol '{n}'") for n in names)
 
 
 pads = {}
@@ -94,7 +99,7 @@ for sheet in sheets:
         report = json.loads(sheet.with_suffix(".erc.json").read_text())
         for page in report["sheets"]:
             for found in page["violations"]:
-                if is_older(found):
+                if is_changed(found):
                     continue
                 warnings += 1
                 where = "; ".join(item["description"] for item in found["items"])

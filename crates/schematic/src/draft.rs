@@ -6,9 +6,9 @@ use std::collections::BTreeSet;
 use protobench_project::{Kind, NetKind, Netlist, Project};
 
 use crate::{
-    Sign, Tone,
+    PinOf, Sign, Tone,
     cluster::{self, LONG},
-    look::{self, Look, Outline},
+    look::{self, Look, Outline, Tip},
     size::{LABEL, PIN, up, width, wrap},
 };
 
@@ -146,6 +146,18 @@ impl<'a> Draft<'a> {
             Some(Sign::Open) => 0.5,
             Some(Sign::Name) => width(self.name(end.net), PIN) + 2.4,
             None => 0.0,
+        }
+    }
+
+    /// How far from the pin of a part of KiCad its sign is.
+    pub(crate) fn stub(&self, part: usize, outline: &Outline, tip: &Tip) -> i32 {
+        let end = |of| match of {
+            Some(PinOf::Leg(leg)) => self.ends(part).get(leg),
+            _ => None,
+        };
+        match (end(tip.of), end(outline.under(tip))) {
+            (Some(own), Some(under)) => look::stub(own.sign, under.sign, self.name(under.net)),
+            _ => 0,
         }
     }
 

@@ -35,9 +35,10 @@ tells by name is a label, and so is each pin of the Arduino.
 5. Plot the Gerber files, and send them to whoever makes the board.
 
 KiCad 9 and later say that the file was made by an older version. Saving it
-there is all it takes. KiCad 8 warns, in its electrical rules check, that the symbol of
-an LED, a 2N2222, a thermistor or a servo is not the one in its library: they
-were drawn again in KiCad 9, and the pins are the same.
+there is all it takes. The electrical rules check of KiCad 8 warns that the
+symbol of an LED, a 2N2222, a thermistor or a servo is not the one in its
+library: they were drawn again in KiCad 9, with the same pins. KiCad 10 says it
+of a potentiometer, which it describes in other words.
 
 ## How it is known to work
 
@@ -47,7 +48,7 @@ dice. Every night KiCad 8, 9 and 10 themselves open them too
 (`scripts/kicad-check.sh`): what each says is joined has to be what Protobench
 says, pin by pin, each footprint has to have a pad for every pin, and the
 electrical rules check of the examples has to have nothing to say, not even a
-warning.
+warning, but for those of the five symbols above.
 
 The table of parts is in `crates/schematic/src/kicad/parts.rs`. The symbols
 come from the libraries of KiCad, under

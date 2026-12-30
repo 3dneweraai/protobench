@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use protobench_project::{Kind, Terminal};
 
 use crate::{
-    Anchor, Area, Fill, Flag, Pin, PinOf, Point, Schematic, Sign, Symbol, Text, Tone, What,
+    Anchor, Area, Fill, Flag, Pin, PinOf, Point, Schematic, Sign, Symbol, Text, Tone, What, Wire,
     cluster::{Block, BoardPin, Cluster, Form, GAP, Hung, RELAY_LABEL, Reach},
     draft::{Draft, Line},
     look::{self, Look, Outline},
@@ -22,6 +22,8 @@ pub(crate) struct Sheet {
     pub(crate) flags: Vec<Flag>,
     /// The pins wires go to.
     pub(crate) wired: Vec<Wired>,
+    /// The wires there are already: from a pin to a sign that is not at it.
+    pub(crate) stubs: Vec<Wire>,
 }
 
 /// A pin a wire goes to.
@@ -47,6 +49,7 @@ impl Sheet {
             symbols: Vec::new(),
             flags: Vec::new(),
             wired: Vec::new(),
+            stubs: Vec::new(),
         };
         // The ends of the pins of the board, on each side, or of what stands
         // for them.
@@ -97,13 +100,15 @@ impl Sheet {
             .chain(self.flags.iter().map(|flag| flag.area))
             .reduce(Area::with)
             .unwrap_or_default();
-        for at in routed.wires.iter().flat_map(|wire| &wire.points) {
+        let mut wires = routed.wires;
+        wires.extend(self.stubs);
+        for at in wires.iter().flat_map(|wire| &wire.points) {
             area = area.with(Area::between(*at, *at));
         }
         Schematic {
             symbols: self.symbols,
             flags: self.flags,
-            wires: routed.wires,
+            wires,
             dots: routed.dots,
             area,
         }
@@ -192,6 +197,8 @@ impl Sheet {
         maker.room.push(body);
         let mut widest = draft.width("D13", PIN);
         let mut furthest = up(outline.body.to.x);
+        // How far out of its pins what is beside them goes.
+        let mut out = widest + 0.6;
         for tip in &outline.tips {
             let end = (tip.at.0, tip.at.1 + middle);
             furthest = furthest.max(tip.at.0.abs());
@@ -213,9 +220,21 @@ impl Sheet {
             if sign == Sign::Name {
                 widest = widest.max(draft.width(draft.name(net), PIN));
             }
+            let under = match outline.under(tip) {
+                Some(PinOf::Board(terminal)) => draft.netlist.of_terminal(terminal),
+                _ => None,
+            };
+            let stub = under.map_or(0, |under| {
+                let own = draft.sign(under).unwrap_or(Sign::Name);
+                look::stub(Some(sign), Some(own), draft.name(under))
+            });
+            if tip.face.1 == 0 {
+                out = out.max(f64::from(stub) + look::beside(Some(sign), draft.name(net)));
+            }
+            let end = self.stub(net, end, tip.face, stub);
             self.end(draft, Some(sign), net, end, tip.face);
         }
-        let names = furthest + up(widest + 0.6);
+        let names = furthest + up(out);
         // No wire goes by among all that is around it.
         let all = Area {
             from: point((-names, down(body.from.y) - 6)),
@@ -252,6 +271,17 @@ impl Sheet {
         } else {
             self.wired.push(Wired { net, at, face });
         }
+    }
+
+    /// Draws the wire from a pin to a sign that is some way out of it, and
+    /// answers where the sign is.
+    fn stub(&mut self, net: usize, at: Spot, face: Spot, long: i32) -> Spot {
+        let end = (at.0 + face.0 * long, at.1 + face.1 * long);
+        if long > 0 {
+            let points = vec![point(at), point(end)];
+            self.stubs.push(Wire { net, points });
+        }
+        end
     }
 
     /// Draws a cluster from `x` outwards: to the right when `way` is 1, and to
@@ -478,7 +508,11 @@ impl Sheet {
             let (end, at) = (ends[leg], place.at(tip.at.0, tip.at.1));
             let face = (tip.face.0 * place.way, tip.face.1);
             maker.point_at(PinOf::Leg(leg), end.net, at);
-            self.end(draft, end.sign, end.net, at, face);
+            let sign = self.stub(end.net, at, face, draft.stub(part, outline, tip));
+            if sign != at {
+                maker.room.push(Area::between(point(at), point(sign)));
+            }
+            self.end(draft, end.sign, end.net, sign, face);
         }
         self.symbols.push(maker.finish());
     }
