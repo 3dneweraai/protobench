@@ -320,6 +320,24 @@ fn opens(harness: &mut Window) {
     assert!(harness.state().palette.open);
 }
 
+/// What a window barely wide has its button in.
+fn more() -> &'static str {
+    tr(
+        "More: what shows and is heard",
+        "Mais: o que aparece e se ouve",
+    )
+}
+
+/// Presses the button that opens it, wherever the window has it.
+fn presses_the_button(harness: &mut Window) {
+    if !shows(harness, button_name(false)) {
+        harness.get_by_label(more()).click();
+        harness.run_steps(3);
+    }
+    harness.get_by_label(button_name(false)).click();
+    harness.run_steps(3);
+}
+
 fn types(harness: &mut Window, text: &str) {
     harness.event(Event::Text(text.to_owned()));
     harness.run_steps(2);
@@ -388,8 +406,7 @@ fn it_opens_and_closes_by_the_key_by_its_button_and_by_a_click_outside() {
         harness.run_steps(3);
         assert!(!is_open(&harness) && !shows(&harness, field));
 
-        harness.get_by_label(button_name(false)).click();
-        harness.run_steps(3);
+        presses_the_button(&mut harness);
         assert!(is_open(&harness));
         assert!(harness.get_by_label(field).is_focused());
         hits(&mut harness, Key::Escape);
@@ -927,8 +944,7 @@ fn what_nothing_is_called_says_so_and_offers_what_is_near() {
 fn on_a_phone_it_comes_from_above_and_shows_the_bench_what_it_opens() {
     let mut harness = fresh(PHONE, Theme::Dark);
     harness.run_steps(4);
-    harness.get_by_label(button_name(false)).click();
-    harness.run_steps(3);
+    presses_the_button(&mut harness);
     types(&mut harness, "dht");
     // The lines are over where the keyboard of a phone comes.
     let is_sensor = |item: &&Item| matches!(item.choice, Choice::Take(Kind::Dht22 { .. }));
@@ -1002,11 +1018,20 @@ fn it_looks_the_same_by_day_and_by_night_and_nothing_leaves_it() {
                 );
                 hits(&mut harness, Key::Escape);
             }
-            // The button that opens it is in the title, whole.
-            let button = harness.get_by_label(button_name(false)).rect();
-            let panels = &harness.state().panels;
-            let title = panels.iter().find(|panel| panel.contains_rect(button));
-            assert!(title.is_some_and(|title| title.right() <= size.x));
+            // The button that opens it is the first of the tools, or with
+            // what a window barely wide has no room for.
+            let name = tr("Undo", "Desfazer");
+            let undo = harness.get_by_label(name).rect();
+            if let Some(button) = harness.query_by_label(button_name(false)) {
+                let tools = harness.state().panels[2];
+                assert!(tools.contains_rect(button.rect()));
+                assert!(button.rect().right() <= undo.left());
+            } else {
+                assert!(size.x < 1050.0);
+                harness.get_by_label(more()).click();
+                harness.run_steps(3);
+                picture(&mut harness, &format!("palette-button-{time}.png"));
+            }
         }
     }
 }

@@ -93,7 +93,7 @@ there; the program and what publishing adds are there to read.
 ## Ask for anything
 
 Ctrl+K, or Command+K on a Mac, opens one field over everything, from wherever
-you are; so does the magnifying glass in the title bar. Type what you want and
+you are; so does the magnifying glass among the tools. Type what you want and
 press Enter: run, pause, the oscilloscope, undo; any part, which comes to your
 hand to be put down; an example or a project of yours, which opens; or a part
 of the bench, by its name or its `id`, which is selected and seen up close.

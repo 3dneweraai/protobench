@@ -1497,7 +1497,9 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn the_tools_keep_clear_of_the_clock_and_fold_where_there_is_no_room() {
-        for wide in [1_360.0, 1_240.0, 1_239.0, 1_000.0, 981.0] {
+        for wide in [
+            1_360.0, 1_328.0, 1_327.0, 1_240.0, 1_239.0, 1_050.0, 1_049.0, 1_000.0, 981.0,
+        ] {
             let mut harness = window(vec2(wide, 760.0), egui::Theme::Light);
             // The clock is at its widest while it says the pace it goes at.
             harness.state_mut().sim.reached = Some(0.5);
@@ -1508,6 +1510,10 @@ mod tests {
                 transport.right() < tools.left(),
                 "{wide}: {transport:?} {tools:?}"
             );
+            assert!(tools.right() <= wide, "{wide}: {tools:?}");
+            let search = tr("Search everything (Ctrl+K)", "Buscar tudo (Ctrl+K)");
+            let has_search = harness.query_by_label(search).is_some();
+            assert_eq!(has_search, wide >= 1_050.0, "{wide}");
             let labels = tr("Labels (L)", "Legendas (L)");
             if wide > 1_239.0 {
                 assert!(harness.query_by_label(labels).is_some());
@@ -1516,11 +1522,15 @@ mod tests {
             assert!(harness.query_by_label(labels).is_none());
             click(
                 &mut harness,
-                tr("What shows and is heard", "O que aparece e se ouve"),
+                tr(
+                    "More: what shows and is heard",
+                    "Mais: o que aparece e se ouve",
+                ),
             );
             let shown = harness.state().shown.labels;
             click(&mut harness, labels);
             assert_ne!(harness.state().shown.labels, shown);
+            assert!(harness.query_by_label(search).is_some());
             // It stays, for the next one.
             assert!(harness.query_by_label(labels).is_some());
             picture(&mut harness, &format!("tools-{wide}.png"));
@@ -1529,7 +1539,9 @@ mod tests {
         let mut harness = window(vec2(360.0, 640.0), egui::Theme::Dark);
         harness.run_steps(4);
         let tools = harness.state().panels[2];
-        assert!(tools.left() >= 0.0 && tools.right() <= 360.0, "{tools:?}");
+        assert!(tools.left() >= 8.0 && tools.right() <= 360.0, "{tools:?}");
+        let search = tr("Search everything (Ctrl+K)", "Buscar tudo (Ctrl+K)");
+        assert!(tools.contains_rect(harness.get_by_label(search).rect()));
         picture(&mut harness, "tools-360.png");
     }
 
