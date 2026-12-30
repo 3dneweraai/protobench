@@ -326,7 +326,7 @@ impl App {
                                 self.copy_link(ui.ctx(), at);
                             }
                         }
-                        language::button(ui, glass);
+                        language::button(ui, glass, |ui| self.offers.choice(ui));
                     });
                 });
             });

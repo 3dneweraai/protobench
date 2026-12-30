@@ -1,0 +1,738 @@
+//! Asking the person what is done with the report of something that broke,
+//! and sending it when they say so. Nothing goes before that, and nothing at
+//! all from a build that was given nowhere to send it.
+
+use std::collections::VecDeque;
+
+use eframe::egui::{
+    self, Align, Color32, Context, FontId, Id, Layout, Modal, OpenUrl, Rect, RichText, ScrollArea,
+    Sense, Shape, Stroke, StrokeKind, Ui, Vec2, vec2,
+};
+use protobench_project::Project;
+#[cfg(any(target_arch = "wasm32", test))]
+use protobench_report::Address;
+use protobench_report::{Broke, Post, What};
+
+use crate::{
+    App, Opened,
+    faults::{Caught, Ready},
+    store,
+    text::tr,
+    theme::{self, Tokens, icon},
+};
+
+/// Where reports go: what Sentry calls a DSN. A build that is not given one,
+/// `PROTOBENCH_REPORTS_DSN=…`, sends nothing to anybody. A test has none.
+const ADDRESS: Option<&str> = if cfg!(test) {
+    None
+} else {
+    option_env!("PROTOBENCH_REPORTS_DSN")
+};
+
+/// When it broke.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum When {
+    /// Before this window was opened. A page asks at once, and has none.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    LastTime,
+    Now,
+}
+
+/// What the person is being asked about.
+#[derive(Debug, Clone)]
+struct Offer {
+    caught: Caught,
+    when: When,
+    /// What they ticked: that the project goes with it, and that the next
+    /// ones go without asking.
+    with_project: bool,
+    always: bool,
+    /// Whether the report itself shows, and what it says.
+    is_open: bool,
+    lines: Vec<String>,
+    /// What was just said of it.
+    said: Option<&'static str>,
+    /// Whether it shows for the first time.
+    is_new: bool,
+}
+
+impl Offer {
+    fn new(caught: Caught, when: When) -> Self {
+        let mut offer = Self {
+            caught,
+            when,
+            with_project: false,
+            always: false,
+            is_open: false,
+            lines: Vec::new(),
+            said: None,
+            is_new: true,
+        };
+        offer.read();
+        offer
+    }
+
+    /// Reads again what would go, to the letter.
+    fn read(&mut self) {
+        let text = self.caught.text(self.with_project);
+        self.lines = text.lines().map(str::to_owned).collect();
+    }
+}
+
+/// One that is on its way.
+#[derive(Debug)]
+struct Sending {
+    offer: Offer,
+    /// Whether it went without asking, as the person said it should.
+    by_itself: bool,
+}
+
+/// What is said of a report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Send,
+    NotNow,
+}
+
+/// What broke, and what is done with it.
+pub(crate) struct Offers {
+    post: Post,
+    /// Whether they go without asking.
+    always: bool,
+    pub(crate) ready: Ready,
+    waiting: VecDeque<(Caught, When)>,
+    showing: Option<Offer>,
+    sending: Option<Sending>,
+    /// Whether the simulation had stopped with an error by the last frame.
+    was_broken: bool,
+    /// What whatever breaks was told is on the bench.
+    held: Option<Opened>,
+}
+
+impl Offers {
+    /// What there is to ask as a window opens: about what stopped the last
+    /// one, if something did.
+    pub(crate) fn new(ctx: &Context) -> Self {
+        let mut offers = Self::of(Post::new(ADDRESS, line::new(ctx)));
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(caught) = crate::faults::file().and_then(|file| crate::faults::read(&file)) {
+            offers.waiting.push_back((caught, When::LastTime));
+        }
+        offers.always = store::load_reports();
+        offers
+    }
+
+    fn of(post: Post) -> Self {
+        Self {
+            post,
+            always: false,
+            ready: Ready::default(),
+            waiting: VecDeque::new(),
+            showing: None,
+            sending: None,
+            was_broken: false,
+            held: None,
+        }
+    }
+
+    /// Whether the person is being asked, and the keys are for that.
+    pub(crate) fn is_asking(&self) -> bool {
+        self.showing.is_some()
+    }
+
+    /// Whether they go without asking, from now on and the next time.
+    fn agree(&mut self, always: bool) {
+        self.always = always;
+        store::save_reports(always);
+    }
+
+    /// Whether they go without asking, to be changed at any time. A build
+    /// that sends nothing has nothing to ask.
+    pub(crate) fn choice(&mut self, ui: &mut Ui) {
+        if !self.post.has_address() {
+            return;
+        }
+        ui.set_max_width(230.0);
+        theme::rule(ui);
+        let mut always = self.always;
+        let name = tr("Send crash reports", "Enviar relatos de falha");
+        let what = tr(
+            "Without asking, and never with your project.",
+            "Sem perguntar, e nunca com o seu projeto.",
+        );
+        if tick(ui, &mut always, name, what) {
+            self.agree(always);
+        }
+    }
+
+    /// Goes on to the next one: sends it, where the person said that they go
+    /// without asking, or else asks. With `is_free` false the person is in
+    /// the middle of something, and is not interrupted.
+    fn next(&mut self, is_free: bool) {
+        if self.showing.is_some() || self.sending.is_some() {
+            return;
+        }
+        if !(self.always && self.post.has_address()) {
+            if is_free {
+                let next = self.waiting.pop_front();
+                self.showing = next.map(|(caught, when)| Offer::new(caught, when));
+            }
+        } else if let Some((caught, when)) = self.waiting.pop_front() {
+            // The project never goes without asking.
+            let agreed = caught.report.clone().agreed(Vec::new());
+            if self.post.send(&agreed) {
+                self.sending = Some(Sending {
+                    offer: Offer::new(caught, when),
+                    by_itself: true,
+                });
+            }
+        }
+    }
+
+    /// The person said to send that one.
+    fn send(&mut self, mut offer: Offer) {
+        if offer.always {
+            self.agree(true);
+        }
+        let with = if offer.with_project {
+            offer.caught.with()
+        } else {
+            Vec::new()
+        };
+        if self.post.send(&offer.caught.report.clone().agreed(with)) {
+            self.sending = Some(Sending {
+                offer,
+                by_itself: false,
+            });
+        } else {
+            offer.said = Some(did_not_go());
+            self.showing = Some(offer);
+        }
+    }
+
+    /// Takes what came of the one that was on its way, and answers what
+    /// there is to tell of it. One that went by itself and did not arrive is
+    /// not spoken of: it is tried again the next time, where it was kept.
+    fn arrived(&mut self) -> Option<&'static str> {
+        let went = self.post.take()?;
+        let Sending {
+            mut offer,
+            by_itself,
+        } = self.sending.take()?;
+        if went {
+            forget(&offer.caught);
+            Some(if by_itself {
+                tr(
+                    "Something broke, and a report of it was sent, as you asked.",
+                    "Algo quebrou, e um relato foi enviado, como você pediu.",
+                )
+            } else {
+                tr(
+                    "The report was sent. Thank you.",
+                    "O relato foi enviado. Obrigado.",
+                )
+            })
+        } else {
+            if !by_itself {
+                offer.said = Some(did_not_go());
+                self.showing = Some(offer);
+            }
+            None
+        }
+    }
+}
+
+/// Something was said of that one: it is not asked about again.
+fn forget(caught: &Caught) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(file) = crate::faults::file() {
+        crate::faults::forget(&file, caught);
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = caught;
+}
+
+fn did_not_go() -> &'static str {
+    tr(
+        "It did not go. Try again, or copy it.",
+        "Não foi. Tente de novo, ou copie.",
+    )
+}
+
+/// What happened, in one sentence.
+fn title(what: What, when: When) -> &'static str {
+    match (what, when) {
+        (What::Simulation, _) => tr(
+            "The simulation stopped, and the fault is ours",
+            "A simulação parou, e a falha é nossa",
+        ),
+        (What::Stopped, When::LastTime) => tr(
+            "Protobench stopped unexpectedly last time",
+            "O Protobench parou de repente da última vez",
+        ),
+        (What::Stopped, When::Now) => tr(
+            "Something in Protobench broke",
+            "Algo quebrou no Protobench",
+        ),
+    }
+}
+
+/// What a report has in it, and what it never has.
+fn about() -> &'static str {
+    tr(
+        "The report says what broke, on what system, and the last things you did, by names like \
+         “placed a part: led”. It has nothing you typed, nor your GitHub account, nor your files.",
+        "O relato diz o que quebrou, em que sistema, e as últimas coisas que você fez, com nomes \
+         como “placed a part: led”. Não leva nada que você digitou, nem sua conta do GitHub, nem \
+         seus arquivos.",
+    )
+}
+
+/// What can be done with it, for a build that sends and for one that does not.
+fn ways(sends: bool) -> &'static str {
+    if sends {
+        tr(
+            "Sending it to whoever makes Protobench helps them fix this.",
+            "Enviar para quem faz o Protobench ajuda a consertar.",
+        )
+    } else {
+        tr(
+            "This copy of Protobench sends nothing by itself. To help fix this, copy the report \
+             or open an issue with the short of it.",
+            "Esta cópia do Protobench não envia nada sozinha. Para ajudar a consertar, copie o \
+             relato ou abra uma issue com o resumo dele.",
+        )
+    }
+}
+
+fn with_project() -> (&'static str, &'static str) {
+    (
+        tr("With my project too", "Com o meu projeto também"),
+        tr(
+            "The circuit and the code that were on the bench.",
+            "O circuito e o código que estavam na bancada.",
+        ),
+    )
+}
+
+fn without_asking() -> (&'static str, &'static str) {
+    (
+        tr(
+            "Send the next ones without asking",
+            "Enviar os próximos sem perguntar",
+        ),
+        tr(
+            "Never with your project. You can change it in the language menu.",
+            "Nunca com o seu projeto. Dá para mudar no menu do idioma.",
+        ),
+    )
+}
+
+fn issues_are_public() -> &'static str {
+    tr(
+        "Anyone can read an issue on GitHub.",
+        "Qualquer pessoa pode ler uma issue no GitHub.",
+    )
+}
+
+/// What the page needs to ask by itself, once nothing here runs any more: the
+/// words, what is shown, and the two that could be sent. They are made now,
+/// and the page posts one of them only if the person says so there, or said
+/// before that reports go without asking.
+#[cfg(any(target_arch = "wasm32", test))]
+fn page(caught: &Caught, address: Option<&Address>, always: bool) -> serde_json::Value {
+    let post = address.map(|address| {
+        let parcel = |with| {
+            let parcel = address.parcel(&caught.report.clone().agreed(with));
+            (parcel.url, String::from_utf8(parcel.body).ok())
+        };
+        let ((url, alone), (_, whole)) = (parcel(Vec::new()), parcel(caught.with()));
+        serde_json::json!({ "url": url, "alone": alone, "whole": whole })
+    });
+    let (with, with_what) = with_project();
+    let (next, next_what) = without_asking();
+    serde_json::json!({
+        "alone": caught.text(false),
+        "whole": caught.text(true),
+        "has_project": !caught.with().is_empty(),
+        "post": post,
+        "always": always && address.is_some(),
+        "issue": caught.report.issue(),
+        "words": {
+            "title": title(What::Stopped, When::Now),
+            "stands": tr(
+                "The bench stopped. What the page keeps is still there when it opens again.",
+                "A bancada parou. O que a página guarda ainda estará aqui quando ela abrir de novo.",
+            ),
+            "about": about(),
+            "ways": ways(address.is_some()),
+            "see": tr("See exactly what goes", "Ver exatamente o que vai"),
+            "with": with,
+            "with_what": with_what,
+            "next": next,
+            "next_what": next_what,
+            "send": tr("Send", "Enviar"),
+            "copy": tr("Copy", "Copiar"),
+            "copied": tr("Copied.", "Copiado."),
+            "open_issue": tr("Open an issue", "Abrir uma issue"),
+            "public": issues_are_public(),
+            "again": tr("Open again", "Abrir de novo"),
+            "sent": tr(
+                "The report was sent. Thank you.",
+                "O relato foi enviado. Obrigado.",
+            ),
+            "did_not_go": did_not_go(),
+        },
+    })
+}
+
+/// What the page is given to ask about something that broke.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn on_a_page(caught: &Caught) -> serde_json::Value {
+    let address = ADDRESS.and_then(Address::read);
+    page(caught, address.as_ref(), store::load_reports())
+}
+
+impl App {
+    /// Sees whether something broke, and asks about it or sends it. It comes
+    /// before anything that could break.
+    pub(crate) fn reports_frame(&mut self, ctx: &Context) {
+        self.reports_hold();
+        if let Some(said) = self.offers.arrived() {
+            self.tell(said);
+        }
+        let is_broken = self.sim.error.is_some();
+        if let Some(error) = &self.sim.error
+            && !self.offers.was_broken
+        {
+            let broke = Broke {
+                what: What::Simulation,
+                message: error,
+                is_written: false,
+                place: None,
+                trace: None,
+            };
+            let caught = self.offers.ready.catch(&self.trail.recorder, &broke);
+            let caught = caught.map(|caught| (caught, When::Now));
+            self.offers.waiting.extend(caught);
+        }
+        self.offers.was_broken = is_broken;
+        let elsewhere = self.offers.ready.take().map(|caught| (caught, When::Now));
+        self.offers.waiting.extend(elsewhere);
+
+        let is_busy = ctx.input(|i| i.pointer.any_down())
+            || ctx.text_edit_focused()
+            || self.carry.is_some()
+            || self.projects.asking.is_some();
+        self.offers.next(!is_busy);
+        self.ask_about_a_report(ctx);
+    }
+
+    /// Whether something broke in this frame, and the next has to come for it
+    /// to be asked about.
+    pub(crate) fn has_just_broken(&self) -> bool {
+        self.sim.error.is_some() && !self.offers.was_broken
+    }
+
+    /// Another project is about to be put on the bench: if that breaks, it is
+    /// the one to look at.
+    pub(crate) fn reports_change(&mut self, coming: &Project) {
+        self.offers.ready.hold_project(coming);
+        self.offers.ready.hold_code(None);
+        self.offers.held = None;
+    }
+
+    /// Leaves what is on the bench ready for whatever breaks.
+    fn reports_hold(&mut self) {
+        let is = &self.sim.opened;
+        let was = self.offers.held.as_ref();
+        if was == Some(is) {
+            return;
+        }
+        // Finding what a program was made from is not for every turn of a knob.
+        let is_the_same = was.is_some_and(|was| {
+            let of = |project: &Project| (project.firmware.clone(), project.repository.clone());
+            was.program == is.program && of(&was.project) == of(&is.project)
+        });
+        if !is_the_same {
+            let source = self.github.source_of(&is.project, &is.program);
+            self.offers.ready.hold_code(source.map(|(_, text)| text));
+        }
+        self.offers.ready.hold_project(&is.project);
+        self.offers.held = Some(is.clone());
+    }
+
+    /// The window that shows a report and asks what is done with it.
+    fn ask_about_a_report(&mut self, ctx: &Context) {
+        let Some(mut offer) = self.offers.showing.take() else {
+            return;
+        };
+        let sends = self.offers.post.has_address();
+        let t = theme::tokens(ctx.global_style().visuals.dark_mode);
+        let whole = ctx.content_rect();
+        let frame = egui::Frame::new()
+            .fill(t.surface)
+            .stroke(Stroke::new(1.0, t.rule_strong))
+            .corner_radius(16)
+            .inner_margin(20);
+        let shown = Modal::new(Id::unique("a report"))
+            .backdrop_color(Color32::from_black_alpha(90))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width((whole.width() - 72.0).min(440.0));
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                // What is said scrolls in a low window, and the buttons are
+                // always there.
+                let room = (whole.height() - 210.0).max(120.0);
+                ScrollArea::vertical()
+                    .id_salt("what a report says")
+                    .max_height(room)
+                    .show(ui, |ui| offer.show(ui, t, sends, room));
+                offer.answers(ui, t, sends)
+            });
+        let answer = if shown.should_close() {
+            Some(Answer::NotNow)
+        } else {
+            shown.inner
+        };
+        match answer {
+            None => self.offers.showing = Some(offer),
+            Some(Answer::NotNow) => forget(&offer.caught),
+            Some(Answer::Send) => self.offers.send(offer),
+        }
+    }
+}
+
+impl Offer {
+    /// What happened, what a report of it says and what goes with it.
+    fn show(&mut self, ui: &mut Ui, t: Tokens, sends: bool, room: f32) {
+        ui.set_width(ui.available_width());
+        let fault = &self.caught.report.fault;
+        let title = title(fault.what, self.when);
+        ui.label(RichText::new(title).font(theme::bold(16.0)).color(t.ink));
+        if !fault.message.is_empty() {
+            let said: String = fault.message.chars().take(200).collect();
+            let said = RichText::new(said).font(FontId::monospace(11.5));
+            ui.label(said.color(t.ink_dim));
+        }
+        ui.label(RichText::new(ways(sends)).color(t.ink));
+        ui.label(RichText::new(about()).color(t.ink_dim));
+        ui.add_space(2.0);
+
+        let name = if self.is_open {
+            tr("Hide it", "Esconder")
+        } else {
+            tr("See exactly what goes", "Ver exatamente o que vai")
+        };
+        if theme::button(ui, icon::INFO, name, t.ink).clicked() {
+            self.is_open = !self.is_open;
+        }
+        if self.is_open {
+            self.letter(ui, t, (room * 0.5).clamp(120.0, 300.0));
+        }
+        ui.add_space(2.0);
+
+        if !self.caught.with().is_empty() {
+            let (name, what) = with_project();
+            if tick(ui, &mut self.with_project, name, what) {
+                self.read();
+            }
+        }
+        if sends {
+            let (name, what) = without_asking();
+            tick(ui, &mut self.always, name, what);
+        }
+        ui.add_space(2.0);
+    }
+
+    /// What would go, to the letter.
+    fn letter(&self, ui: &mut Ui, t: Tokens, tall: f32) {
+        let font = FontId::monospace(11.0);
+        let row = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        egui::Frame::new()
+            .fill(t.inset)
+            .corner_radius(8)
+            .inner_margin(10)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ScrollArea::both()
+                    .id_salt("the report itself")
+                    .max_height(tall)
+                    .auto_shrink([false, true])
+                    .show_rows(ui, row, self.lines.len(), |ui, shown| {
+                        for line in self.lines.get(shown).unwrap_or_default() {
+                            let line = RichText::new(line).font(font.clone()).color(t.ink);
+                            ui.add(egui::Label::new(line).extend());
+                        }
+                    });
+            });
+    }
+
+    /// The buttons, and what was just said.
+    fn answers(&mut self, ui: &mut Ui, t: Tokens, sends: bool) -> Option<Answer> {
+        ui.horizontal_wrapped(|ui| {
+            let copy = tr("Copy", "Copiar");
+            if theme::button(ui, icon::EXAMPLE, copy, t.ink).clicked() {
+                ui.ctx().copy_text(self.lines.join("\n"));
+                self.said = Some(tr("Copied.", "Copiado."));
+            }
+            let issue = tr("Open an issue", "Abrir uma issue");
+            if theme::button(ui, icon::SHARE, issue, t.ink).clicked() {
+                let address = self.caught.report.issue();
+                ui.ctx().open_url(OpenUrl::new_tab(address));
+            }
+        });
+        let said = self.said.unwrap_or(issues_are_public());
+        ui.label(RichText::new(said).small().color(t.ink_dim));
+        let size = vec2(ui.available_width(), 32.0);
+        let is_new = std::mem::take(&mut self.is_new);
+        ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+            let sent = sends && theme::main_button(ui, icon::NEXT, tr("Send", "Enviar")).clicked();
+            let not_now = tr("Not now", "Agora não");
+            let not_now = theme::button(ui, icon::CLOSE, not_now, t.ink);
+            if is_new {
+                not_now.request_focus();
+            }
+            if sent {
+                Some(Answer::Send)
+            } else {
+                not_now.clicked().then_some(Answer::NotNow)
+            }
+        })
+        .inner
+    }
+}
+
+/// Something to tick, and what it means under it. Whether it was changed.
+fn tick(ui: &mut Ui, on: &mut bool, name: &str, what: &str) -> bool {
+    let t = theme::of(ui);
+    let wide = ui.available_width();
+    let write = |text: &str, font, ink| {
+        let text = text.to_owned();
+        ui.painter().layout(text, font, ink, wide - 26.0)
+    };
+    let title = write(name, theme::medium(13.0), t.ink);
+    let under = write(what, theme::regular(11.5), t.ink_dim);
+    let down = title.size().y + 2.0;
+    let size = vec2(wide, down + under.size().y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if response.clicked() {
+        *on = !*on;
+    }
+    let square = Rect::from_min_size(rect.min + vec2(1.0, 0.0), Vec2::splat(16.0));
+    let (fill, edge) = match (*on, response.hovered()) {
+        (true, _) => (t.accent, t.accent),
+        (false, true) => (t.raised, t.ink_dim),
+        (false, false) => (t.inset, t.ink_faint),
+    };
+    let edge = Stroke::new(1.0, edge);
+    ui.painter()
+        .rect(square, 4.0, fill, edge, StrokeKind::Inside);
+    if *on {
+        let ink = if t.dark { t.deep } else { Color32::WHITE };
+        let mark = [vec2(4.0, 8.4), vec2(7.0, 11.2), vec2(12.0, 5.2)];
+        let mark = mark.map(|at| square.min + at).to_vec();
+        ui.painter().add(Shape::line(mark, Stroke::new(1.8, ink)));
+    }
+    if response.has_focus() {
+        let ring = Stroke::new(2.0, t.accent);
+        ui.painter()
+            .rect_stroke(square.expand(3.0), 6.0, ring, StrokeKind::Inside);
+    }
+    let left = rect.min + vec2(26.0, 0.0);
+    ui.painter().galley(left, title, t.ink);
+    ui.painter()
+        .galley(left + vec2(0.0, down), under, t.ink_dim);
+    let is_on = *on;
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, is_on, name));
+    response.clicked()
+}
+
+/// What carries a report away: a thread on a desktop, `fetch` on a page.
+#[cfg(not(test))]
+mod line {
+    use std::sync::{Arc, Mutex};
+
+    use eframe::egui::Context;
+    use protobench_report::{Line, Outcome, Parcel};
+
+    struct Away {
+        ctx: Context,
+        outcome: Arc<Mutex<Option<Outcome>>>,
+    }
+
+    pub(super) fn new(ctx: &Context) -> Box<dyn Line> {
+        Box::new(Away {
+            ctx: ctx.clone(),
+            outcome: Arc::default(),
+        })
+    }
+
+    impl Line for Away {
+        fn send(&mut self, parcel: Parcel) {
+            let (ctx, outcome) = (self.ctx.clone(), self.outcome.clone());
+            let done = move |came| {
+                if let Ok(mut outcome) = outcome.lock() {
+                    *outcome = Some(came);
+                }
+                // The window may be asleep, with nothing moving on it.
+                ctx.request_repaint();
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            std::thread::spawn(move || {
+                let kind = "application/x-sentry-envelope";
+                let status = protobench_publish::native::post(&parcel.url, kind, &parcel.body);
+                done(status.map_or(Outcome::Offline, Outcome::Answered));
+            });
+            #[cfg(target_arch = "wasm32")]
+            wasm_bindgen_futures::spawn_local(async move {
+                let status = super::web::post(&parcel).await;
+                done(status.map_or(Outcome::Offline, Outcome::Answered));
+            });
+        }
+
+        fn take(&mut self) -> Option<Outcome> {
+            self.outcome.lock().ok()?.take()
+        }
+    }
+}
+
+/// A test sends nothing: one that wants to see what would go has a line of
+/// its own.
+#[cfg(test)]
+mod line {
+    use eframe::egui::Context;
+    use protobench_report::{Line, fake::Pretend};
+
+    pub(super) fn new(_: &Context) -> Box<dyn Line> {
+        Box::new(Pretend::default())
+    }
+}
+
+#[cfg(all(target_arch = "wasm32", not(test)))]
+mod web {
+    use eframe::wasm_bindgen::{JsCast, JsValue};
+    use protobench_report::Parcel;
+    use wasm_bindgen_futures::JsFuture;
+
+    /// Posts it with nothing that says who or where the person is, and
+    /// answers the status.
+    pub(super) async fn post(parcel: &Parcel) -> Result<u16, JsValue> {
+        let headers = web_sys::Headers::new()?;
+        // A browser asks no leave before it sends this kind.
+        headers.set("Content-Type", "text/plain;charset=UTF-8")?;
+        let init = web_sys::RequestInit::new();
+        init.set_method("POST");
+        init.set_headers(headers.as_ref());
+        init.set_credentials(web_sys::RequestCredentials::Omit);
+        init.set_referrer_policy(web_sys::ReferrerPolicy::NoReferrer);
+        init.set_body(&web_sys::js_sys::Uint8Array::from(parcel.body.as_slice()));
+        let asked = web_sys::Request::new_with_str_and_init(&parcel.url, &init)?;
+        let window = web_sys::window().ok_or("there is no window")?;
+        let answer = JsFuture::from(window.fetch_with_request(&asked)).await?;
+        Ok(answer.dyn_into::<web_sys::Response>()?.status())
+    }
+}
+
+#[cfg(test)]
+mod tests;

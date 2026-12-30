@@ -8,8 +8,9 @@ use crate::{
 };
 
 /// A button that says the language being spoken, and offers the other. What
-/// is picked is spoken at once, and the next time too.
-pub(crate) fn button(ui: &mut Ui, glass: Glass) {
+/// is picked is spoken at once, and the next time too. What `more` adds is
+/// under them.
+pub(crate) fn button(ui: &mut Ui, glass: Glass, more: impl FnOnce(&mut Ui)) {
     let spoken = text::language();
     let name = tr("Language", "Idioma");
     let code = spoken.code().to_uppercase();
@@ -27,6 +28,7 @@ pub(crate) fn button(ui: &mut Ui, glass: Glass) {
                     text::speak(language);
                     ui.close();
                 }
+                more(ui);
             });
         });
 }
