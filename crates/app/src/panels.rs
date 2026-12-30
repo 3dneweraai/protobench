@@ -1108,3 +1108,61 @@ fn swatch(kind: Kind, t: Tokens) -> Color32 {
         _ => t.ink_faint,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::Theme;
+    use egui_kittest::kittest::Queryable;
+    use protobench_project::{Terminal, Trouble, Wire};
+
+    use super::*;
+    use crate::app::tests::{picture, window};
+
+    /// The hole beside this one, on the same row of the breadboard.
+    fn beside(hole: Terminal) -> Terminal {
+        match hole {
+            Terminal::Hole { row, column } if row % 5 < 4 => Terminal::Hole {
+                row: row + 1,
+                column,
+            },
+            Terminal::Hole { row, column } => Terminal::Hole {
+                row: row - 1,
+                column,
+            },
+            other => other,
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn what_would_burn_is_told_whole_at_any_size() {
+        for (size, name) in [
+            (vec2(1360.0, 860.0), "wide"),
+            (vec2(1000.0, 700.0), "1000"),
+            (vec2(390.0, 760.0), "phone"),
+        ] {
+            for (theme, hour) in [(Theme::Light, "day"), (Theme::Dark, "night")] {
+                let mut harness = window(size, theme);
+                harness.run_steps(2);
+                // A wire around the resistor of the first project leaves its
+                // LED with none.
+                let mut opened = harness.state().sim.opened.clone();
+                let [from, to] = [0, 1].map(|leg| beside(opened.project.parts[0].legs[leg]));
+                let color = WIRE_COLORS[0].to_owned();
+                opened.project.wires.push(Wire { from, to, color });
+                harness.state_mut().sim.open(opened).unwrap();
+                harness.run_steps(8);
+                let danger = harness.state().sim.danger().map(|danger| danger.trouble);
+                assert!(
+                    matches!(danger, Some(Trouble::NoResistor { .. })),
+                    "{danger:?}"
+                );
+                let told = tr("no resistor on its way", "sem resistor no caminho");
+                let line = harness.get_by_label_contains(told).rect();
+                let inside = Rect::from_min_size(Pos2::ZERO, size).shrink(10.0);
+                assert!(inside.contains_rect(line), "{line:?} in {size:?}");
+                picture(&mut harness, &format!("danger-{name}-{hour}.png"));
+            }
+        }
+    }
+}
