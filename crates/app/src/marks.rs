@@ -342,7 +342,7 @@ impl Marks {
                 glass.sheet(ui, rect, 14);
                 let inside = rect.shrink2(vec2(14.0, 10.0));
                 let head = Rect::from_min_size(inside.min, vec2(inside.width(), 34.0));
-                let is_closed = self.heading_of_code(ui, head);
+                let is_closed = Self::heading_of_code(ui, head);
                 let body = Rect::from_min_max(pos2(inside.left(), head.bottom() + 6.0), inside.max);
                 ui.scope_builder(UiBuilder::new().max_rect(body), |ui| self.code(ui));
                 is_closed
@@ -374,7 +374,7 @@ impl Marks {
         self.story.is_empty() && !self.has_code()
     }
 
-    fn heading_of_code(&self, ui: &mut Ui, head: Rect) -> bool {
+    fn heading_of_code(ui: &mut Ui, head: Rect) -> bool {
         let t = theme::of(ui);
         let layout = Layout::right_to_left(Align::Center);
         let head = UiBuilder::new().max_rect(head).layout(layout);
