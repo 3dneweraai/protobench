@@ -19,6 +19,7 @@ protobench-engine-avr = { path = "crates/engine-avr" }
 protobench-parts = { path = "crates/parts" }
 protobench-project = { path = "crates/project" }
 protobench-publish = { path = "crates/publish" }
+protobench-schematic = { path = "crates/schematic" }
 protobench-view = { path = "crates/view" }
 
 ab_glyph = "0.2.32"
@@ -66,6 +67,8 @@ opt-level = 2
 [profile.dev.package.protobench-core]
 opt-level = 2
 [profile.dev.package.protobench-engine-avr]
+opt-level = 2
+[profile.dev.package.protobench-schematic]
 opt-level = 2
 [profile.dev.package.protobench-view]
 opt-level = 2

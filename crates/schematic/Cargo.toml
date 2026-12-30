@@ -1,0 +1,16 @@
+[package]
+name = "protobench-schematic"
+description = "The circuit of a project drawn as an electrical diagram, laid out by itself"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+protobench-project.workspace = true
+
+[lints]
+workspace = true

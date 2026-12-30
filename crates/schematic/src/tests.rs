@@ -1,0 +1,513 @@
+//! What is drawn is the circuit, all of it, and nothing covers anything.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use protobench_project::{Kind, LedColor, Netlist, Project, Terminal};
+
+use super::*;
+
+macro_rules! examples {
+    ($($name:literal),*) => {
+        [$(($name, include_str!(concat!("../../../examples/", $name, "/", $name, ".json")))),*]
+    };
+}
+
+const EXAMPLES: [(&str, &str); 18] = examples!(
+    "blink",
+    "chaser",
+    "crossing",
+    "dimmer",
+    "fan",
+    "filter",
+    "loose",
+    "melody",
+    "nightlight",
+    "parking",
+    "plotter",
+    "rainbow",
+    "safe",
+    "stored",
+    "talk",
+    "thermometer",
+    "volume",
+    "weather"
+);
+
+fn example(name: &str) -> Project {
+    let (_, text) = EXAMPLES.iter().find(|(own, _)| *own == name).unwrap();
+    Project::read(text).unwrap()
+}
+
+fn drawn(project: &Project) -> Schematic {
+    Schematic::new(project, &Netlist::new(project), &value)
+}
+
+fn at(name: &str) -> Terminal {
+    Terminal::parse(name).unwrap()
+}
+
+/// A point of the grid. Every pin, corner and dot is on one.
+fn spot(at: Point) -> (i32, i32) {
+    let spot = (size::down(at.x + 0.5), size::down(at.y + 0.5));
+    let back = size::point(spot);
+    assert!((back.x - at.x).abs() < 1e-9 && (back.y - at.y).abs() < 1e-9);
+    spot
+}
+
+/// The points a wire goes by, one after another.
+fn path(wire: &Wire) -> Vec<(i32, i32)> {
+    let mut path = vec![spot(wire.points[0])];
+    for point in &wire.points[1..] {
+        let to = spot(*point);
+        let mut from = path[path.len() - 1];
+        let step = ((to.0 - from.0).signum(), (to.1 - from.1).signum());
+        assert!(step.0 == 0 || step.1 == 0, "a wire goes askew");
+        while from != to {
+            from = (from.0 + step.0, from.1 + step.1);
+            path.push(from);
+        }
+    }
+    path
+}
+
+/// What holds what, found by looking at the drawing alone.
+#[derive(Default)]
+struct Reader {
+    names: BTreeMap<String, usize>,
+    held: Vec<usize>,
+}
+
+impl Reader {
+    fn of(&mut self, name: String) -> usize {
+        let next = self.held.len();
+        let mut at = *self.names.entry(name).or_insert(next);
+        if at == next {
+            self.held.push(next);
+        }
+        while self.held[at] != at {
+            at = self.held[at];
+        }
+        at
+    }
+
+    fn join(&mut self, one: String, other: String) {
+        let (one, other) = (self.of(one), self.of(other));
+        self.held[one] = other;
+    }
+}
+
+/// What a pin is called when a drawing is read: `R1.0`, or `D8`.
+fn pin_name(project: &Project, what: What, of: PinOf) -> String {
+    match (what, of) {
+        (What::Part(part), PinOf::Leg(leg)) => format!("{}.{leg}", project.parts[part].id),
+        (_, PinOf::Board(terminal)) => terminal.to_string(),
+        (What::Board, PinOf::Leg(_)) => unreachable!("the board has no legs"),
+    }
+}
+
+/// Reads a drawing as a person does, with no look at the net anything says it
+/// is on: wires join where they turn, end on a pin or meet at a dot, and those
+/// that cross do not. Two signs with the same name are the same point, and the
+/// name of a pin of the board is one.
+fn read(project: &Project, drawing: &Schematic) -> BTreeSet<BTreeSet<String>> {
+    type Step = ((i32, i32), (i32, i32));
+    let mut reader = Reader::default();
+    let mut steps: BTreeMap<(i32, i32), BTreeSet<Step>> = BTreeMap::new();
+    for wire in &drawing.wires {
+        for pair in path(wire).windows(2) {
+            let step = (pair[0].min(pair[1]), pair[0].max(pair[1]));
+            steps.entry(pair[0]).or_default().insert(step);
+            steps.entry(pair[1]).or_default().insert(step);
+        }
+    }
+    let mut pins: BTreeMap<(i32, i32), Vec<String>> = BTreeMap::new();
+    for symbol in &drawing.symbols {
+        for pin in &symbol.pins {
+            let name = pin_name(project, symbol.what, pin.of);
+            if let PinOf::Board(_) = pin.of {
+                reader.join(name.clone(), format!("name {name}"));
+            }
+            pins.entry(spot(pin.at)).or_default().push(name);
+        }
+    }
+    let dots: BTreeSet<_> = drawing.dots.iter().map(|dot| spot(dot.at)).collect();
+    let called = |step: &Step| format!("step {step:?}");
+    for (at, steps) in &steps {
+        let own = pins.get(at).map_or(0, Vec::len);
+        let steps: Vec<&Step> = steps.iter().collect();
+        if dots.contains(at) || steps.len() + own <= 2 {
+            for step in &steps[1..] {
+                reader.join(called(steps[0]), called(step));
+            }
+            for pin in pins.get(at).into_iter().flatten() {
+                reader.join(called(steps[0]), pin.clone());
+            }
+        } else {
+            assert!(steps.len() == 4 && own == 0, "no dot at {at:?}");
+            let is_lying = |step: &&&Step| step.0.1 == step.1.1;
+            let lying: Vec<_> = steps.iter().filter(is_lying).collect();
+            let other: Vec<_> = steps.iter().filter(|step| !is_lying(step)).collect();
+            reader.join(called(lying[0]), called(lying[1]));
+            reader.join(called(other[0]), called(other[1]));
+        }
+    }
+    for all in pins.values() {
+        for pin in &all[1..] {
+            reader.join(all[0].clone(), pin.clone());
+        }
+    }
+    for flag in &drawing.flags {
+        let pin = pins[&spot(flag.at)][0].clone();
+        match flag.sign {
+            Sign::Open => {}
+            Sign::Ground => reader.join(pin, "name GND".to_owned()),
+            Sign::Supply => reader.join(pin, "name 5V".to_owned()),
+            Sign::Name => reader.join(pin, format!("name {}", flag.texts[0].text)),
+        }
+    }
+    let mut found: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+    for pin in pins.into_values().flatten() {
+        let net = reader.of(pin.clone());
+        found.entry(net).or_default().insert(pin);
+    }
+    found.into_values().collect()
+}
+
+/// The same, from the netlist.
+fn joined(project: &Project) -> BTreeSet<BTreeSet<String>> {
+    let netlist = Netlist::new(project);
+    let net = |net: &protobench_project::Net| {
+        let legs = net.legs.iter();
+        let legs = legs.map(|(part, leg)| format!("{}.{leg}", project.parts[*part].id));
+        legs.chain(net.pins.iter().map(ToString::to_string))
+            .collect()
+    };
+    netlist.nets().iter().map(net).collect()
+}
+
+/// Checks all that has to be true of any drawing.
+fn is_sound(name: &str, project: &Project) -> Schematic {
+    let drawing = drawn(project);
+    assert_eq!(read(project, &drawing), joined(project), "{name}");
+
+    // Every part is there once, with all its legs.
+    let parts = drawing
+        .symbols
+        .iter()
+        .filter_map(|symbol| match symbol.what {
+            What::Part(part) => Some((part, symbol.pins.len())),
+            What::Board => None,
+        });
+    let mut parts: Vec<_> = parts.collect();
+    parts.sort_unstable();
+    let legs = project.parts.iter().map(|part| part.legs.len());
+    assert_eq!(parts, legs.enumerate().collect::<Vec<_>>(), "{name}");
+
+    // Nothing is over anything else.
+    let rooms = drawing.symbols.iter().flat_map(|symbol| &symbol.room);
+    let rooms: Vec<Area> = rooms
+        .chain(drawing.flags.iter().map(|flag| &flag.area))
+        .copied()
+        .collect();
+    for (n, one) in rooms.iter().enumerate() {
+        for other in &rooms[..n] {
+            let wide = one.to.x.min(other.to.x) - one.from.x.max(other.from.x);
+            let high = one.to.y.min(other.to.y) - one.from.y.max(other.from.y);
+            assert!(wide < 0.05 || high < 0.05, "{name}: {one:?} on {other:?}");
+        }
+    }
+    // Every word is in the room its symbol or its sign was given.
+    let symbols = drawing.symbols.iter().map(|s| (&s.texts, s.area));
+    let flags = drawing.flags.iter().map(|flag| (&flag.texts, flag.area));
+    for (texts, area) in symbols.chain(flags) {
+        for text in texts {
+            let wide = width(&text.text, text.size);
+            let start = match text.anchor {
+                Anchor::Start => text.at.x,
+                Anchor::Middle => text.at.x - wide / 2.0,
+                Anchor::End => text.at.x - wide,
+            };
+            let is_in = start > area.from.x - 0.2
+                && start + wide < area.to.x + 0.2
+                && text.at.y - text.size / 2.0 > area.from.y - 0.2
+                && text.at.y + text.size / 2.0 < area.to.y + 0.2;
+            assert!(is_in, "{name}: {text:?} is not in {area:?}");
+        }
+    }
+    // No wire goes by a symbol, but to its own pins.
+    let pins = drawing.symbols.iter().flat_map(|symbol| &symbol.pins);
+    let pins: BTreeSet<_> = pins.map(|pin| (pin.net, spot(pin.at))).collect();
+    for wire in &drawing.wires {
+        for at in path(wire) {
+            let point = size::point(at);
+            let is_over = rooms.iter().any(|room| room.contains(point));
+            let is_own = pins.contains(&(wire.net, at));
+            assert!(!is_over || is_own, "{name}: a wire at {at:?}");
+        }
+    }
+    drawing
+}
+
+/// A drawing in words: where the pins are, how the wires go.
+fn told(project: &Project, drawing: &Schematic) -> Vec<String> {
+    let netlist = Netlist::new(project);
+    let place = |at: &Point| {
+        let (x, y) = spot(*at);
+        format!("{x},{y}")
+    };
+    let mut told = Vec::new();
+    for symbol in &drawing.symbols {
+        let name = match symbol.what {
+            What::Board => "Uno",
+            What::Part(part) => &project.parts[part].id,
+        };
+        let pins = symbol.pins.iter().map(|pin| match pin.of {
+            PinOf::Board(terminal) => format!("{terminal} {}", place(&pin.at)),
+            PinOf::Leg(_) => place(&pin.at),
+        });
+        let pins: Vec<String> = pins.collect();
+        told.push(format!("{name}: {}", pins.join(" | ")));
+    }
+    for wire in &drawing.wires {
+        let points: Vec<String> = wire.points.iter().map(place).collect();
+        let net = &netlist.nets()[wire.net].name;
+        told.push(format!("{net} by {}", points.join(" ")));
+    }
+    let dots = drawing.dots.iter();
+    told.extend(dots.map(|dot| format!("dot at {}", place(&dot.at))));
+    told
+}
+
+#[test]
+fn every_example_is_drawn_as_it_is_joined() {
+    for (name, text) in EXAMPLES {
+        let project = Project::read(text).unwrap();
+        let drawing = is_sound(name, &project);
+        // None of them is hard enough to need a name in place of a wire, or
+        // two wires that cross.
+        let named = drawing.flags.iter().filter(|f| f.sign == Sign::Name);
+        assert_eq!(named.count(), 0, "{name}");
+        assert_eq!(drawing, drawn(&project), "{name}");
+    }
+}
+
+#[test]
+fn a_light_and_a_button_are_always_drawn_like_this() {
+    let project = example("blink");
+    assert_eq!(told(&project, &drawn(&project)), [""]);
+}
+
+#[test]
+fn a_knob_a_light_and_a_button_are_always_drawn_like_this() {
+    let project = example("dimmer");
+    assert_eq!(told(&project, &drawn(&project)), [""]);
+}
+
+#[test]
+fn what_is_added_leaves_the_rest_where_it_was() {
+    let mut project = example("crossing");
+    let pins = |drawing: &Schematic, parts: usize| -> BTreeMap<usize, Vec<Pin>> {
+        let symbols = drawing.symbols.iter();
+        let symbols = symbols.filter_map(|symbol| match symbol.what {
+            What::Part(part) if part < parts => Some((part, symbol.pins.clone())),
+            _ => None,
+        });
+        symbols.collect()
+    };
+    let many = project.parts.len();
+    let before = pins(&drawn(&project), many);
+    // A light on the right, and a button on the left.
+    let color = LedColor::Blue;
+    for (kind, pin) in [(Kind::Led { color }, "D12"), (Kind::Button, "A2")] {
+        let legs = project.loose(2);
+        project.add_wire(at(pin), legs[0]);
+        project.add_wire(legs[1], at("GND"));
+        project.add_part(kind, legs);
+    }
+    let after = pins(&is_sound("crossing and more", &project), many);
+    let places = |all: BTreeMap<usize, Vec<Pin>>| -> Vec<Vec<Point>> {
+        let pins = all.into_values();
+        pins.map(|pins| pins.into_iter().map(|pin| pin.at).collect())
+            .collect()
+    };
+    assert_eq!(places(after), places(before));
+}
+
+/// One of each kind.
+fn kinds() -> Vec<Kind> {
+    vec![
+        Kind::Resistor { ohms: 4_700.0 },
+        Kind::Led {
+            color: LedColor::White,
+        },
+        Kind::Button,
+        Kind::Diode,
+        Kind::Switch { closed: true },
+        Kind::LightSensor { light: 0.5 },
+        Kind::Buzzer,
+        Kind::Potentiometer {
+            ohms: 10e3,
+            turn: 0.5,
+        },
+        Kind::Capacitor { farads: 100e-9 },
+        Kind::Electrolytic { farads: 100e-6 },
+        Kind::Transistor,
+        Kind::TemperatureSensor { celsius: 25.0 },
+        Kind::DistanceSensor { cm: 20.0 },
+        Kind::MotionSensor { moving: false },
+        Kind::RgbLed,
+        Kind::SevenSegment,
+        Kind::Servo,
+        Kind::Motor,
+        Kind::Relay,
+        Kind::Lcd,
+        Kind::ShiftRegister,
+        Kind::Oled,
+        Kind::Dht11 {
+            celsius: 24.0,
+            humidity: 40.0,
+        },
+        Kind::Dht22 {
+            celsius: 24.0,
+            humidity: 40.0,
+        },
+        Kind::Encoder { position: 0 },
+        Kind::Keypad,
+        Kind::Ws2812,
+        Kind::PassiveBuzzer,
+    ]
+}
+
+#[test]
+fn every_kind_of_part_has_a_symbol_joined_or_not() {
+    let mut project = Project::empty("all", "all.hex");
+    for kind in kinds() {
+        let legs = project.loose(kind.legs().len());
+        project.add_part(kind, legs);
+    }
+    is_sound("all of them, loose", &project);
+    // Each between the supply and ground, and then from pins of the board.
+    for ends in [["5V", "GND"], ["GND", "5V"], ["D3", "A1"], ["GND", "D7"]] {
+        for kind in kinds() {
+            let mut project = Project::empty("one", "one.hex");
+            let legs = project.loose(kind.legs().len());
+            for (n, leg) in legs.iter().enumerate() {
+                project.add_wire(at(ends[n % 2]), *leg);
+            }
+            project.add_part(kind, legs);
+            is_sound(&format!("{kind:?} on {ends:?}"), &project);
+        }
+    }
+}
+
+/// Numbers with no order to them, the same every time.
+struct Dice(u64);
+
+impl Dice {
+    fn throw(&mut self, sides: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 >> 33).unwrap() % sides
+    }
+}
+
+/// A circuit nobody would make, with anything joined to anything.
+fn nonsense(seed: u64, parts: usize) -> Project {
+    let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(1));
+    let mut project = Project::empty("nonsense", "nonsense.hex");
+    let kinds = kinds();
+    let mut points: Vec<Terminal> = (2..14).map(Terminal::Digital).collect();
+    points.extend((0..4).map(Terminal::Analog));
+    for _ in 0..parts {
+        // More of the usual ones than of the others.
+        let kind = kinds[if dice.throw(3) == 0 {
+            dice.throw(kinds.len())
+        } else {
+            [0, 0, 0, 1, 1, 2, 8, 10][dice.throw(8)]
+        }];
+        let legs = project.loose(kind.legs().len());
+        project.add_part(kind, legs.clone());
+        if dice.throw(9) == 0 {
+            let part = project.parts.last_mut().unwrap();
+            part.name = Some("The one at the very end, on the left".to_owned());
+        }
+        for leg in legs {
+            let to = match dice.throw(20) {
+                0..4 => Terminal::Ground,
+                4..7 => Terminal::Five,
+                7 => continue,
+                _ => points[dice.throw(points.len())],
+            };
+            points.push(leg);
+            if to != leg {
+                project.add_wire(leg, to);
+            }
+        }
+    }
+    // Pins of the board joined to each other, or to its supply.
+    if dice.throw(4) == 0 {
+        project.add_wire(at("D12"), at("D13"));
+        project.add_wire(at("A3"), at("GND2"));
+        project.add_wire(at("D11"), at("5V"));
+    }
+    if dice.throw(9) == 0 {
+        project.add_wire(at("5V"), at("GND"));
+    }
+    project
+}
+
+#[test]
+fn any_circuit_at_all_is_drawn_as_it_is_joined() {
+    let mut named = 0;
+    for seed in 0..160 {
+        let parts = 1 + usize::try_from(seed).unwrap() % 24;
+        let project = nonsense(seed, parts);
+        project.check().unwrap();
+        let drawing = is_sound(&format!("nonsense {seed}"), &project);
+        let names = drawing.flags.iter().filter(|f| f.sign == Sign::Name);
+        named += usize::from(names.count() > 0);
+    }
+    // Some of them have a wire that would be too long, and are told by name.
+    assert!(named > 5, "{named}");
+}
+
+#[test]
+fn what_is_no_circuit_gives_an_empty_drawing() {
+    let mut project = example("blink");
+    project.parts[1].legs.pop();
+    assert_eq!(drawn(&project), Schematic::default());
+    // With nothing on the desk there is still the board.
+    let empty = drawn(&Project::empty("empty", "empty.hex"));
+    assert_eq!(empty.symbols.len(), 1);
+    assert_eq!(empty.symbols[0].what, What::Board);
+}
+
+#[test]
+fn what_is_under_a_point_is_found() {
+    let project = example("blink");
+    let drawing = drawn(&project);
+    let netlist = Netlist::new(&project);
+    let symbol = drawing.symbols.iter().find(|s| s.what == What::Part(0));
+    let pins = &symbol.unwrap().pins;
+    let middle = Point::new(f64::midpoint(pins[0].at.x, pins[1].at.x), pins[0].at.y);
+    assert_eq!(drawing.symbol_at(middle).unwrap().what, What::Part(0));
+    assert_eq!(drawing.net_at(pins[0].at, 0.5), netlist.of_leg(0, 0));
+    assert_eq!(drawing.net_at(pins[1].at, 0.5), netlist.of_leg(0, 1));
+    let away = Point::new(drawing.area.to.x + 9.0, drawing.area.to.y + 9.0);
+    assert!(drawing.symbol_at(away).is_none());
+    assert_eq!(drawing.net_at(away, 0.5), None);
+}
+
+#[test]
+fn a_picture_of_it_has_every_name_and_nothing_a_person_wrote_breaks_it() {
+    let mut project = example("fan");
+    project.parts[0].name = Some("Speed <&> \"heat\"".to_owned());
+    let svg = drawn(&project).svg();
+    assert!(svg.starts_with("<svg ") && svg.ends_with("</svg>\n"));
+    assert!(svg.contains(">Speed &lt;&amp;&gt; \"heat\"<"), "{svg}");
+    for part in &project.parts[1..] {
+        assert!(svg.contains(&format!(">{}<", part.id)), "{}", part.id);
+    }
+    assert!(!svg.contains("NaN") && !svg.contains("inf"));
+}
