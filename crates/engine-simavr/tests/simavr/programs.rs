@@ -317,7 +317,7 @@ fn whole_programs_do_what_they_do_in_simavr() {
     let mut cases: Vec<Case> = std::thread::scope(|scope| {
         let running: Vec<_> = programs
             .iter()
-            .map(|program| scope.spawn(|| program.compared()))
+            .map(|program| scope.spawn(move || program.compared()))
             .collect();
         let found = running.into_iter().map(|one| one.join().unwrap());
         found.flatten().filter(|case| case.compared > 0).collect()
