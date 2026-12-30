@@ -45,6 +45,10 @@ impl App {
                 ui.set_height(34.0);
                 ui.spacing_mut().item_spacing.x = 4.0;
                 self.files_switch(ui);
+                // In a window barely wide it is with what shows over the bench.
+                if narrow || self.whole_rect.width() >= FOLDED {
+                    self.schematic_switch(ui);
+                }
                 if !narrow {
                     let name = tr("List of parts", "Lista de componentes");
                     if theme::icon_button(ui, icon::SIDEBAR, name, self.listed).clicked() {
@@ -61,13 +65,13 @@ impl App {
                 // in with the examples.
                 let folded = !narrow && wide < FOLDED;
                 let room = if narrow {
-                    wide - 188.0
+                    wide - 222.0
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at.
                     let slow = self.sim.reached.map_or(0.0, |_| 25.0);
-                    let spared = if folded { 34.0 } else { 0.0 };
-                    wide / 2.0 - 450.0 - slow + spared
+                    let spared = if folded { 68.0 } else { 0.0 };
+                    wide / 2.0 - 484.0 - slow + spared
                 };
                 ui.vertical(|ui| {
                     // The title ends before the clock begins, down to where the
@@ -369,7 +373,12 @@ impl App {
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
                             glass.panel(ui, 14, 8, |ui| {
-                                ui.horizontal(|ui| self.over_the_bench(ui));
+                                ui.horizontal(|ui| {
+                                    if self.whole_rect.width() < FOLDED {
+                                        self.schematic_switch(ui);
+                                    }
+                                    self.over_the_bench(ui);
+                                });
                             });
                         });
                 } else {

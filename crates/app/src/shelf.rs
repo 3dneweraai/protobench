@@ -448,7 +448,7 @@ impl App {
     pub(crate) fn shelf_keys(&mut self, ui: &Ui) {
         if self.typing
             || ui.ctx().egui_wants_keyboard_input()
-            || self.files.open
+            || self.has_beside()
             || self.carry.is_some()
             || self.grabbed.is_some()
         {
