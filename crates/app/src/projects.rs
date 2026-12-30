@@ -1591,7 +1591,7 @@ fn answers(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> bool) -> bool {
 // A test runner on a pull request may have no GPU, so these wait to be asked
 // for, like the others that open a window.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_project::Project;
     use protobench_publish::{Account, Publish, Work};
@@ -1620,7 +1620,7 @@ mod tests {
 
     /// Someone publishes an example under a name of theirs, that many hours
     /// ago.
-    fn publishes(login: &str, name: &str, example: usize, hours: u64) -> String {
+    pub(crate) fn publishes(login: &str, name: &str, example: usize, hours: u64) -> String {
         let account = account(login);
         let mut project = Project::read(EXAMPLES[example].project).unwrap();
         name.clone_into(&mut project.name);

@@ -756,7 +756,8 @@ fn what_opens_a_menu_or_a_field_leaves_it_ready() {
     assert!(!harness.state().projects.open);
 }
 
-/// A project of whoever is connected, that is on GitHub.
+/// A project of whoever is connected, that is on GitHub: enough of it to be
+/// found.
 fn publishes(name: &str, repository: &str) {
     let mut project = Project::read(EXAMPLES[4].project).unwrap();
     name.clone_into(&mut project.name);
@@ -838,7 +839,9 @@ fn the_bench_may_change_under_it_and_what_the_keys_are_at_stays_in_sight() {
 fn an_example_and_a_project_of_ones_own_are_opened_by_name() {
     let mut harness = fresh(WIDE, Theme::Light);
     harness.run_steps(4);
-    publishes("Luz do corredor", "hallway-light");
+    // With its program, to be opened and not only found.
+    let at = crate::projects::tests::publishes("ada", "Luz do corredor", 4, 1);
+    let id = format!("{PROJECT}{at}");
     let before = harness.state().sim.opened.project.clone();
     asks(&mut harness, "semaforo com pedestre");
     let [english, portuguese] = EXAMPLES[0].name;
@@ -853,13 +856,15 @@ fn an_example_and_a_project_of_ones_own_are_opened_by_name() {
     opens(&mut harness);
     types(&mut harness, "corredor");
     harness.run_steps(40);
-    assert_eq!(chosen(&harness), "project:ada/hallway-light");
+    assert_eq!(chosen(&harness), id);
     let line = format!("Luz do corredor, {}", tr("Project", "Projeto"));
     assert!(shows(&harness, &line));
     hits(&mut harness, Key::Enter);
+    // Nothing on the bench is lost by it, so nothing is asked.
+    assert!(!harness.state().projects.open);
     harness.run_steps(40);
     assert_eq!(name(&harness), "Luz do corredor");
-    assert_eq!(kept::palette()[0], "project:ada/hallway-light");
+    assert_eq!(kept::palette()[0], id);
     // It is there by its name, with nothing typed.
     opens(&mut harness);
     assert!(shows(&harness, &line));
