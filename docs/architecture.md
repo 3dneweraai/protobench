@@ -621,6 +621,19 @@ one egui is asked for the same painting in a context of its own, and its
 triangles are filled in by the processor: with no graphics card in it, a
 drawing gives the same bytes anywhere, a browser too.
 
+## Putting a circuit in order
+
+`arrange` takes a project and answers the same circuit with fewer wires, on a
+breadboard or without one, or why it cannot. It is a function of the project
+alone: no window, no clock and the same dice every time. The nets of what comes
+out are compared with those of what went in, and a different one is never given
+to anybody. How it decides is in [arrange.md](arrange.md), in words for whoever
+uses it.
+
+Places come from `view`: the holes a hand would find under a part, the body it
+has there and where its legs end on the desk. So a part that is drawn another
+way is arranged by what is drawn, with nothing to change here.
+
 ## What is wrong with a circuit
 
 `findings` in `protobench-project` looks at a project and lists what is wrong

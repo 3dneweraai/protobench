@@ -3032,6 +3032,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-arrange"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "protobench-project",
+ "protobench-view",
+]
+
+[[package]]
 name = "protobench-circuit-ngspice"
 version = "0.1.0"
 dependencies = [

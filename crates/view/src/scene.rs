@@ -443,6 +443,10 @@ impl Scene {
     /// Draws wires between these ends, each of its color, around what is
     /// there.
     fn run(&mut self, wires: &[([Terminal; 2], u32)]) {
+        // What is there only matters to what goes around it.
+        if wires.is_empty() {
+            return;
+        }
         let mut ground = Ground::new(self.has_breadboard);
         for (thing, body) in &self.fixed {
             match thing {

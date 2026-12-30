@@ -1,0 +1,465 @@
+//! Puts a circuit in order by itself: the same parts, joined the same, with as
+//! few wires as it takes, short and apart from each other.
+//!
+//! There are two ways, on a breadboard and without one. Both start from the
+//! nets of the project, forget every wire, look for the best place for each
+//! part, and join the nets again. How the best place is chosen is written down
+//! in `docs/arrange.md`.
+//!
+//! What comes out is compared with what went in, net by net, and is not given
+//! to anybody when it is not the same circuit. Nothing here looks at a clock or
+//! at real chance: the same project gets the same arrangement on any computer.
+
+mod board;
+mod desk;
+mod measure;
+mod nets;
+mod place;
+mod search;
+mod shapes;
+#[cfg(test)]
+mod tests;
+
+use std::cell::Cell;
+
+use protobench_project::{
+    Kind, NetKind, Netlist, Part, Project, Severity, Terminal, WIRE_COLORS, findings,
+};
+use protobench_view::Scene;
+
+pub use measure::{Measure, measure};
+
+use board::{Board, Piece, Strand};
+use desk::Table;
+use nets::{Joint, Stuck, is_plugged, joints};
+use place::{Area, HOLES, Point, rail, terminal};
+use search::{Effort, search};
+use shapes::{Choice, choices, is_alike};
+
+/// The two ways to put a circuit in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Way {
+    /// Every part in the breadboard, those joined to each other on the same
+    /// rows, and power through the rails.
+    Breadboard,
+    /// No breadboard: parts lie on the desk in rows, and wires go from leg to
+    /// leg.
+    Direct,
+}
+
+/// A circuit put in order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arranged {
+    /// The project, with its parts and its wires somewhere else.
+    pub project: Project,
+    /// How many places and plans were looked at to find it. It is what the
+    /// time it takes goes by, and the same on every computer.
+    pub steps: usize,
+}
+
+/// Why a circuit is left as it was. Parts are by index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// There is no part to arrange.
+    Empty,
+    /// The project says something no bench can have, and what that is.
+    Broken(String),
+    /// No room was found for all of it, and a part that was left out.
+    NoRoom {
+        /// The part, when it is known.
+        part: Option<usize>,
+    },
+    /// A locked part is in the way: with it free there is room.
+    Held {
+        /// The part.
+        part: usize,
+    },
+    /// Pins of the board are joined to each other with no part among them,
+    /// more than wires alone can join: a pin takes one wire.
+    Pins {
+        /// The pins.
+        pins: Vec<Terminal>,
+    },
+    /// What came out was not the same circuit. It is a fault of this crate,
+    /// and nobody gets the result.
+    NotTheSame,
+    /// What came out had more wrong with it than what went in.
+    Worse,
+}
+
+/// Red is for the supply and black for ground, as everywhere.
+const RED: &str = "#d83a34";
+const BLACK: &str = "#2b2d31";
+/// How many locked parts are tried one by one, to tell which is in the way.
+const SUSPECTS: usize = 6;
+
+/// Puts a circuit in order, or tells why not. The project is as good as it was
+/// in either case: what is new is a copy.
+pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
+    if project.parts.is_empty() {
+        return Err(Why::Empty);
+    }
+    project.check().map_err(Why::Broken)?;
+    if let Some(part) = one_too_many(project, way) {
+        return Err(Why::NoRoom { part: Some(part) });
+    }
+    let scene = without_wires(project);
+    let job = Job {
+        project,
+        scene: &scene,
+        netlist: Netlist::new(project),
+        way,
+        steps: Cell::new(0),
+    };
+    let after = job.run()?;
+
+    if !is_same_circuit(project, &after) {
+        return Err(Why::NotTheSame);
+    }
+    let seen = without_wires(&after);
+    if let Some(part) = moved(project, &after, &scene, &seen) {
+        return Err(Why::Held { part });
+    }
+    if is_worse(project, &after) {
+        return Err(Why::Worse);
+    }
+    Ok(Arranged {
+        project: after,
+        steps: job.steps.get(),
+    })
+}
+
+/// The bench with its parts and no wires, which are what takes long to draw.
+fn without_wires(project: &Project) -> Scene {
+    let mut bare = project.clone();
+    bare.wires.clear();
+    Scene::new(&bare)
+}
+
+/// The first part there is no room for whatever is done with the others: with
+/// it there are more legs than holes, or more parts than the smallest ones that
+/// cover the desk. So a file with thousands of them is answered at once.
+fn one_too_many(project: &Project, way: Way) -> Option<usize> {
+    const DESKFUL: usize = 150;
+    let mut legs = 0;
+    match way {
+        Way::Breadboard => project.parts.iter().position(|part| {
+            legs += part.legs.len();
+            legs > HOLES
+        }),
+        Way::Direct => (project.parts.len() > DESKFUL).then_some(DESKFUL),
+    }
+}
+
+/// Whether two projects are the same circuit: the same parts with the same
+/// names and values, joined the same, and everything that is not on the desk
+/// as it was. Wires that joined nothing do not count.
+pub fn is_same_circuit(one: &Project, other: &Project) -> bool {
+    let bare = |project: &Project| {
+        let mut bare = project.clone();
+        bare.breadboard = true;
+        bare.wires.clear();
+        for part in &mut bare.parts {
+            part.legs.clear();
+            part.stand = None;
+            part.turn = 0;
+        }
+        bare
+    };
+    let nets = |project: &Project| {
+        let netlist = Netlist::new(project);
+        let nets = netlist.nets().iter();
+        let joined = nets.filter(|net| !net.legs.is_empty() || net.pins.len() > 1);
+        let mut nets: Vec<_> = joined
+            .map(|net| (net.pins.clone(), net.legs.clone()))
+            .collect();
+        for (pins, legs) in &mut nets {
+            pins.sort_unstable();
+            legs.sort_unstable();
+        }
+        nets.sort_unstable();
+        nets
+    };
+    bare(one) == bare(other) && nets(one) == nets(other)
+}
+
+/// A locked part that is not where it was.
+fn moved(before: &Project, after: &Project, was: &Scene, is: &Scene) -> Option<usize> {
+    let parts = before.parts.iter().zip(&after.parts).enumerate();
+    let is_moved = |n: usize, part: &Part, now: &Part| {
+        let is_there = match (was.stand(n), is.stand(n)) {
+            (Some(was), Some(is)) => was.iter().zip(is).all(|(a, b)| (a - b).abs() < 0.01),
+            (None, None) => true,
+            _ => false,
+        };
+        part.legs != now.legs || part.turn != now.turn || !is_there
+    };
+    let mut moved = parts.filter(|(n, (part, now))| part.locked && is_moved(*n, part, now));
+    moved.next().map(|(n, _)| n)
+}
+
+/// Whether the checker finds more, or more that breaks something.
+fn is_worse(before: &Project, after: &Project) -> bool {
+    let count = |project: &Project| {
+        let found = findings(project, None);
+        let breaks = |severity| severity == Severity::Breaks;
+        let breaking = found.iter().filter(|found| breaks(found.severity)).count();
+        (found.len(), breaking)
+    };
+    let (before, after) = (count(before), count(after));
+    after.0 > before.0 || after.1 > before.1
+}
+
+/// What stopped one try.
+enum Stopped {
+    Stuck(Stuck),
+    NoRoom(Option<usize>),
+}
+
+struct Job<'a> {
+    project: &'a Project,
+    scene: &'a Scene,
+    netlist: Netlist,
+    way: Way,
+    /// How many it took so far.
+    steps: Cell<usize>,
+}
+
+impl Job<'_> {
+    fn run(&self) -> Result<Project, Why> {
+        let parts = &self.project.parts;
+        let effort = Effort::whole(self.way, parts.len());
+        let is_in_hole = |end: &Terminal| !end.is_on_board() && !matches!(end, Terminal::Loose(_));
+        if self.way == Way::Direct {
+            // There will be no breadboard to stay in.
+            let stays = |part: &Part| part.locked && part.legs.iter().any(is_in_hole);
+            if let Some(part) = parts.iter().position(stays) {
+                return Err(Why::Held { part });
+            }
+        }
+        let mut stays: Vec<bool> = (0..parts.len())
+            .map(|n| parts[n].locked || is_plugged(self.project, n))
+            .collect();
+        loop {
+            match self.lay(&stays, effort) {
+                Ok(project) => return Ok(project),
+                Err(Stopped::Stuck(Stuck::Pins(pins))) => return Err(Why::Pins { pins }),
+                Err(Stopped::Stuck(Stuck::Part(part))) if parts[part].locked => {
+                    return Err(Why::Held { part });
+                }
+                // It goes somewhere else, and frees its pin.
+                Err(Stopped::Stuck(Stuck::Part(part))) if stays[part] => stays[part] = false,
+                Err(Stopped::Stuck(Stuck::Part(part))) => {
+                    return Err(Why::NoRoom { part: Some(part) });
+                }
+                Err(Stopped::NoRoom(part)) => {
+                    let held = self.in_the_way(&stays);
+                    return Err(held.map_or(Why::NoRoom { part }, |part| Why::Held { part }));
+                }
+            }
+        }
+    }
+
+    /// The locked part that takes the room, if there is room without it.
+    fn in_the_way(&self, stays: &[bool]) -> Option<usize> {
+        let parts = &self.project.parts;
+        let locked: Vec<usize> = (0..parts.len()).filter(|n| parts[*n].locked).collect();
+        let effort = Effort::short();
+        let one = locked.iter().take(SUSPECTS).find(|part| {
+            let mut stays = stays.to_vec();
+            stays[**part] = false;
+            self.lay(&stays, effort).is_ok()
+        });
+        one.copied().or_else(|| {
+            let first = *locked.first()?;
+            let stays: Vec<bool> = (0..parts.len())
+                .map(|n| stays[n] && !parts[n].locked)
+                .collect();
+            self.lay(&stays, effort).is_ok().then_some(first)
+        })
+    }
+
+    /// The project with every part that does not stay somewhere better.
+    fn lay(&self, stays: &[bool], effort: Effort) -> Result<Project, Stopped> {
+        let joints = joints(self.project, &self.netlist, self.scene, stays);
+        let joints = joints.map_err(Stopped::Stuck)?;
+        let mut project = self.project.clone();
+        project.wires.clear();
+        for (n, part) in project.parts.iter_mut().enumerate() {
+            if !stays[n] {
+                part.stand = None;
+                part.turn = 0;
+            } else if part.stand.is_none() {
+                // It is where it is because of what is around it, and that is
+                // about to change.
+                part.stand = self.scene.stand(n);
+            }
+        }
+        match self.way {
+            Way::Breadboard => self.on_breadboard(project, joints, stays, effort),
+            Way::Direct => self.on_desk(project, joints, stays, effort),
+        }
+    }
+
+    fn on_breadboard(
+        &self,
+        mut project: Project,
+        joints: Vec<Joint>,
+        stays: &[bool],
+        effort: Effort,
+    ) -> Result<Project, Stopped> {
+        project.breadboard = true;
+        let mut board = Board::new(self.pieces(&joints, stays), joints);
+        for piece in (0..stays.len()).filter(|n| stays[*n]) {
+            board.hold(piece);
+        }
+        let moving: Vec<usize> = (0..stays.len()).filter(|n| !stays[*n]).collect();
+        let steps = search(&mut board, &moving, effort);
+        self.steps.set(self.steps.get() + steps);
+        if !board.is_whole() {
+            return Err(Stopped::NoRoom(board.left_out()));
+        }
+        for piece in moving {
+            if let (Some(part), Some(choice)) = (project.parts.get_mut(piece), board.choice(piece))
+            {
+                part.legs = choice.holes.iter().map(|hole| terminal(*hole)).collect();
+            }
+        }
+        let strands = (0..board.joints.len())
+            .flat_map(|joint| board.strands(joint).iter().map(move |one| (joint, *one)));
+        wire(&mut project, &board.joints, strands);
+        Ok(project)
+    }
+
+    /// Each part with every place it can have.
+    fn pieces(&self, joints: &[Joint], stays: &[bool]) -> Vec<Piece> {
+        let parts = &self.project.parts;
+        let mut known: Vec<(Kind, Vec<Choice>)> = Vec::new();
+        let mut pieces = Vec::new();
+        for (n, part) in parts.iter().enumerate() {
+            let joint_of = |leg: usize| {
+                let is_own = |joint: &Joint| joint.legs.contains(&(n, leg));
+                joints.iter().position(is_own)
+            };
+            let own: Vec<Option<usize>> = (0..part.legs.len()).map(joint_of).collect();
+            let all = if stays[n] {
+                let body = self.scene.bodies.get(n).map(|body| Area::of(body, 0.0));
+                let is_cable = part.kind.stands_apart();
+                vec![shapes::stays(
+                    &part.legs,
+                    body.unwrap_or_default(),
+                    is_cable,
+                )]
+            } else {
+                // Only the size of an electrolytic capacitor goes by its value.
+                let is_known = |(kind, _): &&(Kind, Vec<Choice>)| {
+                    *kind == part.kind
+                        || is_alike(*kind, part.kind)
+                            && !matches!(part.kind, Kind::Electrolytic { .. })
+                };
+                let all = if let Some((_, all)) = known.iter().find(is_known) {
+                    all.clone()
+                } else {
+                    let all = choices(part.kind);
+                    known.push((part.kind, all.clone()));
+                    all
+                };
+                // A leg goes in a rail when it is of the power that is there.
+                let is_right = |choice: &Choice| {
+                    let mut legs = choice.strips.iter().zip(&own);
+                    legs.all(|(strip, joint)| match (rail(*strip), joint) {
+                        (None, _) => true,
+                        (Some((_, plus)), Some(joint)) => {
+                            let kind = joints[*joint].kind;
+                            kind == if plus {
+                                NetKind::Supply
+                            } else {
+                                NetKind::Ground
+                            }
+                        }
+                        (Some(_), None) => false,
+                    })
+                };
+                all.into_iter().filter(is_right).collect()
+            };
+            let sort = parts
+                .iter()
+                .position(|other| is_alike(other.kind, part.kind));
+            pieces.push(Piece {
+                choices: all,
+                joints: own,
+                sort: sort.unwrap_or(n),
+            });
+        }
+        pieces
+    }
+
+    fn on_desk(
+        &self,
+        mut project: Project,
+        joints: Vec<Joint>,
+        stays: &[bool],
+        effort: Effort,
+    ) -> Result<Project, Stopped> {
+        project.breadboard = false;
+        name_legs(&mut project, stays);
+        let table = Table::new(&project, self.scene, stays, joints);
+        let (laid, steps) = table.search(effort);
+        self.steps.set(self.steps.get() + steps);
+        if laid.out.is_some() {
+            return Err(Stopped::NoRoom(laid.out));
+        }
+        for (part, Point { x, z }, turn) in &laid.stands {
+            if let Some(part) = project.parts.get_mut(*part) {
+                part.stand = Some([f64::from(*x) / 100.0, f64::from(*z) / 100.0]);
+                part.turn = *turn;
+            }
+        }
+        wire(&mut project, table.joints(), laid.strands.into_iter());
+        Ok(project)
+    }
+}
+
+/// Gives a name of its own to every leg that is going to be loose. Those that
+/// have one keep it.
+fn name_legs(project: &mut Project, stays: &[bool]) {
+    let mut used: Vec<Terminal> = Vec::new();
+    for (part, _) in project.parts.iter().zip(stays).filter(|(_, stays)| **stays) {
+        used.extend(&part.legs);
+    }
+    let mut names = (1..=u16::MAX).map(Terminal::Loose);
+    let mut unnamed = Vec::new();
+    for (n, part) in project.parts.iter().enumerate() {
+        if stays[n] {
+            continue;
+        }
+        let is_free = |leg: &Terminal| matches!(leg, Terminal::Loose(_)) && !used.contains(leg);
+        if part.legs.iter().all(is_free) {
+            used.extend(&part.legs);
+        } else {
+            unnamed.push(n);
+        }
+    }
+    for n in unnamed {
+        for leg in &mut project.parts[n].legs {
+            if let Some(name) = names.find(|name| !used.contains(name)) {
+                *leg = name;
+            }
+        }
+    }
+}
+
+/// Adds the wires, power in its colors and each other net in one of its own.
+fn wire(project: &mut Project, joints: &[Joint], strands: impl Iterator<Item = (usize, Strand)>) {
+    let mut colors = WIRE_COLORS.iter().copied().cycle();
+    let mut own: Vec<Option<&str>> = vec![None; joints.len()];
+    for (joint, strand) in strands {
+        let color = *own[joint].get_or_insert_with(|| match joints[joint].kind {
+            NetKind::Ground => BLACK,
+            NetKind::Supply => RED,
+            _ => colors.next().unwrap_or(BLACK),
+        });
+        let wire = project.add_wire(strand.from.0, strand.to.0);
+        color.clone_into(&mut project.wires[wire].color);
+    }
+}
