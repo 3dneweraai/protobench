@@ -2,7 +2,7 @@
 
 use eframe::egui::{Pos2, Theme};
 use egui_kittest::{Harness, kittest::Queryable};
-use protobench_project::LedColor;
+use protobench_project::{LedColor, Project};
 use protobench_view::Thing;
 
 use super::*;
@@ -14,6 +14,7 @@ use crate::{
     },
     code::Built,
     panels::SPEEDS,
+    sharing::tests::github,
     store::kept,
 };
 
@@ -186,14 +187,26 @@ fn a_part_is_found_by_its_name_by_what_it_does_and_by_its_value() {
 fn what_was_used_is_remembered_by_what_it_is_and_not_by_what_it_is_called() {
     let actions = ACTIONS.iter().map(Choice::Act);
     let parts = library::kinds().into_iter().map(Choice::Take);
-    for choice in actions.chain(parts) {
+    let guides = library::kinds().into_iter().map(Choice::Read);
+    let examples = places::examples().iter().map(Choice::Open);
+    for choice in actions.chain(parts).chain(guides).chain(examples) {
         let id = choice.id();
-        let again = Choice::read(&id).map(Choice::id);
+        let again = Choice::read(&id).map(|choice| choice.id());
         assert_eq!(again.as_deref(), Some(id.as_str()));
         assert_ne!(choice.name(), "");
     }
+    let at = Repository::parse("ada/dimmer").unwrap();
+    let id = Choice::Visit(at).id();
+    assert_eq!(id, "project:ada/dimmer");
+    assert_eq!(Choice::read(&id).map(|choice| choice.id()), Some(id));
+    // A part of the bench goes with its project.
+    assert!(!Choice::See("D1".to_owned()).is_kept());
     // What is no more, or never was.
     for id in [
+        "guide:",
+        "example:gone.hex",
+        "project:not an address",
+        "bench:D1",
         "",
         "warp",
         "part:",
@@ -206,6 +219,57 @@ fn what_was_used_is_remembered_by_what_it_is_and_not_by_what_it_is_called() {
     assert_eq!(read_used(&kept), ["run", "scope"]);
     let many = serde_json::json!(vec!["run"; 50]);
     assert_eq!(read_used(&many).len(), USED);
+}
+
+#[test]
+fn how_a_part_is_wired_is_found_by_asking_so() {
+    for query in [
+        "how to wire a DHT22",
+        "como ligar o dht22",
+        "dht22 wiring",
+        "ligação dht22",
+    ] {
+        let found = ranked(places::guides_found(query));
+        let first = found.first().unwrap_or_else(|| panic!("{query}"));
+        assert!(
+            matches!(first.choice, Choice::Read(Kind::Dht22 { .. })),
+            "{query}: {found:?}"
+        );
+        let how = tr("how to wire it", "como ligar");
+        assert!(first.name.ends_with(how), "{}", first.name);
+        // The letters of the part are marked, and not those of the question.
+        assert_eq!(first.marks.len(), 5, "{query}");
+    }
+    // One guide is of every color of an LED.
+    let leds = places::guides_found("como ligar led");
+    let is_led = |item: &Item| matches!(item.choice, Choice::Read(Kind::Led { .. }));
+    assert_eq!(leds.iter().filter(|(_, item)| is_led(item)).count(), 1);
+    // It has to say of what, and to ask.
+    for query in ["ligar", "como ligar", "how to wire a", "dht22", "", "how"] {
+        assert!(places::guides_found(query).is_empty(), "{query}");
+    }
+}
+
+#[test]
+fn an_example_is_found_by_its_name_in_both_languages_and_by_what_it_shows() {
+    let finds = |query: &str| {
+        let found = ranked(places::examples_found(&Wanted::of(query)));
+        let first = found.into_iter().next();
+        first.map(|item| item.choice.id()).unwrap_or_default()
+    };
+    for query in [
+        "crossing",
+        "semaforo",
+        "Semáforo com pedestre",
+        "a button to cross",
+    ] {
+        assert_eq!(finds(query), "example:crossing.hex", "{query}");
+    }
+    assert_eq!(finds("parking"), "example:parking.hex");
+    assert_eq!(finds("sensor de re"), "example:parking.hex");
+    // All of them, by what they are.
+    let all = places::examples_found(&Wanted::of("exemplo"));
+    assert_eq!(all.len(), EXAMPLES.len());
 }
 
 #[test]
@@ -660,6 +724,154 @@ fn what_opens_a_menu_or_a_field_leaves_it_ready() {
     assert!(harness.state().projects.open && !is_open(&harness));
     opens(&mut harness);
     assert!(!harness.state().projects.open);
+}
+
+/// A project of whoever is connected, that is on GitHub.
+fn publishes(name: &str, repository: &str) {
+    let mut project = Project::read(EXAMPLES[4].project).unwrap();
+    name.clone_into(&mut project.name);
+    let project = project.write().unwrap();
+    github()
+        .borrow_mut()
+        .hold_up("ada", repository, Some(&project));
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_part_of_the_bench_is_found_by_its_name_and_by_its_id_and_is_gone_to() {
+    let mut harness = fresh(WIDE, Theme::Dark);
+    harness.run_steps(4);
+    harness.state_mut().name_part(1, "Abajur da sala");
+    for query in ["abajur", "d1", "D1"] {
+        harness.state_mut().asked = None;
+        harness.state_mut().see_all();
+        harness.run_steps(2);
+        assert!(harness.state().is_seeing_all());
+        opens(&mut harness);
+        types(&mut harness, query);
+        assert_eq!(chosen(&harness), "bench:D1", "{query}");
+        let line = format!("Abajur da sala · D1, {}", tr("On the bench", "Na bancada"));
+        assert!(shows(&harness, &line));
+        hits(&mut harness, Key::Enter);
+        assert_eq!(harness.state().asked, Some(Thing::Part(1)));
+        assert!(!harness.state().is_seeing_all());
+    }
+    // It goes with the project, and is not among what was used.
+    assert_eq!(kept::palette(), [] as [String; 0]);
+
+    // On a phone what covers the bench makes way for it.
+    let mut harness = fresh(PHONE, Theme::Dark);
+    harness.run_steps(4);
+    harness.state_mut().listed = true;
+    harness.run_steps(2);
+    asks(&mut harness, "r1");
+    assert_eq!(harness.state().asked, Some(Thing::Part(0)));
+    assert!(!harness.state().listed);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn an_example_and_a_project_of_ones_own_are_opened_by_name() {
+    let mut harness = fresh(WIDE, Theme::Light);
+    harness.run_steps(4);
+    let before = harness.state().sim.opened.project.clone();
+    asks(&mut harness, "semaforo com pedestre");
+    let [english, portuguese] = EXAMPLES[0].name;
+    let name = |harness: &Window| harness.state().sim.opened.project.name.clone();
+    assert_eq!(name(&harness), tr(english, portuguese));
+    // Undo brings back what was there.
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run_steps(3);
+    assert_eq!(harness.state().sim.opened.project, before);
+
+    publishes("Luz do corredor", "hallway-light");
+    // It comes while the palette is open, with what was typed there before.
+    opens(&mut harness);
+    types(&mut harness, "corredor");
+    harness.run_steps(40);
+    assert_eq!(chosen(&harness), "project:ada/hallway-light");
+    let line = format!("Luz do corredor, {}", tr("Project", "Projeto"));
+    assert!(shows(&harness, &line));
+    hits(&mut harness, Key::Enter);
+    harness.run_steps(40);
+    assert_eq!(name(&harness), "Luz do corredor");
+    assert_eq!(kept::palette()[0], "project:ada/hallway-light");
+    // It is there by its name, with nothing typed.
+    opens(&mut harness);
+    assert!(shows(&harness, &line));
+    hits(&mut harness, Key::Escape);
+
+    // With work that is nowhere else on the bench, it is asked first.
+    harness.state_mut().change(|project| project.remove_part(0));
+    harness.run_steps(2);
+    let bench = harness.state().sim.opened.project.clone();
+    asks(&mut harness, "luz do corredor");
+    assert!(harness.state().projects.open);
+    assert_eq!(harness.state().sim.opened.project.parts, bench.parts);
+    picture(&mut harness, "palette-project-asks.png");
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn the_guide_of_a_part_opens_where_it_tells_how_to_wire_it() {
+    for (size, tag) in [(WIDE, "wide"), (PHONE, "phone")] {
+        let mut harness = fresh(size, Theme::Light);
+        harness.run_steps(4);
+        harness.state_mut().listed = false;
+        harness.run_steps(2);
+        asks(&mut harness, "how to wire a dht22");
+        let told = harness.state().is_told();
+        assert!(
+            matches!(told, Some((Kind::Dht22 { .. }, crate::card::Page::Wiring))),
+            "{told:?}"
+        );
+        harness.run_steps(6);
+        assert!(shows(&harness, tr("Put it on the bench", "Pôr na bancada")));
+        picture(&mut harness, &format!("palette-opened-guide-{tag}.png"));
+        // It is offered with the part as well, right after it.
+        opens(&mut harness);
+        types(&mut harness, "dht22");
+        let listed = listed(&harness);
+        assert!(
+            listed[0].starts_with(PART) && listed[1].starts_with(GUIDE),
+            "{listed:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn every_sort_of_thing_is_told_apart_by_day_and_by_night() {
+    for (theme, time) in [(Theme::Light, "day"), (Theme::Dark, "night")] {
+        for size in [WIDE, vec2(1000.0, 700.0), PHONE] {
+            let mut harness = fresh(size, theme);
+            harness.run_steps(4);
+            publishes("Luz do corredor", "hallway-light");
+            publishes(
+                "Luz da noite que acende sozinha quando escurece no corredor de casa",
+                "night-light-of-the-hallway",
+            );
+            harness.state_mut().name_part(1, "Luz da sala");
+            opens(&mut harness);
+            types(&mut harness, "luz");
+            harness.run_steps(40);
+            let sorts: Vec<&str> = harness
+                .state()
+                .palette
+                .items()
+                .map(|item| item.choice.sort())
+                .collect();
+            for sort in [
+                tr("Project", "Projeto"),
+                tr("Example", "Exemplo"),
+                tr("On the bench", "Na bancada"),
+                tr("Part", "Componente"),
+            ] {
+                assert!(sorts.contains(&sort), "{sort}: {sorts:?}");
+            }
+            picture(&mut harness, &format!("palette-luz-{time}-{}.png", size.x));
+        }
+    }
 }
 
 #[test]
