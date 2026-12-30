@@ -103,7 +103,7 @@ jobs:
           name: web
           path: |
             web
-            web-test.png
+            web-test*.png
 
   msrv:
     name: MSRV (1.95)
