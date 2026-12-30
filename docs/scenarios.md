@@ -149,5 +149,6 @@ With neither of the last two the program is compiled when its source, the
 `.ino` or the `.c` beside it, was written after it. That takes `avr-gcc` or
 `arduino-cli`: `protobench doctor` tells whether one is there.
 
-`protobench build` only compiles. `protobench run --for 5s --serial` runs a project and writes what the board
-says, and `protobench check` tells what is wrong with its circuit.
+`protobench build` only compiles. `protobench run --for 5s --serial` runs a
+project and writes what the board says, and `protobench check` tells what is
+wrong with its circuit.

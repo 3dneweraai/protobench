@@ -138,8 +138,12 @@ fn lasting(text: &str) -> Option<u64> {
         _ => return None,
     };
     let ms = number.trim().parse::<f64>().ok()? * each;
+    if !(1.0..=LONGEST).contains(&ms) {
+        return None;
+    }
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    (1.0..=LONGEST).contains(&ms).then(|| ms.round() as u64)
+    let ms = ms.round() as u64;
+    Some(ms)
 }
 
 /// A project that was found, with the scenarios beside it.
