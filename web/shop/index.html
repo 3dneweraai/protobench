@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<!-- The store links are somewhere else on purpose, so that they change with
+     no release: see docs/shopping-list.md. -->
+<meta name="protobench-links" content="links.json">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https:; base-uri 'none'; form-action 'none'">
+<title>Where to buy · Protobench</title>
+<meta name="description" content="Everything a Protobench project takes on a real table, and where to buy it.">
+<link rel="stylesheet" href="shop.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="../">Protobench</a>
+  <div class="segments" id="languages" role="group">
+    <button type="button" data-language="en" lang="en" aria-label="English">EN</button>
+    <button type="button" data-language="pt" lang="pt" aria-label="Português">PT</button>
+  </div>
+</header>
+<main>
+  <div class="top">
+    <h1 id="title"></h1>
+    <p id="sum" role="status"></p>
+  </div>
+  <div class="tools" id="tools" hidden>
+    <div class="segments" id="regions" role="group"></div>
+    <button type="button" class="copy" id="copy"></button>
+  </div>
+  <p id="paid" hidden></p>
+  <ul id="list"></ul>
+  <div id="nothing" class="nothing" hidden><p></p><a class="main" href="../"></a></div>
+  <footer id="foot"></footer>
+</main>
+<noscript><p class="nothing">This page needs JavaScript. Esta página precisa de JavaScript.</p></noscript>
+<script type="module" src="shop.js"></script>
+</body>
+</html>

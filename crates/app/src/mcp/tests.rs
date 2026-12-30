@@ -9,6 +9,8 @@ use super::*;
 mod problems;
 /// What is of a person is not lost, and what is wrong is said.
 mod safety;
+/// What to buy, and how to wire it by hand.
+mod shopping;
 /// Which side a part is laid on, asked for or not.
 mod sides;
 /// A person at the window and an assistant on one project.
@@ -75,7 +77,8 @@ fn it_speaks_the_protocol() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     let all = [
-        "parts", "read", "build", "check", "fix", "run", "show", "report", "history", "restore",
+        "parts", "read", "build", "check", "fix", "run", "show", "shopping", "report", "history",
+        "restore",
     ];
     assert_eq!(names, all);
     for (tool, (name, takes)) in tools.iter().zip(TAKES) {
@@ -100,7 +103,9 @@ fn it_speaks_the_protocol() {
         .collect();
     assert_eq!(
         reads,
-        ["parts", "read", "check", "run", "report", "history",]
+        [
+            "parts", "read", "check", "run", "shopping", "report", "history"
+        ]
     );
 
     // An example has no file for a window to follow.

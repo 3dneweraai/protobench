@@ -105,6 +105,10 @@ fn an_action_is_found_in_either_language_with_no_accents_and_by_other_words() {
         ("melhor lado", "best side"),
         ("publicar", "github"),
         ("claude", "assistant"),
+        ("lista de compras", "shopping"),
+        ("shopping list", "shopping"),
+        ("comprar", "shopping"),
+        ("onde comprar", "shopping"),
     ] {
         assert_eq!(first(query), id, "{query}");
     }
@@ -589,7 +593,7 @@ fn the_key_told_beside_an_action_does_the_same() {
     harness.state_mut().select(vec![1]);
     harness.run_steps(2);
     for id in [
-        "lock", "labels", "current", "scope", "inside", "problems", "files",
+        "lock", "labels", "current", "scope", "inside", "problems", "files", "shopping",
     ] {
         let action = actions::action(id).unwrap();
         let before = (action.on)(harness.state());

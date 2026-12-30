@@ -43,7 +43,8 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     link to the person, it opens the project in the Protobench page, in their browser, in 3D \
     and running. This server keeps a project by its name, for this session only, and forgets it \
     after a while with no call: what the person wants to keep, they keep from the page. Say \
-    that it works only after a `run` showed it.";
+    that it works only after a `run` showed it. When they want to make it for real, `shopping` \
+    tells what to buy and how to wire it by hand.";
 
 const NAME: &str = "The name of the project, such as night-light: letters, digits, - and _. It \
     is kept on this server by that name, for this session.";
@@ -589,7 +590,7 @@ impl Place<'_> {
             // Only where there is one: asking for it by its name would make it.
             if let Some(path) = tool.pointer_mut("/inputSchema/properties/path") {
                 let example = " Or `example:<name>`, with a name `parts` lists.";
-                let also = matches!(name.as_str(), "read" | "check" | "run");
+                let also = matches!(name.as_str(), "read" | "check" | "run" | "shopping");
                 path["description"] = json!(format!("{NAME}{}", if also { example } else { "" }));
             }
             if name == "show" {
