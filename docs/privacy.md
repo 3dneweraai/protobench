@@ -28,6 +28,22 @@ your own folder, with the project that was on the bench. Only you can read that
 file. It is erased when you answer, or when the report was sent. In a browser
 the page asks at once, over the bench that stopped, and keeps nothing.
 
+## When you ask
+
+**Report a problem**, in the menu of the language, or F1 on a desktop, opens
+the same window with a place to write what you saw. It is there for what
+Protobench does not notice by itself: a part that does not behave as the real
+one, something that looks wrong. What you write goes as you wrote it, but for
+the keys of an account and the folders of your computer, which are taken out.
+With it goes what is listed below, and two things only when you tick them,
+each time: your project, and a picture of the bench, which is shown there
+before it goes. What you wrote and did not send is there if you open it again,
+until Protobench is closed.
+
+An assistant that works with `protobench mcp` can write such a report too, with
+the names of the tools it called in place of what you did. It is given the
+text and a link to an issue, to show you, and it sends nothing.
+
 ## What a report has
 
 - The version of Protobench, the commit it was built from, and whether it runs
@@ -46,14 +62,14 @@ the page asks at once, over the bench that stopped, and keeps nothing.
 ## What a report never has
 
 - Your GitHub account: neither its name nor the token that speaks for it.
-- What you typed, the names you gave to projects and parts, the circuit and
-  the code.
+- What you typed anywhere but in the report itself, the names you gave to
+  projects and parts, the circuit and the code.
 - The folders of your computer. Of the path of a file only what is the same on
   any computer is left, such as `crates/app/src/app.rs`.
 - What you see on the screen.
 
-The circuit and the code go only when you tick that they go, for that one
-report.
+The circuit and the code, and the picture of the bench, go only when you tick
+that they go, for that one report.
 
 ## How that is held to
 
