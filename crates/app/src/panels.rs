@@ -60,7 +60,7 @@ impl App {
                 // in with the examples.
                 let folded = !narrow && wide < FOLDED;
                 let room = if narrow {
-                    wide - 188.0
+                    wide - 188.0 - self.problems_beside_title()
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at.
