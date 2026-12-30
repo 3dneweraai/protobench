@@ -105,6 +105,8 @@ with the list in it.
   the project no longer takes. A change of one letter in them stops that.
 - **A project published before there were lists** opens as it did, and its
   README gains them the next time the project changes, if nobody wrote in it.
+- **What it costs** is one line under what to buy, when the prices are known where
+  it is published from: see [what it costs](shopping-list.md#what-it-costs).
 - **A name is only a name there.** What a part is called shows as it was
   typed, and cannot be a link, a picture or another column.
 

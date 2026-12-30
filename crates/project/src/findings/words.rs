@@ -52,7 +52,7 @@ pub fn nominal(value: f64, unit: &str) -> String {
 }
 
 /// Puts each value where its name is between braces.
-fn fill(text: &str, with: &[(&str, &str)]) -> String {
+pub(crate) fn fill(text: &str, with: &[(&str, &str)]) -> String {
     let mut told = String::with_capacity(text.len());
     let mut rest = text;
     while let Some((before, after)) = rest.split_once('{') {
@@ -70,7 +70,7 @@ fn fill(text: &str, with: &[(&str, &str)]) -> String {
 }
 
 /// Names one after the other, as they are said: `R1, R2 and D1`.
-fn listed(names: &[String], pick: Pick) -> String {
+pub(crate) fn listed(names: &[String], pick: Pick) -> String {
     match names {
         [] => String::new(),
         [one] => one.clone(),

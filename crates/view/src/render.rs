@@ -424,9 +424,7 @@ impl Renderer {
         let aspect = size.0 as f32 / size.1 as f32;
         let camera = frame.camera;
         let eye = camera.eye();
-        let forward = (camera.target - eye).normalize();
-        let right = forward.cross(Vec3::Y).normalize_or(Vec3::X);
-        let up = right.cross(forward);
+        let (right, up) = camera.axes();
         let sun = Vec3::new(-0.42, 0.80, 0.30).normalize();
         let middle = Vec3::new(82.0, 0.0, 27.0);
         let light =
@@ -502,6 +500,14 @@ impl Renderer {
         let fading = f32::from(u8::from(!frame.focus.is_empty()));
         #[allow(clippy::cast_precision_loss)]
         let count = self.lamps.len() as f32;
+        // From above wires are lines: each has an edge, to be told from the
+        // one it goes over.
+        #[allow(clippy::cast_precision_loss)]
+        let outlined = if camera.is_from_above() {
+            item(Thing::Wire(0), self.parts) as f32
+        } else {
+            0.0
+        };
         Globals {
             view: camera.matrix(aspect),
             light,
@@ -513,7 +519,7 @@ impl Renderer {
             below,
             right: right.extend(0.0),
             up: up.extend(0.0),
-            count: Vec4::new(count, fading, 0.0, 0.0),
+            count: Vec4::new(count, fading, outlined, 0.0),
             lamp_at,
             lamp_light,
             pressed,

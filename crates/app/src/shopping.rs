@@ -26,6 +26,10 @@ use crate::{
     theme::{self, Glass, Tokens, icon},
 };
 
+pub(crate) mod costs;
+
+use costs::{Costs, FOOT, Told};
+
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("shopping")
     .actions(ACTIONS)
@@ -75,11 +79,15 @@ enum Page {
 #[derive(Debug, Default)]
 pub(crate) struct Shopping {
     page: Page,
+    pub(crate) costs: Costs,
     /// Until when it is said that it was copied.
     copied: Option<f64>,
     /// Where the tables are, and every text that was drawn in them.
     #[cfg(test)]
     drawn: (Option<Rect>, Vec<Rect>),
+    /// Where the sum under them is.
+    #[cfg(test)]
+    foot: Option<Rect>,
 }
 
 /// What the panel is called, and what opens it.
@@ -90,6 +98,13 @@ pub(crate) fn title() -> &'static str {
 /// How many of something, and what they are, one or several.
 fn some(count: usize, one: &str, more: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { more })
+}
+
+/// With no capital, to go on with a line.
+fn small(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().into_iter().flat_map(char::to_lowercase);
+    first.chain(letters).collect()
 }
 
 /// Both tables as text, for a message or a sheet of paper.
@@ -237,6 +252,8 @@ fn shade([red, green, blue]: [u8; 3]) -> Color32 {
 struct Tables<'a> {
     project: &'a Project,
     portraits: &'a [TextureId],
+    /// What is told of the cost, when anything is.
+    told: Option<Told>,
     /// Where every text went.
     texts: Vec<Rect>,
 }
@@ -276,7 +293,8 @@ impl Tables<'_> {
     /// What to buy: a line for each thing.
     fn buying(&mut self, ui: &mut Ui) {
         let t = theme::of(ui);
-        for (n, buy) in self.project.shopping().iter().enumerate() {
+        let list = self.project.shopping();
+        for (n, buy) in list.iter().enumerate() {
             let wide = ui.available_width();
             let count = format!("{} ×", buy.count);
             let font = theme::medium(14.0);
@@ -285,11 +303,21 @@ impl Tables<'_> {
             let room = wide - left - count.size().x - 16.0;
             let name = of(buy.good.name());
             let purpose = of(self.project.purpose_words(buy));
-            let label = format!("{} × {name}", buy.count);
+            let cost = self.told.as_ref().and_then(|told| told.line(n));
+            let label = match &cost {
+                Some(cost) => format!("{} × {name}, {}", buy.count, small(cost)),
+                None => format!("{} × {name}", buy.count),
+            };
             let name = laid(ui, &name, theme::medium(13.5), t.ink, (room, 3));
-            let under = (!purpose.is_empty())
-                .then(|| laid(ui, &purpose, theme::regular(11.5), t.ink_dim, (room, 3)));
-            let words = name.size().y + under.as_ref().map_or(0.0, |under| under.size().y + 3.0);
+            let under = [Some(purpose).filter(|text| !text.is_empty()), cost];
+            let under = under.into_iter().flatten();
+            let under = under.map(|text| {
+                let font = theme::regular(11.5);
+                laid(ui, &text, font, t.ink_dim, (room, 3))
+            });
+            let under: Vec<Arc<Galley>> = under.collect();
+            let more: f32 = under.iter().map(|text| text.size().y + 3.0).sum();
+            let words = name.size().y + more;
             let tall = (words + 18.0).max(PICTURE + 14.0);
             let (rect, response) = ui.allocate_exact_size(vec2(wide, tall), Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
@@ -302,10 +330,11 @@ impl Tables<'_> {
             let tile = Rect::from_min_size(tile, vec2(PICTURE, PICTURE));
             self.picture(ui, tile, buy);
             let mut at = pos2(rect.left() + left, rect.center().y - words / 2.0);
-            let down = name.size().y + 3.0;
+            let mut down = name.size().y + 3.0;
             self.text(ui, at, name, t.ink);
-            if let Some(under) = under {
+            for under in under {
                 at.y += down;
+                down = under.size().y + 3.0;
                 self.text(ui, at, under, t.ink_dim);
             }
             let at = pos2(
@@ -314,6 +343,7 @@ impl Tables<'_> {
             );
             self.text(ui, at, count, t.ink);
         }
+        self.notes(ui, &list);
     }
 
     /// A line of the wiring: each text in a column of its own, as wide as
@@ -474,6 +504,7 @@ impl App {
         let shopping = self.states.get_mut::<Shopping>();
         shopping.page = Page::Buy;
         shopping.copied = None;
+        shopping.costs.want();
     }
 
     /// Whether it is what shows: something that is asked about comes over it,
@@ -522,15 +553,21 @@ impl App {
                 self.states.get_mut::<Shopping>().page = page;
             }
             ui.add_space(8.0);
-            let page = self.states.get::<Shopping>().page;
+            let project = &self.sim.opened.project;
+            let shopping = self.states.get::<Shopping>();
+            let page = shopping.page;
+            let told = shopping.costs.of(&project.shopping());
+            let told = told.filter(|_| page == Page::Buy);
+            let foot = told.as_ref().map_or(0.0, |_| FOOT);
             let mut tables = Tables {
-                project: &self.sim.opened.project,
+                project,
                 portraits: &self.portraits,
+                told,
                 texts: Vec::new(),
             };
             let shown = ScrollArea::vertical()
                 .id_salt((page == Page::Buy, "shopping list"))
-                .max_height((size.y - AROUND).max(60.0))
+                .max_height((size.y - AROUND - foot).max(60.0))
                 .auto_shrink([false, true])
                 .show(ui, |ui| match page {
                     Page::Buy => tables.buying(ui),
@@ -547,6 +584,21 @@ impl App {
             }
             let across = Stroke::new(1.0, t.rule);
             ui.painter().hline(body.x_range(), body.bottom(), across);
+            #[cfg(test)]
+            {
+                self.states.get_mut::<Shopping>().foot = None;
+            }
+            if let Some(told) = tables.told.take() {
+                self.states.get_mut::<Shopping>().costs.foot(ui, &told);
+                #[cfg(test)]
+                {
+                    let below = Rect::from_x_y_ranges(
+                        body.x_range(),
+                        body.bottom()..=ui.min_rect().bottom(),
+                    );
+                    self.states.get_mut::<Shopping>().foot = Some(below);
+                }
+            }
             ui.add_space(12.0);
             self.shopping_foot(ui, t);
         });
@@ -773,6 +825,11 @@ mod window_tests {
             assert!(button.top() > body.bottom(), "{tag}: {button:?}");
         }
         assert!(!buy.rect().intersects(copy.rect()), "{tag}");
+        // The sum is all under the list and over the buttons.
+        if let Some(foot) = harness.state().states.get::<Shopping>().foot {
+            assert!(foot.height() <= FOOT + 0.5, "{tag}: {foot:?}");
+            assert!(foot.bottom() <= buy.rect().top(), "{tag}: {foot:?}");
+        }
         for (n, text) in texts.iter().enumerate() {
             let is_in = text.left() >= body.left() - 0.5 && text.right() <= body.right() + 0.5;
             assert!(is_in, "{tag}: {text:?} leaves {body:?}");
@@ -788,6 +845,7 @@ mod window_tests {
     #[ignore = "needs a GPU, or lavapipe"]
     fn the_shopping_list_fits_every_window_in_either_language() {
         let system = text::language();
+        costs::pretend::serve(Some((200, costs::pretend::PRICES)));
         for (size, theme, tag) in [
             (vec2(1360.0, 860.0), egui::Theme::Dark, "1360-night"),
             (vec2(1360.0, 860.0), egui::Theme::Light, "1360-day"),
@@ -809,6 +867,10 @@ mod window_tests {
                     harness.state_mut().open_shopping();
                     harness.run_steps(4);
                     nothing_collides(&harness, &tag);
+                    assert!(
+                        harness.state().states.get::<Shopping>().foot.is_some(),
+                        "{tag}"
+                    );
                     picture(&mut harness, &format!("shopping-{called}-{tag}.png"));
                     click(&mut harness, tr("How to wire it", "Como ligar"));
                     nothing_collides(&harness, &tag);

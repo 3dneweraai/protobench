@@ -1,0 +1,116 @@
+use eframe::egui::{Pos2, Theme, Vec2, pos2, vec2};
+use protobench_project::{Kind, LedColor, Project};
+use protobench_view::Thing;
+
+use crate::{
+    app::tests::{at, drag, picture, window},
+    choose::tests::{PHONE, down, rest, slide, up},
+    together::tests::{Window, ends, legs},
+};
+
+const WIDE: Vec2 = vec2(1360.0, 860.0);
+
+/// A window that looks straight down on a project, at all of it.
+fn above(size: Vec2, theme: Theme, project: Project) -> Window {
+    let mut harness = window(size, theme);
+    harness.run_steps(3);
+    harness.state_mut().swap(project);
+    harness.run_steps(3);
+    let app = harness.state_mut();
+    let whole = app.view_of_all(app.whole_rect);
+    app.camera = Some(whole.from_above());
+    harness.run_steps(3);
+    harness
+}
+
+fn read(text: &str) -> Project {
+    Project::read(text).unwrap()
+}
+
+fn let_go(harness: &mut Window, at: Pos2) {
+    harness.drop_at(at);
+    harness.run_steps(3);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn from_above_the_bench_reads_like_a_drawing() {
+    let busy = include_str!("../../../../examples/crossing/crossing.json");
+    let small = include_str!("../../../../examples/blink/blink.json");
+    for (theme, light) in [(Theme::Dark, "night"), (Theme::Light, "day")] {
+        for size in [WIDE, vec2(1000.0, 700.0), PHONE] {
+            for (text, what) in [(busy, "busy"), (small, "small")] {
+                let mut harness = above(size, theme, read(text));
+                // Level rows and upright columns, wherever they are.
+                let [a1, a30, j1] = ["a1", "a30", "j1"].map(|hole| at(&harness, hole, size));
+                assert!((a1.y - a30.y).abs() < 0.1, "{a1} {a30}");
+                assert!((a1.x - j1.x).abs() < 0.1, "{a1} {j1}");
+                assert!(a1.x < a30.x && j1.y < a1.y, "{a1} {a30} {j1}");
+                picture(
+                    &mut harness,
+                    &format!("above-{what}-{light}-{}.png", size.x),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_circuit_is_built_from_above_as_it_is_in_3d() {
+    let light = Kind::Led {
+        color: LedColor::Red,
+    };
+    let mut project = Project::empty("Above", "blink.hex");
+    let hole = |name: &str| protobench_project::Terminal::parse(name).unwrap();
+    project.add_part(light, vec![hole("c12"), hole("c13")]);
+    let mut harness = above(WIDE, Theme::Light, project);
+    let view = harness.state().camera;
+
+    // A wire, from a pin to a hole.
+    let (from, to) = (at(&harness, "D8", WIDE), at(&harness, "a12", WIDE));
+    drag(&mut harness, from, to);
+    picture(&mut harness, "above-wire-day.png");
+    let_go(&mut harness, to);
+    assert_eq!(ends(&harness), [("D8".to_owned(), "a12".to_owned())]);
+
+    // The part is taken by its top, which is right over its legs.
+    let top = harness.state().sim.scene.top(Thing::Part(0)).unwrap();
+    let camera = view.unwrap();
+    let on = camera.project(top, WIDE.x / WIDE.y).unwrap();
+    let from = pos2(on.x * WIDE.x, on.y * WIDE.y);
+    let middle = at(&harness, "c12", WIDE).lerp(at(&harness, "c13", WIDE), 0.5);
+    assert!(from.distance(middle) < 2.0, "{from} {middle}");
+    let to = at(&harness, "g20", WIDE).lerp(at(&harness, "g21", WIDE), 0.5);
+    drag(&mut harness, from, to);
+    picture(&mut harness, "above-part-day.png");
+    let_go(&mut harness, to);
+    assert_eq!(legs(&harness), [["g20", "g21"]]);
+    assert_eq!(harness.state().camera, view);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_finger_selects_from_above() {
+    let small = include_str!("../../../../examples/blink/blink.json");
+    let mut harness = above(PHONE, Theme::Dark, read(small));
+    let camera = harness.state().camera.unwrap();
+    let top = |harness: &Window, part: usize| {
+        let top = harness.state().sim.scene.top(Thing::Part(part)).unwrap();
+        let on = camera.project(top, PHONE.x / PHONE.y).unwrap();
+        pos2(on.x * PHONE.x, on.y * PHONE.y)
+    };
+    let first = top(&harness, 0);
+    rest(&mut harness, first);
+    up(&mut harness, first);
+    assert_eq!(harness.state().selection(), [0]);
+    // A rectangle around the button, drawn from the empty bench.
+    let around = top(&harness, 2);
+    let (from, to) = (around - vec2(12.0, 24.0), around + vec2(12.0, 24.0));
+    down(&mut harness, from);
+    slide(&mut harness, from, to);
+    picture(&mut harness, "above-frame-night.png");
+    up(&mut harness, to);
+    assert_eq!(harness.state().selection(), [0, 2]);
+    assert_eq!(harness.state().camera, Some(camera));
+}

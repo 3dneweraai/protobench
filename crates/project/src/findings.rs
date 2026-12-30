@@ -5,8 +5,8 @@
 //! with the pins, and some takes measuring: that is in the [`Facts`] of a run,
 //! and with none of them only the wiring is looked at.
 
-mod wiring;
-mod words;
+pub(crate) mod wiring;
+pub(crate) mod words;
 
 pub use words::{Pick, Words, nominal, quantity};
 
@@ -14,7 +14,7 @@ use std::mem::discriminant;
 
 use protobench_engine_avr::Reads;
 
-use crate::{Facts, Kind, Project, Terminal, record::PINS};
+use crate::{Facts, Kind, Project, SUPPLY_LIMIT, Terminal, record::PINS};
 use wiring::{How, Way, Wiring};
 
 /// How much a finding matters, the worst first.
@@ -300,21 +300,13 @@ impl Search<'_> {
         }
     }
 
-    /// Whether another part, a pin or the supply is on the net of a leg. A
-    /// rail that nothing feeds is told by itself.
-    fn is_joined(&self, part: usize, net: usize) -> bool {
-        let wiring = &self.wiring;
-        let mut others = wiring.legs.iter().enumerate();
-        wiring.is_power(net)
-            || wiring.pins_on(net).next().is_some()
-            || wiring.rails.iter().any(|(_, at)| *at == net)
-            || others.any(|(other, legs)| other != part && legs.contains(&net))
-    }
-
     /// Legs joined to nothing. Answers whether there are any.
     fn loose(&mut self, part: usize) -> bool {
         let legs = &self.wiring.legs[part];
-        let joined: Vec<bool> = legs.iter().map(|net| self.is_joined(part, *net)).collect();
+        let joined: Vec<bool> = legs
+            .iter()
+            .map(|net| self.wiring.is_joined(part, *net))
+            .collect();
         let kind = self.wiring.project.parts[part].kind;
         if !joined.contains(&true) {
             let at = self.legs_of(part);
@@ -712,7 +704,10 @@ impl Search<'_> {
         let mut is_short = false;
         for (n, part) in self.wiring.project.parts.iter().enumerate() {
             let Some(most) = facts.part(n) else { continue };
-            let limit = part.kind.limit();
+            // A resistor that takes more than the board gives is a short
+            // circuit first of all.
+            let is_all = matches!(part.kind, Kind::Resistor { .. }) && most > SUPPLY_LIMIT;
+            let limit = part.kind.limit().filter(|_| !is_all);
             is_short |= limit.is_none();
             let is_told = |f: &Finding| {
                 let takes_it = matches!(
@@ -831,20 +826,26 @@ fn missing(kind: Kind, joined: &[bool]) -> Vec<usize> {
 }
 
 /// The wires that take 5 V to ground, by the shortest way.
-fn shorting(project: &Project) -> Vec<usize> {
-    let start = Terminal::Five.strip();
+pub(crate) fn shorting(project: &Project) -> Vec<usize> {
+    joining(project, Terminal::Five, Terminal::Ground).unwrap_or_default()
+}
+
+/// The wires from one point to another, by the shortest way. `None` when they
+/// do not get there.
+pub(crate) fn joining(project: &Project, from: Terminal, to: Terminal) -> Option<Vec<usize>> {
+    let (start, end) = (from.strip(), to.strip());
     // Each strip that was reached, from which, and by which wire.
     let mut came: Vec<(Terminal, Option<(usize, usize)>)> = vec![(start, None)];
     let mut next = 0;
     while let Some((at, _)) = came.get(next).copied() {
-        if at == Terminal::Ground.strip() {
+        if at == end {
             let (mut wires, mut on) = (Vec::new(), next);
             while let Some((_, Some((before, wire)))) = came.get(on).copied() {
                 wires.push(wire);
                 on = before;
             }
             wires.reverse();
-            return wires;
+            return Some(wires);
         }
         for (n, wire) in project.wires.iter().enumerate() {
             let (from, to) = (wire.from.strip(), wire.to.strip());
@@ -861,5 +862,5 @@ fn shorting(project: &Project) -> Vec<usize> {
         }
         next += 1;
     }
-    Vec::new()
+    None
 }

@@ -191,6 +191,32 @@ pub(crate) fn lists(project: &Project) -> String {
     text
 }
 
+/// How the line that tells about what a project costs begins and goes on. The
+/// prices change by themselves, so it is no part of what a README is known by.
+const COST: &str = "\n**What it costs:** ";
+const LOOKED: &str = ", without delivery. Prices looked at ";
+/// What comes after it.
+const AFTER_COST: &str = "\n[Where to buy](";
+
+/// A README without that line, and what the line says, when it has one that
+/// was written here.
+fn without_cost(text: &str) -> (String, Option<&str>) {
+    let found = text.match_indices(COST).find_map(|(at, _)| {
+        let (cost, rest) = text[at + COST.len()..].split_once('\n')?;
+        let is_ours = cost.contains(LOOKED) && rest.starts_with(AFTER_COST);
+        is_ours.then(|| (format!("{}{rest}", &text[..at]), Some(cost)))
+    });
+    found.unwrap_or_else(|| (text.to_owned(), None))
+}
+
+/// A README with that line under what there is to buy.
+pub(crate) fn with_cost(text: &str, cost: Option<&str>) -> String {
+    match (cost, text.split_once(AFTER_COST)) {
+        (Some(cost), Some((list, rest))) => format!("{list}{COST}{cost}\n{AFTER_COST}{rest}"),
+        _ => text.to_owned(),
+    }
+}
+
 /// The pictures a README has in it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Shows {
@@ -251,7 +277,29 @@ fn readme(project: &Project, repository: &Repository, shows: Shows, listed: bool
 /// somebody wrote in is theirs: only its lists follow the project, while they
 /// are still the ones written here, for they would send people to buy what it
 /// no longer takes. With nothing to follow, this answers nothing.
+///
+/// What it costs is told again only when something else changes, for a project
+/// that did not change is not written again. With no price known now, what was
+/// told stays while there is the same to buy: it says from when it is.
 pub(crate) fn readme_after(
+    text: &str,
+    there: &Project,
+    was: &Repository,
+    now: (&Project, &Repository),
+    shows: Shows,
+    cost: Option<&str>,
+) -> Option<String> {
+    let (bare, told) = without_cost(text);
+    let after = bare_after(&bare, there, was, now, shows)?;
+    if after == bare {
+        return Some(text.to_owned());
+    }
+    let told = told.filter(|_| there.shopping() == now.0.shopping());
+    Some(with_cost(&after, cost.or(told)))
+}
+
+/// The same, of one that does not tell what the project costs.
+fn bare_after(
     text: &str,
     there: &Project,
     was: &Repository,
@@ -456,7 +504,7 @@ mod tests {
             assert!(!first.contains(SCHEMATIC), "{first}");
             let schematic = true;
             let shows = Shows { bench, schematic };
-            let after = readme_after(&first, &there, &at(), (&there, &at()), shows);
+            let after = readme_after(&first, &there, &at(), (&there, &at()), shows, None);
             assert_eq!(after, Some(readme(&there, &at(), shows, true)));
             assert!(after.unwrap().contains("(schematic.svg)"));
         }
@@ -474,17 +522,18 @@ mod tests {
             let written = files[0].text.clone();
             let mut renamed = there.clone();
             renamed.name = "Lamp".to_owned();
-            let after = readme_after(&written, &there, &old, (&renamed, &new), NONE).unwrap();
+            let after = readme_after(&written, &there, &old, (&renamed, &new), NONE, None).unwrap();
             assert!(after.starts_with("# Lamp\n"), "{after}");
             assert!(after.contains("open `ada/lamp`") && after.contains("?open=ada/lamp)"));
             assert!(!after.contains("blink-with") && !after.contains("Blink with"));
             assert_eq!(after.contains("(preview.png)"), pictured);
             assert!(after.contains("`blink.c`"));
             // And it is the README of the new name, so the next one follows too.
-            let again = readme_after(&after, &renamed, &new, (&there, &old), NONE);
+            let again = readme_after(&after, &renamed, &new, (&there, &old), NONE, None);
             assert_eq!(again, Some(written.clone()));
             // A picture that goes now shows in it from now on.
-            let shown = readme_after(&written, &there, &old, (&renamed, &new), BENCH).unwrap();
+            let shown =
+                readme_after(&written, &there, &old, (&renamed, &new), BENCH, None).unwrap();
             assert!(
                 shown.contains("![The bench of Lamp](preview.png)"),
                 "{shown}"
@@ -492,7 +541,7 @@ mod tests {
 
             // One line written by hand, and it is its owner's.
             let theirs = format!("{written}\nMine now.\n");
-            let kept = readme_after(&theirs, &there, &old, (&renamed, &new), NONE);
+            let kept = readme_after(&theirs, &there, &old, (&renamed, &new), NONE, None);
             assert_eq!(kept, None);
         }
         // It was written before the source was known: it gains no row for it.
@@ -503,7 +552,8 @@ mod tests {
         there.source = Some("blink.c".to_owned());
         let mut renamed = there.clone();
         renamed.name = "Lamp".to_owned();
-        let after = readme_after(&files[0].text, &there, &old, (&renamed, &new), NONE).unwrap();
+        let after =
+            readme_after(&files[0].text, &there, &old, (&renamed, &new), NONE, None).unwrap();
         assert!(!after.contains("blink.c"), "{after}");
     }
 
@@ -559,14 +609,61 @@ mod tests {
         let end = "| `project.json` | The parts and the wires |\n\
                    | `blink.hex` | The program, compiled |\n";
         assert!(old.ends_with(end), "{old}");
-        let after = readme_after(&old, &there, &at(), (&there, &at()), NONE).unwrap();
+        let after = readme_after(&old, &there, &at(), (&there, &at()), NONE, None).unwrap();
         assert_eq!(after, format!("{old}{}", lists(&there)));
         // One that somebody wrote in, before there were lists, gets none.
         let theirs = format!("{old}\nMine now.\n");
         assert_eq!(
-            readme_after(&theirs, &there, &at(), (&there, &at()), NONE),
+            readme_after(&theirs, &there, &at(), (&there, &at()), NONE, None),
             None
         );
+    }
+
+    #[test]
+    fn what_a_project_costs_is_told_and_followed_in_its_readme() {
+        const THEN: &str = "about USD 9, without delivery. Prices looked at in May 2026.";
+        const NOW: &str = "about USD 8, without delivery. Prices looked at in June 2026.";
+        let (there, files) = blink().files(&at(), true).unwrap();
+        let bare = &files[0].text;
+        assert_eq!(with_cost(bare, None), *bare);
+        let text = with_cost(bare, Some(THEN));
+        let line = format!("|\n\n**What it costs:** {THEN}\n\n[Where to buy](");
+        assert!(text.contains(&line), "{text}");
+        assert_eq!(without_cost(&text), (bare.clone(), Some(THEN)));
+        let after = |text: &str, now: &Project, cost| {
+            readme_after(text, &there, &at(), (now, &at()), NONE, cost)
+        };
+        // With the same to buy, it is not written again for the price alone.
+        let same = readme_after(
+            &with_cost(&readme(&there, &at(), NONE, true), Some(THEN)),
+            &there,
+            &at(),
+            (&there, &at()),
+            NONE,
+            Some(NOW),
+        );
+        let same = same.unwrap();
+        assert!(same.contains(THEN) && !same.contains(NOW), "{same}");
+        // With another list, it is the price of that one or none.
+        let mut now = there.clone();
+        now.parts.pop();
+        let new = after(&text, &now, Some(NOW)).unwrap();
+        assert!(new.contains(NOW) && !new.contains(THEN), "{new}");
+        let new = after(&text, &now, None).unwrap();
+        assert!(!new.contains("What it costs"), "{new}");
+        // Under another name there is the same to buy: what was told stays.
+        let mut now = there.clone();
+        now.name = "Lamp".to_owned();
+        let new = after(&text, &now, None).unwrap();
+        assert!(new.starts_with("# Lamp\n") && new.contains(THEN), "{new}");
+        // It is followed where somebody wrote around it, and not where they
+        // wrote it themselves.
+        now.parts.pop();
+        let theirs = format!("{text}\nMine.\n");
+        let new = after(&theirs, &now, Some(NOW)).unwrap();
+        assert!(new.contains(NOW) && new.ends_with("\nMine.\n"), "{new}");
+        let theirs = text.replace(THEN, "nothing, I had it all");
+        assert_eq!(after(&theirs, &now, Some(NOW)), None);
     }
 
     #[test]
@@ -575,14 +672,14 @@ mod tests {
         let theirs = files[0].text.replace("# Blink with a button", "# My lamp") + "\nMine.\n";
         let mut now = there.clone();
         now.parts.pop();
-        let after = readme_after(&theirs, &there, &at(), (&now, &at()), NONE).unwrap();
+        let after = readme_after(&theirs, &there, &at(), (&now, &at()), NONE, None).unwrap();
         assert_eq!(after, theirs.replace(&lists(&there), &lists(&now)));
         assert!(after.starts_with("# My lamp\n") && after.ends_with("\nMine.\n"));
         assert_ne!(after, theirs);
         // Lists somebody wrote in are theirs too.
         let theirs = theirs.replace("| 1 | Breadboard", "| 2 | Breadboard");
         assert_eq!(
-            readme_after(&theirs, &there, &at(), (&now, &at()), NONE),
+            readme_after(&theirs, &there, &at(), (&now, &at()), NONE, None),
             None
         );
     }

@@ -18,6 +18,7 @@ use crate::{
     bars::{Bar, Menu, OnBar, Own},
     feature::{Action, Feature, Section, Sign},
     github::{Event, Github, Standing},
+    shopping::Shopping,
     store,
     text::tr,
     theme::{self, icon},
@@ -352,6 +353,12 @@ impl App {
     pub(crate) fn hear(&mut self, ctx: &egui::Context) {
         let clock = SystemTime::now().duration_since(UNIX_EPOCH);
         let clock = clock.map_or(0, |since| since.as_secs());
+        let costs = &mut self.states.get_mut::<Shopping>().costs;
+        if self.github.owes() {
+            costs.want();
+        }
+        costs.keep_up(ctx, self.now);
+        self.github.prices = costs.prices();
         let (project, program) = (&self.sim.opened.project, &self.sim.opened.program);
         for event in self.github.frame(self.now, clock, project, program) {
             match event {

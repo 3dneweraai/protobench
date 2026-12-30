@@ -60,6 +60,9 @@ const KEYS: [(usize, usize); Keys::COUNT] = {
     all
 };
 
+/// What a common resistor takes, in watts.
+const WATTS: f64 = 0.25;
+
 impl Kind {
     /// It as it is when nobody touches it: how a switch was left or what a
     /// sensor feels is not part of what was built.
@@ -238,6 +241,9 @@ impl Kind {
             // Any one of its outputs.
             Self::ShiftRegister => Some(0.035),
             Self::Transistor => Some(0.600),
+            // The common one takes a quarter of a watt: this much, all the
+            // time.
+            Self::Resistor { ohms } if ohms > 0.0 => Some((WATTS / ohms).sqrt()),
             _ => None,
         }
     }

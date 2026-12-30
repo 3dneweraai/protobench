@@ -9,7 +9,7 @@ use protobench_engine_avr::Reads;
 
 /// What a way through a part does to a current.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum How {
+pub(crate) enum How {
     /// The same metal.
     Metal,
     /// A contact that opens and closes.
@@ -29,11 +29,13 @@ pub(super) enum How {
 
 /// A way through a part, from a net to another.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Way {
-    pub(super) from: usize,
-    pub(super) to: usize,
-    pub(super) part: usize,
-    pub(super) how: How,
+pub(crate) struct Way {
+    pub(crate) from: usize,
+    pub(crate) to: usize,
+    pub(crate) part: usize,
+    /// Its place in [`Kind::branches`].
+    pub(crate) branch: usize,
+    pub(crate) how: How,
 }
 
 /// What a branch of a part is, by its place in [`Kind::branches`].
@@ -90,24 +92,24 @@ fn outputs(kind: Kind) -> &'static [usize] {
 }
 
 /// A project as its wiring makes it, with what is known of its program.
-pub(super) struct Wiring<'a> {
-    pub(super) project: &'a Project,
-    pub(super) facts: Option<&'a Facts>,
+pub(crate) struct Wiring<'a> {
+    pub(crate) project: &'a Project,
+    pub(crate) facts: Option<&'a Facts>,
     /// The net of each leg of each part.
-    pub(super) legs: Vec<Vec<usize>>,
-    pub(super) five: usize,
-    pub(super) ground: usize,
+    pub(crate) legs: Vec<Vec<usize>>,
+    pub(crate) five: usize,
+    pub(crate) ground: usize,
     /// The pins of the chip something is plugged into, and the net of each.
-    pub(super) pins: Vec<(Terminal, usize)>,
+    pub(crate) pins: Vec<(Terminal, usize)>,
     /// The holes in use of the rails of the breadboard, and the net of each.
-    pub(super) rails: Vec<(Terminal, usize)>,
-    pub(super) ways: Vec<Way>,
+    pub(crate) rails: Vec<(Terminal, usize)>,
+    pub(crate) ways: Vec<Way>,
     /// The legs that push a voltage by themselves: net, part and leg.
-    pub(super) outputs: Vec<(usize, usize, usize)>,
+    pub(crate) outputs: Vec<(usize, usize, usize)>,
 }
 
 impl<'a> Wiring<'a> {
-    pub(super) fn new(project: &'a Project, facts: Option<&'a Facts>) -> Self {
+    pub(crate) fn new(project: &'a Project, facts: Option<&'a Facts>) -> Self {
         let mut joined = Joined::default();
         for wire in &project.wires {
             joined.join(wire.from, wire.to);
@@ -139,6 +141,7 @@ impl<'a> Wiring<'a> {
                         from: *from,
                         to: *to,
                         part: n,
+                        branch,
                         how,
                     });
                 }
@@ -159,24 +162,34 @@ impl<'a> Wiring<'a> {
         }
     }
 
-    pub(super) fn is_power(&self, net: usize) -> bool {
+    pub(crate) fn is_power(&self, net: usize) -> bool {
         net == self.five || net == self.ground
     }
 
     /// Whether a part drives the net by itself.
-    pub(super) fn is_driven(&self, net: usize) -> bool {
+    pub(crate) fn is_driven(&self, net: usize) -> bool {
         self.outputs.iter().any(|(at, ..)| *at == net)
     }
 
+    /// Whether another part, a pin or the supply is on the net of a leg. A
+    /// rail that nothing feeds is told by itself.
+    pub(crate) fn is_joined(&self, part: usize, net: usize) -> bool {
+        let mut others = self.legs.iter().enumerate();
+        self.is_power(net)
+            || self.pins_on(net).next().is_some()
+            || self.rails.iter().any(|(_, at)| *at == net)
+            || others.any(|(other, legs)| other != part && legs.contains(&net))
+    }
+
     /// The pins of the chip on a net.
-    pub(super) fn pins_on(&self, net: usize) -> impl Iterator<Item = Terminal> {
+    pub(crate) fn pins_on(&self, net: usize) -> impl Iterator<Item = Terminal> {
         let on = self.pins.iter().filter(move |(_, at)| *at == net);
         on.map(|(pin, _)| *pin)
     }
 
     /// Whether a pin is one the program feeds something from, as far as is
     /// known: with no run to tell, that is what digital pins are for.
-    pub(super) fn feeds(&self, pin: Terminal) -> bool {
+    pub(crate) fn feeds(&self, pin: Terminal) -> bool {
         let is_digital = matches!(pin, Terminal::Digital(_));
         self.facts.map_or(is_digital, |facts| {
             let does = facts.pin(pin);
@@ -187,14 +200,14 @@ impl<'a> Wiring<'a> {
 
     /// Whether a net is at a voltage of its own, or a pin feeds it: what is
     /// beyond it is another circuit.
-    pub(super) fn is_end(&self, net: usize) -> bool {
+    pub(crate) fn is_end(&self, net: usize) -> bool {
         self.is_power(net) || self.is_driven(net) || self.pins_on(net).any(|pin| self.feeds(pin))
     }
 
     /// The nets that can be reached from one, itself among them, along the
     /// ways that `passes` lets through, told whether it is from the start of
     /// the way to its end. Those that `ends` are not gone through.
-    pub(super) fn reach(
+    pub(crate) fn reach(
         &self,
         from: usize,
         ends: impl Fn(usize) -> bool,
@@ -224,7 +237,7 @@ impl<'a> Wiring<'a> {
     }
 
     /// The parts with a leg on a net, each once.
-    pub(super) fn parts_on(&self, net: usize) -> Vec<usize> {
+    pub(crate) fn parts_on(&self, net: usize) -> Vec<usize> {
         let parts = self.legs.iter().enumerate();
         let on = parts.filter(|(_, legs)| legs.contains(&net));
         on.map(|(part, _)| part).collect()

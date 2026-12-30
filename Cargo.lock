@@ -3100,6 +3100,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-page"
+version = "0.1.0"
+dependencies = [
+ "protobench-project",
+ "protobench-publish",
+ "protobench-schematic",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "protobench-parts"
 version = "0.1.0"
 dependencies = [
