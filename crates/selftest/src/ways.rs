@@ -27,10 +27,9 @@ fn conducts(kind: Kind) -> Vec<(usize, usize)> {
         | Kind::Keypad
         | Kind::Capacitor { .. }
         | Kind::Electrolytic { .. } => Vec::new(),
-        // Its two resistors, and not its contacts.
-        Kind::Encoder { .. } => some(&[0, 1]),
-        // Its coil, and the contact that rests closed.
-        Kind::Relay => some(&[0, 1]),
+        // The two resistors of the one, and not its contacts; the coil of the
+        // other, and the contact that rests closed.
+        Kind::Encoder { .. } | Kind::Relay => some(&[0, 1]),
         // From the base to the emitter: the rest is shut.
         Kind::Transistor => some(&[1]),
         // What it takes, and not what each output gives.
