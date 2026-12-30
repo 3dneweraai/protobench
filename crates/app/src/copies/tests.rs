@@ -43,6 +43,16 @@ fn carry(harness: &mut Window, by: Vec3) -> Pos2 {
     to
 }
 
+/// Whether what is in hand is drawn right under a pointer that is there.
+fn is_drawn_under(harness: &Window, at: Pos2) -> bool {
+    let mut shapes = harness.output().shapes.iter();
+    shapes.any(|shown| {
+        let room = shown.shape.visual_bounding_rect();
+        let is_as_large = (room.size() - vec2(76.0, 76.0)).length() < 1.0;
+        is_as_large && room.center().distance(at - vec2(0.0, 6.0)) < 1.0
+    })
+}
+
 fn click(harness: &mut Window, to: Pos2) {
     harness.drag_at(to);
     harness.run_steps(1);
@@ -117,9 +127,11 @@ fn where_they_do_not_fit_they_stay_in_hand() {
     assert_eq!(project(&harness), &before);
 
     // Over a panel they are only counted, and a click there leaves them.
-    harness.hover_at(pos2(120.0, 420.0));
+    let panel = pos2(120.0, 420.0);
+    harness.hover_at(panel);
     harness.run_steps(2);
     assert!(harness.state().copies().unwrap().is_away());
+    assert!(is_drawn_under(&harness, panel));
     picture(&mut harness, "paste-over-panel-day.png");
 
     // With no breadboard there is nothing they could be plugged in.
@@ -311,6 +323,12 @@ fn a_finger_duplicates_from_the_bar_and_pastes_with_a_tap() {
     harness.state_mut().paste_parts();
     harness.run_steps(3);
     assert_eq!(shows(&harness, cancel), 1);
+    // Not even a mouse on it brings what is in hand over its word.
+    let button = harness.get_by_label(cancel).rect().center();
+    harness.hover_at(button);
+    harness.run_steps(2);
+    assert!(harness.state().copies().unwrap().is_away());
+    assert!(!is_drawn_under(&harness, button));
     picture(&mut harness, "touch-paste-phone-night.png");
     harness.get_by_label(cancel).click();
     harness.run_steps(3);
