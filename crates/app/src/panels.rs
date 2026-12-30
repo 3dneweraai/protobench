@@ -1183,6 +1183,7 @@ mod tests {
                 let color = WIRE_COLORS[0].to_owned();
                 opened.project.wires.push(Wire { from, to, color });
                 harness.state_mut().sim.open(opened).unwrap();
+                harness.state_mut().settle();
                 harness.run_steps(8);
                 let danger = harness.state().sim.danger().map(|danger| danger.trouble);
                 assert!(
