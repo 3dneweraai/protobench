@@ -36,7 +36,7 @@ fn drawn(levels: &str, step: u64) -> Line {
 fn sent(bytes: &[u8], more: impl Fn(u8) -> &'static str) -> String {
     let mut levels = "1".repeat(12);
     for byte in bytes {
-        let bit = |n| if byte >> n & 1 == 1 { '1' } else { '0' };
+        let bit = |n: u8| if *byte >> n & 1 == 1 { '1' } else { '0' };
         let bits: String = (0..8).map(bit).collect();
         levels.extend(["0", bits.as_str(), more(*byte)]);
     }
@@ -248,7 +248,7 @@ fn answer(bytes: &[u8]) -> Line {
     let mut lengths = vec![100.0, 1_000.0, 30.0, 80.0, 80.0];
     for byte in bytes {
         for n in (0..8).rev() {
-            lengths.extend([50.0, if byte >> n & 1 == 1 { 70.0 } else { 27.0 }]);
+            lengths.extend([50.0, if *byte >> n & 1 == 1 { 70.0 } else { 27.0 }]);
         }
     }
     lengths.push(50.0);
