@@ -273,7 +273,13 @@ impl<'a> Cluster<'a> {
     fn order(&mut self) {
         self.sweep(true);
         let mut fewest = self.crossings();
-        for _ in 0..4 {
+        let times = match self.draft.look {
+            Look::Own => 4,
+            // Its symbols keep their pins where they are, so all of the names
+            // may have to turn around: each time one of them gets there.
+            Look::Kicad { .. } => self.pins.len().max(4),
+        };
+        for _ in 0..times {
             let before = fewest;
             for column in 1..self.columns.len() {
                 for n in 1..self.columns[column].len() {

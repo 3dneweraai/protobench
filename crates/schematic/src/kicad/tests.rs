@@ -384,6 +384,23 @@ fn every_kind_of_part_is_written_joined_or_not() {
 }
 
 #[test]
+fn a_keypad_wired_backwards_has_every_name_straight_out_of_its_pin() {
+    let mut project = Project::empty("one", "one.hex");
+    let legs = project.loose(Kind::Keypad.legs().len());
+    for (pin, leg) in (2..10).rev().zip(&legs) {
+        project.add_wire(Terminal::Digital(pin), *leg);
+    }
+    project.add_part(Kind::Keypad, legs);
+    let export = is_sound("a keypad", &project);
+    let sheet = Sx::read(file(&export, ".kicad_sch")).unwrap();
+    let rows = |wire: &Sx| -> BTreeSet<i32> {
+        let points = wire.get("pts").unwrap();
+        points.all("xy").map(|point| at(point).1).collect()
+    };
+    assert!(sheet.all("wire").all(|wire| rows(wire).len() == 1));
+}
+
+#[test]
 fn any_circuit_at_all_is_the_same_in_kicad() {
     for seed in 0..120 {
         let project = nonsense(seed, 1 + usize::try_from(seed).unwrap() % 24);
