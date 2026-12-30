@@ -17,7 +17,7 @@ use crate::{
     app::{App, NARROW},
     files::copy_sign,
     library,
-    panels::{Beside, portrait},
+    panels::{Column, portrait},
     text::{Language, language, of, tr},
     theme::{self, Glass, Tokens, icon},
 };
@@ -433,7 +433,7 @@ impl App {
     /// Shows the shopping list, from what to buy, in the place of what is
     /// asked about, of the problems and of the chip.
     pub(crate) fn open_shopping(&mut self) {
-        self.open_beside(Beside::Shopping);
+        self.open_in_column(Column::Shopping);
         self.shopping.page = Page::Buy;
         self.shopping.copied = None;
     }

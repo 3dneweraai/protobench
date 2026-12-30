@@ -397,6 +397,7 @@ impl App {
             .rect_filled(rect, 0.0, Color32::from_black_alpha(96));
         (self.carry, self.held, self.asked) = (None, None, None);
         self.projects.open = false;
+        self.diagram.open = false;
         // The files can be read behind the glass, and leave it less room.
         let room = self.files.free(rect);
         let wide = (room.width() - 64.0).min(400.0);

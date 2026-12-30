@@ -37,16 +37,18 @@ const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
 const FOLDED: f32 = 1248.0;
 /// How wide a window is before the bar of the tools has air between its
 /// buttons.
-const AIRY: f32 = 1328.0;
+const AIRY: f32 = 1444.0;
+/// And before it has lines between its groups of them.
+const LINED: f32 = 1332.0;
 /// And before what shows over the bench has a button each there, and not one
 /// for all of it.
 const TOOLS_APART: f32 = 1240.0;
 /// And before the search of everything has one: under it, it is with those.
 const SEARCH_APART: f32 = 1050.0;
 /// How wide a phone is before the bar of the tools has the margin of the others.
-const SMALL_PHONE: f32 = 366.0;
+const SMALL_PHONE: f32 = 396.0;
 /// And how wide before what shows over the bench has a button each.
-const TINY_PHONE: f32 = 360.0;
+const TINY_PHONE: f32 = 390.0;
 /// And before the bar in the middle has room for the pace beside the clock:
 /// under it, that shows under the time.
 const CLOSE: f32 = 1300.0;
@@ -68,7 +70,7 @@ pub(crate) const SPEEDS: [(f64, &str); 5] = [
 
 /// What stands in the place of the inspector, one at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Beside {
+pub(crate) enum Column {
     Inside,
     Problems,
     Board,
@@ -288,19 +290,19 @@ impl App {
         if narrow && self.talk.open {
             // They share the bottom of a narrow window.
             self.listed = false;
-            self.close_beside();
+            self.clear_column();
             self.asked = None;
         }
     }
 
     /// Shows this where the inspector is, or from below in a narrow window,
     /// in the place of whatever else was there.
-    pub(crate) fn open_beside(&mut self, which: Beside) {
+    pub(crate) fn open_in_column(&mut self, which: Column) {
         self.asked = None;
-        self.inside.open = which == Beside::Inside;
-        self.problems.open = which == Beside::Problems;
-        self.board.open = which == Beside::Board;
-        self.shopping.open = which == Beside::Shopping;
+        self.inside.open = which == Column::Inside;
+        self.problems.open = which == Column::Problems;
+        self.board.open = which == Column::Board;
+        self.shopping.open = which == Column::Shopping;
         if self.whole_rect.width() < crate::app::NARROW {
             // They share the bottom of a narrow window.
             self.listed = false;
@@ -312,7 +314,7 @@ impl App {
     }
 
     /// Puts away whatever stands in the place of the inspector.
-    pub(crate) fn close_beside(&mut self) {
+    pub(crate) fn clear_column(&mut self) {
         self.inside.open = false;
         self.problems.open = false;
         self.board.open = false;
@@ -324,7 +326,7 @@ impl App {
     pub(crate) fn toggle_inspector(&mut self) {
         self.inspecting = !self.inspecting;
         if self.inspecting {
-            self.close_beside();
+            self.clear_column();
         }
     }
 
@@ -491,7 +493,7 @@ impl App {
         let tight = wide < if narrow { TINY_PHONE } else { TOOLS_APART };
         let has_search = narrow || wide >= SEARCH_APART;
         // On a phone all of it has to go across.
-        let is_close = narrow || tight;
+        let is_close = narrow || wide < LINED;
         let side = if wide < SMALL_PHONE { 5 } else { 8 };
         glass.panel(ui, 14, egui::Margin::symmetric(side, 6), |ui| {
             ui.horizontal(|ui| {
@@ -538,6 +540,7 @@ impl App {
                                         theme::divider(ui);
                                     }
                                     self.over_the_bench(ui);
+                                    self.schematic_switch(ui);
                                 });
                             });
                         });
@@ -563,6 +566,9 @@ impl App {
                 if theme::drawn_button(ui, name, open, crate::scope::wave).clicked() {
                     self.press_scope(narrow);
                 }
+                if !tight {
+                    self.schematic_switch(ui);
+                }
                 let name = tr("Inside the chip (I)", "Dentro do chip (I)");
                 let draw = crate::inspect::drawn_chip;
                 if theme::drawn_button(ui, name, self.inside.open, draw).clicked() {
@@ -574,7 +580,7 @@ impl App {
                         self.listed = !self.listed;
                         self.asked = None;
                         if self.listed {
-                            self.close_beside();
+                            self.clear_column();
                         }
                     }
                 } else {

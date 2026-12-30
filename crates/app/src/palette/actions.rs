@@ -16,7 +16,9 @@ use crate::{
     github::Standing,
     inspect::{self, Step},
     panels::{self, SPEEDS},
-    past, scope,
+    past,
+    schematic::{self, Kept},
+    scope,
     select::{self, stays_there},
     shopping, sides,
     text::{self, Language, tr},
@@ -528,13 +530,10 @@ pub(super) static ACTIONS: &[Action] = &[
         Sign::Icon(icon::SIDEBAR),
         |app, _| {
             let shows = is_listed(app);
-            if app.files.open {
-                // They are in its place.
-                app.toggle_files();
-            }
+            put_away_beside(app);
             app.listed = !shows;
             if app.listed && is_narrow(app) {
-                app.close_beside();
+                app.clear_column();
                 app.asked = None;
             }
         },
@@ -547,9 +546,7 @@ pub(super) static ACTIONS: &[Action] = &[
         "find add component procurar achar pecas adicionar colocar",
         Sign::Icon(icon::SEARCH),
         |app, _| {
-            if app.files.open {
-                app.toggle_files();
-            }
+            put_away_beside(app);
             app.seek_parts();
         },
     )
@@ -687,6 +684,48 @@ pub(super) static ACTIONS: &[Action] = &[
     )
     .key(NONE, Key::F)
     .on(|app| app.files.open),
+    Action::new(
+        "schematic",
+        Section::Panels,
+        ["Schematic", "Esquemático"],
+        "diagram circuit symbols electrical drawing esquema diagrama circuito simbolos eletrico \
+         desenho",
+        Sign::Drawn(schematic::ground),
+        |app, _| app.toggle_schematic(),
+    )
+    .key(NONE, Key::S)
+    .on(|app| app.diagram.open),
+    Action::new(
+        "measures",
+        Section::Panels,
+        ["Measure on the schematic", "Medir no esquemático"],
+        "volts amperes voltage multimeter numbers tensao multimetro numeros medidas",
+        Sign::Drawn(schematic::meter),
+        |app, _| {
+            let shows = app.diagram.open && app.diagram.measures;
+            app.diagram.measures = !shows;
+            if !app.diagram.open {
+                app.toggle_schematic();
+            }
+        },
+    )
+    .on(|app| app.diagram.open && app.diagram.measures),
+    Action::new(
+        "schematic svg",
+        Section::Panels,
+        ["Save the schematic as SVG", "Salvar o esquemático como SVG"],
+        "export download file vector drawing exportar baixar arquivo vetor desenho",
+        Sign::Drawn(schematic::tray),
+        |app, _| app.save_schematic(Kept::Svg),
+    ),
+    Action::new(
+        "schematic png",
+        Section::Panels,
+        ["Save the schematic as PNG", "Salvar o esquemático como PNG"],
+        "export download file picture image drawing exportar baixar arquivo imagem figura desenho",
+        Sign::Drawn(schematic::tray),
+        |app, _| app.save_schematic(Kept::Png),
+    ),
     #[cfg(not(target_arch = "wasm32"))]
     Action::new(
         "build",
@@ -848,9 +887,20 @@ fn goes_at(app: &App, n: usize) -> bool {
     speed.is_some_and(|speed| (speed - app.sim.speed).abs() < 1e-9)
 }
 
-/// Whether the list of parts is there to be seen: the files take its place.
+/// Whether the list of parts is there to be seen: the files and the schematic
+/// take its place.
 fn is_listed(app: &App) -> bool {
-    app.listed && !app.files.open
+    app.listed && !app.has_beside()
+}
+
+/// Puts away what is in the place of the list of parts.
+fn put_away_beside(app: &mut App) {
+    if app.files.open {
+        app.toggle_files();
+    }
+    if app.diagram.open {
+        app.toggle_schematic();
+    }
 }
 
 /// Whether the files cover the bench, and what comes from below with it.

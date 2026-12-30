@@ -23,6 +23,7 @@ protobench-flash.workspace = true
 protobench-project.workspace = true
 protobench-publish.workspace = true
 protobench-report.workspace = true
+protobench-schematic.workspace = true
 protobench-view.workspace = true
 serde_json.workspace = true
 sys-locale.workspace = true
@@ -70,6 +71,7 @@ web-sys = { version = "0.3", features = [
   "GainNode",
   "Headers",
   "History",
+  "HtmlAnchorElement",
   "HtmlCanvasElement",
   "HtmlElement",
   "HtmlInputElement",
@@ -87,6 +89,7 @@ web-sys = { version = "0.3", features = [
   "RequestInit",
   "Response",
   "Storage",
+  "Url",
   "Window",
   "WritableStream",
   "WritableStreamDefaultWriter",

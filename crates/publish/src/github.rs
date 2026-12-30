@@ -11,7 +11,10 @@ use crate::{
     Account, Problem, Repository,
     address::{is_plain, slug},
     base64,
-    files::{MADE_WITH, PREVIEW, PROJECT, TOPIC, Work, description, lists, readme_after},
+    files::{
+        MADE_WITH, PREVIEW, PROJECT, SCHEMATIC, Shows, TOPIC, Work, description, lists,
+        readme_after,
+    },
     history::{checked, short},
     http::{Body, FILES, Method, Request, Response, Step, encoded, seconds},
 };
@@ -412,11 +415,14 @@ impl Publish {
                     _ => self.target()?.clone(),
                 };
                 let target = self.target()?.clone();
-                let pictured = self.work.picture.is_some();
                 if let (200, Some(there)) = (response.status, &self.there) {
-                    let (project, _) = self.work.files(&target, false)?;
+                    let (project, files) = self.work.files(&target, false)?;
                     let now = (&project, &target);
-                    self.readme = readme_after(&response.body, there, &was, now, pictured);
+                    let shows = Shows {
+                        bench: self.work.picture.is_some(),
+                        schematic: files.iter().any(|file| file.path == SCHEMATIC),
+                    };
+                    self.readme = readme_after(&response.body, there, &was, now, shows);
                 }
                 Ok(Step::Send(self.branch(1)?))
             }
@@ -1080,6 +1086,7 @@ mod tests {
             "blink.c",
             "blink.hex",
             "project.json",
+            "schematic.svg",
         ];
         assert_eq!(names, all);
         assert_eq!(Project::read(&files[PROJECT]).unwrap(), published.project);
@@ -1454,6 +1461,28 @@ mod tests {
         assert!(readme.starts_with(shown), "{readme}");
         let old = read_preview(&github.answer(&preview(&at)));
         assert_eq!(old, Ok(Some(picture(2))));
+    }
+
+    #[test]
+    fn a_project_published_before_there_were_schematics_gets_one() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let mut work = blink();
+        work.project = publish(&mut github, &ada, &work).unwrap().project;
+        // As the first ones were written.
+        let now = github.files("ada/blink").unwrap()["README.md"].clone();
+        let first = now
+            .replace("\n![The schematic of Blink](schematic.svg)\n", "")
+            .replace("| `schematic.svg` | The circuit, as a schematic |\n", "");
+        assert!(!first.contains("schematic"), "{first}");
+        github.push("ada/blink", "README.md", &first);
+        github.push("ada/blink", SCHEMATIC, "old\n");
+
+        work.picture = Some(picture(3));
+        publish(&mut github, &ada, &changed(&work)).unwrap();
+        let files = github.files("ada/blink").unwrap();
+        assert!(files["README.md"].contains("(schematic.svg)"));
+        assert!(files[SCHEMATIC].starts_with("<svg "));
     }
 
     #[test]
