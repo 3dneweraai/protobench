@@ -484,7 +484,7 @@ mod tests {
         };
         let mut from = &kept[..];
         lift.restore(&mut from).unwrap();
-        assert!(from.is_empty());
+        assert_eq!(from, []);
         assert_eq!((lift.next, lift.people), (stop(4, Way::Down), 300));
         assert_eq!(lift.name, "B");
         // The third way there is not.

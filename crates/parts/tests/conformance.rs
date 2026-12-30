@@ -99,7 +99,7 @@ fn goes_back(make: impl Fn() -> Box<dyn Engine>, inputs: &[(Time, Input)]) {
     for (at, input) in inputs {
         let mut out = Vec::new();
         engine.advance(*at, &mut out).unwrap();
-        assert!(out.is_empty());
+        assert_eq!(out, []);
         engine.apply(*at, *input).unwrap();
         kept.push(state(&*engine));
     }
