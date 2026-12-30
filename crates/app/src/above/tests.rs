@@ -1,4 +1,4 @@
-use eframe::egui::{Pos2, Theme, Vec2, pos2, vec2};
+use eframe::egui::{Key, Pos2, Theme, Vec2, pos2, vec2};
 use protobench_project::{Kind, LedColor, Project};
 use protobench_view::Thing;
 
@@ -113,4 +113,55 @@ fn a_finger_selects_from_above() {
     up(&mut harness, to);
     assert_eq!(harness.state().selection(), [0, 2]);
     assert_eq!(harness.state().camera, Some(camera));
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_key_goes_above_and_back_to_the_angle_there_was() {
+    let mut harness = window(WIDE, Theme::Light);
+    harness.run_steps(3);
+    let mut camera = harness.state().camera.unwrap();
+    camera.orbit(glam::Vec2::new(120.0, -40.0));
+    harness.state_mut().camera = Some(camera);
+    harness.run_steps(2);
+    harness.key_press(Key::T);
+    harness.run_steps(2);
+    assert!(harness.state().is_above());
+    picture(&mut harness, "above-on-the-way-day.png");
+    harness.run_steps(80);
+    let above = harness.state().camera.unwrap();
+    assert!(above.is_from_above() && harness.state().flight.is_none());
+    // A drag of the empty desk slides it, and does not turn it.
+    let desk = pos2(700.0, 800.0);
+    drag(&mut harness, desk, desk + vec2(60.0, -30.0));
+    let_go(&mut harness, desk + vec2(60.0, -30.0));
+    let slid = harness.state().camera.unwrap();
+    assert!(slid.is_from_above() && slid.target != above.target);
+    // And back: the angle is the one there was, over the same place.
+    harness.key_press(Key::T);
+    harness.run_steps(80);
+    let back = harness.state().camera.unwrap();
+    assert!((back.yaw - camera.yaw).abs() < 1e-4 && (back.pitch - camera.pitch).abs() < 1e-4);
+    assert_eq!(back.target, slid.target);
+    assert!(!harness.state().is_above());
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_hand_that_stops_it_halfway_up_leaves_it_above() {
+    let mut harness = window(WIDE, Theme::Dark);
+    harness.run_steps(3);
+    harness.key_press(Key::T);
+    harness.run_steps(3);
+    assert!(!harness.state().camera.unwrap().is_from_above());
+    let desk = pos2(700.0, 800.0);
+    drag(&mut harness, desk, desk + vec2(40.0, 0.0));
+    let_go(&mut harness, desk + vec2(40.0, 0.0));
+    assert!(harness.state().camera.unwrap().is_from_above());
+    // All of the bench is seen from there too.
+    harness.state_mut().see_all();
+    harness.run_steps(80);
+    let app = harness.state();
+    assert!(app.is_above() && app.is_seeing_all());
+    picture(&mut harness, "above-all-night.png");
 }

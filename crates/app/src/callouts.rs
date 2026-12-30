@@ -1,12 +1,55 @@
-//! Names around something, each tied to its point by a line, where none of
-//! them covers another.
+//! The names of all the pins of what is selected, at once: around it, each
+//! tied to its point by a line, where none of them covers another.
 //!
 //! The points go in one row, or in two on both sides of what they are of, and
 //! each name goes out of it on the side of its point. In a row the names keep
 //! the order of the points, so that no two lines cross, and each is as near
 //! to its point as the others let it be.
 
-use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
+use std::sync::Arc;
+
+use eframe::egui::{
+    Color32, Galley, InputState, Key, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2,
+    pos2, vec2,
+};
+use protobench_project::Terminal;
+use protobench_view::Thing;
+
+use crate::{
+    app::{App, NARROW},
+    explain::pin_name,
+    feature::{Action, Feature, Section, Sign},
+    select::select_a_part,
+    text::tr,
+    theme,
+};
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("callouts")
+    .actions(ACTIONS)
+    .shows(&[("the names of the pins", |app| app.names_pins)]);
+
+const ACTIONS: &[Action] = &[Action::new(
+    "pin names",
+    Section::Selected,
+    ["Names of its pins", "Nomes dos pinos"],
+    "legs terminals pinout labels which leg show hide pernas terminais pinagem mostrar esconder \
+     qual perna",
+    Sign::Drawn(named_legs),
+    |app, _| app.names_pins ^= true,
+)
+.key(Modifiers::NONE, Key::N)
+.on(|app| app.names_pins)
+.unless(|app| {
+    let has_pins = app
+        .asked
+        .is_some_and(|thing| !app.pins_of(thing).is_empty());
+    (!has_pins && !app.names_pins).then(select_a_part)
+})
+.at(15)];
+
+/// The two rows of a part are farther apart than this, in millimeters.
+const ROWS: f32 = 4.0;
 
 /// The room between two names, and between them and what they are around.
 const GAP: f32 = 3.0;
@@ -15,26 +58,31 @@ const AWAY: f32 = 12.0;
 /// A point to be named: where it is, how large its name is, and in which of
 /// the two rows it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Point {
-    pub(crate) at: Pos2,
-    pub(crate) size: Vec2,
-    pub(crate) is_far: bool,
+struct Point {
+    at: Pos2,
+    size: Vec2,
+    is_far: bool,
 }
 
 /// Where each name goes, in the order of the points, around `body` and inside
 /// `room`.
-pub(crate) fn around(points: &[Point], body: Rect, room: Rect) -> Vec<Rect> {
+fn around(points: &[Point], body: Rect, room: Rect) -> Vec<Rect> {
     let all = Rect::from_points(&points.iter().map(|point| point.at).collect::<Vec<_>>());
-    let is_level = all.width() >= all.height();
-    let along = |at: Pos2| if is_level { at.x } else { at.y };
-    let across = |at: Pos2| if is_level { at.y } else { at.x };
-    let middle = |is_far: bool| {
+    let center = |is_far: bool| {
         let row = points.iter().filter(|point| point.is_far == is_far);
-        let (sum, count) = row.fold((0.0, 0.0_f32), |(sum, count), point| {
-            (sum + across(point.at), count + 1.0)
+        let (sum, count) = row.fold((Vec2::ZERO, 0.0_f32), |(sum, count), point| {
+            (sum + point.at.to_vec2(), count + 1.0)
         });
         (count > 0.0).then(|| sum / count)
     };
+    // Two rows lie across the way from one to the other.
+    let is_level = match (center(false), center(true)) {
+        (Some(near), Some(far)) => (near - far).y.abs() >= (near - far).x.abs(),
+        _ => all.width() >= all.height(),
+    };
+    let along = |at: Pos2| if is_level { at.x } else { at.y };
+    let across = |at: Pos2| if is_level { at.y } else { at.x };
+    let middle = |is_far: bool| center(is_far).map(|at| across(at.to_pos2()));
     // Of two rows, the one that is higher, or more to the left, goes that
     // way. One alone goes to the side it is on.
     let rows = (middle(false), middle(true));
@@ -126,7 +174,7 @@ fn apart(wanted: &[(f32, f32)], first: f32, last: f32) -> Vec<f32> {
 }
 
 /// Where the line from a point ends, at the name it is of.
-pub(crate) fn end(name: Rect, at: Pos2) -> Pos2 {
+fn end(name: Rect, at: Pos2) -> Pos2 {
     let near = at.clamp(name.min, name.max);
     let level = pos2(name.center().x, near.y);
     let upright = pos2(near.x, name.center().y);
@@ -139,14 +187,210 @@ pub(crate) fn end(name: Rect, at: Pos2) -> Pos2 {
     }
 }
 
-/// How large a name is with the room around its text.
-pub(crate) fn padded(text: Vec2) -> Vec2 {
-    text + vec2(8.0, 4.0)
+/// A part with a leg on each side, and a line from each to what it is called.
+fn named_legs(painter: &Painter, middle: Pos2, ink: Color32) {
+    let at = |x: f32, y: f32| middle + vec2(x, y);
+    let stroke = Stroke::new(1.4, ink);
+    painter.rect_filled(Rect::from_min_max(at(-7.0, -3.0), at(-1.0, 3.0)), 1.0, ink);
+    for (side, long) in [(-5.5, 7.0), (0.0, 5.0), (5.5, 7.0)] {
+        painter.line_segment([at(-1.0, side * 0.4), at(1.5, side)], stroke);
+        painter.line_segment([at(1.5, side), at(long, side)], stroke);
+    }
+}
+
+/// The text of a name, and of where that pin goes.
+type Texts = (Arc<Galley>, Option<Arc<Galley>>);
+
+/// Draws the names where they go, and the line from each to its point.
+fn paint(ui: &Ui, points: &[Point], names: &[Rect], texts: Vec<Texts>) {
+    let t = theme::of(ui);
+    let painter = ui.painter();
+    for (point, name) in points.iter().zip(names) {
+        let line = [point.at, end(*name, point.at)];
+        painter.line_segment(line, Stroke::new(3.0, t.surface));
+        painter.line_segment(line, Stroke::new(1.3, t.accent));
+        painter.circle_filled(point.at, 3.6, t.surface);
+        painter.circle_filled(point.at, 2.4, t.accent);
+    }
+    for (name, (text, goes)) in names.iter().zip(texts) {
+        let edge = Stroke::new(1.0, t.rule_strong);
+        painter.rect(*name, 5.0, t.surface, edge, StrokeKind::Inside);
+        let left = name.min + vec2(5.0, 2.0);
+        let (after, down) = (text.size().x + 4.0, text.size().y);
+        painter.galley(left, text, t.ink);
+        if let Some(goes) = goes {
+            let lower = down - goes.size().y - 0.5;
+            painter.galley(left + vec2(after, lower), goes, t.ink_dim);
+        }
+    }
+}
+
+/// What is left of the bench by the panels over it.
+fn free(whole: Rect, panels: &[Rect]) -> Rect {
+    let mut room = whole;
+    for panel in panels {
+        let center = panel.center();
+        if panel.height() > whole.height() * 0.5 && panel.width() < whole.width() * 0.5 {
+            if center.x < whole.center().x {
+                room.min.x = room.min.x.max(panel.max.x);
+            } else {
+                room.max.x = room.max.x.min(panel.min.x);
+            }
+        } else if panel.height() < whole.height() * 0.5 {
+            if center.y < whole.top() + whole.height() * 0.2 {
+                room.min.y = room.min.y.max(panel.max.y);
+            } else if center.y > whole.bottom() - whole.height() * 0.4 {
+                room.max.y = room.max.y.min(panel.min.y);
+            }
+        }
+    }
+    room.shrink(8.0)
+}
+
+impl App {
+    /// The pins of something: what each is called, where it goes, and its
+    /// point on the bench. Of the board, all it has.
+    fn pins_of(&self, thing: Thing) -> Vec<(String, Option<Terminal>, glam::Vec3)> {
+        let scene = &self.sim.scene;
+        match thing {
+            Thing::Part(n) => {
+                let Some(part) = self.sim.opened.project.parts.get(n) else {
+                    return Vec::new();
+                };
+                let names = part.kind.legs();
+                let legs = part.legs.iter().enumerate().map(|(n, leg)| {
+                    let name = match names.get(n) {
+                        Some(&"-") => "−".to_owned(),
+                        Some(&name) if !name.is_empty() => name.to_owned(),
+                        _ => (n + 1).to_string(),
+                    };
+                    let goes = !matches!(leg, Terminal::Loose(_));
+                    (name, goes.then_some(*leg), scene.place(*leg))
+                });
+                legs.collect()
+            }
+            Thing::Board => {
+                let pins = scene.board_pins().filter_map(|(pin, at)| match pin {
+                    Thing::Pin(pin) => Some((pin_name(pin), None, at)),
+                    Thing::OtherPin(name) => {
+                        let name = name.split(' ').next().unwrap_or(name);
+                        Some((name.to_owned(), None, at))
+                    }
+                    _ => None,
+                });
+                pins.collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// What has the names of all its pins around it now.
+    pub(crate) fn named_around(&self) -> Option<Thing> {
+        let is_quiet = self.carry.is_none() && self.several().is_empty();
+        self.asked.filter(|_| self.names_pins && is_quiet)
+    }
+
+    /// Draws the names around what is selected. Answers the room they take.
+    pub(crate) fn names_around(&self, ui: &Ui) -> Vec<Rect> {
+        let Some(thing) = self.named_around() else {
+            return Vec::new();
+        };
+        let pins = self.pins_of(thing);
+        let Some(body) = self.sim.scene.body(thing).filter(|_| !pins.is_empty()) else {
+            return Vec::new();
+        };
+        let t = theme::of(ui);
+        let whole = ui.max_rect();
+        let is_narrow = whole.width() < NARROW;
+        let project = self.projection(whole);
+        // On which of its two rows each is, by where they are on the desk.
+        let low = pins
+            .iter()
+            .fold(glam::Vec3::INFINITY, |low, pin| low.min(pin.2));
+        let high = pins
+            .iter()
+            .fold(-glam::Vec3::INFINITY, |high, pin| high.max(pin.2));
+        let (middle, wide) = ((low + high) / 2.0, high - low);
+        let is_far = |at: glam::Vec3| {
+            wide.x.min(wide.z) > ROWS
+                && if wide.x < wide.z {
+                    at.x < middle.x
+                } else {
+                    at.z < middle.z
+                }
+        };
+        let large = if is_narrow { 11.0 } else { 12.0 };
+        let mut points = Vec::with_capacity(pins.len());
+        let mut texts = Vec::with_capacity(pins.len());
+        for (name, goes, place) in pins {
+            let Some((at, _)) = project(place) else {
+                continue;
+            };
+            let line = |text, font, ink| ui.painter().layout_no_wrap(text, font, ink);
+            let name = line(name, theme::bold(large), t.ink);
+            // Where it goes, where there is room for it.
+            let goes = goes.filter(|_| !is_narrow);
+            let goes = goes.map(|goes| line(pin_name(goes), theme::medium(large - 1.5), t.ink_dim));
+            let more = goes.as_ref().map_or(0.0, |goes| goes.size().x + 4.0);
+            points.push(Point {
+                at,
+                size: name.size() + vec2(more + 10.0, 4.0),
+                is_far: is_far(place),
+            });
+            texts.push((name, goes));
+        }
+        let corners = (0..8_u8).filter_map(|n| {
+            let pick = |bit: u8, low: f32, high: f32| if n >> bit & 1 == 0 { low } else { high };
+            let corner = glam::Vec3::new(
+                pick(0, body.min.x, body.max.x),
+                pick(1, body.min.y, body.max.y),
+                pick(2, body.min.z, body.max.z),
+            );
+            Some(project(corner)?.0)
+        });
+        let body = Rect::from_points(&corners.collect::<Vec<_>>());
+        let room = free(whole, &self.panels);
+        if !room.is_positive() || !room.intersects(body) {
+            return Vec::new();
+        }
+        let names = around(&points, body, room);
+        paint(ui, &points, &names, texts);
+        names
+    }
+
+    /// The button of the inspector that shows them and puts them away.
+    pub(crate) fn names_button(&mut self, ui: &mut Ui) {
+        let t = theme::of(ui);
+        let tall = if ui.input(InputState::has_touch_screen) {
+            theme::FINGER
+        } else {
+            28.0
+        };
+        let name = if self.names_pins {
+            tr("Hide the names of its pins", "Esconder os nomes dos pinos")
+        } else {
+            tr("Show the names of its pins", "Mostrar os nomes dos pinos")
+        };
+        ui.add_space(5.0);
+        let button = theme::button_as_tall(ui, tall, name, t.ink, named_legs);
+        if button.on_hover_text(tr("Key N", "Tecla N")).clicked() {
+            self.names_pins ^= true;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::Theme;
+    use egui_kittest::kittest::Queryable;
+    use protobench_project::Project;
+
     use super::*;
+    use crate::{
+        app::tests::{picture, window},
+        choose::tests::PHONE,
+        together::tests::Window,
+    };
 
     const ROOM: Rect = Rect {
         min: pos2(8.0, 8.0),
@@ -249,6 +493,73 @@ mod tests {
         });
         assert!(high > low);
         assert_eq!(around(&[], body, ROOM), []);
+    }
+
+    #[test]
+    fn a_panel_leaves_the_rest_to_the_names() {
+        let whole = Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0));
+        let list = Rect::from_min_size(pos2(10.0, 10.0), vec2(280.0, 680.0));
+        let bar = Rect::from_min_size(pos2(300.0, 10.0), vec2(300.0, 40.0));
+        let below = Rect::from_min_size(pos2(300.0, 500.0), vec2(690.0, 190.0));
+        let left = free(whole, &[list, bar, below]);
+        assert_eq!(
+            left,
+            Rect::from_min_max(pos2(298.0, 58.0), pos2(992.0, 492.0))
+        );
+        assert_eq!(free(whole, &[]), whole.shrink(8.0));
+    }
+
+    /// A window with that part of a project selected, and its names around it.
+    fn named(size: Vec2, theme: Theme, project: &str, part: usize) -> Window {
+        let mut harness = window(size, theme);
+        harness.run_steps(3);
+        harness.state_mut().swap(Project::read(project).unwrap());
+        harness.run_steps(3);
+        harness.state_mut().asked = Some(Thing::Part(part));
+        harness.run_steps(2);
+        harness.key_press(Key::N);
+        harness.run_steps(20);
+        harness
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn every_pin_of_a_part_is_named_at_once_in_3d_and_from_above() {
+        let chips = include_str!("../../../examples/crossing/crossing.json");
+        for (theme, light) in [(Theme::Dark, "night"), (Theme::Light, "day")] {
+            for size in [vec2(1360.0, 860.0), vec2(1000.0, 700.0), PHONE] {
+                let project = Project::read(chips).unwrap();
+                let most = project.parts.iter().enumerate();
+                let (part, _) = most.max_by_key(|(_, part)| part.legs.len()).unwrap();
+                let mut harness = named(size, theme, chips, part);
+                assert!(harness.state().names_pins);
+                assert_eq!(harness.state().named_around(), Some(Thing::Part(part)));
+                picture(&mut harness, &format!("names-3d-{light}-{}.png", size.x));
+                harness.key_press(Key::T);
+                harness.run_steps(80);
+                assert!(harness.state().camera.unwrap().is_from_above());
+                picture(&mut harness, &format!("names-above-{light}-{}.png", size.x));
+                harness.key_press(Key::N);
+                harness.run_steps(2);
+                assert_eq!(harness.state().named_around(), None);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_button_of_the_inspector_names_them_too() {
+        let blink = include_str!("../../../examples/blink/blink.json");
+        let mut harness = named(vec2(1360.0, 860.0), Theme::Light, blink, 1);
+        picture(&mut harness, "names-led-day.png");
+        let hide = tr("Hide the names of its pins", "Esconder os nomes dos pinos");
+        harness.get_by_label(hide).click();
+        harness.run_steps(2);
+        assert!(!harness.state().names_pins);
+        let show = tr("Show the names of its pins", "Mostrar os nomes dos pinos");
+        harness.get_by_label(show).click();
+        harness.run_steps(2);
+        assert!(harness.state().names_pins);
     }
 
     #[test]

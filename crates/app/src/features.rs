@@ -4,9 +4,11 @@
 use crate::feature::Feature;
 
 pub(crate) static FEATURES: &[&Feature] = &[
+    &crate::above::FEATURE,
     &crate::assistant::FEATURE,
     &crate::bench::FEATURE,
     &crate::board::FEATURE,
+    &crate::callouts::FEATURE,
     &crate::carry::FEATURE,
     &crate::code::FEATURE,
     #[cfg(not(target_arch = "wasm32"))]

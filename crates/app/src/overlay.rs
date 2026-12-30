@@ -262,6 +262,8 @@ impl App {
         if !self.shown.labels && !wiring {
             return;
         }
+        // What has them all around it does not have them twice.
+        let named = self.named_around();
         let used: Vec<Terminal> = self.sim.paths.links().iter().map(|l| l.from).collect();
         let scene = &self.sim.scene;
         let away = self.away();
@@ -276,12 +278,14 @@ impl App {
                 continue;
             }
             let (name, taken) = match thing {
+                Thing::Pin(_) | Thing::OtherPin(_) if named == Some(Thing::Board) => continue,
                 Thing::Pin(pin) => (explain::pin_name(pin), used.contains(&pin)),
                 Thing::OtherPin(name) => {
                     let name = name.split(' ').next().unwrap_or(name);
                     (name.to_owned(), true)
                 }
                 Thing::Leg { part, .. } if away.contains(&Thing::Part(part)) => continue,
+                Thing::Leg { part, .. } if named == Some(Thing::Part(part)) => continue,
                 Thing::Leg { part, leg } => {
                     let kind = self.sim.opened.project.parts[part].kind;
                     let name = kind.legs()[leg];
@@ -317,9 +321,14 @@ impl App {
     }
 
     /// What each long wire is for, written on it; and over the parts, what
-    /// they are called and what they feel. Answers the room all that takes.
-    pub(crate) fn tags(&self, ui: &Ui, circuit: Option<&[bool]>) -> Vec<Rect> {
-        let mut taken: Vec<Rect> = Vec::new();
+    /// they are called and what they feel. Answers the room all that takes,
+    /// with what was `taken` before.
+    pub(crate) fn tags(
+        &self,
+        ui: &Ui,
+        circuit: Option<&[bool]>,
+        mut taken: Vec<Rect>,
+    ) -> Vec<Rect> {
         if !self.shown.labels {
             return taken;
         }

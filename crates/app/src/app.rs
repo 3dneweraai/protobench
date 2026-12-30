@@ -66,6 +66,10 @@ pub struct App {
     pub(crate) camera: Option<Camera>,
     /// Where the camera is on its way to.
     pub(crate) flight: Option<Camera>,
+    /// Whether what is selected has the names of its pins around it.
+    pub(crate) names_pins: bool,
+    /// The angle to go back to from straight above.
+    pub(crate) before_above: crate::above::Before,
     /// The view that takes in everything.
     whole: Option<Camera>,
     /// The window.
@@ -213,6 +217,8 @@ impl App {
             portraits,
             camera: None,
             flight: None,
+            names_pins: false,
+            before_above: crate::above::Before::default(),
             whole: None,
             whole_rect: Rect::from_min_size(Pos2::ZERO, vec2(1_360.0, 860.0)),
             asked: None,
@@ -263,8 +269,13 @@ impl App {
         })
     }
 
-    /// Everything on the bench, in what the panels leave free.
+    /// Everything on the bench, in what the panels leave free, and from
+    /// straight above while it is seen so.
     pub(crate) fn view_of_all(&self, rect: Rect) -> Camera {
+        self.view_of_all_from(rect, self.is_above())
+    }
+
+    pub(crate) fn view_of_all_from(&self, rect: Rect, is_above: bool) -> Camera {
         let is_narrow = rect.width() < NARROW;
         // With something beside it, the bench has what that leaves.
         let room = self.room_beside(rect);
@@ -286,7 +297,11 @@ impl App {
         let tall = (rect.height() - under).max(1.0);
         let aspect = free / tall;
         // Back as far as it takes when parts stand far out on the desk.
-        let mut camera = Camera::whole(aspect).holding(&self.sim.scene.extent(), aspect);
+        let mut camera = Camera::whole(aspect);
+        if is_above {
+            camera = camera.from_above();
+        }
+        camera = camera.holding(&self.sim.scene.extent(), aspect);
         if is_narrow {
             if under == 0.0 {
                 camera.target.z += 38.0;
@@ -536,14 +551,15 @@ impl App {
 
         // Two fingers slide the desk, and pinch it nearer further down; one
         // of them alone turns it.
+        let pinches = fingers.is_some() && over_bench;
         if let Some(fingers) = fingers.filter(|_| over_bench) {
             let slide = fingers.translation_delta;
             camera.pan(glam::Vec2::new(slide.x, slide.y), rect.height());
-            self.flight = None;
         } else if self.carry.is_none() && !taken && !framing {
             let drag = response.drag_delta();
             let drag = glam::Vec2::new(drag.x, drag.y);
-            let slide = ui.input(|i| i.modifiers.shift)
+            let slide = camera.is_from_above()
+                || ui.input(|i| i.modifiers.shift)
                 || !response.dragged_by(egui::PointerButton::Primary);
             if response.dragged() && slide {
                 camera.pan(drag, rect.height());
@@ -575,19 +591,10 @@ impl App {
             self.flight = self.whole;
         }
         let scrolled = response.hovered() && ui.input(|i| i.smooth_scroll_delta().y != 0.0);
-        if response.dragged() || scrolled {
-            self.flight = None;
-        }
-        if let Some(there) = self.flight {
-            let step = 1.0 - (-ui.input(|i| i.stable_dt).min(0.1) * 11.0).exp();
-            camera = camera.toward(there, step);
-            if (camera.distance - there.distance).abs() < 0.2
-                && camera.target.distance(there.target) < 0.1
-            {
-                self.flight = None;
-            }
+        let takes = response.dragged() || scrolled || pinches;
+        if let Some(there) = self.fly(ui, camera, takes) {
+            camera = there;
             self.camera = Some(camera);
-            ui.ctx().request_repaint();
         }
 
         let glass = self.draw(ui, &camera);
@@ -610,7 +617,8 @@ impl App {
         }
         self.mark_on_bench(ui);
         self.pin_names(ui);
-        let taken = self.tags(ui, circuit.as_deref());
+        let taken = self.names_around(ui);
+        let taken = self.tags(ui, circuit.as_deref(), taken);
         self.problem_marks(ui, taken);
         self.probes(ui);
         #[cfg(not(target_arch = "wasm32"))]

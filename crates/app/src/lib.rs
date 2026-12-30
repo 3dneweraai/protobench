@@ -6,6 +6,7 @@ mod assistant;
 mod bench;
 mod board;
 mod bundle;
+mod callouts;
 mod card;
 mod carry;
 mod choose;
