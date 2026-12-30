@@ -485,6 +485,14 @@ a browser, memory in a test. Both are listed, opened and gone back to with the
 same types, so whoever shows them does not ask where they are. What changed
 between two is worked out in `project`, from the projects.
 
+In the window, `history.rs` reads them, a few at a time and by lines of its
+own, so a long list does not hold up what is being sent. The files of a version
+never change and are public: they are read as they are, which counts nothing
+against what GitHub answers in an hour. `versions.rs` is the list, and `past.rs`
+the bench of the version that is looked at. That bench takes the place of the
+person's only while it is drawn. What saves, sends, follows a file or talks to
+an assistant runs before, and never sees it.
+
 One thing a browser cannot ask GitHub itself: to connect an account with a
 code. `services/github-relay` passes those two requests on, and nothing else.
 It is the only part of Protobench that runs on a server, and it holds nothing.

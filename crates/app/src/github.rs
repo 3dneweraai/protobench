@@ -209,6 +209,9 @@ pub(crate) struct Github {
     /// new name.
     pub(crate) rename: Option<Rename>,
     shot: Shot,
+    /// The version of it the project just went back to, with the project as
+    /// it was then.
+    back: Option<(Project, String)>,
     /// Where the last picture went, and the circuit it shows.
     pictured: Option<(String, Project)>,
 }
@@ -301,6 +304,7 @@ impl Github {
             leaving: None,
             rename: None,
             shot: Shot::Never,
+            back: None,
             pictured: None,
         }
     }
@@ -399,6 +403,14 @@ impl Github {
     pub(crate) fn open(&mut self, address: &str) -> Result<(), Problem> {
         self.wanted = Some(Repository::parse(address)?);
         Ok(())
+    }
+
+    /// Saves at once a project that went back to one of its versions, by its
+    /// name there when it is one of those.
+    pub(crate) fn go_back(&mut self, project: &Project, version: Option<&str>, now: f64) {
+        let of = |version: &str| (bare(project), version.to_owned());
+        self.back = version.map(of);
+        self.keep_it(project, now);
     }
 
     /// The project that is being opened, or is about to be.
@@ -772,6 +784,9 @@ impl Github {
             };
             work.picture = picture;
             let mut flow = Publish::new(&account, work);
+            if let Some((_, version)) = self.back.take().filter(|(of, _)| *of == bare(project)) {
+                flow = flow.told_back_to(&version);
+            }
             let first = flow.start();
             self.start(Job::Publish(Box::new(flow), Box::new(sent)), first);
         }
