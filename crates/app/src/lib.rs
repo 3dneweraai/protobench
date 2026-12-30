@@ -2,6 +2,7 @@
 
 mod above;
 mod app;
+mod arrange;
 mod assistant;
 mod bench;
 mod board;

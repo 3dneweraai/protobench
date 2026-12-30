@@ -148,6 +148,9 @@ fn measure(call: &Call) -> Result<String, String> {
   project of a tool that also takes an example.
 - `Effect` says what it does to what is there: `Reads`, `Adds` or `Replaces`.
   A client asks the person before the last two.
+- One that changes a project does it by `call.rewrite(|was| ..)`, which is given
+  the project there is and answers the one to write. A version is kept before
+  and after, and nothing is written over what the person did meanwhile.
 - `.at(n)` is its place in the list. With none it comes after the ones that say.
 - `.doing(..)` and `.did(..)` are what the window says while an assistant is at
   it, and after. One that writes the project is `Done::Changed`.

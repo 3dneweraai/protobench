@@ -1,14 +1,15 @@
 //! What an assistant can ask for: each feature says its own tools, and the
 //! server lists them, reads what they are given and calls them from here.
 
-use std::sync::LazyLock;
+use std::{fmt::Write as _, sync::LazyLock};
 
+use protobench_project::Project;
 use serde_json::{Map, Value, json};
 
-use super::hosted::Place;
+use super::{hosted::Place, past, shared};
 use crate::{
-    Opened, feature,
-    live::Act,
+    Opened, feature, follow,
+    live::{self, Act},
     text::{Language, language},
 };
 
@@ -27,6 +28,77 @@ impl Call<'_> {
     pub(crate) fn opened(&self) -> Result<Opened, String> {
         super::open(self.place, self.args).map(|(opened, _)| opened)
     }
+
+    /// Puts another project in the file of the one it is about, which
+    /// `change` makes from the one there is. The program and what is beside
+    /// it stay. Nothing is written when `change` tells why not, when it
+    /// answers the same project, or when the person changed theirs meanwhile.
+    pub(crate) fn rewrite(
+        &mut self,
+        change: impl FnOnce(&Project) -> Result<Project, String>,
+    ) -> Result<Rewritten, String> {
+        let (place, args) = (self.place, self.args);
+        let files = super::files(place, args)?;
+        let was = super::there(&files.project)?.ok_or_else(|| {
+            let path = files.project.display();
+            format!("there is no project at {path}: `build` it first")
+        })?;
+        let now = {
+            // Where turns are counted, what takes a while waits for its own.
+            let _turn = place.turn()?;
+            change(&was)?
+        };
+        let mut said = String::new();
+        if now == was {
+            return Ok(Rewritten { was, now, said });
+        }
+        place.takes(now.parts.len())?;
+        now.check()?;
+        let text = now.write().map_err(|e| e.to_string())?;
+        // From here on nobody else writes it.
+        let _alone = place.is_here().then(|| live::hold(&files.project));
+        // What is beside it stays, and counts where room is counted.
+        let sources = follow::ENDINGS.map(|ending| files.project.with_extension(ending));
+        let beside = sources.iter().chain([&files.firmware]);
+        let beside = beside.filter_map(|path| path.metadata().ok());
+        let beside: u64 = beside.map(|file| file.len()).sum();
+        let _held = place.room(&files, text.len() as u64 + beside)?;
+        if super::there(&files.project)?.as_ref() != Some(&was) {
+            return Err(
+                "the project was changed meanwhile, so nothing was written: `read` it, and ask \
+                 for this again"
+                    .to_owned(),
+            );
+        }
+        // As with `build`, how it was and how it is now are versions to go
+        // back to.
+        past::keep(place, args);
+        follow::stage(&files.project, &text)?.put()?;
+        past::keep(place, args);
+        place.built();
+        let _ = writeln!(said, "Wrote {}.", files.project.display());
+        if place.is_here() {
+            said += "`history` and `restore` go back to how it was.\n";
+            if let Some(news) = shared::news(&files.project, &was) {
+                // What the person did stays theirs until it is read.
+                let _ = writeln!(said, "{news}");
+            } else {
+                shared::built(&files.project, Some(now.clone()), None);
+            }
+        }
+        self.act.changes = was.changes(&now);
+        Ok(Rewritten { was, now, said })
+    }
+}
+
+/// What became of a project that a tool changed.
+#[derive(Debug)]
+pub(crate) struct Rewritten {
+    pub(crate) was: Project,
+    /// The same, when nothing was written.
+    pub(crate) now: Project,
+    /// What there is to tell of the file: nothing, when nothing was written.
+    pub(crate) said: String,
 }
 
 /// What a tool answers, as the protocol has it, or why it did not do it.
@@ -458,6 +530,38 @@ pub(crate) mod tests {
                 assert!(about > 20, "{name} {} says too little", argument.name);
             }
         }
+    }
+
+    #[test]
+    fn what_a_person_did_meanwhile_is_not_written_over() {
+        use super::super::tests::{bench, call};
+        let path = bench("rewrite");
+        let parts = json!([{"id": "R1", "kind": "resistor"}]);
+        let (told, wrong) = call("build", &json!({"path": path, "parts": parts}));
+        assert!(!wrong, "{told}");
+        let called = |was: &Project, name: &str| Project {
+            name: name.to_owned(),
+            ..was.clone()
+        };
+        let on_file = || Project::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let args = json!({"path": path});
+        let mut act = Act::default();
+        let mut call = Call {
+            place: Place::Local,
+            args: &args,
+            act: &mut act,
+        };
+        let done = call.rewrite(|was| Ok(called(was, "Of the assistant")));
+        assert!(done.unwrap().said.starts_with("Wrote "));
+        assert_eq!(on_file().name, "Of the assistant");
+        let done = call.rewrite(|was| {
+            let theirs = called(was, "Of the person").write().unwrap();
+            std::fs::write(&path, theirs).unwrap();
+            Ok(called(was, "Of the assistant again"))
+        });
+        let why = done.unwrap_err();
+        assert!(why.contains("changed meanwhile"), "{why}");
+        assert_eq!(on_file().name, "Of the person");
     }
 
     #[test]
