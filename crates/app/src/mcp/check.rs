@@ -8,14 +8,85 @@ use protobench_contracts::Span;
 use protobench_project::{Facts, Finding, Pick, Project, Severity, findings};
 use serde_json::{Value, json};
 
-use super::{PATIENCE, circuit, files, hosted::Place, open, past, run, shared, there};
+use super::{
+    PATIENCE, circuit, files,
+    hosted::Place,
+    open, past, run, shared, there,
+    tool::{Done, Effect, Given, PATH, PATH_TOO, Takes, Tool, say},
+};
 use crate::{
     Opened,
     cures::{self, Fix},
     follow,
     live::{self, Act},
     sim::Sim,
+    text::tr,
 };
+
+/// What the problems add to the server.
+pub(crate) const TOOLS: &[Tool] = &[
+    Tool::new(
+        "check",
+        "Look for what is wrong with a circuit",
+        "Everything that is wrong with the circuit of a project, or will not \
+                work, the worst first: an LED with no resistor, a part the wrong way around, a \
+                short, a leg that is loose, a button with nothing that holds its pin, a pin that \
+                gives too much, one the program never touches. It looks at the wiring, and at \
+                what 3 seconds of the program do, with nobody touching anything. Answers \
+                `problems`, each with its `id`, its `severity` (`breaks`: on a real table \
+                something is damaged; `fails`: it does not work; `note`: worth knowing, and it \
+                may be meant), `what` is wrong, `why`, the `cure`, and the `parts`, the `wires` \
+                and the points, `at`, it is about. `fix` is there when a change surely cures it, \
+                and `fix` does it; with none, the cure is yours to `build`. No problems means \
+                the circuit looks right, and not that the program does what was asked: `run` \
+                shows that.",
+        Effect::Reads,
+        |call| say(check(call.place, call.args, call.act)),
+    )
+    .at(50)
+    .takes(&[PATH_TOO])
+    .for_strangers()
+    .doing(["looking for problems…", "procurando problemas…"])
+    .did(Done::By(looked)),
+    Tool::new(
+        "fix",
+        "Cure what is wrong with a circuit",
+        "Does what surely cures one problem of a project and writes it: turns \
+                a part around, puts 220 Ω in line with an LED, or 10 kΩ that hold the pin of a \
+                button. Only for a problem that `check` told with a `fix`. All else stays where \
+                it is, but for the wires that have to go to the new part. Answers how the \
+                circuit is after it, and what is left.",
+        Effect::Adds,
+        |call| say(fix(call.place, call.args, call.act)),
+    )
+    .at(60)
+    .takes(&[
+        PATH,
+        Takes::new(
+            "id",
+            Given::Text,
+            "The `id` of the problem, as `check` tells it, such as \
+                            \"no-resistor:D1\".",
+        )
+        .needed(),
+    ])
+    .for_strangers()
+    .doing(["fixing it…", "consertando…"])
+    .did(Done::Changed),
+];
+
+/// What the window says of a look at the circuit.
+fn looked(act: &Act) -> (String, bool) {
+    let told = if act.danger {
+        tr(
+            "found something that would burn",
+            "achou algo que queimaria",
+        )
+    } else {
+        tr("looked for problems", "procurou problemas")
+    };
+    (told.to_owned(), act.danger)
+}
 
 /// How long the circuit runs to be looked at, in simulated milliseconds: a
 /// little more than it takes to say that a program leaves a pin alone.
@@ -221,4 +292,14 @@ fn left(project: &Project, facts: &Facts) -> String {
     }
     said += "The currents were not measured again: `check` it for that.\n";
     said
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn anybody_may_look_for_what_is_wrong_and_cure_it() {
+        use super::super::tool::tests::has;
+        has("check", true);
+        has("fix", true);
+    }
 }

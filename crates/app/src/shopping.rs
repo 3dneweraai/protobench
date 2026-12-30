@@ -15,7 +15,7 @@ use protobench_publish::shop;
 
 use crate::{
     app::{App, NARROW},
-    feature::{Action, Feature, Section, Sign},
+    feature::{Action, Feature, Section, Sign, on_desk},
     files::copy_sign,
     keys::hands_free,
     library,
@@ -31,6 +31,7 @@ use costs::{Costs, FOOT, Told};
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("shopping")
     .actions(ACTIONS)
+    .tools(on_desk!(crate::mcp::shopping::TOOLS))
     .places(&[("shopping", "the shopping list")])
     .shows(&[("the shopping list", |app| app.shopping.open)]);
 

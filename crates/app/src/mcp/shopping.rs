@@ -4,7 +4,33 @@
 use protobench_project::{End, Project, WIRE_NAMES, wire_color};
 use serde_json::{Map, Value, json};
 
-use super::circuit::leg_name;
+use super::{
+    circuit::leg_name,
+    tool::{Call, Effect, PATH_TOO, Tool, say},
+};
+
+/// What the shopping list adds to the server.
+pub(crate) const TOOLS: &[Tool] = &[Tool::new(
+    "shopping",
+    "What to buy, and how to wire it by hand",
+    "For someone who wants the circuit on a real table: what there is to \
+                buy (`buy`: the board, the breadboard, each kind of part with its value and how \
+                many, and the jumper wires by their ends and colors), and how it is wired \
+                (`wiring`: the hole each leg goes in and what that joins it to, and each wire \
+                from end to end). It names no shop: the person has `Where to buy` for that, in the \
+                shopping list of the window. Also takes `example:<name>`.",
+    Effect::Reads,
+    |call| say(shop(call)),
+)
+.at(90)
+.takes(&[PATH_TOO])
+.for_strangers()];
+
+/// What to buy for a project, and how to wire it by hand.
+fn shop(call: &Call) -> Result<String, String> {
+    let opened = call.opened()?;
+    serde_json::to_string(&tables(&opened.project)).map_err(|e| e.to_string())
+}
 
 /// The two tables of a project: what to buy, and where each leg and each wire
 /// goes.
@@ -55,4 +81,13 @@ pub(super) fn tables(project: &Project) -> Value {
         "buy": buy.collect::<Vec<_>>(),
         "wiring": {"legs": legs.collect::<Vec<_>>(), "wires": wires.collect::<Vec<_>>()},
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn anybody_may_ask_what_to_buy() {
+        use super::super::tool::tests::has;
+        has("shopping", true);
+    }
 }

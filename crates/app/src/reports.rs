@@ -18,14 +18,16 @@ use protobench_view::Snapshot;
 use crate::{
     App, Opened,
     faults::{Caught, Ready},
-    feature::{Action, Feature, Heard, Section, Sign},
+    feature::{Action, Feature, Heard, Section, Sign, on_desk},
     preview, store,
     text::tr,
     theme::{self, Tokens, icon},
 };
 
 /// What it adds to the window.
-pub(crate) const FEATURE: Feature = Feature::new("reports").actions(ACTIONS);
+pub(crate) const FEATURE: Feature = Feature::new("reports")
+    .actions(ACTIONS)
+    .tools(on_desk!(crate::mcp::report::TOOLS));
 
 const ACTIONS: &[Action] = &[Action::new(
     "report",

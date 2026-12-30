@@ -16,6 +16,7 @@ use crate::{
     files::one_line,
     follow,
     live::{self, Act, Present},
+    mcp::tool::{Done, spoken, tool},
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
@@ -137,96 +138,57 @@ fn file_name(path: &str) -> String {
     name.to_string_lossy().into_owned()
 }
 
-/// What an assistant is at right now.
-fn doing(tool: &str) -> &'static str {
-    match tool {
-        "build" => tr("building…", "montando…"),
-        "check" => tr("looking for problems…", "procurando problemas…"),
-        "fix" => tr("fixing it…", "consertando…"),
-        "duplicate" => tr("copying parts…", "copiando componentes…"),
-        "restore" => tr("going back to a version…", "voltando a uma versão…"),
-        "run" => tr("trying it…", "testando…"),
-        "show" => tr("opening the window…", "abrindo a janela…"),
-        "send" => tr("sending it to the board…", "enviando para a placa…"),
-        "report" => tr("writing a report…", "escrevendo um relato…"),
-        _ => tr("reading…", "lendo…"),
+/// What changed of the project, in a line.
+fn changed(act: &Act) -> String {
+    let changes = &act.changes;
+    let mut all = Vec::new();
+    for (names, what) in [
+        (&changes.added, tr("added", "pôs")),
+        (&changes.removed, tr("took away", "tirou")),
+        (&changes.changed, tr("changed", "mudou")),
+    ] {
+        if !names.is_empty() {
+            all.push(format!("{what} {}", names.join(", ")));
+        }
+    }
+    let wires = |count: usize| match count {
+        1 => tr("1 wire", "1 fio").to_owned(),
+        _ => format!("{count} {}", tr("wires", "fios")),
+    };
+    match (changes.wired.len(), changes.unwired.len()) {
+        (0, 0) => {}
+        (new, 0) => all.push(format!("{} {}", tr("laid", "ligou"), wires(new))),
+        (0, old) => all.push(format!("{} {}", tr("took away", "tirou"), wires(old))),
+        (new, old) => {
+            let most = new.max(old);
+            all.push(format!("{} {}", tr("laid again", "religou"), wires(most)));
+        }
+    }
+    if let Some(bytes) = act.program {
+        let program = tr("new program,", "programa novo,");
+        all.push(format!("{program} {bytes} bytes"));
+    }
+    if all.is_empty() {
+        tr("built it again, the same", "montou de novo, igual").to_owned()
+    } else {
+        all.join(" · ")
     }
 }
 
 /// What was done, in a line, and whether something is wrong with it.
 fn told(act: &Act) -> (String, bool) {
-    if let Some(why) = &act.refused {
-        let what = match act.tool.as_str() {
-            "build" => tr("build refused:", "montagem recusada:"),
-            _ => tr("not done:", "não feito:"),
-        };
-        return (format!("{what} {why}"), true);
-    }
-    let text = match act.tool.as_str() {
-        "build" | "fix" | "duplicate" | "restore" => {
-            let changes = &act.changes;
-            let mut all = Vec::new();
-            for (names, what) in [
-                (&changes.added, tr("added", "pôs")),
-                (&changes.removed, tr("took away", "tirou")),
-                (&changes.changed, tr("changed", "mudou")),
-            ] {
-                if !names.is_empty() {
-                    all.push(format!("{what} {}", names.join(", ")));
-                }
-            }
-            let wires = |count: usize| match count {
-                1 => tr("1 wire", "1 fio").to_owned(),
-                _ => format!("{count} {}", tr("wires", "fios")),
-            };
-            match (changes.wired.len(), changes.unwired.len()) {
-                (0, 0) => {}
-                (new, 0) => all.push(format!("{} {}", tr("laid", "ligou"), wires(new))),
-                (0, old) => all.push(format!("{} {}", tr("took away", "tirou"), wires(old))),
-                (new, old) => {
-                    let most = new.max(old);
-                    all.push(format!("{} {}", tr("laid again", "religou"), wires(most)));
-                }
-            }
-            if let Some(bytes) = act.program {
-                let program = tr("new program,", "programa novo,");
-                all.push(format!("{program} {bytes} bytes"));
-            }
-            if all.is_empty() {
-                tr("built it again, the same", "montou de novo, igual").to_owned()
-            } else {
-                all.join(" · ")
-            }
-        }
-        "run" => {
-            let ran = act.ran.unwrap_or(0);
-            // Two minutes at most: a float holds it.
-            #[allow(clippy::cast_precision_loss)]
-            let seconds = ran as f64 / 1e3;
-            let ran = format!("{} {seconds:.1} s", tr("tried it for", "testou por"));
-            if act.danger {
-                let burns = tr("something would burn", "algo queimaria");
-                return (format!("{ran}: {burns}"), true);
-            }
-            ran
-        }
-        "check" if act.danger => {
-            let burns = tr(
-                "found something that would burn",
-                "achou algo que queimaria",
-            );
-            return (burns.to_owned(), true);
-        }
-        "check" => tr("looked for problems", "procurou problemas").to_owned(),
-        "show" => tr("opened it in the window", "abriu na janela").to_owned(),
-        "send" => tr(
-            "sent it to the real board",
-            "enviou para a placa de verdade",
-        )
-        .to_owned(),
-        _ => tr("read the project", "leu o projeto").to_owned(),
+    // One that this version does not have is told of as one that reads.
+    let Some(tool) = tool(&act.tool).or_else(|| tool("read")) else {
+        return (String::new(), false);
     };
-    (text, false)
+    if let Some(why) = &act.refused {
+        return (format!("{} {why}", spoken(tool.refused)), true);
+    }
+    match tool.did {
+        Done::Said(said) => (spoken(said).to_owned(), false),
+        Done::Changed => (changed(act), false),
+        Done::By(told) => told(act),
+    }
 }
 
 /// The dot that says somebody is there: full on this project, and hollow
@@ -303,7 +265,8 @@ impl App {
         here.any(|there| is_then(there.state.seen))
             || feed.any(|line| {
                 let act = &line.act;
-                let is_written = matches!(&*act.tool, "build" | "fix" | "duplicate" | "restore");
+                let is_written =
+                    tool(&act.tool).is_some_and(|tool| matches!(tool.did, Done::Changed));
                 act.project == key && is_written && is_then(act.at)
             })
     }
@@ -394,7 +357,10 @@ impl App {
         let is_busy = is_here && first.state.doing.is_some();
         let elsewhere = first.state.project.clone().filter(|_| !is_here);
         let state = match (&first.state.doing, &elsewhere) {
-            (Some(tool), _) if is_here => doing(tool).to_owned(),
+            (Some(name), _) if is_here => {
+                let doing = tool(name).map(|tool| spoken(tool.doing));
+                doing.unwrap_or_else(|| tr("reading…", "lendo…")).to_owned()
+            }
             (_, Some(other)) => format!(
                 "{} {}",
                 tr("connected, on", "conectado, em"),
