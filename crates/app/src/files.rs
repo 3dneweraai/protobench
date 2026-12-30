@@ -295,12 +295,18 @@ impl Files {
     /// What of a window is left to the bench: all of it, but in a wide one
     /// with the files beside.
     pub(crate) fn free(&self, whole: Rect) -> Rect {
-        let mut free = whole;
-        if self.open && whole.width() >= NARROW {
-            free.min.x += EDGE + beside(whole.width());
-        }
-        free
+        if self.open { rest(whole) } else { whole }
     }
+}
+
+/// What is left to the bench with something in the place of the files: all of
+/// a narrow window, for what comes over it.
+pub(crate) fn rest(whole: Rect) -> Rect {
+    let mut free = whole;
+    if whole.width() >= NARROW {
+        free.min.x += EDGE + beside(whole.width());
+    }
+    free
 }
 
 /// A sheet of paper with a corner folded, around a point.
