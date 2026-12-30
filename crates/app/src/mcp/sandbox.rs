@@ -29,8 +29,11 @@ const PATIENCE: Duration = Duration::from_secs(25);
 const SECONDS: &str = "20";
 /// Bytes of source a compile takes.
 pub(super) const SOURCE: usize = 64 * 1024;
-/// Bytes of program it may answer: a full flash in Intel HEX is under 100 kB.
-const PROGRAM: usize = 256 * 1024;
+/// Bytes it may answer: a full flash in Intel HEX is under 100 kB, and what
+/// tells the lines of a sketch and its libraries is some hundreds.
+const PROGRAM: usize = 4 * 1024 * 1024;
+/// What an Intel HEX ends with.
+const END: &[u8] = b":00000001FF";
 /// Bytes of what the compiler says that are listened to.
 const SAID: usize = 64 * 1024;
 
@@ -45,14 +48,16 @@ const WORK: &str = "/work";
 
 /// What is asked of Docker for one compile, of plain C or of a sketch.
 fn asked(name: &str, image: &str, written: Written) -> Vec<String> {
-    // The source comes by standard input, and only the hex goes to standard
-    // output: what the tools say goes with their errors.
+    // The source comes by standard input, and only the hex and what is known
+    // of its lines go to standard output, one after the other: what the tools
+    // say goes with their errors.
     let source = written.file();
     let folder = source.rsplit_once('/').map_or(".", |(folder, _)| folder);
     let script = format!(
-        "mkdir -p {folder} && cat > {source} && {{ {}; }} 1>&2 && cat {}",
+        "mkdir -p {folder} && cat > {source} && {{ {}; }} 1>&2 && cat {} {}",
         written.steps().join(" && "),
-        written.hex()
+        written.hex(),
+        written.elf()
     );
     let asked = [
         "run",
@@ -140,7 +145,10 @@ pub(super) fn compile(code: &str) -> Result<(String, String), String> {
     let work = Path::new(WORK);
     match ended {
         Ended::Well => {
-            let hex = String::from_utf8(hex).map_err(|_| "the compiler answered no program")?;
+            let (hex, elf) = parted(&hex);
+            let hex = String::from_utf8(hex.to_vec());
+            let hex = hex.map_err(|_| "the compiler answered no program")?;
+            firmware::remember(code, &hex, elf);
             Ok((hex, firmware::brief(&firmware::plain(&said, work))))
         }
         // What `timeout` and the kernel answer for one they stopped, and what
@@ -162,6 +170,15 @@ pub(super) fn compile(code: &str) -> Result<(String, String), String> {
             libraries::in_the_container,
         )),
     }
+}
+
+/// The hex, and after its last line what is known of its lines.
+fn parted(all: &[u8]) -> (&[u8], &[u8]) {
+    let end = all.windows(END.len()).position(|bytes| bytes == END);
+    let end = end.map_or(all.len(), |at| at + END.len());
+    let (hex, rest) = all.split_at(end);
+    let ends = rest.iter().take_while(|b| b"\r\n".contains(b)).count();
+    (hex, &rest[ends..])
 }
 
 /// How a compile ended.
@@ -303,10 +320,10 @@ mod tests {
         assert_eq!(c[..c.len() - 1], sketch[..sketch.len() - 1]);
         let script = sketch.last().unwrap();
         assert!(script.starts_with("mkdir -p sketch && cat > sketch/sketch.ino && { arduino-cli "));
-        assert!(script.ends_with("; } 1>&2 && cat out/sketch.ino.hex"));
+        assert!(script.ends_with("; } 1>&2 && cat out/sketch.ino.hex out/sketch.ino.elf"));
         let script = c.last().unwrap();
         assert!(script.starts_with("mkdir -p . && cat > main.c && { avr-gcc "));
-        assert!(script.ends_with("; } 1>&2 && cat main.hex"));
+        assert!(script.ends_with("; } 1>&2 && cat main.hex main.elf"));
     }
 
     #[test]
@@ -338,6 +355,15 @@ mod tests {
             wrong.contains("sketch.ino:1:") && !wrong.contains("/work"),
             "{wrong}"
         );
+    }
+
+    #[test]
+    fn the_program_is_parted_from_what_is_known_of_it() {
+        let all = b":020000000C94\r\n:00000001FF\r\n\x7fELF:00000001FF";
+        let (hex, elf) = parted(all);
+        assert!(hex.ends_with(b":00000001FF"));
+        assert_eq!(elf, b"\x7fELF:00000001FF");
+        assert_eq!(parted(b"nothing"), (&b"nothing"[..], &b""[..]));
     }
 
     #[test]

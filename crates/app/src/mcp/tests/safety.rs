@@ -4,6 +4,7 @@ use std::time::Duration;
 use protobench_project::Project;
 use serde_json::{Value, json};
 
+use super::super::inside::Source;
 use super::super::kept::Runs;
 use super::{EXAMPLES, Opened, Place, Sim, bench, call, library, open, run, slug};
 
@@ -381,14 +382,35 @@ fn a_run_goes_on_from_where_the_last_one_ended() {
 
     // Stopped by the clock, and gone on with, it is where it would be.
     let mut sim = Sim::new(opened.clone()).unwrap();
-    let told = run::run(&mut sim, &steps[..1], &Value::Null, Duration::ZERO).unwrap();
+    let told = run::run(
+        &mut sim,
+        &steps[..1],
+        &Source::default(),
+        &Value::Null,
+        Duration::ZERO,
+    )
+    .unwrap();
     assert!(told.contains("\"continue\": true"), "{told}");
     runs.keep("ada", path.clone(), opened.clone(), sim);
     let mut sim = runs.take("ada", &path, &opened).unwrap();
     let left = [json!({"ms": 700 - 21}), json!({"ms": 300})];
-    let on = run::run(&mut sim, &left, &Value::Null, Duration::from_secs(60)).unwrap();
+    let on = run::run(
+        &mut sim,
+        &left,
+        &Source::default(),
+        &Value::Null,
+        Duration::from_secs(60),
+    )
+    .unwrap();
     let mut whole = Sim::new(opened.clone()).unwrap();
-    let whole = run::run(&mut whole, &steps, &Value::Null, Duration::from_secs(60)).unwrap();
+    let whole = run::run(
+        &mut whole,
+        &steps,
+        &Source::default(),
+        &Value::Null,
+        Duration::from_secs(60),
+    )
+    .unwrap();
     let last = |told: &str| told[told.rfind("At 1.000 s").unwrap()..].to_owned();
     assert_eq!(last(&on), last(&whole));
 

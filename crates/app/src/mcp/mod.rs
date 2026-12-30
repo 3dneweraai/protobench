@@ -9,6 +9,7 @@
 mod circuit;
 mod hosted;
 mod http;
+mod inside;
 mod kept;
 mod run;
 mod sandbox;
@@ -50,7 +51,9 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     found for you), with its firmware as an Arduino sketch, with setup() and loop(), or in \
     plain C; `run` it with steps that wait, press, set and type, \
     and read what happened; fix and `build` again (with no `parts`, only the firmware changes) \
-    until a `run` shows it doing what was asked; then `show` it, once: the window follows the \
+    until a `run` shows it doing what was asked; when the program is not doing what it should, \
+    stop it at a line and read its variables, with the `until`, `step` and `read` steps of \
+    `run`, rather than guess; then `show` it, once: the window follows the \
     file, and shows each later `build` by itself. The person works on the same project at the \
     same time, by hand in that window: what they do is written to the same file, a `build` \
     keeps it and says so, and `read` tells how it all is. `read` before you change what they \
@@ -594,8 +597,19 @@ fn tools() -> Value {
                             hold and let go of a button, and with \"key\": \"5\" of a key of \
                             a keypad; {\"set\": \"R1\", \"turn\": 0.8} \
                             changes settings of a part; {\"type\": \"on\"} types a line to \
-                            the serial port. The last is an `ms` step, which tells what the \
-                            ones before it did. Left out, it runs one second.",
+                            the serial port. To find out why a program misbehaves, look \
+                            inside it: {\"until\": 24} runs until it is about to do line 24 \
+                            of its source, or a function, \"loop\", or an address, \
+                            \"0x1a4\"; with \"times\": 3 for the third time it gets there, \
+                            and \"ms\": 5000 to wait more than the usual 1000. \
+                            {\"step\": \"line\"} goes on to the next line, over what it \
+                            calls; also \"into\", \"out\" and \"instruction\", with \
+                            \"times\". {\"read\": [\"count\", \"buf[2]\", \"PORTB\", \
+                            \"0x100:16\"]} tells variables, registers and memory as they \
+                            are there; also the groups \"variables\", \"registers\", \
+                            \"stack\", \"pins\", \"timers\", \"peripherals\" and \
+                            \"program\". The last is one of these or an `ms` step, which \
+                            tells what the ones before it did. Left out, it runs one second.",
                         "items": {"type": "object"},
                     },
                     "watch": {
@@ -1169,7 +1183,20 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
 }
 
 fn run(place: Place, args: &Value, act: &mut Act) -> Result<Vec<Value>, String> {
-    let (opened, _) = open(place, args)?;
+    let (opened, code) = open(place, args)?;
+    let second = [json!({"ms": 1000})];
+    let steps = match &args["steps"] {
+        Value::Array(steps) if !steps.is_empty() => steps.as_slice(),
+        Value::Null | Value::Array(_) => &second,
+        _ => return Err("`steps` is a list".to_owned()),
+    };
+    // Only who looks inside waits for the lines to be known.
+    let looks = inside::is_asked(steps);
+    let (source, map) = if looks {
+        inside::source(place, &opened, code)
+    } else {
+        (inside::Source::default(), None)
+    };
     // Where runs are counted, this one waits for its turn.
     let _turn = place.turn()?;
     let path = args["path"].as_str().unwrap_or_default();
@@ -1183,15 +1210,12 @@ fn run(place: Place, args: &Value, act: &mut Act) -> Result<Vec<Value>, String> 
     } else {
         Sim::new(opened.clone())?
     };
-    let second = [json!({"ms": 1000})];
-    let steps = match &args["steps"] {
-        Value::Array(steps) if !steps.is_empty() => steps.as_slice(),
-        Value::Null | Value::Array(_) => &second,
-        _ => return Err("`steps` is a list".to_owned()),
-    };
+    if looks {
+        sim.debug.map = map;
+    }
     let news = place.is_here().then(|| shared::news(&of, &opened.project));
     let since = sim.seconds();
-    let told = match run::run(&mut sim, steps, &args["watch"], PATIENCE) {
+    let told = match run::run(&mut sim, steps, &source, &args["watch"], PATIENCE) {
         Ok(told) => told,
         Err(error) => {
             // Nothing ran: where the last one ended is still there.
