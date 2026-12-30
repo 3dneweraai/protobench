@@ -3,6 +3,8 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use protobench_publish::Memory;
+#[cfg(target_arch = "wasm32")]
+use protobench_publish::Put;
 use protobench_publish::{Drawer, Limits};
 
 use crate::{carry::Shown, palette, shelf, text::Language};
@@ -405,8 +407,15 @@ impl Drawer for Page {
         storage()?.get_item(&Self::key(name)).ok()?
     }
 
-    fn write(&mut self, name: &str, text: &str) -> bool {
-        storage().is_some_and(|storage| storage.set_item(&Self::key(name), text).is_ok())
+    fn write(&mut self, name: &str, text: &str) -> Put {
+        let Some(storage) = storage() else {
+            return Put::Refused;
+        };
+        match storage.set_item(&Self::key(name), text) {
+            Ok(()) => Put::There,
+            // The one thing a page is refused this for, once it has storage.
+            Err(_) => Put::NoRoom,
+        }
     }
 
     fn remove(&mut self, name: &str) {

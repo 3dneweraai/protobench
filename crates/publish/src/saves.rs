@@ -5,7 +5,7 @@
 //! There is not room for all of them for ever. The newest are close together
 //! and the old ones far apart: see [`Limits`].
 
-use std::{collections::BTreeMap, fmt::Debug};
+use std::{collections::BTreeMap, fmt::Debug, fs::File};
 
 use protobench_engine_avr::parse_hex;
 use protobench_project::{FORMAT, Project};
@@ -16,6 +16,17 @@ use crate::{Fetched, History, Problem, Version, slug, write_hex};
 /// The version of what is written in a drawer.
 const BOOK: u32 = 1;
 
+/// What became of a text that was to go in a drawer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Put {
+    /// It is there now, whole.
+    There,
+    /// There is no room for it, and less in the drawer would help.
+    NoRoom,
+    /// It does not go in, whatever is taken out.
+    Refused,
+}
+
 /// Where the versions are put: a folder on a desktop, the storage of a page
 /// in a browser. Each project has one text in it, under a name of letters,
 /// digits and hyphens.
@@ -24,11 +35,15 @@ pub trait Drawer: Debug {
     fn names(&self) -> Vec<String>;
     /// What is under a name.
     fn read(&self, name: &str) -> Option<String>;
-    /// Puts a text under a name, whole or not at all. Answers whether it is
-    /// there now.
-    fn write(&mut self, name: &str, text: &str) -> bool;
+    /// Puts a text under a name, whole or not at all.
+    fn write(&mut self, name: &str, text: &str) -> Put;
     /// Takes away what is under a name.
     fn remove(&mut self, name: &str);
+    /// Keeps the drawer for this window alone until what comes back is
+    /// dropped, where another could write between a reading and a writing.
+    fn hold(&self) -> Option<File> {
+        None
+    }
 }
 
 /// A drawer that is gone when it is dropped: for a test, and for whoever has
@@ -49,14 +64,15 @@ impl Drawer for Memory {
         self.texts.get(name).cloned()
     }
 
-    fn write(&mut self, name: &str, text: &str) -> bool {
+    fn write(&mut self, name: &str, text: &str) -> Put {
         let others = self.texts.iter().filter(|(other, _)| *other != name);
         let taken: usize = others.map(|(_, text)| text.len()).sum();
         let fits = self.room.is_none_or(|room| taken + text.len() <= room);
-        if fits {
-            self.texts.insert(name.to_owned(), text.to_owned());
+        if !fits {
+            return Put::NoRoom;
         }
-        fits
+        self.texts.insert(name.to_owned(), text.to_owned());
+        Put::There
     }
 
     fn remove(&mut self, name: &str) {
@@ -301,6 +317,7 @@ impl Saves {
     /// Keeps a project as it is now, `when` being that moment in seconds
     /// since 1970, unless the last version is the same.
     pub fn save(&mut self, of: &str, work: &Fetched, when: u64) -> Saved {
+        let _held = self.drawer.hold();
         self.add(of, work, when, String::new())
     }
 
@@ -313,6 +330,7 @@ impl Saves {
         version: &str,
         when: u64,
     ) -> Result<(Fetched, Saved), Problem> {
+        let _held = self.drawer.hold();
         let mut work = self.open(of, version)?;
         let last = self.trail(of).entries.pop();
         // The last one may be the broken one, and the reason to go back.
@@ -375,8 +393,10 @@ impl Saves {
         let own = place(of);
         self.make_room(&own, text.len());
         loop {
-            if self.drawer.write(&own, &text) {
-                return true;
+            match self.drawer.write(&own, &text) {
+                Put::There => return true,
+                Put::Refused => return false,
+                Put::NoRoom => {}
             }
             // Whoever keeps the drawer has less room than it was thought:
             // another project gives way, and then the old versions of this.
@@ -415,14 +435,15 @@ impl Saves {
         struct Saw {
             when: u64,
         }
-        let last = |name: &String| {
-            let text = self.drawer.read(name)?;
-            let glance: Glance = serde_json::from_str(&text).ok()?;
+        let last = |text: &str| {
+            let glance: Glance = serde_json::from_str(text).ok()?;
             glance.versions.last().map(|saw| saw.when)
         };
         let names = self.drawer.names();
-        let others = names.iter().filter(|name| *name != own);
-        let Some(oldest) = others.min_by_key(|name| last(name)).cloned() else {
+        // What cannot be read is nothing of Protobench's.
+        let others = names.into_iter().filter(|name| name != own);
+        let others = others.filter_map(|name| Some((last(&self.drawer.read(&name)?), name)));
+        let Some((_, oldest)) = others.min() else {
             return false;
         };
         self.drawer.remove(&oldest);
@@ -431,39 +452,72 @@ impl Saves {
     }
 
     /// The project goes by another name from now on, and its versions with
-    /// it. The ones of whatever had that name are put aside.
-    pub fn moved(&mut self, from: &str, to: &str) {
+    /// it. The ones of whatever had that name are put aside. When it cannot
+    /// be done all stays as it was, and this answers so.
+    pub fn moved(&mut self, from: &str, to: &str) -> bool {
+        let _held = self.drawer.hold();
+        self.carry(from, to)
+    }
+
+    fn carry(&mut self, from: &str, to: &str) -> bool {
         if from == to {
-            return;
+            return true;
         }
-        let Found::Trail(mut trail) = self.found(from) else {
-            return;
+        let mut trail = match self.found(from) {
+            Found::Nothing => return true,
+            Found::Newer => return false,
+            Found::Trail(trail) => trail,
         };
-        self.aside(to);
-        let now = trail.entries.last().map_or(0, |entry| entry.when);
-        // It takes the place of itself: there is room for it.
-        self.drawer.remove(&place(from));
-        if !self.put(to, &mut trail, now) {
-            self.put(from, &mut trail, now);
+        if !self.put_aside(to) {
+            return false;
+        }
+        let (old, new) = (place(from), place(to));
+        match self.drawer.write(&new, &trail.write(to)) {
+            Put::There => {
+                self.drawer.remove(&old);
+                true
+            }
+            Put::Refused => false,
+            // There is none for both: it takes the place of itself.
+            Put::NoRoom => {
+                let was = self.drawer.read(&old).unwrap_or_default();
+                self.drawer.remove(&old);
+                let now = trail.entries.last().map_or(0, |entry| entry.when);
+                let is_there = self.put(to, &mut trail, now);
+                if !is_there {
+                    self.drawer.write(&old, &was);
+                }
+                is_there
+            }
         }
     }
 
     /// Another project begins under the name of one that was here. The
     /// versions of that one are not its own: they stay, under a name with
-    /// the moment of the last of them, until the room is needed.
-    pub fn aside(&mut self, of: &str) {
-        let Found::Trail(trail) = self.found(of) else {
-            return;
+    /// the moment of the last of them, until the room is needed. Whether
+    /// the name is free.
+    pub fn aside(&mut self, of: &str) -> bool {
+        let _held = self.drawer.hold();
+        self.put_aside(of)
+    }
+
+    fn put_aside(&mut self, of: &str) -> bool {
+        let trail = match self.found(of) {
+            Found::Nothing => return true,
+            Found::Newer => return false,
+            Found::Trail(trail) => trail,
         };
-        if let Some(last) = trail.entries.last() {
+        trail.entries.last().is_none_or(|last| {
             let to = format!("{of} ({}, {})", last.when, last.id);
-            self.moved(of, &to);
-        }
+            self.carry(of, &to)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, rc::Rc};
+
     use super::*;
 
     const WIDE: Limits = Limits {
@@ -487,6 +541,36 @@ mod tests {
         let mut work = blink();
         work.project.parts[0].kind = protobench_project::Kind::Resistor { ohms: ohms.into() };
         work
+    }
+
+    /// A drawer that can be shut, with something in it that is no text.
+    #[derive(Debug, Default)]
+    struct Shut {
+        inside: Memory,
+        is_shut: Rc<Cell<bool>>,
+        odd: Option<&'static str>,
+    }
+
+    impl Drawer for Shut {
+        fn names(&self) -> Vec<String> {
+            let odd = self.odd.map(str::to_owned);
+            odd.into_iter().chain(self.inside.names()).collect()
+        }
+
+        fn read(&self, name: &str) -> Option<String> {
+            self.inside.read(name)
+        }
+
+        fn write(&mut self, name: &str, text: &str) -> Put {
+            if self.is_shut.get() {
+                return Put::Refused;
+            }
+            self.inside.write(name, text)
+        }
+
+        fn remove(&mut self, name: &str) {
+            self.inside.remove(name);
+        }
     }
 
     fn saves(limits: Limits) -> Saves {
@@ -658,6 +742,68 @@ mod tests {
     }
 
     #[test]
+    fn a_drawer_that_refuses_costs_no_versions() {
+        let is_shut = Rc::new(Cell::new(false));
+        let drawer = Shut {
+            is_shut: is_shut.clone(),
+            ..Shut::default()
+        };
+        let mut saves = Saves::new(Box::new(drawer), WIDE);
+        saves.save("other", &with(1), 1);
+        saves.save("lamp", &with(2), 2);
+        is_shut.set(true);
+        assert_eq!(saves.save("lamp", &with(3), 3), Saved::NotKept);
+        assert!(!saves.moved("lamp", "night light"));
+        assert!(!saves.moved("lamp", "other"));
+        assert!(!saves.aside("lamp"));
+        is_shut.set(false);
+        assert_eq!(saves.open("other", "0"), Ok(with(1)));
+        assert_eq!(saves.open("lamp", "0"), Ok(with(2)));
+        assert_eq!(ids(&saves, "night light"), [""; 0]);
+        assert!(saves.moved("lamp", "night light"));
+        assert_eq!(saves.open("night light", "0"), Ok(with(2)));
+    }
+
+    #[test]
+    fn what_cannot_be_read_does_not_stand_in_the_way_of_the_oldest() {
+        let drawer = Shut {
+            odd: Some("folder"),
+            ..Shut::default()
+        };
+        let one = {
+            let mut saves = saves(WIDE);
+            saves.save("lamp", &with(1), 1);
+            saves.drawer.read(&place("lamp")).unwrap().len()
+        };
+        let limits = Limits {
+            all: one + one / 2,
+            ..WIDE
+        };
+        let mut saves = Saves::new(Box::new(drawer), limits);
+        saves.save("lamp", &with(1), 1);
+        assert!(matches!(saves.save("fan", &with(2), 2), Saved::New(_)));
+        assert_eq!(ids(&saves, "lamp"), [""; 0]);
+        assert_eq!(ids(&saves, "fan"), ["0"]);
+    }
+
+    #[test]
+    fn versions_with_no_room_for_two_of_them_still_follow_a_new_name() {
+        let work = with(1);
+        let mut wide = saves(WIDE);
+        wide.save("lamp", &work, 1);
+        let size = wide.drawer.read(&place("lamp")).unwrap().len();
+        let drawer = Memory {
+            room: Some(size + size / 2),
+            ..Memory::default()
+        };
+        let mut saves = Saves::new(Box::new(drawer), WIDE);
+        assert!(matches!(saves.save("lamp", &work, 1), Saved::New(_)));
+        assert!(saves.moved("lamp", "fan"));
+        assert_eq!(ids(&saves, "lamp"), [""; 0]);
+        assert_eq!(saves.open("fan", "0"), Ok(work));
+    }
+
+    #[test]
     fn versions_follow_a_new_name_and_do_not_mix_with_those_of_another() {
         let mut saves = saves(WIDE);
         saves.save("lamp", &with(1), 1);
@@ -715,6 +861,11 @@ mod tests {
         let newer = old(2, "[]", "");
         saves.drawer.write(&place, &newer);
         assert_eq!(saves.save("lamp", &with(1), 9), Saved::NotKept);
+        assert_eq!(saves.drawer.read(&place), Some(newer.clone()));
+        saves.save("fan", &with(1), 9);
+        assert!(!saves.moved("fan", "lamp"));
+        assert!(!saves.moved("lamp", "fan"));
         assert_eq!(saves.drawer.read(&place), Some(newer));
+        assert_eq!(ids(&saves, "fan"), ["0"]);
     }
 }
