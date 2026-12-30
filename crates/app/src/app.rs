@@ -139,6 +139,9 @@ pub struct App {
     /// The assistants that are connected, and what they did.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) company: crate::company::Company,
+    /// The real board, and sending the program to it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) board: crate::board::Board,
     /// The files of the project, beside the bench.
     pub(crate) files: crate::files::Files,
     /// The projects on GitHub, to look through.
@@ -224,6 +227,8 @@ impl App {
             file: None,
             #[cfg(not(target_arch = "wasm32"))]
             company: crate::company::Company::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            board: crate::board::Board::default(),
             files: crate::files::Files::default(),
             projects: crate::projects::Browser::default(),
             pictures: crate::kept::Pictures::default(),
@@ -668,6 +673,7 @@ impl eframe::App for App {
         self.hear(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
         {
+            self.board_frame(ui.ctx());
             self.meet(ui.ctx());
             self.watch(ui.ctx());
         }
