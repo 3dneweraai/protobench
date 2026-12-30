@@ -55,6 +55,7 @@ mod text;
 mod theme;
 #[cfg(not(target_arch = "wasm32"))]
 mod toolchain;
+mod trail;
 mod visit;
 mod wiring;
 
