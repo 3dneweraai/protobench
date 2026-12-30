@@ -695,7 +695,7 @@ impl Offer {
             }
             let wide = (ui.available_width() - 26.0).clamp(80.0, 200.0);
             ui.horizontal(|ui| {
-                ui.add_space(18.0);
+                ui.add_space(26.0);
                 let image = egui::Image::new(&shown).max_width(wide).corner_radius(8);
                 ui.add(image.alt_text(tr("The picture of the bench", "A foto da bancada")));
             });
