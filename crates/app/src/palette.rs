@@ -216,6 +216,8 @@ pub(crate) struct Palette {
     steps: Vec<Step>,
     /// What was being typed into before.
     before: Option<Id>,
+    /// What is to have the keyboard again, now that it is closed.
+    owed: Option<Id>,
     /// What was done from here, the last first.
     used: Vec<String>,
     door: Option<Door>,
@@ -228,6 +230,12 @@ impl Palette {
             used: store::load_palette(),
             ..Self::default()
         }
+    }
+
+    /// Whether the keys are its own: while it is open, and until what was
+    /// being typed into has them again.
+    pub(crate) fn has_the_keys(&self) -> bool {
+        self.open || self.owed.is_some()
     }
 
     /// Asks for a menu of the title bar.
@@ -313,6 +321,7 @@ impl App {
             self.open_palette(ctx);
         }
         if !self.palette.open {
+            self.give_back(ctx);
             return;
         }
         let steps = &mut self.palette.steps;
@@ -357,7 +366,8 @@ impl App {
         palette.of = None;
         palette.steps.clear();
         palette.door = None;
-        palette.before = ctx.memory(egui::Memory::focused);
+        let owed = palette.owed.take();
+        palette.before = owed.or_else(|| ctx.memory(egui::Memory::focused));
     }
 
     /// Puts it away. What was being typed into has the keyboard again, when
@@ -365,15 +375,27 @@ impl App {
     fn close_palette(&mut self, ctx: &Context, goes_back: bool) {
         self.palette.open = false;
         self.palette.steps.clear();
-        let before = self.palette.before.take().filter(|_| goes_back);
+        self.palette.owed = self.palette.before.take().filter(|_| goes_back);
         ctx.memory_mut(|memory| {
             if let Some(now) = memory.focused() {
                 memory.surrender_focus(now);
             }
-            if let Some(before) = before {
-                memory.request_focus(before);
-            }
         });
+        ctx.request_repaint();
+    }
+
+    /// Gives the keyboard back to what had it. In the frame after the last
+    /// one of the palette the window still counts as under it, and nothing
+    /// there can be typed into: it waits for that one to pass.
+    fn give_back(&mut self, ctx: &Context) {
+        if self.palette.owed.is_none() {
+            return;
+        }
+        if ctx.memory(|memory| memory.top_modal_layer().is_some()) {
+            ctx.request_repaint();
+        } else if let Some(owed) = self.palette.owed.take() {
+            ctx.memory_mut(|memory| memory.request_focus(owed));
+        }
     }
 
     /// Does what a line of the list is for.

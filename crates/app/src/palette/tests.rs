@@ -764,8 +764,13 @@ fn it_looks_the_same_by_day_and_by_night_and_nothing_leaves_it() {
                 let first = harness.state().palette.items().next().cloned();
                 let first = first.map(|item| item.name).unwrap_or_default();
                 assert!(!first.is_empty(), "{query}");
-                let close = harness.get_by_label(tr("Close", "Fechar"));
-                assert!(whole.contains_rect(close.rect()));
+                // The inspector under it may have one as well.
+                let close = harness.query_all_by_label(tr("Close", "Fechar"));
+                assert!(
+                    close
+                        .map(|node| node.rect())
+                        .all(|rect| whole.contains_rect(rect))
+                );
                 hits(&mut harness, Key::Escape);
             }
             // The button that opens it is in the title, whole.

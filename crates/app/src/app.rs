@@ -688,7 +688,7 @@ impl eframe::App for App {
         self.palette_keys(ui.ctx());
         // With the projects over the bench, the keys are theirs; and with
         // the palette there, its own.
-        if !self.projects.open && !self.palette.open {
+        if !self.projects.open && !self.palette.has_the_keys() {
             // Before the rest: Escape puts away the card of a part first.
             self.shelf_keys(ui);
             self.keys(ui);
