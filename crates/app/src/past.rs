@@ -49,9 +49,15 @@ pub(crate) struct Past {
     is_in_place: bool,
     /// How many versions this computer had kept when they were last read.
     counted: usize,
-    /// Whether what is different now is not marked on the version.
+    since: Since,
+}
+
+/// How what is different now is shown on a version.
+#[derive(Debug, Default)]
+struct Since {
+    /// Whether it is not marked on the bench.
     is_plain: bool,
-    /// Whether what became of the program since shows beside it.
+    /// Whether what became of the program shows beside it.
     shows_code: bool,
 }
 
@@ -88,8 +94,7 @@ impl Past {
             is_drawn: false,
             is_in_place: false,
             counted: 0,
-            is_plain: false,
-            shows_code: false,
+            since: Since::default(),
         }
     }
 
@@ -404,7 +409,7 @@ impl App {
         self.play();
         let glass = self.look(ui);
         let marks = looking.marks.as_ref();
-        if let Some(marks) = marks.filter(|_| !self.history.is_plain) {
+        if let Some(marks) = marks.filter(|_| !self.history.since.is_plain) {
             self.draw_marks(ui, marks);
         }
         let runs = self.sim.running && self.sim.error.is_none();
@@ -418,8 +423,8 @@ impl App {
             Some(Choice::Restore) => self.restore_version(),
             Some(Choice::Leave) => self.leave_version(),
             Some(Choice::Versions) => self.browse_versions(),
-            Some(Choice::Marks) => self.history.is_plain ^= true,
-            Some(Choice::Code) => self.history.shows_code ^= true,
+            Some(Choice::Marks) => self.history.since.is_plain ^= true,
+            Some(Choice::Code) => self.history.since.shows_code ^= true,
             None => {}
         }
         if runs {
@@ -506,7 +511,7 @@ impl App {
             });
         let mut choice = banner.inner;
         let below = banner.response.rect.bottom() + 8.0 - whole.top();
-        let is_seen = self.history.shows_code && !self.history.sheet.open;
+        let is_seen = self.history.since.shows_code && !self.history.sheet.open;
         let code = marks.filter(|marks| is_seen && marks.has_code());
         let mut aside = 0.0;
         if let Some(marks) = code {
@@ -552,7 +557,7 @@ impl App {
             return None;
         }
         let mut choice = None;
-        let is_plain = self.history.is_plain;
+        let is_plain = self.history.since.is_plain;
         let is_marked = Sign::ALL.iter().any(|sign| marks.count(*sign) > 0);
         if !is_marked && !marks.has_code() {
             // Something with no place on the bench, such as the name.
@@ -580,7 +585,7 @@ impl App {
             }
         }
         if marks.has_code() {
-            let name = if self.history.shows_code {
+            let name = if self.history.since.shows_code {
                 tr("Hide the program", "Esconder o programa")
             } else {
                 tr("What changed in the program", "O que mudou no programa")
