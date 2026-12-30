@@ -121,6 +121,12 @@ const showEmbed = () => {
   write();
 };
 
+/// The link of a project, to give to somebody.
+const shared = (address) => {
+  const through = document.querySelector('meta[name="protobench-share"]')?.content ?? "";
+  return /^https:\/\/[^\s?#]+$/.test(through) ? `${through.replace(/\/$/, "")}/${address}` : `${location.origin}${location.pathname}?${address}`;
+};
+
 const showTop = () => {
   const { at: address, project, repository: its } = known;
   const name = line(project.name) || address;
@@ -146,7 +152,7 @@ const showTop = () => {
   at("picture").alt = say(`The bench of ${name}`, `A bancada de ${name}`);
   at("open").href = open;
   at("open").textContent = say("Open in Protobench", "Abrir no Protobench");
-  copies(at("copy"), say("Copy the link", "Copiar o link"), () => `${location.origin}${location.pathname}?${address}`);
+  copies(at("copy"), say("Copy the link", "Copiar o link"), () => shared(address));
   at("share").textContent = say("Embed", "Incorporar");
   at("share").onclick = () => { showEmbed(); at("embed").showModal(); };
   if (at("embed").open) showEmbed();

@@ -205,6 +205,10 @@ try {
   await evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } })");
   await press("#copy");
   same(await evaluate("window.copied"), `${site.url}p/?grace/crossing`, "the link that is copied");
+  // Once there is what draws a card for it, the link goes through that.
+  await evaluate("document.querySelector('meta[name=\"protobench-share\"]').content = 'https://cards.example/'");
+  await press("#copy");
+  same(await evaluate("window.copied"), "https://cards.example/grace/crossing", "the link that draws a card");
   await press('[data-language="pt"]');
   await press('[data-region="br"]');
   same(await texts("h2"), ["Esquemático", "Código", "O que comprar", "Como montar"], "the headings in Portuguese");

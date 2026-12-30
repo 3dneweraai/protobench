@@ -191,6 +191,8 @@ jobs:
       - run: node scripts/visit-test.mjs web-test-visit
       # What lets a page connect a GitHub account with a code.
       - run: node --test services/github-relay/worker.test.mjs
+      # What a link to a project shows where it is shared.
+      - run: node --test services/project-preview/worker.test.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:
