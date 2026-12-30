@@ -17,6 +17,7 @@ pub(crate) mod real;
 pub(crate) mod report;
 pub(crate) mod run;
 mod sandbox;
+pub(crate) mod scenarios;
 pub(crate) mod schematic;
 mod shared;
 pub(crate) mod shopping;

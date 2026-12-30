@@ -25,7 +25,7 @@ const FAILED: u8 = 1;
 const UNTRIED: u8 = 2;
 
 /// What a terminal is told, as the rest of the command does.
-const ENGLISH: Pick = |english, _| english;
+pub(crate) const ENGLISH: Pick = |english, _| english;
 
 /// The folder of a project its scenarios are in.
 const FOLDER: &str = "tests";
@@ -240,7 +240,7 @@ fn inside(folder: &Path) -> Result<PathBuf, String> {
 }
 
 /// The files of scenarios of a project, in order, and what is in each.
-fn beside(project: &Path) -> Result<Vec<(String, String)>, String> {
+pub(crate) fn beside(project: &Path) -> Result<Vec<(String, String)>, String> {
     let folder = project.with_file_name(FOLDER);
     if !folder.is_dir() {
         return Ok(Vec::new());
@@ -351,14 +351,17 @@ fn print(text: &[u8]) -> bool {
 type Scenes = Result<Vec<Scenario>, Vec<protobench_scenario::Flaw>>;
 
 /// What a file is called with no folder and no ending.
-fn stem(file: &str) -> &str {
+pub(crate) fn stem(file: &str) -> &str {
     let name = file.rsplit('/').next().unwrap_or(file);
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
 /// Keeps the scenarios that were asked for, by their names, by their files or
 /// by the line each begins on, as `tests/button.yaml:12`.
-fn chosen(all: Vec<(String, Scenes)>, asked: &[String]) -> Result<Vec<(String, Scenes)>, String> {
+pub(crate) fn chosen(
+    all: Vec<(String, Scenes)>,
+    asked: &[String],
+) -> Result<Vec<(String, Scenes)>, String> {
     if asked.is_empty() {
         return Ok(all);
     }

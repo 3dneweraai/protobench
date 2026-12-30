@@ -66,6 +66,7 @@ mod projects;
 mod reports;
 mod run;
 mod saves;
+mod scenarios;
 mod schematic;
 mod scope;
 mod select;

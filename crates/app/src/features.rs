@@ -29,6 +29,7 @@ pub(crate) static FEATURES: &[&Feature] = &[
     &crate::projects::FEATURE,
     &crate::reports::FEATURE,
     &crate::run::FEATURE,
+    &crate::scenarios::FEATURE,
     &crate::schematic::FEATURE,
     &crate::scope::FEATURE,
     &crate::select::FEATURE,
