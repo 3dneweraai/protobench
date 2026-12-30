@@ -1236,7 +1236,7 @@ mod tests {
         for (size, theme, name) in [
             (vec2(1360.0, 480.0), Theme::Dark, "low"),
             (vec2(1360.0, 860.0), Theme::Light, "day"),
-            (vec2(1100.0, 560.0), Theme::Light, "folded"),
+            (vec2(1000.0, 560.0), Theme::Light, "1000"),
             (vec2(390.0, 760.0), Theme::Dark, "phone"),
         ] {
             let mut harness = window(size, theme);
