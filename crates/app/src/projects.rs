@@ -605,7 +605,9 @@ impl App {
         row(ui, line(top, 32.0), &mut |ui| self.heading(ui));
         top += 32.0 + 12.0;
         if narrow {
-            row(ui, line(top, 40.0), &mut |ui| self.search(ui, search));
+            row(ui, line(top, 40.0), &mut |ui| {
+                self.project_search(ui, search);
+            });
             top += 40.0 + 12.0;
             row(ui, line(top, 32.0), &mut |ui| {
                 self.whose(ui);
@@ -617,7 +619,7 @@ impl App {
                 self.whose(ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     self.sorting(ui);
-                    self.search(ui, search);
+                    self.project_search(ui, search);
                 });
             });
             top += 40.0 + 16.0;
@@ -748,7 +750,7 @@ impl App {
     }
 
     /// The field to search in, or to paste an address.
-    fn search(&mut self, ui: &mut Ui, id: Id) {
+    fn project_search(&mut self, ui: &mut Ui, id: Id) {
         let t = theme::of(ui);
         let size = vec2(ui.available_width(), 40.0);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -849,7 +851,7 @@ impl App {
                     }
                 }
                 if view.cards.is_empty() && !view.is_asking {
-                    self.nothing(ui, view);
+                    self.no_projects(ui, view);
                     return;
                 }
                 if let Some(problem) = view.problem.as_ref().filter(|_| !view.is_asking) {
@@ -931,7 +933,7 @@ impl App {
     }
 
     /// What to say, and what can be done, when there is no card to show.
-    fn nothing(&mut self, ui: &mut Ui, view: &View) {
+    fn no_projects(&mut self, ui: &mut Ui, view: &View) {
         let t = theme::of(ui);
         if let Some(problem) = &view.problem {
             let (sign, title, text) = wrong(problem);
@@ -1054,7 +1056,7 @@ impl App {
                     if ui.is_rect_visible(rect) {
                         skeleton(ui, rect);
                     }
-                } else if let Some(action) = self.card(ui, rect, card, laid) {
+                } else if let Some(action) = self.project_card(ui, rect, card, laid) {
                     asked = Some((action, card));
                 }
             }
@@ -1134,7 +1136,7 @@ impl App {
     }
 
     /// One project. What was asked of it, if anything was.
-    fn card(&mut self, ui: &mut Ui, rect: Rect, card: &Card, laid: Laid) -> Option<Action> {
+    fn project_card(&mut self, ui: &mut Ui, rect: Rect, card: &Card, laid: Laid) -> Option<Action> {
         let t = theme::of(ui);
         let at = &card.found.repository;
         let login = self.github.account.as_ref().map(|a| a.login.as_str());

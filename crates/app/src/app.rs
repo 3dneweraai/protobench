@@ -765,9 +765,10 @@ impl eframe::App for App {
                 let at = vec2(EDGE, EDGE + 2.0 * (BAR + 8.0));
                 (at, whole.width() - 2.0 * EDGE)
             } else if files {
+                let room = self.files.free(whole);
                 (vec2(room.left() + EDGE, below), room.width() - 2.0 * EDGE)
             } else if self.listed {
-                (vec2(LIST + 2.0 * EDGE, below), f32::INFINITY)
+                (vec2(list + 2.0 * EDGE, below), f32::INFINITY)
             } else {
                 (vec2(EDGE, below), f32::INFINITY)
             };
