@@ -25,6 +25,7 @@ mod scene;
 mod strip;
 
 pub use camera::{Camera, Ray};
+pub use desk::turned_at;
 pub use lcd::Dots;
 pub use oled::Glow;
 pub use place::{fit, fit_across, legs, pins, terminal as place};

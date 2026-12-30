@@ -111,6 +111,15 @@ impl Body {
         let leave = near.max(far).min_element();
         (enter <= leave && leave > 0.0).then_some(enter)
     }
+
+    /// The same space, turned around a point of the desk by so many quarters.
+    fn turned(self, around: Vec3, turn: u8) -> Self {
+        let [a, b] = [self.min, self.max].map(|at| around + desk::quarter(at - around, turn));
+        Self {
+            min: a.min(b),
+            max: a.max(b),
+        }
+    }
 }
 
 /// A project as a mesh, and where its parts are.
@@ -147,6 +156,13 @@ pub struct Scene {
     stands: Vec<Standing>,
     /// The part being drawn has its legs on the desk.
     pub(crate) is_loose: bool,
+    /// How many quarters the part being drawn is turned by at the end of its
+    /// cable.
+    pub(crate) facing: u8,
+    /// The room it takes there, when it is turned, for its cable to go around.
+    pub(crate) own: Option<Body>,
+    /// How much of the mesh there was when that cable was done.
+    pub(crate) after_cable: usize,
     /// The ends of all loose legs: whose, which, and where.
     tips: Vec<Tip>,
     has_breadboard: bool,
@@ -162,6 +178,14 @@ pub struct Scene {
     drawn: usize,
     /// How many buttons there are; they count from 0 in the project's order.
     pub buttons: usize,
+}
+
+/// How much of a scene there was at some point.
+struct Drawn {
+    vertices: usize,
+    lamps: usize,
+    spinners: usize,
+    keys: usize,
 }
 
 /// The end of a loose leg.
@@ -221,12 +245,19 @@ impl Ghost {
     /// A part as it would be with its legs there. What cannot stay there is
     /// red. `beside` is the room already taken on the desk.
     pub fn new(kind: Kind, legs: &[Terminal], fits: bool, beside: &[Body]) -> Self {
+        Self::turned(kind, legs, 0, fits, beside)
+    }
+
+    /// The same, for what is on a cable, turned on the desk by so many
+    /// quarters. What goes in the breadboard is turned by its legs alone.
+    pub fn turned(kind: Kind, legs: &[Terminal], turn: u8, fits: bool, beside: &[Body]) -> Self {
         let mut scene = Scene::bare();
         scene.desk = beside.to_vec();
         let holes: Vec<Vec3> = legs.iter().map(|leg| terminal(*leg)).collect();
         let stand = kind
             .stands_apart()
-            .then(|| desk::spot(kind, &holes, beside));
+            .then(|| desk::spot(kind, &holes, turn, beside));
+        scene.facing = turn;
         scene.part(kind, &holes, stand);
         Self::of(scene, stand, fits)
     }
@@ -294,6 +325,9 @@ impl Scene {
             desk: Vec::new(),
             stands: Vec::new(),
             is_loose: false,
+            facing: 0,
+            own: None,
+            after_cable: 0,
             tips: Vec::new(),
             has_breadboard: true,
             bodies: Vec::new(),
@@ -334,6 +368,7 @@ impl Scene {
                 }));
             } else {
                 let holes: Vec<Vec3> = part.legs.iter().map(|leg| terminal(*leg)).collect();
+                scene.facing = part.turn;
                 scene.part(part.kind, &holes, stand);
             }
         }
@@ -624,11 +659,26 @@ impl Scene {
     /// A part that lies on the desk. Answers the ends of its legs.
     fn lying(&mut self, kind: Kind, stand: Vec3, turn: u8) -> Vec<Vec3> {
         let legs = desk::loose_legs(kind, stand, turn);
+        let before = self.drawn_so_far();
         self.is_loose = true;
+        self.facing = 0;
         self.part(kind, &legs, Some(stand));
         self.is_loose = false;
         let body = self.bodies[self.bodies.len() - 1];
-        let ends = self.tips(kind, &legs, &body);
+        let mut ends = self.tips(kind, &legs, &body);
+        if kind.stands_apart() && !turn.is_multiple_of(4) {
+            // Its legs come with it: the whole of it turns.
+            self.turn_since(&before, stand, turn);
+            let last = self.bodies.len() - 1;
+            self.bodies[last] = self.bodies[last].turned(stand, turn);
+            if let Some(cable) = self.cables.last_mut() {
+                *cable = cable.turned(stand, turn);
+            }
+            let around = |at: &mut Vec3| *at = stand + desk::quarter(*at - stand, turn);
+            ends.iter_mut().for_each(around);
+            let ways = self.through.last_mut().into_iter().flatten().flatten();
+            ways.for_each(around);
+        }
         // Current comes in by the end of one leg and leaves by another.
         let ways = self.through.last_mut().into_iter().flatten();
         for (way, (from, to)) in ways.zip(kind.branches()) {
@@ -638,8 +688,44 @@ impl Scene {
         ends
     }
 
+    /// How much there is of all that a part adds to.
+    fn drawn_so_far(&self) -> Drawn {
+        Drawn {
+            vertices: self.mesh.vertices.len(),
+            lamps: self.lamps.len(),
+            spinners: self.spinners.len(),
+            keys: self.key_bodies.len(),
+        }
+    }
+
+    /// Turns what was drawn since then around a point of the desk.
+    fn turn_since(&mut self, before: &Drawn, around: Vec3, turn: u8) {
+        let turned = |at: Vec3| around + desk::quarter(at - around, turn);
+        for vertex in &mut self.mesh.vertices[before.vertices..] {
+            vertex.position = turned(vertex.position.into()).into();
+            vertex.normal = desk::quarter(vertex.normal.into(), turn).into();
+        }
+        for lamp in &mut self.lamps[before.lamps..] {
+            lamp.at = turned(lamp.at);
+        }
+        for pivot in &mut self.spinners[before.spinners..] {
+            *pivot = turned(*pivot);
+        }
+        for key in &mut self.key_bodies[before.keys..] {
+            *key = key.turned(around, turn);
+        }
+    }
+
     fn part(&mut self, kind: Kind, at: &[Vec3], stand: Option<Vec3>) {
         let stand = stand.unwrap_or_default();
+        let facing = if kind.stands_apart() {
+            self.facing % 4
+        } else {
+            0
+        };
+        self.facing = facing;
+        self.own = desk::taken(kind, stand, facing).filter(|_| facing > 0);
+        let mut before = self.drawn_so_far();
         let [a, b] = [at[0], at[at.len() - 1]];
         let (lamps, spinners) = (self.lamps.len(), self.spinners.len());
         let (screens, panels) = (self.screens, self.panels);
@@ -674,6 +760,15 @@ impl Scene {
             Kind::Dht22 { .. } => self.dht(at, true),
             Kind::ShiftRegister => self.shift_register(at),
         };
+        let body = if facing == 0 {
+            body
+        } else {
+            // It is drawn as it is unturned, but for its cable, which already
+            // goes to where it will be.
+            before.vertices = self.after_cable;
+            self.turn_since(&before, stand, facing);
+            body.turned(stand, facing)
+        };
         let height = match kind {
             Kind::Led { .. } | Kind::RgbLed => 7.5,
             Kind::LightSensor { .. }
@@ -694,6 +789,12 @@ impl Scene {
             Kind::Keypad => stand + Vec3::new(0.0, 1.0, -30.0),
             Kind::Ws2812 => stand + Vec3::new(0.0, 2.0, -3.0),
             _ => ((body.min + body.max) / 2.0).with_y(body.max.y * 0.5),
+        };
+        let inside = match kind {
+            Kind::Lcd | Kind::Oled | Kind::Encoder { .. } | Kind::Keypad | Kind::Ws2812 => {
+                stand + desk::quarter(inside - stand, facing)
+            }
+            _ => inside,
         };
         let threads = std::mem::take(&mut self.threads);
         let way = |&(from, to): &(usize, usize)| {
@@ -1268,6 +1369,64 @@ mod tests {
         assert_eq!(scene.pick(&from_above(top)).unwrap().0, Thing::Wire(1));
         let nowhere = from_above(Vec3::new(-50.0, 0.0, 0.0));
         assert_eq!(scene.pick(&nowhere), None);
+    }
+
+    #[test]
+    fn what_is_on_a_cable_turns_whole_and_its_cable_goes_around_it() {
+        let on_cable = |kind: Kind, turn: u8, is_loose: bool| {
+            let mut project = Project::empty("Turned", "blink.hex");
+            let count = kind.legs().len();
+            let legs = if is_loose {
+                project.loose(count)
+            } else {
+                (12..)
+                    .take(count)
+                    .map(|column| Terminal::Hole { row: 0, column })
+                    .collect()
+            };
+            project.add_part(kind, legs);
+            project.parts[0].turn = turn;
+            project.parts[0].stand = Some([130.0, 110.0]);
+            Scene::new(&project)
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let stood = |scene: &Scene| {
+            let [x, z] = scene.stand(0).unwrap();
+            Vec3::new(x as f32, 0.0, z as f32)
+        };
+        for is_loose in [false, true] {
+            for turn in 0..4_u8 {
+                let was = on_cable(Kind::Keypad, 0, is_loose);
+                let now = on_cable(Kind::Keypad, turn, is_loose);
+                let (from, to) = (stood(&was), stood(&now));
+                // Each key is where the turn takes it, under its picture.
+                assert_eq!(was.key_bodies.len(), now.key_bodies.len());
+                for (was, now) in was.key_bodies.iter().zip(&now.key_bodies) {
+                    let turned = was.turned(from, turn);
+                    assert!((turned.min - from).distance(now.min - to) < 0.01, "{turn}");
+                    assert!((turned.max - from).distance(now.max - to) < 0.01, "{turn}");
+                }
+                let mut points = now.mesh.vertices.iter().map(|v| Vec3::from(v.position));
+                assert!(points.all(Vec3::is_finite));
+                let body = now.bodies[0];
+                assert!(body.min.cmple(to + Vec3::Y * 2.0).all(), "{body:?}");
+                assert!(body.max.cmpge(to).all(), "{body:?}");
+            }
+        }
+        // The cable ends at the side its connector is on, and goes over nothing
+        // of the face on its way there.
+        for turn in 1..4_u8 {
+            let scene = on_cable(Kind::Lcd, turn, false);
+            let way = scene.part_path(0, 0).unwrap();
+            let start = terminal(Terminal::Hole { row: 0, column: 13 });
+            assert!(way[0].distance(start) < 10.0, "{:?}", way[0]);
+            let body = scene.bodies[0];
+            let over = |at: &&Vec3| {
+                let [low, high] = [body.min + 3.0, body.max - 3.0];
+                at.y > body.max.y && at.x > low.x && at.x < high.x && at.z > low.z && at.z < high.z
+            };
+            assert_eq!(way.iter().filter(over).count(), 0, "{turn}");
+        }
     }
 
     #[test]
