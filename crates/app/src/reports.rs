@@ -134,6 +134,8 @@ pub(crate) struct Offers {
     pub(crate) ready: Ready,
     waiting: VecDeque<(Caught, When)>,
     showing: Option<Offer>,
+    /// Those that did not go while the person was at another one.
+    back: VecDeque<Offer>,
     sending: Option<Sending>,
     /// Whether the simulation had stopped with an error by the last frame.
     was_broken: bool,
@@ -154,6 +156,10 @@ impl Offers {
         let mut offers = Self::of(Post::new(ADDRESS, line::new(ctx)));
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(caught) = crate::faults::file().and_then(|file| crate::faults::read(&file)) {
+            // It is this window that asks about it, and another that opens
+            // meanwhile does not.
+            offers.ready.know(&caught.report);
+            forget(&caught);
             offers.waiting.push_back((caught, When::LastTime));
         }
         offers.always = store::load_reports();
@@ -167,6 +173,7 @@ impl Offers {
             ready: Ready::default(),
             waiting: VecDeque::new(),
             showing: None,
+            back: VecDeque::new(),
             sending: None,
             was_broken: false,
             held: None,
@@ -224,6 +231,14 @@ impl Offers {
         if self.showing.is_some() || self.sending.is_some() {
             return;
         }
+        if is_free && let Some(offer) = self.back.pop_front() {
+            self.showing = Some(offer);
+            return;
+        }
+        if self.always && !self.waiting.is_empty() {
+            // Another window may have been told otherwise.
+            self.always = store::load_reports();
+        }
         if !(self.always && self.post.has_address()) {
             if is_free {
                 let next = self.waiting.pop_front();
@@ -260,7 +275,7 @@ impl Offers {
 
     /// Takes what came of the one that was on its way, and answers what
     /// there is to tell of it. One that went by itself and did not arrive is
-    /// not spoken of: it is tried again the next time, where it was kept.
+    /// not spoken of: it is kept, and tried again the next time.
     fn arrived(&mut self) -> Option<&'static str> {
         let went = self.post.take()?;
         let Sending {
@@ -268,10 +283,6 @@ impl Offers {
             by_itself,
         } = self.sending.take()?;
         if went {
-            forget(&offer.caught);
-            if offer.is_told() {
-                self.draft.clear();
-            }
             Some(if by_itself {
                 tr(
                     "Something broke, and a report of it was sent, as you asked.",
@@ -284,9 +295,14 @@ impl Offers {
                 )
             })
         } else {
-            if !by_itself {
+            if by_itself {
+                keep(&offer.caught);
+            } else {
                 offer.said = Some(did_not_go());
-                self.showing = Some(offer);
+                self.back.push_front(offer);
+                if self.showing.is_none() {
+                    self.showing = self.back.pop_front();
+                }
             }
             None
         }
@@ -294,19 +310,59 @@ impl Offers {
 
     /// The person puts it away: what they had written is there the next time.
     fn put_away(&mut self, offer: Offer) {
-        forget(&offer.caught);
         self.snapshot = None;
         if offer.is_told() {
             self.draft = offer.saw;
         }
     }
+
+    /// One that stopped something, and that nothing was said of yet: the next
+    /// window asks about it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn unanswered(&mut self) -> Option<Caught> {
+        let sending = self.sending.take().map(|sending| sending.offer);
+        let offers = self.showing.take().into_iter().chain(sending);
+        let offers = offers.chain(self.back.drain(..)).map(|offer| offer.caught);
+        let waiting = self.waiting.drain(..).map(|(caught, _)| caught);
+        offers.chain(waiting).find(stopped)
+    }
 }
 
-/// Something was said of that one: it is not asked about again.
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Offers {
+    fn drop(&mut self) {
+        // One that broke this window was kept already, and is the one to ask
+        // about.
+        if !std::thread::panicking()
+            && let Some(caught) = self.unanswered()
+        {
+            keep(&caught);
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn stopped(caught: &Caught) -> bool {
+    caught.report.fault.what == What::Stopped
+}
+
+/// This window has that one, and no other is to ask about it.
+#[cfg(not(target_arch = "wasm32"))]
 fn forget(caught: &Caught) {
-    #[cfg(not(target_arch = "wasm32"))]
     if let Some(file) = crate::faults::file() {
         crate::faults::forget(&file, caught);
+    }
+}
+
+/// Leaves that one for the next window, where there is one that can. What
+/// stopped the simulation comes again by itself with the project.
+fn keep(caught: &Caught) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if stopped(caught)
+        && let Some(file) = crate::faults::file()
+    {
+        // There is nobody to tell if it is not kept.
+        let _ = crate::faults::keep(&file, caught);
     }
     #[cfg(target_arch = "wasm32")]
     let _ = caught;
@@ -511,7 +567,13 @@ impl App {
             self.offers.waiting.extend(caught);
         }
         self.offers.was_broken = is_broken;
-        let elsewhere = self.offers.ready.take().map(|caught| (caught, When::Now));
+        let elsewhere = self.offers.ready.take();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(caught) = &elsewhere {
+            // It was kept in case the window was gone, and it is not.
+            forget(caught);
+        }
+        let elsewhere = elsewhere.map(|caught| (caught, When::Now));
         self.offers.waiting.extend(elsewhere);
 
         // A browser has help of its own under that key. With the palette there
@@ -893,6 +955,7 @@ mod line {
     use eframe::egui::Context;
     use protobench_report::{Line, Outcome, Parcel};
 
+    #[derive(Clone)]
     struct Away {
         ctx: Context,
         outcome: Arc<Mutex<Option<Outcome>>>,
@@ -905,26 +968,49 @@ mod line {
         })
     }
 
+    /// Tells what came of a parcel when it is let go of, so that something is
+    /// told even if whatever carries it breaks, or never starts.
+    struct Telling {
+        away: Away,
+        came: Outcome,
+    }
+
+    impl Telling {
+        fn that(mut self, came: Outcome) {
+            self.came = came;
+        }
+    }
+
+    impl Drop for Telling {
+        fn drop(&mut self) {
+            if let Ok(mut outcome) = self.away.outcome.lock() {
+                *outcome = Some(self.came);
+            }
+            // The window may be asleep, with nothing moving on it.
+            self.away.ctx.request_repaint();
+        }
+    }
+
     impl Line for Away {
         fn send(&mut self, parcel: Parcel) {
-            let (ctx, outcome) = (self.ctx.clone(), self.outcome.clone());
-            let done = move |came| {
-                if let Ok(mut outcome) = outcome.lock() {
-                    *outcome = Some(came);
-                }
-                // The window may be asleep, with nothing moving on it.
-                ctx.request_repaint();
+            let telling = Telling {
+                away: self.clone(),
+                came: Outcome::Offline,
             };
             #[cfg(not(target_arch = "wasm32"))]
-            std::thread::spawn(move || {
-                let kind = "application/x-sentry-envelope";
-                let status = protobench_publish::native::post(&parcel.url, kind, &parcel.body);
-                done(status.map_or(Outcome::Offline, Outcome::Answered));
-            });
+            {
+                let carry = move || {
+                    let kind = "application/x-sentry-envelope";
+                    let status = protobench_publish::native::post(&parcel.url, kind, &parcel.body);
+                    telling.that(status.map_or(Outcome::Offline, Outcome::Answered));
+                };
+                // A system with no thread to give lets go of it at once.
+                let _ = std::thread::Builder::new().spawn(carry);
+            }
             #[cfg(target_arch = "wasm32")]
             wasm_bindgen_futures::spawn_local(async move {
                 let status = super::web::post(&parcel).await;
-                done(status.map_or(Outcome::Offline, Outcome::Answered));
+                telling.that(status.map_or(Outcome::Offline, Outcome::Answered));
             });
         }
 

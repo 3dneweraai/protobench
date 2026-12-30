@@ -25,8 +25,9 @@ the same fault is not asked about again until you open Protobench anew.
 On a desktop, what stopped the window is asked about the next time it opens.
 Until then the report waits in `stopped.json`, beside Protobench's settings in
 your own folder, with the project that was on the bench. Only you can read that
-file. It is erased when you answer, or when the report was sent. In a browser
-the page asks at once, over the bench that stopped, and keeps nothing.
+file. It is erased when a window opens and asks, and written again if you close
+that window without an answer, or if a report you agreed to did not go. In a
+browser the page asks at once, over the bench that stopped, and keeps nothing.
 
 ## When you ask
 
