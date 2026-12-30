@@ -12,7 +12,7 @@ use protobench_view::Thing;
 use super::Door;
 use crate::{
     app::{App, NARROW},
-    assistant, files,
+    assistant, board, files,
     github::Standing,
     inspect::{self, Step},
     panels::{self, SPEEDS},
@@ -631,6 +631,20 @@ pub(super) static ACTIONS: &[Action] = &[
     )
     .key(NONE, Key::I)
     .on(|app| app.inside.open && !is_behind(app)),
+    Action::new(
+        "board",
+        Section::Panels,
+        ["Real board", "Placa de verdade"],
+        "arduino uno usb upload flash send port enviar gravar porta clone ch340",
+        Sign::Drawn(board::trident),
+        |app, _| {
+            if comes_forward(app, App::shows_board) {
+                app.toggle_board();
+            }
+        },
+    )
+    .key(NONE, Key::U)
+    .on(|app| app.shows_board() && !is_behind(app)),
     Action::new(
         "files",
         Section::Panels,
