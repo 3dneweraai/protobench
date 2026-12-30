@@ -365,6 +365,27 @@ goes the same way. What only a board on the desk can say is what is around the
 chip: the capacitor, how long the crystal takes, what the chip on the USB side
 does with the lines, and what each system does with the port.
 
+In `app`, `ports.rs` has the ports of a desktop, through `serialport`,
+`webports.rs` those a browser lets a page use, through Web Serial, and
+`board.rs` the panel. The panel knows only the trait `Ports`: a list, and
+sending to one of them by its name, each of which posts what comes of it. So its
+tests plug in what they like, and what is sent arrives at `Fake`. On a desktop
+listing and sending go on a thread each, and the listing opens nothing: opening
+the port of an Uno resets it. A page is told of no port until the person picks
+it, and has to ask for that in the click itself. `scripts/web-test.mjs` gives the
+page a `navigator.serial` with a bootloader behind it, `scripts/fake-uno.js`, and
+compares its flash with the program.
+
+The serial monitor listens to the real board through the same trait. A port has
+one use at a time, so `Board::attend` owns it: it opens the port when the monitor
+wants it, lets go of it when a program is to be sent, sends once it is closed,
+and opens it again after. Opening resets whatever is on the port, so it is never
+done on a guess: with several things plugged in and no Uno among them, the person
+picks. On
+Linux the way through the system is tested too, with `Fake` at the other end of
+a pseudo-terminal. The words of the panel for what went wrong are its own, in
+both languages, and those of `flash` are for a terminal.
+
 ## The oscilloscope
 
 Samples would be a compromise: at one a microsecond a bit of a WS2812 is lost,
@@ -462,10 +483,30 @@ the chip is looked into, and gone through by instructions.
 What Ctrl+K finds is one list, `ACTIONS` in `app::palette::actions`: each entry
 has its names in both languages, other words for it, its sign, the key that
 does the same, why it cannot be done now, and the function that does it, which
-is the one its button or key calls. A new thing the window can do is one more
-entry there. The parts come from the same catalog as the list of parts, and are
-found by the same words and by what the guide says of them. While the palette
+is the one its button or key calls. The parts come from the same catalog as the list of parts, and are
+found by the same words and by what the guide says of them. What is on the
+bench, the examples, one's own projects and the guides are in
+`app::palette::places`. While the palette
 is open it takes every key before anything else sees one.
+
+A new thing the window can do is one more entry of `ACTIONS`, and nothing else:
+
+```rust
+Action::new(
+    "scope",                             // what it is remembered by: never changes
+    Section::Panels,                     // where it stands when all of them show
+    ["Oscilloscope", "Osciloscópio"],    // its names, with no other action's
+    "waves signal probe ondas sinal",    // other words, both languages, no accents
+    Sign::Drawn(scope::wave),            // or Sign::Icon(icon::…), Sign::Word("2×")
+    |app, _| app.toggle_scope(),         // the function its button calls
+)
+.key(NONE, Key::O)                       // only told of: the key is read in `App::keys`
+.on(|app| app.scope.open)                // for what is on or off
+.unless(|app| …),                        // why it cannot be done now, if it cannot
+```
+
+The three last are left out where there is nothing to say. What a phone or a
+browser does not have says so in `unless`, and stays in the list, dimmed.
 
 An assistant has no use for it: what it can do is told by the tools of the MCP
 server.
@@ -567,6 +608,19 @@ those of the IEC. The tests read each drawing back as a person does, by where
 its lines meet, and what they find has to be the netlist: for every example,
 and for circuits made at random.
 
+The window paints the same shapes with its own colors, and draws again only
+when what is joined, or what a part is or is called, has changed: a part that
+moves on the desk changes nothing. It marks one thing at a time in both views,
+through the netlist: a wire, a hole and a pin of the bench are all a net of the
+drawing. What is written of a net is its average voltage, as the inspector
+tells it, found from ground up through the parts whose voltage is known.
+`Schematic::notes` finds the empty places for it.
+
+It leaves the window as an SVG, which `schematic` writes, or as a PNG. For that
+one egui is asked for the same painting in a context of its own, and its
+triangles are filled in by the processor: with no graphics card in it, a
+drawing gives the same bytes anywhere, a browser too.
+
 ## What is wrong with a circuit
 
 `findings` in `protobench-project` looks at a project and lists what is wrong
@@ -604,6 +658,12 @@ over the parts a finding is about, or over its wires or pins when it is about no
 part, and there is one for each place, of the worst that is wrong there. What is
 only worth knowing is marked while the list is open: a part that was just put
 down is not a mistake yet.
+
+`cures.rs` in the app makes the changes that put a finding right, for the button
+in the list and for the `fix` of an assistant. It is not trusted to know that
+they do: each one is made on a copy, `findings` looks at the copy with what is
+known of the program, and the change is offered only when the finding is gone and
+nothing that matters is new.
 
 ## Not decided yet
 

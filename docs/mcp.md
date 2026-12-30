@@ -75,24 +75,31 @@ builds and tests, and gets no pictures.
 
 ## What it can do
 
-Seven tools for the bench, made to take few words and few turns, and one for
-when Protobench itself goes wrong.
+The tools are made to take few words and few turns.
 
 | Tool | What it does |
 | --- | --- |
 | `parts` | Tells every kind of part, its legs and settings, the board's pins, and the examples. |
 | `read` | Reads a project, or `example:<name>`, as `build` takes it, with its firmware's source and what is joined to what. |
 | `build` | Writes a project: the parts, what is joined, and the firmware, as an Arduino sketch or in plain C. With no `parts`, the circuit stays and only what is given changes. |
+| `duplicate` | Puts a copy of some parts beside them, with their values and the wires among them, and tells what each copy is called. All else stays as it is. |
+| `check` | Tells everything that is wrong with the circuit, as data: what, why, what to do, and where. Also of `example:<name>`. |
+| `fix` | Cures one of those by its `id`, where a change is certain to: turns a part around, or puts in the resistor that is missing. |
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
+| `shopping` | Tells what to buy to make the project, or `example:<name>`, on a real table, and how to wire it by hand: the two tables of [the shopping list](shopping-list.md), as data. |
+| `schematic` | Tells the netlist of a project, or `example:<name>`, as JSON, and draws its schematic as an SVG. With `"svg": false`, the netlist alone. |
+| `ports` | Tells which boards are plugged into the computer, and opens none. |
+| `send` | Puts the program of a project on the real Uno at a port, and reads it back. |
+| `hear` | Starts the real board at a port over and tells what it prints, for 30 seconds at most. Can type a line to it. |
 | `report` | Writes down a fault of Protobench, with what the assistant saw, the version, the system and what broke. It sends nothing: it answers the text and a link that opens an issue with it, for the person to read and to post or not. |
 | `history` | Lists the versions of a project kept on this computer, each with what changed in it, or tells what changed from one to another or to now, with the lines of the program. |
 | `restore` | Puts the circuit and the program back as they were in a version. |
 
-A version is kept before and after each `build`, so what the person did in
-between is one too, and a change that made it worse can be undone. They are the
-versions the window shows under **History**, and either side can go back on what
-the other did. `restore` keeps how the project is first, and going back is a new
+A version is kept before and after each `build`, `duplicate` and `fix`, so what
+the person did in between is one too, and a change that made it worse can be
+undone. They are the versions the window shows under **History**, and either
+side can go back on what the other did. `restore` keeps how the project is first, and going back is a new
 version: nothing is lost by it. The name of the project, its license, who made
 it and its repository stay as they are. The versions a project has on GitHub are
 seen in the window only.
@@ -178,7 +185,7 @@ and keeps what was done since; undo brings it again. When a file is changed by
 anything that is not an assistant connected by MCP, such as an editor, undo
 brings back what was on the bench before.
 
-`parts`, `read` and `run` change nothing and say so (`readOnlyHint`), so a
+`parts`, `read`, `check` and `run` change nothing and say so (`readOnlyHint`), so a
 client can let them go without asking each time.
 
 `build` asks only what a person would say: which parts, and which legs and
@@ -330,6 +337,50 @@ pin, a pin, the chip or a part asked for more than it takes, an electrolytic
 capacitor the wrong way around, a short. `build` tells the ones that show in the
 wiring alone, before anything runs.
 
+### Looking for problems
+
+`check` answers what the button for problems of the window lists, as data. It
+looks at the wiring, runs three seconds of the program with nobody touching
+anything, and tells what is wrong, the worst first:
+
+```json
+{
+  "problems": [
+    {
+      "id": "no-resistor:D1",
+      "severity": "breaks",
+      "what": "...",
+      "why": "...",
+      "cure": "...",
+      "parts": ["D1"],
+      "wires": [],
+      "at": ["D9"],
+      "fix": "Add a 220 Ω resistor"
+    }
+  ],
+  "ran_ms": 3100,
+  "stopped": null
+}
+```
+
+`severity` is `breaks` for what damages something on a real table, `fails` for
+what does not work, and `note` for what is worth knowing and may be meant. The
+`id` stays the same for as long as that is wrong. `stopped` says why, when the
+program could not go on.
+
+`fix` is there when a change surely cures it, and the tool of that name, given
+the `id`, does it. Before it is offered, each change is tried on a copy of the
+project and looked at again: what was wrong has to be gone, and nothing else may
+have gone wrong. It turns an LED, a diode or an electrolytic capacitor around,
+puts 220 Ω in line with an LED, and 10 kΩ from the pin of a button to 5V or to
+GND. The window offers the same ones, as a button in its list. Where it is not
+certain, such as with no room on the breadboard or with a part that is locked,
+`fix` is `null` and the `cure` is only told.
+
+A `fix` writes only the project, and what the person did stays. If they change
+it while it is being looked at, nothing is written, and the answer asks to look
+again.
+
 ### Finding out why
 
 When a program does not do what it should, a `run` stops it where it matters
@@ -371,6 +422,30 @@ makes another program, the answer says so, and addresses, instructions,
 registers and memory still work. A local variable the compiler keeps in a
 register has no place to be read from: make it `volatile` and global for as
 long as you look.
+
+### On a real Uno
+
+`ports`, `send` and `hear` reach an Arduino Uno on the desk:
+
+```json
+{ "path": "~/bench/lamp.json", "port": "/dev/ttyACM0" }
+```
+
+```
+Sent 924 bytes to the ATmega328P on /dev/ttyACM0, and read all of them back
+equal. The board is running the program.
+```
+
+`send` and `hear` take the name of a port, one that `ports` lists, and no other
+is ever opened: opening the port of an Uno starts its program over, and what
+else may be plugged in is not known. The assistant is told to do either only
+when the person asks. A client that asks before a tool changes something asks
+before these two. When a port does not open, the answer says what the person can
+do, such as the command that lets a Linux account use it. While the serial
+monitor of the window hears a board, the port is its own.
+
+A program that ran on the bench can still fail on the desk, for the wiring there
+is the person's. No server given to strangers with `--hosted` has these tools.
 
 ## Compiling
 
@@ -480,7 +555,6 @@ What of the Arduino world is not there:
   `INTERNAL`, 1.1 V, are there.
 - More than the chip has: 32256 bytes of flash and 2048 of memory. `build`
   refuses what is larger, and says which of the two it is.
-- Sending the program to a real board. `<name>.hex` is what avrdude takes.
 
 Two things are as on a table, and may surprise. `Servo.write()` makes pulses
 of 544 to 2400 µs, which turn the servo here from 4° to 171°:

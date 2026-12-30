@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use protobench_project::{Kind, LedColor};
-pub(crate) use protobench_project::{nominal, quantity};
+pub(crate) use protobench_project::{capacitance, nominal, quantity};
 
 /// A language the window speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,19 +95,12 @@ pub(crate) fn tr(english: &'static str, portuguese: &'static str) -> &'static st
     language().pick(english, portuguese)
 }
 
-/// A capacitance as people write it: in farads there are only tiny ones, and
-/// nobody says millifarad.
-pub(crate) fn capacitance(farads: f64) -> String {
-    let (value, unit) = match farads {
-        f if f < 0.999e-9 => (f * 1e12, "pF"),
-        f if f < 0.999e-6 => (f * 1e9, "nF"),
-        f => (f * 1e6, "µF"),
-    };
-    let text = format!("{value:.1}");
-    format!(
-        "{} {unit}",
-        text.trim_end_matches('0').trim_end_matches('.')
-    )
+/// Picks the English or the Portuguese of two texts.
+pub(crate) fn of([english, portuguese]: [String; 2]) -> String {
+    match language() {
+        Language::English => english,
+        Language::Portuguese => portuguese,
+    }
 }
 
 /// A name of a person's own cut to this many letters, where there is no room

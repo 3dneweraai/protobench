@@ -6,12 +6,14 @@ use eframe::egui::{
     self, Align, Layout, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
     pos2, vec2,
 };
-use protobench_project::{Finding, Part, Severity, Terminal, Words};
+use protobench_project::{Finding, Part, Project, Severity, Terminal, Words};
 use protobench_view::{Body, Camera, Thing};
 
 use crate::{
     app::{App, BAR, EDGE, NARROW},
+    cures::{self, Cure, Fix},
     explain,
+    panels::Column,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
@@ -32,6 +34,9 @@ pub(crate) struct Problems {
     picked: Option<(Finding, Selected)>,
     /// Whether the list still has to scroll to it.
     seeks: bool,
+    /// What cures each of them, of the project and the list these are for.
+    fixes: Vec<Option<Fix>>,
+    fixes_of: Option<(Project, Vec<Finding>)>,
     /// How wide the button that counts them was last drawn.
     wide: f32,
 }
@@ -120,22 +125,12 @@ impl App {
     pub(crate) fn toggle_problems(&mut self) {
         let shows = self.shows_problems();
         self.problems.open = !shows;
-        self.asked = None;
-        self.group.parts.clear();
+        self.stop_choosing();
         self.problems.picked = None;
         if shows {
             return;
         }
-        // It takes the place of the inside of the chip.
-        self.inside.open = false;
-        if self.whole_rect.width() < NARROW {
-            // They share the bottom of a narrow window.
-            self.listed = false;
-            self.talk.open = false;
-            if self.scope.open {
-                self.toggle_scope();
-            }
-        }
+        self.open_in_column(Column::Problems);
     }
 
     fn selected_now(&self) -> Selected {
@@ -189,11 +184,7 @@ impl App {
 
     /// Selects what a problem is about, and goes to look at it.
     fn go_to_problem(&mut self, finding: Finding) {
-        self.problems.open = true;
-        self.inside.open = false;
-        if self.whole_rect.width() < NARROW {
-            self.listed = false;
-        }
+        self.open_in_column(Column::Problems);
         let places = self.places_of(&finding);
         if finding.parts.is_empty() {
             self.group.parts.clear();
@@ -276,11 +267,7 @@ impl App {
         company: Option<Rect>,
     ) -> Pos2 {
         let (left, right) = self.between_panels(whole, is_beside);
-        let middle = if self.files.open {
-            self.files.free(whole).center().x
-        } else {
-            whole.center().x
-        };
+        let middle = self.room_beside(whole).center().x;
         let below = EDGE + BAR + 8.0;
         let wide = self.problems.wide.max(60.0);
         button_spot(wide, (left, right), middle, below, company)
@@ -370,9 +357,48 @@ impl App {
         }
     }
 
+    /// Finds what cures each problem, when the project or the list is another
+    /// than when this was last done.
+    fn find_fixes(&mut self) {
+        let project = &self.sim.opened.project;
+        let findings = self.sim.findings();
+        let known = self.problems.fixes_of.as_ref();
+        let is_known = known.is_some_and(|(of, all)| {
+            let mut pairs = all.iter().zip(findings);
+            of == project && all.len() == findings.len() && pairs.all(|(a, b)| a.is_same(b))
+        });
+        if is_known {
+            return;
+        }
+        let bodies = cures::in_the_way(project, &self.sim.scene);
+        let facts = self.sim.facts();
+        let fixes = findings.iter();
+        let fixes = fixes.map(|finding| cures::fix(project, &bodies, facts, finding));
+        self.problems.fixes = fixes.collect();
+        self.problems.fixes_of = Some((project.clone(), findings.to_vec()));
+    }
+
+    /// Does what cures a problem, in a way that can be taken back, and goes to
+    /// look at it.
+    fn apply_fix(&mut self, fix: &Fix) {
+        self.asked = None;
+        self.group.parts.clear();
+        self.problems.picked = None;
+        self.swap(fix.project.clone());
+        // One that cannot be built says why, and changes nothing.
+        if self.sim.opened.project == fix.project {
+            let undo = tr("Undo takes it back.", "Desfazer volta atrás.");
+            self.tell(&format!("{} {undo}", fix.cure.done(tr)));
+            self.frame_places(&[Thing::Part(fix.part)]);
+        }
+    }
+
     /// Everything that is wrong, the worst first, with what to do.
     pub(crate) fn problems_list(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
         let t = theme::of(ui);
+        self.find_fixes();
+        let cures = self.problems.fixes.iter();
+        let cures: Vec<Option<Cure>> = cures.map(|fix| Some(fix.as_ref()?.cure)).collect();
         let project = &self.sim.opened.project;
         let findings = self.sim.findings().to_vec();
         let words = findings.iter();
@@ -382,6 +408,7 @@ impl App {
         let picked = self.picked_problem().cloned();
         let seeks = std::mem::take(&mut self.problems.seeks);
         let mut clicked = None;
+        let mut fixed = None;
         ui.set_max_height(size.y);
         glass.panel(ui, 16, 14, |ui| {
             ui.set_width(size.x - 28.0);
@@ -397,7 +424,7 @@ impl App {
             });
             // The bar is in the margin of the panel, and not over the rows.
             ui.spacing_mut().scroll.bar_outer_margin = -9.0;
-            egui::ScrollArea::vertical()
+            let list = egui::ScrollArea::vertical()
                 .id_salt("problems")
                 .max_height((size.y - 28.0 - 34.0).max(60.0))
                 .auto_shrink([false, true])
@@ -407,7 +434,7 @@ impl App {
                         nothing_wrong(ui, t);
                     }
                     let mut last = None;
-                    for (finding, words) in findings.iter().zip(&words) {
+                    for (n, (finding, words)) in findings.iter().zip(&words).enumerate() {
                         let severity = finding.severity;
                         if last != Some(severity) {
                             let all = findings.iter();
@@ -416,17 +443,28 @@ impl App {
                             last = Some(severity);
                         }
                         let is_picked = picked.as_ref().is_some_and(|it| it.is_same(finding));
-                        let row = problem_row(ui, t, severity, words, is_picked);
+                        let cure = cures.get(n).copied().flatten();
+                        let (row, does) = problem_row(ui, t, severity, words, cure, is_picked);
+                        if does {
+                            fixed = Some(n);
+                        }
                         if is_picked && seeks {
-                            // All of it, now that it says why.
-                            row.scroll_to_me(None);
+                            // All of it, now that it says why, and clear of
+                            // where the list fades.
+                            ui.scroll_to_rect(row.rect.expand(16.0), None);
                         }
                         if row.clicked() {
                             clicked = Some((finding.clone(), is_picked));
                         }
                     }
                 });
+            glass.fade_ends(ui, &list);
         });
+        let fix = fixed.and_then(|n| self.problems.fixes.get(n).cloned().flatten());
+        if let Some(fix) = fix {
+            self.apply_fix(&fix);
+            return;
+        }
         match clicked {
             // A second click goes back to all of the bench.
             Some((_, true)) => {
@@ -577,14 +615,16 @@ fn group_line(ui: &mut Ui, t: Tokens, severity: Severity, count: usize, is_first
 }
 
 /// One problem: what it is and what to do, and why it matters once it is
-/// picked.
+/// picked, with a button that does it where that is certain. Answers whether
+/// that was clicked too.
 fn problem_row(
     ui: &mut Ui,
     t: Tokens,
     severity: Severity,
     words: &Words,
+    cure: Option<Cure>,
     is_picked: bool,
-) -> egui::Response {
+) -> (egui::Response, bool) {
     let wide = ui.available_width();
     let inner = (wide - 24.0 - 10.0).max(40.0);
     let layout = |text: &str, font, ink| ui.painter().layout(text.to_owned(), font, ink, inner);
@@ -599,7 +639,8 @@ fn problem_row(
     texts.push((layout(&words.cure, theme::regular(12.0), ink), ink));
     let between = 4.0;
     let tall: f32 = texts.iter().map(|(text, _)| text.size().y + between).sum();
-    let size = vec2(wide, tall - between + 16.0);
+    let below = if cure.is_some() { 36.0 } else { 0.0 };
+    let size = vec2(wide, tall - between + 16.0 + below);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let fill = match (is_picked, response.hovered()) {
         (true, _) => t.accent_soft,
@@ -621,7 +662,21 @@ fn problem_row(
         at.y += down;
     }
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_picked, &words.what));
-    response
+    let Some(cure) = cure else {
+        return (response, false);
+    };
+    let place = Rect::from_min_size(at + vec2(0.0, 4.0), vec2(inner, 28.0));
+    // On the row, which has its room already: the list goes on below it.
+    let mut on_it = ui.new_child(egui::UiBuilder::new().max_rect(place));
+    let button = theme::button_with(
+        &mut on_it,
+        cure.name(tr),
+        t.accent,
+        |painter, middle, ink| {
+            checked(painter, middle, 6.5, ink);
+        },
+    );
+    (response, button.clicked())
 }
 
 #[cfg(test)]
@@ -870,5 +925,39 @@ mod tests {
         harness.key_press(egui::Key::P);
         harness.run_steps(3);
         assert!(!harness.state().shows_problems());
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn one_click_puts_a_resistor_in_and_undo_takes_it_away() {
+        for (size, theme, name) in [
+            (WIDE, Theme::Light, "1360-day"),
+            (WIDE, Theme::Dark, "1360-night"),
+            (PHONE, Theme::Dark, "390-night"),
+        ] {
+            let mut harness = window(size, theme);
+            harness.run_steps(4);
+            spoil(&mut harness);
+            let before = harness.state().sim.opened.project.clone();
+            press_button(&mut harness);
+            picture(&mut harness, &format!("problems-fix-{name}.png"));
+            harness.get_by_label(Cure::Resist.name(tr)).click();
+            harness.run_steps(90);
+            let sim = &harness.state().sim;
+            assert_eq!(sim.opened.project.parts.len(), before.parts.len() + 1);
+            assert_eq!(sim.danger(), None);
+            assert_eq!(shows(&harness, Cure::Resist.name(tr)), 0);
+            // The list is still there for the next one, and the new part is in
+            // sight.
+            assert!(harness.state().shows_problems());
+            let at = place(&harness, Thing::Part(before.parts.len()), size);
+            assert!(!harness.state().is_covered(at), "{at:?}");
+            picture(&mut harness, &format!("problems-fixed-{name}.png"));
+
+            harness.get_by_label(tr("Undo", "Desfazer")).click();
+            harness.run_steps(6);
+            assert_eq!(harness.state().sim.opened.project, before);
+            assert_eq!(shows(&harness, Cure::Resist.name(tr)), 1);
+        }
     }
 }

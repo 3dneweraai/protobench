@@ -136,8 +136,13 @@ fn file_name(path: &str) -> String {
 fn doing(tool: &str) -> &'static str {
     match tool {
         "build" => tr("building…", "montando…"),
+        "check" => tr("looking for problems…", "procurando problemas…"),
+        "fix" => tr("fixing it…", "consertando…"),
+        "duplicate" => tr("copying parts…", "copiando componentes…"),
+        "restore" => tr("going back to a version…", "voltando a uma versão…"),
         "run" => tr("trying it…", "testando…"),
         "show" => tr("opening the window…", "abrindo a janela…"),
+        "send" => tr("sending it to the board…", "enviando para a placa…"),
         "report" => tr("writing a report…", "escrevendo um relato…"),
         _ => tr("reading…", "lendo…"),
     }
@@ -153,7 +158,7 @@ fn told(act: &Act) -> (String, bool) {
         return (format!("{what} {why}"), true);
     }
     let text = match act.tool.as_str() {
-        "build" => {
+        "build" | "fix" | "duplicate" | "restore" => {
             let changes = &act.changes;
             let mut all = Vec::new();
             for (names, what) in [
@@ -200,7 +205,20 @@ fn told(act: &Act) -> (String, bool) {
             }
             ran
         }
+        "check" if act.danger => {
+            let burns = tr(
+                "found something that would burn",
+                "achou algo que queimaria",
+            );
+            return (burns.to_owned(), true);
+        }
+        "check" => tr("looked for problems", "procurou problemas").to_owned(),
         "show" => tr("opened it in the window", "abriu na janela").to_owned(),
+        "send" => tr(
+            "sent it to the real board",
+            "enviou para a placa de verdade",
+        )
+        .to_owned(),
         _ => tr("read the project", "leu o projeto").to_owned(),
     };
     (text, false)
@@ -280,7 +298,8 @@ impl App {
         here.any(|there| is_then(there.state.seen))
             || feed.any(|line| {
                 let act = &line.act;
-                act.project == key && act.tool == "build" && is_then(act.at)
+                let is_written = matches!(&*act.tool, "build" | "fix" | "duplicate" | "restore");
+                act.project == key && is_written && is_then(act.at)
             })
     }
 

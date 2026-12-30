@@ -131,15 +131,21 @@ fn layout(kind: Kind) -> Layout {
     }
 }
 
+/// Whether what is held over a point goes in the breadboard, and not on the
+/// desk beside it.
+pub fn is_over_breadboard(point: Vec3) -> bool {
+    let at = point - BREADBOARD;
+    let edge = 3.0;
+    (-edge..BREADBOARD_SIZE.0 + edge).contains(&at.x)
+        && (-edge..BREADBOARD_SIZE.1 + edge).contains(&at.z)
+}
+
 /// The holes for the legs of a part held over a point, turned by quarters: with
 /// 0 its second leg is to the right, with 1 it is at the back. `None` away from
 /// the breadboard.
 pub fn legs(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
     let at = over - BREADBOARD;
-    let edge = 3.0;
-    let inside = (-edge..BREADBOARD_SIZE.0 + edge).contains(&at.x)
-        && (-edge..BREADBOARD_SIZE.1 + edge).contains(&at.z);
-    if !inside {
+    if !is_over_breadboard(over) {
         return None;
     }
     let mut holes = match layout(kind) {

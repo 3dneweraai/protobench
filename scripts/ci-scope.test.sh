@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# What `ci-scope.sh` answers, asked with changes of each kind.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+failed=0
+
+# says <what it is> <event> <a line the answer must have> <files...>
+says() {
+    local what=$1 event=$2 line=$3
+    shift 3
+    local answer
+    answer=$(printf '%s\n' "$@" | scripts/ci-scope.sh "$event")
+    if ! grep -qxF -- "$line" <<<"$answer"; then
+        echo "FAILED: $what: no line \`$line\` in"
+        echo "$answer" | sed 's/^/    /'
+        failed=1
+    fi
+}
+
+says "what reaches main is checked whole" push "full=true" crates/app/src/shelf.rs
+says "what is asked by hand is checked whole" workflow_dispatch "shards=[1,2,3,4,5,6]" README.md
+says "a module of the window brings its own window tests" pull_request "filter=^(shelf)::" crates/app/src/shelf.rs
+says "a module of the window is not the whole" pull_request "full=false" crates/app/src/shelf.rs
+says "a file inside a module is of that module" pull_request "filter=^(palette)::" crates/app/src/palette/actions.rs crates/app/src/palette.rs
+says "two modules are both asked for, each once" pull_request "filter=^(select|shelf)::" crates/app/src/shelf.rs crates/app/src/select.rs crates/app/src/shelf.rs
+says "another crate has no window test of its own" pull_request "shards=[]" crates/project/src/paths.rs
+says "another crate is not the whole" pull_request "full=false" crates/project/src/paths.rs
+says "documents ask for no window" pull_request "of=0" README.md docs/mcp.md
+says "a file that is gone asks for no window" pull_request "shards=[]" crates/app/src/no_such_module_was_ever_here.rs
+says "the bars are what every window has" pull_request "full=true" crates/app/src/shelf.rs crates/app/src/panels.rs
+says "the window itself is the whole" pull_request "full=true" crates/app/src/app.rs
+says "what it is built from is the whole" pull_request "full=true" Cargo.lock
+says "a crate's own dependencies are the whole" pull_request "full=true" crates/project/Cargo.toml
+says "how it is checked is the whole" pull_request "full=true" .github/workflows/ci.yml
+says "the scope itself is the whole" pull_request "full=true" scripts/ci-scope.sh
+says "many window tests are the whole" pull_request "full=true" crates/app/src/mcp/mod.rs crates/app/src/sketches.rs crates/app/src/palette.rs crates/app/src/shelf.rs crates/app/src/select.rs crates/app/src/scope.rs crates/app/src/sharing.rs crates/app/src/projects.rs crates/app/src/kept.rs
+says "nothing changed asks for nothing of the window" pull_request "shards=[]"
+
+[ "$failed" = 0 ] && echo "ci-scope: every answer is as expected"
+exit "$failed"

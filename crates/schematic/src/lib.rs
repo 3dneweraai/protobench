@@ -24,6 +24,7 @@
 
 mod cluster;
 mod draft;
+mod notes;
 mod route;
 mod rows;
 mod sheet;
@@ -37,6 +38,7 @@ use std::collections::BTreeSet;
 
 use protobench_project::{Kind, LedColor, Netlist, Project, Terminal};
 
+pub use notes::{NOTE, Notes};
 pub use size::width;
 
 /// Somewhere on the drawing. One is the side of a square of the grid, which is
@@ -262,6 +264,16 @@ pub const DOT: f64 = 0.28;
 pub const PEN: f64 = 0.16;
 
 impl Schematic {
+    /// Draws a project as it is, with each value as [`value`] writes it.
+    /// `None` for one with nothing on the bench, and for one that is not
+    /// sound: see [`Project::check`].
+    pub fn of(project: &Project) -> Option<Self> {
+        if project.parts.is_empty() || project.check().is_err() {
+            return None;
+        }
+        Some(Self::new(project, &Netlist::new(project), &value))
+    }
+
     /// Draws a project. `value` says what each part is or measures, such as
     /// `220 Ω`, in the language of whoever reads it; it may be nothing.
     ///
@@ -297,6 +309,24 @@ impl Schematic {
 
     /// The net drawn within `reach` of a point, if there is one.
     pub fn net_at(&self, point: Point, reach: f64) -> Option<usize> {
+        let near = self.nearest(point).filter(|(_, far)| *far <= reach);
+        near.map(|(net, _)| net)
+    }
+
+    /// The net drawn nearest to a point, and how far from it.
+    fn nearest(&self, point: Point) -> Option<(usize, f64)> {
+        let far = |(net, points): (usize, &[Point])| {
+            let each = points.array_windows();
+            let each = each.map(|[one, other]| point.far_from_line(*one, *other));
+            (net, each.fold(f64::INFINITY, f64::min))
+        };
+        let all = self.lines().map(far);
+        all.min_by(|one, other| one.1.total_cmp(&other.1))
+    }
+
+    /// Every line that is part of a net: the wires, and the metal of the legs
+    /// and of the signs.
+    fn lines(&self) -> impl Iterator<Item = (usize, &[Point])> {
         let wires = self.wires.iter().map(|wire| (wire.net, &wire.points[..]));
         let symbols = self.symbols.iter().flat_map(|symbol| &symbol.strokes);
         let flags = self.flags.iter().flat_map(|flag| &flag.strokes);
@@ -306,16 +336,7 @@ impl Schematic {
             };
             Some((stroke.net?, &points[..]))
         });
-        let far = |(net, points): (usize, &[Point])| {
-            let each = points
-                .array_windows()
-                .map(|[a, b]| point.far_from_line(*a, *b));
-            (net, each.fold(f64::INFINITY, f64::min))
-        };
-        let near = wires.chain(legs).map(far);
-        let near = near.filter(|(_, far)| *far <= reach);
-        near.min_by(|one, other| one.1.total_cmp(&other.1))
-            .map(|(net, _)| net)
+        wires.chain(legs)
     }
 }
 
@@ -357,6 +378,13 @@ impl Area {
     /// Whether a point is in it.
     pub fn contains(self, point: Point) -> bool {
         (self.from.x..=self.to.x).contains(&point.x) && (self.from.y..=self.to.y).contains(&point.y)
+    }
+
+    /// Whether the two share more than an edge.
+    pub fn meets(self, other: Self) -> bool {
+        let wide = self.to.x.min(other.to.x) - self.from.x.max(other.from.x);
+        let high = self.to.y.min(other.to.y) - self.from.y.max(other.from.y);
+        wide > 1e-6 && high > 1e-6
     }
 
     /// How wide it is.

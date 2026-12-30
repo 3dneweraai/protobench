@@ -34,10 +34,11 @@ mod names;
 pub mod native;
 mod problem;
 mod saves;
+mod shop;
 
 pub use account::Account;
 pub use address::{PAGE, Repository, slug};
-pub use files::{File, LARGEST_PICTURE, PREVIEW, PROJECT, TOPIC, Work};
+pub use files::{File, LARGEST_PICTURE, PREVIEW, PROJECT, SCHEMATIC, TOPIC, Work};
 pub use github::{
     Fetch, Fetched, Found, Listing, PER_PAGE, Publish, Published, Release, Rename, Search, Sheet,
     explore, preview, read_found, read_preview, read_sheet, read_who, sheet, who,
@@ -48,3 +49,4 @@ pub use http::{Body, Method, Request, Response, Step, VERSION, answers_again};
 pub use names::{LONGEST_NAME, Named, Naming, names, read_names, tidy};
 pub use problem::Problem;
 pub use saves::{Drawer, Limits, Memory, Put, Saved, Saves};
+pub use shop::{SHOP, shop};

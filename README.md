@@ -93,11 +93,14 @@ there; the program and what publishing adds are there to read.
 ## Ask for anything
 
 Ctrl+K, or Command+K on a Mac, opens one field over everything, from wherever
-you are; so does the magnifying glass in the title bar. Type what you want and
-press Enter: run, pause, the oscilloscope, undo, the examples, reporting a
-problem, or any part, which comes to your hand to be put down. The letters only
-have to come in their order, accents make no difference, both languages are
-understood whichever one is spoken, and a part is found by what it does too:
+you are; so does the magnifying glass among the tools. Type what you want and
+press Enter: run, pause, the oscilloscope, undo, reporting a problem; any
+part, which comes to your hand to be put down; an example or a project of
+yours, which opens; or a part of the bench, by its name or its `id`, which is
+selected and seen up close. "How to wire a DHT22" opens the guide of that part
+where it tells so. The letters only have to come in their order, accents make
+no difference, both languages are understood whichever one is spoken, and a
+part is found by what it does too:
 "temperature", "som", "10k". Each action shows the key that does the same, and
 one that cannot be done now says why. With nothing typed, it shows what you
 used last and every action there is.
@@ -106,8 +109,9 @@ used last and every action there is.
 
 `protobench mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
 server: an assistant that speaks it builds a circuit from what is joined to
-what, writes the firmware as an Arduino sketch or in C, runs it and reads every
-current back. Point a client at it:
+what, looks for what is wrong with it and cures it, writes the firmware as an
+Arduino sketch or in C, runs it and reads every current back. Point a client at
+it:
 
 ```json
 { "mcpServers": { "protobench": { "command": "protobench", "args": ["mcp"] } } }
@@ -137,8 +141,34 @@ the oscilloscope show from then on, with the `id` beside it.
 
 Shift+click, or Ctrl+click (Command on a Mac), adds a part to what is selected
 or takes it out, and a drag with Ctrl held draws a rectangle that selects the
-parts in it. Several are locked, unlocked or removed together; each one is
-moved by itself. Escape selects nothing.
+parts in it. Several are locked, unlocked or removed together. Escape selects
+nothing.
+
+With a finger, press a part and hold it: from then on a tap adds a part or
+takes it out, and a drag over the empty bench draws the rectangle. A bar says
+how many are selected, locks, duplicates or removes them, and ends it with **Done**. Two
+fingers still slide the bench and bring it nearer. What a finger presses, such
+as a push button, goes on being pressed: start with another part, or with
+**Select several** in the inspector.
+
+Drag one of the selected parts and all of them move, as far apart as they were.
+The wires between them go along, and a wire to anything else stays in its hole,
+as it does when one part is moved. If one of them does not fit, none of them
+moves, and the window says why. What is locked stays where it is. The arrow
+keys move what is selected by one hole, and by five with Shift, to where they
+point on the screen. Each move is one step to undo. Parts that lie on the desk
+move together too.
+
+Ctrl+C copies what is selected, with the values, the names and the sides of the
+parts and the wires among them, and Ctrl+X takes it off the bench too. Ctrl+V
+puts the copy in your hand: it follows the pointer, and a click, or a tap,
+leaves it where it fits, with an `id` of its own for each part and the next
+number after its name, such as `Porch light 2`. Esc gives up. Ctrl+D duplicates
+in one go, to the nearest free place, joined to nothing that was there but the
+rails. On a Mac it is Command. The inspector has a button for each. A copy goes
+on the clipboard as text, so it can be pasted in another project, in another
+window or in a browser; any other text pastes nothing. An assistant duplicates
+parts with the tool `duplicate`.
 
 The padlock in the inspector, or Shift+L, locks what is selected where it is.
 A locked part is not dragged, turned or removed until it is unlocked, neither
@@ -147,6 +177,15 @@ change, wires go to it. The board and the breadboard have no padlock: the board
 never moves, and the breadboard is only taken away with nothing plugged in it.
 Names and locks are kept in the project file as `name` and `locked`, and undo
 takes them back like any change.
+
+## Make it on a real table
+
+The cart in the title bar, or the key B, shows the shopping list of the
+project: the board, the breadboard, every part with its value and how many, and
+the jumper wires. Its other page tells how to wire it, leg by leg and wire by
+wire, in the words printed on a breadboard. Both can be copied as text, and an
+assistant can read them too. `Where to buy` opens a page with the list and the
+stores that have each thing. See [docs/shopping-list.md](docs/shopping-list.md).
 
 ## When something goes wrong
 
@@ -167,6 +206,35 @@ compiler as `protobench mcp`. In a browser there is no compiler: the code is
 only read, and a `.hex` picked or dropped on the page becomes the program of
 the project, kept between visits. A new project starts with a program that
 does nothing.
+
+## On a real Uno
+
+With an Arduino Uno plugged into the computer, the USB sign at the end of the
+bar with the clock, or the key U, opens a panel that sends it the program on the
+bench. The panel lists what is plugged in by what it is, an Arduino Uno or a
+clone by its chip, finds a board that is plugged in while it is open, and says
+how far the sending is. Each byte is read back from the board before it is
+called sent, and no other tool has to be installed.
+
+When it does not go, the panel says why and what to do: the command that lets a
+Linux account use the port, another program that holds it, a cable that only
+carries power, the driver of a clone, a board that is not an Uno. Only an Uno
+can be sent to.
+
+The serial monitor hears it too: **Real board** in it opens the port, at the rate
+the program on the bench speaks at or another you pick, starts the program over,
+writes or draws what comes and sends what you type. What the simulated board said
+stays apart. The port is let go of when the monitor is closed, and while a program
+is sent.
+
+In a browser it works the same in Chrome and Edge on a computer, which have Web
+Serial: the browser asks once which port the page may use. There is no compiler
+there, so what goes is the program the project came with, or the `.hex` given to
+it. Safari, Firefox and phones may have no way to a board, and the panel says
+so.
+
+An assistant can do it when you ask: it lists the ports, sends a project to the
+one you name and tells what the board prints. See [docs/mcp.md](docs/mcp.md#on-a-real-uno).
 
 ## History
 
@@ -195,6 +263,21 @@ such as `512` or `asked:4000,there:2722`, become curves, as in the Arduino
 IDE. The example *Filter* shows both: a fast PWM that a capacitor makes into a
 steady voltage.
 
+## The schematic
+
+The resistor on its way to ground, by the oscilloscope, or the key S, draws the
+circuit on the bench as an electrical diagram, with nothing to arrange. It is
+beside the bench, or in its place on a phone, and follows every change. What
+the pointer is on in one is marked in the other, and a click on a symbol opens
+the inspector of its part. Drag it to move it, scroll or pinch to come nearer,
+and double-click the empty page to see all of it. The **V** writes the voltage
+of each wire and the current of each part on it. The arrow into a tray saves it
+as an SVG or a PNG, among what you download. The circuit is still changed on
+the bench: the schematic only shows it.
+
+A project on GitHub has it in its README, and an assistant asks for it, with
+the netlist as data, by the tool `schematic`.
+
 ## Arduino sketches
 
 What a tutorial tells you to paste runs here, on the simulated chip and
@@ -216,7 +299,9 @@ lists all of it, the worst first, each with what to do about it. A click on one
 goes to its part on the bench and says why it matters. There is a mark over each
 of those parts too, and a click on the mark opens the list at it. What would
 burn on a real table is told apart from what only does not work, and from what
-is just worth knowing. It is looked at again with each change, and while the
+is just worth knowing. Where a change is certain to put it right, the list has a
+button that does it: turn the part around, or put in the resistor that is
+missing. Undo takes it back. It is looked at again with each change, and while the
 circuit runs, by what goes through its parts and pins.
 
 ## Inside the chip
@@ -264,10 +349,10 @@ does not do yet, such as being a slave on a bus, stops the program and says so.
 | `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. |
 | `engine-simavr` | The same chip run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
-| `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. The window does not use it yet. |
+| `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
 | `project` | The project file, and the bench it describes. |
-| `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. The window does not show it yet. |
+| `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |
 | `publish` | A project in a public repository on GitHub: putting it there, opening one, and its versions, there and on this computer. |
 | `report` | What a report of a fault says, what is taken out of it, and how it is sent. |
 | `view` | The bench in 3D, with wgpu. |
@@ -330,6 +415,10 @@ with the Arduino core for AVR (LGPL-2.1) and libraries, each with a license of
 its own. None of them is in this repository: `tools/avr-tools/Dockerfile`
 names them with their licenses, and fetches them when its image is made. A
 firmware compiled from a sketch has their code in it.
+
+The serial ports of a computer are reached by
+[serialport](https://github.com/serialport/serialport-rs), under the MPL-2.0 and
+used as it is published.
 
 optiboot, the bootloader of an Uno, is under the GPL-2.0-or-later. It is not in
 this repository, nor in anything built from it: the tests above fetch it, and

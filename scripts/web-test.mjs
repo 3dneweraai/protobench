@@ -1,11 +1,14 @@
 // Opens web/ in a headless Chrome and fails unless the bench draws and runs,
 // unless a buzzer is heard after a click and not before, unless the page
 // talks to GitHub as GitHub expects, and unless a link opens a project for
-// someone with no account. It breaks the bench on purpose, too, and fails
-// unless the page asks what is done with the report, and unless nothing goes
-// before a person says so. GitHub here is this script: what the page asks
-// of it is answered here and never leaves.
-// Usage: node scripts/web-test.mjs picture.png
+// someone with no account, and unless the program goes to an Uno on a USB
+// port. The Uno is `fake-uno.js`. It breaks the bench on purpose, too, and
+// fails unless the page asks what is done with the report, and unless nothing
+// goes before a person says so. GitHub here is this script: what the page asks
+// of it is answered here and never leaves. The page where parts are bought is
+// tested first, by scripts/shop-test.mjs; with --shop, only that, which needs
+// nothing built.
+// Usage: node scripts/web-test.mjs picture.png [--shop]
 
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -13,14 +16,21 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 
+import { shop } from "./shop-test.mjs";
+
 const picture = process.argv[2] ?? "web-test.png";
 const root = new URL("../web/", import.meta.url).pathname;
-const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm",
+  ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png" };
+// What is answered in place of a file, by its path: `null` is not there.
+const served = new Map();
 
 const server = createServer(async (request, response) => {
   const path = normalize(new URL(request.url, "http://x").pathname);
   try {
-    const body = await readFile(join(root, path === "/" ? "index.html" : path));
+    const stand = served.get(path);
+    if (stand === null) throw new Error("not there");
+    const body = stand ?? await readFile(join(root, path.endsWith("/") ? `${path}index.html` : path));
     response.writeHead(200, { "content-type": types[extname(path)] ?? "text/html" });
     response.end(body);
   } catch {
@@ -112,11 +122,14 @@ const call = (method, params = {}) => new Promise((done) => {
 const evaluate = async (expression) =>
   (await call("Runtime.evaluate", { expression, awaitPromise: true })).result.value;
 
-let failed;
+let failed = null;
 try {
   await call("Runtime.enable");
   await call("Page.enable");
   await call("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+  await shop({ call, evaluate, page, picture, served });
+  if (errors.length) throw new Error("the shop logged errors");
+  if (process.argv.includes("--shop")) throw null;
   // Takes note of the sound the page asks the browser for: each note an
   // oscillator is given, and how loud each is to be.
   await call("Page.addScriptToEvaluateOnNewDocument", { source: `
@@ -139,6 +152,8 @@ try {
       if (errors.length || tries > 90) throw new Error("the bench did not start");
     }
   };
+  const uno = await readFile(new URL("fake-uno.js", import.meta.url), "utf8");
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: uno });
   await call("Page.navigate", { url: page });
   await started();
   // Nobody is connected: the bench is behind glass, and GitHub is not asked
@@ -166,8 +181,6 @@ try {
   // An example as it comes is nobody's to publish.
   if (asked.length) throw new Error(`GitHub was asked for ${asked[0].url} with nothing built`);
 
-  // The chip can be looked into: with the bench paused the picture stands
-  // still, and one instruction more changes what is shown of it.
   const press = async (fromRight, y) => {
     const at = { x: (await evaluate("innerWidth")) - fromRight, y, button: "left", clickCount: 1 };
     await call("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: "none" });
@@ -175,10 +188,52 @@ try {
     await call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
   };
   const type = async (key, code, windowsVirtualKeyCode) => {
-    const pressed = { key, code, windowsVirtualKeyCode, text: key };
+    const text = key.length === 1 ? { text: key } : {};
+    const pressed = { key, code, windowsVirtualKeyCode, ...text };
     await call("Input.dispatchKeyEvent", { type: "keyDown", ...pressed });
     await call("Input.dispatchKeyEvent", { type: "keyUp", ...pressed });
   };
+
+  // The program goes to a real board: the browser is asked for the port only
+  // when the button is clicked, and what is sent is what arrives. Where the
+  // buttons are is what a test in crates/app/src/board.rs holds them to.
+  const until = async (what, why) => {
+    for (let tries = 0; !(await evaluate(what)); tries++) {
+      if (tries > 60) throw new Error(`${why}: ${await evaluate("JSON.stringify({ ...uno, flash: 0, out: 0 })")}`);
+      await new Promise((later) => setTimeout(later, 250));
+    }
+  };
+  const save = async (name) =>
+    writeFile(picture.replace(/(\.png)?$/, `-${name}.png`), Buffer.from(await shoot(), "base64"));
+  const clickAt = async ([x, y]) => press((await evaluate("innerWidth")) - x, y);
+  const places = { board: [825, 33], choose: [1124, 296], send: [1124, 253] };
+  await clickAt(places.board);
+  await new Promise((later) => setTimeout(later, 1500));
+  await save("board");
+  if (await evaluate("uno.asked.length + uno.opened")) throw new Error("a port was asked for before a click");
+  await clickAt(places.choose);
+  await until("uno.asked.length === 1", "the browser was not asked for a port");
+  await new Promise((later) => setTimeout(later, 2000));
+  await save("board-chosen");
+  if (await evaluate("uno.opened")) throw new Error("the port was opened before anything was to be sent");
+  await clickAt(places.send);
+  await until("uno.opened === 1 && !uno.isOpen", "nothing was sent, or the port was kept");
+  await new Promise((later) => setTimeout(later, 1000));
+  await save("board-sent");
+  const crossing = await readFile(new URL("../examples/crossing/crossing.hex", import.meta.url), "utf8");
+  const code = crossing.split(/\r?\n/).filter((line) => /^:.{6}00/.test(line)).flatMap((line) => {
+    const at = parseInt(line.slice(3, 7), 16);
+    return [...Buffer.from(line.slice(9, -2), "hex")].map((byte, n) => [at + n, byte]);
+  });
+  const flash = await evaluate("[...uno.flash].join()").then((text) => text.split(",").map(Number));
+  if (!code.length || code.some(([at, byte]) => flash[at] !== byte)) {
+    throw new Error("the board does not have the program that was sent to it");
+  }
+  if (!(await evaluate("uno.isRunning && uno.baud === 115200"))) throw new Error("the program was not started");
+  await type("Escape", "Escape", 27);
+
+  // The chip can be looked into: with the bench paused the picture stands
+  // still, and one instruction more changes what is shown of it.
   const settled = async () => {
     await new Promise((later) => setTimeout(later, 1500));
     return shoot();
@@ -196,6 +251,9 @@ try {
 
   // Ctrl+K is the palette's, and not the browser's.
   await evaluate(`addEventListener("keydown", (event) => { window.taken = event.defaultPrevented; }, true)`);
+  // Opened, it asks GitHub for the projects of the person, who has none.
+  const refused = said;
+  said = () => ({ code: 200, body: { total_count: 0, items: [] } });
   const k = { key: "k", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 };
   await call("Input.dispatchKeyEvent", { type: "rawKeyDown", ...k });
   await call("Input.dispatchKeyEvent", { type: "keyUp", ...k });
@@ -206,6 +264,13 @@ try {
   const escape = { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 };
   await call("Input.dispatchKeyEvent", { type: "rawKeyDown", ...escape });
   await call("Input.dispatchKeyEvent", { type: "keyUp", ...escape });
+  const own = "https://api.github.com/search/repositories?q=topic%3Aprotobench%20user%3Aada&";
+  if (asked.length !== 1 || !asked[0].url.startsWith(own)) {
+    throw new Error(`the palette asked GitHub for ${JSON.stringify(asked.map((a) => a.url))}`);
+  }
+  asked.length = 0;
+  leaves.length = 0;
+  said = refused;
 
   // A program built elsewhere, let go over the page, becomes the program of
   // the project, the crossing here, and is still it on the next visit: a
@@ -239,7 +304,7 @@ try {
   await started();
   await new Promise((later) => setTimeout(later, 1500));
   if (await evaluate("sound.contexts.length")) throw new Error("the page sounds before a click");
-  const click = () => press(216, 33);
+  const click = () => press(213, 33);
   await click();
   // The tune is of these five notes, in hertz, a little under their names:
   // a beat of the chip is not quite a millionth of a second.
