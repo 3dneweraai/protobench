@@ -978,6 +978,7 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
     let moved = writes.put(&files, &in_the_way)?;
+    place.built();
     let mut told = format!("Wrote {}.\n", files.project.display());
     told += &moved;
     if !is_laid {

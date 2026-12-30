@@ -54,10 +54,11 @@ With `--hosted` nobody is given a file of the computer it runs on:
   page: see [the page](#what-the-page-does-with-a-link).
 - Firmware is compiled in a container that is made for that one compile and
   thrown away: see [compiling](#compiling-the-code-of-a-stranger).
-- A session that nobody called for an hour is forgotten with its folder. So
-  is every session when the server stops: what a stopped server left under
-  `--root` is removed by the next one, and only folders it named itself. A
-  root is for one server: two on the same one would remove each other's.
+- A session that nobody called for an hour is forgotten with its folder, and
+  one that never built a project after 5 minutes. So is every session when the
+  server stops: what a stopped server left under `--root` is removed by the
+  next one, and only folders it named itself. A root is for one server: two on
+  the same one would remove each other's.
 
 | Option | What it sets | When left out |
 | --- | --- | --- |
@@ -69,7 +70,9 @@ With `--hosted` nobody is given a file of the computer it runs on:
 | `--origin ORIGIN` | A page that may call `/mcp` from a browser, such as `https://app.example.org`. Once for each. | No page may. |
 | `--token-file FILE` | A file with the token every caller has to send. `PROTOBENCH_MCP_TOKEN` gives it too. | Nobody is asked for one. |
 | `--sessions N` | Sessions at once. | 64 |
-| `--idle SECONDS` | How long a session lasts with no call. | 3600 |
+| `--per-address N` | Sessions at once of one client address. | 8 |
+| `--address-header NAME` | The header in which the proxy in front tells the address of the client, such as `X-Forwarded-For` or `CF-Connecting-IP`: see [behind a proxy](#behind-a-proxy). | The address at the other end of the connection. |
+| `--idle SECONDS` | How long a session lasts with no call. One that built nothing lasts 5 minutes, or this when it is less. | 3600 |
 | `--projects N` | Projects a session keeps. | 16 |
 | `--at-once N` | Runs and compiles at once, of all sessions. | 2 |
 | `--rate N` | Runs and compiles a session may ask for in a minute. | 12 |
@@ -83,6 +86,29 @@ sign-in with OAuth that the protocol also describes is not there.
 claude mcp add --transport http protobench https://bench.example.org/mcp \
     --header "Authorization: Bearer $TOKEN"
 ```
+
+### Behind a proxy
+
+Sessions are counted by the address of the client, and 8 at once are the most
+of one. Behind a proxy every connection comes from the proxy, so all clients
+would share those 8: name the header the proxy tells the client's address in.
+
+```sh
+protobench mcp --http 127.0.0.1:8787 --hosted … \
+    --public https://bench.example.org --address-header X-Forwarded-For
+```
+
+Of a header with many addresses the last one is taken, which is the one the
+proxy in front added: what is before it was sent by whoever asked. With two
+proxies in line, name a header that the outer one sets and the inner one
+leaves as it is. Name a header only when the proxy always sets it, and nobody
+reaches the server but through the proxy: otherwise a client writes there
+what it likes. With none named, these headers are not looked at, and the
+server says so when it starts with a `--public` that is `https`.
+
+Of IPv6, the first 64 bits are counted as one client. Many people can share
+one address, in an office or through an assistant that calls from its own
+servers: `--per-address` is then to be raised.
 
 ## What is spoken
 
@@ -223,7 +249,8 @@ there is one. `PROTOBENCH_AVR_IMAGE` names another image.
 | The body of a request | 256 kB, told ahead in `Content-Length`, 20 s to come. |
 | An answer | 30 s to be taken. |
 | Sessions | 64 (`--sessions`). One more `initialize` is answered 503. |
-| A session with no call | 1 hour (`--idle`). |
+| Sessions of one address | 8 (`--per-address`). One more is answered 429. |
+| A session with no call | 1 hour (`--idle`), and 5 minutes when it built nothing. |
 | Projects of a session | 16 (`--projects`), 2 MB in all. |
 | A `build` | 80 parts, 200 nets, 400 wires, 64 kB of source. |
 | A `run` | 64 steps, 120 s of the circuit's time, 40 s on the clock. |
@@ -258,6 +285,7 @@ person with a link somebody gave them.
 | Take all the processor, memory or disk by compiling. | Limits on each, and a container that is stopped when it is late or loud. |
 | Take all the processor by running. | 40 s a run, 2 at once, 12 a minute a session, and a limit on what a call may name. |
 | Fill the disk. | 16 projects and 2 MB a session, 64 sessions: 128 MB at the very most. |
+| Take every session. | 8 at once an address, and 5 minutes for one that built nothing. |
 | Hold connections open with slow requests. | A time for the head, the body and the answer of each, and 64 at once. |
 | Send something huge. | 8 kB of headers and 256 kB of body, refused before they are read. |
 | Have a page in the browser call a server on your own computer. | `Origin`, `Host` and `Content-Type`, as told above. |
@@ -276,10 +304,10 @@ person with a link somebody gave them.
   machine. This was not tried here.
 - **It does not encrypt.** Without a proxy that does, a session id, a token
   and every project cross the network for anyone on the way to read.
-- **It does not know one caller from another.** Behind a proxy every request
-  comes from the proxy. One person can take all 64 sessions, or keep both
-  turns to run busy, and the others are refused until that person stops.
-  Limiting by address belongs to the proxy; a token keeps strangers out.
+- **An address is not a person.** Whoever has many addresses can still take
+  all 64 sessions: 8 of them are enough. And one person can keep both turns to
+  run busy, and the others are refused until that person stops. Limiting how
+  fast an address asks belongs to the proxy; a token keeps strangers out.
 - **A link is a key.** Who has it reads those projects until the session
   ends. It is in the address bar of whoever opens it, and in the history of
   their browser.
@@ -329,6 +357,8 @@ services:
       - ${PROTOBENCH_PAGE:?the address of the Protobench page}
       - --public
       - ${PROTOBENCH_PUBLIC:-http://127.0.0.1:8787}
+      - --address-header
+      - "${PROTOBENCH_ADDRESS_HEADER:-}"
     environment:
       PROTOBENCH_MCP_TOKEN: ${PROTOBENCH_MCP_TOKEN:-}
     ports:
@@ -359,10 +389,13 @@ services:
   capability. **But it holds the Docker socket**, to start the containers that
   compile, which run beside it and not inside it. That is the first thing
   [not defended](#what-is-not-defended).
+- From inside the container every client comes from Docker's own address, so
+  with no `PROTOBENCH_ADDRESS_HEADER` all of them share the 8 sessions of one.
 - With `PROTOBENCH_MCP_TOKEN` set, every caller is asked for it.
 - Pictures (`"picture": true` of `run`) are drawn by the processor, with
   Mesa's lavapipe, which the image has.
 
 To have it reached from elsewhere, put a proxy that encrypts in front of
-`127.0.0.1:8787`, give its address as `PROTOBENCH_PUBLIC`, and read the
+`127.0.0.1:8787`, give its address as `PROTOBENCH_PUBLIC` and the header it
+tells the client's address in as `PROTOBENCH_ADDRESS_HEADER`, and read the
 threat model again first.
