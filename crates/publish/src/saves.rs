@@ -11,7 +11,7 @@ use protobench_engine_avr::parse_hex;
 use protobench_project::{FORMAT, Project};
 use serde::{Deserialize, Serialize};
 
-use crate::{Fetched, History, Problem, Version, slug, write_hex};
+use crate::{Fetched, History, Problem, Version, slug, tidy, write_hex};
 
 /// The version of what is written in a drawer.
 const BOOK: u32 = 1;
@@ -103,6 +103,7 @@ struct Entry {
     id: u64,
     when: u64,
     said: String,
+    name: Option<String>,
     project: String,
     program: String,
     source: Option<String>,
@@ -131,6 +132,9 @@ struct Line {
     when: u64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     said: String,
+    /// What a person called it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     /// Which of the texts is the project, and so on.
     project: usize,
     program: usize,
@@ -166,6 +170,7 @@ impl Trail {
                 id: line.id,
                 when: line.when,
                 said: line.said.clone(),
+                name: line.name.clone(),
                 project: text(line.project)?,
                 program: text(line.program)?,
                 source: line.source.and_then(text),
@@ -190,6 +195,7 @@ impl Trail {
             id: entry.id,
             when: entry.when,
             said: entry.said.clone(),
+            name: entry.name.clone(),
             project: place(&entry.project),
             program: place(&entry.program),
             source: entry.source.as_ref().map(&mut place),
@@ -207,7 +213,8 @@ impl Trail {
 
     /// Takes one version away, the one that is missed least: with others
     /// close to it, for how long ago it is. So the last minutes are there
-    /// step by step, and of last month a few days. Whether there was one.
+    /// step by step, and of last month a few days. One that has a name goes
+    /// only when all of them have. Whether there was one to take.
     fn thin(&mut self, now: u64) -> bool {
         let count = self.entries.len();
         if count < 3 {
@@ -223,7 +230,9 @@ impl Trail {
             let ago = now.saturating_sub(when(*n)).max(1);
             gap.saturating_mul(1_000_000) / ago
         };
-        let least = (1..count - 1).min_by_key(missed).unwrap_or(0);
+        let is_named = |n: &usize| self.entries.get(*n).is_some_and(|e| e.name.is_some());
+        let least = (1..count - 1).min_by_key(|n| (is_named(n), missed(n)));
+        let least = least.unwrap_or(0);
         self.entries.remove(least);
         true
     }
@@ -237,8 +246,14 @@ impl Trail {
             by: None,
             said: entry.said.clone(),
             before: before.map(|entry| entry.id.to_string()),
+            name: entry.name.clone(),
         })
     }
+}
+
+/// What is said of a version that is an older one again.
+fn back(version: &str) -> String {
+    format!("back to {version}")
 }
 
 /// Where the versions of a project are in the drawer. Its own name may have
@@ -304,6 +319,34 @@ impl Saves {
         self.add(of, work, when, String::new())
     }
 
+    /// The same, for a project that just went back to one of its versions.
+    pub fn save_back(&mut self, of: &str, work: &Fetched, when: u64, version: &str) -> Saved {
+        self.add(of, work, when, back(version))
+    }
+
+    /// Gives a version a name, in place of the one it has. An empty one takes
+    /// the name away.
+    pub fn name(&mut self, of: &str, version: &str, name: &str) -> Result<(), Problem> {
+        let name = tidy(name);
+        let Found::Trail(mut trail) = self.found(of) else {
+            return Err(Problem::NotFound(of.to_owned()));
+        };
+        let is_it = |entry: &Entry| entry.id.to_string() == version;
+        let has_it = |entry: &Entry| entry.name.as_ref() == Some(&name) && !is_it(entry);
+        if trail.entries.iter().any(has_it) {
+            return Err(Problem::Taken(name));
+        }
+        let Some(entry) = trail.entries.iter_mut().find(|entry| is_it(entry)) else {
+            return Err(Problem::NotFound(of.to_owned()));
+        };
+        entry.name = Some(name).filter(|name| !name.is_empty());
+        if self.drawer.write(&place(of), &trail.write(of)) {
+            Ok(())
+        } else {
+            Err(Problem::NoRoom)
+        }
+    }
+
     /// Goes back to a version: it is kept again, a new one after the last.
     /// What the project is called, its license and its author stay as they
     /// are in the last one.
@@ -322,7 +365,7 @@ impl Saves {
             work.project.author = last.author;
         }
         work.project.format = FORMAT;
-        let saved = self.add(of, &work, when, format!("back to {version}"));
+        let saved = self.add(of, &work, when, back(version));
         Ok((work, saved))
     }
 
@@ -339,6 +382,7 @@ impl Saves {
             id: trail.next,
             when,
             said,
+            name: None,
             project,
             program: write_hex(&work.program),
             source: work.source.clone(),
@@ -567,6 +611,58 @@ mod tests {
         assert_eq!(saves.restore("lamp", "2", 4).unwrap().1, Saved::AsItWas);
         assert!(saves.restore("lamp", "9", 4).is_err());
         assert_eq!(ids(&saves, "lamp").len(), 3);
+    }
+
+    #[test]
+    fn a_version_keeps_the_name_it_was_given_and_is_not_thinned() {
+        let limits = Limits {
+            versions: 5,
+            ..WIDE
+        };
+        let mut saves = saves(limits);
+        for n in 1..=3 {
+            saves.save("lamp", &with(n), u64::from(n));
+        }
+        assert_eq!(saves.name("lamp", "1", " works with\nthe sensor "), Ok(()));
+        // A name is of one version, and only of one there is.
+        let again = saves.name("lamp", "2", "works with the sensor");
+        assert_eq!(
+            again,
+            Err(Problem::Taken("works with the sensor".to_owned()))
+        );
+        assert!(saves.name("lamp", "9", "ghost").is_err());
+        assert!(saves.name("other", "1", "ghost").is_err());
+        for n in 4..=60 {
+            saves.save_back("lamp", &with(n), u64::from(n), "0");
+        }
+        let versions = saves.versions("lamp").versions;
+        assert_eq!(versions.len(), 5);
+        assert_eq!(versions[0].said, "back to 0");
+        let names: Vec<(&str, &str)> = versions
+            .iter()
+            .filter_map(|version| Some((version.id.as_str(), version.name.as_deref()?)))
+            .collect();
+        assert_eq!(names, [("1", "works with the sensor")]);
+        // It follows the project, and is taken away by an empty one.
+        saves.moved("lamp", "night");
+        assert_eq!(saves.name("night", "1", ""), Ok(()));
+        let versions = saves.versions("night").versions;
+        assert!(
+            versions.iter().all(|version| version.name.is_none()),
+            "{versions:?}"
+        );
+        // With no room to write it, the version is called what it was.
+        let mut full = Saves::new(Box::new(Memory::default()), WIDE);
+        full.save("lamp", &with(1), 1);
+        let taken = full.drawer.read(&place("lamp")).unwrap();
+        let mut small = Memory {
+            room: Some(taken.len()),
+            ..Memory::default()
+        };
+        assert!(small.write(&place("lamp"), &taken));
+        let mut full = Saves::new(Box::new(small), WIDE);
+        assert_eq!(full.name("lamp", "0", "a name"), Err(Problem::NoRoom));
+        assert_eq!(full.versions("lamp").versions[0].name, None);
     }
 
     #[test]

@@ -26,6 +26,7 @@ pub fn send(request: &Request) -> Result<Response, Problem> {
         Method::Post => ureq::http::Method::POST,
         Method::Put => ureq::http::Method::PUT,
         Method::Patch => ureq::http::Method::PATCH,
+        Method::Delete => ureq::http::Method::DELETE,
     };
     let mut builder = ureq::http::Request::builder()
         .method(method)
