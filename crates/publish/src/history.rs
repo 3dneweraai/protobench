@@ -580,7 +580,8 @@ mod tests {
         github.asked.clear();
         let was = open(&mut github, &old.id, None).unwrap();
         assert_eq!(first(&was.project), ohms(220));
-        assert!(github.asked[1].contains(&format!("/{}/project.json", old.id)));
+        let project = format!("/{}/project.json", old.id);
+        assert!(github.asked[0].contains(&project), "{:?}", github.asked);
     }
 
     #[test]
