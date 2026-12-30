@@ -76,12 +76,11 @@ fn it_speaks_the_protocol() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        names,
-        [
-            "parts", "read", "build", "check", "fix", "run", "show", "shopping", "report",
-        ]
-    );
+    let all = [
+        "parts", "read", "build", "check", "fix", "run", "show", "shopping", "ports", "send",
+        "hear", "report",
+    ];
+    assert_eq!(names, all);
     for (tool, (name, takes)) in tools.iter().zip(TAKES) {
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         assert!(tool["description"].as_str().unwrap().len() > 40);
@@ -104,12 +103,27 @@ fn it_speaks_the_protocol() {
         .collect();
     assert_eq!(
         reads,
-        ["parts", "read", "check", "run", "shopping", "report"]
+        [
+            "parts", "read", "check", "run", "shopping", "ports", "report"
+        ]
     );
 
     // An example has no file for a window to follow.
     let (told, wrong) = call("show", &json!({"path": "example:crossing"}));
     assert!(wrong && told.contains("`build`"), "{told}");
+}
+
+#[test]
+fn a_real_board_is_not_touched_without_its_port() {
+    let (told, wrong) = call("send", &json!({"path": "example:crossing"}));
+    assert!(wrong && told.contains("`port` names the port"), "{told}");
+    let asked = json!({"path": "example:crossing", "port": "/dev/no-such-port"});
+    let (told, wrong) = call("send", &asked);
+    assert!(wrong && told.contains("there is no port"), "{told}");
+    let (told, wrong) = call("hear", &json!({"port": "/dev/no-such-port"}));
+    assert!(wrong && told.contains("there is no port"), "{told}");
+    let (told, wrong) = call("hear", &json!({"port": "COM3", "ms": "long"}));
+    assert!(wrong && told.contains("`ms` is a whole number"), "{told}");
 }
 
 #[test]

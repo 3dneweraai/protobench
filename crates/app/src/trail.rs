@@ -32,7 +32,7 @@ const WORDS: usize = 4_000;
 
 /// What a click can land on, by the name of its area, and what it is called
 /// in a report.
-const PLACES: [(&str, &str); 17] = [
+const PLACES: [(&str, &str); 18] = [
     ("title", "the title bar"),
     ("transport", "the bar of the run"),
     ("tools", "the tools"),
@@ -43,6 +43,7 @@ const PLACES: [(&str, &str); 17] = [
     ("inspector", "the inspector"),
     ("inside", "the inside of the chip"),
     ("shopping", "the shopping list"),
+    ("board", "the real board"),
     ("monitor", "the serial monitor"),
     ("scope", "the oscilloscope"),
     ("company", "the assistants"),
@@ -54,7 +55,7 @@ const PLACES: [(&str, &str); 17] = [
 
 /// The keys that do something in the window when nothing is being typed. Any
 /// other is not told.
-const KEYS: [Key; 22] = [
+const KEYS: [Key; 23] = [
     Key::Space,
     Key::Escape,
     Key::Delete,
@@ -74,6 +75,7 @@ const KEYS: [Key; 22] = [
     Key::O,
     Key::P,
     Key::R,
+    Key::U,
     Key::V,
     Key::Y,
     Key::Z,
@@ -96,7 +98,7 @@ pub(crate) struct Trail {
 /// How the window is.
 #[derive(Debug, Clone, PartialEq)]
 struct Standing {
-    shows: [(&'static str, bool); 11],
+    shows: [(&'static str, bool); 12],
     runs: bool,
     broke: bool,
     connected: bool,
@@ -501,6 +503,7 @@ impl App {
                 ("the oscilloscope", self.scope.open),
                 ("the inside of the chip", self.inside.open),
                 ("the shopping list", self.shopping.open),
+                ("the real board", self.board.open),
                 ("the projects", self.projects.open),
                 ("the list of parts", self.listed),
                 ("the inspector", self.inspecting),
@@ -732,6 +735,8 @@ mod tests {
         harness.run_steps(3);
         harness.key_press(Key::O);
         harness.run_steps(3);
+        harness.key_press(Key::U);
+        harness.run_steps(3);
         harness.get_by_label(tr("Pause", "Pausar")).click();
         harness.run_steps(3);
         let name = "Porch light";
@@ -750,6 +755,8 @@ mod tests {
             "gave a part a name: led",
             "pressed: O",
             "opened: the oscilloscope",
+            "pressed: U",
+            "opened: the real board",
             "clicked on: the bar of the run",
             "paused the run",
             "pressed Ctrl or Command and: Z",

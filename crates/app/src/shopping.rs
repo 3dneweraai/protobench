@@ -17,7 +17,7 @@ use crate::{
     app::{App, NARROW},
     files::copy_sign,
     library,
-    panels::portrait,
+    panels::{Beside, portrait},
     text::{Language, language, of, tr},
     theme::{self, Glass, Tokens, icon},
 };
@@ -433,20 +433,9 @@ impl App {
     /// Shows the shopping list, from what to buy, in the place of what is
     /// asked about, of the problems and of the chip.
     pub(crate) fn open_shopping(&mut self) {
-        self.shopping.open = true;
+        self.open_beside(Beside::Shopping);
         self.shopping.page = Page::Buy;
         self.shopping.copied = None;
-        self.asked = None;
-        self.problems.open = false;
-        self.inside.open = false;
-        if self.whole_rect.width() < NARROW {
-            // They share the bottom of a narrow window.
-            self.listed = false;
-            self.talk.open = false;
-            if self.scope.open {
-                self.toggle_scope();
-            }
-        }
     }
 
     /// Whether it is what shows: something that is asked about comes over it,

@@ -2,6 +2,7 @@
 
 mod app;
 mod assistant;
+mod board;
 mod bundle;
 mod card;
 mod carry;
@@ -40,6 +41,8 @@ mod overlay;
 mod palette;
 mod panels;
 mod plot;
+#[cfg(not(target_arch = "wasm32"))]
+mod ports;
 mod preview;
 mod problems;
 mod projects;
@@ -62,6 +65,8 @@ mod theme;
 mod toolchain;
 mod trail;
 mod visit;
+#[cfg(target_arch = "wasm32")]
+mod webports;
 mod wiring;
 
 use protobench_engine_avr::parse_hex;

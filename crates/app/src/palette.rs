@@ -501,7 +501,7 @@ impl App {
         actions::clear_the_bench(self);
         if self.whole_rect.width() < NARROW {
             self.listed = false;
-            self.problems.open = false;
+            self.close_beside();
         }
     }
 

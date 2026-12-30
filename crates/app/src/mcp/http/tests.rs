@@ -183,12 +183,11 @@ fn it_speaks_the_protocol_over_http() {
     let tools = server.post(None, &[], &request("tools/list", &Value::Null));
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(
-        names,
-        [
-            "parts", "read", "build", "check", "fix", "run", "show", "shopping", "report",
-        ]
-    );
+    let all = [
+        "parts", "read", "build", "check", "fix", "run", "show", "shopping", "ports", "send",
+        "hear", "report",
+    ];
+    assert_eq!(names, all);
     // Here a path is a path.
     let path = &tools[2]["inputSchema"]["properties"]["path"]["description"];
     assert!(path.as_str().unwrap().contains("whole path"), "{path}");
@@ -533,6 +532,13 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
         );
     }
     assert!(tools[6]["description"].as_str().unwrap().contains("link"));
+    // What is plugged into the server is nobody else's to reach.
+    assert_eq!(tools.len(), 8);
+    for tool in ["ports", "send", "hear"] {
+        let asked = request("tools/call", &json!({"name": tool, "arguments": {}}));
+        let reply = server.post(Some(&session), &[], &asked).json();
+        assert_eq!(reply["error"]["code"], -32602, "{reply}");
+    }
     // And say that they take what they take, and nothing that is not there.
     for (tool, (name, takes)) in tools.iter().zip(crate::mcp::TAKES) {
         let told = tool["inputSchema"]["properties"].as_object().unwrap();
