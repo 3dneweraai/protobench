@@ -154,7 +154,8 @@ The cart in the title bar, or the key B, shows the shopping list of the
 project: the board, the breadboard, every part with its value and how many, and
 the jumper wires. Its other page tells how to wire it, leg by leg and wire by
 wire, in the words printed on a breadboard. Both can be copied as text, and an
-assistant can read them too. See [docs/shopping-list.md](docs/shopping-list.md).
+assistant can read them too. `Where to buy` opens a page with the list and the
+stores that have each thing. See [docs/shopping-list.md](docs/shopping-list.md).
 
 ## The program
 
