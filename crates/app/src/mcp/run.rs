@@ -30,6 +30,8 @@ const LAST: u64 = 20;
 const STILL: f64 = 1e-5;
 /// More comings and goings than this in a second are too fast to see.
 const SEEN: f64 = 40.0;
+/// A peak this many times the average is worth telling.
+const SURGE: f64 = 1.3;
 
 const SHAPE: &str = "a step is {\"ms\": 500}, {\"press\": \"S1\"}, {\"release\": \"S1\"}, \
                      {\"press\": \"KP1\", \"key\": \"5\"}, {\"set\": \"R1\", \"turn\": 0.8} or \
@@ -715,11 +717,20 @@ fn shifted(sim: &Sim, made: &Part) -> String {
 /// What a current that comes and goes did, by every change of it.
 pub(super) fn pulse(did: &Tally) -> String {
     let all = did.span.as_secs_f64();
-    if did.most < STILL || all <= 0.0 || did.rises + did.falls < 2 {
+    if did.most < STILL || all <= 0.0 {
         return String::new();
     }
     let share = did.on.as_secs_f64() / all * 100.0;
     let peak = quantity(did.most, "A");
+    if did.rises + did.falls < 2 {
+        // On all the while, and maybe for more at the start than later.
+        let is_surge = did.most > did.sum / all * SURGE;
+        return if is_surge && share > 99.0 {
+            format!(" — on all the time, peak {peak}")
+        } else {
+            String::new()
+        };
+    }
     if f64::from(did.rises) / all > SEEN {
         // Faster than an eye can follow.
         return format!(" — pulsed too fast to see, on about {share:.0}% of the time, peak {peak}");
