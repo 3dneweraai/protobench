@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn nothing_that_was_built_is_changed() {
         let resistor = Kind::Resistor { ohms: 220.0 };
-        assert!(ways(resistor).is_empty());
+        assert_eq!(ways(resistor), [] as [Way; 0]);
         assert_eq!(changed(resistor, 0, 1.0), None);
         // A button is held, and not turned.
         assert_eq!(changed(Kind::Button, 0, 1.0), None);

@@ -11,7 +11,10 @@
 <!-- Nothing of a project is of this site: it is read from GitHub, shown as
      text, and can run nothing. 'wasm-unsafe-eval' is what lets the bench, a
      WebAssembly of this site, be compiled. See docs/project-page.md. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<!-- The two styles that are let in are of eframe, which draws the bench: it
+     puts an empty box beside the canvas. Where it changes them, embed-test.mjs
+     fails and says what they are now. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-hashes' 'sha256-aMIHsXDhZE43g0AJTpwSiJBhfRGaZ8D6AZ/PGHInLIY=' 'sha256-biLFinpqYMtWHmXfkA1BPeCY0/fNt46SAZ+BBk5YUog='; img-src 'self' blob:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
 <title>Protobench</title>
 <link rel="stylesheet" href="embed.css">
 </head>

@@ -229,7 +229,7 @@ mod out {
                 .field("open", &self.stream.is_some())
                 .field("missing", &self.is_missing)
                 .field("made", &self.made.load(Ordering::Relaxed))
-                .finish()
+                .finish_non_exhaustive()
         }
     }
 

@@ -188,9 +188,11 @@ try {
   await click("#again", TALK);
   await until(`parseFloat(document.querySelector('#clock').textContent) < ${paused}`, "it does not start over", 20, TALK);
   await evaluate("scrollTo(0, 2400)");
-  await wait(500);
+  // A browser gives a frame that is out of sight one timer a second, and the
+  // clock is written by one: the last it wrote may be of before it stood still.
+  await wait(2500);
   const away = await clock(TALK);
-  await wait(800);
+  await wait(2000);
   same(await clock(TALK), away, "the clock of one that is out of sight");
   await evaluate("scrollTo(0, 0)");
 
