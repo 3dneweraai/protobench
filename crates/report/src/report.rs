@@ -736,9 +736,8 @@ frame@http://ada.example/pkg/protobench.js:4:1"
         }
         assert!(body.ends_with("```\n"), "{body}");
         // However much there is to tell, it is an address a browser takes.
-        let deep: String = (0..FRAMES)
-            .map(|n| format!("{n}: protobench::{}\n", "é".repeat(200)))
-            .collect();
+        let deep = (0..FRAMES).map(|n| format!("{n}: protobench::{}", "é".repeat(200)));
+        let deep = deep.collect::<Vec<_>>().join("\n");
         let long = "é".repeat(900);
         let broke = Broke {
             trace: Some(&deep),
