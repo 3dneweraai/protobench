@@ -2931,6 +2931,7 @@ dependencies = [
  "protobench-engine-avr",
  "protobench-project",
  "protobench-publish",
+ "protobench-schematic",
  "protobench-view",
  "serde",
  "serde_json",
