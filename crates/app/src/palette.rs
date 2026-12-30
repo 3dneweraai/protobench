@@ -324,7 +324,7 @@ pub(crate) fn read_used(kept: &serde_json::Value) -> Vec<String> {
     used.take(USED).map(str::to_owned).collect()
 }
 
-/// The button of the title bar that opens it. It tells of the key.
+/// The button of the bar of the tools that opens it. It tells of the key.
 fn button_name(is_mac: bool) -> &'static str {
     if is_mac {
         tr("Search everything (⌘K)", "Buscar tudo (⌘K)")

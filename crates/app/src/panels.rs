@@ -35,7 +35,17 @@ const WIRE_NAMES: [[&str; 2]; 7] = [
 const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
 /// How wide a window is before the title bar has a button of its own to
 /// start a new project: under it, that is in the menu of the examples.
-const FOLDED: f32 = 1248.0;
+const FOLDED: f32 = 1180.0;
+/// How wide a window is before the bar of the tools has air between its
+/// buttons.
+const AIRY: f32 = 1328.0;
+/// And before what shows over the bench has a button each there, and not one
+/// for all of it.
+const TOOLS_APART: f32 = 1240.0;
+/// And before the search of everything has one: under it, it is with those.
+const SEARCH_APART: f32 = 1050.0;
+/// How wide a phone is before the bar of the tools has the margin of the others.
+const SMALL_PHONE: f32 = 366.0;
 /// How fast time can be made to go, and what each pace is called.
 pub(crate) const SPEEDS: [(f64, &str); 5] = [
     (0.01, "1/100×"),
@@ -52,32 +62,31 @@ impl App {
         glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
             ui.horizontal(|ui| {
                 ui.set_height(34.0);
-                let wide = self.whole_rect.width();
-                // A window barely wide has no room for every button and a
-                // name that can be read: there, starting a new project is
-                // in with the examples.
-                let folded = !narrow && wide < FOLDED;
-                let is_close = narrow || folded;
-                ui.spacing_mut().item_spacing.x = if is_close { 0.0 } else { 4.0 };
+                ui.spacing_mut().item_spacing.x = 4.0;
                 self.files_switch(ui);
                 if !narrow {
                     let name = tr("List of parts", "Lista de componentes");
                     if theme::icon_button(ui, icon::SIDEBAR, name, self.listed).clicked() {
                         self.listed = !self.listed;
                     }
+                    ui.add_space(4.0);
                 }
-                ui.add_space(if folded { 2.0 } else { 4.0 });
                 // What it is called ends where the bar in the middle starts,
                 // or where the window does: the rest of a long name is cut.
                 let mut by_name = false;
+                let wide = self.whole_rect.width();
+                // A window barely wide has no room for every button and a
+                // name that can be read: there, starting a new project is
+                // in with the examples.
+                let folded = !narrow && wide < FOLDED;
                 let room = if narrow {
-                    wide - 194.0
+                    wide - 188.0
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at.
                     let slow = self.sim.reached.map_or(0.0, |_| 25.0);
-                    let taken = if folded { 420.0 } else { 484.0 };
-                    wide / 2.0 - taken - slow
+                    let spared = if folded { 34.0 } else { 0.0 };
+                    wide / 2.0 - 450.0 - slow + spared
                 };
                 ui.vertical(|ui| {
                     // The title ends before the clock begins, down to where the
@@ -92,8 +101,7 @@ impl App {
                     // the name has. A click shows all of it.
                     by_name = self.kept_line(ui, room);
                 });
-                ui.add_space(if is_close { 2.0 } else { 6.0 });
-                self.palette_button(ui);
+                ui.add_space(6.0);
                 let open = if folded {
                     let name = tr("New project or an example", "Projeto novo ou um exemplo");
                     theme::icon_button(ui, icon::NEW, name, false)
@@ -373,18 +381,27 @@ impl App {
         ));
     }
 
-    /// Undo, redo, what shows over the bench and whether it is heard, and the
-    /// inspector.
+    /// The search of everything, undo, redo, what shows over the bench and
+    /// whether it is heard, and the inspector.
     pub(crate) fn tools(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
         // In a window that is barely wide the bar in the middle is close, and
         // what shows over the bench is behind one button.
-        let tight = !narrow && self.whole_rect.width() < 1_240.0;
+        let wide = self.whole_rect.width();
+        let tight = !narrow && wide < TOOLS_APART;
+        let has_search = narrow || wide >= SEARCH_APART;
         // On a phone all of it has to go across.
         let is_close = narrow || tight;
-        glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
+        let side = if wide < SMALL_PHONE { 5 } else { 8 };
+        glass.panel(ui, 14, egui::Margin::symmetric(side, 6), |ui| {
             ui.horizontal(|ui| {
                 ui.set_height(34.0);
-                ui.spacing_mut().item_spacing.x = if is_close { 0.0 } else { 4.0 };
+                ui.spacing_mut().item_spacing.x = if wide < AIRY { 0.0 } else { 4.0 };
+                if has_search {
+                    self.palette_button(ui);
+                    if !is_close {
+                        theme::divider(ui);
+                    }
+                }
                 ui.add_enabled_ui(!self.past.is_empty(), |ui| {
                     if theme::icon_button(ui, icon::UNDO, tr("Undo", "Desfazer"), false).clicked() {
                         self.undo();
@@ -399,7 +416,10 @@ impl App {
                     theme::divider(ui);
                 }
                 if tight {
-                    let name = tr("What shows and is heard", "O que aparece e se ouve");
+                    let name = tr(
+                        "More: what shows and is heard",
+                        "Mais: o que aparece e se ouve",
+                    );
                     let open = theme::drawn_button(ui, name, false, |painter, middle, ink| {
                         for x in [-5.5, 0.0, 5.5] {
                             painter.circle_filled(middle + vec2(x, 0.0), 1.6, ink);
@@ -411,7 +431,13 @@ impl App {
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show(|ui| {
                             glass.panel(ui, 14, 8, |ui| {
-                                ui.horizontal(|ui| self.over_the_bench(ui));
+                                ui.horizontal(|ui| {
+                                    if !has_search {
+                                        self.palette_button(ui);
+                                        theme::divider(ui);
+                                    }
+                                    self.over_the_bench(ui);
+                                });
                             });
                         });
                 } else {
