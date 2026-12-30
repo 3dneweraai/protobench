@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use protobench_project::{Side, Story};
+use protobench_project::{Project, Side, Story};
 use protobench_publish::{
     Account, Fetch, Fetched, History, Leaf, Named, Naming, Problem, Repository, Response, Saves,
     Step, Version, names, read_names, read_versions, versions,
@@ -304,6 +304,25 @@ impl Reader {
             Read::Broken(problem) | Read::Failed(problem) => Some(Err(problem)),
             Read::Nothing => None,
         }
+    }
+
+    /// Every project that was read, as it was then.
+    pub(crate) fn projects(&self) -> impl Iterator<Item = &Project> {
+        self.read.values().filter_map(|read| match read {
+            Read::Work(work) => Some(&work.project),
+            _ => None,
+        })
+    }
+
+    /// What people wrote of the versions, and who they are.
+    pub(crate) fn said(&self) -> impl Iterator<Item = String> {
+        let versions = self.there.iter().chain(&self.here);
+        let of = |version: &Version| {
+            let said = Some(version.said.clone());
+            [said, version.by.clone(), version.name.clone()]
+        };
+        let named = self.named.iter().map(|named| named.name.clone());
+        versions.flat_map(of).flatten().chain(named)
     }
 
     /// What it is known a version changed.

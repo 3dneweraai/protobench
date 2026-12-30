@@ -56,6 +56,13 @@ pub(crate) struct Sheet {
     texts: Vec<(Rect, Rect)>,
 }
 
+impl Sheet {
+    /// The name that is being typed, or nothing.
+    pub(crate) fn naming(&self) -> &str {
+        self.asking.as_ref().map_or("", |asking| &asking.name)
+    }
+}
+
 /// What was asked of a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Action {
@@ -848,6 +855,7 @@ pub(crate) fn button(ui: &mut Ui) -> egui::Response {
 mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_project::Kind;
+    use protobench_report::{Broke, What};
 
     use super::*;
     use crate::{
@@ -1031,6 +1039,19 @@ mod tests {
         harness.run_steps(6);
         assert!(!shows(&harness, field));
         assert!(called(&harness, 1).contains("It blinks"));
+
+        // A report of what breaks tells of the sheet, and not what it says.
+        let broke = Broke {
+            what: What::Stopped,
+            message: "It blinks is not there",
+            is_written: false,
+            place: None,
+            trace: None,
+        };
+        let told = harness.state().trail.recorder.report([1; 16], &broke);
+        let told = told.text();
+        assert!(told.contains("opened: the history"), "{told}");
+        assert!(!told.contains("It blinks"), "{told}");
 
         let named = called(&harness, 1);
         click(&mut harness, &named);
