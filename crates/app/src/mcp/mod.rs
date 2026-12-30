@@ -385,7 +385,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
             let Some((tool, takes)) = known.filter(|(tool, _)| place.has(tool)) else {
                 return Some(failed(id, -32602, &format!("no tool called {name}")));
             };
-            report::called(*tool);
+            report::called(tool);
             let allowed = only(name, args, takes).and_then(|()| place.allows(name, args));
             // Whoever is at the window sees what is being done, and to what.
             let of = files(place, args).ok().filter(|_| place.is_here());
