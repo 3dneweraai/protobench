@@ -52,6 +52,7 @@ mod palette;
 mod panels;
 mod past;
 mod plot;
+mod points;
 #[cfg(not(target_arch = "wasm32"))]
 mod ports;
 mod preview;
