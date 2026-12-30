@@ -551,6 +551,12 @@ impl Place<'_> {
         matches!(self, Self::Local)
     }
 
+    /// Whether there is that tool here. A stranger's assistant has nothing to
+    /// report of this computer, nor of what others did on it.
+    pub(super) fn has(&self, tool: &str) -> bool {
+        self.is_here() || tool != "report"
+    }
+
     /// What an assistant is told on arriving.
     pub(super) fn how(&self) -> &'static str {
         match self {
@@ -564,6 +570,9 @@ impl Place<'_> {
         let mut tools = super::tools();
         if matches!(self, Self::Local) {
             return tools;
+        }
+        if let Some(tools) = tools.as_array_mut() {
+            tools.retain(|tool| tool["name"].as_str().is_some_and(|name| self.has(name)));
         }
         for tool in tools.as_array_mut().into_iter().flatten() {
             let name = tool["name"].as_str().unwrap_or_default().to_owned();
