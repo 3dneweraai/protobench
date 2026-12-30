@@ -148,6 +148,14 @@ never moves, and the breadboard is only taken away with nothing plugged in it.
 Names and locks are kept in the project file as `name` and `locked`, and undo
 takes them back like any change.
 
+## When something goes wrong
+
+Protobench tells its makers nothing unless you say yes. When it breaks, a
+window shows the report, word for word, and you send it, copy it, open an issue
+with it, or do neither. **Report a problem**, in the menu of the language or
+with F1, is for what it does not notice by itself.
+[docs/privacy.md](docs/privacy.md) tells what goes and what never does.
+
 ## The program
 
 Among the files of the project is what the program on the bench was made from:
