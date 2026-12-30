@@ -6,10 +6,10 @@
 //! The level is the same at every edge, or it is a difference. The time may be
 //! a little apart, for a reason that is of simavr 1.6: it takes an interrupt in
 //! no time, where the chip takes four cycles and four more to wake up
-//! (datasheet, 6.7.1). The clock of the Arduino core interrupts every 16384
-//! cycles, so a program that counts its own cycles falls behind by a few in
-//! each, and one that waits for the clock is late or early by what is left of
-//! a look at it.
+//! (datasheet, 6.7.1). A program that waits for the clock of the Arduino core is
+//! late or early by what is left of a look at it. One that counts its own
+//! cycles falls behind by a few in each interrupt of that clock, which are
+//! 16384 cycles apart, and says so here with `drifting`.
 //!
 //! Left out, and measured against the datasheet alone, is what simavr does not
 //! put on a pin: the pulses of `analogWrite`, and the wires of the SPI and of
@@ -32,11 +32,12 @@ const QUICK: u64 = 136;
 /// Cycles in a millisecond.
 const MS: u64 = 16_000;
 
-/// How far apart two edges may be, in cycles: what a look at the clock takes,
-/// and then so much for each interrupt of the clock until there.
-const LOOK: u64 = 200;
-const EACH: u64 = 10;
+/// How far apart two edges may be, in cycles: what a look at the clock takes.
+const LOOK: u64 = 250;
+/// Cycles between two interrupts of the clock of the Arduino core.
 const CLOCK: u64 = 16_384;
+/// Longer than this with no edge, in cycles, is a rest between two notes.
+const REST: u64 = 10 * MS;
 
 struct Program {
     name: &'static str,
@@ -50,6 +51,10 @@ struct Program {
     /// How much more its edges may be apart, in cycles: a loop of it, when it
     /// looks at a pin once in each.
     turn: u64,
+    /// And how much more for every [`CLOCK`] cycles it has run.
+    drift: u64,
+    /// A tune: each edge is timed from the one before.
+    is_tune: bool,
     /// How many edges it has to have at least, or nothing was compared.
     edges: u64,
 }
@@ -63,6 +68,8 @@ impl Program {
             inputs: Vec::new(),
             says: None,
             turn: 0,
+            drift: 0,
+            is_tune: false,
             edges,
         }
     }
@@ -76,6 +83,33 @@ impl Program {
     fn turning(mut self, turn: u64) -> Self {
         self.turn = turn;
         self
+    }
+
+    fn drifting(mut self, drift: u64) -> Self {
+        self.drift = drift;
+        self
+    }
+
+    /// The core starts each note with the timer comparing with zero, which
+    /// has brought its flag up on the chip (17.11.7) and never does in simavr
+    /// 1.6. So the first edge of a note comes half a wave sooner on the chip,
+    /// and all the others with it: what is compared is the notes, and not when
+    /// each starts.
+    fn as_tune(mut self) -> Self {
+        self.is_tune = true;
+        self
+    }
+
+    /// How far apart the edge `n` is on both, in cycles, if that is compared.
+    fn apart(&self, ours: &[Edge], theirs: &[Edge], n: usize) -> Option<u64> {
+        let (a, b) = (ours[n].0, theirs[n].0);
+        if !self.is_tune {
+            return Some(a.abs_diff(b));
+        }
+        // The first is the pin becoming an output, and is no wave.
+        let before = n.checked_sub(1).filter(|before| *before > 0)?;
+        let (a, b) = (a - ours[before].0, b - theirs[before].0);
+        (a.max(b) < REST).then(|| a.abs_diff(b))
     }
 
     fn saying(mut self, bit: u64) -> Self {
@@ -110,24 +144,32 @@ impl Program {
                 continue;
             }
             let (a, b) = (edges(&line(&ours, pin)), edges(&line(&theirs, pin)));
-            let most = a.len().max(b.len());
-            for n in 0..most {
-                let (a, b) = (a.get(n), b.get(n));
-                let at = a.or(b).map_or(0, |(at, _)| *at);
-                let allowed = LOOK + self.turn + at / CLOCK * EACH;
-                let (is_alike, apart) = match (a, b) {
-                    (Some(a), Some(b)) => {
-                        let apart = a.0.abs_diff(b.0);
-                        (a.1 == b.1 && apart <= allowed, apart)
-                    }
-                    // The last of one may fall after the end of the other.
-                    _ if at + allowed >= end => continue,
-                    _ => (false, 0),
+            let both = a.len().min(b.len());
+            for n in 0..both {
+                let allowed = LOOK + self.turn + a[n].0 / CLOCK * self.drift;
+                let Some(apart) = self.apart(&a, &b, n) else {
+                    continue;
                 };
+                let is_alike = a[n].1 == b[n].1 && apart <= allowed;
                 let apart = f64::from(u32::try_from(apart).unwrap());
                 pins.saw(is_alike, apart, || {
+                    let (a, b) = (a[n], b[n]);
                     format!("edge {n} of {pin:?}: {a:?} and {b:?}, {allowed} cycles allowed")
                 });
+            }
+            // The last of one may fall after the end of the other.
+            let late = if self.is_tune {
+                2 * CLOCK
+            } else {
+                LOOK + self.turn
+            };
+            let late = late + end / CLOCK * self.drift;
+            for (at, level) in a[both..].iter().chain(&b[both..]) {
+                if at + late < end {
+                    pins.saw(false, 0.0, || {
+                        format!("only one has {pin:?} at {level:?} at {at}")
+                    });
+                }
             }
         }
         let compared = pins.compared;
@@ -150,9 +192,12 @@ impl Program {
     }
 }
 
+/// When, and to which level; none is a pin let go.
+type Edge = (u64, Option<bool>);
+
 /// The edges among what was done to a pin: where it is let go, or held at
 /// another level.
-fn edges(line: &[(u64, Option<bool>)]) -> Vec<(u64, Option<bool>)> {
+fn edges(line: &[Edge]) -> Vec<Edge> {
     let mut last = None;
     let mut edges = line.to_vec();
     edges.retain(|(_, level)| std::mem::replace(&mut last, Some(*level)) != Some(*level));
@@ -244,11 +289,11 @@ fn programs() -> Vec<Program> {
     }
     vec![
         sketch!("blink", 2_050, 20),
-        sketch!("button", 600, 4).with(&pressed).turning(CLOCK),
-        sketch!("tones", 900, 1_000),
+        sketch!("button", 600, 4).with(&pressed),
+        sketch!("tones", 900, 1_000).as_tune(),
         sketch!("sweep", 1_200, 60),
         sketch!("states", 2_000, 60),
-        sketch!("shift", 400, 5_000),
+        sketch!("shift", 400, 5_000).drifting(5),
         sketch!("strip", 300, 5_000),
         sketch!("second", 300, 300),
         sketch!("knob", 120, 8).with(&knob).turning(4_000),
@@ -256,8 +301,7 @@ fn programs() -> Vec<Program> {
         sketch!("pulses", 300, 100)
             .with(&square(pd(7), 1_000, 9_700, 700, 150_000))
             .with(&square(pd(7), 160_000, 9_700, 1_800, 300_000)[1..])
-            .with(&square(pd(2), 500, 7_300, 2_000, 300_000))
-            .turning(100),
+            .with(&square(pd(2), 500, 7_300, 2_000, 300_000)),
         example!("blink", 2_000, 2),
         example!("crossing", 3_000, 4).with(&[
             (0, pb(0), 5.0),
@@ -266,7 +310,10 @@ fn programs() -> Vec<Program> {
             (420_000, pb(0), 5.0),
         ]),
         example!("nightlight", 1_000, 2).with(&[(0, pd(2), 0.0), (300_000, pd(2), 5.0)]),
-        example!("fan", 1_000, 20).with(&[(0, pc(0), 1.1), (0, pc(1), 3.3)]),
+        example!("fan", 1_000, 20)
+            .with(&[(0, pc(0), 1.1), (0, pc(1), 3.3)])
+            // It waits for one conversion after the other.
+            .drifting(10),
         example!("parking", 1_000, 20).with(&square(pd(3), 2_000, 60_000, 2_000, 1_000_000)),
         example!("melody", 1_500, 500),
         example!("rainbow", 200, 1_000),
