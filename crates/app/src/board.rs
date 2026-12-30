@@ -178,7 +178,7 @@ pub(crate) struct Board {
     /// Whether that is still to be seen.
     is_news: bool,
     /// Whether the panel shows.
-    open: bool,
+    pub(crate) open: bool,
 }
 
 impl Default for Board {
