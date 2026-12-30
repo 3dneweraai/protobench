@@ -1,0 +1,64 @@
+# What Protobench tells its makers
+
+Nothing, unless you say yes. When Protobench breaks it can make a report of
+it, which helps whoever maintains it to find the fault. This is what one of
+those has in it, what it never has, and where it goes.
+
+Protobench can already make a report, and has nowhere to send one: the window
+that shows it to you, and asks, comes next. Until then nothing leaves your
+computer.
+
+## What a report has
+
+- The version of Protobench, the commit it was built from, and whether it runs
+  on a desktop or in a browser.
+- The operating system and its version. In a browser: the name of the browser,
+  the first number of its version, and the system it says it is on.
+- The name of the graphics adapter, the language of the window and its size.
+- What went wrong: the message of the fault, the file and the line of
+  Protobench's code it was in, and the calls that led there.
+- The last 40 things you did, by names that are written in the code of
+  Protobench: `placed a part: led`, `started the run`, `opened: the
+  oscilloscope`, `clicked on: the inspector`. Of the keys, only those that do
+  something in the window, such as `pressed: O`, and none while you type.
+- A number drawn at random, and the time.
+
+## What a report never has
+
+- Your GitHub account: neither its name nor the token that speaks for it.
+- What you typed, the names you gave to projects and parts, the circuit and
+  the code.
+- The folders of your computer. Of the path of a file only what is the same on
+  any computer is left, such as `crates/app/src/app.rs`.
+- What you see on the screen.
+
+The circuit and the code go only when you tick that they go, for that one
+report.
+
+## How that is held to
+
+- What you did is told by words that are in the code. The part of the program
+  that keeps them takes no other: a text that was typed does not compile there.
+- The message of a fault can quote anything, so everything between its first
+  quotation mark and its last is taken out. So are paths, addresses of pages
+  and mailboxes, accounts, keys, lists of bytes, and every word that is known
+  to be yours: the names of the project, of its parts and files, your account,
+  your name on the computer.
+- If what is yours cannot be known at the moment of the fault, the message
+  stays out of the report altogether.
+- Tests make reports out of a state full of secrets, and fail if one shows.
+
+It is not perfect: a fault could say something of yours in words nobody
+thought of. That is why the report is shown to you, word for word as it would
+go, before it does.
+
+## Where it goes
+
+To [Sentry](https://sentry.io), a service that keeps faults for whoever makes a
+program, and only from a build that was given an address there. A build made
+from this repository has none, and sends nothing. A report names nobody, and
+asks Sentry not to keep the internet address it came from; like any page you
+open, Sentry does see that address while it is being talked to.
+
+The code of all this is in [`crates/report`](../crates/report) and in
+`crates/app/src/trail.rs`.
