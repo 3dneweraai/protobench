@@ -55,10 +55,10 @@ impl Effort {
         match way {
             Way::Breadboard => Self {
                 rounds: 1,
-                tries: (70 * parts * parts)
+                tries: (150 * parts * parts)
                     .clamp(1_000, 20_000)
                     .min(400_000 / parts),
-                most: 80_000,
+                most: 100_000,
             },
             Way::Direct => Self {
                 rounds: 2,

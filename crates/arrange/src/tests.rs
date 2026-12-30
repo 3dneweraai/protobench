@@ -102,7 +102,7 @@ fn assert_sound(name: &str, before: &Project, way: Way, arranged: &Arranged) {
     // Somebody waits for it. A clock would tell how fast this computer is, so
     // it is steps that are counted.
     let most = match way {
-        Way::Breadboard => 90_000,
+        Way::Breadboard => 110_000,
         Way::Direct => 21_000,
     };
     let steps = arranged.steps;
@@ -132,7 +132,7 @@ fn assert_sound(name: &str, before: &Project, way: Way, arranged: &Arranged) {
         }
     }
 
-    let (was, is) = (Scene::new(before), Scene::new(after));
+    let (was, is) = (without_wires(before), without_wires(after));
     for (n, (part, now)) in before.parts.iter().zip(&after.parts).enumerate() {
         if part.locked {
             assert_eq!((&part.legs, part.turn), (&now.legs, now.turn), "{name}");
@@ -154,7 +154,6 @@ fn assert_sound(name: &str, before: &Project, way: Way, arranged: &Arranged) {
             );
         }
     }
-    assert_eq!(arranged.after.wires, after.wires.len(), "{name}");
     let read = Project::read(&after.write().unwrap()).unwrap();
     assert_eq!(&read, after, "{name}: a file of it is the same");
 }
@@ -166,12 +165,13 @@ fn digest(text: &str) -> u32 {
 }
 
 /// Every example both ways, all at the same time.
-fn all_examples() -> Vec<(&'static str, Way, Project, Arranged)> {
+fn all_examples() -> Vec<(&'static str, Way, Project, Arranged, [Measure; 2])> {
     thread::scope(|scope| {
         let mut running = Vec::new();
         for (name, text) in EXAMPLES {
             running.push(scope.spawn(move || {
                 let project = Project::read(text).unwrap();
+                let before = measure(&project, &Scene::new(&project));
                 WAYS.map(|way| {
                     let start = busy();
                     let arranged = arrange(&project, way);
@@ -182,7 +182,9 @@ fn all_examples() -> Vec<(&'static str, Way, Project, Arranged)> {
                         "arrange: {name} {way:?} took {steps} steps and {} ms",
                         took.map_or_else(|| "?".to_owned(), |took| took.to_string())
                     ));
-                    (name, way, project.clone(), arranged)
+                    assert_sound(name, &project, way, &arranged);
+                    let after = measure(&arranged.project, &Scene::new(&arranged.project));
+                    (name, way, project.clone(), arranged, [before, after])
                 })
             }));
         }
@@ -197,8 +199,8 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
     let all = all_examples();
     let told = |of: &Measure| format!("{:>3} {:>4} {:>6}", of.wires, of.crossings, of.length);
     say("arrange: example, way, then wires, crossings and millimeters before and after");
-    for (name, way, _, arranged) in &all {
-        let (before, after) = (told(&arranged.before), told(&arranged.after));
+    for (name, way, _, arranged, counts) in &all {
+        let [before, after] = counts.each_ref().map(told);
         let sum = digest(&arranged.project.write().unwrap());
         say(&format!(
             "arrange: {name:<12} {:<10} {before} -> {after}  {sum:08x}",
@@ -206,11 +208,10 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
         ));
     }
     say(&format!("arrange: all examples took {:?}", start.elapsed()));
-    for (name, way, project, arranged) in &all {
-        assert_sound(name, project, *way, arranged);
+    for (name, way, project, arranged, [before, after]) in &all {
         if *way == Way::Breadboard && project.breadboard {
-            assert!(arranged.after.wires <= arranged.before.wires, "{name}");
-            assert!(arranged.is_better(), "{name}: {arranged:?}");
+            assert!(after.wires <= before.wires, "{name}");
+            assert!(after < before, "{name}: {before:?} {after:?}");
         }
         for part in &arranged.project.parts {
             // What has something to show does not show its back.
@@ -396,7 +397,7 @@ fn a_locked_part_stays_and_the_rest_goes_around_it() {
     let arranged = arrange(&project, Way::Breadboard).unwrap();
     assert_sound("blink", &project, Way::Breadboard, &arranged);
     assert_eq!(arranged.project.parts[0], project.parts[0]);
-    assert!(arranged.after.wires < arranged.before.wires);
+    assert!(arranged.project.wires.len() < project.wires.len());
 
     // One that lies on the desk stays there too, wherever its rest goes.
     let (project, _) = locked("loose", "D1");
@@ -497,7 +498,7 @@ fn pins_that_only_a_row_of_holes_joins_are_told() {
     for way in WAYS {
         let arranged = arrange(&project, way).unwrap();
         assert_sound("pins", &project, way, &arranged);
-        assert_eq!(arranged.after.wires, 1);
+        assert_eq!(arranged.project.wires.len(), 1);
     }
 }
 
@@ -513,7 +514,7 @@ fn what_is_in_the_pins_of_the_board_stays_there() {
         let arranged = arrange(&project, way).unwrap();
         assert_sound("pins", &project, way, &arranged);
         assert_eq!(arranged.project.parts[0], project.parts[0]);
-        assert_eq!(arranged.after.wires, 2);
+        assert_eq!(arranged.project.wires.len(), 2);
     }
 }
 
@@ -525,7 +526,6 @@ fn a_wire_to_nowhere_is_not_kept() {
     let plain = arrange(&example("blink"), Way::Breadboard).unwrap();
     let arranged = arrange(&project, Way::Breadboard).unwrap();
     assert_eq!(arranged.project, plain.project);
-    assert_eq!(arranged.before.wires, plain.before.wires + 2);
 }
 
 #[test]

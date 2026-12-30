@@ -27,11 +27,10 @@ use protobench_project::{
 };
 use protobench_view::Scene;
 
-pub use measure::Measure;
+pub use measure::{Measure, measure};
 
 use board::{Board, Piece, Strand};
 use desk::Table;
-use measure::measure;
 use nets::{Joint, Stuck, is_plugged, joints};
 use place::{Area, HOLES, Point, rail, terminal};
 use search::{Effort, search};
@@ -53,21 +52,9 @@ pub enum Way {
 pub struct Arranged {
     /// The project, with its parts and its wires somewhere else.
     pub project: Project,
-    /// What it took.
-    pub before: Measure,
-    /// What it takes now.
-    pub after: Measure,
     /// How many places and plans were looked at to find it. It is what the
     /// time it takes goes by, and the same on every computer.
     pub steps: usize,
-}
-
-impl Arranged {
-    /// Whether it is worth it: fewer wires, or as many and fewer crossings, or
-    /// all the same and shorter.
-    pub fn is_better(&self) -> bool {
-        self.after < self.before
-    }
 }
 
 /// Why a circuit is left as it was. Parts are by index.
@@ -116,8 +103,7 @@ pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
     if let Some(part) = one_too_many(project, way) {
         return Err(Why::NoRoom { part: Some(part) });
     }
-    let scene = Scene::new(project);
-    let before = measure(project, &scene);
+    let scene = without_wires(project);
     let job = Job {
         project,
         scene: &scene,
@@ -130,7 +116,7 @@ pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
     if !is_same_circuit(project, &after) {
         return Err(Why::NotTheSame);
     }
-    let seen = Scene::new(&after);
+    let seen = without_wires(&after);
     if let Some(part) = moved(project, &after, &scene, &seen) {
         return Err(Why::Held { part });
     }
@@ -138,11 +124,16 @@ pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
         return Err(Why::Worse);
     }
     Ok(Arranged {
-        before,
-        after: measure(&after, &seen),
         project: after,
         steps: job.steps.get(),
     })
+}
+
+/// The bench with its parts and no wires, which are what takes long to draw.
+fn without_wires(project: &Project) -> Scene {
+    let mut bare = project.clone();
+    bare.wires.clear();
+    Scene::new(&bare)
 }
 
 /// The first part there is no room for whatever is done with the others: with

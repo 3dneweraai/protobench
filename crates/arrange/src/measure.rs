@@ -17,8 +17,10 @@ pub struct Measure {
     pub length: u32,
 }
 
-/// Measures the wires as they are drawn, not as straight lines.
-pub(crate) fn measure(project: &Project, scene: &Scene) -> Measure {
+/// Measures the wires as they are drawn, not as straight lines. `scene` is of
+/// the same project: finding a way for every wire is slow, and whoever shows a
+/// project has done it already.
+pub fn measure(project: &Project, scene: &Scene) -> Measure {
     let paths = (0..project.wires.len()).filter_map(|wire| scene.wire_path(wire));
     let (mut lines, mut length) = (Vec::new(), 0);
     for path in paths {
