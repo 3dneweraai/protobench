@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      deps: ${{ steps.scope.outputs.deps }}
       shards: ${{ steps.scope.outputs.shards }}
       of: ${{ steps.scope.outputs.of }}
       filter: ${{ steps.scope.outputs.filter }}
@@ -183,6 +184,8 @@ jobs:
       - run: node scripts/web-test.mjs web-test.png
         env:
           SENDS_REPORTS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.PROTOBENCH_REPORTS_DSN != '' && 'yes' || '' }}
+      # The public page of a project, over a GitHub that is played here.
+      - run: node scripts/page-test.mjs web-test-page
       # What lets a page connect a GitHub account with a code.
       - run: node --test services/github-relay/worker.test.mjs
       - uses: actions/upload-artifact@v7
@@ -215,7 +218,7 @@ jobs:
   msrv:
     name: MSRV (1.95)
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.deps == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -231,8 +234,16 @@ jobs:
   deny:
     name: Licenses and advisories
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.deps == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  # The other versions of KiCad open it every night.
+  kicad:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    uses: ./.github/workflows/kicad.yml
+    with:
+      versions: '["9.0"]'

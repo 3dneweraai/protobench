@@ -22,13 +22,14 @@ A pull request that keeps to its own files gets:
 
 All of the above with every window test, in six shards, and also the tests on
 Windows, the oldest Rust that is supported, the licenses and advisories of what
-it is built from, and a program sent through a real bootloader. It runs:
+it is built from, a program sent through a real bootloader, and what is
+exported to KiCad opened by KiCad 9. It runs:
 
 - for every push to `main`, which is also what builds the site;
 - for a pull request that touches what the rest stands on: the workflows, the
-  scripts of the CI, a `Cargo.toml` or `Cargo.lock`, `tools/`, or one of the
-  files every window is drawn through (`app.rs`, `lib.rs`, `main.rs`,
-  `panels.rs`, `theme.rs`, `text.rs`, `trail.rs`);
+  scripts of the CI, `tools/`, or one of the files every window is drawn
+  through (`app.rs`, `main.rs`, `panels.rs`, `theme.rs`, `text.rs`,
+  `trail.rs`);
 - for a pull request whose modules hold more than sixty window tests, where
   the whole is as quick;
 - when it is asked for by hand, on any branch:
@@ -60,3 +61,13 @@ waits, and when several are waiting only the newest runs.
 
 Each nightly run (`.github/workflows/nightly.yml`) adds what needs C libraries
 or a machine that is not always free: simavr, ngspice and macOS.
+
+
+## What it is built from
+
+A pull request that changes a `Cargo.toml` or `Cargo.lock` is not the whole:
+it gets the short CI, and with it the oldest Rust that is supported and the
+licenses and advisories, which are what a new dependency can break. The line a
+new module adds to `crates/app/src/lib.rs` asks for nothing by itself: the
+files of the module come in the same pull request, and they say which window
+tests to run.

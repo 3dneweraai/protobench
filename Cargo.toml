@@ -12,16 +12,19 @@ authors = ["Leandro Ferreira"]
 publish = false
 
 [workspace.dependencies]
+protobench-accuracy = { path = "crates/accuracy" }
 protobench-arrange = { path = "crates/arrange" }
 protobench-contracts = { path = "crates/contracts" }
 protobench-core = { path = "crates/core" }
 protobench-conformance = { path = "crates/conformance" }
 protobench-engine-avr = { path = "crates/engine-avr" }
 protobench-flash = { path = "crates/flash" }
+protobench-instruments = { path = "crates/instruments" }
 protobench-parts = { path = "crates/parts" }
 protobench-project = { path = "crates/project" }
 protobench-publish = { path = "crates/publish" }
 protobench-report = { path = "crates/report" }
+protobench-scenario = { path = "crates/scenario" }
 protobench-schematic = { path = "crates/schematic" }
 protobench-view = { path = "crates/view" }
 
@@ -35,6 +38,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 libloading = "0.9"
 png = "0.18.1"
 pollster = "1.0"
+saphyr-parser = "0.5.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 sys-locale = { version = "0.3", features = ["js"] }

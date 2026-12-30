@@ -23,7 +23,18 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsimavr-dev libelf-dev
       - uses: dtolnay/rust-toolchain@stable
       - run: make -C tools/simavr-bridge
-      - run: cargo test -p protobench-engine-simavr --locked -- --ignored
+      # What each test measured goes to a folder, and is told and kept even
+      # when one of them failed.
+      - run: cargo test -p protobench-engine-simavr --locked --no-fail-fast -- --ignored
+        env:
+          PROTOBENCH_ACCURACY: ${{ github.workspace }}/measures
+      - if: always()
+        run: cargo run -p protobench-accuracy --locked -- show measures
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: measures-simavr
+          path: measures
 
   ngspice:
     name: Circuits solved by ngspice
@@ -42,3 +53,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
+
+  # In each version of KiCad people have.
+  kicad:
+    uses: ./.github/workflows/kicad.yml
+    with:
+      versions: '["8.0", "9.0", "10.0"]'

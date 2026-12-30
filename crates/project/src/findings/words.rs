@@ -52,7 +52,7 @@ pub fn nominal(value: f64, unit: &str) -> String {
 }
 
 /// Puts each value where its name is between braces.
-pub(crate) fn fill(text: &str, with: &[(&str, &str)]) -> String {
+pub fn fill(text: &str, with: &[(&str, &str)]) -> String {
     let mut told = String::with_capacity(text.len());
     let mut rest = text;
     while let Some((before, after)) = rest.split_once('{') {

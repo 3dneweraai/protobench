@@ -19,7 +19,7 @@ use protobench_view::Thing;
 use crate::{
     app::{App, Carry, NARROW},
     explain,
-    feature::{Action, Feature, Section, Sign},
+    feature::{Action, Feature, Section, Sign, on_desk},
     files,
     select::row_name,
     sim::Sim,
@@ -30,6 +30,7 @@ use crate::{
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("schematic")
     .actions(ACTIONS)
+    .tools(on_desk!(crate::mcp::schematic::TOOLS))
     .places(&[("schematic", "the schematic")])
     .shows(&[("the schematic", |app| app.diagram.open)]);
 

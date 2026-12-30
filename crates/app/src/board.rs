@@ -17,7 +17,7 @@ use protobench_flash::{Failure, Image, LARGEST, Problem, Progress, Sent, Transpo
 
 use crate::{
     app::{App, NARROW},
-    feature::{Action, Feature, Section, Sign},
+    feature::{Action, Feature, Section, Sign, on_desk},
     files::{copy, one_line},
     monitor::Heard,
     panels::Column,
@@ -28,6 +28,7 @@ use crate::{
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("board")
     .actions(ACTIONS)
+    .tools(on_desk!(crate::mcp::real::TOOLS))
     .places(&[("board", "the real board")])
     .shows(&[("the real board", |app| app.board.open)]);
 

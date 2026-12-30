@@ -12,7 +12,7 @@ use protobench_publish::{Fetched, LONGEST_NAME, Problem, tidy};
 use crate::{
     Opened,
     app::App,
-    feature::{self, Feature, Section, Sign},
+    feature::{self, Feature, Section, Sign, on_desk},
     history::{About, Place, Reader, Row, Which, side},
     keys::hands_free,
     past::clock,
@@ -26,6 +26,7 @@ use crate::{
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("versions")
     .actions(ACTIONS)
+    .tools(on_desk!(crate::mcp::past::TOOLS))
     .places(&[
         ("versions", "the history"),
         ("asking the name of a version", "the history"),

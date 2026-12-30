@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::Bundle;
+use crate::mcp::tool;
 
 const PAGE: &str = "https://page.example/protobench/";
 
@@ -182,28 +183,11 @@ fn it_speaks_the_protocol_over_http() {
 
     let tools = server.post(None, &[], &request("tools/list", &Value::Null));
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
-    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    let all = [
-        "parts",
-        "read",
-        "build",
-        "duplicate",
-        "check",
-        "fix",
-        "run",
-        "show",
-        "shopping",
-        "schematic",
-        "ports",
-        "send",
-        "hear",
-        "report",
-        "history",
-        "restore",
-    ];
-    assert_eq!(names, all);
+    let names = tools.iter().map(|tool| tool["name"].as_str().unwrap());
+    assert!(names.eq(tool::all().iter().map(|tool| tool.name)));
     // Here a path is a path.
-    let path = &tools[2]["inputSchema"]["properties"]["path"]["description"];
+    let build = tools.iter().find(|tool| tool["name"] == "build").unwrap();
+    let path = &build["inputSchema"]["properties"]["path"]["description"];
     assert!(path.as_str().unwrap().contains("whole path"), "{path}");
     assert_eq!(
         server
@@ -532,38 +516,38 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
     let tools = server.post(Some(&session), &[], &request("tools/list", &Value::Null));
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
     // What went wrong on this computer is not for a stranger to be told.
-    assert_eq!(tools.len(), 10);
     let report = json!({"name": "report", "arguments": {"saw": "it is dark"}});
     let none = server.post(Some(&session), &[], &request("tools/call", &report));
     assert_eq!(none.json()["error"]["code"], -32602);
-    for tool in &tools[1..] {
-        let path = tool["inputSchema"]["properties"]["path"]["description"]
-            .as_str()
-            .unwrap();
-        assert!(
-            path.contains("name of the project") && !path.contains("/home"),
-            "{path}"
-        );
-    }
-    assert!(tools[7]["description"].as_str().unwrap().contains("link"));
     // What is plugged into the server is nobody else's to reach.
     for tool in ["ports", "send", "hear"] {
         let asked = request("tools/call", &json!({"name": tool, "arguments": {}}));
         let reply = server.post(Some(&session), &[], &asked).json();
         assert_eq!(reply["error"]["code"], -32602, "{reply}");
     }
-    // And say that they take what they take, and nothing that is not there.
-    for (tool, (name, takes)) in tools.iter().zip(crate::mcp::TAKES) {
-        let told = tool["inputSchema"]["properties"].as_object().unwrap();
-        let mut told: Vec<&str> = told.keys().map(String::as_str).collect();
-        let mut takes = takes.to_vec();
-        told.sort_unstable();
-        takes.sort_unstable();
-        assert_eq!((tool["name"].as_str(), told), (Some(name), takes));
-        for (key, schema) in tool["inputSchema"]["properties"].as_object().unwrap() {
-            assert!(schema.is_object(), "{name} {key}: {schema}");
+    for tool in tool::all() {
+        let told = tools.iter().find(|told| told["name"] == tool.name);
+        let Some(told) = told else {
+            // One that is not told of is not there, or says why it is not.
+            let args = json!({"name": tool.name, "arguments": {}});
+            let asked = request("tools/call", &args);
+            let reply = server.post(Some(&session), &[], &asked).json();
+            let is_none = reply["error"]["code"] == -32602;
+            let is_refused = reply["result"]["isError"] == true;
+            assert!(is_none || is_refused, "{reply}");
+            continue;
+        };
+        // It says that it takes what it takes, and a name where a path was.
+        let schema = told["inputSchema"]["properties"].as_object().unwrap();
+        assert_eq!(schema.len(), tool.takes.len(), "{told}");
+        for takes in tool.takes {
+            let about = schema[takes.name]["description"].as_str().unwrap();
+            assert!(!about.contains("/home"), "{about}");
+            assert!(takes.name != "path" || about.contains("name of the project"));
         }
     }
+    let show = tools.iter().find(|tool| tool["name"] == "show").unwrap();
+    assert!(show["description"].as_str().unwrap().contains("link"));
 
     let (told, wrong) = server.call(&session, "build", &lamp("lamp"));
     assert!(!wrong && told.starts_with("Wrote lamp.json."), "{told}");

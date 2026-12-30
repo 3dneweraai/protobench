@@ -6,10 +6,36 @@ use std::sync::LazyLock;
 use protobench_report::{Recorder, SAW};
 use serde_json::Value;
 
+use super::tool::{Effect, Given, Takes, Tool, say};
 use crate::{
     faults::{self, Ready},
     trail,
 };
+
+/// What a report adds to the server.
+pub(crate) const TOOLS: &[Tool] = &[Tool::new(
+    "report",
+    "Write down a fault of Protobench",
+    "For when Protobench itself goes wrong: a part that does not behave \
+                as the real one, a call that failed in the middle, a simulation that stopped at \
+                something it should do. Not for a circuit or a program that is wrong. Answers a \
+                report with what you saw, the version and the system, what broke if something \
+                did, and the tools that were called, by name; and a link that opens an issue \
+                with it on GitHub. It sends nothing: show both to the person, who decides. Do \
+                not open the link or post the report for them.",
+    Effect::Reads,
+    |call| say(report(call.args)),
+)
+.at(140)
+.takes(&[Takes::new(
+    "saw",
+    Given::Text,
+    "What went wrong, what was expected instead, and the \
+                                    shortest steps that lead there, in 4000 letters at most. \
+                                    Nothing private: anyone may read it.",
+)
+.needed()])
+.doing(["writing a report…", "escrevendo um relato…"])];
 
 /// What this server did, and what broke in it that was not told of yet.
 static SEEN: LazyLock<(Recorder, Ready)> =
@@ -53,4 +79,13 @@ pub(super) fn report(args: &Value) -> Result<String, String> {
         caught.report.issue(),
         caught.report.text(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn what_went_wrong_here_is_for_no_stranger() {
+        use super::super::tool::tests::has;
+        has("report", false);
+    }
 }

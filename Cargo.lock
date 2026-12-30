@@ -236,6 +236,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "arraydeque"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3032,6 +3038,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-accuracy"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "protobench-arrange"
 version = "0.1.0"
 dependencies = [
@@ -3083,6 +3097,7 @@ dependencies = [
 name = "protobench-engine-simavr"
 version = "0.1.0"
 dependencies = [
+ "protobench-accuracy",
  "protobench-conformance",
  "protobench-contracts",
  "protobench-core",
@@ -3097,6 +3112,14 @@ dependencies = [
  "pollster",
  "protobench-contracts",
  "protobench-engine-avr",
+]
+
+[[package]]
+name = "protobench-instruments"
+version = "0.1.0"
+dependencies = [
+ "protobench-contracts",
+ "protobench-core",
 ]
 
 [[package]]
@@ -3127,6 +3150,7 @@ dependencies = [
  "protobench-contracts",
  "protobench-core",
  "protobench-engine-avr",
+ "protobench-instruments",
  "protobench-parts",
  "serde",
  "serde_json",
@@ -3158,9 +3182,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-scenario"
+version = "0.1.0"
+dependencies = [
+ "protobench-contracts",
+ "protobench-core",
+ "protobench-engine-avr",
+ "protobench-parts",
+ "protobench-project",
+ "saphyr-parser",
+ "web-time",
+]
+
+[[package]]
 name = "protobench-schematic"
 version = "0.1.0"
 dependencies = [
+ "protobench-project",
+]
+
+[[package]]
+name = "protobench-selftest"
+version = "0.1.0"
+dependencies = [
+ "protobench-contracts",
+ "protobench-engine-avr",
+ "protobench-flash",
  "protobench-project",
 ]
 
@@ -3454,6 +3501,16 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "saphyr-parser"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27fbff2b37a9ac0b496eff9046f702203a77d64c5364f7ada7191ed0d02d9b07"
+dependencies = [
+ "arraydeque",
+ "thiserror 2.0.27",
+]
 
 [[package]]
 name = "schannel"

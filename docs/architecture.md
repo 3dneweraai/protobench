@@ -125,6 +125,22 @@ Each engine declares how close to the chip it is (`Behaviour`, `Instruction` or
 An engine that meets something it does not simulate stops with an error. It
 never guesses.
 
+## Instruments
+
+`instruments` is what a bench has beside the board, with no window: it takes
+what the probes of the core saw and says what is in it. A real logic analyser
+looks at a line so many times a second, and what comes and goes between two
+looks it never sees. Here nothing is sampled: a line is the list of instants at
+which it changed, in picoseconds, and a glitch of one cycle is as sure to be
+there as a pulse of a second. What is found, a trigger or a frame, is the same
+however the run was cut.
+
+A recording is written as CSV, with every instant exact, and as VCD, which
+GTKWave and PulseView open. A VCD file is exact too, but for a long one:
+PulseView makes a sample of every step of the file, so past a thousand million
+of them the times are rounded, a comment in the file says so, and two edges
+that round to the same step are kept apart.
+
 ## A bus on two wires
 
 I²C needed nothing new from the contracts. A device on the bus only ever pulls
@@ -406,6 +422,13 @@ picks. On
 Linux the way through the system is tested too, with `Fake` at the other end of
 a pseudo-terminal. The words of the panel for what went wrong are its own, in
 both languages, and those of `flash` are for a terminal.
+
+`selftest` feels what is wired to a real board. A small program of ours goes to
+it, pulls each pin up or holds it low, and tells which others felt it; the same
+program in the simulated chip, wired as the project, tells what that should have
+been. Where the two part, faults are put into the project one at a time until
+the simulated board says the same. `docs/wiring-test.md` has what is safe to do
+to which part, and what an Uno alone cannot tell.
 
 ## The oscilloscope
 
@@ -725,6 +748,20 @@ was lit an hour ago does not count as working, and what the circuit does with a
 button held can be told from what it does without. When what is missing is only
 that nobody pressed the button, the step says that, and not that something is
 wrong.
+
+## The scenarios
+
+`scenario` reads what a person does on the bench and what must then be true,
+and tries it: [scenarios.md](scenarios.md) says how it is written. A file is
+read against the project it is about, so a part nobody has is told by its line
+before anything runs.
+
+A `Player` is what goes through one. It has no bench: at each millisecond it
+says what is to be done, and is told what the bench counted in it, the same
+tallies the findings are made of. So whoever has a bench plays it, a window
+with one that is running or `run()` with one of its own, and both judge alike.
+What came of it has nothing of the computer it was tried on: two goes are
+compared for being equal, and a test does so for each example.
 
 ## Not decided yet
 

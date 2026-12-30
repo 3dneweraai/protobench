@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use protobench_engine_avr::parse_hex;
-use protobench_project::{FORMAT, Project};
+use protobench_project::{Day, FORMAT, Prices, Project};
 use serde_json::{Value, json};
 
 use crate::{
@@ -13,7 +13,7 @@ use crate::{
     base64,
     files::{
         MADE_WITH, PREVIEW, PROJECT, SCHEMATIC, Shows, TOPIC, Work, description, lists,
-        readme_after,
+        readme_after, with_cost,
     },
     history::{checked, short},
     http::{Body, FILES, Method, Request, Response, Step, encoded, seconds},
@@ -170,6 +170,8 @@ pub struct Publish {
     back: Option<String>,
     /// The version it is said to be again.
     told: Option<String>,
+    /// About what it costs, for its README.
+    cost: Option<String>,
 }
 
 impl Publish {
@@ -192,7 +194,15 @@ impl Publish {
             entries: Vec::new(),
             back: None,
             told: None,
+            cost: None,
         }
+    }
+
+    /// Its README tells about what it costs, by these prices and today.
+    #[must_use]
+    pub fn priced(mut self, prices: &Prices, today: Day) -> Self {
+        self.cost = prices.in_short(&self.work.project.shopping(), today);
+        self
     }
 
     /// The project is as it was at that version of it, and its commit says
@@ -422,7 +432,14 @@ impl Publish {
                         bench: self.work.picture.is_some(),
                         schematic: files.iter().any(|file| file.path == SCHEMATIC),
                     };
-                    self.readme = readme_after(&response.body, there, &was, now, shows);
+                    self.readme = readme_after(
+                        &response.body,
+                        there,
+                        &was,
+                        now,
+                        shows,
+                        self.cost.as_deref(),
+                    );
                 }
                 Ok(Step::Send(self.branch(1)?))
             }
@@ -459,6 +476,10 @@ impl Publish {
                 let target = self.target()?.clone();
                 let (project, mut files) = self.work.files(&target, self.is_new)?;
                 self.project = Some(project);
+                // One that is written for the first time.
+                for file in files.iter_mut().filter(|file| file.path == "README.md") {
+                    file.text = with_cost(&file.text, self.cost.as_deref());
+                }
                 if let Some(text) = self.readme.take() {
                     files.push(crate::File {
                         path: "README.md".to_owned(),
@@ -1159,6 +1180,42 @@ mod tests {
         let after = readme(&github);
         assert!(after.contains("## What to buy"), "{after}");
         assert!(!after.contains("Resistor 330 Ω"), "{after}");
+    }
+
+    #[test]
+    fn the_readme_tells_what_the_project_costs_when_prices_are_known() {
+        let mut github = GitHub::new();
+        let ada = account(&mut github, "ada");
+        let table = r#"{ "months": 6, "seen": "2026-12-30",
+            "prices": { "uno": { "br": [60, 110], "world": [12, 28] } } }"#;
+        let prices = Prices::read(table).unwrap();
+        let mut send = |work: &Work, day: &str| {
+            let flow = Publish::new(&ada, work.clone());
+            let mut flow = flow.priced(&prices, Day::read(day).unwrap());
+            let first = flow.start();
+            let done = github.run(first, |response| flow.answer(response)).0;
+            let readme = github.files("ada/blink").unwrap()["README.md"].clone();
+            (done.unwrap(), readme)
+        };
+        let mut work = blink();
+        let (done, readme) = send(&work, "2026-12-30");
+        let line = "\n**What it costs:** about USD 12 to USD 28 (without 5 of the 6 things), or";
+        assert!(readme.contains(line), "{readme}");
+        work.project = done.project;
+        // Nothing changed, and nothing is committed.
+        assert!(!send(&work, "2026-12-31").0.changed);
+        let work = changed(&work);
+        let (done, readme) = send(&work, "2027-01-02");
+        assert!(done.changed);
+        assert!(readme.contains("(without 6 of the 7 things)"), "{readme}");
+        // Too old to be told by then, and it was of another list.
+        let mut work = Work {
+            project: done.project,
+            ..work
+        };
+        work.project.parts.pop();
+        let (_, readme) = send(&work, "2028-01-02");
+        assert!(!readme.contains("What it costs"), "{readme}");
     }
 
     #[test]

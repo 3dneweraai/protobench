@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use protobench_project::{Kind, Terminal};
 
 use crate::{
-    Anchor, Area, Fill, Flag, Pin, PinOf, Point, Schematic, Sign, Symbol, Text, Tone, What,
-    cluster::{Block, BoardPin, Cluster, Form, GAP, Hung, LONG, RELAY_LABEL, Reach, aside, girth},
+    Anchor, Area, Fill, Flag, Pin, PinOf, Point, Schematic, Sign, Symbol, Text, Tone, What, Wire,
+    cluster::{Block, BoardPin, Cluster, Form, GAP, Hung, RELAY_LABEL, Reach},
     draft::{Draft, Line},
+    look::{self, Look, Outline},
     notes::{NOTE, VOLTS},
     route::Routed,
     size::{LABEL, LINE, PIN, Spot, count, down, point, up, width},
@@ -21,6 +22,8 @@ pub(crate) struct Sheet {
     pub(crate) flags: Vec<Flag>,
     /// The pins wires go to.
     pub(crate) wired: Vec<Wired>,
+    /// The wires there are already: from a pin to a sign that is not at it.
+    pub(crate) stubs: Vec<Wire>,
 }
 
 /// A pin a wire goes to.
@@ -46,10 +49,17 @@ impl Sheet {
             symbols: Vec::new(),
             flags: Vec::new(),
             wired: Vec::new(),
+            stubs: Vec::new(),
         };
-        let board = sheet.board(draft, &left, &right);
-        // The ends of the pins of the board, on each side.
-        let ends = (down(board.from.x) - 1, up(board.to.x) + 1);
+        // The ends of the pins of the board, on each side, or of what stands
+        // for them.
+        let (board, ends) = match draft.look {
+            Look::Own => {
+                let board = sheet.board(draft, &left, &right);
+                (board, (down(board.from.x) - 1, up(board.to.x) + 1))
+            }
+            Look::Kicad { board, .. } => sheet.fixed_board(draft, board, &left, &right),
+        };
         let mut bottom = up(board.to.y) + 4;
         let mut sides = (ends.0, ends.1);
         for (pile, end, way) in [(&left, ends.0, -1), (&right, ends.1, 1)] {
@@ -61,7 +71,15 @@ impl Sheet {
             }
         }
         // What has no pin of the board goes under it all, in lines.
-        let wide = (sides.1 - sides.0).max(50);
+        let least = match draft.look {
+            Look::Own => 50,
+            // The board is narrow there, and high, and sheets lie.
+            Look::Kicad { .. } => 130,
+        };
+        let wide = (sides.1 - sides.0).max(least);
+        if let Look::Kicad { .. } = draft.look {
+            sides.0 = i32::midpoint(sides.0, sides.1) - wide / 2;
+        }
         let (mut x, mut y, mut high) = (sides.0, bottom + 2, 0);
         for parts in free {
             let cluster = Cluster::new(draft, &parts, Vec::new());
@@ -82,13 +100,15 @@ impl Sheet {
             .chain(self.flags.iter().map(|flag| flag.area))
             .reduce(Area::with)
             .unwrap_or_default();
-        for at in routed.wires.iter().flat_map(|wire| &wire.points) {
+        let mut wires = routed.wires;
+        wires.extend(self.stubs);
+        for at in wires.iter().flat_map(|wire| &wire.points) {
             area = area.with(Area::between(*at, *at));
         }
         Schematic {
             symbols: self.symbols,
             flags: self.flags,
-            wires: routed.wires,
+            wires,
             dots: routed.dots,
             area,
         }
@@ -155,14 +175,113 @@ impl Sheet {
         body
     }
 
+    /// Draws a board whose pins are where they are, whatever is on its sides:
+    /// each is told by name, there and where the wire of it starts. Answers
+    /// what it takes, and where those wires start on each side.
+    fn fixed_board(
+        &mut self,
+        draft: &Draft,
+        outline: &Outline,
+        left: &[Placed],
+        right: &[Placed],
+    ) -> (Area, (i32, i32)) {
+        let all = || left.iter().chain(right);
+        let top = all().map(|(cluster, drop)| cluster.top + drop).min();
+        let bottom = all().map(|(cluster, drop)| cluster.bottom + drop).max();
+        let middle = i32::midpoint(top.unwrap_or(0), bottom.unwrap_or(0));
+        let net = |terminal| draft.netlist.of_terminal(terminal);
+
+        let mut maker = SymbolMaker::new(What::Board);
+        let at = point((0, middle));
+        let body = look::moved(outline.body, at);
+        maker.room.push(body);
+        let mut widest = draft.width("D13", PIN);
+        let mut furthest = up(outline.body.to.x);
+        // How far out of its pins what is beside them goes.
+        let mut out = widest + 0.6;
+        for tip in &outline.tips {
+            let end = (tip.at.0, tip.at.1 + middle);
+            furthest = furthest.max(tip.at.0.abs());
+            let terminal = match tip.of {
+                Some(PinOf::Board(terminal)) => Some(terminal),
+                _ => None,
+            };
+            let own = terminal.and_then(|terminal| Some((terminal, net(terminal)?)));
+            let Some((terminal, net)) = own else {
+                self.end(draft, Some(Sign::Open), 0, end, tip.face);
+                continue;
+            };
+            if look::is_ground_again(terminal) {
+                // It is joined to the first of them there.
+                continue;
+            }
+            maker.point_at(PinOf::Board(terminal), net, end);
+            let sign = draft.sign(net).unwrap_or(Sign::Name);
+            if sign == Sign::Name {
+                widest = widest.max(draft.width(draft.name(net), PIN));
+            }
+            let under = match outline.under(tip) {
+                Some(PinOf::Board(terminal)) => draft.netlist.of_terminal(terminal),
+                _ => None,
+            };
+            let stub = under.map_or(0, |under| {
+                let own = draft.sign(under).unwrap_or(Sign::Name);
+                look::stub(Some(sign), Some(own), draft.name(under))
+            });
+            if tip.face.1 == 0 {
+                out = out.max(f64::from(stub) + look::beside(Some(sign), draft.name(net)));
+            }
+            let end = self.stub(net, end, tip.face, stub);
+            self.end(draft, Some(sign), net, end, tip.face);
+        }
+        let names = furthest + up(out);
+        // No wire goes by among all that is around it.
+        let all = Area {
+            from: point((-names, down(body.from.y) - 6)),
+            to: point((names, up(body.to.y) + 8)),
+        };
+        maker.room.push(all);
+        let label = look::BOARD.map(|line| (line.to_owned(), Tone::Strong));
+        let y = body.from.y - 0.3 - LINE * f64::from(count(label.len())) / 2.0;
+        maker.beside(draft, &label, at.x + 7.0, y);
+        self.symbols.push(maker.finish());
+
+        let half = (names + up(widest + 0.6) + 2).max(24);
+        for (pile, end, way) in [(left, -half, -1), (right, half, 1)] {
+            for (cluster, drop) in pile {
+                for (pin, row) in cluster.pins.iter().zip(&cluster.rows) {
+                    let at = (end, row + drop);
+                    self.end(draft, Some(Sign::Name), pin.net, at, (-way, 0));
+                    self.end(draft, None, pin.net, at, (way, 0));
+                }
+            }
+        }
+        (all, (-half, half))
+    }
+
     /// Puts what is at the end of a pin: a sign, or the wire that will come.
     fn end(&mut self, draft: &Draft, sign: Option<Sign>, net: usize, at: Spot, face: Spot) {
         if let Some(sign) = sign {
             let name = draft.name(net);
-            self.flags.push(symbols::flag(sign, net, name, at, face));
+            let flag = match draft.look {
+                Look::Own => symbols::flag,
+                Look::Kicad { .. } => look::flag,
+            };
+            self.flags.push(flag(sign, net, name, at, face));
         } else {
             self.wired.push(Wired { net, at, face });
         }
+    }
+
+    /// Draws the wire from a pin to a sign that is some way out of it, and
+    /// answers where the sign is.
+    fn stub(&mut self, net: usize, at: Spot, face: Spot, long: i32) -> Spot {
+        let end = (at.0 + face.0 * long, at.1 + face.1 * long);
+        if long > 0 {
+            let points = vec![point(at), point(end)];
+            self.stubs.push(Wire { net, points });
+        }
+        end
     }
 
     /// Draws a cluster from `x` outwards: to the right when `way` is 1, and to
@@ -184,7 +303,7 @@ impl Sheet {
                     lift,
                 } => {
                     let near = place.at(*before, 0);
-                    let far = place.at(before + LONG, 0);
+                    let far = place.at(before + draft.long(*part), 0);
                     let ends = if *first == 0 {
                         [near, far]
                     } else {
@@ -192,11 +311,12 @@ impl Sheet {
                     };
                     let mut maker = self.plain(draft, *part, ends);
                     let middle = f64::midpoint(f64::from(near.0), f64::from(far.0));
-                    maker.over(draft.label_over(*part), middle, place.y, *lift);
+                    maker.over(draft, draft.label_over(*part), middle, place.y, *lift);
                     self.symbols.push(maker.finish());
                 }
                 Form::Standing { part, low } => {
-                    let along = if way > 0 { 3 } else { node.wide - 3 };
+                    let before = draft.before(*part);
+                    let along = if way > 0 { before } else { node.wide - before };
                     self.stand(draft, (*part, *low), place.at(along, 0), -1);
                     let net = draft.ends(*part)[*low].net;
                     let sign = draft.sign(net);
@@ -229,6 +349,18 @@ impl Sheet {
                     self.rigid(draft, *part, legs, *lift, place);
                 }
                 Form::Block(block) => self.block(draft, block, place),
+                Form::Drawn {
+                    part,
+                    outline,
+                    before,
+                    label,
+                } => {
+                    let place = Place {
+                        x: place.x + way * before,
+                        ..place
+                    };
+                    self.drawn(draft, *part, outline, *label, place);
+                }
             }
         }
     }
@@ -238,11 +370,17 @@ impl Sheet {
         let kind = draft.kinds[part];
         let mut maker = SymbolMaker::new(What::Part(part));
         let legs = [0, 1].map(|leg| draft.ends(part)[leg]);
-        symbols::plain(kind, ends, legs.map(|end| end.net), &mut maker.pen);
         let [one, other] = ends.map(point);
-        let (over, under) = girth(kind);
-        let area = Area::between(one, other);
         let is_lying = ends[0].1 == ends[1].1;
+        let (over, under) = if let Some(outline) = draft.outline(part) {
+            maker.room.push(outline.between(ends));
+            // Between its body and its legs there is only their line.
+            (0.0, 0.0)
+        } else {
+            symbols::plain(kind, ends, legs.map(|end| end.net), &mut maker.pen);
+            draft.girth(part, is_lying)
+        };
+        let area = Area::between(one, other);
         let area = if is_lying {
             Area {
                 from: Point::new(area.from.x + 1.0, area.from.y - over),
@@ -255,7 +393,7 @@ impl Sheet {
             }
         };
         maker.room.push(area);
-        if kind == Kind::Motor {
+        if kind == Kind::Motor && draft.outline(part).is_none() {
             let at = Point::new(f64::midpoint(one.x, other.x), f64::midpoint(one.y, other.y));
             maker.write(at, Anchor::Middle, TITLE, Tone::Strong, "M");
         }
@@ -272,14 +410,15 @@ impl Sheet {
     /// Draws a part that stands on the end it hangs by: over it when `side`
     /// is -1, and under it when it is 1. What is at that end is not drawn.
     fn stand(&mut self, draft: &Draft, (part, leg): Hung, at: Spot, side: i32) {
-        let far = (at.0, at.1 + side * LONG);
+        let far = (at.0, at.1 + side * draft.long(part));
         let ends = if leg == 0 { [at, far] } else { [far, at] };
         let mut maker = self.plain(draft, part, ends);
-        let x = f64::from(at.0) + aside(draft.kinds[part]);
+        let x = f64::from(at.0) + draft.aside(part);
         let y = f64::midpoint(f64::from(at.1), f64::from(far.1));
-        maker.beside(draft.label(part), x, y);
+        maker.beside(draft, draft.label(part), x, y);
         self.symbols.push(maker.finish());
         let end = draft.ends(part)[1 - leg];
+        let far = self.stub(end.net, far, (0, side), draft.past(part, end));
         self.end(draft, end.sign, end.net, far, (0, side));
     }
 
@@ -313,7 +452,8 @@ impl Sheet {
                     maker.write(at, Anchor::Middle, 0.8, Tone::Plain, name);
                 }
                 let half = LINE / 2.0 * f64::from(count(draft.label(part).len()));
-                maker.beside(draft.label(part), words(RELAY_LABEL), y - lift - half);
+                let label = draft.label(part);
+                maker.beside(draft, label, words(RELAY_LABEL), y - lift - half);
             }
             (kind, &[near, high, low]) => {
                 let nets = [near, high, low];
@@ -329,7 +469,7 @@ impl Sheet {
                 ];
                 maker.room.push(Area::between(body[0], body[1]));
                 let far = if is_transistor { 4.6 } else { 4.4 };
-                maker.beside(draft.label(part), words(far), y);
+                maker.beside(draft, draft.label(part), words(far), y);
             }
             _ => {}
         }
@@ -338,6 +478,42 @@ impl Sheet {
             let face = (reach.face.0 * place.way, reach.face.1);
             maker.point_at(PinOf::Leg(reach.leg), net, at);
             self.end(draft, ends[reach.leg].sign, net, at, face);
+        }
+        self.symbols.push(maker.finish());
+    }
+
+    /// Draws a symbol of KiCad, as wide as it is and with its pins where they
+    /// are.
+    fn drawn(&mut self, draft: &Draft, part: usize, outline: &Outline, label: Point, place: Place) {
+        let mut maker = SymbolMaker::new(What::Part(part));
+        let ends = draft.ends(part);
+        let at = point(place.at(0, 0));
+        let along = f64::from(place.way);
+        let on = |area: Area| {
+            let side = |x: f64| at.x + along * x;
+            Area::between(
+                Point::new(side(area.from.x), at.y + area.from.y),
+                Point::new(side(area.to.x), at.y + area.to.y),
+            )
+        };
+        maker.room.push(on(outline.body));
+        maker.room.extend(outline.stems().map(on));
+        // What is written reads to the right, on whichever side it is.
+        let wide = draft.label_width(part);
+        let x = at.x + along * label.x - if place.way > 0 { 0.0 } else { wide };
+        maker.beside(draft, draft.label(part), x, at.y + label.y);
+        for tip in &outline.tips {
+            let Some(PinOf::Leg(leg)) = tip.of else {
+                continue;
+            };
+            let (end, at) = (ends[leg], place.at(tip.at.0, tip.at.1));
+            let face = (tip.face.0 * place.way, tip.face.1);
+            maker.point_at(PinOf::Leg(leg), end.net, at);
+            let sign = self.stub(end.net, at, face, draft.stub(part, outline, tip));
+            if sign != at {
+                maker.room.push(Area::between(point(at), point(sign)));
+            }
+            self.end(draft, end.sign, end.net, sign, face);
         }
         self.symbols.push(maker.finish());
     }
@@ -498,11 +674,12 @@ impl SymbolMaker {
     }
 
     /// What a part that lies is called, over it.
-    fn over(&mut self, lines: Vec<&[Line]>, middle: f64, row: i32, lift: f64) {
+    fn over(&mut self, draft: &Draft, lines: Vec<&[Line]>, middle: f64, row: i32, lift: f64) {
         let mut y = f64::from(row) - lift - 0.02 - LINE / 2.0;
         for line in lines.into_iter().rev() {
             let gaps = GAP * f64::from(count(line.len()) - 1);
-            let wide: f64 = line.iter().map(|(text, _)| width(text, LABEL)).sum();
+            let wide = line.iter().map(|(text, _)| draft.width(text, LABEL));
+            let wide: f64 = wide.sum();
             let wide = wide + gaps;
             let mut x = middle - wide / 2.0;
             self.room.push(Area {
@@ -511,16 +688,16 @@ impl SymbolMaker {
             });
             for (text, tone) in line {
                 self.write(Point::new(x, y), Anchor::Start, LABEL, *tone, text);
-                x += width(text, LABEL) + GAP;
+                x += draft.width(text, LABEL) + GAP;
             }
             y -= LINE;
         }
     }
 
     /// What a part is called, at its side: from `x`, and around `y`.
-    fn beside(&mut self, lines: &[Line], x: f64, y: f64) {
+    fn beside(&mut self, draft: &Draft, lines: &[Line], x: f64, y: f64) {
         let many = f64::from(count(lines.len()));
-        let wide = lines.iter().map(|(text, _)| width(text, LABEL));
+        let wide = lines.iter().map(|(text, _)| draft.width(text, LABEL));
         let wide = wide.fold(0.0, f64::max);
         self.room.push(Area {
             from: Point::new(x, y - many * 0.72),
@@ -572,6 +749,10 @@ fn gather(draft: &Draft) -> (Vec<Held>, Vec<Held>, Vec<Vec<usize>>) {
     let mut index: BTreeMap<usize, usize> = BTreeMap::new();
     for pin in pins {
         if draft.sign(pin.net).is_some() {
+            if let Look::Kicad { .. } = draft.look {
+                // It is told at the pin itself.
+                continue;
+            }
             // One with a sign is by itself.
             order.push((Vec::new(), vec![pin]));
             continue;
@@ -594,6 +775,10 @@ fn gather(draft: &Draft) -> (Vec<Held>, Vec<Held>, Vec<Vec<usize>>) {
 
     let (mut left, mut right, mut free) = (Vec::new(), Vec::new(), Vec::new());
     for (parts, pins) in order {
+        if parts.is_empty() && matches!(draft.look, Look::Kicad { .. }) {
+            // Pins of the board joined to each other have the same name.
+            continue;
+        }
         if pins.is_empty() {
             free.push(parts);
         } else if goes_left(draft, &parts, &pins) {
