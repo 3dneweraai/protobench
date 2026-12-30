@@ -349,7 +349,8 @@ impl Glass {
             }
             added
         });
-        let mut taken = shown.inner_rect;
+        // As tall as what it shows, where that is less than there is room for.
+        let mut taken = inner.min_rect();
         taken.max.x -= BESIDE;
         ui.advance_cursor_after_rect(taken);
         shown.inner

@@ -1234,9 +1234,10 @@ mod tests {
                 continue;
             };
             let bounds = mesh.calc_bounds();
-            // The picture of the bench is as wide, and much taller.
+            // The picture of the bench is as wide, and much taller; and what
+            // is beside it scrolls too.
             let is_edge = bounds.width() > 200.0 && bounds.height() < 40.0;
-            if clip.contains(at) && is_edge {
+            if clip.contains(at) && is_edge && bounds.x_range().contains(at.x) {
                 found[0] |= (bounds.top() - clip.top()).abs() < 1.0;
                 found[1] |= (bounds.bottom() - clip.bottom()).abs() < 1.0;
             }
