@@ -109,9 +109,14 @@ fn back(said: &str) -> Option<&str> {
     (is_id && (before.is_empty() || before.ends_with(", "))).then_some(id)
 }
 
-/// What changed, as one sentence that begins with a capital.
+/// What changed, as one sentence that begins with a capital. No line of it ends
+/// between a value and its unit.
 fn sentence(story: &Story) -> String {
     let told = story.told(tr).join(", ");
+    let units = ["Ω", "kΩ", "MΩ", "pF", "nF", "µF"];
+    let told = units.iter().fold(told, |told, unit| {
+        told.replace(&format!(" {unit}"), &format!("\u{a0}{unit}"))
+    });
     let mut letters = told.chars();
     letters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(letters).collect()
@@ -941,6 +946,24 @@ mod tests {
 
     fn at() -> String {
         github().borrow().repositories()[0].to_owned()
+    }
+
+    #[test]
+    fn a_value_and_its_unit_are_told_on_the_same_line() {
+        let Opened {
+            project, program, ..
+        } = Opened::blink().unwrap();
+        let then = Fetched {
+            project,
+            program,
+            source: None,
+        };
+        let mut now = then.clone();
+        now.project.parts[0].kind = Kind::Resistor { ohms: 1_000.0 };
+        let told = sentence(&Story::between(side(&then), side(&now)));
+        assert!(told.contains("220\u{a0}Ω"), "{told}");
+        assert!(told.ends_with("1\u{a0}kΩ"), "{told}");
+        assert!(told.starts_with("R1 "), "{told}");
     }
 
     #[test]
