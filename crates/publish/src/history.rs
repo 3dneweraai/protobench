@@ -28,6 +28,9 @@ pub struct Version {
     pub said: String,
     /// The version it was made from. The first one was made from none.
     pub before: Option<String>,
+    /// What a person called it, when it is only on this computer. The names
+    /// of those on GitHub are asked for apart: see [`crate::names`].
+    pub name: Option<String>,
 }
 
 /// A page of the versions of a project. The default is the first one, and
@@ -129,6 +132,7 @@ fn version(commit: &Value) -> Option<Version> {
         by: by.map(line).filter(|by| !by.is_empty()),
         said: text("/commit/message").map(line).unwrap_or_default(),
         before: before.map(str::to_owned),
+        name: None,
     })
 }
 
@@ -612,6 +616,7 @@ mod tests {
             by: None,
             said: "One".to_owned(),
             before: None,
+            name: None,
         };
         assert_eq!(history.versions, [only]);
     }
