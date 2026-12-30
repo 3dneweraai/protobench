@@ -39,6 +39,7 @@ mod plot;
 mod preview;
 mod projects;
 mod scope;
+mod select;
 mod sharing;
 mod shelf;
 mod signal;

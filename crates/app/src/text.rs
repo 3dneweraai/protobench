@@ -141,6 +141,16 @@ pub(crate) fn capacitance(farads: f64) -> String {
     )
 }
 
+/// A name of a person's own cut to this many letters, where there is no room
+/// for all of it.
+pub(crate) fn short(name: &str, most: usize) -> String {
+    if name.chars().count() <= most {
+        return name.to_owned();
+    }
+    let start: String = name.chars().take(most.saturating_sub(1)).collect();
+    format!("{}…", start.trim_end())
+}
+
 /// What a part is, in a few words.
 pub(crate) fn describe(kind: Kind) -> String {
     match kind {

@@ -16,7 +16,7 @@ use crate::{
     monitor::USUAL,
     signal::{Tally, Trace, Wire, hertz, seconds},
     sim::Sim,
-    text::{nominal, quantity, tr},
+    text::{nominal, quantity, short, tr},
     theme::{self, Glass, Tokens, icon},
 };
 
@@ -644,9 +644,17 @@ pub(crate) fn color(t: Tokens, channel: usize) -> Color32 {
     all[channel % all.len()]
 }
 
+/// How many letters of the name of a part there is room for.
+const LETTERS: usize = 14;
+
 /// What a point is called in few letters: a pin by its name, and a hole by
 /// the leg that is in it.
 fn name_of(at: Terminal, sim: &Sim) -> String {
+    name_within(at, sim, LETTERS)
+}
+
+/// The same, with this many letters of the name of the part at most.
+fn name_within(at: Terminal, sim: &Sim, most: usize) -> String {
     if !matches!(
         at,
         Terminal::Hole { .. } | Terminal::Rail { .. } | Terminal::Loose(_)
@@ -658,16 +666,16 @@ fn name_of(at: Terminal, sim: &Sim) -> String {
         Some((part, leg))
     });
     match found {
-        Some((part, leg)) => leg_name(&part.id, part.kind.legs()[leg], leg),
+        Some((part, leg)) => leg_name(&short(part.called(), most), part.kind.legs()[leg], leg),
         None => at.to_string(),
     }
 }
 
-fn leg_name(id: &str, name: &str, leg: usize) -> String {
+fn leg_name(part: &str, name: &str, leg: usize) -> String {
     match name {
-        "" => format!("{id}.{}", leg + 1),
-        "-" => format!("{id} −"),
-        name => format!("{id} {name}"),
+        "" => format!("{part}.{}", leg + 1),
+        "-" => format!("{part} −"),
+        name => format!("{part} {name}"),
     }
 }
 
@@ -1007,8 +1015,9 @@ impl App {
             "The channel it starts by: click for the next",
             "O canal que dá a partida: clique pro próximo",
         );
+        let whole = name_within(at, &self.sim, usize::MAX);
         if tag(ui, color(t, n), &name_of(at, &self.sim))
-            .on_hover_text(hint)
+            .on_hover_text(format!("{whole}\n{hint}"))
             .clicked()
         {
             let next = channels[(n + 1) % channels.len()].at;
