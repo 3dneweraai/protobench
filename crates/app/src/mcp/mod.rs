@@ -9,6 +9,7 @@
 mod circuit;
 mod hosted;
 mod http;
+mod kept;
 mod run;
 mod sandbox;
 
@@ -374,7 +375,7 @@ const TAKES: [(&str, &[&str]); 5] = [
             "path", "name", "parts", "nets", "wires", "code", "layout", "author", "license",
         ],
     ),
-    ("run", &["path", "steps", "picture"]),
+    ("run", &["path", "steps", "picture", "continue"]),
     ("show", &["path"]),
 ];
 
@@ -536,8 +537,9 @@ fn tools() -> Value {
                 what happened in each stretch of time: the average current and voltage of each \
                 part, what pulsed or blinked, what moved, the voltage at the pins, and what a \
                 real table would not forgive (a short, a burnt LED, an overloaded pin). It is \
-                how to know that a circuit does what was asked. Every call starts from \
-                power-on, and runs two minutes of the circuit's time at most.",
+                how to know that a circuit does what was asked. A call starts from power-on, \
+                unless it says `continue`, and runs two minutes of the circuit's time at most, \
+                and 40 seconds of the clock: a busy circuit stops before that, and says where.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -557,6 +559,13 @@ fn tools() -> Value {
                         "type": "boolean",
                         "description": "Also answer a picture of the bench as it ends up, \
                             960 by 600.",
+                    },
+                    "continue": {
+                        "type": "boolean",
+                        "description": "Go on from where the last `run` of this project ended, \
+                            or was stopped, with its time, its knobs and its program as they \
+                            were. Only the last run is kept, and only while the project stays \
+                            as it was.",
                     },
                 },
                 "required": ["path"],
@@ -1012,14 +1021,33 @@ fn run(place: Place, args: &Value) -> Result<Vec<Value>, String> {
     let (opened, _) = open(place, args)?;
     // Where runs are counted, this one waits for its turn.
     let _turn = place.turn()?;
-    let mut sim = Sim::new(opened)?;
+    let path = args["path"].as_str().unwrap_or_default();
+    let of = match path.strip_prefix("example:") {
+        Some(_) => PathBuf::from(path),
+        None => files(place, args)?.project,
+    };
+    let goes_on = args["continue"].as_bool() == Some(true);
+    let mut sim = if goes_on {
+        place.runs().take(place.who(), &of, &opened)?
+    } else {
+        Sim::new(opened.clone())?
+    };
     let second = [json!({"ms": 1000})];
     let steps = match &args["steps"] {
         Value::Array(steps) if !steps.is_empty() => steps.as_slice(),
         Value::Null | Value::Array(_) => &second,
         _ => return Err("`steps` is a list".to_owned()),
     };
-    let told = run::run(&mut sim, steps, PATIENCE)?;
+    let told = match run::run(&mut sim, steps, PATIENCE) {
+        Ok(told) => told,
+        Err(error) => {
+            // Nothing ran: where the last one ended is still there.
+            if goes_on {
+                place.runs().keep(place.who(), of, opened, sim);
+            }
+            return Err(error);
+        }
+    };
     let mut content = vec![words(&told)];
     if args["picture"].as_bool() == Some(true) && sim.error.is_none() {
         let size = (960, 600);
@@ -1031,6 +1059,12 @@ fn run(place: Place, args: &Value) -> Result<Vec<Value>, String> {
             })),
             Err(error) => content.push(words(&format!("No picture: {error}"))),
         }
+    }
+    if sim.error.is_none() {
+        place.runs().keep(place.who(), of, opened, sim);
+    } else {
+        // One that cannot go on is not gone on with.
+        place.runs().forget(place.who());
     }
     Ok(content)
 }

@@ -47,6 +47,9 @@ With `--hosted` nobody is given a file of the computer it runs on:
   followed. A project is read with the firmware `build` wrote for it and no
   other.
 - `read` and `run` of `example:<name>` work as always.
+- `run` with `"continue": true` goes on from the last run of the same session.
+  The server keeps the last run of 8 sessions, the newest; the others start
+  from power-on again.
 - `show` opens no window. It answers a **link** that opens the project in the
   page: see [the page](#what-the-page-does-with-a-link).
 - Firmware is compiled in a container that is made for that one compile and
@@ -224,6 +227,7 @@ there is one. `PROTOBENCH_AVR_IMAGE` names another image.
 | Projects of a session | 16 (`--projects`), 2 MB in all. |
 | A `build` | 80 parts, 200 nets, 400 wires, 64 kB of source. |
 | A `run` | 64 steps, 120 s of the circuit's time, 40 s on the clock. |
+| Runs kept to go on from | 1 a session, 8 in all. |
 | Runs and compiles at once | 2 (`--at-once`). One more waits 15 s, then is refused. |
 | Runs and compiles of a session | 12 a minute (`--rate`). |
 
