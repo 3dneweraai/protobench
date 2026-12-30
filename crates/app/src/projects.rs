@@ -92,6 +92,13 @@ impl Default for Browser {
     }
 }
 
+impl Browser {
+    /// Whether the person is being asked something before it is done.
+    pub(crate) fn is_asking(&self) -> bool {
+        self.asking.is_some()
+    }
+}
+
 fn now() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |since| since.as_secs())
