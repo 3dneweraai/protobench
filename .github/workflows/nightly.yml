@@ -78,8 +78,10 @@ jobs:
             --volume "$PWD/scripts:/scripts:ro" --volume "$RUNNER_TEMP/kicad:/out" \
             kicad/kicad:${{ matrix.version }} sh /scripts/kicad-check.sh /out
       - run: python3 scripts/kicad-check.py "$RUNNER_TEMP/kicad"
+      - run: sudo rm -rf "$RUNNER_TEMP/kicad/footprints"
+        if: always()
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: kicad-${{ matrix.version }}
-          path: ${{ runner.temp }}/kicad/clean
+          path: ${{ runner.temp }}/kicad

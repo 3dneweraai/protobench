@@ -57,6 +57,16 @@ def circuit(path):
     return nets, parts
 
 
+def is_older(found):
+    """Whether it is KiCad 8 saying that a symbol is not drawn as in its own
+    library: these four were changed in KiCad 9, and one file has one of the
+    two. Nothing else is let by."""
+    if version != "8.0" or found["type"] != "lib_symbol_issues":
+        return False
+    changed = ("LED", "PN2222A", "Thermistor_NTC", "Motor_Servo")
+    return any(f"'{name}' has been modified" in found["description"] for name in changed)
+
+
 pads = {}
 for file in (folder / "footprints").iterdir():
     pads[file.name] = set(re.findall(r'\(pad\s+"([^"]*)"', file.read_text()))
@@ -84,6 +94,8 @@ for sheet in sheets:
         report = json.loads(sheet.with_suffix(".erc.json").read_text())
         for page in report["sheets"]:
             for found in page["violations"]:
+                if is_older(found):
+                    continue
                 warnings += 1
                 where = "; ".join(item["description"] for item in found["items"])
                 problems.append(

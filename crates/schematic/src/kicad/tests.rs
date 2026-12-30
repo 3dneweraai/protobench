@@ -8,7 +8,7 @@ use protobench_project::{Kind, LedColor};
 
 use super::{sx::Sx, *};
 use crate::{
-    Area, Symbol, What, size,
+    Area, Sign, Symbol, What, look, size,
     tests::{EXAMPLES, kinds, nonsense},
 };
 
@@ -169,7 +169,10 @@ fn read(text: &str) -> Read {
         let pins = pins.filter(|(of, _)| !matches!(*of, "at" | "name") && !of.starts_with('#'));
         let pins: BTreeSet<Pin> = pins.map(|(r, n)| (r.to_owned(), n.to_owned())).collect();
         let is_alone = pins.len() == 1;
-        assert!(!is_open || is_alone, "{pins:?} is told to be open");
+        // Two pins of a symbol that are one over the other are left as one.
+        let points = group.iter().filter(|one| one.starts_with("at "));
+        let is_one_point = points.count() == 1;
+        assert!(!is_open || is_one_point, "{pins:?} is told to be open");
         if let (true, Some((reference, number))) = (is_alone, pins.first()) {
             let is_never = roles[&format!("{reference} {number}")] == "no_connect";
             let is_fed = group.iter().any(|one| one.starts_with("name power"));
@@ -258,14 +261,24 @@ fn is_clear(name: &str, project: &Project) {
                 .map(|room| (format!("{:?}", symbol.what), room)),
         );
     }
-    let flags = drawing.flags.iter();
-    all.extend(flags.map(|flag| (format!("{:?} {:?}", flag.sign, flag.at), flag.area)));
+    for flag in &drawing.flags {
+        let mut area = flag.area;
+        if let Sign::Ground | Sign::Supply = flag.sign {
+            // At first it is only a line, with room at both its sides.
+            match look::face(flag) {
+                (1, _) => area.from.x += 0.9,
+                (-1, _) => area.to.x -= 0.9,
+                (_, 1) => area.from.y += 0.9,
+                _ => area.to.y -= 0.9,
+            }
+        }
+        all.push((format!("{:?} {:?}", flag.sign, flag.at), area));
+    }
     for (n, (one, room)) in all.iter().enumerate() {
         for (other, under) in &all[..n] {
             let wide = room.to.x.min(under.to.x) - room.from.x.max(under.from.x);
             let high = room.to.y.min(under.to.y) - room.from.y.max(under.from.y);
-            // The line of a sign is at its middle: its corners are free.
-            let is_over = one != other && wide > 0.35 && high > 0.55;
+            let is_over = one != other && wide > 0.05 && high > 0.05;
             assert!(!is_over, "{name}: {one} {room:?} on {other} {under:?}");
         }
     }
