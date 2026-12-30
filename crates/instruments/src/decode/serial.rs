@@ -288,8 +288,9 @@ pub(super) fn dht(wire: &Wire) -> Read {
 /// What an answer says, by the instants at which the line changed in it: down,
 /// up, and then down and up for each bit.
 fn climate(answer: &[u64], end: u64) -> Item {
-    let highs = answer.get(3..).unwrap_or(&[]).chunks_exact(2);
-    let bits: Vec<bool> = highs.map(|pair| pair[1] - pair[0] > LONG).collect();
+    let (highs, _) = answer.get(3..).unwrap_or(&[]).as_chunks::<2>();
+    let bits = highs.iter().map(|[rose, fell]| fell - rose > LONG);
+    let bits: Vec<bool> = bits.collect();
     let told = |what, fault| {
         let mut item = Item::new(answer[0], end, what);
         item.fault = fault;
