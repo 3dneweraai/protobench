@@ -3,8 +3,9 @@ use glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
 use crate::{
-    Camera, Ghost, Scene, Thing, decal,
+    Camera, Ghost, Scene, Suffering, Thing, decal,
     glass::{Glass, Panes},
+    harm::{Drawn, Puff},
     lcd::{Dots, MAX_SCREENS},
     mesh::{Mesh, Vertex},
     oled::{Glow, MAX_PANELS},
@@ -80,6 +81,7 @@ struct Globals {
     pressed: [Vec4; MAX_BUTTONS / 4],
     spins: [Vec4; MAX_SPINS],
     focus: [Vec4; MAX_ITEMS / 4],
+    harm: [Vec4; MAX_ITEMS / 4],
     screens: [[u32; 4]; MAX_SCREENS * 10],
     screen_lit: Vec4,
     panels: [[u32; 4]; MAX_PANELS * 64],
@@ -92,6 +94,7 @@ pub struct Renderer {
     solid: wgpu::RenderPipeline,
     desk: wgpu::RenderPipeline,
     halo: wgpu::RenderPipeline,
+    puff: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
     globals: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
@@ -100,6 +103,8 @@ pub struct Renderer {
     solids: Solids,
     /// What is being carried, if anything.
     ghost: Option<Solids>,
+    /// What takes too much.
+    harm: Drawn,
     glass: Glass,
     lamps: Vec<crate::Lamp>,
     spinners: Vec<Vec3>,
@@ -110,14 +115,14 @@ pub struct Renderer {
 
 /// A mesh on the graphics card.
 #[derive(Debug)]
-struct Solids {
+pub(crate) struct Solids {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     count: u32,
 }
 
 impl Solids {
-    fn new(device: &wgpu::Device, mesh: &Mesh) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, mesh: &Mesh) -> Self {
         let buffer = |label, contents, usage| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
@@ -155,7 +160,12 @@ struct Target {
 impl Renderer {
     /// Gets a scene ready to draw.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("bench"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("shader.wgsl"), include_str!("harm.wgsl")).into(),
+            ),
+        });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
             size: size_of::<Globals>() as u64,
@@ -204,6 +214,7 @@ impl Renderer {
             solid: pipelines.make("solid", Kind::Solid),
             desk: pipelines.make("desk", Kind::Desk),
             halo: pipelines.make("halo", Kind::Halo),
+            puff: pipelines.make("puff", Kind::Puff),
             shadow: pipelines.make("shadow", Kind::Shadow),
             globals,
             globals_group,
@@ -211,6 +222,7 @@ impl Renderer {
             shadow_map,
             solids: Solids::new(device, &scene.mesh),
             ghost: None,
+            harm: Drawn::default(),
             glass: Glass::new(device, COLOR),
             lamps: scene.lamps.iter().copied().take(MAX_LAMPS).collect(),
             spinners: scene.spinners.clone(),
@@ -230,6 +242,18 @@ impl Renderer {
     /// What is being carried over the bench, or nothing.
     pub fn set_ghost(&mut self, device: &wgpu::Device, ghost: Option<&Ghost>) {
         self.ghost = ghost.map(|ghost| Solids::new(device, &ghost.mesh));
+    }
+
+    /// What takes too much now, for the next picture that is drawn to show it.
+    /// Neither a portrait nor a snapshot does: they are of the project.
+    pub fn set_harm(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scene: &Scene,
+        suffering: &Suffering<'_>,
+    ) {
+        self.harm.set(device, queue, scene, suffering);
     }
 
     /// The last picture as seen through frosted glass, to put behind panels.
@@ -270,7 +294,7 @@ impl Renderer {
         queue.write_buffer(
             &self.globals,
             0,
-            bytemuck::bytes_of(&self.values(size, &frame)),
+            bytemuck::bytes_of(&self.values(size, &frame, None)),
         );
         let solids = Solids::new(device, &ghost.mesh);
         self.shadow_pass(&mut encoder, &[&solids]);
@@ -281,6 +305,7 @@ impl Renderer {
             &[&solids],
             wgpu::Color::TRANSPARENT,
             false,
+            None,
         );
         queue.submit([encoder.finish()]);
         target.picture_view
@@ -301,7 +326,7 @@ impl Renderer {
         queue.write_buffer(
             &self.globals,
             0,
-            bytemuck::bytes_of(&self.values(size, frame)),
+            bytemuck::bytes_of(&self.values(size, frame, None)),
         );
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("snapshot"),
@@ -309,7 +334,7 @@ impl Renderer {
         let solids = [&self.solids];
         self.shadow_pass(&mut encoder, &solids);
         let target = Target::new(device, size, &self.glass);
-        self.picture_pass(&mut encoder, &target, &solids, back(frame.look), true);
+        self.picture_pass(&mut encoder, &target, &solids, back(frame.look), true, None);
         let (buffer, row) = target.read(device, &mut encoder);
         queue.submit([encoder.finish()]);
         let (sender, mapped) = std::sync::mpsc::channel();
@@ -342,18 +367,18 @@ impl Renderer {
         queue.write_buffer(
             &self.globals,
             0,
-            bytemuck::bytes_of(&self.values(size, frame)),
+            bytemuck::bytes_of(&self.values(size, frame, Some(&self.harm))),
         );
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("bench"),
         });
-        let solids: Vec<&Solids> = [Some(&self.solids), self.ghost.as_ref()]
-            .into_iter()
-            .flatten()
-            .collect();
+        let extra = [self.ghost.as_ref(), self.harm.tops.as_ref()];
+        let solids = [Some(&self.solids)].into_iter().chain(extra).flatten();
+        let solids: Vec<&Solids> = solids.collect();
         self.shadow_pass(&mut encoder, &solids);
         if let Some(target) = &self.target {
-            self.picture_pass(&mut encoder, target, &solids, back(frame.look), true);
+            let harm = Some(&self.harm);
+            self.picture_pass(&mut encoder, target, &solids, back(frame.look), true, harm);
             self.glass.draw(&mut encoder, &target.panes);
         }
         queue.submit([encoder.finish()]);
@@ -370,6 +395,7 @@ impl Renderer {
         solids: &[&Solids],
         back: wgpu::Color,
         desk: bool,
+        harm: Option<&Drawn>,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("bench"),
@@ -397,6 +423,9 @@ impl Renderer {
             pass.set_pipeline(&self.halo);
             pass.draw(0..4, 0..u32::try_from(self.lamps.len()).unwrap_or(0));
         }
+        if let Some(harm) = harm {
+            harm.draw(&mut pass, &self.puff);
+        }
     }
 
     fn shadow_pass(&self, encoder: &mut wgpu::CommandEncoder, solids: &[&Solids]) {
@@ -419,7 +448,7 @@ impl Renderer {
         }
     }
 
-    fn values(&self, size: (u32, u32), frame: &Frame<'_>) -> Globals {
+    fn values(&self, size: (u32, u32), frame: &Frame<'_>, harm: Option<&Drawn>) -> Globals {
         #[allow(clippy::cast_precision_loss)]
         let aspect = size.0 as f32 / size.1 as f32;
         let camera = frame.camera;
@@ -458,6 +487,19 @@ impl Renderer {
                 .clamp(0.0, 1.0);
             lamp_at[index] = lamp.at.extend(lamp.reach);
             lamp_light[index] = (lamp.color * lit).extend(lit);
+        }
+        let mut hurt = [Vec4::ZERO; MAX_ITEMS / 4];
+        if let Some(shown) = harm.map(|harm| &harm.shown) {
+            for (item, color) in &shown.colors {
+                if let Some(four) = hurt.get_mut(item / 4) {
+                    four[item % 4] = *color;
+                }
+            }
+            for (lamp, left) in &shown.lamps {
+                if let Some(light) = lamp_light.get_mut(*lamp) {
+                    *light *= *left;
+                }
+            }
         }
         let mut pressed = [Vec4::ZERO; MAX_BUTTONS / 4];
         for (index, _) in frame.pressed.iter().enumerate().filter(|(_, down)| **down) {
@@ -525,6 +567,7 @@ impl Renderer {
             pressed,
             spins,
             focus,
+            harm: hurt,
             screens,
             screen_lit,
             panels,
@@ -773,6 +816,7 @@ enum Kind {
     Solid,
     Desk,
     Halo,
+    Puff,
     Shadow,
 }
 
@@ -802,6 +846,7 @@ impl Pipelines<'_> {
             Kind::Solid => ("vs_main", Some("fs_main")),
             Kind::Desk => ("vs_desk", Some("fs_desk")),
             Kind::Halo => ("vs_halo", Some("fs_halo")),
+            Kind::Puff => ("vs_puff", Some("fs_puff")),
             Kind::Shadow => ("vs_shadow", None),
         };
         let from_mesh = matches!(kind, Kind::Solid | Kind::Shadow);
@@ -812,6 +857,7 @@ impl Pipelines<'_> {
                 0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x3, 5 => Float32
             ],
         })];
+        let puffs = [Some(Puff::LAYOUT)];
         let add = wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,
@@ -822,7 +868,11 @@ impl Pipelines<'_> {
         };
         let targets = [Some(wgpu::ColorTargetState {
             format: COLOR,
-            blend: (kind == Kind::Halo).then_some(add),
+            blend: match kind {
+                Kind::Halo => Some(add),
+                Kind::Puff => Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                _ => None,
+            },
             write_mask: wgpu::ColorWrites::ALL,
         })];
         let topology = if from_mesh {
@@ -838,7 +888,11 @@ impl Pipelines<'_> {
                     module: self.shader,
                     entry_point: Some(vertex),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: if from_mesh { &mesh } else { &[] },
+                    buffers: match kind {
+                        Kind::Solid | Kind::Shadow => &mesh,
+                        Kind::Puff => &puffs,
+                        Kind::Desk | Kind::Halo => &[],
+                    },
                 },
                 fragment: fragment.map(|entry| wgpu::FragmentState {
                     module: self.shader,
@@ -853,7 +907,7 @@ impl Pipelines<'_> {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH,
-                    depth_write_enabled: Some(kind != Kind::Halo),
+                    depth_write_enabled: Some(!matches!(kind, Kind::Halo | Kind::Puff)),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
@@ -872,6 +926,17 @@ impl Pipelines<'_> {
 /// left. For pictures on file, and for an AI to see the bench.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn headless(scene: &Scene, size: (u32, u32), frame: &Frame<'_>) -> Result<Vec<u8>, String> {
+    headless_suffering(scene, size, frame, &Suffering::default())
+}
+
+/// The same, with what takes too much.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn headless_suffering(
+    scene: &Scene,
+    size: (u32, u32),
+    frame: &Frame<'_>,
+    suffering: &Suffering<'_>,
+) -> Result<Vec<u8>, String> {
     pollster::block_on(async {
         let instance = wgpu::Instance::default();
         let adapter = instance
@@ -883,6 +948,7 @@ pub fn headless(scene: &Scene, size: (u32, u32), frame: &Frame<'_>) -> Result<Ve
             .await
             .map_err(|e| e.to_string())?;
         let mut renderer = Renderer::new(&device, &queue, scene);
+        renderer.set_harm(&device, &queue, scene, suffering);
         renderer.draw(&device, &queue, size, frame);
         let Some(target) = &renderer.target else {
             return Err("nothing was drawn".into());
