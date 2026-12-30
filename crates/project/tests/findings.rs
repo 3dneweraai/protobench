@@ -768,17 +768,23 @@ fn nothing_serious_is_wrong_with_any_example() {
         "volume" "volume",
         "weather" "weather",
     ];
-    let mut wrong = Vec::new();
-    for (name, project, hex) in examples {
+    let serious = |(name, project, hex): (&'static str, &str, &str)| {
         let project = Project::read(project).unwrap();
         let program = parse_hex(hex).unwrap();
         // Past the time a program is given to get to its pins.
         let run = facts(&project, &program, 3_100);
-        for facts in [None, Some(&run)] {
-            let found = findings(&project, facts).into_iter();
-            let serious = found.filter(|finding| finding.severity != Severity::Note);
-            wrong.extend(serious.map(|finding| (name, finding)));
-        }
-    }
+        let found = [None, Some(&run)].map(|facts| findings(&project, facts));
+        let found = found.into_iter().flatten();
+        let serious = found.filter(|finding| finding.severity != Severity::Note);
+        serious.map(|finding| (name, finding)).collect::<Vec<_>>()
+    };
+    // None has to do with another: side by side they take as long as the
+    // slowest of them.
+    let wrong: Vec<_> = std::thread::scope(|scope| {
+        let runs = examples.map(|example| scope.spawn(move || serious(example)));
+        runs.into_iter()
+            .flat_map(|run| run.join().unwrap())
+            .collect()
+    });
     assert_eq!(wrong, []);
 }
