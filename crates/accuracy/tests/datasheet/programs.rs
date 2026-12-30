@@ -41,9 +41,9 @@ fn a_light_fades_step_by_step() {
         let rises = inside.iter().skip_while(|(_, level)| !level);
         let rises: Vec<u64> = rises.map(|(at, _)| *at).collect();
         assert!(rises.len() > 10, "{} edges at step {step}", rises.len());
-        for pulse in rises.chunks_exact(2) {
+        for [up, down] in rises.as_chunks::<2>().0 {
             let what = || format!("step {step}");
-            same(&mut wide, Some(pulse[1] - pulse[0]), 2 * duty * 64, what);
+            same(&mut wide, Some(down - up), 2 * duty * 64, what);
         }
         for pulse in rises.windows(3).step_by(2) {
             let what = || format!("step {step}");
