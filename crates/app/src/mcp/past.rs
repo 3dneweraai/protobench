@@ -268,8 +268,8 @@ pub(super) fn restore(place: Place, args: &Value, act: &mut Act) -> Result<Strin
         Ok(work)
     });
     let work = work.map_err(|problem| match problem {
-        Problem::NoRoom => "how the project is now could not be kept, and nothing was changed: \
-                            there is no room left on this computer"
+        Problem::NoRoom => "how the project is now could not be kept on this computer, and \
+                            nothing was changed"
             .to_owned(),
         other => wrong(&other, version),
     })?;
