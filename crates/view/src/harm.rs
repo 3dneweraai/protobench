@@ -172,7 +172,7 @@ impl Shown {
                 let left = glare * (1.0 - between(FADES, 1.0, heat));
                 let lamps = scene.lamp_of.get(part).into_iter().flatten();
                 self.lamps.extend(lamps.map(|lamp| (*lamp, left)));
-                self.colors.push((number, between(FADES, 1.0, heat) * 0.85));
+                self.colors.push((number, between(FADES, 1.0, heat)));
                 self.smoke(top, number, heat, suffering.seconds);
             }
             _ => {
