@@ -42,8 +42,9 @@ const SIZE: (u32, u32) = (1280, 800);
 /// an eye sees at once.
 const EYE: u64 = 20;
 
-/// `protobench test`, `run`, `check` or `build`, by its name. It answers 0 when all is as it should be, 1 when something is not, and 2 when
-/// that could not be told.
+/// `protobench test`, `run`, `check` or `build`, by its name. It answers 0 when
+/// all is as it should be, 1 when something is not, and 2 when that could not
+/// be told.
 pub fn trial(command: &str, args: impl Iterator<Item = String>) -> ExitCode {
     let ended = match command {
         "test" => test(args),
@@ -615,6 +616,11 @@ fn severity(severity: Severity) -> (&'static str, &'static str) {
     }
 }
 
+/// So many of something.
+fn many(count: usize, what: &str) -> String {
+    format!("{count} {what}{}", if count == 1 { "" } else { "s" })
+}
+
 /// Tells what is wrong with a circuit, the worst first, as the window does.
 fn check(args: impl Iterator<Item = String>) -> Result<bool, String> {
     let asked = asked(args, &["--for", "--json"])?;
@@ -656,7 +662,12 @@ fn check(args: impl Iterator<Item = String>) -> Result<bool, String> {
     let wrong = wrong.count();
     let _ = match (wrong, found.len()) {
         (0, 0) => writeln!(text, "Looks right."),
-        (wrong, all) => writeln!(text, "{wrong} problems, {} notes.", all - wrong),
+        (wrong, all) => writeln!(
+            text,
+            "{}, {}.",
+            many(wrong, "problem"),
+            many(all - wrong, "note")
+        ),
     };
     if let Some(why) = &stopped {
         let _ = writeln!(text, "It stopped: {why}");
