@@ -183,7 +183,7 @@ fn it_speaks_the_protocol_over_http() {
     let tools = server.post(None, &[], &request("tools/list", &Value::Null));
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["parts", "read", "build", "run", "show"]);
+    assert_eq!(names, ["parts", "read", "build", "run", "show", "report"]);
     // Here a path is a path.
     let path = &tools[2]["inputSchema"]["properties"]["path"]["description"];
     assert!(path.as_str().unwrap().contains("whole path"), "{path}");
@@ -513,6 +513,11 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
     // The tools take a name where a path was.
     let tools = server.post(Some(&session), &[], &request("tools/list", &Value::Null));
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
+    // What went wrong on this computer is not for a stranger to be told.
+    assert_eq!(tools.len(), 5);
+    let report = json!({"name": "report", "arguments": {"saw": "it is dark"}});
+    let none = server.post(Some(&session), &[], &request("tools/call", &report));
+    assert_eq!(none.json()["error"]["code"], -32602);
     for tool in &tools[1..] {
         let path = tool["inputSchema"]["properties"]["path"]["description"]
             .as_str()
