@@ -47,6 +47,7 @@ mod preview;
 mod problems;
 mod projects;
 mod reports;
+mod schematic;
 mod scope;
 mod select;
 mod sharing;

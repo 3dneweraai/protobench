@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use protobench_project::{
-    COLUMNS, Kind, License, Part, Project, Refusal, Terminal, WIRE_COLORS, Wire,
+    COLUMNS, Kind, License, Net, NetKind, Netlist, Part, Project, Refusal, Terminal, WIRE_COLORS,
+    Wire,
 };
 use protobench_view::{Body, Camera, Ghost, Scene, fit, fit_across, legs, place};
 use serde_json::{Map, Value, json};
@@ -203,6 +204,34 @@ pub(super) fn leg_name(part: &Part, leg: usize) -> String {
         }
         _ => format!("{}.{}", part.id, leg + 1),
     }
+}
+
+/// The netlist of a project, as data: each net by its name, what it is for,
+/// and the pins and the legs on it.
+pub(crate) fn netlist(project: &Project) -> Value {
+    let netlist = Netlist::new(project);
+    let net = |net: &Net| {
+        let kind = match net.kind {
+            NetKind::Ground => "ground",
+            NetKind::Supply => "supply",
+            NetKind::Signal => "signal",
+            NetKind::Open => "open",
+        };
+        let pins: Vec<String> = net.pins.iter().map(ToString::to_string).collect();
+        let leg = |(part, leg): &(usize, usize)| Some(leg_name(project.parts.get(*part)?, *leg));
+        let legs: Vec<String> = net.legs.iter().filter_map(leg).collect();
+        json!({"name": net.name, "kind": kind, "pins": pins, "legs": legs})
+    };
+    let part = |part: &Part| {
+        json!({
+            "id": part.id,
+            "kind": tag(part.kind),
+            "value": protobench_schematic::value(part.kind),
+        })
+    };
+    let nets: Vec<Value> = netlist.nets().iter().map(net).collect();
+    let parts: Vec<Value> = project.parts.iter().map(part).collect();
+    json!({"nets": nets, "parts": parts})
 }
 
 /// One end of something joined.

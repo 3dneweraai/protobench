@@ -184,8 +184,19 @@ fn it_speaks_the_protocol_over_http() {
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     let all = [
-        "parts", "read", "build", "check", "fix", "run", "show", "shopping", "ports", "send",
-        "hear", "report",
+        "parts",
+        "read",
+        "build",
+        "check",
+        "fix",
+        "run",
+        "show",
+        "shopping",
+        "schematic",
+        "ports",
+        "send",
+        "hear",
+        "report",
     ];
     assert_eq!(names, all);
     // Here a path is a path.

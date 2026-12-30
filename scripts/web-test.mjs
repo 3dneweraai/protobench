@@ -304,7 +304,7 @@ try {
   await started();
   await new Promise((later) => setTimeout(later, 1500));
   if (await evaluate("sound.contexts.length")) throw new Error("the page sounds before a click");
-  const click = () => press(191, 33);
+  const click = () => press(213, 33);
   await click();
   // The tune is of these five notes, in hertz, a little under their names:
   // a beat of the chip is not quite a millionth of a second.

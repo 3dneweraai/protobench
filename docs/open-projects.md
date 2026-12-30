@@ -29,8 +29,9 @@ Protobench keeps nothing of anyone's on a server of its own.
 - **One repository for each project**, named after it: `Luz com dimmer` goes
   to `ada/luz-com-dimmer`. In it are `project.json`, with the parts and the
   wires; the program, in Intel HEX; what the program was made from, when that
-  is known; a picture of the bench, `preview.png`; the text of the license;
-  and a README, with [what to buy and how to wire it](#the-readme).
+  is known; a picture of the bench, `preview.png`; the circuit as a schematic,
+  `schematic.svg`; the text of the license; and a README, with
+  [what to buy and how to wire it](#the-readme).
 - **The window says where it is kept**, always. Under the name of the project
   is one line: the repository, how the two stand, and the account, as
   `ada/luz-com-dimmer · kept · @ada`. It says less when there is less room,
@@ -172,7 +173,7 @@ account is noticed the next time the project goes. The window says so once,
 and the project stays on the bench kept nowhere, the same as one that was
 unlinked: what the person took away on GitHub is not made again by itself.
 
-### The picture, and a gallery
+### The picture
 
 Every published project carries `preview.png`, a picture of its bench: 480 by
 300, by day, seen from where the whole circuit shows, with the lamps as they
@@ -195,8 +196,19 @@ README shows it at the top.
   line that carries no token. A picture is at most 512 kB and 1024
   pixels a side, or it is not shown.
 
-That is all a gallery of open projects needs, and Protobench has no server
-for one to ask:
+### The schematic
+
+Every published project with something on its bench carries `schematic.svg`,
+the circuit as an electrical diagram, made from the parts and the wires each
+time it goes. It is text, so nothing has to be drawn by a window. The README
+shows it under what the project is. A project published before there were
+schematics gets the file the next time it goes, and its README gains it, if it
+is still the one Protobench wrote, the next time a picture of the bench goes.
+
+### A gallery
+
+The picture is all a gallery of open projects needs, and Protobench has no
+server for one to ask:
 
 1. `GET https://api.github.com/search/repositories?q=topic:protobench&sort=updated`
    lists the projects, newest first, thirty a page: `full_name` is the

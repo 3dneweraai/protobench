@@ -13,7 +13,7 @@ use crate::{
     app::{App, BAR, EDGE, NARROW},
     cures::{self, Cure, Fix},
     explain,
-    panels::Beside,
+    panels::Column,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
@@ -131,7 +131,7 @@ impl App {
         if shows {
             return;
         }
-        self.open_beside(Beside::Problems);
+        self.open_in_column(Column::Problems);
     }
 
     fn selected_now(&self) -> Selected {
@@ -185,7 +185,7 @@ impl App {
 
     /// Selects what a problem is about, and goes to look at it.
     fn go_to_problem(&mut self, finding: Finding) {
-        self.open_beside(Beside::Problems);
+        self.open_in_column(Column::Problems);
         let places = self.places_of(&finding);
         if finding.parts.is_empty() {
             self.group.parts.clear();
@@ -268,11 +268,7 @@ impl App {
         company: Option<Rect>,
     ) -> Pos2 {
         let (left, right) = self.between_panels(whole, is_beside);
-        let middle = if self.files.open {
-            self.files.free(whole).center().x
-        } else {
-            whole.center().x
-        };
+        let middle = self.room_beside(whole).center().x;
         let below = EDGE + BAR + 8.0;
         let wide = self.problems.wide.max(60.0);
         button_spot(wide, (left, right), middle, below, company)

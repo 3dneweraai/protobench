@@ -591,6 +591,19 @@ those of the IEC. The tests read each drawing back as a person does, by where
 its lines meet, and what they find has to be the netlist: for every example,
 and for circuits made at random.
 
+The window paints the same shapes with its own colors, and draws again only
+when what is joined, or what a part is or is called, has changed: a part that
+moves on the desk changes nothing. It marks one thing at a time in both views,
+through the netlist: a wire, a hole and a pin of the bench are all a net of the
+drawing. What is written of a net is its average voltage, as the inspector
+tells it, found from ground up through the parts whose voltage is known.
+`Schematic::notes` finds the empty places for it.
+
+It leaves the window as an SVG, which `schematic` writes, or as a PNG. For that
+one egui is asked for the same painting in a context of its own, and its
+triangles are filled in by the processor: with no graphics card in it, a
+drawing gives the same bytes anywhere, a browser too.
+
 ## What is wrong with a circuit
 
 `findings` in `protobench-project` looks at a project and lists what is wrong

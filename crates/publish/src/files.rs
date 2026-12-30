@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use protobench_project::{Good, Project, WIRE_NAMES, wire_color};
+use protobench_schematic::Schematic;
 
 use crate::{Problem, Repository, address::is_plain, hex::write_hex, shop};
 
@@ -13,6 +14,8 @@ pub const TOPIC: &str = "protobench";
 /// The picture of the bench a published project carries, small, for a list
 /// of projects to show.
 pub const PREVIEW: &str = "preview.png";
+/// The circuit of a published project as an electrical diagram.
+pub const SCHEMATIC: &str = "schematic.svg";
 /// The most bytes a picture is read with. The ones written here have a tenth
 /// of it, and what is under that name in a repository may not be one of them.
 pub const LARGEST_PICTURE: u64 = 512 * 1024;
@@ -57,7 +60,8 @@ impl Work {
         project.repository = Some(repository.to_string());
         // What is published is kept, whatever it was before.
         project.apart = false;
-        let taken = |name: &str| ["README.md", "LICENSE", PROJECT, PREVIEW].contains(&name);
+        let own = ["README.md", "LICENSE", PROJECT, PREVIEW, SCHEMATIC];
+        let taken = |name: &str| own.contains(&name);
         let firmware = project.firmware.clone();
         if !is_plain(&firmware) || taken(&firmware) {
             return Err(Problem::NotAProject(format!(
@@ -85,10 +89,21 @@ impl Work {
             path: firmware,
             text: write_hex(&self.program),
         });
+        let drawing = Schematic::of(&project);
         if is_new {
+            let shows = Shows {
+                bench: self.picture.is_some(),
+                schematic: drawing.is_some(),
+            };
             files.push(File {
                 path: "README.md".to_owned(),
-                text: readme(&project, repository, self.picture.is_some(), true),
+                text: readme(&project, repository, shows, true),
+            });
+        }
+        if let Some(drawing) = drawing {
+            files.push(File {
+                path: SCHEMATIC.to_owned(),
+                text: drawing.svg(),
             });
         }
         files.sort_by(|a, b| a.path.cmp(&b.path));
@@ -176,14 +191,24 @@ pub(crate) fn lists(project: &Project) -> String {
     text
 }
 
+/// The pictures a README has in it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Shows {
+    /// Of the bench.
+    pub(crate) bench: bool,
+    /// Of the circuit, as an electrical diagram.
+    pub(crate) schematic: bool,
+}
+
 /// The README of a project, as it is written when its repository is made.
-/// The picture of the bench is at the top of it when there is one. Before
-/// there was a shopping list, it was written without [`lists`].
-fn readme(project: &Project, repository: &Repository, pictured: bool, listed: bool) -> String {
+/// The picture of the bench is at the top of it when there is one, and the
+/// schematic under what it says. Before there was a shopping list, it was
+/// written without [`lists`].
+fn readme(project: &Project, repository: &Repository, shows: Shows, listed: bool) -> String {
     let name = line(&project.name);
     let license = project.license.spdx();
     let link = repository.link();
-    let picture = if pictured {
+    let picture = if shows.bench {
         format!("![The bench of {name}]({PREVIEW})\n\n")
     } else {
         String::new()
@@ -201,10 +226,16 @@ fn readme(project: &Project, repository: &Repository, pictured: bool, listed: bo
     if let Some(author) = &project.author {
         let _ = writeln!(text, "- **Made by:** {}", line(author));
     }
+    if shows.schematic {
+        let _ = write!(text, "\n![The schematic of {name}]({SCHEMATIC})\n");
+    }
     text.push_str("\n| File | What it is |\n| --- | --- |\n");
     let _ = writeln!(text, "| `{PROJECT}` | The parts and the wires |");
     let firmware = &project.firmware;
     let _ = writeln!(text, "| `{firmware}` | The program, compiled |");
+    if shows.schematic {
+        let _ = writeln!(text, "| `{SCHEMATIC}` | The circuit, as a schematic |");
+    }
     if let Some(source) = &project.source {
         let _ = writeln!(text, "| `{source}` | What the program was made from |");
     }
@@ -225,30 +256,43 @@ pub(crate) fn readme_after(
     there: &Project,
     was: &Repository,
     now: (&Project, &Repository),
-    pictured: bool,
+    shows: Shows,
 ) -> Option<String> {
     // The project is kept under the name of its file of source, when it has
-    // one, and the README was written with whatever it had on the first day.
+    // one, and the README was written with whatever it had on the first day:
+    // the first ones had no schematic.
     let mut bare = there.clone();
     bare.source = None;
     let written = [there, &bare]
         .into_iter()
-        .flat_map(|project| [(project, false), (project, true)])
-        .find(|(project, with)| {
+        .flat_map(|project| {
+            let with = |bench, schematic| (project, Shows { bench, schematic });
+            [
+                with(false, false),
+                with(true, false),
+                with(false, true),
+                with(true, true),
+            ]
+        })
+        .find(|(project, had)| {
             // Without the lists, it is from before there were any.
             let mut ever = [true, false].into_iter();
-            ever.any(|listed| readme(project, was, *with, listed) == text)
+            ever.any(|listed| readme(project, was, *had, listed) == text)
         });
-    let Some(written) = written else {
+    let Some((of, had)) = written else {
         let (old, new) = (lists(there), lists(now.0));
         let follows = old != new && text.contains(&old);
         return follows.then(|| text.replacen(&old, &new, 1));
     };
     let mut project = now.0.clone();
-    if written.0.source.is_none() {
+    if of.source.is_none() {
         project.source = None;
     }
-    Some(readme(&project, now.1, written.1 || pictured, true))
+    let shows = Shows {
+        bench: had.bench || shows.bench,
+        schematic: had.schematic || shows.schematic,
+    };
+    Some(readme(&project, now.1, shows, true))
 }
 
 #[cfg(test)]
@@ -278,7 +322,14 @@ mod tests {
         work.project.source = Some("blink.c".to_owned());
         let (project, files) = work.files(&at(), true).unwrap();
         let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(names, ["README.md", "blink.c", "blink.hex", "project.json"]);
+        let all = [
+            "README.md",
+            "blink.c",
+            "blink.hex",
+            "project.json",
+            "schematic.svg",
+        ];
+        assert_eq!(names, all);
         let text = |name: &str| &files.iter().find(|f| f.path == name).unwrap().text;
         // The project says where it is kept, and reads back as it was written.
         assert_eq!(project.repository.as_deref(), Some("ada/blink"));
@@ -291,6 +342,23 @@ mod tests {
         let link = format!("[Open in Protobench]({}?open=ada/blink)", crate::PAGE);
         assert!(readme.contains(&link), "{readme}");
         assert!(readme.contains("CERN-OHL-P-2.0"), "{readme}");
+        // The circuit shows in it, with every part by its name.
+        let shown = "\n![The schematic of Blink with a button](schematic.svg)\n";
+        assert!(readme.contains(shown), "{readme}");
+        let drawing = text(SCHEMATIC);
+        assert!(drawing.starts_with("<svg "), "{drawing}");
+        for part in ["R1", "D1", "S1"] {
+            assert!(drawing.contains(&format!(">{part}</text>")), "{part}");
+        }
+    }
+
+    #[test]
+    fn an_empty_bench_has_no_schematic() {
+        let mut work = blink();
+        work.project.parts.clear();
+        let (_, files) = work.files(&at(), true).unwrap();
+        assert!(files.iter().all(|file| file.path != SCHEMATIC));
+        assert!(!files[0].text.contains(SCHEMATIC), "{}", files[0].text);
     }
 
     #[test]
@@ -303,13 +371,13 @@ mod tests {
     fn a_source_goes_only_when_it_is_named_and_known() {
         // Known, but the project does not name it.
         let (project, files) = blink().files(&at(), false).unwrap();
-        assert_eq!((project.source, files.len()), (None, 2));
+        assert_eq!((project.source, files.len()), (None, 3));
         // Named, but not known: the project does not point at nothing.
         let mut work = blink();
         work.project.source = Some("blink.c".to_owned());
         work.source = None;
         let (project, files) = work.files(&at(), false).unwrap();
-        assert_eq!((project.source, files.len()), (None, 2));
+        assert_eq!((project.source, files.len()), (None, 3));
         // And a name that would write over another file is left out.
         for name in [
             "project.json",
@@ -317,11 +385,12 @@ mod tests {
             "../x.c",
             "README.md",
             "preview.png",
+            "schematic.svg",
         ] {
             let mut work = blink();
             work.project.source = Some(name.to_owned());
             let (project, files) = work.files(&at(), false).unwrap();
-            assert_eq!((project.source, files.len()), (None, 2), "{name}");
+            assert_eq!((project.source, files.len()), (None, 3), "{name}");
         }
     }
 
@@ -331,6 +400,7 @@ mod tests {
             "project.json",
             "README.md",
             "preview.png",
+            "schematic.svg",
             "../blink.hex",
             "a/b.hex",
             "",
@@ -368,6 +438,30 @@ mod tests {
         assert!(files.iter().all(|file| file.path != PREVIEW));
     }
 
+    const NONE: Shows = Shows {
+        bench: false,
+        schematic: false,
+    };
+    const BENCH: Shows = Shows {
+        bench: true,
+        schematic: false,
+    };
+
+    #[test]
+    fn a_readme_written_before_there_was_a_schematic_gains_it() {
+        let (there, _) = blink().files(&at(), true).unwrap();
+        for bench in [false, true] {
+            let schematic = false;
+            let first = readme(&there, &at(), Shows { bench, schematic }, true);
+            assert!(!first.contains(SCHEMATIC), "{first}");
+            let schematic = true;
+            let shows = Shows { bench, schematic };
+            let after = readme_after(&first, &there, &at(), (&there, &at()), shows);
+            assert_eq!(after, Some(readme(&there, &at(), shows, true)));
+            assert!(after.unwrap().contains("(schematic.svg)"));
+        }
+    }
+
     #[test]
     fn a_readme_follows_a_new_name_only_while_nobody_wrote_in_it() {
         let mut work = blink();
@@ -380,17 +474,17 @@ mod tests {
             let written = files[0].text.clone();
             let mut renamed = there.clone();
             renamed.name = "Lamp".to_owned();
-            let after = readme_after(&written, &there, &old, (&renamed, &new), false).unwrap();
+            let after = readme_after(&written, &there, &old, (&renamed, &new), NONE).unwrap();
             assert!(after.starts_with("# Lamp\n"), "{after}");
             assert!(after.contains("open `ada/lamp`") && after.contains("?open=ada/lamp)"));
             assert!(!after.contains("blink-with") && !after.contains("Blink with"));
             assert_eq!(after.contains("(preview.png)"), pictured);
             assert!(after.contains("`blink.c`"));
             // And it is the README of the new name, so the next one follows too.
-            let again = readme_after(&after, &renamed, &new, (&there, &old), false);
+            let again = readme_after(&after, &renamed, &new, (&there, &old), NONE);
             assert_eq!(again, Some(written.clone()));
             // A picture that goes now shows in it from now on.
-            let shown = readme_after(&written, &there, &old, (&renamed, &new), true).unwrap();
+            let shown = readme_after(&written, &there, &old, (&renamed, &new), BENCH).unwrap();
             assert!(
                 shown.contains("![The bench of Lamp](preview.png)"),
                 "{shown}"
@@ -398,7 +492,7 @@ mod tests {
 
             // One line written by hand, and it is its owner's.
             let theirs = format!("{written}\nMine now.\n");
-            let kept = readme_after(&theirs, &there, &old, (&renamed, &new), false);
+            let kept = readme_after(&theirs, &there, &old, (&renamed, &new), NONE);
             assert_eq!(kept, None);
         }
         // It was written before the source was known: it gains no row for it.
@@ -409,7 +503,7 @@ mod tests {
         there.source = Some("blink.c".to_owned());
         let mut renamed = there.clone();
         renamed.name = "Lamp".to_owned();
-        let after = readme_after(&files[0].text, &there, &old, (&renamed, &new), false).unwrap();
+        let after = readme_after(&files[0].text, &there, &old, (&renamed, &new), NONE).unwrap();
         assert!(!after.contains("blink.c"), "{after}");
     }
 
@@ -443,7 +537,7 @@ mod tests {
         let legs: usize = project.parts.iter().map(|part| part.legs.len()).sum();
         let rows = readme.lines().filter(|l| l.starts_with('|')).count();
         let heads = 4 * 2;
-        let files = 2;
+        let files = 3;
         let list = project.shopping().len();
         assert_eq!(rows, heads + files + list + legs + project.wires.len());
     }
@@ -459,18 +553,18 @@ mod tests {
     #[test]
     fn a_readme_from_before_the_lists_gains_them() {
         let (there, _) = blink().files(&at(), true).unwrap();
-        let old = readme(&there, &at(), false, false);
+        let old = readme(&there, &at(), NONE, false);
         assert!(!old.contains("What to buy"), "{old}");
         // Word by word what was published before there were lists.
         let end = "| `project.json` | The parts and the wires |\n\
                    | `blink.hex` | The program, compiled |\n";
         assert!(old.ends_with(end), "{old}");
-        let after = readme_after(&old, &there, &at(), (&there, &at()), false).unwrap();
+        let after = readme_after(&old, &there, &at(), (&there, &at()), NONE).unwrap();
         assert_eq!(after, format!("{old}{}", lists(&there)));
         // One that somebody wrote in, before there were lists, gets none.
         let theirs = format!("{old}\nMine now.\n");
         assert_eq!(
-            readme_after(&theirs, &there, &at(), (&there, &at()), false),
+            readme_after(&theirs, &there, &at(), (&there, &at()), NONE),
             None
         );
     }
@@ -481,14 +575,14 @@ mod tests {
         let theirs = files[0].text.replace("# Blink with a button", "# My lamp") + "\nMine.\n";
         let mut now = there.clone();
         now.parts.pop();
-        let after = readme_after(&theirs, &there, &at(), (&now, &at()), false).unwrap();
+        let after = readme_after(&theirs, &there, &at(), (&now, &at()), NONE).unwrap();
         assert_eq!(after, theirs.replace(&lists(&there), &lists(&now)));
         assert!(after.starts_with("# My lamp\n") && after.ends_with("\nMine.\n"));
         assert_ne!(after, theirs);
         // Lists somebody wrote in are theirs too.
         let theirs = theirs.replace("| 1 | Breadboard", "| 2 | Breadboard");
         assert_eq!(
-            readme_after(&theirs, &there, &at(), (&now, &at()), false),
+            readme_after(&theirs, &there, &at(), (&now, &at()), NONE),
             None
         );
     }

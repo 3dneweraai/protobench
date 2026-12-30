@@ -19,7 +19,7 @@ use crate::{
     app::{App, NARROW},
     files::{copy, one_line},
     monitor::Heard,
-    panels::Beside,
+    panels::Column,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
@@ -946,7 +946,7 @@ impl App {
             return;
         }
         self.group.parts.clear();
-        self.open_beside(Beside::Board);
+        self.open_in_column(Column::Board);
     }
 
     /// The button of the real board.
@@ -1109,7 +1109,7 @@ impl App {
         if self.whole_rect.width() < NARROW {
             // They share the bottom of a narrow window.
             self.listed = false;
-            self.close_beside();
+            self.clear_column();
             self.asked = None;
         }
     }
