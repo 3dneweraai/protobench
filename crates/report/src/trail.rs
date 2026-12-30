@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn the_last_things_done_are_kept_in_order_and_the_same_one_once() {
         let recorder = Recorder::new(Facts::default());
-        assert!(did(&recorder).is_empty());
+        assert_eq!(did(&recorder), []);
         recorder.note("placed a part", "led");
         recorder.note("clicked on", "the bench");
         recorder.note("clicked on", "the bench");
@@ -187,7 +187,7 @@ mod tests {
         recorder.note("started the run", "");
         let held = recorder.0.lock().unwrap();
         let report = recorder.report([0; 16], &BROKE);
-        assert!(report.did.is_empty());
+        assert_eq!(report.did, []);
         assert_eq!(report.fault.message, "");
         drop(held);
         assert_eq!(did(&recorder).len(), 1);
