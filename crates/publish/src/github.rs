@@ -973,6 +973,8 @@ mod tests {
             legs: vec![hole("a20"), hole("a24")],
             stand: None,
             turn: 0,
+            name: None,
+            locked: false,
         });
         work
     }

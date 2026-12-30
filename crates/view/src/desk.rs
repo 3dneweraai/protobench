@@ -130,16 +130,23 @@ pub(crate) fn free(foot: &Body, want: Vec3, others: &[Body]) -> Vec3 {
 pub(crate) type Standing = Option<(Vec3, Body)>;
 
 /// Where each part stands, in order; `None` for those that do not. Where a
-/// person left it, or else the nearest free place. `fixed` is what never moves.
+/// person left it, or else the nearest free place. `fixed` is what never moves,
+/// and what is locked has its place before all else.
 pub(crate) fn arrange(parts: &[Part], fixed: &[Body]) -> Vec<Standing> {
     let mut stands: Vec<Standing> = vec![None; parts.len()];
     let mut others = fixed.to_vec();
     #[allow(clippy::cast_possible_truncation)]
     let left = |part: &Part| part.stand.map(|[x, z]| Vec3::new(x as f32, 0.0, z as f32));
-    // First those somebody left somewhere.
-    for with_place in [true, false] {
+    // First those somebody left somewhere, and of them the ones that are
+    // locked there.
+    let turn = |part: &Part| match (part.stand, part.locked) {
+        (Some(_), true) => 0,
+        (Some(_), false) => 1,
+        (None, _) => 2,
+    };
+    for now in 0..=2 {
         for (part, stand) in parts.iter().zip(&mut stands) {
-            if part.stand.is_some() != with_place {
+            if turn(part) != now {
                 continue;
             }
             let found = if part.is_loose() {
@@ -183,6 +190,8 @@ mod tests {
             legs: legs.collect(),
             stand: None,
             turn: 0,
+            name: None,
+            locked: false,
         }
     }
 
@@ -214,6 +223,21 @@ mod tests {
         let after = apart(&parts);
         assert_eq!(after[5], Vec3::new(130.0, 0.0, 75.0));
         assert_ne!(before, after);
+        // Lying where another one is left, one that is locked does not move.
+        let lying = |n: u16| Part {
+            legs: vec![Terminal::Loose(2 * n + 1), Terminal::Loose(2 * n + 2)],
+            stand: Some([130.0, 100.0]),
+            ..part(Kind::Buzzer, 1)
+        };
+        let mut two = [lying(0), lying(1)];
+        for locked in [0, 1] {
+            two[locked].locked = true;
+            let stands = arrange(&two, &[]);
+            let at = |n: usize| stands[n].unwrap().0;
+            assert_eq!(at(locked), Vec3::new(130.0, 0.0, 100.0));
+            assert_ne!(at(1 - locked), at(locked));
+            two[locked].locked = false;
+        }
         // Alone, it is right in front of its holes.
         let alone = arrange(&[part(Kind::Motor, 13)], &[])[0].unwrap().0;
         let holes = terminal(Terminal::Hole { row: 0, column: 13 });

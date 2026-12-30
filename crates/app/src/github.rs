@@ -1313,6 +1313,8 @@ mod tests {
                 legs: vec![hole(2 * (n % 10) + 1), hole(2 * (n % 10) + 2)],
                 stand: None,
                 turn: 0,
+                name: None,
+                locked: false,
             });
         }
 
@@ -1446,6 +1448,8 @@ mod tests {
             ],
             stand: None,
             turn: 0,
+            name: None,
+            locked: false,
         });
         world.pass(600.0);
         let n = world.bench.project.parts.len() - 1;
@@ -2328,6 +2332,8 @@ mod tests {
             legs: vec![hole("b28"), hole("b29"), hole("b30")],
             stand: None,
             turn: 0,
+            name: None,
+            locked: false,
         });
         world.pass(QUIET + 10.0);
         assert_eq!(

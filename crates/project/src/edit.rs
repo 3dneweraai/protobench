@@ -87,6 +87,8 @@ impl Project {
             legs,
             stand: None,
             turn: 0,
+            name: None,
+            locked: false,
         });
         self.parts.len() - 1
     }
@@ -251,6 +253,39 @@ mod tests {
         let mut built = crate::build(&project, &[0xCFFF]).unwrap();
         let end = built.bench.now() + protobench_contracts::Span::from_ms(1);
         built.run_until(end).unwrap();
+    }
+
+    #[test]
+    fn a_name_and_a_lock_are_kept_and_a_file_without_them_is_as_it_was() {
+        let mut project = blink();
+        // A file from before there were any reads and is written the same.
+        let text = project.write().unwrap();
+        assert!(!text.contains("locked"));
+        let told: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let parts = told["parts"].as_array().unwrap();
+        assert!(parts.iter().all(|part| part.get("name").is_none()));
+        assert!(project.parts.iter().all(|part| !part.locked));
+        assert_eq!(project.parts[1].called(), project.parts[1].id);
+
+        project.parts[1].name = Part::name_from("  Red light\n of the   roof ");
+        project.parts[1].locked = true;
+        assert_eq!(project.parts[1].called(), "Red light of the roof");
+        let text = project.write().unwrap();
+        assert!(text.contains("\"name\": \"Red light of the roof\""));
+        assert!(text.contains("\"locked\": true"));
+        assert_eq!(Project::read(&text).unwrap(), project);
+        assert_eq!(Part::name_from(" \t \u{7} "), None);
+        assert_eq!(Part::name_from("a\u{1b}b").as_deref(), Some("a b"));
+
+        // As long as it may be, in letters and not in bytes, and no longer.
+        project.parts[1].name = Some("ã".repeat(crate::NAME_LIMIT));
+        assert_eq!(project.check(), Ok(()));
+        for wrong in ["ã".repeat(crate::NAME_LIMIT + 1), " ".into(), "a\nb".into()] {
+            project.parts[1].name = Some(wrong);
+            let said = project.check().unwrap_err();
+            assert!(said.contains("`name`"), "{said}");
+            assert!(Project::read(&project.write().unwrap()).is_err());
+        }
     }
 
     #[test]
