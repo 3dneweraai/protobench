@@ -4,12 +4,13 @@
 use eframe::egui::{self, Popup, RichText, ScrollArea};
 
 use super::{
-    Align2, App, CHANNELS, FontId, Glass, LISTED, Look, Protocol, Rect, Sense, Stroke, Terminal,
-    Ui, color, leg_name, name_of, points, pos2, secs, signed, tag, theme, vec2,
+    Align2, App, CHANNELS, FontId, Glass, LETTERS, LISTED, Look, Protocol, Rect, Sense, Stroke,
+    Terminal, Ui, color, leg_name, name_of, name_within, points, pos2, secs, signed, tag, theme,
+    vec2,
 };
 use crate::{
     monitor::USUAL,
-    text::{describe, tr},
+    text::{describe, short, tr},
     theme::icon,
 };
 
@@ -57,7 +58,9 @@ impl App {
                 "Change or take away this point",
                 "Trocar ou tirar este ponto",
             );
-            let button = small(&mut inside, Some(color(t, n)), &called).on_hover_text(hint);
+            let whole = name_within(*at, &self.sim, usize::MAX);
+            let button = small(&mut inside, Some(color(t, n)), &called);
+            let button = button.on_hover_text(format!("{whole}\n{hint}"));
             self.choose(&button, glass, n, Some(*at));
             let Some(figures) = self.scope.figures.1.get(n) else {
                 continue;
@@ -119,12 +122,18 @@ impl App {
                         }
                         for part in 0..self.sim.opened.project.parts.len() {
                             let part = &self.sim.opened.project.parts[part];
-                            let what = describe(part.kind);
+                            // By its own name, and then by what it is known
+                            // by everywhere else.
+                            let what = match part.name {
+                                Some(_) => format!("{} · {}", part.id, describe(part.kind)),
+                                None => describe(part.kind),
+                            };
+                            let called = short(part.called(), LETTERS);
                             let ends = part.legs.iter().zip(part.kind.legs());
                             let ends: Vec<(Terminal, String)> = ends
                                 .enumerate()
                                 .filter(|(_, (at, _))| legs.contains(at))
-                                .map(|(n, (at, name))| (*at, leg_name(&part.id, name, n)))
+                                .map(|(n, (at, name))| (*at, leg_name(&called, name, n)))
                                 .collect();
                             for (at, name) in ends {
                                 if entry(ui, &name, &what, t.ink) {
@@ -149,7 +158,9 @@ impl App {
     /// The parts a pin goes to, by their names.
     fn beside(&self, pin: Terminal) -> String {
         let parts = self.sim.paths.parts_at(pin);
-        let parts = parts.iter().map(|n| &*self.sim.opened.project.parts[*n].id);
+        let parts = parts
+            .iter()
+            .map(|n| self.sim.opened.project.parts[*n].called());
         parts.collect::<Vec<_>>().join(", ")
     }
 
@@ -326,8 +337,9 @@ impl App {
 fn small(ui: &mut Ui, dot: Option<egui::Color32>, name: &str) -> egui::Response {
     let t = theme::of(ui);
     let font = theme::medium(11.5);
-    let text = ui.painter().layout_no_wrap(name.to_owned(), font, t.ink);
     let before = if dot.is_some() { 17.0 } else { 8.0 };
+    let free = ui.available_width() - before - 8.0;
+    let text = crate::files::one_line(ui, name, font, t.ink, free);
     let wide = (text.size().x + before + 8.0).min(ui.available_width());
     let (rect, response) = ui.allocate_exact_size(vec2(wide, 19.0), Sense::click());
     let fill = if response.hovered() {

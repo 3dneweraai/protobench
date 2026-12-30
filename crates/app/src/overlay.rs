@@ -2,14 +2,17 @@
 //! what is pointed at.
 
 use eframe::egui::{
-    Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, epaint::TextShape, pos2, vec2,
+    Color32, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, epaint::TextShape,
+    pos2, vec2,
 };
-use protobench_project::{Along, Kind, Link, Terminal};
+use protobench_project::{Along, Kind, Link, Part, Terminal};
 use protobench_view::{Camera, Thing};
 
 use crate::{
     app::{App, Carry, NARROW},
     explain,
+    files::one_line,
+    select::locked_word,
     sim::{GAP, STILL},
     theme,
 };
@@ -266,7 +269,8 @@ impl App {
         }
     }
 
-    /// What each long wire is for, written on it.
+    /// What each long wire is for, written on it; and over the parts, what
+    /// they are called and what they feel.
     pub(crate) fn tags(&self, ui: &Ui, circuit: Option<&[bool]>) {
         if !self.shown.labels {
             return;
@@ -275,31 +279,37 @@ impl App {
         let rect = ui.max_rect();
         let project = self.projection(rect);
         let mut taken: Vec<Rect> = Vec::new();
-        // What each sensor feels, over it.
-        for (n, part) in self.sim.opened.project.parts.iter().enumerate() {
-            let on = self
-                .sim
-                .paths
-                .links()
-                .iter()
-                .zip(circuit.unwrap_or_default());
-            let mut on = on.filter(|(link, on)| **on && link.along == Along::Part(n));
-            if circuit.is_some() && on.next().is_none() {
-                continue;
+        // What each sensor feels, over it; and over that, clear of it, the
+        // names people gave and what is locked.
+        for with_name in [false, true] {
+            for (n, part) in self.sim.opened.project.parts.iter().enumerate() {
+                if (part.name.is_some() || part.locked) != with_name {
+                    continue;
+                }
+                let links = self.sim.paths.links().iter();
+                let mut on = links.zip(circuit.unwrap_or_default());
+                let is_on = on.any(|(link, on)| *on && link.along == Along::Part(n));
+                if circuit.is_some() && !is_on && self.asked != Some(Thing::Part(n)) {
+                    continue;
+                }
+                let above = |at: glam::Vec3| project(at + glam::Vec3::Y * 2.0);
+                let top = self.sim.scene.top(Thing::Part(n)).and_then(above);
+                let Some((at, _)) = top else {
+                    continue;
+                };
+                if with_name {
+                    self.name_tag(ui, n, part, at, &mut taken);
+                } else if let Some(text) = explain::reading(part.kind) {
+                    let font = theme::bold(if rect.width() < NARROW { 9.5 } else { 11.0 });
+                    let text = ui.painter().layout_no_wrap(text, font, t.ink);
+                    let size = text.size() + vec2(12.0, 6.0);
+                    let label = Rect::from_center_size(at - vec2(0.0, size.y / 2.0 + 2.0), size);
+                    taken.push(label);
+                    let fill = t.surface.gamma_multiply(0.92);
+                    ui.painter().rect_filled(label, 6.0, fill);
+                    ui.painter().galley(label.min + vec2(6.0, 3.0), text, t.ink);
+                }
             }
-            let above = |at: glam::Vec3| project(at + glam::Vec3::Y * 2.0);
-            let top = self.sim.scene.top(Thing::Part(n)).and_then(above);
-            let (Some(text), Some((at, _))) = (explain::reading(part.kind), top) else {
-                continue;
-            };
-            let font = theme::bold(if rect.width() < NARROW { 9.5 } else { 11.0 });
-            let text = ui.painter().layout_no_wrap(text, font, t.ink);
-            let size = text.size() + vec2(12.0, 6.0);
-            let label = Rect::from_center_size(at - vec2(0.0, size.y / 2.0 + 2.0), size);
-            taken.push(label);
-            let fill = t.surface.gamma_multiply(0.92);
-            ui.painter().rect_filled(label, 6.0, fill);
-            ui.painter().galley(label.min + vec2(6.0, 3.0), text, t.ink);
         }
         for (n, link) in self.sim.paths.links().iter().enumerate() {
             let Along::Wire(wire) = link.along else {
@@ -352,6 +362,74 @@ impl App {
                 StrokeKind::Inside,
             );
             ui.painter().galley(label.min + vec2(7.0, 3.0), text, t.ink);
+        }
+    }
+
+    /// The tag of a part that has a name of its own or is locked, over the
+    /// point `at`: the padlock, the name, what it is known by, and what it
+    /// feels.
+    fn name_tag(&self, ui: &Ui, n: usize, part: &Part, at: Pos2, taken: &mut Vec<Rect>) {
+        let t = theme::of(ui);
+        let whole = ui.max_rect();
+        let narrow = whole.width() < NARROW;
+        let (large, widest) = if narrow { (9.5, 110.0) } else { (11.0, 160.0) };
+        let mut texts = Vec::new();
+        if let Some(name) = &part.name {
+            let name = one_line(ui, name, theme::bold(large), t.ink, widest);
+            texts.push((name, t.ink));
+        }
+        let line = |text: &str, font, ink| ui.painter().layout_no_wrap(text.to_owned(), font, ink);
+        texts.push((
+            line(&part.id, theme::medium(large - 1.0), t.ink_dim),
+            t.ink_dim,
+        ));
+        if let Some(text) = explain::reading(part.kind) {
+            texts.push((line(&text, theme::bold(large), t.ink), t.ink));
+        }
+        let lock = if part.locked { 13.0 } else { 0.0 };
+        let tall = texts.iter().map(|(text, _)| text.size().y);
+        let tall = tall.fold(0.0, f32::max) + 6.0;
+        let between = 6.0;
+        let long: f32 = texts.iter().map(|(text, _)| text.size().x + between).sum();
+        let size = vec2(long - between + lock + 12.0, tall);
+        let mut label = Rect::from_center_size(at - vec2(0.0, tall / 2.0 + 2.0), size);
+        // All of it in the window, and up until it covers no other one.
+        let room = whole.shrink(4.0);
+        let aside = (room.left() - label.left()).max(0.0) + (room.right() - label.right()).min(0.0);
+        label = label.translate(vec2(aside, 0.0));
+        for _ in 0..4 {
+            let covers = taken
+                .iter()
+                .find(|other| other.expand(1.0).intersects(label));
+            let Some(other) = covers else { break };
+            label = label.translate(vec2(0.0, other.top() - 2.0 - label.bottom()));
+        }
+        taken.push(label);
+        let painter = ui.painter();
+        painter.rect_filled(label, 6.0, t.surface.gamma_multiply(0.92));
+        let mut left = label.left() + 6.0;
+        if part.locked {
+            let middle = pos2(left + 4.0, label.center().y);
+            theme::padlock(painter, middle, t.accent, 10.5, true);
+            left += lock;
+        }
+        let is_cut = part.name.is_some() && texts[0].0.elided;
+        for (text, ink) in texts {
+            let wide = text.size().x;
+            let corner = pos2(left, label.center().y - text.size().y / 2.0);
+            painter.galley(corner, text, ink);
+            left += wide + between;
+        }
+        let said = if part.locked {
+            format!("{} · {}", part.called(), locked_word())
+        } else {
+            part.called().to_owned()
+        };
+        let id = ui.scope_id().with(("the tag of a part", n));
+        let tag = ui.interact(label, id, Sense::hover());
+        tag.widget_info(|| WidgetInfo::labeled(Role::Label, true, &said));
+        if is_cut {
+            tag.on_hover_text(part.called());
         }
     }
 

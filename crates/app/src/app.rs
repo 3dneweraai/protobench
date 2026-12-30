@@ -14,11 +14,13 @@ use crate::{
     Opened, carry,
     code::Code,
     explain,
+    files::one_line,
     github::Github,
     inspect::Inside,
     library,
     monitor::Talk,
     scope::Scope,
+    select::{Group, Naming},
     sharing,
     shelf::Shelf,
     sim::Sim,
@@ -70,6 +72,10 @@ pub struct App {
     pub(crate) chosen: usize,
     /// What is selected.
     pub(crate) asked: Option<Thing>,
+    /// The parts that are selected with it, when they are more than one.
+    pub(crate) group: Group,
+    /// The name being typed for a part.
+    pub(crate) naming: Option<Naming>,
     /// What is under the pointer.
     pub(crate) pointed: Option<Thing>,
     /// The part being held down.
@@ -183,6 +189,8 @@ impl App {
             whole: None,
             whole_rect: Rect::from_min_size(Pos2::ZERO, vec2(1_360.0, 860.0)),
             asked: None,
+            group: Group::default(),
+            naming: None,
             pointed: None,
             held: None,
             speaker: Speaker::default(),
@@ -354,9 +362,16 @@ impl App {
         let down = response.is_pointer_button_down_on();
         let primary = ui.input(|i| i.pointer.primary_down());
         let pressed = down && ui.input(|i| i.pointer.any_pressed());
+        // With one of these held, a click adds to what is selected.
+        let (adds, frames) = ui.input(|i| {
+            let held = i.modifiers;
+            (held.shift || held.command, held.command)
+        });
         if pressed && self.carry.is_none() && self.scope.picking.is_none() {
-            self.grabbed = origin.and_then(under).filter(|_| primary);
-            self.held = match self.grabbed {
+            let takes = primary && !frames;
+            self.group.frame = origin.filter(|_| primary && frames);
+            self.grabbed = origin.and_then(under).filter(|_| takes);
+            self.held = match self.grabbed.filter(|_| !adds) {
                 Some(Thing::Part(part)) if self.sim.is_keypad(part) => {
                     // The key under the finger: between two keys it holds
                     // nothing down.
@@ -376,15 +391,25 @@ impl App {
             self.held = None;
             self.grabbed = None;
         }
+        if fingers.is_some() {
+            self.group.frame = None;
+        }
+        let framing = self.group.frame.is_some();
         let clicked = response.clicked() && self.carry.is_none() && !self.put;
         if !ui.input(|i| i.pointer.any_down()) {
             self.put = false;
         }
         if clicked && self.picked(self.pointed, tapped) {
             // It was for the scope.
+        } else if clicked && adds {
+            // One more, or one less. Nothing else is selected with others.
+            if let Some(Thing::Part(part)) = self.pointed {
+                self.toggle(part);
+            }
         } else if clicked || self.held.is_some() && pressed {
             // A click on the empty desk asks nothing.
             self.fresh = false;
+            self.group.parts.clear();
             self.asked = self.held.map(Thing::Part).or(self.pointed);
             if let Some(Thing::Part(part)) = self.asked {
                 self.chosen = part;
@@ -406,10 +431,18 @@ impl App {
         if down
             && far
             && taken
-            && let Some(thing) = self.grabbed.take()
+            && let Some(thing) = self.grabbed
         {
-            self.held = None;
-            self.grab(thing);
+            if let Thing::Part(part) = thing
+                && self.is_locked(part)
+            {
+                // It stays under the finger, and so does the desk.
+                self.stays(part);
+            } else {
+                self.grabbed = None;
+                self.held = None;
+                self.grab(thing);
+            }
         }
         self.carrying(ui, |at| ray(&camera, at));
         let over_bench = response.hovered() || response.dragged();
@@ -420,7 +453,7 @@ impl App {
             let slide = fingers.translation_delta;
             camera.pan(glam::Vec2::new(slide.x, slide.y), rect.height());
             self.flight = None;
-        } else if self.carry.is_none() && !taken {
+        } else if self.carry.is_none() && !taken && !framing {
             let drag = response.drag_delta();
             let drag = glam::Vec2::new(drag.x, drag.y);
             let slide = ui.input(|i| i.modifiers.shift)
@@ -444,12 +477,13 @@ impl App {
             ui.set_cursor_icon(CursorIcon::PointingHand);
         }
 
-        if response.double_clicked()
+        let twice = response.double_clicked() && !adds;
+        if twice
             && let Some(thing) = self.pointed
             && let Some(body) = self.sim.scene.body(thing)
         {
             self.flight = Some(camera.close_to(&body));
-        } else if response.double_clicked() {
+        } else if twice {
             // On the empty desk: back to where everything shows.
             self.flight = self.whole;
         }
@@ -476,8 +510,13 @@ impl App {
         self.stores(ui, circuit.as_deref());
         self.sound(ui);
         // What fades around it already says what a circuit is.
-        if let Some(thing) = self.asked.filter(|_| circuit.is_none()) {
-            self.outline(ui, thing, Stroke::new(1.8, t.accent));
+        let around = Stroke::new(1.8, t.accent);
+        for part in self.several() {
+            self.outline(ui, Thing::Part(*part), around);
+        }
+        let alone = circuit.is_none() && self.several().is_empty();
+        if let Some(thing) = self.asked.filter(|_| alone) {
+            self.outline(ui, thing, around);
         }
         self.pin_names(ui);
         self.tags(ui, circuit.as_deref());
@@ -485,6 +524,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         self.marked(ui);
         self.in_hand(ui, rect);
+        self.framing(ui);
         let quiet = self.carry.is_none() && !response.dragged();
         if let Some(thing) = self.pointed.filter(|_| quiet) {
             if self.asked != Some(thing) {
@@ -501,9 +541,9 @@ impl App {
     fn name(&self, ui: &Ui, thing: Thing, at: Pos2) {
         let t = theme::of(ui);
         let name = explain::name(thing, &self.sim);
-        let text = ui
-            .painter()
-            .layout_no_wrap(name, theme::medium(12.0), t.ink);
+        // A long name does not leave the window.
+        let widest = ui.max_rect().width() - 40.0;
+        let text = one_line(ui, &name, theme::medium(12.0), t.ink, widest);
         let size = text.size() + vec2(18.0, 10.0);
         let mut corner = at + vec2(16.0, 18.0);
         corner.x = corner.x.min(ui.max_rect().right() - size.x - 8.0);
@@ -574,7 +614,9 @@ impl App {
 
     /// Which stretches the circuit being asked about goes along.
     fn circuit(&self) -> Option<Vec<bool>> {
-        let asked = self.asked.filter(|_| !self.fresh)?;
+        // With several selected, none of them hides the others.
+        let alone = !self.fresh && self.several().is_empty();
+        let asked = self.asked.filter(|_| alone)?;
         let (at, terminal) = explain::entry(asked, &self.sim)?;
         Some(self.sim.paths.circuit(at, terminal))
     }
@@ -648,6 +690,7 @@ impl eframe::App for App {
         let whole = ui.max_rect();
         let glass = self.bench(ui);
         self.keep_typed();
+        self.keep_naming();
         let ctx = ui.ctx().clone();
         self.files_frame(&ctx);
         let narrow = whole.width() < NARROW;

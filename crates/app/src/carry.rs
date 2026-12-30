@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, CursorIcon, Key, Modifiers, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
 use protobench_project::{Kind, Part, Project, Refusal, Terminal};
-use protobench_view::{Ghost, Ray, Thing, legs, pins};
+use protobench_view::{Ghost, Ray, Scene, Thing, legs, pins};
 
 use crate::{Opened, app::App, library, panels, sim::Sim, store, text::tr, theme};
 
@@ -179,6 +179,8 @@ impl App {
         self.carry = None;
         self.typed_for = None;
         self.typed.clear();
+        self.naming = None;
+        self.group.frame = None;
         self.renderer.set_ghost(&self.gpu.device, None);
         self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
         self.keep();
@@ -192,6 +194,7 @@ impl App {
             _ => true,
         };
         self.asked = self.asked.filter(is_there);
+        self.group.parts.retain(|n| *n < project.parts.len());
         self.pointed = None;
         self.held = None;
         self.chosen = self.chosen.min(project.parts.len().saturating_sub(1));
@@ -227,7 +230,9 @@ impl App {
                 ..
             } => {
                 let still = moving.map(part);
-                (still != Some(None)).then(|| Carry::Part {
+                // Locked meanwhile, it stays where it was.
+                let locked = still.flatten().is_some_and(|n| now.parts[n].locked);
+                (still != Some(None) && !locked).then(|| Carry::Part {
                     kind,
                     turn,
                     moving: still.flatten(),
@@ -244,7 +249,15 @@ impl App {
         let (held, chosen) = (self.held.and_then(part), part(self.chosen));
         let typed_for = self.typed_for.and_then(part);
         let typed = std::mem::take(&mut self.typed);
+        let group = std::mem::take(&mut self.group);
+        let naming = self.naming.take().and_then(|mut naming| {
+            naming.part = part(naming.part)?;
+            Some(naming)
+        });
         self.settle();
+        self.group.parts = group.parts.into_iter().filter_map(part).collect();
+        self.group.frame = group.frame;
+        self.naming = naming;
         self.carry = carry;
         self.asked = asked;
         self.grabbed = grabbed;
@@ -288,20 +301,28 @@ impl App {
         }
     }
 
-    pub(crate) fn remove(&mut self, thing: Thing) {
-        self.asked = None;
-        match thing {
-            Thing::Part(n) => self.change(|project| project.remove_part(n)),
-            Thing::Wire(n) => self.change(|project| drop(project.wires.remove(n))),
+    /// Takes away what is selected: a wire, or the parts that are not locked.
+    pub(crate) fn remove(&mut self) {
+        match self.asked {
+            Some(Thing::Part(_)) => self.remove_selected(),
+            Some(Thing::Wire(n)) => {
+                self.asked = None;
+                self.change(|project| drop(project.wires.remove(n)));
+            }
             _ => {}
         }
     }
 
-    /// Turns a part where it is, to the next way it fits.
+    /// Turns a part where it is, to the next way it fits. One that is locked
+    /// stays as it is.
     pub(crate) fn turn(&mut self, part: usize) {
         let Some(what) = self.sim.opened.project.parts.get(part).cloned() else {
             return;
         };
+        if what.locked {
+            self.stays(part);
+            return;
+        }
         if what.is_loose() {
             self.change(|project| {
                 let turn = &mut project.parts[part].turn;
@@ -537,7 +558,20 @@ impl App {
             ));
             return;
         }
-        self.change(|project| project.breadboard ^= true);
+        let mut changed = project.clone();
+        changed.breadboard ^= true;
+        // What lies where it goes makes room for it, and a locked part does
+        // not.
+        let scene = Scene::new(&changed);
+        let mut parts = 0..changed.parts.len();
+        if parts.any(|n| self.is_locked(n) && scene.stand(n) != self.sim.scene.stand(n)) {
+            self.tell(tr(
+                "A locked part is where the breadboard goes. Unlock it to move it.",
+                "Tem um componente travado onde a protoboard vai. Destrave pra mover.",
+            ));
+            return;
+        }
+        self.swap(changed);
     }
 
     fn put_down(&mut self, carry: &Carry) {
@@ -690,7 +724,8 @@ impl App {
         let again = Modifiers::COMMAND | Modifiers::SHIFT;
         let hit = |modifiers, key| ui.input_mut(|i| i.consume_key(modifiers, key));
         // Nothing changes under a hand that holds something.
-        let busy = self.carry.is_some() || self.grabbed.is_some();
+        let framing = self.group.frame.is_some();
+        let busy = self.carry.is_some() || self.grabbed.is_some() || framing;
         // The longer one first: undo is part of redo.
         if busy {
         } else if hit(again, Key::Z) || hit(Modifiers::COMMAND, Key::Y) {
@@ -701,7 +736,12 @@ impl App {
         if hit(Modifiers::NONE, Key::Space) {
             self.sim.run_or_pause();
         }
-        if hit(Modifiers::NONE, Key::L) {
+        // Before the labels: a key with nothing held is also hit with Shift.
+        if hit(Modifiers::SHIFT, Key::L) {
+            if !busy {
+                self.toggle_lock();
+            }
+        } else if hit(Modifiers::NONE, Key::L) {
             self.show(|shown| shown.labels ^= true);
         }
         if hit(Modifiers::NONE, Key::E) {
@@ -720,15 +760,20 @@ impl App {
         if hit(Modifiers::NONE, Key::Escape) && self.scope.picking.take().is_none() {
             self.asked = None;
         }
+        // One at a time is turned, and is called something.
+        let alone = self.asked.filter(|_| self.several().is_empty());
         if hit(Modifiers::NONE, Key::R)
-            && let Some(Thing::Part(part)) = self.asked
+            && let Some(Thing::Part(part)) = alone
         {
             self.turn(part);
         }
-        if (hit(Modifiers::NONE, Key::Delete) || hit(Modifiers::NONE, Key::Backspace))
-            && let Some(thing @ (Thing::Part(_) | Thing::Wire(_))) = self.asked
+        if hit(Modifiers::NONE, Key::F2)
+            && let Some(Thing::Part(part)) = alone
         {
-            self.remove(thing);
+            self.start_naming(part);
+        }
+        if hit(Modifiers::NONE, Key::Delete) || hit(Modifiers::NONE, Key::Backspace) {
+            self.remove();
         }
     }
 }
