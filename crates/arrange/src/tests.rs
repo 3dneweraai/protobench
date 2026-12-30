@@ -1,0 +1,579 @@
+//! What comes out is the same circuit, all of it, with nothing on top of
+//! anything, and takes less than what went in.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Write,
+    thread,
+};
+
+use protobench_project::{LedColor, Wire};
+
+use super::*;
+use crate::shapes::has_front;
+
+macro_rules! examples {
+    ($($name:literal),*) => {
+        [$(($name, include_str!(concat!("../../../examples/", $name, "/", $name, ".json")))),*]
+    };
+}
+
+const EXAMPLES: [(&str, &str); 18] = examples!(
+    "blink",
+    "chaser",
+    "crossing",
+    "dimmer",
+    "fan",
+    "filter",
+    "loose",
+    "melody",
+    "nightlight",
+    "parking",
+    "plotter",
+    "rainbow",
+    "safe",
+    "stored",
+    "talk",
+    "thermometer",
+    "volume",
+    "weather"
+);
+
+const WAYS: [Way; 2] = [Way::Breadboard, Way::Direct];
+
+fn example(name: &str) -> Project {
+    let (_, text) = EXAMPLES.iter().find(|(own, _)| *own == name).unwrap();
+    Project::read(text).unwrap()
+}
+
+fn at(name: &str) -> Terminal {
+    Terminal::parse(name).unwrap()
+}
+
+/// Said where the log of the CI shows it even when all is well.
+fn say(text: &str) {
+    let _ = writeln!(std::io::stderr(), "{text}");
+}
+
+/// Which legs and pins are together, told another way than the crate does: by
+/// walking the wires one at a time.
+fn groups(project: &Project) -> BTreeSet<BTreeSet<String>> {
+    let mut group: BTreeMap<Terminal, usize> = BTreeMap::new();
+    let ends = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
+    let legs = project.parts.iter().flat_map(|part| part.legs.clone());
+    for (n, end) in ends.chain(legs).enumerate() {
+        group.entry(end.strip()).or_insert(n);
+    }
+    for wire in &project.wires {
+        let (from, to) = (group[&wire.from.strip()], group[&wire.to.strip()]);
+        for own in group.values_mut().filter(|own| **own == from) {
+            *own = to;
+        }
+    }
+    let mut named: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+    for (end, own) in &group {
+        if end.is_on_board() {
+            named.entry(*own).or_default().insert(end.to_string());
+        }
+    }
+    for part in &project.parts {
+        for (n, leg) in part.legs.iter().enumerate() {
+            let own = named.entry(group[&leg.strip()]).or_default();
+            own.insert(format!("{}.{n}", part.id));
+        }
+    }
+    // A pin with a wire to nowhere is joined to nothing.
+    let is_joined = |own: &BTreeSet<String>| own.len() > 1 || own.iter().any(|n| n.contains('.'));
+    named.into_values().filter(is_joined).collect()
+}
+
+/// Everything that has to be true of an arrangement, whatever the circuit.
+fn assert_sound(name: &str, before: &Project, way: Way, arranged: &Arranged) {
+    let after = &arranged.project;
+    let name = format!("{name} {way:?}");
+    after
+        .check()
+        .unwrap_or_else(|wrong| panic!("{name}: {wrong}"));
+    assert_eq!(groups(before), groups(after), "{name}");
+    assert!(is_same_circuit(before, after), "{name}");
+    assert_eq!(after.breadboard, way == Way::Breadboard, "{name}");
+    let count = |project| findings(project, None).len();
+    assert!(count(after) <= count(before), "{name}");
+
+    // One thing in each hole and in each pin, and both ends of every wire where
+    // something else is.
+    let mut used: Vec<Terminal> = after.parts.iter().flat_map(|p| p.legs.clone()).collect();
+    used.extend(after.wires.iter().flat_map(|wire| [wire.from, wire.to]));
+    for end in &used {
+        if !matches!(end, Terminal::Loose(_)) {
+            let there = used.iter().filter(|other| *other == end).count();
+            assert_eq!(there, 1, "{name}: {end}");
+        }
+        if !end.is_on_board() {
+            let on = used.iter().filter(|other| other.is_joined_to(*end)).count();
+            let is_leg = after.parts.iter().any(|part| part.legs.contains(end));
+            assert!(on > 1 || is_leg, "{name}: a wire ends alone in {end}");
+        }
+    }
+
+    let (was, is) = (Scene::new(before), Scene::new(after));
+    for (n, (part, now)) in before.parts.iter().zip(&after.parts).enumerate() {
+        if part.locked {
+            assert_eq!((&part.legs, part.turn), (&now.legs, now.turn), "{name}");
+            assert_eq!(
+                was.stand(n).map(desk::point_of),
+                is.stand(n).map(desk::point_of)
+            );
+        }
+        for other in 0..n {
+            // Two that are locked may have been in each other before.
+            let (a, b) = (is.bodies[n], is.bodies[other]);
+            let deep = a.max.min(b.max) - a.min.max(b.min);
+            let is_held = part.locked && before.parts[other].locked;
+            assert!(
+                is_held || deep.x <= 2.0 || deep.z <= 2.0,
+                "{name}: {} is in {}",
+                part.id,
+                before.parts[other].id
+            );
+        }
+    }
+    assert_eq!(arranged.after.wires, after.wires.len(), "{name}");
+    let read = Project::read(&after.write().unwrap()).unwrap();
+    assert_eq!(&read, after, "{name}: a file of it is the same");
+}
+
+/// A number for a text, that changes with any letter of it.
+fn digest(text: &str) -> u32 {
+    let mix = |sum: u32, byte: u8| (sum ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+    text.bytes().fold(0x811c_9dc5, mix)
+}
+
+/// Every example both ways, all at the same time.
+fn all_examples() -> Vec<(&'static str, Way, Project, Arranged)> {
+    thread::scope(|scope| {
+        let mut running = Vec::new();
+        for (name, text) in EXAMPLES {
+            running.push(scope.spawn(move || {
+                let project = Project::read(text).unwrap();
+                WAYS.map(|way| {
+                    let arranged = arrange(&project, way);
+                    let arranged = arranged.unwrap_or_else(|why| panic!("{name} {way:?}: {why:?}"));
+                    (name, way, project.clone(), arranged)
+                })
+            }));
+        }
+        let done = running.into_iter().flat_map(|one| one.join().unwrap());
+        done.collect()
+    })
+}
+
+#[test]
+fn every_example_is_the_same_circuit_with_less_to_it() {
+    let start = std::time::Instant::now();
+    let all = all_examples();
+    let told = |of: &Measure| format!("{:>3} {:>4} {:>6}", of.wires, of.crossings, of.length);
+    say("arrange: example, way, then wires, crossings and millimeters before and after");
+    for (name, way, _, arranged) in &all {
+        let (before, after) = (told(&arranged.before), told(&arranged.after));
+        let sum = digest(&arranged.project.write().unwrap());
+        say(&format!(
+            "arrange: {name:<12} {:<10} {before} -> {after}  {sum:08x}",
+            format!("{way:?}")
+        ));
+    }
+    say(&format!("arrange: all examples took {:?}", start.elapsed()));
+    for (name, way, project, arranged) in &all {
+        assert_sound(name, project, *way, arranged);
+        if *way == Way::Breadboard && project.breadboard {
+            assert!(arranged.after.wires <= arranged.before.wires, "{name}");
+            assert!(arranged.is_better(), "{name}: {arranged:?}");
+        }
+        for part in &arranged.project.parts {
+            // What has something to show does not show its back.
+            assert!(
+                !has_front(part.kind) || part.turn != 2,
+                "{name}: {}",
+                part.id
+            );
+            assert!(part.kind != Kind::Lcd || part.turn == 0, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_second_time_and_a_second_thread_give_the_same() {
+    for name in ["dimmer", "loose", "safe"] {
+        let project = example(name);
+        for way in WAYS {
+            let once = arrange(&project, way);
+            let twice = thread::scope(|s| s.spawn(|| arrange(&project, way)).join().unwrap());
+            assert_eq!(once, twice, "{name} {way:?}");
+        }
+    }
+}
+
+fn kinds() -> Vec<Kind> {
+    let (celsius, humidity) = (24.0, 40.0);
+    vec![
+        Kind::Resistor { ohms: 4_700.0 },
+        Kind::Led {
+            color: LedColor::White,
+        },
+        Kind::Button,
+        Kind::Diode,
+        Kind::Switch { closed: true },
+        Kind::LightSensor { light: 0.5 },
+        Kind::Buzzer,
+        Kind::Potentiometer {
+            ohms: 10e3,
+            turn: 0.5,
+        },
+        Kind::Capacitor { farads: 100e-9 },
+        Kind::Electrolytic { farads: 100e-6 },
+        Kind::Transistor,
+        Kind::TemperatureSensor { celsius: 25.0 },
+        Kind::DistanceSensor { cm: 20.0 },
+        Kind::MotionSensor { moving: false },
+        Kind::RgbLed,
+        Kind::SevenSegment,
+        Kind::Servo,
+        Kind::Motor,
+        Kind::Relay,
+        Kind::Lcd,
+        Kind::ShiftRegister,
+        Kind::Oled,
+        Kind::Dht11 { celsius, humidity },
+        Kind::Dht22 { celsius, humidity },
+        Kind::Encoder { position: 0 },
+        Kind::Keypad,
+        Kind::Ws2812,
+        Kind::PassiveBuzzer,
+    ]
+}
+
+/// A circuit nobody would make, with anything joined to anything.
+fn nonsense(seed: u64, parts: usize) -> Project {
+    let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(1);
+    let mut throw = |sides: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        usize::try_from(state >> 33).unwrap() % sides
+    };
+    let mut project = Project::empty("nonsense", "nonsense.hex");
+    project.breadboard = throw(2) == 0;
+    let kinds = kinds();
+    let mut points: Vec<Terminal> = (2..14).map(Terminal::Digital).collect();
+    points.extend((0..4).map(Terminal::Analog));
+    // A pin takes one wire, and the ground of the board three.
+    let mut grounds = vec![at("GND"), at("GND2"), at("GND3")];
+    let mut fives = vec![at("5V")];
+    let (mut ground, mut five) = (None, None);
+    for _ in 0..parts {
+        // More of the usual ones than of the others.
+        let kind = kinds[if throw(3) == 0 {
+            throw(kinds.len())
+        } else {
+            [0, 0, 0, 1, 1, 2, 8, 10][throw(8)]
+        }];
+        let legs = project.loose(kind.legs().len());
+        let part = project.add_part(kind, legs.clone());
+        project.parts[part].turn = u8::try_from(throw(4)).unwrap();
+        for leg in legs {
+            let to = match throw(20) {
+                0..5 => grounds.pop().or(ground),
+                5..8 => fives.pop().or(five),
+                8 => continue,
+                _ => {
+                    let n = throw(points.len());
+                    let to = points[n];
+                    if to.is_on_board() {
+                        points.swap_remove(n);
+                    }
+                    Some(to)
+                }
+            };
+            let Some(to) = to else { continue };
+            if to.strip() == Terminal::Ground {
+                ground = Some(leg);
+            } else if to == Terminal::Five {
+                five = Some(leg);
+            }
+            points.push(leg);
+            project.add_wire(leg, to);
+        }
+    }
+    project
+}
+
+/// Runs many random circuits at the same time, and answers how many could be
+/// arranged.
+fn many(way: Way, seeds: std::ops::Range<u64>) -> usize {
+    let tried: Vec<bool> = thread::scope(|scope| {
+        let mut running = Vec::new();
+        for seed in seeds {
+            running.push(scope.spawn(move || {
+                let parts = usize::try_from(seed % 12).unwrap() + 1;
+                let mut project = nonsense(seed, parts);
+                // Some of them locked where they lie.
+                if way == Way::Direct && seed % 3 == 0 {
+                    let scene = Scene::new(&project);
+                    project.parts[0].stand = scene.stand(0);
+                    project.parts[0].locked = true;
+                }
+                match arrange(&project, way) {
+                    Ok(arranged) => {
+                        assert_sound(&format!("seed {seed}"), &project, way, &arranged);
+                        true
+                    }
+                    Err(Why::NoRoom { .. } | Why::Held { .. }) => false,
+                    Err(why) => panic!("seed {seed} {way:?}: {why:?}"),
+                }
+            }));
+        }
+        running.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    tried.into_iter().filter(|done| *done).count()
+}
+
+#[test]
+fn any_circuit_at_all_stays_the_same_circuit_on_a_breadboard() {
+    let done = many(Way::Breadboard, 0..36);
+    say(&format!(
+        "arrange: {done} of 36 random circuits fit a breadboard"
+    ));
+    assert!(done >= 28, "{done}");
+}
+
+#[test]
+fn any_circuit_at_all_stays_the_same_circuit_on_the_desk() {
+    let done = many(Way::Direct, 100..136);
+    say(&format!(
+        "arrange: {done} of 36 random circuits fit the desk"
+    ));
+    assert!(done >= 28, "{done}");
+}
+
+/// Blink, with a part locked.
+fn locked(name: &str, part: &str) -> (Project, usize) {
+    let mut project = example(name);
+    let n = project.parts.iter().position(|own| own.id == part).unwrap();
+    project.parts[n].locked = true;
+    (project, n)
+}
+
+#[test]
+fn a_locked_part_stays_and_the_rest_goes_around_it() {
+    let (project, _) = locked("blink", "R1");
+    let arranged = arrange(&project, Way::Breadboard).unwrap();
+    assert_sound("blink", &project, Way::Breadboard, &arranged);
+    assert_eq!(arranged.project.parts[0], project.parts[0]);
+    assert!(arranged.after.wires < arranged.before.wires);
+
+    // One that lies on the desk stays there too, wherever its rest goes.
+    let (project, _) = locked("loose", "D1");
+    let arranged = arrange(&project, Way::Direct).unwrap();
+    assert_sound("loose", &project, Way::Direct, &arranged);
+    assert_eq!(arranged.project.parts[1], project.parts[1]);
+}
+
+#[test]
+fn a_part_locked_in_the_breadboard_holds_it_there() {
+    let (project, part) = locked("blink", "S1");
+    assert_eq!(arrange(&project, Way::Direct), Err(Why::Held { part }));
+}
+
+#[test]
+fn a_part_locked_where_the_breadboard_goes_is_told() {
+    let (project, part) = locked("loose", "D1");
+    // It lies where the breadboard would be, and cannot stay.
+    assert_eq!(arrange(&project, Way::Breadboard), Err(Why::Held { part }));
+}
+
+#[test]
+fn a_part_locked_in_the_way_is_named() {
+    // Three chips fit side by side, and not with a button among them.
+    let mut project = Project::empty("full", "full.hex");
+    for _ in 0..3 {
+        let legs = project.loose(16);
+        project.add_part(Kind::ShiftRegister, legs);
+    }
+    let button = project.add_part(Kind::Button, vec![at("e15"), at("f15")]);
+    project.parts[button].locked = true;
+    let why = arrange(&project, Way::Breadboard);
+    assert_eq!(why, Err(Why::Held { part: button }));
+}
+
+#[test]
+fn what_does_not_fit_is_refused_and_a_part_is_named() {
+    let mut project = Project::empty("full", "full.hex");
+    for _ in 0..4 {
+        let legs = project.loose(16);
+        project.add_part(Kind::ShiftRegister, legs);
+    }
+    let why = arrange(&project, Way::Breadboard).unwrap_err();
+    assert!(matches!(why, Why::NoRoom { part: Some(_) }), "{why:?}");
+
+    let mut project = Project::empty("full", "full.hex");
+    for _ in 0..12 {
+        let legs = project.loose(8);
+        project.add_part(Kind::Keypad, legs);
+    }
+    let why = arrange(&project, Way::Direct).unwrap_err();
+    assert!(matches!(why, Why::NoRoom { part: Some(_) }), "{why:?}");
+}
+
+#[test]
+fn an_empty_bench_and_a_broken_project_are_told() {
+    let mut project = Project::empty("none", "none.hex");
+    for way in WAYS {
+        assert_eq!(arrange(&project, way), Err(Why::Empty));
+    }
+    project.add_part(Kind::Button, vec![at("e4")]);
+    for way in WAYS {
+        let why = arrange(&project, way).unwrap_err();
+        assert!(matches!(&why, Why::Broken(what) if what.contains("legs")));
+    }
+}
+
+#[test]
+fn pins_that_only_a_row_of_holes_joins_are_told() {
+    let mut project = Project::empty("pins", "pins.hex");
+    project.add_part(Kind::Button, vec![at("e20"), at("f20")]);
+    for (pin, hole) in [("D3", "a4"), ("D5", "b4"), ("D7", "c4")] {
+        project.add_wire(at(pin), at(hole));
+    }
+    let pins = vec![at("D3"), at("D5"), at("D7")];
+    for way in WAYS {
+        let pins = pins.clone();
+        assert_eq!(arrange(&project, way), Err(Why::Pins { pins }));
+    }
+    // Two of them are one wire, with no row at all.
+    project.wires.pop();
+    for way in WAYS {
+        let arranged = arrange(&project, way).unwrap();
+        assert_sound("pins", &project, way, &arranged);
+        assert_eq!(arranged.after.wires, 1);
+    }
+}
+
+#[test]
+fn what_is_in_the_pins_of_the_board_stays_there() {
+    let mut project = Project::empty("pins", "pins.hex");
+    let color = LedColor::Green;
+    project.add_part(Kind::Led { color }, vec![at("D13"), at("GND3")]);
+    project.add_part(Kind::Button, vec![at("e20"), at("f20")]);
+    project.add_wire(at("D2"), at("a20"));
+    project.add_wire(at("j20"), at("GND"));
+    for way in WAYS {
+        let arranged = arrange(&project, way).unwrap();
+        assert_sound("pins", &project, way, &arranged);
+        assert_eq!(arranged.project.parts[0], project.parts[0]);
+        assert_eq!(arranged.after.wires, 2);
+    }
+}
+
+#[test]
+fn a_wire_to_nowhere_is_not_kept() {
+    let mut project = example("blink");
+    project.add_wire(at("D5"), at("a27"));
+    project.add_wire(at("b27"), at("b29"));
+    let plain = arrange(&example("blink"), Way::Breadboard).unwrap();
+    let arranged = arrange(&project, Way::Breadboard).unwrap();
+    assert_eq!(arranged.project, plain.project);
+    assert_eq!(arranged.before.wires, plain.before.wires + 2);
+}
+
+#[test]
+fn power_goes_by_the_rails_and_every_net_has_its_color() {
+    for way in WAYS {
+        let project = example("chaser");
+        let arranged = arrange(&project, way).unwrap();
+        let after = &arranged.project;
+        let netlist = Netlist::new(after);
+        let mut colors: BTreeMap<usize, BTreeSet<&str>> = BTreeMap::new();
+        for Wire { from, color, .. } in &after.wires {
+            let net = netlist.of_terminal(*from).unwrap();
+            colors.entry(net).or_default().insert(color.as_str());
+        }
+        for (net, colors) in &colors {
+            assert_eq!(colors.len(), 1, "a net has one color");
+            let color = colors.iter().next().copied().unwrap();
+            match netlist.nets()[*net].kind {
+                NetKind::Ground => assert_eq!(color, BLACK),
+                NetKind::Supply => assert_eq!(color, RED),
+                _ => assert!(WIRE_COLORS.contains(&color)),
+            }
+        }
+        if way == Way::Breadboard {
+            let ends = after.wires.iter().flat_map(|wire| [wire.from, wire.to]);
+            let legs = after.parts.iter().flat_map(|part| part.legs.clone());
+            let rails = |at: &Terminal| matches!(at, Terminal::Rail { plus: false, .. });
+            assert!(ends.chain(legs).filter(rails).count() > 2);
+        }
+    }
+}
+
+#[test]
+fn another_circuit_is_not_taken_for_the_same() {
+    let project = example("blink");
+    let is_other = |change: &dyn Fn(&mut Project)| {
+        let mut other = project.clone();
+        change(&mut other);
+        assert!(!is_same_circuit(&project, &other));
+    };
+    is_other(&|other| other.wires[0].from = at("D9"));
+    is_other(&|other| drop(other.wires.pop()));
+    is_other(&|other| other.parts[1].legs.reverse());
+    is_other(&|other| other.parts[0].kind = Kind::Resistor { ohms: 330.0 });
+    is_other(&|other| other.parts[0].name = Some("Mine".to_owned()));
+    is_other(&|other| other.firmware = "other.hex".to_owned());
+    is_other(&|other| other.parts.swap(0, 1));
+    let mut moved = project.clone();
+    moved.parts[2].legs = vec![at("e22"), at("f22")];
+    moved.wires[1].to = at("b22");
+    moved.wires[4].from = at("h22");
+    assert!(is_same_circuit(&project, &moved));
+}
+
+#[test]
+fn the_total_is_what_adding_everything_up_again_gives() {
+    let project = example("parking");
+    let scene = Scene::new(&project);
+    let netlist = Netlist::new(&project);
+    let stays = vec![false; project.parts.len()];
+    let joints = joints(&project, &netlist, &scene, &stays).unwrap();
+    let job = Job {
+        project: &project,
+        scene: &scene,
+        netlist,
+        way: Way::Breadboard,
+    };
+    let mut board = Board::new(job.pieces(&joints, &stays), joints);
+    let mut dice = search::Dice::new();
+    let (mut taken, mut undone) = (0, 0);
+    for _ in 0..4_000 {
+        let piece = dice.throw(board.pieces.len());
+        let choice = dice.throw(board.pieces[piece].choices.len());
+        let before = board.total;
+        let Some(change) = board.attempt(&[(piece, choice)]) else {
+            assert_eq!(board.total, before);
+            continue;
+        };
+        assert_eq!(board.total, before + change);
+        if dice.throw(2) == 0 {
+            board.undo();
+            assert_eq!(board.total, before);
+            undone += 1;
+        } else {
+            taken += 1;
+        }
+        if (taken + undone) % 20 == 0 {
+            let kept = board.total;
+            board.all();
+            assert_eq!(board.total, kept, "after {taken} moves and {undone} undone");
+        }
+    }
+    assert!(taken > 50 && undone > 50, "{taken} {undone}");
+}

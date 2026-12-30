@@ -12,6 +12,7 @@ authors = ["Leandro Ferreira"]
 publish = false
 
 [workspace.dependencies]
+protobench-arrange = { path = "crates/arrange" }
 protobench-contracts = { path = "crates/contracts" }
 protobench-core = { path = "crates/core" }
 protobench-conformance = { path = "crates/conformance" }
@@ -64,6 +65,8 @@ codegen-units = 1
 # Unoptimized, a second of simulated time takes minutes: the simulator and the
 # dependencies are always built to be fast.
 [profile.dev.package."*"]
+opt-level = 2
+[profile.dev.package.protobench-arrange]
 opt-level = 2
 [profile.dev.package.protobench-core]
 opt-level = 2

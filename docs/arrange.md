@@ -1,0 +1,89 @@
+# How a circuit is put in order
+
+`crates/arrange` takes a project and gives back the same circuit with less to
+it: every part in a better place, and as few wires as it takes. This page says
+how that is decided, so that whoever uses it can tell why a part went where it
+went, and can trust that nothing else changed.
+
+There are two ways:
+
+- **On a breadboard.** Parts share rows, and power goes through the rails.
+- **Direct.** No breadboard: parts lie on the desk in rows, and wires go from
+  leg to leg.
+
+## What never changes
+
+- The parts, with their names, values and settings, and the program.
+- What is joined to what. The nets of the result are compared with the nets of
+  the original, one by one. If any is different, nobody gets the result.
+- A locked part. It stays in its holes, or where it lies on the desk, and
+  everything else goes around it.
+- What the checker finds. An arrangement with more problems than the original
+  is thrown away. One with the same problems is not: a missing resistor is part
+  of the circuit, and putting things in order does not add it.
+
+A wire that joins nothing, such as one from a pin to an empty row, is left out.
+
+The same project always gets the same arrangement, on any computer and in the
+browser. There is no clock in it: it looks for a fixed number of tries, not for
+a time.
+
+## What is better
+
+An arrangement is a sum of costs, and the lowest one wins. From what matters
+most to what matters least:
+
+1. **Fewer wires.** One wire costs more than anything below it, so none is ever
+   added to make things prettier. Legs of the same net go in the same row, and
+   a leg can go straight in a rail. When more than one part uses 5 V or ground,
+   it goes from the pin to a rail, and from the rail to each part.
+2. **Short and straight wires, and few crossings.** A crossing costs as much as
+   a wire of 60 mm, and going over a part as much as one of 30 mm. That is what
+   brings parts near the pins they use, and near each other when they work
+   together. A wire does not start under a part when it can be helped.
+3. **Easy to read.** Displays, sensors and chips have their front to you.
+   Parts with a + have it on the left. Parts of the same kind are in line. There
+   is room between parts for their names, and nothing low goes right behind
+   something tall. Nothing goes under the cable of a display or a motor.
+4. **Colors.** Red is 5 V and black is ground. Each other net has a color of
+   its own, the same in all of its wires, for as long as there are colors: there
+   are seven, and then they start again.
+
+## How it looks for it
+
+Each part has a list of places: every one where a hand could put it, in any row
+and column, either way around, along a row or from the front to the back.
+
+First, one part after another goes where it costs the least with those already
+there. Then parts are moved at random, thousands of times: one alone, two that
+are joined, a whole side of the breadboard by a column, or two of a kind that
+change places. A move that makes things better is kept. One that makes them
+worse is kept now and then, often at first and almost never at the end, because
+the way to a better arrangement often goes through a worse one. All of it is
+done three times, and at the end every part tries every place once more. The
+random numbers are always the same ones.
+
+It is a search and not a proof: a better arrangement may exist. What is sure is
+that the result is the same circuit.
+
+## Without a breadboard
+
+Any number of wires can be clipped to a loose leg, and a pin takes one. So the
+number of wires is not up to the arrangement: a net takes one less than the
+things it joins. Without rows and rails to share, that is often more than on a
+breadboard. What is chosen is the row and the place of each part, which way it
+faces, and which leg each wire goes to next, so that the wires are the shortest
+that join the net and cross the least.
+
+## When it says no
+
+Then nothing changes, and it says which of these it is:
+
+| | |
+|---|---|
+| `Empty` | There is no part on the bench. |
+| `NoRoom` | It did not find room for everything, and names a part that was left out. |
+| `Held` | A locked part is in the way. For the direct way, it is locked in the breadboard. For the breadboard, it lies where the breadboard goes, or takes room that something else needs. Unlocked, there is a way. |
+| `Pins` | Three or more pins of the board are joined to each other and to no part. A pin takes one wire, so it takes a row of holes to do that, with nothing in it to move. |
+| `Broken` | The project says something that no bench can have, and it says what. |
+| `Worse`, `NotTheSame` | The result had more problems, or was not the same circuit. Neither should happen. |
