@@ -30,6 +30,7 @@ web-time.workspace = true
 # Already under egui: here it names the sessions of `protobench mcp --http`
 # with what nobody can guess.
 getrandom = "0.4.4"
+serde.workspace = true
 cpal.workspace = true
 image.workspace = true
 serde_json.workspace = true

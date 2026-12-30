@@ -5,6 +5,8 @@ mod assistant;
 mod bundle;
 mod carry;
 mod code;
+#[cfg(not(target_arch = "wasm32"))]
+mod company;
 mod decode;
 #[cfg(not(target_arch = "wasm32"))]
 mod doctor;
@@ -20,6 +22,8 @@ mod language;
 #[cfg(not(target_arch = "wasm32"))]
 mod libraries;
 mod library;
+#[cfg(not(target_arch = "wasm32"))]
+mod live;
 #[cfg(not(target_arch = "wasm32"))]
 mod mcp;
 mod monitor;

@@ -12,6 +12,7 @@ mod http;
 mod kept;
 mod run;
 mod sandbox;
+mod shared;
 mod watch;
 
 use std::fmt::Write as _;
@@ -30,7 +31,9 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     EXAMPLES, Example, FLASH, IDLE, Opened, SOURCES, firmware, follow, libraries, library,
-    sim::Sim, sketches,
+    live::{self, Act},
+    sim::Sim,
+    sketches,
 };
 use hosted::Place;
 
@@ -48,9 +51,10 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     plain C; `run` it with steps that wait, press, set and type, \
     and read what happened; fix and `build` again (with no `parts`, only the firmware changes) \
     until a `run` shows it doing what was asked; then `show` it, once: the window follows the \
-    file, and shows each later `build` by itself. What the person changes by hand in that \
-    window is written to the same file: `read` it before you `build` again after they touched \
-    it, and keep what they did. Say that it works only after a `run` showed it.";
+    file, and shows each later `build` by itself. The person works on the same project at the \
+    same time, by hand in that window: what they do is written to the same file, a `build` \
+    keeps it and says so, and `read` tells how it all is. `read` before you change what they \
+    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it.";
 
 /// The windows that were opened from here, by the file each one follows.
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
@@ -259,8 +263,11 @@ types a line to it, ended by a line feed. Nothing else needs wiring to D0 and D1
 /// it runs.
 pub fn serve(args: &[String]) -> Result<(), String> {
     if args.is_empty() {
-        return serve_on(std::io::stdin().lock(), &mut std::io::stdout().lock());
+        let served = serve_on(std::io::stdin().lock(), &mut std::io::stdout().lock());
+        live::leave();
+        return served;
     }
+    live::stays();
     http::serve(args)
 }
 
@@ -346,6 +353,11 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                 .iter()
                 .find(|v| **v == asked)
                 .unwrap_or(&VERSIONS[0]);
+            if place.is_here() {
+                let client = &params["clientInfo"];
+                let name = client["title"].as_str().or(client["name"].as_str());
+                live::arrive(name.unwrap_or_default());
+            }
             json!({
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
@@ -362,15 +374,30 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                 return Some(failed(id, -32602, &format!("no tool called {name}")));
             };
             let allowed = only(name, args, takes).and_then(|()| place.allows(name, args));
+            // Whoever is at the window sees what is being done, and to what.
+            let of = files(place, args).ok().filter(|_| place.is_here());
+            if place.is_here() {
+                live::begin(name, of.as_ref().map(|files| &*files.project));
+            }
+            let mut act = Act::default();
             let done = allowed.and_then(|()| {
                 shielded(|| match name {
                     "parts" => Ok(vec![words(&parts())]),
                     "read" => read(place, args).map(|told| vec![words(&told)]),
-                    "build" => build(place, args).map(|told| vec![words(&told)]),
-                    "run" => run(place, args),
+                    "build" => build(place, args, &mut act).map(|told| vec![words(&told)]),
+                    "run" => run(place, args, &mut act),
                     _ => show(place, args).map(|told| vec![words(&told)]),
                 })
             });
+            if place.is_here() {
+                name.clone_into(&mut act.tool);
+                act.refused = done.as_ref().err().cloned();
+                live::end(of.map(|files| Act {
+                    // The file may be there only now.
+                    project: live::key(&files.project),
+                    ..act
+                }));
+            }
             match done {
                 Ok(content) => json!({"content": content, "isError": false}),
                 Err(error) => json!({"content": [words(&error)], "isError": true}),
@@ -785,6 +812,11 @@ fn file_name(path: &Path) -> String {
 
 fn read(place: Place, args: &Value) -> Result<String, String> {
     let (opened, source) = open(place, args)?;
+    if place.is_here()
+        && let Ok(files) = files(place, args)
+    {
+        shared::read(&files.project, &opened.project, source.as_deref());
+    }
     let mut told = circuit::told(&opened.project);
     if let Some(source) = source {
         told["code"] = json!(source);
@@ -940,13 +972,63 @@ fn aside(path: &Path) -> PathBuf {
     }
 }
 
-fn build(place: Place, args: &Value) -> Result<String, String> {
+/// A project that is about to be written.
+struct Made {
+    project: Project,
+    /// What the assistant knows of its circuit, when it told one.
+    base: Option<Project>,
+    /// What to say of what a person did to it meanwhile.
+    said: String,
+}
+
+/// The project of what was told, on top of the one that `was` in the file.
+fn make(
+    place: Place,
+    args: &Value,
+    files: &Files,
+    named: &str,
+    was: Option<&Project>,
+) -> Result<Made, String> {
+    if args["parts"].is_null() {
+        // With no parts told, the circuit that is in the file stays.
+        let was = was.cloned().ok_or_else(|| {
+            format!(
+                "`parts` is needed: there is no project at {} to keep the circuit of",
+                files.project.display()
+            )
+        })?;
+        let mut project = circuit::kept(args, was)?;
+        named.clone_into(&mut project.firmware);
+        return Ok(Made {
+            project,
+            base: None,
+            said: String::new(),
+        });
+    }
+    let stem = files.project.file_stem().unwrap_or_default();
+    let stem = stem.to_string_lossy();
+    let mut made = if place.is_here() {
+        let shared = shared::lay(&files.project, args, &stem, named, was)?;
+        Made {
+            project: shared.project,
+            base: Some(shared.base),
+            said: shared.said,
+        }
+    } else {
+        Made {
+            project: circuit::lay(args, &stem, named)?,
+            base: None,
+            said: String::new(),
+        }
+    };
+    if let Some(was) = was {
+        circuit::keep(args, was, &mut made.project)?;
+    }
+    Ok(made)
+}
+
+fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     let files = files(place, args)?;
-    let stem = files
-        .project
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned());
-    let stem = stem.unwrap_or_default();
     let code = args["code"].as_str();
     if code.is_some_and(|code| code.trim().is_empty()) {
         return Err(
@@ -957,30 +1039,37 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
     }
     let is_laid = !args["parts"].is_null();
     let was = there(&files.project)?;
+    // Code that is told again as it was known, while the person wrote other
+    // code at the window, is no change of the assistant's.
+    let is_stale = |was: Option<&Project>, code: &str| {
+        let there = was.and_then(|was| follow::source(&files.project, &was.firmware));
+        let there = there.map(|(_, text)| text);
+        place.is_here() && shared::is_stale(&files.project, code, there.as_deref())
+    };
+    let was_stale = code.is_some_and(|code| is_stale(was.as_ref(), code));
+    let code = code.filter(|_| !was_stale);
     // New code goes in the file of the project's own name, and with none the
     // project keeps the firmware it names, whatever that is called.
     let own = file_name(&files.firmware);
     let named = was.as_ref().filter(|_| code.is_none());
     let named = named.map_or(own, |was| was.firmware.clone());
     let firmware = place.beside(&files.project, &named)?;
-    let mut project = if is_laid {
-        let mut laid = circuit::lay(args, &stem, &named)?;
-        if let Some(was) = &was {
-            circuit::keep(args, was, &mut laid)?;
-        }
-        laid
-    } else {
-        // With no parts told, the circuit that is in the file stays.
-        let was = was.clone().ok_or_else(|| {
-            format!(
-                "`parts` is needed: there is no project at {} to keep the circuit of",
-                files.project.display()
-            )
-        })?;
-        let mut kept = circuit::kept(args, was)?;
-        kept.firmware.clone_from(&named);
-        kept
-    };
+    // What is wrong with the circuit is said before anything is compiled.
+    let mut made = make(place, args, &files, &named, was.as_ref())?;
+    let compiled = code.map(|code| place.compile(code)).transpose()?;
+    // That took a while, and the person may have changed the project since:
+    // from here to the last file written, nobody else writes them.
+    let _alone = place.is_here().then(|| live::hold(&files.project));
+    let before = was;
+    let was = there(&files.project)?;
+    if was != before {
+        made = make(place, args, &files, &named, was.as_ref())?;
+    }
+    let Made {
+        mut project,
+        base,
+        said: shared,
+    } = made;
     if let (Some(code), Some(source)) = (code, &mut project.source) {
         // It named what the firmware before was made from.
         *source = file_name(
@@ -989,8 +1078,7 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
                 .with_extension(firmware::Written::of(code).ending()),
         );
     }
-    let (hex, said) = if let Some(code) = code {
-        let (hex, said) = place.compile(code)?;
+    let (hex, said) = if let Some((hex, said)) = compiled {
         (Some(hex), said)
     } else {
         // The firmware it has.
@@ -1030,8 +1118,19 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
     }
     let moved = writes.put(&files, &in_the_way)?;
     place.built();
+    if place.is_here() {
+        shared::built(&files.project, base, code);
+    }
+    let empty = Project::empty(&project.name, &project.firmware);
+    act.changes = was.as_ref().unwrap_or(&empty).changes(&project);
+    act.program = code.map(|_| bytes);
     let mut told = format!("Wrote {}.\n", files.project.display());
     told += &moved;
+    told += &shared;
+    if was_stale {
+        told += "The person wrote another program at the window since you read it, and `code` is \
+                 as it was before that: theirs is kept. `read` it before you change it.\n";
+    }
     if !is_laid {
         told += "The circuit is as it was.\n";
     }
@@ -1069,7 +1168,7 @@ fn build(place: Place, args: &Value) -> Result<String, String> {
     Ok(told)
 }
 
-fn run(place: Place, args: &Value) -> Result<Vec<Value>, String> {
+fn run(place: Place, args: &Value, act: &mut Act) -> Result<Vec<Value>, String> {
     let (opened, _) = open(place, args)?;
     // Where runs are counted, this one waits for its turn.
     let _turn = place.turn()?;
@@ -1090,6 +1189,8 @@ fn run(place: Place, args: &Value) -> Result<Vec<Value>, String> {
         Value::Null | Value::Array(_) => &second,
         _ => return Err("`steps` is a list".to_owned()),
     };
+    let news = place.is_here().then(|| shared::news(&of, &opened.project));
+    let since = sim.seconds();
     let told = match run::run(&mut sim, steps, &args["watch"], PATIENCE) {
         Ok(told) => told,
         Err(error) => {
@@ -1100,7 +1201,15 @@ fn run(place: Place, args: &Value) -> Result<Vec<Value>, String> {
             return Err(error);
         }
     };
+    // Never less than nothing, and far from what does not fit.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let ran = ((sim.seconds() - since).max(0.0) * 1e3).round() as u64;
+    act.ran = Some(ran);
+    act.danger = told.contains("DANGER");
     let mut content = vec![words(&told)];
+    if let Some(news) = news.flatten() {
+        content.push(words(&news));
+    }
     if args["picture"].as_bool() == Some(true) && sim.error.is_none() {
         let size = (960, 600);
         match crate::picture(&sim, size, false).and_then(|pixels| png(&pixels, size)) {
@@ -1210,4 +1319,4 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
