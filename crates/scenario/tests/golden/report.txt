@@ -13,4 +13,4 @@ tests/blink.yaml
 tests/other.yaml
   line 3: there is no part called `D9`: there is D1
 
-1 passed, 2 failed, 1 files could not be read. 3.1 s of the bench in 0.50 s: 6.1 simulated seconds each second.
+1 passed, 2 failed, 1 file could not be read. 3.1 s of the bench in 0.50 s: 6.1 simulated seconds each second.

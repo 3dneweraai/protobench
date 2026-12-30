@@ -86,10 +86,17 @@ impl Report {
             ],
         );
         if unread > 0 {
-            let more = pick(
-                ", {unread} files could not be read",
-                ", {unread} arquivos não puderam ser lidos",
-            );
+            let more = if unread == 1 {
+                pick(
+                    ", 1 file could not be read",
+                    ", 1 arquivo não pôde ser lido",
+                )
+            } else {
+                pick(
+                    ", {unread} files could not be read",
+                    ", {unread} arquivos não puderam ser lidos",
+                )
+            };
             text += &fill(more, &[("unread", &unread.to_string())]);
         }
         if self.ms() == 0 || seconds <= 0.0 {
