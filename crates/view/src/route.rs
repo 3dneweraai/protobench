@@ -506,6 +506,33 @@ mod tests {
     }
 
     #[test]
+    fn from_above_wires_only_meet_where_they_cross() {
+        let texts = [
+            include_str!("../../../examples/crossing/crossing.json"),
+            include_str!("../../../examples/safe/safe.json"),
+        ];
+        for text in texts {
+            let scene = crate::Scene::new(&protobench_project::Project::read(text).unwrap());
+            let paths: Vec<_> = (0..).map_while(|n| scene.wire_path(n)).collect();
+            assert!(paths.len() > 8);
+            let flat = |p: &Vec3| Vec2::new(p.x, p.z);
+            for (n, one) in paths.iter().enumerate() {
+                for other in &paths[n + 1..] {
+                    let is_over = |p: &Vec3| {
+                        let mut near = other.iter().map(|q| flat(q).distance(flat(p)));
+                        near.any(|apart| apart < RADIUS)
+                    };
+                    // How far one goes with the other under it, all of it.
+                    let steps = one.windows(2).filter(|pair| is_over(&pair[0]));
+                    let along = steps.map(|pair| flat(&pair[0]).distance(flat(&pair[1])));
+                    let along: f32 = along.sum();
+                    assert!(along < 8.0, "wire {n}: {along} mm");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_wire_goes_around_a_part() {
         let mut ground = Ground::new(true);
         let part = Body {

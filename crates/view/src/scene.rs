@@ -105,8 +105,12 @@ pub struct Body {
 impl Body {
     /// How far along the ray it is, if the ray meets it.
     pub fn hit(&self, ray: &Ray) -> Option<f32> {
-        let near = (self.min - ray.origin) / ray.direction;
-        let far = (self.max - ray.origin) / ray.direction;
+        // One that goes straight down goes to no side: a side it is right
+        // over would be nothing divided by nothing.
+        let still = ray.direction.abs().cmplt(Vec3::splat(1e-9));
+        let direction = Vec3::select(still, Vec3::splat(1e-9), ray.direction);
+        let near = (self.min - ray.origin) / direction;
+        let far = (self.max - ray.origin) / direction;
         let enter = near.min(far).max_element();
         let leave = near.max(far).min_element();
         (enter <= leave && leave > 0.0).then_some(enter)
@@ -1509,6 +1513,41 @@ mod tests {
         };
         assert_eq!(body.hit(&down(0.5)), Some(4.0));
         assert_eq!(body.hit(&down(1.5)), None);
+        // Right over a side of it.
+        assert_eq!(body.hit(&down(0.0)), Some(4.0));
+    }
+
+    #[test]
+    fn from_above_a_point_of_the_picture_is_what_is_under_it() {
+        let scene =
+            Scene::new(&Project::read(include_str!("../../../examples/blink/blink.json")).unwrap());
+        let whole = crate::Camera::whole(1.6).holding(&scene.extent(), 1.6);
+        let camera = whole.from_above();
+        let slack = crate::Camera::spread(11.0, 860.0);
+        let on = |scene: &Scene, at: Vec3| {
+            let seen = camera.project(at, 1.6).unwrap();
+            scene.point(&camera.ray(seen, 1.6), slack)
+        };
+        let under = |at: Vec3| on(&scene, at);
+        for part in 0..3 {
+            let thing = Thing::Part(part);
+            assert_eq!(under(scene.top(thing).unwrap()), Some(thing));
+        }
+        assert_eq!(
+            under(scene.top(Thing::Wire(1)).unwrap()),
+            Some(Thing::Wire(1))
+        );
+        // With nothing over them, all of the holes.
+        let empty = Scene::new(&Project::empty("Empty", "blink.hex"));
+        for name in ["g27", "a30", "j1", "T+3"] {
+            let hole = Terminal::parse(name).unwrap();
+            let found = on(&empty, terminal(hole));
+            assert_eq!(found, Some(Thing::Hole(hole)), "{name}");
+        }
+        // What is tiny is still found by a finger that lands beside it.
+        let body = scene.body(Thing::Tiny(6)).unwrap();
+        let beside = Vec3::new(body.min.x - 0.7, BOARD_TOP, body.max.z);
+        assert_eq!(under(beside), Some(Thing::Tiny(6)));
     }
 
     #[test]
