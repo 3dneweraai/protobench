@@ -61,6 +61,30 @@ const KEYS: [(usize, usize); Keys::COUNT] = {
 };
 
 impl Kind {
+    /// It as it is when nobody touches it: how a switch was left or what a
+    /// sensor feels is not part of what was built.
+    #[must_use]
+    pub fn at_rest(self) -> Self {
+        match self {
+            Self::Switch { .. } => Self::Switch { closed: false },
+            Self::LightSensor { .. } => Self::LightSensor { light: 0.0 },
+            Self::Potentiometer { ohms, .. } => Self::Potentiometer { ohms, turn: 0.0 },
+            Self::TemperatureSensor { .. } => Self::TemperatureSensor { celsius: 0.0 },
+            Self::DistanceSensor { .. } => Self::DistanceSensor { cm: 0.0 },
+            Self::MotionSensor { .. } => Self::MotionSensor { moving: false },
+            Self::Encoder { .. } => Self::Encoder { position: 0 },
+            Self::Dht11 { .. } => Self::Dht11 {
+                celsius: 0.0,
+                humidity: 0.0,
+            },
+            Self::Dht22 { .. } => Self::Dht22 {
+                celsius: 0.0,
+                humidity: 0.0,
+            },
+            other => other,
+        }
+    }
+
     /// The letter parts like it are named with, as schematics do.
     pub fn letter(self) -> &'static str {
         match self {
