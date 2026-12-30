@@ -675,7 +675,8 @@ fn tools() -> Value {
                 buy (`buy`: the board, the breadboard, each kind of part with its value and how \
                 many, and the jumper wires by their ends and colors), and how it is wired \
                 (`wiring`: the hole each leg goes in and what that joins it to, and each wire \
-                from end to end). It names no shop. Also takes `example:<name>`.",
+                from end to end). It names no shop: the person has `Where to buy` for that, in the \
+                shopping list of the window. Also takes `example:<name>`.",
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
         },
     ])
