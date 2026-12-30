@@ -490,7 +490,9 @@ own, so a long list does not hold up what is being sent. The files of a version
 never change and are public: they are read as they are, which counts nothing
 against what GitHub answers in an hour. `versions.rs` is the list, and `past.rs`
 the bench of the version that is looked at. That bench takes the place of the
-person's only while it is drawn. What saves, sends, follows a file or talks to
+person's only while it is drawn, and `marks.rs` draws over it what is different
+on the person's: each thing where it was, or where it is when it came after.
+What saves, sends, follows a file or talks to
 an assistant runs before, and never sees it.
 
 One thing a browser cannot ask GitHub itself: to connect an account with a

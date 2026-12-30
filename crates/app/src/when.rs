@@ -80,6 +80,12 @@ impl Moment {
         format!("{:02}:{:02}", self.hour, self.minute)
     }
 
+    /// The day, such as `2026-12-30`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn day_in_figures(self) -> String {
+        format!("{}-{:02}-{:02}", self.year, self.month + 1, self.day)
+    }
+
     /// Whether the two are on one day.
     pub(crate) fn is_same_day(self, other: Self) -> bool {
         self.count == other.count

@@ -1,16 +1,18 @@
 //! `protobench mcp`: the bench as tools for an assistant, by the Model Context
 //! Protocol on standard input and output, or over HTTP.
 //!
-//! Five tools make a whole project with nobody at the window: `parts` tells
+//! Seven tools make a whole project with nobody at the window: `parts` tells
 //! what there is, `build` puts parts in holes, lays the wires and compiles the
 //! firmware, `run` plays with it and tells what happened, `read` gives back a
-//! project, and `show` opens the window for whoever asked.
+//! project, `show` opens the window for whoever asked, and `history` and
+//! `restore` go back on what turned out worse.
 
 mod circuit;
 mod hosted;
 mod http;
 mod inside;
 mod kept;
+mod past;
 mod run;
 mod sandbox;
 mod shared;
@@ -57,7 +59,8 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     file, and shows each later `build` by itself. The person works on the same project at the \
     same time, by hand in that window: what they do is written to the same file, a `build` \
     keeps it and says so, and `read` tells how it all is. `read` before you change what they \
-    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it.";
+    touched, and keep what they did unless they ask otherwise. When a change made it worse, \
+    `history` tells how the project was and `restore` goes back. Say that it works only after a `run` showed it.";
 
 /// The windows that were opened from here, by the file each one follows.
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
@@ -392,6 +395,10 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                     "read" => read(place, args).map(|told| vec![words(&told)]),
                     "build" => build(place, args, &mut act).map(|told| vec![words(&told)]),
                     "run" => run(place, args, &mut act),
+                    "history" => past::history(place, args).map(|told| vec![words(&told)]),
+                    "restore" => {
+                        past::restore(place, args, &mut act).map(|told| vec![words(&told)])
+                    }
                     _ => show(place, args).map(|told| vec![words(&told)]),
                 })
             });
@@ -415,7 +422,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 5] = [
+const TAKES: [(&str, &[&str]); 7] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -426,6 +433,8 @@ const TAKES: [(&str, &[&str]); 5] = [
     ),
     ("run", &["path", "steps", "watch", "picture", "continue"]),
     ("show", &["path"]),
+    ("history", &["path", "version", "to"]),
+    ("restore", &["path", "version"]),
 ];
 
 /// Refuses an argument a tool does not have: one that was misspelled would
@@ -487,7 +496,7 @@ fn tools() -> Value {
     });
     // What changes nothing: a client may let these go with no asking.
     let reads = json!({"readOnlyHint": true, "openWorldHint": false});
-    json!([
+    let mut tools = json!([
         {
             "name": "parts",
             "title": "What can go on the bench",
@@ -662,7 +671,11 @@ fn tools() -> Value {
                 and shows every later `build` by itself.",
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
         },
-    ])
+    ]);
+    if let Some(tools) = tools.as_array_mut() {
+        tools.extend(past::tools(&path, &reads));
+    }
+    tools
 }
 
 /// What an example is asked for by.
@@ -1150,7 +1163,11 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     if let Some(folder) = files.project.parent() {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
+    // How it was, which may be what the person did, and how it is now: each is
+    // a version to go back to.
+    past::keep(place, args);
     let moved = writes.put(&files, &in_the_way)?;
+    past::keep(place, args);
     place.built();
     if place.is_here() {
         shared::built(&files.project, base, code);
