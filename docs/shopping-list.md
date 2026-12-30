@@ -7,6 +7,9 @@ tables, for a message or a sheet of paper. An assistant gets the same two
 tables as data, from the tool `shopping` of [`protobench mcp`](mcp.md).
 `Where to buy` opens [the page](#where-to-buy) where each thing is bought.
 
+The README of a [published project](open-projects.md#the-readme) has both tables
+too, and the link to that page.
+
 ## What to buy
 
 The board, the breadboard, each kind of part with its value and how many, and
