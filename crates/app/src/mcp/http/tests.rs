@@ -183,7 +183,8 @@ fn it_speaks_the_protocol_over_http() {
     let tools = server.post(None, &[], &request("tools/list", &Value::Null));
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["parts", "read", "build", "run", "show"]);
+    let all = ["parts", "read", "build", "run", "show", "schematic"];
+    assert_eq!(names, all);
     // Here a path is a path.
     let path = &tools[2]["inputSchema"]["properties"]["path"]["description"];
     assert!(path.as_str().unwrap().contains("whole path"), "{path}");

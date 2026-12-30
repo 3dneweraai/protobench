@@ -570,7 +570,7 @@ impl Place<'_> {
             // Only where there is one: asking for it by its name would make it.
             if let Some(path) = tool.pointer_mut("/inputSchema/properties/path") {
                 let example = " Or `example:<name>`, with a name `parts` lists.";
-                let also = matches!(name.as_str(), "read" | "run");
+                let also = matches!(name.as_str(), "read" | "run" | "schematic");
                 path["description"] = json!(format!("{NAME}{}", if also { example } else { "" }));
             }
             if name == "show" {

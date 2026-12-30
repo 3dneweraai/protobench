@@ -1,10 +1,11 @@
 //! `protobench mcp`: the bench as tools for an assistant, by the Model Context
 //! Protocol on standard input and output, or over HTTP.
 //!
-//! Five tools make a whole project with nobody at the window: `parts` tells
+//! Six tools make a whole project with nobody at the window: `parts` tells
 //! what there is, `build` puts parts in holes, lays the wires and compiles the
 //! firmware, `run` plays with it and tells what happened, `read` gives back a
-//! project, and `show` opens the window for whoever asked.
+//! project, `show` opens the window for whoever asked, and `schematic` draws the
+//! circuit.
 
 mod circuit;
 mod hosted;
@@ -392,6 +393,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                     "read" => read(place, args).map(|told| vec![words(&told)]),
                     "build" => build(place, args, &mut act).map(|told| vec![words(&told)]),
                     "run" => run(place, args, &mut act),
+                    "schematic" => schematic(place, args),
                     _ => show(place, args).map(|told| vec![words(&told)]),
                 })
             });
@@ -415,7 +417,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 5] = [
+const TAKES: [(&str, &[&str]); 6] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -426,6 +428,7 @@ const TAKES: [(&str, &[&str]); 5] = [
     ),
     ("run", &["path", "steps", "watch", "picture", "continue"]),
     ("show", &["path"]),
+    ("schematic", &["path", "svg"]),
 ];
 
 /// Refuses an argument a tool does not have: one that was misspelled would
@@ -662,6 +665,30 @@ fn tools() -> Value {
                 and shows every later `build` by itself.",
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
         },
+        {
+            "name": "schematic",
+            "title": "Draw the schematic of a project",
+            "annotations": reads,
+            "description": "The circuit of a project as data and as a drawing: first its \
+                netlist, in JSON, with every net, the pins of the board and the legs on it, and \
+                then its schematic as an SVG, laid out by itself with the symbols of the IEC. \
+                The window shows the same drawing with the key S.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "A project file, or `example:<name>` with a name `parts` \
+                                        lists.",
+                    },
+                    "svg": {
+                        "type": "boolean",
+                        "description": "Give `false` for the netlist alone, which is shorter.",
+                    },
+                },
+                "required": ["path"],
+            },
+        },
     ])
 }
 
@@ -857,6 +884,21 @@ fn read(place: Place, args: &Value) -> Result<String, String> {
             "\n\nThe same circuit with an Arduino sketch, by {}:\n\n{}",
             sketch.with, sketch.code
         );
+    }
+    Ok(told)
+}
+
+/// The netlist of a project as data, and its schematic as an SVG.
+fn schematic(place: Place, args: &Value) -> Result<Vec<Value>, String> {
+    let (opened, _) = open(place, args)?;
+    let netlist = circuit::netlist(&opened.project);
+    let mut told = vec![words(&netlist.to_string())];
+    if args["svg"] != json!(false) {
+        let drawing = protobench_schematic::Schematic::of(&opened.project);
+        told.push(match drawing {
+            Some(drawing) => words(&drawing.svg()),
+            None => words("There is nothing on the bench to draw."),
+        });
     }
     Ok(told)
 }

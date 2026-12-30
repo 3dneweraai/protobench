@@ -75,7 +75,7 @@ builds and tests, and gets no pictures.
 
 ## What it can do
 
-Five tools, made to take few words and few turns.
+Six tools, made to take few words and few turns.
 
 | Tool | What it does |
 | --- | --- |
@@ -84,6 +84,7 @@ Five tools, made to take few words and few turns.
 | `build` | Writes a project: the parts, what is joined, and the firmware, as an Arduino sketch or in plain C. With no `parts`, the circuit stays and only what is given changes. |
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
+| `schematic` | Tells the netlist of a project, or `example:<name>`, as JSON, and draws its schematic as an SVG. With `"svg": false`, the netlist alone. |
 
 The window that `show` opens follows the project file. Each time `build`
 writes it again, the bench changes within about a second to what it holds now,
