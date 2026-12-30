@@ -40,6 +40,8 @@ enum When {
 
 /// What the person is being asked about.
 #[derive(Debug, Clone)]
+// Each is something to tick, open or do once, and none rules out another.
+#[allow(clippy::struct_excessive_bools)]
 struct Offer {
     caught: Caught,
     when: When,
