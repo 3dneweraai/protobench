@@ -251,7 +251,7 @@ mod tests {
             farther.worse,
             ["pins, a pin: 4 apart at most, and it was 3"]
         );
-        assert!(farther.better.is_empty());
+        assert_eq!(farther.better, Vec::<String>::new());
         assert!(
             farther
                 .to_string()
@@ -282,7 +282,7 @@ mod tests {
         let verdict = after_case(|case| {
             (case.compared, case.matched, case.worst) = (120, 120, 0.0);
         });
-        assert!(verdict.worse.is_empty());
+        assert_eq!(verdict.worse, Vec::<String>::new());
         assert_eq!(verdict.better.len(), 3, "{verdict}");
         let new = after(|new| {
             new.measures[0].cases.push(Case::new("another pin"));
@@ -290,7 +290,7 @@ mod tests {
             measure.id = "timers".into();
             new.measures.push(measure);
         });
-        assert!(new.worse.is_empty());
+        assert_eq!(new.worse, Vec::<String>::new());
         assert_eq!(new.better, ["pins, another pin is new", "timers is new"]);
     }
 

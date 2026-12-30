@@ -95,7 +95,7 @@ impl Program {
     /// 1.6. So the first edge of a note comes half a wave sooner on the chip,
     /// and all the others with it: what is compared is the notes, and not when
     /// each starts.
-    fn as_tune(mut self) -> Self {
+    fn tuned(mut self) -> Self {
         self.is_tune = true;
         self
     }
@@ -200,7 +200,7 @@ type Edge = (u64, Option<bool>);
 fn edges(line: &[Edge]) -> Vec<Edge> {
     let mut last = None;
     let mut edges = line.to_vec();
-    edges.retain(|(_, level)| std::mem::replace(&mut last, Some(*level)) != Some(*level));
+    edges.retain(|(_, level)| last.replace(*level) != Some(*level));
     edges
 }
 
@@ -290,7 +290,7 @@ fn programs() -> Vec<Program> {
     vec![
         sketch!("blink", 2_050, 20),
         sketch!("button", 600, 4).with(&pressed),
-        sketch!("tones", 900, 1_000).as_tune(),
+        sketch!("tones", 900, 1_000).tuned(),
         sketch!("sweep", 1_200, 60),
         sketch!("states", 2_000, 60),
         sketch!("shift", 400, 5_000).drifting(5),
