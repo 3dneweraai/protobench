@@ -1,6 +1,5 @@
 //! Moments, told as the clock on the wall of the person tells them.
 
-use chrono::{DateTime, Datelike, Local, TimeZone, Timelike, Utc};
 use web_time::{SystemTime, UNIX_EPOCH};
 
 use crate::text::{Language, language, tr};
@@ -32,15 +31,15 @@ const MONTHS: [[&str; 2]; 12] = [
 /// A moment, where somebody is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Moment {
-    year: i32,
+    year: i64,
     /// Both from zero, and `week` from Monday.
-    month: usize,
-    week: usize,
-    day: u32,
-    hour: u32,
-    minute: u32,
-    /// Days, counted from one that is always the same.
-    count: i32,
+    month: i64,
+    week: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    /// Days since the first of January of 1970.
+    count: i64,
 }
 
 /// What time it is, in seconds since 1970.
@@ -51,27 +50,73 @@ pub(crate) fn clock() -> u64 {
 
 /// That moment where the person is, `clock` in seconds since 1970.
 pub(crate) fn here(clock: u64) -> Moment {
-    at(&Local, clock)
+    let clock = i64::try_from(clock).unwrap_or(0);
+    at(ahead(clock), clock)
 }
 
-fn at<Z: TimeZone>(zone: &Z, clock: u64) -> Moment {
-    let seconds = i64::try_from(clock).unwrap_or(0);
-    let moment = DateTime::<Utc>::from_timestamp(seconds, 0).unwrap_or_default();
-    let moment = moment.with_timezone(zone);
+/// How many seconds the clock of the person is ahead of the one of Greenwich
+/// at that moment, which depends on the time of the year.
+#[cfg(not(target_arch = "wasm32"))]
+fn ahead(clock: i64) -> i64 {
+    use std::sync::LazyLock;
+
+    use jiff::{Timestamp, tz::TimeZone};
+
+    static ZONE: LazyLock<TimeZone> = LazyLock::new(TimeZone::system);
+    Timestamp::from_second(clock).map_or(0, |at| i64::from(ZONE.to_offset(at).seconds()))
+}
+
+/// The same, as the browser knows it.
+#[cfg(target_arch = "wasm32")]
+fn ahead(clock: i64) -> i64 {
+    // A date holds far more seconds than a clock will ever count.
+    #[allow(clippy::cast_precision_loss)]
+    let at = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(clock as f64 * 1e3));
+    // In minutes, and how much it is behind. It is no number for a date that
+    // is not one, which is 0 here.
+    #[allow(clippy::cast_possible_truncation)]
+    let behind = at.get_timezone_offset() as i64;
+    -behind * 60
+}
+
+/// That moment on a clock that many seconds ahead of the one of Greenwich.
+fn at(ahead: i64, clock: i64) -> Moment {
+    let clock = clock.saturating_add(ahead);
+    let (count, second) = (clock.div_euclid(86_400), clock.rem_euclid(86_400));
+    let (year, month, day) = date(count);
     Moment {
-        year: moment.year(),
-        month: moment.month0() as usize,
-        week: moment.weekday().num_days_from_monday() as usize,
-        day: moment.day(),
-        hour: moment.hour(),
-        minute: moment.minute(),
-        count: moment.num_days_from_ce(),
+        year,
+        month,
+        // The first of January of 1970 was a Thursday.
+        week: count.saturating_add(3).rem_euclid(7),
+        day,
+        hour: second / 3_600,
+        minute: second / 60 % 60,
+        count,
     }
 }
 
+/// The year, the month from zero and the day of the month, that many days
+/// after the first of January of 1970.
+fn date(count: i64) -> (i64, i64, i64) {
+    // Counted from a first of March, a leap day is the last of its year, and
+    // the months of 31 and 30 days take turns in the same way each time.
+    // 400 years have always as many days.
+    let count = count.saturating_add(719_468);
+    let (ages, day) = (count.div_euclid(146_097), count.rem_euclid(146_097));
+    let year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365;
+    let day = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * day + 2) / 153;
+    let day = day - (153 * month + 2) / 5 + 1;
+    let is_next = month >= 10;
+    let month = if is_next { month - 10 } else { month + 2 };
+    (ages * 400 + year + i64::from(is_next), month, day)
+}
+
 /// One of a few words, in the language of the window.
-fn pick(words: &[[&'static str; 2]], n: usize) -> &'static str {
-    words.get(n).map_or("", |[en, pt]| tr(en, pt))
+fn pick(words: &[[&'static str; 2]], n: i64) -> &'static str {
+    let word = usize::try_from(n).ok().and_then(|n| words.get(n));
+    word.map_or("", |[en, pt]| tr(en, pt))
 }
 
 impl Moment {
@@ -128,22 +173,20 @@ impl Moment {
 
 #[cfg(test)]
 mod tests {
-    use chrono::FixedOffset;
-
     use super::*;
 
     /// 2026-12-30, 17:32 in Greenwich.
-    const NOW: u64 = 1_798_651_920;
+    const NOW: i64 = 1_798_651_920;
 
-    fn brasilia(clock: u64) -> Moment {
-        at(&FixedOffset::west_opt(3 * 3_600).unwrap(), clock)
+    fn brasilia(clock: i64) -> Moment {
+        at(-3 * 3_600, clock)
     }
 
     #[test]
     fn a_moment_is_told_by_the_clock_of_the_person() {
         let now = brasilia(NOW);
         assert_eq!(now.time(), "14:32");
-        assert_eq!(at(&Utc, NOW).time(), "17:32");
+        assert_eq!(at(0, NOW).time(), "17:32");
         assert_eq!(now.day(now), tr("Today", "Hoje"));
         // Late in the evening it is tomorrow in Greenwich, and not here.
         let late = brasilia(NOW + 9 * 3_600);
@@ -155,9 +198,43 @@ mod tests {
     }
 
     #[test]
+    fn the_calendar_has_its_leap_years() {
+        for (count, day) in [
+            (0, (1970, 0, 1)),
+            (-1, (1969, 11, 31)),
+            (58, (1970, 1, 28)),
+            (59, (1970, 2, 1)),
+            // 2000 has a 29th of February, and 2100 has none.
+            (11_016, (2000, 1, 29)),
+            (11_017, (2000, 2, 1)),
+            (47_540, (2100, 1, 28)),
+            (47_541, (2100, 2, 1)),
+        ] {
+            assert_eq!(date(count), day, "{count}");
+        }
+        // Each day is the one after the one before, for four hundred years.
+        let mut last = date(0);
+        for count in 1..146_097 {
+            let next = date(count);
+            let (year, month, day) = last;
+            let is_next = next == (year, month, day + 1)
+                || next == (year, month + 1, 1) && day >= 28
+                || next == (year + 1, 0, 1) && (month, day) == (11, 31);
+            assert!(is_next, "{next:?} after {last:?}");
+            last = next;
+        }
+        // Whatever a file says a moment was, it is one.
+        for clock in [u64::MAX, u64::MAX >> 1, 1 << 53] {
+            let _ = here(clock);
+        }
+        // And nobody is more than a day from Greenwich.
+        assert!(ahead(NOW).abs() <= 86_400);
+    }
+
+    #[test]
     fn a_day_has_its_name_and_its_year_when_that_is_another() {
         let now = brasilia(NOW);
-        let days = |n: u64| brasilia(NOW - n * 86_400);
+        let days = |n: i64| brasilia(NOW - n * 86_400);
         assert_eq!(
             days(2).day(now),
             tr("Monday, 28 December", "Segunda-feira, 28 de dezembro")
