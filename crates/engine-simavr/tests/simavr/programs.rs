@@ -104,7 +104,7 @@ impl Program {
             .unwrap_or_else(|error| panic!("simavr: {error}, {}", self.name));
 
         let mut pins = Case::new(self.name);
-        for pin in (0..PINS.len()).map(|n| PinId(u16::try_from(n).unwrap())) {
+        for pin in (0..PINS).map(PinId) {
             // simavr has no wave on these: what they say is compared below.
             if [RXD, TXD].contains(&pin) {
                 continue;

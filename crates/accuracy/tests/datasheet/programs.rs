@@ -21,14 +21,17 @@ fn a_light_fades_step_by_step() {
         let at = step % 102 * 5;
         if at <= 255 { at } else { 510 - at }
     };
-    // It turns pin 2 over right after each write.
+    // It turns pin 2 over right after each write, which may cut a pulse short:
+    // to 0 and to 255 the core lets go of the timer.
+    let write = 500;
     for (step, mark) in (0..steps).zip(marks.windows(2)) {
         // The new duty counts from the next top of the count.
         let from = mark[0] + 2 * 510 * 64;
         let duty = duty(step);
+        let until = mark[1] - write;
         let inside: Vec<_> = pulses
             .iter()
-            .filter(|(at, _)| (from..mark[1]).contains(at))
+            .filter(|(at, _)| (from..until).contains(at))
             .collect();
         if duty == 0 || duty == 255 {
             let is_still = inside.is_empty() && level_at(&light, from) == (duty == 255);
