@@ -276,6 +276,10 @@ fn the_options_are_read_and_checked() {
         "https://App.Example/some/page",
         "--sessions",
         "8",
+        "--per-address",
+        "2",
+        "--address-header",
+        "X-Forwarded-For",
         "--idle",
         "600",
         "--projects",
@@ -294,7 +298,9 @@ fn the_options_are_read_and_checked() {
     assert_eq!(options.public.as_deref(), Some("https://bench.example"));
     // An origin is the start of an address, as a browser sends it.
     assert_eq!(options.origins, ["https://app.example"]);
+    assert_eq!(options.address_header.as_deref(), Some("x-forwarded-for"));
     let limits = &options.limits;
+    assert_eq!(limits.per_address, 2);
     assert_eq!(
         (limits.sessions, limits.projects, limits.at_once),
         (8, 4, 1)
@@ -317,6 +323,18 @@ fn the_options_are_read_and_checked() {
             "--root goes with --hosted",
         ),
         (&["--http", "127.0.0.1:1", "--sessions", "0"], "1 or more"),
+        (
+            &["--http", "127.0.0.1:1", "--per-address", "0"],
+            "1 or more",
+        ),
+        (
+            &["--http", "127.0.0.1:1", "--address-header", "X Real: IP"],
+            "the name of a header",
+        ),
+        (
+            &["--http", "127.0.0.1:1", "--address-header", "X-Real-IP"],
+            "goes with --hosted",
+        ),
         (
             &["--http", "127.0.0.1:1", "--port", "1"],
             "no option called --port",
@@ -822,6 +840,71 @@ fn a_session_nobody_called_is_forgotten() {
 }
 
 #[test]
+fn one_client_does_not_take_every_session() {
+    // As it comes, from one address: the ones after its share are refused,
+    // and most of the server is left for others.
+    let server = start(|_| {});
+    let hello = request("initialize", &json!({}));
+    let answers: Vec<u16> = (0..70)
+        .map(|_| server.post(None, &[], &hello).status)
+        .collect();
+    let taken = answers.iter().filter(|status| **status == 200).count();
+    assert_eq!((taken, server.hosted().count()), (8, 8));
+    let refused = server.post(None, &[], &hello);
+    assert_eq!(refused.status, 429, "{}", refused.body);
+    assert_eq!(refused.header("retry-after"), Some("60"));
+    assert_eq!(refused.header("mcp-session-id"), None);
+    assert!(refused.body.contains("your address has 8 sessions"));
+    // What a client says of its address is not believed.
+    let claims = [("X-Forwarded-For", "198.51.100.7")];
+    assert_eq!(server.post(None, &claims, &hello).status, 429);
+}
+
+#[test]
+fn an_address_is_the_one_the_named_header_tells() {
+    let server = start(|options| {
+        options.address_header = Some("x-forwarded-for".to_owned());
+        options.limits.per_address = 1;
+    });
+    let hello = request("initialize", &json!({}));
+    let from = |told: &str| {
+        let status = server
+            .post(None, &[("X-Forwarded-For", told)], &hello)
+            .status;
+        assert!(matches!(status, 200 | 429), "{told}: {status}");
+        status == 200
+    };
+    assert!(from("198.51.100.7"));
+    assert!(!from("198.51.100.7"));
+    assert!(!from("198.51.100.7:4711"));
+    assert!(!from("::ffff:198.51.100.7"));
+    // The proxy adds the address it saw at the end: what is before it was
+    // sent by the client.
+    assert!(!from("203.0.113.9, 198.51.100.7"));
+    assert!(from("198.51.100.7, 203.0.113.9"));
+    // Of IPv6, one person has a whole network.
+    assert!(from("2001:db8:1:2::1"));
+    assert!(!from("2001:db8:1:2:aaaa::9"));
+    assert!(from("2001:db8:1:3::1"));
+    // With none that reads, it is the one at the other end.
+    assert!(from("unknown"));
+    assert!(!from("nobody"));
+    assert_eq!(server.post(None, &[], &hello).status, 429);
+}
+
+#[test]
+fn a_session_that_built_nothing_is_forgotten_soon() {
+    let server = start(|options| options.limits.unbuilt = Duration::from_millis(1500));
+    let (empty, kept) = (server.begin(), server.begin());
+    let (told, wrong) = server.call(&kept, "build", &lamp("lamp"));
+    assert!(!wrong, "{told}");
+    std::thread::sleep(Duration::from_millis(3000));
+    let ping = request("ping", &Value::Null);
+    assert_eq!(server.post(Some(&empty), &[], &ping).status, 404);
+    assert_eq!(server.post(Some(&kept), &[], &ping).status, 200);
+}
+
+#[test]
 fn what_an_earlier_server_left_is_removed_and_nothing_else() {
     let server = start(|_| {});
     let left = server
@@ -992,7 +1075,7 @@ fn two_texts_are_compared_whole() {
 
 #[test]
 fn many_ask_at_once() {
-    let server = Arc::new(start(|_| {}));
+    let server = Arc::new(start(|options| options.limits.per_address = 16));
     let asking: Vec<_> = (0..16)
         .map(|n| {
             let server = server.clone();

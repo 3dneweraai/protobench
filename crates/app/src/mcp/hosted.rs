@@ -9,8 +9,12 @@
 
 use std::{
     collections::HashMap,
+    net::{IpAddr, Ipv6Addr},
     path::{Path, PathBuf},
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -63,8 +67,12 @@ const STEPS: usize = 64;
 pub(super) struct Limits {
     /// Sessions at once.
     pub(super) sessions: usize,
+    /// Sessions at once of one address.
+    pub(super) per_address: usize,
     /// How long one lasts with no call.
     pub(super) idle: Duration,
+    /// And how long one that built nothing does, when that is less.
+    pub(super) unbuilt: Duration,
     /// Projects a session keeps.
     pub(super) projects: usize,
     /// Bytes of all the files of a session.
@@ -81,7 +89,9 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             sessions: 64,
+            per_address: 8,
             idle: Duration::from_secs(3600),
+            unbuilt: Duration::from_secs(300),
             projects: 16,
             bytes: 2 * 1024 * 1024,
             at_once: 2,
@@ -124,11 +134,38 @@ pub(super) struct Session {
     /// What is in its links: it reads the projects, and proves nothing.
     share: String,
     folder: PathBuf,
+    /// The address it was started from.
+    from: IpAddr,
+    /// Whether it keeps a project.
+    has_built: AtomicBool,
     seen: Mutex<Instant>,
     spent: Mutex<Rate>,
     /// Held while its files are read or written, so a link never answers
     /// half of a `build`.
     files: Mutex<()>,
+}
+
+/// Why a session does not start.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Refused {
+    /// The address has as many as it may.
+    Address(usize),
+    /// The server has.
+    Full(usize),
+    /// Something of this computer is wrong.
+    Failed(String),
+}
+
+/// An address as sessions are counted by it: whoever has one of IPv6 has a
+/// whole network of them, of 64 bits, and is counted by that.
+fn counted(address: IpAddr) -> IpAddr {
+    match address.to_canonical() {
+        IpAddr::V6(six) => {
+            let [a, b, c, d, ..] = six.segments();
+            IpAddr::V6(Ipv6Addr::new(a, b, c, d, 0, 0, 0, 0))
+        }
+        four @ IpAddr::V4(_) => four,
+    }
 }
 
 /// How much a session may still ask for: it fills back in a minute.
@@ -316,13 +353,18 @@ impl Hosted {
         })
     }
 
-    /// Starts a session, when there is room for one more.
-    pub(super) fn begin(&self) -> Result<Arc<Session>, String> {
+    /// Starts a session for somebody at an address, when there is room for one
+    /// more.
+    pub(super) fn begin(&self, from: IpAddr) -> Result<Arc<Session>, Refused> {
         self.sweep();
+        let secret = |bytes| secret(bytes).map_err(Refused::Failed);
+        let from = counted(from);
         let session = Arc::new(Session {
             id: secret(32)?,
             share: secret(16)?,
             folder: self.root.join(format!("s-{}", secret(16)?)),
+            from,
+            has_built: AtomicBool::new(false),
             seen: Mutex::new(Instant::now()),
             spent: Mutex::new(Rate {
                 left: f64::from(self.limits.per_minute),
@@ -331,11 +373,12 @@ impl Hosted {
             files: Mutex::new(()),
         });
         let mut sessions = lock(&self.sessions);
+        let of_address = sessions.by_id.values().filter(|kept| kept.from == from);
+        if of_address.count() >= self.limits.per_address {
+            return Err(Refused::Address(self.limits.per_address));
+        }
         if sessions.by_id.len() >= self.limits.sessions {
-            return Err(format!(
-                "this server has its {} sessions taken: try again later",
-                self.limits.sessions
-            ));
+            return Err(Refused::Full(self.limits.sessions));
         }
         let mut maker = std::fs::DirBuilder::new();
         #[cfg(unix)]
@@ -345,7 +388,7 @@ impl Hosted {
         }
         maker
             .create(&session.folder)
-            .map_err(|e| format!("no folder for the session: {}", e.kind()))?;
+            .map_err(|e| Refused::Failed(format!("no folder for the session: {}", e.kind())))?;
         sessions
             .by_share
             .insert(session.share.clone(), session.id.clone());
@@ -378,14 +421,20 @@ impl Hosted {
         })
     }
 
-    /// Forgets the sessions nobody called for too long, with their folders.
+    /// Forgets the sessions nobody called for too long, with their folders:
+    /// sooner the ones that keep nothing.
     pub(super) fn sweep(&self) {
         let now = Instant::now();
-        let idle = self.limits.idle;
         let gone: Vec<Arc<Session>> = {
             let mut sessions = lock(&self.sessions);
-            let is_gone =
-                |session: &Session| now.saturating_duration_since(*lock(&session.seen)) > idle;
+            let is_gone = |session: &Session| {
+                let idle = if session.has_built.load(Ordering::Relaxed) {
+                    self.limits.idle
+                } else {
+                    self.limits.idle.min(self.limits.unbuilt)
+                };
+                now.saturating_duration_since(*lock(&session.seen)) > idle
+            };
             let gone: Vec<_> = sessions
                 .by_id
                 .values()
@@ -406,7 +455,8 @@ impl Hosted {
 
     /// How often this should look for sessions to forget.
     pub(super) fn sweeps_every(&self) -> Duration {
-        (self.limits.idle / 4).clamp(Duration::from_millis(50), Duration::from_secs(30))
+        (self.limits.idle.min(self.limits.unbuilt) / 4)
+            .clamp(Duration::from_millis(50), Duration::from_secs(30))
     }
 
     /// How many sessions there are.
@@ -659,6 +709,14 @@ impl Place<'_> {
             ));
         }
         Ok(Some(held))
+    }
+
+    /// A project was written: where sessions are counted, this one has
+    /// something to lose.
+    pub(super) fn built(&self) {
+        if let Self::Hosted(_, session) = self {
+            session.has_built.store(true, Ordering::Relaxed);
+        }
     }
 
     /// A turn to run, where turns are counted.
