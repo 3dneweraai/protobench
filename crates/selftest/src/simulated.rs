@@ -32,9 +32,13 @@ pub struct Simulated {
 impl Simulated {
     /// The board of a project. `None` when it makes no circuit.
     pub fn new(project: &Project) -> Option<Self> {
-        let program = parse_hex(FIRMWARE).ok()?;
+        Self::with(project, &parse_hex(FIRMWARE).ok()?)
+    }
+
+    /// The same with some other program on it.
+    pub(crate) fn with(project: &Project, program: &[u16]) -> Option<Self> {
         let mut board = Self {
-            built: build(project, &program).ok()?,
+            built: build(project, program).ok()?,
             come: VecDeque::new(),
             then: Vec::new(),
         };
