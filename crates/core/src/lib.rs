@@ -2,6 +2,8 @@
 
 mod bench;
 mod solver;
+mod watch;
 
 pub use bench::{Bench, BenchError, EngineId, NetId, PartId, PinEnergy, Usage};
 pub use solver::Resistive;
+pub use watch::{Tally, WatchId, Watched};

@@ -857,7 +857,6 @@ impl App {
             return;
         }
         ui.spacing_mut().item_spacing.y = 2.0;
-        let built = &self.sim.built;
         let parts = self.sim.opened.project.parts.iter();
         let mut clicked = None;
         // A long list scrolls by itself, and the half of a row at its end says
@@ -904,8 +903,7 @@ impl App {
                         t.ink_dim,
                     );
                     let right = rect.right_center() - vec2(8.0, 0.0);
-                    let worst = built.worst(index);
-                    let over = part.kind.limit().is_some_and(|limit| worst > limit);
+                    let over = self.sim.burns(index);
                     painter.text(
                         right - vec2(0.0, 0.5),
                         Align2::RIGHT_BOTTOM,

@@ -2,7 +2,7 @@
 //! what was seen.
 
 use protobench_contracts::Span;
-use protobench_project::{Keys, Kind, Knob, Part, Project, Terminal, build};
+use protobench_project::{Did, Keys, Kind, Knob, Part, Project, Tally, Terminal, build};
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -26,10 +26,10 @@ const FINE: u64 = 1;
 /// The last milliseconds of a stretch are run as one: what is lit at the end,
 /// and how bright the picture shows it, is an average over them.
 const LAST: u64 = 20;
-/// Below this, in milliamperes, nothing is going through.
-const STILL: f32 = 0.01;
+/// Below this, in amperes, nothing is going through.
+const STILL: f64 = 1e-5;
 /// More comings and goings than this in a second are too fast to see.
-const SEEN: f32 = 40.0;
+const SEEN: f64 = 40.0;
 
 const SHAPE: &str = "a step is {\"ms\": 500}, {\"press\": \"S1\"}, {\"release\": \"S1\"}, \
                      {\"press\": \"KP1\", \"key\": \"5\"}, {\"set\": \"R1\", \"turn\": 0.8} or \
@@ -256,43 +256,24 @@ fn changed(project: &Project, part: usize, step: &Map<String, Value>) -> Result<
     Ok(kind)
 }
 
-/// The current of something over a short while, in milliamperes.
+/// The current of something over a short while.
 #[derive(Clone, Copy)]
-pub(super) struct Window {
+struct Window {
     /// How long it was, in milliseconds.
-    pub(super) ms: u64,
-    /// The average of all that went through in it, however short each pulse.
-    pub(super) mean: f32,
-    /// What there was at its end.
-    pub(super) end: f32,
+    ms: u64,
+    /// The average of all that went through in it, in amperes, however short
+    /// each pulse.
+    mean: f64,
 }
 
-/// The charge that made the current of each part up to now, and that of the
-/// board's own LED last. `None` where not all of it is counted.
-fn charges(sim: &Sim) -> Vec<Option<f64>> {
+/// The charge that made the current of each part up to now.
+fn charges(sim: &Sim) -> Vec<f64> {
     let parts = sim.opened.project.parts.iter().enumerate();
-    let mut all: Vec<Option<f64>> = parts
-        .map(|(part, made)| {
-            let ways = sim.built.branch_charges(part);
-            ways.iter().take(made.kind.taking()).copied().sum()
-        })
-        .collect();
-    let led = sim.built.bench.usage(sim.built.board_led);
-    all.push(led.map(|usage| usage.charge.0));
-    all
-}
-
-/// The current of each now, in the same order. `None` for what stores
-/// charge: between two capacitors side by side, what the solver has at an
-/// instant swings around what goes through them, so only that is taken.
-fn currents(sim: &Sim) -> Vec<Option<f64>> {
-    let parts = sim.opened.project.parts.iter().enumerate();
-    let stores = |kind| matches!(kind, Kind::Capacitor { .. } | Kind::Electrolytic { .. });
-    let now = |(part, made): (usize, &Part)| (!stores(made.kind)).then(|| sim.built.current(part));
-    let mut all: Vec<Option<f64>> = parts.map(now).collect();
-    let led = sim.built.bench.part_current(sim.built.board_led);
-    all.push(Some(led.map_or(0.0, |amps| amps.0)));
-    all
+    let charge = |(part, made): (usize, &Part)| {
+        let ways = sim.built.branch_charges(part);
+        ways.iter().take(made.kind.taking()).flatten().sum()
+    };
+    parts.map(charge).collect()
 }
 
 /// What went through each branch of each part up to now, the voltage across
@@ -340,8 +321,9 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant) -> (String, u64) {
     // What the board says from here on comes after this line, which is typed
     // to nobody: it tells what is new, also when older lines are let go of.
     sim.heard.typed("");
-    let mut windows: Vec<Vec<Window>> = vec![Vec::new(); parts + 1];
+    let mut windows: Vec<Vec<Window>> = vec![Vec::new(); parts];
     let mut charge = charges(sim);
+    sim.did = Did::default();
     let mut dangers: Vec<Danger> = Vec::new();
     let last = (ms / 2).clamp(1, LAST);
     let mut end = Count::now(sim);
@@ -358,21 +340,9 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant) -> (String, u64) {
         let seconds = sim.seconds() - start;
         if seconds > 0.0 {
             let after = charges(sim);
-            let ends = currents(sim);
             for (n, kept) in windows.iter_mut().enumerate() {
-                // What is not all counted is taken as it is at the end, and
-                // what is not to be read at the end as what went through.
-                let mean = match (charge[n], after[n]) {
-                    (Some(before), Some(after)) => Some((after - before) / seconds),
-                    _ => None,
-                };
-                let mean = mean.or(ends[n]).unwrap_or(0.0);
-                #[allow(clippy::cast_possible_truncation)]
-                kept.push(Window {
-                    ms: now,
-                    mean: (mean * 1e3) as f32,
-                    end: (ends[n].unwrap_or(mean) * 1e3) as f32,
-                });
+                let mean = (after[n] - charge[n]) / seconds;
+                kept.push(Window { ms: now, mean });
             }
             charge = after;
         }
@@ -405,6 +375,7 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant) -> (String, u64) {
             last: &after.since(&end, sim, part).0,
             volts,
             windows: &windows[part],
+            did: &sim.did.parts[part].all,
         };
         let _ = writeln!(told, "  {}", seen(sim, part, made, &counted));
         if let Some(screen) = sim.built.screen(part) {
@@ -414,21 +385,13 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant) -> (String, u64) {
         }
     }
     // The LED of the board has no part to be told with: only when it was on.
-    let led = &windows[parts];
-    if led
-        .iter()
-        .any(|window| window.mean.abs().max(window.end.abs()) >= STILL)
-    {
-        #[allow(clippy::cast_precision_loss)]
-        let mean = led.iter().map(|w| f64::from(w.mean.abs()) * w.ms as f64);
-        #[allow(clippy::cast_precision_loss)]
-        let mean = mean.sum::<f64>() / led.iter().map(|w| w.ms).sum::<u64>().max(1) as f64;
-        let is_on = led.last().is_some_and(|window| window.mean.abs() >= STILL);
+    let led = &sim.did.led;
+    if led.most >= STILL {
         let _ = writeln!(
             told,
             "  the board's own LED, on D13: {}, {} at the end{}",
-            quantity(mean / 1e3, "A"),
-            if is_on { "on" } else { "off" },
+            quantity(led.sum / led.span.as_secs_f64(), "A"),
+            if led.is_on { "on" } else { "off" },
             pulse(led)
         );
     }
@@ -495,6 +458,8 @@ struct Counted<'a> {
     volts: f64,
     /// Its current, one short while after another.
     windows: &'a [Window],
+    /// All that its current did.
+    did: &'a Tally,
 }
 
 /// A line about a part: what it is set to, what went through it, what it did.
@@ -565,7 +530,11 @@ fn seen(sim: &Sim, part: usize, made: &Part, counted: &Counted) -> String {
         _ => String::new(),
     };
     line += &more;
-    line + &pulse(counted.windows)
+    // What fills a capacitor comes and goes with no pulse to speak of.
+    if matches!(kind, Kind::Capacitor { .. } | Kind::Electrolytic { .. }) {
+        return line;
+    }
+    line + &pulse(counted.did)
 }
 
 /// What each light of a strip shows, and what reached it that was no bit.
@@ -704,8 +673,7 @@ fn shining(sim: &Sim, part: usize) -> String {
 
 /// Whether a buzzer is heard: while enough goes through it, as in the window.
 fn sound(windows: &[Window]) -> String {
-    #[allow(clippy::cast_possible_truncation)]
-    let is_loud = |window: &Window| window.mean.abs() > (LOUD * 1e3) as f32;
+    let is_loud = |window: &Window| window.mean.abs() > LOUD;
     let all: u64 = windows.iter().map(|window| window.ms).sum();
     let loud = windows.iter().filter(|window| is_loud(window));
     let loud: u64 = loud.map(|window| window.ms).sum();
@@ -744,54 +712,23 @@ fn shifted(sim: &Sim, made: &Part) -> String {
     format!(", Q7 to Q0: {} {}", bits(4, 7), bits(0, 3))
 }
 
-/// What a current that comes and goes did.
-///
-/// A reading every millisecond cannot tell a pin that flickers a thousand
-/// times a second from one that blinks slowly: it sees the same of both. So
-/// each millisecond is told by two numbers, what went through in all of it
-/// and what there is at its end. They are the same while nothing changes, and
-/// apart in each millisecond the current changed in: in a few of them for
-/// what blinks, in most for what flickers.
-pub(super) fn pulse(windows: &[Window]) -> String {
-    let highest = |peak: f32, window: &Window| peak.max(window.mean.abs()).max(window.end.abs());
-    let peak = windows.iter().fold(0.0_f32, highest);
-    let all: u64 = windows.iter().map(|window| window.ms).sum();
-    if peak < STILL || all == 0 {
+/// What a current that comes and goes did, by every change of it.
+pub(super) fn pulse(did: &Tally) -> String {
+    let all = did.span.as_secs_f64();
+    if did.most < STILL || all <= 0.0 || did.rises + did.falls < 2 {
         return String::new();
     }
-    #[allow(clippy::cast_precision_loss)]
-    let weigh = |ms: u64| ms as f32;
-    let mean = windows.iter().map(|w| w.mean.abs() * weigh(w.ms));
-    let mean = mean.sum::<f32>() / weigh(all);
-    // Near enough to be the same: less than what a short pulse adds.
-    let near = (peak * 0.05).min(mean * 0.5).max(1e-3);
-    let fine = windows.iter().filter(|window| window.ms == FINE);
-    let changed = |window: &&Window| (window.end.abs() - window.mean.abs()).abs() > near;
-    let (fine, mixed) = (fine.clone().count(), fine.filter(changed).count());
-    // What only ripples never goes out.
-    let goes_out = windows.iter().any(|window| window.end.abs() < peak / 2.0);
-    let flickers = mixed >= 3 && mixed * 10 > fine * 3 && goes_out;
-    let on: Vec<bool> = windows.iter().map(|w| w.mean.abs() > peak / 2.0).collect();
-    let came = on.windows(2).filter(|pair| !pair[0] && pair[1]).count();
-    let went = on.windows(2).filter(|pair| pair[0] && !pair[1]).count();
-    if !flickers && came + went < 2 {
-        return String::new();
+    let share = did.on.as_secs_f64() / all * 100.0;
+    let peak = quantity(did.most, "A");
+    if f64::from(did.rises) / all > SEEN {
+        // Faster than an eye can follow.
+        return format!(" — pulsed too fast to see, on about {share:.0}% of the time, peak {peak}");
     }
-    #[allow(clippy::cast_precision_loss)]
-    let rate = came as f32 / (weigh(all) / 1e3);
-    let peak_told = quantity(f64::from(peak) / 1e3, "A");
-    if flickers || rate > SEEN {
-        // Faster than an eye can follow: how much of the time, by what went
-        // through.
-        let share = mean / peak * 100.0;
-        return format!(
-            " — pulsed too fast to see, on about {share:.0}% of the time, peak {peak_told}"
-        );
-    }
-    let lit = windows.iter().zip(&on).filter(|(_, on)| **on);
-    let share = weigh(lit.map(|(window, _)| window.ms).sum()) / weigh(all) * 100.0;
-    let times = if came == 1 { "time" } else { "times" };
-    format!(" — came on {came} {times}, on {share:.0}% of the time, peak {peak_told}")
+    let times = if did.rises == 1 { "time" } else { "times" };
+    format!(
+        " — came on {} {times}, on {share:.0}% of the time, peak {peak}",
+        did.rises
+    )
 }
 
 /// The voltage at each pin of the board something is plugged into.

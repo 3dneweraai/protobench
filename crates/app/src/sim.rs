@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::iter;
 
 use protobench_contracts::{Span, Time};
-use protobench_project::{Along, Built, Keys, Kind, Paths, Terminal};
+use protobench_project::{Along, Built, Did, Keys, Kind, Paths, SUPPLY_LIMIT, Tally, Terminal};
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
@@ -71,12 +71,31 @@ pub(crate) enum Danger {
     },
 }
 
-/// What a pin of the chip takes, in amperes.
-pub(crate) const PIN_LIMIT: f64 = 0.040;
-/// The most the board gives all there is on the bench, from a USB port, in
-/// amperes: more than that through one part is a short circuit by another
-/// name, a button from 5 V to ground or a resistor of an ohm.
-pub(crate) const SUPPLY: f64 = 0.5;
+/// Over its limit for less than this share of a step, nothing warms: it is
+/// the rush that fills a capacitor.
+const RUSH: f64 = 0.02;
+/// What has no limit of its own shorts the supply when it does for as good
+/// as all of a step.
+const SHORTS: f64 = 0.9;
+/// How long the most something took is told, in simulated seconds.
+const HELD: f64 = 1.0;
+
+/// The most something took while it was over its limit, and when.
+#[derive(Debug, Clone, Copy, Default)]
+struct Worst(Option<(f64, f64)>);
+
+impl Worst {
+    /// Takes note of a step that ended `now`, when it was over its limit for
+    /// more than `share` of it.
+    fn note(&mut self, step: &Tally, share: f64, now: f64) {
+        let is_over = step.over.as_secs_f64() > step.span.as_secs_f64() * share;
+        let kept = self.0.filter(|(_, at)| now - at < HELD);
+        self.0 = match kept {
+            Some((most, _)) if !is_over || most > step.most => kept,
+            _ => is_over.then_some((step.most, now)),
+        };
+    }
+}
 
 pub(crate) struct Sim {
     pub(crate) opened: Opened,
@@ -108,9 +127,12 @@ pub(crate) struct Sim {
     pub(crate) flow: Vec<f64>,
     /// How far the current has moved along each, in millimeters.
     pub(crate) moved: Vec<f32>,
-    /// The most each part had to take lately, and the busiest pin of the chip.
-    worst: Vec<f64>,
-    busiest: Option<(Terminal, f64)>,
+    /// What burns: the worst each part and each pin of the chip had to take
+    /// lately.
+    worst: Vec<Worst>,
+    worst_pins: Vec<(Terminal, Worst)>,
+    /// What everything did since this was last emptied.
+    pub(crate) did: Did,
     /// The current through each part, in milliamperes, step by step.
     pub(crate) traces: Vec<VecDeque<f32>>,
     /// What a meter on each part reads: the current of each way through it
@@ -176,8 +198,9 @@ impl Sim {
             moved: vec![0.0; links],
             lamps: vec![0.0; scene.lamps.len()],
             pressed: vec![false; scene.buttons],
-            worst: vec![0.0; opened.project.parts.len()],
-            busiest: None,
+            worst: vec![Worst::default(); opened.project.parts.len()],
+            worst_pins: Vec::new(),
+            did: Did::default(),
             traces: vec![VecDeque::new(); opened.project.parts.len()],
             running: true,
             speed: 1.0,
@@ -240,22 +263,27 @@ impl Sim {
         if self.paths.is_shorted() {
             return Some(Danger::Short);
         }
-        if let Some((pin, most)) = self.busiest.filter(|(_, most)| *most > PIN_LIMIT) {
+        let pins = self.worst_pins.iter();
+        let pins = pins.filter_map(|(pin, worst)| Some((*pin, worst.0?.0)));
+        if let Some((pin, most)) = pins.max_by(|a, b| a.1.total_cmp(&b.1)) {
             return Some(Danger::Pin { pin, most });
         }
         let parts = self.opened.project.parts.iter().zip(&self.worst);
-        parts.enumerate().find_map(|(part, (what, &most))| {
+        parts.enumerate().find_map(|(part, (what, worst))| {
             if matches!(what.kind, Kind::Electrolytic { .. }) {
                 let is_reversed = self.built.voltage(part) < -0.8;
                 return is_reversed.then_some(Danger::Reversed { part });
             }
-            if matches!(what.kind, Kind::Capacitor { .. }) {
-                // The rush that fills it is over before anything warms.
-                return None;
-            }
-            let limit = what.kind.limit().unwrap_or(SUPPLY);
-            (most > limit).then_some(Danger::Burns { part, most, limit })
+            let limit = what.kind.limit().unwrap_or(SUPPLY_LIMIT);
+            let (most, _) = worst.0?;
+            Some(Danger::Burns { part, most, limit })
         })
+    }
+
+    /// Whether a part took more than it takes, or than the board gives, in the
+    /// last moments.
+    pub(crate) fn burns(&self, part: usize) -> bool {
+        self.worst.get(part).is_some_and(|worst| worst.0.is_some())
     }
 
     pub(crate) fn seconds(&self) -> f64 {
@@ -600,14 +628,24 @@ impl Sim {
             if trace.len() > MEMORY {
                 trace.pop_front();
             }
-            // Forgotten in about a second.
-            let worst = &mut self.worst[part];
-            *worst = (*worst * 0.998).max(self.built.worst(part));
         }
-        let faded = self.busiest.map(|(pin, most)| (pin, most * 0.998));
-        let now = self.built.busiest_pin();
-        let most = |a: &(Terminal, f64), b: &(Terminal, f64)| a.1.total_cmp(&b.1);
-        self.busiest = [faded, now].into_iter().flatten().max_by(most);
+        let did = self.built.did();
+        let now = self.seconds();
+        for (part, worst) in self.worst.iter_mut().enumerate() {
+            let has_limit = self.opened.project.parts[part].kind.limit().is_some();
+            let share = if has_limit { RUSH } else { SHORTS };
+            for way in &did.parts[part].ways {
+                worst.note(way, share, now);
+            }
+        }
+        let pins = did.pins.iter();
+        self.worst_pins
+            .resize(did.pins.len(), (Terminal::Five, Worst::default()));
+        for ((pin, worst), did) in self.worst_pins.iter_mut().zip(pins) {
+            *pin = did.pin;
+            worst.note(&did.current, RUSH, now);
+        }
+        self.did.add(&did);
     }
 
     fn advance(&mut self, span: Span) {
@@ -909,7 +947,7 @@ mod tests {
             panic!("{:?}", sim.danger());
         };
         assert!(
-            most > 1.0 && (limit - SUPPLY).abs() < 1e-9,
+            most > 1.0 && (limit - SUPPLY_LIMIT).abs() < 1e-9,
             "{most} {limit}"
         );
     }
