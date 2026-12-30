@@ -170,6 +170,7 @@ impl App {
     }
 
     fn put(&mut self, opened: Opened) -> bool {
+        self.trail_change(&opened.project);
         if let Err(error) = self.sim.open(opened) {
             self.tell(&error);
             return false;

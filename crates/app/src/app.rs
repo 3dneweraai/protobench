@@ -145,6 +145,8 @@ pub struct App {
     pub(crate) projects: crate::projects::Browser,
     /// The picture of the bench that goes to GitHub, and those of others.
     pub(crate) pictures: crate::kept::Pictures,
+    /// What was done last, for a report of what breaks.
+    pub(crate) trail: crate::trail::Trail,
 }
 
 impl std::fmt::Debug for App {
@@ -179,6 +181,7 @@ impl App {
             .iter()
             .position(|p| matches!(p.kind, Kind::Led { .. }));
         Ok(Self {
+            trail: crate::trail::Trail::new(&gpu),
             github: sharing::connect(&cc.egui_ctx, &sim.opened),
             chosen: led.unwrap_or(0),
             sim,
@@ -665,6 +668,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.now = ui.input(|i| i.time);
+        self.trail_frame(ui);
         self.hear(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
         {
