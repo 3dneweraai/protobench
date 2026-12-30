@@ -702,6 +702,9 @@ impl App {
         if self.scope.open {
             // They share the place under the bench.
             self.talk.open = false;
+            if self.whole_rect.width() < crate::app::NARROW {
+                self.inside.open = false;
+            }
             let is_gone = |sim: &Sim| sim.channels.iter().all(|c| !c.is_wired());
             if is_gone(&self.sim) {
                 let (mut pins, legs) = points(&self.sim);

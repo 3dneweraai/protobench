@@ -15,6 +15,7 @@ use crate::{
     code::Code,
     explain,
     github::Github,
+    inspect::Inside,
     library,
     monitor::Talk,
     scope::Scope,
@@ -106,6 +107,8 @@ pub struct App {
     pub(crate) talk: Talk,
     /// And the oscilloscope.
     pub(crate) scope: Scope,
+    /// And the inside of the chip.
+    pub(crate) inside: Inside,
     /// And the code of the program.
     pub(crate) code: Code,
     /// Where the panels were last drawn.
@@ -188,6 +191,7 @@ impl App {
             inspecting: true,
             talk: Talk::default(),
             scope: Scope::default(),
+            inside: Inside::default(),
             code: Code::default(),
             panels: Vec::new(),
             visit: crate::visit::Visit::default(),
@@ -600,9 +604,11 @@ impl eframe::App for App {
         }
         self.keys(ui);
         self.files_keys(ui);
+        self.step_keys(ui);
         self.typing = ui.ctx().egui_wants_keyboard_input();
         self.sim.hold(self.held);
         self.sim.frame(f64::from(seconds));
+        self.inside_frame();
         self.play();
 
         let whole = ui.max_rect();
@@ -669,6 +675,11 @@ impl eframe::App for App {
                 panel("inspector", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.inspector(ui, glass, size);
                 });
+            } else if self.inside.open && self.carry.is_none() {
+                let size = vec2(wide, whole.height() * 0.46);
+                panel("inside", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.inside(ui, glass, size);
+                });
             } else if self.talk.open && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
                 panel("monitor", Align2::CENTER_BOTTOM, above, &mut |ui| {
@@ -691,7 +702,9 @@ impl eframe::App for App {
             }
             // Beside the files the bench is small: the inspector comes over
             // it only for what is asked about.
-            if self.inspecting && (!files || self.asked.is_some()) {
+            let is_asked = self.inspecting && self.asked.is_some();
+            // What is asked about comes over the chip, until it is closed.
+            if is_asked || self.inside.open || self.inspecting && !files {
                 let under = if files && under > 0.0 {
                     under + 8.0
                 } else {
@@ -703,7 +716,11 @@ impl eframe::App for App {
                     Align2::RIGHT_TOP,
                     vec2(-EDGE, below),
                     &mut |ui| {
-                        self.inspector(ui, glass, size);
+                        if self.inside.open && !is_asked {
+                            self.inside(ui, glass, size);
+                        } else {
+                            self.inspector(ui, glass, size);
+                        }
                     },
                 );
             }

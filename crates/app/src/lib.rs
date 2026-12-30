@@ -5,6 +5,7 @@ mod assistant;
 mod bundle;
 mod carry;
 mod code;
+mod debug;
 mod decode;
 #[cfg(not(target_arch = "wasm32"))]
 mod doctor;
@@ -15,6 +16,7 @@ mod firmware;
 #[cfg(not(target_arch = "wasm32"))]
 mod follow;
 mod github;
+mod inspect;
 mod kept;
 mod language;
 #[cfg(not(target_arch = "wasm32"))]
