@@ -253,13 +253,35 @@ fn is_sound(name: &str, project: &Project) -> Schematic {
 /// it is of than to any other.
 fn has_clear_notes(name: &str, drawing: &Schematic) {
     let notes = drawing.notes();
-    let rooms = drawing.symbols.iter().flat_map(|symbol| &symbol.room);
+    // Beside the pins there is room inside the board, but not over a name.
+    let board = drawing.symbols.iter().find(|s| s.what == What::Board);
+    let names = board.into_iter().flat_map(|board| &board.texts);
+    let names: Vec<Area> = names
+        .map(|text| {
+            let wide = width(&text.text, text.size);
+            let left = match text.anchor {
+                Anchor::Start => text.at.x,
+                Anchor::Middle => text.at.x - wide / 2.0,
+                Anchor::End => text.at.x - wide,
+            };
+            let high = text.size / 2.0;
+            Area::between(
+                Point::new(left, text.at.y - high),
+                Point::new(left + wide, text.at.y + high),
+            )
+        })
+        .collect();
+    let others = drawing.symbols.iter().filter(|s| s.what != What::Board);
+    let rooms = others.flat_map(|symbol| &symbol.room);
     let flags = drawing.flags.iter().map(|flag| &flag.area);
     let own = || notes.nets.iter().chain(&notes.parts).map(|(_, area)| area);
-    let rooms: Vec<&Area> = rooms.chain(flags).chain(own()).collect();
+    let rooms: Vec<&Area> = rooms.chain(flags).chain(own()).chain(&names).collect();
+    let body = board.and_then(|board| board.room.first());
     for area in own() {
         let over = rooms.iter().filter(|room| area.meets(***room));
         assert_eq!(over.count(), 1, "{name}: {area:?}");
+        let is_cut = body.is_some_and(|body| area.meets(*body) && area.with(*body) != *body);
+        assert!(!is_cut, "{name}: {area:?} on the edge of the board");
         let is_struck = drawing.wires.iter().any(|wire| {
             let lines = wire.points.array_windows();
             let mut lines = lines.map(|[one, other]| Area::between(*one, *other));
@@ -330,11 +352,17 @@ fn there_is_room_for_what_is_measured_in_every_example() {
         let project = Project::read(text).unwrap();
         let drawing = drawn(&project);
         let notes = drawing.notes();
+        let netlist = Netlist::new(&project);
         let nets: BTreeSet<usize> = drawing.wires.iter().map(|wire| wire.net).collect();
-        let (many, parts) = (nets.len(), project.parts.len());
-        if (notes.nets.len(), notes.parts.len()) != (many, parts) {
-            let found = (notes.nets.len(), notes.parts.len());
-            without.push(format!("{name}: {found:?} of {:?}", (many, parts)));
+        for net in nets {
+            if notes.nets.iter().all(|(of, _)| *of != net) {
+                without.push(format!("{name} {}", netlist.nets()[net].name));
+            }
+        }
+        for (n, part) in project.parts.iter().enumerate() {
+            if notes.parts.iter().all(|(of, _)| *of != n) {
+                without.push(format!("{name} {}", part.id));
+            }
         }
     }
     assert_eq!(without, [""; 0]);
@@ -344,13 +372,13 @@ fn there_is_room_for_what_is_measured_in_every_example() {
 fn a_light_and_a_button_are_always_drawn_like_this() {
     let project = example("blink");
     let drawing = [
-        "Uno: D2 -1,4 | D8 16,4 | GND 7,12",
+        "Uno: D2 -1,4 | D8 20,4 | GND 9,12",
         "S1: -2,4 | -8,4",
-        "R1: 17,4 | 23,4",
-        "D1: 24,4 | 30,4",
+        "R1: 21,4 | 27,4",
+        "D1: 28,4 | 34,4",
         "D2 by -2,4 -1,4",
-        "D8 by 16,4 17,4",
-        "N1 by 23,4 24,4",
+        "D8 by 20,4 21,4",
+        "N1 by 27,4 28,4",
     ];
     assert_eq!(told(&project, &drawn(&project)), drawing);
 }
@@ -359,15 +387,15 @@ fn a_light_and_a_button_are_always_drawn_like_this() {
 fn a_knob_a_light_and_a_button_are_always_drawn_like_this() {
     let project = example("dimmer");
     let drawing = [
-        "Uno: D2 -1,4 | D9 16,4 | A0 -1,13 | GND 7,18 | 5V 7,-1",
+        "Uno: D2 -1,4 | D9 20,4 | A0 -1,13 | GND 9,18 | 5V 9,-1",
         "S1: -2,4 | -8,4",
         "R1: -5,16 | -2,13 | -5,10",
-        "R2: 17,4 | 23,4",
-        "D1: 24,4 | 30,4",
+        "R2: 21,4 | 27,4",
+        "D1: 28,4 | 34,4",
         "D2 by -2,4 -1,4",
-        "D9 by 16,4 17,4",
+        "D9 by 20,4 21,4",
         "A0 by -2,13 -1,13",
-        "N1 by 23,4 24,4",
+        "N1 by 27,4 28,4",
     ];
     assert_eq!(told(&project, &drawn(&project)), drawing);
 }

@@ -8,6 +8,7 @@ use crate::{
     Anchor, Area, Fill, Flag, Pin, PinOf, Point, Schematic, Sign, Symbol, Text, Tone, What,
     cluster::{Block, BoardPin, Cluster, Form, GAP, Hung, LONG, RELAY_LABEL, Reach, aside, girth},
     draft::{Draft, Line},
+    notes::{NOTE, VOLTS},
     route::Routed,
     size::{LABEL, LINE, PIN, Spot, count, down, point, up, width},
     symbols::{self, Pen},
@@ -115,7 +116,9 @@ impl Sheet {
             names.map(|name| width(&name, PIN)).fold(0.0, f64::max)
         };
         let names = widest(&sides[0]) + widest(&sides[1]);
-        let wide = up(names + width("Arduino Uno", TITLE) + 3.0).max(14);
+        // Beside each pin there is room for its voltage.
+        let notes = 2.0 * width(VOLTS, NOTE);
+        let wide = up(names + notes + width("Arduino", TITLE) + 2.6);
 
         let mut maker = SymbolMaker::new(What::Board);
         let body = Area::between(point((0, top)), point((wide, bottom)));
