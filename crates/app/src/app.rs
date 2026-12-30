@@ -912,16 +912,20 @@ impl eframe::App for App {
                 self.problems_button(ui, glass, narrow);
             });
         }
-        let up = if narrow {
+        // The line that says things is between the panels, over none of them.
+        let (up, room) = if narrow {
             let down = EDGE + 2.0 * BAR + 20.0 + lower;
-            (Align2::CENTER_TOP, vec2(0.0, down))
-        } else if self.talk.open || self.scope.open {
-            let (_, middle) = self.instrument(whole);
-            let above = self.under(whole) + 8.0;
-            (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - above))
+            ((Align2::CENTER_TOP, vec2(0.0, down)), whole.width())
         } else {
-            let (_, middle) = self.instrument(whole);
-            (Align2::CENTER_BOTTOM, vec2(middle, -EDGE))
+            let (left, right) = self.between_panels(whole, is_beside);
+            let middle = f32::midpoint(left, right) - whole.center().x;
+            let above = if self.talk.open || self.scope.open {
+                self.under(whole) + 8.0
+            } else {
+                0.0
+            };
+            let at = (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - above));
+            (at, right - left + 2.0 * EDGE)
         };
         // Not among the panels: a part can be put down through it.
         egui::Area::new(Id::unique("status"))
@@ -930,7 +934,7 @@ impl eframe::App for App {
             .show(&ctx, |ui| {
                 // Over the projects, it is said there.
                 if !self.projects.open {
-                    self.status(ui, glass);
+                    self.status(ui, glass, room);
                 }
             });
         self.projects(&ctx, glass);

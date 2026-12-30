@@ -379,7 +379,7 @@ impl App {
         egui::Area::new(Id::unique("gate status"))
             .anchor(Align2::CENTER_TOP, vec2(0.0, 10.0))
             .interactable(false)
-            .show(&ctx, |ui| self.status(ui, glass));
+            .show(&ctx, |ui| self.status(ui, glass, glass.whole.width()));
         self.files_behind_glass(ui, glass);
     }
 
