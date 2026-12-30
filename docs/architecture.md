@@ -478,6 +478,13 @@ time and what is on the bench on every frame, and decides from that alone when
 a project is sent. [open-projects.md](open-projects.md) says what the rules
 are.
 
+The versions of a project come the same way. Those on GitHub are its commits.
+Those of a project that is on no repository are kept by `publish` too, in
+whatever drawer it is handed: a folder on a desktop, the storage of the page in
+a browser, memory in a test. Both are listed, opened and gone back to with the
+same types, so whoever shows them does not ask where they are. What changed
+between two is worked out in `project`, from the projects.
+
 One thing a browser cannot ask GitHub itself: to connect an account with a
 code. `services/github-relay` passes those two requests on, and nothing else.
 It is the only part of Protobench that runs on a server, and it holds nothing.
