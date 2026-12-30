@@ -197,6 +197,65 @@ impl App {
         self.chosen = self.chosen.min(project.parts.len().saturating_sub(1));
     }
 
+    /// The project on the bench changed under the person's hand: what is
+    /// selected, held, carried or being typed is still that, by its name,
+    /// wherever it is in the lists now.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn settle_as(&mut self, before: &Project) {
+        let now = self.sim.opened.project.clone();
+        let part = |n: usize| {
+            let id = &before.parts.get(n)?.id;
+            now.parts.iter().position(|part| part.id == *id)
+        };
+        let thing = |thing: Thing| match thing {
+            Thing::Part(n) => part(n).map(Thing::Part),
+            Thing::Wire(n) => {
+                let was = before.wires.get(n)?;
+                let ends = [was.from, was.to];
+                let at = now.wires.iter().position(|wire| wire.is_along(ends));
+                at.map(Thing::Wire)
+            }
+            Thing::Leg { part: n, leg } => part(n).map(|part| Thing::Leg { part, leg }),
+            other => Some(other),
+        };
+        let carry = self.carry.take().and_then(|carry| match carry {
+            Carry::Part {
+                kind,
+                turn,
+                moving,
+                follows,
+                ..
+            } => {
+                let still = moving.map(part);
+                (still != Some(None)).then(|| Carry::Part {
+                    kind,
+                    turn,
+                    moving: still.flatten(),
+                    follows,
+                    // Where it goes is looked for again, among what is there.
+                    legs: None,
+                    desk: None,
+                    refused: None,
+                })
+            }
+            wire @ Carry::Wire { .. } => Some(wire),
+        });
+        let (asked, grabbed) = (self.asked.and_then(thing), self.grabbed.and_then(thing));
+        let (held, chosen) = (self.held.and_then(part), part(self.chosen));
+        let typed_for = self.typed_for.and_then(part);
+        let typed = std::mem::take(&mut self.typed);
+        self.settle();
+        self.carry = carry;
+        self.asked = asked;
+        self.grabbed = grabbed;
+        self.held = held;
+        self.chosen = chosen.unwrap_or(self.chosen);
+        self.typed_for = typed_for;
+        if typed_for.is_some() {
+            self.typed = typed;
+        }
+    }
+
     pub(crate) fn undo(&mut self) {
         if let Some(before) = self.past.pop() {
             let now = self.sim.opened.clone();

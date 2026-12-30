@@ -117,6 +117,9 @@ pub struct App {
     /// The file the project came from, when it came from one.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) file: Option<crate::follow::File>,
+    /// The assistants that are connected, and what they did.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) company: crate::company::Company,
     /// The files of the project, beside the bench.
     pub(crate) files: crate::files::Files,
     /// The picture of the bench that goes to GitHub, and those of others.
@@ -193,6 +196,8 @@ impl App {
             visit: crate::visit::Visit::default(),
             #[cfg(not(target_arch = "wasm32"))]
             file: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            company: crate::company::Company::default(),
             files: crate::files::Files::default(),
             pictures: crate::kept::Pictures::default(),
         })
@@ -454,6 +459,8 @@ impl App {
         self.pin_names(ui);
         self.tags(ui, circuit.as_deref());
         self.probes(ui);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.marked(ui);
         self.in_hand(ui, rect);
         let quiet = self.carry.is_none() && !response.dragged();
         if let Some(thing) = self.pointed.filter(|_| quiet) {
@@ -583,7 +590,10 @@ impl eframe::App for App {
         self.now = ui.input(|i| i.time);
         self.hear(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
-        self.watch(ui.ctx());
+        {
+            self.meet(ui.ctx());
+            self.watch(ui.ctx());
+        }
         self.code_frame(ui.ctx());
         let seconds = ui.input(|i| i.stable_dt);
         if self.github.account.is_none() {
@@ -721,8 +731,33 @@ impl eframe::App for App {
                 });
             }
         }
+        // Who else is at work, beside the title: after the list of parts, or
+        // after the files.
+        #[cfg(not(target_arch = "wasm32"))]
+        let lower = {
+            let with = self.has_company() && !(narrow && files);
+            let (at, free) = if narrow {
+                let at = vec2(EDGE, EDGE + 2.0 * (BAR + 8.0));
+                (at, whole.width() - 2.0 * EDGE)
+            } else if files {
+                (vec2(room.left() + EDGE, below), room.width() - 2.0 * EDGE)
+            } else if self.listed {
+                (vec2(LIST + 2.0 * EDGE, below), f32::INFINITY)
+            } else {
+                (vec2(EDGE, below), f32::INFINITY)
+            };
+            if with {
+                panel("company", Align2::LEFT_TOP, at, &mut |ui| {
+                    self.company(ui, glass, free);
+                });
+            }
+            if narrow && with { 42.0 } else { 0.0 }
+        };
+        #[cfg(target_arch = "wasm32")]
+        let lower = 0.0;
         let up = if narrow {
-            (Align2::CENTER_TOP, vec2(0.0, EDGE + 2.0 * BAR + 20.0))
+            let down = EDGE + 2.0 * BAR + 20.0 + lower;
+            (Align2::CENTER_TOP, vec2(0.0, down))
         } else if self.talk.open || self.scope.open {
             let middle = if files { aside } else { -22.0 };
             let above = self.under(whole) + 8.0;

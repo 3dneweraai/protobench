@@ -10,13 +10,16 @@ use std::{
 };
 
 use eframe::egui;
-use protobench_project::Project;
+use protobench_project::{Last, Project};
 
-use crate::{App, Opened, text::tr};
+use crate::{App, Opened, live, text::tr};
 
 /// How long the bench stays as a hand left it before the file is written,
 /// in seconds: a slider that is still moving writes nothing.
-const QUIET: f64 = 1.0;
+const QUIET: f64 = 0.6;
+/// How often the file is looked at, in seconds. What was written again is on
+/// the bench two looks after.
+const LOOK: f64 = 0.25;
 
 /// When the project, the source of its program, as a sketch and in C, and the
 /// program were last written, and how long each is: two writes can be too
@@ -34,6 +37,8 @@ type Source = Option<(String, String)>;
 #[derive(Debug)]
 pub(crate) struct File {
     path: PathBuf,
+    /// The one name of it, by which an assistant says it is on it.
+    pub(crate) key: String,
     /// The name of its program, as the project gave it when last read.
     firmware: String,
     /// What was last put on the bench.
@@ -56,6 +61,8 @@ pub(crate) struct File {
     /// What a hand left on the bench that is not in the file yet, and since
     /// when it is so.
     waiting: Option<(Opened, f64)>,
+    /// When it became so, by the clock the file has its time from.
+    touched: SystemTime,
     /// What could not be written, so that it is said once.
     failed: Option<Opened>,
     /// Whether a program was built in the window that is not beside the file
@@ -170,6 +177,7 @@ impl File {
     /// Follows a file that was just read.
     pub(crate) fn new(path: PathBuf, opened: &Opened) -> Self {
         let mut file = Self {
+            key: live::key(&path),
             path,
             firmware: opened.project.firmware.clone(),
             shown: Stamp::default(),
@@ -180,6 +188,7 @@ impl File {
             others: Vec::new(),
             apart: false,
             waiting: None,
+            touched: SystemTime::now(),
             failed: None,
             built: false,
             told: false,
@@ -188,9 +197,19 @@ impl File {
         file
     }
 
-    /// The bench has what the file holds, as far as it goes.
-    fn agree(&mut self, bench: &Opened) {
-        self.agreed.clone_from(bench);
+    /// Whether a hand changed the bench after the file was last written.
+    fn is_hand_last(&self, bench: &Opened) -> bool {
+        match (&self.waiting, self.shown[0]) {
+            (Some((waiting, _)), Some((written, _))) if waiting == bench => self.touched > written,
+            // Only just, so that nobody saw it yet.
+            _ => true,
+        }
+    }
+
+    /// The bench has what the file holds, as far as it goes: what more it
+    /// has is of a hand, and goes in the file later.
+    fn agree(&mut self, held: &Opened) {
+        self.agreed.clone_from(held);
         self.apart = false;
         self.waiting = None;
     }
@@ -217,6 +236,12 @@ impl File {
         } else if self.others.contains(bench) {
             self.apart = true;
         }
+    }
+
+    /// Another project was on the bench before this file came, and can come
+    /// back to it.
+    pub(crate) fn beside(&mut self, other: Project) {
+        self.others.push(other);
     }
 
     /// What a program built in the window for the project of this file is
@@ -250,6 +275,7 @@ impl File {
             Some((waiting, since)) if waiting == bench => *since,
             _ => {
                 self.waiting = Some((bench.clone(), now));
+                self.touched = SystemTime::now();
                 now
             }
         };
@@ -266,6 +292,8 @@ impl File {
         bench: &Opened,
         source: impl FnOnce() -> Source,
     ) -> Option<Result<(), String>> {
+        // An assistant is not in the middle of writing them.
+        let _alone = live::hold(&self.path);
         if self.stamp() != self.shown {
             return None;
         }
@@ -344,13 +372,13 @@ impl File {
         [written(self.path.clone()), sketch, c, written(firmware)]
     }
 
-    /// Looks at the file, twice a second at most. `now` is the time of the
+    /// Looks at the file, four times a second at most. `now` is the time of the
     /// window, in seconds.
     pub(crate) fn look(&mut self, now: f64) -> Look {
         if now < self.next {
             return Look::Same;
         }
-        self.next = now + 0.5;
+        self.next = now + LOOK;
         let stamp = self.stamp();
         if stamp == self.shown || self.refused == Some(stamp) {
             self.settling = None;
@@ -396,7 +424,7 @@ impl App {
             return;
         };
         // Nothing may be moving in the window, and the file is still looked at.
-        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(LOOK));
         match file.look(self.now) {
             Look::Same => {}
             Look::Broken(error) => self.tell(&error),
@@ -450,18 +478,26 @@ impl App {
         }
     }
 
-    /// The file was just read: what is on the bench now is what there is to
-    /// say of it, and nothing is written until a hand changes something.
-    fn agree(&mut self) {
-        if let Some(file) = &mut self.file {
-            file.agree(&self.sim.opened);
-        }
-    }
-
-    /// The file was written again. What was on the bench can be had back with
-    /// undo, with the program it had.
+    /// The file was written again: what changed in it goes on the bench, and
+    /// what a hand changed there meanwhile, and is not in the file yet, stays.
+    /// Of what both changed, the last one stays.
+    ///
+    /// Undo is of the hand at the window. What an assistant did is not taken
+    /// back by it: it goes in every version undo would bring back. Written by
+    /// anything else, what was on the bench can be had back with undo.
     fn rebuilt(&mut self, mut opened: Opened, source: Option<(String, String)>) {
         let before = self.sim.opened.clone();
+        let Some(file) = &mut self.file else {
+            return;
+        };
+        let (is_apart, agreed) = (file.apart, file.agreed.clone());
+        let written = file.shown.iter().flatten().map(|(written, _)| *written);
+        let written = live::milliseconds(written.max().unwrap_or(SystemTime::UNIX_EPOCH));
+        let last = if file.is_hand_last(&before) {
+            Last::Ours
+        } else {
+            Last::Theirs
+        };
         if opened.project.repository.is_none() {
             // Where it is kept on GitHub is known here, and the file does not
             // say it: it stays the same project, in the same repository.
@@ -469,30 +505,111 @@ impl App {
             opened.project.repository.clone_from(&was.repository);
             opened.project.source.clone_from(&was.source);
         }
-        if opened == before {
-            // What it was made from may have been written again.
-            self.github.came_with(&opened.program, source);
-            self.code.ask_again();
-            self.agree();
-            return;
-        }
+        file.agree(&opened);
         match &opened.project.repository {
-            Some(at) => self.github.remember(at, &opened.program, source),
-            None => self.github.came_with(&opened.program, source),
+            Some(at) if opened != before => {
+                self.github.remember(at, &opened.program, source.clone());
+            }
+            _ => self.github.came_with(&opened.program, source.clone()),
         }
-        if let Err(error) = self.sim.open(opened) {
-            self.agree();
-            self.tell(&error);
+        let (mut whole, mut lost) = if is_apart {
+            (opened.clone(), Vec::new())
+        } else {
+            Opened::weave(&agreed, &before, &opened, last)
+        };
+        if whole != before
+            && let Err(error) = self.sim.open(whole.clone())
+        {
+            // The two do not go together: the file does by itself, or that
+            // is what is said.
+            if let Err(error) = self.sim.open(opened.clone()) {
+                if let Some(file) = &mut self.file {
+                    file.agree(&before);
+                }
+                self.tell(&error);
+                return;
+            }
+            whole = opened.clone();
+            lost = vec![error];
+        }
+        let is_kept = whole.program == before.program;
+        if let Some(file) = &mut self.file {
+            // A program built here is still to be written, unless another
+            // one took its place.
+            file.built &= is_kept;
+        }
+        let is_writing = if is_kept {
+            // What it was made from may have been written again.
+            self.code.ask_again();
+            false
+        } else {
+            self.code.stay(&before.program, &whole.program, source)
+        };
+        if whole == before {
             return;
         }
-        self.agree();
-        self.carry = None;
-        self.settle();
-        self.remember(before);
-        self.tell(tr(
-            "The file changed: this is how it is now.",
-            "O arquivo mudou: a bancada mostra como ele está agora.",
-        ));
+        if is_apart {
+            // Another project was there: nothing of it is held any more.
+            self.settle();
+        } else {
+            self.settle_as(&before.project);
+        }
+        let is_with = !is_apart && self.is_of_assistant(written);
+        if is_with {
+            self.assistant_did(&agreed, &opened, &before);
+        } else {
+            self.remember(before);
+        }
+        if !lost.is_empty() {
+            let what = tr(
+                "This of yours has no place left, for its holes are taken now:",
+                "Isto seu ficou sem lugar, porque os furos foram ocupados agora:",
+            );
+            self.tell(&format!("{what} {}.", lost.join(", ")));
+        } else if is_writing {
+            self.tell(tr(
+                "There is another program on the bench. The code you are writing stays: build it \
+                 to put yours there.",
+                "Tem outro programa na bancada. O código que você está escrevendo fica: compile \
+                 para pôr o seu.",
+            ));
+        } else if !is_with {
+            self.tell(tr(
+                "The file changed: this is how it is now.",
+                "O arquivo mudou: a bancada mostra como ele está agora.",
+            ));
+        }
+    }
+}
+
+impl Opened {
+    /// Puts together what two hands did to a project since it was `base`,
+    /// with its program: one that only one of them changed is the one that
+    /// stays, and of two, the last. Answers also what had no place left.
+    pub(crate) fn weave(
+        base: &Self,
+        ours: &Self,
+        theirs: &Self,
+        last: Last,
+    ) -> (Self, Vec<String>) {
+        let merged = Project::merge(&base.project, &ours.project, &theirs.project, last);
+        let mut project = merged.project;
+        // A program goes with its name and with what it was made from.
+        let of = |one: &Self| {
+            let named = &one.project;
+            (
+                named.firmware.clone(),
+                named.source.clone(),
+                one.program.clone(),
+            )
+        };
+        let (was, own) = (of(base), of(ours));
+        let is_ours = own != was && (of(theirs) == was || last == Last::Ours);
+        let made = if is_ours { ours } else { theirs };
+        project.firmware.clone_from(&made.project.firmware);
+        project.source.clone_from(&made.project.source);
+        let program = made.program.clone();
+        (Self { project, program }, merged.lost)
     }
 }
 
