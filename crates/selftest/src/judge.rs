@@ -213,7 +213,7 @@ impl Judge {
             self.doing = Doing::Over;
             return;
         };
-        let mut same: Vec<(Cost, Fault)> = self.tried.drain(..).collect();
+        let mut same = std::mem::take(&mut self.tried);
         same.retain(|(cost, _)| cost.misses == best);
         same.sort_by_key(|(cost, fault)| (fault.rank(), cost.vague));
         let may_be = same.into_iter().map(|(_, fault)| fault).collect();
