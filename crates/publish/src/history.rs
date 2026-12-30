@@ -373,7 +373,7 @@ mod tests {
             let missing = open(&mut github, wrong, None);
             assert!(matches!(missing, Err(Problem::NotFound(_))), "{wrong}");
         }
-        assert!(github.asked.is_empty());
+        assert_eq!(github.asked, [""; 0]);
         assert!(open(&mut github, "3f2a1bc", None).is_err());
     }
 
@@ -519,7 +519,7 @@ mod tests {
         let refused = restore(&mut github, &bob, &old.id);
         assert_eq!(refused, Err(Problem::NotYours(AT.to_owned())));
         // Nor is it copied to the account of whoever asked.
-        assert!(github.asked.is_empty());
+        assert_eq!(github.asked, [""; 0]);
         assert_eq!(github.repositories(), [AT]);
         // Nobody's token but Ada's writes there.
         let revoked = Account {
