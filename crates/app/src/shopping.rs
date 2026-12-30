@@ -11,7 +11,7 @@ use eframe::egui::{
     Pos2, Rect, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextureId, Ui, UiBuilder,
     pos2, text::LayoutJob, vec2,
 };
-use protobench_project::{Buy, End, Good, Project, WIRE_NAMES, Words, wire_color, wires_words};
+use protobench_project::{Buy, Good, Project, WIRE_NAMES, Words, wire_color};
 use protobench_publish::shop;
 
 use crate::{
@@ -58,34 +58,6 @@ fn some(count: usize, one: &str, more: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { more })
 }
 
-/// What a line of the list is for: the parts it is, or the colors of the
-/// wires and the modules that take some of them.
-fn purpose(project: &Project, buy: &Buy, pick: &dyn Fn(Words) -> String) -> String {
-    let parts = buy.parts.iter().filter_map(|part| project.parts.get(*part));
-    let parts: Vec<String> = parts.map(protobench_project::Part::titled).collect();
-    let Good::Jumpers(_) = buy.good else {
-        return parts.join(", ");
-    };
-    let mut all: Vec<String> = Vec::new();
-    for (color, count) in &buy.colors {
-        all.extend(wires_words(*color, *count).map(pick));
-    }
-    if !parts.is_empty() {
-        let by = pick(["for".to_owned(), "para".to_owned()]);
-        all.push(format!("{by} {}", parts.join(", ")));
-    }
-    all.join(", ")
-}
-
-/// What a leg is joined to, in words.
-fn joined(project: &Project, ends: &[End], pick: &dyn Fn(Words) -> String) -> String {
-    if ends.is_empty() {
-        return pick(["nothing".to_owned(), "nada".to_owned()]);
-    }
-    let ends = ends.iter().map(|end| pick(project.end_words(*end)));
-    ends.collect::<Vec<_>>().join(", ")
-}
-
 /// Both tables as text, for a message or a sheet of paper.
 fn as_text(project: &Project, language: Language) -> String {
     let pick = move |[english, portuguese]: Words| match language {
@@ -100,7 +72,7 @@ fn as_text(project: &Project, language: Language) -> String {
     );
     for buy in project.shopping() {
         let _ = write!(text, "{} × {}", buy.count, pick(buy.good.name()));
-        let purpose = purpose(project, &buy, &pick);
+        let purpose = pick(project.purpose_words(&buy));
         if !purpose.is_empty() {
             let _ = write!(text, " ({purpose})");
         }
@@ -122,7 +94,7 @@ fn as_text(project: &Project, language: Language) -> String {
             "  {}: {} → {}",
             pick(part.kind.leg_words(row.leg)),
             pick(project.plugged_words(row.at)),
-            joined(project, &row.joined, &pick)
+            pick(project.joined_words(&row))
         );
     }
     if !project.wires.is_empty() {
@@ -278,7 +250,7 @@ impl Tables<'_> {
             let left = PICTURE + 14.0;
             let room = wide - left - count.size().x - 16.0;
             let name = of(buy.good.name());
-            let purpose = purpose(self.project, buy, &of);
+            let purpose = of(self.project.purpose_words(buy));
             let label = format!("{} × {name}", buy.count);
             let name = laid(ui, &name, theme::medium(13.5), t.ink, (room, 3));
             let under = (!purpose.is_empty())
@@ -389,7 +361,7 @@ impl Tables<'_> {
             }
             let leg = of(part.kind.leg_words(row.leg));
             let at = of(project.plugged_words(row.at));
-            let to = joined(project, &row.joined, &of);
+            let to = of(project.joined_words(&row));
             let ink = if row.joined.is_empty() {
                 t.ink_faint
             } else {
