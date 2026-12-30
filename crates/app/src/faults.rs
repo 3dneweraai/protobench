@@ -119,6 +119,12 @@ impl Ready {
         }
     }
 
+    /// That one was told of already, by a window that is gone.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn know(&self, report: &Report) {
+        self.bench().told.insert(report.key());
+    }
+
     /// What broke in some corner while the window went on, once.
     pub(crate) fn take(&self) -> Option<Caught> {
         self.bench().caught.take()
@@ -162,7 +168,7 @@ fn panicked(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use desktop::{file, forget, read, watch};
+pub(crate) use desktop::{file, forget, keep, read, watch};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop {
@@ -196,7 +202,7 @@ mod desktop {
             };
             if let Some(file) = &file {
                 // There is nobody to tell if it is not kept.
-                let _ = write(file, &caught);
+                let _ = keep(file, &caught);
             }
             // It may be a corner of the window that broke, and not all of it.
             if let Some(mut bench) = ready.bench_now() {
@@ -207,7 +213,7 @@ mod desktop {
 
     /// Only the person can read it: the project in it is theirs, and goes
     /// nowhere unless they say so.
-    fn write(file: &Path, caught: &Caught) -> io::Result<()> {
+    pub(crate) fn keep(file: &Path, caught: &Caught) -> io::Result<()> {
         let kept = json!({
             "report": caught.report,
             "project": caught.project,
@@ -227,7 +233,7 @@ mod desktop {
         })
     }
 
-    /// The person said what is done with that one, or it was sent.
+    /// A window has that one now, and no other is to ask about it.
     pub(crate) fn forget(file: &Path, caught: &Caught) {
         // Another may have taken its place since.
         if read(file).is_some_and(|kept| kept.report.id == caught.report.id) {
