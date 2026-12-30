@@ -798,16 +798,20 @@ impl App {
             self.browse_versions();
         }
         if hit(Modifiers::NONE, Key::I) {
-            let narrow = self.whole_rect.width() < crate::app::NARROW;
-            self.look_inside(narrow);
+            self.look_inside();
         }
         if hit(Modifiers::NONE, Key::P) {
             self.toggle_problems();
+        }
+        if hit(Modifiers::NONE, Key::U) {
+            self.toggle_board();
         }
         if busy {
             return;
         }
         if hit(Modifiers::NONE, Key::Escape) && self.scope.picking.take().is_none() {
+            // What is asked about is over the real board, and goes first.
+            self.board.open &= self.asked.is_some();
             self.asked = None;
         }
         // One at a time is turned, and is called something.

@@ -140,6 +140,7 @@ fn doing(tool: &str) -> &'static str {
         "fix" => tr("fixing it…", "consertando…"),
         "run" => tr("trying it…", "testando…"),
         "show" => tr("opening the window…", "abrindo a janela…"),
+        "send" => tr("sending it to the board…", "enviando para a placa…"),
         "report" => tr("writing a report…", "escrevendo um relato…"),
         _ => tr("reading…", "lendo…"),
     }
@@ -211,6 +212,11 @@ fn told(act: &Act) -> (String, bool) {
         }
         "check" => tr("looked for problems", "procurou problemas").to_owned(),
         "show" => tr("opened it in the window", "abriu na janela").to_owned(),
+        "send" => tr(
+            "sent it to the real board",
+            "enviou para a placa de verdade",
+        )
+        .to_owned(),
         _ => tr("read the project", "leu o projeto").to_owned(),
     };
     (text, false)

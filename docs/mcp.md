@@ -87,6 +87,9 @@ The tools are made to take few words and few turns.
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
 | `shopping` | Tells what to buy to make the project, or `example:<name>`, on a real table, and how to wire it by hand: the two tables of [the shopping list](shopping-list.md), as data. |
+| `ports` | Tells which boards are plugged into the computer, and opens none. |
+| `send` | Puts the program of a project on the real Uno at a port, and reads it back. |
+| `hear` | Starts the real board at a port over and tells what it prints, for 30 seconds at most. Can type a line to it. |
 | `report` | Writes down a fault of Protobench, with what the assistant saw, the version, the system and what broke. It sends nothing: it answers the text and a link that opens an issue with it, for the person to read and to post or not. |
 | `history` | Lists the versions of a project kept on this computer, each with what changed in it, or tells what changed from one to another or to now, with the lines of the program. |
 | `restore` | Puts the circuit and the program back as they were in a version. |
@@ -418,6 +421,30 @@ registers and memory still work. A local variable the compiler keeps in a
 register has no place to be read from: make it `volatile` and global for as
 long as you look.
 
+### On a real Uno
+
+`ports`, `send` and `hear` reach an Arduino Uno on the desk:
+
+```json
+{ "path": "~/bench/lamp.json", "port": "/dev/ttyACM0" }
+```
+
+```
+Sent 924 bytes to the ATmega328P on /dev/ttyACM0, and read all of them back
+equal. The board is running the program.
+```
+
+`send` and `hear` take the name of a port, one that `ports` lists, and no other
+is ever opened: opening the port of an Uno starts its program over, and what
+else may be plugged in is not known. The assistant is told to do either only
+when the person asks. A client that asks before a tool changes something asks
+before these two. When a port does not open, the answer says what the person can
+do, such as the command that lets a Linux account use it. While the serial
+monitor of the window hears a board, the port is its own.
+
+A program that ran on the bench can still fail on the desk, for the wiring there
+is the person's. No server given to strangers with `--hosted` has these tools.
+
 ## Compiling
 
 Firmware is an Arduino sketch or plain C, and `build` tells which by what the
@@ -526,7 +553,6 @@ What of the Arduino world is not there:
   `INTERNAL`, 1.1 V, are there.
 - More than the chip has: 32256 bytes of flash and 2048 of memory. `build`
   refuses what is larger, and says which of the two it is.
-- Sending the program to a real board. `<name>.hex` is what avrdude takes.
 
 Two things are as on a table, and may surprise. `Servo.write()` makes pulses
 of 544 to 2400 µs, which turn the servo here from 4° to 171°:

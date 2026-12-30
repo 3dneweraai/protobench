@@ -711,8 +711,7 @@ impl App {
             // They share the place under the bench.
             self.talk.open = false;
             if self.whole_rect.width() < crate::app::NARROW {
-                self.inside.open = false;
-                self.shopping.open = false;
+                self.close_beside();
             }
             let is_gone = |sim: &Sim| sim.channels.iter().all(|c| !c.is_wired());
             if is_gone(&self.sim) {

@@ -181,6 +181,35 @@ only read, and a `.hex` picked or dropped on the page becomes the program of
 the project, kept between visits. A new project starts with a program that
 does nothing.
 
+## On a real Uno
+
+With an Arduino Uno plugged into the computer, the USB sign at the end of the
+bar with the clock, or the key U, opens a panel that sends it the program on the
+bench. The panel lists what is plugged in by what it is, an Arduino Uno or a
+clone by its chip, finds a board that is plugged in while it is open, and says
+how far the sending is. Each byte is read back from the board before it is
+called sent, and no other tool has to be installed.
+
+When it does not go, the panel says why and what to do: the command that lets a
+Linux account use the port, another program that holds it, a cable that only
+carries power, the driver of a clone, a board that is not an Uno. Only an Uno
+can be sent to.
+
+The serial monitor hears it too: **Real board** in it opens the port, at the rate
+the program on the bench speaks at or another you pick, starts the program over,
+writes or draws what comes and sends what you type. What the simulated board said
+stays apart. The port is let go of when the monitor is closed, and while a program
+is sent.
+
+In a browser it works the same in Chrome and Edge on a computer, which have Web
+Serial: the browser asks once which port the page may use. There is no compiler
+there, so what goes is the program the project came with, or the `.hex` given to
+it. Safari, Firefox and phones may have no way to a board, and the panel says
+so.
+
+An assistant can do it when you ask: it lists the ports, sends a project to the
+one you name and tells what the board prints. See [docs/mcp.md](docs/mcp.md#on-a-real-uno).
+
 ## History
 
 Every version of a project that was saved is there to go back to: the key H, or
@@ -279,7 +308,7 @@ does not do yet, such as being a slave on a bus, stops the program and says so.
 | `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. |
 | `engine-simavr` | The same chip run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
-| `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. The window does not use it yet. |
+| `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
 | `project` | The project file, and the bench it describes. |
 | `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. The window does not show it yet. |
@@ -345,6 +374,10 @@ with the Arduino core for AVR (LGPL-2.1) and libraries, each with a license of
 its own. None of them is in this repository: `tools/avr-tools/Dockerfile`
 names them with their licenses, and fetches them when its image is made. A
 firmware compiled from a sketch has their code in it.
+
+The serial ports of a computer are reached by
+[serialport](https://github.com/serialport/serialport-rs), under the MPL-2.0 and
+used as it is published.
 
 optiboot, the bootloader of an Uno, is under the GPL-2.0-or-later. It is not in
 this repository, nor in anything built from it: the tests above fetch it, and

@@ -13,6 +13,7 @@ use crate::{
     app::{App, BAR, EDGE, NARROW},
     cures::{self, Cure, Fix},
     explain,
+    panels::Beside,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
@@ -130,17 +131,7 @@ impl App {
         if shows {
             return;
         }
-        // It takes the place of the inside of the chip, and of what to buy.
-        self.inside.open = false;
-        self.shopping.open = false;
-        if self.whole_rect.width() < NARROW {
-            // They share the bottom of a narrow window.
-            self.listed = false;
-            self.talk.open = false;
-            if self.scope.open {
-                self.toggle_scope();
-            }
-        }
+        self.open_beside(Beside::Problems);
     }
 
     fn selected_now(&self) -> Selected {
@@ -194,12 +185,7 @@ impl App {
 
     /// Selects what a problem is about, and goes to look at it.
     fn go_to_problem(&mut self, finding: Finding) {
-        self.problems.open = true;
-        self.inside.open = false;
-        self.shopping.open = false;
-        if self.whole_rect.width() < NARROW {
-            self.listed = false;
-        }
+        self.open_beside(Beside::Problems);
         let places = self.places_of(&finding);
         if finding.parts.is_empty() {
             self.group.parts.clear();

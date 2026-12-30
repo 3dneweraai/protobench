@@ -474,6 +474,9 @@ impl App {
 
     /// Shows the list of parts, with its search ready to be typed into.
     pub(crate) fn seek_parts(&mut self) {
+        if self.whole_rect.width() < NARROW {
+            self.close_beside();
+        }
         self.listed = true;
         self.shelf.wanted = true;
         self.shelf.card = None;
@@ -883,6 +886,7 @@ impl App {
         if self.whole_rect.width() < NARROW {
             // There the list has its place, and what was asked about is in it.
             self.asked = None;
+            self.close_beside();
             self.listed = true;
         }
         self.shelf.page = Page::About;

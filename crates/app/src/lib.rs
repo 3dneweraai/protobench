@@ -2,6 +2,7 @@
 
 mod app;
 mod assistant;
+mod board;
 mod bundle;
 mod card;
 mod carry;
@@ -43,6 +44,8 @@ mod palette;
 mod panels;
 mod past;
 mod plot;
+#[cfg(not(target_arch = "wasm32"))]
+mod ports;
 mod preview;
 mod problems;
 mod projects;
@@ -67,6 +70,8 @@ mod toolchain;
 mod trail;
 mod versions;
 mod visit;
+#[cfg(target_arch = "wasm32")]
+mod webports;
 mod when;
 mod wiring;
 
