@@ -808,7 +808,9 @@ mod window_tests {
             let mut harness = window(size, egui::Theme::Dark);
             harness.run_steps(4);
             turn_to(&mut harness, "Crossing");
-            if tag != "1360" {
+            if tag == "1360" {
+                click(&mut harness, &format!("{} (B)", title()));
+            } else {
                 // Barely wide, and on a phone, it is in the menu of the
                 // examples.
                 let menu = tr("New project or an example", "Projeto novo ou um exemplo");
@@ -819,8 +821,6 @@ mod window_tests {
                 let first = tr("New project", "Projeto novo");
                 assert!(harness.get_by_label(first).rect().top() > 50.0);
                 click(&mut harness, title());
-            } else {
-                click(&mut harness, &format!("{} (B)", title()));
             }
             assert!(harness.state().shopping.open, "{tag}");
             harness.run_steps(2);
