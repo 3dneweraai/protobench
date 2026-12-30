@@ -1,16 +1,18 @@
 //! The shopping list: what to buy to make the project on a real table, and
 //! how to wire it there. A sheet over the bench, with a table for each, and
-//! both as text to copy.
+//! both as text to copy. Where to buy it is on a page of ours, which it opens:
+//! no link to a store is in here.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Align, Color32, Context, FontId, Galley, Id, Key, Layout, Modal, Modifiers, Pos2, Rect,
-    RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextureId, Ui, UiBuilder, pos2,
-    text::LayoutJob, vec2,
+    self, Align, Color32, Context, FontId, Galley, Id, Key, Layout, Modal, Modifiers, OpenUrl,
+    Pos2, Rect, RichText, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextureId, Ui, UiBuilder,
+    pos2, text::LayoutJob, vec2,
 };
 use protobench_project::{Both, Buy, End, Good, Project, WIRE_NAMES, wire_color, wires_words};
+use protobench_publish::shop;
 
 use crate::{
     app::App,
@@ -570,11 +572,11 @@ impl App {
             self.shopping.drawn = (Some(body), std::mem::take(&mut tables.texts));
         }
         ui.painter().hline(sheet.x_range(), body.bottom(), across);
-        self.shopping_foot(ui, line(body.bottom(), foot), t);
+        self.shopping_foot(ui, line(body.bottom(), foot), t, narrow);
     }
 
     /// Under the tables: how much there is, and what can be done with it.
-    fn shopping_foot(&mut self, ui: &mut Ui, rect: Rect, t: Tokens) {
+    fn shopping_foot(&mut self, ui: &mut Ui, rect: Rect, t: Tokens, narrow: bool) {
         let project = &self.sim.opened.project;
         let parts = some(
             project.parts.len(),
@@ -585,9 +587,17 @@ impl App {
         let layout = Layout::left_to_right(Align::Center);
         let row = UiBuilder::new().max_rect(rect).layout(layout);
         ui.scope_builder(row, |ui| {
-            let sum = format!("{parts} · {wires}");
-            ui.label(RichText::new(sum).size(12.0).color(t.ink_dim));
+            if !narrow {
+                let sum = format!("{parts} · {wires}");
+                ui.label(RichText::new(sum).size(12.0).color(t.ink_dim));
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                let buy = tr("Where to buy", "Onde comprar");
+                if theme::main_button_with(ui, buy, cart).clicked() {
+                    let page = shop(&self.sim.opened.project.shopping());
+                    ui.ctx().open_url(OpenUrl::new_tab(page));
+                }
                 let is_copied = self.shopping.copied.is_some_and(|until| until > self.now);
                 let (name, ink) = if is_copied {
                     (tr("Copied", "Copiado"), t.ok)
@@ -612,6 +622,8 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use protobench_project::Jumper;
+
     use super::*;
 
     fn example(name: &str) -> Project {
@@ -649,6 +661,69 @@ mod tests {
         ] {
             assert!(text.lines().any(|l| l == line), "{line:?} is not in {text}");
         }
+    }
+
+    /// Where the page where parts are bought is.
+    const SHOP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/shop");
+
+    #[test]
+    fn the_page_calls_every_part_what_the_list_does_and_has_its_picture() {
+        let shop = std::path::Path::new(SHOP);
+        let text = std::fs::read_to_string(shop.join("parts.json")).unwrap();
+        let told: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut goods = vec![Good::Board, Good::Breadboard];
+        goods.extend(library::kinds().into_iter().map(Good::Part));
+        goods.extend(
+            [
+                Jumper::MaleMale,
+                Jumper::MaleFemale,
+                Jumper::FemaleFemale,
+                Jumper::MaleClip,
+                Jumper::ClipClip,
+            ]
+            .map(Good::Jumpers),
+        );
+        for good in goods {
+            let value = good.value().unwrap_or_default();
+            let of = &told[good.key()];
+            let of = of.get("values").map_or(of, |values| &values[&value]);
+            for (n, name) in good.name().into_iter().enumerate() {
+                let called = of["name"][n].as_str().unwrap_or_default();
+                assert_eq!(called.replace("{value}", &value), name, "{good:?}");
+                let search = of["search"][n].as_str().unwrap_or_default();
+                assert!(!search.is_empty(), "{good:?}");
+                // One that comes in values is looked for by its value.
+                let valued = called.contains("{value}");
+                assert_eq!(search.contains("{value}"), valued, "{good:?}");
+            }
+            let picture = shop.join("pictures").join(of["picture"].as_str().unwrap());
+            assert!(picture.is_file(), "{} is not there", picture.display());
+        }
+    }
+
+    /// Stores do not want links to them inside a program, and take the account
+    /// of who puts one there. They are on the page, and nowhere in here.
+    #[test]
+    fn no_program_has_a_link_to_a_store_in_it() {
+        fn look(folder: &std::path::Path, seen: &mut usize) {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    look(&path, seen);
+                } else if path.extension().is_some_and(|kind| kind == "rs") {
+                    *seen += 1;
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    for store in ["amazon", "mercadolivre", "shopee", "aliexpress"] {
+                        let link = format!("{store}.com");
+                        assert!(!text.contains(&link), "{link} is in {}", path.display());
+                    }
+                }
+            }
+        }
+        let mut seen = 0;
+        let crates = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        look(std::path::Path::new(crates), &mut seen);
+        assert!(seen > 50, "only {seen} files were looked at");
     }
 
     #[test]
@@ -771,14 +846,16 @@ mod window_tests {
             harness.run_steps(2);
             let resistors = "5 × Resistor 220 Ω";
             assert!(shows(&harness, resistors), "{tag}");
-            assert!(shows(
+            let sum = shows(
                 &harness,
                 &format!(
                     "14 {} · 21 {}",
                     tr("parts", "componentes"),
                     tr("wires", "fios")
-                )
-            ));
+                ),
+            );
+            // A phone has room for the buttons, and not for this.
+            assert_eq!(sum, tag != "phone");
 
             harness
                 .get_by_label(tr("Copy as text", "Copiar como texto"))
@@ -792,6 +869,18 @@ mod window_tests {
             assert!(shows(&harness, tr("Copied", "Copiado")));
             picture(&mut harness, &format!("shopping-copied-{tag}.png"));
 
+            // Where to buy opens the page, with the list in it, and nothing
+            // else.
+            harness
+                .get_by_label(tr("Where to buy", "Onde comprar"))
+                .click();
+            harness.step();
+            let page = OpenUrl::new_tab(shop(&project.shopping()));
+            assert!(page.url.ends_with("&jumper:male-male=21"), "{}", page.url);
+            let opened = egui::OutputCommand::OpenUrl(page);
+            let commands = &harness.output().platform_output.commands;
+            assert_eq!(*commands, [opened]);
+
             // The keys are not the bench's while it is open: L is no label.
             let labels = harness.state().shown.labels;
             harness.key_press(Key::L);
@@ -803,6 +892,69 @@ mod window_tests {
             harness.key_press(Key::B);
             harness.run_steps(2);
             assert!(harness.state().shopping.open, "{tag}");
+        }
+    }
+
+    /// A part by itself over one color, for its picture on the page.
+    struct Alone {
+        app: App,
+        picture: usize,
+        over: Color32,
+    }
+
+    impl eframe::App for Alone {
+        fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+            let whole = ui.ctx().content_rect();
+            ui.painter().rect_filled(whole, 0.0, self.over);
+            let id = self.app.portraits[self.picture];
+            portrait(ui.painter(), id, whole, Color32::WHITE);
+        }
+    }
+
+    /// Draws the pictures in `web/shop/pictures`, each over nothing: what is
+    /// behind it is what changes from one color to the other.
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn each_part_has_a_picture_for_the_page() {
+        let mut harness = Harness::builder()
+            .with_size(vec2(160.0, 160.0))
+            .wgpu()
+            .build_eframe(|cc| Alone {
+                app: App::new(cc, crate::Opened::blink().unwrap()).unwrap(),
+                picture: 0,
+                over: Color32::BLACK,
+            });
+        for (n, kind) in library::kinds().into_iter().enumerate() {
+            harness.state_mut().picture = n;
+            let [black, white] = [Color32::BLACK, Color32::WHITE].map(|over| {
+                harness.state_mut().over = over;
+                harness.run_steps(2);
+                harness.render().unwrap()
+            });
+            let mut alone = black.clone();
+            for (pixel, white) in alone.pixels_mut().zip(white.pixels()) {
+                let [red, green, blue, _] = pixel.0;
+                let behind = white.0[1].saturating_sub(green);
+                let alpha = 255 - behind;
+                let full = |value: u8| {
+                    let full = u32::from(value) * 255 / u32::from(alpha.max(1));
+                    u8::try_from(full).unwrap_or(255)
+                };
+                pixel.0 = [full(red), full(green), full(blue), alpha];
+            }
+            let good = Good::Part(kind);
+            let drawn = alone.pixels().filter(|pixel| pixel.0[3] > 128).count();
+            assert!((400..24_000).contains(&drawn), "{good:?}: {drawn} pixels");
+            if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
+                let name = match kind {
+                    protobench_project::Kind::Led { .. } => {
+                        format!("{}-{}", good.key(), good.value().unwrap())
+                    }
+                    _ => good.key(),
+                };
+                let path = std::path::Path::new(&folder).join(format!("part-{name}.png"));
+                alone.save(path).unwrap();
+            }
         }
     }
 
