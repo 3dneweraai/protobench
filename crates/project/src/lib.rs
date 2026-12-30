@@ -6,11 +6,13 @@
 mod build;
 mod check;
 mod edit;
+mod findings;
 mod heed;
 mod kind;
 mod merge;
 mod netlist;
 mod paths;
+mod record;
 mod terminal;
 
 use std::fmt;
@@ -19,12 +21,15 @@ use serde::{Deserialize, Serialize};
 
 pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
-pub use heed::{Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
+pub use findings::{Finding, Pick, Severity, Trouble, Words, findings, nominal, quantity};
+pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
 pub use merge::{Changes, Last, Merged};
 pub use netlist::{Net, NetKind, Netlist};
 pub use paths::{Along, Link, Paths, Route};
 pub use protobench_core::Tally;
+pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
+pub use record::{Facts, Record};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes. Version 2 added

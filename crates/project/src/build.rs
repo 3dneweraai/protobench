@@ -44,6 +44,8 @@ pub struct Built {
     pins: Vec<(Terminal, PinId)>,
     /// The watches on all of it.
     pub(crate) heeds: Heeds,
+    /// What feeds the 5 V of the board.
+    supply: EngineId,
 }
 
 /// A part on the bench.
@@ -151,6 +153,20 @@ impl Built {
         }
         let pin = chip_pin(terminal)?;
         self.bench.watch_pin(self.chip, pin).ok()
+    }
+
+    /// What the 5 V of the board gives now to all that is joined to it, in
+    /// amperes.
+    pub(crate) fn supplied(&self) -> f64 {
+        let given = self.bench.current(self.supply, Load::PIN);
+        given.map_or(0.0, |i| i.0)
+    }
+
+    /// What a pin of the board gives now, in amperes: less than zero when it
+    /// takes it in.
+    pub(crate) fn given_by(&self, pin: Terminal) -> f64 {
+        let given = chip_pin(pin).and_then(|pin| self.bench.current(self.chip, pin));
+        given.map_or(0.0, |i| i.0)
     }
 
     /// The board's microcontroller, to look inside it.
@@ -558,7 +574,7 @@ pub(crate) fn strip(terminal: Terminal) -> Terminal {
 }
 
 /// The chip's pin behind a pin of the board.
-fn chip_pin(terminal: Terminal) -> Option<PinId> {
+pub(crate) fn chip_pin(terminal: Terminal) -> Option<PinId> {
     match terminal {
         Terminal::Digital(n @ 0..8) => Some(pd(u16::from(n))),
         Terminal::Digital(n) => Some(pb(u16::from(n) - 8)),
@@ -671,13 +687,13 @@ fn led(color: LedColor) -> DiodeModel {
 
 /// Nets being joined as wires are read.
 #[derive(Default)]
-struct Joined {
+pub(crate) struct Joined {
     index: HashMap<Terminal, usize>,
     parent: Vec<usize>,
 }
 
 impl Joined {
-    fn of(&mut self, terminal: Terminal) -> usize {
+    pub(crate) fn of(&mut self, terminal: Terminal) -> usize {
         let next = self.parent.len();
         let mut at = *self.index.entry(strip(terminal)).or_insert(next);
         if at == next {
@@ -687,6 +703,12 @@ impl Joined {
             at = self.parent[at];
         }
         at
+    }
+
+    /// Joins two terminals, and all that is joined to each.
+    pub(crate) fn join(&mut self, one: Terminal, other: Terminal) {
+        let (a, b) = (self.of(one), self.of(other));
+        self.parent[a] = b;
     }
 }
 
@@ -698,8 +720,7 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
         joined.of(terminal);
     }
     for wire in &project.wires {
-        let (a, b) = (joined.of(wire.from), joined.of(wire.to));
-        joined.parent[a] = b;
+        joined.join(wire.from, wire.to);
     }
     for leg in project.parts.iter().flat_map(|p| p.legs.iter().copied()) {
         joined.of(leg);
@@ -725,10 +746,12 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
     let avr = Atmega328p::new(program, clock, SUPPLY).map_err(Problem::Flash)?;
     let port = avr.serial();
     let chip = bench.add(avr);
-    for (terminal, volts) in [(Terminal::Ground, Volt(0.0)), (Terminal::Five, SUPPLY)] {
+    let mut rail = |terminal: Terminal, volts| {
         let rail = bench.add(Load::new(volts, RAIL));
-        bench.connect(on(terminal), rail, Load::PIN)?;
-    }
+        bench.connect(on(terminal), rail, Load::PIN).map(|()| rail)
+    };
+    rail(Terminal::Ground, Volt(0.0))?;
+    let supply = rail(Terminal::Five, SUPPLY)?;
     let mut pins = Vec::new();
     for &terminal in &terminals {
         if let Some(pin) = chip_pin(terminal) {
@@ -788,6 +811,7 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
         nets,
         pins,
         heeds,
+        supply,
     })
 }
 

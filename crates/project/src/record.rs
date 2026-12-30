@@ -1,0 +1,203 @@
+//! What was seen of a project as it ran: what each part, each pin and the
+//! board itself had to take lately, and what the program did with the pins.
+
+use protobench_contracts::Time;
+use protobench_core::Tally;
+use protobench_engine_avr::PinUse;
+
+use crate::{Built, CHIP_LIMIT, Did, Kind, Project, SUPPLY_LIMIT, Terminal, build::chip_pin};
+
+/// Over its limit for less than this share of a step, nothing warms: it is
+/// the rush that fills a capacitor.
+const RUSH: f64 = 0.02;
+/// What has no limit of its own shorts the supply when it does for as good
+/// as all of a step.
+const SHORTS: f64 = 0.9;
+/// How long the most something took is told, in simulated seconds.
+const HELD: f64 = 1.0;
+/// The board gives more than it can only when it does for this many steps in
+/// a row: what fills a capacitor is over before.
+const HEAVY: u32 = 5;
+/// An electrolytic capacitor takes this much the wrong way, in volts.
+const REVERSED: f64 = 0.8;
+/// How long a program is given to get to a pin before it is said that it does
+/// not use it, in simulated seconds: some wait for a sensor to wake first.
+const AWAKE: f64 = 3.0;
+
+/// The most something took while it was over its limit, and when.
+#[derive(Debug, Clone, Copy, Default)]
+struct Worst(Option<(f64, f64)>);
+
+impl Worst {
+    /// Takes note of what there was up to `now`, when it was over a limit.
+    fn hold(&mut self, over: Option<f64>, now: f64) {
+        let kept = self.0.filter(|(_, at)| now - at < HELD);
+        self.0 = match (kept, over) {
+            (Some((most, _)), Some(new)) if most > new => kept,
+            (_, Some(new)) => Some((new, now)),
+            (_, None) => kept,
+        };
+    }
+
+    /// The same of a step that ended `now`, when it was over its limit for
+    /// more than `share` of it.
+    fn note(&mut self, step: &Tally, share: f64, now: f64) {
+        let is_over = step.over.as_secs_f64() > step.span.as_secs_f64() * share;
+        self.hold(is_over.then_some(step.most), now);
+    }
+
+    fn most(self) -> Option<f64> {
+        self.0.map(|(most, _)| most)
+    }
+}
+
+/// The pins of the board that are pins of the chip.
+pub(crate) const PINS: [Terminal; 20] = {
+    let mut all = [Terminal::Digital(0); 20];
+    let mut n = 0;
+    while n < 20 {
+        // Below 20: it fits.
+        #[allow(clippy::cast_possible_truncation)]
+        let pin = n as u8;
+        all[n] = if n < 14 {
+            Terminal::Digital(pin)
+        } else {
+            Terminal::Analog(pin - 14)
+        };
+        n += 1;
+    }
+    all
+};
+
+/// What is kept of a run, step by step. A look at it at any time is
+/// [`Record::facts`].
+#[derive(Debug, Clone, Default)]
+pub struct Record {
+    /// How long it ran, in simulated seconds.
+    now: f64,
+    parts: Vec<Worst>,
+    /// How far each electrolytic capacitor went the wrong way.
+    reversed: Vec<Worst>,
+    pins: Vec<(Terminal, Worst)>,
+    chip: Worst,
+    supply: Worst,
+    /// Steps in a row in which the board gave more than it can.
+    heavy: u32,
+    uses: [PinUse; 20],
+}
+
+impl Record {
+    /// Takes note of a step that went by: `did` is what was counted in it.
+    pub fn note(&mut self, project: &Project, built: &Built, did: &Did) {
+        self.now = (built.bench.now() - Time::ZERO).as_secs_f64();
+        let now = self.now;
+        self.parts.resize(project.parts.len(), Worst::default());
+        self.reversed.resize(project.parts.len(), Worst::default());
+        let worst = self.parts.iter_mut().zip(&mut self.reversed);
+        for (n, (part, (worst, reversed))) in project.parts.iter().zip(worst).enumerate() {
+            let has_limit = part.kind.limit().is_some();
+            let share = if has_limit { RUSH } else { SHORTS };
+            for way in did.parts.get(n).into_iter().flat_map(|did| &did.ways) {
+                worst.note(way, share, now);
+            }
+            if matches!(part.kind, Kind::Electrolytic { .. }) {
+                let volts = -built.voltage(n);
+                reversed.hold((volts > REVERSED).then_some(volts), now);
+            }
+        }
+
+        let nothing = (Terminal::Ground, Worst::default());
+        self.pins.resize(did.pins.len(), nothing);
+        let (mut given, mut taken) = (0.0, 0.0);
+        for ((pin, worst), did) in self.pins.iter_mut().zip(&did.pins) {
+            *pin = did.pin;
+            worst.note(&did.current, RUSH, now);
+            let seconds = did.current.span.as_secs_f64();
+            if seconds > 0.0 {
+                // The chip has a limit for what its pins give and another
+                // for what they take.
+                let gives = built.given_by(did.pin) >= 0.0;
+                let all = if gives { &mut given } else { &mut taken };
+                *all += did.current.sum / seconds;
+            }
+        }
+        let most = f64::max(given, taken);
+        self.chip.hold((most > CHIP_LIMIT).then_some(most), now);
+
+        let supplied = built.supplied();
+        let is_heavy = supplied > SUPPLY_LIMIT;
+        self.heavy = if is_heavy { self.heavy + 1 } else { 0 };
+        let over = (self.heavy >= HEAVY).then_some(supplied);
+        self.supply.hold(over, now);
+
+        if let Some(chip) = built.avr() {
+            self.uses = PINS.map(|pin| {
+                let pin = chip_pin(pin);
+                pin.map(|pin| chip.pin_use(pin)).unwrap_or_default()
+            });
+        }
+    }
+
+    /// Whether a part took more than it takes, or than the board gives, in the
+    /// last moments.
+    pub fn burns(&self, part: usize) -> bool {
+        self.parts.get(part).is_some_and(|w| w.most().is_some())
+    }
+
+    /// What there is to say of the run up to now. Two that are the same find
+    /// the same.
+    pub fn facts(&self) -> Facts {
+        let most = |all: &[Worst]| all.iter().map(|worst| worst.most()).collect();
+        let pins = self.pins.iter();
+        Facts {
+            is_awake: self.now >= AWAKE,
+            uses: self.uses,
+            parts: most(&self.parts),
+            reversed: most(&self.reversed),
+            pins: pins.filter_map(|(p, w)| Some((*p, w.most()?))).collect(),
+            chip: self.chip.most(),
+            supply: self.supply.most(),
+        }
+    }
+}
+
+/// What a run told, as [`findings`](crate::findings()) takes it: only what was
+/// over a limit, in amperes, and what the program did with the pins.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Facts {
+    /// Whether the program ran for long enough to have got to every pin.
+    pub(crate) is_awake: bool,
+    uses: [PinUse; 20],
+    parts: Vec<Option<f64>>,
+    reversed: Vec<Option<f64>>,
+    /// Each pin that gave or took too much, and how much.
+    pub(crate) pins: Vec<(Terminal, f64)>,
+    /// What all the pins gave, or took, together.
+    pub(crate) chip: Option<f64>,
+    /// What everything on 5 V took together.
+    pub(crate) supply: Option<f64>,
+}
+
+impl Facts {
+    /// What the program does with a pin of the board.
+    pub fn pin(&self, pin: Terminal) -> PinUse {
+        let place = PINS.iter().position(|known| *known == pin);
+        place.map(|place| self.uses[place]).unwrap_or_default()
+    }
+
+    /// The most a part took, when that was too much.
+    pub(crate) fn part(&self, part: usize) -> Option<f64> {
+        self.parts.get(part).copied().flatten()
+    }
+
+    /// Whether a capacitor was held the wrong way.
+    pub(crate) fn is_reversed(&self, part: usize) -> bool {
+        self.reversed.get(part).copied().flatten().is_some()
+    }
+
+    /// The most a pin gave or took, when that was too much.
+    pub(crate) fn over(&self, pin: Terminal) -> Option<f64> {
+        let found = self.pins.iter().find(|(known, _)| *known == pin);
+        found.map(|(_, most)| *most)
+    }
+}

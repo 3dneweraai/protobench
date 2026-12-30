@@ -1,0 +1,752 @@
+//! What is wrong, told to whoever builds the circuit: what it is, why it
+//! matters and what to do, for someone who never read a datasheet.
+
+use super::{Finding, Trouble};
+use crate::{CHIP_LIMIT, Kind, PIN_LIMIT, Part, Project, SUPPLY_LIMIT, Terminal};
+
+/// Picks the words in the language being spoken, of the English and the
+/// Portuguese.
+pub type Pick = fn(&'static str, &'static str) -> &'static str;
+
+/// A finding in words, each a whole sentence or more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Words {
+    /// What is wrong.
+    pub what: String,
+    /// Why it matters.
+    pub why: String,
+    /// What to do.
+    pub cure: String,
+}
+
+/// A quantity with three digits and a prefix, such as `12.9 mA`.
+pub fn quantity(value: f64, unit: &str) -> String {
+    let size = value.abs();
+    // Less than this is what a solver leaves behind, or no meter shows.
+    if size < 5e-9 || unit == "V" && size < 5e-4 {
+        return format!("0 {unit}");
+    }
+    // The first prefix with which it does not round to a thousand.
+    let prefixes = [(1e9, "n"), (1e6, "µ"), (1e3, "m"), (1.0, ""), (1e-3, "k")];
+    let fits = prefixes.into_iter().find(|(scale, _)| size * scale < 999.5);
+    let (scale, prefix) = fits.unwrap_or((1e-6, "M"));
+    let shown = value * scale;
+    let digits = match shown.abs() {
+        s if s < 9.995 => 2,
+        s if s < 99.95 => 1,
+        _ => 0,
+    };
+    format!("{shown:.digits$} {prefix}{unit}")
+}
+
+/// The same without zeros that say nothing, for a value someone chose.
+pub fn nominal(value: f64, unit: &str) -> String {
+    let text = quantity(value, unit);
+    match text.split_once(' ') {
+        Some((number, unit)) if number.contains('.') => {
+            let number = number.trim_end_matches('0').trim_end_matches('.');
+            format!("{number} {unit}")
+        }
+        _ => text,
+    }
+}
+
+/// Puts each value where its name is between braces.
+fn fill(text: &str, with: &[(&str, &str)]) -> String {
+    let mut told = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('{') {
+        told.push_str(before);
+        let Some((name, after)) = after.split_once('}') else {
+            rest = after;
+            break;
+        };
+        let value = with.iter().find(|(known, _)| *known == name);
+        told.push_str(value.map_or(name, |(_, value)| *value));
+        rest = after;
+    }
+    told.push_str(rest);
+    told
+}
+
+/// Names one after the other, as they are said: `R1, R2 and D1`.
+fn listed(names: &[String], pick: Pick) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [all @ .., last] => format!("{} {} {last}", all.join(", "), pick("and", "e")),
+    }
+}
+
+/// At most this many parts are named, and the rest are counted.
+const NAMED: usize = 4;
+
+impl Finding {
+    /// What is wrong with `project`, in the words that `pick` chooses, each
+    /// part called as `name` calls it.
+    pub fn words(&self, project: &Project, pick: Pick, name: impl Fn(&Part) -> &str) -> Words {
+        let parts = self.parts.iter().filter_map(|n| project.parts.get(*n));
+        let mut names: Vec<String> = parts.clone().map(|part| name(part).to_owned()).collect();
+        if names.len() > NAMED {
+            let more = (names.len() - NAMED + 1).to_string();
+            names.truncate(NAMED - 1);
+            names.push(fill(pick("{n} more", "mais {n}"), &[("n", &more)]));
+        }
+        let pins = self.at.iter().filter(|at| is_pin(**at));
+        let pins: Vec<String> = pins.map(ToString::to_string).collect();
+        let about = About {
+            pick,
+            trouble: self.trouble,
+            kind: parts.clone().next().map(|part| part.kind),
+            is_one: pins.len() == 1,
+            parts: listed(&names, pick),
+            pins: listed(&pins, pick),
+            fighting: self.fighting(names, pins),
+        };
+        Words {
+            what: about.what(),
+            why: about.why().to_owned(),
+            cure: about.cure(),
+        }
+    }
+
+    /// Everything that pushes the same row: the supply, pins and parts.
+    fn fighting(&self, parts: Vec<String>, pins: Vec<String>) -> Vec<String> {
+        let powers = [Terminal::Five, Terminal::Ground];
+        let power = powers.iter().filter(|power| self.at.contains(power));
+        let power = power.map(ToString::to_string);
+        power.chain(pins).chain(parts).collect()
+    }
+}
+
+fn is_pin(at: Terminal) -> bool {
+    matches!(at, Terminal::Digital(_) | Terminal::Analog(_))
+}
+
+/// A pin as a sketch writes it: `2`, or `A0`.
+fn in_code(pin: Terminal) -> String {
+    match pin {
+        Terminal::Digital(n) => n.to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// What there is to say something of.
+struct About {
+    pick: Pick,
+    trouble: Trouble,
+    /// What the part is, or the first of them.
+    kind: Option<Kind>,
+    /// Whether it is about one pin.
+    is_one: bool,
+    parts: String,
+    pins: String,
+    fighting: Vec<String>,
+}
+
+impl About {
+    fn say(&self, english: &'static str, portuguese: &'static str) -> String {
+        self.with(english, portuguese, &[])
+    }
+
+    fn with(
+        &self,
+        english: &'static str,
+        portuguese: &'static str,
+        more: &[(&str, &str)],
+    ) -> String {
+        let mut all = vec![("part", self.parts.as_str()), ("pins", self.pins.as_str())];
+        all.extend_from_slice(more);
+        fill((self.pick)(english, portuguese), &all)
+    }
+
+    /// The same of a current, and of the most there should be.
+    fn over(
+        &self,
+        english: &'static str,
+        portuguese: &'static str,
+        most: f64,
+        limit: f64,
+    ) -> String {
+        let (most, limit) = (quantity(most, "A"), nominal(limit, "A"));
+        self.with(english, portuguese, &[("most", &most), ("limit", &limit)])
+    }
+
+    fn what(&self) -> String {
+        match self.trouble {
+            Trouble::Short => self.say(
+                "5V is joined straight to GND: a short circuit.",
+                "O 5V está ligado direto no GND: um curto-circuito.",
+            ),
+            Trouble::ShortsWhenClosed { most: None } => self.say(
+                "When {part} closes, it joins 5V straight to GND: a short circuit.",
+                "Quando {part} fecha, liga o 5V direto no GND: um curto-circuito.",
+            ),
+            Trouble::ShortsWhenClosed { most: Some(most) } => self.over(
+                "{part} took {most}: a short circuit through it, from 5V straight to GND.",
+                "Passaram {most} por {part}: um curto-circuito, do 5V direto pro GND.",
+                most,
+                SUPPLY_LIMIT,
+            ),
+            Trouble::NoResistor { most: None } => self.say(
+                "{part} has no resistor on its way.",
+                "{part} está sem resistor no caminho.",
+            ),
+            Trouble::NoResistor { most: Some(most) } => self.over(
+                "{part} took {most} with no resistor on its way, and burns above {limit}.",
+                "Passaram {most} por {part}, sem resistor no caminho, e acima de {limit} ele queima.",
+                most,
+                self.kind.and_then(Kind::limit).unwrap_or_default(),
+            ),
+            Trouble::Backwards => self.backwards(),
+            Trouble::Fight => self.fight(),
+            Trouble::DrivenStraight { most: None, .. } => self.say(
+                "{part} takes its power straight from pin {pins}.",
+                "{part} puxa a energia direto do pino {pins}.",
+            ),
+            Trouble::DrivenStraight {
+                most: Some(most), ..
+            } => self.over(
+                "{part} takes its power straight from pin {pins}, which gave {most} and burns \
+                 above {limit}.",
+                "{part} puxa a energia direto do pino {pins}, que deu {most} e queima acima de \
+                 {limit}.",
+                most,
+                PIN_LIMIT,
+            ),
+            Trouble::PinOver { most, .. } => self.over(
+                "Pin {pins} gave {most}, and a pin of the chip gives {limit} at most.",
+                "O pino {pins} deu {most}, e um pino do chip dá no máximo {limit}.",
+                most,
+                PIN_LIMIT,
+            ),
+            Trouble::ChipOver { most } => self.over(
+                "The pins gave {most} all together, and the chip gives {limit} at most.",
+                "Os pinos deram {most} somados, e o chip dá no máximo {limit}.",
+                most,
+                CHIP_LIMIT,
+            ),
+            Trouble::PartOver {
+                most,
+                limit: Some(limit),
+            } => self.over(
+                "{part} took {most}, and burns above {limit}.",
+                "Passaram {most} por {part}, que queima acima de {limit}.",
+                most,
+                limit,
+            ),
+            Trouble::PartOver { most, limit: None } => self.over(
+                "{part} took {most}, and the board gives {limit} at most: a short circuit \
+                 through it.",
+                "Passaram {most} por {part}, e a placa dá no máximo {limit}: um curto-circuito \
+                 por ali.",
+                most,
+                SUPPLY_LIMIT,
+            ),
+            Trouble::Sags { most } => self.over(
+                "What is on 5V takes {most} in all, and the USB port gives {limit} at most.",
+                "O que está no 5V puxa {most} no total, e a porta USB dá no máximo {limit}.",
+                most,
+                SUPPLY_LIMIT,
+            ),
+            _ => self.unjoined(),
+        }
+    }
+
+    /// What there is to say of what does nothing, or is not joined.
+    fn unjoined(&self) -> String {
+        match self.trouble {
+            Trouble::LooseLegs { legs } => self.loose(legs),
+            Trouble::Unjoined => self.say(
+                "{part} is not joined to anything yet.",
+                "{part} ainda não tem nenhuma ligação.",
+            ),
+            Trouble::Bypassed => self.say(
+                "All the legs of {part} are joined to each other.",
+                "Todas as pernas de {part} estão ligadas entre si.",
+            ),
+            Trouble::NoPull { .. } => self.say(
+                "While {part} is open nothing holds pin {pins}: what it reads is left to chance.",
+                "Com {part} aberto, nada segura o pino {pins}: o que ele lê fica por conta do acaso.",
+            ),
+            Trouble::Floating { .. } => self.say(
+                "The program reads pin {pins}, and nothing holds it: what it reads is left to \
+                 chance.",
+                "O programa lê o pino {pins}, e nada segura esse pino: o que ele lê fica por \
+                 conta do acaso.",
+            ),
+            Trouble::Untouched if self.is_one => self.say(
+                "The program does nothing with pin {pins}, and there is something on it: {part}.",
+                "O programa não faz nada com o pino {pins}, e tem algo ligado nele: {part}.",
+            ),
+            Trouble::Untouched => self.say(
+                "The program does nothing with the pins {pins}, and there is something on them: \
+                 {part}.",
+                "O programa não faz nada com os pinos {pins}, e tem algo ligado neles: {part}.",
+            ),
+            Trouble::NothingOn if self.is_one => self.say(
+                "The program uses pin {pins}, and nothing is on it.",
+                "O programa usa o pino {pins}, e não tem nada ligado nele.",
+            ),
+            Trouble::NothingOn => self.say(
+                "The program uses the pins {pins}, and nothing is on them.",
+                "O programa usa os pinos {pins}, e não tem nada ligado neles.",
+            ),
+            Trouble::OffBus { is_swapped: true } => self.say(
+                "{part} has SDA and SCL swapped.",
+                "{part} está com SDA e SCL trocados.",
+            ),
+            Trouble::OffBus { is_swapped: false } => self.say(
+                "SDA and SCL of {part} are not on A4 and A5.",
+                "O SDA e o SCL de {part} não estão no A4 e no A5.",
+            ),
+            Trouble::UnfedRail { plus: true } => self.say(
+                "Nothing takes 5V to the red rail, and there is something on it: {part}.",
+                "Nada leva o 5V até o trilho vermelho, e tem algo ligado nele: {part}.",
+            ),
+            // The rest is told before this is asked.
+            _ => self.say(
+                "Nothing takes the blue rail to GND, and there is something on it: {part}.",
+                "Nada leva o trilho azul até o GND, e tem algo ligado nele: {part}.",
+            ),
+        }
+    }
+
+    fn backwards(&self) -> String {
+        match self.kind {
+            Some(Kind::Electrolytic { .. }) => self.say(
+                "{part} is the wrong way around, and bursts like that.",
+                "{part} está ao contrário, e assim estoura.",
+            ),
+            Some(Kind::Diode) => self.say(
+                "{part} is the wrong way around, and lets nothing through.",
+                "{part} está ao contrário, e não deixa passar nada.",
+            ),
+            _ => self.say(
+                "{part} is the wrong way around, and does not light.",
+                "{part} está ao contrário, e não acende.",
+            ),
+        }
+    }
+
+    fn fight(&self) -> String {
+        if self.fighting.len() < 2 {
+            return self.say(
+                "Two outputs of {part} are joined, and push against each other.",
+                "Duas saídas de {part} estão ligadas entre si, e uma empurra contra a outra.",
+            );
+        }
+        let all = listed(&self.fighting, self.pick);
+        self.with(
+            "{all} are outputs joined to each other, and push against each other.",
+            "{all} são saídas ligadas entre si, e uma empurra contra a outra.",
+            &[("all", &all)],
+        )
+    }
+
+    /// Which legs are joined to nothing, by their names when they have any.
+    fn loose(&self, legs: u16) -> String {
+        let names = self.kind.map_or(&[][..], Kind::legs).iter().enumerate();
+        let loose = names.filter(|(leg, _)| legs >> leg & 1 == 1);
+        let mut names: Vec<String> = loose.map(|(_, name)| (*name).to_owned()).collect();
+        names.retain(|name| !name.is_empty());
+        // A digit has the same negative on two legs.
+        names.dedup();
+        let is_one = names.len() == 1;
+        let all = listed(&names, self.pick);
+        let all = [("legs", all.as_str())];
+        match (is_one, names.is_empty()) {
+            (_, true) => self.say(
+                "One leg of {part} is joined to nothing.",
+                "Uma perna de {part} não está ligada em nada.",
+            ),
+            (true, false) => self.with(
+                "The leg {legs} of {part} is joined to nothing.",
+                "A perna {legs} de {part} não está ligada em nada.",
+                &all,
+            ),
+            (false, false) => self.with(
+                "The legs {legs} of {part} are joined to nothing.",
+                "As pernas {legs} de {part} não estão ligadas em nada.",
+                &all,
+            ),
+        }
+    }
+
+    fn why(&self) -> &'static str {
+        let (english, portuguese) = match self.trouble {
+            Trouble::Short => (
+                "All the current the board can give goes through those wires, and nothing is left \
+                 for the rest. On a real table something burns, or the computer turns the USB \
+                 port off.",
+                "Toda a corrente que a placa consegue dar passa por esses fios, e não sobra nada \
+                 pro resto. Na mesa de verdade alguma coisa queima, ou o computador desliga a \
+                 porta USB.",
+            ),
+            Trouble::ShortsWhenClosed { .. } => (
+                "A closed contact holds nothing back: all the current the board can give goes \
+                 through it.",
+                "Um contato fechado não segura nada: passa por ele toda a corrente que a placa \
+                 consegue dar.",
+            ),
+            Trouble::NoResistor { .. } => (
+                "An LED does not hold its own current back. Once it is on it takes all there is, \
+                 and burns, or burns the pin that feeds it.",
+                "Um LED não segura a própria corrente. Depois que acende, puxa tudo que tiver, e \
+                 queima, ou queima o pino que o alimenta.",
+            ),
+            Trouble::Backwards => return self.why_backwards(),
+            Trouble::Fight => (
+                "When one is high and the other is low, nothing holds back the current between \
+                 them, and one of them burns.",
+                "Quando uma está em nível alto e a outra em nível baixo, nada segura a corrente \
+                 entre elas, e uma das duas queima.",
+            ),
+            Trouble::DrivenStraight { .. } => (
+                "A pin of the chip gives 40 mA at most. Motors, servos and relays take much more, \
+                 most of all when they start, and the pin burns.",
+                "Um pino do chip dá no máximo 40 mA. Motor, servo e relé puxam bem mais que isso, \
+                 principalmente na partida, e o pino queima.",
+            ),
+            Trouble::PinOver { .. } => (
+                "Above that the pin burns, and often the chip with it.",
+                "Acima disso o pino queima, e muitas vezes o chip vai junto.",
+            ),
+            Trouble::ChipOver { .. } => (
+                "Each pin is within its own limit, but all that current comes into the chip by the \
+                 same leg, and heats it until it burns.",
+                "Cada pino está dentro do próprio limite, mas essa corrente toda entra no chip \
+                 pela mesma perna, e ele esquenta até queimar.",
+            ),
+            Trouble::PartOver { limit: Some(_), .. } => (
+                "More current than a part takes heats it until it burns.",
+                "Corrente demais esquenta a peça até ela queimar.",
+            ),
+            Trouble::PartOver { limit: None, .. } => (
+                "It holds back too little of the current. On a real table the USB port turns off, \
+                 or something burns.",
+                "Ela segura muito pouco da corrente. Na mesa de verdade a porta USB desliga, ou \
+                 alguma coisa queima.",
+            ),
+            Trouble::Sags { .. } => (
+                "The voltage drops for everything at once: lights go dim, and the board starts \
+                 over by itself.",
+                "A tensão cai pra tudo ao mesmo tempo: as luzes enfraquecem e a placa reinicia \
+                 sozinha.",
+            ),
+            Trouble::LooseLegs { .. } => (
+                "Current only flows around a closed circuit. With that leg loose, the part does \
+                 nothing, or not what it should.",
+                "A corrente só circula num circuito fechado. Com essa perna solta, a peça não faz \
+                 nada, ou não faz o que devia.",
+            ),
+            Trouble::Unjoined => (
+                "A part only does something once a wire, or another part, is on the row of each of \
+                 its legs.",
+                "Uma peça só faz alguma coisa quando cada perna dela tem um fio, ou outra peça, na \
+                 mesma fileira.",
+            ),
+            Trouble::Bypassed => (
+                "The current takes the wire and none of it goes through the part: it is as if it \
+                 were not there.",
+                "A corrente vai pelo fio e nada passa pela peça: é como se ela não estivesse ali.",
+            ),
+            Trouble::NoPull { .. } | Trouble::Floating { .. } => (
+                "A pin that nothing holds picks up the noise around it, and goes high and low by \
+                 itself: the program sees what nobody did.",
+                "Um pino que nada segura capta o ruído em volta, e sobe e desce sozinho: o \
+                 programa vê o que ninguém fez.",
+            ),
+            Trouble::Untouched => (
+                "What is on a pin only works when the program sets that pin, or reads it. The \
+                 number in the program may be another.",
+                "O que está num pino só funciona quando o programa liga ou lê aquele pino. O \
+                 número no programa pode ser outro.",
+            ),
+            Trouble::NothingOn => (
+                "It sets, or reads, a pin that goes nowhere. The wire may be missing, or be on the \
+                 pin beside it.",
+                "Ele liga, ou lê, um pino que não vai a lugar nenhum. O fio pode estar faltando, \
+                 ou estar no pino do lado.",
+            ),
+            Trouble::OffBus { .. } => (
+                "The board talks to a display like this by two pins only: A4 is SDA, and A5 is SCL.",
+                "A placa só conversa com um display desses por dois pinos: o A4 é o SDA, e o A5 é \
+                 o SCL.",
+            ),
+            Trouble::UnfedRail { .. } => (
+                "The holes of a rail are joined to each other and to nothing else, and the rails at \
+                 the top are not joined to those at the bottom.",
+                "Os furos de um trilho só estão ligados entre si, e os trilhos de cima não estão \
+                 ligados aos de baixo.",
+            ),
+        };
+        (self.pick)(english, portuguese)
+    }
+
+    fn why_backwards(&self) -> &'static str {
+        let (english, portuguese) = match self.kind {
+            Some(Kind::Electrolytic { .. }) => (
+                "An electrolytic capacitor takes voltage one way only. The other way it heats up \
+                 until it bursts.",
+                "Um capacitor eletrolítico só aceita tensão num sentido. No outro ele esquenta até \
+                 estourar.",
+            ),
+            Some(Kind::Diode) => (
+                "Current goes through a diode one way only: toward its stripe.",
+                "A corrente só passa num diodo em um sentido: na direção da faixa.",
+            ),
+            _ => (
+                "Current goes through an LED one way only: in by its +, the longer leg, and out by \
+                 its -.",
+                "A corrente só passa num LED em um sentido: entra pelo +, a perna mais comprida, e \
+                 sai pelo -.",
+            ),
+        };
+        (self.pick)(english, portuguese)
+    }
+
+    fn cure(&self) -> String {
+        match self.trouble {
+            Trouble::Short => self.say(
+                "Take away one of the wires between them.",
+                "Tire um dos fios entre os dois.",
+            ),
+            Trouble::ShortsWhenClosed { .. } => self.say(
+                "Take one side of it to a pin, and only the other to 5V or to GND.",
+                "Leve um lado dele pra um pino, e só o outro pro 5V ou pro GND.",
+            ),
+            Trouble::NoResistor { .. } => match self.kind {
+                Some(Kind::RgbLed) => self.say(
+                    "Put a 220 Ω resistor in line with each of its colors.",
+                    "Ponha um resistor de 220 Ω no caminho de cada cor.",
+                ),
+                Some(Kind::SevenSegment) => self.say(
+                    "Put a 220 Ω resistor in line with each of its segments.",
+                    "Ponha um resistor de 220 Ω no caminho de cada segmento.",
+                ),
+                _ => self.say(
+                    "Put a 220 Ω resistor in line with it, on either side.",
+                    "Ponha um resistor de 220 Ω no caminho dele, de um lado ou do outro.",
+                ),
+            },
+            Trouble::Backwards => match self.kind {
+                Some(Kind::RgbLed | Kind::SevenSegment) => self.say(
+                    "Take its - to GND, and each of its other legs to a pin, by a resistor.",
+                    "Leve o - dele pro GND, e cada uma das outras pernas pra um pino, com um \
+                     resistor.",
+                ),
+                Some(Kind::Diode) => self.say(
+                    "Turn it around: its stripe goes to the side of GND.",
+                    "Vire a peça: a faixa vai pro lado do GND.",
+                ),
+                Some(Kind::Electrolytic { .. }) => self.say(
+                    "Turn it around: its + goes to the higher voltage, and the leg by the stripe \
+                     to GND.",
+                    "Vire a peça: o + vai na tensão mais alta, e a perna do lado da faixa vai no \
+                     GND.",
+                ),
+                _ => self.say(
+                    "Turn it around: the longer leg goes to the side of 5V, or of the pin.",
+                    "Vire a peça: a perna mais comprida vai pro lado do 5V, ou do pino.",
+                ),
+            },
+            Trouble::Fight => self.say(
+                "Take away the wire that joins them: each output has a row of its own.",
+                "Tire o fio que junta as duas: cada saída tem a própria fileira.",
+            ),
+            Trouble::DrivenStraight { .. } if self.kind == Some(Kind::Servo) => self.say(
+                "Take its VCC to 5V, and leave only SIG on a pin.",
+                "Leve o VCC dele pro 5V, e deixe só o SIG num pino.",
+            ),
+            Trouble::DrivenStraight { .. } => self.say(
+                "Let a transistor feed it: the pin goes to its base by a 1 kΩ resistor, and the \
+                 part goes between 5V and its collector.",
+                "Deixe um transistor alimentar a peça: o pino vai na base dele por um resistor de \
+                 1 kΩ, e a peça fica entre o 5V e o coletor.",
+            ),
+            Trouble::PinOver { .. } => self.say(
+                "Use a larger resistor, or a transistor for what takes more.",
+                "Use um resistor maior, ou um transistor pro que puxa mais que isso.",
+            ),
+            Trouble::ChipOver { .. } => self.say(
+                "Turn fewer things on at once, use larger resistors, or let transistors feed them.",
+                "Ligue menos coisas ao mesmo tempo, use resistores maiores, ou alimente por \
+                 transistores.",
+            ),
+            Trouble::PartOver { .. } => self.say(
+                "Put a resistor on its way, or a larger one.",
+                "Ponha um resistor no caminho, ou um maior.",
+            ),
+            Trouble::Sags { .. } => self.say(
+                "Give the motors and the strips of lights a supply of their own, with its GND \
+                 joined to the one of the board.",
+                "Dê aos motores e às fitas de luz uma fonte só deles, com o GND dela ligado no da \
+                 placa.",
+            ),
+            _ => self.cure_unjoined(),
+        }
+    }
+
+    /// What to do about what does nothing, or is not joined.
+    fn cure_unjoined(&self) -> String {
+        match self.trouble {
+            Trouble::LooseLegs { .. } => self.say(
+                "Put a wire, or another part, on the same row as that leg.",
+                "Ponha um fio, ou outra peça, na mesma fileira dessa perna.",
+            ),
+            Trouble::Unjoined => self.say(
+                "Take a wire from each leg to where it goes.",
+                "Leve um fio de cada perna até onde ela vai.",
+            ),
+            Trouble::Bypassed => self.say(
+                "Put its legs on rows that nothing joins.",
+                "Ponha as pernas dela em fileiras que nada ligue entre si.",
+            ),
+            Trouble::NoPull {
+                pin,
+                to_ground: true,
+            } => self.with(
+                "Write pinMode({code}, INPUT_PULLUP) in the program, or put a 10 kΩ resistor from \
+                 the pin to 5V.",
+                "Escreva pinMode({code}, INPUT_PULLUP) no programa, ou ponha um resistor de 10 kΩ \
+                 do pino pro 5V.",
+                &[("code", &in_code(pin))],
+            ),
+            Trouble::NoPull { .. } => self.say(
+                "Put a 10 kΩ resistor from the pin to GND.",
+                "Ponha um resistor de 10 kΩ do pino pro GND.",
+            ),
+            Trouble::Floating { pin } => self.with(
+                "Put a 10 kΩ resistor from the pin to 5V or to GND, or write \
+                 pinMode({code}, INPUT_PULLUP) in the program.",
+                "Ponha um resistor de 10 kΩ do pino pro 5V ou pro GND, ou escreva \
+                 pinMode({code}, INPUT_PULLUP) no programa.",
+                &[("code", &in_code(pin))],
+            ),
+            Trouble::Untouched => self.say(
+                "Move the wire to the pin the program uses, or change the number in the program.",
+                "Mude o fio pro pino que o programa usa, ou troque o número no programa.",
+            ),
+            Trouble::NothingOn => self.say(
+                "Take a wire from the pin to what it is for, or leave it, if nothing is missing.",
+                "Leve um fio do pino até a peça dele, ou deixe assim, se não falta nada.",
+            ),
+            Trouble::OffBus { .. } => self.say(
+                "Take SDA to A4, and SCL to A5.",
+                "Leve o SDA pro A4, e o SCL pro A5.",
+            ),
+            Trouble::UnfedRail { plus: true } => self.say(
+                "Take a wire from the 5V of the board to that rail.",
+                "Leve um fio do 5V da placa até esse trilho.",
+            ),
+            _ => self.say(
+                "Take a wire from a GND of the board to that rail.",
+                "Leve um fio de um GND da placa até esse trilho.",
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_go_where_their_names_are_and_what_a_person_wrote_is_left_alone() {
+        let with = [("part", "a {pin}"), ("pin", "D2")];
+        assert_eq!(fill("{part} is on {pin}.", &with), "a {pin} is on D2.");
+        assert_eq!(fill("no {name}, no {", &with), "no name, no ");
+    }
+
+    #[test]
+    fn names_are_listed_as_they_are_said() {
+        let english: Pick = |english, _| english;
+        let names = |all: &[&str]| -> Vec<String> { all.iter().map(ToString::to_string).collect() };
+        assert_eq!(listed(&names(&[]), english), "");
+        assert_eq!(listed(&names(&["R1"]), english), "R1");
+        assert_eq!(
+            listed(&names(&["R1", "R2", "D1"]), english),
+            "R1, R2 and D1"
+        );
+    }
+
+    #[test]
+    fn whatever_is_wrong_is_said_whole_in_both_languages() {
+        let (pin, most) = (Terminal::Analog(0), Some(0.107));
+        let troubles = [
+            Trouble::Short,
+            Trouble::ShortsWhenClosed { most: None },
+            Trouble::ShortsWhenClosed { most },
+            Trouble::NoResistor { most: None },
+            Trouble::NoResistor { most },
+            Trouble::Backwards,
+            Trouble::Fight,
+            Trouble::DrivenStraight { pin, most: None },
+            Trouble::DrivenStraight { pin, most },
+            Trouble::PinOver { pin, most: 0.107 },
+            Trouble::ChipOver { most: 0.25 },
+            Trouble::PartOver {
+                most: 0.107,
+                limit: Some(0.03),
+            },
+            Trouble::PartOver {
+                most: 0.7,
+                limit: None,
+            },
+            Trouble::Sags { most: 0.7 },
+            Trouble::LooseLegs { legs: 0b11 },
+            Trouble::LooseLegs { legs: 0b01 },
+            Trouble::Unjoined,
+            Trouble::Bypassed,
+            Trouble::NoPull {
+                pin,
+                to_ground: true,
+            },
+            Trouble::NoPull {
+                pin,
+                to_ground: false,
+            },
+            Trouble::Floating { pin },
+            Trouble::Untouched,
+            Trouble::NothingOn,
+            Trouble::OffBus { is_swapped: true },
+            Trouble::OffBus { is_swapped: false },
+            Trouble::UnfedRail { plus: true },
+            Trouble::UnfedRail { plus: false },
+        ];
+        let english: Pick = |english, _| english;
+        let portuguese: Pick = |_, portuguese| portuguese;
+        let mut project = Project::empty("Test", "test.hex");
+        for (n, kind) in crate::kind::every().into_iter().enumerate() {
+            project.parts = vec![Part {
+                id: format!("X{n}"),
+                kind,
+                legs: Vec::new(),
+                stand: None,
+                turn: 0,
+                name: None,
+                locked: false,
+            }];
+            for trouble in troubles {
+                let finding = Finding {
+                    trouble,
+                    severity: super::super::Severity::Breaks,
+                    parts: vec![0],
+                    wires: Vec::new(),
+                    at: vec![pin],
+                };
+                let [said, dito] =
+                    [english, portuguese].map(|pick| finding.words(&project, pick, Part::called));
+                assert_ne!(said, dito);
+                for told in [
+                    said.what, said.why, said.cure, dito.what, dito.why, dito.cure,
+                ] {
+                    assert!(told.ends_with('.'), "{told}");
+                    assert!(!told.contains(['{', '}']), "{told}");
+                    assert!(!told.contains("  "), "{told}");
+                }
+            }
+        }
+    }
+}
