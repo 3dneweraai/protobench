@@ -30,7 +30,7 @@ Protobench keeps nothing of anyone's on a server of its own.
   to `ada/luz-com-dimmer`. In it are `project.json`, with the parts and the
   wires; the program, in Intel HEX; what the program was made from, when that
   is known; a picture of the bench, `preview.png`; the text of the license;
-  and a README.
+  and a README, with [what to buy and how to wire it](#the-readme).
 - **The window says where it is kept**, always. Under the name of the project
   is one line: the repository, how the two stand, and the account, as
   `ada/luz-com-dimmer · kept · @ada`. It says less when there is less room,
@@ -88,6 +88,24 @@ them over the bench: the person's own, in `Mine`, and everyone's.
   with when it answers again. What had come stays.
 - **By the keyboard**: `/` goes to the search, the arrows from card to card,
   Enter opens and Escape closes.
+
+### The README
+
+It is written when the repository is made: the picture, the link that opens
+the project in a browser, its license, its files, what there is to buy, how to
+wire it, and a link to [the page where it is bought](shopping-list.md#where-to-buy)
+with the list in it.
+
+- **It follows the project while nobody wrote in it.** Protobench knows it by
+  writing it again from the project as it was kept, and comparing.
+- **Once somebody wrote in it, it is theirs**, and is left as it is. Only the
+  lists at its end go on following the parts and the wires, while they are
+  word by word the ones written here: an old list would send people to buy what
+  the project no longer takes. A change of one letter in them stops that.
+- **A project published before there were lists** opens as it did, and its
+  README gains them the next time the project changes, if nobody wrote in it.
+- **A name is only a name there.** What a part is called shows as it was
+  typed, and cannot be a link, a picture or another column.
 
 ### A new name
 

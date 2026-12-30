@@ -2,9 +2,9 @@
 
 use std::fmt::Write as _;
 
-use protobench_project::Project;
+use protobench_project::{Good, Project, WIRE_NAMES, wire_color};
 
-use crate::{Problem, Repository, address::is_plain, hex::write_hex};
+use crate::{Problem, Repository, address::is_plain, hex::write_hex, shop};
 
 /// The file every published project has, by which it is found and opened.
 pub const PROJECT: &str = "project.json";
@@ -46,7 +46,8 @@ pub struct Work {
 impl Work {
     /// The project as it is written in that repository, and its files. The
     /// README is only for a repository that is new: after that it belongs to
-    /// whoever owns it.
+    /// whoever owns it, and only what is still as it was written here follows
+    /// the project.
     pub fn files(
         &self,
         repository: &Repository,
@@ -87,7 +88,7 @@ impl Work {
         if is_new {
             files.push(File {
                 path: "README.md".to_owned(),
-                text: readme(&project, repository, self.picture.is_some()),
+                text: readme(&project, repository, self.picture.is_some(), true),
             });
         }
         files.sort_by(|a, b| a.path.cmp(&b.path));
@@ -110,9 +111,75 @@ pub(crate) fn description(project: &Project) -> String {
     text.chars().take(200).collect()
 }
 
+/// Text for a cell of a table, which shows as it is: what means something to
+/// Markdown does not in there, nor does an address become a link by itself.
+fn cell(text: &str) -> String {
+    let mut out = String::new();
+    for letter in line(text).chars() {
+        let site = letter == '.' && out.to_ascii_lowercase().ends_with("www");
+        if site || "\\`*_[]<>&~:".contains(letter) {
+            out.push('\\');
+        }
+        out.push(letter);
+    }
+    out
+}
+
+/// What to buy to make a project, with the page where it is bought, and how
+/// to wire it by hand: the end of its README.
+pub(crate) fn lists(project: &Project) -> String {
+    let list = project.shopping();
+    let mut text = "\n## What to buy\n\n\
+                    | How many | What | For |\n| ---: | --- | --- |\n"
+        .to_owned();
+    for buy in &list {
+        let ([what, _], [of, _]) = (buy.good.name(), project.purpose_words(buy));
+        let _ = writeln!(text, "| {} | {} | {} |", buy.count, cell(&what), cell(&of));
+    }
+    let _ = writeln!(
+        text,
+        "\n[Where to buy]({}): a page with this list, and the stores that have each thing.",
+        shop(&list)
+    );
+    let legs = project.wiring();
+    if !legs.is_empty() {
+        text.push_str(
+            "\n## How to wire it\n\n\
+             | Part | Leg | Goes in | Joined to |\n| --- | --- | --- | --- |\n",
+        );
+    }
+    for row in &legs {
+        let Some(part) = project.parts.get(row.part) else {
+            continue;
+        };
+        // What it is, once for each part.
+        let title = if row.leg == 0 {
+            let [name, _] = Good::Part(part.kind).name();
+            format!("**{}** {}", cell(&part.titled()), cell(&name))
+        } else {
+            String::new()
+        };
+        let ([leg, _], [at, _]) = (part.kind.leg_words(row.leg), project.plugged_words(row.at));
+        let [joined, _] = project.joined_words(row);
+        let [leg, at, joined] = [leg, at, joined].map(|text| cell(&text));
+        let _ = writeln!(text, "| {title} | {leg} | {at} | {joined} |");
+    }
+    if !project.wires.is_empty() {
+        text.push_str("\n| Wire from | To | Color |\n| --- | --- | --- |\n");
+    }
+    for wire in &project.wires {
+        let ([from, _], [to, _]) = (project.place_words(wire.from), project.place_words(wire.to));
+        let color = wire_color(&wire.color).and_then(|n| WIRE_NAMES.get(n));
+        let color = color.map_or("", |(_, [name, _])| *name);
+        let _ = writeln!(text, "| {} | {} | {color} |", cell(&from), cell(&to));
+    }
+    text
+}
+
 /// The README of a project, as it is written when its repository is made.
-/// The picture of the bench is at the top of it when there is one.
-fn readme(project: &Project, repository: &Repository, pictured: bool) -> String {
+/// The picture of the bench is at the top of it when there is one. Before
+/// there was a shopping list, it was written without [`lists`].
+fn readme(project: &Project, repository: &Repository, pictured: bool, listed: bool) -> String {
     let name = line(&project.name);
     let license = project.license.spdx();
     let link = repository.link();
@@ -141,14 +208,19 @@ fn readme(project: &Project, repository: &Repository, pictured: bool) -> String 
     if let Some(source) = &project.source {
         let _ = writeln!(text, "| `{source}` | What the program was made from |");
     }
+    if listed {
+        text.push_str(&lists(project));
+    }
     text
 }
 
-/// The README a project has after it was given another name, when the one
-/// that is there is still the one written here: `there` is the project as it
-/// was kept, at `was`, and `text` the README beside it. One that somebody
-/// wrote in is theirs, and is left as it is: then this answers nothing.
-pub(crate) fn readme_renamed(
+/// The README a project has after it was changed or given another name, when
+/// the one that is there is still the one written here: `there` is the project
+/// as it was kept, at `was`, and `text` the README beside it. One that
+/// somebody wrote in is theirs: only its lists follow the project, while they
+/// are still the ones written here, for they would send people to buy what it
+/// no longer takes. With nothing to follow, this answers nothing.
+pub(crate) fn readme_after(
     text: &str,
     there: &Project,
     was: &Repository,
@@ -162,12 +234,21 @@ pub(crate) fn readme_renamed(
     let written = [there, &bare]
         .into_iter()
         .flat_map(|project| [(project, false), (project, true)])
-        .find(|(project, with)| readme(project, was, *with) == text)?;
+        .find(|(project, with)| {
+            // Without the lists, it is from before there were any.
+            let mut ever = [true, false].into_iter();
+            ever.any(|listed| readme(project, was, *with, listed) == text)
+        });
+    let Some(written) = written else {
+        let (old, new) = (lists(there), lists(now.0));
+        let follows = old != new && text.contains(&old);
+        return follows.then(|| text.replacen(&old, &new, 1));
+    };
     let mut project = now.0.clone();
     if written.0.source.is_none() {
         project.source = None;
     }
-    Some(readme(&project, now.1, written.1 || pictured))
+    Some(readme(&project, now.1, written.1 || pictured, true))
 }
 
 #[cfg(test)]
@@ -299,17 +380,17 @@ mod tests {
             let written = files[0].text.clone();
             let mut renamed = there.clone();
             renamed.name = "Lamp".to_owned();
-            let after = readme_renamed(&written, &there, &old, (&renamed, &new), false).unwrap();
+            let after = readme_after(&written, &there, &old, (&renamed, &new), false).unwrap();
             assert!(after.starts_with("# Lamp\n"), "{after}");
             assert!(after.contains("open `ada/lamp`") && after.contains("?open=ada/lamp)"));
             assert!(!after.contains("blink-with") && !after.contains("Blink with"));
             assert_eq!(after.contains("(preview.png)"), pictured);
             assert!(after.contains("`blink.c`"));
             // And it is the README of the new name, so the next one follows too.
-            let again = readme_renamed(&after, &renamed, &new, (&there, &old), false);
+            let again = readme_after(&after, &renamed, &new, (&there, &old), false);
             assert_eq!(again, Some(written.clone()));
             // A picture that goes now shows in it from now on.
-            let shown = readme_renamed(&written, &there, &old, (&renamed, &new), true).unwrap();
+            let shown = readme_after(&written, &there, &old, (&renamed, &new), true).unwrap();
             assert!(
                 shown.contains("![The bench of Lamp](preview.png)"),
                 "{shown}"
@@ -317,7 +398,7 @@ mod tests {
 
             // One line written by hand, and it is its owner's.
             let theirs = format!("{written}\nMine now.\n");
-            let kept = readme_renamed(&theirs, &there, &old, (&renamed, &new), false);
+            let kept = readme_after(&theirs, &there, &old, (&renamed, &new), false);
             assert_eq!(kept, None);
         }
         // It was written before the source was known: it gains no row for it.
@@ -328,7 +409,87 @@ mod tests {
         there.source = Some("blink.c".to_owned());
         let mut renamed = there.clone();
         renamed.name = "Lamp".to_owned();
-        let after = readme_renamed(&files[0].text, &there, &old, (&renamed, &new), false).unwrap();
+        let after = readme_after(&files[0].text, &there, &old, (&renamed, &new), false).unwrap();
         assert!(!after.contains("blink.c"), "{after}");
+    }
+
+    #[test]
+    fn the_readme_tells_what_to_buy_and_how_to_wire_it() {
+        let mut work = blink();
+        // A name that would be a link and a new column, if it were let.
+        work.project.parts[0].name = Some("[a](b) | *c*".to_owned());
+        let (project, files) = work.files(&at(), true).unwrap();
+        let readme = &files[0].text;
+        for line in [
+            "## What to buy",
+            "| 1 | Arduino Uno R3, with its USB cable |  |",
+            "| 1 | Breadboard, 400 points |  |",
+            "## How to wire it",
+            "| Wire from | To | Color |",
+        ] {
+            assert!(readme.lines().any(|l| l == line), "{line:?}: {readme}");
+        }
+        assert!(readme.contains(r"**\[a\](b)  \*c\* ("), "{readme}");
+        let link = format!("[Where to buy]({})", shop(&project.shopping()));
+        assert!(readme.contains(&link), "{readme}");
+        // Every row of a table has as many cells as the one over it.
+        let mut cells = None;
+        for line in readme.lines() {
+            let of = line.starts_with('|').then(|| line.matches('|').count());
+            assert!(cells.is_none() || of.is_none() || cells == of, "{line}");
+            cells = of;
+        }
+        // One leg of one part in each row, and every wire.
+        let legs: usize = project.parts.iter().map(|part| part.legs.len()).sum();
+        let rows = readme.lines().filter(|l| l.starts_with('|')).count();
+        let heads = 4 * 2;
+        let files = 2;
+        let list = project.shopping().len();
+        assert_eq!(rows, heads + files + list + legs + project.wires.len());
+    }
+
+    #[test]
+    fn a_name_in_a_table_is_only_a_name() {
+        assert_eq!(cell("https://a.example"), r"https\://a.example");
+        assert_eq!(cell("see WWW.a.example"), r"see WWW\.a.example");
+        assert_eq!(cell("<b> `x` \\ a_b"), r"\<b\> \`x\` \\ a\_b");
+        assert_eq!(cell("4.7 kΩ"), "4.7 kΩ");
+    }
+
+    #[test]
+    fn a_readme_from_before_the_lists_gains_them() {
+        let (there, _) = blink().files(&at(), true).unwrap();
+        let old = readme(&there, &at(), false, false);
+        assert!(!old.contains("What to buy"), "{old}");
+        // Word by word what was published before there were lists.
+        let end = "| `project.json` | The parts and the wires |\n\
+                   | `blink.hex` | The program, compiled |\n";
+        assert!(old.ends_with(end), "{old}");
+        let after = readme_after(&old, &there, &at(), (&there, &at()), false).unwrap();
+        assert_eq!(after, format!("{old}{}", lists(&there)));
+        // One that somebody wrote in, before there were lists, gets none.
+        let theirs = format!("{old}\nMine now.\n");
+        assert_eq!(
+            readme_after(&theirs, &there, &at(), (&there, &at()), false),
+            None
+        );
+    }
+
+    #[test]
+    fn the_lists_follow_the_project_in_a_readme_somebody_wrote_in() {
+        let (there, files) = blink().files(&at(), true).unwrap();
+        let theirs = files[0].text.replace("# Blink with a button", "# My lamp") + "\nMine.\n";
+        let mut now = there.clone();
+        now.parts.pop();
+        let after = readme_after(&theirs, &there, &at(), (&now, &at()), false).unwrap();
+        assert_eq!(after, theirs.replace(&lists(&there), &lists(&now)));
+        assert!(after.starts_with("# My lamp\n") && after.ends_with("\nMine.\n"));
+        assert_ne!(after, theirs);
+        // Lists somebody wrote in are theirs too.
+        let theirs = theirs.replace("| 1 | Breadboard", "| 2 | Breadboard");
+        assert_eq!(
+            readme_after(&theirs, &there, &at(), (&now, &at()), false),
+            None
+        );
     }
 }
