@@ -519,8 +519,11 @@ nothing drawn by the bench moves any more. `reports.rs` asks everywhere else,
 and is the only one that calls a report agreed to.
 
 Reports go to the address in `PROTOBENCH_REPORTS_DSN` when it is built, which
-is what Sentry calls a DSN. Without it, as in the CI and in a build of your
-own, nothing is ever sent, and the window does not offer to.
+is what Sentry calls a DSN. The CI gives it to the page that a push to main
+builds, which is the site, and to the commands of a release. Without it, as in
+a pull request and in a build of your own, nothing is ever sent, and the window
+does not offer to. The test of the page in a browser lets it reach nothing
+outside, and fails if it tries.
 
 ## The schematic
 
