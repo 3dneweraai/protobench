@@ -281,6 +281,8 @@ impl Fake {
     }
 }
 
+// It never waits: its time is counted.
+#[allow(clippy::unused_async_trait_impl)]
 impl Transport for Fake {
     async fn write(&mut self, bytes: &[u8]) -> Result<(), Lost> {
         for byte in bytes {
