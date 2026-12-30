@@ -149,7 +149,7 @@ const row = (item, have) => {
   const name = called(item);
   const picture = element("div", { className: "picture" });
   if (item.part.picture) {
-    picture.append(element("img", { src: `pictures/${item.part.picture}`, alt: "", width: 62, height: 62 }));
+    picture.append(element("img", { src: `pictures/${item.part.picture}`, alt: "", width: 56, height: 56 }));
   }
   const what = element("div", { className: "what" }, element("h2", {},
     element("span", { className: "count", textContent: String(item.count) }), ` ${name}`));
