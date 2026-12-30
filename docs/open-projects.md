@@ -134,6 +134,11 @@ day they were saved, each with the hour and what changed in it.
   buttons can be pressed, under a line that says which one it is. Nothing done
   there reaches the project. Whatever the bench had that was in no version is
   saved first, and Escape goes back to it.
+- **What is different now is marked on it**: what was added since with a dashed
+  line and a plus, what is gone with a minus, and what changed with a wave, in
+  three colors, with how many there are of each. The marks can be hidden. When
+  the program is another one, its lines show beside the bench, or under it on a
+  phone: those that came, those that went, and a few around them.
 - **Restored**, it goes on the bench as one change, which undo takes back, and
   is saved as a new version. If GitHub does not answer, how the bench was is
   kept on this computer.
@@ -327,9 +332,9 @@ is public is read with nothing signed.
 
 ## What this does not do yet
 
-- **An assistant has no way in to the versions of a project**, and nothing
-  shows on the bench what is different in one. The window lists them, looks at
-  one and goes back to one, and was run only against a GitHub in memory.
+- **An assistant has the versions of this computer only.** Those on GitHub are
+  seen in the window, which lists them, looks at one and goes back to one, and
+  was run only against a GitHub in memory.
 - **Nobody has connected from a page yet.** In a browser a page asked for a
   code through the relay and was given one by GitHub. Typing it and what
   comes after were not tried there.

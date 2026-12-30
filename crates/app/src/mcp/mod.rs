@@ -1,17 +1,19 @@
 //! `protobench mcp`: the bench as tools for an assistant, by the Model Context
 //! Protocol on standard input and output, or over HTTP.
 //!
-//! Five tools make a whole project with nobody at the window: `parts` tells
+//! Seven tools make a whole project with nobody at the window: `parts` tells
 //! what there is, `build` puts parts in holes, lays the wires and compiles the
 //! firmware, `run` plays with it and tells what happened, `read` gives back a
-//! project, and `show` opens the window for whoever asked. A sixth, `report`,
-//! is for when Protobench itself goes wrong.
+//! project, `show` opens the window for whoever asked, and `history` and
+//! `restore` go back on what turned out worse. An eighth, `report`, is for when
+//! Protobench itself goes wrong.
 
 mod circuit;
 mod hosted;
 mod http;
 mod inside;
 mod kept;
+mod past;
 mod report;
 mod run;
 mod sandbox;
@@ -59,7 +61,8 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     file, and shows each later `build` by itself. The person works on the same project at the \
     same time, by hand in that window: what they do is written to the same file, a `build` \
     keeps it and says so, and `read` tells how it all is. `read` before you change what they \
-    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it. \
+    touched, and keep what they did unless they ask otherwise. When a change made it worse, \
+    `history` tells how the project was and `restore` goes back. Say that it works only after a `run` showed it. \
     When Protobench itself is what goes wrong, and not the circuit or its program, `report` \
     writes that down for the person, and sends nothing.";
 
@@ -400,6 +403,10 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                     "build" => build(place, args, &mut act).map(|told| vec![words(&told)]),
                     "run" => run(place, args, &mut act),
                     "report" => report::report(args).map(|told| vec![words(&told)]),
+                    "history" => past::history(place, args).map(|told| vec![words(&told)]),
+                    "restore" => {
+                        past::restore(place, args, &mut act).map(|told| vec![words(&told)])
+                    }
                     _ => show(place, args).map(|told| vec![words(&told)]),
                 })
             });
@@ -423,7 +430,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 6] = [
+const TAKES: [(&str, &[&str]); 8] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -435,6 +442,8 @@ const TAKES: [(&str, &[&str]); 6] = [
     ("run", &["path", "steps", "watch", "picture", "continue"]),
     ("show", &["path"]),
     ("report", &["saw"]),
+    ("history", &["path", "version", "to"]),
+    ("restore", &["path", "version"]),
 ];
 
 /// Refuses an argument a tool does not have: one that was misspelled would
@@ -496,7 +505,7 @@ fn tools() -> Value {
     });
     // What changes nothing: a client may let these go with no asking.
     let reads = json!({"readOnlyHint": true, "openWorldHint": false});
-    json!([
+    let mut tools = json!([
         {
             "name": "parts",
             "title": "What can go on the bench",
@@ -693,7 +702,11 @@ fn tools() -> Value {
                 "required": ["saw"],
             },
         },
-    ])
+    ]);
+    if let Some(tools) = tools.as_array_mut() {
+        tools.extend(past::tools(&path, &reads));
+    }
+    tools
 }
 
 /// What an example is asked for by.
@@ -1181,7 +1194,11 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     if let Some(folder) = files.project.parent() {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
+    // How it was, which may be what the person did, and how it is now: each is
+    // a version to go back to.
+    past::keep(place, args);
     let moved = writes.put(&files, &in_the_way)?;
+    past::keep(place, args);
     place.built();
     if place.is_here() {
         shared::built(&files.project, base, code);
