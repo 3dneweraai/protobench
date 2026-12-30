@@ -2,6 +2,10 @@
 //!
 //! An engine that passes the same checks as the one it replaces can take its
 //! place. Each check runs fresh engines, so nothing leaks between them.
+//!
+//! How close to a reference one comes, in numbers, is in [`accuracy`].
+
+pub mod accuracy;
 
 use std::fmt;
 
