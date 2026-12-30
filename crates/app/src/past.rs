@@ -563,7 +563,7 @@ impl App {
             .interactable(false)
             .show(&ctx, |ui| {
                 if !self.history.sheet.open {
-                    self.status(ui, glass);
+                    self.status(ui, glass, whole.width() + 2.0 * (aside - EDGE));
                 }
             });
         choice
