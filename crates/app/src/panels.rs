@@ -9,10 +9,10 @@ use protobench_view::Thing;
 
 use crate::{
     EXAMPLES, Example,
-    app::{App, Carry, SCOPE},
+    app::{App, Carry, EDGE, SCOPE},
     card, explain,
     files::one_line,
-    library,
+    library, menu,
     palette::Door,
     select::row_name,
     text::{capacitance, describe, nominal, quantity, tr},
@@ -106,11 +106,19 @@ impl App {
                 };
                 // Asked for from the palette, each opens as if it was pressed.
                 let asked = self.palette.asks_for(Door::Examples) || open.clicked();
+                // From under the bar to the end of the window.
+                let below = self.whole_rect.bottom() - open.rect.bottom() - 14.0;
+                let tall = (below - 2.0 * 8.0 - EDGE).max(120.0);
+                let by_key = asked && !ui.input(|i| i.pointer.any_released());
                 egui::Popup::menu(&open)
                     .open_memory(asked.then_some(egui::SetOpenCommand::Toggle))
                     .gap(14.0)
                     .frame(egui::Frame::NONE)
-                    .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui, folded)));
+                    .show(|ui| {
+                        glass.panel(ui, 14, 8, |ui| {
+                            self.examples(ui, glass, folded, tall, by_key);
+                        });
+                    });
                 let open = theme::icon_button(ui, icon::SHARE, "GitHub", false);
                 let asked = self.palette.asks_for(Door::Github) || open.clicked() || by_name;
                 egui::Popup::menu(&open)
@@ -152,60 +160,40 @@ impl App {
     }
 
     /// The projects that come with it, and before them, where the title bar
-    /// has no button for it, a bench with nothing on it.
-    fn examples(&mut self, ui: &mut Ui, with_new: bool) {
-        let t = theme::of(ui);
+    /// has no button for it, a bench with nothing on it. No taller than
+    /// `tall`: what does not fit scrolls. `by_key` when it was only just
+    /// opened by the keyboard.
+    fn examples(&mut self, ui: &mut Ui, glass: Glass, with_new: bool, tall: f32, by_key: bool) {
         ui.set_width(300.0);
-        ui.spacing_mut().item_spacing.y = 2.0;
-        if with_new {
-            let size = vec2(ui.available_width(), 44.0);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            if response.hovered() || response.has_focus() {
-                ui.painter().rect_filled(rect, 9.0, t.raised);
+        ui.set_max_height(tall);
+        let (empty, picked) = glass.scroll(ui, "examples", tall, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let mut rows = Vec::new();
+            if with_new {
+                let name = tr("New project", "Projeto novo");
+                let about = tr(
+                    "An empty bench, to build from nothing.",
+                    "Uma bancada vazia, para montar do zero.",
+                );
+                rows.push(menu::row(ui, 46.0, name, about));
+                theme::rule(ui);
             }
-            let name = tr("New project", "Projeto novo");
-            let at = rect.min + vec2(10.0, 6.0);
-            ui.painter()
-                .text(at, Align2::LEFT_TOP, name, theme::medium(13.0), t.ink);
-            let about = tr(
-                "An empty bench, to build from nothing.",
-                "Uma bancada vazia, para montar do zero.",
-            );
-            let at = rect.min + vec2(10.0, 24.0);
-            ui.painter()
-                .text(at, Align2::LEFT_TOP, about, theme::regular(11.0), t.ink_dim);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-            if response.clicked() {
-                self.start_empty();
-                ui.close();
+            let first = rows.len();
+            for Example { name, about, .. } in &EXAMPLES {
+                let (name, about) = (tr(name[0], name[1]), tr(about[0], about[1]));
+                rows.push(menu::row(ui, 58.0, name, about));
             }
-            theme::rule(ui);
-        }
-        for example in &EXAMPLES {
-            let size = vec2(ui.available_width(), 58.0);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            if response.hovered() || response.has_focus() {
-                ui.painter().rect_filled(rect, 9.0, t.raised);
-            }
-            let name = tr(example.name[0], example.name[1]);
-            ui.painter().text(
-                rect.min + vec2(10.0, 8.0),
-                Align2::LEFT_TOP,
-                name,
-                theme::medium(13.0),
-                t.ink,
-            );
-            let about = tr(example.about[0], example.about[1]).to_owned();
-            let text = ui
-                .painter()
-                .layout(about, theme::regular(11.0), t.ink_dim, 280.0);
-            ui.painter()
-                .galley(rect.min + vec2(10.0, 26.0), text, t.ink_dim);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-            if response.clicked() {
-                self.open_example(example);
-                ui.close();
-            }
+            menu::walk(ui, &rows, by_key);
+            let picked = rows.iter().position(egui::Response::clicked);
+            let example = picked.and_then(|row| EXAMPLES.get(row.checked_sub(first)?));
+            (picked.is_some() && example.is_none(), example)
+        });
+        if empty {
+            self.start_empty();
+            ui.close();
+        } else if let Some(example) = picked {
+            self.open_example(example);
+            ui.close();
         }
     }
 
@@ -484,14 +472,11 @@ impl App {
         ui.set_max_height(size.y);
         glass.panel(ui, 16, 14, |ui| {
             ui.set_width(size.x - 28.0);
-            egui::ScrollArea::vertical()
-                .max_height(size.y - 28.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| match self.asked {
-                    Some(_) if !self.several().is_empty() => self.selected_together(ui),
-                    Some(thing) => self.selected(ui, thing),
-                    None => self.measurements(ui),
-                });
+            glass.scroll(ui, "inspector", size.y - 28.0, |ui| match self.asked {
+                Some(_) if !self.several().is_empty() => self.selected_together(ui),
+                Some(thing) => self.selected(ui, thing),
+                None => self.measurements(ui),
+            });
         });
     }
 
@@ -1158,7 +1143,7 @@ fn swatch(kind: Kind, t: Tokens) -> Color32 {
 #[cfg(test)]
 mod tests {
     use eframe::egui::Theme;
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::{Harness, kittest::Queryable};
     use protobench_project::{Terminal, Trouble, Wire};
 
     use super::*;
@@ -1209,6 +1194,126 @@ mod tests {
                 assert!(inside.contains_rect(line), "{line:?} in {size:?}");
                 picture(&mut harness, &format!("danger-{name}-{hour}.png"));
             }
+        }
+    }
+
+    /// Whether what scrolls at that point of the window fades at its top, and
+    /// at its bottom.
+    fn fades(harness: &Harness<'static, App>, at: Pos2) -> [bool; 2] {
+        let mut found = [false; 2];
+        for shown in &harness.output().shapes {
+            let (clip, Shape::Mesh(mesh)) = (shown.clip_rect, &shown.shape) else {
+                continue;
+            };
+            let bounds = mesh.calc_bounds();
+            if clip.contains(at) && bounds.width() > 200.0 {
+                found[0] |= (bounds.top() - clip.top()).abs() < 1.0;
+                found[1] |= (bounds.bottom() - clip.bottom()).abs() < 1.0;
+            }
+        }
+        found
+    }
+
+    /// Turns the wheel there, down to the end.
+    fn to_the_end(harness: &mut Harness<'static, App>, at: Pos2) {
+        harness.hover_at(at);
+        harness.run_steps(2);
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -4_000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(40);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_examples_are_all_reached_in_a_low_window() {
+        let [first, last] = [&EXAMPLES[0], &EXAMPLES[EXAMPLES.len() - 1]];
+        let called = |example: &Example| tr(example.name[0], example.name[1]);
+        for (size, theme, name) in [
+            (vec2(1360.0, 480.0), Theme::Dark, "low"),
+            (vec2(1360.0, 860.0), Theme::Light, "day"),
+            (vec2(1100.0, 560.0), Theme::Light, "folded"),
+            (vec2(390.0, 760.0), Theme::Dark, "phone"),
+        ] {
+            let mut harness = window(size, theme);
+            harness.run_steps(3);
+            let folded = tr("New project or an example", "Projeto novo ou um exemplo");
+            let open = harness
+                .query_by_label(tr("Examples", "Exemplos"))
+                .or_else(|| harness.query_by_label(folded))
+                .unwrap();
+            let bar = open.rect().bottom();
+            open.click();
+            harness.run_steps(4);
+            // Under the bar, with its end hidden and seen to be.
+            let top = harness.get_by_label(called(first)).rect();
+            assert!(top.top() > bar, "{name}: {top:?}");
+            let inside = top.center() + vec2(0.0, 40.0);
+            assert_eq!(fades(&harness, inside), [false, true], "{name}");
+            picture(&mut harness, &format!("examples-{name}.png"));
+
+            // The arrows go down to the last one, which comes into view.
+            let new = usize::from(harness.query_by_label(folded).is_some());
+            for _ in 0..EXAMPLES.len() + new {
+                harness.key_press(egui::Key::ArrowDown);
+                harness.run_steps(2);
+            }
+            harness.run_steps(30);
+            let row = harness.get_by_label(called(last));
+            assert!(row.is_focused(), "{name}");
+            let place = row.rect();
+            assert!(place.top() > bar && place.bottom() < size.y, "{place:?}");
+            assert_eq!(fades(&harness, inside), [true, false], "{name}");
+            picture(&mut harness, &format!("examples-{name}-end.png"));
+            harness.key_press(egui::Key::Enter);
+            harness.run_steps(4);
+            let project = &harness.state().sim.opened.project;
+            assert_eq!(project.name, called(last), "{name}");
+            assert!(harness.query_by_label(called(first)).is_none());
+        }
+        // The wheel goes there too.
+        let mut harness = window(vec2(1360.0, 480.0), Theme::Dark);
+        harness.run_steps(3);
+        harness.get_by_label(tr("Examples", "Exemplos")).click();
+        harness.run_steps(4);
+        let inside = harness.get_by_label(called(first)).rect().center() + vec2(0.0, 40.0);
+        to_the_end(&mut harness, inside);
+        assert_eq!(fades(&harness, inside), [true, false]);
+        harness.get_by_label(called(last)).click();
+        harness.run_steps(4);
+        assert_eq!(harness.state().sim.opened.project.name, called(last));
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_guide_in_the_inspector_is_read_to_its_end_at_any_height() {
+        for (size, theme, name) in [
+            (vec2(1360.0, 860.0), Theme::Light, "860"),
+            (vec2(1360.0, 620.0), Theme::Dark, "620"),
+            (vec2(1360.0, 480.0), Theme::Light, "480"),
+            (vec2(390.0, 760.0), Theme::Dark, "phone"),
+        ] {
+            let mut harness = window(size, theme);
+            harness.run_steps(3);
+            harness.state_mut().asked = Some(Thing::Part(1));
+            harness.state_mut().shelf.placed = card::Page::Wiring;
+            harness.run_steps(4);
+            let panels = harness.state().panels.clone();
+            let title = tr("Settings", "Ajustes");
+            let at = harness.get_by_label(title).rect().center();
+            let panel = panels.iter().find(|panel| panel.contains(at)).unwrap();
+            assert!(panel.bottom() < size.y, "{name}: {panel:?}");
+            let inside = panel.center();
+            // What is cut at the bottom fades, until the end is reached.
+            assert_eq!(fades(&harness, inside), [false, true], "{name}");
+            picture(&mut harness, &format!("inspector-{name}.png"));
+            to_the_end(&mut harness, inside);
+            assert_eq!(fades(&harness, inside), [true, false], "{name}");
+            picture(&mut harness, &format!("inspector-{name}-end.png"));
         }
     }
 }

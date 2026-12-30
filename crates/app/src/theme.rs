@@ -304,6 +304,42 @@ impl Glass {
         }
     }
 
+    /// What may be taller than there is room for: past `tall` it scrolls, and
+    /// what an edge cuts fades into the glass there, for it to be seen that
+    /// there is more.
+    pub(crate) fn scroll<R>(
+        self,
+        ui: &mut Ui,
+        name: &str,
+        tall: f32,
+        add: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
+        let area = egui::ScrollArea::vertical()
+            .id_salt(name)
+            .max_height(tall)
+            .auto_shrink([false, true]);
+        let shown = area.show(ui, |ui| {
+            // It clips only the way it scrolls.
+            let view = ui.clip_rect();
+            let view = Rect::from_x_y_ranges(ui.max_rect().x_range(), view.y_range());
+            let start = ui.cursor().top();
+            let added = add(ui);
+            let end = ui.min_rect().bottom();
+            let above = ((view.top() - start) / 12.0).clamp(0.0, 1.0);
+            let below = ((end - view.bottom()) / 12.0).clamp(0.0, 1.0);
+            let deep = vec2(view.width(), 26.0);
+            if above > 0.01 {
+                self.fade(ui, Rect::from_min_size(view.min, deep), above, 0.0);
+            }
+            if below > 0.01 {
+                let edge = Rect::from_min_size(view.left_bottom() - vec2(0.0, deep.y), deep);
+                self.fade(ui, edge, 0.0, below);
+            }
+            added
+        });
+        shown.inner
+    }
+
     /// A sheet that covers most of the bench. There is a great deal to read
     /// on it, so little of what is behind shows through.
     pub(crate) fn sheet(self, ui: &Ui, rect: Rect, radius: u8) {
