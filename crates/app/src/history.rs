@@ -112,6 +112,8 @@ enum Ask {
 struct Line {
     net: Box<dyn Net>,
     out: Option<Ask>,
+    /// Whether what is out was signed.
+    is_signed: bool,
 }
 
 /// Reads the versions of a project, and knows what it read.
@@ -152,7 +154,11 @@ pub(crate) fn side(work: &Fetched) -> Side<'_> {
 
 impl Reader {
     pub(crate) fn new(lines: Vec<Box<dyn Net>>) -> Self {
-        let line = |net| Line { net, out: None };
+        let line = |net| Line {
+            net,
+            out: None,
+            is_signed: false,
+        };
         Self {
             lines: lines.into_iter().map(line).collect(),
             of: None,
@@ -527,6 +533,7 @@ impl Reader {
             return;
         };
         let account = account.filter(|_| !self.unsigned);
+        self.lines[n].is_signed = account.is_some();
         let request = match &mut ask {
             Ask::List(leaf) => versions(&at, account, leaf),
             Ask::Names(page) => names(&at, account, *page),
@@ -548,6 +555,7 @@ impl Reader {
             return;
         };
         self.has_news = true;
+        let is_signed = self.lines[n].is_signed;
         let answer = answer.map_err(Problem::Offline);
         match ask {
             Ask::List(leaf) => match answer.and_then(|a| read_versions(&a, &at, &leaf)) {
@@ -556,7 +564,7 @@ impl Reader {
                     self.there.extend(page.versions);
                     self.next = page.next;
                 }
-                Err(Problem::Refused) if !self.unsigned => {
+                Err(Problem::Refused) if is_signed => {
                     self.unsigned = true;
                     self.asks.push_front(Ask::List(leaf));
                 }
@@ -574,7 +582,7 @@ impl Reader {
                         self.named = std::mem::take(&mut self.coming);
                     }
                 }
-                Err(Problem::Refused) if !self.unsigned => {
+                Err(Problem::Refused) if is_signed => {
                     self.unsigned = true;
                     self.asks.push_front(Ask::Names(page));
                 }
@@ -643,7 +651,8 @@ impl Reader {
             };
             let Some(before) = &row.before else {
                 // Only once the list has an end is there a first one.
-                if self.next.is_none() && self.is_known {
+                let is_all = self.next.is_none() && self.is_known;
+                if is_all || row.which.place == Place::Computer {
                     self.stories.insert(row.which, Told::First);
                 }
                 continue;
@@ -835,6 +844,7 @@ mod tests {
         let which = world.reader.rows()[0].which.clone();
         world.reader.read.clear();
         *world.offline.borrow_mut() = true;
+        world.reader.want_nothing();
         world.reader.want(&which);
         let events: Vec<Event> = (0..4)
             .flat_map(|_| world.reader.gather(None, &world.saves))
