@@ -100,6 +100,8 @@ pub struct App {
     /// What was on the bench before, and after: each with its program.
     pub(crate) past: Vec<Opened>,
     pub(crate) future: Vec<Opened>,
+    /// The versions of the project that are kept on this computer.
+    pub(crate) saves: crate::saves::Keeper,
     /// What was just said, and until when.
     pub(crate) said: Option<(String, f64)>,
     pub(crate) now: f64,
@@ -213,6 +215,7 @@ impl App {
             carry: None,
             past: Vec::new(),
             future: Vec::new(),
+            saves: crate::saves::keeper(),
             said: None,
             now: 0.0,
             query: String::new(),
@@ -700,6 +703,7 @@ impl eframe::App for App {
             self.watch(ui.ctx());
         }
         self.code_frame(ui.ctx());
+        self.keep_versions(ui.ctx());
         let seconds = ui.input(|i| i.stable_dt);
         if self.github.account.is_none() {
             // Nothing is built before an account is connected. A button of a
