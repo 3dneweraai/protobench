@@ -172,20 +172,20 @@ impl Measure {
     /// person wants of two cursors on the ends of a turn.
     #[allow(clippy::cast_precision_loss)]
     pub fn inverse(&self) -> Option<f64> {
-        (self.span > 0).then(|| 1e12 / self.span as f64)
+        (self.span > 0).then_some(1e12 / self.span as f64)
     }
 
     /// How many times a second it went up, by the turns that were whole.
     #[allow(clippy::cast_precision_loss)]
     pub fn hertz(&self) -> Option<f64> {
         let (count, span) = self.turns;
-        (count > 0).then(|| count as f64 * 1e12 / span as f64)
+        (count > 0).then_some(count as f64 * 1e12 / span as f64)
     }
 
     /// How much of the time it was high, from 0 to 1.
     #[allow(clippy::cast_precision_loss)]
     pub fn duty(&self) -> Option<f64> {
-        (self.span > 0).then(|| self.high as f64 / self.span as f64)
+        (self.span > 0).then_some(self.high as f64 / self.span as f64)
     }
 }
 

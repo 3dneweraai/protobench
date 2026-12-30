@@ -2,7 +2,9 @@
 
 use std::{collections::BTreeMap, fmt::Write as _};
 
-use crate::{Capture, Level, Line};
+#[cfg(test)]
+use crate::Line;
+use crate::{Capture, Level};
 
 /// The steps a VCD file may count its time in, in picoseconds, and what it
 /// calls them.
