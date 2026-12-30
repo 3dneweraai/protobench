@@ -80,7 +80,7 @@ Five tools, made to take few words and few turns.
 | `parts` | Tells every kind of part, its legs and settings, the board's pins, and the examples. |
 | `read` | Reads a project, or `example:<name>`, as `build` takes it, with its firmware's source and what is joined to what. |
 | `build` | Writes a project: the parts, what is joined, and the firmware, as an Arduino sketch or in plain C. With no `parts`, the circuit stays and only what is given changes. |
-| `run` | Runs it, or `example:<name>`, from power-on for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can return a picture. |
+| `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
 
 The window that `show` opens follows the project file. Each time `build`
@@ -160,8 +160,8 @@ not told of stays: its name, its license, the repository it is kept in.
 { "path": "/home/ada/night-light/night-light.json", "code": "..." }
 ```
 
-Every `run` starts from power-on. Its `steps` are done in order, and each
-does one thing:
+A `run` starts from power-on, unless it says to go on. Its `steps` are done in
+order, and each does one thing:
 
 | Step | What it does |
 | --- | --- |
@@ -176,6 +176,13 @@ of them are checked before the first one runs. A call runs 120 seconds of the
 circuit's time at most, all its steps together. It also takes 40 seconds at
 most on the clock of whoever waits: a busy circuit that is not done by then
 stops where it is, tells what it saw up to there, and says how much was left.
+
+Another `run` with `"continue": true` goes on from there: with the time, the
+knobs and the memory of the chip as they were left. So it reaches what comes
+after the 40 seconds, and after the 120 of one call. Only the last run is kept,
+of one project and until the server ends, and it is dropped when the project or
+its firmware changes: to go on is then refused, and not started over in silence.
+
 With `"picture": true` the answer has a picture of the bench as it ends up,
 a PNG of 960 by 600.
 

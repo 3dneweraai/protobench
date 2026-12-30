@@ -1,9 +1,11 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use protobench_project::Project;
 use serde_json::{Value, json};
 
-use super::{EXAMPLES, bench, call, library, slug};
+use super::super::kept::Runs;
+use super::{EXAMPLES, Opened, Place, Sim, bench, call, library, open, run, slug};
 
 /// A folder of its own for a test, empty, and a path in it.
 fn folder(name: &str) -> PathBuf {
@@ -361,6 +363,57 @@ fn a_press_on_what_is_no_button_names_what_is_set() {
     );
     let told = press("D1");
     assert!(told.contains("nothing on it is set"), "{told}");
+}
+
+/// Every test here is one who asks, and only one run is kept for them all:
+/// what goes on from it is told in one test, on runs of its own.
+#[test]
+fn a_run_goes_on_from_where_the_last_one_ended() {
+    let folder = folder("goes-on");
+    let path = folder.join("lamp.json");
+    let (told, wrong) = call("build", &lamp(&path));
+    assert!(!wrong, "{told}");
+    let [.., blink] = &EXAMPLES;
+    std::fs::write(folder.join("lamp.hex"), blink.hex).unwrap();
+    let (opened, _) = open(Place::Local, &json!({"path": path})).unwrap();
+    let runs = Runs::new(1);
+    let steps = [json!({"ms": 700}), json!({"ms": 300})];
+
+    // Stopped by the clock, and gone on with, it is where it would be.
+    let mut sim = Sim::new(opened.clone()).unwrap();
+    let told = run::run(&mut sim, &steps[..1], Duration::ZERO).unwrap();
+    assert!(told.contains("\"continue\": true"), "{told}");
+    runs.keep("ada", path.clone(), opened.clone(), sim);
+    let mut sim = runs.take("ada", &path, &opened).unwrap();
+    let left = [json!({"ms": 700 - 21}), json!({"ms": 300})];
+    let on = run::run(&mut sim, &left, Duration::from_secs(60)).unwrap();
+    let mut whole = Sim::new(opened.clone()).unwrap();
+    let whole = run::run(&mut whole, &steps, Duration::from_secs(60)).unwrap();
+    let last = |told: &str| told[told.rfind("At 1.000 s").unwrap()..].to_owned();
+    assert_eq!(last(&on), last(&whole));
+
+    // It is of who asked, of that project as it was, and taken once.
+    let refused = |who: &str, path: &Path, opened: &Opened| {
+        let taken = runs.take(who, path, opened);
+        taken.map(|_| ()).unwrap_err()
+    };
+    let keep = |who: &str| {
+        let sim = Sim::new(opened.clone()).unwrap();
+        runs.keep(who, path.clone(), opened.clone(), sim);
+    };
+    assert!(refused("ada", &path, &opened).contains("no run of this project"));
+    keep("ada");
+    assert!(refused("bob", &path, &opened).contains("no run of this project"));
+    assert!(refused("ada", &folder, &opened).contains("no run of this project"));
+    let mut other = opened.clone();
+    other.project.parts.pop();
+    assert!(refused("ada", &path, &other).contains("the project changed"));
+    assert!(refused("ada", &path, &opened).contains("no run of this project"));
+    // Only so many are kept: the oldest is let go.
+    keep("ada");
+    keep("bob");
+    assert!(refused("ada", &path, &opened).contains("no run of this project"));
+    assert!(runs.take("bob", &path, &opened).is_ok());
 }
 
 /// What a build of code that does not compile says.

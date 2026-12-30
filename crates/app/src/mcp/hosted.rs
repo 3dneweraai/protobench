@@ -17,7 +17,7 @@ use std::{
 use protobench_project::Project;
 use serde_json::{Value, json};
 
-use super::{Files, firmware, sandbox};
+use super::{Files, firmware, kept::Runs, sandbox};
 use crate::bundle::Bundle;
 
 /// Where a call is answered.
@@ -46,6 +46,11 @@ const NAME: &str = "The name of the project, such as night-light: letters, digit
 const SHOW: &str = "Answers a link that opens the project in the Protobench page, in a browser, \
     in 3D and running, for the person to look at and touch: give them the link. It shows the \
     project as the last `build` left it, and works for as long as this session does.";
+
+/// How the last run on this computer ended.
+static HERE: Runs = Runs::new(1);
+/// How many runs a server keeps, of all its sessions, to go on from.
+const RUNS: usize = 8;
 
 /// Parts, nets, wires and steps a call may name: a breadboard holds far less.
 const PARTS: usize = 80;
@@ -97,6 +102,8 @@ pub(super) struct Hosted {
     public: String,
     limits: Limits,
     sessions: Mutex<Sessions>,
+    /// How the last runs ended, each by the id of its session.
+    runs: Runs,
     /// Runs and compiles going on.
     working: Mutex<usize>,
     freed: Condvar,
@@ -303,6 +310,7 @@ impl Hosted {
                 .to_owned(),
             limits,
             sessions: Mutex::default(),
+            runs: Runs::new(RUNS),
             working: Mutex::new(0),
             freed: Condvar::new(),
         })
@@ -364,6 +372,7 @@ impl Hosted {
             ended
         };
         ended.is_some_and(|session| {
+            self.runs.forget(&session.id);
             session.forget();
             true
         })
@@ -390,6 +399,7 @@ impl Hosted {
             gone
         };
         for session in gone {
+            self.runs.forget(&session.id);
             session.forget();
         }
     }
@@ -583,6 +593,22 @@ impl Place<'_> {
                 "the project names {name:?} as its firmware, which is not its own"
             )),
             _ => Ok(beside),
+        }
+    }
+
+    /// Where it is kept how the last runs ended.
+    pub(super) fn runs(&self) -> &Runs {
+        match self {
+            Self::Local => &HERE,
+            Self::Hosted(host, _) => &host.runs,
+        }
+    }
+
+    /// Whose runs are kept there: one session does not go on from another's.
+    pub(super) fn who(&self) -> &str {
+        match self {
+            Self::Local => "",
+            Self::Hosted(_, session) => &session.id,
         }
     }
 
