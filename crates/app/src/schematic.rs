@@ -744,6 +744,35 @@ struct Easel<'a> {
     t: Tokens,
 }
 
+/// Lays a line that only goes across and down on whole pixels, and takes its
+/// ends half its width further: where two of them meet there is no mark, and
+/// a corner is whole. Any other line stays as it is.
+fn sharp(mut points: Vec<Pos2>, wide: f32, closed: bool, pixels: f32) -> Vec<Pos2> {
+    let is_straight = |ends: &[Pos2; 2]| {
+        let way = ends[1] - ends[0];
+        way.x.abs().min(way.y.abs()) < 1e-3
+    };
+    if points.len() < 2 || !points.array_windows().all(is_straight) {
+        return points;
+    }
+    // One of an odd number of pixels has its middle in the middle of one.
+    let is_odd = (wide * pixels).round() % 2.0 > 0.5;
+    let shift = if is_odd { 0.5 } else { 0.0 };
+    let snap = |at: f32| ((at * pixels - shift).round() + shift) / pixels;
+    for point in &mut points {
+        *point = Pos2::new(snap(point.x), snap(point.y));
+    }
+    if !closed && let [first, second, ..] = points[..] {
+        let further = |end: Pos2, from: Pos2| end + (end - from).normalized() * (wide / 2.0);
+        points[0] = further(first, second);
+        if let [.., before, last] = &mut points[..] {
+            // Of a line of two points the first has moved, and not its way.
+            *last = further(*last, *before);
+        }
+    }
+    points
+}
+
 impl Easel<'_> {
     fn at(&self, point: Point) -> Pos2 {
         self.sight.at(self.page, point)
@@ -779,26 +808,24 @@ impl Easel<'_> {
         }
     }
 
+    /// How wide a line is drawn: a whole number of the pixels of the screen,
+    /// and wider when it is marked.
+    fn breadth(&self, size: f64, is_on: bool) -> f32 {
+        let wide = self.long(size);
+        let wide = if is_on { (wide * 1.7).max(2.2) } else { wide };
+        let pixels = self.painter.pixels_per_point();
+        (wide * pixels).round().max(1.0) / pixels
+    }
+
     fn wire(&self, points: &[Point], ink: Color32, is_on: bool) {
-        let mut wide = self.long(drawing::PEN).max(1.0);
-        if is_on {
-            wide = (wide * 1.7).max(2.2);
-        }
-        let points: Vec<Pos2> = points.iter().map(|point| self.at(*point)).collect();
-        // Its ends are round: one that turns into a leg has a whole corner.
-        for end in [points.first(), points.last()].into_iter().flatten() {
-            self.painter.circle_filled(*end, wide / 2.0, ink);
-        }
-        self.painter
-            .add(Shape::line(points, Stroke::new(wide, ink)));
+        let pen = Stroke::new(self.breadth(drawing::PEN, is_on), ink);
+        let points = points.iter().map(|point| self.at(*point)).collect();
+        let points = sharp(points, pen.width, false, self.painter.pixels_per_point());
+        self.painter.add(Shape::line(points, pen));
     }
 
     fn stroke(&self, stroke: &drawing::Stroke, ink: Color32, is_on: bool, light: f32) {
-        let mut wide = self.long(stroke.width).max(1.0);
-        if is_on {
-            wide = (wide * 1.7).max(2.2);
-        }
-        let pen = Stroke::new(wide, ink);
+        let pen = Stroke::new(self.breadth(stroke.width, is_on), ink);
         let fill = self.fill(stroke.fill, ink, light);
         match &stroke.shape {
             drawing::Shape::Line { points, closed } => {
@@ -810,6 +837,7 @@ impl Easel<'_> {
                     let glow = fill.gamma_multiply(0.22 * light);
                     self.painter.circle_filled(middle, self.long(2.0), glow);
                 }
+                let points = sharp(points, pen.width, *closed, self.painter.pixels_per_point());
                 let shape = match (*closed, stroke.fill) {
                     (false, _) => PathShape::line(points, pen),
                     (true, Fill::Empty) => PathShape::closed_line(points, pen),
@@ -938,6 +966,27 @@ mod tests {
             to: Point::new(9.0, 6.0),
         };
         assert!((Sight::whole(few, PAGE).scale - LARGEST).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_straight_line_is_whole_pixels_and_another_is_left_as_it_is() {
+        let line = |points: &[(f32, f32)]| -> Vec<Pos2> {
+            points.iter().map(|(x, y)| Pos2::new(*x, *y)).collect()
+        };
+        // Two pixels wide, its middle is between two of them.
+        let across = sharp(line(&[(3.3, 7.4), (9.2, 7.4)]), 2.0, false, 1.0);
+        assert_eq!(across, line(&[(2.0, 7.0), (10.0, 7.0)]));
+        // And of one, in the middle of one.
+        let corner = line(&[(3.3, 7.4), (9.2, 7.4), (9.2, 11.9)]);
+        let corner = sharp(corner, 1.0, false, 1.0);
+        assert_eq!(corner, line(&[(3.0, 7.5), (9.5, 7.5), (9.5, 12.0)]));
+        // A box keeps its corners, and a slanted line its places.
+        let around = [(1.2, 1.2), (5.2, 1.2), (5.2, 4.2), (1.2, 4.2)];
+        let whole = [(1.0, 1.0), (5.0, 1.0), (5.0, 4.0), (1.0, 4.0)];
+        assert_eq!(sharp(line(&around), 2.0, true, 1.0), line(&whole));
+        let slanted = line(&[(1.2, 1.2), (5.2, 4.1)]);
+        assert_eq!(sharp(slanted.clone(), 2.0, false, 1.0), slanted);
+        assert_eq!(sharp(Vec::new(), 2.0, false, 1.0), Vec::new());
     }
 
     #[test]
