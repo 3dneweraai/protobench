@@ -589,7 +589,7 @@ fn the_key_told_beside_an_action_does_the_same() {
     harness.state_mut().select(vec![1]);
     harness.run_steps(2);
     for id in [
-        "lock", "labels", "current", "scope", "inside", "problems", "files",
+        "lock", "labels", "current", "scope", "inside", "problems", "board", "files",
     ] {
         let action = actions::action(id).unwrap();
         let before = (action.on)(harness.state());
