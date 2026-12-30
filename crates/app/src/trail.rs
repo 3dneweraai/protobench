@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use eframe::{
-    egui::{Id, InputState, Key, Ui},
+    egui::{Id, InputState, Key, Order, Ui},
     egui_wgpu::RenderState,
 };
 use protobench_project::{Kind, Part, Project};
@@ -405,7 +405,9 @@ impl App {
 
         let pressed = ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.any_pressed()));
         if let Some(at) = pressed {
-            let on = match ctx.layer_id_at(at) {
+            // The bench is under everything, on the layer of the window itself.
+            let over = ctx.layer_id_at(at);
+            let on = match over.filter(|layer| layer.order != Order::Background) {
                 None => "the bench",
                 Some(layer) => {
                     let mut places = PLACES.iter();
