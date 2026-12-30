@@ -395,6 +395,8 @@ impl App {
                     }
                 });
             });
+            // The bar is in the margin of the panel, and not over the rows.
+            ui.spacing_mut().scroll.bar_outer_margin = -9.0;
             egui::ScrollArea::vertical()
                 .id_salt("problems")
                 .max_height((size.y - 28.0 - 34.0).max(60.0))
@@ -482,6 +484,12 @@ impl App {
                     let covers = taken.iter().find(|it| it.expand(1.0).intersects(place));
                     let Some(other) = covers else { break };
                     place = place.translate(vec2(0.0, other.top() - 2.0 - place.bottom()));
+                }
+                let stem = Rect::from_two_pos(place.center(), at);
+                let under = |panel: &Rect| panel.intersects(stem);
+                if self.panels.iter().any(under) {
+                    // Whole, or not at all: the list still tells of it.
+                    continue;
                 }
                 taken.push(place);
                 draw_mark(ui, t, at, place, finding.severity);
@@ -652,6 +660,8 @@ mod tests {
         let legs = [28, 29].map(|column| Terminal::Hole { row: 7, column });
         project.add_part(Kind::Led { color }, legs.to_vec());
         harness.state_mut().sim.open(opened).unwrap();
+        // The picture follows it.
+        harness.state_mut().settle();
         harness.run_steps(6);
         // The currents that are told stay as they are.
         harness.state_mut().sim.running = false;
@@ -789,6 +799,11 @@ mod tests {
         let last = harness.state().sim.opened.project.parts.len() - 1;
         let loose = mark(&harness, last);
         assert_eq!((shows(&harness, &light), shows(&harness, &loose)), (1, 0));
+        for count in [1, 0] {
+            harness.state_mut().toggle_problems();
+            harness.run_steps(6);
+            assert_eq!(shows(&harness, &loose), count);
+        }
         // It does not cover the part.
         let part = place(&harness, Thing::Part(LIGHT), WIDE);
         assert!(!harness.get_by_label(&light).rect().contains(part));
@@ -801,7 +816,14 @@ mod tests {
             matches!(picked, Some(Trouble::NoResistor { .. })),
             "{picked:?}"
         );
-        assert_eq!(shows(&harness, &loose), 1);
+        // No mark is half under a panel, wherever the view went.
+        harness.run_steps(90);
+        let app = harness.state();
+        for part in [LIGHT, last] {
+            for mark in harness.query_all_by_label(&mark(&harness, part)) {
+                assert!(!app.is_covered(mark.rect().center()), "{part}");
+            }
+        }
     }
 
     #[test]
