@@ -547,7 +547,7 @@ mod tests {
     #[derive(Debug, Default)]
     struct Shut {
         inside: Memory,
-        is_shut: Rc<Cell<bool>>,
+        refuses: Rc<Cell<bool>>,
         odd: Option<&'static str>,
     }
 
@@ -562,7 +562,7 @@ mod tests {
         }
 
         fn write(&mut self, name: &str, text: &str) -> Put {
-            if self.is_shut.get() {
+            if self.refuses.get() {
                 return Put::Refused;
             }
             self.inside.write(name, text)
@@ -745,7 +745,7 @@ mod tests {
     fn a_drawer_that_refuses_costs_no_versions() {
         let is_shut = Rc::new(Cell::new(false));
         let drawer = Shut {
-            is_shut: is_shut.clone(),
+            refuses: is_shut.clone(),
             ..Shut::default()
         };
         let mut saves = Saves::new(Box::new(drawer), WIDE);
