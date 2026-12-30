@@ -250,13 +250,14 @@ fn a_finger_that_does_not_rest_does_what_it_did() {
 fn a_part_that_is_dragged_after_the_finger_rested_is_only_moved() {
     let mut harness = start(PHONE, Theme::Dark);
     let from = on(&harness, RESISTOR, PHONE);
-    let far = at(&harness, "c14", PHONE) - at(&harness, "c8", PHONE);
+    // Between the holes its legs are to go in.
+    let to = at(&harness, "c16", PHONE);
     rest(&mut harness, from);
     // However long it rested.
     harness.run_steps(60);
-    slide(&mut harness, from, from + far);
+    slide(&mut harness, from, to);
     assert!(matches!(harness.state().carry, Some(Carry::Part { .. })));
-    up(&mut harness, from + far);
+    up(&mut harness, to);
     let legs = &harness.state().sim.opened.project.parts[RESISTOR].legs;
     let legs: Vec<String> = legs.iter().map(ToString::to_string).collect();
     assert_eq!(legs, ["c14", "c18"]);
