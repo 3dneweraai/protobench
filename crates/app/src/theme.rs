@@ -432,11 +432,25 @@ pub(crate) fn button_with(
     ink: Color32,
     draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
 ) -> Response {
+    button_as_tall(ui, 28.0, name, ink, draw)
+}
+
+/// How tall what is in a panel is where a finger may press it.
+pub(crate) const FINGER: f32 = 34.0;
+
+/// The same, that tall.
+pub(crate) fn button_as_tall(
+    ui: &mut Ui,
+    tall: f32,
+    name: &str,
+    ink: Color32,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> Response {
     let t = of(ui);
     let text = ui
         .painter()
         .layout_no_wrap(name.to_owned(), medium(12.5), ink);
-    let size = vec2(text.size().x + 40.0, 28.0);
+    let size = vec2(text.size().x + 40.0, tall);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let fill = if response.hovered() {
         t.rule_strong
