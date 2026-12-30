@@ -14,9 +14,11 @@ libloading.workspace = true
 protobench-contracts.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+protobench-accuracy.workspace = true
 protobench-core.workspace = true
 protobench-engine-avr.workspace = true
 protobench-parts.workspace = true
+protobench-project.workspace = true
 
 # The one crate that calls C. Every unsafe block says why it holds.
 [lints.rust]
