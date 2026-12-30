@@ -522,6 +522,23 @@ impl App {
         }
     }
 
+    /// Opens a project from outside the browser. When it has to ask first,
+    /// it asks over the projects, as it does from there.
+    pub(crate) fn open_or_ask(&mut self, at: Repository) {
+        if self.is_unsaved() {
+            self.browse_projects();
+        }
+        self.open_project(at);
+    }
+
+    /// Asks GitHub for the projects of who is connected, if it was not asked
+    /// yet.
+    pub(crate) fn want_own_projects(&mut self) {
+        let shelf = &mut self.github.shelf;
+        shelf.show(Whose::Mine);
+        shelf.want(shelf.key(Whose::Mine, "", Sort::Recent));
+    }
+
     fn open_now(&mut self, at: &Repository) {
         if let Err(problem) = self.github.open(&at.to_string()) {
             self.tell(&sharing::say(&problem));

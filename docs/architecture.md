@@ -464,7 +464,9 @@ has its names in both languages, other words for it, its sign, the key that
 does the same, why it cannot be done now, and the function that does it, which
 is the one its button or key calls. A new thing the window can do is one more
 entry there. The parts come from the same catalog as the list of parts, and are
-found by the same words and by what the guide says of them. While the palette
+found by the same words and by what the guide says of them. What is on the
+bench, the examples, one's own projects and the guides are in
+`app::palette::places`. While the palette
 is open it takes every key before anything else sees one.
 
 An assistant has no use for it: what it can do is told by the tools of the MCP

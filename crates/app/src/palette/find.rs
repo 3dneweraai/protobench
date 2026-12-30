@@ -11,6 +11,11 @@ const LIGHT: [&str; 22] = [
     "da", "em", "no", "na", "abrir", "mostrar", "como",
 ];
 
+/// Whether a word names nothing by itself.
+pub(super) fn is_light(word: &str) -> bool {
+    LIGHT.contains(&word)
+}
+
 /// As near as something may be: this is it, letter by letter.
 pub(super) const WHOLE: i32 = 100;
 /// From here on it is what was meant, and what is only faintly like it is
@@ -212,7 +217,7 @@ impl Wanted {
         for word in &self.words {
             let Some((score, places)) = one(word, [&name, &other, &more, &hint, &about]) else {
                 let text: String = word.iter().collect();
-                if LIGHT.contains(&text.as_str()) {
+                if is_light(&text) {
                     continue;
                 }
                 return None;
