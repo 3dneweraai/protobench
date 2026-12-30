@@ -269,7 +269,7 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
     }
     // Soot, less of it on metal.
     let soot = select(0.0, harm, harm > 0.0 && harm <= 1.0) * (1.0 - in.extra.x * 0.7);
-    let color = mix(in.color.rgb * print.rgb, vec3(0.012, 0.010, 0.009), soot * 0.94);
+    let color = mix(in.color.rgb * print.rgb, vec3(0.012, 0.010, 0.009), soot * 0.98);
     let rough = mix(in.color.a, 0.92, soot);
     let metal = in.extra.x * (1.0 - soot);
     // Its own lamps, from the first to the last: none when the first is -1.

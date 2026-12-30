@@ -72,8 +72,8 @@ fn fs_puff(in: Puff) -> @location(0) vec4<f32> {
     let curls = cloudy(turned) * 0.65 + cloudy(turned * 2.3 + 7.0) * 0.35;
     let body = smoothstep(1.0, 0.15, r + (curls - 0.5) * 0.75);
     let alpha = body * in.what.y * 0.62;
-    // It is gray by itself, and as light as the room.
-    let lit = 0.10 + dot(g.above.rgb, vec3(0.333)) * 0.55 + g.sun.w * 0.03;
+    // Gray, and by day darker than the breadboard it goes over, which is white.
+    let lit = 0.10 + dot(g.above.rgb, vec3(0.333)) * 0.05;
     let color = film(vec3(lit) * mix(0.55, 1.05, curls));
     return vec4(color * alpha, alpha);
 }
