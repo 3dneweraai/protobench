@@ -10,6 +10,33 @@
   canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
   #note { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px;
     color: #a7a295; font: 15px/1.5 system-ui, sans-serif; text-align: center; pointer-events: none; }
+  /* What asks about a report, once the bench has stopped. */
+  #stopped { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; padding: 16px;
+    box-sizing: border-box; background: #0009; font: 14px/1.45 system-ui, sans-serif; color-scheme: light dark;
+    --paper: #fcfcfd; --ink: #1d1d1f; --dim: #54545a; --rule: #0003; --field: #00000010; --accent: #0064e0;
+    --on-accent: #fff; }
+  @media (prefers-color-scheme: dark) {
+    #stopped { --paper: #262629; --ink: #f5f5f7; --dim: #aeaeb4; --rule: #fff3; --field: #0004;
+      --accent: #409cff; --on-accent: #0e0d0b; }
+  }
+  #stopped > div { box-sizing: border-box; width: 100%; max-width: 480px; max-height: 100%; overflow: auto;
+    padding: 20px; border: 1px solid var(--rule); border-radius: 16px; background: var(--paper);
+    color: var(--ink); }
+  #stopped h1 { margin: 0 0 8px; font-size: 18px; }
+  #stopped p { margin: 8px 0; }
+  #stopped .dim, #stopped small { color: var(--dim); }
+  #stopped small { display: block; font-size: 12.5px; }
+  #stopped summary { cursor: pointer; }
+  #stopped pre { box-sizing: border-box; max-height: 30vh; margin: 8px 0; padding: 10px; overflow: auto;
+    border-radius: 8px; background: var(--field); font-size: 12px; }
+  #stopped label { display: flex; gap: 10px; margin: 12px 0; }
+  #stopped input { flex: none; width: 16px; height: 16px; margin: 2px 0; accent-color: var(--accent); }
+  #stopped nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  #stopped nav:last-child { justify-content: flex-end; }
+  #stopped nav > * { padding: 7px 14px; border: 0; border-radius: 8px; background: var(--field);
+    color: var(--ink); font: 500 13.5px/1.4 system-ui, sans-serif; text-decoration: none; cursor: pointer; }
+  #stopped nav > .main { background: var(--accent); color: var(--on-accent); }
+  #stopped nav > :disabled { opacity: .5; }
 </style>
 </head>
 <body>
@@ -27,6 +54,91 @@
   document.querySelector('meta[name="description"]').content = say(
     "Build a circuit, run its firmware and see it work, in 3D, in your browser.",
     "Monte um circuito, rode o firmware e veja funcionar, em 3D, no seu navegador.");
+  // A report of a fault says the calls it was in, and most are deep.
+  Error.stackTraceLimit = 50;
+
+  // The bench broke, and nothing of it runs any more: the page asks what is
+  // done with the report, in the words it is given. Nothing goes before the
+  // person says so, here or before. See crates/app/src/reports.rs.
+  window.protobenchStopped = (given) => {
+    if (document.getElementById("stopped")) return;
+    const { alone, whole, has_project, post, always, issue, words } = JSON.parse(given);
+    const put = (inside, tag, text = "", className = "") => {
+      const made = document.createElement(tag);
+      made.textContent = text;
+      made.className = className;
+      inside.append(made);
+      return made;
+    };
+    const tick = (inside, name, what) => {
+      const label = put(inside, "label");
+      const box = put(label, "input");
+      box.type = "checkbox";
+      const said = put(label, "span", name);
+      put(said, "small", what);
+      return box;
+    };
+    const over = put(document.body, "div");
+    over.id = "stopped";
+    const card = put(over, "div");
+    card.setAttribute("role", "alertdialog");
+    card.setAttribute("aria-labelledby", "stopped-title");
+    put(card, "h1", words.title).id = "stopped-title";
+    put(card, "p", words.stands);
+    put(card, "p", words.ways);
+    put(card, "p", words.about, "dim");
+    const details = put(card, "details");
+    put(details, "summary", words.see);
+    const letter = put(details, "pre", alone);
+    letter.tabIndex = 0;
+    const project = has_project ? tick(card, words.with, words.with_what) : { checked: false };
+    const shown = () => (project.checked ? whole : alone);
+    project.onchange = () => { letter.textContent = shown(); };
+    const next = post && !always ? tick(card, words.next, words.next_what) : { checked: false };
+    const ways = put(card, "nav");
+    const copy = put(ways, "button", words.copy);
+    const link = put(ways, "a", words.open_issue);
+    [link.href, link.target, link.rel] = [issue, "_blank", "noopener noreferrer"];
+    const said = put(card, "p", words.public, "dim");
+    said.setAttribute("role", "status");
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(shown());
+        said.textContent = words.copied;
+      } catch {
+        // A browser that does not let a page copy still lets a person.
+        details.open = true;
+        getSelection().selectAllChildren(letter);
+      }
+    };
+    const answers = put(card, "nav");
+    const again = put(answers, "button", words.again);
+    again.onclick = () => location.reload();
+    again.focus();
+    if (!post) return;
+    const button = put(answers, "button", words.send, "main");
+    const send = async () => {
+      button.disabled = true;
+      if (next.checked) {
+        try { localStorage.setItem("protobench.reports", "true"); } catch {}
+      }
+      try {
+        const answer = await fetch(post.url, {
+          method: "POST", body: project.checked ? post.whole : post.alone,
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          credentials: "omit", referrerPolicy: "no-referrer",
+        });
+        if (!answer.ok) throw new Error(answer.status);
+        said.textContent = words.sent;
+        button.remove();
+      } catch {
+        said.textContent = words.did_not_go;
+        button.disabled = false;
+      }
+    };
+    button.onclick = send;
+    if (always) send();
+  };
   document.getElementById("note").textContent = say("Loading the bench…", "Carregando a bancada…");
   // Ctrl+K, or Command+K, opens the palette of the bench. Some browsers would
   // go to their own search with it.

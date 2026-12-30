@@ -428,6 +428,7 @@ impl App {
 
     /// Another project is about to be put on the bench.
     pub(crate) fn trail_change(&mut self, after: &Project) {
+        self.reports_change(after);
         self.trail_words(Some(after));
         for (what, which) in done(&self.sim.opened.project, after) {
             self.trail.note(what, which);
