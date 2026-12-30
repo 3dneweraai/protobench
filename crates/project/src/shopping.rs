@@ -255,6 +255,24 @@ pub const WIRE_NAMES: [([u8; 3], [&str; 2]); 12] = [
     ([0x6b, 0x3f, 0x22], ["brown", "marrom"]),
 ];
 
+/// So many wires of a color of [`WIRE_NAMES`], in words: `9 black`, `9 pretos`.
+/// `None` when there is no such color.
+pub fn wires_words(color: usize, count: usize) -> Option<Words> {
+    let (_, [english, portuguese]) = WIRE_NAMES.get(color)?;
+    let several = match *portuguese {
+        "azul" => "azuis".to_owned(),
+        "marrom" => "marrons".to_owned(),
+        // Named after a thing, they stay as they are.
+        "laranja" | "verde-água" | "rosa" | "cinza" => (*portuguese).to_owned(),
+        name => format!("{name}s"),
+    };
+    let portuguese = if count == 1 { *portuguese } else { &several };
+    Some([
+        format!("{count} {english}"),
+        format!("{count} {portuguese}"),
+    ])
+}
+
 /// The color of [`WIRE_NAMES`] nearest to a `#rrggbb`, by index. `None` when
 /// the text is no color.
 pub fn wire_color(text: &str) -> Option<usize> {
@@ -764,6 +782,20 @@ mod tests {
                 assert!(words.iter().all(|word| !word.is_empty()), "{kind:?} {leg}");
             }
         }
+    }
+
+    #[test]
+    fn wires_of_a_color_are_counted_in_words() {
+        let said = |name: &str, count| {
+            let color = WIRE_NAMES.iter().position(|(_, [_, of])| *of == name);
+            wires_words(color.unwrap(), count).unwrap()
+        };
+        assert_eq!(said("preto", 9), ["9 black", "9 pretos"]);
+        assert_eq!(said("preto", 1), ["1 black", "1 preto"]);
+        assert_eq!(said("azul", 2), ["2 blue", "2 azuis"]);
+        assert_eq!(said("marrom", 2), ["2 brown", "2 marrons"]);
+        assert_eq!(said("laranja", 2), ["2 orange", "2 laranja"]);
+        assert_eq!(wires_words(WIRE_NAMES.len(), 1), None);
     }
 
     #[test]
