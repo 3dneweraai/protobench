@@ -885,7 +885,8 @@ Keypad pad(keys, rows, columns, 4, 4);
 void setup() { Serial.begin(9600); }
 
 void loop() {
-  if (char key = pad.getKey()) Serial.println(key);
+  char key = pad.getKey();
+  if (key) Serial.println(key);
 }
 ",
             example: Some("Safe"),
@@ -919,7 +920,8 @@ void setup() {
 }
 
 void loop() {
-  int raw = constrain(analogRead(A0), 1, 1022);
+  int raw = analogRead(A0);
+  raw = constrain(raw, 1, 1022);
   float r = (1023.0 - raw) / raw;
   float kelvin = 3950 / (13.248 + log(r));
   Serial.println(kelvin - 273.15);
@@ -1033,7 +1035,8 @@ void loop() {
 byte d[] = {63,6,91,79,102,109,125,7,127,111};
 
 void setup() {
-  for (int n = 2; n < 9; n++) pinMode(n, OUTPUT);
+  for (int n = 2; n < 9; n++)
+    pinMode(n, OUTPUT);
 }
 
 void loop() {

@@ -549,7 +549,7 @@ fn lines(
     let new = (0_u32, 1_usize, 1_u32, begins_so);
     let (mut address, mut file, mut line, mut begins) = new;
     let is_mine = |file: usize| files.get(file) == Some(&true);
-    let mut row = |address, file, line, begins, ends| {
+    let mut row = |address, file, line, begins, ends: bool| {
         if rows.len() < MOST {
             rows.push(Row {
                 at: address,

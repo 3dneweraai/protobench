@@ -544,7 +544,12 @@ mod tests {
                         }
                         assert!(all.len() > 4, "{kind:?}, {page:?}");
                         for (says, at) in all {
-                            let (left, right) = (CORNER.x - 0.5, CORNER.x + wide + 0.5);
+                            // A text that says nothing is nowhere.
+                            if says.trim().is_empty() {
+                                continue;
+                            }
+                            // The ink of a letter may hang a pixel past where it is set.
+                            let (left, right) = (CORNER.x - 1.5, CORNER.x + wide + 1.5);
                             let told = format!("{kind:?}, {page:?} at {wide}: “{says}” at {at:?}");
                             assert!(at.left() >= left && at.right() <= right, "{told}");
                         }
