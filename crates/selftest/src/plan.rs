@@ -91,6 +91,14 @@ impl Plan {
         })
     }
 
+    /// The same plan with more time between two steps.
+    pub(crate) fn later(&self, by: Duration) -> Self {
+        Self {
+            pause: self.pause + by,
+            ..self.clone()
+        }
+    }
+
     /// The same plan for a board with its pins in other places.
     pub(crate) fn changed(&self, low: u32, steps: Vec<Step>) -> Self {
         Self {
