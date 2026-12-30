@@ -3,14 +3,17 @@
 
 use std::collections::BTreeSet;
 
-use crate::{Area, Point, Schematic, Symbol, What, size::width};
+use crate::{
+    Area, Pin, PinOf, Point, Schematic, Symbol, What,
+    size::{PIN, width},
+};
 
 /// How high the letters of a note are.
 pub const NOTE: f64 = 0.95;
 /// How high the room of one is.
 const HIGH: f64 = 1.1;
 /// The widest there are.
-const VOLTS: &str = "00.00 V";
+pub(crate) const VOLTS: &str = "-0.00 V";
 const AMPERES: &str = "00.0 mA";
 /// How much a wire takes to each side of its line.
 const CLEAR: f64 = 0.12;
@@ -43,7 +46,9 @@ impl Schematic {
         let around = around_a_point();
         let nets: BTreeSet<usize> = self.wires.iter().map(|wire| wire.net).collect();
         for net in nets {
-            if let Some(area) = self.beside_net(net, &around, &taken) {
+            let inside = || self.beside_pin(net);
+            let beside = || self.beside_net(net, &around, &taken);
+            if let Some(area) = inside().or_else(beside) {
                 taken.push(area);
                 notes.nets.push((net, area));
             }
@@ -59,15 +64,41 @@ impl Schematic {
         notes
     }
 
-    /// The nearest room to any wire of a net, where no other net is nearer.
+    /// The room beside the name of the pin of the board a net has, inside the
+    /// board.
+    fn beside_pin(&self, net: usize) -> Option<Area> {
+        let mut symbols = self.symbols.iter();
+        let board = symbols.find(|symbol| symbol.what == What::Board)?;
+        let body = *board.room.first()?;
+        let on = |pin: &Pin| match pin.of {
+            PinOf::Board(terminal) if pin.net == net => {
+                let name = width(&terminal.to_string(), PIN);
+                let far = 0.9 + name + width(VOLTS, NOTE) / 2.0;
+                if pin.at.x < body.from.x {
+                    Some(Point::new(body.from.x + far, pin.at.y))
+                } else if pin.at.x > body.to.x {
+                    Some(Point::new(body.to.x - far, pin.at.y))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        let middle = board.pins.iter().find_map(on)?;
+        Some(note(middle, width(VOLTS, NOTE)))
+    }
+
+    /// The nearest room to any wire of a net, or to a leg on it, where no
+    /// other net is nearer.
     fn beside_net(&self, net: usize, around: &[(f64, f64)], taken: &[Area]) -> Option<Area> {
         let mut from: Vec<Point> = Vec::new();
-        for wire in self.wires.iter().filter(|wire| wire.net == net) {
+        // The wires come first.
+        for (_, points) in self.lines().filter(|(of, _)| *of == net) {
             let middle = |[one, other]: &[Point; 2]| {
                 Point::new(f64::midpoint(one.x, other.x), f64::midpoint(one.y, other.y))
             };
-            from.extend(wire.points.array_windows().map(middle));
-            from.extend(&wire.points);
+            from.extend(points.array_windows().map(middle));
+            from.extend(points);
         }
         let wide = width(VOLTS, NOTE);
         around.iter().find_map(|(x, y)| {
@@ -98,12 +129,12 @@ fn is_free(area: Area, taken: &[Area]) -> bool {
 fn around_a_point() -> Vec<(f64, f64)> {
     let wide = width(VOLTS, NOTE);
     let mut all: Vec<(f64, (f64, f64))> = Vec::new();
-    for down in -10..=10_i32 {
-        for along in -14..=14_i32 {
+    for down in -12..=12_i32 {
+        for along in -16..=16_i32 {
             let (x, y) = (f64::from(along) * 0.25, f64::from(down) * 0.2);
             let gap = (x.abs() - wide / 2.0).max(0.0);
             let gap = gap.hypot((y.abs() - HIGH / 2.0).max(0.0));
-            if (0.1..1.5).contains(&gap) {
+            if (0.1..2.0).contains(&gap) {
                 all.push((gap + 0.08 * x.abs(), (x, y)));
             }
         }
