@@ -337,7 +337,7 @@ impl App {
         egui::Area::new(Id::unique("visit status"))
             .anchor(Align2::CENTER_TOP, vec2(0.0, below + BAR))
             .interactable(false)
-            .show(&ctx, |ui| self.status(ui, glass));
+            .show(&ctx, |ui| self.status(ui, glass, glass.whole.width()));
 
         let wide = (rect.width() - 64.0).min(400.0);
         let asked = self.visit.connecting || self.github.code.is_some();
