@@ -6,6 +6,7 @@
 mod amount;
 mod build;
 mod check;
+mod copied;
 mod edit;
 mod findings;
 mod heed;
@@ -17,6 +18,7 @@ mod record;
 mod shopping;
 mod story;
 mod terminal;
+mod together;
 
 use std::fmt;
 
@@ -24,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 pub use amount::capacitance;
 pub use build::{Built, Moves, Problem, build};
+pub use copied::{Copied, Pasted};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use findings::{Finding, Pick, Severity, Trouble, Words, findings, nominal, quantity};
 pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
@@ -37,6 +40,7 @@ pub use record::{Facts, Record};
 pub use shopping::{Both, Buy, End, Good, Jumper, Placed, WIRE_NAMES, wire_color, wires_words};
 pub use story::{Change, Edit, Lines, Side, Story, diff};
 pub use terminal::{COLUMNS, Terminal};
+pub use together::Moved;
 
 /// The version of the file format this crate writes. Version 2 added
 /// `repository` and `source`; a file of version 1 still opens.

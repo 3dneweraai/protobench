@@ -125,8 +125,7 @@ impl App {
     pub(crate) fn toggle_problems(&mut self) {
         let shows = self.shows_problems();
         self.problems.open = !shows;
-        self.asked = None;
-        self.group.parts.clear();
+        self.stop_choosing();
         self.problems.picked = None;
         if shows {
             return;

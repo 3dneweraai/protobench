@@ -80,6 +80,7 @@ fn it_speaks_the_protocol() {
         "parts",
         "read",
         "build",
+        "duplicate",
         "check",
         "fix",
         "run",

@@ -6,12 +6,12 @@ use eframe::{
     egui_wgpu::RenderState,
     wgpu,
 };
-use protobench_project::{Along, Kind, Terminal};
+use protobench_project::{Along, Copied, Kind, Terminal};
 use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
 pub(crate) use crate::carry::{Carry, Shown};
 use crate::{
-    Opened, carry,
+    Opened, carry, choose,
     code::Code,
     explain,
     files::one_line,
@@ -98,6 +98,8 @@ pub struct App {
     pub(crate) typing: bool,
     /// What is in hand.
     pub(crate) carry: Option<Carry>,
+    /// The parts that were copied last, here or in what was pasted.
+    pub(crate) copied: Option<Copied>,
     /// What was on the bench before, and after: each with its program.
     pub(crate) past: Vec<Opened>,
     pub(crate) future: Vec<Opened>,
@@ -222,6 +224,7 @@ impl App {
             typed_for: None,
             typing: false,
             carry: None,
+            copied: None,
             past: Vec::new(),
             future: Vec::new(),
             saves: crate::saves::keeper(),
@@ -422,10 +425,16 @@ impl App {
             let held = i.modifiers;
             (held.shift || held.command, held.command)
         });
+        let choosing = self.group.choosing;
+        let adds = adds || choosing;
         if pressed && self.carry.is_none() && self.scope.picking.is_none() {
             let takes = primary && !frames;
-            self.group.frame = origin.filter(|_| primary && frames);
             self.grabbed = origin.and_then(under).filter(|_| takes);
+            let is_selected = self.grabbed.is_some_and(|thing| self.is_selected(thing));
+            // While choosing, only what is chosen already is taken in hand.
+            let frames = frames || choosing && !is_selected;
+            self.group.frame = origin.filter(|_| primary && frames);
+            self.grabbed = self.grabbed.filter(|_| !frames);
             self.held = match self.grabbed.filter(|_| !adds) {
                 Some(Thing::Part(part)) if self.sim.is_keypad(part) => {
                     // The key under the finger: between two keys it holds
@@ -449,6 +458,7 @@ impl App {
         if fingers.is_some() {
             self.group.frame = None;
         }
+        self.finger_rests(ui, pressed);
         let framing = self.group.frame.is_some();
         let clicked = response.clicked() && self.carry.is_none() && !self.put;
         if !ui.input(|i| i.pointer.any_down()) {
@@ -461,7 +471,12 @@ impl App {
             if let Some(Thing::Part(part)) = self.pointed {
                 self.toggle_selected(part);
             }
-        } else if clicked || self.held.is_some() && pressed {
+        } else if clicked
+            || pressed
+                && self
+                    .held
+                    .is_some_and(|part| !self.several().contains(&part))
+        {
             // A click on the empty desk asks nothing.
             self.fresh = false;
             self.group.parts.clear();
@@ -496,7 +511,11 @@ impl App {
             } else {
                 self.grabbed = None;
                 self.held = None;
-                self.grab(thing);
+                self.finger_leaves();
+                let from = origin.map(|at| ray(&camera, at));
+                if !self.grab_together(thing, from) {
+                    self.grab(thing);
+                }
             }
         }
         self.carrying(ui, |at| ray(&camera, at));
@@ -566,8 +585,11 @@ impl App {
         self.sound(ui);
         // What fades around it already says what a circuit is.
         let around = Stroke::new(1.8, t.accent);
-        for part in self.several() {
-            self.outline(ui, Thing::Part(*part), around);
+        let away = self.away();
+        for part in self.several().iter().copied().map(Thing::Part) {
+            if !away.contains(&part) {
+                self.outline(ui, part, around);
+            }
         }
         let alone = circuit.is_none() && self.several().is_empty();
         if let Some(thing) = self.asked.filter(|_| alone) {
@@ -624,10 +646,7 @@ impl App {
             Look::Day
         };
         let focus = self.focus(self.circuit().as_deref());
-        let hidden = match &self.carry {
-            Some(Carry::Part { moving, .. }) => moving.map(Thing::Part),
-            _ => None,
-        };
+        let hidden = self.away();
         let spins = self.sim.spins();
         let screens = self.sim.screens();
         let panels = self.sim.panels();
@@ -636,7 +655,7 @@ impl App {
             screens: &screens,
             panels: &panels,
             focus: &focus,
-            hidden,
+            hidden: &hidden,
             camera,
             look,
             lamps: &self.sim.lamps,
@@ -672,7 +691,7 @@ impl App {
     /// Which stretches the circuit being asked about goes along.
     fn circuit(&self) -> Option<Vec<bool>> {
         // With several selected, none of them hides the others.
-        let alone = !self.fresh && self.several().is_empty();
+        let alone = !self.fresh && !self.group.choosing && self.several().is_empty();
         let asked = self.asked.filter(|_| alone)?;
         let (at, terminal) = explain::entry(asked, &self.sim)?;
         Some(self.sim.paths.circuit(at, terminal))
@@ -722,6 +741,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.now = ui.input(|i| i.time);
         self.trail_frame(ui);
+        self.finger_stays(ui.ctx());
         self.reports_frame(ui.ctx());
         self.hear(ui.ctx());
         self.board_frame(ui.ctx());
@@ -829,12 +849,16 @@ impl eframe::App for App {
         }
         // Whether something stands at the right of the bench.
         let mut is_beside = false;
+        let by_touch = self.has_copies_by_touch(ui);
         if narrow && files {
             // They take the window: nothing else comes from below.
         } else if narrow {
             let wide = whole.width() - 2.0 * EDGE;
             let above = vec2(0.0, -EDGE - BAR - 8.0);
-            let part = matches!(self.carry, Some(Carry::Part { .. }));
+            let part = matches!(
+                self.carry,
+                Some(Carry::Part { .. } | Carry::Several(_) | Carry::Copies(_))
+            );
             if self.listed && !part {
                 // Up to the tools, in a window that is not tall.
                 let most = tall - 2.0 * (BAR + 8.0);
@@ -842,6 +866,16 @@ impl eframe::App for App {
                 panel("list", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.list(ui, glass, size, true);
                 });
+            } else if by_touch {
+                low = Some(panel("copies", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.copies_bar(ui, glass);
+                }));
+            } else if self.group.choosing {
+                if self.carry.is_none() {
+                    low = Some(panel("choosing", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                        self.choosing_bar(ui, glass);
+                    }));
+                }
             } else if self.shows_problems() && self.carry.is_none() {
                 let size = Self::problems_size(whole);
                 low = Some(panel("problems", Align2::CENTER_BOTTOM, above, &mut |ui| {
@@ -1010,6 +1044,21 @@ impl eframe::App for App {
             };
             let at = (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - above));
             (at, right - left + 2.0 * EDGE)
+        };
+        let chooses = self.group.choosing && self.carry.is_none();
+        let up = if (chooses || by_touch) && !narrow {
+            // What is said goes over the bar.
+            let name = if by_touch { "copies" } else { "choosing" };
+            panel(name, up.0, up.1, &mut |ui| {
+                if by_touch {
+                    self.copies_bar(ui, glass);
+                } else {
+                    self.choosing_bar(ui, glass);
+                }
+            });
+            (up.0, up.1 - vec2(0.0, choose::TALL + 8.0))
+        } else {
+            up
         };
         // Not among the panels: a part can be put down through it.
         egui::Area::new(Id::unique("status"))

@@ -945,7 +945,6 @@ impl App {
             self.board.open = false;
             return;
         }
-        self.group.parts.clear();
         self.open_in_column(Column::Board);
     }
 
@@ -1110,7 +1109,7 @@ impl App {
             // They share the bottom of a narrow window.
             self.listed = false;
             self.clear_column();
-            self.asked = None;
+            self.stop_choosing();
         }
     }
 

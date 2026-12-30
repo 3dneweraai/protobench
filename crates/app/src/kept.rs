@@ -237,7 +237,7 @@ impl App {
             screens: &screens,
             panels: &panels,
             focus: &[],
-            hidden: None,
+            hidden: &[],
         };
         self.renderer.snapshot(device, queue, size, &frame)
     }

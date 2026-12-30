@@ -714,6 +714,7 @@ fn why(refusal: Refusal) -> String {
     match refusal {
         Refusal::Taken(hole) => format!("{hole} is taken, and a hole takes one thing"),
         Refusal::AlreadyJoined => "both ends are on holes that are already joined".to_owned(),
+        Refusal::NoHole(leg) => format!("no hole beside {leg} is free for its wire"),
     }
 }
 

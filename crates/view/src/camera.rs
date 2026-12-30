@@ -25,6 +25,8 @@ pub struct Ray {
 const FIELD: f32 = 0.55;
 /// Close enough to fill the window with a tiny part.
 const CLOSEST: f32 = 16.0;
+/// As far as a person backs away.
+const FARTHEST: f32 = 600.0;
 
 impl Camera {
     /// Takes in the whole bench, for a picture `aspect` times as wide as tall.
@@ -123,9 +125,12 @@ impl Camera {
         }
     }
 
-    /// Comes closer by `factor` above 1, or backs away.
+    /// Comes closer by `factor` above 1, or backs away. What is farther than
+    /// anybody backs away, for all of the bench to show in a narrow window,
+    /// does not come closer by itself.
     pub fn zoom(&mut self, factor: f32) {
-        self.distance = (self.distance / factor).clamp(CLOSEST, 600.0);
+        let farthest = self.distance.max(FARTHEST);
+        self.distance = (self.distance / factor).clamp(CLOSEST, farthest);
     }
 
     pub(crate) fn eye(&self) -> Vec3 {
@@ -187,6 +192,23 @@ mod tests {
             let at = camera.project(corner, 1.6).unwrap();
             assert!((0.0..=1.0).contains(&at.x) && (0.0..=1.0).contains(&at.y));
         }
+    }
+
+    #[test]
+    fn a_view_from_far_stays_there_until_it_is_brought_closer() {
+        // All of the bench, on a phone.
+        let whole = Camera::whole(390.0 / 760.0);
+        assert!(whole.distance > FARTHEST);
+        let mut camera = whole;
+        camera.zoom(1.0);
+        assert_eq!(camera, whole);
+        camera.zoom(0.5);
+        assert_eq!(camera, whole);
+        camera.zoom(1.1);
+        assert!((camera.distance - whole.distance / 1.1).abs() < 0.1);
+        let mut camera = Camera::whole(1.75);
+        camera.zoom(0.01);
+        assert!((camera.distance - FARTHEST).abs() < 0.1);
     }
 
     #[test]
