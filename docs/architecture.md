@@ -566,6 +566,18 @@ no resistor also takes too much from its pin. It is told once, by its cause,
 with the current that was measured. It is all looked at again only when the
 project or the facts change, and not at every frame.
 
+`faults.rs` of the app catches what breaks. A panic leaves nobody to ask, so
+the report is made inside of the panic hook, out of what the window left ready
+on the frames before, and it touches no lock that whatever broke could be
+holding. A desktop writes it to a file for the next start. A page hands it to
+`protobenchStopped`, in `web/index.html`, which asks with plain HTML since
+nothing drawn by the bench moves any more. `reports.rs` asks everywhere else,
+and is the only one that calls a report agreed to.
+
+Reports go to the address in `PROTOBENCH_REPORTS_DSN` when it is built, which
+is what Sentry calls a DSN. Without it, as in the CI and in a build of your
+own, nothing is ever sent, and the window does not offer to.
+
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.
