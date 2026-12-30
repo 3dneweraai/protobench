@@ -8,6 +8,7 @@ use std::{
     future::poll_fn,
     pin::pin,
     rc::Rc,
+    sync::mpsc::Receiver,
     task::{Poll, Waker},
     time::Duration,
 };
@@ -21,7 +22,7 @@ use web_sys::{
 };
 use web_time::Instant;
 
-use crate::board::{Found, Hint, News, Port, Ports, Post, Trouble, What};
+use crate::board::{Ear, Found, Hint, News, Port, Ports, Post, Trouble, What, converse};
 
 /// The makers of what has a serial port of an Arduino in it: Arduino, WCH
 /// (CH340), FTDI, Silicon Labs (CP2102), Prolific, `SparkFun` and Adafruit.
@@ -182,6 +183,29 @@ impl Ports for Page {
             news.say(News::Done(sent));
         });
     }
+
+    fn listen(&self, port: &str, baud: u32, typed: Receiver<Vec<u8>>, ear: Ear) {
+        let port = self.port(port);
+        spawn_local(async move {
+            let over = match port {
+                Some(port) => hear_from(port, baud, &typed, &ear).await,
+                None => Err(Trouble::Gone),
+            };
+            ear.close(over);
+        });
+    }
+}
+
+async fn hear_from(
+    port: SerialPort,
+    baud: u32,
+    typed: &Receiver<Vec<u8>>,
+    ear: &Ear,
+) -> Result<(), Trouble> {
+    let mut cable = Cable::open(port, baud).await?;
+    let over = converse(&mut cable, typed, ear).await;
+    cable.close().await;
+    over
 }
 
 async fn send_to(
@@ -189,7 +213,7 @@ async fn send_to(
     image: &Image,
     tell: impl FnMut(Progress),
 ) -> Result<Sent, Trouble> {
-    let mut cable = Cable::open(port).await?;
+    let mut cable = Cable::open(port, BAUD).await?;
     let sent = send(&mut cable, image, tell).await;
     cable.close().await;
     sent.map_err(Trouble::Failed)
@@ -239,8 +263,8 @@ struct Cable {
 }
 
 impl Cable {
-    async fn open(port: SerialPort) -> Result<Self, Trouble> {
-        let options = object(&format!(r#"{{"baudRate":{BAUD},"bufferSize":16384}}"#));
+    async fn open(port: SerialPort, baud: u32) -> Result<Self, Trouble> {
+        let options = object(&format!(r#"{{"baudRate":{baud},"bufferSize":16384}}"#));
         JsFuture::from(port.open(&options)).await.map_err(refused)?;
         let writer = port.writable().and_then(|stream| stream.get_writer().ok());
         let Some(writer) = writer else {

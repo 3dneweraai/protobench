@@ -1,25 +1,40 @@
 //! The real board: which one is plugged into this computer, and sending the
 //! program of the bench to it.
 
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::{
+    sync::{
+        Arc, Mutex,
+        mpsc::{Receiver, Sender, TryRecvError, channel},
+    },
+    time::Duration,
+};
 
 use eframe::egui::{
     self, Align, Color32, Layout, OpenUrl, Pos2, Rect, Response, RichText, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2, pos2, vec2,
 };
-use protobench_flash::{Failure, Image, LARGEST, Problem, Progress, Sent};
+use protobench_flash::{Failure, Image, LARGEST, Problem, Progress, Sent, Transport};
 
 use crate::{
     app::{App, NARROW},
     files::{copy, one_line},
+    monitor::Heard,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
 
+/// The rates to listen at, in bits a second.
+pub(crate) const RATES: [u32; 14] = [
+    300, 1_200, 2_400, 4_800, 9_600, 19_200, 38_400, 57_600, 74_880, 115_200, 230_400, 250_000,
+    500_000, 1_000_000,
+];
 /// How to get the app.
 const INSTALL: &str = "https://github.com/3dneweraai/protobench#install-it";
 /// Seconds between two looks at what is plugged in, while the panel shows.
 const LOOKS: f64 = 1.0;
+/// How many bytes of what a board says wait to be read, at most: a window that
+/// is put away reads none, and the board does not stop for it.
+const UNREAD: usize = 1 << 16;
 
 /// What is on a port, going by how it tells itself on USB.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,6 +174,90 @@ pub(crate) trait Ports: std::fmt::Debug {
 
     /// Sends a program to the board on a port.
     fn send(&self, port: &str, image: Image, news: Post<News>);
+
+    /// Opens a port at so many bits a second, and keeps it until `typed` is
+    /// let go of: what comes on it goes to the ear, and what is typed to it.
+    fn listen(&self, port: &str, baud: u32, typed: Receiver<Vec<u8>>, ear: Ear);
+}
+
+/// Where what a board says goes.
+#[derive(Debug)]
+pub(crate) struct Ear {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    voice: Post<Voice>,
+}
+
+/// What there is to say of a port that is listened to, besides what comes.
+#[derive(Debug)]
+pub(crate) enum Voice {
+    /// It is open, and the board starts over.
+    On,
+    /// It is closed: for being let go of, or for something that went wrong.
+    Over(Result<(), Trouble>),
+}
+
+impl Ear {
+    fn take(&self, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        if let Ok(mut kept) = self.bytes.lock() {
+            kept.extend_from_slice(bytes);
+            let over = kept.len().saturating_sub(UNREAD);
+            kept.drain(..over);
+        }
+        self.voice.ctx.request_repaint();
+    }
+
+    pub(crate) fn close(&self, over: Result<(), Trouble>) {
+        self.voice.say(Voice::Over(over));
+    }
+}
+
+/// Resets the board, so that its program is heard from its first word, and then
+/// passes on what each side says until `typed` is let go of.
+pub(crate) async fn converse(
+    port: &mut impl Transport,
+    typed: &Receiver<Vec<u8>>,
+    ear: &Ear,
+) -> Result<(), Trouble> {
+    let over = pass_on(port, typed, ear).await;
+    over.map_err(|protobench_flash::Lost| {
+        Trouble::Failed(Failure {
+            problem: Problem::Unplugged,
+            is_halfway: false,
+        })
+    })
+}
+
+/// Resets the board. What it said until then is let go of.
+pub(crate) async fn start_over(port: &mut impl Transport) -> Result<(), protobench_flash::Lost> {
+    // The capacitor before the reset pin has to empty first.
+    port.lines(false).await?;
+    port.pause(Duration::from_millis(250)).await;
+    let mut before = [0; 4096];
+    let end = port.clock() + Duration::from_millis(50);
+    while port.clock() < end && port.read(&mut before, Duration::from_millis(1)).await? > 0 {}
+    port.lines(true).await
+}
+
+async fn pass_on(
+    port: &mut impl Transport,
+    typed: &Receiver<Vec<u8>>,
+    ear: &Ear,
+) -> Result<(), protobench_flash::Lost> {
+    let mut bytes = [0; 4096];
+    start_over(port).await?;
+    ear.voice.say(Voice::On);
+    loop {
+        match typed.try_recv() {
+            Ok(line) => port.write(&line).await?,
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => return Ok(()),
+        }
+        let count = port.read(&mut bytes, Duration::from_millis(20)).await?;
+        ear.take(&bytes[..count]);
+    }
 }
 
 /// Where to post something for the window, which wakes to read it.
@@ -196,6 +295,18 @@ struct Sending {
     at: Progress,
 }
 
+/// A port that is listened to.
+#[derive(Debug)]
+struct Line {
+    port: String,
+    baud: u32,
+    /// Letting go of it closes the port.
+    typed: Option<Sender<Vec<u8>>>,
+    bytes: Arc<Mutex<Vec<u8>>>,
+    voice: Receiver<Voice>,
+    is_on: bool,
+}
+
 /// The real board, as the window sees it.
 #[derive(Debug)]
 pub(crate) struct Board {
@@ -210,6 +321,14 @@ pub(crate) struct Board {
     /// The port the person picked, while it is there.
     picked: Option<String>,
     sending: Option<Sending>,
+    /// The program that goes once the port is not listened to any more.
+    waiting: Option<(String, Image, Post<News>)>,
+    line: Option<Line>,
+    /// What went wrong with listening to a port at a rate. It is not tried
+    /// again by itself while the port is there.
+    deaf: Option<(String, u32, Trouble)>,
+    /// What the board said.
+    pub(crate) heard: Heard,
     /// What came of the last program that was sent.
     outcome: Option<Result<Sent, Trouble>>,
     /// Whether that is still to be seen.
@@ -233,6 +352,10 @@ impl Default for Board {
             next: 0.0,
             picked: None,
             sending: None,
+            waiting: None,
+            line: None,
+            deaf: None,
+            heard: Heard::default(),
             outcome: None,
             is_news: false,
             open: false,
@@ -250,6 +373,106 @@ impl Board {
         ports.iter().find(picked).or(ports.first())
     }
 
+    /// The port to listen to, which resets what is on it: the one that was
+    /// picked, an Uno, or the only one there is. `None` when it would be a
+    /// guess.
+    fn sure(&self) -> Option<&Port> {
+        let ports = &self.found.as_ref()?.ports;
+        let picked = ports.iter().find(|p| Some(&p.name) == self.picked.as_ref());
+        let uno = || ports.iter().find(|port| port.what == What::Uno);
+        let only = || match &ports[..] {
+            [only] if self.picked.is_none() => Some(only),
+            _ => None,
+        };
+        picked.or_else(uno).or_else(only)
+    }
+
+    /// Listens to the board at this rate, or to none, and keeps the port to
+    /// one use at a time: a program goes once nobody listens.
+    fn attend(&mut self, ctx: &egui::Context, baud: Option<u32>) {
+        let mut ended = None;
+        if let Some(line) = &mut self.line {
+            while ended.is_none() {
+                match line.voice.try_recv() {
+                    Ok(Voice::On) => line.is_on = true,
+                    Ok(Voice::Over(over)) => ended = Some(over),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => ended = Some(Ok(())),
+                }
+            }
+            // After that, for its last words.
+            if let Ok(mut bytes) = line.bytes.lock() {
+                self.heard.hear(&std::mem::take(&mut *bytes));
+            }
+        }
+        if let Some(over) = ended
+            && let Some(line) = self.line.take()
+            && let Err(trouble) = over
+        {
+            self.deaf = Some((line.port, line.baud, trouble));
+        }
+        // One that was unplugged is tried again when it comes back.
+        let is_there = |name: &str| {
+            let mut ports = self.found.iter().flat_map(|found| &found.ports);
+            ports.any(|port| port.name == name)
+        };
+        if self.deaf.as_ref().is_some_and(|(port, ..)| !is_there(port)) {
+            self.deaf = None;
+        }
+        let wanted = baud.filter(|_| self.sending.is_none());
+        let wanted = wanted.and_then(|baud| Some((self.sure()?.name.clone(), baud)));
+        if let Some(line) = &mut self.line {
+            let is_it =
+                wanted.is_some_and(|(port, baud)| (port, baud) == (line.port.clone(), line.baud));
+            if !is_it {
+                line.typed = None;
+            }
+            return;
+        }
+        if let Some((port, image, post)) = self.waiting.take() {
+            self.ports.send(&port, image, post);
+        } else if let Some((port, baud)) = wanted
+            && self
+                .deaf
+                .as_ref()
+                .is_none_or(|(at, rate, _)| (at, rate) != (&port, &baud))
+        {
+            let (post, voice) = Post::new(ctx);
+            let (typed, lines) = channel();
+            let bytes = Arc::default();
+            let ear = Ear {
+                bytes: Arc::clone(&bytes),
+                voice: post,
+            };
+            self.ports.listen(&port, baud, lines, ear);
+            self.picked = Some(port.clone());
+            self.deaf = None;
+            self.line = Some(Line {
+                port,
+                baud,
+                typed: Some(typed),
+                bytes,
+                voice,
+                is_on: false,
+            });
+        }
+    }
+
+    /// Whether what is typed gets to the board.
+    pub(crate) fn listens(&self) -> bool {
+        self.line
+            .as_ref()
+            .is_some_and(|line| line.is_on && line.typed.is_some())
+    }
+
+    /// Sends a line to the board.
+    pub(crate) fn type_line(&mut self, line: &str) {
+        let typed = self.line.as_ref().and_then(|open| open.typed.as_ref());
+        if typed.is_some_and(|typed| typed.send(format!("{line}\n").into_bytes()).is_ok()) {
+            self.heard.typed(line);
+        }
+    }
+
     /// Picks a port. What came of the last sending was about another.
     fn pick(&mut self, name: String) {
         if self.port().is_none_or(|port| port.name != name) {
@@ -259,7 +482,7 @@ impl Board {
     }
 
     /// Keeps up with what is plugged in.
-    fn look(&mut self, ctx: &egui::Context, now: f64) {
+    fn look(&mut self, ctx: &egui::Context, now: f64, listens: bool) {
         if let Some(looking) = &self.looking {
             match looking.try_recv() {
                 Ok(mut found) => {
@@ -285,7 +508,7 @@ impl Board {
             }
         }
         // While a program goes, its port may come and go.
-        if !self.shown || self.sending.is_some() {
+        if !(self.shown || listens) || self.sending.is_some() {
             return;
         }
         if now >= self.next {
@@ -294,7 +517,7 @@ impl Board {
             self.looking = Some(looking);
             self.ports.look(found);
         }
-        ctx.request_repaint_after(std::time::Duration::from_secs_f64(LOOKS));
+        ctx.request_repaint_after(Duration::from_secs_f64(LOOKS));
     }
 
     /// Sends a program to a port.
@@ -318,7 +541,9 @@ impl Board {
             news,
             at: Progress::Calling(1),
         });
-        self.ports.send(port, image, post);
+        self.waiting = Some((port.to_owned(), image, post));
+        self.deaf = None;
+        ctx.request_repaint();
     }
 
     /// Takes in what there is to say of the program on its way. Answers
@@ -697,7 +922,10 @@ impl App {
             };
             self.tell(&words);
         }
-        self.board.look(ctx, self.now);
+        let listens = self.talk.open && self.talk.real;
+        self.board.look(ctx, self.now, listens);
+        let baud = listens.then(|| self.board_rate());
+        self.board.attend(ctx, baud);
     }
 
     /// Whether the panel of the real board is what shows in its place:
@@ -874,6 +1102,92 @@ impl App {
         self.board_outcome(ui, t);
     }
 
+    /// The rate to listen at: the one that was picked, or the one the program
+    /// on the bench speaks at.
+    pub(crate) fn board_rate(&self) -> u32 {
+        let framing = self.sim.built.serial.framing();
+        let spoken = (framing.sends || framing.listens).then(|| usual(framing.baud()));
+        self.talk.rate.or(spoken).unwrap_or(9_600)
+    }
+
+    /// Opens the serial monitor on the real board.
+    fn board_monitor(&mut self) {
+        (self.talk.open, self.talk.real) = (true, true);
+        if self.scope.open {
+            self.toggle_scope();
+        }
+        if self.whole_rect.width() < NARROW {
+            // They share the bottom of a narrow window.
+            self.listed = false;
+            self.inside.open = false;
+            self.board.open = false;
+            self.asked = None;
+        }
+    }
+
+    /// In the serial monitor, why the real board is not heard, and what to do
+    /// about it. Nothing, when it is.
+    pub(crate) fn board_silence(&mut self, ui: &mut Ui) {
+        let t = theme::of(ui);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        let say_so = |ui: &mut Ui, words: &str| {
+            ui.label(RichText::new(words).color(t.ink_dim));
+        };
+        if self.board.sending.is_some() {
+            let words = tr(
+                "A program is on its way to the board. It is heard again after that.",
+                "Um programa está indo para a placa. Ela volta a ser ouvida depois disso.",
+            );
+            return say_so(ui, words);
+        }
+        if let Some(line) = &self.board.line {
+            if !line.is_on {
+                say_so(ui, tr("Opening the port…", "Abrindo a porta…"));
+            } else if self.board.heard.lines().next().is_none() {
+                say_so(ui, tr("Nothing came yet.", "Ainda não chegou nada."));
+            }
+            return;
+        }
+        if let Some((_, _, trouble)) = &self.board.deaf {
+            trouble_said(ui, t, trouble);
+            ui.add_space(2.0);
+            let again = tr("Try again", "Tentar de novo");
+            if theme::button(ui, icon::RESTART, again, t.ink).clicked() {
+                self.board.deaf = None;
+            }
+            return;
+        }
+        let Some(found) = self.board.found.clone() else {
+            return say_so(ui, tr("Looking for a board…", "Procurando uma placa…"));
+        };
+        if found.hint == Hint::NoWay {
+            return no_way(ui, t);
+        }
+        if self.board.sure().is_some() {
+            return;
+        }
+        if !found.ports.is_empty() {
+            say_so(ui, tr("Which one is the board?", "Qual é a placa?"));
+            for port in &found.ports {
+                if port_row(ui, port, false).clicked() {
+                    self.board.pick(port.name.clone());
+                }
+            }
+        }
+        if found.asks {
+            let name = tr("Choose the board…", "Escolher a placa…");
+            if theme::button(ui, icon::SEARCH, name, t.ink).clicked() {
+                self.board_ask(ui.ctx());
+            }
+        } else if found.ports.is_empty() {
+            let words = tr(
+                "No board is plugged in. It is heard as soon as one is.",
+                "Nenhuma placa plugada. Ela é ouvida assim que uma for.",
+            );
+            say_so(ui, words);
+        }
+    }
+
     /// Has the browser ask which port to use.
     fn board_ask(&mut self, ctx: &egui::Context) {
         let (picked, asking) = Post::new(ctx);
@@ -882,7 +1196,7 @@ impl App {
     }
 
     /// What came of the last program that was sent, if one was.
-    fn board_outcome(&self, ui: &mut Ui, t: Tokens) {
+    fn board_outcome(&mut self, ui: &mut Ui, t: Tokens) {
         let Some(outcome) = &self.board.outcome else {
             return;
         };
@@ -899,19 +1213,39 @@ impl App {
                         .font(theme::regular(11.5))
                         .color(t.ink_dim),
                 );
-            }
-            Err(trouble) => {
-                let said = say(trouble);
-                verdict(ui, &said.title, t.ink, |painter, at| {
-                    let center = egui::Align2::CENTER_CENTER;
-                    painter.text(at, center, icon::WARNING, theme::icons(16.0), t.danger);
-                });
-                ui.label(RichText::new(said.cure).color(t.ink_dim));
-                if let Some(command) = said.command {
-                    command_line(ui, t, &command);
+                if !(self.talk.open && self.talk.real) {
+                    ui.add_space(2.0);
+                    let name = tr("Hear what it says", "Ouvir o que ela diz");
+                    if theme::button(ui, icon::SERIAL, name, t.ink).clicked() {
+                        self.board_monitor();
+                    }
                 }
             }
+            Err(trouble) => trouble_said(ui, t, trouble),
         }
+    }
+}
+
+/// The rate a program most likely asked for, of what its chip makes.
+fn usual(baud: f64) -> u32 {
+    let far = |usual: f64| (usual / baud).ln().abs();
+    let near = RATES.into_iter().min_by(|a, b| {
+        let (a, b) = (far(f64::from(*a)), far(f64::from(*b)));
+        a.total_cmp(&b)
+    });
+    near.unwrap_or(9_600)
+}
+
+/// What went wrong, with its cure.
+fn trouble_said(ui: &mut Ui, t: Tokens, trouble: &Trouble) {
+    let said = say(trouble);
+    verdict(ui, &said.title, t.ink, |painter, at| {
+        let center = egui::Align2::CENTER_CENTER;
+        painter.text(at, center, icon::WARNING, theme::icons(16.0), t.danger);
+    });
+    ui.label(RichText::new(said.cure).color(t.ink_dim));
+    if let Some(command) = said.command {
+        command_line(ui, t, &command);
     }
 }
 
@@ -1037,8 +1371,6 @@ fn bytes(count: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
-
     use eframe::egui::{Key, Role, Theme};
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_flash::{
@@ -1064,6 +1396,8 @@ mod tests {
         opened: Mutex<Vec<String>>,
         /// The port the person picks when the browser asks.
         lets: Mutex<Option<Port>>,
+        /// The rate a port is listened to at, while one is.
+        rate: Mutex<Option<u32>>,
     }
 
     impl Ports for Arc<Bench> {
@@ -1087,6 +1421,25 @@ mod tests {
                 news.say(News::Done(sent));
             });
         }
+
+        /// A board that greets, and says back what it is told.
+        fn listen(&self, port: &str, baud: u32, typed: Receiver<Vec<u8>>, ear: Ear) {
+            if let Some(trouble) = self.trouble.lock().unwrap().clone() {
+                return ear.close(Err(trouble));
+            }
+            self.opened.lock().unwrap().push(port.to_owned());
+            let bench = Self::clone(self);
+            assert_eq!(bench.rate.lock().unwrap().replace(baud), None);
+            std::thread::spawn(move || {
+                ear.voice.say(Voice::On);
+                ear.take(b"light:512 warm:23\nlight:640 warm:24\n");
+                for line in &typed {
+                    ear.take(&[b"You said ", &line[..]].concat());
+                }
+                *bench.rate.lock().unwrap() = None;
+                ear.close(Ok(()));
+            });
+        }
     }
 
     impl Bench {
@@ -1096,6 +1449,10 @@ mod tests {
             image: &Image,
             tell: impl Fn(Progress),
         ) -> Result<Sent, Trouble> {
+            // As the system would have it.
+            if self.rate.lock().unwrap().is_some() {
+                return Err(Trouble::Busy);
+            }
             self.opened.lock().unwrap().push(port.to_owned());
             if let Some(trouble) = self.trouble.lock().unwrap().clone() {
                 return Err(trouble);
@@ -1183,6 +1540,60 @@ mod tests {
         let named = What::of(1, 2, Some(" A 3D printer "));
         assert_eq!(named.name(), "A 3D printer");
         assert_eq!(What::of(1, 2, Some(" ")), What::Unknown(None));
+    }
+
+    #[test]
+    fn a_board_is_reset_and_heard_until_nobody_listens() {
+        let ctx = egui::Context::default();
+        let (voice, news) = Post::new(&ctx);
+        let bytes = Arc::default();
+        let ear = Ear {
+            bytes: Arc::clone(&bytes),
+            voice,
+        };
+        let (typed, lines) = channel();
+        let there = std::thread::spawn(move || {
+            let mut board = Fake::new().with(Wrong::Chatty);
+            let over = pollster::block_on(converse(&mut board, &lines, &ear));
+            (over, board.resets())
+        });
+        assert!(matches!(news.recv(), Ok(Voice::On)));
+        while bytes.lock().unwrap().len() < UNREAD {
+            std::thread::yield_now();
+        }
+        drop(typed);
+        assert_eq!(there.join().unwrap(), (Ok(()), 1));
+        // It never stops talking, and what waits to be read does not grow.
+        let bytes = bytes.lock().unwrap();
+        assert_eq!(bytes.len(), UNREAD);
+        assert!(bytes.windows(6).any(|said| said == b"hello\n"));
+    }
+
+    #[test]
+    fn a_board_unplugged_while_it_is_heard_says_so() {
+        let ctx = egui::Context::default();
+        let (voice, _news) = Post::new(&ctx);
+        let ear = Ear {
+            bytes: Arc::default(),
+            voice,
+        };
+        let (typed, lines) = channel();
+        typed.send(b"on\n".to_vec()).unwrap();
+        let mut board = Fake::new().with(Wrong::Unplugged(2));
+        let over = pollster::block_on(converse(&mut board, &lines, &ear));
+        let failure = Failure {
+            problem: Problem::Unplugged,
+            is_halfway: false,
+        };
+        assert_eq!(over, Err(Trouble::Failed(failure)));
+    }
+
+    #[test]
+    fn the_rate_is_the_usual_one_nearest_to_what_the_chip_makes() {
+        assert_eq!(usual(9_615.4), 9_600);
+        assert_eq!(usual(117_647.0), 115_200);
+        assert_eq!(usual(1_000_000.0), 1_000_000);
+        assert_eq!(usual(0.0), 300);
     }
 
     #[test]
@@ -1489,6 +1900,123 @@ mod tests {
         open(&mut harness);
         assert!(shows(&harness, title));
         assert!(!harness.state().board.is_news);
+    }
+
+    fn monitor(harness: &mut Harness<'static, App>) {
+        let name = tr("Serial monitor", "Monitor serial");
+        harness.get_by_role_and_label(Role::Button, name).click();
+        harness.run_steps(3);
+        let real = tr("Real board", "Real");
+        harness.get_by_label(real).click();
+        harness.run_steps(3);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_serial_monitor_hears_the_real_board_and_types_to_it() {
+        for (size, theme, name) in [
+            (vec2(1360.0, 860.0), Theme::Dark, "night-1360"),
+            (vec2(1000.0, 760.0), Theme::Light, "day-1000"),
+            (vec2(390.0, 760.0), Theme::Light, "phone"),
+        ] {
+            let ports = vec![port("COM3", 0x2341, 0x0043)];
+            let (mut harness, bench) = bench(size, theme, ports);
+            harness.state_mut().sim.heard.hear(b"from the bench\n");
+            monitor(&mut harness);
+            until(&mut harness, |app| app.board.heard.lines().count() == 2);
+            // Each keeps what is its own.
+            assert!(shows(&harness, "light:512 warm:23"));
+            assert!(!shows(&harness, "from the bench"));
+            // The blink says nothing, and so gives no rate to go by.
+            assert_eq!(*bench.rate.lock().unwrap(), Some(9_600));
+            harness.state_mut().listed = false;
+            harness.run_steps(2);
+            harness.get_by_role(Role::TextInput).click();
+            harness.run_steps(2);
+            harness.get_by_role(Role::TextInput).type_text("on");
+            harness.run_steps(2);
+            harness.key_press(Key::Enter);
+            harness.run_steps(2);
+            until(&mut harness, |app| {
+                app.board.heard.said().contains("said on")
+            });
+            picture(&mut harness, &format!("voice-{name}.png"));
+            harness.get_by_label(tr("Plot", "Gráfico")).click();
+            harness.run_steps(3);
+            picture(&mut harness, &format!("voice-plot-{name}.png"));
+            harness.get_by_label(tr("Text", "Texto")).click();
+            harness.run_steps(2);
+
+            // Another rate opens it again.
+            harness.get_by_label("9600 baud").click();
+            harness.run_steps(3);
+            picture(&mut harness, &format!("voice-rates-{name}.png"));
+            harness.get_by_label("19200 baud").click();
+            harness.run_steps(2);
+            until(&mut harness, |app| {
+                app.board
+                    .line
+                    .as_ref()
+                    .is_some_and(|line| line.baud == 19_200 && line.is_on)
+            });
+            assert_eq!(*bench.rate.lock().unwrap(), Some(19_200));
+
+            // The bench is heard where it was, and the port is let go of.
+            let simulated = tr("Simulated", "Simulada");
+            harness.get_by_label(simulated).click();
+            harness.run_steps(2);
+            until(&mut harness, |app| app.board.line.is_none());
+            assert!(shows(&harness, "from the bench"));
+            assert_eq!(*bench.rate.lock().unwrap(), None);
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_program_takes_the_port_over_and_the_board_is_heard_again() {
+        let ports = vec![port("COM3", 0x2341, 0x0043)];
+        let (mut harness, bench) = bench(vec2(1360.0, 860.0), Theme::Dark, ports);
+        open(&mut harness);
+        send(&mut harness);
+        until(&mut harness, |app| app.board.outcome.is_some());
+        let hear = tr("Hear what it says", "Ouvir o que ela diz");
+        harness.get_by_label(hear).click();
+        harness.run_steps(2);
+        until(&mut harness, |app| app.board.listens());
+        harness.key_press(Key::Escape);
+        harness.run_steps(3);
+        open(&mut harness);
+        send(&mut harness);
+        until(&mut harness, |app| app.board.outcome.is_some());
+        assert!(matches!(harness.state().board.outcome, Some(Ok(_))));
+        until(&mut harness, |app| app.board.listens());
+        assert_eq!(bench.opened.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn no_port_is_opened_on_a_guess_and_one_that_fails_says_why() {
+        let (first, second) = (
+            port("/dev/ttyUSB0", 0x1a86, 0x7523),
+            port("/dev/ttyUSB1", 0x1a86, 0x7523),
+        );
+        let (mut harness, bench) = bench(vec2(1000.0, 760.0), Theme::Dark, vec![first, second]);
+        *bench.trouble.lock().unwrap() = Some(Trouble::NotAllowed(Some("dialout".to_owned())));
+        monitor(&mut harness);
+        until(&mut harness, |app| app.board.found.is_some());
+        assert!(harness.state().board.line.is_none());
+        picture(&mut harness, "voice-which.png");
+        harness.get_by_label_contains("/dev/ttyUSB1").click();
+        until(&mut harness, |app| app.board.deaf.is_some());
+        assert!(shows(&harness, "sudo usermod -aG dialout $USER"));
+        picture(&mut harness, "voice-not-allowed.png");
+        assert_eq!(bench.opened.lock().unwrap().len(), 0);
+        *bench.trouble.lock().unwrap() = None;
+        harness
+            .get_by_label(tr("Try again", "Tentar de novo"))
+            .click();
+        until(&mut harness, |app| app.board.listens());
+        assert_eq!(*bench.opened.lock().unwrap(), ["/dev/ttyUSB1"]);
     }
 
     #[test]

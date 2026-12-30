@@ -374,7 +374,14 @@ listing and sending go on a thread each, and the listing opens nothing: opening
 the port of an Uno resets it. A page is told of no port until the person picks
 it, and has to ask for that in the click itself. `scripts/web-test.mjs` gives the
 page a `navigator.serial` with a bootloader behind it, `scripts/fake-uno.js`, and
-compares its flash with the program. On
+compares its flash with the program.
+
+The serial monitor listens to the real board through the same trait. A port has
+one use at a time, so `Board::attend` owns it: it opens the port when the monitor
+wants it, lets go of it when a program is to be sent, sends once it is closed,
+and opens it again after. Opening resets whatever is on the port, so it is never
+done on a guess: with several things plugged in and no Uno among them, the person
+picks. On
 Linux the way through the system is tested too, with `Fake` at the other end of
 a pseudo-terminal. The words of the panel for what went wrong are its own, in
 both languages, and those of `flash` are for a terminal.
