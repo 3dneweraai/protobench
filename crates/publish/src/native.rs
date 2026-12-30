@@ -2,6 +2,7 @@
 //! keeping the account that was connected.
 
 use std::{
+    fs::{File, TryLockError},
     io::{self, Write as _},
     path::{Path, PathBuf},
     sync::Arc,
@@ -11,7 +12,7 @@ use std::{
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::{
-    Account, Drawer, Problem, base64,
+    Account, Drawer, Problem, Put, base64,
     files::LARGEST_PICTURE,
     http::{Method, Request, Response, Step, VERSION, answers_again},
 };
@@ -207,7 +208,7 @@ impl Drawer for Folder {
         std::fs::read_to_string(self.file(name)).ok()
     }
 
-    fn write(&mut self, name: &str, text: &str) -> bool {
+    fn write(&mut self, name: &str, text: &str) -> Put {
         // Another window may be reading it: it finds the one or the other.
         let beside = self
             .0
@@ -215,14 +216,37 @@ impl Drawer for Folder {
         let written = std::fs::create_dir_all(&self.0)
             .and_then(|()| std::fs::write(&beside, text))
             .and_then(|()| std::fs::rename(&beside, self.file(name)));
-        if written.is_err() {
-            let _ = std::fs::remove_file(&beside);
+        let Err(error) = written else {
+            return Put::There;
+        };
+        let _ = std::fs::remove_file(&beside);
+        match error.kind() {
+            io::ErrorKind::StorageFull
+            | io::ErrorKind::QuotaExceeded
+            | io::ErrorKind::FileTooLarge => Put::NoRoom,
+            _ => Put::Refused,
         }
-        written.is_ok()
     }
 
     fn remove(&mut self, name: &str) {
         let _ = std::fs::remove_file(self.file(name));
+    }
+
+    /// Another window has it for a moment at most. One that keeps it longer
+    /// is not waited for: what is on the bench matters more.
+    fn hold(&self) -> Option<File> {
+        std::fs::create_dir_all(&self.0).ok()?;
+        let mut options = File::options();
+        options.create(true).truncate(false).write(true);
+        let lock = options.open(self.0.join(".lock")).ok()?;
+        for _ in 0..40 {
+            match lock.try_lock() {
+                Ok(()) => return Some(lock),
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+                Err(TryLockError::Error(_)) => return None,
+            }
+        }
+        None
     }
 }
 
@@ -486,5 +510,25 @@ mod tests {
         write_account(&file, None).unwrap();
         assert_eq!(read_account(&file), None);
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_folder_is_held_by_one_window_at_a_time() {
+        let path = std::env::temp_dir().join(format!("protobench-hold-{}", std::process::id()));
+        let mut folder = Folder::new(path.clone());
+        let held = folder.hold();
+        assert!(held.is_some());
+        // Another one does not wait for ever.
+        assert!(Folder::new(path.clone()).hold().is_none());
+        drop(held);
+        assert!(Folder::new(path.clone()).hold().is_some());
+        assert_eq!(folder.write("lamp", "text"), Put::There);
+        assert_eq!(folder.names(), ["lamp"]);
+        // Something is where the file would be written.
+        let way = path.join(format!(".fan.{}.writing", std::process::id()));
+        std::fs::create_dir(way).unwrap();
+        assert_eq!(folder.write("fan", "text"), Put::Refused);
+        assert_eq!(folder.names(), ["lamp"]);
+        std::fs::remove_dir_all(path).unwrap();
     }
 }

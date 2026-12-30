@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use eframe::egui;
-use protobench_publish::{Fetched, Saves};
+use protobench_publish::{Fetched, Saved, Saves};
 
 use crate::{
     App, Opened,
@@ -59,11 +59,13 @@ pub(crate) struct Keeper {
     /// Whether this one only begins: if there are versions under its name,
     /// they are of another.
     begins: bool,
-    /// The last version there is of it.
-    last: Option<Opened>,
+    /// The last version there is of it, and what its program was made from.
+    last: Option<(Opened, Option<String>)>,
     /// The bench as it was in the last frame, and what its program was made
     /// from.
     seen: Option<(Opened, Option<String>)>,
+    /// How many texts of programs were heard of by then.
+    heard: u64,
     /// When it last changed.
     changed: f64,
     /// Since when it is not the last version.
@@ -72,10 +74,16 @@ pub(crate) struct Keeper {
     back: Option<String>,
     /// How many versions were kept so far.
     pub(crate) count: usize,
+    /// Whether it could not be kept: it is tried once more as it leaves.
+    owed: bool,
 }
 
-fn is_same(one: &Opened, other: &Opened) -> bool {
-    one.program == other.program && design(&one.project) == design(&other.project)
+/// Whether the bench is as that version. One whose text is not known now, and
+/// was then, did not change for that.
+fn is_same((was, from): &(Opened, Option<String>), now: &Opened, source: Option<&str>) -> bool {
+    was.program == now.program
+        && design(&was.project) == design(&now.project)
+        && source.is_none_or(|source| from.as_deref() == Some(source))
 }
 
 impl Keeper {
@@ -87,10 +95,12 @@ impl Keeper {
             begins: false,
             last: None,
             seen: None,
+            heard: 0,
             changed: 0.0,
             since: None,
             back: None,
             count: 0,
+            owed: false,
         }
     }
 
@@ -116,19 +126,20 @@ impl Keeper {
         self.count += 1;
     }
 
-    fn newest(&self) -> Option<Opened> {
+    fn newest(&self) -> Option<(Opened, Option<String>)> {
         let key = self.whose.as_ref()?.key();
         let history = self.saves.versions(&key);
         let newest = self.saves.open(&key, &history.versions.first()?.id).ok()?;
-        Some(Opened {
+        let opened = Opened {
             project: newest.project,
             program: newest.program,
-        })
+        };
+        Some((opened, newest.source))
     }
 
     /// Another project is about to be on the bench, which may have the name
     /// of the one that leaves.
-    pub(crate) fn turn(&mut self) {
+    fn turn(&mut self) {
         self.turned = true;
     }
 
@@ -139,14 +150,15 @@ impl Keeper {
 
     /// Looks at the bench. `now` is the time of the window and `clock` that
     /// of the world, both in seconds; `source` is what the program was made
-    /// from, when that is known.
+    /// from, when that is known, and may be another when the number that goes
+    /// with it is.
     pub(crate) fn frame(
         &mut self,
         now: f64,
         clock: u64,
         whose: Option<Whose>,
         opened: &Opened,
-        source: impl FnOnce() -> Option<String>,
+        (heard, source): (u64, impl FnOnce() -> Option<String>),
     ) {
         let turned = std::mem::take(&mut self.turned);
         if turned || self.whose != whose {
@@ -155,23 +167,29 @@ impl Keeper {
             self.begins = turned && whose.is_some();
             self.whose = whose;
             self.last = self.newest();
-            self.seen = None;
+            (self.seen, self.owed) = (None, false);
         }
         let Some(whose) = &self.whose else {
             self.back = None;
             return;
         };
         let is_back = self.back.is_some();
-        if is_back || self.seen.as_ref().is_none_or(|(seen, _)| seen != opened) {
-            self.seen = Some((opened.clone(), source()));
-            self.changed = now;
-            let is_last = self.last.as_ref().is_some_and(|last| is_same(last, opened));
-            if is_last && !is_back {
-                (self.begins, self.since) = (false, None);
-            } else if is_back || whose.is_worth(opened) {
-                self.since.get_or_insert(now);
-            } else {
-                self.since = None;
+        let is_heard = std::mem::replace(&mut self.heard, heard) == heard;
+        let is_there = |(seen, _): &(Opened, _)| is_heard && seen == opened;
+        if is_back || !self.seen.as_ref().is_some_and(is_there) {
+            let now_is = (opened.clone(), source());
+            if is_back || self.seen.as_ref() != Some(&now_is) {
+                let is_last = |last| is_same(last, &now_is.0, now_is.1.as_deref());
+                let is_last = self.last.as_ref().is_some_and(is_last);
+                self.seen = Some(now_is);
+                self.changed = now;
+                if is_last && !is_back {
+                    (self.begins, self.since, self.owed) = (false, None, false);
+                } else if is_back || whose.is_worth(opened) {
+                    self.since.get_or_insert(now);
+                } else {
+                    (self.since, self.owed) = (None, false);
+                }
             }
         }
         let is_time = |since| now - self.changed >= QUIET || now - since >= LONGEST;
@@ -183,16 +201,20 @@ impl Keeper {
     /// Keeps the bench as it was seen last, if that is no version yet.
     pub(crate) fn put_away(&mut self, clock: u64) {
         let back = self.back.take();
-        if self.since.take().is_none() {
+        let is_owed = std::mem::take(&mut self.owed);
+        if self.since.take().is_none() && !is_owed {
             return;
         }
         let (Some(whose), Some((opened, source))) = (&self.whose, &self.seen) else {
             return;
         };
         let key = whose.key();
-        if std::mem::take(&mut self.begins) {
-            self.saves.aside(&key);
+        if self.begins && !self.saves.aside(&key) {
+            // They would be taken for its own.
+            self.owed = true;
+            return;
         }
+        self.begins = false;
         let work = Fetched {
             project: opened.project.clone(),
             program: opened.program.clone(),
@@ -200,12 +222,16 @@ impl Keeper {
         };
         // With no room for it there will be none in a moment either: the
         // next change is tried again.
-        match back {
+        let saved = match back {
             Some(version) => self.saves.save_back(&key, &work, clock, &version),
             None => self.saves.save(&key, &work, clock),
         };
-        self.count += 1;
-        self.last = Some(opened.clone());
+        if saved == Saved::NotKept {
+            self.owed = true;
+        } else {
+            self.count += 1;
+            self.last = Some((opened.clone(), work.source));
+        }
     }
 
     /// The project has another name from now on.
@@ -220,7 +246,8 @@ impl Keeper {
         if self.saves.versions(&key).versions.is_empty() {
             self.begins = true;
         } else if !self.begins {
-            self.saves.moved(&key, &new.key());
+            // Where they do not go with it, it goes on with none.
+            self.begins = !self.saves.moved(&key, &new.key());
         }
         self.whose = Some(new);
     }
@@ -232,6 +259,13 @@ impl Keeper {
             self.saves.moved(&whose.key(), &there(at));
         }
         (self.whose, self.seen, self.since) = (None, None, None);
+        self.owed = false;
+    }
+
+    /// The repository has another address from now on, and what the project
+    /// was before it went there goes with it.
+    pub(crate) fn moved(&mut self, from: &str, at: &str) {
+        self.saves.moved(&there(from), &there(at));
     }
 
     /// The project is in no repository from now on. What there was under its
@@ -259,6 +293,21 @@ impl App {
 
     /// Keeps a version of the project, when it is time for one.
     pub(crate) fn keep_versions(&mut self, ctx: &egui::Context) {
+        self.see_versions();
+        if self.saves.is_waiting() {
+            // Nothing may be moving in the window, and time still has to pass.
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+    }
+
+    /// Another project is about to be put on the bench. What leaves it is
+    /// seen as it is now, and not as the last frame left it.
+    pub(crate) fn versions_turn(&mut self) {
+        self.see_versions();
+        self.saves.turn();
+    }
+
+    fn see_versions(&mut self) {
         let clock = crate::when::clock();
         let whose = self.whose_versions();
         let (opened, github) = (&self.sim.opened, &self.github);
@@ -266,11 +315,8 @@ impl App {
             let source = github.source_of(&opened.project, &opened.program);
             source.map(|(_, text)| text)
         };
+        let source = (github.heard, source);
         self.saves.frame(self.now, clock, whose, opened, source);
-        if self.saves.is_waiting() {
-            // Nothing may be moving in the window, and time still has to pass.
-            ctx.request_repaint_after(Duration::from_millis(500));
-        }
     }
 
     /// The versions of the project follow it to the name it has now.
@@ -304,8 +350,10 @@ pub(crate) fn keeper() -> Keeper {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, rc::Rc};
+
     use protobench_project::{Kind, Project};
-    use protobench_publish::Memory;
+    use protobench_publish::{Drawer, Memory, Put};
 
     use super::*;
 
@@ -313,8 +361,34 @@ mod tests {
     struct World {
         keeper: Keeper,
         opened: Opened,
+        source: (u64, Option<String>),
         whose: Option<Whose>,
         now: f64,
+    }
+
+    /// A drawer that nothing goes in while it is shut.
+    #[derive(Debug, Default)]
+    struct Shut(Memory, Rc<Cell<bool>>);
+
+    impl Drawer for Shut {
+        fn names(&self) -> Vec<String> {
+            self.0.names()
+        }
+
+        fn read(&self, name: &str) -> Option<String> {
+            self.0.read(name)
+        }
+
+        fn write(&mut self, name: &str, text: &str) -> Put {
+            if self.1.get() {
+                return Put::Refused;
+            }
+            self.0.write(name, text)
+        }
+
+        fn remove(&mut self, name: &str) {
+            self.0.remove(name);
+        }
     }
 
     impl World {
@@ -325,6 +399,7 @@ mod tests {
                 keeper: Keeper::new(Saves::new(Box::new(Memory::default()), limits)),
                 whose: Some(Whose::Bench(opened.project.name.clone())),
                 opened,
+                source: (0, None),
                 now: 0.0,
             }
         }
@@ -335,14 +410,19 @@ mod tests {
                 self.now += 0.5;
                 // The window opened on a day of 2026.
                 let clock = 1_798_600_000 + Duration::from_secs_f64(self.now).as_secs();
-                let whose = self.whose.clone();
+                let (whose, source) = (self.whose.clone(), self.source.clone());
+                let source = (source.0, || source.1);
                 self.keeper
-                    .frame(self.now, clock, whose, &self.opened, || None);
+                    .frame(self.now, clock, whose, &self.opened, source);
             }
         }
 
         fn resistor(&mut self, ohms: u32) {
             self.opened.project.parts[0].kind = Kind::Resistor { ohms: ohms.into() };
+        }
+
+        fn write(&mut self, text: Option<&str>) {
+            self.source = (self.source.0 + 1, text.map(str::to_owned));
         }
 
         fn turn_to(&mut self, project: Project) {
@@ -423,6 +503,48 @@ mod tests {
     }
 
     #[test]
+    fn what_could_not_be_kept_is_tried_again_as_it_leaves() {
+        let mut world = World::new();
+        let (_, limits) = store::drawer();
+        let is_shut = Rc::new(Cell::new(true));
+        let drawer = Shut(Memory::default(), is_shut.clone());
+        world.keeper = Keeper::new(Saves::new(Box::new(drawer), limits));
+        world.resistor(330);
+        world.pass(QUIET + 5.0);
+        assert_eq!(world.kept(BLINK), ohms([]));
+        assert!(!world.keeper.is_waiting());
+        is_shut.set(false);
+        world.turn_to(Project::empty("Lamp", crate::code::START));
+        world.pass(1.0);
+        assert_eq!(world.kept(BLINK), ohms([330]));
+    }
+
+    #[test]
+    fn a_comment_in_the_program_is_a_version_too() {
+        let mut world = World::new();
+        world.resistor(330);
+        world.write(Some("// One."));
+        world.pass(5.0);
+        world.write(Some("// Two."));
+        world.pass(QUIET + 5.0);
+        let source = |world: &World| {
+            let versions = world.keeper.saves.versions(BLINK).versions;
+            let newest = world.keeper.saves.open(BLINK, &versions[0].id);
+            newest.unwrap().source
+        };
+        assert_eq!(world.kept(BLINK).len(), 1);
+        assert_eq!(source(&world).as_deref(), Some("// Two."));
+        world.write(Some("// Three."));
+        world.pass(QUIET + 5.0);
+        assert_eq!(world.kept(BLINK).len(), 2);
+        assert_eq!(source(&world).as_deref(), Some("// Three."));
+        // One that is not known any more is no change.
+        world.write(None);
+        world.pass(QUIET + 5.0);
+        assert_eq!(world.kept(BLINK).len(), 2);
+    }
+
+    #[test]
     fn another_project_of_the_same_name_has_versions_of_its_own() {
         let mut world = World::new();
         let example = world.opened.project.clone();
@@ -493,6 +615,11 @@ mod tests {
         assert_eq!(world.kept(BLINK), ohms([]));
         assert_eq!(world.kept("at:ada/blink"), ohms([330]));
 
+        // The repository gets another name.
+        world.keeper.moved("ada/blink", "ada/Lamp");
+        assert_eq!(world.kept("at:ada/blink"), ohms([]));
+        assert_eq!(world.kept("at:ada/lamp"), ohms([330]));
+
         // Let go from there, it goes on with them, and not with those of
         // another that had its name meanwhile.
         let mut other = Opened::blink().unwrap();
@@ -503,7 +630,7 @@ mod tests {
         assert_eq!(world.kept(BLINK), ohms([680]));
         world.whose = None;
         world.pass(1.0);
-        world.keeper.came_back(&whose, "ada/blink");
+        world.keeper.came_back(&whose, "ada/lamp");
         world.whose = Some(whose);
         world.opened = other;
         world.pass(QUIET + 5.0);
@@ -541,7 +668,7 @@ mod tests {
         app.rename("Lamp");
         assert_eq!((many(app, &name), many(app, "Lamp")), (0, 1));
         app.change(|project| project.parts[0].kind = Kind::Resistor { ohms: 470.0 });
-        app.keep_versions(&egui::Context::default());
+        // It leaves before a frame sees the change.
         app.turn_to(Project::empty("Lamp", crate::code::START));
         app.keep_versions(&egui::Context::default());
         assert_eq!(many(app, "Lamp"), 2);
