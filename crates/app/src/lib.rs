@@ -40,6 +40,7 @@ mod panels;
 mod plot;
 mod preview;
 mod projects;
+mod saves;
 mod scope;
 mod select;
 mod sharing;

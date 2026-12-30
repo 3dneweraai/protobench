@@ -154,6 +154,7 @@ impl App {
     pub(crate) fn turn_to(&mut self, project: Project) {
         #[cfg(not(target_arch = "wasm32"))]
         self.leave_file(&project);
+        self.saves.turn();
         match self.program_of(&project) {
             Ok(program) => self.exchange(Opened { project, program }),
             Err(error) => self.tell(&error),
