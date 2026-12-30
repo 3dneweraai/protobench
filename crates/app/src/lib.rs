@@ -64,6 +64,7 @@ mod saves;
 mod schematic;
 mod scope;
 mod select;
+mod selftest;
 mod sharing;
 mod shelf;
 mod shopping;

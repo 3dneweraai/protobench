@@ -234,7 +234,9 @@ it. Safari, Firefox and phones may have no way to a board, and the panel says
 so.
 
 An assistant can do it when you ask: it lists the ports, sends a project to the
-one you name and tells what the board prints. See [docs/mcp.md](docs/mcp.md#on-a-real-uno).
+one you name, tells what the board prints, tests whether it is wired as the
+project says, and tells where it parts from the simulated one. See
+[docs/mcp.md](docs/mcp.md#on-a-real-uno).
 
 ## History
 
