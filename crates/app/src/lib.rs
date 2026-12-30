@@ -1,5 +1,6 @@
 //! Protobench: the window, on a desktop or in a browser.
 
+mod accuracy;
 mod app;
 mod assistant;
 mod bench;
