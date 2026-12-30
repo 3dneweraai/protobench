@@ -681,13 +681,17 @@ fn problem_row(
         return (response, false);
     };
     let place = Rect::from_min_size(at + vec2(0.0, 4.0), vec2(inner, 28.0));
-    let does = ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
-        theme::button_with(ui, cure.name(tr), t.accent, |painter, middle, ink| {
+    // On the row, which has its room already: the list goes on below it.
+    let mut on_it = ui.new_child(egui::UiBuilder::new().max_rect(place));
+    let button = theme::button_with(
+        &mut on_it,
+        cure.name(tr),
+        t.accent,
+        |painter, middle, ink| {
             checked(painter, middle, 6.5, ink);
-        })
-        .clicked()
-    });
-    (response, does.inner)
+        },
+    );
+    (response, button.clicked())
 }
 
 #[cfg(test)]
