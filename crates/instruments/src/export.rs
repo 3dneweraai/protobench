@@ -363,7 +363,7 @@ mod tests {
         assert_eq!(ids.len(), 500);
         // Of nothing there is a file with nothing in it.
         let empty = Capture::new(Vec::new(), Time::ZERO);
-        assert!(read(&vcd(&empty, 0, u64::MAX)).is_empty());
+        assert_eq!(read(&vcd(&empty, 0, u64::MAX)), []);
         assert_eq!(csv(&empty, 0, u64::MAX), "time_s\n0.000000000000\n");
     }
 }
