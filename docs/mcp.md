@@ -312,8 +312,11 @@ A display of dots tells in each stretch how many of them are lit and where,
 and at the end of the call it is drawn once, a `#` for each dot that is lit,
 cut to the rows and columns that have any.
 
-And `DANGER` for what would burn on a table: an LED with no resistor, a
-pin asked for more than it gives, a short.
+And a line of `DANGER` for each thing that would burn on a table, with what to
+do about it: an LED with no resistor, two outputs on one row, a motor fed by a
+pin, a pin, the chip or a part asked for more than it takes, an electrolytic
+capacitor the wrong way around, a short. `build` tells the ones that show in the
+wiring alone, before anything runs.
 
 ### Finding out why
 

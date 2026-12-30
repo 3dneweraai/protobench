@@ -1,9 +1,8 @@
 //! What a run tells is what happens on the bench: each of these once was not.
 
-use protobench_project::Terminal;
+use protobench_project::{Terminal, Trouble};
 
 use super::*;
-use crate::sim::Danger;
 
 /// The numbers the board said, a line each.
 fn numbers(told: &str) -> Vec<f64> {
@@ -284,15 +283,19 @@ fn a_pulse_in_step_with_the_milliseconds_is_told_and_so_is_its_danger() {
         told.contains("on about 25% of the time, peak 107 mA"),
         "{told}"
     );
-    assert!(told.contains("DANGER: pin D9 gave 107 mA"), "{told}");
+    assert!(
+        told.contains("DANGER: D1 took 107 mA with no resistor on its way"),
+        "{told}"
+    );
     // And the window marks it.
     let (opened, _) = open(Place::Local, &json!({"path": bench("in-step")})).unwrap();
     let mut sim = Sim::new(opened).unwrap();
     for _ in 0..10 {
         sim.frame(1.0 / 60.0);
         assert!(sim.burns(0));
-        let danger = sim.danger();
-        assert!(matches!(danger, Some(Danger::Pin { most, .. }) if most > 0.1));
+        let danger = sim.danger().map(|danger| danger.trouble);
+        let took = danger.and_then(Trouble::most);
+        assert!(took.is_some_and(|most| most > 0.1), "{danger:?}");
     }
 
     let told = tried("in-step", &led("D9"), &pulses(2000, 1000), &steps);
