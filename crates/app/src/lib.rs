@@ -31,6 +31,7 @@ mod libraries;
 mod library;
 #[cfg(not(target_arch = "wasm32"))]
 mod live;
+mod marks;
 #[cfg(not(target_arch = "wasm32"))]
 mod mcp;
 mod monitor;
