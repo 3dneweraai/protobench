@@ -23,6 +23,7 @@ mod follow;
 mod gallery;
 mod github;
 mod guide;
+mod history;
 mod inspect;
 mod kept;
 mod language;
@@ -38,6 +39,7 @@ mod net;
 mod overlay;
 mod palette;
 mod panels;
+mod past;
 mod plot;
 mod preview;
 mod problems;
@@ -60,7 +62,9 @@ mod theme;
 #[cfg(not(target_arch = "wasm32"))]
 mod toolchain;
 mod trail;
+mod versions;
 mod visit;
+mod when;
 mod wiring;
 
 use protobench_engine_avr::parse_hex;

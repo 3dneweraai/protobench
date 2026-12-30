@@ -126,8 +126,23 @@ is copied, the lists.
 ### The versions of a project
 
 Every time a project is sent is a version of it, and none is ever lost: the
-repository has them all, one commit each. `publish` lists them, opens one, and
-goes back to one. There is no window for it yet.
+repository has them all, one commit each. **History**, in the panel of the line
+under the name of the project, or the key H, shows them over the bench by the
+day they were saved, each with the hour and what changed in it.
+
+- **Looked at**, a version stands on a bench of its own, where it runs and its
+  buttons can be pressed, under a line that says which one it is. Nothing done
+  there reaches the project. Whatever the bench had that was in no version is
+  saved first, and Escape goes back to it.
+- **Restored**, it goes on the bench as one change, which undo takes back, and
+  is saved as a new version. If GitHub does not answer, how the bench was is
+  kept on this computer.
+- **Given a name**, such as `works with the sensor`, it is found by it. On
+  GitHub the name is a tag of the repository, where anyone finds it too. Two
+  versions cannot have the same name, and a new one takes the place of the old.
+  Only the owner of a project names its versions.
+
+Under that are the rules `publish` keeps:
 
 - **Listed**, the newest first, thirty at a time, each with when it was made,
   by whom, and what was said of it. What is saved while somebody looks through
@@ -157,8 +172,9 @@ than 8 MB on a desktop and 600 KB in a browser. The first and the last always
 stay, unless they are too large, and the others are thinned by age: the last
 minutes are there step by step, and of last month a few days. All projects
 together have 64 MB, or 1.5 MB in a browser, and the one that was saved longest
-ago leaves first. Once a project goes to GitHub its versions are kept there,
-and the ones from before stay on the computer.
+ago leaves first, and a version with a name leaves after those with none. Once
+a project goes to GitHub its versions are kept there, and the ones from before
+stay on the computer, in the same list.
 
 ### Unlinking a project
 
@@ -311,9 +327,9 @@ is public is read with nothing signed.
 
 ## What this does not do yet
 
-- **The versions of a project have no window**, and no way in for an assistant.
-  They are kept, and listed and gone back to by `publish` alone, which was run
-  only against a GitHub in memory.
+- **An assistant has no way in to the versions of a project**, and nothing
+  shows on the bench what is different in one. The window lists them, looks at
+  one and goes back to one, and was run only against a GitHub in memory.
 - **Nobody has connected from a page yet.** In a browser a page asked for a
   code through the relay and was given one by GitHub. Typing it and what
   comes after were not tried there.

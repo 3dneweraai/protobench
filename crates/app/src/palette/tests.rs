@@ -666,6 +666,16 @@ fn what_opens_a_menu_or_a_field_leaves_it_ready() {
     assert!(harness.state().projects.open && !is_open(&harness));
     opens(&mut harness);
     assert!(!harness.state().projects.open);
+    hits(&mut harness, Key::Escape);
+
+    // And so are the versions, by the name and by the key.
+    asks(&mut harness, tr("History", "Histórico"));
+    assert!(harness.state().history.sheet.open && !is_open(&harness));
+    opens(&mut harness);
+    assert!(!harness.state().history.sheet.open);
+    hits(&mut harness, Key::Escape);
+    hits(&mut harness, Key::H);
+    assert!(harness.state().history.sheet.open);
 }
 
 #[test]
