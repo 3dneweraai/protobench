@@ -418,6 +418,7 @@ mod web {
     impl Bench {
         /// Puts a project on a bench in `canvas`, and turns it on: the text of
         /// its `project.json`, and of its program. `language` is `en` or `pt`.
+        #[allow(clippy::needless_pass_by_value)] // What waits has them whole.
         pub async fn open(
             canvas: web_sys::HtmlCanvasElement,
             project: String,
