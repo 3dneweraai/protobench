@@ -409,6 +409,11 @@ been. Where the two part, faults are put into the project one at a time until
 the simulated board says the same. `docs/wiring-test.md` has what is safe to do
 to which part, and what an Uno alone cannot tell.
 
+Its `compare` runs the same program on both boards and tells where they part:
+what they say, line against line, or, when the program says nothing, the levels
+of the pins, which a few instructions put behind the program send as it runs.
+`docs/real-and-simulated.md` has how, and what it cannot see.
+
 ## The oscilloscope
 
 Samples would be a compromise: at one a microsecond a bit of a WS2812 is lost,
