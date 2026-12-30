@@ -2,8 +2,10 @@
 // unless a buzzer is heard after a click and not before, unless the page
 // talks to GitHub as GitHub expects, and unless a link opens a project for
 // someone with no account. GitHub here is this script: what the page asks
-// of it is answered here and never leaves.
-// Usage: node scripts/web-test.mjs picture.png
+// of it is answered here and never leaves. The page where parts are bought is
+// tested first, by scripts/shop-test.mjs; with --shop, only that, which needs
+// nothing built.
+// Usage: node scripts/web-test.mjs picture.png [--shop]
 
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -11,14 +13,21 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 
+import { shop } from "./shop-test.mjs";
+
 const picture = process.argv[2] ?? "web-test.png";
 const root = new URL("../web/", import.meta.url).pathname;
-const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm",
+  ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png" };
+// What is answered in place of a file, by its path: `null` is not there.
+const served = new Map();
 
 const server = createServer(async (request, response) => {
   const path = normalize(new URL(request.url, "http://x").pathname);
   try {
-    const body = await readFile(join(root, path === "/" ? "index.html" : path));
+    const stand = served.get(path);
+    if (stand === null) throw new Error("not there");
+    const body = stand ?? await readFile(join(root, path.endsWith("/") ? `${path}index.html` : path));
     response.writeHead(200, { "content-type": types[extname(path)] ?? "text/html" });
     response.end(body);
   } catch {
@@ -93,13 +102,16 @@ const call = (method, params = {}) => new Promise((done) => {
 const evaluate = async (expression) =>
   (await call("Runtime.evaluate", { expression, awaitPromise: true })).result.value;
 
-let failed;
+let failed = null;
 try {
   await call("Runtime.enable");
   await call("Page.enable");
   await call("Fetch.enable", {
     patterns: [{ urlPattern: "*://*.github.com/*" }, { urlPattern: "*://raw.githubusercontent.com/*" }],
   });
+  await shop({ call, evaluate, page, picture, served });
+  if (errors.length) throw new Error("the shop logged errors");
+  if (process.argv.includes("--shop")) throw null;
   // Takes note of the sound the page asks the browser for: each note an
   // oscillator is given, and how loud each is to be.
   await call("Page.addScriptToEvaluateOnNewDocument", { source: `
