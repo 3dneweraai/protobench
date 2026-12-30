@@ -248,7 +248,7 @@ try {
   await tab.shoot(`${picture}-dialog.png`, false);
   await isSafe("the code to embed a hostile project");
   await evaluate("document.querySelector('#embed').close()");
-  same(await evaluate("document.querySelectorAll('iframe').length"), 0, "how many previews are left behind");
+  await until("document.querySelectorAll('iframe').length === 0", "the preview is left behind");
   stands.set("/pasted/", around(code));
   await open(`${host.url}pasted/`);
   await ready("/embed/");
