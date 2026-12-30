@@ -632,6 +632,21 @@ pub(super) static ACTIONS: &[Action] = &[
     .key(NONE, Key::I)
     .on(|app| app.inside.open && !is_behind(app)),
     Action::new(
+        "problems",
+        Section::Panels,
+        ["Problems of the circuit", "Problemas do circuito"],
+        "wrong error mistake check warning burn fix erro errado defeito verificar aviso queimar \
+         consertar",
+        Sign::Icon(icon::WARNING),
+        |app, _| {
+            if comes_forward(app, App::shows_problems) {
+                app.toggle_problems();
+            }
+        },
+    )
+    .key(NONE, Key::P)
+    .on(|app| app.shows_problems() && !is_behind(app)),
+    Action::new(
         "files",
         Section::Panels,
         ["Code and files", "Código e arquivos"],
