@@ -12,7 +12,7 @@ use eframe::egui::{
 
 use crate::{
     app::{App, EDGE},
-    feature::{self, Feature, Sign},
+    feature::{self, Feature, Section, Sign},
     text::tr,
     theme::{self, Glass, Tokens},
 };
@@ -604,12 +604,20 @@ impl App {
                 if n > 0 && entry.line {
                     theme::divider(ui);
                 }
-                ui.push_id(entry.name, |ui| self.entry(ui, glass, entry, 0.0));
+                let pressed = ui.push_id(entry.name, |ui| self.entry(ui, glass, entry, 0.0));
+                // What is only turned on and off leaves it open for the next.
+                // Anything else opens where it is, or over it.
+                let action = feature::action(entry.name);
+                let stays = action.is_some_and(|action| action.section == Section::Bench);
+                if pressed.inner && !stays && entry.menu.is_none() {
+                    ui.close();
+                }
             }
         });
     }
 
-    fn entry(&mut self, ui: &mut Ui, glass: Glass, entry: &'static OnBar, spare: f32) {
+    /// Draws one of them, and answers whether it was pressed.
+    fn entry(&mut self, ui: &mut Ui, glass: Glass, entry: &'static OnBar, spare: f32) -> bool {
         if let Some(own) = &entry.own {
             let taken = &self.bars.fit.taken;
             let short = own.short.filter(|(step, _)| taken.contains(step));
@@ -625,7 +633,7 @@ impl App {
                 is_short: short.is_some(),
             };
             (own.draw)(self, ui, place);
-            return;
+            return false;
         }
         let action = feature::action(entry.name);
         let name = entry.name(self);
@@ -656,7 +664,7 @@ impl App {
             does(self, ui.ctx());
         }
         let Some(menu) = &entry.menu else {
-            return;
+            return button.clicked();
         };
         // Asked for from the palette, it opens as if it was pressed.
         let asked = self.bars.asked.take_if(|asked| *asked == entry.name);
@@ -679,6 +687,7 @@ impl App {
                 (menu.draw)(self, ui, glass, under);
             });
         });
+        button.clicked()
     }
 }
 
@@ -934,6 +943,10 @@ pub(crate) mod tests {
             assert!(harness.query_by_label(labels).is_some());
             assert!(harness.query_by_label(search).is_some());
             picture(&mut harness, &format!("bars-more-{name}.png"));
+            // A panel is not opened under it.
+            press(&mut harness, tr("Schematic (S)", "Esquemático (S)"));
+            assert!(harness.query_by_label(labels).is_none(), "{name}");
+            picture(&mut harness, &format!("bars-more-gone-{name}.png"));
         }
         // With room for all of it there is no such button.
         let mut harness = window(vec2(1440.0, 760.0), Theme::Light);

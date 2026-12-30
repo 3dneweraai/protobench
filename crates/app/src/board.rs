@@ -1507,8 +1507,7 @@ mod tests {
 
     fn open(harness: &mut Harness<'static, App>) {
         let name = tr("Real board (U)", "Placa de verdade (U)");
-        harness.get_by_role_and_label(Role::Button, name).click();
-        harness.run_steps(2);
+        crate::bars::tests::press(harness, name);
         until(harness, |app| app.states.get::<Board>().found.is_some());
     }
 
