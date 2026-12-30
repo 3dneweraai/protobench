@@ -539,12 +539,15 @@ fn tools() -> Value {
                         "description": "Each {\"id\": \"R1\", \"kind\": \"resistor\", \
                             \"ohms\": 220}: an `id` of its own, a `kind` and its settings as \
                             `parts` lists them. `legs`, holes in the order of its legs, only \
-                            to keep it where it is. `name`, such as \"Red light\", is what the \
-                            person sees it called, 40 letters at most, and \"\" takes it away; \
-                            `locked`, true or false, whether it stays where it is. Left out, \
-                            both stay as they are. A locked part is not moved or taken away: \
-                            tell it with \"locked\": false first, only if the person wants \
-                            that. With no `parts`, the project keeps the circuit it has.",
+                            to keep it where it is. `quarters`, 0 to 3, only to ask for a \
+                            side: 0 as it is seen from the front, 2 from behind. Left out, it \
+                            goes on the side it reads best from. `name`, such as \"Red light\", \
+                            is what the person sees it called, 40 letters at most, and \"\" \
+                            takes it away; `locked`, true or false, whether it stays where it \
+                            is. Left out, both stay as they are. A locked part is not moved or \
+                            taken away: tell it with \"locked\": false first, only if the \
+                            person wants that. With no `parts`, the project keeps the circuit \
+                            it has.",
                         "items": {"type": "object"},
                     },
                     "nets": {
