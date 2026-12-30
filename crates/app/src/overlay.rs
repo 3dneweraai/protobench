@@ -298,7 +298,7 @@ impl App {
                     continue;
                 };
                 if with_name {
-                    self.name_tag(ui, n, part, at, &mut taken);
+                    Self::name_tag(ui, n, part, at, &mut taken);
                 } else if let Some(text) = explain::reading(part.kind) {
                     let font = theme::bold(if rect.width() < NARROW { 9.5 } else { 11.0 });
                     let text = ui.painter().layout_no_wrap(text, font, t.ink);
@@ -368,7 +368,7 @@ impl App {
     /// The tag of a part that has a name of its own or is locked, over the
     /// point `at`: the padlock, the name, what it is known by, and what it
     /// feels.
-    fn name_tag(&self, ui: &Ui, n: usize, part: &Part, at: Pos2, taken: &mut Vec<Rect>) {
+    fn name_tag(ui: &Ui, n: usize, part: &Part, at: Pos2, taken: &mut Vec<Rect>) {
         let t = theme::of(ui);
         let whole = ui.max_rect();
         let narrow = whole.width() < NARROW;

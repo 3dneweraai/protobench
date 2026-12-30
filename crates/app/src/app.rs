@@ -404,7 +404,7 @@ impl App {
         } else if clicked && adds {
             // One more, or one less. Nothing else is selected with others.
             if let Some(Thing::Part(part)) = self.pointed {
-                self.toggle(part);
+                self.toggle_selected(part);
             }
         } else if clicked || self.held.is_some() && pressed {
             // A click on the empty desk asks nothing.

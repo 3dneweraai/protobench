@@ -79,7 +79,7 @@ impl App {
     }
 
     /// Adds a part to what is selected, or takes it out.
-    pub(crate) fn toggle(&mut self, part: usize) {
+    pub(crate) fn toggle_selected(&mut self, part: usize) {
         let mut parts = self.selection();
         let before = parts.len();
         parts.retain(|other| *other != part);
@@ -312,7 +312,7 @@ impl App {
     /// What a part is called, at the top of the inspector: a double click on
     /// it, or F2, and it is typed right there. `whole` is what is said of one
     /// with no name of its own.
-    pub(crate) fn heading(&mut self, ui: &mut Ui, part: usize, whole: &str) {
+    pub(crate) fn part_heading(&mut self, ui: &mut Ui, part: usize, whole: &str) {
         let t = theme::of(ui);
         let Some(what) = self.sim.opened.project.parts.get(part) else {
             return;
@@ -710,7 +710,7 @@ mod tests {
         let mut harness = window(WIDE, Theme::Dark);
         harness.run_steps(6);
         click_part(&mut harness, LIGHT, Modifiers::NONE);
-        assert!(harness.state().several().is_empty());
+        assert_eq!(harness.state().several(), [] as [usize; 0]);
         click_part(&mut harness, RESISTOR, Modifiers::SHIFT);
         assert_eq!(harness.state().several(), [LIGHT, RESISTOR]);
         let title = tr("2 parts selected", "2 componentes selecionados");
@@ -748,13 +748,13 @@ mod tests {
         click_part(&mut harness, RESISTOR, Modifiers::NONE);
         click_part(&mut harness, LIGHT, Modifiers::SHIFT);
         click_part(&mut harness, RESISTOR, Modifiers::SHIFT);
-        assert!(harness.state().several().is_empty());
+        assert_eq!(harness.state().several(), [] as [usize; 0]);
         assert_eq!(harness.state().asked, Some(Thing::Part(LIGHT)));
         click_part(&mut harness, RESISTOR, Modifiers::SHIFT);
         harness.key_press(Key::Escape);
         harness.run_steps(2);
         assert_eq!(harness.state().asked, None);
-        assert!(harness.state().several().is_empty());
+        assert_eq!(harness.state().several(), [] as [usize; 0]);
     }
 
     #[test]
