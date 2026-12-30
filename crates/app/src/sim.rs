@@ -270,10 +270,7 @@ impl Sim {
     /// names and locks are others goes on from where it is.
     pub(crate) fn open(&mut self, opened: Opened) -> Result<(), String> {
         let was = &self.opened;
-        if opened != *was
-            && opened.program == was.program
-            && opened.project.runs_as(&was.project)
-        {
+        if opened != *was && opened.program == was.program && opened.project.runs_as(&was.project) {
             self.opened = opened;
             return Ok(());
         }

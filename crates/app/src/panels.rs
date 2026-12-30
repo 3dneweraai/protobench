@@ -10,7 +10,10 @@ use protobench_view::Thing;
 use crate::{
     EXAMPLES,
     app::{App, Carry, SCOPE},
-    explain, library,
+    explain,
+    files::one_line,
+    library,
+    select::{row_name, stays_there},
     sim::Danger,
     text::{capacitance, describe, nominal, quantity, tr},
     theme::{self, Glass, Tokens, icon},
@@ -417,6 +420,7 @@ impl App {
                 .max_height(size.y - 28.0)
                 .auto_shrink([false, true])
                 .show(ui, |ui| match self.asked {
+                    Some(_) if !self.several().is_empty() => self.selected_together(ui),
                     Some(thing) => self.selected(ui, thing),
                     None => self.measurements(ui),
                 });
@@ -446,6 +450,10 @@ impl App {
                     self.asked = None;
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if let Thing::Part(part) = thing {
+                        self.heading(ui, part, &explained.name);
+                        return;
+                    }
                     let name = egui::RichText::new(&explained.name).font(theme::bold(14.0));
                     ui.add(egui::Label::new(name.color(t.ink)).wrap());
                 });
@@ -635,18 +643,29 @@ impl App {
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if let Thing::Part(part) = thing {
-                let turn = theme::button(ui, icon::TURN, tr("Turn", "Girar"), t.ink);
-                if turn.on_hover_text(tr("Key R", "Tecla R")).clicked() {
-                    self.turn(part);
+            ui.spacing_mut().item_spacing.x = 5.0;
+            let part = match thing {
+                Thing::Part(part) => Some(part),
+                _ => None,
+            };
+            let locked = part.is_some_and(|part| self.is_locked(part));
+            ui.add_enabled_ui(!locked, |ui| {
+                if let Some(part) = part {
+                    let turn = theme::button(ui, icon::TURN, tr("Turn", "Girar"), t.ink);
+                    let turn = turn.on_hover_text(tr("Key R", "Tecla R"));
+                    if turn.on_disabled_hover_text(stays_there()).clicked() {
+                        self.turn(part);
+                    }
                 }
-            }
-            let remove = theme::button(ui, icon::TRASH, tr("Remove", "Apagar"), t.danger);
-            if remove
-                .on_hover_text(tr("Key Delete", "Tecla Delete"))
-                .clicked()
-            {
-                self.remove(thing);
+                let remove = theme::button(ui, icon::TRASH, tr("Remove", "Apagar"), t.danger);
+                let remove = remove.on_hover_text(tr("Key Delete", "Tecla Delete"));
+                if remove.on_disabled_hover_text(Self::kept_there(1)).clicked() {
+                    self.remove();
+                }
+            });
+            if let Some(part) = part {
+                self.lock_button(ui, locked);
+                self.name_button(ui, part);
             }
         });
     }
@@ -744,29 +763,37 @@ impl App {
                         portrait(painter, self.portraits[picture], at, Color32::WHITE);
                     }
                     let text = rect.left_center() + vec2(44.0, 0.0);
-                    painter.text(
-                        text - vec2(0.0, 0.5),
-                        Align2::LEFT_BOTTOM,
-                        &part.id,
-                        theme::medium(13.0),
-                        t.ink,
-                    );
-                    painter.text(
-                        text + vec2(0.0, 1.5),
-                        Align2::LEFT_TOP,
-                        describe(part.kind),
-                        theme::regular(11.0),
-                        t.ink_dim,
-                    );
                     let right = rect.right_center() - vec2(8.0, 0.0);
                     let over = self.sim.burns(index);
-                    painter.text(
+                    let figure = painter.text(
                         right - vec2(0.0, 0.5),
                         Align2::RIGHT_BOTTOM,
                         quantity(current, "A"),
                         egui::FontId::monospace(13.0),
                         if over { t.danger } else { t.ink },
                     );
+                    // Its own name, as much of it as there is room for before
+                    // the figures, and what it is known by after that.
+                    let mut free = figure.left() - text.x - 8.0;
+                    if part.locked {
+                        free -= 15.0;
+                    }
+                    let name = one_line(ui, part.called(), theme::medium(13.0), t.ink, free);
+                    let end = text.x + name.size().x;
+                    painter.galley(text - vec2(0.0, 0.5 + name.size().y), name, t.ink);
+                    if part.locked {
+                        let at = pos2(end + 10.0, text.y - 8.5);
+                        theme::padlock(painter, at, t.ink_dim, 11.0, true);
+                    }
+                    let about = if part.name.is_some() {
+                        format!("{} · {}", part.id, describe(part.kind))
+                    } else {
+                        describe(part.kind)
+                    };
+                    // Up to where the voltage starts.
+                    let free = right.x - 58.0 - text.x;
+                    let about = one_line(ui, &about, theme::regular(11.0), t.ink_dim, free);
+                    painter.galley(text + vec2(0.0, 1.5), about, t.ink_dim);
                     painter.text(
                         right + vec2(0.0, 2.0),
                         Align2::RIGHT_TOP,
@@ -774,11 +801,14 @@ impl App {
                         egui::FontId::monospace(10.5),
                         t.ink_dim,
                     );
-                    response.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, &part.id)
-                    });
+                    let name = row_name(part);
+                    response
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                     if response.clicked() {
                         clicked = Some(index);
+                    }
+                    if part.name.is_some() {
+                        response.on_hover_text(name);
                     }
                 }
             });
@@ -804,10 +834,12 @@ impl App {
             .find(|c| *c >= top * 1.05)
             .unwrap_or(top * 1.05);
         ui.horizontal(|ui| {
-            let name = format!("{} {}", tr("Current in", "Corrente em"), part.id);
-            ui.label(theme::section(t, &name));
+            let name = format!("{} {}", tr("Current in", "Corrente em"), part.called());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(theme::figure(format!("{ceiling} mA"), 10.5, t.ink_faint));
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(egui::Label::new(theme::section(t, &name)).truncate());
+                });
             });
         });
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -860,7 +892,7 @@ impl App {
             .to_owned(),
             Danger::Burns { part, most, limit } => format!(
                 "{} {}: {} {}, {} {}. {}",
-                parts[part].id,
+                parts[part].called(),
                 tr("would burn", "queimaria"),
                 quantity(most, "A"),
                 tr("go through it", "passando"),
@@ -881,7 +913,7 @@ impl App {
             ),
             Danger::Reversed { part } => format!(
                 "{} {}",
-                parts[part].id,
+                parts[part].called(),
                 tr(
                     "is the wrong way around, and would burst. The stripe goes to GND.",
                     "está ao contrário, e estouraria. A faixa vai no GND.",

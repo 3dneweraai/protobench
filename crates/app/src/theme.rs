@@ -407,6 +407,20 @@ pub(crate) fn drawn_button(
 
 /// A button with words, and an icon before them.
 pub(crate) fn button(ui: &mut Ui, icon: char, name: &str, ink: Color32) -> Response {
+    button_with(ui, name, ink, |painter, middle, ink| {
+        let center = egui::Align2::CENTER_CENTER;
+        painter.text(middle, center, icon, icons(15.0), ink);
+    })
+}
+
+/// A button with a word, and before it what `draw` puts around the point it is
+/// given.
+pub(crate) fn button_with(
+    ui: &mut Ui,
+    name: &str,
+    ink: Color32,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> Response {
     let t = of(ui);
     let text = ui
         .painter()
@@ -424,13 +438,37 @@ pub(crate) fn button(ui: &mut Ui, icon: char, name: &str, ink: Color32) -> Respo
         ui.painter()
             .rect_stroke(rect, 7.0, ring, StrokeKind::Inside);
     }
-    let left = rect.left_center() + vec2(18.0, 0.0);
-    let center = egui::Align2::CENTER_CENTER;
-    ui.painter().text(left, center, icon, icons(15.0), ink);
+    draw(ui.painter(), rect.left_center() + vec2(18.0, 0.0), ink);
     let at = pos2(rect.left() + 30.0, rect.center().y - text.size().y / 2.0);
     ui.painter().galley(at, text, ink);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let enabled = ui.is_enabled();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
     response
+}
+
+/// A padlock around a point, `tall` points from top to bottom: closed, or with
+/// its shackle up and out of one side.
+pub(crate) fn padlock(
+    painter: &egui::Painter,
+    middle: egui::Pos2,
+    ink: Color32,
+    tall: f32,
+    closed: bool,
+) {
+    let unit = tall / 14.0;
+    let at = |x: f32, y: f32| middle + vec2(x, y) * unit;
+    let body = Rect::from_min_max(at(-5.2, -0.4), at(5.2, 7.0));
+    painter.rect_filled(body, 1.6 * unit, ink);
+    let up = if closed { -3.4 } else { -5.0 };
+    let mut shackle = vec![at(-3.2, 0.0)];
+    shackle.extend((0..=8_u8).map(|n| {
+        let angle = std::f32::consts::PI * (1.0 + f32::from(n) / 8.0);
+        at(3.2 * angle.cos(), up + 3.2 * angle.sin())
+    }));
+    if closed {
+        shackle.push(at(3.2, 0.0));
+    }
+    painter.add(Shape::line(shackle, Stroke::new(1.7 * unit, ink)));
 }
 
 /// The button for what most people came to do: there is one of these in a

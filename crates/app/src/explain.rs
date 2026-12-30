@@ -4,12 +4,15 @@ use protobench_project::{Along, Asked, Keys, Kind, Knob, Panel, Screen, Terminal
 use protobench_view::Thing;
 
 use crate::{
+    select::row_name,
     sim::{STILL, Sim},
-    text::{describe, quantity, tr},
+    text::{describe, quantity, short, tr},
 };
 
 /// The current from which a buzzer is heard, in amperes.
 pub(crate) const LOUD: f64 = 0.008;
+/// How many letters of the name of a part are said along with something else.
+const LETTERS: usize = 18;
 
 /// A thing, explained.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +92,8 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
             .flat_map(|leg| sim.paths.parts_at(leg));
         beyond.find(|n| !is_resistor(n))
     });
-    let name = main.or(near.first().copied()).map(|n| match parts[n].kind {
+    let near = main.or(near.first().copied());
+    let name = near.map(|n| match parts[n].kind {
         Kind::Resistor { .. } => parts[n].id.clone(),
         Kind::Led { .. } => describe(parts[n].kind),
         Kind::Button => tr("button", "botão").to_owned(),
@@ -128,6 +132,15 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
             leg.map_or(whole, |leg| leg.1).to_owned()
         }
     });
+    // The name a person gave it says more than what it is.
+    let own = near.and_then(|n| Some((parts[n].name.as_deref()?, parts[n].kind)));
+    let name = match own {
+        Some((own, Kind::ShiftRegister | Kind::Encoder { .. } | Kind::Keypad | Kind::Ws2812)) => {
+            name.map(|leg| format!("{} {leg}", short(own, LETTERS)))
+        }
+        Some((own, _)) => Some(short(own, LETTERS)),
+        None => name,
+    };
     let words: Vec<String> = pin.map(pin_name).into_iter().chain(name).collect();
     (!words.is_empty()).then(|| words.join(" – "))
 }
@@ -157,10 +170,11 @@ fn end_name(end: Terminal, sim: &Sim) -> String {
     let Some((part, leg)) = leg else {
         return end.to_string();
     };
+    let called = short(part.called(), LETTERS);
     match part.kind.legs()[leg] {
-        "" => format!("{} {} {}", part.id, tr("leg", "perna"), leg + 1),
-        "-" => format!("{} −", part.id),
-        name => format!("{} {name}", part.id),
+        "" => format!("{called} {} {}", tr("leg", "perna"), leg + 1),
+        "-" => format!("{called} −"),
+        name => format!("{called} {name}"),
     }
 }
 
@@ -169,7 +183,7 @@ pub(crate) fn name(thing: Thing, sim: &Sim) -> String {
     let project = &sim.opened.project;
     match thing {
         Thing::Part(n) => project.parts.get(n).map_or_else(String::new, |part| {
-            format!("{} · {}", part.id, describe(part.kind))
+            format!("{} · {}", row_name(part), describe(part.kind))
         }),
         Thing::Wire(n) => project.wires.get(n).map_or_else(String::new, |wire| {
             format!(
