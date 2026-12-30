@@ -240,7 +240,8 @@ There is one breadboard: about 15 LEDs each with its resistor fit on it, or 4 se
 digits, or 3 shift registers, and `build` says when something does not.
 An end of a net is a pin (D9, A0, 5V, GND), a leg (R1.1, D1.+, Q1.B) or a hole (c10). Parts \
 with no `legs` are put in holes and wired for you; give `legs` and `wires` only to keep things \
-where they are.
+where they are. A part may have a `name`, which the person sees before its id, and nets still \
+go by the id; and be `locked`, true, which keeps it where it is until it is told as false.
 Firmware: an Arduino sketch or plain C, and `build` tells which it was given. A sketch has \
 setup() and loop() and no main(), and is compiled for the Uno as the Arduino IDE does it: \
 pinMode, digitalWrite, analogRead, analogWrite, delay, millis, micros, tone, pulseIn, shiftOut, \
@@ -533,8 +534,12 @@ fn tools() -> Value {
                         "description": "Each {\"id\": \"R1\", \"kind\": \"resistor\", \
                             \"ohms\": 220}: an `id` of its own, a `kind` and its settings as \
                             `parts` lists them. `legs`, holes in the order of its legs, only \
-                            to keep it where it is. Left out, the project keeps the circuit \
-                            it has.",
+                            to keep it where it is. `name`, such as \"Red light\", is what the \
+                            person sees it called, 40 letters at most, and \"\" takes it away; \
+                            `locked`, true or false, whether it stays where it is. Left out, \
+                            both stay as they are. A locked part is not moved or taken away: \
+                            tell it with \"locked\": false first, only if the person wants \
+                            that. With no `parts`, the project keeps the circuit it has.",
                         "items": {"type": "object"},
                     },
                     "nets": {
@@ -1007,6 +1012,15 @@ fn make(
     }
     let stem = files.project.file_stem().unwrap_or_default();
     let stem = stem.to_string_lossy();
+    // What the parts are called, and which are locked, is kept when it is
+    // not told.
+    let args = &was.map_or_else(
+        || args.clone(),
+        |was| {
+            let known = place.is_here().then(|| shared::project(&files.project));
+            circuit::held(args, was, known.flatten().as_ref())
+        },
+    );
     let mut made = if place.is_here() {
         let shared = shared::lay(&files.project, args, &stem, named, was)?;
         Made {
@@ -1022,6 +1036,7 @@ fn make(
         }
     };
     if let Some(was) = was {
+        circuit::stays(args, was, &made.project)?;
         circuit::keep(args, was, &mut made.project)?;
     }
     Ok(made)
