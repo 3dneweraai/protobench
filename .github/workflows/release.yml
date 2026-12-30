@@ -67,6 +67,9 @@ jobs:
         run: cargo build --release -p protobench --locked --target "$TARGET"
         env:
           TARGET: ${{ matrix.target }}
+          # Where the reports that people agree to send go. Without it, as in
+          # a copy of this repository, the command sends nothing.
+          PROTOBENCH_REPORTS_DSN: ${{ secrets.PROTOBENCH_REPORTS_DSN }}
           # On Windows the C runtime goes inside the program, so it asks for
           # nothing to be installed first.
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
