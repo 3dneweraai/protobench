@@ -402,6 +402,13 @@ Linux the way through the system is tested too, with `Fake` at the other end of
 a pseudo-terminal. The words of the panel for what went wrong are its own, in
 both languages, and those of `flash` are for a terminal.
 
+`selftest` feels what is wired to a real board. A small program of ours goes to
+it, pulls each pin up or holds it low, and tells which others felt it; the same
+program in the simulated chip, wired as the project, tells what that should have
+been. Where the two part, faults are put into the project one at a time until
+the simulated board says the same. `docs/wiring-test.md` has what is safe to do
+to which part, and what an Uno alone cannot tell.
+
 ## The oscilloscope
 
 Samples would be a compromise: at one a microsecond a bit of a WS2812 is lost,

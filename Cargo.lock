@@ -3202,6 +3202,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-selftest"
+version = "0.1.0"
+dependencies = [
+ "protobench-contracts",
+ "protobench-engine-avr",
+ "protobench-flash",
+ "protobench-project",
+]
+
+[[package]]
 name = "protobench-view"
 version = "0.1.0"
 dependencies = [
