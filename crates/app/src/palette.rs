@@ -22,6 +22,7 @@ use protobench_view::Thing;
 use crate::{
     Example,
     app::{App, NARROW},
+    bars::{Bar, OnBar},
     feature::{self, Action, Feature, Heard, Section, Shortcut, Sign},
     files::one_line,
     gallery::{Sort, Whose},
@@ -54,7 +55,12 @@ const USED: usize = 12;
 const SHORTCUT: Shortcut = Shortcut::new(Modifiers::COMMAND, Key::K);
 
 /// What it adds to the window.
-pub(crate) const FEATURE: Feature = Feature::new("palette").actions(ACTIONS);
+pub(crate) const FEATURE: Feature =
+    Feature::new("palette")
+        .actions(ACTIONS)
+        .bar(&[OnBar::new("palette", Bar::Views, 10)
+            .leaves(40)
+            .called(|_| button_name(cfg!(target_os = "macos")))]);
 
 const ACTIONS: &[Action] = &[Action::new(
     "palette",
@@ -78,15 +84,6 @@ struct Sought {
     /// What is on the bench, which may change under it: a project that was
     /// asked for comes, or an assistant builds.
     parts: Vec<Part>,
-}
-
-/// A menu of the title bar that is asked for from here. It opens under its
-/// own button, the next time that is drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Door {
-    Examples,
-    Github,
-    Assistant,
 }
 
 /// What a line of the list does when it is chosen.
@@ -295,7 +292,6 @@ pub(crate) struct Palette {
     owed: Option<Id>,
     /// What was done from here, the last first.
     used: Vec<String>,
-    door: Option<Door>,
 }
 
 impl Palette {
@@ -311,20 +307,6 @@ impl Palette {
     /// being typed into has them again.
     pub(crate) fn has_the_keys(&self) -> bool {
         self.open || self.owed.is_some()
-    }
-
-    /// Asks for a menu of the title bar.
-    pub(crate) fn open_door(&mut self, door: Door) {
-        self.door = Some(door);
-    }
-
-    /// Whether that menu was asked for. It is only told once.
-    pub(crate) fn asks_for(&mut self, door: Door) -> bool {
-        let is_it = self.door == Some(door);
-        if is_it {
-            self.door = None;
-        }
-        is_it
     }
 
     fn items(&self) -> impl Iterator<Item = &Item> {
@@ -360,14 +342,6 @@ fn button_name(is_mac: bool) -> &'static str {
 }
 
 impl App {
-    /// The button that opens the palette.
-    pub(crate) fn palette_button(&mut self, ui: &mut Ui) {
-        let name = button_name(ui.ctx().os().is_mac());
-        if theme::icon_button(ui, icon::SEARCH, name, false).clicked() {
-            self.open_palette(ui.ctx());
-        }
-    }
-
     /// The key that opens it, whatever has the keyboard; and with it open,
     /// every key there is: what moves in the list is taken note of, what
     /// edits a line of text goes on to it, and no other key does anything.
@@ -428,8 +402,9 @@ impl App {
     /// Opens it with nothing typed. What was in hand goes back where it was.
     fn open_palette(&mut self, ctx: &Context) {
         Popup::close_all(ctx);
-        self.projects.open = false;
-        self.close_versions();
+        for sheet in feature::sheets() {
+            (sheet.close)(self);
+        }
         self.held = None;
         self.grabbed = None;
         self.group.frame = None;
@@ -441,7 +416,7 @@ impl App {
         palette.query.clear();
         palette.of = None;
         palette.steps.clear();
-        palette.door = None;
+        self.bars.asked = None;
         let owed = palette.owed.take();
         palette.before = owed.or_else(|| ctx.memory(egui::Memory::focused));
         self.want_own_projects();

@@ -6,14 +6,17 @@
 
 use std::sync::LazyLock;
 
-use eframe::egui::{Color32, Context, Id, Key, Modifiers, Painter, Pos2};
+use eframe::egui::{Align2, Color32, Context, Id, Key, Modifiers, Painter, Pos2};
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::mcp::tool::Tool;
 use crate::{
     app::App,
+    bars::OnBar,
+    column::Column,
     features::FEATURES,
     text::{self, Language, tr},
+    theme::{self, Glass},
 };
 
 /// What only a desktop has, and in a browser is nothing: the tools of a
@@ -36,6 +39,42 @@ pub(crate) use on_desk;
 /// is open.
 pub(crate) type Shows = (&'static str, fn(&App) -> bool);
 
+/// Something that is over all of the bench, in the middle of the window. While
+/// it is open it has the keyboard: no key does anything on the bench behind it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Sheet {
+    pub(crate) is_open: fn(&App) -> bool,
+    /// Puts it away, when something else takes its place.
+    pub(crate) close: fn(&mut App),
+    /// Draws it when it is open.
+    pub(crate) draw: Option<fn(&mut App, &Context, Glass)>,
+}
+
+impl Sheet {
+    /// Open while that is so, and drawn over the panels by this.
+    pub(crate) const fn new(
+        is_open: fn(&App) -> bool,
+        close: fn(&mut App),
+        draw: fn(&mut App, &Context, Glass),
+    ) -> Self {
+        Self {
+            is_open,
+            close,
+            draw: Some(draw),
+        }
+    }
+
+    /// The same, for what is drawn before the bench is, by itself, and
+    /// stays until it is answered.
+    pub(crate) const fn to_answer(is_open: fn(&App) -> bool) -> Self {
+        Self {
+            is_open,
+            close: |_| {},
+            draw: None,
+        }
+    }
+}
+
 /// One thing the window has.
 #[derive(Debug)]
 pub(crate) struct Feature {
@@ -45,6 +84,10 @@ pub(crate) struct Feature {
     actions: &'static [Action],
     places: &'static [(&'static str, &'static str)],
     shows: &'static [Shows],
+    bar: &'static [OnBar],
+    column: Option<&'static Column>,
+    sheet: Option<Sheet>,
+    each_frame: Option<fn(&mut App, &Context)>,
     /// A browser serves no assistant.
     #[cfg(not(target_arch = "wasm32"))]
     tools: &'static [Tool],
@@ -58,6 +101,10 @@ impl Feature {
             actions: &[],
             places: &[],
             shows: &[],
+            bar: &[],
+            column: None,
+            sheet: None,
+            each_frame: None,
             #[cfg(not(target_arch = "wasm32"))]
             tools: &[],
         }
@@ -79,6 +126,30 @@ impl Feature {
     /// What it opens and closes.
     pub(crate) const fn shows(mut self, shows: &'static [Shows]) -> Self {
         self.shows = shows;
+        self
+    }
+
+    /// What it has on the bars.
+    pub(crate) const fn bar(mut self, bar: &'static [OnBar]) -> Self {
+        self.bar = bar;
+        self
+    }
+
+    /// What it shows in the place of the inspector.
+    pub(crate) const fn column(mut self, column: &'static Column) -> Self {
+        self.column = Some(column);
+        self
+    }
+
+    /// What it shows over all of the bench.
+    pub(crate) const fn sheet(mut self, sheet: Sheet) -> Self {
+        self.sheet = Some(sheet);
+        self
+    }
+
+    /// What it does in every frame, before the bench is drawn.
+    pub(crate) const fn each_frame(mut self, does: fn(&mut App, &Context)) -> Self {
+        self.each_frame = Some(does);
         self
     }
 
@@ -136,6 +207,22 @@ pub(crate) enum Sign {
     /// Painted around a point, in the ink it is given.
     Drawn(fn(&Painter, Pos2, Color32)),
     Word(&'static str),
+}
+
+impl Sign {
+    /// Paints it on a bar, around that point.
+    pub(crate) fn paint(self, painter: &Painter, middle: Pos2, ink: Color32) {
+        let center = Align2::CENTER_CENTER;
+        match self {
+            Self::Icon(icon) => {
+                painter.text(middle, center, icon, theme::icons(17.0), ink);
+            }
+            Self::Drawn(draw) => draw(painter, middle, ink),
+            Self::Word(word) => {
+                painter.text(middle, center, word, theme::bold(11.5), ink);
+            }
+        }
+    }
 }
 
 /// The keys that do the same as an action.
@@ -398,6 +485,29 @@ pub(crate) fn suggested() -> &'static [&'static Action] {
     &SUGGESTED
 }
 
+/// What is on the bars, by the bar and its place there.
+pub(crate) fn entries() -> &'static [&'static OnBar] {
+    static ENTRIES: LazyLock<Vec<&'static OnBar>> = LazyLock::new(|| {
+        let all = FEATURES.iter().flat_map(|feature| feature.bar);
+        let mut all: Vec<&OnBar> = all.collect();
+        all.sort_by_key(|entry| (entry.bar, entry.order));
+        all
+    });
+    &ENTRIES
+}
+
+/// What can stand over all of the bench.
+pub(crate) fn sheets() -> impl Iterator<Item = Sheet> {
+    FEATURES.iter().filter_map(|feature| feature.sheet)
+}
+
+/// Does what each of them does in every frame.
+pub(crate) fn each_frame(app: &mut App, ctx: &Context) {
+    for does in FEATURES.iter().filter_map(|feature| feature.each_frame) {
+        does(app, ctx);
+    }
+}
+
 /// The keys that do something in the window, on this computer or on another.
 /// No other is told of in a report.
 pub(crate) fn told_keys() -> &'static [Key] {
@@ -429,7 +539,11 @@ pub(crate) fn shows(app: &App) -> impl Iterator<Item = (&'static str, bool)> {
 mod tests {
     use std::collections::BTreeSet;
 
+    use eframe::egui::{self, vec2};
+    use egui_kittest::Harness;
+
     use super::*;
+    use crate::app::tests::{picture, window};
 
     /// How many times each of them is there, for what is there more than once.
     fn repeated<T: Ord + Copy + std::fmt::Debug>(all: impl IntoIterator<Item = T>) -> Vec<T> {
@@ -495,6 +609,114 @@ mod tests {
         for key in told_keys() {
             let mut keys = actions().iter().flat_map(|action| action.shortcuts());
             assert!(keys.any(|shortcut| shortcut.key == *key), "{key:?}");
+        }
+    }
+
+    /// What the bench is and what shows over it, all that a key changes.
+    fn behind(app: &App) -> impl PartialEq + std::fmt::Debug + use<> {
+        let shows = FEATURES.iter().flat_map(|feature| feature.shows);
+        let shows = shows.filter(|(_, is_open)| is_open(app));
+        let shows: Vec<&str> = shows.map(|(name, _)| *name).collect();
+        let column = app.column.map(|column| column.name);
+        let run = (app.sim.running, app.sim.speed.to_bits());
+        let project = app.sim.opened.project.clone();
+        (
+            (shows, column, run),
+            (
+                app.asked,
+                app.palette.open,
+                app.code.built == crate::code::Built::Not,
+            ),
+            project,
+        )
+    }
+
+    /// The window with that sheet open, by one of the actions of its feature.
+    fn with_sheet(feature: &Feature, is_open: fn(&App) -> bool) -> Harness<'static, App> {
+        for action in feature.actions {
+            let mut harness = window(vec2(1360.0, 860.0), egui::Theme::Light);
+            harness.run_steps(3);
+            // The files are heard where they are drawn, and are behind it.
+            harness.state_mut().toggle_files();
+            harness.state_mut().open_in_column(&crate::inspect::COLUMN);
+            harness.run_steps(3);
+            let ctx = harness.ctx.clone();
+            (action.act)(harness.state_mut(), &ctx);
+            harness.run_steps(3);
+            if is_open(harness.state()) {
+                return harness;
+            }
+        }
+        panic!("no action of {} opens its sheet", feature.name);
+    }
+
+    /// With no field that is typed into, a letter is still the sheet's.
+    fn is_heard_behind(harness: &mut Harness<'static, App>, key: Shortcut) -> bool {
+        harness.ctx.memory_mut(|memory| {
+            if let Some(focused) = memory.focused() {
+                memory.surrender_focus(focused);
+            }
+        });
+        let before = behind(harness.state());
+        harness.key_press_modifiers(key.modifiers, key.key);
+        harness.run_steps(2);
+        behind(harness.state()) != before
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn no_key_does_anything_behind_a_sheet() {
+        let with_one = FEATURES.iter().filter_map(|feature| {
+            let sheet = feature.sheet?;
+            Some((feature, sheet.is_open))
+        });
+        for (feature, is_open) in with_one {
+            let mut harness = with_sheet(feature, is_open);
+            let mut heard = Vec::new();
+            for action in actions() {
+                // Two are for anywhere: what searches everything, which has
+                // its own place over a sheet, and what tells of a problem.
+                let is_for_anywhere = action.heard == Heard::Anywhere || action.id == "palette";
+                for key in action.shortcuts() {
+                    if is_for_anywhere || key.key == Key::Escape {
+                        continue;
+                    }
+                    if is_heard_behind(&mut harness, key) {
+                        heard.push(action.id);
+                    }
+                    assert!(is_open(harness.state()), "{} closed it", action.id);
+                }
+            }
+            assert_eq!(heard, [""; 0], "heard behind {}", feature.name);
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn escape_closes_what_is_on_top_and_nothing_else() {
+        let mut harness = window(vec2(1360.0, 860.0), egui::Theme::Dark);
+        harness.run_steps(3);
+        harness.state_mut().open_in_column(&crate::inspect::COLUMN);
+        harness.state_mut().browse_projects();
+        harness.run_steps(4);
+        harness.state_mut().sim.error = Some("it broke".to_owned());
+        harness.run_steps(4);
+        let is_open = |harness: &Harness<'static, App>| {
+            let app = harness.state();
+            let column = app.column.is_some();
+            [app.offers.is_asking(), app.projects.open, column]
+        };
+        let all = [
+            [true, true, true],
+            [false, true, true],
+            [false, false, true],
+            [false, false, false],
+        ];
+        for (n, open) in all.into_iter().enumerate() {
+            assert_eq!(is_open(&harness), open, "after {n}");
+            picture(&mut harness, &format!("escape-{n}.png"));
+            harness.key_press(Key::Escape);
+            harness.run_steps(4);
         }
     }
 }

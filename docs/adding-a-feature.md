@@ -11,37 +11,56 @@ features added by two pull requests at once only meet when they are neighbors in
 the alphabet.
 
 This is being built in four steps, each one a pull request. What is marked
-_(step 3)_ or _(step 4)_ is the design it is going to, and not there
-yet; the rest is.
+_(step 4)_ is the design it is going to, and not there yet; the rest is.
 
 ## A whole one
 
 ```rust
 //! The ruler: how far two holes are from each other.
 
-use eframe::egui::{Key, Modifiers};
+use eframe::egui::{Key, Modifiers, Ui, Vec2};
 
 use crate::{
+    app::App,
+    bars::{Bar, OnBar},
+    column::Column,
     feature::{Action, Feature, Section, Sign},
-    theme::icon,
+    theme::{Glass, icon},
 };
 
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("ruler")
     .actions(ACTIONS)
     .places(&[("ruler", "the ruler")])
-    .shows(&[("the ruler", |app| app.ruler_is_open())]);
+    .shows(&[("the ruler", |app| app.is_in_column(&COLUMN))])
+    .column(&COLUMN)
+    .bar(&[OnBar::new("ruler", Bar::Views, 75).leaves(20)]);
+
+const COLUMN: Column = Column::new("ruler", App::ruler_panel);
 
 const ACTIONS: &[Action] = &[Action::new(
     "ruler",
-    Section::Bench,
+    Section::Panels,
     ["Ruler", "Régua"],
     "measure distance holes medir distancia furos",
     Sign::Icon(icon::RULER),
-    |app, _| app.toggle_ruler(),
+    |app, _| app.toggle_column(&COLUMN),
 )
 .key(Modifiers::NONE, Key::M)
-.on(|app| app.ruler_is_open())];
+.on(|app| app.shows_in_column(&COLUMN))];
+
+/// What it keeps.
+#[derive(Debug, Default)]
+struct Ruler {
+    from: Option<String>,
+}
+
+impl App {
+    fn ruler_panel(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
+        let ruler = self.states.get_mut::<Ruler>();
+        ..
+    }
+}
 ```
 
 `Feature` and all that goes in it are in `crates/app/src/feature.rs`. What a
@@ -84,7 +103,7 @@ them are read in one place, `keys.rs`, from the registry. No feature reads one.
   not while something is being typed, nor with anything over it. `Heard::Typing`
   is also while something is typed, `Heard::Anywhere` is whatever is over the
   bench, and `Heard::Itself` is for a key that the feature asks for where it
-  draws, with `keys::is_pressed(ctx, "its id")`.
+  draws, with `keys::is_pressed(app, ctx, "its id")`.
 
 When two shortcuts match, the one with more keys held wins: Shift+L locks and L
 shows the labels, in whatever order they are declared. Two actions with the same
@@ -95,8 +114,8 @@ key do not pass the tests.
 When something breaks, the person may send a report of what they did, told in
 names written in the source and never in words of theirs.
 
-- `places` are the areas a click can land on: the id of the `egui::Area`, and
-  what to call it.
+- `places` are the areas a click can land on: the id of the `egui::Area`, or the
+  name of the `Column`, and what to call it.
 - `shows` are the things that open and close, and how to tell whether they are
   open.
 - The keys of the actions are told by themselves. `.untold()` is for one that
@@ -159,30 +178,90 @@ network is not marked. One that is marked reaches a project only by its `Call`,
 and says with `.at_most(n)` how long a list may be. `.not_for_strangers(why)` is
 for one that a stranger may expect, and is told why it is missing.
 
-## A button in a bar _(step 3)_
+## A button in a bar
 
-`entries` has one `Entry` for each button: the bar (`Bar::Project` on the left,
-`Bar::Run` in the middle, `Bar::Views` on the right), its order there, the id of
-the action it does, and when it gives up its room. The picture, the name, the
-key told in it and whether it is lit all come from the action.
+```rust
+    .bar(&[OnBar::new("ruler", Bar::Views, 75).leaves(20)])
+```
 
-A feature does not measure the window. The bars are measured as they are drawn,
-and what does not fit goes in their "more" menu, the first to leave first.
+That is all of it for most: the id of the action it is the button of, which bar
+(`Bar::Project` at the left, `Bar::Run` in the middle, `Bar::Views` at the
+right) and its place there. The sign, the name, the key told in it, whether it
+is lit, whether it can be pressed and what it does come from the action. Leave
+room between the numbers, as the others do.
 
-## A side panel _(step 3)_
+**Say when it leaves.** With `.leaves(step)`, it goes to the "more" menu where
+the bars have no room, the lowest step first. Those there are now:
 
-`panel` is what shows in the column at the right, and from below on a phone: its
-title, whether it is open, and what draws it. Opening one puts the others away,
-in one place. A feature never names the state of another.
+| Step | What leaves |
+| --- | --- |
+| 5 | the words of the count of problems: the number stays |
+| 10 | the shopping list, and the button of a new project |
+| 20 | the labels, the current, the sound and the schematic |
+| 30 | the real board |
+| 40 | what searches everything |
+| 50 | the speeds: the one it goes at stays, and opens the others |
 
-A large sheet over the bench is declared the same way. While one is open the
-keys are its own, and Escape puts away only what is on top.
+One that says nothing never leaves, and takes its room from all the others: a new
+button says a step. A feature does not measure the window. The bars are
+measured in every frame, in `bars.rs`, and a step is taken only when that makes
+room.
 
-## State _(step 3)_
+When it needs more:
 
-What a feature keeps is a type of its own that has a `Default`, in its own file,
-and is reached with `app.kept::<ruler::State>()`. There is no field to add to
-`App`.
+- `.lit(..)`, `.called(..)`, `.signed(..)` and `.does(..)`, where the button is
+  not as the action says;
+- `.mark(..)` for a dot on it, when there is something to be seen;
+- `.after_a_line()` for the first of a group;
+- `.when_wide()` and `.when_narrow()`, for what only one of them has;
+- `.menu(Menu::new(margin, draw))` for what opens under it. The action opens it
+  too, with `app.open_menu("ruler")`;
+- `OnBar::own(..)` for what is not a button: it says how wide it is and draws
+  itself.
+
+## A side panel
+
+It shows where the inspector is, and comes from below on a phone:
+
+```rust
+pub(crate) const FEATURE: Feature = Feature::new("ruler")
+    .column(&COLUMN)
+    ..
+
+const COLUMN: Column = Column::new("ruler", App::ruler_panel);
+```
+
+The function draws it, in the room it is given, on `glass.panel(..)`. One thing
+stands there at a time, and that is seen to in `column.rs`: `app.toggle_column`
+and `app.open_in_column` put away what was there, `app.clear_column()` is for
+the button that closes it, and `app.shows_in_column(&COLUMN)` is whether it
+shows. Something that is asked about comes over it, and gives the place back.
+Escape closes it by itself.
+
+## A sheet
+
+What is over all of the bench, in the middle of the window, is a `Sheet`:
+
+```rust
+    .sheet(Sheet::new(|app| .., |app| .., App::ruler_sheet))
+```
+
+whether it is open, what closes it, and what draws it, in an `egui::Modal`.
+While it is open no key does anything on the bench behind it, and Escape closes
+only what is on top.
+
+## State
+
+What a feature keeps is a type of its own that has a `Default`, in its own file.
+There is no field to add to `App`: it is made the first time it is asked for.
+
+```rust
+app.states.get::<Ruler>()
+app.states.get_mut::<Ruler>()
+```
+
+What has to be done in every frame, with nothing of it showing, goes in
+`.each_frame(App::ruler_frame)`.
 
 ## Tests
 

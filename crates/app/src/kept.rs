@@ -7,15 +7,16 @@
 use std::collections::HashMap;
 
 use eframe::{
-    egui::{self, Color32, Id, RichText, Sense, Stroke, Ui, pos2, vec2},
+    egui::{self, Color32, Id, RichText, Sense, Stroke, Ui, UiBuilder, pos2, vec2},
     egui_wgpu::RenderState,
 };
 use protobench_project::Project;
-use protobench_publish::{Published, Rename, Repository};
+use protobench_publish::{Problem, Published, Rename, Repository, slug};
 use protobench_view::{Camera, Frame, Look, Snapshot};
 
 use crate::{
     app::App,
+    bars::{Place, TALL},
     gallery::Thumb,
     github::Standing,
     preview,
@@ -28,6 +29,8 @@ use crate::{
 const LONG: f64 = 12.0;
 /// The room the mark before the line takes.
 const MARK: f32 = 12.0;
+/// What is at each side of the name, on the bar.
+const AROUND: f32 = 4.0;
 /// How many pictures of other projects are kept ready to show.
 const SHOWN: usize = 128;
 
@@ -67,6 +70,25 @@ fn word(standing: &Standing, t: theme::Tokens) -> (Color32, bool, &'static str) 
         Standing::Apart => (t.ink_faint, false, tr("not kept", "não guardado")),
         Standing::Leaving => (t.accent, false, tr("unlinking", "desvinculando")),
     }
+}
+
+/// Every word it may say.
+fn words(ui: &Ui) -> [&'static str; 8] {
+    let at = Repository {
+        owner: String::new(),
+        name: String::new(),
+    };
+    let all = [
+        Standing::Kept(at.clone()),
+        Standing::Sending,
+        Standing::Owed,
+        Standing::Failed(Problem::Refused),
+        Standing::Nothing,
+        Standing::Theirs(at),
+        Standing::Apart,
+        Standing::Leaving,
+    ];
+    all.map(|standing| word(&standing, theme::of(ui)).2)
 }
 
 /// The same in a sentence, for whoever stops on the line.
@@ -128,38 +150,97 @@ impl App {
         format!("{open} · {} · {author}", project.license.spdx())
     }
 
+    /// The name of the project, in the title bar, and under it who is
+    /// connected and where this is kept. A click on that shows all of it.
+    pub(crate) fn name_of_project(&mut self, ui: &mut Ui, place: Place) {
+        let t = theme::of(ui);
+        let wide = place.wide - 2.0 * AROUND;
+        ui.add_space((AROUND - ui.spacing().item_spacing.x).max(0.0));
+        let (room, _) = ui.allocate_exact_size(vec2(wide, TALL), Sense::hover());
+        ui.scope_builder(UiBuilder::new().max_rect(room), |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add_space(1.0);
+            let name = RichText::new(&self.sim.opened.project.name).font(theme::bold(13.0));
+            ui.add(egui::Label::new(name.color(t.ink)).truncate());
+            if self.kept_line(ui, wide) {
+                self.open_menu("github");
+            }
+        });
+        ui.add_space((AROUND - ui.spacing().item_spacing.x).max(0.0));
+    }
+
+    /// As wide as the name and the line under it are, whatever that line comes
+    /// to say: what is beside them on the bar stays where it is.
+    pub(crate) fn name_wide(&self, ui: &Ui) -> f32 {
+        let wide = |text: &str, font| {
+            let ink = Color32::WHITE;
+            let laid = ui.painter().layout_no_wrap(text.to_owned(), font, ink);
+            laid.size().x
+        };
+        let name = wide(&self.sim.opened.project.name, theme::bold(13.0));
+        let word = words(ui).map(|word| wide(word, theme::regular(11.0)));
+        let word = word.into_iter().fold(0.0, f32::max);
+        let line = |place: &str| wide(&format!("{place} · "), theme::regular(11.0)) + word;
+        let line = line(&self.place_to_say()) + MARK;
+        name.max(line).ceil() + 1.0 + 2.0 * AROUND
+    }
+
+    /// Where the project is kept, or would be: once it is, the line says at
+    /// what address, and that is known before.
+    pub(crate) fn place_to_say(&self) -> String {
+        let project = &self.sim.opened.project;
+        let account = self.github.account.as_ref();
+        let to_be = || account.map(|account| format!("{}/{}", account.login, slug(&project.name)));
+        let place = project.repository.clone().or_else(to_be);
+        place.unwrap_or_else(|| "GitHub".to_owned())
+    }
+
+    fn login(&self) -> Option<String> {
+        let account = self.github.account.as_ref()?;
+        Some(format!("@{}", account.login))
+    }
+
     /// Under the name of the project, in the title bar: the account that is
     /// connected, the repository the project is kept in, and how it stands.
-    /// It says as much of that as there is room for, the repository first.
-    /// Whether it was clicked, to see the rest.
-    pub(crate) fn kept_line(&mut self, ui: &mut Ui, room: f32) -> bool {
+    /// It says as much of that as there is room for, the repository first,
+    /// and as much whatever the standing is. Whether it was clicked, to see
+    /// the rest.
+    fn kept_line(&mut self, ui: &mut Ui, room: f32) -> bool {
         let t = theme::of(ui);
         let project = &self.sim.opened.project;
         let standing = self.github.standing(project);
         let (ink, is_solid, state) = word(&standing, t);
-        let login = self.github.account.as_ref();
-        let login = login.map(|account| format!("@{}", account.login));
+        let login = self.login();
         let at = project.repository.clone();
         // What is kept nowhere has no place but the account it would go to.
         let place = at.clone().or_else(|| login.clone());
         let place = place.unwrap_or_else(|| "GitHub".to_owned());
         let also = login.clone().filter(|login| *login != place);
-        let full = match &also {
+        let font = theme::regular(11.0);
+        let wide = (room - MARK).max(24.0);
+        let long = |state: &str| match &also {
             Some(login) => format!("{place} · {state} · {login}"),
             None => format!("{place} · {state}"),
         };
-        let font = theme::regular(11.0);
-        let wide = (room - MARK).max(24.0);
-        let fits = |text: &str| {
-            let laid = ui
-                .painter()
-                .layout_no_wrap(text.to_owned(), font.clone(), t.ink_dim);
-            laid.size().x <= wide
+        let middle = |state: &str| format!("{place} · {state}");
+        // Whether all that it may come to say has room.
+        let fits = |line: &dyn Fn(&str) -> String| {
+            words(ui).into_iter().all(|state| {
+                let laid = ui
+                    .painter()
+                    .layout_no_wrap(line(state), font.clone(), t.ink_dim);
+                laid.size().x <= wide
+            })
         };
-        let middle = format!("{place} · {state}");
-        let said = [&full, &middle].into_iter().find(|text| fits(text));
-        let line =
-            crate::sharing::one_line(ui, said.unwrap_or(&place), font.clone(), t.ink_dim, wide);
+        let full = long(state);
+        let said = if fits(&long) {
+            full.clone()
+        } else if fits(&middle) {
+            middle(state)
+        } else {
+            place
+        };
+        let line = crate::sharing::one_line(ui, &said, font.clone(), t.ink_dim, wide);
         let size = vec2(MARK + line.size().x, 15.0);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         let middle = rect.left_center() + vec2(4.5, 0.5);
@@ -437,14 +518,37 @@ impl App {
         }
     }
 
-    /// In the panel, for a project that is kept: what became of its
-    /// repository the last time it was given a name, and the way to unlink
-    /// it, asked once and in full.
-    pub(crate) fn unlinking(&mut self, ui: &mut Ui, at: &Repository) {
+    /// The last of the panel and apart from the rest, for a project of the
+    /// account: what became of its repository the last time it was given a
+    /// name, and the way to unlink it, asked once and in full. It is there
+    /// while a save goes on too, and cannot be pressed.
+    pub(crate) fn unlinking(&mut self, ui: &mut Ui) {
+        let project = &self.sim.opened.project;
+        let at = project.repository.as_deref();
+        let at = at.and_then(|at| Repository::parse(at).ok());
+        let standing = self.github.standing(project);
+        let is_kept = matches!(standing, Standing::Kept(_));
+        let is_going = matches!(
+            standing,
+            Standing::Sending | Standing::Owed | Standing::Failed(_) | Standing::Leaving
+        );
+        let login = self.github.account.as_ref().map(|account| &account.login);
+        let is_theirs = |at: &Repository| login.is_none_or(|login| !at.is_of(login));
+        if !is_kept && !is_going {
+            return;
+        }
+        theme::rule(ui);
+        let Some(at) = at.filter(|at| !is_theirs(at)) else {
+            // Its first save is not over.
+            ui.add_enabled_ui(false, unlink_button);
+            return;
+        };
         // An address is one long word: lines with it are not spread out to
         // the width of the panel.
         let ragged = egui::Layout::top_down(egui::Align::Min);
-        ui.with_layout(ragged, |ui| self.unlinking_ragged(ui, at));
+        ui.with_layout(ragged, |ui| {
+            ui.add_enabled_ui(is_kept, |ui| self.unlinking_ragged(ui, &at));
+        });
     }
 
     fn unlinking_ragged(&mut self, ui: &mut Ui, at: &Repository) {
@@ -488,13 +592,11 @@ impl App {
         let key = at.to_string();
         let is_asking = ui.data(|data| data.get_temp::<String>(asking)) == Some(key.clone());
         if !is_asking {
-            let unlink = tr("Unlink from Protobench", "Desvincular do Protobench");
-            if theme::button(ui, icon::CLOSE, unlink, t.ink_dim).clicked() {
+            if unlink_button(ui).clicked() {
                 ui.data_mut(|data| data.insert_temp(asking, key));
             }
             return;
         }
-        theme::rule(ui);
         let (title, stays, changes) = unlink_words(at, true);
         ui.label(RichText::new(title).font(theme::medium(12.5)).color(t.ink));
         ui.label(dim(stays));
@@ -511,6 +613,12 @@ impl App {
             }
         });
     }
+}
+
+fn unlink_button(ui: &mut Ui) -> egui::Response {
+    let unlink = tr("Unlink from Protobench", "Desvincular do Protobench");
+    let ink = theme::of(ui).ink_dim;
+    theme::button(ui, icon::CLOSE, unlink, ink)
 }
 
 /// What unlinking a project means, as it is asked: the question, what stays
@@ -724,6 +832,74 @@ pub(crate) mod tests {
         }
     }
 
+    /// The project is built on, waits, goes and is kept, and with no network
+    /// does not go: the buttons beside its name stay where they are, and so
+    /// does every row of its panel.
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn nothing_moves_when_a_save_begins_or_ends() {
+        let system = crate::text::language();
+        for (size, tag) in [
+            (SIZE, "1360"),
+            (vec2(1000.0, 760.0), "1000"),
+            (vec2(390.0, 760.0), "phone"),
+        ] {
+            for language in crate::text::Language::ALL {
+                crate::text::speak(language);
+                let tag = format!("{tag}-{}", language.code());
+                let mut harness = window(size, egui::Theme::Dark);
+                harness.run_steps(4);
+                build(&mut harness);
+                let bars = |harness: &Harness<'static, App>| {
+                    let button = |name| harness.get_by_label(name).rect();
+                    let files = tr("Files (F)", "Arquivos (F)");
+                    let panels = &harness.state().panels;
+                    [
+                        button("GitHub"),
+                        button(files),
+                        panels[0],
+                        panels[1],
+                        panels[2],
+                    ]
+                };
+                let before = bars(&harness);
+                picture(&mut harness, &format!("save-owed-{tag}.png"));
+                send(&mut harness);
+                assert!(harness.state().sim.opened.project.repository.is_some());
+                assert_eq!(bars(&harness), before, "{tag}");
+
+                open_panel(&mut harness);
+                let rows = |harness: &Harness<'static, App>| {
+                    [
+                        tr("Copy the link", "Copiar o link"),
+                        tr("History", "Histórico"),
+                        tr("Browse projects", "Ver os projetos"),
+                        tr("Disconnect", "Desconectar"),
+                        tr("Unlink from Protobench", "Desvincular do Protobench"),
+                    ]
+                    .map(|row| harness.get_by_label(row).rect())
+                };
+                let kept = rows(&harness);
+                assert!(kept.is_sorted_by(|a, b| a.bottom() <= b.top()), "{kept:?}");
+                picture(&mut harness, &format!("save-panel-kept-{tag}.png"));
+                build(&mut harness);
+                assert_eq!(rows(&harness), kept, "{tag}: it waits");
+                picture(&mut harness, &format!("save-panel-owed-{tag}.png"));
+                let unlink = tr("Unlink from Protobench", "Desvincular do Protobench");
+                harness.get_by_label(unlink).click();
+                harness.run_steps(2);
+                assert!(shows(&harness, unlink), "{tag}: pressed while it waits");
+                harness.state_mut().github.send_now();
+                for _ in 0..40 {
+                    harness.run_steps(1);
+                    assert_eq!(rows(&harness), kept, "{tag}: it goes");
+                }
+                assert_eq!(bars(&harness), before, "{tag}");
+            }
+        }
+        crate::text::speak(system);
+    }
+
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn the_title_never_reaches_the_bar_in_the_middle() {
@@ -753,10 +929,11 @@ pub(crate) mod tests {
             }
         }
 
-        // Barely wide, and on a phone, a new project is started from the menu
-        // of the examples, and the examples are still there.
+        // Barely wide, a new project is started from the menu of the examples,
+        // and the examples are still there.
         let new = tr("New project", "Projeto novo");
-        for size in [vec2(1000.0, 760.0), vec2(390.0, 760.0)] {
+        {
+            let size = vec2(1000.0, 760.0);
             let mut harness = window(size, egui::Theme::Light);
             harness.run_steps(4);
             assert!(!shows(&harness, new));
@@ -787,11 +964,14 @@ pub(crate) mod tests {
             harness.run_steps(3);
             assert_eq!(harness.state().sim.opened.project.parts, []);
         }
-        // Wide, it has a button of its own.
-        let mut harness = window(SIZE, egui::Theme::Light);
-        harness.run_steps(4);
-        assert!(shows(&harness, new));
-        assert!(shows(&harness, tr("Examples", "Exemplos")));
+        // Wide, and on a phone, where the bar goes across, it has a button of
+        // its own.
+        for size in [SIZE, vec2(390.0, 760.0)] {
+            let mut harness = window(size, egui::Theme::Light);
+            harness.run_steps(4);
+            assert!(shows(&harness, new));
+            assert!(shows(&harness, tr("Examples", "Exemplos")));
+        }
     }
 
     #[test]

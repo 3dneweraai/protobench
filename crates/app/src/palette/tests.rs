@@ -282,22 +282,9 @@ fn opens(harness: &mut Window) {
     assert!(harness.state().palette.open);
 }
 
-/// What a window barely wide has its button in.
-fn more() -> &'static str {
-    tr(
-        "More: what shows and is heard",
-        "Mais: o que aparece e se ouve",
-    )
-}
-
 /// Presses the button that opens it, wherever the window has it.
 fn presses_the_button(harness: &mut Window) {
-    if !shows(harness, button_name(false)) {
-        harness.get_by_label(more()).click();
-        harness.run_steps(3);
-    }
-    harness.get_by_label(button_name(false)).click();
-    harness.run_steps(3);
+    crate::bars::tests::press(harness, button_name(false));
 }
 
 fn types(harness: &mut Window, text: &str) {
@@ -709,12 +696,19 @@ fn what_opens_a_menu_or_a_field_leaves_it_ready() {
 
     // What is measured shows with the schematic, which it opens.
     asks(&mut harness, "multimetro");
-    let diagram = &harness.state().diagram;
+    let diagram = &harness.state().states.get::<crate::schematic::Diagram>();
     assert!(diagram.open && diagram.measures);
 
     // And so is what is looked for among the parts, that come in its place.
     asks(&mut harness, "search the parts");
-    assert!(harness.state().listed && !harness.state().diagram.open);
+    assert!(
+        harness.state().listed
+            && !harness
+                .state()
+                .states
+                .get::<crate::schematic::Diagram>()
+                .open
+    );
     types(&mut harness, "servo");
     assert_eq!(harness.state().query, "servo");
 
@@ -1067,19 +1061,14 @@ fn it_looks_the_same_by_day_and_by_night_and_nothing_leaves_it() {
                 );
                 hits(&mut harness, Key::Escape);
             }
-            // The button that opens it is the first of the tools, or with
-            // what a window barely wide has no room for.
+            // The button that opens it is the first of the tools, where they
+            // have room for it.
             let name = tr("Undo", "Desfazer");
             let undo = harness.get_by_label(name).rect();
             if let Some(button) = harness.query_by_label(button_name(false)) {
                 let tools = harness.state().panels[2];
                 assert!(tools.contains_rect(button.rect()));
                 assert!(button.rect().right() <= undo.left());
-            } else {
-                assert!(size.x < 1050.0);
-                harness.get_by_label(more()).click();
-                harness.run_steps(3);
-                picture(&mut harness, &format!("palette-button-{time}.png"));
             }
         }
     }

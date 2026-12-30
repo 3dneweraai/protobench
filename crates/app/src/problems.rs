@@ -11,10 +11,11 @@ use protobench_view::{Body, Camera, Thing};
 
 use crate::{
     app::{App, BAR, EDGE, NARROW},
+    bars::{Bar, OnBar, Own, Place, TALL},
+    column::Column,
     cures::{self, Cure, Fix},
     explain,
     feature::{Action, Feature, Section, Sign, on_desk},
-    panels::Column,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
@@ -22,7 +23,26 @@ use crate::{
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("problems")
     .actions(ACTIONS)
-    .tools(on_desk!(crate::mcp::check::TOOLS));
+    .tools(on_desk!(crate::mcp::check::TOOLS))
+    .column(&COLUMN)
+    .bar(&[OnBar::own(
+        "problems",
+        Bar::Run,
+        60,
+        Own::new(count_wide, App::problems_count).short(5, |_, _| COUNT),
+    )]);
+
+/// The list, where the inspector is. What was clicked in it does not come
+/// over it.
+pub(crate) const COLUMN: Column = Column::new("problems", App::problems_list)
+    .share(0.46)
+    .stays(|app| app.picked_problem().is_some());
+
+/// How wide the count is where only the number shows.
+const COUNT: f32 = 48.0;
+/// The sign before it, and what is at its sides.
+const SIGN: f32 = 17.0;
+const BESIDE: f32 = 8.0;
 
 const ACTIONS: &[Action] = &[Action::new(
     "problems",
@@ -45,13 +65,10 @@ const ACTIONS: &[Action] = &[Action::new(
 /// problem, in millimeters: a tiny part still shows what is around it.
 const NEAR: f32 = 80.0;
 const FAR: f32 = 420.0;
-/// How much of a narrow window the list takes, from below.
-const SHARE: f32 = 0.46;
 
 /// The list of what is wrong.
 #[derive(Debug, Default)]
 pub(crate) struct Problems {
-    pub(crate) open: bool,
     /// The one that was clicked, and what that selected: anything else that
     /// is selected after is asked about for itself.
     picked: Option<(Finding, Selected)>,
@@ -60,8 +77,6 @@ pub(crate) struct Problems {
     /// What cures each of them, of the project and the list these are for.
     fixes: Vec<Option<Fix>>,
     fixes_of: Option<(Project, Vec<Finding>)>,
-    /// How wide the button that counts them was last drawn.
-    wide: f32,
 }
 
 type Selected = (Option<Thing>, Vec<usize>);
@@ -119,41 +134,28 @@ fn checked(painter: &egui::Painter, middle: Pos2, radius: f32, ink: egui::Color3
     painter.add(Shape::line(check.to_vec(), stroke));
 }
 
-/// Where the button that counts the problems goes in a window that is not
-/// narrow: under the bar in the middle, between `left` and `right`, and clear
-/// of the assistants, beside them or under them.
-fn button_spot(
-    wide: f32,
-    (left, right): (f32, f32),
-    middle: f32,
-    below: f32,
-    company: Option<Rect>,
-) -> Pos2 {
-    let mut left = left;
-    let mut top = below;
-    if let Some(company) = company {
-        let after = company.right() + 8.0;
-        if after + wide <= right {
-            left = left.max(after);
-        } else {
-            top = company.bottom() + 8.0;
-        }
-    }
-    let last = (right - wide).max(left);
-    pos2((middle - wide / 2.0).clamp(left, last), top)
+/// How wide the count is said in words, whatever it comes to be.
+fn count_wide(_: &App, ui: &Ui) -> f32 {
+    let wide = |words: String| {
+        let font = theme::medium(12.5);
+        let ink = egui::Color32::WHITE;
+        ui.painter().layout_no_wrap(words, font, ink).size().x
+    };
+    let some = tr("problems", "problemas");
+    let all = [
+        tr("Looks right", "Tudo certo").to_owned(),
+        format!("99 {some}"),
+    ];
+    let widest = all.into_iter().map(wide).fold(0.0, f32::max);
+    SIGN + 6.0 + widest + 2.0 * BESIDE
 }
 
 impl App {
     /// Shows the list of problems, or puts it away.
     pub(crate) fn toggle_problems(&mut self) {
-        let shows = self.shows_problems();
-        self.problems.open = !shows;
+        self.toggle_column(&COLUMN);
         self.stop_choosing();
-        self.problems.picked = None;
-        if shows {
-            return;
-        }
-        self.open_in_column(Column::Problems);
+        self.states.get_mut::<Problems>().picked = None;
     }
 
     fn selected_now(&self) -> Selected {
@@ -163,15 +165,12 @@ impl App {
     /// Whether the list of problems is what shows: something else that is
     /// asked about comes over it, until that is closed.
     pub(crate) fn shows_problems(&self) -> bool {
-        // With the inspector put away there is nothing to come over it.
-        let is_alone = !self.inspecting && self.whole_rect.width() >= NARROW;
-        let is_clear = self.asked.is_none() || is_alone || self.picked_problem().is_some();
-        self.problems.open && is_clear
+        self.shows_in_column(&COLUMN)
     }
 
     /// The problem that was clicked, while what it selected is selected.
     fn picked_problem(&self) -> Option<&Finding> {
-        let (picked, selected) = self.problems.picked.as_ref()?;
+        let (picked, selected) = self.states.get::<Problems>().picked.as_ref()?;
         let is_still = self.asked.is_some() && self.selected_now() == *selected;
         let same = |finding: &&Finding| finding.is_same(picked);
         self.sim.findings().iter().find(same).filter(|_| is_still)
@@ -207,7 +206,7 @@ impl App {
 
     /// Selects what a problem is about, and goes to look at it.
     fn go_to_problem(&mut self, finding: Finding) {
-        self.open_in_column(Column::Problems);
+        self.open_in_column(&COLUMN);
         let places = self.places_of(&finding);
         if finding.parts.is_empty() {
             self.group.parts.clear();
@@ -216,8 +215,8 @@ impl App {
         } else {
             self.select(finding.parts.clone());
         }
-        self.problems.picked = Some((finding, self.selected_now()));
-        self.problems.seeks = true;
+        self.states.get_mut::<Problems>().picked = Some((finding, self.selected_now()));
+        self.states.get_mut::<Problems>().seeks = true;
         self.frame_places(&places);
     }
 
@@ -257,16 +256,11 @@ impl App {
         self.flight = Some(camera);
     }
 
-    /// How large the list of problems is when it comes from below.
-    pub(crate) fn problems_size(whole: Rect) -> Vec2 {
-        vec2(whole.width() - 2.0 * EDGE, whole.height() * SHARE)
-    }
-
     /// What of the bench shows with the list of problems open.
     fn free_of_problems(&self, whole: Rect) -> Rect {
         if whole.width() < NARROW {
             let top = EDGE + 2.0 * (BAR + 8.0);
-            let bottom = EDGE + BAR + 8.0 + Self::problems_size(whole).y;
+            let bottom = EDGE + BAR + 8.0 + COLUMN.low(whole).y;
             return Rect::from_min_max(
                 whole.min + vec2(0.0, top),
                 pos2(whole.right(), (whole.bottom() - bottom).max(top + 80.0)),
@@ -281,101 +275,65 @@ impl App {
         )
     }
 
-    /// The button that says how many problems there are, in a window that is
-    /// not narrow: where it goes.
-    pub(crate) fn problems_spot(
-        &self,
-        whole: Rect,
-        is_beside: bool,
-        company: Option<Rect>,
-    ) -> Pos2 {
-        let (left, right) = self.between_panels(whole, is_beside);
-        let middle = self.room_beside(whole).center().x;
-        let below = EDGE + BAR + 8.0;
-        let wide = self.problems.wide.max(60.0);
-        button_spot(wide, (left, right), middle, below, company)
-    }
-
-    /// Whether there is anything to look for problems in.
-    pub(crate) fn has_a_circuit(&self) -> bool {
-        let project = &self.sim.opened.project;
-        let is_empty = project.parts.is_empty() && project.wires.is_empty();
-        !is_empty || !self.sim.findings().is_empty()
-    }
-
-    /// How much of a narrow window the button that counts them takes from the
-    /// title beside it.
-    pub(crate) fn problems_beside_title(&self) -> f32 {
-        if self.has_a_circuit() {
-            self.problems.wide.max(52.0) + 6.0
-        } else {
-            0.0
-        }
-    }
-
-    /// How many problems there are. A click lists them.
-    pub(crate) fn problems_button(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
+    /// How many problems there are, at the end of the bar of the run. A click
+    /// lists them. It is as wide for one as for many, for the bar to stay
+    /// where it is while they come and go.
+    fn problems_count(&mut self, ui: &mut Ui, place: Place) {
         let t = theme::of(ui);
         let findings = self.sim.findings();
         let worst = findings.first().map(|finding| finding.severity);
         let ink = ink_of(t, worst);
         let name = button_name(findings);
-        // On a phone the number alone, and nothing when there is none.
+        // Where there is no room, the number alone, and nothing when there is
+        // none.
         let words = match counted(findings) {
-            _ if !narrow => count_words(findings),
+            _ if !place.is_short => count_words(findings),
             (0, 0) => String::new(),
             (0, count) | (count, _) => count.min(99).to_string(),
         };
         let is_open = self.shows_problems();
-        let (radius, margin, tall) = if narrow {
-            (14, egui::Margin::symmetric(10, 6), 34.0)
-        } else {
-            (12, egui::Margin::symmetric(11, 5), 24.0)
+        let (room, response) = ui.allocate_exact_size(vec2(place.wide, TALL), Sense::click());
+        let back = Rect::from_center_size(room.center(), vec2(room.width(), 30.0));
+        let fill = match (is_open, response.hovered()) {
+            (true, _) => t.accent_soft,
+            (false, true) => t.raised,
+            (false, false) => egui::Color32::TRANSPARENT,
         };
-        let shown = glass.panel(ui, radius, margin, |ui| {
-            let color = if is_open { t.accent } else { t.ink };
-            let font = theme::medium(12.5);
-            let text = ui.painter().layout_no_wrap(words.clone(), font, color);
-            let gap = if words.is_empty() { 0.0 } else { 6.0 };
-            let size = vec2(17.0 + gap + text.size().x, tall);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            let sign = rect.left_center() + vec2(8.5, 0.0);
-            match worst {
-                None => checked(ui.painter(), sign, 7.0, ink),
-                Some(severity) => {
-                    let sign_of = if severity == Severity::Note {
-                        icon::INFO
-                    } else {
-                        icon::WARNING
-                    };
-                    let center = egui::Align2::CENTER_CENTER;
-                    ui.painter()
-                        .text(sign, center, sign_of, theme::icons(17.0), ink);
-                }
-            }
-            let at = pos2(
-                rect.left() + 17.0 + gap,
-                rect.center().y - text.size().y / 2.0,
-            );
-            ui.painter().galley(at, text, color);
-            if response.has_focus() {
-                let ring = Stroke::new(1.5, t.accent);
-                ui.painter()
-                    .rect_stroke(rect.expand(3.0), 7.0, ring, StrokeKind::Outside);
-            }
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-            response.on_hover_text(tr(
-                "What is wrong with the circuit, and what to do (P)",
-                "O que há de errado no circuito, e o que fazer (P)",
-            ))
-        });
-        let wide = shown.rect.width() + f32::from(margin.left + margin.right);
-        if (wide - self.problems.wide).abs() > 0.5 {
-            // It is put in its place by how wide it is.
-            self.problems.wide = wide;
-            ui.ctx().request_repaint();
+        ui.painter().rect_filled(back, 8.0, fill);
+        if response.has_focus() {
+            let ring = Stroke::new(2.0, t.accent);
+            ui.painter()
+                .rect_stroke(back, 8.0, ring, StrokeKind::Inside);
         }
-        if shown.clicked() {
+        let color = if is_open { t.accent } else { t.ink };
+        let text = ui
+            .painter()
+            .layout_no_wrap(words, theme::medium(12.5), color);
+        let gap = if text.size().x > 0.0 { 6.0 } else { 0.0 };
+        // The two of them in the middle of the room there is for them.
+        let left = back.center().x - (SIGN + gap + text.size().x) / 2.0;
+        let sign = pos2(left + SIGN / 2.0, back.center().y);
+        match worst {
+            None => checked(ui.painter(), sign, 7.0, ink),
+            Some(severity) => {
+                let sign_of = if severity == Severity::Note {
+                    icon::INFO
+                } else {
+                    icon::WARNING
+                };
+                let center = egui::Align2::CENTER_CENTER;
+                ui.painter()
+                    .text(sign, center, sign_of, theme::icons(SIGN), ink);
+            }
+        }
+        let at = pos2(left + SIGN + gap, back.center().y - text.size().y / 2.0);
+        ui.painter().galley(at, text, color);
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        let response = response.on_hover_text(tr(
+            "What is wrong with the circuit, and what to do (P)",
+            "O que há de errado no circuito, e o que fazer (P)",
+        ));
+        if response.clicked() {
             self.toggle_problems();
         }
     }
@@ -385,7 +343,7 @@ impl App {
     fn find_fixes(&mut self) {
         let project = &self.sim.opened.project;
         let findings = self.sim.findings();
-        let known = self.problems.fixes_of.as_ref();
+        let known = self.states.get::<Problems>().fixes_of.as_ref();
         let is_known = known.is_some_and(|(of, all)| {
             let mut pairs = all.iter().zip(findings);
             of == project && all.len() == findings.len() && pairs.all(|(a, b)| a.is_same(b))
@@ -397,8 +355,8 @@ impl App {
         let facts = self.sim.facts();
         let fixes = findings.iter();
         let fixes = fixes.map(|finding| cures::fix(project, &bodies, facts, finding));
-        self.problems.fixes = fixes.collect();
-        self.problems.fixes_of = Some((project.clone(), findings.to_vec()));
+        self.states.get_mut::<Problems>().fixes = fixes.collect();
+        self.states.get_mut::<Problems>().fixes_of = Some((project.clone(), findings.to_vec()));
     }
 
     /// Does what cures a problem, in a way that can be taken back, and goes to
@@ -406,7 +364,7 @@ impl App {
     fn apply_fix(&mut self, fix: &Fix) {
         self.asked = None;
         self.group.parts.clear();
-        self.problems.picked = None;
+        self.states.get_mut::<Problems>().picked = None;
         self.swap(fix.project.clone());
         // One that cannot be built says why, and changes nothing.
         if self.sim.opened.project == fix.project {
@@ -420,7 +378,7 @@ impl App {
     pub(crate) fn problems_list(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
         let t = theme::of(ui);
         self.find_fixes();
-        let cures = self.problems.fixes.iter();
+        let cures = self.states.get::<Problems>().fixes.iter();
         let cures: Vec<Option<Cure>> = cures.map(|fix| Some(fix.as_ref()?.cure)).collect();
         let project = &self.sim.opened.project;
         let findings = self.sim.findings().to_vec();
@@ -429,7 +387,7 @@ impl App {
             .map(|finding| finding.words(project, tr, Part::called))
             .collect();
         let picked = self.picked_problem().cloned();
-        let seeks = std::mem::take(&mut self.problems.seeks);
+        let seeks = std::mem::take(&mut self.states.get_mut::<Problems>().seeks);
         let mut clicked = None;
         let mut fixed = None;
         ui.set_max_height(size.y);
@@ -483,7 +441,14 @@ impl App {
                 });
             glass.fade_ends(ui, &list);
         });
-        let fix = fixed.and_then(|n| self.problems.fixes.get(n).cloned().flatten());
+        let fix = fixed.and_then(|n| {
+            self.states
+                .get::<Problems>()
+                .fixes
+                .get(n)
+                .cloned()
+                .flatten()
+        });
         if let Some(fix) = fix {
             self.apply_fix(&fix);
             return;
@@ -493,7 +458,7 @@ impl App {
             Some((_, true)) => {
                 self.asked = None;
                 self.group.parts.clear();
-                self.problems.picked = None;
+                self.states.get_mut::<Problems>().picked = None;
                 self.see_all();
             }
             Some((finding, false)) => self.go_to_problem(finding),
@@ -768,22 +733,6 @@ mod tests {
     fn the_list_of_problems_is_found_by_its_words() {
         use crate::palette::tests::finds;
         finds(&[("problems", "problems"), ("problemas", "problems")]);
-    }
-
-    #[test]
-    fn the_button_is_under_the_bar_in_the_middle_and_clear_of_the_assistants() {
-        let sides = (300.0, 688.0);
-        let spot = |company| button_spot(110.0, sides, 500.0, 64.0, company);
-        assert_eq!(spot(None), pos2(445.0, 64.0));
-        // Beside them while there is room, and under them when there is not.
-        let company = |wide| Rect::from_min_size(pos2(300.0, 64.0), vec2(wide, 34.0));
-        assert_eq!(spot(Some(company(200.0))), pos2(508.0, 64.0));
-        assert_eq!(spot(Some(company(296.0))), pos2(445.0, 106.0));
-        // Never under what stands at the right, nor with nowhere to be.
-        let right = button_spot(110.0, (300.0, 520.0), 500.0, 64.0, None);
-        assert_eq!(right, pos2(410.0, 64.0));
-        let none = button_spot(110.0, (300.0, 320.0), 500.0, 64.0, None);
-        assert_eq!(none, pos2(300.0, 64.0));
     }
 
     #[test]
