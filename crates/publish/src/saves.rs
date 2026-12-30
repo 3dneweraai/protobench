@@ -345,6 +345,7 @@ impl Saves {
     /// the name away.
     pub fn name(&mut self, of: &str, version: &str, name: &str) -> Result<(), Problem> {
         let name = tidy(name);
+        let _held = self.drawer.hold();
         let Found::Trail(mut trail) = self.found(of) else {
             return Err(Problem::NotFound(of.to_owned()));
         };
@@ -357,10 +358,9 @@ impl Saves {
             return Err(Problem::NotFound(of.to_owned()));
         };
         entry.name = Some(name).filter(|name| !name.is_empty());
-        if self.drawer.write(&place(of), &trail.write(of)) {
-            Ok(())
-        } else {
-            Err(Problem::NoRoom)
+        match self.drawer.write(&place(of), &trail.write(of)) {
+            Put::There => Ok(()),
+            Put::NoRoom | Put::Refused => Err(Problem::NoRoom),
         }
     }
 
@@ -743,7 +743,7 @@ mod tests {
             room: Some(taken.len()),
             ..Memory::default()
         };
-        assert!(small.write(&place("lamp"), &taken));
+        assert_eq!(small.write(&place("lamp"), &taken), Put::There);
         let mut full = Saves::new(Box::new(small), WIDE);
         assert_eq!(full.name("lamp", "0", "a name"), Err(Problem::NoRoom));
         assert_eq!(full.versions("lamp").versions[0].name, None);
