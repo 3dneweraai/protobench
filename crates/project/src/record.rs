@@ -185,6 +185,21 @@ impl Facts {
         place.map(|place| self.uses[place]).unwrap_or_default()
     }
 
+    /// Only what the program does with the pins, and nothing that was measured:
+    /// what is still known once the circuit is another.
+    #[must_use]
+    pub fn of_the_program(&self) -> Self {
+        Self {
+            is_awake: self.is_awake,
+            uses: self.uses,
+            parts: Vec::new(),
+            reversed: Vec::new(),
+            pins: Vec::new(),
+            chip: None,
+            supply: None,
+        }
+    }
+
     /// The most a part took, when that was too much.
     pub(crate) fn part(&self, part: usize) -> Option<f64> {
         self.parts.get(part).copied().flatten()
