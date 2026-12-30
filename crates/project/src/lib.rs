@@ -28,7 +28,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use amount::capacitance;
-pub use build::{Built, Moves, Problem, build};
+pub use build::{Built, Moves, Problem, build, build_on};
 pub use copied::{Copied, Pasted};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use findings::{Finding, Pick, Severity, Trouble, Words, findings, nominal, quantity};
