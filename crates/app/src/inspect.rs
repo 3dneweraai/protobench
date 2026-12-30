@@ -1497,7 +1497,7 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn the_tools_keep_clear_of_the_clock_and_fold_where_there_is_no_room() {
-        for wide in [1_360.0, 1_240.0, 1_239.0, 1_000.0, 981.0] {
+        for wide in [1_360.0, 1_308.0, 1_307.0, 1_240.0, 1_239.0, 1_000.0, 981.0] {
             let mut harness = window(vec2(wide, 760.0), egui::Theme::Light);
             // The clock is at its widest while it says the pace it goes at.
             harness.state_mut().sim.reached = Some(0.5);

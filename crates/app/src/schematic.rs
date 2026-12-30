@@ -1365,9 +1365,27 @@ mod tests {
     fn there_is_one_button_for_the_schematic_in_a_window_of_any_width() {
         let name = tr("Schematic (S)", "Esquemático (S)");
         let more = tr("What shows and is heard", "O que aparece e se ouve");
-        for wide in [360.0, 820.0, 1000.0, 1239.0, 1244.0, 1248.0, 1360.0] {
+        for wide in [
+            360.0, 376.0, 390.0, 820.0, 1000.0, 1239.0, 1240.0, 1307.0, 1308.0, 1360.0,
+        ] {
             let mut harness = window(vec2(wide, 760.0), Theme::Light);
             harness.run_steps(4);
+            // The bars are whole, and none is over another.
+            let panels = &harness.state().panels;
+            let bars = panels.iter().filter(|panel| panel.top() < 60.0 + EDGE);
+            let bars: Vec<Rect> = bars.copied().collect();
+            for (n, bar) in bars.iter().enumerate() {
+                assert!(
+                    bar.left() >= 0.0 && bar.right() <= wide,
+                    "{bar:?} in {wide}"
+                );
+                let mut after = bars.iter().skip(n + 1);
+                assert!(
+                    !after.any(|other| other.intersects(*bar)),
+                    "{bar:?} in {wide}"
+                );
+            }
+            picture(&mut harness, &format!("schematic-bars-{wide}.png"));
             // Where there is less room it is behind another button.
             if harness.query_by_label(name).is_none() {
                 harness.get_by_label(more).click();
