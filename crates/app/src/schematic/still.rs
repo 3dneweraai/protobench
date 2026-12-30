@@ -9,11 +9,7 @@ use eframe::egui::{
 use protobench_schematic::Schematic;
 
 use super::{AROUND, Easel, Sight, small};
-use crate::{
-    app::App,
-    text::tr,
-    theme::{self, Tokens},
-};
+use crate::{app::App, text::tr, theme};
 
 /// How many pixels the side of a square of the grid has.
 const FINE: f32 = 24.0;
@@ -67,6 +63,8 @@ fn paint(drawing: &Schematic) -> Page {
     let size = (size * scale).ceil().max(Vec2::splat(1.0));
     let rect = Rect::from_min_size(Pos2::ZERO, size);
 
+    let mut t = theme::tokens(false);
+    t.surface = Color32::WHITE;
     let ctx = egui::Context::default();
     theme::apply(&ctx);
     ctx.set_theme(Theme::Light);
@@ -82,10 +80,7 @@ fn paint(drawing: &Schematic) -> Page {
                 scale,
                 ..Sight::whole(area, rect)
             },
-            t: Tokens {
-                surface: Color32::WHITE,
-                ..theme::tokens(false)
-            },
+            t,
         };
         easel.draw(drawing, &|_| false, &|_| 0.0);
     });
