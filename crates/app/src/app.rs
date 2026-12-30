@@ -1322,12 +1322,16 @@ pub(crate) mod tests {
         let both = heard(&harness);
         assert!((both[0] - 329.7).abs() < 0.1, "{both:?}");
         assert_eq!(both[1..], [2_300.0]);
-        harness.get_by_label("Desligar o som").click();
+        harness
+            .get_by_label(tr("Turn the sound off", "Desligar o som"))
+            .click();
         harness.run_steps(3);
         assert!(harness.state().muted);
         assert_eq!(heard(&harness), [0.0_f32; 0]);
         picture(&mut harness, "buzzers-muted.png");
-        harness.get_by_label("Ligar o som").click();
+        harness
+            .get_by_label(tr("Turn the sound on", "Ligar o som"))
+            .click();
         harness.run_steps(3);
         assert_eq!(heard(&harness).len(), 2);
         // Time that stands still makes no sound.
@@ -1380,7 +1384,8 @@ pub(crate) mod tests {
         for said in [tr("Lights on", "Luzes acesas"), tr("Light 8", "Luz 8")] {
             assert!(harness.query_all_by_label(said).next().is_some(), "{said}");
         }
-        assert!(harness.query_all_by_label("8 de 8").next().is_some());
+        let all = format!("8 {} 8", tr("of", "de"));
+        assert!(harness.query_all_by_label(&all).next().is_some());
         picture(&mut harness, "strip-close.png");
     }
 

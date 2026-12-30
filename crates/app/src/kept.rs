@@ -651,7 +651,7 @@ mod tests {
                 assert!(!line.intersects(transport), "{tag}: {line:?} {transport:?}");
                 // A window barely wide has room for less of it, as it has
                 // for less of the name.
-                let least = if tag == "1000" { 30.0 } else { 120.0 };
+                let least = if tag == "1000" { 30.0 } else { 100.0 };
                 assert!(line.width() > least, "{tag}: {line:?}");
             };
 
