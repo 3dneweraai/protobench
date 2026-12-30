@@ -125,7 +125,7 @@ fn heading_of(severity: Severity) -> &'static str {
 }
 
 /// A circle with a check in it, for a circuit with nothing wrong.
-fn checked(painter: &egui::Painter, middle: Pos2, radius: f32, ink: egui::Color32) {
+pub(crate) fn checked(painter: &egui::Painter, middle: Pos2, radius: f32, ink: egui::Color32) {
     let unit = radius / 7.0;
     let stroke = Stroke::new(1.5 * unit.min(1.6), ink);
     painter.circle_stroke(middle, radius, stroke);
@@ -177,7 +177,7 @@ impl App {
     }
 
     /// The thing of the bench a point of the circuit is.
-    fn thing_at(&self, at: Terminal) -> Option<Thing> {
+    pub(crate) fn thing_at(&self, at: Terminal) -> Option<Thing> {
         match at {
             Terminal::Hole { .. } | Terminal::Rail { .. } => Some(Thing::Hole(at)),
             Terminal::Loose(_) => {
@@ -222,7 +222,7 @@ impl App {
 
     /// Takes the bench to where these things are, in the middle of what the
     /// panels leave free.
-    fn frame_places(&mut self, places: &[Thing]) {
+    pub(crate) fn frame_places(&mut self, places: &[Thing]) {
         let scene = &self.sim.scene;
         let points = places.iter().flat_map(|thing| match thing {
             Thing::Wire(n) => scene.wire_path(*n).unwrap_or_default().to_vec(),
@@ -361,7 +361,7 @@ impl App {
 
     /// Does what cures a problem, in a way that can be taken back, and goes to
     /// look at it.
-    fn apply_fix(&mut self, fix: &Fix) {
+    pub(crate) fn apply_fix(&mut self, fix: &Fix) {
         self.asked = None;
         self.group.parts.clear();
         self.states.get_mut::<Problems>().picked = None;
