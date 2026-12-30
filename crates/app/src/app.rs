@@ -120,6 +120,9 @@ pub struct App {
     pub(crate) shown: Shown,
     /// Whether the list of parts shows.
     pub(crate) listed: bool,
+    /// Whether the list was put away because the window began narrow, and
+    /// nobody asked for it since: it comes back when the window is wide.
+    put_away: bool,
     /// Whether what is selected was only just put there: nothing fades around
     /// it, for the next thing to be put down.
     pub(crate) fresh: bool,
@@ -236,6 +239,7 @@ impl App {
             typed: String::new(),
             shown: store::load_shown(),
             listed: true,
+            put_away: false,
             fresh: false,
             inspecting: true,
             talk: Talk::default(),
@@ -397,7 +401,16 @@ impl App {
         let aspect = rect.width() / rect.height().max(1.0);
         if self.camera.is_none() {
             // On a phone the list covers the bench: it is asked for.
-            self.listed &= rect.width() >= NARROW;
+            self.put_away = self.listed && rect.width() < NARROW;
+            self.listed &= !self.put_away;
+        } else if self.put_away {
+            // A page draws once before it knows how wide it is, and a window
+            // is made wider: the list was not put away by the person.
+            if self.listed {
+                self.put_away = false;
+            } else if rect.width() >= NARROW {
+                (self.listed, self.put_away) = (true, false);
+            }
         }
         let whole = self.view_of_all(rect);
         let mut camera = *self.camera.get_or_insert(whole);
@@ -1214,6 +1227,43 @@ pub(crate) mod tests {
         harness.get_by_label(tr("Close", "Fechar")).click();
         harness.run_steps(2);
         assert_eq!(harness.state().asked, None);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_list_of_parts_comes_back_when_a_window_that_began_narrow_is_wide() {
+        let name = tr("List of parts", "Lista de componentes");
+        let wide = vec2(1360.0, 860.0);
+        // A page draws before it knows its size, and a window is made wider.
+        let mut harness = window(vec2(390.0, 760.0), egui::Theme::Dark);
+        harness.run_steps(2);
+        assert!(!harness.state().listed);
+        harness.set_size(wide);
+        harness.run_steps(3);
+        assert!(harness.state().listed);
+        // Put away by the person, it stays away at any width.
+        harness.get_by_label(name).click();
+        harness.run_steps(2);
+        assert!(!harness.state().listed);
+        harness.set_size(vec2(390.0, 760.0));
+        harness.run_steps(2);
+        harness.set_size(wide);
+        harness.run_steps(3);
+        assert!(!harness.state().listed);
+
+        // On a phone it is asked for and closed again, and a wide window
+        // after that leaves it as the person did.
+        let mut harness = window(vec2(390.0, 760.0), egui::Theme::Dark);
+        harness.run_steps(4);
+        assert!(!harness.state().listed);
+        for shows in [true, false] {
+            harness.get_by_label(name).click();
+            harness.run_steps(2);
+            assert_eq!(harness.state().listed, shows);
+        }
+        harness.set_size(wide);
+        harness.run_steps(3);
+        assert!(!harness.state().listed);
     }
 
     #[test]
