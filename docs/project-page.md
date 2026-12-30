@@ -9,11 +9,12 @@ https://paginas.leandroferreira.me/protobench/p/?owner/name
 It shows what the project is, whose, under which license, what its author says
 of it, its picture, its schematic, its code, what there is to buy and how to
 wire it. It opens at once, on a phone too: it is a page of plain HTML, and the
-bench is not loaded for it. Nobody needs an account to see it, and its author
+bench is loaded when somebody presses "Run it", and runs right there. Nobody needs an account to see it, and its author
 does nothing to have it: it is made, in the browser of whoever opens it, from
 what is already in the repository the project is published in.
 
-It is `web/p/`, with nothing to build but one small WebAssembly.
+It is `web/p/`, with nothing to build but one small WebAssembly, and the bench
+in it is [the one other sites have in theirs](#in-another-page).
 
 ## The address
 
@@ -96,3 +97,63 @@ The stores, their links and what is said of the ones that pay are those of
 [the page where parts are bought](shopping-list.md#where-to-buy): the table is
 `shop/links.json`, and what reads it is `web/shop/stores.js`, which both pages
 use.
+
+## In another page
+
+`web/embed/` is the bench alone, for an `iframe`. "Embed", in the page of a
+project, gives the code and shows how it looks:
+
+```html
+<iframe src="https://paginas.leandroferreira.me/protobench/embed/?owner/name&amp;inputs"
+  title="The name of the project" loading="lazy" allow="fullscreen"
+  style="width: 100%; aspect-ratio: 16 / 10; min-height: 340px; border: 0; border-radius: 12px"></iframe>
+```
+
+| In the address | What it does |
+| --- | --- |
+| `&inputs` | What there is to press and to turn is open beside the bench |
+| `&serial` | So is the serial port, with a line to write to the board |
+| `&code` | So is the program |
+| `&theme=light`, `&theme=dark` | These colors, and not those of the page around it |
+| `&language=en`, `&language=pt` | This language, and not the browser's |
+| `&play` | It runs with nobody pressing play |
+
+The three that open are always a click away, asked for or not. With less than
+720 pixels one of them shows at a time.
+
+- **It costs nothing until play is pressed**: the picture of the project is all
+  it asks for. Ten in an article are ten pictures. The bench is 14 MB, about a
+  third of that on the way, and the browser keeps it for the others.
+- **It has the size the page gave it**, before and after play.
+- **The page around it goes on scrolling**: the wheel is the bench's only after
+  a click on it, until the pointer leaves. One finger that goes up or down
+  scrolls the page, and two fingers, or a pinch, are always the bench's.
+- **Tab goes through it and out**: the drawing takes no key, and all there is to
+  touch in it has a button or a slider in "Controls".
+- **Out of sight it stands still**, and takes no processor.
+- **Its colors are those of the page around it**, by the `color-scheme` that
+  page declares, and else by the computer's.
+
+What runs is `crates/app/src/stage.rs`: the bench as in the window, with no
+panel, nothing to edit, nothing kept and nothing sent. A program is a program of
+the chip, and what it can do ends at the pins.
+
+`scripts/embed-test.mjs` puts it in a page of another address and does all of
+that, with the program of an example really running.
+
+### What the host has to send
+
+Files, and nothing else is needed:
+
+- **`X-Frame-Options` and `frame-ancestors` must not be sent for `embed/`**:
+  either would keep it out of other sites. For the rest of the place, the app
+  above all, `Content-Security-Policy: frame-ancestors 'self'` is worth sending:
+  the app holds the sign-in of whoever connected GitHub, and should not be drawn
+  under somebody else's buttons. `embed/` has no sign-in and nothing to click
+  that changes anything of anyone.
+- **No `Cross-Origin-Resource-Policy: same-origin`, nor
+  `Cross-Origin-Embedder-Policy`.** The bench runs in one thread and needs
+  neither.
+- **`.wasm` as `application/wasm`**, compressed, as for the app.
+- **Nobody may be asked to sign in** to get `p/`, `embed/`, `shop/` and `pkg/`:
+  a frame of another site sends no cookie, and would show the sign-in page.

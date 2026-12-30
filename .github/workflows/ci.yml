@@ -185,6 +185,8 @@ jobs:
           SENDS_REPORTS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.PROTOBENCH_REPORTS_DSN != '' && 'yes' || '' }}
       # The public page of a project, over a GitHub that is played here.
       - run: node scripts/page-test.mjs web-test-page
+      # Its bench, in a page of another site.
+      - run: node scripts/embed-test.mjs web-test-embed
       # What lets a page connect a GitHub account with a code.
       - run: node --test services/github-relay/worker.test.mjs
       - uses: actions/upload-artifact@v7

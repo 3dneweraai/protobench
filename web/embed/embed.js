@@ -181,12 +181,12 @@ const followSerial = () => {
   if (wasAtEnd) pre.scrollTop = pre.scrollHeight;
 };
 
+let written = null;
 let source;
 const showCode = async () => {
   if (source !== undefined) return;
   source = null;
-  const name = bench.source;
-  const its = isPlain(name) ? await ask(file(bench.at, name), 256 * 1024) : null;
+  const its = isPlain(written.name) ? await ask(file(written.at, written.name), 256 * 1024) : null;
   source = text(its ?? {});
   if (source) at("source").replaceChildren(colored(source, 1500).made);
   else at("source").textContent = say("This project does not say what its program was made from.", "Este projeto não diz do que o programa foi feito.");
@@ -296,7 +296,7 @@ const begin = async () => {
     if (typeof error === "string" && navigator.gpu === undefined && !document.createElement("canvas").getContext("webgl2")) return blind();
     return typeof error === "string" ? trouble("invalid") : blind();
   }
-  Object.assign(bench, { at: its, source: names.source });
+  written = { at: its, name: names.source };
   tell("");
   at("picture").hidden = true;
   at("bar").hidden = false;

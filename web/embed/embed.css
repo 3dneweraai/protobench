@@ -47,10 +47,10 @@ button:disabled { opacity: .5; cursor: default; }
 #said p { margin: 0; }
 #said button { margin-top: 10px; }
 
-#name, #open { position: absolute; top: 8px; max-width: 48%; padding: 4px 10px; border-radius: 8px; background: var(--glass); color: var(--ink);
+#name, #open { position: relative; grid-area: 1 / 1; margin: 8px; max-width: 46%; padding: 4px 10px; border-radius: 8px; background: var(--glass); color: var(--ink);
   font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#name { left: 8px; }
-#open { right: 8px; color: var(--on-soft); }
+#name { place-self: start; }
+#open { place-self: start end; color: var(--on-soft); }
 #name:hover, #open:hover { text-decoration: underline; }
 
 #bar { grid-area: 2 / 1 / 3 / 3; display: flex; align-items: center; gap: 2px; min-width: 0; height: 44px; padding: 0 6px; background: var(--sheet);

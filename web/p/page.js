@@ -67,6 +67,60 @@ const line = (words, most = 120) => {
   return letters.length > most ? `${letters.slice(0, most - 1).join("")}…` : letters.join("");
 };
 
+/// The bench goes where its picture was: the same one another page would have
+/// in a frame, which nobody downloads before they ask for it.
+const run = () => {
+  const bench = element("iframe", { allow: "fullscreen", title: at("name").textContent });
+  bench.src = `../embed/?${known.at}&play${innerWidth > 820 ? "&inputs" : ""}&language=${portuguese ? "pt" : "en"}`;
+  at("stage").append(bench);
+  at("stage").classList.add("runs");
+  at("stage").parentElement.classList.add("runs");
+  bench.focus();
+};
+
+/// What puts the bench in another page. The name in it is of whoever made the
+/// project, and it is going to be HTML there.
+const frame = (address, name, ways) => {
+  const safe = name.replace(/[&<>"']/g, (letter) => `&#${letter.codePointAt(0)};`);
+  const from = new URL(`../embed/?${address}${ways}`, location.href).href.replaceAll("&", "&amp;");
+  return `<iframe src="${from}" title="${safe}" loading="lazy" allow="fullscreen" `
+    + 'style="width: 100%; aspect-ratio: 16 / 10; min-height: 340px; border: 0; border-radius: 12px"></iframe>';
+};
+
+const ways = { inputs: true, serial: false, code: false, theme: "" };
+const showEmbed = () => {
+  const { at: address, project } = known;
+  at("embed-title").textContent = say("Put it in your page", "Coloque na sua página");
+  at("embed-close").textContent = say("Close", "Fechar");
+  at("embed-close").onclick = () => at("embed").close();
+  at("embed-what").textContent = say("Paste this where your site takes HTML. It is a picture until somebody presses play.",
+    "Cole isto onde o seu site aceita HTML. É só uma imagem até alguém apertar o play.");
+  const tick = (id, name) => {
+    const box = element("input", { type: "checkbox", checked: ways[id], onchange: () => { ways[id] = box.checked; write(); } });
+    box.dataset.way = id;
+    return element("label", {}, box, name);
+  };
+  const themes = [["", say("Colors of the page", "Cores da página")], ["light", say("Always light", "Sempre claro")],
+    ["dark", say("Always dark", "Sempre escuro")]];
+  const theme = element("select", { onchange: () => { ways.theme = theme.value; write(); } },
+    ...themes.map(([value, name]) => element("option", { value, textContent: name, selected: value === ways.theme })));
+  theme.setAttribute("aria-label", say("Colors", "Cores"));
+  at("embed-ways").replaceChildren(tick("inputs", say("Controls", "Controles")), tick("serial", "Serial"),
+    tick("code", say("Code", "Código")), theme);
+  const write = () => {
+    const asked = ["inputs", "serial", "code"].filter((id) => ways[id]).map((id) => `&${id}`).join("") + (ways.theme && `&theme=${ways.theme}`);
+    const code = frame(address, line(project.name) || address, asked);
+    at("embed-code").value = code;
+    copies(at("embed-copy"), say("Copy the code", "Copiar o código"), () => code);
+    const look = element("iframe", { title: say("How it looks", "Como fica"), allow: "fullscreen" });
+    look.src = `../embed/?${address}${asked}&language=${portuguese ? "pt" : "en"}`;
+    if (at("embed-look").firstElementChild?.src !== look.src) at("embed-look").replaceChildren(look);
+  };
+  at("embed-code").setAttribute("aria-label", say("The code to paste", "O código pra colar"));
+  at("embed-code").onfocus = () => at("embed-code").select();
+  write();
+};
+
 const showTop = () => {
   const { at: address, project, repository: its } = known;
   const name = line(project.name) || address;
@@ -87,12 +141,15 @@ const showTop = () => {
     "Um circuito feito com o Protobench: veja funcionar, o que ele leva e como se monta.");
 
   const open = `../?open=${address}`;
-  at("stage").href = open;
   at("run").textContent = say("Run it", "Rodar");
+  at("run").onclick = run;
   at("picture").alt = say(`The bench of ${name}`, `A bancada de ${name}`);
   at("open").href = open;
   at("open").textContent = say("Open in Protobench", "Abrir no Protobench");
   copies(at("copy"), say("Copy the link", "Copiar o link"), () => `${location.origin}${location.pathname}?${address}`);
+  at("share").textContent = say("Embed", "Incorporar");
+  at("share").onclick = () => { showEmbed(); at("embed").showModal(); };
+  if (at("embed").open) showEmbed();
 
   const facts = [];
   const license = line(project.license, 40);
@@ -364,6 +421,8 @@ const open = async () => {
   await Promise.all(all);
 };
 
+// The preview is not left running behind a window that was closed.
+at("embed").addEventListener("close", () => at("embed-look").replaceChildren());
 show();
 await open();
 document.documentElement.dataset.ready = "yes";

@@ -8,7 +8,7 @@
 <meta name="protobench-links" content="../shop/links.json">
 <!-- Nothing of a project is of this site: it is read from GitHub, shown as
      text, and can run nothing. See docs/project-page.md. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Protobench</title>
 <meta name="description" content="A circuit made with Protobench: see it run, what it takes and how it is wired.">
 <link rel="stylesheet" href="page.css">
@@ -27,7 +27,7 @@
   <p id="stale" role="status" hidden></p>
   <div id="project" hidden>
     <section class="top">
-      <a class="stage" id="stage"><img id="picture" alt="" hidden><span class="play" id="run"></span></a>
+      <div class="stage" id="stage"><img id="picture" alt="" hidden><button type="button" class="play" id="run"></button></div>
       <div class="about">
         <h1 id="name" dir="auto"></h1>
         <p id="author"></p>
@@ -35,6 +35,7 @@
         <div class="ways">
           <a class="button main" id="open"></a>
           <button type="button" class="button" id="copy"></button>
+          <button type="button" class="button" id="share"></button>
         </div>
         <dl id="facts"></dl>
       </div>
@@ -54,6 +55,14 @@
     <section id="wiring" hidden><h2></h2><div class="sheet"><table id="legs"></table></div>
       <div class="sheet"><table id="wires"></table></div></section>
   </div>
+  <dialog id="embed" aria-labelledby="embed-title">
+    <div class="head"><h2 id="embed-title"></h2><button type="button" class="button small" id="embed-close"></button></div>
+    <p class="note" id="embed-what"></p>
+    <div id="embed-ways"></div>
+    <div id="embed-look"></div>
+    <textarea id="embed-code" readonly rows="4" spellcheck="false"></textarea>
+    <div class="ways"><button type="button" class="button main" id="embed-copy"></button></div>
+  </dialog>
   <div id="nothing" hidden><h1></h1><p></p><p class="why" dir="auto" hidden></p>
     <div class="ways"><button type="button" class="button main" id="again" hidden></button><a class="button" id="else"></a></div></div>
   <div id="loading" role="status"></div>
