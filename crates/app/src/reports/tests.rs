@@ -81,7 +81,7 @@ fn nothing_goes_before_the_person_says_so_and_then_only_what_they_said() {
 #[test]
 fn with_nowhere_to_send_it_nothing_goes_whatever_was_said() {
     let (mut offers, line) = offers(None, &["one", "two"]);
-    offers.always = true;
+    offers.agree(true);
     offers.next(true);
     // It still asks: the report can be copied.
     let offer = offers.showing.take().unwrap();
@@ -128,7 +128,7 @@ fn one_that_does_not_go_is_said_only_to_who_sent_it() {
     assert_eq!(offers.arrived(), None);
     assert_eq!(offers.showing.take().unwrap().said, Some(did_not_go()));
     // One that goes by itself gives up without a word.
-    offers.always = true;
+    offers.agree(true);
     offers.next(true);
     assert_eq!(line.sent().len(), 2);
     assert_eq!(offers.arrived(), None);
@@ -509,9 +509,69 @@ fn what_was_written_and_not_sent_is_there_the_next_time() {
 }
 
 #[test]
+fn what_another_window_was_told_holds_in_this_one() {
+    let (mut offers, line) = offers(Some(SOMEWHERE), &["one"]);
+    offers.agree(true);
+    // Said somewhere else, and this one has not heard of it.
+    store::save_reports(false);
+    offers.next(true);
+    assert!(offers.is_asking());
+    assert_eq!(line.sent(), []);
+}
+
+#[test]
+fn one_that_does_not_go_takes_nothing_from_the_one_being_written() {
+    let (mut offers, line) = offers(Some(SOMEWHERE), &[]);
+    let recorder = Recorder::new(Facts::default());
+    let tells = |offers: &mut Offers, saw: &str| {
+        let mut offer = Offer::new(offers.ready.told(&recorder), When::Now);
+        saw.clone_into(&mut offer.saw);
+        offers.showing = Some(offer);
+    };
+    tells(&mut offers, "the first");
+    line.answers(Outcome::Offline);
+    let first = offers.showing.take().unwrap();
+    offers.send(first);
+    tells(&mut offers, "the second");
+    assert_eq!(offers.arrived(), None);
+    let second = offers.showing.take().unwrap();
+    assert_eq!(second.saw, "the second");
+    // The one that did not go is there once this is put away.
+    offers.put_away(second);
+    offers.next(true);
+    let first = offers.showing.take().unwrap();
+    assert_eq!(
+        (first.saw.as_str(), first.said),
+        ("the first", Some(did_not_go()))
+    );
+    // And one that goes erases nothing that was written since.
+    line.answers(Outcome::Answered(200));
+    offers.send(first);
+    assert!(offers.arrived().is_some());
+    assert_eq!(offers.draft, "the second");
+}
+
+#[test]
+fn what_nothing_was_said_of_is_left_for_the_next_window() {
+    let (mut offers, _) = offers(Some(SOMEWHERE), &["one"]);
+    assert_eq!(offers.unanswered().unwrap().report.fault.message, "one");
+    assert!(offers.unanswered().is_none());
+    // Not what the person tells, nor what they answered.
+    let recorder = Recorder::new(Facts::default());
+    let told = Offer::new(offers.ready.told(&recorder), When::Now);
+    offers.showing = Some(told);
+    assert!(offers.unanswered().is_none());
+    offers.waiting.push_back((caught("two"), When::Now));
+    offers.next(true);
+    let offer = offers.showing.take().unwrap();
+    offers.put_away(offer);
+    assert!(offers.unanswered().is_none());
+}
+
+#[test]
 fn what_a_person_tells_never_goes_by_itself() {
     let (mut offers, line) = offers(Some(SOMEWHERE), &[]);
-    offers.always = true;
+    offers.agree(true);
     let recorder = Recorder::new(Facts::default());
     let mut offer = Offer::new(offers.ready.told(&recorder), When::Now);
     assert!(offer.is_empty());
