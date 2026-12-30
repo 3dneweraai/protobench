@@ -182,7 +182,7 @@ try {
   await new Promise((later) => setTimeout(later, 1500));
   if (await evaluate("sound.contexts.length")) throw new Error("the page sounds before a click");
   const click = async () => {
-    const at = { x: (await evaluate("innerWidth")) - 148, y: 33, button: "left", clickCount: 1 };
+    const at = { x: (await evaluate("innerWidth")) - 182, y: 33, button: "left", clickCount: 1 };
     await call("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: "none" });
     await call("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
     await call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
