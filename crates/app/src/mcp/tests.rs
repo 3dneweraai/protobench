@@ -619,6 +619,26 @@ fn a_run_tells_what_a_table_would_not_forgive() {
         !wrong && told.contains("DANGER: 5V is joined straight to GND"),
         "{told}"
     );
+
+    // And all of what would burn is told, not only the first, with what to do.
+    let asked = json!({
+        "path": path,
+        "parts": [{"id": "D1", "kind": "led"}, {"id": "D2", "kind": "led"}],
+        "nets": [["D8", "D1.+"], ["D9", "D2.+"], ["GND", "D1.-", "D2.-"]],
+    });
+    let (built, wrong) = call("build", &asked);
+    assert!(!wrong, "{built}");
+    let (ran, wrong) = call("run", &json!({"path": path, "steps": [{"ms": 20}]}));
+    assert!(!wrong, "{ran}");
+    for told in [built, ran] {
+        for id in ["D1", "D2"] {
+            let line = told.lines().map(str::trim);
+            let mut line = line.filter(|line| line.starts_with(&format!("DANGER: {id} ")));
+            let said = line.next().unwrap_or_else(|| panic!("{told}"));
+            assert!(said.contains("Put a 220 Ω resistor"), "{said}");
+            assert_eq!(line.next(), None, "{told}");
+        }
+    }
 }
 
 #[test]
