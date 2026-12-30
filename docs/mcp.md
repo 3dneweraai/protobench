@@ -75,7 +75,7 @@ builds and tests, and gets no pictures.
 
 ## What it can do
 
-Five tools for the bench, made to take few words and few turns, and one for
+Seven tools for the bench, made to take few words and few turns, and one for
 when Protobench itself goes wrong.
 
 | Tool | What it does |
@@ -83,6 +83,8 @@ when Protobench itself goes wrong.
 | `parts` | Tells every kind of part, its legs and settings, the board's pins, and the examples. |
 | `read` | Reads a project, or `example:<name>`, as `build` takes it, with its firmware's source and what is joined to what. |
 | `build` | Writes a project: the parts, what is joined, and the firmware, as an Arduino sketch or in plain C. With no `parts`, the circuit stays and only what is given changes. |
+| `check` | Tells everything that is wrong with the circuit, as data: what, why, what to do, and where. Also of `example:<name>`. |
+| `fix` | Cures one of those by its `id`, where a change is certain to: turns a part around, or puts in the resistor that is missing. |
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
 | `report` | Writes down a fault of Protobench, with what the assistant saw, the version, the system and what broke. It sends nothing: it answers the text and a link that opens an issue with it, for the person to read and to post or not. |
@@ -168,7 +170,7 @@ and keeps what was done since; undo brings it again. When a file is changed by
 anything that is not an assistant connected by MCP, such as an editor, undo
 brings back what was on the bench before.
 
-`parts`, `read` and `run` change nothing and say so (`readOnlyHint`), so a
+`parts`, `read`, `check` and `run` change nothing and say so (`readOnlyHint`), so a
 client can let them go without asking each time.
 
 `build` asks only what a person would say: which parts, and which legs and
@@ -319,6 +321,50 @@ do about it: an LED with no resistor, two outputs on one row, a motor fed by a
 pin, a pin, the chip or a part asked for more than it takes, an electrolytic
 capacitor the wrong way around, a short. `build` tells the ones that show in the
 wiring alone, before anything runs.
+
+### Looking for problems
+
+`check` answers what the button for problems of the window lists, as data. It
+looks at the wiring, runs three seconds of the program with nobody touching
+anything, and tells what is wrong, the worst first:
+
+```json
+{
+  "problems": [
+    {
+      "id": "no-resistor:D1",
+      "severity": "breaks",
+      "what": "...",
+      "why": "...",
+      "cure": "...",
+      "parts": ["D1"],
+      "wires": [],
+      "at": ["D9"],
+      "fix": "Add a 220 Ω resistor"
+    }
+  ],
+  "ran_ms": 3100,
+  "stopped": null
+}
+```
+
+`severity` is `breaks` for what damages something on a real table, `fails` for
+what does not work, and `note` for what is worth knowing and may be meant. The
+`id` stays the same for as long as that is wrong. `stopped` says why, when the
+program could not go on.
+
+`fix` is there when a change surely cures it, and the tool of that name, given
+the `id`, does it. Before it is offered, each change is tried on a copy of the
+project and looked at again: what was wrong has to be gone, and nothing else may
+have gone wrong. It turns an LED, a diode or an electrolytic capacitor around,
+puts 220 Ω in line with an LED, and 10 kΩ from the pin of a button to 5V or to
+GND. The window offers the same ones, as a button in its list. Where it is not
+certain, such as with no room on the breadboard or with a part that is locked,
+`fix` is `null` and the `cure` is only told.
+
+A `fix` writes only the project, and what the person did stays. If they change
+it while it is being looked at, nothing is written, and the answer asks to look
+again.
 
 ### Finding out why
 

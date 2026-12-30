@@ -8,11 +8,11 @@
 //! advice.
 
 use protobench_project::{
-    COLUMNS, Facts, Finding, Kind, Project, Severity, Terminal, Trouble, Wire, findings,
+    COLUMNS, Facts, Finding, Kind, Pick, Project, Severity, Terminal, Trouble, Wire, findings,
 };
 use protobench_view::{Body, Ghost, Scene};
 
-use crate::{facing::tied, text::tr};
+use crate::facing::tied;
 
 /// What holds the current of an LED back, in ohms.
 const SERIES: f64 = 220.0;
@@ -39,38 +39,35 @@ pub(crate) enum Cure {
 
 impl Cure {
     /// What the button that does it says.
-    pub(crate) fn name(self) -> &'static str {
+    pub(crate) fn name(self, pick: Pick) -> &'static str {
         match self {
-            Self::Turn => tr("Turn it around", "Virar a peça"),
-            Self::Resist => tr("Add a 220 Ω resistor", "Pôr um resistor de 220 Ω"),
-            Self::TurnAndResist => tr("Turn it and add 220 Ω", "Virar e pôr 220 Ω"),
-            Self::PullUp => tr("Add 10 kΩ to 5V", "Pôr 10 kΩ pro 5V"),
-            Self::PullDown => tr("Add 10 kΩ to GND", "Pôr 10 kΩ pro GND"),
+            Self::Turn => pick("Turn it around", "Virar a peça"),
+            Self::Resist => pick("Add a 220 Ω resistor", "Pôr um resistor de 220 Ω"),
+            Self::TurnAndResist => pick("Turn it and add 220 Ω", "Virar e pôr 220 Ω"),
+            Self::PullUp => pick("Add 10 kΩ to 5V", "Pôr 10 kΩ pro 5V"),
+            Self::PullDown => pick("Add 10 kΩ to GND", "Pôr 10 kΩ pro GND"),
         }
     }
 
     /// What is said once it is done.
-    pub(crate) fn done(self) -> &'static str {
+    pub(crate) fn done(self, pick: Pick) -> &'static str {
         match self {
-            Self::Turn => tr(
-                "Turned around. Undo brings it back.",
-                "Peça virada. Desfazer volta atrás.",
+            Self::Turn => pick("Turned around.", "Peça virada."),
+            Self::Resist => pick(
+                "A 220 Ω resistor is in line with it now.",
+                "Agora tem um resistor de 220 Ω no caminho.",
             ),
-            Self::Resist => tr(
-                "A 220 Ω resistor is in line with it now. Undo takes it away.",
-                "Agora tem um resistor de 220 Ω no caminho. Desfazer tira.",
+            Self::TurnAndResist => pick(
+                "Turned around, with a 220 Ω resistor in line.",
+                "Peça virada, com um resistor de 220 Ω no caminho.",
             ),
-            Self::TurnAndResist => tr(
-                "Turned around, with a 220 Ω resistor in line. Undo brings it back.",
-                "Peça virada, com um resistor de 220 Ω no caminho. Desfazer volta atrás.",
+            Self::PullUp => pick(
+                "10 kΩ hold the pin at 5V while it is open.",
+                "Agora 10 kΩ seguram o pino no 5V com ele aberto.",
             ),
-            Self::PullUp => tr(
-                "10 kΩ hold the pin at 5V while it is open. Undo takes them away.",
-                "Agora 10 kΩ seguram o pino no 5V com ele aberto. Desfazer tira.",
-            ),
-            Self::PullDown => tr(
-                "10 kΩ hold the pin at GND while it is open. Undo takes them away.",
-                "Agora 10 kΩ seguram o pino no GND com ele aberto. Desfazer tira.",
+            Self::PullDown => pick(
+                "10 kΩ hold the pin at GND while it is open.",
+                "Agora 10 kΩ seguram o pino no GND com ele aberto.",
             ),
         }
     }

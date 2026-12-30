@@ -203,6 +203,7 @@ fn an_led_needs_a_resistor_on_either_side() {
         (Severity::Breaks, &[0][..])
     );
     assert!(found.at.contains(&Terminal::Digital(9)));
+    assert_eq!(found.id(&bare), "no-resistor:D1");
     // What went through it and through the pin is the same thing, told once.
     let found = only(&bare, Some(&ran(&bare, &[high(9)], 20)));
     assert!(matches!(found.trouble, Trouble::NoResistor { most: Some(most) } if most > 0.1));
@@ -582,6 +583,7 @@ fn a_button_with_nothing_to_hold_its_pin_is_told_when_the_program_reads_it() {
     let found = only(&project, Some(&ran(&project, &[reads(2)], 5)));
     let to_ground = true;
     assert_eq!(found.trouble, Trouble::NoPull { pin, to_ground });
+    assert_eq!(found.id(&project), "no-pull:D2");
     assert_eq!(
         (found.severity, &found.parts[..]),
         (Severity::Fails, &[0][..])
