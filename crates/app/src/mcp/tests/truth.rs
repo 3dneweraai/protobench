@@ -3,6 +3,7 @@
 use protobench_project::Terminal;
 
 use super::*;
+use crate::sim::Danger;
 
 /// The numbers the board said, a line each.
 fn numbers(told: &str) -> Vec<f64> {
@@ -237,4 +238,67 @@ fn whatever_is_in_a_file_it_is_refused_or_drawn() {
         sim.run_for(protobench_contracts::Span::from_ms(1));
     }
     assert!(taken > 60, "{taken}");
+}
+
+/// Builds a circuit with its firmware, plain C or a sketch, and runs it.
+fn tried(name: &str, circuit: &(Value, Value), code: &str, steps: &Value) -> String {
+    let path = bench(name);
+    let (parts, nets) = circuit;
+    let asked = json!({"path": path, "parts": parts, "nets": nets, "code": code});
+    let (told, wrong) = call("build", &asked);
+    assert!(!wrong && told.contains("Firmware compiled"), "{told}");
+    let (told, wrong) = call("run", &json!({"path": path, "steps": steps}));
+    assert!(!wrong, "{told}");
+    told
+}
+
+/// A pin that is high for `on` of every `top` ticks of half a microsecond.
+fn pulses(top: u32, on: u32) -> String {
+    format!(
+        "#include <avr/io.h>
+int main(void) {{
+  DDRB = 2;
+  TCCR1A = (1 << COM1A1) | (1 << WGM11);
+  TCCR1B = (1 << WGM13) | (1 << WGM12) | (1 << CS11);
+  ICR1 = {};
+  OCR1A = {};
+  for (;;);
+}}
+",
+        top - 1,
+        on - 1
+    )
+}
+
+#[test]
+#[ignore = "needs avr-gcc, or docker with the image of tools/avr-tools"]
+fn a_pulse_in_step_with_the_milliseconds_is_told_and_so_is_its_danger() {
+    let straight = (
+        json!([{"id": "D1", "kind": "led"}]),
+        json!([["D9", "D1.+"], ["GND", "D1.-"]]),
+    );
+    let steps = json!([{"ms": 500}]);
+    // A thousand times a second.
+    let told = tried("in-step", &straight, &pulses(2000, 500), &steps);
+    assert!(
+        told.contains("on about 25% of the time, peak 107 mA"),
+        "{told}"
+    );
+    assert!(told.contains("DANGER: pin D9 gave 107 mA"), "{told}");
+    // And the window marks it.
+    let (opened, _) = open(Place::Local, &json!({"path": bench("in-step")})).unwrap();
+    let mut sim = Sim::new(opened).unwrap();
+    for _ in 0..10 {
+        sim.frame(1.0 / 60.0);
+        assert!(sim.burns(0));
+        let danger = sim.danger();
+        assert!(matches!(danger, Some(Danger::Pin { most, .. }) if most > 0.1));
+    }
+
+    let told = tried("in-step", &led("D9"), &pulses(2000, 1000), &steps);
+    assert!(
+        told.contains("on about 50% of the time, peak 13.3 mA"),
+        "{told}"
+    );
+    assert!(!told.contains("DANGER"), "{told}");
 }

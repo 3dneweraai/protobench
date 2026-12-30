@@ -2,10 +2,13 @@ use std::fmt;
 
 use protobench_contracts::{
     Ampere, Change, Circuit, Coulomb, Drive, Element, ElementId, Engine, EngineError, Input, Joule,
-    Netlist, NodeId, Ohm, Output, PinId, PortId, Stop, Time, TransistorModel, Volt,
+    Netlist, NodeId, Ohm, Output, PinId, PortId, Span, Stop, Time, TransistorModel, Volt,
 };
 
-use crate::Resistive;
+use crate::{
+    Resistive,
+    watch::{Tally, Watch, WatchId, Watched},
+};
 
 /// Rounds allowed at one instant before the bench calls it a loop. Two parts
 /// wired to flip each other with no delay would otherwise never end.
@@ -17,11 +20,11 @@ pub struct EngineId(usize);
 
 /// A net on the bench.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct NetId(usize);
+pub struct NetId(pub(crate) usize);
 
 /// A two-terminal part on the bench.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PartId(usize);
+pub struct PartId(pub(crate) usize);
 
 /// What went through a two-terminal part since the start.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -145,6 +148,7 @@ pub struct Bench {
     now: Time,
     /// Energy is counted up to here.
     metered: Time,
+    watches: Vec<Watch>,
 }
 
 impl fmt::Debug for Bench {
@@ -180,6 +184,7 @@ impl Bench {
             wired: false,
             now: Time::ZERO,
             metered: Time::ZERO,
+            watches: Vec::new(),
         }
     }
 
@@ -324,6 +329,29 @@ impl Bench {
     /// What went through a part, up to now.
     pub fn usage(&self, part: PartId) -> Option<Usage> {
         self.parts.get(part.0).map(|p| p.usage)
+    }
+
+    /// Keeps an eye on something, or on several currents added up, from now
+    /// on. `limit` is what it should not go over, in amperes or volts.
+    pub fn watch(&mut self, what: Vec<Watched>, limit: f64) -> WatchId {
+        self.watches.push(Watch::new(what, limit));
+        WatchId(self.watches.len() - 1)
+    }
+
+    /// What a watch counted since the last time it was taken.
+    pub fn take(&mut self, watch: WatchId) -> Option<Tally> {
+        self.watches.get_mut(watch.0).map(Watch::take)
+    }
+
+    /// Has every watch count a stretch of time that ended `before` now.
+    fn heed(&mut self, span: Span, before: Span) {
+        let mut watches = std::mem::take(&mut self.watches);
+        let from = Time::from_ps(self.now.as_ps() - before.as_ps() - span.as_ps());
+        for watch in &mut watches {
+            let now = watch.read(self);
+            watch.count(now, from, span);
+        }
+        self.watches = watches;
     }
 
     fn pin(&self, engine: EngineId, pin: PinId) -> Option<&Pin> {
@@ -491,16 +519,21 @@ impl Bench {
             .advance(self.now)
             .map_err(BenchError::Circuit)?;
         if moving {
+            let half = Span::from_ps(span.as_ps() / 2);
+            let rest = Span::from_ps(span.as_ps() - half.as_ps());
             self.count(span, 0.5);
+            self.heed(half, rest);
             self.measure();
             self.count(span, 0.5);
+            self.heed(rest, Span::from_ps(0));
         } else {
             self.count(span, 1.0);
+            self.heed(span, Span::from_ps(0));
         }
         Ok(())
     }
 
-    fn count(&mut self, span: protobench_contracts::Span, share: f64) {
+    fn count(&mut self, span: Span, share: f64) {
         for pin in self.slots.iter_mut().flat_map(|s| &mut s.pins) {
             let (Drive::Source { resistance, .. }, Some(voltage)) = (pin.drive, pin.voltage) else {
                 continue;
@@ -613,7 +646,7 @@ fn between(element: Element, from: NodeId, to: NodeId) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use protobench_contracts::{Descriptor, Farad, Fidelity, PinInfo, Span};
+    use protobench_contracts::{Descriptor, Farad, Fidelity, PinInfo};
 
     use super::*;
 

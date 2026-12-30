@@ -29,7 +29,9 @@ against the formula, and an AVR program that waits for one to charge. ngspice is
 loaded while running and nothing links it: without it, the rest still works.
 
 The core adds up charge and energy at every pin and part, so power is measured
-the same way for all. Volts, amperes, ohms, watts and joules are separate types:
+the same way for all. A watch on a current or a net also counts, at every change
+of it, the most there was and how long it was on and over a limit: a look every
+millisecond would miss a pulse in step with the looks. Volts, amperes, ohms, watts and joules are separate types:
 mixing them does not compile.
 
 ## How a run advances

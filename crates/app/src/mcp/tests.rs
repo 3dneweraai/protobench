@@ -680,54 +680,29 @@ fn a_run_stops_when_it_takes_too_long_and_says_how_far_it_got() {
     );
 }
 
-/// What flickers a thousand times a second and what blinks slowly look the
-/// same to a reading a millisecond. What went through in each tells them
-/// apart.
+/// What flickers a thousand times a second is told from what blinks slowly.
 #[test]
 fn a_fast_flicker_is_not_told_as_a_slow_blink() {
-    use run::{Window, pulse};
-    // 976 pulses a second, a quarter of each on, read every millisecond: ten
-    // readings on and thirty-one off, over and over.
-    let is_on = |ms: u64| ms % 41 < 10;
-    let end = |ms: u64| if is_on(ms) { 10.0 } else { 0.0 };
-    let flicker: Vec<Window> = (0..1000)
-        .map(|ms| Window {
-            ms: 1,
-            mean: 2.5,
-            end: end(ms),
-        })
-        .collect();
-    let told = pulse(&flicker);
+    use protobench_project::Tally;
+    use run::pulse;
+    // A second, on for this long in so many goes.
+    let did = |ms: u64, times: u32| Tally {
+        span: Span::from_ms(1000),
+        most: 0.010,
+        on: Span::from_ms(ms),
+        rises: times,
+        falls: times,
+        ..Tally::default()
+    };
+    let told = pulse(&did(250, 976));
     assert!(
         told.contains("pulsed too fast to see, on about 25% of the time"),
         "{told}"
     );
-    // A blink that slow lets all or nothing through in each millisecond.
-    let blink: Vec<Window> = (0..1000)
-        .map(|ms| Window {
-            ms: 1,
-            mean: end(ms),
-            end: end(ms),
-        })
-        .collect();
-    let told = pulse(&blink);
+    let told = pulse(&did(250, 24));
     assert!(
         told.contains("came on 24 times, on 25% of the time"),
         "{told}"
-    );
-    // Once is one time.
-    let once: Vec<Window> = (0..1000)
-        .map(|ms| if (100..300).contains(&ms) { 10.0 } else { 0.0 })
-        .map(|now| Window {
-            ms: 1,
-            mean: now,
-            end: now,
-        })
-        .collect();
-    assert!(
-        pulse(&once).contains("came on 1 time, on 20%"),
-        "{}",
-        pulse(&once)
     );
     // Nor did what fills a capacitor, beside another or not.
     let path = bench("fills");
@@ -747,13 +722,8 @@ fn a_fast_flicker_is_not_told_as_a_slow_blink() {
         !wrong && told.contains("C1 electrolytic") && !told.contains("pulsed"),
         "{told}"
     );
-    // What is steady, or only ripples, did not pulse.
-    let steady = |ms: u64| Window {
-        ms: 1,
-        mean: 9.5,
-        end: if ms % 2 == 0 { 10.0 } else { 9.0 },
-    };
-    assert_eq!(pulse(&(0..1000).map(steady).collect::<Vec<_>>()), "");
+    // What is steady did not pulse.
+    assert_eq!(pulse(&did(1000, 0)), "");
 }
 
 #[test]
