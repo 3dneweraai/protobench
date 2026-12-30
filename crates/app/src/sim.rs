@@ -15,8 +15,9 @@ const BUDGET: f64 = 0.011;
 /// The longest frame it makes up for, in seconds: after a longer one it goes
 /// on from where it was.
 const LONGEST: f64 = 0.1;
-/// Longer than this between two frames, the window was not being drawn, and
-/// that says nothing of how fast this computer is.
+/// Longer than this between two frames, once, the window was not being drawn,
+/// and that says nothing of how fast this computer is. Again right after, it
+/// is this slow.
 const PAUSE: f64 = 0.5;
 /// The bench advances, and is measured, this much at a time.
 const STEP: Span = Span::from_ms(1);
@@ -100,6 +101,8 @@ pub(crate) struct Sim {
     took: f64,
     late: f64,
     paced: f64,
+    /// Whether the last frame came after a pause.
+    paused: bool,
     /// How long a frame may take to simulate, in real seconds: a frame that
     /// needs more goes as far as it got.
     pub(crate) budget: f64,
@@ -193,6 +196,7 @@ impl Sim {
             took: 0.0,
             late: 0.0,
             paced: 1.0,
+            paused: false,
             budget: BUDGET,
             error: None,
             button_of,
@@ -378,7 +382,8 @@ impl Sim {
         }
         // Of a frame that took longer than it makes up for, the rest is lost.
         behind |= seconds > LONGEST;
-        if wanted > 0.0 && seconds < PAUSE {
+        let paused = std::mem::replace(&mut self.paused, seconds > PAUSE);
+        if wanted > 0.0 && (paused || !self.paused) {
             self.paces(done, seconds, behind);
         }
         self.look(&before, done);
@@ -847,6 +852,11 @@ mod tests {
         sim.budget = f64::INFINITY;
         let clock = frames(&mut sim, &[0.25], 60);
         assert!((clock - 0.4).abs() < 0.01, "{clock}");
+        let reached = sim.reached.unwrap();
+        assert!((reached - clock).abs() < 0.02, "{reached} for {clock}");
+        // Slower still, with nearly a second to each, they are no pauses.
+        let clock = frames(&mut sim, &[0.8], 60);
+        assert!((clock - 0.125).abs() < 0.01, "{clock}");
         let reached = sim.reached.unwrap();
         assert!((reached - clock).abs() < 0.02, "{reached} for {clock}");
         // Not looked at for a minute, it says nothing new of the pace.
