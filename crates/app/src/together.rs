@@ -6,7 +6,7 @@ use eframe::egui::{
     Align2, Color32, CursorIcon, Key, Modifiers, Painter, Popup, Pos2, Rect, Ui, Vec2, vec2,
 };
 use glam::Vec3;
-use protobench_project::{Part, Project, Terminal};
+use protobench_project::{Kind, Part, Project, Terminal};
 use protobench_view::{
     Foot, Ghost, Ray, Shift, Thing, have_room, is_over_breadboard, shift_along, shift_to,
     shown_color, slide, stand_near,
@@ -27,7 +27,7 @@ const PITCH: f32 = 2.54;
 const LEAP: f32 = 5.0;
 /// How far from where they fit a hand may hold them, away from the
 /// breadboard, for them to go there.
-const PULL: f32 = 6.0;
+pub(crate) const PULL: f32 = 6.0;
 
 /// Several parts in hand.
 #[derive(Debug, Clone, PartialEq)]
@@ -99,7 +99,7 @@ fn only_one_at_a_time() -> &'static str {
     )
 }
 
-fn no_room_there() -> &'static str {
+pub(crate) fn no_room_there() -> &'static str {
     tr(
         "There is no room for them there.",
         "Não tem espaço pra eles ali.",
@@ -116,11 +116,11 @@ fn straight(way: Vec3) -> Vec3 {
 }
 
 #[allow(clippy::cast_possible_truncation)]
-fn point([x, z]: [f64; 2]) -> Vec3 {
+pub(crate) fn point([x, z]: [f64; 2]) -> Vec3 {
     Vec3::new(x as f32, 0.0, z as f32)
 }
 
-fn stand_of(at: Vec3) -> [f64; 2] {
+pub(crate) fn stand_of(at: Vec3) -> [f64; 2] {
     [f64::from(at.x), f64::from(at.z)]
 }
 
@@ -360,23 +360,38 @@ impl App {
         if !matches!(self.asked, Some(Thing::Part(_))) || Popup::is_any_open(ui.ctx()) {
             return;
         }
-        let (sin, cos) = self.camera.map_or(0.0, |camera| camera.yaw).sin_cos();
-        let right = straight(Vec3::new(cos, 0.0, -sin));
-        let front = straight(Vec3::new(sin, 0.0, cos));
-        for (key, way) in [
-            (Key::ArrowLeft, -right),
-            (Key::ArrowRight, right),
-            (Key::ArrowUp, -front),
-            (Key::ArrowDown, front),
+        for key in [
+            Key::ArrowLeft,
+            Key::ArrowRight,
+            Key::ArrowUp,
+            Key::ArrowDown,
         ] {
             // The longer one first: with nothing held is also with Shift.
             let hit = |modifiers| ui.input_mut(|i| i.consume_key(modifiers, key));
             if hit(Modifiers::SHIFT) {
-                self.nudge(way, LEAP);
+                self.nudge(self.way_of(key), LEAP);
             } else if hit(Modifiers::NONE) {
-                self.nudge(way, 1.0);
+                self.nudge_once(key);
             }
         }
+    }
+
+    /// Where one of the arrows points on the bench, as it is seen now.
+    fn way_of(&self, arrow: Key) -> Vec3 {
+        let (sin, cos) = self.camera.map_or(0.0, |camera| camera.yaw).sin_cos();
+        let right = straight(Vec3::new(cos, 0.0, -sin));
+        let front = straight(Vec3::new(sin, 0.0, cos));
+        match arrow {
+            Key::ArrowLeft => -right,
+            Key::ArrowRight => right,
+            Key::ArrowUp => -front,
+            _ => front,
+        }
+    }
+
+    /// Moves what is selected one hole to where an arrow points.
+    pub(crate) fn nudge_once(&mut self, arrow: Key) {
+        self.nudge(self.way_of(arrow), 1.0);
     }
 
     /// Moves what is selected so many holes to a side.
@@ -409,20 +424,29 @@ impl App {
         if load.placed.is_some() {
             return;
         }
-        let t = theme::of(ui);
         let first = load.parts.first();
         if let Some(part) = first.and_then(|n| self.sim.opened.project.parts.get(*n)) {
-            let picture = self.portraits[library::picture_of(part.kind)];
-            let place = Rect::from_center_size(at - vec2(0.0, 6.0), Vec2::splat(76.0));
-            panels::portrait(painter, picture, place, Color32::from_white_alpha(225));
+            self.badge(ui, painter, at, part.kind, load.parts.len());
         }
+    }
+
+    /// The first of what is in hand, under the pointer, and how many they are
+    /// when it is not alone.
+    pub(crate) fn badge(&self, ui: &Ui, painter: &Painter, at: Pos2, first: Kind, count: usize) {
+        let picture = self.portraits[library::picture_of(first)];
+        let place = Rect::from_center_size(at - vec2(0.0, 6.0), Vec2::splat(76.0));
+        panels::portrait(painter, picture, place, Color32::from_white_alpha(225));
+        if count < 2 {
+            return;
+        }
+        let t = theme::of(ui);
         let middle = at + vec2(24.0, -30.0);
         painter.circle_filled(middle, 11.0, t.accent);
-        let count = load.parts.len().to_string();
+        let count = count.to_string();
         let center = Align2::CENTER_CENTER;
         painter.text(middle, center, count, theme::bold(12.0), t.surface);
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -12,7 +12,7 @@ use protobench_view::Thing;
 use super::Door;
 use crate::{
     app::{App, NARROW},
-    assistant, files,
+    assistant, copies, files,
     github::Standing,
     inspect::{self, Step},
     panels::{self, SPEEDS},
@@ -90,6 +90,10 @@ impl Shortcut {
             Key::Space => tr("Space", "Espaço"),
             Key::Escape => "Esc",
             Key::Slash => "/",
+            Key::ArrowLeft => "←",
+            Key::ArrowRight => "→",
+            Key::ArrowUp => "↑",
+            Key::ArrowDown => "↓",
             other => other.name(),
         });
         caps
@@ -507,6 +511,95 @@ pub(super) static ACTIONS: &[Action] = &[
         }
     }),
     Action::new(
+        "duplicate",
+        Section::Selected,
+        ["Duplicate", "Duplicar"],
+        "copy again another clone twin copiar repetir outro igual clonar selected selecionado",
+        Sign::Drawn(copies::one_more),
+        |app, _| {
+            clear_the_bench(app);
+            app.duplicate_parts();
+        },
+    )
+    .key(COMMAND, Key::D)
+    .unless(|app| app.selection().is_empty().then(select_a_part)),
+    Action::new(
+        "copy",
+        Section::Selected,
+        ["Copy", "Copiar"],
+        "clipboard area transferencia selected selecionado",
+        Sign::Drawn(copies::sheets),
+        |app, ctx| app.copy_parts(ctx),
+    )
+    .key(COMMAND, Key::C)
+    .unless(|app| app.selection().is_empty().then(select_a_part)),
+    Action::new(
+        "cut",
+        Section::Selected,
+        ["Cut", "Recortar"],
+        "clipboard scissors area transferencia tesoura selected selecionado",
+        Sign::Drawn(copies::scissors),
+        |app, ctx| app.cut_parts(ctx),
+    )
+    .key(COMMAND, Key::X)
+    .unless(no_move),
+    Action::new(
+        "paste",
+        Section::Bench,
+        ["Paste", "Colar"],
+        "clipboard put copy area transferencia copia componentes",
+        Sign::Drawn(copies::clipboard),
+        |app, _| {
+            clear_the_bench(app);
+            app.paste_parts();
+        },
+    )
+    .key(COMMAND, Key::V)
+    .unless(|app| {
+        let none = || tr("Nothing was copied yet", "Nada foi copiado ainda");
+        app.copied.is_none().then(none)
+    }),
+    Action::new(
+        "move left",
+        Section::Selected,
+        ["Move one hole left", "Mover um furo para a esquerda"],
+        "nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("←"),
+        |app, _| app.nudge_once(Key::ArrowLeft),
+    )
+    .key(NONE, Key::ArrowLeft)
+    .unless(no_move),
+    Action::new(
+        "move right",
+        Section::Selected,
+        ["Move one hole right", "Mover um furo para a direita"],
+        "nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("→"),
+        |app, _| app.nudge_once(Key::ArrowRight),
+    )
+    .key(NONE, Key::ArrowRight)
+    .unless(no_move),
+    Action::new(
+        "move back",
+        Section::Selected,
+        ["Move one hole away", "Mover um furo para longe"],
+        "up back farther cima tras nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("↑"),
+        |app, _| app.nudge_once(Key::ArrowUp),
+    )
+    .key(NONE, Key::ArrowUp)
+    .unless(no_move),
+    Action::new(
+        "move front",
+        Section::Selected,
+        ["Move one hole closer", "Mover um furo para perto"],
+        "down front nearer baixo frente nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("↓"),
+        |app, _| app.nudge_once(Key::ArrowDown),
+    )
+    .key(NONE, Key::ArrowDown)
+    .unless(no_move),
+    Action::new(
         "select nothing",
         Section::Selected,
         ["Select nothing", "Não selecionar nada"],
@@ -855,6 +948,16 @@ fn no_turn(app: &App) -> Option<&'static str> {
     }
     let parts = &app.sim.opened.project.parts;
     parts.get(part).and_then(sides::fixed)
+}
+
+/// Why no part of what is selected can leave its place.
+fn no_move(app: &App) -> Option<&'static str> {
+    let parts = app.selection();
+    if parts.is_empty() {
+        return Some(select_a_part());
+    }
+    let locked = parts.iter().all(|part| app.is_locked(*part));
+    locked.then(|| App::kept_there(parts.len()))
 }
 
 /// Why the program cannot go one step on.

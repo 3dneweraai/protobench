@@ -75,13 +75,14 @@ builds and tests, and gets no pictures.
 
 ## What it can do
 
-Five tools, made to take few words and few turns.
+Six tools, made to take few words and few turns.
 
 | Tool | What it does |
 | --- | --- |
 | `parts` | Tells every kind of part, its legs and settings, the board's pins, and the examples. |
 | `read` | Reads a project, or `example:<name>`, as `build` takes it, with its firmware's source and what is joined to what. |
 | `build` | Writes a project: the parts, what is joined, and the firmware, as an Arduino sketch or in plain C. With no `parts`, the circuit stays and only what is given changes. |
+| `duplicate` | Puts a copy of some parts beside them, with their values and the wires among them, and tells what each copy is called. All else stays as it is. |
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
 

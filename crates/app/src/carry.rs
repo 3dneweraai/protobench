@@ -5,8 +5,8 @@ use protobench_project::{Kind, Part, Project, Refusal, Terminal};
 use protobench_view::{Ghost, Ray, Scene, Thing, legs, pins};
 
 use crate::{
-    Opened, app::App, facing::Over, library, panels, sides, sim::Sim, store, text::tr, theme,
-    together::Load,
+    Opened, app::App, copies::Copies, facing::Over, library, panels, sides, sim::Sim, store,
+    text::tr, theme, together::Load,
 };
 
 /// How many changes can be taken back.
@@ -48,6 +48,8 @@ pub(crate) enum Carry {
     },
     /// Several parts of the bench at once.
     Several(Box<Load>),
+    /// Copies of parts, that follow the pointer until a click.
+    Copies(Box<Copies>),
 }
 
 pub(crate) fn reason(refusal: Refusal) -> &'static str {
@@ -270,6 +272,7 @@ impl App {
                 let still: Vec<usize> = still.filter(is_free).collect();
                 load.with(still).map(Carry::Several)
             }
+            Carry::Copies(copies) => Some(Carry::Copies(copies.again())),
         });
         let (asked, grabbed) = (self.asked.and_then(thing), self.grabbed.and_then(thing));
         let (held, chosen) = (self.held.and_then(part), part(self.chosen));
@@ -461,31 +464,18 @@ impl App {
         legs: &[Terminal],
         moving: &[usize],
     ) -> Option<&'static str> {
-        let parts = self.sim.opened.project.parts.iter().enumerate();
-        let others = parts
-            .filter(|(n, part)| {
-                !moving.contains(n) && !part.kind.stands_apart() && !part.is_loose()
-            })
-            .filter_map(|(n, _)| self.sim.scene.bodies.get(n));
-        Ghost::new(kind, legs, true, &[])
-            .is_inside(others)
-            .then(|| {
-                tr(
-                    "There is another part in the way.",
-                    "Tem outro componente no caminho.",
-                )
-            })
+        let project = &self.sim.opened.project;
+        in_the_way(project, &self.sim.scene, kind, legs, moving)
     }
 
     /// Follows the pointer with what is in hand, and puts it down.
     pub(crate) fn carrying(&mut self, ui: &Ui, ray: impl Fn(Pos2) -> Ray) {
-        let Some(mut carry) = self.carry.take() else {
-            return;
+        let mut carry = match self.carry.take() {
+            Some(Carry::Several(load)) => return self.carrying_several(ui, load, ray),
+            Some(Carry::Copies(copies)) => return self.carrying_copies(ui, copies, ray),
+            Some(carry) => carry,
+            None => return,
         };
-        if let Carry::Several(load) = carry {
-            self.carrying_several(ui, load, ray);
-            return;
-        }
         let (pointer, down, released, pressed) = ui.input(|i| {
             let pointer = &i.pointer;
             let pressed = pointer.primary_pressed();
@@ -582,7 +572,7 @@ impl App {
                     .filter(|to| to != from);
                 released || !down
             }
-            Carry::Several(_) => return,
+            Carry::Several(_) | Carry::Copies(_) => return,
         };
         if done {
             self.renderer.set_ghost(&self.gpu.device, None);
@@ -779,6 +769,7 @@ impl App {
                 }
             }
             Some(Carry::Several(load)) => self.several_in_hand(ui, &painter, pointer, load),
+            Some(Carry::Copies(copies)) => self.copies_in_hand(ui, &painter, pointer, copies),
             None => {}
         }
     }
@@ -833,6 +824,7 @@ impl App {
             self.stop_choosing();
         }
         self.nudge_keys(ui);
+        self.clipboard_keys(ui);
         // One at a time is turned, and is called something.
         let alone = self.asked.filter(|_| self.several().is_empty());
         if hit(Modifiers::NONE, Key::R)
@@ -854,6 +846,29 @@ impl App {
             self.remove();
         }
     }
+}
+
+/// Why a part cannot be in the breadboard of a project with its legs there,
+/// when another one, that is not among those `moving`, takes the room.
+pub(crate) fn in_the_way(
+    project: &Project,
+    scene: &Scene,
+    kind: Kind,
+    legs: &[Terminal],
+    moving: &[usize],
+) -> Option<&'static str> {
+    let parts = project.parts.iter().enumerate();
+    let others = parts
+        .filter(|(n, part)| !moving.contains(n) && !part.kind.stands_apart() && !part.is_loose())
+        .filter_map(|(n, _)| scene.bodies.get(n));
+    Ghost::new(kind, legs, true, &[])
+        .is_inside(others)
+        .then(|| {
+            tr(
+                "There is another part in the way.",
+                "Tem outro componente no caminho.",
+            )
+        })
 }
 
 /// Whether a part is one a click flips.

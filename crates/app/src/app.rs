@@ -6,7 +6,7 @@ use eframe::{
     egui_wgpu::RenderState,
     wgpu,
 };
-use protobench_project::{Along, Kind, Terminal};
+use protobench_project::{Along, Copied, Kind, Terminal};
 use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
 pub(crate) use crate::carry::{Carry, Shown};
@@ -97,6 +97,8 @@ pub struct App {
     pub(crate) typing: bool,
     /// What is in hand.
     pub(crate) carry: Option<Carry>,
+    /// The parts that were copied last, here or in what was pasted.
+    pub(crate) copied: Option<Copied>,
     /// What was on the bench before, and after: each with its program.
     pub(crate) past: Vec<Opened>,
     pub(crate) future: Vec<Opened>,
@@ -208,6 +210,7 @@ impl App {
             typed_for: None,
             typing: false,
             carry: None,
+            copied: None,
             past: Vec::new(),
             future: Vec::new(),
             said: None,
@@ -792,18 +795,26 @@ impl eframe::App for App {
         }
         // Whether something stands at the right of the bench.
         let mut is_beside = false;
+        let by_touch = self.has_copies_by_touch(ui);
         if narrow && files {
             // They take the window: nothing else comes from below.
         } else if narrow {
             let wide = whole.width() - 2.0 * EDGE;
             let above = vec2(0.0, -EDGE - BAR - 8.0);
-            let part = matches!(self.carry, Some(Carry::Part { .. } | Carry::Several(_)));
+            let part = matches!(
+                self.carry,
+                Some(Carry::Part { .. } | Carry::Several(_) | Carry::Copies(_))
+            );
             if self.listed && !part {
                 // Up to the tools, in a window that is not tall.
                 let most = tall - 2.0 * (BAR + 8.0);
                 let size = vec2(wide, (whole.height() * 0.56).min(most).max(180.0));
                 panel("list", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.list(ui, glass, size, true);
+                });
+            } else if by_touch {
+                panel("copies", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.copies_bar(ui, glass);
                 });
             } else if self.group.choosing {
                 if self.carry.is_none() {
@@ -949,10 +960,16 @@ impl eframe::App for App {
             let at = (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - above));
             (at, right - left + 2.0 * EDGE)
         };
-        let up = if self.group.choosing && self.carry.is_none() && !narrow {
+        let chooses = self.group.choosing && self.carry.is_none();
+        let up = if (chooses || by_touch) && !narrow {
             // What is said goes over the bar.
-            panel("choosing", up.0, up.1, &mut |ui| {
-                self.choosing_bar(ui, glass);
+            let name = if by_touch { "copies" } else { "choosing" };
+            panel(name, up.0, up.1, &mut |ui| {
+                if by_touch {
+                    self.copies_bar(ui, glass);
+                } else {
+                    self.choosing_bar(ui, glass);
+                }
             });
             (up.0, up.1 - vec2(0.0, choose::TALL + 8.0))
         } else {

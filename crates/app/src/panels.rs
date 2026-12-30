@@ -476,7 +476,10 @@ impl App {
             glass.scroll(ui, "inspector", size.y - 28.0, |ui| match self.asked {
                 Some(_) if !self.several().is_empty() => self.selected_together(ui),
                 Some(thing) => self.selected(ui, thing),
-                None => self.measurements(ui),
+                None => {
+                    self.measurements(ui);
+                    self.paste_button(ui);
+                }
             });
         });
     }
@@ -733,6 +736,7 @@ impl App {
             }
         });
         if matches!(thing, Thing::Part(_)) {
+            self.copy_buttons(ui);
             self.choose_button(ui);
         }
     }
@@ -961,6 +965,7 @@ impl App {
         // What several parts in hand do not fit by is said while they are held.
         let held = match &self.carry {
             Some(Carry::Several(load)) => load.refused(),
+            Some(Carry::Copies(copies)) => copies.refused(),
             _ => None,
         };
         let danger = held.map(str::to_owned).or(danger);
@@ -982,6 +987,17 @@ impl App {
                     "Let go where all of them fit. Esc cancels.",
                     "Solte onde todos couberem. Esc cancela.",
                 );
+                (icon::INFO, t.accent, text.to_owned())
+            }
+            (_, _, Some(Carry::Copies(_))) => {
+                let text = if ui.input(egui::InputState::has_touch_screen) {
+                    tr("Tap where they go.", "Toque onde eles vão.")
+                } else {
+                    tr(
+                        "Click where all of them fit. Esc cancels.",
+                        "Clique onde todos couberem. Esc cancela.",
+                    )
+                };
                 (icon::INFO, t.accent, text.to_owned())
             }
             (_, _, Some(Carry::Wire { .. })) => {

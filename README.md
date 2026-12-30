@@ -142,7 +142,7 @@ nothing.
 
 With a finger, press a part and hold it: from then on a tap adds a part or
 takes it out, and a drag over the empty bench draws the rectangle. A bar says
-how many are selected, locks or removes them, and ends it with **Done**. Two
+how many are selected, locks, duplicates or removes them, and ends it with **Done**. Two
 fingers still slide the bench and bring it nearer. What a finger presses, such
 as a push button, goes on being pressed: start with another part, or with
 **Select several** in the inspector.
@@ -154,6 +154,17 @@ moves, and the window says why. What is locked stays where it is. The arrow
 keys move what is selected by one hole, and by five with Shift, to where they
 point on the screen. Each move is one step to undo. Parts that lie on the desk
 move together too.
+
+Ctrl+C copies what is selected, with the values, the names and the sides of the
+parts and the wires among them, and Ctrl+X takes it off the bench too. Ctrl+V
+puts the copy in your hand: it follows the pointer, and a click, or a tap,
+leaves it where it fits, with an `id` of its own for each part and the next
+number after its name, such as `Porch light 2`. Esc gives up. Ctrl+D duplicates
+in one go, to the nearest free place, joined to nothing that was there but the
+rails. On a Mac it is Command. The inspector has a button for each. A copy goes
+on the clipboard as text, so it can be pasted in another project, in another
+window or in a browser; any other text pastes nothing. An assistant duplicates
+parts with the tool `duplicate`.
 
 The padlock in the inspector, or Shift+L, locks what is selected where it is.
 A locked part is not dragged, turned or removed until it is unlocked, neither

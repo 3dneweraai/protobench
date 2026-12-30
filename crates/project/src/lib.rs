@@ -5,6 +5,7 @@
 
 mod build;
 mod check;
+mod copied;
 mod edit;
 mod findings;
 mod heed;
@@ -21,6 +22,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use build::{Built, Moves, Problem, build};
+pub use copied::{Copied, Pasted};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use findings::{Finding, Pick, Severity, Trouble, Words, findings, nominal, quantity};
 pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};

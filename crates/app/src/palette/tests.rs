@@ -103,6 +103,15 @@ fn an_action_is_found_in_either_language_with_no_accents_and_by_other_words() {
         ("flip", "flip"),
         ("virar ao contrario", "flip"),
         ("melhor lado", "best side"),
+        ("duplicate", "duplicate"),
+        ("duplicar", "duplicate"),
+        ("copy", "copy"),
+        ("copiar", "copy"),
+        ("recortar", "cut"),
+        ("paste", "paste"),
+        ("colar", "paste"),
+        ("move left", "move left"),
+        ("mover para a direita", "move right"),
         ("publicar", "github"),
         ("claude", "assistant"),
     ] {
@@ -242,6 +251,8 @@ fn the_keys_go_through_the_list_and_never_out_of_it() {
 fn a_shortcut_is_told_as_the_keyboard_has_it() {
     assert_eq!(SHORTCUT.caps(false), ["Ctrl", "K"]);
     assert_eq!(SHORTCUT.caps(true), ["⌘", "K"]);
+    let left = actions::action("move left").and_then(|action| action.shortcut);
+    assert_eq!(left.map(|left| left.caps(false)), Some(vec!["←"]));
     let redo = actions::action("redo").and_then(|action| action.shortcut);
     assert_eq!(redo.unwrap().caps(false), ["Ctrl", "Shift", "Z"]);
 }
@@ -608,6 +619,26 @@ fn the_key_told_beside_an_action_does_the_same() {
     assert_ne!(legs(&harness), before);
     hits(&mut harness, Key::V);
     assert_eq!(legs(&harness), before);
+    // One hole to a side and back, by its name and by its key.
+    asks(
+        &mut harness,
+        actions::action("move right").unwrap().called().0,
+    );
+    assert_ne!(legs(&harness), before);
+    hits(&mut harness, Key::ArrowLeft);
+    assert_eq!(legs(&harness), before);
+    // A copy beside it, and one in hand of what was copied.
+    let parts = |harness: &Window| harness.state().sim.opened.project.parts.len();
+    asks(&mut harness, tr("Duplicate", "Duplicar"));
+    assert_eq!(parts(&harness), 4);
+    harness.state_mut().undo();
+    harness.state_mut().select(vec![1]);
+    asks(&mut harness, tr("Copy", "Copiar"));
+    asks(&mut harness, tr("Paste", "Colar"));
+    let in_hand = matches!(harness.state().carry, Some(Carry::Copies(_)));
+    assert!(in_hand && parts(&harness) == 3);
+    hits(&mut harness, Key::Escape);
+    assert!(harness.state().carry.is_none());
     // The ones that do not stay on.
     asks(&mut harness, tr("Pause", "Pausar"));
     assert!(!harness.state().sim.running);

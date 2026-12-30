@@ -14,23 +14,23 @@ const LED: Kind = Kind::Led {
 };
 const RESISTOR: Kind = Kind::Resistor { ohms: 220.0 };
 
-type Window = Harness<'static, App>;
+pub(crate) type Window = Harness<'static, App>;
 
 /// A part, and where its legs are.
 type Placed<'a> = (Kind, &'a [&'a str]);
 
 /// Two resistors with a light between them, one wire among them and one out
 /// of each end.
-const CHAIN: [(Kind, &[&str]); 3] = [
+pub(crate) const CHAIN: [(Kind, &[&str]); 3] = [
     (RESISTOR, &["c8", "c12"]),
     (LED, &["d12", "d13"]),
     (RESISTOR, &["d16", "d20"]),
 ];
-const WIRES: [(&str, &str); 3] = [("D8", "a8"), ("a13", "a16"), ("a20", "B-20")];
+pub(crate) const WIRES: [(&str, &str); 3] = [("D8", "a8"), ("a13", "a16"), ("a20", "B-20")];
 
 /// A window with these parts and wires on its bench, and the first ones
 /// selected.
-fn with(
+pub(crate) fn with(
     theme: Theme,
     parts: &[(Kind, &[&str])],
     wires: &[(&str, &str)],
@@ -52,18 +52,18 @@ fn with(
     harness
 }
 
-fn project(harness: &Window) -> &Project {
+pub(crate) fn project(harness: &Window) -> &Project {
     &harness.state().sim.opened.project
 }
 
-fn legs(harness: &Window) -> Vec<Vec<String>> {
+pub(crate) fn legs(harness: &Window) -> Vec<Vec<String>> {
     let parts = project(harness).parts.iter();
     parts
         .map(|part| part.legs.iter().map(ToString::to_string).collect())
         .collect()
 }
 
-fn ends(harness: &Window) -> Vec<(String, String)> {
+pub(crate) fn ends(harness: &Window) -> Vec<(String, String)> {
     let wires = project(harness).wires.iter();
     wires
         .map(|wire| (wire.from.to_string(), wire.to.to_string()))
@@ -71,7 +71,7 @@ fn ends(harness: &Window) -> Vec<(String, String)> {
 }
 
 /// Where a point of the desk is in the window.
-fn seen(harness: &Window, point: Vec3) -> Pos2 {
+pub(crate) fn seen(harness: &Window, point: Vec3) -> Pos2 {
     let camera = harness.state().camera.unwrap();
     let at = camera.project(point, SIZE.x / SIZE.y).unwrap();
     pos2(at.x * SIZE.x, at.y * SIZE.y)
@@ -104,11 +104,11 @@ fn load(harness: &Window) -> &Load {
     }
 }
 
-fn shows(harness: &Window, label: &str) -> usize {
+pub(crate) fn shows(harness: &Window, label: &str) -> usize {
     harness.query_all_by_label(label).count()
 }
 
-fn press(harness: &mut Window, modifiers: Modifiers, key: Key) {
+pub(crate) fn press(harness: &mut Window, modifiers: Modifiers, key: Key) {
     harness.key_press_modifiers(modifiers, key);
     harness.run_steps(3);
 }

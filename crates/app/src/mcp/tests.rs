@@ -72,7 +72,10 @@ fn it_speaks_the_protocol() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["parts", "read", "build", "run", "show"]);
+    assert_eq!(
+        names,
+        ["parts", "read", "build", "duplicate", "run", "show"]
+    );
     for (tool, (name, takes)) in tools.iter().zip(TAKES) {
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         assert!(tool["description"].as_str().unwrap().len() > 40);
