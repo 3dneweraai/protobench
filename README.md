@@ -237,10 +237,13 @@ does not do yet, such as being a slave on a bus, stops the program and says so.
 | `project` | The project file, and the bench it describes. |
 | `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. The window does not show it yet. |
 | `publish` | A project in a public repository on GitHub: putting it there, and opening one. |
+| `report` | What a report of a fault says, what is taken out of it, and how it is sent. |
 | `view` | The bench in 3D, with wgpu. |
 | `app` | The window, on a desktop and in a browser, and the MCP server. |
 
 [docs/architecture.md](docs/architecture.md) explains how they fit together.
+[docs/privacy.md](docs/privacy.md) tells what a report of a fault has in it and
+what it never has.
 
 ## Phase 0
 
