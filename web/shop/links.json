@@ -1,0 +1,42 @@
+{
+  "stores": {
+    "amazon-br": {
+      "name": "Amazon",
+      "region": "br",
+      "search": "https://www.amazon.com.br/s?k={query}",
+      "paid": false
+    },
+    "mercado-livre": {
+      "name": "Mercado Livre",
+      "region": "br",
+      "search": "https://lista.mercadolivre.com.br/{slug}",
+      "paid": false
+    },
+    "shopee-br": {
+      "name": "Shopee",
+      "region": "br",
+      "search": "https://shopee.com.br/search?keyword={query}",
+      "paid": false
+    },
+    "amazon-us": {
+      "name": "Amazon",
+      "region": "world",
+      "search": "https://www.amazon.com/s?k={query}",
+      "paid": false
+    },
+    "aliexpress": {
+      "name": "AliExpress",
+      "region": "world",
+      "search": "https://www.aliexpress.com/wholesale?SearchText={query}",
+      "paid": false
+    }
+  },
+  "links": {
+    "resistor": {
+      "amazon-us": "https://www.amazon.com/s?k=resistor+kit+1%2F4w"
+    },
+    "resistor:220 Ω": {
+      "mercado-livre": "https://lista.mercadolivre.com.br/resistor-220r"
+    }
+  }
+}
