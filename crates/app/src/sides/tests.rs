@@ -20,7 +20,8 @@ const LED: Kind = Kind::Led {
 };
 const RANGER: Kind = Kind::DistanceSensor { cm: 30.0 };
 
-/// A window with these parts and wires on its bench, the first one selected.
+/// A window with these parts and wires on its bench, the first one, if any,
+/// selected.
 fn with(
     size: Vec2,
     theme: Theme,
@@ -39,7 +40,7 @@ fn with(
     harness.run_steps(3);
     let app = harness.state_mut();
     app.swap(project);
-    app.asked = Some(Thing::Part(0));
+    app.asked = (!parts.is_empty()).then_some(Thing::Part(0));
     harness.run_steps(3);
     harness
 }
@@ -219,9 +220,7 @@ fn held(harness: &Harness<'static, App>) -> (u8, bool, bool) {
 /// An empty bench seen from there.
 fn seen_from(yaw: f32) -> Harness<'static, App> {
     let mut harness = with(SIZE, Theme::Dark, &[], &[]);
-    let app = harness.state_mut();
-    app.asked = None;
-    app.camera = Some(Camera {
+    harness.state_mut().camera = Some(Camera {
         // Over the breadboard, clear of the cards.
         target: glam::Vec3::new(120.0, 2.0, 35.0),
         yaw,

@@ -230,7 +230,8 @@ impl Paths {
         let mut nets: Vec<usize> = Vec::new();
         let mut parts: Vec<usize> = Vec::new();
         match at {
-            Along::Part(n) => parts.push(n),
+            // One that is not there is on no circuit.
+            Along::Part(n) => parts.extend((n < self.legs.len()).then_some(n)),
             _ => nets.extend(terminal.and_then(|t| self.net_of(t))),
         }
         let mut seen: Vec<usize> = nets.clone();
@@ -475,6 +476,16 @@ mod tests {
         let marked = paths.circuit(Along::Part(2), None);
         assert_eq!(wires(&paths, &marked), [1, 2, 4, 5]);
         assert_eq!(paths.route(&marked).unwrap().parts, [2]);
+    }
+
+    #[test]
+    fn a_part_that_is_not_there_is_on_no_circuit() {
+        let empty = Paths::new(&Project::empty("Empty", "blink.hex"));
+        assert!(empty.circuit(Along::Part(0), None).is_empty());
+        let paths = Paths::new(&blink());
+        let marked = paths.circuit(Along::Part(3), None);
+        assert!(marked.iter().all(|on| !on));
+        assert_eq!(paths.route(&marked), None);
     }
 
     #[test]

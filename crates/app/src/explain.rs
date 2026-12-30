@@ -33,7 +33,10 @@ pub(crate) struct Explanation {
 /// on any.
 pub(crate) fn entry(thing: Thing, sim: &Sim) -> Option<(Along, Option<Terminal>)> {
     match thing {
-        Thing::Part(n) => Some((Along::Part(n), None)),
+        Thing::Part(n) => {
+            sim.opened.project.parts.get(n)?;
+            Some((Along::Part(n), None))
+        }
         Thing::Wire(n) => {
             let wire = sim.opened.project.wires.get(n)?;
             Some((Along::Wire(n), Some(wire.from)))
