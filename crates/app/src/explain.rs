@@ -272,6 +272,16 @@ pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
     }
 }
 
+/// The start of what is told of a part, for before it is on the bench: its
+/// first sentence, and the ones after it while that is little.
+pub(crate) fn briefly(kind: Kind) -> &'static str {
+    const ENOUGH: usize = 60;
+    let about = about_part(kind);
+    let ends = about.match_indices(". ").map(|(at, _)| at + 1);
+    let end = ends.into_iter().find(|end| *end >= ENOUGH);
+    &about[..end.unwrap_or(about.len())]
+}
+
 fn about_part(kind: Kind) -> &'static str {
     match kind {
         Kind::Resistor { .. } => tr(
@@ -1314,6 +1324,24 @@ mod tests {
             let explained = explain(thing, &sim);
             assert!(!explained.name.is_empty(), "{thing:?}");
             assert!(explained.about.len() > 20, "{thing:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_told_of_a_part_before_it_is_there_points_at_nothing_on_the_bench() {
+        for kind in crate::library::kinds() {
+            let told = briefly(kind);
+            assert!(told.ends_with('.') && told.len() > 40, "{told}");
+            assert!(told.chars().count() < 360, "{told}");
+            for there in [
+                " above",
+                "em cima e",
+                "ali em cima",
+                "Hold it here",
+                "Segure aqui",
+            ] {
+                assert!(!told.contains(there), "{told}");
+            }
         }
     }
 

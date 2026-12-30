@@ -4,7 +4,7 @@ use eframe::egui::{self, CursorIcon, Key, Modifiers, Pos2, Rect, Shape, Stroke, 
 use protobench_project::{Kind, Part, Project, Refusal, Terminal};
 use protobench_view::{Ghost, Ray, Thing, legs, pins};
 
-use crate::{Opened, app::App, panels, sim::Sim, store, text::tr, theme};
+use crate::{Opened, app::App, library, panels, sim::Sim, store, text::tr, theme};
 
 /// How many changes can be taken back.
 const MEMORY: usize = 100;
@@ -509,6 +509,9 @@ impl App {
                     project.parts[part].stand = stand;
                     project.parts[part].turn = turn;
                 });
+                if moving.is_none() {
+                    self.used(kind);
+                }
                 self.chosen = index;
                 self.fresh = true;
                 self.asked = Some(Thing::Part(index));
@@ -539,6 +542,9 @@ impl App {
                     project.parts[part].stand = stand;
                     project.parts[part].turn = 0;
                 });
+                if moving.is_none() {
+                    self.used(kind);
+                }
                 self.chosen = index;
                 self.fresh = true;
                 self.asked = Some(Thing::Part(index));
@@ -573,10 +579,8 @@ impl App {
                 kind, legs, desk, ..
             }) => {
                 ui.set_cursor_icon(CursorIcon::Grabbing);
-                if legs.is_none()
-                    && desk.is_none()
-                    && let Some(picture) = panels::picture_of(*kind)
-                {
+                if legs.is_none() && desk.is_none() {
+                    let picture = library::picture_of(*kind);
                     let at = Rect::from_center_size(pointer - vec2(0.0, 6.0), Vec2::splat(76.0));
                     let tint = egui::Color32::from_white_alpha(225);
                     panels::portrait(&painter, self.portraits[picture], at, tint);
