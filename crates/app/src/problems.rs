@@ -395,7 +395,7 @@ impl App {
         // One that cannot be built says why, and changes nothing.
         if self.sim.opened.project == fix.project {
             let undo = tr("Undo takes it back.", "Desfazer volta atrás.");
-            self.tell(format!("{} {undo}", fix.cure.done(tr)));
+            self.tell(&format!("{} {undo}", fix.cure.done(tr)));
             self.frame_places(&[Thing::Part(fix.part)]);
         }
     }
