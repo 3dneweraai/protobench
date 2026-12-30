@@ -248,14 +248,18 @@ pub struct Cost {
 }
 
 impl Cost {
-    /// How many packs, and of how many, when it comes in packs.
+    /// How many packs, and of how many, when it comes in packs: words that
+    /// stay on one line.
     pub fn packs_words(&self) -> Option<Both> {
         let (packs, pack) = (self.packs, self.pack);
         (pack > 1).then(|| match packs {
-            1 => [format!("pack of {pack}"), format!("pacote com {pack}")],
+            1 => [
+                format!("pack\u{a0}of\u{a0}{pack}"),
+                format!("pacote\u{a0}com\u{a0}{pack}"),
+            ],
             _ => [
-                format!("{packs} packs of {pack}"),
-                format!("{packs} pacotes com {pack}"),
+                format!("{packs}\u{a0}packs\u{a0}of\u{a0}{pack}"),
+                format!("{packs}\u{a0}pacotes\u{a0}com\u{a0}{pack}"),
             ],
         })
     }
@@ -706,8 +710,10 @@ mod tests {
             .find(|buy| buy.good.key() == "resistor")
             .unwrap();
         let cost = table.cost(resistor, Region::Brazil, today).unwrap();
-        let [english, portuguese] = cost.packs_words().unwrap();
-        assert_eq!([&*english, &*portuguese], ["pack of 100", "pacote com 100"]);
+        let one = ["pack\u{a0}of\u{a0}100", "pacote\u{a0}com\u{a0}100"];
+        assert_eq!(cost.packs_words().unwrap(), one);
+        let two = Cost { packs: 2, ..cost }.packs_words().unwrap();
+        assert_eq!(spaced(two), json!(["2 packs of 100", "2 pacotes com 100"]));
         let board = table.cost(&list[0], Region::Brazil, today).unwrap();
         assert_eq!(board.packs_words(), None);
     }

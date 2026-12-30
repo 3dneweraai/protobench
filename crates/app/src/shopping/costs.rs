@@ -471,8 +471,8 @@ mod window_tests {
             ]
         ));
         let resistor = tr(
-            "1 × Resistor 220 Ω, about R$\u{a0}8 to R$\u{a0}15 · pack of 100",
-            "1 × Resistor 220 Ω, cerca de R$\u{a0}8 a R$\u{a0}15 · pacote com 100",
+            "1 × Resistor 220 Ω, about R$\u{a0}8 to R$\u{a0}15 · pack\u{a0}of\u{a0}100",
+            "1 × Resistor 220 Ω, cerca de R$\u{a0}8 a R$\u{a0}15 · pacote\u{a0}com\u{a0}100",
         );
         assert!(shows(&harness, resistor));
         picture(&mut harness, "shopping-cost.png");
@@ -496,7 +496,7 @@ mod window_tests {
         // Opened again soon, it is not asked for again.
         harness.state_mut().open_shopping();
         harness.run_steps(4);
-        assert!(pretend::asked().is_empty());
+        assert_eq!(pretend::asked().len(), 0, "asked for again");
         // Another window has the money that was picked in this one.
         let mut harness = window(egui::vec2(1360.0, 860.0), egui::Theme::Light);
         harness.run_steps(4);
