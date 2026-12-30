@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use protobench_project::Project;
 use serde_json::{Value, json};
 
-use super::{EXAMPLES, bench, call, library};
+use super::{EXAMPLES, bench, call, library, slug};
 
 /// A folder of its own for a test, empty, and a path in it.
 fn folder(name: &str) -> PathBuf {
@@ -428,4 +428,14 @@ fn what_a_compiler_says_is_told_by_its_cause() {
     assert!(!told.contains("sketch.ino.cpp"), "{told}");
     let told = broken(&folder, "void h(void);\nint main(void) { h(); }\n");
     assert!(told.contains("undefined reference to `h'"), "{told}");
+}
+
+#[test]
+fn an_example_is_opened_by_its_name() {
+    for example in &EXAMPLES {
+        let opened = crate::Opened::from_example(&slug(example)).unwrap();
+        assert_eq!(opened.project, Project::read(example.project).unwrap());
+    }
+    let wrong = crate::Opened::from_example("toaster").unwrap_err();
+    assert!(wrong.contains("crossing"), "{wrong}");
 }
