@@ -278,6 +278,7 @@ impl App {
                 }
             };
             self.each_step(follow);
+            self.saves.moved(from, &at);
         }
         let login = &published.repository.owner;
         let said = match &published.rename {

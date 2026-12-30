@@ -44,4 +44,4 @@ pub use hex::write_hex;
 pub use history::{History, Leaf, Restore, VERSIONS, Version, read_versions, versions};
 pub use http::{Body, Method, Request, Response, Step, VERSION, answers_again};
 pub use problem::Problem;
-pub use saves::{Drawer, Limits, Memory, Saved, Saves};
+pub use saves::{Drawer, Limits, Memory, Put, Saved, Saves};
