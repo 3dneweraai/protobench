@@ -112,6 +112,47 @@ impl Part {
 }
 
 impl Project {
+    /// Puts a note where another one `was`, or adds it, or takes that one away
+    /// when there is none `now`. Each is on the part of that `id`, or on the
+    /// bench. Answers whether there was room for it and it was put there.
+    pub fn put_note(
+        &mut self,
+        was: Option<(Option<&str>, &Note)>,
+        now: Option<(Option<&str>, Note)>,
+    ) -> bool {
+        let before = self.clone();
+        let mut place = None;
+        if let Some((on, was)) = was
+            && let Some((notes, _)) = self.notes_on(on)
+            && let Some(n) = notes.iter().position(|note| note == was)
+        {
+            notes.remove(n);
+            place = Some((on, n));
+        }
+        let Some((on, note)) = now else {
+            return true;
+        };
+        if let Some((notes, most)) = self.notes_on(on)
+            && notes.len() < most
+        {
+            // In the place of the other, when it is still on the same thing.
+            let place = place.filter(|(was, _)| *was == on).map(|(_, n)| n);
+            notes.insert(place.unwrap_or(notes.len()), note);
+            return true;
+        }
+        *self = before;
+        false
+    }
+
+    /// The notes of a part, or of the bench, and how many there can be.
+    fn notes_on(&mut self, on: Option<&str>) -> Option<(&mut Vec<Note>, usize)> {
+        let Some(id) = on else {
+            return Some((&mut self.notes, BENCH_NOTES));
+        };
+        let part = self.parts.iter_mut().find(|part| part.id == id)?;
+        Some((&mut part.notes, PART_NOTES))
+    }
+
     /// Every note, and the part it is on if it is on one: those of the bench
     /// come first.
     pub fn all_notes(&self) -> impl Iterator<Item = (Option<&Part>, &Note)> {
@@ -358,6 +399,32 @@ mod tests {
         assert_eq!(long.chars().count(), NOTE_LIMIT);
         let mut project = Project::empty("Typed", "blink.hex");
         project.notes = vec![note(&long)];
+        assert_eq!(project.check(), Ok(()));
+    }
+
+    #[test]
+    fn a_note_is_put_changed_moved_and_taken_away() {
+        let mut project = noted();
+        let first = project.notes[0].clone();
+        // Changed, in the place it had.
+        let now = note("Built on a Monday");
+        assert!(project.put_note(Some((None, &first)), Some((None, now.clone()))));
+        assert_eq!(project.notes[0], now);
+        // From the bench to a part, and off it.
+        assert!(project.put_note(Some((None, &now)), Some((Some("S1"), now.clone()))));
+        assert_eq!((project.notes.len(), project.parts[0].notes.len()), (1, 1));
+        assert!(project.put_note(Some((Some("S1"), &now)), None));
+        assert_eq!(project.parts[0].notes, []);
+        // One that somebody else took away meanwhile is there again.
+        assert!(project.put_note(Some((None, &now)), Some((None, now.clone()))));
+        assert_eq!(project.notes.last(), Some(&now));
+        // With no room, or on nothing, all stays as it was.
+        project.parts[0].notes = vec![note("a"); PART_NOTES];
+        let before = project.clone();
+        let from = Some((None, &now));
+        assert!(!project.put_note(from, Some((Some("S1"), now.clone()))));
+        assert!(!project.put_note(from, Some((Some("Z9"), now.clone()))));
+        assert_eq!(project, before);
         assert_eq!(project.check(), Ok(()));
     }
 

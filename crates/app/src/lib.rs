@@ -50,6 +50,7 @@ mod mcp;
 mod menu;
 mod monitor;
 mod net;
+mod notes;
 mod overlay;
 mod palette;
 mod panels;

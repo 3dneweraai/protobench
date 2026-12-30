@@ -278,6 +278,9 @@ fn done(before: &Project, after: &Project) -> Vec<(&'static str, &'static str)> 
     if before.name != after.name {
         done.push(("gave the project a name", ""));
     }
+    if changes.noted {
+        done.push(("wrote on the bench", ""));
+    }
     if before.breadboard != after.breadboard {
         let what = if after.breadboard {
             "put the breadboard on the desk"
@@ -301,6 +304,8 @@ fn changed(was: &Part, is: &Part) -> &'static str {
         } else {
             "unlocked a part"
         }
+    } else if was.notes != is.notes {
+        "wrote on a part"
     } else {
         "gave a part a name"
     }
@@ -329,6 +334,7 @@ fn words_of(project: &Project) -> Vec<String> {
         words.extend(part.name.clone());
         words.extend(Some(part.id.clone()).filter(|id| is_a_name(id)));
     }
+    words.extend(project.all_notes().map(|(_, note)| note.text.clone()));
     words
 }
 

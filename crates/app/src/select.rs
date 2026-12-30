@@ -244,9 +244,9 @@ impl App {
         part.is_some_and(|part| part.locked)
     }
 
-    /// Changes what a part is called or whether it is locked. All goes on
+    /// Changes what a part is called, whether it is locked, or a note. All goes on
     /// from where it is, and what is in hand stays there.
-    fn mark(&mut self, change: impl FnOnce(&mut Project)) {
+    pub(crate) fn mark(&mut self, change: impl FnOnce(&mut Project)) {
         let hand = (self.held, self.grabbed, self.carry.clone());
         self.change(change);
         (self.held, self.grabbed, self.carry) = hand;
