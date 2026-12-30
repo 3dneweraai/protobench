@@ -104,9 +104,11 @@ With Claude Code: `claude mcp add protobench -- protobench mcp`.
 
 Then ask for what you want: "a night light that comes on in the dark". The
 window follows the file the assistant writes, so you watch the circuit being
-built and can touch it at any point; what you change by hand is written to the
-same file, where the assistant reads it before it goes on. The star in the title bar of the window,
-**Build with AI**, has all of this ready to copy.
+built and can touch it at any point. You both work on it at once: the window
+shows who is connected and what they just did, marks it on the bench, and keeps
+what each of you changed; of the same thing, the last change stays. Undo is of
+what you did, and what the assistant did is taken back by itself. The star in
+the title bar of the window, **Build with AI**, has all of this ready to copy.
 [docs/mcp.md](docs/mcp.md) tells what the assistant can do, and what compiling
 needs. `protobench mcp --http` gives the same over HTTP, also to people it does
 not know: [docs/mcp-hosting.md](docs/mcp-hosting.md).

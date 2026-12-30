@@ -86,15 +86,16 @@ Five tools, made to take few words and few turns.
 | `show` | Opens the project in the window, once: the window follows the file. |
 
 The window that `show` opens follows the project file. Each time `build`
-writes it again, the bench changes to what it holds now, with its new program,
-and what was there comes back with undo: the person watches the circuit being
-made, and touches it at any point. The same goes for a file opened by hand
-with `protobench my-project.json` and edited in an editor.
+writes it again, the bench changes within about a second to what it holds now,
+with its new program: the person watches the circuit being made, and touches
+it at any point. The camera stays, and so do what is selected, what is in hand,
+the panels that are open and the code being written. The same goes for a file
+opened by hand with `protobench my-project.json` and edited in an editor.
 
 It goes the other way too. What the person changes by hand in the window, a
-part moved, a value set, a wire taken away, is written to the same file a
-second after the hand is off it, so the assistant finds it with `read` and
-goes on from there. An example or another project opened in that window is
+part moved, a value set, a wire taken away, is written to the same file less
+than a second after the hand is off it, so the assistant finds it with `read`
+and goes on from there. See [Both at once](#both-at-once). An example or another project opened in that window is
 not the file's project, and is not written over it. With a GitHub
 account connected, what is built this way is kept there like any project made
 by hand, with the program and the source it was compiled from.
@@ -104,6 +105,52 @@ source beside the file, and what the person builds there is written as the
 server writes it: `<name>.hex` and its source beside the project, which then
 names that program. `read` gives the assistant the code as the person left
 it.
+
+### Both at once
+
+The person and the assistant work on one project at the same time, and neither
+waits for the other.
+
+**Who is there.** While an assistant is connected, the window says so beside
+its title: a green light, the name the assistant gave itself when it connected,
+what it is doing now, and for how long it has been quiet. It goes away when the
+assistant does, however its server ended. A hollow light is an assistant that is
+connected and is on another project, or on none; a click offers to go to its
+project. Each server tells this in small files in Protobench's own folder,
+`~/.local/share/protobench/live` on Linux, and nothing of it leaves the
+computer. A server over HTTP is not told when an assistant leaves: there, one is
+taken for gone after ten minutes with no call. A `--hosted` server tells
+nothing, and a page in a browser shows nothing of this.
+
+**What it did.** Under the name, the last things it did show for some seconds:
+parts it added, changed or took away, wires, a new program, a run, a build that
+was refused. A click shows more of them, each with its time. On the bench, the
+parts and the wires it changed are outlined in green for six seconds.
+
+**Who wins.** Changes to different things all stay, whoever made them. Of the
+same thing, a value of a part, its place, a wire, the last change stays. A part
+that both call `D2` is two parts, and the person's gets another name. When both
+want a hole, it is the last one's: a wire of the other goes to a hole beside it
+that is the same point, a part goes back to where it was, and one that was new
+is dropped, which the window or the answer says.
+
+A `build` tells the whole circuit, as the assistant knows it. So the server
+remembers what the assistant last read or told of each project, and puts what
+the person did since in what it builds: a part the person added, moved, set or
+took away stays so, unless the assistant changed that very part. The answer says
+what was kept. It goes on being kept until the assistant calls `read`: from then
+on it knows, and a part it leaves out is a part it takes away. A `run` also says
+when the person changed the circuit since. The code goes the same way: `code`
+told again as it was before the person built another does not replace theirs.
+A server that just started knows nothing yet, and a `build` with `parts` over a
+project it did not read replaces the circuit.
+
+**Undo.** Undo and redo in the window are of what the person did there. What an
+assistant did stays through them. To take that back, open the panel with the name
+of the assistant: **Take back its last change** does it, one change at a time,
+and keeps what was done since; undo brings it again. When a file is changed by
+anything that is not an assistant connected by MCP, such as an editor, undo
+brings back what was on the bench before.
 
 `parts`, `read` and `run` change nothing and say so (`readOnlyHint`), so a
 client can let them go without asking each time.
@@ -368,4 +415,6 @@ it defends against and what it does not, is in
 It does not ask the model anything, and it does not need a network: it is a
 bench for an assistant, not an assistant. It writes only the files it is told
 to: the project, and `<name>.ino` or `<name>.c` and `<name>.hex` beside it, and
-renames what was in the way of those to `<name>.before.*`.
+renames what was in the way of those to `<name>.before.*`. Beside those, it says
+that it is there in Protobench's own folder, as [Both at once](#both-at-once)
+tells.
