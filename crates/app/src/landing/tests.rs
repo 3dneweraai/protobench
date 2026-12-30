@@ -99,7 +99,7 @@ fn a_part_held_over_another_shows_the_holes_beside_it_and_goes_there() {
         harness.run_steps(2);
         let project = &harness.state().sim.opened.project;
         assert_eq!(project.parts.len(), 4);
-        let mut landed: Vec<String> = legs(&harness)[3].iter().map(ToString::to_string).collect();
+        let mut landed = legs(&harness)[3].clone();
         landed.sort();
         let mut there = there;
         there.sort();
