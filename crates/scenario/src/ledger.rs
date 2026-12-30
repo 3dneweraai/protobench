@@ -223,12 +223,11 @@ impl Serial {
     pub(crate) fn seek(&self, texts: &[Pattern], search: &mut Search) -> bool {
         while let Some(text) = texts.get(search.found) {
             let at = search.next.max(self.gone);
-            let has = if let Some(line) = self.lines.get(at - self.gone) {
+            let place = at - self.gone;
+            let is_waiting = place == self.lines.len() && !self.open.is_empty();
+            let has = if let Some(line) = self.lines.get(place) {
                 text.is_in(line)
-            } else if self.quiet >= QUIET && !self.open.is_empty() {
-                if !text.is_in(&self.waiting()) {
-                    return false;
-                }
+            } else if is_waiting && self.quiet >= QUIET && text.is_in(&self.waiting()) {
                 true
             } else {
                 return false;
@@ -464,6 +463,9 @@ mod tests {
         // Until nothing more comes: it is waiting for an answer.
         assert!(serial.seek(&texts(&["three"]), &mut early));
         assert_eq!(serial.last(2), ["one", "three?"]);
+        // And it is found once, as any other.
+        let mut twice = Search::default();
+        assert!(!serial.seek(&texts(&["three", "three"]), &mut twice));
     }
 
     #[test]
