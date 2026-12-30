@@ -92,6 +92,8 @@ fn an_action_is_found_in_either_language_with_no_accents_and_by_other_words() {
         ("mute", "sound"),
         ("debugger", "inside"),
         ("depurador", "inside"),
+        ("problems", "problems"),
+        ("problemas", "problems"),
         ("2x", "speed 2"),
         ("1/100", "speed 1/100"),
         ("projeto novo", "new"),
@@ -507,6 +509,7 @@ fn no_key_reaches_the_bench_while_it_is_open_and_the_field_from_before_has_them_
             (app.past.len(), app.future.len()),
             (app.shown, app.listed, app.asked),
             (app.files.open, app.scope.open, app.inside.open),
+            app.shows_problems(),
             (app.sim.running, app.naming.is_some(), app.query.clone()),
         )
     };
@@ -518,6 +521,7 @@ fn no_key_reaches_the_bench_while_it_is_open_and_the_field_from_before_has_them_
         Key::E,
         Key::O,
         Key::I,
+        Key::P,
         Key::F,
         Key::R,
         Key::V,
@@ -584,7 +588,9 @@ fn the_key_told_beside_an_action_does_the_same() {
     harness.run_steps(4);
     harness.state_mut().select(vec![1]);
     harness.run_steps(2);
-    for id in ["lock", "labels", "current", "scope", "inside", "files"] {
+    for id in [
+        "lock", "labels", "current", "scope", "inside", "problems", "files",
+    ] {
         let action = actions::action(id).unwrap();
         let before = (action.on)(harness.state());
         asks(&mut harness, action.called().0);
