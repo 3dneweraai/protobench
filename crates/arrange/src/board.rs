@@ -465,7 +465,7 @@ impl Board {
 
     /// Anything else: the shortest tree over the strips, and each pin to what
     /// is nearest.
-    fn lay_tree(&self, laid: &mut Laying, mut left: Vec<Node<'_>>, mut pins: Vec<Node<'_>>) {
+    fn lay_tree<'a>(&self, laid: &mut Laying, mut left: Vec<Node<'a>>, mut pins: Vec<Node<'a>>) {
         let first = if left.is_empty() {
             &mut pins
         } else {
