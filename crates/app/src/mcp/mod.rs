@@ -63,9 +63,10 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     `build` the circuit by naming its parts and what is joined to what (holes and wires are \
     found for you), with its firmware as an Arduino sketch, with setup() and loop(), or in \
     plain C; `check` it after each `build` that changes the circuit, which tells what is wrong \
-    with it, and cure what is, with `fix` where it names one; `run` it with steps that wait, press, set and type, \
-    and read what happened; fix and `build` again (with no `parts`, only the firmware changes) \
-    until a `run` shows it doing what was asked; when the program is not doing what it should, \
+    with it, and cure what is, with `fix` where it names one; `run` it with steps that wait, \
+    press, set and type, and read what happened; correct it and `build` again (with no `parts`, \
+    only the firmware changes) until a `run` shows it doing what was asked; when the program is \
+    not doing what it should, \
     stop it at a line and read its variables, with the `until`, `step` and `read` steps of \
     `run`, rather than guess; then `show` it, once: the window follows the \
     file, and shows each later `build` by itself. The person works on the same project at the \

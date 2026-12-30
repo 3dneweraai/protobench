@@ -205,8 +205,8 @@ fn list(files: &Files, now: &Fetched, key: &str) -> String {
     if versions.is_empty() {
         let _ = writeln!(
             said,
-            "No version of {} is kept yet: one is before and after each `build`, and as the \
-             person works on it in the window.",
+            "No version of {} is kept yet: one is before and after each `build`, \
+             `duplicate` and `fix`, and as the person works on it in the window.",
             file_name(&files.project)
         );
     }
@@ -356,8 +356,9 @@ pub(super) fn tools(path: &Value, reads: &Value) -> [Value; 2] {
             "annotations": reads,
             "description": "The versions of a project on this computer, the newest first, each \
                 with its number, when it was, and what changed in it: one is kept before and \
-                after each `build`, and as the person works in the window. With `version`, what \
-                changed from that one to now, or to another one, with the lines of the program.",
+                after each `build`, `duplicate` and `fix`, and as the person works in the \
+                window. With `version`, what changed from that one to now, or to another one, with the lines \
+                of the program.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
