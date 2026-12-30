@@ -2993,6 +2993,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-flash"
+version = "0.1.0"
+dependencies = [
+ "pollster",
+ "protobench-contracts",
+ "protobench-engine-avr",
+]
+
+[[package]]
 name = "protobench-parts"
 version = "0.1.0"
 dependencies = [
