@@ -478,34 +478,31 @@ believed only for the very program that is on the bench: a source beside a
 browser has no compiler and a project carries no debug information, so there
 the chip is looked into, and gone through by instructions.
 
+## Features
+
+What the window has is made of features, each in its own file with a
+`pub(crate) const FEATURE`, and `app::features` is the one list of them. The
+palette, the keys and what a report calls things are read from there, and
+nothing else names a feature. How to add one is in
+[adding-a-feature.md](adding-a-feature.md).
+
+The keys are read in one place, `app::keys`. Of the actions whose shortcut a
+press is, the one with more keys held is meant; one that means nothing now
+leaves the key where it is.
+
 ## The palette
 
-What Ctrl+K finds is one list, `ACTIONS` in `app::palette::actions`: each entry
-has its names in both languages, other words for it, its sign, the key that
-does the same, why it cannot be done now, and the function that does it, which
-is the one its button or key calls. The parts come from the same catalog as the list of parts, and are
+What Ctrl+K finds is every `Action` of every feature: its names in both
+languages, other words for it, its sign, the key that does the same, why it
+cannot be done now, and the function that does it, which is the one its button
+or key calls. The parts come from the same catalog as the list of parts, and are
 found by the same words and by what the guide says of them. What is on the
 bench, the examples, one's own projects and the guides are in
-`app::palette::places`. While the palette
-is open it takes every key before anything else sees one.
+`app::palette::places`. While the palette is open it takes every key before
+anything else sees one.
 
-A new thing the window can do is one more entry of `ACTIONS`, and nothing else:
-
-```rust
-Action::new(
-    "scope",                             // what it is remembered by: never changes
-    Section::Panels,                     // where it stands when all of them show
-    ["Oscilloscope", "Osciloscópio"],    // its names, with no other action's
-    "waves signal probe ondas sinal",    // other words, both languages, no accents
-    Sign::Drawn(scope::wave),            // or Sign::Icon(icon::…), Sign::Word("2×")
-    |app, _| app.toggle_scope(),         // the function its button calls
-)
-.key(NONE, Key::O)                       // only told of: the key is read in `App::keys`
-.on(|app| app.scope.open)                // for what is on or off
-.unless(|app| …),                        // why it cannot be done now, if it cannot
-```
-
-The three last are left out where there is nothing to say. What a phone or a
+A new thing the window can do is one more action of its feature, and nothing
+else: [adding-a-feature.md](adding-a-feature.md) tells how. What a phone or a
 browser does not have says so in `unless`, and stays in the list, dimmed.
 
 An assistant has no use for it: what it can do is told by the tools of the MCP

@@ -20,6 +20,7 @@ use protobench_view::Camera;
 use crate::{
     Opened,
     app::{App, BAR, EDGE, NARROW},
+    feature::Feature,
     files::written_sheet,
     github::Standing,
     history::{Event, Of, Place, Reader, Row, Which, side},
@@ -32,6 +33,14 @@ use crate::{
     versions::Sheet,
     when,
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("past")
+    .places(&[
+        ("the version looked at", "the version looked at"),
+        ("the clock of the version", "the bar of the run"),
+    ])
+    .shows(&[("an older version", |app| app.history.looked_at().is_some())]);
 
 /// How long the bench is waited for to be saved before it goes back to a
 /// version, in seconds. After that it is kept on this computer.

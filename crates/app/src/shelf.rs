@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CursorIcon, Event, Galley, Id, Key, Modifiers, Rect, Response,
-    Sense, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2, text::LayoutJob, vec2,
+    self, Align, Align2, Color32, CursorIcon, Galley, Id, Key, Modifiers, Rect, Response, Sense,
+    Stroke, StrokeKind, TextureId, Ui, Vec2, pos2, text::LayoutJob, vec2,
 };
 use protobench_project::Kind;
 use serde_json::{Value, json};
@@ -17,14 +17,62 @@ use serde_json::{Value, json};
 use crate::{
     app::{App, Carry, EDGE, NARROW},
     card::{self, Page, Wish},
+    feature::{Action, Feature, Section, Sign},
     files,
     guide::{self, say},
+    keys::hands_free,
     library::{self, Entry, Group},
     panels::portrait,
     store,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("shelf")
+    .actions(ACTIONS)
+    .places(&[
+        ("list", "the list of parts"),
+        ("part card", "the list of parts"),
+        ("part guide", "the guide of a part"),
+    ])
+    .shows(&[("the list of parts", |app| app.listed)]);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "list",
+        Section::Panels,
+        ["List of parts", "Lista de componentes"],
+        "catalog library sidebar panel catalogo biblioteca pecas painel lateral",
+        Sign::Icon(icon::SIDEBAR),
+        |app, _| {
+            let shows = app.is_listed();
+            app.put_away_beside();
+            app.listed = !shows;
+            if app.listed && app.is_narrow() {
+                app.clear_column();
+                app.asked = None;
+            }
+        },
+    )
+    .on(App::is_listed)
+    .at(10),
+    Action::new(
+        "search the parts",
+        Section::Panels,
+        ["Search the parts", "Buscar componentes"],
+        "find add component procurar achar pecas adicionar colocar",
+        Sign::Icon(icon::SEARCH),
+        |app, _| {
+            app.put_away_beside();
+            app.seek_parts();
+        },
+    )
+    .key(Modifiers::NONE, Key::Slash)
+    .at(20)
+    .when(|app, ctx| hands_free(app, ctx) && !app.has_beside())
+    .suggested(70),
+];
 
 /// Between what is in the panel and its edge.
 const MARGIN: f32 = 12.0;
@@ -443,33 +491,14 @@ impl App {
         store::save_parts(&self.shelf.kept);
     }
 
-    /// `/` opens the list and goes to its search, from wherever nothing is
-    /// being typed.
-    pub(crate) fn shelf_keys(&mut self, ui: &Ui) {
-        if self.typing
-            || ui.ctx().egui_wants_keyboard_input()
-            || self.has_beside()
-            || self.carry.is_some()
-            || self.grabbed.is_some()
-        {
-            return;
-        }
-        if self.shelf.card.is_some_and(|card| card.pinned)
-            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
-        {
+    /// Puts away the card of a part that stays, where it shows. Whether there
+    /// was one.
+    pub(crate) fn leave_card(&mut self) -> bool {
+        let is_there = !self.has_beside() && self.shelf.card.is_some_and(|card| card.pinned);
+        if is_there {
             self.shelf.card = None;
         }
-        // By what is written, for the key it is on is not the same on every
-        // keyboard; and taken away, or it would be the first letter typed.
-        let is_slash = |event: &Event| matches!(event, Event::Text(text) if text == "/");
-        let asked = ui.input_mut(|i| {
-            let written = i.events.iter().any(is_slash);
-            i.events.retain(|event| !is_slash(event));
-            i.consume_key(Modifiers::NONE, Key::Slash) || written
-        });
-        if asked {
-            self.seek_parts();
-        }
+        is_there
     }
 
     /// Shows the list of parts, with its search ready to be typed into.
@@ -1175,7 +1204,7 @@ impl App {
         };
         let walked = self.shelf.walked && self.shelf.cursor.is_some();
         // The keys keep it where they are, while they are in the search. One
-        // that was asked for goes by Escape, in `shelf_keys`, or its button.
+        // that was asked for goes by Escape or by its button.
         let typed = ui.memory(|m| m.has_focus(Id::unique("search the parts")));
         let left_alone = !(card.pinned || on_list || walked && typed);
         if left_alone || self.carry.is_some() {
@@ -1359,6 +1388,7 @@ fn under<R>(
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::Event;
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_project::LedColor;
 

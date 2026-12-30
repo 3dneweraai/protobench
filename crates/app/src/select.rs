@@ -2,19 +2,116 @@
 //! which parts are locked where they are.
 
 use eframe::egui::{
-    self, Align, Key, Label, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
-    text::CCursorRange, vec2,
+    self, Align, Key, Label, Layout, Modifiers, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
+    Ui, Vec2, text::CCursorRange, vec2,
 };
 use protobench_project::{NAME_LIMIT, Part, Project};
 use protobench_view::Thing;
 
 use crate::{
     app::{App, NARROW},
+    feature::{Action, Feature, Heard, Section, Sign},
     files::one_line,
-    library, panels,
+    keys::hands_free,
+    library, panels, sides,
     text::{describe, tr},
     theme::{self, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("select").actions(ACTIONS);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "rename",
+        Section::Selected,
+        ["Rename the part", "Renomear o componente"],
+        "name call label nome nomear apelido selected selecionado",
+        Sign::Drawn(pencil),
+        |app, _| {
+            app.clear_the_bench();
+            if let [part] = app.selection()[..] {
+                app.start_naming(part);
+            }
+        },
+    )
+    .key(Modifiers::NONE, Key::F2)
+    .unless(|app| one_part(app).err())
+    .at(20)
+    .when(hands_free)
+    .suggested(10),
+    Action::new(
+        "lock",
+        Section::Selected,
+        ["Lock in place", "Travar no lugar"],
+        "unlock padlock fix destravar cadeado prender fixar selected selecionado",
+        Sign::Drawn(|painter, at, ink| theme::padlock(painter, at, ink, 14.0, true)),
+        |app, _| app.toggle_lock(),
+    )
+    .key(Modifiers::SHIFT, Key::L)
+    .on(|app| {
+        let parts = app.selection();
+        !parts.is_empty() && parts.iter().all(|part| app.is_locked(*part))
+    })
+    .unless(|app| app.selection().is_empty().then(select_a_part))
+    .at(60)
+    .when(hands_free)
+    .suggested(30),
+    Action::new(
+        "select nothing",
+        Section::Selected,
+        ["Select nothing", "Não selecionar nada"],
+        "deselect clear unselect desmarcar limpar selecao",
+        Sign::Icon(icon::CLOSE),
+        |app, _| app.asked = None,
+    )
+    .key(Modifiers::NONE, Key::Escape)
+    .unless(|app| {
+        let none = || tr("Nothing is selected", "Não tem nada selecionado");
+        app.asked.is_none().then(none)
+    })
+    .at(150)
+    .heard(Heard::By("put away")),
+];
+
+pub(crate) fn select_a_part() -> &'static str {
+    tr("Select a part first", "Selecione um componente antes")
+}
+
+/// The only part that is selected, or why there is none.
+pub(crate) fn one_part(app: &App) -> Result<usize, &'static str> {
+    match app.selection()[..] {
+        [part] => Ok(part),
+        [] => Err(select_a_part()),
+        _ => Err(tr(
+            "One part at a time: select only one",
+            "Um componente por vez: selecione só um",
+        )),
+    }
+}
+
+/// Why what is selected cannot be turned.
+pub(crate) fn no_turn(app: &App) -> Option<&'static str> {
+    let part = match one_part(app) {
+        Ok(part) => part,
+        Err(why) => return Some(why),
+    };
+    if app.is_locked(part) {
+        return Some(stays_there());
+    }
+    let parts = &app.sim.opened.project.parts;
+    parts.get(part).and_then(sides::fixed)
+}
+
+/// Why no part of what is selected can leave its place.
+pub(crate) fn no_move(app: &App) -> Option<&'static str> {
+    let parts = app.selection();
+    if parts.is_empty() {
+        return Some(select_a_part());
+    }
+    let locked = parts.iter().all(|part| app.is_locked(*part));
+    locked.then(|| App::kept_there(parts.len()))
+}
 
 /// How far the pointer goes before it is not a click any more.
 pub(crate) const SHAKE: f32 = 7.0;
@@ -596,6 +693,17 @@ mod tests {
         harness.run_steps(2);
         harness.key_press(then);
         harness.run_steps(3);
+    }
+
+    #[test]
+    fn what_is_done_to_a_part_is_found_by_its_words() {
+        use crate::palette::tests::finds;
+        finds(&[
+            ("cadeado", "lock"),
+            ("destravar", "lock"),
+            ("unlock", "lock"),
+            ("renomear", "rename"),
+        ]);
     }
 
     #[test]

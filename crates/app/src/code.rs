@@ -17,10 +17,54 @@ use crate::{
     FLASH, Opened,
     app::App,
     debug::Why,
+    feature::{Action, Feature, Section, Sign},
     store,
     text::tr,
     theme::{self, Tokens, icon},
 };
+
+#[cfg(not(target_arch = "wasm32"))]
+use crate::{feature::Heard, keys};
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("code").actions(ACTIONS);
+
+const ACTIONS: &[Action] = &[
+    #[cfg(not(target_arch = "wasm32"))]
+    Action::new(
+        "build",
+        Section::Panels,
+        ["Build the program", "Compilar o programa"],
+        "compile code upload make codigo gerar gravar firmware sketch",
+        Sign::Word("</>"),
+        |app, ctx| {
+            // What the compiler says shows under the code.
+            app.files.chosen = None;
+            if !app.files.open {
+                app.toggle_files();
+            }
+            app.build(ctx);
+        },
+    )
+    .key(Modifiers::COMMAND, Key::Enter)
+    .unless(|app| {
+        let is_at_it = || tr("It is being built", "Já está compilando");
+        (app.code.built == Built::Building).then(is_at_it)
+    })
+    .at(160)
+    .untold()
+    .heard(Heard::Itself),
+    #[cfg(target_arch = "wasm32")]
+    Action::new(
+        "load",
+        Section::Panels,
+        ["Load a .hex", "Carregar um .hex"],
+        "program firmware file open programa arquivo abrir gravar",
+        Sign::Word(".hex"),
+        |app, ctx| app.pick(ctx),
+    )
+    .at(160),
+];
 
 /// What the program a new project starts with is called.
 pub(crate) const START: &str = "program.hex";
@@ -790,7 +834,7 @@ impl App {
         let t = theme::of(ui);
         // Ctrl+Enter builds, wherever the keys go: before the text takes it.
         #[cfg(not(target_arch = "wasm32"))]
-        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter)) {
+        if keys::is_pressed(ui.ctx(), "build") {
             self.build(ui.ctx());
         }
         ui.allocate_ui_with_layout(

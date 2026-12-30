@@ -1,0 +1,38 @@
+//! Every feature of the window, in the order of the alphabet. This is the one
+//! list of them: a new one is one more line of it, and its `mod` in `lib.rs`.
+
+use crate::feature::Feature;
+
+pub(crate) static FEATURES: &[&Feature] = &[
+    &crate::assistant::FEATURE,
+    &crate::bench::FEATURE,
+    &crate::board::FEATURE,
+    &crate::carry::FEATURE,
+    &crate::code::FEATURE,
+    #[cfg(not(target_arch = "wasm32"))]
+    &crate::company::FEATURE,
+    &crate::copies::FEATURE,
+    &crate::files::FEATURE,
+    &crate::inspect::FEATURE,
+    &crate::language::FEATURE,
+    &crate::monitor::FEATURE,
+    &crate::overlay::FEATURE,
+    &crate::palette::FEATURE,
+    &crate::panels::FEATURE,
+    &crate::past::FEATURE,
+    &crate::problems::FEATURE,
+    &crate::projects::FEATURE,
+    &crate::reports::FEATURE,
+    &crate::run::FEATURE,
+    &crate::schematic::FEATURE,
+    &crate::scope::FEATURE,
+    &crate::select::FEATURE,
+    &crate::sharing::FEATURE,
+    &crate::shelf::FEATURE,
+    &crate::shopping::FEATURE,
+    &crate::sides::FEATURE,
+    &crate::sound::FEATURE,
+    &crate::together::FEATURE,
+    &crate::versions::FEATURE,
+    &crate::visit::FEATURE,
+];

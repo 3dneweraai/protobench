@@ -2,8 +2,8 @@
 //! what is pointed at.
 
 use eframe::egui::{
-    Color32, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, epaint::TextShape,
-    pos2, vec2,
+    Color32, Key, Modifiers, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo,
+    epaint::TextShape, pos2, vec2,
 };
 use protobench_project::{Along, Kind, Link, Part, Terminal};
 use protobench_view::{Camera, Thing};
@@ -11,11 +11,43 @@ use protobench_view::{Camera, Thing};
 use crate::{
     app::{App, Carry, NARROW},
     explain,
+    feature::{Action, Feature, Section, Sign},
     files::one_line,
     select::locked_word,
     sim::{GAP, STILL},
-    theme,
+    theme::{self, icon},
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("overlay").actions(ACTIONS).shows(&[
+    ("the labels", |app| app.shown.labels),
+    ("the current", |app| app.shown.current),
+]);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "labels",
+        Section::Bench,
+        ["Labels", "Legendas"],
+        "names tags pins nomes etiquetas rotulos pinos show hide mostrar esconder",
+        Sign::Icon(icon::LABELS),
+        |app, _| app.show(|shown| shown.labels ^= true),
+    )
+    .key(Modifiers::NONE, Key::L)
+    .on(|app| app.shown.labels)
+    .at(30),
+    Action::new(
+        "current",
+        Section::Bench,
+        ["Current moving", "Energia passando"],
+        "electricity flow corrente eletricidade fluxo show hide mostrar esconder",
+        Sign::Icon(icon::CURRENT),
+        |app, _| app.show(|shown| shown.current ^= true),
+    )
+    .key(Modifiers::NONE, Key::E)
+    .on(|app| app.shown.current)
+    .at(40),
+];
 
 /// What a stretch goes along, when it is something of the bench.
 fn carrier(link: &Link) -> Option<Thing> {
@@ -499,4 +531,13 @@ fn strength(current: f64) -> (f32, f32) {
     #[allow(clippy::cast_possible_truncation)]
     let share = (current.abs() / 0.01).sqrt() as f32;
     (share.powf(0.35).clamp(0.6, 1.5), share.clamp(0.35, 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn what_shows_over_the_bench_is_found_by_its_words() {
+        use crate::palette::tests::finds;
+        finds(&[("legendas", "labels"), ("labels", "labels")]);
+    }
 }

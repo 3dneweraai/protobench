@@ -3,7 +3,7 @@
 //! none of them goes.
 
 use eframe::egui::{
-    Align2, Color32, CursorIcon, Key, Modifiers, Painter, Popup, Pos2, Rect, Ui, Vec2, vec2,
+    Align2, Color32, Context, CursorIcon, Key, Modifiers, Painter, Pos2, Rect, Ui, Vec2, vec2,
 };
 use glam::Vec3;
 use protobench_project::{Kind, Part, Project, Terminal};
@@ -15,11 +15,121 @@ use protobench_view::{
 use crate::{
     app::App,
     carry::{Carry, PINS, TOP, at_height, middle, reason},
-    library, panels,
+    feature::{Action, Feature, Section, Sign},
+    keys, library, panels,
+    select::no_move,
     select::stays_there,
     text::tr,
     theme,
 };
+
+/// What it adds to the window.
+pub(crate) const FEATURE: Feature = Feature::new("together").actions(ACTIONS);
+
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "move left",
+        Section::Selected,
+        ["Move one hole left", "Mover um furo para a esquerda"],
+        "nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("←"),
+        |app, _| app.nudge_by(Key::ArrowLeft, 1.0),
+    )
+    .key(Modifiers::NONE, Key::ArrowLeft)
+    .unless(no_move)
+    .at(110)
+    .untold()
+    .when(may_nudge),
+    Action::new(
+        "move right",
+        Section::Selected,
+        ["Move one hole right", "Mover um furo para a direita"],
+        "nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("→"),
+        |app, _| app.nudge_by(Key::ArrowRight, 1.0),
+    )
+    .key(Modifiers::NONE, Key::ArrowRight)
+    .unless(no_move)
+    .at(120)
+    .untold()
+    .when(may_nudge),
+    Action::new(
+        "move back",
+        Section::Selected,
+        ["Move one hole away", "Mover um furo para longe"],
+        "up back farther cima tras nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("↑"),
+        |app, _| app.nudge_by(Key::ArrowUp, 1.0),
+    )
+    .key(Modifiers::NONE, Key::ArrowUp)
+    .unless(no_move)
+    .at(130)
+    .untold()
+    .when(may_nudge),
+    Action::new(
+        "move front",
+        Section::Selected,
+        ["Move one hole closer", "Mover um furo para perto"],
+        "down front nearer baixo frente nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("↓"),
+        |app, _| app.nudge_by(Key::ArrowDown, 1.0),
+    )
+    .key(Modifiers::NONE, Key::ArrowDown)
+    .unless(no_move)
+    .at(140)
+    .untold()
+    .when(may_nudge),
+    far(
+        "move far left",
+        [
+            "Move five holes left",
+            "Mover cinco furos para a esquerda",
+        ],
+        Key::ArrowLeft,
+        |app, _| app.nudge_by(Key::ArrowLeft, LEAP),
+    ),
+    far(
+        "move far right",
+        [
+            "Move five holes right",
+            "Mover cinco furos para a direita",
+        ],
+        Key::ArrowRight,
+        |app, _| app.nudge_by(Key::ArrowRight, LEAP),
+    ),
+    far(
+        "move far back",
+        ["Move five holes away", "Mover cinco furos para longe"],
+        Key::ArrowUp,
+        |app, _| app.nudge_by(Key::ArrowUp, LEAP),
+    ),
+    far(
+        "move far front",
+        ["Move five holes closer", "Mover cinco furos para perto"],
+        Key::ArrowDown,
+        |app, _| app.nudge_by(Key::ArrowDown, LEAP),
+    ),
+];
+
+/// An arrow with Shift, which goes farther than by itself: it is only a key.
+const fn far(
+    id: &'static str,
+    names: [&'static str; 2],
+    arrow: Key,
+    act: fn(&mut App, &Context),
+) -> Action {
+    Action::new(id, Section::Selected, names, "", Sign::Word("5"), act)
+        .key(Modifiers::SHIFT, arrow)
+        .untold()
+        .when(may_nudge)
+        .unlisted()
+}
+
+/// Whether the arrows move what is selected: the rest of the time they are for
+/// whatever else has them.
+fn may_nudge(app: &App, ctx: &Context) -> bool {
+    matches!(app.asked, Some(Thing::Part(_))) && keys::no_menu(app, ctx)
+}
 
 /// Between two holes, in millimeters.
 const PITCH: f32 = 2.54;
@@ -353,29 +463,6 @@ impl App {
         Ghost::together(&held, &wires, placed.off, fits, was.breadboard)
     }
 
-    /// The arrows move what is selected by one hole, and by five with Shift,
-    /// to where they point on the screen.
-    pub(crate) fn nudge_keys(&mut self, ui: &Ui) {
-        // With a menu open the arrows are the menu's.
-        if !matches!(self.asked, Some(Thing::Part(_))) || Popup::is_any_open(ui.ctx()) {
-            return;
-        }
-        for key in [
-            Key::ArrowLeft,
-            Key::ArrowRight,
-            Key::ArrowUp,
-            Key::ArrowDown,
-        ] {
-            // The longer one first: with nothing held is also with Shift.
-            let hit = |modifiers| ui.input_mut(|i| i.consume_key(modifiers, key));
-            if hit(Modifiers::SHIFT) {
-                self.nudge(self.way_of(key), LEAP);
-            } else if hit(Modifiers::NONE) {
-                self.nudge_once(key);
-            }
-        }
-    }
-
     /// Where one of the arrows points on the bench, as it is seen now.
     fn way_of(&self, arrow: Key) -> Vec3 {
         let (sin, cos) = self.camera.map_or(0.0, |camera| camera.yaw).sin_cos();
@@ -389,9 +476,10 @@ impl App {
         }
     }
 
-    /// Moves what is selected one hole to where an arrow points.
-    pub(crate) fn nudge_once(&mut self, arrow: Key) {
-        self.nudge(self.way_of(arrow), 1.0);
+    /// Moves what is selected so many holes to where an arrow points on the
+    /// screen.
+    fn nudge_by(&mut self, arrow: Key, holes: f32) {
+        self.nudge(self.way_of(arrow), holes);
     }
 
     /// Moves what is selected so many holes to a side.
