@@ -51,6 +51,7 @@ mod problems;
 mod projects;
 mod reports;
 mod saves;
+mod schematic;
 mod scope;
 mod select;
 mod sharing;

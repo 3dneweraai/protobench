@@ -14,7 +14,7 @@ use crate::{
     app::App,
     debug::{self, DATA, Held, Image, Reading, Unread, Variable, Why, chip},
     monitor,
-    panels::Beside,
+    panels::Column,
     text::{quantity, tr},
     theme::{self, Glass, Tokens, icon},
 };
@@ -236,7 +236,7 @@ impl App {
         if self.inside.open {
             self.inside.open = false;
         } else {
-            self.open_beside(Beside::Inside);
+            self.open_in_column(Column::Inside);
         }
     }
 
@@ -1491,7 +1491,8 @@ mod tests {
     #[ignore = "needs a GPU, or lavapipe"]
     fn the_tools_keep_clear_of_the_clock_and_fold_where_there_is_no_room() {
         for wide in [
-            1_360.0, 1_328.0, 1_327.0, 1_240.0, 1_239.0, 1_050.0, 1_049.0, 1_000.0, 981.0,
+            1_444.0, 1_443.0, 1_360.0, 1_332.0, 1_331.0, 1_300.0, 1_299.0, 1_240.0, 1_239.0,
+            1_050.0, 1_049.0, 1_000.0, 981.0,
         ] {
             let mut harness = window(vec2(wide, 760.0), egui::Theme::Light);
             // The clock is at its widest while it says the pace it goes at.
@@ -1528,15 +1529,25 @@ mod tests {
             assert!(harness.query_by_label(labels).is_some());
             picture(&mut harness, &format!("tools-{wide}.png"));
         }
-        // On a small phone all of it is there.
+        // On a phone all of it is there.
+        let search = tr("Search everything (Ctrl+K)", "Buscar tudo (Ctrl+K)");
+        for wide in [396.0, 390.0] {
+            let mut harness = window(vec2(wide, 760.0), egui::Theme::Dark);
+            harness.run_steps(4);
+            let tools = harness.state().panels[2];
+            assert!(tools.left() >= 8.0 && tools.right() <= wide, "{tools:?}");
+            for name in [search, tr("Labels (L)", "Legendas (L)")] {
+                assert!(tools.contains_rect(harness.get_by_label(name).rect()));
+            }
+            picture(&mut harness, &format!("tools-{wide}.png"));
+        }
+        // On a small one some of it is behind a button.
         let mut harness = window(vec2(360.0, 640.0), egui::Theme::Dark);
         harness.run_steps(4);
         let tools = harness.state().panels[2];
         assert!(tools.left() >= 8.0 && tools.right() <= 360.0, "{tools:?}");
-        let search = tr("Search everything (Ctrl+K)", "Buscar tudo (Ctrl+K)");
         assert!(tools.contains_rect(harness.get_by_label(search).rect()));
         picture(&mut harness, "tools-360.png");
-        // On the smallest one some of it is behind a button.
         let mut harness = window(vec2(320.0, 640.0), egui::Theme::Light);
         harness.run_steps(4);
         let tools = harness.state().panels[2];

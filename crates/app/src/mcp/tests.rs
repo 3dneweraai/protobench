@@ -77,8 +77,21 @@ fn it_speaks_the_protocol() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     let all = [
-        "parts", "read", "build", "check", "fix", "run", "show", "shopping", "ports", "send",
-        "hear", "report", "history", "restore",
+        "parts",
+        "read",
+        "build",
+        "check",
+        "fix",
+        "run",
+        "show",
+        "shopping",
+        "schematic",
+        "ports",
+        "send",
+        "hear",
+        "report",
+        "history",
+        "restore",
     ];
     assert_eq!(names, all);
     for (tool, (name, takes)) in tools.iter().zip(TAKES) {
@@ -104,7 +117,15 @@ fn it_speaks_the_protocol() {
     assert_eq!(
         reads,
         [
-            "parts", "read", "check", "run", "shopping", "ports", "report", "history"
+            "parts",
+            "read",
+            "check",
+            "run",
+            "shopping",
+            "schematic",
+            "ports",
+            "report",
+            "history"
         ]
     );
 
@@ -326,6 +347,37 @@ fn examples_are_read_with_their_source() {
     assert!(joined.contains("D9 — R2.1"), "{joined}");
     assert!(joined.contains("R2.2 — D1.+"), "{joined}");
     let (told, wrong) = call("read", &json!({"path": "example:toaster"}));
+    assert!(wrong && told.contains("no example"), "{told}");
+}
+
+#[test]
+fn the_schematic_comes_as_data_and_as_a_drawing() {
+    let ask = |args: Value| {
+        let params = json!({"name": "schematic", "arguments": args});
+        let ask = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params});
+        answer(&ask).unwrap()["result"].clone()
+    };
+    let told = ask(json!({"path": "example:dimmer"}));
+    assert_eq!(told["isError"], false, "{told}");
+    let [netlist, drawing] = [0, 1].map(|n| told["content"][n]["text"].as_str().unwrap());
+    let netlist: Value = serde_json::from_str(netlist).unwrap();
+    let nets = netlist["nets"].as_array().unwrap();
+    let net = |name: &str| nets.iter().find(|net| net["name"] == name).unwrap();
+    assert_eq!(net("GND")["kind"], "ground");
+    assert_eq!(net("5V")["kind"], "supply");
+    assert_eq!(net("D9")["pins"], json!(["D9"]));
+    assert_eq!(net("D9")["legs"], json!(["R2.1"]));
+    assert_eq!(net("N1")["legs"], json!(["R2.2", "D1.+"]));
+    let resistor = json!({"id": "R2", "kind": "resistor", "value": "220 Ω"});
+    assert_eq!(netlist["parts"][1], resistor);
+    assert!(drawing.starts_with("<svg ") && drawing.ends_with("</svg>"));
+    for part in ["R1", "R2", "D1", "S1"] {
+        assert!(drawing.contains(&format!(">{part}</text>")), "{part}");
+    }
+
+    let told = ask(json!({"path": "example:dimmer", "svg": false}));
+    assert_eq!(told["content"].as_array().unwrap().len(), 1);
+    let (told, wrong) = call("schematic", &json!({"path": "example:toaster"}));
     assert!(wrong && told.contains("no example"), "{told}");
 }
 

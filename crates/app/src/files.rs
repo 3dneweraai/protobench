@@ -295,12 +295,18 @@ impl Files {
     /// What of a window is left to the bench: all of it, but in a wide one
     /// with the files beside.
     pub(crate) fn free(&self, whole: Rect) -> Rect {
-        let mut free = whole;
-        if self.open && whole.width() >= NARROW {
-            free.min.x += EDGE + beside(whole.width());
-        }
-        free
+        if self.open { rest(whole) } else { whole }
     }
+}
+
+/// What is left to the bench with something in the place of the files: all of
+/// a narrow window, for what comes over it.
+pub(crate) fn rest(whole: Rect) -> Rect {
+    let mut free = whole;
+    if whole.width() >= NARROW {
+        free.min.x += EDGE + beside(whole.width());
+    }
+    free
 }
 
 /// A sheet of paper with a corner folded, around a point.
@@ -1053,6 +1059,7 @@ mod tests {
             [
                 ("LICENSE", What::License, Mark::Made),
                 ("README.md", What::Readme, Mark::Made),
+                ("schematic.svg", What::Published, Mark::Made),
             ]
         );
         // Each holds what it would hold there.
@@ -1099,7 +1106,8 @@ mod tests {
         // The project file is published under the name every one has, and
         // is not listed twice.
         let published = names(&listing.published);
-        assert_eq!(published.len(), 2);
+        let published: Vec<&str> = published.iter().map(|(name, ..)| *name).collect();
+        assert_eq!(published, ["LICENSE", "README.md", "schematic.svg"]);
         assert!(text(&listing, "README.md").contains("`lamp.c`"));
         assert!(note(&listing.own[0], &listing, true).contains(PROJECT));
 

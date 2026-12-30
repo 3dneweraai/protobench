@@ -6,9 +6,10 @@
 //! firmware, `check` tells what is wrong with the circuit and `fix` does what
 //! surely cures it, `run` plays with it and tells what happened, `read` gives
 //! back a project, `show` opens the window for whoever asked, `shopping` tells
-//! what to buy to make it on a real table, and `history` and `restore` go back
-//! on what turned out worse. `ports`, `send` and `hear` are for a real Uno on
-//! this computer, and `report` is for when Protobench itself goes wrong.
+//! what to buy to make it on a real table, `schematic` draws the circuit, and
+//! `history` and `restore` go back on what turned out worse. `ports`, `send` and
+//! `hear` are for a real Uno on this computer, and `report` is for when
+//! Protobench itself goes wrong.
 
 mod check;
 mod circuit;
@@ -415,6 +416,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                     "check" => check::check(place, args, &mut act).map(|told| vec![words(&told)]),
                     "fix" => check::fix(place, args, &mut act).map(|told| vec![words(&told)]),
                     "run" => run(place, args, &mut act),
+                    "schematic" => schematic(place, args),
                     "shopping" => shop(place, args).map(|told| vec![words(&told)]),
                     "ports" => Ok(vec![words(&real::list(&real::Usb))]),
                     "send" => {
@@ -451,7 +453,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 14] = [
+const TAKES: [(&str, &[&str]); 15] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -465,6 +467,7 @@ const TAKES: [(&str, &[&str]); 14] = [
     ("run", &["path", "steps", "watch", "picture", "continue"]),
     ("show", &["path"]),
     ("shopping", &["path"]),
+    ("schematic", &["path", "svg"]),
     ("ports", &[]),
     ("send", &["path", "port"]),
     ("hear", &["port", "ms", "baud", "type"]),
@@ -766,6 +769,30 @@ fn tools() -> Value {
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
         },
         {
+            "name": "schematic",
+            "title": "Draw the schematic of a project",
+            "annotations": reads,
+            "description": "The circuit of a project as data and as a drawing: first its \
+                netlist, in JSON, with every net, the pins of the board and the legs on it, and \
+                then its schematic as an SVG, laid out by itself with the symbols of the IEC. \
+                The window shows the same drawing with the key S.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "A project file, or `example:<name>` with a name `parts` \
+                                        lists.",
+                    },
+                    "svg": {
+                        "type": "boolean",
+                        "description": "Give `false` for the netlist alone, which is shorter.",
+                    },
+                },
+                "required": ["path"],
+            },
+        },
+        {
             "name": "ports",
             "title": "See which boards are plugged in",
             "annotations": reads,
@@ -1054,6 +1081,21 @@ fn read(place: Place, args: &Value) -> Result<String, String> {
 fn shop(place: Place, args: &Value) -> Result<String, String> {
     let (opened, _) = open(place, args)?;
     serde_json::to_string(&shopping::tables(&opened.project)).map_err(|e| e.to_string())
+}
+
+/// The netlist of a project as data, and its schematic as an SVG.
+fn schematic(place: Place, args: &Value) -> Result<Vec<Value>, String> {
+    let (opened, _) = open(place, args)?;
+    let netlist = circuit::netlist(&opened.project);
+    let mut told = vec![words(&netlist.to_string())];
+    if args["svg"] != json!(false) {
+        let drawing = protobench_schematic::Schematic::of(&opened.project);
+        told.push(match drawing {
+            Some(drawing) => words(&drawing.svg()),
+            None => words("There is nothing on the bench to draw."),
+        });
+    }
+    Ok(told)
 }
 
 /// The project a file has now, when there is a file. What is there and is no

@@ -8,6 +8,7 @@ use crate::{
     Anchor, Area, Fill, Flag, Pin, PinOf, Point, Schematic, Sign, Symbol, Text, Tone, What,
     cluster::{Block, BoardPin, Cluster, Form, GAP, Hung, LONG, RELAY_LABEL, Reach, aside, girth},
     draft::{Draft, Line},
+    notes::{NOTE, VOLTS},
     route::Routed,
     size::{LABEL, LINE, PIN, Spot, count, down, point, up, width},
     symbols::{self, Pen},
@@ -110,12 +111,13 @@ impl Sheet {
         let top = all().min().unwrap_or(0) - 3 - i32::from(five.is_some());
         let bottom = all().max().unwrap_or(0) + 3 + i32::from(ground.is_some());
         let bottom = bottom.max(top + 10);
-        let widest = |side: &[(BoardPin, i32)]| {
-            let names = side.iter().map(|(pin, _)| pin.terminal.to_string());
-            names.map(|name| width(&name, PIN)).fold(0.0, f64::max)
-        };
-        let names = widest(&sides[0]) + widest(&sides[1]);
-        let wide = up(names + width("Arduino Uno", TITLE) + 3.0).max(14);
+        let pins = sides.iter().flatten().map(|(pin, _)| pin.terminal);
+        let name = pins.map(|terminal| width(&terminal.to_string(), PIN));
+        // As wide with one pin as with all, or a wire more would move the
+        // rest. Beside the name of each there is room for its voltage.
+        let name = name.fold(width("D13", PIN), f64::max);
+        let side = name + width(VOLTS, NOTE) + 1.3;
+        let wide = up(width("Arduino", TITLE) + 2.0 * side);
 
         let mut maker = SymbolMaker::new(What::Board);
         let body = Area::between(point((0, top)), point((wide, bottom)));

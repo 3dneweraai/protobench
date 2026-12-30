@@ -32,11 +32,12 @@ const WORDS: usize = 4_000;
 
 /// What a click can land on, by the name of its area, and what it is called
 /// in a report.
-const PLACES: [(&str, &str); 22] = [
+const PLACES: [(&str, &str); 23] = [
     ("title", "the title bar"),
     ("transport", "the bar of the run"),
     ("tools", "the tools"),
     ("files", "the files"),
+    ("schematic", "the schematic"),
     ("list", "the list of parts"),
     ("part card", "the list of parts"),
     ("part guide", "the guide of a part"),
@@ -59,7 +60,7 @@ const PLACES: [(&str, &str); 22] = [
 
 /// The keys that do something in the window when nothing is being typed. Any
 /// other is not told.
-const KEYS: [Key; 24] = [
+const KEYS: [Key; 25] = [
     Key::Space,
     Key::Escape,
     Key::Delete,
@@ -80,6 +81,7 @@ const KEYS: [Key; 24] = [
     Key::O,
     Key::P,
     Key::R,
+    Key::S,
     Key::U,
     Key::V,
     Key::Y,
@@ -103,7 +105,7 @@ pub(crate) struct Trail {
 /// How the window is.
 #[derive(Debug, Clone, PartialEq)]
 struct Standing {
-    shows: [(&'static str, bool); 14],
+    shows: [(&'static str, bool); 15],
     runs: bool,
     broke: bool,
     connected: bool,
@@ -512,6 +514,7 @@ impl App {
         let is = Standing {
             shows: [
                 ("the files", self.files.open),
+                ("the schematic", self.diagram.open),
                 ("the serial monitor", self.talk.open),
                 ("the oscilloscope", self.scope.open),
                 ("the inside of the chip", self.inside.open),
@@ -752,6 +755,8 @@ mod tests {
         harness.run_steps(3);
         harness.key_press(Key::U);
         harness.run_steps(3);
+        harness.key_press(Key::S);
+        harness.run_steps(3);
         harness.get_by_label(tr("Pause", "Pausar")).click();
         harness.run_steps(3);
         let name = "Porch light";
@@ -772,6 +777,8 @@ mod tests {
             "opened: the oscilloscope",
             "pressed: U",
             "opened: the real board",
+            "pressed: S",
+            "opened: the schematic",
             "clicked on: the bar of the run",
             "paused the run",
             "pressed Ctrl or Command and: Z",

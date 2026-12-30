@@ -448,7 +448,7 @@ impl App {
     pub(crate) fn shelf_keys(&mut self, ui: &Ui) {
         if self.typing
             || ui.ctx().egui_wants_keyboard_input()
-            || self.files.open
+            || self.has_beside()
             || self.carry.is_some()
             || self.grabbed.is_some()
         {
@@ -475,7 +475,7 @@ impl App {
     /// Shows the list of parts, with its search ready to be typed into.
     pub(crate) fn seek_parts(&mut self) {
         if self.whole_rect.width() < NARROW {
-            self.close_beside();
+            self.clear_column();
         }
         self.listed = true;
         self.shelf.wanted = true;
@@ -886,7 +886,7 @@ impl App {
         if self.whole_rect.width() < NARROW {
             // There the list has its place, and what was asked about is in it.
             self.asked = None;
-            self.close_beside();
+            self.clear_column();
             self.listed = true;
         }
         self.shelf.page = Page::About;
