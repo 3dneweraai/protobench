@@ -57,6 +57,8 @@ pub trait State {
     label = "this is to be kept, and does not say how",
     note = "next to `{Self}`, name all its fields: `state!(value {Self} {{ .. }});`, or its variants: \
             `state!(enum {Self} {{ .. }});`",
+    note = "one that has what is not of its state, and is put back where it is, says so: \
+            `state!(struct {Self} {{ kept }} leaves {{ not_kept }});`",
     note = "or, where it is a field that never changes or is only there to be fast, put it in the `leaves` \
             of the `state!` it is in"
 )]
@@ -122,17 +124,16 @@ macro_rules! state {
     (struct $name:ty { $($kept:ident),* $(,)? } $(leaves { $($(#[$when:meta])* $left:ident),* $(,)? })?) => {
         impl $crate::State for $name {
             fn save(&self, to: &mut Vec<u8>) {
-                $crate::list_the_new_field_in_state_to_keep_it_or_in_its_leaves_not_to! {
-                    self { $($kept),* } { $($($(#[$when])* $left),*)? }
-                }
-                $($crate::State::save($kept, to);)*
+                // Never called: it does not compile while a field is missing.
+                let _ = |all: Self| $crate::list_the_new_field_in_state_to_keep_it_or_in_its_leaves_not_to! {
+                    $($kept: all.$kept,)*
+                    $($($(#[$when])* $left: all.$left,)*)?
+                };
+                $($crate::State::save(&self.$kept, to);)*
             }
 
             fn restore(&mut self, from: &mut &[u8]) -> Result<(), $crate::Unfit> {
-                $crate::list_the_new_field_in_state_to_keep_it_or_in_its_leaves_not_to! {
-                    self { $($kept),* } { $($($(#[$when])* $left),*)? }
-                }
-                $($crate::State::restore($kept, from)?;)*
+                $($crate::State::restore(&mut self.$kept, from)?;)*
                 Ok(())
             }
         }
@@ -140,14 +141,13 @@ macro_rules! state {
     (value $name:ty { $($kept:ident),* $(,)? }) => {
         impl $crate::Value for $name {
             fn to_state(&self, to: &mut Vec<u8>) {
-                $crate::list_the_new_field_in_state_to_keep_it_or_in_its_leaves_not_to! {
-                    self { $($kept),* } {}
-                }
-                $($crate::Value::to_state($kept, to);)*
+                $($crate::Value::to_state(&self.$kept, to);)*
             }
 
             fn from_state(from: &mut &[u8]) -> Result<Self, $crate::Unfit> {
-                Ok(Self { $($kept: $crate::Value::from_state(from)?,)* })
+                Ok($crate::list_the_new_field_in_state_to_keep_it_or_in_its_leaves_not_to! {
+                    $($kept: $crate::Value::from_state(from)?,)*
+                })
             }
         }
     };
@@ -170,15 +170,16 @@ macro_rules! state {
     };
 }
 
-/// All that a struct has, by name, for [`state!`](macro@crate::state): to be
+/// A struct made of all its fields, for [`state!`](macro@crate::state): to be
 /// used by nothing else. Its own name is what the compiler tells who added a
 /// field and did not say in `state!` what becomes of it. It says which field
-/// too, and where the `state!` is.
+/// too, and where the `state!` is. In a pattern it would not: there it takes a
+/// field that a macro did not name for one that cannot be seen.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! list_the_new_field_in_state_to_keep_it_or_in_its_leaves_not_to {
-    ($me:ident { $($kept:ident),* } { $($(#[$when:meta])* $left:ident),* }) => {
-        let Self { $($kept,)* $($(#[$when])* $left: _,)* } = $me;
+    ($($all:tt)*) => {
+        Self { $($all)* }
     };
 }
 
