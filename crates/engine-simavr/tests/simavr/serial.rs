@@ -48,7 +48,7 @@ fn framing(random: &mut Random, most: u16) -> (Format, u16, bool, u64) {
 
 /// What the Rust engine did to its pins but for the two of the serial port,
 /// and the frames it sent on TXD.
-fn ours(
+pub(super) fn ours(
     program: &[u16],
     inputs: Vec<(Time, Input)>,
     cycles: u64,
@@ -78,7 +78,12 @@ fn ours(
 
 /// What simavr did to its pins, given each of these bytes at its cycle, and
 /// the bytes it was told to send.
-fn theirs(program: &[u16], comes: &[(u64, u8)], cycles: u64, what: &str) -> (Trace, Vec<u8>) {
+pub(super) fn theirs(
+    program: &[u16],
+    comes: &[(u64, u8)],
+    cycles: u64,
+    what: &str,
+) -> (Trace, Vec<u8>) {
     let mut chip = simavr(program);
     let mut all = Trace::new();
     let mut run = |chip: &mut protobench_engine_simavr::Simavr, until: u64| {
