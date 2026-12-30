@@ -329,10 +329,12 @@ impl App {
         // In a window that is barely wide the bar in the middle is close, and
         // what shows over the bench is behind one button.
         let tight = !narrow && self.whole_rect.width() < 1_240.0;
+        // On a phone all of it has to go across.
+        let is_close = narrow || tight;
         glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
             ui.horizontal(|ui| {
                 ui.set_height(34.0);
-                ui.spacing_mut().item_spacing.x = if tight { 0.0 } else { 4.0 };
+                ui.spacing_mut().item_spacing.x = if is_close { 0.0 } else { 4.0 };
                 ui.add_enabled_ui(!self.past.is_empty(), |ui| {
                     if theme::icon_button(ui, icon::UNDO, tr("Undo", "Desfazer"), false).clicked() {
                         self.undo();
@@ -343,7 +345,7 @@ impl App {
                         self.redo();
                     }
                 });
-                if !tight {
+                if !is_close {
                     theme::divider(ui);
                 }
                 if tight {
@@ -366,7 +368,7 @@ impl App {
                     self.over_the_bench(ui);
                 }
                 crate::language::button(ui, glass);
-                if !tight {
+                if !is_close {
                     theme::divider(ui);
                 }
                 let name = tr("Serial monitor", "Monitor serial");
