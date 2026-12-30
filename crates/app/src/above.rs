@@ -105,16 +105,21 @@ impl App {
     }
 
     /// The letters of the rows and the numbers of the columns, from above. They
-    /// are printed on the breadboard too, too small to be read from far.
-    pub(crate) fn names_of_holes(&self, ui: &Ui) {
+    /// are printed on the breadboard too, too small to be read from far. What
+    /// is not looked at `is_faded` into the desk, and they with it.
+    pub(crate) fn names_of_holes(&self, ui: &Ui, is_faded: bool) {
         let scene = &self.sim.scene;
         let is_above = self.camera.is_some_and(|camera| camera.is_from_above());
         if !is_above || !scene.has_breadboard() {
             return;
         }
         let project = self.projection(ui.max_rect());
-        // The plastic is as light at night.
-        let t = theme::tokens(false);
+        // The plastic is as light at night, until it fades.
+        let t = if is_faded {
+            theme::of(ui)
+        } else {
+            theme::tokens(false)
+        };
         let write = |at: glam::Vec3, text: String| {
             if let Some((at, scale)) = project(at) {
                 let font = theme::bold(large(scale));

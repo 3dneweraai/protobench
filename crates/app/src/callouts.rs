@@ -502,12 +502,13 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn every_pin_of_a_part_is_named_at_once_in_3d_and_from_above() {
-        let chips = include_str!("../../../examples/crossing/crossing.json");
+        let chips = include_str!("../../../examples/chaser/chaser.json");
         for (theme, light) in [(Theme::Dark, "night"), (Theme::Light, "day")] {
             for size in [vec2(1360.0, 860.0), vec2(1000.0, 700.0), PHONE] {
                 let project = Project::read(chips).unwrap();
                 let most = project.parts.iter().enumerate();
                 let (part, _) = most.max_by_key(|(_, part)| part.legs.len()).unwrap();
+                assert!(project.parts[part].legs.len() >= 14);
                 let mut harness = named(size, theme, chips, part);
                 assert!(harness.state().names_pins);
                 assert_eq!(harness.state().named_around(), Some(Thing::Part(part)));

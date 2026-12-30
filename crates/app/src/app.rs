@@ -598,8 +598,9 @@ impl App {
         }
 
         let glass = self.draw(ui, &camera);
-        self.names_of_holes(ui);
         let circuit = self.circuit();
+        let is_faded = circuit.as_deref().is_some_and(|on| on.contains(&true));
+        self.names_of_holes(ui, is_faded);
         let t = theme::of(ui);
         self.current(ui, circuit.as_deref());
         self.stores(ui, circuit.as_deref());
