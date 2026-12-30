@@ -123,6 +123,43 @@ is copied, the lists.
 - **Undo does not rename back.** A new name is the name of the project in
   what can be taken back too.
 
+### The versions of a project
+
+Every time a project is sent is a version of it, and none is ever lost: the
+repository has them all, one commit each. `publish` lists them, opens one, and
+goes back to one. There is no window for it yet.
+
+- **Listed**, the newest first, thirty at a time, each with when it was made,
+  by whom, and what was said of it. What is saved while somebody looks through
+  the list does not move it: the next thirty go on from where it began.
+- **Opened**, a version is the project as it was then, with its program. One
+  that an older Protobench wrote opens as any other. One that is broken, or
+  that was there before the project was, says so and leaves the rest alone.
+- **Gone back to**, a version is saved again, as a new one on top. Nothing
+  after it is taken away, so going back can be gone back from. The name of the
+  project, its license, who made it and a README somebody wrote stay as they
+  are now. Only the owner of the repository does it.
+
+What changed between two versions is told from the two projects and not from
+their files: `R1 from 220 Ω to 1 kΩ`, `D2 and D3 added`, `3 wires added`, `the
+program changed (12 lines added, 3 removed)`. How a knob was left is no
+change. `project` works it out, in English and in Portuguese.
+
+A project that is in no repository has versions too, **on this computer**: one
+that was not sent yet, one that is kept nowhere, or a file that the window
+follows. One is kept when a project would be sent, twenty seconds after the
+bench stops changing or after two minutes with no stop, and also when another
+project takes its place on the bench. On a desktop they are in the folder
+`history`, beside the settings; in a browser, with what the page keeps.
+
+There is not room for all of them. A project has fifty at most, and no more
+than 8 MB on a desktop and 600 KB in a browser. The first and the last always
+stay, unless they are too large, and the others are thinned by age: the last
+minutes are there step by step, and of last month a few days. All projects
+together have 64 MB, or 1.5 MB in a browser, and the one that was saved longest
+ago leaves first. Once a project goes to GitHub its versions are kept there,
+and the ones from before stay on the computer.
+
 ### Unlinking a project
 
 The panel of a project that is kept has `Unlink from Protobench`. It asks
@@ -274,6 +311,9 @@ is public is read with nothing signed.
 
 ## What this does not do yet
 
+- **The versions of a project have no window**, and no way in for an assistant.
+  They are kept, and listed and gone back to by `publish` alone, which was run
+  only against a GitHub in memory.
 - **Nobody has connected from a page yet.** In a browser a page asked for a
   code through the relay and was given one by GitHub. Typing it and what
   comes after were not tried there.
