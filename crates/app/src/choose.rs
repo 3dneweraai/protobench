@@ -124,7 +124,9 @@ impl App {
                     let draw = |painter: &Painter, middle, ink| {
                         theme::padlock(painter, middle, ink, 16.0, is_locked);
                     };
-                    if theme::drawn_button_of(ui, TOUCH, name, is_locked, draw).clicked() {
+                    let button = theme::drawn_button_of(ui, TOUCH, name, is_locked, draw);
+                    let key = tr("Keys Shift+L", "Teclas Shift+L");
+                    if button.on_hover_text(key).clicked() {
                         self.toggle_lock();
                     }
                 });
@@ -134,7 +136,9 @@ impl App {
                         painter.text(middle, center, icon::TRASH, theme::icons(20.0), ink);
                     };
                     let name = tr("Remove", "Apagar");
-                    if theme::drawn_button_of(ui, TOUCH, name, false, draw).clicked() {
+                    let button = theme::drawn_button_of(ui, TOUCH, name, false, draw);
+                    let key = tr("Key Delete", "Tecla Delete");
+                    if button.on_hover_text(key).clicked() {
                         self.remove_selected();
                     }
                 });
@@ -158,7 +162,8 @@ impl App {
         ui.add_space(5.0);
         let t = theme::of(ui);
         let name = tr("Select several", "Selecionar vários");
-        if theme::button_with(ui, name, t.ink, two_with_a_tick).clicked() {
+        let button = theme::button_as_tall(ui, theme::FINGER, name, t.ink, two_with_a_tick);
+        if button.clicked() {
             self.start_choosing(part);
         }
     }

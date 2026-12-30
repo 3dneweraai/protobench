@@ -218,6 +218,7 @@ fn a_finger_that_does_not_rest_does_what_it_did() {
     picture(&mut harness, "touch-inspector-day.png");
     // It may be further down in the panel than what shows.
     let several = tr("Select several", "Selecionar vários");
+    assert!(harness.get_by_label(several).rect().height() >= 32.0);
     harness.get_by_label(several).click_accesskit();
     harness.run_steps(3);
     assert_eq!(harness.state().selection(), [BUTTON]);
@@ -245,6 +246,34 @@ fn a_part_that_is_dragged_after_the_finger_rested_is_only_moved() {
     assert!(!harness.state().group.choosing);
 }
 
+fn no_panel_is_over_another(harness: &Window) {
+    let panels = &harness.state().panels;
+    for (n, one) in panels.iter().enumerate() {
+        for other in &panels[n + 1..] {
+            let shared = one.intersect(*other);
+            assert!(!shared.is_positive(), "{one:?} {other:?}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn the_bar_and_the_panel_have_room_in_a_window_1000_wide() {
+    for (theme, name) in [(Theme::Dark, "night"), (Theme::Light, "day")] {
+        let mut harness = start(vec2(1000.0, 700.0), theme);
+        harness.state_mut().select(vec![RESISTOR, LIGHT, BUTTON]);
+        harness.run_steps(3);
+        no_panel_is_over_another(&harness);
+        picture(&mut harness, &format!("group-1000-{name}.png"));
+        harness.state_mut().start_choosing(RESISTOR);
+        harness.state_mut().tell(crate::select::stays_there());
+        harness.run_steps(3);
+        assert_eq!(shows(&harness, &count(3)), 1);
+        no_panel_is_over_another(&harness);
+        picture(&mut harness, &format!("touch-bar-1000-{name}.png"));
+    }
+}
+
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn on_a_tablet_the_bar_is_under_the_bench_and_a_finger_moves_them_all() {
@@ -258,14 +287,7 @@ fn on_a_tablet_the_bar_is_under_the_bench_and_a_finger_moves_them_all() {
     harness.state_mut().tell(crate::select::stays_there());
     harness.run_steps(3);
     picture(&mut harness, "touch-bar-tablet-day.png");
-    // No panel is over another one.
-    let panels = &harness.state().panels;
-    for (n, one) in panels.iter().enumerate() {
-        for other in &panels[n + 1..] {
-            let shared = one.intersect(*other);
-            assert!(!shared.is_positive(), "{one:?} {other:?}");
-        }
-    }
+    no_panel_is_over_another(&harness);
     let far = at(&harness, "c11", TABLET) - at(&harness, "c8", TABLET);
     down(&mut harness, first);
     slide(&mut harness, first, first + far);
