@@ -36,6 +36,12 @@ allow = [
 crate = "webpki-root-certs"
 allow = ["CDLA-Permissive-2.0"]
 
+# What talks to a serial port, on each system. The MPL asks only for its own
+# files to stay open: they are used as they are published.
+[[licenses.exceptions]]
+crate = "serialport"
+allow = ["MPL-2.0"]
+
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"

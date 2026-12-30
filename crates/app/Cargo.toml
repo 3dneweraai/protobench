@@ -34,7 +34,12 @@ getrandom = "0.4.4"
 serde.workspace = true
 cpal.workspace = true
 image.workspace = true
+pollster.workspace = true
+protobench-flash.workspace = true
 serde_json.workspace = true
+# Without what it has by default, which on Linux asks for libudev: it finds the
+# ports in /sys by itself.
+serialport = { version = "4.10", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook = "0.1"
@@ -76,6 +81,7 @@ web-sys = { version = "0.3", features = [
 wgpu = { workspace = true, features = ["webgl"] }
 
 [dev-dependencies]
+protobench-flash = { workspace = true, features = ["fake"] }
 protobench-publish = { workspace = true, features = ["fake"] }
 egui_kittest = { version = "0.38.0", features = ["eframe", "wgpu", "snapshot"] }
 image.workspace = true
