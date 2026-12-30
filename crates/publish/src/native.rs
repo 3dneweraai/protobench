@@ -5,7 +5,7 @@ use std::{
     io::{self, Write as _},
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
@@ -13,7 +13,7 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use crate::{
     Account, Problem, base64,
     files::LARGEST_PICTURE,
-    http::{Method, Request, Response, Step, VERSION},
+    http::{Method, Request, Response, Step, VERSION, answers_again},
 };
 
 /// Sends a request and waits for the answer. An answer that says no is still
@@ -43,15 +43,26 @@ pub fn send(request: &Request) -> Result<Response, Problem> {
     let built = built.map_err(|error| Problem::Offline(error.to_string()))?;
     let mut answer = agent.run(built).map_err(offline)?;
     let status = answer.status().as_u16();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let header = |name: &str| Some(answer.headers().get(name)?.to_str().ok()?.to_owned());
+    let again = answers_again(header, now.map_or(0, |since| since.as_secs()));
     if request.is_for_a_picture() && status == 200 {
         // Bytes, and no more of them than a small picture has: whoever
         // owns the repository may have put anything under that name.
         let limited = answer.body_mut().with_config().limit(LARGEST_PICTURE);
         let body = base64::encode(&limited.read_to_vec().map_err(offline)?);
-        return Ok(Response { status, body });
+        return Ok(Response {
+            status,
+            body,
+            again,
+        });
     }
     let body = answer.body_mut().read_to_string().map_err(offline)?;
-    Ok(Response { status, body })
+    Ok(Response {
+        status,
+        body,
+        again,
+    })
 }
 
 /// What sends a request, and gives up on it after that long.
