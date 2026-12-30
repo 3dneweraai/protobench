@@ -3025,6 +3025,7 @@ dependencies = [
  "protobench-publish",
  "protobench-report",
  "protobench-schematic",
+ "protobench-selftest",
  "protobench-view",
  "serde",
  "serde_json",
