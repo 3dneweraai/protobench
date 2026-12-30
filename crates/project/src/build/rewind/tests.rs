@@ -255,7 +255,7 @@ fn look(built: &Built) -> (Vec<u64>, String) {
 
 #[test]
 fn a_run_a_debugger_stopped_goes_as_one_that_ended_at_those_instants() {
-    let mut stops = 0;
+    let (mut stops, mut others) = (0, Vec::new());
     for (name, project, hex) in all::EXAMPLES {
         let (project, program) = (Project::read(project).unwrap(), parse_hex(hex).unwrap());
         let [mut stopped, mut cut] = [(); 2].map(|()| build(&project, &program).unwrap());
@@ -280,9 +280,15 @@ fn a_run_a_debugger_stopped_goes_as_one_that_ended_at_those_instants() {
         for built in [&mut stopped, &mut cut] {
             built.run_until(at(90)).unwrap();
         }
-        assert!(look(&stopped) == look(&cut), "{name}");
-        assert!(stopped.did() == cut.did(), "{name}");
+        // All of them are told, and where: one alone says little of why.
+        let ((one, shown), (other, wants)) = (look(&stopped), look(&cut));
+        let first = one.iter().zip(&other).position(|(a, b)| a != b);
+        let is_same = (shown == wants, stopped.did() == cut.did());
+        if (first, is_same) != (None, (true, true)) {
+            others.push((name, first, is_same));
+        }
         assert_eq!(stopped.serial.take(), cut.serial.take(), "{name}");
     }
+    assert_eq!(others, []);
     assert!(stops > 300, "{stops}");
 }
