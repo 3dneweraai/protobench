@@ -26,7 +26,7 @@ const sums = async () => {
   const { tables, cases, ranges, dates, fresh, useless } = await beside("price-cases.json");
   for (const { what, table, today, region, list, lines, ...wanted } of cases) {
     const book = read(tables[table]);
-    const items = Object.entries(list).map(([id, count]) => ({ id, kind: id.split(":")[0], count }));
+    const items = list.map(([id, count]) => ({ id, kind: id.split(":")[0], count }));
     const costs = items.map((item) => cost(book, item, region, today));
     same(costs.map((one) => one && [one.packs, one.pack, ...one.price]), lines, `each line, of: ${what};`);
     const told = estimate(book, items, region, today);
