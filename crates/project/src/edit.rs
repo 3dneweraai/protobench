@@ -146,7 +146,7 @@ impl Project {
     }
 
     /// The nearest free hole that is the same point as this one.
-    fn beside(&self, hole: Terminal) -> Option<Terminal> {
+    pub(crate) fn beside(&self, hole: Terminal) -> Option<Terminal> {
         let same: Vec<Terminal> = match hole {
             Terminal::Hole { row, column } => {
                 let first = row / 5 * 5;

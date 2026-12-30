@@ -8,6 +8,7 @@ mod check;
 mod edit;
 mod heed;
 mod kind;
+mod merge;
 mod paths;
 mod terminal;
 
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use heed::{Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
+pub use merge::{Changes, Last, Merged};
 pub use paths::{Along, Link, Paths, Route};
 pub use protobench_core::Tally;
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
