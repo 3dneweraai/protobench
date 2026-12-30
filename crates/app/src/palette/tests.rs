@@ -1,6 +1,6 @@
 //! The palette as a person uses it, and what each thing typed finds.
 
-use eframe::egui::{Pos2, Theme};
+use eframe::egui::{Event, Pos2, Theme};
 use egui_kittest::{Harness, kittest::Queryable};
 use protobench_project::{LedColor, Project};
 use protobench_view::Thing;
@@ -28,6 +28,21 @@ fn found(query: &str) -> Vec<Choice> {
     let mut found = actions_found(&wanted);
     found.extend(parts_found(query, &wanted));
     ranked(found).into_iter().map(|item| item.choice).collect()
+}
+
+#[test]
+fn an_action_is_remembered_by_what_nothing_else_is() {
+    for action in feature::actions() {
+        let is_other = [PART, GUIDE, BENCH, EXAMPLE, PROJECT]
+            .iter()
+            .any(|kind| action.id.starts_with(kind));
+        assert!(!is_other, "{}", action.id);
+    }
+    for action in feature::listed() {
+        assert_eq!(Choice::Act(action).id(), action.id);
+        let read = Choice::read(action.id).map(|choice| choice.id());
+        assert_eq!(read.as_deref(), Some(action.id));
+    }
 }
 
 /// What it finds first, by what it is remembered by.
@@ -540,6 +555,8 @@ fn no_key_reaches_the_bench_while_it_is_open_and_the_field_from_before_has_them_
             (app.sim.running, app.naming.is_some(), app.query.clone()),
         )
     };
+    let text = crate::copies::tests::copied(&mut harness);
+    harness.run_steps(2);
     let before = now(&harness);
     opens(&mut harness);
     // Every key that does something on the bench, and two that go through what
@@ -557,6 +574,14 @@ fn no_key_reaches_the_bench_while_it_is_open_and_the_field_from_before_has_them_
         harness.run_steps(2);
         assert!(is_open(&harness), "{key:?}");
         assert_eq!(now(&harness), before, "{key:?}");
+    }
+    // The clipboard is told of apart from the keys: in the field, cutting and
+    // pasting are of what is typed.
+    for event in [Event::Copy, Event::Cut, Event::Paste(text)] {
+        harness.event(event.clone());
+        harness.run_steps(2);
+        assert!(is_open(&harness), "{event:?}");
+        assert_eq!(now(&harness), before, "{event:?}");
     }
     // Something that cannot be done is first, so that Enter does nothing by
     // itself; and it does not build what is under it either.

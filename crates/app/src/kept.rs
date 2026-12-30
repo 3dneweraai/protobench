@@ -902,6 +902,38 @@ pub(crate) mod tests {
 
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
+    fn a_button_does_what_it_does_at_the_first_click_while_a_save_goes() {
+        let system = crate::text::language();
+        crate::text::speak(crate::text::Language::Portuguese);
+        let mut harness = window(SIZE, egui::Theme::Light);
+        harness.run_steps(4);
+        build(&mut harness);
+        let schematic = crate::feature::action("schematic").unwrap();
+        let mut seen = Vec::new();
+        for click in 0..24 {
+            // It waits to go, then it goes, and then it is there.
+            if click == 4 {
+                harness.state_mut().github.send_now();
+                harness.run_steps(1);
+            }
+            let app = harness.state();
+            let standing = app.github.standing(&app.sim.opened.project);
+            let was = (schematic.on)(app);
+            harness.get_by_label("Esquemático (S)").click();
+            harness.run_steps(2);
+            let is = (schematic.on)(harness.state());
+            assert_ne!(is, was, "click {click}, {standing:?}");
+            if !seen.contains(&standing) {
+                seen.push(standing);
+            }
+        }
+        assert!(seen.contains(&Standing::Owed), "{seen:?}");
+        assert!(seen.contains(&Standing::Sending), "{seen:?}");
+        crate::text::speak(system);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
     fn the_title_never_reaches_the_bar_in_the_middle() {
         let long = "A night light that comes on in the dark, by the hands of an assistant";
         for wide in [980.0, 1000.0, 1100.0, 1179.0, 1180.0, 1360.0] {
