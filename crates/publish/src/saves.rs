@@ -743,7 +743,7 @@ mod tests {
             room: Some(taken.len()),
             ..Memory::default()
         };
-        assert!(small.write(&place("lamp"), &taken));
+        assert_eq!(small.write(&place("lamp"), &taken), Put::There);
         let mut full = Saves::new(Box::new(small), WIDE);
         assert_eq!(full.name("lamp", "0", "a name"), Err(Problem::NoRoom));
         assert_eq!(full.versions("lamp").versions[0].name, None);
