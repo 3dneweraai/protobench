@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<!-- The store links are somewhere else on purpose, so that they change with
+<!-- The store links and the prices are somewhere else on purpose, so that they change with
      no release: see docs/shopping-list.md. -->
 <meta name="protobench-links" content="links.json">
+<meta name="protobench-prices" content="prices.json">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https:; base-uri 'none'; form-action 'none'">
 <title>Where to buy · Protobench</title>
 <meta name="description" content="Everything a Protobench project takes on a real table, and where to buy it.">
@@ -31,6 +32,7 @@
   </div>
   <p id="paid" hidden></p>
   <ul id="list"></ul>
+  <section id="cost" hidden></section>
   <div id="nothing" class="nothing" hidden><p></p><a class="main" href="../"></a></div>
   <footer id="foot"></footer>
 </main>

@@ -3,7 +3,11 @@
 // and that it still sells with a table that is missing or broken. No store is
 // ever asked for anything: the buttons are read, and not clicked.
 
-import { writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
+
+import { cost, estimate, isFresh, looked, range, read } from "../web/shop/prices.js";
+import { blank, check } from "./check-prices.mjs";
 
 const LIST = "uno=1&breadboard=1&resistor:220%20%CE%A9=5&resistor:10%20k%CE%A9=1&led:red=2&lcd=1"
   + "&jumper:male-male=21&jumper:male-female=4";
@@ -13,9 +17,167 @@ const same = (got, wanted, what) => {
   if (one !== other) throw new Error(`the shop: ${what} is ${one}, not ${other}`);
 };
 
+const beside = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), "utf8"));
+// In the cases a space that keeps money together is written as any other.
+const spaced = (words) => words.map((text) => text.replaceAll("\u00a0", " "));
+
+// The sums, with the answers the program is held to as well.
+const sums = async () => {
+  const { tables, cases, ranges, dates, fresh, useless } = await beside("price-cases.json");
+  for (const { what, table, today, region, list, lines, ...wanted } of cases) {
+    const book = read(tables[table]);
+    const items = Object.entries(list).map(([id, count]) => ({ id, kind: id.split(":")[0], count }));
+    const costs = items.map((item) => cost(book, item, region, today));
+    same(costs.map((one) => one && [one.packs, one.pack, ...one.price]), lines, `each line, of: ${what};`);
+    const told = estimate(book, items, region, today);
+    same(told && { total: told.total, unknown: told.unknown, seen: told.seen },
+      wanted.total && { total: wanted.total, unknown: wanted.unknown, seen: wanted.seen }, `the sum, of: ${what};`);
+    const kit = told?.kit && { id: told.kit.id, inside: told.kit.inside, price: told.kit.price, total: told.kit.total };
+    same(kit ?? null, wanted.kit ?? null, `the kit, of: ${what};`);
+    if (wanted.said) same(spaced(range(told.total, region)), wanted.said, `the words, of: ${what};`);
+    if (wanted.looked) same(looked(told.seen), wanted.looked, `the dates, of: ${what};`);
+  }
+  for (const [price, region, said] of ranges) same(spaced(range(price, region)), said, `the words of ${price}`);
+  for (const [seen, said] of dates) same(looked(seen), said, `the words of ${seen}`);
+  for (const [seen, months, today, isIt] of fresh) same(isFresh(seen, months, today), isIt, `${seen} after ${months} months on ${today}`);
+  for (const table of useless) same(read(table), null, `a table that is ${JSON.stringify(table)}`);
+};
+
+// The table is checked before it goes to the site: a blank one, the sample and
+// the one of the documents are right, and each mistake is told.
+const checked = async () => {
+  const parts = await beside("../web/shop/parts.json");
+  const date = "2026-12-30";
+  same(check(JSON.parse(blank(parts, date)), parts, date).wrong, [], "what is wrong in a blank table");
+  const documents = await readFile(new URL("../docs/shopping-list.md", import.meta.url), "utf8");
+  const example = JSON.parse(documents.match(/```json\n(\{\n  "months"[^`]*)```/)[1]);
+  const { wrong, counts } = check(example, parts, example.seen);
+  same([wrong, counts], [[], { br: 5, world: 4 }], "the table in the documents");
+  const mistakes = {
+    months: 6, seen: "2026-01-30",
+    prices: {
+      "resistor:220": { br: [8, 9] }, "led:puce": { br: [1, 2] }, "uno:5": { br: [1, 2] }, "arduino": { br: [1, 2] },
+      "capacitor:100 nF": { br: [1, 20] }, "lcd": { br: [20, 10] }, "oled": { br: [1, 2], seen: "2027-12-30" },
+    },
+    kits: { starter: { name: ["Kit", "Kit"], has: { resistor: 10, "led:red": 5 } } },
+  };
+  const found = check(mistakes, parts, date);
+  same(found.wrong.map((line) => line.split(": ")[0]),
+    ["lcd, br", "resistor:220", "led:puce", "uno:5", "arduino", "oled", "kit starter, resistor"], "what is wrong in a table with mistakes");
+  same(found.odd.filter((line) => line.startsWith("capacitor:100 nF")), [
+    "capacitor:100 nF: was seen on 2026-01-30, more than 6 months ago, and is not shown",
+    "capacitor:100 nF, br: from 1 to 20 is a long way",
+  ], "what is odd in it");
+  // By hand, as it is done before the site goes up.
+  const run = (file) => new Promise((done) => {
+    execFile(process.execPath, [new URL("check-prices.mjs", import.meta.url).pathname, new URL(file, import.meta.url).pathname],
+      (error, out) => done([error?.code ?? 0, out.trim().split("\n").at(-1)]));
+  });
+  same(await run("../web/shop/prices.json"), [0, "Good to go. Prices: 0 in br, 0 in world."], "the sample");
+  same(await run("../web/shop/index.html"), [1, ""], "what is no table");
+};
+
+// The price beside each line, the sum at the foot, and the kit.
+const costs = async ({ visit, told, press, look, evaluate, served, stores, over, notes }) => {
+  const table = "/shop/prices.json";
+  const { tables } = await beside("price-cases.json");
+  // Looked at now, whenever that is: the page asks the clock.
+  const now = new Date();
+  const seen = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+  const plain = structuredClone(tables.plain);
+  plain.seen = seen;
+  delete plain.prices.led.seen;
+  const list = "uno=1&breadboard=1&resistor:220%20%CE%A9=5&led:red=2&lcd=1&jumper:male-male=41";
+  const lines = async () => Object.fromEntries((await told(`[...document.querySelectorAll("#list > li")].map((line) =>
+    [line.dataset.id, line.querySelector(".price")?.textContent ?? null])`)).map(([id, text]) => [id, text && spaced([text])[0]]));
+  const foot = async () => spaced(await told(`[...document.querySelectorAll("#cost h2, #cost p")].map((one) => one.textContent)`));
+  const month = new Intl.DateTimeFormat("en", { month: "long" }).format(now);
+  const dated = `Prices looked at in ${month} ${now.getFullYear()}.`;
+
+  // The sample has none, and says nothing of money.
+  await evaluate("localStorage.setItem('protobench.shop.region', 'br')");
+  await visit(list);
+  same([await foot(), await evaluate("document.getElementById('cost').hidden")], [[], true], "the cost with the sample");
+
+  served.set("/shop/links.json", JSON.stringify({ stores: {
+    shopee: { name: "Shopee", region: "br", search: "https://shopee.com.br/search?keyword={query}" },
+    amazon: { name: "Amazon", region: "br", search: "https://www.amazon.com.br/s?k={query}" } },
+    links: { "kit:starter": { shopee: "https://s.shopee.com.br/made-up" } } }));
+  served.set(table, JSON.stringify(plain));
+  await visit(list);
+  same(await lines(), {
+    "uno": "about R$ 60 to R$ 110", "breadboard": "about R$ 12 to R$ 25", "resistor:220 Ω": "about R$ 8 to R$ 15 · pack of 100",
+    "led:red": "about R$ 4 to R$ 8 · pack of 10", "lcd": null, "jumper:male-male": "about R$ 20 to R$ 40 · 2 packs of 40",
+  }, "the price of each line");
+  same(await foot(), [
+    "What it costs", "about R$ 104 to R$ 198",
+    `An estimate, without delivery. Not counted, for lack of a price: LCD display 16 × 2, with I²C adapter. ${dated}`,
+    "Cheaper with a kit: Starter kit", "about R$ 90 to R$ 120", "It has 5 of these 6 things.",
+  ], "the cost at the foot");
+  const top = async () => spaced([await evaluate("document.getElementById('sum').textContent")])[0];
+  same(await top(), "6 items to buy · about R$ 104 to R$ 198", "what is said over the list");
+  // The kit has its own links, and one that pays is told of as any other.
+  same(await told(`[...document.querySelectorAll(".kit a")].map((a) => [a.href, a.rel])`),
+    [["https://s.shopee.com.br/made-up", "sponsored noopener"], ["https://www.amazon.com.br/s?k=Starter%20kit", "noopener"]], "where the kit is bought");
+  same(await over(), "Ads: links that pay a commission", "what is said over a kit that pays");
+  await look("cost-day", 1280, 860, "light");
+  await look("cost-phone-night", 390, 844, "dark");
+
+  // What the person has is out of the sum, whole pack and all; and a kit is
+  // offered only while it has most of what is left.
+  await press('[data-id="uno"] input');
+  await press('[data-id="lcd"] input');
+  same((await foot()).slice(0, 3), ["What it costs", "about R$ 44 to R$ 88", `An estimate, without delivery. ${dated}`],
+    "the cost with some at home");
+  same((await foot()).length, 3, "how much is said with the kit of no use");
+  same(await over(), null, "what is said once no link pays");
+  for (const id of ["breadboard", "resistor:220 Ω", "led:red", "jumper:male-male"]) await press(`[data-id="${id}"] input`);
+  same(await foot(), [], "the cost with everything at home");
+  same(await top(), "You have everything. Time to build it.", "what is said with everything at home");
+  await evaluate("localStorage.removeItem('protobench.shop.have')");
+
+  // All of it in the kit, and in Portuguese.
+  await evaluate("localStorage.setItem('protobench.language', 'pt')");
+  await visit("uno=1&breadboard=1&jumper:male-male=41");
+  same((await foot()).slice(3), ["Mais barato com um kit: Kit iniciante", "cerca de R$ 90 a R$ 120", "Já vem com as 3 coisas da lista."],
+    "a kit in Portuguese");
+  same((await foot())[1], "cerca de R$ 92 a R$ 175", "the cost in Portuguese");
+  await visit(list);
+  await look("cost-night", 1280, 860, "dark");
+  await look("cost-phone-day", 390, 844, "light");
+  await evaluate("localStorage.setItem('protobench.language', 'en')");
+
+  // Other money somewhere else.
+  await visit(list);
+  await press('[data-region="world"]');
+  same((await foot())[1], "about US$ 28 to US$ 62", "the cost somewhere else");
+  same((await lines())["led:red"], null, "a price only Brazil has");
+  await press('[data-region="br"]');
+
+  // The rest of the list is added to the kit, where it has a price.
+  served.set(table, JSON.stringify({ ...plain, prices: { ...plain.prices, lcd: { br: [25, 40] } } }));
+  await visit(list);
+  same((await foot()).at(-1), "It has 5 of these 6 things. With the rest: about R$ 115 to R$ 160.", "a kit and the rest");
+  served.delete("/shop/links.json");
+
+  // Too old, missing or broken, no price shows and the list is all there.
+  const old = structuredClone(plain);
+  old.seen = "2020-01-01";
+  for (const broken of [JSON.stringify(old), null, "", "{", "null", "[]", '{"months": 6}', '{"months": 6, "prices": 7, "kits": [1]}']) {
+    served.set(table, broken);
+    await visit(list);
+    same([Object.values(await lines()), await foot()], [[null, null, null, null, null, null], []], `the cost with the table ${broken}`);
+    same((await stores("uno")).said, ["Amazon", "Mercado Livre", "Shopee"], `the stores with the prices ${broken}`);
+  }
+  same((await notes()).length, 1, "the foot with no price");
+  served.delete(table);
+};
+
 /// `served` holds what the server answers in place of a file: text, or `null`
 /// for a file that is not there.
 export const shop = async ({ call, evaluate, page, picture, served }) => {
+  await sums();
+  await checked();
   const table = "/shop/links.json";
   // A stand of its own for each visit: only the hash changing loads nothing.
   let visits = 0;
@@ -189,6 +351,8 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
   await visit(LIST);
   same((await stores("uno")).said, ["Amazon", "ad", "AliExpress"], "a line somewhere else that pays");
   await look("world", 1280, 860, "dark");
+
+  await costs({ visit, told, press, look, evaluate, served, stores, over, notes });
 
   // As it looks, in either language, by night and by day.
   served.set(table, paying);

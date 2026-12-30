@@ -1,0 +1,166 @@
+{
+  "about": "The sums of the price of a shopping list, with their answers: web/shop/prices.js is held to them by scripts/shop-test.mjs. Money is in cents.",
+  "tables": {
+    "plain": {
+      "months": 6,
+      "seen": "2026-12-30",
+      "prices": {
+        "uno": { "br": [60, 110], "world": [12.5, 28] },
+        "breadboard": { "br": [12, 25], "world": [3, 6] },
+        "resistor": { "pack": 100, "br": [8, 15], "world": [2, 5] },
+        "resistor:10 kΩ": { "pack": 20, "br": [3.1, 4.2] },
+        "led": { "pack": 10, "br": [4, 8], "seen": "2026-07-01" },
+        "servo": { "br": [15, 30], "seen": "2026-06-29" },
+        "lcd": { "br": null, "world": [5, 9] },
+        "jumper": { "pack": 40, "br": [10, 20], "world": [3, 7] }
+      },
+      "kits": {
+        "starter": {
+          "name": ["Starter kit", "Kit iniciante"],
+          "br": [90, 120],
+          "has": { "uno": 1, "breadboard": 1, "resistor:220 Ω": 10, "led:red": 5, "jumper:male-male": 65 }
+        }
+      }
+    },
+    "two kits": {
+      "months": 12,
+      "seen": "2026-03-10",
+      "prices": { "uno": { "br": [60, 110] }, "breadboard": { "br": [12, 25] }, "servo": { "br": [15, 30] } },
+      "kits": {
+        "b-same": { "name": ["B", "B"], "br": [70, 90], "has": { "uno": 1, "breadboard": 1 } },
+        "a-same": { "name": ["A", "A"], "br": [70, 90], "has": { "uno": 1, "breadboard": 1 }, "seen": "2026-12-01" },
+        "c-dear": { "name": ["C", "C"], "br": [75, 90], "has": { "uno": 1, "breadboard": 1, "servo": 1 }, "seen": "2025-11-01" },
+        "d-dear": { "name": ["D", "D"], "br": [300, 400], "has": { "uno": 1, "breadboard": 1, "servo": 1 } }
+      }
+    },
+    "wrong in places": {
+      "months": 6,
+      "seen": "2026-12-30",
+      "prices": {
+        "uno": { "br": [110, 60], "world": [12, 28] },
+        "breadboard": { "pack": 0, "br": [12, 25] },
+        "resistor": { "pack": 1.5, "br": [8, 15] },
+        "led": { "br": ["4", "8"] },
+        "servo": { "br": [15] },
+        "lcd": { "br": [-1, 9] },
+        "oled": { "br": [0, 0] },
+        "motor": { "br": [10, 20], "seen": "2026-02-30" },
+        "relay": 7,
+        "keypad": null,
+        "buzzer": { "br": [2, 4] },
+        "switch": { "br": [1, 2], "seen": "2062-12-30" }
+      },
+      "kits": {
+        "Bad Name": { "name": ["X", "X"], "br": [1, 1], "has": { "buzzer": 9, "uno": 9 } },
+        "no-name": { "br": [1, 1], "has": { "buzzer": 9, "uno": 9 } },
+        "nothing": { "name": ["X", "X"], "br": [1, 1], "has": {} },
+        "not-a-count": { "name": ["X", "X"], "br": [1, 1], "has": { "buzzer": "9", "uno": 0 } }
+      }
+    }
+  },
+  "cases": [
+    {
+      "what": "a line of each: what is sold by one, and what comes in packs, the price of a value before the one of its kind; the kit is only a little cheaper, and is not offered",
+      "table": "plain", "today": "2026-12-30", "region": "br",
+      "list": { "uno": 1, "breadboard": 2, "resistor:220 Ω": 2, "resistor:10 kΩ": 21, "jumper:male-male": 40 },
+      "lines": [[1, 1, 6000, 11000], [2, 1, 2400, 5000], [1, 100, 800, 1500], [2, 20, 620, 840], [1, 40, 1000, 2000]],
+      "total": [10820, 20340], "unknown": [], "seen": ["2026-12-30", "2026-12-30"], "kit": null,
+      "said": ["about R$ 108 to R$ 204", "cerca de R$ 108 a R$ 204"],
+      "looked": ["Prices looked at in December 2026", "Preços vistos em dezembro de 2026"]
+    },
+    {
+      "what": "one more than a pack is two packs",
+      "table": "plain", "today": "2026-12-30", "region": "br",
+      "list": { "jumper:male-male": 41 },
+      "lines": [[2, 40, 2000, 4000]],
+      "total": [2000, 4000], "unknown": [], "seen": ["2026-12-30", "2026-12-30"], "kit": null
+    },
+    {
+      "what": "the other region has its own money, and what has no price there is told and not counted as nothing",
+      "table": "plain", "today": "2026-12-30", "region": "world",
+      "list": { "uno": 1, "resistor:10 kΩ": 1, "led:red": 1, "lcd": 1 },
+      "lines": [[1, 1, 1250, 2800], [1, 100, 200, 500], null, [1, 1, 500, 900]],
+      "total": [1950, 4200], "unknown": ["led:red"], "seen": ["2026-12-30", "2026-12-30"], "kit": null,
+      "said": ["about US$ 19 to US$ 42", "cerca de US$ 19 a US$ 42"]
+    },
+    {
+      "what": "a price as old as the table allows is told, and one a day older is not",
+      "table": "plain", "today": "2027-01-01", "region": "br",
+      "list": { "uno": 1, "led:red": 2, "servo": 1, "lcd": 1 },
+      "lines": [[1, 1, 6000, 11000], [1, 10, 400, 800], null, null],
+      "total": [6400, 11800], "unknown": ["servo", "lcd"], "seen": ["2026-07-01", "2026-12-30"], "kit": null,
+      "looked": ["Prices looked at between July and December 2026", "Preços vistos entre julho e dezembro de 2026"]
+    },
+    {
+      "what": "with every price too old there is no estimate",
+      "table": "plain", "today": "2027-07-01", "region": "br",
+      "list": { "uno": 1, "led:red": 2 },
+      "lines": [null, null], "total": null
+    },
+    {
+      "what": "a kit that has most of the list and comes out cheaper, with the rest bought by itself",
+      "table": "plain", "today": "2026-12-30", "region": "br",
+      "list": { "uno": 1, "breadboard": 1, "resistor:220 Ω": 5, "led:red": 2, "jumper:male-male": 21, "resistor:10 kΩ": 1, "servo": 1 },
+      "lines": [[1, 1, 6000, 11000], [1, 1, 1200, 2500], [1, 100, 800, 1500], [1, 10, 400, 800], [1, 40, 1000, 2000], [1, 20, 310, 420], null],
+      "total": [9710, 18220], "unknown": ["servo"], "seen": ["2026-07-01", "2026-12-30"],
+      "kit": { "id": "starter", "inside": 5, "price": [9000, 12000], "total": [9310, 12420] }
+    },
+    {
+      "what": "a kit with fewer than are asked for does not have them",
+      "table": "plain", "today": "2026-12-30", "region": "br",
+      "list": { "uno": 1, "breadboard": 2, "led:red": 6, "jumper:male-male": 21 },
+      "lines": [[1, 1, 6000, 11000], [2, 1, 2400, 5000], [1, 10, 400, 800], [1, 40, 1000, 2000]],
+      "total": [9800, 18800], "unknown": [], "seen": ["2026-07-01", "2026-12-30"], "kit": null
+    },
+    {
+      "what": "a kit that comes out dearer is not offered",
+      "table": "plain", "today": "2026-12-30", "region": "br",
+      "list": { "resistor:220 Ω": 1, "led:red": 1 },
+      "lines": [[1, 100, 800, 1500], [1, 10, 400, 800]],
+      "total": [1200, 2300], "unknown": [], "seen": ["2026-07-01", "2026-12-30"], "kit": null
+    },
+    {
+      "what": "of two kits that cost the same the first by name, and none that is too old or dearer",
+      "table": "two kits", "today": "2026-12-30", "region": "br",
+      "list": { "uno": 1, "breadboard": 1, "servo": 1 },
+      "lines": [[1, 1, 6000, 11000], [1, 1, 1200, 2500], [1, 1, 1500, 3000]],
+      "total": [8700, 16500], "unknown": [], "seen": ["2026-03-10", "2026-12-01"],
+      "kit": { "id": "a-same", "inside": 2, "price": [7000, 9000], "total": [8500, 12000] },
+      "looked": ["Prices looked at between March and December 2026", "Preços vistos entre março e dezembro de 2026"]
+    },
+    {
+      "what": "what is wrong in a table is left out, and the rest is used",
+      "table": "wrong in places", "today": "2026-12-30", "region": "br",
+      "list": { "uno": 1, "breadboard": 1, "resistor:220 Ω": 1, "led:red": 1, "servo": 1, "lcd": 1, "oled": 1, "motor": 1, "relay": 1, "keypad": 1, "switch": 1, "buzzer": 1 },
+      "lines": [null, null, null, null, null, null, null, null, null, null, null, [1, 1, 200, 400]],
+      "total": [200, 400],
+      "unknown": ["uno", "breadboard", "resistor:220 Ω", "led:red", "servo", "lcd", "oled", "motor", "relay", "keypad", "switch"],
+      "seen": ["2026-12-30", "2026-12-30"], "kit": null
+    },
+    {
+      "what": "nothing to buy costs nothing, and there is nothing to say",
+      "table": "plain", "today": "2026-12-30", "region": "br",
+      "list": {}, "lines": [], "total": null
+    }
+  ],
+  "ranges": [
+    [[40, 90], "br", ["up to R$ 1", "até R$ 1"]],
+    [[1000, 1000], "br", ["about R$ 10", "cerca de R$ 10"]],
+    [[123456, 1234567], "br", ["about R$ 1,234 to R$ 12,346", "cerca de R$ 1.234 a R$ 12.346"]],
+    [[99900, 100000], "world", ["about US$ 999 to US$ 1,000", "cerca de US$ 999 a US$ 1.000"]]
+  ],
+  "dates": [
+    [["2026-11-02", "2027-01-05"], ["Prices looked at between November 2026 and January 2027", "Preços vistos entre novembro de 2026 e janeiro de 2027"]],
+    [["2027-01-01", "2027-01-31"], ["Prices looked at in January 2027", "Preços vistos em janeiro de 2027"]]
+  ],
+  "fresh": [
+    ["2026-08-31", 6, "2027-02-28", true],
+    ["2026-08-31", 6, "2027-03-01", false],
+    ["2026-12-31", 6, "2026-12-30", true],
+    ["2027-02-01", 6, "2026-12-30", false],
+    ["2028-02-29", 1, "2028-03-29", true],
+    ["2027-02-29", 60, "2027-03-01", false],
+    ["2026-1-1", 60, "2026-12-30", false]
+  ],
+  "useless": [null, 7, "x", [], {}, { "prices": { "buzzer": { "br": [2, 4] } }, "seen": "2026-12-30" }, { "months": 0, "seen": "2026-12-30" }, { "months": "6", "seen": "2026-12-30" }]
+}
