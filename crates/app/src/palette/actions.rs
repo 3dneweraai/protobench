@@ -16,7 +16,8 @@ use crate::{
     github::Standing,
     inspect::{self, Step},
     panels::{self, SPEEDS},
-    schematic, scope,
+    schematic::{self, Kept},
+    scope,
     select::{self, stays_there},
     sides,
     text::{self, Language, tr},
@@ -678,6 +679,22 @@ pub(super) static ACTIONS: &[Action] = &[
         },
     )
     .on(|app| app.diagram.open && app.diagram.measures),
+    Action::new(
+        "schematic svg",
+        Section::Panels,
+        ["Save the schematic as SVG", "Salvar o esquemático como SVG"],
+        "export download file vector drawing exportar baixar arquivo vetor desenho",
+        Sign::Drawn(schematic::tray),
+        |app, _| app.save_schematic(Kept::Svg),
+    ),
+    Action::new(
+        "schematic png",
+        Section::Panels,
+        ["Save the schematic as PNG", "Salvar o esquemático como PNG"],
+        "export download file picture image drawing exportar baixar arquivo imagem figura desenho",
+        Sign::Drawn(schematic::tray),
+        |app, _| app.save_schematic(Kept::Png),
+    ),
     #[cfg(not(target_arch = "wasm32"))]
     Action::new(
         "build",

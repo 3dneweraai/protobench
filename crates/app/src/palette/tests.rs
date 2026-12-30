@@ -109,6 +109,8 @@ fn an_action_is_found_in_either_language_with_no_accents_and_by_other_words() {
         ("esquematico", "schematic"),
         ("diagrama", "schematic"),
         ("multimetro", "measures"),
+        ("esquematico svg", "schematic svg"),
+        ("save as png", "schematic png"),
     ] {
         assert_eq!(first(query), id, "{query}");
     }
