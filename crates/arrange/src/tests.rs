@@ -102,8 +102,8 @@ fn assert_sound(name: &str, before: &Project, way: Way, arranged: &Arranged) {
     // Somebody waits for it. A clock would tell how fast this computer is, so
     // it is steps that are counted.
     let most = match way {
-        Way::Breadboard => 110_000,
-        Way::Direct => 21_000,
+        Way::Breadboard => 160_000,
+        Way::Direct => 41_000,
     };
     let steps = arranged.steps;
     assert!(steps > 0 && steps < most, "{name}: {steps} steps");

@@ -54,16 +54,16 @@ impl Effort {
         let parts = parts.max(1);
         match way {
             Way::Breadboard => Self {
-                rounds: 1,
+                rounds: 3,
                 tries: (150 * parts * parts)
                     .clamp(1_000, 20_000)
                     .min(400_000 / parts),
-                most: 100_000,
+                most: 150_000,
             },
             Way::Direct => Self {
-                rounds: 2,
+                rounds: 4,
                 tries: (300 * parts).max(1_000).min(100_000 / parts),
-                most: 20_000,
+                most: 40_000,
             },
         }
     }
