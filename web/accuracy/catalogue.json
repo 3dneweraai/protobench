@@ -81,6 +81,10 @@
             [
               "simavr does not put on the pins the pulses of analogWrite, nor the wires of SPI and I²C. Those are compared with the datasheet, further down.",
               "O simavr não põe nos pinos os pulsos de analogWrite nem os fios do SPI e do I²C. Esses são comparados com a folha de dados, mais abaixo."
+            ],
+            [
+              "Each note of the tune starts half a wave sooner here than in simavr, as on the chip: a timer that matches zero is something simavr never sees. So the waves are compared one by one, and not when each note starts.",
+              "Cada nota da melodia começa meia onda antes aqui do que no simavr, como no chip: o simavr nunca percebe um temporizador que chega a zero. Por isso as ondas são comparadas uma a uma, e não o instante em que cada nota começa."
             ]
           ]
         },
@@ -466,6 +470,12 @@
           "about": [
             "Each circuit with the values people use. Voltages are compared as a part of 5 V, and currents as a part of what ngspice says, or of 1 mA when it is less than that.",
             "Cada circuito com os valores que as pessoas usam. As tensões são comparadas como parte de 5 V, e as correntes como parte do que o ngspice diz, ou de 1 mA quando é menos que isso."
+          ],
+          "known": [
+            [
+              "Both work at the same temperature, 27 °C.",
+              "Os dois trabalham na mesma temperatura, 27 °C."
+            ]
           ]
         },
         {
@@ -477,6 +487,16 @@
           "about": [
             "Every example runs with its program, with its knobs turned and its buttons pressed, and ngspice is asked about the states it goes through.",
             "Cada exemplo roda com o seu programa, com os botões apertados e os potenciômetros girados, e o ngspice é consultado sobre os estados por que ele passa."
+          ],
+          "known": [
+            [
+              "The current of a capacitor that is almost charged ends a little sooner here: when it is 2 thousandths of a volt from the end, Protobench takes it as charged. In the fan that is a small current, for some millionths of a second.",
+              "A corrente de um capacitor quase carregado acaba um pouco antes aqui: quando faltam 2 milésimos de volt, o Protobench o dá como carregado. No ventilador isso é uma corrente pequena, por alguns milionésimos de segundo."
+            ],
+            [
+              "A wire that is joined to nothing has no voltage of its own, so it is not compared.",
+              "Um fio que não está ligado a nada não tem tensão própria, então não é comparado."
+            ]
           ]
         }
       ]
