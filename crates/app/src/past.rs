@@ -300,6 +300,12 @@ impl App {
         }
     }
 
+    /// Whether the bench that shows has its panels around it: an older version
+    /// has none, nor has a project that is only visited.
+    pub(crate) fn has_its_panels(&self) -> bool {
+        self.github.account.is_some() && !self.history.is_in_place
+    }
+
     /// The renderer has the bench of the person again, if it had another.
     pub(crate) fn draw_what_is_here(&mut self) {
         if self.history.is_drawn && !self.history.is_in_place {

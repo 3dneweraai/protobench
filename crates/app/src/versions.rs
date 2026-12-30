@@ -1005,12 +1005,14 @@ mod tests {
         assert_eq!(kept.parts, bench.project.parts);
         // Nothing of what builds is there.
         assert!(!shows(&harness, tr("Undo", "Desfazer")));
+        assert!(!shows(&harness, real_board()));
 
         harness.key_press(Key::Escape);
         harness.run_steps(4);
         assert!(!shows(&harness, nothing_changes()));
         assert_eq!(harness.state().history.looked_at(), None);
         assert!(shows(&harness, tr("Undo", "Desfazer")));
+        assert!(shows(&harness, real_board()));
 
         // Again, and this time to stay.
         open(&mut harness);
@@ -1176,6 +1178,10 @@ mod tests {
             }
         }
         text::speak(system);
+    }
+
+    fn real_board() -> &'static str {
+        tr("Real board (U)", "Placa de verdade (U)")
     }
 
     fn what_changed() -> &'static str {
