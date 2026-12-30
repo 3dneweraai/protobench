@@ -38,12 +38,12 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
         Runs a project for MS milliseconds (100) with no window and draws it.
 
     protobench test [folder | project.json | owner/name] [--scenario NAME]
-                    [--junit FILE] [--json FILE] [--pictures FOLDER]
+                    [--junit FILE] [--json FILE] [--pictures FOLDER] [--list]
                     [--build | --no-build]
         Tries the scenarios of a project, the files tests/*.yaml beside it,
         with no window: the project of this folder, when none is named.
         --scenario tries one of them, by its name or its file, and may be
-        given again. --pictures draws the bench as it was when one failed.
+        given again, and --list only tells which there are. --pictures draws the bench as it was when one failed.
         docs/scenarios.md tells how one is written.
 
     protobench run [project] [--for 5s] [--serial] [--build | --no-build]
@@ -55,8 +55,9 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
         window does.
 
         These three compile the program first, when its source was written
-        after it. They end with 0 when all is well, with 1 when something is
-        not, and with 2 when that could not be told.
+        after it, and `protobench build [project]` does only that. They end
+        with 0 when all is well, with 1 when something is not, and with 2
+        when that could not be told.
 
     protobench mcp
         Serves the bench to an assistant, by the Model Context Protocol on
@@ -91,7 +92,7 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
             Some("--help" | "-h") => print!("{HELP}"),
             Some("--version" | "-V") => println!("{VERSION}"),
             Some("shot") => shot(args)?,
-            Some(command @ ("test" | "run" | "check")) => {
+            Some(command @ ("test" | "run" | "check" | "build")) => {
                 return Ok(protobench::trial(command, args));
             }
             Some("mcp") => protobench::serve(&args.collect::<Vec<_>>())?,
