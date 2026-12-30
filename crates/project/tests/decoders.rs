@@ -232,7 +232,7 @@ fn a_sensor_says_how_warm_and_how_damp_it_is() {
     project.remove_part(sensor.unwrap());
     let mut built = started(&project, &program, Span::from_ms(1_500));
     let items = read(&mut built, &[at("D2")], &decoder, span);
-    assert!(!items.is_empty());
+    assert_ne!(items, []);
     let is_silent = |item: &Item| matches!(item.fault, Some(Fault::Silent(_)));
     assert!(items.iter().all(is_silent), "{items:?}");
 }
