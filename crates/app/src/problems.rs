@@ -120,8 +120,7 @@ impl App {
     pub(crate) fn toggle_problems(&mut self) {
         let shows = self.shows_problems();
         self.problems.open = !shows;
-        self.asked = None;
-        self.group.parts.clear();
+        self.stop_choosing();
         self.problems.picked = None;
         if shows {
             return;
@@ -189,6 +188,7 @@ impl App {
 
     /// Selects what a problem is about, and goes to look at it.
     fn go_to_problem(&mut self, finding: Finding) {
+        self.stop_choosing();
         self.problems.open = true;
         self.inside.open = false;
         if self.whole_rect.width() < NARROW {

@@ -157,6 +157,16 @@ fn on_a_phone_a_finger_that_rests_starts_selecting_and_taps_go_on() {
         assert_eq!(locked(&harness), [true; 3]);
         press(&mut harness, tr("Unlock", "Destravar"));
         assert_eq!(locked(&harness), [false; 3]);
+        // The list of problems is in the same place: one of them at a time.
+        harness.state_mut().toggle_problems();
+        harness.run_steps(3);
+        assert!(harness.state().shows_problems());
+        assert!(!harness.state().group.choosing);
+        assert_eq!(shows(&harness, &count(3)), 0);
+        harness.state_mut().toggle_problems();
+        harness.state_mut().start_choosing(RESISTOR);
+        harness.run_steps(3);
+        assert_eq!(shows(&harness, &count(1)), 1);
         press(&mut harness, tr("Done", "Concluir"));
         assert!(!harness.state().group.choosing);
         assert_eq!(harness.state().selection(), [] as [usize; 0]);

@@ -316,7 +316,7 @@ impl Glass {
         add: impl FnOnce(&mut Ui) -> R,
     ) -> R {
         /// How much of the margin the bar has.
-        const BESIDE: f32 = 10.0;
+        const BESIDE: f32 = 5.0;
         /// Where it stops is rounded to a pixel: less than one is no more.
         const HAIR: f32 = 1.0;
         let mut room = ui.available_rect_before_wrap();
