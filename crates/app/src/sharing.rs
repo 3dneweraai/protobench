@@ -948,6 +948,7 @@ pub(crate) mod tests {
             assert!(shows(&harness, build_on_it) && !shows(&harness, title));
             for building in [
                 "GitHub",
+                tr("Real board (U)", "Placa de verdade (U)"),
                 tr("New project", "Projeto novo"),
                 tr("New project or an example", "Projeto novo ou um exemplo"),
                 tr("Examples", "Exemplos"),

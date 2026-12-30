@@ -379,7 +379,7 @@ impl App {
                     let (place, _) = ui.allocate_exact_size(vec2(46.0, 28.0), Sense::hover());
                     self.pace(ui, place, Align2::CENTER_CENTER, reached);
                 }
-                if whole >= PHONE {
+                if whole >= PHONE && self.has_its_panels() {
                     if !narrow {
                         theme::divider(ui);
                     }
