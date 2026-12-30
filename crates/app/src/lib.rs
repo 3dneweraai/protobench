@@ -53,6 +53,7 @@ mod sound;
 mod store;
 mod text;
 mod theme;
+mod together;
 #[cfg(not(target_arch = "wasm32"))]
 mod toolchain;
 mod visit;
@@ -492,7 +493,7 @@ fn picture(sim: &sim::Sim, size: (u32, u32), day: bool) -> Result<Vec<u8>, Strin
         screens: &sim.screens(),
         panels: &sim.panels(),
         focus: &[],
-        hidden: None,
+        hidden: &[],
     };
     headless(&sim.scene, size, &frame)
 }
