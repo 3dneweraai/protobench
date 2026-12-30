@@ -389,12 +389,12 @@ impl App {
             return;
         };
         let copies = Copies::new(copied);
-        match copies.beside(&self.sim.opened.project, &self.sim.scene) {
-            Some(laid) => self.put_copies(laid),
-            None => {
-                self.hold_copies(copies);
-                self.tell(nothing_beside());
-            }
+        let laid = copies.beside(&self.sim.opened.project, &self.sim.scene);
+        if let Some(laid) = laid {
+            self.put_copies(laid);
+        } else {
+            self.hold_copies(copies);
+            self.tell(nothing_beside());
         }
     }
 
