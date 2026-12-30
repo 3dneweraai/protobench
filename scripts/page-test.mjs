@@ -1,0 +1,270 @@
+// Opens the public page of a project, `web/p/`, in a headless Chrome, over a
+// GitHub that is played here, and fails unless it shows a good project whole,
+// shows a hostile one as text, and says what is wrong when there is none, when
+// GitHub asks to wait and when there is no network.
+// Usage: node scripts/page-test.mjs pictures-begin-with-this
+
+import { readFile } from "node:fs/promises";
+
+import { browser, same, serve, wait } from "./browser.mjs";
+
+const picture = process.argv[2] ?? "web-test-page";
+const root = new URL("../", import.meta.url);
+const bytes = (path) => readFile(new URL(path, root));
+const example = JSON.parse(await bytes("examples/crossing/crossing.json"));
+const source = (await bytes("examples/crossing/crossing.c")).toString();
+// Of the size of a preview, and at hand.
+const still = await bytes("scripts/fixtures/preview.png");
+
+const README = `# Crossing of Grace
+
+![The bench of Crossing of Grace](preview.png)
+
+A circuit made with [Protobench](https://github.com/3dneweraai/protobench), which runs it with its firmware on an emulated Arduino Uno.
+
+- **To see it run:** [Open in Protobench](https://paginas.leandroferreira.me/protobench/?open=grace/crossing), in a browser, with nothing to install.
+- **To open it:** in Protobench, open \`grace/crossing\`.
+- **License:** [CERN-OHL-P-2.0](https://spdx.org/licenses/CERN-OHL-P-2.0.html). Anyone may use, study, change and share it.
+- **Made by:** Grace
+
+| File | What it is |
+| --- | --- |
+| \`project.json\` | The parts and the wires |
+
+## What to buy
+
+| How many | What | For |
+| ---: | --- | --- |
+| 1 | Arduino Uno R3, with its USB cable |  |
+
+[Where to buy](https://paginas.leandroferreira.me/protobench/shop/#uno=1): a page with this list, and the stores that have each thing.
+`;
+const HERS = `
+## Why a night mode
+
+In my street the lights only blink **after ten**. Cover the \`light sensor\` and see it.
+
+- The [standard](https://example.org/lights) says two seconds of yellow
+- Mine waits three
+`;
+
+const project = { ...example, format: 2, name: "Crossing of Grace", author: "Grace", source: "crossing.c", repository: "grace/crossing" };
+const about = (at, more = {}) => JSON.stringify({ full_name: at, description: "Lights for cars and people, with a night mode",
+  stargazers_count: 12, pushed_at: "2026-12-20T10:00:00Z", ...more });
+
+const EVIL = '"><img src=x onerror=alert(1)><script>alert(2)</script>';
+const hostile = {
+  ...project, name: `${EVIL}\u202egnp.exe`, author: `<b onmouseover=alert(3)>me</b>${"y".repeat(5000)}`, source: "evil.ino",
+  parts: project.parts.map((part, n) => (n ? part : { ...part, name: "<svg onload=alert(4)>" })),
+};
+const hostileReadme = `<script>alert(5)</script>
+
+<img src=x onerror=alert(6)>
+
+[press me](javascript:alert(7)) and [me](data:text/html,<script>alert(8)</script>) and ![](https://evil.example/track.png)
+
+Text <b onclick=alert(9)>in the middle</b> stays text.
+
+[a site](https://example.org/a"onclick="alert(10))
+${"[".repeat(30_000)}
+`;
+
+const repositories = {
+  "grace/crossing": { "project.json": JSON.stringify(project), "README.md": README + HERS, "crossing.c": source,
+    "preview.png": still, about: about("grace/crossing") },
+  "mallory/evil": { "project.json": JSON.stringify(hostile), "README.md": hostileReadme,
+    "evil.ino": `// ${EVIL} \u202e reversed\n${"int x = 1; /* <script>alert(11)</script> */\n".repeat(40_000)}`,
+    // It says it is a picture 60 000 pixels wide.
+    "preview.png": Buffer.concat([still.subarray(0, 16), Buffer.from([0, 0, 0xea, 0x60, 0, 0, 0xea, 0x60]), still.subarray(24)]),
+    about: about("mallory/evil", { description: EVIL, stargazers_count: EVIL, pushed_at: EVIL }) },
+  "mallory/huge": { "project.json": `{"format": 2, "name": "${"x".repeat(3_000_000)}"}`, about: about("mallory/huge") },
+  "mallory/page": { "project.json": "<!doctype html><script>alert(12)</script>", about: about("mallory/page") },
+  "mallory/closed": { "project.json": JSON.stringify({ ...project, license: undefined }), about: about("mallory/closed") },
+  "ada/notes": { about: about("ada/notes") },
+  "grace/bare": { "project.json": JSON.stringify({ ...project, name: "Bare", author: undefined, repository: "grace/bare" }),
+    "crossing.c": source, about: about("grace/bare", { description: "Bare: a circuit made with Protobench", stargazers_count: 0 }) },
+};
+// Where a repository went when it was given another name.
+const moved = { "grace/old-name": "grace/crossing" };
+
+let limited = false;
+let offline = false;
+const github = ({ url }) => {
+  if (offline) return "offline";
+  const raw = url.match(/^https:\/\/raw\.githubusercontent\.com\/([^/]+\/[^/]+)\/HEAD\/(.+)$/);
+  if (raw) {
+    const body = repositories[raw[1]]?.[raw[2]];
+    return body === undefined || raw[2] === "about" ? { code: 404, body: "404: Not Found" } : { body };
+  }
+  const api = url.match(/^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)$/)?.[1];
+  if (!api) return null;
+  if (limited) return { code: 403, body: '{"message": "API rate limit exceeded"}' };
+  const body = repositories[moved[api] ?? api]?.about;
+  return body ? { body } : { code: 404, body: '{"message": "Not Found"}' };
+};
+
+const site = await serve(new URL("web/", root).pathname);
+const tab = await browser(github);
+const { evaluate, until, asked } = tab;
+
+const visit = async (query) => {
+  asked.length = 0;
+  await tab.call("Page.navigate", { url: "about:blank" });
+  await tab.call("Page.navigate", { url: `${site.url}p/${query}` });
+  await until("document.documentElement.dataset.ready === 'yes'", `the page of ${query} did not open`, 40);
+};
+const state = () => evaluate("document.documentElement.dataset.state");
+const texts = (selector) => evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})]
+  .filter((one) => one.checkVisibility()).map((one) => one.textContent)`);
+const text = async (selector) => (await texts(selector))[0] ?? null;
+const press = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+// As a person sees it, with nothing cut or going out of the window.
+const look = async (name, width, height, scheme) => {
+  await tab.size(width, height, scheme);
+  await wait(250);
+  const [wide, there] = await evaluate("[document.documentElement.scrollWidth, innerWidth]");
+  if (wide > there) throw new Error(`${name}: the page is ${wide} wide in a window of ${there}`);
+  await evaluate("Promise.all([...document.images].map((one) => { one.loading = 'eager'; return one.decode().catch(() => {}); }))");
+  await tab.shoot(`${picture}-${name}.png`);
+};
+// Nothing of a repository became a part of the page, and nothing of it ran.
+const isSafe = async (what) => {
+  same(tab.dialogs, [], `${what}: what ran`);
+  same(tab.strays, [], `${what}: what was asked of other places`);
+  const odd = await evaluate(`[...document.querySelectorAll("*")].filter((one) =>
+      one.getAttributeNames().some((name) => name.startsWith("on"))
+      || (one.localName === "script" && !one.src.startsWith(location.origin))
+      || (one.localName === "a" && one.href && !/^(https?|blob):/.test(one.href))
+      || (one.localName === "img" && one.getAttribute("src") && !/^(blob:|\\.\\.\\/shop\\/pictures\\/)/.test(one.getAttribute("src"))))
+    .map((one) => one.outerHTML.slice(0, 200))`);
+  same(odd, [], `${what}: what of it is in the page`);
+};
+
+let failed = null;
+try {
+  await tab.call("Page.navigate", { url: `${site.url}p/` });
+  await evaluate("localStorage.setItem('protobench.language', 'en'); localStorage.setItem('protobench.shop.region', 'world')");
+
+  // A good project, whole.
+  await visit("?grace/crossing");
+  same(await state(), "there", "the state of a good project");
+  same(await evaluate("document.title"), "Crossing of Grace · Protobench", "the title");
+  same(await text("#author"), "By Grace · grace/crossing", "who made it");
+  same(await text("#lead"), "Lights for cars and people, with a night mode", "what it does");
+  same(await texts("#facts dt"), ["License", "Parts", "Changed", "Stars"], "the facts");
+  same((await texts("#facts dd")).slice(0, 2), ["CERN-OHL-P-2.0", "14"], "what the facts are");
+  // The words of the README that are hers, and none that Protobench wrote.
+  same(await texts("#words > *"), ["Why a night mode", "In my street the lights only blink after ten. Cover the light sensor and see it.",
+    "The standard says two seconds of yellowMine waits three"], "her words");
+  same(await evaluate("document.querySelector('#picture').naturalWidth"), 480, "the width of the picture");
+  same(await evaluate("document.querySelector('#schematic img').naturalWidth > 300"), true, "whether the schematic is drawn");
+  same(await evaluate("[...document.querySelectorAll('#list > li')].map((row) => row.dataset.id)"),
+    ["uno", "breadboard", "resistor:220 Ω", "led:red", "led:yellow", "led:green", "buzzer", "button", "light_sensor",
+      "resistor:10 kΩ", "jumper:male-male"], "the list");
+  same(await evaluate("[...document.querySelectorAll('#list > li:nth-child(3) a')].map((a) => a.href)"),
+    ["https://www.amazon.com/s?k=resistor+kit+1%2F4w", "https://www.aliexpress.com/wholesale?SearchText=resistor%20220%20ohm%201%2F4w"],
+    "where a resistor is bought");
+  same(await text("#paid"), null, "what is said over plain links");
+  const legs = project.parts.reduce((sum, part) => sum + part.legs.length, 0);
+  same((await texts("#legs tbody tr")).length, legs + project.parts.length, "how many rows the wiring has");
+  same((await texts("#wires tbody tr")).length, project.wires.length, "how many wires there are");
+  same((await texts("#source .line")).map((line) => line.replace(/\n$/, "")).join("\n"), source.trimEnd(), "the code");
+  same(await evaluate("document.querySelectorAll('#source .comment').length > 5 && document.querySelectorAll('#source .type').length > 5"),
+    true, "whether the code has its colors");
+  same(await evaluate("document.querySelector('#open').getAttribute('href')"), "../?open=grace/crossing", "where it opens");
+  same(asked.filter(({ url }) => url.includes("api.github.com")).length, 1, "how many times the API was asked");
+  if (asked.some(({ headers }) => Object.keys(headers).some((name) => /^(authorization|cookie|referer)$/i.test(name)))) {
+    throw new Error("GitHub was told who asks, or from where");
+  }
+  await isSafe("a good project");
+  await look("night", 1280, 900, "dark");
+  await look("phone-day", 390, 844, "light");
+
+  // A person copies its link, and picks another language and other stores.
+  await evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } })");
+  await press("#copy");
+  same(await evaluate("window.copied"), `${site.url}p/?grace/crossing`, "the link that is copied");
+  await press('[data-language="pt"]');
+  await press('[data-region="br"]');
+  same(await texts("h2"), ["Esquemático", "Código", "O que comprar", "Como montar"], "the headings in Portuguese");
+  same(await evaluate("document.querySelectorAll('#list > li:first-child a').length"), 3, "the stores of Brazil");
+  await look("day", 1280, 900, "light");
+  await look("phone-night", 390, 844, "dark");
+  await press('[data-language="en"]');
+
+  // The API is not asked again for what it said a moment ago.
+  await visit("?grace%2Fcrossing=&fbclid=made-up");
+  same(await state(), "there", "an address with something put behind it");
+  same(asked.filter(({ url }) => url.includes("api.github.com")).length, 0, "how many times the API was asked again");
+
+  // GitHub asks to wait: the files still come, and only its own words do not.
+  limited = true;
+  await visit("?grace/bare");
+  same(await state(), "there", "a project with the limit reached");
+  same(await text("#author"), "grace/bare", "whose it is, with no author");
+  // With no words of the owner anywhere, the ones at the top of the program.
+  same((await text("#lead")).startsWith("A crossing with lights for cars and for people."), true, "the words of the program");
+  await look("bare", 1280, 900, "dark");
+  // And with nothing to say whether there is such a project, it says so.
+  await visit("?ada/nowhere");
+  same([await state(), await text("#nothing h1")], ["busy", "GitHub asks to wait a little"], "the limit reached");
+  limited = false;
+
+  // With no network, a project that was seen is still there, and says from when.
+  offline = true;
+  await visit("?grace/crossing");
+  same(await state(), "there", "a project seen before, with no network");
+  same((await text("#stale")).startsWith("GitHub did not answer."), true, "whether it says it is from before");
+  same(await evaluate("document.querySelector('#picture').naturalWidth"), 480, "its picture");
+  await visit("?grace/never-seen");
+  same([await state(), await text("#again")], ["away", "Try again"], "one never seen, with no network");
+  await look("away", 390, 700, "dark");
+  offline = false;
+
+  // Another name, and what is not there or is not one.
+  await visit("?grace/old-name");
+  same([await state(), await evaluate("location.search")], ["there", "?grace/crossing"], "a project given another name");
+  for (const [query, wanted] of [["?ada/nowhere", "missing"], ["?ada/notes", "invalid"], ["", "unnamed"], ["?grace/../crossing", "unnamed"],
+    ["?<script>/x", "unnamed"], ["?https://evil.example/", "unnamed"], ["?mallory/huge", "invalid"], ["?mallory/page", "invalid"],
+    ["?mallory/closed", "license"]]) {
+    await visit(query);
+    same(await state(), wanted, `the state of ${query || "no address"}`);
+    same(await evaluate("document.querySelector('#nothing h1').checkVisibility() && !document.querySelector('#project').checkVisibility()"),
+      true, `whether ${query || "no address"} says what is wrong`);
+    if (wanted === "unnamed") same(asked.length, 0, `what ${query || "no address"} asked`);
+    await isSafe(query);
+  }
+  await look("missing", 1280, 700, "light");
+
+  // One made to do harm is only words.
+  await visit("?mallory/evil");
+  same(await state(), "there", "the state of a hostile project");
+  same((await text("#name")).includes("<script>alert(2)</script>"), true, "whether its name is text");
+  same((await text("#name")).includes("\u202e"), false, "whether its name turns what is around it");
+  same((await text("#author")).length < 200, true, "whether its author is cut");
+  same(await evaluate("document.querySelector('#picture').checkVisibility()"), false, "whether a picture too large shows");
+  const said = await texts("#words > *");
+  same(said.slice(0, 2), ["press me and me and ", "Text <b onclick=alert(9)>in the middle</b> stays text."], "its README");
+  same(said.every((words) => words.length < 3_100), true, "whether a paragraph with no end is cut");
+  same(said.at(-1), "Read the rest on GitHub", "the end of a README that goes on");
+  same((await texts("#source .line")).length, 1500, "how much of an enormous program shows");
+  same((await text("#source .line")).includes("⟨U+202E⟩"), true, "whether what cannot be seen in it is told");
+  same((await text("#code .note")).startsWith("The rest is on GitHub"), true, "whether it says there is more");
+  await evaluate("document.querySelectorAll('#words *, #name, #author *').forEach((one) => one.click?.())");
+  await wait(300);
+  await isSafe("a hostile project");
+  await look("hostile", 390, 844, "dark");
+
+  same(tab.errors, [], "what the page logged");
+  console.log(`the page of a project shows one whole, and a hostile one as text: ${picture}-*.png`);
+} catch (error) {
+  failed = error;
+}
+for (const error of tab.errors) console.error(error);
+tab.close();
+site.close();
+if (failed) {
+  console.error(failed.message);
+  process.exit(1);
+}
+process.exit(0);

@@ -220,7 +220,7 @@ a real table online: they are what counts, and they change.
 
 ### How a link that pays is known
 
-By its address, in `LOOKS` of `web/shop/shop.js`:
+By its address, in `LOOKS` of `web/shop/stores.js`:
 
 1. One with the mark of an affiliate pays, even if the table says that it does
    not: `tag` on Amazon, a short address such as `amzn.to`, `meli.la`,
