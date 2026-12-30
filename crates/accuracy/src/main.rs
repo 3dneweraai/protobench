@@ -1,12 +1,12 @@
 //! Puts together what the measures of a run found.
 //!
-//! `accuracy show <folder>` tells the measures written to a folder.
+//! `cargo run -p protobench-accuracy -- show <folder>` tells the measures written to a folder.
 
 use std::{env, error::Error, path::Path, process::ExitCode};
 
-use protobench_conformance::accuracy::Measure;
+use protobench_accuracy::Measure;
 
-const USAGE: &str = "usage: accuracy show <folder of measures>";
+const USAGE: &str = "usage: protobench-accuracy show <folder of measures>";
 
 fn main() -> ExitCode {
     match run(&env::args().skip(1).collect::<Vec<_>>()) {
