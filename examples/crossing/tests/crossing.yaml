@@ -1,0 +1,29 @@
+name: Someone asks to cross
+always:
+  D3: { peak: below 30 mA }
+steps:
+  - expect: { D1: dark, D3: lit, D4: lit, D5: dark }
+    within: 100 ms
+  - press: S1
+    for: 100 ms
+  # Cars go on for 3 seconds at least.
+  - expect: { D3: lit }
+    for: 2 s
+  - expect: { D2: lit, D3: dark, D4: lit }
+    within: 2 s
+  - expect: { D1: lit, D2: dark, D4: lit }
+    within: 2 s
+  - expect: { D1: lit, D4: dark, D5: lit, B1: sounding }
+    within: 1 s
+  - expect: { D1: dark, D3: lit, D4: lit, B1: silent }
+    within: 8 s
+---
+name: In the dark the yellow light flashes alone
+steps:
+  - set: R6
+    light: 0%
+  - expect:
+      D2: { blinks: 1 Hz }
+      D3: dark
+      D4: dark
+    within: 5 s

@@ -1,0 +1,21 @@
+name: It says how far the wall is
+steps:
+  - expect:
+      D1: { shows: 3 }
+      D2: { color: yellow }
+    within: 500 ms
+  - set: U1
+    cm: 12
+    over: 500 ms
+  - expect:
+      D1: { shows: 1 }
+      D2: { color: red }
+    within: 500 ms
+  - set: U1
+    cm: 180
+  - expect:
+      B1: silent
+      D1: { shows: "-" }
+      D2: { color: green }
+    within: 500 ms
+    for: 500 ms

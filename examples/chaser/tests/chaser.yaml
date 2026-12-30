@@ -1,0 +1,12 @@
+name: One light runs from end to end
+steps:
+  - expect:
+      D1: lit
+      D2: dark
+      U1: { outputs: 0000 0001 }
+    within: 60 ms
+  - expect:
+      D1: dark
+      D8: lit
+      U1: { outputs: 1000 0000 }
+    within: 1 s

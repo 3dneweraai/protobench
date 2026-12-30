@@ -28,7 +28,7 @@ pub use amount::capacitance;
 pub use build::{Built, Moves, Problem, build};
 pub use copied::{Copied, Pasted};
 pub use edit::{Refusal, WIRE_COLORS};
-pub use findings::{Finding, Pick, Severity, Trouble, Words, findings, nominal, quantity};
+pub use findings::{Finding, Pick, Severity, Trouble, Words, fill, findings, nominal, quantity};
 pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
 pub use merge::{Changes, Last, Merged};
 pub use netlist::{Net, NetKind, Netlist};

@@ -8,7 +8,7 @@
 mod wiring;
 mod words;
 
-pub use words::{Pick, Words, nominal, quantity};
+pub use words::{Pick, Words, fill, nominal, quantity};
 
 use std::mem::discriminant;
 

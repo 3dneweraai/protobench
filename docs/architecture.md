@@ -678,6 +678,20 @@ they do: each one is made on a copy, `findings` looks at the copy with what is
 known of the program, and the change is offered only when the finding is gone and
 nothing that matters is new.
 
+## The scenarios
+
+`scenario` reads what a person does on the bench and what must then be true,
+and tries it: [scenarios.md](scenarios.md) says how it is written. A file is
+read against the project it is about, so a part nobody has is told by its line
+before anything runs.
+
+A `Player` is what goes through one. It has no bench: at each millisecond it
+says what is to be done, and is told what the bench counted in it, the same
+tallies the findings are made of. So whoever has a bench plays it, a window
+with one that is running or `run()` with one of its own, and both judge alike.
+What came of it has nothing of the computer it was tried on: two goes are
+compared for being equal, and a test does so for each example.
+
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.
