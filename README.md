@@ -222,7 +222,7 @@ does not do yet, such as being a slave on a bus, stops the program and says so.
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
 | `project` | The project file, and the bench it describes. |
-| `publish` | A project in a public repository on GitHub: putting it there, and opening one. |
+| `publish` | A project in a public repository on GitHub: putting it there, opening one, and its versions, there and on this computer. |
 | `view` | The bench in 3D, with wgpu. |
 | `app` | The window, on a desktop and in a browser, and the MCP server. |
 
