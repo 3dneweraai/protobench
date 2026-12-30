@@ -121,3 +121,32 @@ asterisk. A line that was found is not found again by the next `prints`.
   the most there was since then, with every pulse in it.
 - A blink takes three times of coming on to be one.
 - A pin is `high` or `low` when it was so for all of the last millisecond.
+
+## From a terminal
+
+```sh
+protobench test                 # the project of this folder
+protobench test examples/blink  # of that one
+protobench test ada/blink       # of a repository on GitHub
+```
+
+It needs no window, no screen and no graphics card. It ends with 0 when all
+passed, with 1 when one failed, and with 2 when something could not be tried: a
+file that is not a scenario yet, a program that did not compile, no scenario at
+all.
+
+| | |
+| --- | --- |
+| `--scenario NAME` | Only that one, by its name or its file. It may be given again. |
+| `--junit FILE` | What came of it, as `JUnit` writes it, for a CI. |
+| `--json FILE` | The same with each step, for a program. |
+| `--pictures FOLDER` | The bench as it was when each one failed. This does need something to draw with. |
+| `--build` | Compiles the program first, always. |
+| `--no-build` | Never. |
+
+With neither of the last two the program is compiled when its source, the
+`.ino` or the `.c` beside it, was written after it. That takes `avr-gcc` or
+`arduino-cli`: `protobench doctor` tells whether one is there.
+
+`protobench run --for 5s --serial` runs a project and writes what the board
+says, and `protobench check` tells what is wrong with its circuit.
