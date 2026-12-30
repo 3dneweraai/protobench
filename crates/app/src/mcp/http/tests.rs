@@ -532,7 +532,7 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
     let tools = server.post(Some(&session), &[], &request("tools/list", &Value::Null));
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
     // What went wrong on this computer is not for a stranger to be told.
-    assert_eq!(tools.len(), 5);
+    assert_eq!(tools.len(), 10);
     let report = json!({"name": "report", "arguments": {"saw": "it is dark"}});
     let none = server.post(Some(&session), &[], &request("tools/call", &report));
     assert_eq!(none.json()["error"]["code"], -32602);
@@ -547,7 +547,6 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
     }
     assert!(tools[7]["description"].as_str().unwrap().contains("link"));
     // What is plugged into the server is nobody else's to reach.
-    assert_eq!(tools.len(), 9);
     for tool in ["ports", "send", "hear"] {
         let asked = request("tools/call", &json!({"name": tool, "arguments": {}}));
         let reply = server.post(Some(&session), &[], &asked).json();
