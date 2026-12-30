@@ -178,6 +178,9 @@ impl<'a> Trace<'a> {
 
     // How a step ends.
 
+    // It answers as those that end the chain do, for what comes last to be
+    // told in the same way.
+    #[allow(clippy::unnecessary_wraps)]
     fn pass(&mut self, step: Step) -> Goes {
         // Two ways may go through the same pin.
         if !self.steps.contains(&step) {
@@ -1123,7 +1126,7 @@ impl<'a> Trace<'a> {
             }
             Kind::Motor => {
                 let speed = self.built.moves(part).speed();
-                (true, Some(Proof::Share(speed)).filter(|_| speed > 0.01))
+                (true, (speed > 0.01).then_some(Proof::Share(speed)))
             }
             Kind::Servo => {
                 let angle = self.built.moves(part).angle;
