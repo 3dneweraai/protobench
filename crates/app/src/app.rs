@@ -284,7 +284,11 @@ impl App {
             Self::scope_height(whole.width() - 2.0 * EDGE).min(room)
         } else if self.scope.open {
             let tall = whole.height() - 2.0 * EDGE - BAR - 8.0;
-            Self::scope_height(self.instrument(whole).0).min(tall)
+            // Half of a low window at most: the bench keeps the other half.
+            let half = (whole.height() * 0.5).max(280.0);
+            Self::scope_height(self.instrument(whole).0)
+                .min(tall)
+                .min(half)
         } else if self.talk.open {
             MONITOR
         } else {

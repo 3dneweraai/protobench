@@ -718,7 +718,9 @@ impl App {
             self.scope.stale = true;
         }
         self.sim.keeping = self.scope.open && !self.scope.held;
-        if is_at_home {
+        // Opened, the bench goes to where the scope does not cover it, from
+        // wherever it was being looked at.
+        if is_at_home || self.scope.open {
             self.see_all();
         }
     }
