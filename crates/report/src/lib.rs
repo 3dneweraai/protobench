@@ -22,5 +22,5 @@ mod trail;
 
 pub use envelope::{Address, Agreed, Attachment};
 pub use post::{Line, Outcome, Parcel, Post};
-pub use report::{Broke, Did, Facts, Fault, Frame, Place, Report, What};
+pub use report::{Broke, Did, Facts, Fault, Frame, Place, Report, SAW, What};
 pub use trail::Recorder;
