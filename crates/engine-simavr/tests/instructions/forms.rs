@@ -218,6 +218,11 @@ fn output(word: u16, random: &mut Random) -> Case {
         0x04 => *value |= 3,
         0x05 => *value = *value & !3 | 1,
         0x0a => *value = 0xff,
+        // "The number of bits actually used is implementation dependent", says
+        // the datasheet of the stack pointer, and its two tables of SPH do not
+        // agree. Ours has the 12 the RAM needs and simavr has 16: nobody can
+        // tell who is right, nor a program whose stack is in the RAM.
+        0x3e => *value &= 0x0f,
         _ => {}
     }
     // The stack pointer and the flags are put out anyway. And a pin is read

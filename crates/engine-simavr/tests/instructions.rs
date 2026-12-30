@@ -4,7 +4,7 @@
 //! takes, which are also those of the instruction set manual.
 //!
 //! What comes out goes to the folder `PROTOBENCH_ACCURACY` names, as
-//! [`protobench_conformance::accuracy`] says. Needs the bridge:
+//! [`protobench_accuracy`] says. Needs the bridge:
 //! `make -C tools/simavr-bridge`, then
 //! `cargo test -p protobench-engine-simavr --test instructions -- --ignored`.
 
@@ -27,7 +27,7 @@ use std::{
 
 use forms::Form;
 use layout::{Case as Trial, Did, Goes, Program, lay_out, most};
-use protobench_conformance::accuracy::{Case, Measure, Reference, Unit};
+use protobench_accuracy::{Case, Measure, Reference, Unit};
 use protobench_contracts::{Hertz, Volt};
 use protobench_engine_avr::{Atmega328p, disassemble};
 use protobench_engine_simavr::Simavr;
