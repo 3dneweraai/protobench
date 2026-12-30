@@ -1289,6 +1289,28 @@ mod tests {
 
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
+    fn there_is_one_button_for_the_schematic_in_a_window_of_any_width() {
+        let name = tr("Schematic (S)", "Esquemático (S)");
+        let more = tr("What shows and is heard", "O que aparece e se ouve");
+        for wide in [360.0, 820.0, 1000.0, 1239.0, 1244.0, 1248.0, 1360.0] {
+            let mut harness = window(vec2(wide, 760.0), Theme::Light);
+            harness.run_steps(4);
+            // Where there is less room it is behind another button.
+            if harness.query_by_label(name).is_none() {
+                harness.get_by_label(more).click();
+                harness.run_steps(3);
+            }
+            let button = harness.get_by_label(name);
+            let place = button.rect();
+            assert!(place.left() > 0.0 && place.right() < wide, "{place:?}");
+            button.click();
+            harness.run_steps(3);
+            assert!(harness.state().diagram.open, "{wide}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
     fn on_a_phone_the_schematic_takes_the_place_of_the_bench_and_gives_it_back() {
         let mut harness = shown("blink", PHONE, Theme::Dark);
         is_tidy(&harness, PHONE);
