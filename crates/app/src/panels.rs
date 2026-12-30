@@ -32,10 +32,16 @@ const WIRE_NAMES: [[&str; 2]; 7] = [
     ["Pink", "Rosa"],
 ];
 const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
-/// How wide a window is before the bars have every button: under it, a new
-/// project is in the menu of the examples, and the schematic is with what shows
-/// over the bench, behind one button.
+/// How wide a window is before the title bar has a button of its own to
+/// start a new project: under it, that is in the menu of the examples.
 const FOLDED: f32 = 1248.0;
+/// How wide a window is before what shows over the bench has buttons of its
+/// own, and a phone before it has them: under it, they are behind one.
+const TIGHT: f32 = 1240.0;
+const SLIM: f32 = 376.0;
+/// How wide a window is before the buttons of the bar on the right stand
+/// apart.
+const APART: f32 = 1308.0;
 /// How fast time can be made to go, and what each pace is called.
 pub(crate) const SPEEDS: [(f64, &str); 5] = [
     (0.01, "1/100×"),
@@ -59,10 +65,6 @@ impl App {
                 let folded = wide < FOLDED;
                 ui.spacing_mut().item_spacing.x = if folded { 0.0 } else { 4.0 };
                 self.files_switch(ui);
-                // In a window barely wide it is with what shows over the bench.
-                if !folded {
-                    self.schematic_switch(ui);
-                }
                 if !narrow {
                     let name = tr("List of parts", "Lista de componentes");
                     if theme::icon_button(ui, icon::SIDEBAR, name, self.listed).clicked() {
@@ -74,12 +76,12 @@ impl App {
                 // or where the window does: the rest of a long name is cut.
                 let mut by_name = false;
                 let room = if narrow {
-                    wide - 194.0 - self.problems_beside_title()
+                    wide - 164.0 - self.problems_beside_title()
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at.
                     let slow = self.sim.reached.map_or(0.0, |_| 25.0);
-                    let taken = if folded { 420.0 } else { 518.0 };
+                    let taken = if folded { 420.0 } else { 484.0 };
                     wide / 2.0 - taken - slow
                 };
                 ui.vertical(|ui| {
@@ -383,9 +385,10 @@ impl App {
     pub(crate) fn tools(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
         // In a window that is barely wide the bar in the middle is close, and
         // what shows over the bench is behind one button.
-        let tight = !narrow && self.whole_rect.width() < FOLDED;
+        let wide = self.whole_rect.width();
+        let tight = wide < if narrow { SLIM } else { TIGHT };
         // On a phone all of it has to go across.
-        let is_close = narrow || tight;
+        let is_close = narrow || wide < APART;
         glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
             ui.horizontal(|ui| {
                 ui.set_height(34.0);
@@ -417,8 +420,8 @@ impl App {
                         .show(|ui| {
                             glass.panel(ui, 14, 8, |ui| {
                                 ui.horizontal(|ui| {
-                                    self.schematic_switch(ui);
                                     self.over_the_bench(ui);
+                                    self.schematic_switch(ui);
                                 });
                             });
                         });
@@ -443,6 +446,9 @@ impl App {
                 let open = self.scope.open;
                 if theme::drawn_button(ui, name, open, crate::scope::wave).clicked() {
                     self.press_scope(narrow);
+                }
+                if !tight {
+                    self.schematic_switch(ui);
                 }
                 let name = tr("Inside the chip (I)", "Dentro do chip (I)");
                 let draw = crate::inspect::drawn_chip;

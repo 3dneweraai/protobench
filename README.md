@@ -177,7 +177,7 @@ steady voltage.
 
 ## The schematic
 
-The resistor on its way to ground, in the title bar, or the key S, draws the
+The resistor on its way to ground, by the oscilloscope, or the key S, draws the
 circuit on the bench as an electrical diagram, with nothing to arrange. It is
 beside the bench, or in its place on a phone, and follows every change. What
 the pointer is on in one is marked in the other, and a click on a symbol opens
