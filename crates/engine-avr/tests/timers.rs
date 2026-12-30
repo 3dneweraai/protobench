@@ -286,9 +286,9 @@ fn a_low_level_on_int0_interrupts_for_as_long_as_it_lasts() {
 fn a_pin_that_changes_interrupts_both_ways() {
     let setup = words![ldi(16, 4), sts(PCMSK2, 16), sts(PCICR, 16)];
     let (mut bench, nets) = pressed(&setup, PCINT2);
-    // The second finds the program between two instructions, and does not
-    // wait.
-    changes_at(&mut bench, &nets, pb(5), &[1_610, 3_209]);
+    // The flag goes up three cycles later. At 1 603 the program is between two
+    // instructions, and does not wait; at 3 203 an `rjmp` is under way.
+    changes_at(&mut bench, &nets, pb(5), &[1_612, 3_213]);
 }
 
 #[test]
