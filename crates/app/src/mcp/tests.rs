@@ -689,6 +689,7 @@ fn a_fast_flicker_is_not_told_as_a_slow_blink() {
     let did = |ms: u64, times: u32| Tally {
         span: Span::from_ms(1000),
         most: 0.010,
+        sum: 0.010 * Span::from_ms(ms).as_secs_f64(),
         on: Span::from_ms(ms),
         rises: times,
         falls: times,
