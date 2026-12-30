@@ -30,7 +30,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use amount::capacitance;
-pub use build::{Built, Moves, Problem, build};
+pub use build::{Built, Moves, Problem, build, build_on};
 pub use copied::{Copied, Pasted};
 pub use cost::{Cost, Day, Estimate, Offer, Prices, Region, Span};
 pub use edit::{Refusal, WIRE_COLORS};

@@ -49,7 +49,16 @@ jobs:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libngspice0
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p protobench-circuit-ngspice --locked -- --ignored
+      - run: cargo test -p protobench-circuit-ngspice --locked --no-fail-fast -- --ignored
+        env:
+          PROTOBENCH_ACCURACY: ${{ github.workspace }}/measures
+      - if: always()
+        run: cargo run -p protobench-accuracy --locked -- show measures
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: measures-ngspice
+          path: measures
 
   macos:
     name: Test (macos-latest)
