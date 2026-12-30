@@ -351,7 +351,7 @@ mod tests {
         for is_calm in [false, true] {
             let shown = shown(&scene, &[], is_calm);
             assert!(shown.is_nothing());
-            assert!(shown.tops(&scene).indices.is_empty());
+            assert_eq!(shown.tops(&scene).indices.len(), 0);
         }
     }
 
@@ -384,7 +384,7 @@ mod tests {
         // Only marked, it shines as it did.
         let hot = [harm(Suffers::Part(part), Hurt::Glares, 1.0)];
         let calm = shown(&scene, &hot, true);
-        assert!(calm.lamps.is_empty());
+        assert_eq!(calm.lamps.len(), 0);
         assert_eq!(calm.colors, [(2 + part, MARKED)]);
     }
 
