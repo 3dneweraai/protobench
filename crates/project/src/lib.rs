@@ -3,6 +3,7 @@
 //! Every project made with Protobench is open: the file names an open license,
 //! and one without it does not open. Who made it may be told or not.
 
+mod amount;
 mod build;
 mod check;
 mod edit;
@@ -13,12 +14,14 @@ mod merge;
 mod netlist;
 mod paths;
 mod record;
+mod shopping;
 mod terminal;
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+pub use amount::capacitance;
 pub use build::{Built, Moves, Problem, build};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use findings::{Finding, Pick, Severity, Trouble, Words, findings, nominal, quantity};
@@ -30,6 +33,7 @@ pub use protobench_core::Tally;
 pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
 pub use record::{Facts, Record};
+pub use shopping::{Both, Buy, End, Good, Jumper, Placed, WIRE_NAMES, wire_color, wires_words};
 pub use terminal::{COLUMNS, Terminal};
 
 /// The version of the file format this crate writes. Version 2 added
