@@ -215,7 +215,7 @@ async fn take_in(
         {
             port.write(format!("{line}\n").as_bytes()).await?;
         }
-        let wait = (time - gone).min(Duration::from_millis(50));
+        let wait = time.saturating_sub(gone).min(Duration::from_millis(50));
         let count = port.read(&mut bytes, wait).await?;
         said.extend_from_slice(&bytes[..count]);
     }
