@@ -113,7 +113,7 @@ mod tests {
             assert!(!post.is_open());
             assert!(!post.send(&agreed()));
             assert_eq!(post.take(), None);
-            assert!(line.sent().is_empty());
+            assert_eq!(line.sent(), []);
         }
     }
 

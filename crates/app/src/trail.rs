@@ -578,7 +578,7 @@ mod tests {
             change(&mut after);
             done(&before, &after)
         };
-        assert!(told(&|_| {}).is_empty());
+        assert_eq!(told(&|_| {}), []);
         let add = |project: &mut Project| {
             let legs = project.loose(2);
             project.add_part(Kind::Buzzer, legs);
