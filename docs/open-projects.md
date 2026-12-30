@@ -29,8 +29,9 @@ Protobench keeps nothing of anyone's on a server of its own.
 - **One repository for each project**, named after it: `Luz com dimmer` goes
   to `ada/luz-com-dimmer`. In it are `project.json`, with the parts and the
   wires; the program, in Intel HEX; what the program was made from, when that
-  is known; a picture of the bench, `preview.png`; the text of the license;
-  and a README.
+  is known; a picture of the bench, `preview.png`; the circuit as a schematic,
+  `schematic.svg`; the text of the license; and a README, with
+  [what to buy and how to wire it](#the-readme).
 - **The window says where it is kept**, always. Under the name of the project
   is one line: the repository, how the two stand, and the account, as
   `ada/luz-com-dimmer · kept · @ada`. It says less when there is less room,
@@ -88,6 +89,24 @@ them over the bench: the person's own, in `Mine`, and everyone's.
   with when it answers again. What had come stays.
 - **By the keyboard**: `/` goes to the search, the arrows from card to card,
   Enter opens and Escape closes.
+
+### The README
+
+It is written when the repository is made: the picture, the link that opens
+the project in a browser, its license, its files, what there is to buy, how to
+wire it, and a link to [the page where it is bought](shopping-list.md#where-to-buy)
+with the list in it.
+
+- **It follows the project while nobody wrote in it.** Protobench knows it by
+  writing it again from the project as it was kept, and comparing.
+- **Once somebody wrote in it, it is theirs**, and is left as it is. Only the
+  lists at its end go on following the parts and the wires, while they are
+  word by word the ones written here: an old list would send people to buy what
+  the project no longer takes. A change of one letter in them stops that.
+- **A project published before there were lists** opens as it did, and its
+  README gains them the next time the project changes, if nobody wrote in it.
+- **A name is only a name there.** What a part is called shows as it was
+  typed, and cannot be a link, a picture or another column.
 
 ### A new name
 
@@ -212,7 +231,7 @@ account is noticed the next time the project goes. The window says so once,
 and the project stays on the bench kept nowhere, the same as one that was
 unlinked: what the person took away on GitHub is not made again by itself.
 
-### The picture, and a gallery
+### The picture
 
 Every published project carries `preview.png`, a picture of its bench: 480 by
 300, by day, seen from where the whole circuit shows, with the lamps as they
@@ -235,8 +254,19 @@ README shows it at the top.
   line that carries no token. A picture is at most 512 kB and 1024
   pixels a side, or it is not shown.
 
-That is all a gallery of open projects needs, and Protobench has no server
-for one to ask:
+### The schematic
+
+Every published project with something on its bench carries `schematic.svg`,
+the circuit as an electrical diagram, made from the parts and the wires each
+time it goes. It is text, so nothing has to be drawn by a window. The README
+shows it under what the project is. A project published before there were
+schematics gets the file the next time it goes, and its README gains it, if it
+is still the one Protobench wrote, the next time a picture of the bench goes.
+
+### A gallery
+
+The picture is all a gallery of open projects needs, and Protobench has no
+server for one to ask:
 
 1. `GET https://api.github.com/search/repositories?q=topic:protobench&sort=updated`
    lists the projects, newest first, thirty a page: `full_name` is the

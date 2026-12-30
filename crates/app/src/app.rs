@@ -6,12 +6,12 @@ use eframe::{
     egui_wgpu::RenderState,
     wgpu,
 };
-use protobench_project::{Along, Kind, Terminal};
+use protobench_project::{Along, Copied, Kind, Terminal};
 use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
 pub(crate) use crate::carry::{Carry, Shown};
 use crate::{
-    Opened, carry,
+    Opened, carry, choose,
     code::Code,
     explain,
     files::one_line,
@@ -24,6 +24,7 @@ use crate::{
     select::{Group, Naming},
     sharing,
     shelf::Shelf,
+    shopping::Shopping,
     sim::Sim,
     sound::Speaker,
     store,
@@ -97,6 +98,8 @@ pub struct App {
     pub(crate) typing: bool,
     /// What is in hand.
     pub(crate) carry: Option<Carry>,
+    /// The parts that were copied last, here or in what was pasted.
+    pub(crate) copied: Option<Copied>,
     /// What was on the bench before, and after: each with its program.
     pub(crate) past: Vec<Opened>,
     pub(crate) future: Vec<Opened>,
@@ -117,6 +120,9 @@ pub struct App {
     pub(crate) shown: Shown,
     /// Whether the list of parts shows.
     pub(crate) listed: bool,
+    /// Whether the list was put away because the window began narrow, and
+    /// nobody asked for it since: it comes back when the window is wide.
+    put_away: bool,
     /// Whether what is selected was only just put there: nothing fades around
     /// it, for the next thing to be put down.
     pub(crate) fresh: bool,
@@ -146,10 +152,16 @@ pub struct App {
     /// The assistants that are connected, and what they did.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) company: crate::company::Company,
+    /// The real board, and sending the program to it.
+    pub(crate) board: crate::board::Board,
     /// The files of the project, beside the bench.
     pub(crate) files: crate::files::Files,
+    /// The circuit as an electrical diagram, in the same place.
+    pub(crate) diagram: crate::schematic::Diagram,
     /// The projects on GitHub, to look through.
     pub(crate) projects: crate::projects::Browser,
+    /// What to buy to make the project, and how to wire it.
+    pub(crate) shopping: Shopping,
     /// The picture of the bench that goes to GitHub, and those of others.
     pub(crate) pictures: crate::kept::Pictures,
     /// What was done last, for a report of what breaks.
@@ -215,6 +227,7 @@ impl App {
             typed_for: None,
             typing: false,
             carry: None,
+            copied: None,
             past: Vec::new(),
             future: Vec::new(),
             saves: crate::saves::keeper(),
@@ -226,6 +239,7 @@ impl App {
             typed: String::new(),
             shown: store::load_shown(),
             listed: true,
+            put_away: false,
             fresh: false,
             inspecting: true,
             talk: Talk::default(),
@@ -240,8 +254,11 @@ impl App {
             file: None,
             #[cfg(not(target_arch = "wasm32"))]
             company: crate::company::Company::default(),
+            board: crate::board::Board::default(),
             files: crate::files::Files::default(),
+            diagram: crate::schematic::Diagram::default(),
             projects: crate::projects::Browser::default(),
+            shopping: Shopping::default(),
             pictures: crate::kept::Pictures::default(),
         })
     }
@@ -249,8 +266,8 @@ impl App {
     /// Everything on the bench, in what the panels leave free.
     pub(crate) fn view_of_all(&self, rect: Rect) -> Camera {
         let is_narrow = rect.width() < NARROW;
-        // With the files beside it, the bench has what they leave.
-        let room = self.files.free(rect);
+        // With something beside it, the bench has what that leaves.
+        let room = self.room_beside(rect);
         let is_beside = room.width() < rect.width();
         let free = if is_narrow {
             rect.width()
@@ -333,7 +350,9 @@ impl App {
                 .min(tall)
                 .min(half)
         } else if self.talk.open {
-            MONITOR
+            let wide = self.instrument(whole).0.min(620.0);
+            let is_folded = wide < crate::monitor::FOLDED;
+            MONITOR + if is_folded { crate::monitor::FOLD } else { 0.0 }
         } else {
             0.0
         }
@@ -342,8 +361,8 @@ impl App {
     /// How wide that instrument may be, and how far to the side of the
     /// middle of the window it is.
     fn instrument(&self, whole: Rect) -> (f32, f32) {
-        if self.files.open {
-            let room = self.files.free(whole);
+        if self.has_beside() {
+            let room = self.room_beside(whole);
             let aside = room.center().x - whole.center().x;
             (room.width() - 2.0 * EDGE, aside)
         } else {
@@ -359,8 +378,8 @@ impl App {
     /// of a window that is not narrow and, if it is there, what stands at the
     /// right.
     pub(crate) fn between_panels(&self, whole: Rect, is_beside: bool) -> (f32, f32) {
-        let left = if self.files.open {
-            self.files.free(whole).left() + EDGE
+        let left = if self.has_beside() {
+            self.room_beside(whole).left() + EDGE
         } else if self.listed {
             whole.left() + list_width(whole.width()) + 2.0 * EDGE
         } else {
@@ -382,7 +401,16 @@ impl App {
         let aspect = rect.width() / rect.height().max(1.0);
         if self.camera.is_none() {
             // On a phone the list covers the bench: it is asked for.
-            self.listed &= rect.width() >= NARROW;
+            self.put_away = self.listed && rect.width() < NARROW;
+            self.listed &= !self.put_away;
+        } else if self.put_away {
+            // A page draws once before it knows how wide it is, and a window
+            // is made wider: the list was not put away by the person.
+            if self.listed {
+                self.put_away = false;
+            } else if rect.width() >= NARROW {
+                (self.listed, self.put_away) = (true, false);
+            }
         }
         let whole = self.view_of_all(rect);
         let mut camera = *self.camera.get_or_insert(whole);
@@ -410,10 +438,16 @@ impl App {
             let held = i.modifiers;
             (held.shift || held.command, held.command)
         });
+        let choosing = self.group.choosing;
+        let adds = adds || choosing;
         if pressed && self.carry.is_none() && self.scope.picking.is_none() {
             let takes = primary && !frames;
-            self.group.frame = origin.filter(|_| primary && frames);
             self.grabbed = origin.and_then(under).filter(|_| takes);
+            let is_selected = self.grabbed.is_some_and(|thing| self.is_selected(thing));
+            // While choosing, only what is chosen already is taken in hand.
+            let frames = frames || choosing && !is_selected;
+            self.group.frame = origin.filter(|_| primary && frames);
+            self.grabbed = self.grabbed.filter(|_| !frames);
             self.held = match self.grabbed.filter(|_| !adds) {
                 Some(Thing::Part(part)) if self.sim.is_keypad(part) => {
                     // The key under the finger: between two keys it holds
@@ -437,6 +471,7 @@ impl App {
         if fingers.is_some() {
             self.group.frame = None;
         }
+        self.finger_rests(ui, pressed);
         let framing = self.group.frame.is_some();
         let clicked = response.clicked() && self.carry.is_none() && !self.put;
         if !ui.input(|i| i.pointer.any_down()) {
@@ -449,7 +484,12 @@ impl App {
             if let Some(Thing::Part(part)) = self.pointed {
                 self.toggle_selected(part);
             }
-        } else if clicked || self.held.is_some() && pressed {
+        } else if clicked
+            || pressed
+                && self
+                    .held
+                    .is_some_and(|part| !self.several().contains(&part))
+        {
             // A click on the empty desk asks nothing.
             self.fresh = false;
             self.group.parts.clear();
@@ -484,7 +524,11 @@ impl App {
             } else {
                 self.grabbed = None;
                 self.held = None;
-                self.grab(thing);
+                self.finger_leaves();
+                let from = origin.map(|at| ray(&camera, at));
+                if !self.grab_together(thing, from) {
+                    self.grab(thing);
+                }
             }
         }
         self.carrying(ui, |at| ray(&camera, at));
@@ -554,13 +598,17 @@ impl App {
         self.sound(ui);
         // What fades around it already says what a circuit is.
         let around = Stroke::new(1.8, t.accent);
-        for part in self.several() {
-            self.outline(ui, Thing::Part(*part), around);
+        let away = self.away();
+        for part in self.several().iter().copied().map(Thing::Part) {
+            if !away.contains(&part) {
+                self.outline(ui, part, around);
+            }
         }
         let alone = circuit.is_none() && self.several().is_empty();
         if let Some(thing) = self.asked.filter(|_| alone) {
             self.outline(ui, thing, around);
         }
+        self.mark_on_bench(ui);
         self.pin_names(ui);
         let taken = self.tags(ui, circuit.as_deref());
         self.problem_marks(ui, taken);
@@ -611,10 +659,7 @@ impl App {
             Look::Day
         };
         let focus = self.focus(self.circuit().as_deref());
-        let hidden = match &self.carry {
-            Some(Carry::Part { moving, .. }) => moving.map(Thing::Part),
-            _ => None,
-        };
+        let hidden = self.away();
         let spins = self.sim.spins();
         let screens = self.sim.screens();
         let panels = self.sim.panels();
@@ -623,7 +668,7 @@ impl App {
             screens: &screens,
             panels: &panels,
             focus: &focus,
-            hidden,
+            hidden: &hidden,
             camera,
             look,
             lamps: &self.sim.lamps,
@@ -659,7 +704,7 @@ impl App {
     /// Which stretches the circuit being asked about goes along.
     fn circuit(&self) -> Option<Vec<bool>> {
         // With several selected, none of them hides the others.
-        let alone = !self.fresh && self.several().is_empty();
+        let alone = !self.fresh && !self.group.choosing && self.several().is_empty();
         let asked = self.asked.filter(|_| alone)?;
         let (at, terminal) = explain::entry(asked, &self.sim)?;
         Some(self.sim.paths.circuit(at, terminal))
@@ -709,8 +754,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.now = ui.input(|i| i.time);
         self.trail_frame(ui);
+        self.finger_stays(ui.ctx());
         self.reports_frame(ui.ctx());
         self.hear(ui.ctx());
+        self.board_frame(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.meet(ui.ctx());
@@ -749,8 +796,10 @@ impl eframe::App for App {
         if !is_covered && !self.palette.has_the_keys() {
             // Before the rest: Escape puts away the card of a part first.
             self.shelf_keys(ui);
+            self.shopping_keys(ui);
             self.keys(ui);
             self.files_keys(ui);
+            self.schematic_keys(ui);
             self.step_keys(ui);
         }
         self.typing = ui.ctx().egui_wants_keyboard_input();
@@ -802,6 +851,9 @@ impl eframe::App for App {
         // The files stand beside the bench, or over it in a narrow window:
         // the list of parts gives them its place.
         let files = self.files.open;
+        let schematic = self.has_schematic(narrow);
+        // What comes from below in a narrow window.
+        let mut low = None;
         if files {
             let (corner, offset, size) = crate::files::place(whole, false);
             panel("files", corner, offset, &mut |ui| {
@@ -810,12 +862,16 @@ impl eframe::App for App {
         }
         // Whether something stands at the right of the bench.
         let mut is_beside = false;
+        let by_touch = self.has_copies_by_touch(ui);
         if narrow && files {
             // They take the window: nothing else comes from below.
         } else if narrow {
             let wide = whole.width() - 2.0 * EDGE;
             let above = vec2(0.0, -EDGE - BAR - 8.0);
-            let part = matches!(self.carry, Some(Carry::Part { .. }));
+            let part = matches!(
+                self.carry,
+                Some(Carry::Part { .. } | Carry::Several(_) | Carry::Copies(_))
+            );
             if self.listed && !part {
                 // Up to the tools, in a window that is not tall.
                 let most = tall - 2.0 * (BAR + 8.0);
@@ -823,35 +879,62 @@ impl eframe::App for App {
                 panel("list", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.list(ui, glass, size, true);
                 });
+            } else if by_touch {
+                low = Some(panel("copies", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.copies_bar(ui, glass);
+                }));
+            } else if self.group.choosing {
+                if self.carry.is_none() {
+                    low = Some(panel("choosing", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                        self.choosing_bar(ui, glass);
+                    }));
+                }
             } else if self.shows_problems() && self.carry.is_none() {
                 let size = Self::problems_size(whole);
-                panel("problems", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                low = Some(panel("problems", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.problems_list(ui, glass, size);
-                });
+                }));
+            } else if self.shows_board() && self.carry.is_none() {
+                let most = tall - 2.0 * (BAR + 8.0);
+                let size = vec2(wide, (whole.height() * 0.56).min(most).max(180.0));
+                low = Some(panel("board", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.board_panel(ui, glass, size);
+                }));
             } else if self.asked.is_some() && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
-                panel("inspector", Align2::CENTER_BOTTOM, above, &mut |ui| {
-                    self.inspector(ui, glass, size);
-                });
+                low = Some(panel(
+                    "inspector",
+                    Align2::CENTER_BOTTOM,
+                    above,
+                    &mut |ui| {
+                        self.inspector(ui, glass, size);
+                    },
+                ));
+            } else if self.shopping.open && self.carry.is_none() {
+                let size = vec2(wide, whole.height() * 0.56);
+                low = Some(panel("shopping", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.shopping(ui, glass, size);
+                }));
             } else if self.inside.open && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.46);
-                panel("inside", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                low = Some(panel("inside", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.inside(ui, glass, size);
-                });
+                }));
             } else if self.talk.open && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
-                panel("monitor", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                low = Some(panel("monitor", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.monitor(ui, glass, size);
-                });
+                }));
             } else if self.scope.open && self.carry.is_none() {
                 let size = vec2(wide, self.under(whole));
-                panel("scope", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                low = Some(panel("scope", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.oscilloscope(ui, glass, size);
-                });
+                }));
             }
         } else {
             let under = self.under(whole);
-            if self.listed && !files {
+            let beside = files || schematic;
+            if self.listed && !beside {
                 // Never a tower: what does not fit scrolls.
                 let size = vec2(list, tall.min(TALLEST));
                 panel("list", Align2::LEFT_TOP, vec2(EDGE, below), &mut |ui| {
@@ -859,21 +942,19 @@ impl eframe::App for App {
                 });
             } else {
                 // A guide asked for from the inspector shows by itself.
-                let left = if files {
-                    self.files.free(whole).left()
-                } else {
-                    0.0
-                };
+                let left = self.room_beside(whole).left();
                 self.card_that_stays(&ctx, glass, pos2(left + EDGE, below));
             }
-            // Beside the files the bench is small: the inspector comes over
-            // it only for what is asked about.
+            // Beside something the bench is small: the inspector comes over it
+            // only for what is asked about.
             let is_asked = self.inspecting && self.asked.is_some();
             // What is asked about comes over the chip, until it is closed.
-            let problems = self.shows_problems();
-            is_beside = is_asked || problems || self.inside.open || self.inspecting && !files;
+            let (problems, board) = (self.shows_problems(), self.shows_board());
+            let shopping = self.shows_shopping();
+            let is_open = problems || board || shopping || self.inside.open;
+            is_beside = is_asked || is_open || self.inspecting && !beside;
             if is_beside {
-                let under = if files && under > 0.0 {
+                let under = if beside && under > 0.0 {
                     under + 8.0
                 } else {
                     0.0
@@ -886,6 +967,10 @@ impl eframe::App for App {
                     &mut |ui| {
                         if problems {
                             self.problems_list(ui, glass, size);
+                        } else if shopping {
+                            self.shopping(ui, glass, size);
+                        } else if board {
+                            self.board_panel(ui, glass, size);
                         } else if self.inside.open && !is_asked {
                             self.inside(ui, glass, size);
                         } else {
@@ -902,22 +987,34 @@ impl eframe::App for App {
                     self.oscilloscope(ui, glass, size);
                 });
             } else if self.talk.open {
-                let size = vec2(free.clamp(320.0, 620.0), MONITOR);
+                let size = vec2(free.clamp(320.0, 620.0), under);
                 panel("monitor", Align2::CENTER_BOTTOM, place, &mut |ui| {
                     self.monitor(ui, glass, size);
                 });
             }
         }
+        if schematic {
+            let (corner, offset, mut size) = crate::files::place(whole, false);
+            if let Some(low) = low {
+                // It ends where that starts.
+                size.y = (low.top() - 8.0 - offset.y).max(120.0);
+            }
+            panel("schematic", corner, offset, &mut |ui| {
+                self.schematic(ui, glass, size);
+            });
+        } else {
+            self.nothing_pointed();
+        }
         // Who else is at work, beside the title: after the list of parts, or
         // after the files.
         #[cfg(not(target_arch = "wasm32"))]
         let (lower, company) = {
-            let with = self.has_company() && !(narrow && files);
+            let with = self.has_company() && !(narrow && (files || schematic));
             let (at, free) = if narrow {
                 let at = vec2(EDGE, EDGE + 2.0 * (BAR + 8.0));
                 (at, whole.width() - 2.0 * EDGE)
-            } else if files {
-                let room = self.files.free(whole);
+            } else if self.has_beside() {
+                let room = self.room_beside(whole);
                 (vec2(room.left() + EDGE, below), room.width() - 2.0 * EDGE)
             } else if self.listed {
                 (vec2(list + 2.0 * EDGE, below), f32::INFINITY)
@@ -960,6 +1057,21 @@ impl eframe::App for App {
             };
             let at = (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - above));
             (at, right - left + 2.0 * EDGE)
+        };
+        let chooses = self.group.choosing && self.carry.is_none();
+        let up = if (chooses || by_touch) && !narrow {
+            // What is said goes over the bar.
+            let name = if by_touch { "copies" } else { "choosing" };
+            panel(name, up.0, up.1, &mut |ui| {
+                if by_touch {
+                    self.copies_bar(ui, glass);
+                } else {
+                    self.choosing_bar(ui, glass);
+                }
+            });
+            (up.0, up.1 - vec2(0.0, choose::TALL + 8.0))
+        } else {
+            up
         };
         // Not among the panels: a part can be put down through it.
         egui::Area::new(Id::unique("status"))
@@ -1115,6 +1227,43 @@ pub(crate) mod tests {
         harness.get_by_label(tr("Close", "Fechar")).click();
         harness.run_steps(2);
         assert_eq!(harness.state().asked, None);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_list_of_parts_comes_back_when_a_window_that_began_narrow_is_wide() {
+        let name = tr("List of parts", "Lista de componentes");
+        let wide = vec2(1360.0, 860.0);
+        // A page draws before it knows its size, and a window is made wider.
+        let mut harness = window(vec2(390.0, 760.0), egui::Theme::Dark);
+        harness.run_steps(2);
+        assert!(!harness.state().listed);
+        harness.set_size(wide);
+        harness.run_steps(3);
+        assert!(harness.state().listed);
+        // Put away by the person, it stays away at any width.
+        harness.get_by_label(name).click();
+        harness.run_steps(2);
+        assert!(!harness.state().listed);
+        harness.set_size(vec2(390.0, 760.0));
+        harness.run_steps(2);
+        harness.set_size(wide);
+        harness.run_steps(3);
+        assert!(!harness.state().listed);
+
+        // On a phone it is asked for and closed again, and a wide window
+        // after that leaves it as the person did.
+        let mut harness = window(vec2(390.0, 760.0), egui::Theme::Dark);
+        harness.run_steps(4);
+        assert!(!harness.state().listed);
+        for shows in [true, false] {
+            harness.get_by_label(name).click();
+            harness.run_steps(2);
+            assert_eq!(harness.state().listed, shows);
+        }
+        harness.set_size(wide);
+        harness.run_steps(3);
+        assert!(!harness.state().listed);
     }
 
     #[test]

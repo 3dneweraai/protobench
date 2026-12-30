@@ -295,12 +295,18 @@ impl Files {
     /// What of a window is left to the bench: all of it, but in a wide one
     /// with the files beside.
     pub(crate) fn free(&self, whole: Rect) -> Rect {
-        let mut free = whole;
-        if self.open && whole.width() >= NARROW {
-            free.min.x += EDGE + beside(whole.width());
-        }
-        free
+        if self.open { rest(whole) } else { whole }
     }
+}
+
+/// What is left to the bench with something in the place of the files: all of
+/// a narrow window, for what comes over it.
+pub(crate) fn rest(whole: Rect) -> Rect {
+    let mut free = whole;
+    if whole.width() >= NARROW {
+        free.min.x += EDGE + beside(whole.width());
+    }
+    free
 }
 
 /// A sheet of paper with a corner folded, around a point.
@@ -351,21 +357,24 @@ pub(crate) fn back(ui: &mut Ui, name: &str) -> egui::Response {
 
 /// A button to copy a whole text.
 pub(crate) fn copy(ui: &mut Ui, name: &str) -> egui::Response {
-    theme::drawn_button(ui, name, false, |painter, middle, ink| {
-        let stroke = Stroke::new(1.3, ink);
-        let size = vec2(9.0, 10.0);
-        let behind = Rect::from_center_size(middle + vec2(2.0, -2.0), size);
-        let front = Rect::from_center_size(middle + vec2(-2.0, 2.0), size);
-        // What is behind shows only past the one in front.
-        let (right, top) = (behind.right(), behind.top());
-        let shows = [
-            pos2(front.left() + 2.0, top),
-            pos2(right, top),
-            pos2(right, front.bottom() - 2.0),
-        ];
-        painter.add(Shape::line(shows.to_vec(), stroke));
-        painter.rect_stroke(front, 2.0, stroke, StrokeKind::Middle);
-    })
+    theme::drawn_button(ui, name, false, copy_sign)
+}
+
+/// Two sheets, one over the other, around a point.
+pub(crate) fn copy_sign(painter: &egui::Painter, middle: Pos2, ink: Color32) {
+    let stroke = Stroke::new(1.3, ink);
+    let size = vec2(9.0, 10.0);
+    let behind = Rect::from_center_size(middle + vec2(2.0, -2.0), size);
+    let front = Rect::from_center_size(middle + vec2(-2.0, 2.0), size);
+    // What is behind shows only past the one in front.
+    let (right, top) = (behind.right(), behind.top());
+    let shows = [
+        pos2(front.left() + 2.0, top),
+        pos2(right, top),
+        pos2(right, front.bottom() - 2.0),
+    ];
+    painter.add(Shape::line(shows.to_vec(), stroke));
+    painter.rect_stroke(front, 2.0, stroke, StrokeKind::Middle);
 }
 
 /// One line of text, cut short where the room for it ends.
@@ -1050,6 +1059,7 @@ mod tests {
             [
                 ("LICENSE", What::License, Mark::Made),
                 ("README.md", What::Readme, Mark::Made),
+                ("schematic.svg", What::Published, Mark::Made),
             ]
         );
         // Each holds what it would hold there.
@@ -1096,7 +1106,8 @@ mod tests {
         // The project file is published under the name every one has, and
         // is not listed twice.
         let published = names(&listing.published);
-        assert_eq!(published.len(), 2);
+        let published: Vec<&str> = published.iter().map(|(name, ..)| *name).collect();
+        assert_eq!(published, ["LICENSE", "README.md", "schematic.svg"]);
         assert!(text(&listing, "README.md").contains("`lamp.c`"));
         assert!(note(&listing.own[0], &listing, true).contains(PROJECT));
 

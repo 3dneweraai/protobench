@@ -20,6 +20,8 @@ mod shapes;
 #[cfg(test)]
 mod tests;
 
+use std::cell::Cell;
+
 use protobench_project::{
     Kind, NetKind, Netlist, Part, Project, Severity, Terminal, WIRE_COLORS, findings,
 };
@@ -31,7 +33,7 @@ use board::{Board, Piece, Strand};
 use desk::Table;
 use measure::measure;
 use nets::{Joint, Stuck, is_plugged, joints};
-use place::{Area, Point, rail, terminal};
+use place::{Area, HOLES, Point, rail, terminal};
 use search::{Effort, search};
 use shapes::{Choice, choices, is_alike};
 
@@ -55,6 +57,9 @@ pub struct Arranged {
     pub before: Measure,
     /// What it takes now.
     pub after: Measure,
+    /// How many places and plans were looked at to find it. It is what the
+    /// time it takes goes by, and the same on every computer.
+    pub steps: usize,
 }
 
 impl Arranged {
@@ -104,15 +109,13 @@ const SUSPECTS: usize = 6;
 /// Puts a circuit in order, or tells why not. The project is as good as it was
 /// in either case: what is new is a copy.
 pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
-    arrange_with(project, way, Effort::whole(project.parts.len()))
-}
-
-/// The same, looking for so long.
-fn arrange_with(project: &Project, way: Way, effort: Effort) -> Result<Arranged, Why> {
     if project.parts.is_empty() {
         return Err(Why::Empty);
     }
     project.check().map_err(Why::Broken)?;
+    if let Some(part) = one_too_many(project, way) {
+        return Err(Why::NoRoom { part: Some(part) });
+    }
     let scene = Scene::new(project);
     let before = measure(project, &scene);
     let job = Job {
@@ -120,8 +123,9 @@ fn arrange_with(project: &Project, way: Way, effort: Effort) -> Result<Arranged,
         scene: &scene,
         netlist: Netlist::new(project),
         way,
+        steps: Cell::new(0),
     };
-    let after = job.run(effort)?;
+    let after = job.run()?;
 
     if !is_same_circuit(project, &after) {
         return Err(Why::NotTheSame);
@@ -137,7 +141,23 @@ fn arrange_with(project: &Project, way: Way, effort: Effort) -> Result<Arranged,
         before,
         after: measure(&after, &seen),
         project: after,
+        steps: job.steps.get(),
     })
+}
+
+/// The first part there is no room for whatever is done with the others: with
+/// it there are more legs than holes, or more parts than the smallest ones that
+/// cover the desk. So a file with thousands of them is answered at once.
+fn one_too_many(project: &Project, way: Way) -> Option<usize> {
+    const DESKFUL: usize = 150;
+    let mut legs = 0;
+    match way {
+        Way::Breadboard => project.parts.iter().position(|part| {
+            legs += part.legs.len();
+            legs > HOLES
+        }),
+        Way::Direct => (project.parts.len() > DESKFUL).then_some(DESKFUL),
+    }
 }
 
 /// Whether two projects are the same circuit: the same parts with the same
@@ -210,11 +230,14 @@ struct Job<'a> {
     scene: &'a Scene,
     netlist: Netlist,
     way: Way,
+    /// How many it took so far.
+    steps: Cell<usize>,
 }
 
 impl Job<'_> {
-    fn run(&self, effort: Effort) -> Result<Project, Why> {
+    fn run(&self) -> Result<Project, Why> {
         let parts = &self.project.parts;
+        let effort = Effort::whole(self.way, parts.len());
         let is_in_hole = |end: &Terminal| !end.is_on_board() && !matches!(end, Terminal::Loose(_));
         if self.way == Way::Direct {
             // There will be no breadboard to stay in.
@@ -250,7 +273,7 @@ impl Job<'_> {
     fn in_the_way(&self, stays: &[bool]) -> Option<usize> {
         let parts = &self.project.parts;
         let locked: Vec<usize> = (0..parts.len()).filter(|n| parts[*n].locked).collect();
-        let effort = Effort::short(parts.len());
+        let effort = Effort::short();
         let one = locked.iter().take(SUSPECTS).find(|part| {
             let mut stays = stays.to_vec();
             stays[**part] = false;
@@ -300,7 +323,8 @@ impl Job<'_> {
             board.hold(piece);
         }
         let moving: Vec<usize> = (0..stays.len()).filter(|n| !stays[*n]).collect();
-        search(&mut board, &moving, effort);
+        let steps = search(&mut board, &moving, effort);
+        self.steps.set(self.steps.get() + steps);
         if !board.is_whole() {
             return Err(Stopped::NoRoom(board.left_out()));
         }
@@ -389,7 +413,8 @@ impl Job<'_> {
         project.breadboard = false;
         name_legs(&mut project, stays);
         let table = Table::new(&project, self.scene, stays, joints);
-        let laid = table.search(effort);
+        let (laid, steps) = table.search(effort);
+        self.steps.set(self.steps.get() + steps);
         if laid.out.is_some() {
             return Err(Stopped::NoRoom(laid.out));
         }

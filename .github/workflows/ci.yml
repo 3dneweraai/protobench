@@ -1,5 +1,11 @@
 name: CI
 
+# Two speeds. A pull request that keeps to its own files is answered in a few
+# minutes: the lint, the tests of the workspace, the page in a browser, and the
+# window tests of the modules it touches. Everything runs for what reaches
+# main, for what is asked by hand (`gh workflow run CI --ref <branch>`), and
+# for a pull request that touches what the rest stands on. `scripts/ci-scope.sh`
+# is where that is decided, and `docs/ci.md` tells it to a person.
 on:
   push:
     branches: [main]
@@ -18,6 +24,32 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  scope:
+    name: How much to check
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      shards: ${{ steps.scope.outputs.shards }}
+      of: ${{ steps.scope.outputs.of }}
+      filter: ${{ steps.scope.outputs.filter }}
+    steps:
+      # A pull request is checked out joined to main: what it changes is what
+      # stands between that and main, its first parent.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - run: scripts/ci-scope.test.sh
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD > changed
+          else
+            : > changed
+          fi
+          scripts/ci-scope.sh "$EVENT" < changed | tee -a "$GITHUB_OUTPUT"
+
   lint:
     name: Format, Clippy and docs
     runs-on: ubuntu-latest
@@ -27,7 +59,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - run: cargo fmt --all -- --check
+      # A cache is written by main alone, here and below: one written by a
+      # pull request is read by no other, and takes the room of one that is.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The window is heard through ALSA.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -36,18 +72,21 @@ jobs:
           RUSTDOCFLAGS: -D warnings
 
   # macOS is tested nightly: its runners are often all taken, and a pull
-  # request should not wait for one.
+  # request should not wait for one. Windows is for the whole.
   test:
     name: Test (${{ matrix.os }})
+    needs: scope
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(needs.scope.outputs.full == 'true' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The window is heard through ALSA.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
@@ -56,13 +95,16 @@ jobs:
   # A person's hand on the window, drawn by lavapipe, firmware compiled from C
   # by avr-gcc, and Arduino sketches by the arduino-cli of the container
   # `protobench mcp` compiles in. They are slow one after another, so they are
-  # dealt into shards that run side by side.
+  # dealt into shards that run side by side: six for the whole, one or two
+  # for the modules a pull request touches, none when it touches none.
   window:
-    name: Window (${{ matrix.shard }} of 6)
+    name: Window (${{ matrix.shard }} of ${{ needs.scope.outputs.of }})
+    needs: scope
+    if: needs.scope.outputs.shards != '[]'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(needs.scope.outputs.shards) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -70,7 +112,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: window
-          save-if: ${{ matrix.shard == 1 }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
       # A mirror that does not answer is asked again.
       - run: |
           for try in 1 2 3; do
@@ -87,15 +129,24 @@ jobs:
       - run: cargo test -p protobench --lib --locked --no-run
       - env:
           SHARD: ${{ matrix.shard }}
+          OF: ${{ needs.scope.outputs.of }}
+          FILTER: ${{ needs.scope.outputs.filter }}
+          FULL: ${{ needs.scope.outputs.full }}
         run: |
           mkdir -p pictures
+          # With no filter every test is one of them.
           cargo test -p protobench --lib --locked -- --ignored --list \
             | sed -n 's/: test$//p' \
-            | awk -v shard="$SHARD" 'NR % 6 == shard - 1' > mine
+            | { grep -E -- "$FILTER" || true; } \
+            | awk -v shard="$SHARD" -v of="$OF" 'NR % of == shard - 1' > mine
           echo "$(wc -l < mine) tests in this shard"
-          test -s mine
+          if ! [ -s mine ]; then
+            # The whole has tests in every shard; a module may have none here.
+            [ "$FULL" = true ] && exit 1
+            exit 0
+          fi
           PROTOBENCH_PICTURES=$PWD/pictures xargs -a mine cargo test -p protobench --lib --locked -- --ignored --test-threads 1 --exact
-      - if: matrix.shard == 1
+      - if: needs.scope.outputs.full == 'true' && matrix.shard == 1
         run: cargo run -p protobench --locked -- shot pictures/shot.png --at 100
       - if: always()
         uses: actions/upload-artifact@v7
@@ -112,6 +163,8 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --target wasm32-unknown-unknown --locked -- -D warnings
       - uses: taiki-e/install-action@v2
         with:
@@ -141,11 +194,15 @@ jobs:
   # GPL, so it is fetched here and not kept in the repository.
   bootloader:
     name: Send through optiboot
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: |
           curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/optiboot.hex" \
             https://raw.githubusercontent.com/arduino/ArduinoCore-avr/1.8.8/bootloaders/optiboot/optiboot_atmega328.hex
@@ -154,11 +211,15 @@ jobs:
 
   msrv:
     name: MSRV (1.95)
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.95
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The window is heard through ALSA.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       # `+1.95` overrides rust-toolchain.toml, which pins `stable`.
@@ -166,6 +227,8 @@ jobs:
 
   deny:
     name: Licenses and advisories
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

@@ -99,6 +99,14 @@ fn groups(project: &Project) -> BTreeSet<BTreeSet<String>> {
 fn assert_sound(name: &str, before: &Project, way: Way, arranged: &Arranged) {
     let after = &arranged.project;
     let name = format!("{name} {way:?}");
+    // Somebody waits for it. A clock would tell how fast this computer is, so
+    // it is steps that are counted.
+    let most = match way {
+        Way::Breadboard => 90_000,
+        Way::Direct => 21_000,
+    };
+    let steps = arranged.steps;
+    assert!(steps > 0 && steps < most, "{name}: {steps} steps");
     after
         .check()
         .unwrap_or_else(|wrong| panic!("{name}: {wrong}"));
@@ -167,10 +175,13 @@ fn all_examples() -> Vec<(&'static str, Way, Project, Arranged)> {
                 WAYS.map(|way| {
                     let start = busy();
                     let arranged = arrange(&project, way);
-                    if let Some((start, end)) = start.zip(busy()) {
-                        say(&format!("arrange: {name} {way:?} took {} ms", end - start));
-                    }
+                    let took = start.zip(busy()).map(|(start, end)| end - start);
                     let arranged = arranged.unwrap_or_else(|why| panic!("{name} {way:?}: {why:?}"));
+                    let steps = arranged.steps;
+                    say(&format!(
+                        "arrange: {name} {way:?} took {steps} steps and {} ms",
+                        took.map_or_else(|| "?".to_owned(), |took| took.to_string())
+                    ));
                     (name, way, project.clone(), arranged)
                 })
             }));
@@ -324,8 +335,7 @@ fn nonsense(seed: u64, parts: usize) -> Project {
 }
 
 /// Runs many random circuits at the same time, and answers how many could be
-/// arranged. It looks for a short while: what matters here is that whatever is
-/// found is right, and not how good it is.
+/// arranged.
 fn many(way: Way, seeds: std::ops::Range<u64>) -> usize {
     let tried: Vec<bool> = thread::scope(|scope| {
         let mut running = Vec::new();
@@ -339,7 +349,7 @@ fn many(way: Way, seeds: std::ops::Range<u64>) -> usize {
                     project.parts[0].stand = scene.stand(0);
                     project.parts[0].locked = true;
                 }
-                match arrange_with(&project, way, Effort::short(parts)) {
+                match arrange(&project, way) {
                     Ok(arranged) => {
                         assert_sound(&format!("seed {seed}"), &project, way, &arranged);
                         true
@@ -439,6 +449,22 @@ fn what_does_not_fit_is_refused_and_a_part_is_named() {
     }
     let why = arrange(&project, Way::Direct).unwrap_err();
     assert!(matches!(why, Why::NoRoom { part: Some(_) }), "{why:?}");
+}
+
+#[test]
+fn far_too_many_parts_are_refused_before_looking() {
+    let mut project = Project::empty("full", "full.hex");
+    for _ in 0..1_000 {
+        let legs = project.loose(2);
+        project.add_part(Kind::Resistor { ohms: 220.0 }, legs);
+    }
+    let refused = |way, part| {
+        let part = Some(part);
+        assert_eq!(arrange(&project, way), Err(Why::NoRoom { part }));
+    };
+    // Two legs each, for 420 holes.
+    refused(Way::Breadboard, 210);
+    refused(Way::Direct, 150);
 }
 
 #[test]
@@ -566,6 +592,7 @@ fn the_total_is_what_adding_everything_up_again_gives() {
         scene: &scene,
         netlist,
         way: Way::Breadboard,
+        steps: Cell::new(0),
     };
     let mut board = Board::new(job.pieces(&joints, &stays), joints);
     let mut dice = search::Dice::new();

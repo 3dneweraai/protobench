@@ -43,6 +43,8 @@ const SIDE: i64 = 6_000;
 /// Anything else that is not along the row.
 const ACROSS: i64 = 600;
 const WARM: i64 = 40_000;
+/// What is left of it each time it cools, in thousandths.
+const COOLER: i64 = 944;
 
 /// A part that lies on the desk, around the point where it stands.
 #[derive(Debug, Clone)]
@@ -107,6 +109,27 @@ struct Plan {
     /// From the back to the front, each from left to right.
     rows: Vec<Vec<usize>>,
     turns: Vec<u8>,
+}
+
+impl Plan {
+    /// Takes a part away.
+    fn lift(&mut self, part: usize) {
+        for row in &mut self.rows {
+            row.retain(|other| *other != part);
+        }
+        self.rows.retain(|row| !row.is_empty());
+    }
+
+    /// Two parts, each in the place of the other.
+    fn swap(&mut self, part: usize, other: usize) {
+        for place in self.rows.iter_mut().flatten() {
+            if *place == part {
+                *place = other;
+            } else if *place == other {
+                *place = part;
+            }
+        }
+    }
 }
 
 /// A plan with everything in its place and joined.
@@ -238,14 +261,14 @@ impl Table {
                 (self.names[*part][*leg], tip.plus(at[*part].x, at[*part].z))
             });
             let ends: Vec<Port> = legs.chain(joint.loose.iter().copied()).collect();
-            laid.strands
-                .extend(join(joint, ends).into_iter().map(|strand| (n, strand)));
+            for strand in join(joint, ends) {
+                laid.cost += strand.cost;
+                laid.strands.push((n, strand));
+            }
+            if laid.cost > most {
+                return None;
+            }
         }
-        laid.cost += laid
-            .strands
-            .iter()
-            .map(|(_, strand)| strand.cost)
-            .sum::<i64>();
         let moving = self.moving.iter().map(|part| {
             let at = at[*part];
             self.way(plan, *part).body.moved(at.x, at.z)
@@ -266,8 +289,8 @@ impl Table {
         (laid.cost <= most).then_some(laid)
     }
 
-    /// The best plan that is found.
-    pub(crate) fn search(&self, effort: Effort) -> Laid {
+    /// The best plan that is found, and how many were looked at.
+    pub(crate) fn search(&self, effort: Effort) -> (Laid, usize) {
         let count = self.moving.len();
         let mut wide = 1;
         while wide * wide < count {
@@ -278,18 +301,21 @@ impl Table {
             turns: vec![0; self.ways.len()],
         };
         let mut best = self.lay(&start, i64::MAX).unwrap_or_default();
+        let mut steps = 1;
         if count == 0 {
-            return best;
+            return (best, steps);
         }
         let first = best.cost;
+        let mut found = start.clone();
         let mut dice = Dice::new();
         for _ in 0..effort.rounds {
             let mut now = (first, start.clone());
             let mut warmth = WARM;
             for n in 0..effort.tries {
                 if n % (effort.tries / COOLINGS).max(1) == 0 && n > 0 {
-                    warmth = warmth * 9 / 10;
+                    warmth = warmth * COOLER / 1_000;
                 }
+                steps += 1;
                 let Some(plan) = self.think(&now.1, &mut dice) else {
                     continue;
                 };
@@ -298,11 +324,61 @@ impl Table {
                     now = (laid.cost, plan);
                     if laid.cost < best.cost {
                         best = laid;
+                        found.clone_from(&now.1);
                     }
                 }
             }
         }
-        best
+        // Then each part everywhere else, for as long as it helps.
+        let mut helped = true;
+        while helped {
+            helped = false;
+            for part in &self.moving {
+                if steps > effort.most {
+                    return (best, steps);
+                }
+                for plan in self.others(&found, *part) {
+                    steps += 1;
+                    if let Some(laid) = self.lay(&plan, best.cost - 1) {
+                        best = laid;
+                        found = plan;
+                        helped = true;
+                    }
+                }
+            }
+        }
+        (best, steps)
+    }
+
+    /// Every plan where a part is turned, is somewhere else, or changes places
+    /// with one before it.
+    fn others(&self, plan: &Plan, part: usize) -> Vec<Plan> {
+        let mut all = Vec::new();
+        for turn in (0..4).filter(|turn| *turn != plan.turns[part]) {
+            let mut other = plan.clone();
+            other.turns[part] = turn;
+            all.push(other);
+        }
+        let mut bare = plan.clone();
+        bare.lift(part);
+        for n in 0..=bare.rows.len() {
+            let mut other = bare.clone();
+            other.rows.insert(n, vec![part]);
+            all.push(other);
+        }
+        for (n, row) in bare.rows.iter().enumerate() {
+            for place in 0..=row.len() {
+                let mut other = bare.clone();
+                other.rows[n].insert(place, part);
+                all.push(other);
+            }
+        }
+        for before in self.moving.iter().take_while(|before| **before != part) {
+            let mut other = plan.clone();
+            other.swap(part, *before);
+            all.push(other);
+        }
+        all
     }
 
     /// Something to try.
@@ -311,10 +387,7 @@ impl Table {
         let part = *self.moving.get(dice.throw(self.moving.len()))?;
         match dice.throw(10) {
             0..4 => {
-                for row in &mut plan.rows {
-                    row.retain(|other| *other != part);
-                }
-                plan.rows.retain(|row| !row.is_empty());
+                plan.lift(part);
                 // A row of its own before any of them, or a place in one.
                 let to = dice.throw(2 * plan.rows.len() + 1);
                 match plan.rows.get_mut(to / 2) {
@@ -327,13 +400,7 @@ impl Table {
                 if other == part {
                     return None;
                 }
-                for place in plan.rows.iter_mut().flatten() {
-                    if *place == part {
-                        *place = other;
-                    } else if *place == other {
-                        *place = part;
-                    }
-                }
+                plan.swap(part, other);
             }
             7..9 => plan.turns[part] = u8::try_from(dice.throw(4)).unwrap_or(0),
             _ => {

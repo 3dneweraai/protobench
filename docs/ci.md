@@ -1,0 +1,59 @@
+# What is checked, and when
+
+Every pull request is checked by GitHub Actions (`.github/workflows/ci.yml`).
+The checks come at two speeds, so that a small change is answered in minutes
+and nothing reaches the site unchecked.
+
+## The short one
+
+A pull request that keeps to its own files gets:
+
+- **Format, Clippy and docs**: `cargo fmt`, Clippy with warnings denied, the
+  documentation.
+- **Test (ubuntu-latest)**: the tests of the whole workspace.
+- **Build for WebAssembly**: Clippy for the browser, the page built, and the
+  page opened in Chrome and used.
+- **Window (n of m)**: the window tests of the modules of `crates/app/src` it
+  touches, and only those. A change to `shelf.rs` runs `shelf::`; one inside
+  `palette/` runs `palette::`. A change that touches no module of the window
+  runs none.
+
+## The whole
+
+All of the above with every window test, in six shards, and also the tests on
+Windows, the oldest Rust that is supported, the licenses and advisories of what
+it is built from, and a program sent through a real bootloader. It runs:
+
+- for every push to `main`, which is also what builds the site;
+- for a pull request that touches what the rest stands on: the workflows, the
+  scripts of the CI, a `Cargo.toml` or `Cargo.lock`, `tools/`, or one of the
+  files every window is drawn through (`app.rs`, `lib.rs`, `main.rs`,
+  `panels.rs`, `theme.rs`, `text.rs`, `trail.rs`);
+- for a pull request whose modules hold more than sixty window tests, where
+  the whole is as quick;
+- when it is asked for by hand, on any branch:
+
+  ```sh
+  gh workflow run CI --ref <branch>
+  ```
+
+  Its checks show on the pull request of that branch, beside the short ones.
+
+Which of the two a change gets is decided by `scripts/ci-scope.sh`, from the
+names of the files that changed, and `scripts/ci-scope.test.sh` says what it
+answers for each kind of change. To see what a change would get before
+pushing it:
+
+```sh
+git diff --name-only origin/main... | scripts/ci-scope.sh pull_request
+```
+
+## What follows from it
+
+A pull request that passed the short one can break a window test of another
+module, and the whole on `main` is what finds it. The site is only built from
+a `main` whose checks all passed, so a break does not reach people; it is
+mended by the next pull request.
+
+Each nightly run (`.github/workflows/nightly.yml`) adds what needs C libraries
+or a machine that is not always free: simavr, ngspice and macOS.

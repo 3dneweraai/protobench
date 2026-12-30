@@ -184,7 +184,22 @@ fn it_speaks_the_protocol_over_http() {
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     let all = [
-        "parts", "read", "build", "run", "show", "report", "history", "restore",
+        "parts",
+        "read",
+        "build",
+        "duplicate",
+        "check",
+        "fix",
+        "run",
+        "show",
+        "shopping",
+        "schematic",
+        "ports",
+        "send",
+        "hear",
+        "report",
+        "history",
+        "restore",
     ];
     assert_eq!(names, all);
     // Here a path is a path.
@@ -517,7 +532,7 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
     let tools = server.post(Some(&session), &[], &request("tools/list", &Value::Null));
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
     // What went wrong on this computer is not for a stranger to be told.
-    assert_eq!(tools.len(), 5);
+    assert_eq!(tools.len(), 10);
     let report = json!({"name": "report", "arguments": {"saw": "it is dark"}});
     let none = server.post(Some(&session), &[], &request("tools/call", &report));
     assert_eq!(none.json()["error"]["code"], -32602);
@@ -530,7 +545,13 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
             "{path}"
         );
     }
-    assert!(tools[4]["description"].as_str().unwrap().contains("link"));
+    assert!(tools[7]["description"].as_str().unwrap().contains("link"));
+    // What is plugged into the server is nobody else's to reach.
+    for tool in ["ports", "send", "hear"] {
+        let asked = request("tools/call", &json!({"name": tool, "arguments": {}}));
+        let reply = server.post(Some(&session), &[], &asked).json();
+        assert_eq!(reply["error"]["code"], -32602, "{reply}");
+    }
     // And say that they take what they take, and nothing that is not there.
     for (tool, (name, takes)) in tools.iter().zip(crate::mcp::TAKES) {
         let told = tool["inputSchema"]["properties"].as_object().unwrap();
@@ -724,7 +745,7 @@ fn nothing_leads_out_of_the_folder_of_a_session() {
         text.replace("\"lamp.hex\"", "\"../outside.json\""),
     )
     .unwrap();
-    for tool in ["read", "run", "show"] {
+    for tool in ["read", "check", "run", "show"] {
         let (told, wrong) = server.call(&session, tool, &json!({"path": "lamp"}));
         assert!(wrong && told.contains("not its own"), "{tool}: {told}");
     }

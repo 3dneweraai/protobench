@@ -476,7 +476,7 @@ pub(super) fn said(sim: &Sim) -> (String, bool) {
 }
 
 /// Keeps each thing that is wrong once: at the worst there was of it.
-fn worst(dangers: &mut Vec<Finding>, danger: &Finding) {
+pub(super) fn worst(dangers: &mut Vec<Finding>, danger: &Finding) {
     match dangers.iter_mut().find(|known| known.is_same(danger)) {
         Some(known) if danger.trouble.most() > known.trouble.most() => *known = danger.clone(),
         Some(_) => {}

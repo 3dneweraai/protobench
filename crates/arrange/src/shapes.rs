@@ -8,7 +8,7 @@ use glam::Vec3;
 use protobench_project::{Kind, Terminal};
 use protobench_view::{Ghost, fit_across, legs, place};
 
-use crate::place::{Area, HOLES, PITCH, Point, WIDE, flat, hole, point, strip, terminal};
+use crate::place::{Area, PITCH, Point, WIDE, flat, hole, point, points, strip, terminal};
 
 /// Where a leg is that is in no hole.
 pub(crate) const NOWHERE: usize = usize::MAX;
@@ -114,15 +114,21 @@ pub(crate) fn choices(kind: Kind) -> Vec<Choice> {
         }
     }
     let mut all = Vec::new();
+    let points = points();
     for (shape, (legs, over, turn)) in found.into_iter().enumerate() {
-        all.extend(along(kind, &legs, over, turn, shape));
+        let start = all.len();
+        all.extend(along(kind, &legs, over, turn));
+        for choice in &mut all[start..] {
+            choice.shape = shape;
+            choice.covers = covers(&choice.area, &points);
+        }
     }
     all
 }
 
 /// The same holes in every column a hand can put them in, held over a point,
 /// or in every one across the gap.
-fn along(kind: Kind, base: &[Terminal], over: Option<Vec3>, turn: u8, shape: usize) -> Vec<Choice> {
+fn along(kind: Kind, base: &[Terminal], over: Option<Vec3>, turn: u8) -> Vec<Choice> {
     let holes: Vec<usize> = base.iter().filter_map(|leg| hole(*leg)).collect();
     let columns = holes.iter().map(|hole| hole % WIDE);
     let (Some(low), Some(high)) = (columns.clone().min(), columns.max()) else {
@@ -164,9 +170,9 @@ fn along(kind: Kind, base: &[Terminal], over: Option<Vec3>, turn: u8, shape: usi
             holes: moved,
             area,
             is_cable,
-            covers: covers(&area),
+            covers: Vec::new(),
             style: style + COLUMN * i64::from(steps(0, column + 1)) + i64::from(is_edge) * EDGE,
-            shape,
+            shape: 0,
         });
     }
     all
@@ -183,10 +189,10 @@ fn steps(from: usize, to: usize) -> i32 {
     if from > to { -far } else { far }
 }
 
-/// The holes under something.
-pub(crate) fn covers(area: &Area) -> Vec<usize> {
-    let is_under = |hole: &usize| area.has(point(terminal(*hole)));
-    (0..HOLES).filter(is_under).collect()
+/// The holes under something, of all there are.
+fn covers(area: &Area, points: &[Point]) -> Vec<usize> {
+    let under = points.iter().enumerate().filter(|(_, at)| area.has(**at));
+    under.map(|(hole, _)| hole).collect()
 }
 
 /// What a cable covers on its way to the front.
@@ -261,7 +267,7 @@ pub(crate) fn stays(legs: &[Terminal], body: Area, is_cable: bool) -> Choice {
         holes,
         area,
         is_cable,
-        covers: covers(&area),
+        covers: covers(&area, &crate::place::points()),
         style: 0,
         shape: 0,
     }

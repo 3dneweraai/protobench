@@ -37,12 +37,14 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     shows it in 3D. To make something for a person: call `parts` once to see what there is; \
     `build` the circuit by naming its parts and what is joined to what (holes and wires are \
     found for you), with its firmware as an Arduino sketch, with setup() and loop(), or in \
-    plain C; `run` it with steps that wait, press, set and type, and read what happened; fix and `build` again (with no `parts`, only the firmware changes) \
+    plain C; `check` it after each `build` that changes the circuit, which tells what is wrong \
+    with it, and cure what is, with `fix` where it names one; `run` it with steps that wait, press, set and type, and read what happened; fix and `build` again (with no `parts`, only the firmware changes) \
     until a `run` shows it doing what was asked; then `show` it, which answers a link: give the \
     link to the person, it opens the project in the Protobench page, in their browser, in 3D \
     and running. This server keeps a project by its name, for this session only, and forgets it \
     after a while with no call: what the person wants to keep, they keep from the page. Say \
-    that it works only after a `run` showed it.";
+    that it works only after a `run` showed it. When they want to make it for real, `shopping` \
+    tells what to buy and how to wire it by hand.";
 
 const NAME: &str = "The name of the project, such as night-light: letters, digits, - and _. It \
     is kept on this server by that name, for this session.";
@@ -544,6 +546,9 @@ impl Session {
     }
 }
 
+/// The tools that reach the ports of the computer.
+const USB: [&str; 3] = ["ports", "send", "hear"];
+
 /// Whether a tool is about how a project was, which is kept only on the
 /// computer of the person.
 fn is_of_history(tool: &str) -> bool {
@@ -555,12 +560,6 @@ impl Place<'_> {
     /// the same project.
     pub(super) fn is_here(&self) -> bool {
         matches!(self, Self::Local)
-    }
-
-    /// Whether there is that tool here. A stranger's assistant has nothing to
-    /// report of this computer, nor of what others did on it.
-    pub(super) fn has(&self, tool: &str) -> bool {
-        self.is_here() || tool != "report"
     }
 
     /// What an assistant is told on arriving.
@@ -588,7 +587,10 @@ impl Place<'_> {
             // Only where there is one: asking for it by its name would make it.
             if let Some(path) = tool.pointer_mut("/inputSchema/properties/path") {
                 let example = " Or `example:<name>`, with a name `parts` lists.";
-                let also = matches!(name.as_str(), "read" | "run");
+                let also = matches!(
+                    name.as_str(),
+                    "read" | "check" | "run" | "shopping" | "schematic"
+                );
                 path["description"] = json!(format!("{NAME}{}", if also { example } else { "" }));
             }
             if name == "show" {
@@ -597,6 +599,13 @@ impl Place<'_> {
             }
         }
         tools
+    }
+
+    /// Whether there is a tool of this name here. A stranger is given none
+    /// that reaches what is plugged into the server, and has nothing to report
+    /// of this computer, nor of what others did on it.
+    pub(super) fn has(&self, tool: &str) -> bool {
+        self.is_here() || !(USB.contains(&tool) || tool == "report")
     }
 
     /// Refuses a call that asks for more than a stranger is given.
@@ -612,6 +621,7 @@ impl Place<'_> {
         }
         let most: &[(&str, usize)] = match tool {
             "build" => &[("parts", PARTS), ("nets", NETS), ("wires", WIRES)],
+            "duplicate" => &[("parts", PARTS)],
             "run" => &[("steps", STEPS), ("watch", WATCHED)],
             _ => &[],
         };
@@ -631,6 +641,18 @@ impl Place<'_> {
             )),
             _ => Ok(()),
         }
+    }
+
+    /// Refuses a project with more parts than a stranger may keep, however it
+    /// came to have them.
+    pub(super) fn takes(&self, parts: usize) -> Result<(), String> {
+        if matches!(self, Self::Local) || parts <= PARTS {
+            return Ok(());
+        }
+        Err(format!(
+            "with them the project would have {parts} parts, and {PARTS} is the most on this \
+             server"
+        ))
     }
 
     /// The files of a project by its name, at a place that keeps them in a

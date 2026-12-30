@@ -61,9 +61,14 @@ there. Then parts are moved at random, thousands of times: one alone, two that
 are joined, a whole side of the breadboard by a column, or two of a kind that
 change places. A move that makes things better is kept. One that makes them
 worse is kept now and then, often at first and almost never at the end, because
-the way to a better arrangement often goes through a worse one. All of it is
-done three times, and at the end every part tries every place once more. The
-random numbers are always the same ones.
+the way to a better arrangement often goes through a worse one. At the end,
+from the best that was found, every part tries every other place, for as long
+as that helps. The random numbers are always the same ones.
+
+How long it looks goes by how many parts there are: a thousand moves for a
+handful of them, and twenty thousand for a full breadboard. `Arranged::steps`
+says how many places were looked at, and the tests hold every example to a
+limit, so that nobody waits long for it.
 
 It is a search and not a proof: a better arrangement may exist. What is sure is
 that the result is the same circuit.

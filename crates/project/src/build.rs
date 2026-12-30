@@ -686,13 +686,14 @@ fn led(color: LedColor) -> DiodeModel {
 }
 
 /// Nets being joined as wires are read.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Joined {
     index: HashMap<Terminal, usize>,
     parent: Vec<usize>,
 }
 
 impl Joined {
+    /// What stands for all that is joined to a terminal.
     pub(crate) fn of(&mut self, terminal: Terminal) -> usize {
         let next = self.parent.len();
         let mut at = *self.index.entry(strip(terminal)).or_insert(next);

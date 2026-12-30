@@ -12,13 +12,15 @@ use protobench_view::Thing;
 use super::Door;
 use crate::{
     app::{App, NARROW},
-    assistant, files,
+    assistant, board, copies, files,
     github::Standing,
     inspect::{self, Step},
     panels::{self, SPEEDS},
-    past, scope,
+    past,
+    schematic::{self, Kept},
+    scope,
     select::{self, stays_there},
-    sides,
+    shopping, sides,
     text::{self, Language, tr},
     theme::{self, icon},
 };
@@ -90,6 +92,10 @@ impl Shortcut {
             Key::Space => tr("Space", "Espaço"),
             Key::Escape => "Esc",
             Key::Slash => "/",
+            Key::ArrowLeft => "←",
+            Key::ArrowRight => "→",
+            Key::ArrowUp => "↑",
+            Key::ArrowDown => "↓",
             other => other.name(),
         });
         caps
@@ -507,6 +513,95 @@ pub(super) static ACTIONS: &[Action] = &[
         }
     }),
     Action::new(
+        "duplicate",
+        Section::Selected,
+        ["Duplicate", "Duplicar"],
+        "copy again another clone twin copiar repetir outro igual clonar selected selecionado",
+        Sign::Drawn(copies::one_more),
+        |app, _| {
+            clear_the_bench(app);
+            app.duplicate_parts();
+        },
+    )
+    .key(COMMAND, Key::D)
+    .unless(|app| app.selection().is_empty().then(select_a_part)),
+    Action::new(
+        "copy",
+        Section::Selected,
+        ["Copy", "Copiar"],
+        "clipboard area transferencia selected selecionado",
+        Sign::Drawn(copies::sheets),
+        App::copy_parts,
+    )
+    .key(COMMAND, Key::C)
+    .unless(|app| app.selection().is_empty().then(select_a_part)),
+    Action::new(
+        "cut",
+        Section::Selected,
+        ["Cut", "Recortar"],
+        "clipboard scissors area transferencia tesoura selected selecionado",
+        Sign::Drawn(copies::scissors),
+        App::cut_parts,
+    )
+    .key(COMMAND, Key::X)
+    .unless(no_move),
+    Action::new(
+        "paste",
+        Section::Bench,
+        ["Paste", "Colar"],
+        "clipboard put copy area transferencia copia componentes",
+        Sign::Drawn(copies::clipboard),
+        |app, _| {
+            clear_the_bench(app);
+            app.paste_parts();
+        },
+    )
+    .key(COMMAND, Key::V)
+    .unless(|app| {
+        let none = || tr("Nothing was copied yet", "Nada foi copiado ainda");
+        app.copied.is_none().then(none)
+    }),
+    Action::new(
+        "move left",
+        Section::Selected,
+        ["Move one hole left", "Mover um furo para a esquerda"],
+        "nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("←"),
+        |app, _| app.nudge_once(Key::ArrowLeft),
+    )
+    .key(NONE, Key::ArrowLeft)
+    .unless(no_move),
+    Action::new(
+        "move right",
+        Section::Selected,
+        ["Move one hole right", "Mover um furo para a direita"],
+        "nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("→"),
+        |app, _| app.nudge_once(Key::ArrowRight),
+    )
+    .key(NONE, Key::ArrowRight)
+    .unless(no_move),
+    Action::new(
+        "move back",
+        Section::Selected,
+        ["Move one hole away", "Mover um furo para longe"],
+        "up back farther cima tras nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("↑"),
+        |app, _| app.nudge_once(Key::ArrowUp),
+    )
+    .key(NONE, Key::ArrowUp)
+    .unless(no_move),
+    Action::new(
+        "move front",
+        Section::Selected,
+        ["Move one hole closer", "Mover um furo para perto"],
+        "down front nearer baixo frente nudge push move hole furo empurrar mover selected selecionado",
+        Sign::Word("↓"),
+        |app, _| app.nudge_once(Key::ArrowDown),
+    )
+    .key(NONE, Key::ArrowDown)
+    .unless(no_move),
+    Action::new(
         "select nothing",
         Section::Selected,
         ["Select nothing", "Não selecionar nada"],
@@ -528,12 +623,10 @@ pub(super) static ACTIONS: &[Action] = &[
         Sign::Icon(icon::SIDEBAR),
         |app, _| {
             let shows = is_listed(app);
-            if app.files.open {
-                // They are in its place.
-                app.toggle_files();
-            }
+            put_away_beside(app);
             app.listed = !shows;
             if app.listed && is_narrow(app) {
+                app.clear_column();
                 app.asked = None;
             }
         },
@@ -546,9 +639,7 @@ pub(super) static ACTIONS: &[Action] = &[
         "find add component procurar achar pecas adicionar colocar",
         Sign::Icon(icon::SEARCH),
         |app, _| {
-            if app.files.open {
-                app.toggle_files();
-            }
+            put_away_beside(app);
             app.seek_parts();
         },
     )
@@ -560,7 +651,7 @@ pub(super) static ACTIONS: &[Action] = &[
         "details properties settings measurements panel detalhes propriedades ajustes medidas \
          painel",
         Sign::Icon(icon::INSPECTOR),
-        |app, _| app.inspecting = !app.inspecting,
+        |app, _| app.toggle_inspector(),
     )
     .on(|app| app.inspecting && !is_narrow(app))
     .unless(|app| {
@@ -580,7 +671,7 @@ pub(super) static ACTIONS: &[Action] = &[
         Sign::Drawn(scope::wave),
         |app, _| {
             if comes_forward(app, |app| app.scope.open) {
-                app.press_scope(is_narrow(app));
+                app.toggle_scope();
             }
         },
     )
@@ -625,7 +716,7 @@ pub(super) static ACTIONS: &[Action] = &[
         Sign::Drawn(inspect::drawn_chip),
         |app, _| {
             if comes_forward(app, |app| app.inside.open) {
-                app.look_inside(is_narrow(app));
+                app.look_inside();
             }
         },
     )
@@ -647,6 +738,35 @@ pub(super) static ACTIONS: &[Action] = &[
     .key(NONE, Key::P)
     .on(|app| app.shows_problems() && !is_behind(app)),
     Action::new(
+        "shopping",
+        Section::Panels,
+        ["Shopping list", "Lista de compras"],
+        "buy purchase cart store materials bom wiring comprar carrinho loja onde materiais \
+         montagem",
+        Sign::Drawn(shopping::cart),
+        |app, _| {
+            if comes_forward(app, App::shows_shopping) {
+                app.toggle_shopping();
+            }
+        },
+    )
+    .key(NONE, Key::B)
+    .on(|app| app.shows_shopping() && !is_behind(app)),
+    Action::new(
+        "board",
+        Section::Panels,
+        ["Real board", "Placa de verdade"],
+        "arduino uno usb upload flash send port enviar gravar porta clone ch340",
+        Sign::Drawn(board::trident),
+        |app, _| {
+            if comes_forward(app, App::shows_board) {
+                app.toggle_board();
+            }
+        },
+    )
+    .key(NONE, Key::U)
+    .on(|app| app.shows_board() && !is_behind(app)),
+    Action::new(
         "files",
         Section::Panels,
         ["Code and files", "Código e arquivos"],
@@ -657,6 +777,48 @@ pub(super) static ACTIONS: &[Action] = &[
     )
     .key(NONE, Key::F)
     .on(|app| app.files.open),
+    Action::new(
+        "schematic",
+        Section::Panels,
+        ["Schematic", "Esquemático"],
+        "diagram circuit symbols electrical drawing esquema diagrama circuito simbolos eletrico \
+         desenho",
+        Sign::Drawn(schematic::ground),
+        |app, _| app.toggle_schematic(),
+    )
+    .key(NONE, Key::S)
+    .on(|app| app.diagram.open),
+    Action::new(
+        "measures",
+        Section::Panels,
+        ["Measure on the schematic", "Medir no esquemático"],
+        "volts amperes voltage multimeter numbers tensao multimetro numeros medidas",
+        Sign::Drawn(schematic::meter),
+        |app, _| {
+            let shows = app.diagram.open && app.diagram.measures;
+            app.diagram.measures = !shows;
+            if !app.diagram.open {
+                app.toggle_schematic();
+            }
+        },
+    )
+    .on(|app| app.diagram.open && app.diagram.measures),
+    Action::new(
+        "schematic svg",
+        Section::Panels,
+        ["Save the schematic as SVG", "Salvar o esquemático como SVG"],
+        "export download file vector drawing exportar baixar arquivo vetor desenho",
+        Sign::Drawn(schematic::tray),
+        |app, _| app.save_schematic(Kept::Svg),
+    ),
+    Action::new(
+        "schematic png",
+        Section::Panels,
+        ["Save the schematic as PNG", "Salvar o esquemático como PNG"],
+        "export download file picture image drawing exportar baixar arquivo imagem figura desenho",
+        Sign::Drawn(schematic::tray),
+        |app, _| app.save_schematic(Kept::Png),
+    ),
     #[cfg(not(target_arch = "wasm32"))]
     Action::new(
         "build",
@@ -818,9 +980,20 @@ fn goes_at(app: &App, n: usize) -> bool {
     speed.is_some_and(|speed| (speed - app.sim.speed).abs() < 1e-9)
 }
 
-/// Whether the list of parts is there to be seen: the files take its place.
+/// Whether the list of parts is there to be seen: the files and the schematic
+/// take its place.
 fn is_listed(app: &App) -> bool {
-    app.listed && !app.files.open
+    app.listed && !app.has_beside()
+}
+
+/// Puts away what is in the place of the list of parts.
+fn put_away_beside(app: &mut App) {
+    if app.files.open {
+        app.toggle_files();
+    }
+    if app.diagram.open {
+        app.toggle_schematic();
+    }
 }
 
 /// Whether the files cover the bench, and what comes from below with it.
@@ -874,6 +1047,16 @@ fn no_turn(app: &App) -> Option<&'static str> {
     }
     let parts = &app.sim.opened.project.parts;
     parts.get(part).and_then(sides::fixed)
+}
+
+/// Why no part of what is selected can leave its place.
+fn no_move(app: &App) -> Option<&'static str> {
+    let parts = app.selection();
+    if parts.is_empty() {
+        return Some(select_a_part());
+    }
+    let locked = parts.iter().all(|part| app.is_locked(*part));
+    locked.then(|| App::kept_there(parts.len()))
 }
 
 /// Why the program cannot go one step on.
@@ -931,7 +1114,7 @@ fn curve(painter: &Painter, middle: Pos2, ink: Color32) {
 }
 
 /// Cards side by side.
-fn tiles(painter: &Painter, middle: Pos2, ink: Color32) {
+pub(super) fn tiles(painter: &Painter, middle: Pos2, ink: Color32) {
     for (x, y) in [(-4.0, -4.0), (4.0, -4.0), (-4.0, 4.0), (4.0, 4.0)] {
         let tile = Rect::from_center_size(middle + vec2(x, y), vec2(5.6, 5.6));
         painter.rect_stroke(tile, 1.4, Stroke::new(1.4, ink), StrokeKind::Middle);

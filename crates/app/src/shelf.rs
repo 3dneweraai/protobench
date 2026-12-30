@@ -448,7 +448,7 @@ impl App {
     pub(crate) fn shelf_keys(&mut self, ui: &Ui) {
         if self.typing
             || ui.ctx().egui_wants_keyboard_input()
-            || self.files.open
+            || self.has_beside()
             || self.carry.is_some()
             || self.grabbed.is_some()
         {
@@ -474,6 +474,9 @@ impl App {
 
     /// Shows the list of parts, with its search ready to be typed into.
     pub(crate) fn seek_parts(&mut self) {
+        if self.whole_rect.width() < NARROW {
+            self.clear_column();
+        }
         self.listed = true;
         self.shelf.wanted = true;
         self.shelf.card = None;
@@ -883,6 +886,7 @@ impl App {
         if self.whole_rect.width() < NARROW {
             // There the list has its place, and what was asked about is in it.
             self.asked = None;
+            self.clear_column();
             self.listed = true;
         }
         self.shelf.page = Page::About;
@@ -891,6 +895,20 @@ impl App {
             from: Rect::NOTHING,
             pinned: true,
         });
+    }
+
+    /// Opens the guide of a part where it tells how to wire it.
+    pub(crate) fn tell_how_to_wire(&mut self, kind: Kind) {
+        self.shelf.trail.clear();
+        self.tell_of(kind);
+        self.shelf.page = Page::Wiring;
+    }
+
+    /// What is read of which part in the card that stays.
+    #[cfg(test)]
+    pub(crate) fn is_told(&self) -> Option<(Kind, Page)> {
+        let card = self.shelf.card.filter(|card| card.pinned)?;
+        Some((card.kind, self.shelf.page))
     }
 
     /// Does what was asked for in a guide.

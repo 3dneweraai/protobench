@@ -9,7 +9,7 @@
 
 use protobench_project::NetKind;
 
-use crate::{board::Board, place::WIDE};
+use crate::{Way, board::Board, place::WIDE};
 
 /// Numbers that look like chance and are always the same.
 #[derive(Debug)]
@@ -35,30 +35,45 @@ impl Dice {
     }
 }
 
-/// How long to look.
+/// How long to look, in steps and never in time.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Effort {
     /// How many times it starts again.
     pub(crate) rounds: usize,
     /// How many moves are tried each time.
     pub(crate) tries: usize,
+    /// No part is looked at once more, at the end, after so many steps in all.
+    pub(crate) most: usize,
 }
 
 impl Effort {
-    /// As long as it takes for the best that was found not to get better, for
-    /// so many parts.
-    pub(crate) fn whole(parts: usize) -> Self {
-        Self {
-            rounds: 3,
-            tries: 30_000.min(600_000 / parts.max(1)),
+    /// About as long as it takes for the best that was found not to get much
+    /// better, for so many parts. A step takes longer the more parts there are,
+    /// so past some of them there are fewer.
+    pub(crate) fn whole(way: Way, parts: usize) -> Self {
+        let parts = parts.max(1);
+        match way {
+            Way::Breadboard => Self {
+                rounds: 1,
+                tries: (70 * parts * parts)
+                    .clamp(1_000, 20_000)
+                    .min(400_000 / parts),
+                most: 80_000,
+            },
+            Way::Direct => Self {
+                rounds: 2,
+                tries: (300 * parts).max(1_000).min(100_000 / parts),
+                most: 20_000,
+            },
         }
     }
 
     /// Just enough to tell whether there is room at all.
-    pub(crate) fn short(parts: usize) -> Self {
+    pub(crate) fn short() -> Self {
         Self {
             rounds: 1,
-            tries: Self::whole(parts).tries / 5,
+            tries: 2_000,
+            most: 20_000,
         }
     }
 }
@@ -66,7 +81,10 @@ impl Effort {
 /// It cools this many times in a round, each time by the same part.
 pub(crate) const COOLINGS: usize = 64;
 /// How warm it is at first: more than a wire costs.
-const WARM: i64 = 150_000;
+const WARM: i64 = 200_000;
+/// What is left of it each time, in thousandths. At the end it is still worth
+/// some crossings: the last of them go when each part is looked at once more.
+const COOLER: i64 = 937;
 
 /// Another part on one of the nets of a part: by which leg, which part and by
 /// which of its legs.
@@ -80,10 +98,13 @@ struct Search<'a> {
     /// The choices of each piece that put a leg on a strip.
     on: Vec<Vec<Vec<usize>>>,
     dice: Dice,
+    /// How many places were tried.
+    steps: usize,
 }
 
-/// Gives every piece that moves the best place found.
-pub(crate) fn search(board: &mut Board, moving: &[usize], effort: Effort) {
+/// Gives every piece that moves the best place found, and answers how many
+/// steps it took.
+pub(crate) fn search(board: &mut Board, moving: &[usize], effort: Effort) -> usize {
     let mates = (0..board.pieces.len())
         .map(|piece| mates(board, piece))
         .collect();
@@ -96,8 +117,10 @@ pub(crate) fn search(board: &mut Board, moving: &[usize], effort: Effort) {
         mates,
         on,
         dice: Dice::new(),
+        steps: 0,
     };
     search.run(effort);
+    search.steps
 }
 
 fn mates(board: &Board, piece: usize) -> Vec<Mate> {
@@ -135,26 +158,22 @@ impl Search<'_> {
         let mut best = (self.board.total, start.clone());
         for _ in 0..effort.rounds {
             self.board.set(&start, self.moving);
-            let mut own = (self.board.total, start.clone());
             let mut warmth = WARM;
             for n in 0..effort.tries {
                 if n % (effort.tries / COOLINGS).max(1) == 0 && n > 0 {
-                    warmth = warmth * 892 / 1_000;
+                    warmth = warmth * COOLER / 1_000;
                 }
+                self.steps += 1;
                 let Some(moves) = self.think() else { continue };
                 let dice = &mut self.dice;
                 let kept = self.board.attempt(&moves, || dice.limit(warmth));
-                if kept.is_some() && self.board.total < own.0 {
-                    own = (self.board.total, self.board.at.clone());
+                if kept.is_some() && self.board.total < best.0 {
+                    best = (self.board.total, self.board.at.clone());
                 }
-            }
-            self.board.set(&own.1, self.moving);
-            self.descend();
-            if self.board.total < best.0 {
-                best = (self.board.total, self.board.at.clone());
             }
         }
         self.board.set(&best.1, self.moving);
+        self.descend(effort.most);
     }
 
     /// One part after another, those with more legs and more to do with what
@@ -196,6 +215,7 @@ impl Search<'_> {
             if self.board.at[piece] == Some(choice) {
                 continue;
             }
+            self.steps += 1;
             if let Some(change) = self.board.attempt(&[(piece, choice)], || most) {
                 self.board.undo();
                 best = Some(choice);
@@ -206,12 +226,15 @@ impl Search<'_> {
         best
     }
 
-    /// Moves one part at a time for as long as it helps.
-    fn descend(&mut self) {
+    /// Moves one part at a time for as long as it helps, up to so many steps.
+    fn descend(&mut self, most: usize) {
         let mut helped = true;
         while helped {
             helped = false;
             for piece in self.moving {
+                if self.steps > most {
+                    return;
+                }
                 if let Some(choice) = self.best_of(*piece, -1) {
                     self.board.attempt(&[(*piece, choice)], || i64::MAX);
                     helped = true;

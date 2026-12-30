@@ -304,6 +304,76 @@ impl Glass {
         }
     }
 
+    /// What a list has above and below what of it shows fades at its edges,
+    /// for it to be seen that the list goes on.
+    pub(crate) fn fade_ends<R>(self, ui: &Ui, list: &egui::scroll_area::ScrollAreaOutput<R>) {
+        let view = list.inner_rect;
+        let above = list.state.clamped_offset().y;
+        let below = list.content_size.y - view.height() - above;
+        let much = |hidden: f32| (hidden / 12.0).clamp(0.0, 1.0);
+        let edge = vec2(view.width(), 20.0_f32.min(view.height() / 2.0));
+        if much(above) > 0.0 {
+            let top = Rect::from_min_size(view.min, edge);
+            self.fade(ui, top, much(above), 0.0);
+        }
+        if much(below) > 0.0 {
+            let foot = Rect::from_min_size(view.max - edge, edge);
+            self.fade(ui, foot, 0.0, much(below));
+        }
+    }
+
+    /// What may be taller than there is room for: past `tall` it scrolls, and
+    /// what an edge cuts fades into the glass there, for it to be seen that
+    /// there is more. The bar is beside what scrolls, over the margin of the
+    /// pane.
+    pub(crate) fn scroll<R>(
+        self,
+        ui: &mut Ui,
+        name: &str,
+        tall: f32,
+        add: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
+        /// How much of the margin the bar has.
+        const BESIDE: f32 = 5.0;
+        /// Where it stops is rounded to a pixel: less than one is no more.
+        const HAIR: f32 = 1.0;
+        let mut room = ui.available_rect_before_wrap();
+        let wide = room.width();
+        room.max.x += BESIDE;
+        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room));
+        // The edges fade into the glass, and not into a color.
+        inner.spacing_mut().scroll.fade.strength = 0.0;
+        let area = egui::ScrollArea::vertical()
+            .id_salt(name)
+            .max_height(tall)
+            .auto_shrink([false, true]);
+        let shown = area.show(&mut inner, |ui| {
+            ui.set_max_width(wide);
+            // It clips only the way it scrolls.
+            let view = ui.clip_rect();
+            let view = Rect::from_x_y_ranges(ui.max_rect().x_range(), view.y_range());
+            let start = ui.cursor().top();
+            let added = add(ui);
+            let end = ui.min_rect().bottom();
+            let above = ((view.top() - start - HAIR) / 12.0).clamp(0.0, 1.0);
+            let below = ((end - view.bottom() - HAIR) / 12.0).clamp(0.0, 1.0);
+            let deep = vec2(view.width(), 26.0);
+            if above > 0.0 {
+                self.fade(ui, Rect::from_min_size(view.min, deep), above, 0.0);
+            }
+            if below > 0.0 {
+                let edge = Rect::from_min_size(view.left_bottom() - vec2(0.0, deep.y), deep);
+                self.fade(ui, edge, 0.0, below);
+            }
+            added
+        });
+        // As tall as what it shows, where that is less than there is room for.
+        let mut taken = inner.min_rect();
+        taken.max.x -= BESIDE;
+        ui.advance_cursor_after_rect(taken);
+        shown.inner
+    }
+
     /// A sheet that covers most of the bench. There is a great deal to read
     /// on it, so little of what is behind shows through.
     pub(crate) fn sheet(self, ui: &Ui, rect: Rect, radius: u8) {
@@ -376,8 +446,19 @@ pub(crate) fn drawn_button(
     on: bool,
     draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
 ) -> Response {
+    drawn_button_of(ui, 30.0, name, on, draw)
+}
+
+/// The same, with sides of that length.
+pub(crate) fn drawn_button_of(
+    ui: &mut Ui,
+    side: f32,
+    name: &str,
+    on: bool,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> Response {
     let t = of(ui);
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     let enabled = ui.is_enabled();
     let (fill, ink) = match (on, response.hovered() && enabled) {
         (true, _) => (t.accent_soft, t.accent),
@@ -421,11 +502,25 @@ pub(crate) fn button_with(
     ink: Color32,
     draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
 ) -> Response {
+    button_as_tall(ui, 28.0, name, ink, draw)
+}
+
+/// How tall what is in a panel is where a finger may press it.
+pub(crate) const FINGER: f32 = 34.0;
+
+/// The same, that tall.
+pub(crate) fn button_as_tall(
+    ui: &mut Ui,
+    tall: f32,
+    name: &str,
+    ink: Color32,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> Response {
     let t = of(ui);
     let text = ui
         .painter()
         .layout_no_wrap(name.to_owned(), medium(12.5), ink);
-    let size = vec2(text.size().x + 40.0, 28.0);
+    let size = vec2(text.size().x + 40.0, tall);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let fill = if response.hovered() {
         t.rule_strong
@@ -471,6 +566,32 @@ pub(crate) fn padlock(
     painter.add(Shape::line(shackle, Stroke::new(1.7 * unit, ink)));
 }
 
+/// The button that ends something, with only a word on it.
+pub(crate) fn main_word(ui: &mut Ui, name: &str) -> Response {
+    let t = of(ui);
+    let ink = if t.dark { t.deep } else { Color32::WHITE };
+    let text = ui
+        .painter()
+        .layout_no_wrap(name.to_owned(), medium(13.0), ink);
+    let size = vec2(text.size().x + 26.0, 34.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let fill = if response.is_pointer_button_down_on() {
+        t.accent.lerp_to_gamma(Color32::BLACK, 0.22)
+    } else {
+        t.accent
+    };
+    ui.painter().rect_filled(rect, 9.0, fill);
+    if response.has_focus() {
+        let ring = Stroke::new(2.0, t.ink);
+        ui.painter()
+            .rect_stroke(rect, 9.0, ring, StrokeKind::Outside);
+    }
+    let at = rect.center() - text.size() / 2.0;
+    ui.painter().galley(at, text, ink);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    response
+}
+
 /// The button for what most people came to do: there is one of these in a
 /// panel, at most.
 pub(crate) fn main_button(ui: &mut Ui, icon: char, name: &str) -> Response {
@@ -483,6 +604,30 @@ pub(crate) fn main_button(ui: &mut Ui, icon: char, name: &str) -> Response {
 
 /// The same, of that width.
 pub(crate) fn main_button_as_wide(ui: &mut Ui, icon: char, name: &str, wide: f32) -> Response {
+    main_button_drawn(ui, name, wide, |painter, sign, ink| {
+        let center = egui::Align2::CENTER_CENTER;
+        painter.text(sign, center, icon, icons(15.0), ink);
+    })
+}
+
+/// The same, with what `draw` puts around the point it is given for a sign.
+pub(crate) fn main_button_with(
+    ui: &mut Ui,
+    name: &str,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> Response {
+    let text = ui
+        .painter()
+        .layout_no_wrap(name.to_owned(), medium(13.0), Color32::WHITE);
+    main_button_drawn(ui, name, text.size().x + 52.0, draw)
+}
+
+fn main_button_drawn(
+    ui: &mut Ui,
+    name: &str,
+    wide: f32,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> Response {
     let t = of(ui);
     let (rect, response) = ui.allocate_exact_size(vec2(wide, 32.0), Sense::click());
     // Words that can be read on the accent, by day and by night.
@@ -507,9 +652,7 @@ pub(crate) fn main_button_as_wide(ui: &mut Ui, icon: char, name: &str, wide: f32
         .layout_no_wrap(name.to_owned(), medium(13.0), ink);
     // The sign and the words, together in the middle.
     let left = rect.center().x - text.size().x / 2.0 - 11.0;
-    let sign = pos2(left + 7.0, rect.center().y);
-    let center = egui::Align2::CENTER_CENTER;
-    ui.painter().text(sign, center, icon, icons(15.0), ink);
+    draw(ui.painter(), pos2(left + 7.0, rect.center().y), ink);
     let at = pos2(left + 22.0, rect.center().y - text.size().y / 2.0);
     ui.painter().galley(at, text, ink);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));

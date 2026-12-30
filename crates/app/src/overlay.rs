@@ -17,6 +17,15 @@ use crate::{
     theme,
 };
 
+/// What a stretch goes along, when it is something of the bench.
+fn carrier(link: &Link) -> Option<Thing> {
+    match link.along {
+        Along::Wire(n) => Some(Thing::Wire(n)),
+        Along::Part(n) => Some(Thing::Part(n)),
+        Along::Strip => None,
+    }
+}
+
 impl App {
     /// The way along a stretch, over the desk.
     fn stretch(&self, link: &Link) -> Vec<glam::Vec3> {
@@ -58,8 +67,9 @@ impl App {
         let t = theme::of(ui);
         let painter = ui.painter();
         let project = self.projection(ui.max_rect());
+        let away = self.away();
         for (n, link) in self.sim.paths.links().iter().enumerate() {
-            if link.is_inside_board() {
+            if link.is_inside_board() || carrier(link).is_some_and(|thing| away.contains(&thing)) {
                 continue;
             }
             let on = circuit.map(|c| c[n]);
@@ -109,6 +119,7 @@ impl App {
             return;
         }
         let t = theme::of(ui);
+        let away = self.away();
         let project = self.projection(ui.max_rect());
         for (n, link) in self.sim.paths.links().iter().enumerate() {
             let Along::Part(part) = link.along else {
@@ -116,7 +127,8 @@ impl App {
             };
             let kind = self.sim.opened.project.parts[part].kind;
             let stores = matches!(kind, Kind::Capacitor { .. } | Kind::Electrolytic { .. });
-            if !stores || circuit.is_some_and(|c| !c[n]) {
+            let is_away = away.contains(&Thing::Part(part));
+            if !stores || is_away || circuit.is_some_and(|c| !c[n]) {
                 continue;
             }
             let Some(body) = self.sim.scene.body(Thing::Part(part)) else {
@@ -177,6 +189,7 @@ impl App {
             return;
         }
         let t = theme::of(ui);
+        let away = self.away();
         let project = self.projection(ui.max_rect());
         for (n, link) in self.sim.paths.links().iter().enumerate() {
             let Along::Part(part) = link.along else {
@@ -189,7 +202,7 @@ impl App {
                 Kind::PassiveBuzzer => self.sim.voice(part).is_some(),
                 _ => false,
             };
-            if !sounds {
+            if !sounds || away.contains(&Thing::Part(part)) {
                 continue;
             }
             let Some((at, scale)) = self.sim.scene.top(Thing::Part(part)).and_then(&project) else {
@@ -219,6 +232,7 @@ impl App {
         }
         let used: Vec<Terminal> = self.sim.paths.links().iter().map(|l| l.from).collect();
         let scene = &self.sim.scene;
+        let away = self.away();
         for (thing, top) in scene.board_pins().chain(scene.loose_legs()) {
             let Some((at, scale)) = project(top + glam::Vec3::Y * 0.6) else {
                 continue;
@@ -235,6 +249,7 @@ impl App {
                     let name = name.split(' ').next().unwrap_or(name);
                     (name.to_owned(), true)
                 }
+                Thing::Leg { part, .. } if away.contains(&Thing::Part(part)) => continue,
                 Thing::Leg { part, leg } => {
                     let kind = self.sim.opened.project.parts[part].kind;
                     let name = kind.legs()[leg];
@@ -279,11 +294,13 @@ impl App {
         let t = theme::of(ui);
         let rect = ui.max_rect();
         let project = self.projection(rect);
+        let away = self.away();
         // What each sensor feels, over it; and over that, clear of it, the
         // names people gave and what is locked.
         for with_name in [false, true] {
             for (n, part) in self.sim.opened.project.parts.iter().enumerate() {
-                if (part.name.is_some() || part.locked) != with_name {
+                let is_away = away.contains(&Thing::Part(n));
+                if is_away || (part.name.is_some() || part.locked) != with_name {
                     continue;
                 }
                 let links = self.sim.paths.links().iter();
@@ -315,7 +332,7 @@ impl App {
             let Along::Wire(wire) = link.along else {
                 continue;
             };
-            if circuit.is_some_and(|c| !c[n]) {
+            if away.contains(&Thing::Wire(wire)) || circuit.is_some_and(|c| !c[n]) {
                 continue;
             }
             let path = self.sim.scene.wire_path(wire).unwrap_or_default();

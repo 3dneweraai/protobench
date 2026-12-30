@@ -7,7 +7,7 @@ use protobench_project::{NetKind, Terminal};
 use crate::{
     nets::{Joint, Port},
     place::{
-        HOLES, PITCH, Point, STRIPS, WIDE, crosses, hole, holes_of, is_far, point, rail,
+        HOLES, PITCH, Point, STRIPS, WIDE, crosses, hole, holes_of, is_far, points, rail,
         rail_strip, strip, terminal,
     },
     shapes::{Choice, NOWHERE},
@@ -138,7 +138,7 @@ impl Board {
             cover: vec![0; HOLES],
             strip_of: vec![None; STRIPS],
             legs_on: vec![0; STRIPS],
-            points: (0..HOLES).map(|hole| point(terminal(hole))).collect(),
+            points: points(),
             laid: vec![Laid::default(); nets],
             crossings: vec![vec![0; nets]; nets],
             over: vec![vec![0; parts]; nets],

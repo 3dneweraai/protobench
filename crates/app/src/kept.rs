@@ -237,7 +237,7 @@ impl App {
             screens: &screens,
             panels: &panels,
             focus: &[],
-            hidden: None,
+            hidden: &[],
         };
         self.renderer.snapshot(device, queue, size, &frame)
     }
@@ -766,6 +766,23 @@ pub(crate) mod tests {
             picture(&mut harness, &format!("title-folded-{}.png", size.x));
             let example = crate::EXAMPLES[0].name;
             assert!(shows(&harness, tr(example[0], example[1])));
+            // The menu is under the title and in the window, and its last
+            // line is reached.
+            let title = harness.state().panels[0];
+            assert!(harness.get_by_label(new).rect().top() > title.bottom());
+            let last = crate::EXAMPLES[crate::EXAMPLES.len() - 1].name;
+            let last = tr(last[0], last[1]);
+            let button = egui::accesskit::Role::Button;
+            let line = harness.get_by_role_and_label(button, last);
+            assert!(line.rect().top() > size.y, "it was in sight");
+            line.scroll_to_me();
+            harness.run_steps(30);
+            picture(&mut harness, &format!("title-folded-end-{}.png", size.x));
+            let line = harness.get_by_role_and_label(button, last).rect();
+            assert!(line.bottom() <= size.y, "{line:?}");
+            // And the first one again.
+            harness.get_by_label(new).scroll_to_me();
+            harness.run_steps(30);
             harness.get_by_label(new).click();
             harness.run_steps(3);
             assert_eq!(harness.state().sim.opened.project.parts, []);

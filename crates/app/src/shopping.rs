@@ -1,0 +1,1017 @@
+//! The shopping list: what to buy to make the project on a real table, and
+//! how to wire it there. A panel beside the bench, with a table for each, and
+//! both as text to copy. Where to buy it is on a page of ours, which it opens:
+//! no link to a store is in here.
+
+use std::fmt::Write as _;
+use std::sync::Arc;
+
+use eframe::egui::{
+    self, Align, Color32, FontId, Galley, Key, Layout, Modifiers, OpenUrl, Pos2, Rect, RichText,
+    ScrollArea, Sense, Shape, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2, text::LayoutJob, vec2,
+};
+use protobench_project::{Both, Buy, Good, Project, WIRE_NAMES, wire_color};
+use protobench_publish::shop;
+
+use crate::{
+    app::{App, NARROW},
+    files::copy_sign,
+    library,
+    panels::{Column, portrait},
+    text::{Language, language, of, tr},
+    theme::{self, Glass, Tokens, icon},
+};
+
+/// The side of the picture of what is bought.
+const PICTURE: f32 = 40.0;
+/// For how long it is said that the list was copied, in seconds.
+const COPIED: f64 = 2.0;
+
+/// Which of the two tables shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Page {
+    #[default]
+    Buy,
+    Wire,
+}
+
+/// The panel, and how it was left.
+#[derive(Debug, Default)]
+pub(crate) struct Shopping {
+    pub(crate) open: bool,
+    page: Page,
+    /// Until when it is said that it was copied.
+    copied: Option<f64>,
+    /// Where the tables are, and every text that was drawn in them.
+    #[cfg(test)]
+    drawn: (Option<Rect>, Vec<Rect>),
+}
+
+/// What the panel is called, and what opens it.
+pub(crate) fn title() -> &'static str {
+    tr("Shopping list", "Lista de compras")
+}
+
+/// How many of something, and what they are, one or several.
+fn some(count: usize, one: &str, more: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { more })
+}
+
+/// Both tables as text, for a message or a sheet of paper.
+fn as_text(project: &Project, language: Language) -> String {
+    let pick = move |[english, portuguese]: Both| match language {
+        Language::English => english,
+        Language::Portuguese => portuguese,
+    };
+    let say = |english, portuguese| language.pick(english, portuguese);
+    let mut text = format!(
+        "{}: {}\n\n",
+        say("Shopping list", "Lista de compras"),
+        project.name
+    );
+    for buy in project.shopping() {
+        let _ = write!(text, "{} × {}", buy.count, pick(buy.good.name()));
+        let purpose = pick(project.purpose_words(&buy));
+        if !purpose.is_empty() {
+            let _ = write!(text, " ({purpose})");
+        }
+        text.push('\n');
+    }
+    if !project.parts.is_empty() {
+        let _ = writeln!(text, "\n{}", say("How to wire it", "Como ligar"));
+    }
+    for row in project.wiring() {
+        let Some(part) = project.parts.get(row.part) else {
+            continue;
+        };
+        if row.leg == 0 {
+            let name = pick(Good::Part(part.kind).name());
+            let _ = writeln!(text, "\n{} · {name}", part.titled());
+        }
+        let _ = writeln!(
+            text,
+            "  {}: {} → {}",
+            pick(part.kind.leg_words(row.leg)),
+            pick(project.plugged_words(row.at)),
+            pick(project.joined_words(&row))
+        );
+    }
+    if !project.wires.is_empty() {
+        let _ = writeln!(text, "\n{}", say("Wires", "Fios"));
+    }
+    for wire in &project.wires {
+        let (from, to) = (project.place_words(wire.from), project.place_words(wire.to));
+        let _ = write!(text, "  {} → {}", pick(from), pick(to));
+        if let Some((_, names)) = wire_color(&wire.color).and_then(|n| WIRE_NAMES.get(n)) {
+            let _ = write!(text, " ({})", pick(names.map(str::to_owned)));
+        }
+        text.push('\n');
+    }
+    text
+}
+
+/// Text in at most that many lines, cut short where the last one ends.
+fn laid(
+    ui: &Ui,
+    text: &str,
+    font: FontId,
+    ink: Color32,
+    (wide, rows): (f32, usize),
+) -> Arc<Galley> {
+    let mut job = LayoutJob::simple(text.to_owned(), font, ink, wide.max(24.0));
+    job.wrap.max_rows = rows;
+    ui.painter().layout_job(job)
+}
+
+/// A shopping cart, around a point.
+pub(crate) fn cart(painter: &egui::Painter, middle: Pos2, ink: Color32) {
+    let at = |x: f32, y: f32| middle + vec2(x, y);
+    let stroke = Stroke::new(1.4, ink);
+    let basket = [
+        at(-8.0, -6.5),
+        at(-5.6, -6.5),
+        at(-3.4, 3.0),
+        at(5.2, 3.0),
+        at(7.4, -3.8),
+        at(-4.9, -3.8),
+    ];
+    painter.add(Shape::line(basket.to_vec(), stroke));
+    for x in [-2.2, 4.0] {
+        painter.circle_filled(at(x, 6.2), 1.5, ink);
+    }
+}
+
+/// The board, seen from above.
+fn board(painter: &egui::Painter, middle: Pos2) {
+    let at = |x: f32, y: f32| middle + vec2(x, y);
+    let teal = Color32::from_rgb(0, 122, 135);
+    let dark = Color32::from_rgb(28, 30, 34);
+    let whole = Rect::from_min_max(at(-14.0, -10.0), at(14.0, 10.0));
+    painter.rect_filled(whole, 2.5, teal);
+    let usb = Rect::from_min_max(at(-16.5, -7.0), at(-8.0, -1.0));
+    painter.rect_filled(usb, 1.0, Color32::from_rgb(190, 194, 200));
+    painter.rect_filled(Rect::from_min_max(at(-3.0, 2.0), at(11.0, 5.5)), 1.0, dark);
+    for (left, y) in [(-6.0, -9.0), (-3.0, 7.5)] {
+        let row = Rect::from_min_max(at(left, y), at(12.5, y + 1.8));
+        painter.rect_filled(row, 0.5, dark);
+    }
+}
+
+/// A breadboard, seen from above.
+fn breadboard(painter: &egui::Painter, middle: Pos2) {
+    let at = |x: f32, y: f32| middle + vec2(x, y);
+    let whole = Rect::from_min_max(at(-15.0, -11.0), at(15.0, 11.0));
+    painter.rect_filled(whole, 2.5, Color32::from_rgb(240, 238, 230));
+    let edge = Stroke::new(0.8, Color32::from_rgb(196, 192, 180));
+    painter.rect_stroke(whole, 2.5, edge, StrokeKind::Inside);
+    let red = Color32::from_rgb(216, 58, 52);
+    let blue = Color32::from_rgb(63, 127, 217);
+    for (y, ink) in [(-9.0, red), (9.0, blue)] {
+        painter.line_segment([at(-12.5, y), at(12.5, y)], Stroke::new(1.0, ink));
+    }
+    let hole = Color32::from_rgb(92, 90, 84);
+    for y in [-6.0_f32, -3.0, 3.0, 6.0] {
+        for x in -4..=4_i8 {
+            painter.circle_filled(at(f32::from(x) * 3.0, y), 0.8, hole);
+        }
+    }
+}
+
+/// Three wires that bend, of these colors.
+fn wires(painter: &egui::Painter, middle: Pos2, inks: [Color32; 3]) {
+    for (n, ink) in (0..3_u8).zip(inks) {
+        let down = f32::from(n) * 5.0 - 3.0;
+        let points = (0..=12_u8).map(|step| {
+            let along = f32::from(step) / 12.0;
+            let up = (along * std::f32::consts::PI).sin() * 7.0;
+            middle + vec2(along * 26.0 - 13.0, down + 3.0 - up)
+        });
+        let points: Vec<Pos2> = points.collect();
+        for end in [points.first(), points.last()].into_iter().flatten() {
+            painter.circle_filled(*end, 2.0, ink);
+        }
+        painter.add(Shape::line(points, Stroke::new(2.0, ink)));
+    }
+}
+
+fn shade([red, green, blue]: [u8; 3]) -> Color32 {
+    Color32::from_rgb(red, green, blue)
+}
+
+/// The tables as they are drawn.
+struct Tables<'a> {
+    project: &'a Project,
+    portraits: &'a [TextureId],
+    /// Where every text went.
+    texts: Vec<Rect>,
+}
+
+impl Tables<'_> {
+    fn text(&mut self, ui: &Ui, at: Pos2, galley: Arc<Galley>, ink: Color32) {
+        self.texts.push(Rect::from_min_size(at, galley.size()));
+        ui.painter().galley(at, galley, ink);
+    }
+
+    /// The picture of what is bought, on a tile of its own.
+    fn picture(&self, ui: &Ui, tile: Rect, buy: &Buy) {
+        let t = theme::of(ui);
+        let painter = ui.painter();
+        painter.rect_filled(tile, 9.0, t.inset);
+        match buy.good {
+            Good::Board => board(painter, tile.center()),
+            Good::Breadboard => breadboard(painter, tile.center()),
+            Good::Jumpers(_) => {
+                // The colors there are most of; the usual three without any.
+                let mut inks = [3, 1, 2].map(|n: usize| shade(WIRE_NAMES[n].0));
+                for (ink, (color, _)) in inks.iter_mut().zip(&buy.colors) {
+                    if let Some((named, _)) = WIRE_NAMES.get(*color) {
+                        *ink = shade(*named);
+                    }
+                }
+                wires(painter, tile.center(), inks);
+            }
+            Good::Part(kind) => {
+                if let Some(id) = self.portraits.get(library::picture_of(kind)) {
+                    portrait(painter, *id, tile.shrink(2.0), Color32::WHITE);
+                }
+            }
+        }
+    }
+
+    /// What to buy: a line for each thing.
+    fn buying(&mut self, ui: &mut Ui) {
+        let t = theme::of(ui);
+        for (n, buy) in self.project.shopping().iter().enumerate() {
+            let wide = ui.available_width();
+            let count = format!("{} ×", buy.count);
+            let font = theme::medium(14.0);
+            let count = laid(ui, &count, font, t.ink, (80.0, 1));
+            let left = PICTURE + 14.0;
+            let room = wide - left - count.size().x - 16.0;
+            let name = of(buy.good.name());
+            let purpose = of(self.project.purpose_words(buy));
+            let label = format!("{} × {name}", buy.count);
+            let name = laid(ui, &name, theme::medium(13.5), t.ink, (room, 3));
+            let under = (!purpose.is_empty())
+                .then(|| laid(ui, &purpose, theme::regular(11.5), t.ink_dim, (room, 3)));
+            let words = name.size().y + under.as_ref().map_or(0.0, |under| under.size().y + 3.0);
+            let tall = (words + 18.0).max(PICTURE + 14.0);
+            let (rect, response) = ui.allocate_exact_size(vec2(wide, tall), Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
+            if n > 0 {
+                let line = Stroke::new(1.0, t.rule);
+                let across = rect.left() + left..=rect.right();
+                ui.painter().hline(across, rect.top(), line);
+            }
+            let tile = pos2(rect.left(), rect.center().y - PICTURE / 2.0);
+            let tile = Rect::from_min_size(tile, vec2(PICTURE, PICTURE));
+            self.picture(ui, tile, buy);
+            let mut at = pos2(rect.left() + left, rect.center().y - words / 2.0);
+            let down = name.size().y + 3.0;
+            self.text(ui, at, name, t.ink);
+            if let Some(under) = under {
+                at.y += down;
+                self.text(ui, at, under, t.ink_dim);
+            }
+            let at = pos2(
+                rect.right() - count.size().x,
+                rect.center().y - count.size().y / 2.0,
+            );
+            self.text(ui, at, count, t.ink);
+        }
+    }
+
+    /// A line of the wiring: each text in a column of its own, as wide as
+    /// its share of the room.
+    fn cells(&mut self, ui: &mut Ui, indent: f32, cells: &[(f32, &str, Color32)], said: &str) {
+        const APART: f32 = 8.0;
+        let wide = ui.available_width() - indent;
+        let font = theme::regular(12.5);
+        let mut left = indent;
+        let mut all = Vec::new();
+        for (share, text, ink) in cells {
+            let room = wide * share;
+            let galley = laid(ui, text, font.clone(), *ink, (room - APART, 4));
+            all.push((left, galley, *ink));
+            left += room;
+        }
+        let tall = all.iter().map(|(_, text, _)| text.size().y);
+        let tall = tall.fold(0.0, f32::max) + 9.0;
+        let size = vec2(ui.available_width(), tall);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+        for (left, galley, ink) in all {
+            self.text(ui, rect.min + vec2(left, 4.5), galley, ink);
+        }
+        if !said.is_empty() {
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, said));
+        }
+    }
+
+    /// How to wire it: where each leg goes, and then each wire.
+    fn wiring(&mut self, ui: &mut Ui) {
+        const SHARES: [f32; 3] = [0.34, 0.32, 0.34];
+        let t = theme::of(ui);
+        // In the column every point goes to the words.
+        let indent = if ui.available_width() < 320.0 {
+            0.0
+        } else {
+            36.0
+        };
+        let project = self.project;
+        if project.parts.is_empty() && project.wires.is_empty() {
+            ui.add_space(48.0);
+            ui.vertical_centered(|ui| {
+                let nothing = tr(
+                    "Nothing to wire yet. Put parts on the bench and they show here.",
+                    "Nada pra ligar ainda. Ponha componentes na bancada e eles aparecem aqui.",
+                );
+                ui.label(RichText::new(nothing).color(t.ink_dim));
+            });
+            return;
+        }
+        let note = tr(
+            "Leave the USB cable out of the board until everything is wired. The letters of the \
+             rows and the numbers of the columns are printed on the breadboard.",
+            "Deixe o cabo USB fora da placa até terminar de ligar tudo. As letras das linhas e os \
+             números das colunas estão impressos na protoboard.",
+        );
+        let wide = ui.available_width();
+        let note = laid(ui, note, theme::regular(12.0), t.ink_dim, (wide, 6));
+        let (rect, _) = ui.allocate_exact_size(vec2(wide, note.size().y), Sense::hover());
+        self.text(ui, rect.min, note, t.ink_dim);
+        ui.add_space(14.0);
+        let heads = [
+            tr("Leg", "Perna"),
+            tr("Goes in", "Encaixa em"),
+            tr("Joined to", "Ligada a"),
+        ];
+        for row in project.wiring() {
+            let Some(part) = project.parts.get(row.part) else {
+                continue;
+            };
+            if row.leg == 0 {
+                self.heading(ui, row.part);
+            }
+            // What each column is, once: further down it speaks for itself.
+            if row.leg == 0 && row.part == 0 {
+                let [one, two, three] = heads;
+                let [a, b, c] = SHARES;
+                let ink = t.ink_faint;
+                let cells = [(a, one, ink), (b, two, ink), (c, three, ink)];
+                self.cells(ui, indent, &cells, "");
+            }
+            let leg = of(part.kind.leg_words(row.leg));
+            let at = of(project.plugged_words(row.at));
+            let to = of(project.joined_words(&row));
+            let ink = if row.joined.is_empty() {
+                t.ink_faint
+            } else {
+                t.ink
+            };
+            let [a, b, c] = SHARES;
+            let said = format!("{} {leg}: {at}, {to}", part.titled());
+            let cells = [(a, &*leg, t.ink), (b, &*at, t.ink), (c, &*to, ink)];
+            self.cells(ui, indent, &cells, &said);
+        }
+        if project.wires.is_empty() {
+            return;
+        }
+        ui.add_space(18.0);
+        ui.label(theme::section(t, tr("WIRES", "FIOS")));
+        ui.add_space(4.0);
+        for wire in &project.wires {
+            let color = wire_color(&wire.color).and_then(|n| WIRE_NAMES.get(n));
+            let name = color.map_or("", |(_, [english, portuguese])| tr(english, portuguese));
+            let from = of(project.place_words(wire.from));
+            let to = format!("→ {}", of(project.place_words(wire.to)));
+            let top = ui.cursor().top();
+            let left = ui.cursor().left();
+            let said = format!("{from} {to} {name}");
+            let cells = [
+                (0.34, &*from, t.ink),
+                (0.36, &*to, t.ink),
+                (0.30, name, t.ink_dim),
+            ];
+            self.cells(ui, 24.0, &cells, said.trim_end());
+            let ink = Color32::from_hex(&wire.color).unwrap_or(t.ink_faint);
+            let middle = pos2(left + 9.0, top + 12.5);
+            ui.painter().circle_filled(middle, 5.0, ink);
+            // Black by night and white by day are seen by their edge.
+            let edge = Stroke::new(1.0, t.rule_strong);
+            ui.painter().circle_stroke(middle, 5.0, edge);
+        }
+    }
+
+    /// Over the legs of a part: its picture, what it is called and what it is.
+    fn heading(&mut self, ui: &mut Ui, part: usize) {
+        let t = theme::of(ui);
+        let Some(its) = self.project.parts.get(part) else {
+            return;
+        };
+        if part > 0 {
+            ui.add_space(12.0);
+        }
+        let name = of(Good::Part(its.kind).name());
+        let title = format!("{} · {name}", its.titled());
+        let wide = ui.available_width();
+        let words = laid(ui, &title, theme::medium(13.5), t.ink, (wide - 36.0, 2));
+        let size = vec2(wide, words.size().y.max(28.0));
+        let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &title));
+        let tile = pos2(rect.left(), rect.center().y - 14.0);
+        let tile = Rect::from_min_size(tile, vec2(28.0, 28.0));
+        ui.painter().rect_filled(tile, 7.0, t.inset);
+        if let Some(id) = self.portraits.get(library::picture_of(its.kind)) {
+            portrait(ui.painter(), *id, tile.shrink(1.0), Color32::WHITE);
+        }
+        let at = pos2(rect.left() + 36.0, rect.center().y - words.size().y / 2.0);
+        self.text(ui, at, words, t.ink);
+    }
+}
+
+impl App {
+    /// Shows the shopping list, from what to buy, in the place of what is
+    /// asked about, of the problems and of the chip.
+    pub(crate) fn open_shopping(&mut self) {
+        self.open_in_column(Column::Shopping);
+        self.shopping.page = Page::Buy;
+        self.shopping.copied = None;
+    }
+
+    /// Whether it is what shows: something that is asked about comes over it,
+    /// until that is closed.
+    pub(crate) fn shows_shopping(&self) -> bool {
+        // With the inspector put away there is nothing to come over it.
+        let is_alone = !self.inspecting && self.whole_rect.width() >= NARROW;
+        self.shopping.open && (self.asked.is_none() || is_alone)
+    }
+
+    /// Shows it, or puts it away when it is what shows.
+    pub(crate) fn toggle_shopping(&mut self) {
+        if self.shows_shopping() {
+            self.shopping.open = false;
+        } else {
+            self.open_shopping();
+        }
+    }
+
+    /// The button that shows it, for a bar.
+    pub(crate) fn shopping_switch(&mut self, ui: &mut Ui) {
+        let name = format!("{} (B)", title());
+        if theme::drawn_button(ui, &name, self.shows_shopping(), cart).clicked() {
+            self.toggle_shopping();
+        }
+    }
+
+    /// The key that does the same, and the one that puts it away, while
+    /// nothing is being typed or held.
+    pub(crate) fn shopping_keys(&mut self, ui: &Ui) {
+        if ui.ctx().egui_wants_keyboard_input() || self.typing || self.carry.is_some() {
+            return;
+        }
+        let hit = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+        if hit(Key::B) {
+            self.toggle_shopping();
+        }
+        // What is asked about is over it, and goes first; and so does a menu.
+        let is_seen = self.shopping.open && self.asked.is_none();
+        let is_seen = is_seen && !egui::Popup::is_any_open(ui.ctx());
+        if is_seen && self.scope.picking.is_none() && hit(Key::Escape) {
+            self.shopping.open = false;
+        }
+    }
+
+    /// The list, in the column of the inspector, or from below on a phone.
+    pub(crate) fn shopping(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
+        /// What is over and under the tables, with the edges of the panel.
+        const AROUND: f32 = 170.0;
+        let t = theme::of(ui);
+        ui.set_max_height(size.y);
+        glass.panel(ui, 16, 14, |ui| {
+            ui.set_width(size.x - 28.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.horizontal(|ui| {
+                ui.set_height(28.0);
+                let name = RichText::new(title()).font(theme::bold(14.0));
+                ui.label(name.color(t.ink));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let close = tr("Close the shopping list", "Fechar a lista de compras");
+                    if theme::icon_button(ui, icon::CLOSE, close, false).clicked() {
+                        self.shopping.open = false;
+                    }
+                });
+            });
+            let sum = self.how_much();
+            ui.label(RichText::new(sum).size(12.0).color(t.ink_dim));
+            ui.add_space(10.0);
+            let pages = [
+                (Page::Buy, tr("What to buy", "O que comprar")),
+                (Page::Wire, tr("How to wire it", "Como ligar")),
+            ];
+            if let Some(page) = theme::segmented(ui, &pages, self.shopping.page) {
+                self.shopping.page = page;
+            }
+            ui.add_space(8.0);
+            let page = self.shopping.page;
+            let mut tables = Tables {
+                project: &self.sim.opened.project,
+                portraits: &self.portraits,
+                texts: Vec::new(),
+            };
+            let shown = ScrollArea::vertical()
+                .id_salt((page == Page::Buy, "shopping list"))
+                .max_height((size.y - AROUND).max(60.0))
+                .auto_shrink([false, true])
+                .show(ui, |ui| match page {
+                    Page::Buy => tables.buying(ui),
+                    Page::Wire => tables.wiring(ui),
+                });
+            // What it is given is all the room there is: a short list ends
+            // where its last line does.
+            let mut body = shown.inner_rect;
+            body.max.y = body.max.y.min(body.min.y + shown.content_size.y);
+            #[cfg(test)]
+            {
+                self.shopping.drawn = (Some(body), std::mem::take(&mut tables.texts));
+            }
+            let across = Stroke::new(1.0, t.rule);
+            ui.painter().hline(body.x_range(), body.bottom(), across);
+            ui.add_space(12.0);
+            self.shopping_foot(ui, t);
+        });
+    }
+
+    /// How many parts and wires there are, in words.
+    fn how_much(&self) -> String {
+        let project = &self.sim.opened.project;
+        let parts = some(
+            project.parts.len(),
+            tr("part", "componente"),
+            tr("parts", "componentes"),
+        );
+        let wires = some(project.wires.len(), tr("wire", "fio"), tr("wires", "fios"));
+        format!("{parts} · {wires}")
+    }
+
+    /// Under the tables: what can be done with them.
+    fn shopping_foot(&mut self, ui: &mut Ui, t: Tokens) {
+        let size = vec2(ui.available_width(), 32.0);
+        ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            let buy = tr("Where to buy", "Onde comprar");
+            if theme::main_button_with(ui, buy, cart).clicked() {
+                let page = shop(&self.sim.opened.project.shopping());
+                ui.ctx().open_url(OpenUrl::new_tab(page));
+            }
+            let is_copied = self.shopping.copied.is_some_and(|until| until > self.now);
+            let (name, ink) = if is_copied {
+                (tr("Copied", "Copiado"), t.ok)
+            } else {
+                (tr("Copy", "Copiar"), t.ink)
+            };
+            // A little off the words, for it is wider than a letter.
+            let sign = |painter: &egui::Painter, middle: Pos2, ink| {
+                copy_sign(painter, middle - vec2(3.0, 0.0), ink);
+            };
+            let about = tr(
+                "Copy both tables as text",
+                "Copiar as duas tabelas como texto",
+            );
+            let copy = theme::button_with(ui, name, ink, sign).on_hover_text(about);
+            if copy.clicked() {
+                let text = as_text(&self.sim.opened.project, language());
+                ui.ctx().copy_text(text);
+                self.shopping.copied = Some(self.now + COPIED);
+                let after = std::time::Duration::from_secs_f64(COPIED);
+                ui.ctx().request_repaint_after(after);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use protobench_project::Jumper;
+
+    use super::*;
+
+    fn example(name: &str) -> Project {
+        let example = crate::EXAMPLES.iter().find(|e| e.name[0] == name);
+        Project::read(example.unwrap().project).unwrap()
+    }
+
+    #[test]
+    fn the_text_has_both_tables_in_either_language() {
+        let mut project = example("Crossing");
+        project.parts[1].name = Some("Stop".to_owned());
+        let text = as_text(&project, Language::English);
+        for line in [
+            "Shopping list: Crossing",
+            "1 × Arduino Uno R3, with its USB cable",
+            "5 × Resistor 220 Ω (R1, R2, R3, R4, R5)",
+            "2 × Red LED, 5 mm (Stop (D1), D4)",
+            "How to wire it",
+            "Stop (D1) · Red LED, 5 mm",
+            "  + (long leg): hole c3 → R1 leg 2",
+            "  − (short leg): hole c4 → GND",
+            "  pin D2 → hole j3 (orange)",
+        ] {
+            assert!(text.lines().any(|l| l == line), "{line:?} is not in {text}");
+        }
+        let text = as_text(&project, Language::Portuguese);
+        for line in [
+            "Lista de compras: Crossing",
+            "2 × LED vermelho de 5 mm (Stop (D1), D4)",
+            "21 × Fios jumper macho-macho (9 pretos, 3 vermelhos, 2 amarelos, 2 roxos, 1 azul, \
+             1 verde, 1 laranja, 1 verde-água, 1 rosa)",
+            "Como ligar",
+            "  + (perna comprida): furo c3 → R1 perna 2",
+            "  pino D2 → furo j3 (laranja)",
+        ] {
+            assert!(text.lines().any(|l| l == line), "{line:?} is not in {text}");
+        }
+    }
+
+    /// Where the page where parts are bought is.
+    const SHOP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/shop");
+
+    #[test]
+    fn the_page_calls_every_part_what_the_list_does_and_has_its_picture() {
+        let shop = std::path::Path::new(SHOP);
+        let text = std::fs::read_to_string(shop.join("parts.json")).unwrap();
+        let told: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut goods = vec![Good::Board, Good::Breadboard];
+        goods.extend(library::kinds().into_iter().map(Good::Part));
+        goods.extend(
+            [
+                Jumper::MaleMale,
+                Jumper::MaleFemale,
+                Jumper::FemaleFemale,
+                Jumper::MaleClip,
+                Jumper::ClipClip,
+            ]
+            .map(Good::Jumpers),
+        );
+        for good in goods {
+            let value = good.value().unwrap_or_default();
+            let of = &told[good.key()];
+            let of = of.get("values").map_or(of, |values| &values[&value]);
+            for (n, name) in good.name().into_iter().enumerate() {
+                let called = of["name"][n].as_str().unwrap_or_default();
+                assert_eq!(called.replace("{value}", &value), name, "{good:?}");
+                let search = of["search"][n].as_str().unwrap_or_default();
+                assert!(!search.is_empty(), "{good:?}");
+                // One that comes in values is looked for by its value.
+                let valued = called.contains("{value}");
+                assert_eq!(search.contains("{value}"), valued, "{good:?}");
+            }
+            let picture = shop.join("pictures").join(of["picture"].as_str().unwrap());
+            assert!(picture.is_file(), "{} is not there", picture.display());
+        }
+    }
+
+    /// Stores do not want links to them inside a program, and take the account
+    /// of who puts one there. They are on the page, and nowhere in here.
+    #[test]
+    fn no_program_has_a_link_to_a_store_in_it() {
+        fn look(folder: &std::path::Path, seen: &mut usize) {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    look(&path, seen);
+                } else if path.extension().is_some_and(|kind| kind == "rs") {
+                    *seen += 1;
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    for store in ["amazon", "mercadolivre", "shopee", "aliexpress"] {
+                        let link = format!("{store}.com");
+                        assert!(!text.contains(&link), "{link} is in {}", path.display());
+                    }
+                }
+            }
+        }
+        let mut seen = 0;
+        let crates = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        look(std::path::Path::new(crates), &mut seen);
+        assert!(seen > 50, "only {seen} files were looked at");
+    }
+
+    #[test]
+    fn an_empty_bench_has_a_list_and_nothing_to_wire() {
+        let project = Project::empty("New", "a.hex");
+        let text = as_text(&project, Language::English);
+        let list = "Shopping list: New\n\n1 × Arduino Uno R3, with its USB cable\n";
+        assert_eq!(text, list);
+    }
+}
+
+// A test runner on a pull request may have no GPU, so these wait to be asked
+// for, like the others that open a window.
+#[cfg(test)]
+mod window_tests {
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    use super::*;
+    use crate::{
+        app::tests::{picture, window},
+        sharing::tests::shows,
+        text,
+    };
+
+    type Window = Harness<'static, App>;
+
+    fn turn_to(harness: &mut Window, example: &str) {
+        let example = crate::EXAMPLES.iter().find(|e| e.name[0] == example);
+        harness.state_mut().open_example(example.unwrap());
+        harness.run_steps(3);
+    }
+
+    fn click(harness: &mut Window, label: &str) {
+        harness.get_by_label(label).click();
+        harness.run_steps(4);
+    }
+
+    /// Every text is inside the panel from side to side, and none is over
+    /// another; the panel is inside the window, down to its buttons.
+    fn nothing_collides(harness: &Window, tag: &str) {
+        let (body, texts) = &harness.state().shopping.drawn;
+        let body = body.unwrap();
+        assert!(!texts.is_empty(), "{tag}");
+        assert!(body.height() > 150.0, "{tag}: {body:?}");
+        let whole = harness.ctx.content_rect().shrink(crate::app::EDGE);
+        let buy = harness.get_by_label(tr("Where to buy", "Onde comprar"));
+        let copy = harness.get_by_label(tr("Copy", "Copiar"));
+        for button in [buy.rect(), copy.rect()] {
+            assert!(whole.contains_rect(button), "{tag}: {button:?}");
+            assert!(button.left() >= body.left() - 0.5, "{tag}: {button:?}");
+            assert!(button.top() > body.bottom(), "{tag}: {button:?}");
+        }
+        assert!(!buy.rect().intersects(copy.rect()), "{tag}");
+        for (n, text) in texts.iter().enumerate() {
+            let is_in = text.left() >= body.left() - 0.5 && text.right() <= body.right() + 0.5;
+            assert!(is_in, "{tag}: {text:?} leaves {body:?}");
+            let over = texts[..n].iter().find(|other| {
+                let shared = other.intersect(*text);
+                shared.width() > 0.5 && shared.height() > 0.5
+            });
+            assert_eq!(over, None, "{tag}: {text:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_shopping_list_fits_every_window_in_either_language() {
+        let system = text::language();
+        for (size, theme, tag) in [
+            (vec2(1360.0, 860.0), egui::Theme::Dark, "1360-night"),
+            (vec2(1360.0, 860.0), egui::Theme::Light, "1360-day"),
+            (vec2(1000.0, 760.0), egui::Theme::Light, "1000-day"),
+            (vec2(390.0, 760.0), egui::Theme::Dark, "phone-night"),
+            (vec2(390.0, 760.0), egui::Theme::Light, "phone-day"),
+        ] {
+            for language in Language::ALL {
+                text::speak(language);
+                let tag = format!("{tag}-{}", language.code());
+                let mut harness = window(size, theme);
+                harness.run_steps(4);
+                for example in ["Crossing", "Weather", "Safe"] {
+                    turn_to(&mut harness, example);
+                    let parts = &mut harness.state_mut().sim.opened.project.parts;
+                    // As long as a name may be, of a word that does not break.
+                    parts[0].name = Some("W".repeat(protobench_project::NAME_LIMIT));
+                    let called = example.replace(' ', "-").to_lowercase();
+                    harness.state_mut().open_shopping();
+                    harness.run_steps(4);
+                    nothing_collides(&harness, &tag);
+                    picture(&mut harness, &format!("shopping-{called}-{tag}.png"));
+                    click(&mut harness, tr("How to wire it", "Como ligar"));
+                    nothing_collides(&harness, &tag);
+                    picture(&mut harness, &format!("shopping-{called}-wiring-{tag}.png"));
+                    click(
+                        &mut harness,
+                        tr("Close the shopping list", "Fechar a lista de compras"),
+                    );
+                    assert!(!harness.state().shopping.open);
+                }
+            }
+        }
+        text::speak(system);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_list_opens_from_the_title_is_copied_and_is_put_away() {
+        for (size, tag) in [
+            (vec2(1360.0, 860.0), "1360"),
+            (vec2(1000.0, 760.0), "1000"),
+            (vec2(390.0, 760.0), "phone"),
+        ] {
+            let mut harness = window(size, egui::Theme::Dark);
+            harness.run_steps(4);
+            turn_to(&mut harness, "Crossing");
+            if tag == "1360" {
+                click(&mut harness, &format!("{} (B)", title()));
+            } else {
+                // Barely wide, and on a phone, it is in the menu of the
+                // examples.
+                let menu = tr("New project or an example", "Projeto novo ou um exemplo");
+                click(&mut harness, menu);
+                picture(&mut harness, &format!("shopping-menu-{tag}.png"));
+                // The menu hangs from the title bar, however many examples
+                // there are, and ends inside the window.
+                let first = tr("New project", "Projeto novo");
+                assert!(harness.get_by_label(first).rect().top() > 50.0);
+                click(&mut harness, title());
+            }
+            assert!(harness.state().shopping.open, "{tag}");
+            harness.run_steps(2);
+            let resistors = "5 × Resistor 220 Ω";
+            assert!(shows(&harness, resistors), "{tag}");
+            let sum = format!(
+                "14 {} · 21 {}",
+                tr("parts", "componentes"),
+                tr("wires", "fios")
+            );
+            assert!(shows(&harness, &sum), "{tag}");
+
+            harness.get_by_label(tr("Copy", "Copiar")).click();
+            harness.step();
+            let project = harness.state().sim.opened.project.clone();
+            let copied = egui::OutputCommand::CopyText(as_text(&project, language()));
+            let commands = &harness.output().platform_output.commands;
+            assert!(commands.contains(&copied), "{commands:?}");
+            harness.run_steps(2);
+            assert!(shows(&harness, tr("Copied", "Copiado")));
+            picture(&mut harness, &format!("shopping-copied-{tag}.png"));
+
+            // Where to buy opens the page, with the list in it, and nothing
+            // else.
+            harness
+                .get_by_label(tr("Where to buy", "Onde comprar"))
+                .click();
+            harness.step();
+            let page = OpenUrl::new_tab(shop(&project.shopping()));
+            assert!(page.url.ends_with("&jumper:male-male=21"), "{}", page.url);
+            let opened = egui::OutputCommand::OpenUrl(page);
+            let commands = &harness.output().platform_output.commands;
+            assert_eq!(*commands, [opened]);
+
+            // The bench is still at hand: its keys do what they do.
+            let labels = harness.state().shown.labels;
+            harness.key_press(Key::L);
+            harness.run_steps(2);
+            assert_ne!(harness.state().shown.labels, labels);
+            harness.key_press(Key::Escape);
+            harness.run_steps(2);
+            assert!(!harness.state().shopping.open, "{tag}");
+            for is_open in [true, false] {
+                harness.key_press(Key::B);
+                harness.run_steps(2);
+                assert_eq!(harness.state().shopping.open, is_open, "{tag}");
+            }
+        }
+    }
+
+    /// One thing at a time in the column: a part that is selected comes over
+    /// the list, which is there again after it, and the chip and the problems
+    /// take its place.
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_list_shares_its_place_with_all_that_stands_beside_the_bench() {
+        for (size, tag) in [(vec2(1360.0, 860.0), "1360"), (vec2(390.0, 760.0), "phone")] {
+            let mut harness = window(size, egui::Theme::Dark);
+            harness.run_steps(4);
+            turn_to(&mut harness, "Crossing");
+            let close = tr("Close the shopping list", "Fechar a lista de compras");
+            harness.key_press(Key::B);
+            harness.run_steps(3);
+            assert!(shows(&harness, close), "{tag}");
+            harness.state_mut().asked = Some(protobench_view::Thing::Part(1));
+            harness.run_steps(3);
+            assert!(!shows(&harness, close), "{tag}");
+            harness.key_press(Key::Escape);
+            harness.run_steps(3);
+            assert!(shows(&harness, close), "{tag}");
+            harness.key_press(Key::I);
+            harness.run_steps(3);
+            assert!(!shows(&harness, close), "{tag}");
+            assert!(shows(&harness, tr("Inside the chip", "Dentro do chip")));
+            harness.key_press(Key::B);
+            harness.run_steps(3);
+            assert!(shows(&harness, close), "{tag}");
+            assert!(!harness.state().inside.open, "{tag}");
+            harness.key_press(Key::P);
+            harness.run_steps(3);
+            assert!(!shows(&harness, close), "{tag}");
+            assert!(harness.state().shows_problems(), "{tag}");
+            harness.key_press(Key::B);
+            harness.run_steps(3);
+            assert!(shows(&harness, close), "{tag}");
+            assert!(!harness.state().problems.open, "{tag}");
+        }
+    }
+
+    /// A part by itself over one color, for its picture on the page.
+    struct Alone {
+        app: App,
+        picture: usize,
+        over: Color32,
+    }
+
+    impl eframe::App for Alone {
+        fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+            let whole = ui.ctx().content_rect();
+            ui.painter().rect_filled(whole, 0.0, self.over);
+            let id = self.app.portraits[self.picture];
+            portrait(ui.painter(), id, whole, Color32::WHITE);
+        }
+    }
+
+    /// Draws the pictures in `web/shop/pictures`, each over nothing: what is
+    /// behind it is what changes from one color to the other.
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn each_part_has_a_picture_for_the_page() {
+        let mut harness = Harness::builder()
+            .with_size(vec2(160.0, 160.0))
+            .wgpu()
+            .build_eframe(|cc| Alone {
+                app: App::new(cc, crate::Opened::blink().unwrap()).unwrap(),
+                picture: 0,
+                over: Color32::BLACK,
+            });
+        for (n, kind) in library::kinds().into_iter().enumerate() {
+            harness.state_mut().picture = n;
+            let [black, white] = [Color32::BLACK, Color32::WHITE].map(|over| {
+                harness.state_mut().over = over;
+                harness.run_steps(2);
+                harness.render().unwrap()
+            });
+            let mut alone = black.clone();
+            for (pixel, white) in alone.pixels_mut().zip(white.pixels()) {
+                let [red, green, blue, _] = pixel.0;
+                let behind = white.0[1].saturating_sub(green);
+                let alpha = 255 - behind;
+                let full = |value: u8| {
+                    let full = u32::from(value) * 255 / u32::from(alpha.max(1));
+                    u8::try_from(full).unwrap_or(255)
+                };
+                pixel.0 = [full(red), full(green), full(blue), alpha];
+            }
+            let good = Good::Part(kind);
+            let drawn = alone.enumerate_pixels().filter(|(.., p)| p.0[3] > 8);
+            let drawn: Vec<(u32, u32)> = drawn.map(|(x, y, _)| (x, y)).collect();
+            let count = drawn.len();
+            assert!((400..24_000).contains(&count), "{good:?}: {count} pixels");
+            // As large as it can be in a square, and in the middle of it.
+            let span = |of: fn(&(u32, u32)) -> u32| {
+                let ends = drawn.iter().map(of);
+                let (low, high) = ends.fold((160, 0), |(l, h), n| (l.min(n), h.max(n)));
+                (low, high + 1 - low)
+            };
+            let ((left, wide), (top, tall)) = (span(|p| p.0), span(|p| p.1));
+            let side = wide.max(tall);
+            let mut square = image::RgbaImage::new(side, side);
+            for (x, y) in &drawn {
+                let to = (x - left + (side - wide) / 2, y - top + (side - tall) / 2);
+                square.put_pixel(to.0, to.1, *alone.get_pixel(*x, *y));
+            }
+            if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
+                let name = match kind {
+                    protobench_project::Kind::Led { .. } => {
+                        format!("{}-{}", good.key(), good.value().unwrap())
+                    }
+                    _ => good.key(),
+                };
+                let path = std::path::Path::new(&folder).join(format!("part-{name}.png"));
+                square.save(path).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn an_empty_bench_says_that_there_is_nothing_to_wire() {
+        let mut harness = window(vec2(1360.0, 860.0), egui::Theme::Light);
+        harness.run_steps(4);
+        let empty = Project::empty("New", crate::code::START);
+        harness.state_mut().turn_to(empty);
+        harness.state_mut().open_shopping();
+        harness.run_steps(4);
+        let board = tr(
+            "1 × Arduino Uno R3, with its USB cable",
+            "1 × Arduino Uno R3, com o cabo USB",
+        );
+        assert!(shows(&harness, board));
+        assert!(!shows(
+            &harness,
+            tr("1 × Breadboard, 400 points", "1 × Protoboard de 400 furos")
+        ));
+        click(&mut harness, tr("How to wire it", "Como ligar"));
+        let nothing = tr(
+            "Nothing to wire yet. Put parts on the bench and they show here.",
+            "Nada pra ligar ainda. Ponha componentes na bancada e eles aparecem aqui.",
+        );
+        assert!(shows(&harness, nothing));
+        picture(&mut harness, "shopping-empty.png");
+    }
+}

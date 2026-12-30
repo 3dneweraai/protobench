@@ -353,3 +353,46 @@ fn what_the_person_unlocked_or_renamed_is_not_undone_by_what_was_known() {
     assert_eq!(on_file(&path).part("D1").unwrap().called(), "Garden");
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
+
+#[test]
+fn copies_of_parts_are_put_beside_them_and_nothing_else_changes() {
+    let path = file("duplicate");
+    built(&lamp(&path));
+    let before = on_file(&path);
+    let program = std::fs::read(path.with_extension("hex")).unwrap();
+    let copy = |parts: Value| call("duplicate", &json!({"path": &path, "parts": parts}));
+    let (told, wrong) = copy(json!(["D1", "R1", "D1"]));
+    assert!(!wrong, "{told}");
+    for line in ["R2 is a copy of R1.", "D2 is a copy of D1."] {
+        assert!(told.contains(line), "{told}");
+    }
+    let now = on_file(&path);
+    assert_eq!(now.parts.len(), 4);
+    assert_eq!(now.parts[..2], before.parts[..]);
+    assert_eq!(now.wires[..before.wires.len()], before.wires[..]);
+    assert_eq!(now.parts[2].kind, before.parts[0].kind);
+    // Joined to each other as those are, and to none of them.
+    assert!(is_joined(&now, "R2.2", "D2.+"));
+    assert!(!is_joined(&now, "R2.1", "R1.1") && !is_joined(&now, "R2.1", "D8"));
+    assert!(!is_joined(&now, "D2.+", "D1.+"));
+    assert_eq!(std::fs::read(path.with_extension("hex")).unwrap(), program);
+
+    // What cannot be copied is said, and nothing is written.
+    for (parts, why) in [
+        (json!(["R1", "R9"]), "no part called R9"),
+        (json!([]), "`parts` is a list"),
+        (json!("R1"), "`parts` is a list"),
+        (json!([1]), "no part called"),
+    ] {
+        let (told, wrong) = copy(parts);
+        assert!(wrong && told.contains(why), "{told}");
+    }
+    assert_eq!(on_file(&path), now);
+    let nowhere = json!({"path": path.with_file_name("none.json"), "parts": ["R1"]});
+    let (told, wrong) = call("duplicate", &nowhere);
+    assert!(wrong && told.contains("`build` it first"), "{told}");
+
+    // The assistant knows of them: a circuit with none takes them away.
+    built(&lamp(&path));
+    assert_eq!(on_file(&path).parts.len(), 2);
+}

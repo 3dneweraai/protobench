@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// How far the pointer goes before it is not a click any more.
-const SHAKE: f32 = 7.0;
+pub(crate) const SHAKE: f32 = 7.0;
 
 /// The parts selected together.
 #[derive(Debug, Default)]
@@ -27,6 +27,13 @@ pub(crate) struct Group {
     pub(crate) parts: Vec<usize>,
     /// Where the pointer went down to draw a rectangle around some.
     pub(crate) frame: Option<Pos2>,
+    /// Whether a tap adds a part or takes it out, and a finger on the empty
+    /// bench draws that rectangle.
+    pub(crate) choosing: bool,
+    /// Since when a finger has been resting on a part.
+    pub(crate) rests: Option<f64>,
+    /// Whether that finger, still down, is the one that started choosing.
+    pub(crate) began: bool,
 }
 
 /// A name being typed for a part.
@@ -253,7 +260,7 @@ impl App {
 
     /// Gives a part the name that was typed: none when it is empty, or when
     /// it is only its `id` again.
-    fn name_part(&mut self, part: usize, typed: &str) {
+    pub(crate) fn name_part(&mut self, part: usize, typed: &str) {
         let short: String = typed.chars().take(NAME_LIMIT).collect();
         let name = Part::name_from(&short);
         self.mark(|project| {
@@ -443,12 +450,18 @@ impl App {
                 }
             });
         });
+        self.copy_buttons(ui);
         ui.add_space(6.0);
         let hint = tr(
-            "Shift+click adds a part or takes it out. Each one is moved by itself.",
-            "Shift+clique põe ou tira um componente. Cada um é movido sozinho.",
+            "Drag one of them, or use the arrow keys, and all of them move. Shift+click adds a \
+             part or takes it out.",
+            "Arraste um deles, ou use as setas, e todos se movem. Shift+clique põe ou tira um \
+             componente.",
         );
-        ui.label(RichText::new(hint).small().color(t.ink_dim));
+        // Who has a finger on the bench has the bar, and no Shift.
+        if !self.group.choosing {
+            ui.label(RichText::new(hint).small().color(t.ink_dim));
+        }
         if let Some(only) = only {
             self.select(vec![only]);
         }

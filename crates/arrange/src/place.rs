@@ -116,6 +116,12 @@ fn side(from: Point, to: Point, at: Point) -> i64 {
 
 /// Whether two straight wires cross.
 pub(crate) fn crosses(a: (Point, Point), b: (Point, Point)) -> bool {
+    // Most are nowhere near each other, and that is quick to tell.
+    let is_past = |a: (i32, i32), b: (i32, i32)| a.0.max(a.1) <= b.0.min(b.1);
+    let is_apart = |a, b| is_past(a, b) || is_past(b, a);
+    if is_apart((a.0.x, a.1.x), (b.0.x, b.1.x)) || is_apart((a.0.z, a.1.z), (b.0.z, b.1.z)) {
+        return false;
+    }
     side(a.0, a.1, b.0) * side(a.0, a.1, b.1) < 0 && side(b.0, b.1, a.0) * side(b.0, b.1, a.1) < 0
 }
 
@@ -200,6 +206,11 @@ pub(crate) fn holes_of(strip: usize) -> impl Iterator<Item = usize> {
     (0..count).map(move |n| first + n * step)
 }
 
+/// Where every hole is.
+pub(crate) fn points() -> Vec<Point> {
+    (0..HOLES).map(|hole| point(terminal(hole))).collect()
+}
+
 /// Where a hole or a pin of the board is.
 pub(crate) fn point(terminal: Terminal) -> Point {
     flat(place(terminal))
@@ -238,6 +249,10 @@ mod tests {
         assert!(crosses(line, (at(0, 1_000), at(1_000, 0))));
         assert!(!crosses(line, (at(0, 0), at(1_000, 0))));
         assert!(!crosses(line, (at(2_000, 0), at(1_100, 900))));
+        // Straight ones too, that are as wide or as deep as nothing.
+        let (along, across) = ((at(0, 500), at(1_000, 500)), (at(500, 0), at(500, 1_000)));
+        assert!(crosses(along, across) && crosses(across, along));
+        assert!(!crosses(along, (at(500, 500), at(500, 1_000))));
         let area = Area {
             low: at(300, 0),
             high: at(700, 400),
