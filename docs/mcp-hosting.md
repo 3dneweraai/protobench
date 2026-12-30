@@ -50,7 +50,7 @@ With `--hosted` nobody is given a file of the computer it runs on:
 - `show` opens no window. It answers a **link** that opens the project in the
   page: see [the page](#what-the-page-does-with-a-link).
 - Firmware is compiled in a container that is made for that one compile and
-  thrown away: see [compiling](#compiling-the-c-of-a-stranger).
+  thrown away: see [compiling](#compiling-the-code-of-a-stranger).
 - A session that nobody called for an hour is forgotten with its folder. So
   is every session when the server stops: what a stopped server left under
   `--root` is removed by the next one, and only folders it named itself. A

@@ -95,7 +95,7 @@ second after the hand is off it, so the assistant finds it with `read` and
 goes on from there. An example or another project opened in that window is
 not the file's project, and is not written over it. With a GitHub
 account connected, what is built this way is kept there like any project made
-by hand, with the program and the C it was compiled from.
+by hand, with the program and the source it was compiled from.
 
 The program goes both ways as well. The files of the window show the
 source beside the file, and what the person builds there is written as the
@@ -293,9 +293,9 @@ What of the Arduino world is not there:
 
 Two things are as on a table, and may surprise. `Servo.write()` makes pulses
 of 544 to 2400 µs, which turn the servo here from 4° to 171°:
-`attach(pin, 500, 2500)` turns it all the way. And `tone()` pulses its pin
-at the note asked for, which `run` tells as pulses, and not by its note; the
-buzzer here beeps by itself while it has 5 V.
+`attach(pin, 500, 2500)` turns it all the way. And there are two buzzers, as
+in a kit: `passive_buzzer` plays the note `tone()` gives it, which `run` tells
+in Hz, and `buzzer` beeps by itself while it has 5 V, always the same.
 
 ## Over HTTP
 
