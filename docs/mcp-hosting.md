@@ -1,7 +1,7 @@
 # The bench over HTTP, and hosting it
 
 `protobench mcp` speaks to one assistant on its standard input and output.
-`protobench mcp --http` gives the same five tools over HTTP, so an assistant
+`protobench mcp --http` gives the same tools over HTTP, so an assistant
 that is somewhere else can reach it: the one of a person who only has the
 page in a browser, and nothing installed.
 
@@ -52,6 +52,7 @@ With `--hosted` nobody is given a file of the computer it runs on:
   from power-on again.
 - `show` opens no window. It answers a **link** that opens the project in the
   page: see [the page](#what-the-page-does-with-a-link).
+- `history` and `restore` are not there: a session keeps no versions.
 - Firmware is compiled in a container that is made for that one compile and
   thrown away: see [compiling](#compiling-the-code-of-a-stranger).
 - A session that nobody called for an hour is forgotten with its folder, and

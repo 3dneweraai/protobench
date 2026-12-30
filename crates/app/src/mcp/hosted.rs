@@ -544,6 +544,12 @@ impl Session {
     }
 }
 
+/// Whether a tool is about how a project was, which is kept only on the
+/// computer of the person.
+fn is_of_history(tool: &str) -> bool {
+    matches!(tool, "history" | "restore")
+}
+
 impl Place<'_> {
     /// Whether it is this computer, where a person may be at the window on
     /// the same project.
@@ -565,6 +571,9 @@ impl Place<'_> {
         if matches!(self, Self::Local) {
             return tools;
         }
+        if let Some(tools) = tools.as_array_mut() {
+            tools.retain(|tool| !tool["name"].as_str().is_some_and(is_of_history));
+        }
         for tool in tools.as_array_mut().into_iter().flatten() {
             let name = tool["name"].as_str().unwrap_or_default().to_owned();
             // Only where there is one: asking for it by its name would make it.
@@ -585,6 +594,12 @@ impl Place<'_> {
     pub(super) fn allows(&self, tool: &str, args: &Value) -> Result<(), String> {
         if matches!(self, Self::Local) {
             return Ok(());
+        }
+        if is_of_history(tool) {
+            return Err(format!(
+                "`{tool}` is not on this server, which keeps no versions: `read` a project before \
+                 you change it, and `build` what it answered to go back"
+            ));
         }
         let most: &[(&str, usize)] = match tool {
             "build" => &[("parts", PARTS), ("nets", NETS), ("wires", WIRES)],
