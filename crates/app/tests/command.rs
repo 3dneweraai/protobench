@@ -202,6 +202,16 @@ fn a_source_newer_than_its_program_is_compiled_or_says_why_it_was_not() {
     assert!(why.contains("protobench doctor --fix"), "{why}");
     let output = protobench(&["test", path, "--no-build"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    // Telling which there are takes no program.
+    fs::remove_file(folder.join("blink.hex")).unwrap();
+    let output = protobench(&["test", path, "--list"]);
+    let json: serde_json::Value = serde_json::from_str(&said(&output)).unwrap();
+    let names = &json["files"][0]["scenarios"];
+    assert_eq!(names[0]["name"], "The light blinks by itself", "{json}");
+    assert_eq!(names[1]["name"], "The button holds it on", "{json}");
+    let output = protobench(&["build", path]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(error(&output).contains("no avr-gcc"), "{}", error(&output));
     fs::remove_dir_all(folder).unwrap();
 }
 
