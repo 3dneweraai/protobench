@@ -177,7 +177,7 @@ try {
   const save = async (name) =>
     writeFile(picture.replace(/(\.png)?$/, `-${name}.png`), Buffer.from(await shoot(), "base64"));
   const clickAt = async ([x, y]) => press((await evaluate("innerWidth")) - x, y);
-  const places = { board: [858, 33], choose: [1124, 278], send: [1124, 258] };
+  const places = { board: [825, 33], choose: [1124, 296], send: [1124, 253] };
   await clickAt(places.board);
   await new Promise((later) => setTimeout(later, 1500));
   await save("board");
