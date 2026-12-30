@@ -32,7 +32,7 @@ const WORDS: usize = 4_000;
 
 /// What a click can land on, by the name of its area, and what it is called
 /// in a report.
-const PLACES: [(&str, &str); 16] = [
+const PLACES: [(&str, &str); 17] = [
     ("title", "the title bar"),
     ("transport", "the bar of the run"),
     ("tools", "the tools"),
@@ -42,6 +42,7 @@ const PLACES: [(&str, &str); 16] = [
     ("part guide", "the guide of a part"),
     ("inspector", "the inspector"),
     ("inside", "the inside of the chip"),
+    ("shopping", "the shopping list"),
     ("monitor", "the serial monitor"),
     ("scope", "the oscilloscope"),
     ("company", "the assistants"),
@@ -53,7 +54,7 @@ const PLACES: [(&str, &str); 16] = [
 
 /// The keys that do something in the window when nothing is being typed. Any
 /// other is not told.
-const KEYS: [Key; 18] = [
+const KEYS: [Key; 19] = [
     Key::Space,
     Key::Escape,
     Key::Delete,
@@ -63,6 +64,7 @@ const KEYS: [Key; 18] = [
     Key::F9,
     Key::F10,
     Key::F11,
+    Key::B,
     Key::E,
     Key::F,
     Key::I,
@@ -91,7 +93,7 @@ pub(crate) struct Trail {
 /// How the window is.
 #[derive(Debug, Clone, PartialEq)]
 struct Standing {
-    shows: [(&'static str, bool); 10],
+    shows: [(&'static str, bool); 11],
     runs: bool,
     broke: bool,
     connected: bool,
@@ -483,6 +485,7 @@ impl App {
                 ("the serial monitor", self.talk.open),
                 ("the oscilloscope", self.scope.open),
                 ("the inside of the chip", self.inside.open),
+                ("the shopping list", self.shopping.open),
                 ("the projects", self.projects.open),
                 ("the list of parts", self.listed),
                 ("the inspector", self.inspecting),

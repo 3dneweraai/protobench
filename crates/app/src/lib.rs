@@ -45,6 +45,7 @@ mod scope;
 mod select;
 mod sharing;
 mod shelf;
+mod shopping;
 mod sides;
 mod signal;
 mod sim;
