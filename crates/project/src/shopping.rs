@@ -17,6 +17,13 @@ fn both(english: &str, portuguese: &str) -> Both {
     [english.to_owned(), portuguese.to_owned()]
 }
 
+/// One after another, with commas between.
+fn listed(all: impl IntoIterator<Item = Both>) -> Both {
+    let (english, portuguese): (Vec<String>, Vec<String>) =
+        all.into_iter().map(|[one, other]| (one, other)).unzip();
+    [english.join(", "), portuguese.join(", ")]
+}
+
 /// What a jumper wire has at its two ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Jumper {
@@ -561,6 +568,32 @@ impl Project {
             Terminal::Loose(_) => both("on the desk", "solta na mesa"),
             at => self.place_words(at),
         }
+    }
+
+    /// What a line of the list is for, in words: the parts it is, or the
+    /// colors of the wires and the modules that take some of them. Nothing
+    /// for the board and the breadboard.
+    pub fn purpose_words(&self, buy: &Buy) -> Both {
+        let parts = buy.parts.iter().filter_map(|part| self.parts.get(*part));
+        let parts = parts.map(Part::titled).collect::<Vec<_>>().join(", ");
+        let Good::Jumpers(_) = buy.good else {
+            return same(parts);
+        };
+        let colors = buy.colors.iter();
+        let colors = colors.filter_map(|(color, count)| wires_words(*color, *count));
+        let mut all: Vec<Both> = colors.collect();
+        if !parts.is_empty() {
+            all.push([format!("for {parts}"), format!("para {parts}")]);
+        }
+        listed(all)
+    }
+
+    /// All that a leg is joined to, in words: `pin D9, pin D10`.
+    pub fn joined_words(&self, row: &Placed) -> Both {
+        if row.joined.is_empty() {
+            return both("nothing", "nada");
+        }
+        listed(row.joined.iter().map(|end| self.end_words(*end)))
     }
 
     /// What a leg is joined to, in words: `pin D9`, `R1 leg 2`.
