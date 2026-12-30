@@ -491,7 +491,7 @@ impl App {
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     if let Thing::Part(part) = thing {
-                        self.heading(ui, part, &explained.name);
+                        self.part_heading(ui, part, &explained.name);
                         return;
                     }
                     let name = egui::RichText::new(&explained.name).font(theme::bold(14.0));
