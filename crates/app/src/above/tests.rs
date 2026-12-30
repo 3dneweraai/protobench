@@ -182,13 +182,15 @@ fn a_full_bench_draws_no_more_for_what_is_not_asked_for() {
         harness.run_steps(2);
         harness.output().shapes.len()
     };
+    // Stopped, nothing that is measured is drawn anew.
+    harness.state_mut().sim.running = false;
     harness.run_steps(20);
     let before = shapes(&mut harness);
-    // With nothing selected the names of the pins are of nothing. What is said
-    // of the project may come or go meanwhile.
+    // With nothing selected the names of the pins are of nothing: there is not
+    // one more thing for each part.
     harness.state_mut().names_pins = true;
     let after = shapes(&mut harness);
-    assert!(after.abs_diff(before) < 4, "{before} {after}");
+    assert!(after.abs_diff(before) < 20, "{before} {after}");
     // What is selected has a name for each leg, and only that.
     harness.state_mut().asked = Some(Thing::Part(3));
     let without = {

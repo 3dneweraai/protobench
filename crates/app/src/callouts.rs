@@ -177,7 +177,7 @@ fn end(name: Rect, at: Pos2) -> Pos2 {
     let level = pos2(name.center().x, near.y);
     let upright = pos2(near.x, name.center().y);
     // At the middle of the side that looks at the point.
-    let is_over = near.x == at.x && name.width() >= name.height();
+    let is_over = name.x_range().contains(at.x) && name.width() >= name.height();
     if is_over || (near.y - at.y).abs() >= (near.x - at.x).abs() {
         level
     } else {

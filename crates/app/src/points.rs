@@ -170,14 +170,15 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn a_point_under_the_pointer_or_touched_says_it_all() {
-        let hole = Thing::Hole(at("a12"));
+        // In the column of a leg of the button, with nothing before it.
+        let hole = Thing::Hole(at("i20"));
         for (size, theme, light) in [
             (vec2(1360.0, 860.0), Theme::Dark, "night"),
             (vec2(1000.0, 700.0), Theme::Light, "day"),
         ] {
             let mut harness = window(size, theme);
             harness.run_steps(6);
-            for (name, thing) in [("a12", hole), ("D8", Thing::Pin(at("D8")))] {
+            for (name, thing) in [("i20", hole), ("D13", Thing::Pin(at("D13")))] {
                 let there = place(&harness, name, size);
                 harness.hover_at(there);
                 harness.run_steps(3);
@@ -188,12 +189,12 @@ mod tests {
         }
         let mut harness = window(PHONE, Theme::Dark);
         harness.run_steps(6);
-        let there = place(&harness, "a12", PHONE);
+        let there = place(&harness, "i20", PHONE);
         tap(&mut harness, there);
         assert_eq!(harness.state().asked, Some(hole));
-        let said = told(at("a12"), &harness.state().sim);
+        let said = told(at("i20"), &harness.state().sim);
         assert!(harness.query_by_label(&said).is_some(), "{said}");
-        picture(&mut harness, "point-a12-night-390.png");
+        picture(&mut harness, "point-i20-night-390.png");
     }
 
     #[test]

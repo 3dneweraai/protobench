@@ -52,6 +52,11 @@ fn lettered(apart: f32) -> &'static [u8] {
     }
 }
 
+/// How large they are written, with so many points to a millimeter.
+fn large(scale: f32) -> f32 {
+    (scale * APART).clamp(8.5, 15.0)
+}
+
 /// The angle the person had before going above, to go back to: around the
 /// bench, and up.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -109,22 +114,35 @@ impl App {
         }
         let project = self.projection(ui.max_rect());
         // The plastic is as light at night.
-        let ink = theme::tokens(false).ink_dim;
+        let t = theme::tokens(false);
         let write = |at: glam::Vec3, text: String| {
             if let Some((at, scale)) = project(at) {
-                let font = theme::bold((scale * APART).clamp(8.5, 15.0));
-                ui.painter()
-                    .text(at, Align2::CENTER_CENTER, text, font, ink);
+                let font = theme::bold(large(scale));
+                let painter = ui.painter();
+                let text = painter.layout_no_wrap(text, font, t.ink_dim);
+                let at = Align2::CENTER_CENTER.anchor_size(at, text.size()).min;
+                // An edge of the plastic, to be read over a wire too.
+                for by in [
+                    vec2(-1.0, 0.0),
+                    vec2(1.0, 0.0),
+                    vec2(0.0, -1.0),
+                    vec2(0.0, 1.0),
+                ] {
+                    painter.galley_with_override_text_color(at + by, text.clone(), t.surface);
+                }
+                painter.galley(at, text, t.ink_dim);
             }
         };
         let place = |row, column| scene.place(Terminal::Hole { row, column });
         let Some((_, scale)) = project(place(0, 1)) else {
             return;
         };
+        // Clear of the numbers at the corners when it is all small.
+        let beside = BESIDE.max(large(scale) / scale.max(0.1));
         for row in lettered(scale * APART) {
             let letter = char::from(b'a' + row).to_string();
-            write(place(*row, 1) - glam::Vec3::X * BESIDE, letter.clone());
-            write(place(*row, COLUMNS) + glam::Vec3::X * BESIDE, letter);
+            write(place(*row, 1) - glam::Vec3::X * beside, letter.clone());
+            write(place(*row, COLUMNS) + glam::Vec3::X * beside, letter);
         }
         let columns = (1..=COLUMNS).filter(|column| *column == 1 || column % 5 == 0);
         for column in columns {
