@@ -7,6 +7,8 @@
 mod asm;
 #[path = "simavr/chip.rs"]
 mod chip;
+#[path = "simavr/programs.rs"]
+mod programs;
 #[path = "simavr/serial.rs"]
 mod serial;
 #[path = "../../engine-avr/tests/slave/mod.rs"]
