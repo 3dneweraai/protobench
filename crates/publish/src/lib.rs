@@ -9,8 +9,9 @@
 //! address, `owner/name`.
 //!
 //! Every save of a project is a version of it that can be looked at and gone
-//! back to: [`versions`], [`Fetch::at`] and [`Restore`] do that with what is on
-//! GitHub, and [`Saves`] with what is only on this computer.
+//! back to, and be given a name: [`versions`], [`Fetch::at`], [`Restore`] and
+//! [`Naming`] do that with what is on GitHub, and [`Saves`] with what is only on
+//! this computer.
 //!
 //! Nothing here opens a connection by itself. [`Publish`] and [`Fetch`] hand
 //! out a [`Request`] and are given its [`Response`], so the same code runs
@@ -28,6 +29,7 @@ mod github;
 mod hex;
 mod history;
 mod http;
+mod names;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 mod problem;
@@ -43,5 +45,6 @@ pub use github::{
 pub use hex::write_hex;
 pub use history::{History, Leaf, Restore, VERSIONS, Version, read_versions, versions};
 pub use http::{Body, Method, Request, Response, Step, VERSION, answers_again};
+pub use names::{LONGEST_NAME, Named, Naming, names, read_names, tidy};
 pub use problem::Problem;
 pub use saves::{Drawer, Limits, Memory, Saved, Saves};
