@@ -47,6 +47,16 @@ const SEARCH_APART: f32 = 1050.0;
 const SMALL_PHONE: f32 = 366.0;
 /// And how wide before what shows over the bench has a button each.
 const TINY_PHONE: f32 = 360.0;
+/// And before the bar in the middle has room for the pace beside the clock:
+/// under it, that shows under the time.
+const CLOSE: f32 = 1300.0;
+/// What the button of the real board takes of a bar, and the line before it
+/// where there is room for one.
+const BOARD: f32 = 34.0;
+const LINE: f32 = 13.0;
+/// How wide a window is before the bar at its bottom has room for that button:
+/// under it, that is beside the name of the project.
+const PHONE: f32 = 440.0;
 /// How fast time can be made to go, and what each pace is called.
 pub(crate) const SPEEDS: [(f64, &str); 5] = [
     (0.01, "1/100×"),
@@ -55,6 +65,15 @@ pub(crate) const SPEEDS: [(f64, &str); 5] = [
     (2.0, "2×"),
     (4.0, "4×"),
 ];
+
+/// What stands in the place of the inspector, one at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Beside {
+    Inside,
+    Problems,
+    Board,
+    Shopping,
+}
 
 impl App {
     /// What is open, and starting another.
@@ -81,13 +100,20 @@ impl App {
                 // or where the window does: the rest of a long name is cut.
                 let mut by_name = false;
                 let room = if narrow {
-                    wide - 134.0 - self.problems_beside_title()
+                    wide - 134.0
+                        - self.problems_beside_title()
+                        - if wide < PHONE { BOARD } else { 0.0 }
                 } else {
                     // The bar in the middle is wider while it says the pace
-                    // it really goes at.
-                    let slow = self.sim.reached.map_or(0.0, |_| 25.0);
+                    // it really goes at, and has a smaller clock where that
+                    // goes under the time.
+                    let slow = match self.sim.reached {
+                        _ if wide < CLOSE => -6.0,
+                        Some(_) => 25.0 + LINE / 2.0,
+                        None => LINE / 2.0,
+                    };
                     let taken = if folded { 390.0 } else { 484.0 };
-                    wide / 2.0 - taken - slow
+                    wide / 2.0 - taken - BOARD / 2.0 - slow
                 };
                 ui.vertical(|ui| {
                     // The title ends before the clock begins, down to where the
@@ -132,6 +158,10 @@ impl App {
                     .frame(egui::Frame::NONE)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| glass.panel(ui, 14, 12, |ui| self.sharing(ui)));
+                // On a phone the bar with the clock has no room for it.
+                if wide < PHONE {
+                    self.board_button(ui);
+                }
                 if !narrow {
                     // A phone has no assistant to give the bench to.
                     let name = tr("Build with AI", "Criar com IA");
@@ -258,10 +288,43 @@ impl App {
         if narrow && self.talk.open {
             // They share the bottom of a narrow window.
             self.listed = false;
-            self.inside.open = false;
-            self.problems.open = false;
-            self.shopping.open = false;
+            self.close_beside();
             self.asked = None;
+        }
+    }
+
+    /// Shows this where the inspector is, or from below in a narrow window,
+    /// in the place of whatever else was there.
+    pub(crate) fn open_beside(&mut self, which: Beside) {
+        self.asked = None;
+        self.inside.open = which == Beside::Inside;
+        self.problems.open = which == Beside::Problems;
+        self.board.open = which == Beside::Board;
+        self.shopping.open = which == Beside::Shopping;
+        if self.whole_rect.width() < crate::app::NARROW {
+            // They share the bottom of a narrow window.
+            self.listed = false;
+            self.talk.open = false;
+            if self.scope.open {
+                self.toggle_scope();
+            }
+        }
+    }
+
+    /// Puts away whatever stands in the place of the inspector.
+    pub(crate) fn close_beside(&mut self) {
+        self.inside.open = false;
+        self.problems.open = false;
+        self.board.open = false;
+        self.shopping.open = false;
+    }
+
+    /// Shows the inspector, in the place of what stands there, or puts it
+    /// away.
+    pub(crate) fn toggle_inspector(&mut self) {
+        self.inspecting = !self.inspecting;
+        if self.inspecting {
+            self.close_beside();
         }
     }
 
@@ -270,7 +333,6 @@ impl App {
         self.toggle_scope();
         if narrow && self.scope.open {
             self.listed = false;
-            self.problems.open = false;
             self.asked = None;
         }
     }
@@ -298,7 +360,8 @@ impl App {
                 ui.add_space(4.0);
                 // The clock, in a screen of its own. A narrow window has
                 // room for all of the bar and no more.
-                let narrow = self.whole_rect.width() < crate::app::NARROW;
+                let whole = self.whole_rect.width();
+                let narrow = whole < CLOSE;
                 let slow = self.sim.reached.filter(|_| running);
                 let wide = if narrow { 80.0 } else { 92.0 };
                 let (screen, _) = ui.allocate_exact_size(vec2(wide, 28.0), Sense::hover());
@@ -333,6 +396,12 @@ impl App {
                 if let Some(reached) = slow.filter(|_| !narrow) {
                     let (place, _) = ui.allocate_exact_size(vec2(46.0, 28.0), Sense::hover());
                     self.pace(ui, place, Align2::CENTER_CENTER, reached);
+                }
+                if whole >= PHONE {
+                    if !narrow {
+                        theme::divider(ui);
+                    }
+                    self.board_button(ui);
                 }
             });
         });
@@ -484,7 +553,7 @@ impl App {
                 if monitor.clicked() {
                     self.press_monitor(narrow);
                 }
-                if self.sim.heard.fresh && !self.talk.open {
+                if (self.sim.heard.fresh || self.board.heard.fresh) && !self.talk.open {
                     // The board said something nobody has read.
                     let at = monitor.rect.right_top() + vec2(-7.0, 7.0);
                     ui.painter().circle_filled(at, 3.0, theme::of(ui).accent);
@@ -497,18 +566,21 @@ impl App {
                 let name = tr("Inside the chip (I)", "Dentro do chip (I)");
                 let draw = crate::inspect::drawn_chip;
                 if theme::drawn_button(ui, name, self.inside.open, draw).clicked() {
-                    self.look_inside(narrow);
+                    self.look_inside();
                 }
                 if narrow {
                     let name = tr("List of parts", "Lista de componentes");
                     if theme::icon_button(ui, icon::PLUS, name, self.listed).clicked() {
                         self.listed = !self.listed;
                         self.asked = None;
+                        if self.listed {
+                            self.close_beside();
+                        }
                     }
                 } else {
                     let name = tr("Inspector", "Inspetor");
                     if theme::icon_button(ui, icon::INSPECTOR, name, self.inspecting).clicked() {
-                        self.inspecting = !self.inspecting;
+                        self.toggle_inspector();
                     }
                 }
             });

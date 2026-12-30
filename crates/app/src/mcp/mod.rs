@@ -7,7 +7,8 @@
 //! surely cures it, `run` plays with it and tells what happened, `read` gives
 //! back a project, `show` opens the window for whoever asked, `shopping` tells
 //! what to buy to make it on a real table, and `history` and `restore` go back
-//! on what turned out worse. `report` is for when Protobench itself goes wrong.
+//! on what turned out worse. `ports`, `send` and `hear` are for a real Uno on
+//! this computer, and `report` is for when Protobench itself goes wrong.
 
 mod check;
 mod circuit;
@@ -16,6 +17,7 @@ mod http;
 mod inside;
 mod kept;
 mod past;
+mod real;
 mod report;
 mod run;
 mod sandbox;
@@ -69,6 +71,9 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     `history` tells how the project was and `restore` goes back. Say that it works \
     only after a `run` showed it. When they want \
     to make it for real, `shopping` tells what to buy and how to wire it by hand. \
+    With a real Uno plugged in, `ports` lists where, `send` puts the program on it and `hear` \
+    tells what it prints. That changes what the person has on their desk: do it only when they \
+    ask for it, on the port they mean, and ask which when there are several. \
     When Protobench itself is what goes wrong, and not the circuit or its program, `report` \
     writes that down for the person, and sends nothing.";
 
@@ -411,6 +416,13 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                     "fix" => check::fix(place, args, &mut act).map(|told| vec![words(&told)]),
                     "run" => run(place, args, &mut act),
                     "shopping" => shop(place, args).map(|told| vec![words(&told)]),
+                    "ports" => Ok(vec![words(&real::list(&real::Usb))]),
+                    "send" => {
+                        let (opened, _) = open(place, args)?;
+                        let sent = real::send(&real::Usb, &opened.program, args);
+                        sent.map(|told| vec![words(&told)])
+                    }
+                    "hear" => real::hear(&real::Usb, args).map(|told| vec![words(&told)]),
                     "report" => report::report(args).map(|told| vec![words(&told)]),
                     "history" => past::history(place, args).map(|told| vec![words(&told)]),
                     "restore" => {
@@ -439,7 +451,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 11] = [
+const TAKES: [(&str, &[&str]); 14] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -453,6 +465,9 @@ const TAKES: [(&str, &[&str]); 11] = [
     ("run", &["path", "steps", "watch", "picture", "continue"]),
     ("show", &["path"]),
     ("shopping", &["path"]),
+    ("ports", &[]),
+    ("send", &["path", "port"]),
+    ("hear", &["port", "ms", "baud", "type"]),
     ("report", &["saw"]),
     ("history", &["path", "version", "to"]),
     ("restore", &["path", "version"]),
@@ -493,6 +508,7 @@ fn typed(tool: &str, given: &Map<String, Value>) -> Result<(), String> {
             Some("string") => (value.is_string(), "a text"),
             Some("array") => (value.is_array(), "a list"),
             Some("boolean") => (value.is_boolean(), "true or false"),
+            Some("integer") => (value.is_u64(), "a whole number"),
             _ => (true, ""),
         };
         if !is_right {
@@ -514,6 +530,11 @@ fn tools() -> Value {
                         /home/me/bench/lamp.json or ~/bench/lamp.json. Its firmware and the \
                         source of it are kept beside it, with the same name: lamp.hex, and \
                         lamp.ino for a sketch or lamp.c for plain C.",
+    });
+    let port = json!({
+        "type": "string",
+        "description": "The port of the board, as `ports` names it, such as /dev/ttyACM0 or \
+                        COM3. No other is touched.",
     });
     // What changes nothing: a client may let these go with no asking.
     let reads = json!({"readOnlyHint": true, "openWorldHint": false});
@@ -743,6 +764,66 @@ fn tools() -> Value {
                 from end to end). It names no shop: the person has `Where to buy` for that, in the \
                 shopping list of the window. Also takes `example:<name>`.",
             "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
+        },
+        {
+            "name": "ports",
+            "title": "See which boards are plugged in",
+            "annotations": reads,
+            "description": "The USB serial ports of this computer, with what is on each: an \
+                Arduino Uno, a clone by its chip, or something else. It opens none of them.",
+            "inputSchema": {"type": "object", "properties": {}},
+        },
+        {
+            "name": "send",
+            "title": "Send a project's program to a real Uno",
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": true,
+                "openWorldHint": false,
+            },
+            "description": "Puts the program of a project, or of `example:<name>`, on the real \
+                Arduino Uno at a port, in place of the one it has, and reads it back to be \
+                sure. Only when the person asks for it: the program it had is gone, and the \
+                wiring on their desk is not seen from here. `run` the project first.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"path": path, "port": port},
+                "required": ["path", "port"],
+            },
+        },
+        {
+            "name": "hear",
+            "title": "Hear what a real Uno prints",
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false,
+            },
+            "description": "Starts the program of the real board at a port over, and tells what \
+                it prints on its serial port for a while. The port is given back at the end.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "port": port,
+                    "ms": {
+                        "type": "integer",
+                        "description": "For how long, 30000 at most. Left out, 3000. The \
+                            bootloader takes the first second or two.",
+                    },
+                    "baud": {
+                        "type": "integer",
+                        "description": "The number the program gives to Serial.begin(). Left \
+                            out, 9600.",
+                    },
+                    "type": {
+                        "type": "string",
+                        "description": "A line to type to it, 2 seconds after it starts over.",
+                    },
+                },
+                "required": ["port"],
+            },
         },
         {
             "name": "report",

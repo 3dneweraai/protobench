@@ -14,6 +14,7 @@ use crate::{
     app::App,
     debug::{self, DATA, Held, Image, Reading, Unread, Variable, Why, chip},
     monitor,
+    panels::Beside,
     text::{quantity, tr},
     theme::{self, Glass, Tokens, icon},
 };
@@ -231,21 +232,11 @@ impl Step {
 
 impl App {
     /// Shows the inside of the chip, or puts it away.
-    pub(crate) fn look_inside(&mut self, narrow: bool) {
-        self.inside.open = !self.inside.open;
+    pub(crate) fn look_inside(&mut self) {
         if self.inside.open {
-            // It takes the place of what is asked about, and of what to buy.
-            self.asked = None;
-            self.problems.open = false;
-            self.shopping.open = false;
-            if narrow {
-                // They share the bottom of a narrow window.
-                self.listed = false;
-                self.talk.open = false;
-                if self.scope.open {
-                    self.toggle_scope();
-                }
-            }
+            self.inside.open = false;
+        } else {
+            self.open_beside(Beside::Inside);
         }
     }
 

@@ -147,6 +147,8 @@ pub struct App {
     /// The assistants that are connected, and what they did.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) company: crate::company::Company,
+    /// The real board, and sending the program to it.
+    pub(crate) board: crate::board::Board,
     /// The files of the project, beside the bench.
     pub(crate) files: crate::files::Files,
     /// The projects on GitHub, to look through.
@@ -243,6 +245,7 @@ impl App {
             file: None,
             #[cfg(not(target_arch = "wasm32"))]
             company: crate::company::Company::default(),
+            board: crate::board::Board::default(),
             files: crate::files::Files::default(),
             projects: crate::projects::Browser::default(),
             shopping: Shopping::default(),
@@ -337,7 +340,9 @@ impl App {
                 .min(tall)
                 .min(half)
         } else if self.talk.open {
-            MONITOR
+            let wide = self.instrument(whole).0.min(620.0);
+            let is_folded = wide < crate::monitor::FOLDED;
+            MONITOR + if is_folded { crate::monitor::FOLD } else { 0.0 }
         } else {
             0.0
         }
@@ -715,6 +720,7 @@ impl eframe::App for App {
         self.trail_frame(ui);
         self.reports_frame(ui.ctx());
         self.hear(ui.ctx());
+        self.board_frame(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.meet(ui.ctx());
@@ -833,6 +839,12 @@ impl eframe::App for App {
                 panel("problems", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.problems_list(ui, glass, size);
                 });
+            } else if self.shows_board() && self.carry.is_none() {
+                let most = tall - 2.0 * (BAR + 8.0);
+                let size = vec2(wide, (whole.height() * 0.56).min(most).max(180.0));
+                panel("board", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                    self.board_panel(ui, glass, size);
+                });
             } else if self.asked.is_some() && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
                 panel("inspector", Align2::CENTER_BOTTOM, above, &mut |ui| {
@@ -880,9 +892,9 @@ impl eframe::App for App {
             // it only for what is asked about.
             let is_asked = self.inspecting && self.asked.is_some();
             // What is asked about comes over the chip, until it is closed.
-            let problems = self.shows_problems();
+            let (problems, board) = (self.shows_problems(), self.shows_board());
             let shopping = self.shows_shopping();
-            let is_open = problems || shopping || self.inside.open;
+            let is_open = problems || board || shopping || self.inside.open;
             is_beside = is_asked || is_open || self.inspecting && !files;
             if is_beside {
                 let under = if files && under > 0.0 {
@@ -900,6 +912,8 @@ impl eframe::App for App {
                             self.problems_list(ui, glass, size);
                         } else if shopping {
                             self.shopping(ui, glass, size);
+                        } else if board {
+                            self.board_panel(ui, glass, size);
                         } else if self.inside.open && !is_asked {
                             self.inside(ui, glass, size);
                         } else {
@@ -916,7 +930,7 @@ impl eframe::App for App {
                     self.oscilloscope(ui, glass, size);
                 });
             } else if self.talk.open {
-                let size = vec2(free.clamp(320.0, 620.0), MONITOR);
+                let size = vec2(free.clamp(320.0, 620.0), under);
                 panel("monitor", Align2::CENTER_BOTTOM, place, &mut |ui| {
                     self.monitor(ui, glass, size);
                 });

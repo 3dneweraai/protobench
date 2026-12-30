@@ -12,7 +12,7 @@ use protobench_view::Thing;
 use super::Door;
 use crate::{
     app::{App, NARROW},
-    assistant, files,
+    assistant, board, files,
     github::Standing,
     inspect::{self, Step},
     panels::{self, SPEEDS},
@@ -534,6 +534,7 @@ pub(super) static ACTIONS: &[Action] = &[
             }
             app.listed = !shows;
             if app.listed && is_narrow(app) {
+                app.close_beside();
                 app.asked = None;
             }
         },
@@ -560,7 +561,7 @@ pub(super) static ACTIONS: &[Action] = &[
         "details properties settings measurements panel detalhes propriedades ajustes medidas \
          painel",
         Sign::Icon(icon::INSPECTOR),
-        |app, _| app.inspecting = !app.inspecting,
+        |app, _| app.toggle_inspector(),
     )
     .on(|app| app.inspecting && !is_narrow(app))
     .unless(|app| {
@@ -625,7 +626,7 @@ pub(super) static ACTIONS: &[Action] = &[
         Sign::Drawn(inspect::drawn_chip),
         |app, _| {
             if comes_forward(app, |app| app.inside.open) {
-                app.look_inside(is_narrow(app));
+                app.look_inside();
             }
         },
     )
@@ -661,6 +662,20 @@ pub(super) static ACTIONS: &[Action] = &[
     )
     .key(NONE, Key::B)
     .on(|app| app.shows_shopping() && !is_behind(app)),
+    Action::new(
+        "board",
+        Section::Panels,
+        ["Real board", "Placa de verdade"],
+        "arduino uno usb upload flash send port enviar gravar porta clone ch340",
+        Sign::Drawn(board::trident),
+        |app, _| {
+            if comes_forward(app, App::shows_board) {
+                app.toggle_board();
+            }
+        },
+    )
+    .key(NONE, Key::U)
+    .on(|app| app.shows_board() && !is_behind(app)),
     Action::new(
         "files",
         Section::Panels,

@@ -546,6 +546,9 @@ impl Session {
     }
 }
 
+/// The tools that reach the ports of the computer.
+const USB: [&str; 3] = ["ports", "send", "hear"];
+
 /// Whether a tool is about how a project was, which is kept only on the
 /// computer of the person.
 fn is_of_history(tool: &str) -> bool {
@@ -557,12 +560,6 @@ impl Place<'_> {
     /// the same project.
     pub(super) fn is_here(&self) -> bool {
         matches!(self, Self::Local)
-    }
-
-    /// Whether there is that tool here. A stranger's assistant has nothing to
-    /// report of this computer, nor of what others did on it.
-    pub(super) fn has(&self, tool: &str) -> bool {
-        self.is_here() || tool != "report"
     }
 
     /// What an assistant is told on arriving.
@@ -599,6 +596,13 @@ impl Place<'_> {
             }
         }
         tools
+    }
+
+    /// Whether there is a tool of this name here. A stranger is given none
+    /// that reaches what is plugged into the server, and has nothing to report
+    /// of this computer, nor of what others did on it.
+    pub(super) fn has(&self, tool: &str) -> bool {
+        self.is_here() || !(USB.contains(&tool) || tool == "report")
     }
 
     /// Refuses a call that asks for more than a stranger is given.
