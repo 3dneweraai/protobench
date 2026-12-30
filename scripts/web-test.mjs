@@ -268,6 +268,15 @@ try {
   if (JSON.stringify(sent) !== JSON.stringify(expected)) {
     throw new Error(`GitHub was asked ${JSON.stringify(sent)}, not ${JSON.stringify(expected)}`);
   }
+  // Until GitHub has it, the page keeps the versions of it itself.
+  const versions = `Object.keys(localStorage)
+    .filter((key) => key.startsWith("protobench.history."))
+    .flatMap((key) => JSON.parse(localStorage.getItem(key)).texts)
+    .some((text) => text.startsWith("{") && JSON.parse(text).parts?.[0]?.ohms === 330)`;
+  for (let tries = 0; !(await evaluate(versions)); tries++) {
+    if (tries > 20) throw new Error("the page kept no version of the project");
+    await new Promise((later) => setTimeout(later, 500));
+  }
   // GitHub said it does not know the token: the page heard it, and forgot
   // the account.
   for (let tries = 0; ; tries++) {
