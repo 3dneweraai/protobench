@@ -175,6 +175,22 @@ as it always was. The versions before generators refuse a file with one, for the
 refused every name they did not know; from there on a name at the top of the file
 that a version does not know is kept as it came and written back.
 
+A `Spectrum` is worked out from the straight lines a probe wrote down, and not from
+samples of them: each of the numbers that go into the Fourier transform is the
+average of a stretch of the signal, with nothing between one and the next, so a
+glitch counts for what it is. The transform goes to eight times the frequencies
+that are told, and what is above comes back as less than a thousandth of them. The
+fundamental is the highest frequency that all that stands out is a multiple of,
+which is not always the largest, nor always there.
+
+A `Sweep` measures what a filter does. It takes the project to a bench of its own,
+with a chip that does nothing, puts a generator at one point, and steps a sine
+through the frequencies. At each it waits until two turns in a row come out the
+same, and compares what is at the two points: the steps the sine is made of are in
+both, and so are in neither. The corner is measured too, and not only read between
+two others. With resistors and capacitors, which are what the solver knows, that is
+low-pass, high-pass and band-pass; there are no inductors yet.
+
 ## A bus on two wires
 
 I²C needed nothing new from the contracts. A device on the bus only ever pulls

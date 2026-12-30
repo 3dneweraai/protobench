@@ -10,6 +10,9 @@ mod decode;
 mod export;
 mod line;
 mod player;
+mod response;
+mod signal;
+mod spectrum;
 mod trigger;
 mod wave;
 
@@ -18,5 +21,7 @@ pub use decode::{Decoded, Decoder, Fault, Item, Names, Read, Row, Said, What, he
 pub use export::{csv, vcd};
 pub use line::{Edge, Level, Line, Measure};
 pub use player::Player;
+pub use response::{Corner, Response, Through};
+pub use spectrum::{Spectrum, Tone, Tones};
 pub use trigger::{Limit, Look, Trigger, Want, Way};
 pub use wave::{MOST_VOLTS, Wave};
