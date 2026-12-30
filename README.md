@@ -223,6 +223,7 @@ does not do yet, such as being a slave on a bus, stops the program and says so.
 | `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. The window does not use it yet. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
 | `project` | The project file, and the bench it describes. |
+| `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. The window does not show it yet. |
 | `publish` | A project in a public repository on GitHub: putting it there, and opening one. |
 | `view` | The bench in 3D, with wgpu. |
 | `app` | The window, on a desktop and in a browser, and the MCP server. |

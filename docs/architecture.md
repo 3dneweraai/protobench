@@ -482,6 +482,31 @@ One thing a browser cannot ask GitHub itself: to connect an account with a
 code. `services/github-relay` passes those two requests on, and nothing else.
 It is the only part of Protobench that runs on a server, and it holds nothing.
 
+## The schematic
+
+`Netlist`, in `project`, says which legs and pins are joined and what each of
+those joints is called: `GND`, `5V`, the pin of the board it is on, or `N1` and
+on. It asks `Paths`, which already tells a person where a current goes, so there
+is one answer to what joins what. A list of connections, or a file for a tool
+that draws boards, starts from it too.
+
+`schematic` draws it, with nobody arranging anything. The board is in the
+middle with only the pins that are used, what tells it something is on the left
+and what it drives on the right. The supply is always up and ground down, each
+with its sign, so no wire runs to them. Parts that wires hold together make a
+cluster: its columns are how far each part is from the board, and its rows
+leave as many wires straight as there can be. The wires are then drawn at right
+angles, where a step, a corner and a crossing each have a price. A net with no
+way under a certain price is told by its name at each end, and the drawing
+starts again.
+
+It is all whole numbers on a grid, in an order only the project decides, so the
+same project gives the same drawing on any computer, and a part put down last
+leaves the others where they were unless they are joined to it. The symbols are
+those of the IEC. The tests read each drawing back as a person does, by where
+its lines meet, and what they find has to be the netlist: for every example,
+and for circuits made at random.
+
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.
