@@ -65,15 +65,10 @@ enum Push {
 impl Load {
     /// The same hand with these parts in it: where they go is looked for
     /// again. `None` with none.
-    pub(crate) fn with(self: Box<Self>, parts: Vec<usize>) -> Option<Box<Self>> {
-        (!parts.is_empty()).then(|| {
-            Box::new(Self {
-                parts,
-                by: None,
-                placed: None,
-                ..*self
-            })
-        })
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn with(mut self: Box<Self>, parts: Vec<usize>) -> Option<Box<Self>> {
+        (self.parts, self.by, self.placed) = (parts, None, None);
+        (!self.parts.is_empty()).then_some(self)
     }
 
     /// Why they cannot be put down where they are held.
