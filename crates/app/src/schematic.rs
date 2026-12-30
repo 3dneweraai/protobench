@@ -1312,6 +1312,15 @@ mod tests {
                 assert!(said.contains("dimmer") && said.ends_with(ending), "{said}");
             }
         }
+        // What a dark window saved is the same white page.
+        let name = tr("dimmer-schematic", "dimmer-esquematico");
+        let saved = folder.join(format!("{name}.png"));
+        let other = std::fs::read(folder.join(format!("{name}-2.png"))).unwrap();
+        assert!(std::fs::read(&saved).unwrap() == other);
+        if let Some(pictures) = std::env::var_os("PROTOBENCH_PICTURES") {
+            let to = std::path::Path::new(&pictures).join("schematic-saved.png");
+            std::fs::copy(&saved, to).unwrap();
+        }
         // It can be asked for by its name too, with the drawing not in sight.
         let mut harness = window(WIDE, Theme::Light);
         harness.state_mut().diagram.folder = Some(folder.clone());

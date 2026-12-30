@@ -433,10 +433,6 @@ mod tests {
         reader.next_frame(&mut pixels).unwrap();
         assert_eq!(pixels, paint(&dimmer()).pixels);
         assert_eq!(png(&dimmer()), Some(file));
-        if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
-            let path = Path::new(&folder).join("schematic-saved.png");
-            std::fs::write(path, png(&dimmer()).unwrap()).unwrap();
-        }
     }
 
     #[test]
