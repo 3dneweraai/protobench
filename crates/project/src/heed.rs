@@ -9,6 +9,8 @@ use crate::{Built, Kind, Terminal, kind::SHIFTED};
 
 /// What a pin of the chip takes, in amperes.
 pub const PIN_LIMIT: f64 = 0.040;
+/// What all the pins of the chip together give, or take, at most, in amperes.
+pub const CHIP_LIMIT: f64 = 0.200;
 /// The most the board gives all there is on the bench, from a USB port, in
 /// amperes: more than that through one part is a short circuit by another
 /// name, a button from 5 V to ground or a resistor of an ohm.

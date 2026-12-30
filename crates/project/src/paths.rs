@@ -191,12 +191,6 @@ impl Paths {
         &self.net
     }
 
-    /// Whether something joins 5 V straight to ground.
-    pub fn is_shorted(&self) -> bool {
-        let five = self.net_of(Terminal::Five);
-        five.is_some() && five == self.net_of(Terminal::Ground)
-    }
-
     /// The parts with a leg joined to a terminal, in the project's order.
     pub fn parts_at(&self, terminal: Terminal) -> Vec<usize> {
         let Some(net) = self.net_of(terminal) else {
