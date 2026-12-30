@@ -35,6 +35,21 @@ const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
 /// How wide a window is before the title bar has a button of its own to
 /// start a new project: under it, that is in the menu of the examples.
 const FOLDED: f32 = 1180.0;
+/// And before the bar in the middle has room for the pace beside the clock:
+/// under it, that shows under the time.
+const CLOSE: f32 = 1300.0;
+/// What the button of the real board takes of a bar, and the line before it
+/// where there is room for one. A browser has none of it yet.
+const BOARD: f32 = if cfg!(target_arch = "wasm32") {
+    0.0
+} else {
+    34.0
+};
+const LINE: f32 = if cfg!(target_arch = "wasm32") {
+    0.0
+} else {
+    13.0
+};
 
 impl App {
     /// What is open, and starting another.
@@ -61,13 +76,18 @@ impl App {
                 // in with the examples.
                 let folded = !narrow && wide < FOLDED;
                 let room = if narrow {
-                    wide - 188.0
+                    wide - 188.0 - BOARD
                 } else {
                     // The bar in the middle is wider while it says the pace
-                    // it really goes at.
-                    let slow = self.sim.reached.map_or(0.0, |_| 25.0);
+                    // it really goes at, and has a smaller clock where that
+                    // goes under the time.
+                    let slow = match self.sim.reached {
+                        _ if wide < CLOSE => -6.0,
+                        Some(_) => 25.0 + LINE / 2.0,
+                        None => LINE / 2.0,
+                    };
                     let spared = if folded { 34.0 } else { 0.0 };
-                    wide / 2.0 - 450.0 - slow + spared
+                    wide / 2.0 - 450.0 - BOARD / 2.0 - slow + spared
                 };
                 ui.vertical(|ui| {
                     // The title ends before the clock begins, down to where the
@@ -106,6 +126,11 @@ impl App {
                     .frame(egui::Frame::NONE)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| glass.panel(ui, 14, 12, |ui| self.sharing(ui)));
+                // On a phone the bar with the clock has no room for it.
+                #[cfg(not(target_arch = "wasm32"))]
+                if narrow {
+                    self.board_button(ui, glass);
+                }
                 if !narrow {
                     // A phone has no assistant to give the bench to.
                     let name = tr("Build with AI", "Criar com IA");
@@ -233,7 +258,8 @@ impl App {
                 ui.add_space(4.0);
                 // The clock, in a screen of its own. A narrow window has
                 // room for all of the bar and no more.
-                let narrow = self.whole_rect.width() < crate::app::NARROW;
+                let whole = self.whole_rect.width();
+                let narrow = whole < CLOSE;
                 let slow = self.sim.reached.filter(|_| running);
                 let wide = if narrow { 80.0 } else { 92.0 };
                 let (screen, _) = ui.allocate_exact_size(vec2(wide, 28.0), Sense::hover());
@@ -275,6 +301,13 @@ impl App {
                 if let Some(reached) = slow.filter(|_| !narrow) {
                     let (place, _) = ui.allocate_exact_size(vec2(46.0, 28.0), Sense::hover());
                     self.pace(ui, place, Align2::CENTER_CENTER, reached);
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if whole >= crate::app::NARROW {
+                    if !narrow {
+                        theme::divider(ui);
+                    }
+                    self.board_button(ui, glass);
                 }
             });
         });
