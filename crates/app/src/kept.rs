@@ -571,6 +571,8 @@ pub(crate) mod tests {
             legs: vec![hole(2 * n - 4), hole(2 * n - 3)],
             stand: None,
             turn: 0,
+            name: None,
+            locked: false,
         });
         harness.state_mut().turn_to(project);
         harness.run_steps(3);

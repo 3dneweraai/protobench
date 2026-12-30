@@ -551,6 +551,13 @@ impl Scene {
         self.base().into_iter().chain(others).collect()
     }
 
+    /// Where a part stands on the desk, for the project to remember. `None`
+    /// for one that is in the breadboard or in the pins of the board.
+    pub fn stand(&self, part: usize) -> Option<[f64; 2]> {
+        let (at, _) = (*self.stands.get(part)?)?;
+        Some([f64::from(at.x), f64::from(at.z)])
+    }
+
     /// The room of all there is: the boards, every part where it is, every
     /// wire and cable.
     pub fn extent(&self) -> Body {

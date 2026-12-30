@@ -2,7 +2,7 @@
 //! asked of a file that is opened, of what an assistant builds and of what is
 //! put on the bench.
 
-use crate::{Kind, Project, Terminal};
+use crate::{Kind, NAME_LIMIT, Part, Project, Terminal};
 
 impl Kind {
     /// Whether each setting is one the part can have, and what it takes when
@@ -43,6 +43,29 @@ impl Kind {
     }
 }
 
+impl Part {
+    /// Whether the name it was given is one: a line of text that is not too
+    /// long to be shown.
+    fn check_name(&self) -> Result<(), String> {
+        let Some(name) = &self.name else {
+            return Ok(());
+        };
+        let id = &self.id;
+        let long = name.chars().count();
+        if long > NAME_LIMIT {
+            return Err(format!(
+                "{id}: `name` is {NAME_LIMIT} letters at most, and this one has {long}"
+            ));
+        }
+        if name.trim().is_empty() || name.chars().any(char::is_control) {
+            return Err(format!(
+                "{id}: `name` is one line of text, not {name:?}: leave it out for none"
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Project {
     /// Says what could not be on a table, naming the part or the wire: a value
     /// no part has, a leg too many, a wire from a hole to itself.
@@ -66,6 +89,7 @@ impl Project {
                 return Err(format!("{id} has {needs} legs, and {has} are placed"));
             }
             part.kind.check().map_err(|e| format!("{id}: {e}"))?;
+            part.check_name()?;
             for (n, leg) in part.legs.iter().enumerate() {
                 if let Some(other) = part.legs[..n].iter().find(|l| l.is_joined_to(*leg)) {
                     return Err(format!(

@@ -781,6 +781,8 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
             legs: legs.unwrap_or_default(),
             stand: stand.transpose().map_err(wrong)?,
             turn: turn.transpose().map_err(wrong)?.unwrap_or(0),
+            name: None,
+            locked: false,
         });
     }
     let mut laying = Laying {

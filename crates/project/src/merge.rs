@@ -33,7 +33,8 @@ pub struct Changes {
     pub added: Vec<String>,
     /// Parts that are there no more.
     pub removed: Vec<String>,
-    /// Parts with another setting, or in another place.
+    /// Parts with another setting, in another place, called something else,
+    /// locked or unlocked.
     pub changed: Vec<String>,
     /// Wires that were not there, by their ends.
     pub wired: Vec<[Terminal; 2]>,
@@ -83,6 +84,19 @@ impl Project {
     /// The wire between two ends.
     pub fn wire(&self, ends: [Terminal; 2]) -> Option<&Wire> {
         self.wires.iter().find(|wire| wire.is_along(ends))
+    }
+
+    /// Whether the two are the same but for what their parts are called and
+    /// which are locked: one that runs goes on as the other.
+    pub fn runs_as(&self, other: &Self) -> bool {
+        let plain = |project: &Self| {
+            let mut project = project.clone();
+            for part in &mut project.parts {
+                (part.name, part.locked) = (None, false);
+            }
+            project
+        };
+        plain(self) == plain(other)
     }
 
     /// What was done to this one to make it the other.
@@ -195,6 +209,8 @@ fn join(
         let was = was.unwrap_or(part);
         let mut made = part.clone();
         made.kind = pick(&was.kind, &own.kind, &part.kind, last);
+        made.name = pick(&was.name, &own.name, &part.name, last);
+        made.locked = pick(&was.locked, &own.locked, &part.locked, last);
         let place = pick(&was.place(), &own.place(), &part.place(), last);
         (made.legs, made.stand, made.turn) = place;
         if made.legs.len() != made.kind.legs().len() {
@@ -439,6 +455,40 @@ mod tests {
         let whole = merge(&ours, &theirs, Last::Theirs);
         assert_eq!(whole.parts[0].kind, ohms(470.0));
         assert_eq!(whole.parts[0].legs, legs(["d5", "d9"]));
+    }
+
+    #[test]
+    fn what_a_part_is_called_and_whether_it_is_locked_are_changes_like_any_other() {
+        let (mut ours, mut theirs) = (lamp(), lamp());
+        ours.parts[1].name = Some("Red light of the roof".to_owned());
+        ours.parts[0].locked = true;
+        theirs.parts[1].legs = legs(["c9", "c12"]);
+        theirs.parts[0].kind = ohms(330.0);
+        assert_eq!(lamp().changes(&ours).changed, ["R1", "D1"]);
+        for last in [Last::Ours, Last::Theirs] {
+            for (one, other) in [(&ours, &theirs), (&theirs, &ours)] {
+                let whole = merge(one, other, last);
+                let light = whole.part("D1").unwrap();
+                assert_eq!(light.called(), "Red light of the roof");
+                assert_eq!(light.legs, legs(["c9", "c12"]));
+                let resistor = whole.part("R1").unwrap();
+                assert!(resistor.locked);
+                assert_eq!(resistor.kind, ohms(330.0));
+            }
+        }
+        // Of two names, the last one.
+        theirs.parts[1].name = Some("Lamp".to_owned());
+        let called = |last| merge(&ours, &theirs, last).parts[1].called().to_owned();
+        assert_eq!(called(Last::Ours), "Red light of the roof");
+        assert_eq!(called(Last::Theirs), "Lamp");
+        // Unlocked by one, and not touched by the other.
+        let (base, mut open) = (ours.clone(), ours.clone());
+        open.parts[0].locked = false;
+        let whole = Project::merge(&base, &open, &base, Last::Theirs).project;
+        assert!(!whole.parts[0].locked);
+        // None of it changes what the circuit does.
+        assert!(base.runs_as(&lamp()));
+        assert!(!theirs.runs_as(&lamp()));
     }
 
     #[test]
