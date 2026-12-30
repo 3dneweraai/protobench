@@ -9,8 +9,7 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    Color32, Galley, InputState, Key, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2,
-    pos2, vec2,
+    Color32, Galley, Key, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use protobench_project::Terminal;
 use protobench_view::Thing;
@@ -20,7 +19,6 @@ use crate::{
     explain::pin_name,
     feature::{Action, Feature, Section, Sign},
     select::select_a_part,
-    text::tr,
     theme,
 };
 
@@ -357,32 +355,11 @@ impl App {
         paint(ui, &points, &names, texts);
         names
     }
-
-    /// The button of the inspector that shows them and puts them away.
-    pub(crate) fn names_button(&mut self, ui: &mut Ui) {
-        let t = theme::of(ui);
-        let tall = if ui.input(InputState::has_touch_screen) {
-            theme::FINGER
-        } else {
-            28.0
-        };
-        let name = if self.names_pins {
-            tr("Hide the names of its pins", "Esconder os nomes dos pinos")
-        } else {
-            tr("Show the names of its pins", "Mostrar os nomes dos pinos")
-        };
-        ui.add_space(5.0);
-        let button = theme::button_as_tall(ui, tall, name, t.ink, named_legs);
-        if button.on_hover_text(tr("Key N", "Tecla N")).clicked() {
-            self.names_pins ^= true;
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use eframe::egui::Theme;
-    use egui_kittest::kittest::Queryable;
     use protobench_project::Project;
 
     use super::*;
@@ -544,22 +521,6 @@ mod tests {
                 assert_eq!(harness.state().named_around(), None);
             }
         }
-    }
-
-    #[test]
-    #[ignore = "needs a GPU, or lavapipe"]
-    fn the_button_of_the_inspector_names_them_too() {
-        let blink = include_str!("../../../examples/blink/blink.json");
-        let mut harness = named(vec2(1360.0, 860.0), Theme::Light, blink, 1);
-        picture(&mut harness, "names-led-day.png");
-        let hide = tr("Hide the names of its pins", "Esconder os nomes dos pinos");
-        harness.get_by_label(hide).click();
-        harness.run_steps(2);
-        assert!(!harness.state().names_pins);
-        let show = tr("Show the names of its pins", "Mostrar os nomes dos pinos");
-        harness.get_by_label(show).click();
-        harness.run_steps(2);
-        assert!(harness.state().names_pins);
     }
 
     #[test]

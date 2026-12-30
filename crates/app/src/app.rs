@@ -598,6 +598,7 @@ impl App {
         }
 
         let glass = self.draw(ui, &camera);
+        self.names_of_holes(ui);
         let circuit = self.circuit();
         let t = theme::of(ui);
         self.current(ui, circuit.as_deref());

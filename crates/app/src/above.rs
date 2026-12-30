@@ -6,12 +6,16 @@
 //! it instead of turning it. Whether the bench is seen so is told by the
 //! camera alone, so that nothing else has to keep up with it.
 
-use eframe::egui::{Color32, Key, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, vec2};
+use eframe::egui::{
+    Align2, Color32, Key, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, vec2,
+};
+use protobench_project::{COLUMNS, Terminal};
 use protobench_view::Camera;
 
 use crate::{
     app::App,
     feature::{Action, Feature, Section, Sign},
+    theme,
 };
 
 /// What it adds to the window.
@@ -31,6 +35,22 @@ const ACTIONS: &[Action] = &[Action::new(
 .key(Modifiers::NONE, Key::T)
 .on(App::is_above)
 .at(65)];
+
+/// How far apart the holes are, in millimeters, and what is printed on the
+/// breadboard from the holes at its edges.
+const APART: f32 = 2.54;
+const BESIDE: f32 = 2.7;
+const OVER: f32 = 2.3;
+
+/// The rows that have their letter, with the holes so many points apart: all
+/// of them, or the ones at the edges of each half when they are too close.
+fn lettered(apart: f32) -> &'static [u8] {
+    if apart >= 8.0 {
+        &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    } else {
+        &[0, 4, 5, 9]
+    }
+}
 
 /// The angle the person had before going above, to go back to: around the
 /// bench, and up.
@@ -77,6 +97,40 @@ impl App {
             self.before_above = Before(Some((now.yaw, now.pitch)));
             now.from_above()
         });
+    }
+
+    /// The letters of the rows and the numbers of the columns, from above. They
+    /// are printed on the breadboard too, too small to be read from far.
+    pub(crate) fn names_of_holes(&self, ui: &Ui) {
+        let scene = &self.sim.scene;
+        let is_above = self.camera.is_some_and(|camera| camera.is_from_above());
+        if !is_above || !scene.has_breadboard() {
+            return;
+        }
+        let project = self.projection(ui.max_rect());
+        // The plastic is as light at night.
+        let ink = theme::tokens(false).ink_dim;
+        let write = |at: glam::Vec3, text: String| {
+            if let Some((at, scale)) = project(at) {
+                let font = theme::bold((scale * APART).clamp(8.5, 15.0));
+                ui.painter()
+                    .text(at, Align2::CENTER_CENTER, text, font, ink);
+            }
+        };
+        let place = |row, column| scene.place(Terminal::Hole { row, column });
+        let Some((_, scale)) = project(place(0, 1)) else {
+            return;
+        };
+        for row in lettered(scale * APART) {
+            let letter = char::from(b'a' + row).to_string();
+            write(place(*row, 1) - glam::Vec3::X * BESIDE, letter.clone());
+            write(place(*row, COLUMNS) + glam::Vec3::X * BESIDE, letter);
+        }
+        let columns = (1..=COLUMNS).filter(|column| *column == 1 || column % 5 == 0);
+        for column in columns {
+            write(place(0, column) + glam::Vec3::Z * OVER, column.to_string());
+            write(place(9, column) - glam::Vec3::Z * OVER, column.to_string());
+        }
     }
 
     /// The camera a bit nearer to where it is going, if it is going anywhere.

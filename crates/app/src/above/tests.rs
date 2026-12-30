@@ -152,7 +152,7 @@ fn a_hand_that_stops_it_halfway_up_leaves_it_above() {
     let mut harness = window(WIDE, Theme::Dark);
     harness.run_steps(3);
     harness.key_press(Key::T);
-    harness.run_steps(3);
+    harness.run_steps(1);
     assert!(!harness.state().camera.unwrap().is_from_above());
     let desk = pos2(700.0, 800.0);
     drag(&mut harness, desk, desk + vec2(40.0, 0.0));
@@ -164,4 +164,58 @@ fn a_hand_that_stops_it_halfway_up_leaves_it_above() {
     let app = harness.state();
     assert!(app.is_above() && app.is_seeing_all());
     picture(&mut harness, "above-all-night.png");
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_full_bench_draws_no_more_for_what_is_not_asked_for() {
+    let light = Kind::Led {
+        color: LedColor::Red,
+    };
+    let mut project = Project::empty("Full", "blink.hex");
+    for column in 1..=20_u8 {
+        let legs = [0, 1].map(|row| protobench_project::Terminal::Hole { row, column });
+        project.add_part(light, legs.to_vec());
+    }
+    let mut harness = above(WIDE, Theme::Dark, project);
+    let shapes = |harness: &mut Window| {
+        harness.run_steps(2);
+        harness.output().shapes.len()
+    };
+    harness.run_steps(20);
+    let before = shapes(&mut harness);
+    // With nothing selected the names of the pins are of nothing. What is said
+    // of the project may come or go meanwhile.
+    harness.state_mut().names_pins = true;
+    let after = shapes(&mut harness);
+    assert!(after.abs_diff(before) < 4, "{before} {after}");
+    // What is selected has a name for each leg, and only that.
+    harness.state_mut().asked = Some(Thing::Part(3));
+    let without = {
+        harness.state_mut().names_pins = false;
+        shapes(&mut harness)
+    };
+    harness.state_mut().names_pins = true;
+    let with = shapes(&mut harness);
+    assert!(with > without && with - without < 30, "{without} {with}");
+}
+
+#[test]
+fn the_view_from_above_is_found_by_its_words() {
+    use crate::palette::tests::finds;
+    finds(&[
+        ("from above", "from above"),
+        ("vista de cima", "from above"),
+        ("topo", "from above"),
+        ("orthographic", "from above"),
+        ("pinagem", "pin names"),
+        ("terminals", "pin names"),
+    ]);
+}
+
+#[test]
+fn rows_too_close_to_be_named_keep_the_letters_of_their_edges() {
+    use super::lettered;
+    assert_eq!(lettered(9.3).len(), 10);
+    assert_eq!(lettered(5.0), [0, 4, 5, 9]);
 }

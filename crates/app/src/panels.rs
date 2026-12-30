@@ -948,7 +948,6 @@ impl App {
         if matches!(thing, Thing::Part(_)) {
             self.copy_buttons(ui);
             self.choose_button(ui);
-            self.names_button(ui);
         }
     }
 
