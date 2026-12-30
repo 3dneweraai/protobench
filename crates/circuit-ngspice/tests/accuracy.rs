@@ -30,6 +30,12 @@ const SUPPLY: f64 = 5.0;
 const MILLIAMPERE: f64 = 1e-3;
 /// How far each may be, in parts in a hundred.
 const VOLTAGE: f64 = 0.1;
+/// What holds a node lets this much through, or has less than this between it
+/// and what drives it. An open contact and a junction that blocks do not: the
+/// voltage of a wire with nothing else on it is only what each solver takes a
+/// leak to be, and is not compared.
+const HOLDS: Ampere = Ampere(1e-9);
+const REACHES: Ohm = Ohm(1e8);
 const CURRENT: f64 = 1.0;
 
 fn ngspice() -> Ngspice {
@@ -83,6 +89,42 @@ const SWITCH: TransistorModel = TransistorModel {
     reverse_gain: 3.0,
 };
 
+/// The nodes that something holds.
+fn held(netlist: &Netlist, drives: &[Drive], solved: &dyn Circuit) -> Vec<bool> {
+    let mut held = vec![false; netlist.nodes as usize];
+    for (node, drive) in netlist.ports.iter().zip(drives) {
+        held[node.0 as usize] |= *drive != Drive::HighZ;
+    }
+    let mut ties = Vec::new();
+    for (n, element) in (0..).map(ElementId).zip(&netlist.elements) {
+        let (a, b) = element.nodes();
+        let is_tied = match element {
+            Element::Resistor { resistance, .. } => resistance.0 <= REACHES.0,
+            Element::Capacitor { .. } => true,
+            _ => solved.current(n).0.abs() >= HOLDS.0,
+        };
+        if is_tied {
+            ties.push((a, b));
+        }
+        if let Some(base) = element.base()
+            && solved.base_current(n).0.abs() >= HOLDS.0
+        {
+            // The current goes out through either end.
+            ties.extend([(base, a), (base, b)]);
+        }
+    }
+    let ends = |(a, b): (NodeId, NodeId)| (a.0 as usize, b.0 as usize);
+    while let Some((a, b)) = ties
+        .iter()
+        .copied()
+        .map(ends)
+        .find(|&(a, b)| held[a] != held[b])
+    {
+        (held[a], held[b]) = (true, true);
+    }
+    held
+}
+
 /// Every voltage and every current of a circuit on both solvers.
 struct Compared {
     voltages: Case,
@@ -97,12 +139,18 @@ impl Compared {
         }
     }
 
-    fn see(&mut self, netlist: &Netlist, ours: &dyn Circuit, theirs: &dyn Circuit, what: &str) {
-        for node in (0..netlist.nodes).map(NodeId) {
+    fn see(
+        &mut self,
+        (netlist, drives): (&Netlist, &[Drive]),
+        ours: &dyn Circuit,
+        theirs: &dyn Circuit,
+        what: &str,
+    ) {
+        let held = held(netlist, drives, theirs);
+        let nodes = (0..netlist.nodes).map(NodeId);
+        for (node, _) in nodes.zip(held).filter(|(_, is_held)| *is_held) {
             let (a, b) = (ours.voltage(node), theirs.voltage(node));
             let apart = match (a, b) {
-                // Nothing holds it, both say.
-                (None, None) => continue,
                 (Some(a), Some(b)) => (a.0 - b.0).abs() / SUPPLY * 100.0,
                 _ => f64::INFINITY,
             };
@@ -139,13 +187,13 @@ impl Compared {
             drive_all(circuit, drives);
             circuit.settle().unwrap();
         }
-        self.see(netlist, &ours, theirs, what);
+        self.see((netlist, drives), &ours, theirs, what);
         for &seconds in instants {
             let to = Time::ZERO + span(seconds);
             go(&mut ours, to).unwrap();
             go(theirs, to).unwrap();
             let what = format!("{what}, after {seconds} s");
-            self.see(netlist, &ours, theirs, &what);
+            self.see((netlist, drives), &ours, theirs, &what);
         }
     }
 
@@ -323,6 +371,8 @@ struct Checked {
     netlist: Netlist,
     drives: Vec<Drive>,
     seen: HashSet<String>,
+    /// Neither has solved anything until it is first told to settle.
+    is_solved: bool,
     found: Arc<Mutex<Compared>>,
 }
 
@@ -338,7 +388,8 @@ impl Checked {
     fn compare(&self) {
         let what = format!("at {} s", (self.ours.now() - Time::ZERO).as_secs_f64());
         let mut found = self.found.lock().unwrap();
-        found.see(&self.netlist, &self.ours, &self.theirs, &what);
+        let circuit = (&self.netlist, &self.drives[..]);
+        found.see(circuit, &self.ours, &self.theirs, &what);
     }
 }
 
@@ -347,6 +398,7 @@ impl Circuit for Checked {
         self.netlist = netlist.clone();
         self.drives = vec![Drive::HighZ; netlist.ports.len()];
         self.seen.clear();
+        self.is_solved = false;
         self.theirs.load(at, netlist)?;
         self.ours.load(at, netlist)
     }
@@ -363,7 +415,9 @@ impl Circuit for Checked {
         self.ours.advance(to)?;
         if self.has_memory() {
             go(&mut self.theirs, to)?;
-            self.compare();
+            if self.is_solved {
+                self.compare();
+            }
         }
         Ok(())
     }
@@ -398,6 +452,7 @@ impl Circuit for Checked {
             }
         }
         self.theirs.settle()?;
+        self.is_solved = true;
         self.compare();
         Ok(())
     }
@@ -443,6 +498,7 @@ fn play(name: &str, folder: &Path) -> Compared {
         netlist: Netlist::default(),
         drives: Vec::new(),
         seen: HashSet::new(),
+        is_solved: false,
         found: Arc::clone(&found),
     }));
     let mut built = build_on(bench, &project, &program).unwrap();
