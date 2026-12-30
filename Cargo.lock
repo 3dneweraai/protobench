@@ -3048,10 +3048,12 @@ name = "protobench-circuit-ngspice"
 version = "0.1.0"
 dependencies = [
  "libloading 0.9.1",
+ "protobench-accuracy",
  "protobench-contracts",
  "protobench-core",
  "protobench-engine-avr",
  "protobench-parts",
+ "protobench-project",
 ]
 
 [[package]]
