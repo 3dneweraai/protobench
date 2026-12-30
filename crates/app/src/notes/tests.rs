@@ -141,7 +141,7 @@ fn a_note_with_nothing_on_it_is_none_and_escape_gives_up() {
     types(&mut harness, "  ");
     done(&mut harness);
     assert_eq!(said(&harness), []);
-    assert!(harness.state().past.is_empty());
+    assert_eq!(harness.state().past, []);
     harness.key_press(Key::M);
     harness.run_steps(3);
     types(&mut harness, "Not this");
