@@ -118,13 +118,91 @@ the plain searches: a line always has somewhere to go.
 - **A link that pays is told, once and in few words.** The page does it by
   itself, and only when some link on it pays: a line over the buttons, the
   sentence of Amazon at its foot when one of them is of Amazon, and a small
-  `ad` in the buttons of Amazon outside Brazil. No price is shown: a store
-  changes it, and does not want an old one told.
+  `ad` in the buttons of Amazon outside Brazil. The price of a store is never
+  shown: it changes it, and does not want an old one told. What a thing costs
+  is told as [an estimate](#what-it-costs), of no store in particular.
 - **No link to a store goes in the program**, nor in what an assistant is told.
   Amazon does not take links from inside a program that runs on a computer, nor
   ones that go through another site on the way. So the program opens the page,
   and there the person clicks the final address of the store. A test looks for
   store addresses in the code.
+
+### What it costs
+
+Beside each line, and at the foot for all of it, the page tells about what it
+costs, from the lowest to the highest: `about R$ 85 to R$ 130`. In reais for
+Brazil, in dollars for anywhere else, without delivery, and always with the
+month the prices were looked at.
+
+- **Whole packs are counted.** Two resistors cost a pack of a hundred, for no
+  shop opens one, and the line says so. What the person has already is out of
+  the sum.
+- **What has no price is told**, by its name, and is not counted as nothing.
+- **A price grows old.** After as many months as the table says, it is not shown.
+- **A kit is offered** when it has more than half of what is left to buy, and
+  with the rest bought by itself comes out at least a tenth cheaper.
+
+The prices are in `prices.json`, beside `links.json`, and are kept the same way:
+read each time the page opens, and changed with no release. **The one in this
+repository has no price in it**, for one that nobody looked at is not to be told
+to anyone. The real one goes over it when the page is put online.
+
+```json
+{
+  "months": 6,
+  "seen": "2026-12-30",
+  "prices": {
+    "uno": { "br": [60, 110], "world": [12, 28] },
+    "breadboard": { "br": [12, 25], "world": [3, 6] },
+    "resistor": { "pack": 100, "br": [8, 15.5], "world": [2, 5] },
+    "led:blue": { "pack": 10, "br": [5, 9], "seen": "2026-11-02" }
+  },
+  "kits": {
+    "starter": {
+      "name": ["Starter kit", "Kit iniciante"],
+      "br": [120, 160],
+      "world": [25, 40],
+      "has": { "uno": 1, "breadboard": 1, "resistor:220 Ω": 10, "led:red": 5 }
+    }
+  }
+}
+```
+
+These are made up, to show the form.
+
+- **`months`**: for how long a price is shown after it was seen, 1 to 60.
+- **`seen`**: the day the prices were looked at. One that was looked at on
+  another day says so for itself.
+- **`prices`**, by what `links` goes by: a kind, or a kind and a value. The one
+  of a value goes before the one of the kind. `br` in reais and `world` in
+  dollars, each `[lowest, highest]`, for one `pack`: how many come together, 1
+  if it does not say. `null` is one that was not filled yet.
+- **`kits`**: a `name` in English and in Portuguese, the price in each region,
+  and what it `has`, each thing with its value and how many. Where it is bought
+  goes in `links.json`, under `kit:starter`; with none there, it is searched for
+  by its name.
+
+What is wrong in a table is left out, and one that is missing, that cannot be
+read or that does not say its `months` shows no price: the list and the stores
+are as they were.
+
+#### To fill it by hand
+
+```sh
+node scripts/check-prices.mjs --new > prices.json
+```
+
+writes a table with every thing the bench has, today for a date, and `null`
+where a price goes. Look for each in two or three stores, write the lowest and
+the highest that a person would pay, and leave out the odd ones. Then
+
+```sh
+node scripts/check-prices.mjs prices.json
+```
+
+reads it as the page does and says what is wrong and where, and what is odd: a
+price that is missing or too old, and one whose comma may be out of place. It
+ends with 1 when something is wrong, for a script that puts the site online.
 
 ### What each affiliate programme asks for
 

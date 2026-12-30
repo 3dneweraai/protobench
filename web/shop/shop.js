@@ -2,7 +2,11 @@
 // address, after the #, and the store links from a table beside the page, or
 // wherever the page says it is. Neither is to be trusted to be right: a list
 // may be typed by anyone, and a table with a mistake in it leaves the plain
-// searches. See docs/shopping-list.md.
+// searches. What it all costs, more or less, is worked out in prices.js from
+// another such table, and is not told when there is none. See
+// docs/shopping-list.md.
+
+import { cost, estimate, looked, range, read as priced, today } from "./prices.js";
 
 const has = (of, key) => of !== null && typeof of === "object" && Object.hasOwn(of, key);
 
@@ -173,17 +177,11 @@ if (!has(REGIONS, region)) {
 let parts = {};
 // Nothing until it was asked for: a button does not change under a finger.
 let table = null;
+let prices = null;
 let copied = 0;
 
-const row = (item, have) => {
-  const name = called(item);
-  const picture = element("div", { className: "picture" });
-  if (item.part.picture) {
-    picture.append(element("img", { src: `pictures/${item.part.picture}`, alt: "", width: 56, height: 56 }));
-  }
-  const what = element("div", { className: "what" }, element("h2", {},
-    element("span", { className: "count", textContent: String(item.count) }), ` ${name}`));
-  if (item.part.note) what.append(element("p", { className: "note", textContent: of(item.part.note) }));
+// The buttons of the stores of the region, for one thing.
+const buttons = (item, name) => {
   const buy = element("div", { className: "buy" });
   for (const [id, store] of Object.entries(table?.stores ?? {})) {
     if (store.region !== region) continue;
@@ -201,6 +199,29 @@ const row = (item, have) => {
     button.dataset.store = id;
     buy.append(button);
   }
+  return buy;
+};
+
+// Kept on one line.
+const packs = ({ packs, pack }) => (packs === 1 ? say(`pack of ${pack}`, `pacote com ${pack}`)
+  : say(`${packs} packs of ${pack}`, `${packs} pacotes com ${pack}`)).replaceAll(" ", "\u00a0");
+
+const row = (item, have) => {
+  const name = called(item);
+  const picture = element("div", { className: "picture" });
+  if (item.part.picture) {
+    picture.append(element("img", { src: `pictures/${item.part.picture}`, alt: "", width: 56, height: 56 }));
+  }
+  const what = element("div", { className: "what" }, element("h2", {},
+    element("span", { className: "count", textContent: String(item.count) }), ` ${name}`));
+  const costs = cost(prices, item, region, today());
+  if (costs) {
+    const inPacks = costs.pack > 1 ? ` · ${packs(costs)}` : "";
+    what.append(element("p", { className: "price", textContent: `${of(range(costs.price, region))}${inPacks}` }));
+  } else if (item.part.note) {
+    what.append(element("p", { className: "note", textContent: of(item.part.note) }));
+  }
+  const buy = buttons(item, name);
   const box = element("input", { type: "checkbox", checked: have.has(item.id) });
   box.addEventListener("change", () => {
     const now = had();
@@ -215,17 +236,79 @@ const row = (item, have) => {
   return line;
 };
 
+// What is still to be bought costs, at the foot of the list, and the kit that
+// makes it cheaper. Gives the sum, to go after how much there is to buy.
+const total = (list) => {
+  const told = estimate(prices, list, region, today());
+  at("cost").hidden = !told;
+  if (!told) {
+    at("cost").replaceChildren();
+    return "";
+  }
+  const small = [say("An estimate, without delivery.", "Estimativa, sem o frete.")];
+  if (told.unknown.length > 0) {
+    const names = list.filter(({ id }) => told.unknown.includes(id)).map(called).join(", ");
+    small.push(say(`Not counted, for lack of a price: ${names}.`, `Fora da conta, por falta de preço: ${names}.`));
+  }
+  small.push(`${of(looked(told.seen))}.`);
+  const words = element("div", { className: "what" },
+    element("h2", { textContent: say("What it costs", "Quanto custa") }),
+    element("p", { className: "sum", textContent: of(range(told.total, region)) }),
+    element("p", { className: "note", textContent: small.join(" ") }));
+  at("cost").replaceChildren(words);
+  if (told.kit) {
+    const { id, name, inside, price, total: whole } = told.kit;
+    const kit = of(name);
+    const all = inside === list.length;
+    const has = [all
+      ? say(`It has all ${inside} of these things.`, `Já vem com as ${inside} coisas da lista.`)
+      : say(`It has ${inside} of these ${list.length} things.`, `Já vem com ${inside} das ${list.length} coisas da lista.`)];
+    // The rest may be only what has no price.
+    if (whole[1] > price[1]) has.push(say(`With the rest: ${of(range(whole, region))}.`, `Com o resto: ${of(range(whole, region))}.`));
+    const offer = element("div", { className: "kit" }, element("div", { className: "what" },
+      element("h2", { textContent: say(`Cheaper with a kit: ${kit}`, `Mais barato com um kit: ${kit}`) }),
+      element("p", { className: "price", textContent: of(range(price, region)) }),
+      element("p", { className: "note", textContent: has.join(" ") })),
+    buttons({ id: `kit:${id}`, kind: "kit", part: { name, search: name } }, kit));
+    at("cost").append(offer);
+  }
+  return ` · ${of(range(told.total, region))}`;
+};
+
 const missing = () => [...document.querySelectorAll("#list > li:not(.had)")].map((line) => line.dataset.id);
 
 const sum = () => {
+  const ids = new Set(missing());
+  const money = total(wanted(parts).filter(({ id }) => ids.has(id)));
+  notices();
   const all = at("list").children.length;
   const left = missing().length;
   at("sum").textContent = left === 0
     ? say("You have everything. Time to build it.", "Você já tem tudo. Hora de montar.")
     : say(
       left === all ? `${all} ${all === 1 ? "item" : "items"} to buy` : `${left} of ${all} items left to buy`,
-      left === all ? `${all} ${all === 1 ? "item" : "itens"} pra comprar` : `Faltam ${left} de ${all} itens`);
+      left === all ? `${all} ${all === 1 ? "item" : "itens"} pra comprar` : `Faltam ${left} de ${all} itens`) + money;
   at("copy").disabled = left === 0;
+};
+
+// What the stores ask to be said of links that pay, and what is said anyway.
+const notices = () => {
+  const notes = [];
+  if (at("list").children.length > 0) {
+    notes.push(say(
+      "The stores set the price, the stock and the delivery. Look at the value and the count before you buy.",
+      "Preço, estoque e entrega são de cada loja. Confira o valor e a quantidade antes de comprar."));
+  }
+  const sponsored = [...document.querySelectorAll('main a[rel~="sponsored"]')];
+  at("paid").hidden = sponsored.length === 0;
+  at("paid").textContent = say("Ads: links that pay a commission", "Publicidade: links com comissão");
+  // Word by word what the contract of Amazon asks for, in either language.
+  if (sponsored.some((button) => isAmazon(button.href))) {
+    notes.push(say(
+      "As an Amazon Associate I earn from qualifying purchases.",
+      "Como participante do Programa de Associados da Amazon, sou remunerado pelas compras qualificadas efetuadas."));
+  }
+  at("foot").replaceChildren(...notes.map((text) => element("p", { textContent: text })));
 };
 
 const segment = (button, on, choose) => {
@@ -287,28 +370,16 @@ const show = () => {
       at("copy").classList.remove("done");
     }, 2000);
   };
-  const notes = [];
-  if (list.length > 0) {
-    notes.push(say(
-      "The stores set the price, the stock and the delivery. Look at the value and the count before you buy.",
-      "Preço, estoque e entrega são de cada loja. Confira o valor e a quantidade antes de comprar."));
-  }
-  const sponsored = [...document.querySelectorAll('#list a[rel~="sponsored"]')];
-  at("paid").hidden = sponsored.length === 0;
-  at("paid").textContent = say("Ads: links that pay a commission", "Publicidade: links com comissão");
-  // Word by word what the contract of Amazon asks for, in either language.
-  if (sponsored.some((button) => isAmazon(button.href))) {
-    notes.push(say(
-      "As an Amazon Associate I earn from qualifying purchases.",
-      "Como participante do Programa de Associados da Amazon, sou remunerado pelas compras qualificadas efetuadas."));
-  }
-  at("foot").replaceChildren(...notes.map((text) => element("p", { textContent: text })));
-  if (list.length > 0) sum(); else at("sum").textContent = "";
+  sum();
+  if (list.length === 0) at("sum").textContent = "";
 };
 
 parts = (await load("parts.json")) ?? {};
 show();
-table = read(await load(document.querySelector('meta[name="protobench-links"]').content));
+const beside = (name) => load(document.querySelector(`meta[name="protobench-${name}"]`).content);
+const [links, money] = await Promise.all([beside("links"), beside("prices")]);
+table = read(links);
+prices = priced(money);
 show();
 document.documentElement.dataset.ready = "yes";
 addEventListener("hashchange", show);
