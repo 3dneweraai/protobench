@@ -28,6 +28,10 @@ pub enum Problem {
     Gone(String),
     /// The repository is someone else's, and only its owner changes it.
     NotYours(String),
+    /// Another version of the project has that name already.
+    Taken(String),
+    /// There is no room on this computer to write it down.
+    NoRoom,
     /// The person said no, on GitHub.
     Denied,
     /// The code ran out before it was typed.
@@ -84,6 +88,8 @@ impl fmt::Display for Problem {
             Self::NoName(name) => write!(f, "every repository name like {name} is taken"),
             Self::Gone(at) => write!(f, "{at} is no longer a repository of this account"),
             Self::NotYours(at) => write!(f, "{at} is not a repository of this account"),
+            Self::Taken(name) => write!(f, "another version is called {name} already"),
+            Self::NoRoom => f.write_str("there is no room to write it down"),
             Self::Denied => f.write_str("the connection was refused on GitHub"),
             Self::Expired => f.write_str("the code ran out before it was typed"),
             Self::Unexpected { status, said } => write!(f, "GitHub answered {status}: {said}"),

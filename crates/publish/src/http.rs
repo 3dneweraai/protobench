@@ -14,6 +14,8 @@ pub enum Method {
     Put,
     /// Changes part of something.
     Patch,
+    /// Takes something away.
+    Delete,
 }
 
 impl Method {
@@ -24,6 +26,7 @@ impl Method {
             Self::Post => "POST",
             Self::Put => "PUT",
             Self::Patch => "PATCH",
+            Self::Delete => "DELETE",
         }
     }
 }
