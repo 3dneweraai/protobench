@@ -1,0 +1,158 @@
+//! What each part and each pin did over a while, with every pulse in it.
+
+use std::collections::HashMap;
+
+use protobench_contracts::PinId;
+use protobench_core::{Bench, EngineId, NetId, PartId, Tally, WatchId, Watched};
+
+use crate::{Built, Kind, Terminal, kind::SHIFTED};
+
+/// What a pin of the chip takes, in amperes.
+pub const PIN_LIMIT: f64 = 0.040;
+/// The most the board gives all there is on the bench, from a USB port, in
+/// amperes: more than that through one part is a short circuit by another
+/// name, a button from 5 V to ground or a resistor of an ohm.
+pub const SUPPLY_LIMIT: f64 = 0.5;
+
+/// The watches on a project: every part, every way through one that may burn,
+/// every pin of the chip something is plugged into.
+#[derive(Debug, Default)]
+pub(crate) struct Heeds {
+    parts: Vec<(WatchId, Vec<WatchId>)>,
+    pins: Vec<(Terminal, WatchId, WatchId)>,
+    led: Option<WatchId>,
+}
+
+/// What a part did.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PartDid {
+    /// The current it took, all its lights together: over its limit, or that
+    /// of the board, for as long as it says.
+    pub all: Tally,
+    /// Each way through it that has a limit.
+    pub ways: Vec<Tally>,
+}
+
+/// What a pin of the chip did.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PinDid {
+    /// Which.
+    pub pin: Terminal,
+    /// The current it gave or took, over what a pin takes for as long as it
+    /// says.
+    pub current: Tally,
+    /// Its voltage: on is high.
+    pub volts: Tally,
+}
+
+/// What went on on the bench over a while.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Did {
+    /// Each part, in the order of the project.
+    pub parts: Vec<PartDid>,
+    /// Each pin of the chip something is plugged into.
+    pub pins: Vec<PinDid>,
+    /// The LED soldered to the board.
+    pub led: Tally,
+}
+
+impl Did {
+    /// Adds what came right after.
+    pub fn add(&mut self, next: &Self) {
+        if self.parts.is_empty() && self.pins.is_empty() {
+            *self = next.clone();
+            return;
+        }
+        for (part, next) in self.parts.iter_mut().zip(&next.parts) {
+            part.all.add(&next.all);
+            for (way, next) in part.ways.iter_mut().zip(&next.ways) {
+                way.add(next);
+            }
+        }
+        for (pin, next) in self.pins.iter_mut().zip(&next.pins) {
+            pin.current.add(&next.current);
+            pin.volts.add(&next.volts);
+        }
+        self.led.add(&next.led);
+    }
+}
+
+impl Heeds {
+    /// Watches the chip, its pins and the LED on its board.
+    pub(crate) fn of_chip(
+        bench: &mut Bench,
+        chip: EngineId,
+        pins: &[(Terminal, PinId)],
+        nets: &HashMap<Terminal, NetId>,
+        led: PartId,
+    ) -> Self {
+        let mut watch = |what, limit| bench.watch(vec![what], limit);
+        let pins = pins.iter().map(|&(terminal, pin)| {
+            let current = watch(Watched::Pin(chip, pin), PIN_LIMIT);
+            (
+                terminal,
+                current,
+                watch(Watched::Net(nets[&terminal]), f64::INFINITY),
+            )
+        });
+        let pins = pins.collect();
+        Self {
+            parts: Vec::new(),
+            pins,
+            led: Some(watch(Watched::Part(led), f64::INFINITY)),
+        }
+    }
+
+    /// Watches a part, with these branches and what drives its legs.
+    pub(crate) fn part(
+        &mut self,
+        bench: &mut Bench,
+        kind: Kind,
+        branches: &[PartId],
+        engine: Option<EngineId>,
+    ) {
+        let limit = kind.limit().unwrap_or(SUPPLY_LIMIT);
+        let taking = branches.iter().take(kind.taking());
+        let all = taking.map(|part| Watched::Part(*part)).collect();
+        let all = bench.watch(all, limit);
+        let mut one = |what| bench.watch(vec![what], limit);
+        let ways = match (kind, engine) {
+            // The rush that fills it is over before anything warms.
+            (Kind::Capacitor { .. } | Kind::Electrolytic { .. }, _) => Vec::new(),
+            // Any of its outputs.
+            (Kind::ShiftRegister, Some(engine)) => {
+                let outputs = SHIFTED.iter().map(|pin| one(Watched::Pin(engine, *pin)));
+                outputs.collect()
+            }
+            _ => {
+                let ways = branches.iter().take(kind.lights().max(1));
+                ways.map(|part| one(Watched::Part(*part))).collect()
+            }
+        };
+        self.parts.push((all, ways));
+    }
+}
+
+impl Built {
+    /// What went on on the bench since the last time this was asked.
+    pub fn did(&mut self) -> Did {
+        let bench = &mut self.bench;
+        let mut take = |watch: &WatchId| bench.take(*watch).unwrap_or_default();
+        let heeds = &self.heeds;
+        let part = |(all, ways): &(WatchId, Vec<WatchId>)| PartDid {
+            all: take(all),
+            ways: ways.iter().map(&mut take).collect(),
+        };
+        let parts = heeds.parts.iter().map(part).collect();
+        let pin = |(pin, current, volts): &(Terminal, WatchId, WatchId)| PinDid {
+            pin: *pin,
+            current: take(current),
+            volts: take(volts),
+        };
+        Did {
+            parts,
+            pins: heeds.pins.iter().map(pin).collect(),
+            led: heeds.led.as_ref().map(take).unwrap_or_default(),
+        }
+    }
+}

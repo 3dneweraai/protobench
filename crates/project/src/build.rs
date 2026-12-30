@@ -11,7 +11,7 @@ use protobench_parts::{
     Ranger, Screen, ServoEar, ShiftRegister, Sort, Strip, Tone, UsbSerial,
 };
 
-use crate::{Kind, LedColor, Part, Project, Terminal, kind::SHIFTED};
+use crate::{Kind, LedColor, Part, Project, Terminal, heed::Heeds, kind::SHIFTED};
 
 /// The board's crystal.
 const CLOCK: u64 = 16_000_000;
@@ -42,6 +42,8 @@ pub struct Built {
     nets: HashMap<Terminal, NetId>,
     /// The pins of the chip something is plugged into.
     pins: Vec<(Terminal, PinId)>,
+    /// The watches on all of it.
+    pub(crate) heeds: Heeds,
 }
 
 /// A part on the bench.
@@ -718,10 +720,13 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
     )?;
     let board_led = bench.part(diode(led(BOARD_LED)), between, on(Terminal::Ground))?;
 
+    let mut heeds = Heeds::of_chip(&mut bench, chip, &pins, &nets, board_led);
     let mut parts = Vec::new();
     for part in &project.parts {
         let legs: Vec<NetId> = part.legs.iter().map(|leg| on(*leg)).collect();
-        parts.push(make(&mut bench, part, &legs)?);
+        let made = make(&mut bench, part, &legs)?;
+        heeds.part(&mut bench, part.kind, &made.branches, made.engine);
+        parts.push(made);
     }
     Ok(Built {
         bench,
@@ -731,6 +736,7 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
         parts,
         nets,
         pins,
+        heeds,
     })
 }
 
