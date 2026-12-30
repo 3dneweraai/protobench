@@ -13,4 +13,4 @@ tests/blink.yaml
 tests/other.yaml
   linha 3: there is no part called `D9`: there is D1
 
-1 passaram, 2 falharam, 1 arquivos não puderam ser lidos. 3.1 s de bancada em 0.50 s: 6.1 segundos simulados por segundo.
+1 passaram, 2 falharam, 1 arquivo não pôde ser lido. 3.1 s de bancada em 0.50 s: 6.1 segundos simulados por segundo.

@@ -465,8 +465,8 @@ fn test(args: impl Iterator<Item = String>) -> Result<bool, String> {
 fn listed(all: &[(String, Scenes)]) -> Value {
     let files = all.iter().map(|(file, scenes)| {
         let (scenes, flaws) = match scenes {
-            Ok(scenes) => (&scenes[..], &[][..]),
-            Err(flaws) => (&[][..], &flaws[..]),
+            Ok(scenes) => (scenes.as_slice(), Default::default()),
+            Err(flaws) => (Default::default(), flaws.as_slice()),
         };
         let scenes = scenes.iter();
         let scenes = scenes.map(|scene| json!({ "name": scene.name, "line": scene.line }));
