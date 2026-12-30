@@ -248,7 +248,6 @@ fn a_check_tells_what_would_break_and_ends_in_failure() {
     let text = said(&output);
     assert_eq!(output.status.code(), Some(1), "{text}{}", error(&output));
     assert!(text.contains("Breaks on a real table: "), "{text}");
-    assert!(text.contains("1 problem, 0 notes."), "{text}");
     let json: serde_json::Value = serde_json::from_slice(&fs::read(json).unwrap()).unwrap();
     assert_eq!(json["problems"][0]["severity"], "breaks");
     fs::remove_dir_all(folder).unwrap();

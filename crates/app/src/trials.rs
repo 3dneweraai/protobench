@@ -710,6 +710,12 @@ mod tests {
     }
 
     #[test]
+    fn one_is_told_as_one() {
+        let told = [0, 1, 2].map(|count| many(count, "note"));
+        assert_eq!(told, ["0 notes", "1 note", "2 notes"]);
+    }
+
+    #[test]
     fn an_option_of_another_command_is_refused() {
         let args = |args: &[&str]| {
             let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
