@@ -760,6 +760,11 @@ impl Joined {
 
 /// Builds the bench of a project, with `program` in the chip's flash.
 pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
+    build_on(Bench::new(), project, program)
+}
+
+/// The same on an empty bench of one's own, such as one with another solver.
+pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Built, Problem> {
     project.check().map_err(Problem::Unsound)?;
     let mut joined = Joined::default();
     for terminal in [Terminal::Ground, Terminal::Five, Terminal::Digital(13)] {
@@ -772,7 +777,6 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
         joined.of(leg);
     }
 
-    let mut bench = Bench::new();
     let mut made: HashMap<usize, NetId> = HashMap::new();
     let mut nets: HashMap<Terminal, NetId> = HashMap::new();
     // In order of name, so the same project always makes the same bench.
