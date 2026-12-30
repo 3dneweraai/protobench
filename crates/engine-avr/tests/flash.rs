@@ -242,7 +242,7 @@ fn a_reset_starts_in_the_bootloader_only_where_there_is_one() {
         let mut chip = booted(&LIT, &why());
         trace(&mut chip, &scenario, scenario.length).unwrap()
     };
-    assert!(!line(&trace, pd(0)).is_empty());
+    assert_ne!(line(&trace, pd(0)), []);
     chip.reset();
     assert_eq!(chip.program_counter(), 0x7e00);
 }

@@ -149,6 +149,8 @@ impl Uno {
     }
 }
 
+// It never waits: its time is counted.
+#[allow(clippy::unused_async_trait_impl)]
 impl Transport for Uno {
     async fn write(&mut self, bytes: &[u8]) -> Result<(), Lost> {
         for byte in bytes {
@@ -246,7 +248,7 @@ fn another_program_takes_the_place_of_one_that_is_running() {
     let blink = parse_hex(BLINK).unwrap();
     let mut uno = Uno::new(&blink);
     uno.run(300 * MS);
-    assert!(!uno.pin8.is_empty());
+    assert_ne!(uno.pin8, []);
     // Turns the LED of the board on, and stays there.
     let lit = Image::from_words(&[0x9a25, 0x9a2d, 0xcfff]).unwrap();
     block_on(send(&mut uno, &lit, |_| {})).unwrap();
