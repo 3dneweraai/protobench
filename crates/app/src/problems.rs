@@ -404,7 +404,8 @@ impl App {
         self.swap(fix.project.clone());
         // One that cannot be built says why, and changes nothing.
         if self.sim.opened.project == fix.project {
-            self.tell(fix.cure.done());
+            let undo = tr("Undo takes it back.", "Desfazer volta atrás.");
+            self.tell(&format!("{} {undo}", fix.cure.done(tr)));
             self.frame_places(&[Thing::Part(fix.part)]);
         }
     }
@@ -673,7 +674,7 @@ fn problem_row(
     };
     let place = Rect::from_min_size(at + vec2(0.0, 4.0), vec2(inner, 28.0));
     let does = ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
-        theme::button_with(ui, cure.name(), t.accent, |painter, middle, ink| {
+        theme::button_with(ui, cure.name(tr), t.accent, |painter, middle, ink| {
             checked(painter, middle, 6.5, ink);
         })
         .clicked()
@@ -929,12 +930,12 @@ mod tests {
             let before = harness.state().sim.opened.project.clone();
             press_button(&mut harness);
             picture(&mut harness, &format!("problems-fix-{name}.png"));
-            harness.get_by_label(Cure::Resist.name()).click();
+            harness.get_by_label(Cure::Resist.name(tr)).click();
             harness.run_steps(90);
             let sim = &harness.state().sim;
             assert_eq!(sim.opened.project.parts.len(), before.parts.len() + 1);
             assert_eq!(sim.danger(), None);
-            assert_eq!(shows(&harness, Cure::Resist.name()), 0);
+            assert_eq!(shows(&harness, Cure::Resist.name(tr)), 0);
             // The list is still there for the next one, and the new part is in
             // sight.
             assert!(harness.state().shows_problems());
@@ -945,7 +946,7 @@ mod tests {
             harness.get_by_label(tr("Undo", "Desfazer")).click();
             harness.run_steps(6);
             assert_eq!(harness.state().sim.opened.project, before);
-            assert_eq!(shows(&harness, Cure::Resist.name()), 1);
+            assert_eq!(shows(&harness, Cure::Resist.name(tr)), 1);
         }
     }
 }

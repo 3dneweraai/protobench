@@ -119,6 +119,31 @@ pub enum Trouble {
 }
 
 impl Trouble {
+    /// What it is in a word, for a program to know it by.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::Short => "short",
+            Self::ShortsWhenClosed { .. } => "shorts-when-closed",
+            Self::NoResistor { .. } => "no-resistor",
+            Self::Backwards => "backwards",
+            Self::Fight => "fight",
+            Self::DrivenStraight { .. } => "driven-straight",
+            Self::PinOver { .. } => "pin-over",
+            Self::ChipOver { .. } => "chip-over",
+            Self::PartOver { .. } => "part-over",
+            Self::Sags { .. } => "sags",
+            Self::LooseLegs { .. } => "loose-legs",
+            Self::Unjoined => "unjoined",
+            Self::Bypassed => "bypassed",
+            Self::NoPull { .. } => "no-pull",
+            Self::Floating { .. } => "floating",
+            Self::Untouched => "untouched",
+            Self::NothingOn => "nothing-on",
+            Self::OffBus { .. } => "off-bus",
+            Self::UnfedRail { .. } => "unfed-rail",
+        }
+    }
+
     /// The most that went through what it is about, where that was too much.
     pub fn most(self) -> Option<f64> {
         match self {
@@ -153,19 +178,39 @@ impl Finding {
     /// Whether another tells the same, of the same place: how much went
     /// through it, and what else is there, may be other.
     pub fn is_same(&self, other: &Self) -> bool {
-        discriminant(&self.trouble) == discriminant(&other.trouble)
-            && match self.trouble {
-                Trouble::Short | Trouble::ChipOver { .. } | Trouble::Sags { .. } => true,
-                Trouble::ShortsWhenClosed { .. }
-                | Trouble::NoResistor { .. }
-                | Trouble::Backwards
-                | Trouble::PartOver { .. }
-                | Trouble::LooseLegs { .. }
-                | Trouble::Unjoined
-                | Trouble::Bypassed
-                | Trouble::OffBus { .. } => self.parts == other.parts,
-                _ => self.at == other.at,
-            }
+        discriminant(&self.trouble) == discriminant(&other.trouble) && self.place() == other.place()
+    }
+
+    /// What tells it from another of its sort: the parts, or the points.
+    fn place(&self) -> (&[usize], &[Terminal]) {
+        match self.trouble {
+            Trouble::Short | Trouble::ChipOver { .. } | Trouble::Sags { .. } => (&[], &[]),
+            Trouble::ShortsWhenClosed { .. }
+            | Trouble::NoResistor { .. }
+            | Trouble::Backwards
+            | Trouble::PartOver { .. }
+            | Trouble::LooseLegs { .. }
+            | Trouble::Unjoined
+            | Trouble::Bypassed
+            | Trouble::OffBus { .. } => (&self.parts, &[]),
+            _ => (&[], &self.at),
+        }
+    }
+
+    /// A name for it that stays while it is wrong, whatever else changes:
+    /// `no-resistor:D1`. Those that are [the same](Self::is_same) have the
+    /// same one.
+    pub fn id(&self, project: &Project) -> String {
+        let (parts, at) = self.place();
+        let parts = parts.iter().filter_map(|part| project.parts.get(*part));
+        let parts = parts.map(|part| part.id.clone());
+        let places: Vec<String> = parts.chain(at.iter().map(Terminal::to_string)).collect();
+        let what = self.trouble.tag();
+        if places.is_empty() {
+            what.to_owned()
+        } else {
+            format!("{what}:{}", places.join("+"))
+        }
     }
 }
 

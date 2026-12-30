@@ -558,6 +558,12 @@ part, and there is one for each place, of the worst that is wrong there. What is
 only worth knowing is marked while the list is open: a part that was just put
 down is not a mistake yet.
 
+`cures.rs` in the app makes the changes that put a finding right, for the button
+in the list and for the `fix` of an assistant. It is not trusted to know that
+they do: each one is made on a copy, `findings` looks at the copy with what is
+known of the program, and the change is offered only when the finding is gone and
+nothing that matters is new.
+
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.

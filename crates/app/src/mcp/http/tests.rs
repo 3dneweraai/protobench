@@ -183,7 +183,10 @@ fn it_speaks_the_protocol_over_http() {
     let tools = server.post(None, &[], &request("tools/list", &Value::Null));
     let tools = tools.json()["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["parts", "read", "build", "run", "show"]);
+    assert_eq!(
+        names,
+        ["parts", "read", "build", "check", "fix", "run", "show"]
+    );
     // Here a path is a path.
     let path = &tools[2]["inputSchema"]["properties"]["path"]["description"];
     assert!(path.as_str().unwrap().contains("whole path"), "{path}");
@@ -522,7 +525,7 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
             "{path}"
         );
     }
-    assert!(tools[4]["description"].as_str().unwrap().contains("link"));
+    assert!(tools[6]["description"].as_str().unwrap().contains("link"));
     // And say that they take what they take, and nothing that is not there.
     for (tool, (name, takes)) in tools.iter().zip(crate::mcp::TAKES) {
         let told = tool["inputSchema"]["properties"].as_object().unwrap();
@@ -704,7 +707,7 @@ fn nothing_leads_out_of_the_folder_of_a_session() {
         text.replace("\"lamp.hex\"", "\"../outside.json\""),
     )
     .unwrap();
-    for tool in ["read", "run", "show"] {
+    for tool in ["read", "check", "run", "show"] {
         let (told, wrong) = server.call(&session, tool, &json!({"path": "lamp"}));
         assert!(wrong && told.contains("not its own"), "{tool}: {told}");
     }
