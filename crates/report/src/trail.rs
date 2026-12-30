@@ -10,7 +10,7 @@ use std::{
 use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    Broke, Did, Facts, Report,
+    Broke, Did, Facts, Report, SAW,
     scrub::{Scrub, short},
 };
 
@@ -125,6 +125,14 @@ impl Recorder {
         let did = did.collect();
         let scrub = Scrub::new(&seen.private);
         Report::new(id, made, &seen.facts, Some(&scrub), broke, did)
+    }
+
+    /// Puts in a report what the person wrote of it, in place of what was
+    /// there. It is theirs to say, and goes as they wrote it, but for keys and
+    /// the folders of the person.
+    pub fn tell(&self, report: &mut Report, saw: &str) {
+        let scrub = Scrub::new(&self.seen().private);
+        report.saw = short(&scrub.told(saw), SAW);
     }
 }
 

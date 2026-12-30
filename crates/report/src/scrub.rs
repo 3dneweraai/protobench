@@ -64,6 +64,27 @@ impl Scrub {
         lines.collect::<Vec<_>>().join("\n")
     }
 
+    /// What the person wrote for whoever reads the report. It goes as they
+    /// wrote it, but for what nobody means to tell: the keys of an account,
+    /// and where things of theirs are.
+    pub(crate) fn told(&self, text: &str) -> String {
+        let words = self.words.iter();
+        let places = words.filter(|word| word.iter().any(|letter| "/\\".contains(*letter)));
+        let places = Self {
+            words: places.cloned().collect(),
+        };
+        let text = places.without_words(text);
+        let words = text.split_inclusive(char::is_whitespace).map(|word| {
+            let bare = word.trim_end();
+            if has_a_key(bare) {
+                format!("{GONE}{}", &word[bare.len()..])
+            } else {
+                word.to_owned()
+            }
+        });
+        words.collect()
+    }
+
     /// What a system says of itself, such as the name of a graphics adapter,
     /// in one line of at most this many letters.
     pub(crate) fn line(&self, text: &str, most: usize) -> String {
@@ -222,13 +243,18 @@ fn is_from_a_root(word: &str) -> bool {
 
 /// Whether a word is an account, the address of a mailbox or a key.
 fn is_private(word: &str) -> bool {
+    word.contains('@') || has_a_key(word)
+}
+
+/// Whether there is a key in a word.
+fn has_a_key(word: &str) -> bool {
     let is_key = |piece: &str| {
         let has = |test: fn(&char) -> bool| piece.chars().any(|letter| test(&letter));
         TOKENS.iter().any(|token| piece.starts_with(token))
             || piece.len() >= KEY && has(char::is_ascii_digit) && has(char::is_ascii_alphabetic)
     };
     let not_a_key = |letter: char| !letter.is_ascii_alphanumeric() && letter != '_';
-    word.contains('@') || word.split(not_a_key).any(is_key)
+    word.split(not_a_key).any(is_key)
 }
 
 /// A place in the code that a message names, such as
@@ -295,6 +321,18 @@ mod tests {
     fn scrub(words: &[&str]) -> Scrub {
         let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
         Scrub::new(&words)
+    }
+
+    #[test]
+    fn what_a_person_writes_goes_as_it_is_but_for_keys_and_folders() {
+        let words = ["/home/ada", "Porch light", "ada/lamp"].map(str::to_owned);
+        let scrub = Scrub::new(&words);
+        let wrote =
+            "The \"Porch light\" is on/off:\n\n  `D9` = [1, 2, 3, 4, 5, 6]. I am ada@example.com";
+        assert_eq!(scrub.told(wrote), wrote);
+        let token = format!("gho_{}", "a1".repeat(18));
+        let wrote = format!("in /home/ada/lamp.json\nit says {token}, at ada/lamp");
+        assert_eq!(scrub.told(&wrote), "in …/lamp.json\nit says … at …");
     }
 
     #[test]
