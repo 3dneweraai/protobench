@@ -1781,8 +1781,8 @@ mod tests {
             places.push((pos2(x, y), place));
         };
         let name = tr("Real board (U)", "Placa de verdade (U)");
-        is_at(&harness, name, 858.0, 33.0);
-        is_at(&harness, choose, 1124.0, 278.0);
+        is_at(&harness, name, 825.0, 33.0);
+        is_at(&harness, choose, 1124.0, 296.0);
         // Nothing picked: it can be asked again.
         harness.get_by_label(choose).click();
         harness.run_steps(3);
@@ -1791,7 +1791,7 @@ mod tests {
         harness.get_by_label(choose).click();
         until(&mut harness, |app| app.board.port().is_some());
         let name = tr("Send to the board", "Enviar para a placa");
-        is_at(&harness, name, 1124.0, 258.0);
+        is_at(&harness, name, 1124.0, 253.0);
         let is_there = |(at, place): &(Pos2, Rect)| place.contains(*at);
         assert!(places.iter().all(is_there), "{places:?}");
         // Another one, and that is what is picked, for all that an Uno is
