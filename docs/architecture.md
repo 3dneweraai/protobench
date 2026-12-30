@@ -365,6 +365,15 @@ goes the same way. What only a board on the desk can say is what is around the
 chip: the capacitor, how long the crystal takes, what the chip on the USB side
 does with the lines, and what each system does with the port.
 
+In `app`, `ports.rs` has the ports of a desktop, through `serialport`, and
+`board.rs` the panel. The panel knows only the trait `Ports`: a list, and
+sending to one of them by its name. So its tests plug in what they like, and
+what is sent arrives at `Fake`. Listing and sending each go on a thread of their
+own, and the listing opens nothing: opening the port of an Uno resets it. On
+Linux the way through the system is tested too, with `Fake` at the other end of
+a pseudo-terminal. The words of the panel for what went wrong are its own, in
+both languages, and those of `flash` are for a terminal.
+
 ## The oscilloscope
 
 Samples would be a compromise: at one a microsecond a bit of a WS2812 is lost,
