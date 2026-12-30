@@ -170,8 +170,7 @@ const PARTS: &str = "protobench.parts";
 pub(crate) fn load_parts() -> shelf::Kept {
     let kept = storage().and_then(|storage| storage.get_item(PARTS).ok()?);
     let kept = kept.and_then(|kept| serde_json::from_str(&kept).ok());
-    kept.map(|kept| shelf::Kept::read(&kept))
-        .unwrap_or_default()
+    shelf::Kept::read(&kept.unwrap_or_default())
 }
 
 #[cfg(target_arch = "wasm32")]
