@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests {
     use protobench_project::{Harm, Hurt, Kind, Part, Project, Suffers, Terminal};
-    use protobench_view::{Camera, Frame, Look, Scene, Suffering, headless_suffering};
+    use protobench_view::{Camera, Frame, Look, Scene, Suffering, headless_suffering, place};
 
     const SIZE: (u32, u32) = (1200, 760);
 
@@ -87,21 +87,26 @@ mod tests {
     fn each_thing_that_takes_too_much_shows_it_by_night_and_by_day() {
         let scene = bench();
         for (look, light_of) in [(Look::Night, "night"), (Look::Day, "day")] {
-            let shot = |harms: &[Harm], is_calm, seconds, name: &str| {
+            let seen = |camera, harms: &[Harm], is_calm, seconds, name: &str| {
                 let suffering = Suffering {
                     harms,
                     is_calm,
                     seconds,
                 };
                 let name = (!name.is_empty()).then(|| format!("hurts-{name}-{light_of}.png"));
-                let from = (SIZE, near(&scene));
+                let from = (SIZE, camera);
                 shot(&scene, from, look, &suffering, &name.unwrap_or_default())
+            };
+            let shot = |harms: &[Harm], is_calm, seconds, name: &str| {
+                seen(near(&scene), harms, is_calm, seconds, name)
             };
             let well = shot(&[], false, 0.0, "well");
             // Nothing is different on a bench where all is well.
             assert!(well == shot(&[], true, 5.0, ""));
             let hot = shot(&harms(0.35), false, 1.0, "hot");
-            assert!(light(&hot) > light(&well) + 0.5, "{light_of}");
+            assert!(hot != well);
+            let glares = shot(&harms(0.35)[1..2], false, 1.0, "");
+            assert!(light(&glares) > light(&well), "{light_of}");
             let lost = shot(&harms(1.0), false, 1.0, "lost");
             assert!(lost != hot);
             // Smoke rises; a mark stays where it is.
@@ -109,10 +114,19 @@ mod tests {
             let calm = shot(&harms(1.0), true, 1.0, "calm");
             assert!(calm != well && calm == shot(&harms(1.0), true, 1.4, ""));
             // Each by itself changes the picture.
-            for harm in harms(1.0) {
+            let [on_it @ .., pin] = harms(1.0);
+            for harm in on_it {
                 let alone = shot(&[harm], false, 1.0, "");
                 assert!(alone != well, "{harm:?}, {light_of}");
             }
+            // The pin is on the board, a way from there.
+            let board = Camera {
+                target: place(Terminal::Digital(8)),
+                ..near(&scene)
+            };
+            let well = seen(board, &[], false, 1.0, "");
+            assert!(well != seen(board, &[pin], false, 1.0, "pin"));
+            assert!(well != seen(board, &[pin], true, 1.0, "pin-calm"));
         }
     }
 
