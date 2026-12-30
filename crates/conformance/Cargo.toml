@@ -1,6 +1,6 @@
 [package]
 name = "protobench-conformance"
-description = "The checks every engine has to pass, and how close to a reference one comes"
+description = "The checks every engine has to pass"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,6 @@ publish.workspace = true
 
 [dependencies]
 protobench-contracts.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 
 [lints]
 workspace = true

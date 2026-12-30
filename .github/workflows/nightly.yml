@@ -29,7 +29,7 @@ jobs:
         env:
           PROTOBENCH_ACCURACY: ${{ github.workspace }}/measures
       - if: always()
-        run: cargo run -p protobench-conformance --locked --bin accuracy -- show measures
+        run: cargo run -p protobench-accuracy --locked -- show measures
       - if: always()
         uses: actions/upload-artifact@v7
         with:
