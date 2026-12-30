@@ -528,6 +528,7 @@ fn everything_is_written_for_kicad_to_open() {
         let export = export(project).unwrap();
         let folder = std::path::Path::new(&out).join(group).join(name);
         std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("all.zip"), export.zip().unwrap()).unwrap();
         for file in export.files {
             std::fs::write(folder.join(file.name), file.text).unwrap();
         }
