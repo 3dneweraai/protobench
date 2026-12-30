@@ -439,7 +439,7 @@ mod window_tests {
         harness
     }
 
-    fn says(harness: &Window, [english, portuguese]: [&str; 2]) -> bool {
+    fn says(harness: &Window, [english, portuguese]: [&'static str; 2]) -> bool {
         shows(harness, tr(english, portuguese))
     }
 

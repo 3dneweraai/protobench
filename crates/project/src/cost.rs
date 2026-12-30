@@ -229,7 +229,7 @@ struct Kit {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Prices {
     months: u32,
-    prices: HashMap<String, Price>,
+    goods: HashMap<String, Price>,
     kits: Vec<Kit>,
 }
 
@@ -372,7 +372,7 @@ impl Prices {
             let all = all.into_iter().flatten();
             all.filter_map(|(id, told)| Some((id, told.as_object()?)))
         };
-        let prices = inside("prices").filter_map(|(id, told)| {
+        let goods = inside("prices").filter_map(|(id, told)| {
             let pack = told.get("pack").map_or(Some(1), |pack| whole(pack, 10_000));
             let price = Price {
                 pack: pack?,
@@ -406,7 +406,7 @@ impl Prices {
         kits.sort_by(|one, other| one.id.cmp(&other.id));
         Some(Self {
             months,
-            prices: prices.collect(),
+            goods: goods.collect(),
             kits,
         })
     }
@@ -459,7 +459,7 @@ impl Prices {
 
     fn cost_of(&self, line: &Line, region: Region, today: Day) -> Option<Cost> {
         [&line.id, &line.kind].into_iter().find_map(|key| {
-            let found = self.prices.get(key)?;
+            let found = self.goods.get(key)?;
             let span = found.spans[region as usize]?;
             let packs = line.count.div_ceil(u64::from(found.pack));
             found.seen.is_fresh(self.months, today).then(|| Cost {
