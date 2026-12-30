@@ -41,6 +41,7 @@ mod plot;
 mod preview;
 mod problems;
 mod projects;
+mod saves;
 mod scope;
 mod select;
 mod sharing;

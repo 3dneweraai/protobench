@@ -8,7 +8,7 @@
 
 use std::sync::OnceLock;
 
-use protobench_project::{Kind, Project};
+use protobench_project::Project;
 use protobench_publish::{
     Account, Fetch, Fetched, Problem, Publish, Published, Release, Rename, Repository, Request,
     Response, Step, Work,
@@ -25,9 +25,9 @@ use crate::{
 };
 
 /// How long the bench has to be still before it is sent, in seconds.
-const QUIET: f64 = 20.0;
+pub(crate) const QUIET: f64 = 20.0;
 /// And how long a bench that never stops is left unsent.
-const LONGEST: f64 = 120.0;
+pub(crate) const LONGEST: f64 = 120.0;
 /// How long after something went wrong it is tried again.
 const AGAIN: f64 = 60.0;
 /// The same, after GitHub said there were too many requests.
@@ -221,29 +221,6 @@ impl std::fmt::Debug for Github {
     }
 }
 
-/// A part as it is when nobody touches it: how a switch was left or what a
-/// sensor feels is not part of the design.
-fn still(kind: Kind) -> Kind {
-    match kind {
-        Kind::Switch { .. } => Kind::Switch { closed: false },
-        Kind::LightSensor { .. } => Kind::LightSensor { light: 0.0 },
-        Kind::Potentiometer { ohms, .. } => Kind::Potentiometer { ohms, turn: 0.0 },
-        Kind::TemperatureSensor { .. } => Kind::TemperatureSensor { celsius: 0.0 },
-        Kind::DistanceSensor { .. } => Kind::DistanceSensor { cm: 0.0 },
-        Kind::MotionSensor { .. } => Kind::MotionSensor { moving: false },
-        Kind::Encoder { .. } => Kind::Encoder { position: 0 },
-        Kind::Dht11 { .. } => Kind::Dht11 {
-            celsius: 0.0,
-            humidity: 0.0,
-        },
-        Kind::Dht22 { .. } => Kind::Dht22 {
-            celsius: 0.0,
-            humidity: 0.0,
-        },
-        other => other,
-    }
-}
-
 /// What of a project is its design: all but where it is kept and how its
 /// knobs were left.
 pub(crate) fn design(project: &Project) -> Project {
@@ -252,7 +229,7 @@ pub(crate) fn design(project: &Project) -> Project {
     project.apart = false;
     project.source = None;
     for part in &mut project.parts {
-        part.kind = still(part.kind);
+        part.kind = part.kind.at_rest();
     }
     project
 }
@@ -267,7 +244,7 @@ fn bare(project: &Project) -> Project {
 
 /// Whether a project is the person's own: something was built, and it is not
 /// an example as it comes, or the program it runs is one they made.
-fn is_own(project: &Project, program: &[u16]) -> bool {
+pub(crate) fn is_own(project: &Project, program: &[u16]) -> bool {
     static EXAMPLE: OnceLock<Vec<Project>> = OnceLock::new();
     static NOTHING: OnceLock<Vec<u16>> = OnceLock::new();
     let examples = EXAMPLE.get_or_init(|| {
@@ -1105,7 +1082,7 @@ impl Github {
 mod tests {
     use std::{cell::RefCell, rc::Rc};
 
-    use protobench_project::{Part, Terminal};
+    use protobench_project::{Kind, Part, Terminal};
     use protobench_publish::{PROJECT, fake::GitHub};
 
     use super::*;
