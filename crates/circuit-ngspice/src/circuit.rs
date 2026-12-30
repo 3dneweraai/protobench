@@ -24,6 +24,11 @@ const LONGEST_LOOK: f64 = 1.0;
 /// Long enough to solve the instant after a change, short enough for no
 /// capacitor to notice, in seconds.
 const INSTANT: f64 = 1e-12;
+/// How ngspice solves. The temperature is the 300 K of the built-in solver. And
+/// its steps are a tenth of what it would take, for between two of them what is
+/// read is on a straight line, and a current that dies away is not.
+const OPTIONS: &str =
+    ".options reltol=1e-5 abstol=1e-13 vntol=1e-7 gmin=1e-13 trtol=0.07 temp=26.85 tnom=26.85";
 
 /// Circuits solved by ngspice.
 ///
@@ -164,7 +169,7 @@ impl Ngspice {
             lines.push(format!("Rl{node} n{node} 0 {LEAK:e}"));
         }
         lines.push(saved);
-        lines.push(".options reltol=1e-5 abstol=1e-13 vntol=1e-7 gmin=1e-13 temp=27".to_owned());
+        lines.push(OPTIONS.to_owned());
         lines.push(".end".to_owned());
         lines
     }
