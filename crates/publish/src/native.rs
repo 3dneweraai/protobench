@@ -11,7 +11,7 @@ use std::{
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::{
-    Account, Problem, base64,
+    Account, Drawer, Problem, base64,
     files::LARGEST_PICTURE,
     http::{Method, Request, Response, Step, VERSION, answers_again},
 };
@@ -175,6 +175,54 @@ pub fn folder() -> Option<PathBuf> {
         named("XDG_CONFIG_HOME").or_else(|| named("HOME").map(|home| home.join(".config")))
     };
     settings.map(|settings| settings.join("protobench"))
+}
+
+/// A folder that keeps the versions of the projects of this computer, a file
+/// for each project.
+#[derive(Debug, Clone)]
+pub struct Folder(PathBuf);
+
+impl Folder {
+    /// The one at that path. It is made when there is something to go in it.
+    pub fn new(path: PathBuf) -> Self {
+        Self(path)
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.0.join(format!("{name}.json"))
+    }
+}
+
+impl Drawer for Folder {
+    fn names(&self) -> Vec<String> {
+        let files = std::fs::read_dir(&self.0).into_iter().flatten().flatten();
+        let names = files.filter_map(|file| file.file_name().into_string().ok());
+        names
+            .filter_map(|name| Some(name.strip_suffix(".json")?.to_owned()))
+            .collect()
+    }
+
+    fn read(&self, name: &str) -> Option<String> {
+        std::fs::read_to_string(self.file(name)).ok()
+    }
+
+    fn write(&mut self, name: &str, text: &str) -> bool {
+        // Another window may be reading it: it finds the one or the other.
+        let beside = self
+            .0
+            .join(format!(".{name}.{}.writing", std::process::id()));
+        let written = std::fs::create_dir_all(&self.0)
+            .and_then(|()| std::fs::write(&beside, text))
+            .and_then(|()| std::fs::rename(&beside, self.file(name)));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&beside);
+        }
+        written.is_ok()
+    }
+
+    fn remove(&mut self, name: &str) {
+        let _ = std::fs::remove_file(self.file(name));
+    }
 }
 
 /// The account that was connected on this computer, if one was.
@@ -352,6 +400,49 @@ mod tests {
         let error = download(&format!("{url}/file"), &file).unwrap_err();
         assert!(error.contains("answered 404"), "{error}");
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_folder_keeps_the_versions_of_each_project_in_a_file() {
+        use crate::{Fetched, Limits, Saved, Saves};
+        use protobench_project::Project;
+
+        let folder = scratch("history").join("deep");
+        let limits = Limits {
+            versions: 3,
+            project: 100_000,
+            all: 1_000_000,
+        };
+        let open = || Saves::new(Box::new(Folder::new(folder.clone())), limits);
+        // Nothing is made before there is something to keep.
+        assert!(open().versions("lamp").versions.is_empty());
+        assert!(!folder.exists());
+        let mut work = Fetched {
+            project: Project::empty("Lamp", "lamp.hex"),
+            program: vec![0xcfff],
+            source: None,
+        };
+        for (when, of) in [(1, "lamp"), (2, "/home/ada/lamp.json"), (3, "lamp")] {
+            work.program.push(0);
+            assert!(
+                matches!(open().save(of, &work, when), Saved::New(_)),
+                "{of}"
+            );
+        }
+        // Another window finds them, and a file is all there is of each.
+        assert_eq!(open().versions("lamp").versions.len(), 2);
+        assert_eq!(open().open("lamp", "1"), Ok(work));
+        let mut names = Folder::new(folder.clone()).names();
+        names.sort();
+        assert_eq!(names.len(), 2);
+        assert!(names[0].starts_with("home-ada-lamp-json-"), "{names:?}");
+        assert!(names[1].starts_with("lamp-"), "{names:?}");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+        // A folder that cannot be made keeps nothing, and says so.
+        let file = folder.join(format!("{}.json", names[0]));
+        let mut nowhere = Folder::new(file.join("history"));
+        assert!(!nowhere.write("lamp", "{}"));
+        assert_eq!(nowhere.names(), [""; 0]);
     }
 
     // It leaves the machine, so it waits to be asked for. It signs nothing
