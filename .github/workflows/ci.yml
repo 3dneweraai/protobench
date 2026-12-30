@@ -130,6 +130,21 @@ jobs:
             web
             web-test.png
 
+  # The bootloader of a real Uno, in the simulated chip, is sent a program. It is
+  # GPL, so it is fetched here and not kept in the repository.
+  bootloader:
+    name: Send through optiboot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/optiboot.hex" \
+            https://raw.githubusercontent.com/arduino/ArduinoCore-avr/1.8.8/bootloaders/optiboot/optiboot_atmega328.hex
+          echo "3fe5f1e25110ba20ca8ec7b520c1146417bcf864c80ebd960edeb16efa5b9a61  $RUNNER_TEMP/optiboot.hex" | sha256sum --check
+      - run: PROTOBENCH_OPTIBOOT="$RUNNER_TEMP/optiboot.hex" cargo test -p protobench-flash --locked -- --ignored
+
   msrv:
     name: MSRV (1.95)
     runs-on: ubuntu-latest
