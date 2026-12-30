@@ -499,8 +499,8 @@ mod tests {
 
     #[test]
     fn what_was_used_from_the_palette_is_kept_with_the_rest() {
-        assert!(palette_in("").is_empty());
-        assert!(palette_in(r#"{"palette":"run"}"#).is_empty());
+        assert_eq!(palette_in(""), [] as [String; 0]);
+        assert_eq!(palette_in(r#"{"palette":"run"}"#), [] as [String; 0]);
         let used = ["scope".to_owned(), "run".to_owned()];
         let settings = with_setting(r#"{"language":"pt"}"#, PALETTE, serde_json::json!(used));
         assert_eq!(palette_in(&settings), used);

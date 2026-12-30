@@ -182,7 +182,7 @@ fn what_was_used_is_remembered_by_what_it_is_and_not_by_what_it_is_called() {
         let id = choice.id();
         let again = Choice::read(&id).map(Choice::id);
         assert_eq!(again.as_deref(), Some(id.as_str()));
-        assert!(!choice.name().is_empty());
+        assert_ne!(choice.name(), "");
     }
     // What is no more, or never was.
     for id in [
@@ -543,7 +543,7 @@ fn no_key_reaches_the_bench_while_it_is_open_and_the_field_from_before_has_them_
     types(&mut harness, "refazer");
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     harness.run_steps(2);
-    assert!(harness.state().code.built == Built::Not);
+    assert_eq!(harness.state().code.built, Built::Not);
     assert_eq!(now(&harness), before);
     // Escape is for it alone: what is selected stays so.
     hits(&mut harness, Key::Escape);
