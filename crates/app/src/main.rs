@@ -26,13 +26,15 @@ mod native {
     const HELP: &str = "\
 Protobench: build a circuit, run its firmware and see it work, in 3D.
 
-    protobench [project.json | owner/name]
-        Opens a project: one in a file, or one kept on GitHub, by the
-        address of its repository. The crossing example when none is named.
+    protobench [project.json | owner/name | example:NAME]
+        Opens a project: one in a file, one kept on GitHub, by the address
+        of its repository, or an example, such as example:crossing. That one
+        when none is named.
         A file is followed: written again, the window shows it as it is now,
         and what is changed in the window is written to it.
 
-    protobench shot <out.png> [project.json | owner/name] [--at MS] [--size WxH] [--day]
+    protobench shot <out.png> [project.json | owner/name | example:NAME]
+                    [--at MS] [--size WxH] [--day]
         Runs a project for MS milliseconds (100) with no window and draws it.
 
     protobench mcp
@@ -76,11 +78,26 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
                 }
             }
             path => {
+                for arg in path
+                    .into_iter()
+                    .chain(args.as_slice().iter().map(String::as_str))
+                {
+                    no_option(arg)?;
+                }
                 let (opened, file) = open(path)?;
                 protobench::run(opened, file).map_err(|e| e.to_string())?;
             }
         }
         Ok(ExitCode::SUCCESS)
+    }
+
+    /// Refuses what is written as an option where none of that name is: it is
+    /// no file.
+    fn no_option(arg: &str) -> Result<(), String> {
+        if arg.starts_with('-') {
+            return Err(format!("no option called {arg}: see protobench --help"));
+        }
+        Ok(())
     }
 
     /// A project by what was asked for, and the file it is in when it came
@@ -89,6 +106,9 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
         let Some(path) = path else {
             return Ok((Opened::example()?, None));
         };
+        if let Some(name) = path.strip_prefix("example:") {
+            return Ok((Opened::from_example(name)?, None));
+        }
         if is_on_github(path) {
             return Ok((Opened::from_github(path)?, None));
         }
@@ -127,8 +147,10 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
                         .and_then(|(w, h)| Some((side(w)?, side(h)?)))
                         .ok_or("--size takes a size such as 1600x1000")?;
                 }
-                _ if arg.starts_with('-') => return Err(format!("no option called {arg}")),
-                _ => project = Some(arg),
+                _ => {
+                    no_option(&arg)?;
+                    project = Some(arg);
+                }
             }
         }
         let (opened, _) = open(project.as_deref())?;
@@ -139,7 +161,32 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
 
     #[cfg(test)]
     mod tests {
-        use super::is_on_github;
+        use super::{is_on_github, open, run};
+
+        #[test]
+        fn an_example_is_opened_by_its_name_and_followed_in_no_file() {
+            let (opened, file) = open(Some("example:crossing")).unwrap();
+            assert_eq!(opened.project.name, "Crossing");
+            assert_eq!(file, None);
+            let refused = open(Some("example:toaster")).unwrap_err();
+            assert!(refused.contains("no example called toaster"), "{refused}");
+            assert!(refused.contains("crossing"), "{refused}");
+        }
+
+        #[test]
+        fn an_option_there_is_not_is_no_file() {
+            let missing = "protobench-no-such-project.json";
+            for args in [
+                &["--bogus"][..],
+                &[missing, "--bogus"],
+                &["shot", "out.png", "--bogus"],
+                &["shot", "out.png", missing, "--bogus"],
+            ] {
+                let args = args.iter().map(|arg| (*arg).to_owned()).collect();
+                let refused = run(args).unwrap_err();
+                assert!(refused.contains("no option called --bogus"), "{refused}");
+            }
+        }
 
         #[test]
         fn a_file_is_a_file_and_an_address_is_on_github() {

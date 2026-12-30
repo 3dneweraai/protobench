@@ -580,7 +580,7 @@ fn tools() -> Value {
 }
 
 /// What an example is asked for by.
-fn slug(example: &Example) -> String {
+pub(crate) fn slug(example: &Example) -> String {
     example.name[0].to_lowercase().replace(' ', "-")
 }
 
@@ -688,10 +688,10 @@ fn open(place: Place, args: &Value) -> Result<(Opened, Option<String>), String> 
         .as_str()
         .and_then(|path| path.strip_prefix("example:"))
     {
-        let example = EXAMPLES.iter().find(|example| slug(example) == name);
-        let example = example.ok_or_else(|| format!("no example called {name}: see `parts`"))?;
-        let opened = Opened::read(example.project, |_| Ok(example.hex.to_owned()))?;
-        let source = SOURCES.iter().find(|(hex, _)| *hex == example.firmware);
+        let opened = Opened::from_example(name)?;
+        let source = SOURCES
+            .iter()
+            .find(|(hex, _)| *hex == opened.project.firmware);
         return Ok((opened, source.map(|(_, code)| (*code).to_owned())));
     }
     let files = files(place, args)?;

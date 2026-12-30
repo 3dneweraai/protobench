@@ -68,6 +68,7 @@ cargo install --locked --git https://github.com/3dneweraai/protobench protobench
 protobench                       # the window, with the crossing example
 protobench my-project.json       # with a project of yours
 protobench owner/name            # with one kept on GitHub
+protobench example:dimmer        # with an example
 protobench shot bench.png        # a picture, with no window
 protobench doctor                # what is on this computer, and what is missing
 ```
