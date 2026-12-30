@@ -5,9 +5,10 @@
 use std::{
     pin::pin,
     task::{Context, Poll, Waker},
+    time::Duration,
 };
 
-use protobench_project::{Kind, Project, Terminal};
+use protobench_project::{Kind, Part, Project, Terminal};
 
 use crate::{
     Answer, Heard, Plan, Simulated, Step,
@@ -20,6 +21,9 @@ use crate::{
 /// The pin with an LED of the board on it: straight, on some boards, and
 /// behind an amplifier that weighs nothing, on others.
 const BOARD_LED: u8 = 13;
+
+/// The longest a cable takes between an answer and what is asked next.
+const LATE: Duration = Duration::from_millis(20);
 
 /// What a digital pin should read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,7 +88,9 @@ type Band = (f64, f64);
 /// What is expected of one step.
 #[derive(Debug, Clone, PartialEq)]
 struct Expected {
-    /// Which have a way to 5V, and which are high once it is done.
+    /// Which have a way to 5V, where all are let go of, and, where one is to be
+    /// held low, whether something is too strong for that; and which are high
+    /// once it is done.
     up: [Level; PINS as usize],
     high: [Level; PINS as usize],
     /// Between which voltages A0 to A5 are, where something holds them.
@@ -115,8 +121,18 @@ impl Forecast {
             return None;
         }
         let mut all: Option<Self> = None;
-        for variant in variants(project, care) {
-            let one = Self::of_one(&variant, plan)?;
+        // What fills takes in more the longer the cable takes to hand things
+        // over.
+        let is_filled = |part: &Part| {
+            matches!(
+                part.kind,
+                Kind::Capacitor { .. } | Kind::Electrolytic { .. }
+            )
+        };
+        let late = plan.later(LATE);
+        for (n, variant) in variants(project, care).iter().enumerate() {
+            let is_late = n % 2 == 1 && project.parts.iter().any(is_filled);
+            let one = Self::of_one(variant, if is_late { &late } else { plan })?;
             all = Some(match all {
                 None => one,
                 Some(all) => {
@@ -182,7 +198,6 @@ impl Forecast {
     }
 
     fn each(&self, heard: &Heard, mut tell: impl FnMut(u8, Cost)) {
-        let rest = self.0.first();
         for (expected, (step, answer)) in self.0.iter().zip(heard.answers()) {
             let step = *step;
             match (step, answer) {
@@ -194,10 +209,12 @@ impl Forecast {
                 // It says which have a way to 5V too, which was told already:
                 // but that this one was not held is of its own.
                 (Step::Hold(n), Answer::Strong(_)) => {
-                    let up = rest.map_or(Level::Either, |rest| rest.up[usize::from(n)]);
-                    tell(n, up.against(true));
+                    tell(n, expected.up[usize::from(n)].against(true));
                 }
                 (_, Answer::Seen(seen)) => {
+                    if let Step::Hold(n) = step {
+                        tell(n, expected.up[usize::from(n)].against(false));
+                    }
                     for (n, level) in (0..).zip(expected.high) {
                         tell(n, level.against(seen.high >> n & 1 == 1));
                     }
@@ -421,6 +438,10 @@ fn expect(step: Step, look: &Look, ways: &Ways, is_open: bool) -> Expected {
         }
         return expected;
     }
+    if let Step::Hold(n) = step {
+        // What a capacitor keeps can be too strong as well, for a while.
+        expected.up[usize::from(n)] = Level::of(seen.is_none());
+    }
     let Some(seen) = seen else {
         return expected;
     };
@@ -435,9 +456,14 @@ fn expect(step: Step, look: &Look, ways: &Ways, is_open: bool) -> Expected {
         } else {
             is_pulled.then_some(SUPPLY)
         };
+        let measured = seen.volts(usize::from(n - ANALOG));
         *band = volts
             .filter(|_| is_held && is_known(n) && !is_light(n))
-            .map(around);
+            .map(|volts| {
+                // It is measured a little before, and may still be on its way.
+                let (then, now) = (around(measured), around(volts));
+                (then.0.min(now.0), then.1.max(now.1))
+            });
     }
     if let (Some(n), Some(took)) = (pulled, seen.took)
         && !is_light(n)
@@ -506,8 +532,18 @@ pub(crate) fn set(kind: Kind, side: bool) -> Kind {
     }
 }
 
+/// The parts as a pull-up that is `scale` times stronger feels them: a
+/// capacitor fills sooner, or later, and by a fifth more, which is what they
+/// are off by.
 pub(crate) fn scaled(kind: Kind, scale: f64) -> Kind {
+    let farads = |farads: f64| farads / scale * if scale > 1.0 { 0.8 } else { 1.2 };
     match kind {
+        Kind::Capacitor { farads: some } => Kind::Capacitor {
+            farads: farads(some),
+        },
+        Kind::Electrolytic { farads: some } => Kind::Electrolytic {
+            farads: farads(some),
+        },
         Kind::Resistor { ohms } => Kind::Resistor { ohms: ohms * scale },
         Kind::Potentiometer { ohms, turn } => Kind::Potentiometer {
             ohms: ohms * scale,

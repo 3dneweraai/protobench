@@ -196,6 +196,25 @@ fn every_example_is_right_on_a_table_like_it() {
     }
 }
 
+#[test]
+fn a_cable_that_is_slow_changes_nothing() {
+    let filter = include_str!("../../../examples/filter/filter.json");
+    let project = Project::read(filter).unwrap();
+    let plan = Plan::new(&project).unwrap();
+    // Its capacitor fills for longer.
+    for ms in [2, 9, 16] {
+        let late = plan.later(std::time::Duration::from_millis(ms));
+        let mut board = Simulated::new(&project).unwrap();
+        let heard = done(run(&mut board, &late, |_, _| {})).unwrap();
+        let judge = Judge::new(&project, &plan, heard).unwrap();
+        assert!(
+            judge.is_right(),
+            "{ms}: {}",
+            told(&judge.finish(), &project)
+        );
+    }
+}
+
 fn examples() -> Vec<(&'static str, &'static str)> {
     vec![
         ("blink", include_str!("../../../examples/blink/blink.json")),
