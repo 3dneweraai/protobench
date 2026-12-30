@@ -17,6 +17,8 @@ pub enum Refusal {
     Taken(Terminal),
     /// Both ends are on holes the breadboard already joins.
     AlreadyJoined,
+    /// A wire goes along with this leg, and no hole beside it is free.
+    NoHole(Terminal),
 }
 
 impl Terminal {

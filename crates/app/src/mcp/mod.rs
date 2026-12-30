@@ -3,13 +3,13 @@
 //!
 //! The tools make a whole project with nobody at the window: `parts` tells
 //! what there is, `build` puts parts in holes, lays the wires and compiles the
-//! firmware, `check` tells what is wrong with the circuit and `fix` does what
-//! surely cures it, `run` plays with it and tells what happened, `read` gives
-//! back a project, `show` opens the window for whoever asked, `shopping` tells
-//! what to buy to make it on a real table, `schematic` draws the circuit, and
-//! `history` and `restore` go back on what turned out worse. `ports`, `send` and
-//! `hear` are for a real Uno on this computer, and `report` is for when
-//! Protobench itself goes wrong.
+//! firmware, `duplicate` copies some of them, `check` tells what is wrong with
+//! the circuit and `fix` does what surely cures it, `run` plays with it and
+//! tells what happened, `read` gives back a project, `show` opens the window
+//! for whoever asked, `shopping` tells what to buy to make it on a real table,
+//! `schematic` draws the circuit, and `history` and `restore` go back on what
+//! turned out worse. `ports`, `send` and `hear` are for a real Uno on this
+//! computer, and `report` is for when Protobench itself goes wrong.
 
 mod check;
 mod circuit;
@@ -37,11 +37,14 @@ use std::{
 };
 
 use protobench_engine_avr::parse_hex;
-use protobench_project::{Project, Severity, findings};
+use protobench_project::{Part, Project, Severity, findings};
+use protobench_view::Scene;
 use serde_json::{Map, Value, json};
 
 use crate::{
-    EXAMPLES, Example, FLASH, IDLE, Opened, SOURCES, firmware, follow, libraries, library,
+    EXAMPLES, Example, FLASH, IDLE, Opened, SOURCES,
+    copies::Copies,
+    firmware, follow, libraries, library,
     live::{self, Act},
     sim::Sim,
     sketches,
@@ -70,8 +73,7 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     keeps it and says so, and `read` tells how it all is. `read` before you change what they \
     touched, and keep what they did unless they ask otherwise. When a change made it worse, \
     `history` tells how the project was and `restore` goes back. Say that it works \
-    only after a `run` showed it. When they want \
-    to make it for real, `shopping` tells what to buy and how to wire it by hand. \
+    only after a `run` showed it. When they want to make it for real, `shopping` tells what to buy and how to wire it by hand. \
     With a real Uno plugged in, `ports` lists where, `send` puts the program on it and `hear` \
     tells what it prints. That changes what the person has on their desk: do it only when they \
     ask for it, on the port they mean, and ask which when there are several. \
@@ -413,6 +415,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                     "parts" => Ok(vec![words(&parts())]),
                     "read" => read(place, args).map(|told| vec![words(&told)]),
                     "build" => build(place, args, &mut act).map(|told| vec![words(&told)]),
+                    "duplicate" => duplicate(place, args, &mut act).map(|told| vec![words(&told)]),
                     "check" => check::check(place, args, &mut act).map(|told| vec![words(&told)]),
                     "fix" => check::fix(place, args, &mut act).map(|told| vec![words(&told)]),
                     "run" => run(place, args, &mut act),
@@ -425,11 +428,11 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                         sent.map(|told| vec![words(&told)])
                     }
                     "hear" => real::hear(&real::Usb, args).map(|told| vec![words(&told)]),
-                    "report" => report::report(args).map(|told| vec![words(&told)]),
                     "history" => past::history(place, args).map(|told| vec![words(&told)]),
                     "restore" => {
                         past::restore(place, args, &mut act).map(|told| vec![words(&told)])
                     }
+                    "report" => report::report(args).map(|told| vec![words(&told)]),
                     _ => show(place, args).map(|told| vec![words(&told)]),
                 })
             });
@@ -453,7 +456,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 15] = [
+const TAKES: [(&str, &[&str]); 16] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -462,6 +465,7 @@ const TAKES: [(&str, &[&str]); 15] = [
             "path", "name", "parts", "nets", "wires", "code", "layout", "author", "license",
         ],
     ),
+    ("duplicate", &["path", "parts"]),
     ("check", &["path"]),
     ("fix", &["path", "id"]),
     ("run", &["path", "steps", "watch", "picture", "continue"]),
@@ -637,6 +641,29 @@ fn tools() -> Value {
                     },
                 },
                 "required": ["path"],
+            },
+        },
+        {
+            "name": "duplicate",
+            "title": "Copy parts of a circuit",
+            "annotations": {"readOnlyHint": false, "idempotentHint": false, "openWorldHint": false},
+            "description": "Puts a copy of some parts beside them, in the nearest free place of \
+                the breadboard or of the desk: with their values, their sides and the wires \
+                among them, and joined to nothing else but the rails they were in. Each copy \
+                gets an `id` of its own, which the answer tells, and nothing that is there \
+                moves. To join the copies to the rest, `read` the project and `build` it with \
+                more nets.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": path,
+                    "parts": {
+                        "type": "array",
+                        "description": "The `id` of each part to copy, such as [\"R1\", \"D1\"].",
+                        "items": {"type": "string"},
+                    },
+                },
+                "required": ["path", "parts"],
             },
         },
         {
@@ -1443,6 +1470,71 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     for danger in dangers {
         let _ = writeln!(told, "{}", run::warning(&project, danger));
     }
+    Ok(told)
+}
+
+/// Puts copies of some parts of a project beside them. All else, the program
+/// too, is as it was.
+fn duplicate(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
+    let files = files(place, args)?;
+    let asked = args["parts"].as_array().filter(|asked| !asked.is_empty());
+    let asked = asked
+        .ok_or("`parts` is a list with the `id` of each part to copy, such as [\"R1\", \"D1\"]")?;
+    // The person may be changing it: nobody else writes it meanwhile.
+    let _alone = place.is_here().then(|| live::hold(&files.project));
+    let was = there(&files.project)?.ok_or_else(|| {
+        format!(
+            "there is no project at {} to copy parts of: `build` it first",
+            files.project.display()
+        )
+    })?;
+    let mut parts = Vec::new();
+    for id in asked {
+        let id = id.as_str().unwrap_or_default();
+        let found = was.parts.iter().position(|part| part.id == id);
+        parts.push(found.ok_or_else(|| circuit::no_part(&was, id))?);
+    }
+    parts.sort_unstable();
+    parts.dedup();
+    let scene = Scene::new(&was);
+    let copied = was.copied(&parts, |part| scene.stand(part));
+    let laid = copied.and_then(|copied| Copies::new(copied).beside(&was, &scene));
+    let laid = laid.ok_or(
+        "there is no free place where copies of them fit as they are: `build` the circuit with \
+         more parts, and all of it is laid again",
+    )?;
+    let project = laid.project;
+    place.takes(project.parts.len())?;
+    project.check()?;
+    let text = project.write().map_err(|e| e.to_string())?;
+    // What is beside it stays, and counts where room is counted.
+    let sources = follow::ENDINGS.map(|ending| files.project.with_extension(ending));
+    let beside = sources.iter().chain([&files.firmware]);
+    let beside = beside.filter_map(|path| path.metadata().ok());
+    let beside: u64 = beside.map(|file| file.len()).sum();
+    let _held = place.room(&files, text.len() as u64 + beside)?;
+    // As with `build`, how it was and how it is now are versions to go back to.
+    past::keep(place, args);
+    follow::stage(&files.project, &text)?.put()?;
+    past::keep(place, args);
+    place.built();
+    act.changes = was.changes(&project);
+    let mut told = format!("Wrote {}.\n", files.project.display());
+    if place.is_here() {
+        if let Some(news) = shared::news(&files.project, &was) {
+            let _ = writeln!(told, "{news}");
+        }
+        let new = |n: &usize| project.parts.get(*n).cloned();
+        let new: Vec<Part> = laid.parts.iter().filter_map(new).collect();
+        let wires = laid.wires.iter().filter_map(|n| project.wires.get(*n));
+        shared::added(&files.project, new, wires.cloned().collect());
+    }
+    for (from, to) in parts.iter().zip(&laid.parts) {
+        if let (Some(from), Some(to)) = (was.parts.get(*from), project.parts.get(*to)) {
+            let _ = writeln!(told, "{} is a copy of {}.", to.id, from.id);
+        }
+    }
+    told += &circuit::joined(&project);
     Ok(told)
 }
 

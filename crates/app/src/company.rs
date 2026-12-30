@@ -138,6 +138,8 @@ fn doing(tool: &str) -> &'static str {
         "build" => tr("building…", "montando…"),
         "check" => tr("looking for problems…", "procurando problemas…"),
         "fix" => tr("fixing it…", "consertando…"),
+        "duplicate" => tr("copying parts…", "copiando componentes…"),
+        "restore" => tr("going back to a version…", "voltando a uma versão…"),
         "run" => tr("trying it…", "testando…"),
         "show" => tr("opening the window…", "abrindo a janela…"),
         "send" => tr("sending it to the board…", "enviando para a placa…"),
@@ -156,7 +158,7 @@ fn told(act: &Act) -> (String, bool) {
         return (format!("{what} {why}"), true);
     }
     let text = match act.tool.as_str() {
-        "build" | "fix" => {
+        "build" | "fix" | "duplicate" | "restore" => {
             let changes = &act.changes;
             let mut all = Vec::new();
             for (names, what) in [
@@ -296,7 +298,7 @@ impl App {
         here.any(|there| is_then(there.state.seen))
             || feed.any(|line| {
                 let act = &line.act;
-                let is_written = matches!(&*act.tool, "build" | "fix");
+                let is_written = matches!(&*act.tool, "build" | "fix" | "duplicate" | "restore");
                 act.project == key && is_written && is_then(act.at)
             })
     }

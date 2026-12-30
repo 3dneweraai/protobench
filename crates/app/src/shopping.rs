@@ -473,8 +473,9 @@ impl App {
         if hit(Key::B) {
             self.toggle_shopping();
         }
-        // What is asked about is over it, and goes first.
+        // What is asked about is over it, and goes first; and so does a menu.
         let is_seen = self.shopping.open && self.asked.is_none();
+        let is_seen = is_seen && !egui::Popup::is_any_open(ui.ctx());
         if is_seen && self.scope.picking.is_none() && hit(Key::Escape) {
             self.shopping.open = false;
         }

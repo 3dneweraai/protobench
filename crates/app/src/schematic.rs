@@ -360,7 +360,11 @@ impl App {
     /// Whether the schematic shows. In a narrow window it is where the bench
     /// is, and gives it back while a part is chosen and put down.
     pub(crate) fn has_schematic(&self, narrow: bool) -> bool {
-        let is_building = self.listed || matches!(self.carry, Some(Carry::Part { .. }));
+        let in_hand = matches!(
+            self.carry,
+            Some(Carry::Part { .. } | Carry::Several(_) | Carry::Copies(_))
+        );
+        let is_building = self.listed || in_hand;
         self.diagram.open && !self.files.open && !(narrow && is_building)
     }
 

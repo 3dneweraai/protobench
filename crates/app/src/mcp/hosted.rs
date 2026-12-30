@@ -621,6 +621,7 @@ impl Place<'_> {
         }
         let most: &[(&str, usize)] = match tool {
             "build" => &[("parts", PARTS), ("nets", NETS), ("wires", WIRES)],
+            "duplicate" => &[("parts", PARTS)],
             "run" => &[("steps", STEPS), ("watch", WATCHED)],
             _ => &[],
         };
@@ -640,6 +641,18 @@ impl Place<'_> {
             )),
             _ => Ok(()),
         }
+    }
+
+    /// Refuses a project with more parts than a stranger may keep, however it
+    /// came to have them.
+    pub(super) fn takes(&self, parts: usize) -> Result<(), String> {
+        if matches!(self, Self::Local) || parts <= PARTS {
+            return Ok(());
+        }
+        Err(format!(
+            "with them the project would have {parts} parts, and {PARTS} is the most on this \
+             server"
+        ))
     }
 
     /// The files of a project by its name, at a place that keeps them in a

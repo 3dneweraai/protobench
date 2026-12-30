@@ -149,6 +149,82 @@ fn free_on(desk: &Body, foot: &Body, want: Vec3, others: &[Body]) -> Vec3 {
     best.1
 }
 
+/// Something that stands on the desk, for it to be moved with others.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Foot {
+    /// The room it takes, where it is.
+    pub body: Body,
+    /// Whether its legs lie there with it, plugged in nothing.
+    pub is_loose: bool,
+}
+
+/// Whether all of these are on the desk, and clear of `others`, once each is
+/// moved `by` that much.
+pub fn have_room(feet: &[Foot], by: Vec3, others: &[Body]) -> bool {
+    feet.iter().all(|foot| {
+        let desk = if foot.is_loose { &DESK } else { &REACH };
+        let body = Body {
+            min: foot.body.min + by,
+            max: foot.body.max + by,
+        };
+        // At the very edge it is still on it.
+        let (low, high) = (desk.min - 0.01, desk.max + 0.01);
+        let is_out =
+            body.min.x < low.x || body.max.x > high.x || body.min.z < low.z || body.max.z > high.z;
+        !is_out && !others.iter().any(|other| overlap(&body, other))
+    })
+}
+
+/// How far these move, all by the same, to be where there is room for every
+/// one of them: as near as there is to `want`, `None` when there is none
+/// around.
+pub fn slide(feet: &[Foot], want: Vec3, others: &[Body]) -> Option<Vec3> {
+    let (mut low, mut high) = (Vec3::NEG_INFINITY, Vec3::INFINITY);
+    for foot in feet {
+        let desk = if foot.is_loose { &DESK } else { &REACH };
+        low = low.max(desk.min - foot.body.min);
+        high = high.min(desk.max - foot.body.max);
+    }
+    let want = want.max(low).min(high).with_y(0.0);
+    let mut best: Option<(f32, Vec3)> = None;
+    for deep in -50..=50_i8 {
+        for aside in -70..=70_i8 {
+            let more = Vec3::new(f32::from(aside), 0.0, f32::from(deep)) * 2.0;
+            let far = more.length();
+            if best.is_some_and(|(least, _)| far >= least) {
+                continue;
+            }
+            if have_room(feet, want + more, others) {
+                best = Some((far, want + more));
+            }
+        }
+    }
+    best.map(|(_, by)| by)
+}
+
+/// Where a part that stands on the desk goes when it is wanted at a point of
+/// it: the free place nearest to there, and the room it takes. `None` for one
+/// that stands in the breadboard.
+pub fn stand_near(
+    kind: Kind,
+    is_loose: bool,
+    turn: u8,
+    want: Vec3,
+    others: &[Body],
+) -> Option<(Vec3, Body)> {
+    let (desk, foot) = if is_loose {
+        (&DESK, crate::scene::footprint(kind, turn))
+    } else {
+        (&REACH, taken(kind, Vec3::ZERO, turn)?)
+    };
+    let at = free_on(desk, &foot, want.with_y(0.0), others);
+    let body = Body {
+        min: foot.min + at,
+        max: foot.max + at,
+    };
+    Some((at, body))
+}
+
 /// How far something moves aside, at most, to be turned.
 const ASIDE: f32 = 45.0;
 
@@ -306,6 +382,20 @@ mod tests {
             max: Vec3::splat(900.0),
         };
         assert_eq!(turned_at(Kind::Lcd, at, 1, &[everywhere]), None);
+        // Several move by the same: as far as wanted, or beside what is there.
+        let feet = [130.0, 150.0].map(|x| Foot {
+            body: taken(Kind::Oled, Vec3::new(x, 0.0, 90.0), 0).unwrap(),
+            is_loose: false,
+        });
+        let want = Vec3::new(0.0, 0.0, 20.0);
+        assert_eq!(slide(&feet, want, &[]), Some(want));
+        let around = slide(&feet, want, &[feet[0].body]).unwrap();
+        assert!(have_room(&feet, around, &[feet[0].body]));
+        assert_ne!(around, Vec3::ZERO);
+        assert_eq!(slide(&feet, want, &[everywhere]), None);
+        // No farther than the desk goes.
+        let edge = slide(&feet, Vec3::new(500.0, 0.0, 0.0), &[]).unwrap();
+        assert!((feet[1].body.max.x + edge.x - REACH.max.x).abs() < 1e-3);
         // Alone, it is right in front of its holes.
         let alone = arrange(&[part(Kind::Motor, 13)], &[])[0].unwrap().0;
         let holes = terminal(Terminal::Hole { row: 0, column: 13 });

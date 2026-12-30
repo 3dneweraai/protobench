@@ -158,6 +158,13 @@
     if (isOurs && event.key.toLowerCase() === "k") event.preventDefault();
   }, { capture: true });
 </script>
+<script>
+  // Ctrl+D duplicates parts here: the browser would offer to keep the page.
+  addEventListener("keydown", (event) => {
+    const isAsked = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+    if (isAsked && event.key.toLowerCase() === "d") event.preventDefault();
+  });
+</script>
 <script type="module">
   import init, { start } from "./pkg/protobench.js";
   const note = document.getElementById("note");

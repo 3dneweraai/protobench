@@ -82,6 +82,7 @@ The tools are made to take few words and few turns.
 | `parts` | Tells every kind of part, its legs and settings, the board's pins, and the examples. |
 | `read` | Reads a project, or `example:<name>`, as `build` takes it, with its firmware's source and what is joined to what. |
 | `build` | Writes a project: the parts, what is joined, and the firmware, as an Arduino sketch or in plain C. With no `parts`, the circuit stays and only what is given changes. |
+| `duplicate` | Puts a copy of some parts beside them, with their values and the wires among them, and tells what each copy is called. All else stays as it is. |
 | `check` | Tells everything that is wrong with the circuit, as data: what, why, what to do, and where. Also of `example:<name>`. |
 | `fix` | Cures one of those by its `id`, where a change is certain to: turns a part around, or puts in the resistor that is missing. |
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
@@ -95,10 +96,10 @@ The tools are made to take few words and few turns.
 | `history` | Lists the versions of a project kept on this computer, each with what changed in it, or tells what changed from one to another or to now, with the lines of the program. |
 | `restore` | Puts the circuit and the program back as they were in a version. |
 
-A version is kept before and after each `build`, so what the person did in
-between is one too, and a change that made it worse can be undone. They are the
-versions the window shows under **History**, and either side can go back on what
-the other did. `restore` keeps how the project is first, and going back is a new
+A version is kept before and after each `build`, `duplicate` and `fix`, so what
+the person did in between is one too, and a change that made it worse can be
+undone. They are the versions the window shows under **History**, and either
+side can go back on what the other did. `restore` keeps how the project is first, and going back is a new
 version: nothing is lost by it. The name of the project, its license, who made
 it and its repository stay as they are. The versions a project has on GitHub are
 seen in the window only.
