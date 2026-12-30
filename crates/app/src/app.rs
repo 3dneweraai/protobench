@@ -23,6 +23,7 @@ use crate::{
     select::{Group, Naming},
     sharing,
     shelf::Shelf,
+    shopping::Shopping,
     sim::Sim,
     sound::Speaker,
     store,
@@ -143,6 +144,8 @@ pub struct App {
     pub(crate) files: crate::files::Files,
     /// The projects on GitHub, to look through.
     pub(crate) projects: crate::projects::Browser,
+    /// What to buy to make the project, and how to wire it.
+    pub(crate) shopping: Shopping,
     /// The picture of the bench that goes to GitHub, and those of others.
     pub(crate) pictures: crate::kept::Pictures,
 }
@@ -226,6 +229,7 @@ impl App {
             company: crate::company::Company::default(),
             files: crate::files::Files::default(),
             projects: crate::projects::Browser::default(),
+            shopping: Shopping::default(),
             pictures: crate::kept::Pictures::default(),
         })
     }
@@ -686,13 +690,15 @@ impl eframe::App for App {
             return;
         }
         self.palette_keys(ui.ctx());
-        // With the projects over the bench, the keys are theirs; and with
-        // the palette there, its own.
-        if !self.projects.open && !self.palette.has_the_keys() {
+        // With the projects or the shopping list over the bench, the keys are
+        // theirs; and with the palette there, its own.
+        let covered = self.projects.open || self.shopping.open;
+        if !covered && !self.palette.has_the_keys() {
             // Before the rest: Escape puts away the card of a part first.
             self.shelf_keys(ui);
             self.keys(ui);
             self.files_keys(ui);
+            self.shopping_keys(ui);
             self.step_keys(ui);
         }
         self.typing = ui.ctx().egui_wants_keyboard_input();
@@ -880,11 +886,12 @@ impl eframe::App for App {
             .interactable(false)
             .show(&ctx, |ui| {
                 // Over the projects, it is said there.
-                if !self.projects.open {
+                if !covered {
                     self.status(ui, glass);
                 }
             });
         self.projects(&ctx, glass);
+        self.shopping(&ctx, glass);
         self.palette(&ctx, glass);
         self.panels = panels;
         // What was said goes away by itself, and nothing is drawn for it after.

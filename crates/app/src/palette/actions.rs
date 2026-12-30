@@ -18,7 +18,7 @@ use crate::{
     panels::{self, SPEEDS},
     scope,
     select::{self, stays_there},
-    sides,
+    shopping, sides,
     text::{self, Language, tr},
     theme::{self, icon},
 };
@@ -697,6 +697,16 @@ pub(super) static ACTIONS: &[Action] = &[
         Sign::Drawn(tiles),
         |app, _| app.browse_projects(),
     ),
+    Action::new(
+        "shopping",
+        Section::Project,
+        ["Shopping list", "Lista de compras"],
+        "buy purchase cart store materials bom wiring comprar carrinho loja onde materiais \
+         montagem",
+        Sign::Drawn(shopping::cart),
+        |app, _| app.open_shopping(),
+    )
+    .key(NONE, Key::B),
     Action::new(
         "github",
         Section::Project,

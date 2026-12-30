@@ -103,6 +103,10 @@ fn an_action_is_found_in_either_language_with_no_accents_and_by_other_words() {
         ("melhor lado", "best side"),
         ("publicar", "github"),
         ("claude", "assistant"),
+        ("lista de compras", "shopping"),
+        ("shopping list", "shopping"),
+        ("comprar", "shopping"),
+        ("onde comprar", "shopping"),
     ] {
         assert_eq!(first(query), id, "{query}");
     }
@@ -660,6 +664,15 @@ fn what_opens_a_menu_or_a_field_leaves_it_ready() {
     assert!(harness.state().projects.open && !is_open(&harness));
     opens(&mut harness);
     assert!(!harness.state().projects.open);
+    // And so is the shopping list, by its name and by its key.
+    types(&mut harness, tr("Shopping list", "Lista de compras"));
+    hits(&mut harness, Key::Enter);
+    assert!(harness.state().shopping.open && !is_open(&harness));
+    opens(&mut harness);
+    assert!(!harness.state().shopping.open);
+    hits(&mut harness, Key::Escape);
+    hits(&mut harness, Key::B);
+    assert!(harness.state().shopping.open);
 }
 
 #[test]

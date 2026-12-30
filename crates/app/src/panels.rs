@@ -53,8 +53,8 @@ impl App {
                 ui.set_height(34.0);
                 let wide = self.whole_rect.width();
                 // A window barely wide has no room for every button and a
-                // name that can be read: there, starting a new project is
-                // in with the examples.
+                // name that can be read: there, starting a new project and
+                // the shopping list are in with the examples.
                 let folded = !narrow && wide < FOLDED;
                 let is_close = narrow || folded;
                 ui.spacing_mut().item_spacing.x = if is_close { 0.0 } else { 4.0 };
@@ -70,12 +70,12 @@ impl App {
                 // or where the window does: the rest of a long name is cut.
                 let mut by_name = false;
                 let room = if narrow {
-                    wide - 194.0
+                    wide - 224.0
                 } else {
                     // The bar in the middle is wider while it says the pace
                     // it really goes at.
                     let slow = self.sim.reached.map_or(0.0, |_| 25.0);
-                    let taken = if folded { 420.0 } else { 484.0 };
+                    let taken = if folded { 420.0 } else { 518.0 };
                     wide / 2.0 - taken - slow
                 };
                 ui.vertical(|ui| {
@@ -111,6 +111,9 @@ impl App {
                     .gap(14.0)
                     .frame(egui::Frame::NONE)
                     .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui, folded)));
+                if !folded {
+                    self.shopping_switch(ui);
+                }
                 let open = theme::icon_button(ui, icon::SHARE, "GitHub", false);
                 let asked = self.palette.asks_for(Door::Github) || open.clicked() || by_name;
                 egui::Popup::menu(&open)
@@ -158,25 +161,21 @@ impl App {
         ui.set_width(300.0);
         ui.spacing_mut().item_spacing.y = 2.0;
         if with_new {
-            let size = vec2(ui.available_width(), 44.0);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            if response.hovered() || response.has_focus() {
-                ui.painter().rect_filled(rect, 9.0, t.raised);
-            }
             let name = tr("New project", "Projeto novo");
-            let at = rect.min + vec2(10.0, 6.0);
-            ui.painter()
-                .text(at, Align2::LEFT_TOP, name, theme::medium(13.0), t.ink);
             let about = tr(
                 "An empty bench, to build from nothing.",
                 "Uma bancada vazia, para montar do zero.",
             );
-            let at = rect.min + vec2(10.0, 24.0);
-            ui.painter()
-                .text(at, Align2::LEFT_TOP, about, theme::regular(11.0), t.ink_dim);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
-            if response.clicked() {
+            if entry(ui, name, about) {
                 self.start_empty();
+                ui.close();
+            }
+            let about = tr(
+                "What to buy for this project, and how to wire it.",
+                "O que comprar pra este projeto, e como ligar.",
+            );
+            if entry(ui, crate::shopping::title(), about) {
+                self.open_shopping();
                 ui.close();
             }
             theme::rule(ui);
@@ -315,6 +314,25 @@ impl App {
             });
         });
     }
+}
+
+/// A line of a menu, with what it does under its name. Whether it was
+/// clicked.
+fn entry(ui: &mut Ui, name: &str, about: &str) -> bool {
+    let t = theme::of(ui);
+    let size = vec2(ui.available_width(), 44.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, 9.0, t.raised);
+    }
+    let at = rect.min + vec2(10.0, 6.0);
+    ui.painter()
+        .text(at, Align2::LEFT_TOP, name, theme::medium(13.0), t.ink);
+    let at = rect.min + vec2(10.0, 24.0);
+    ui.painter()
+        .text(at, Align2::LEFT_TOP, about, theme::regular(11.0), t.ink_dim);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    response.clicked()
 }
 
 /// A loudspeaker seen from the side, with the sound that leaves it, or
