@@ -18,6 +18,8 @@
 //! It knows cycles, not time, and nothing calls it per cycle: it says when it
 //! next has something to do, and is told when a pin moved.
 
+use protobench_contracts::state;
+
 use crate::{Port, cpu::Unsupported};
 
 const TWINT: u8 = 1 << 7;
@@ -50,6 +52,13 @@ enum Role {
     Waiting,
     Master,
 }
+state!(
+    enum Role {
+        Idle,
+        Waiting,
+        Master,
+    }
+);
 
 /// What it does next, at a cycle it already knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +84,25 @@ enum Op {
     AckUp,
     AckDown,
 }
+state!(
+    enum Op {
+        None,
+        StartData,
+        StartClock,
+        AgainData,
+        AgainClock,
+        StopData,
+        StopClock,
+        StopEnd,
+        StopSeen,
+        BitData,
+        BitUp,
+        BitDown,
+        AckData,
+        AckUp,
+        AckDown,
+    }
+);
 
 /// What it goes on with once SCL, let go, is seen up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +112,14 @@ enum Rise {
     Bit,
     Ack,
 }
+state!(
+    enum Rise {
+        Again,
+        Stop,
+        Bit,
+        Ack,
+    }
+);
 
 /// Why it holds SCL down with the flag up: what the program's answer means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +134,14 @@ enum Held {
     /// After a NACK as receiver: only a START or a STOP is left.
     Refused,
 }
+state!(
+    enum Held {
+        Started,
+        Sent,
+        Received,
+        Refused,
+    }
+);
 
 // Each is so or not by itself: what the byte under way is, and how it went.
 #[allow(clippy::struct_excessive_bools)]
@@ -147,6 +191,11 @@ pub(crate) struct Twi {
     again: bool,
     failed: Option<Unsupported>,
 }
+state!(value Twi {
+    rate, own, mask, data, control, prescale, flagged, status, since,
+    collided, role, held, op, due, rise, pulls, level, busy, heard, bits,
+    sends, is_address, reads, one, acks, acked, lost, again, failed,
+});
 
 impl Twi {
     pub(crate) fn new() -> Self {

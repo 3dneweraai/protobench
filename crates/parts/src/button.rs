@@ -1,6 +1,6 @@
 use protobench_contracts::{
     Descriptor, Drive, Engine, EngineError, Fidelity, Input, Ohm, Output, PinId, PinInfo, Stop,
-    Time, Volt,
+    Time, Volt, snapshots, state,
 };
 
 /// A push button to ground, pressed and released at set instants. It does not
@@ -13,6 +13,9 @@ pub struct Button {
     done: usize,
     now: Time,
 }
+state!(struct Button {
+    done, now,
+} leaves { descriptor, toggles });
 
 impl Button {
     /// Its only pin; the other side is on ground.
@@ -84,4 +87,6 @@ impl Engine for Button {
         self.now = Time::ZERO;
         self.done = 0;
     }
+
+    snapshots!();
 }

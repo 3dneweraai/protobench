@@ -12,6 +12,8 @@
 //! The datasheet does not say how many cycles SPM itself takes: here it is
 //! one. What it leaves undefined stops the run.
 
+use protobench_contracts::state;
+
 use crate::cpu::Unsupported;
 
 /// Words in a page.
@@ -70,6 +72,7 @@ pub(crate) struct Burner {
     /// Cycles a page takes.
     time: u64,
 }
+state!(value Burner { asked, armed, busy, closed, buffer, time });
 
 impl Burner {
     pub(crate) fn new(hertz: u64) -> Self {

@@ -1,3 +1,5 @@
+mod rewind;
+
 use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{

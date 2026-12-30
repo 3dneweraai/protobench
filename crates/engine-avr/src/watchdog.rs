@@ -6,6 +6,8 @@
 //! how long it takes needs two writes within four cycles: one with `WDCE`
 //! and `WDE`, then the one that changes it.
 
+use protobench_contracts::state;
+
 use crate::cpu::Unsupported;
 
 const WDIF: u8 = 1 << 7;
@@ -35,6 +37,7 @@ pub(crate) struct Watchdog {
     /// Cycles of the clock in a second.
     hertz: u64,
 }
+state!(value Watchdog { control, flagged, fed, at, open, hertz });
 
 impl Watchdog {
     /// Off, as after power comes on.

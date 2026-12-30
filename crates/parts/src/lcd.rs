@@ -17,7 +17,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
 };
 
-use protobench_contracts::{EngineError, Span, Time};
+use protobench_contracts::{EngineError, Span, State, Time, Unfit, Value, snapshots, state};
 
 use crate::{Device, I2c};
 
@@ -107,6 +107,24 @@ impl Screen {
     }
 }
 
+/// Kept and put back in place: whoever holds one goes on seeing this.
+impl State for Screen {
+    fn save(&self, to: &mut Vec<u8>) {
+        for word in self.0.dots.iter().chain(&self.0.places) {
+            word.load(Relaxed).to_state(to);
+        }
+        self.is_lit().to_state(to);
+    }
+
+    fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
+        for word in self.0.dots.iter().chain(&self.0.places) {
+            word.store(u32::from_state(from)?, Relaxed);
+        }
+        self.0.lit.store(bool::from_state(from)?, Relaxed);
+        Ok(())
+    }
+}
+
 /// The character of a code of the display, as text.
 fn written(code: u8) -> char {
     match code {
@@ -182,6 +200,13 @@ enum Busy {
     Clearing,
     Other,
 }
+state!(
+    enum Busy {
+        Starting,
+        Clearing,
+        Other,
+    }
+);
 
 impl Busy {
     fn lasts(self) -> Span {
@@ -236,6 +261,10 @@ pub struct Lcd {
     since: Option<Time>,
     seen: Time,
 }
+state!(struct Lcd {
+    screen, port, halves, half, text, drawn, at, drawing, backwards,
+    follows, on, cursor, blinks, two_lines, shift, busy, since, seen,
+});
 
 impl Lcd {
     /// Its address on the bus, with the three jumpers of the adapter open.
@@ -533,4 +562,6 @@ impl Device for Lcd {
         *self = Self::new(self.screen.clone());
         self.show(Time::ZERO);
     }
+
+    snapshots!();
 }
