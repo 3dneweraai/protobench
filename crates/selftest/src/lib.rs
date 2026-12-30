@@ -13,6 +13,7 @@
 //! What may be done to which pin is worked out first, by [`Plan`]: see
 //! `docs/wiring-test.md`.
 
+pub mod compare;
 mod expect;
 mod faults;
 mod judge;
