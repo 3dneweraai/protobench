@@ -95,12 +95,11 @@ there; the program and what publishing adds are there to read.
 Ctrl+K, or Command+K on a Mac, opens one field over everything, from wherever
 you are; so does the magnifying glass among the tools. Type what you want and
 press Enter: run, pause, the oscilloscope, undo, reporting a problem; any
-part, which comes to your hand to be put down; an example or a project of
-yours, which opens; or a part of the bench, by its name or its `id`, which is
-selected and seen up close. "How to wire a DHT22" opens the guide of that part
-where it tells so. The letters only have to come in their order, accents make
-no difference, both languages are understood whichever one is spoken, and a
-part is found by what it does too:
+part, which comes to your hand to be put down; an example or a project of yours, which opens; or a part
+of the bench, by its name or its `id`, which is selected and seen up close.
+"How to wire a DHT22" opens the guide of that part where it tells so. The letters only have to come in
+their order, accents make no difference, both languages are understood
+whichever one is spoken, and a part is found by what it does too:
 "temperature", "som", "10k". Each action shows the key that does the same, and
 one that cannot be done now says why. With nothing typed, it shows what you
 used last and every action there is.
@@ -236,6 +235,18 @@ so.
 An assistant can do it when you ask: it lists the ports, sends a project to the
 one you name and tells what the board prints. See [docs/mcp.md](docs/mcp.md#on-a-real-uno).
 
+## History
+
+Every version of a project that was saved is there to go back to: the key H, or
+**History** in the panel that opens from the line under the project's name,
+lists them by day, each with what changed in it. A click puts one on a bench of
+its own to look at and to run, with your project untouched, and marks on it what
+is different now, in the circuit and in the program. From there you go
+back to now, or restore it, which is a new version and one step for undo. The
+tag beside a version gives it a name, such as "works with the sensor". A
+project that is not on GitHub has its history on this computer, where an
+assistant can go back to a version too.
+
 ## Instruments
 
 The square wave at the top of the window, or the key O, opens an oscilloscope
@@ -341,7 +352,7 @@ does not do yet, such as being a slave on a bus, stops the program and says so.
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
 | `project` | The project file, and the bench it describes. |
 | `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |
-| `publish` | A project in a public repository on GitHub: putting it there, and opening one. |
+| `publish` | A project in a public repository on GitHub: putting it there, opening one, and its versions, there and on this computer. |
 | `report` | What a report of a fault says, what is taken out of it, and how it is sent. |
 | `view` | The bench in 3D, with wgpu. |
 | `app` | The window, on a desktop and in a browser, and the MCP server. |

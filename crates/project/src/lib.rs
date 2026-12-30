@@ -16,6 +16,7 @@ mod netlist;
 mod paths;
 mod record;
 mod shopping;
+mod story;
 mod terminal;
 mod together;
 
@@ -37,6 +38,7 @@ pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
 pub use record::{Facts, Record};
 pub use shopping::{Both, Buy, End, Good, Jumper, Placed, WIRE_NAMES, wire_color, wires_words};
+pub use story::{Change, Edit, Lines, Side, Story, diff};
 pub use terminal::{COLUMNS, Terminal};
 pub use together::Moved;
 

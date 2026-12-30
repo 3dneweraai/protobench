@@ -57,6 +57,25 @@ pub(crate) fn connect(ctx: &egui::Context, opened: &Opened) -> Github {
     github
 }
 
+/// The lines the versions of a project are read by.
+#[cfg(not(test))]
+pub(crate) fn lines(ctx: &egui::Context) -> Vec<Box<dyn crate::net::Net>> {
+    let line = |_| Box::new(crate::net::Line::new(ctx)) as Box<dyn crate::net::Net>;
+    (0..LINES).map(line).collect()
+}
+
+/// In a test they go to the GitHub in memory the window talks to.
+#[cfg(test)]
+pub(crate) fn lines(_: &egui::Context) -> Vec<Box<dyn crate::net::Net>> {
+    let there = PRETEND.with(|pretend| pretend.borrow().clone());
+    let offline = OFFLINE.with(|offline| offline.borrow().clone());
+    let line = |_| {
+        let line = crate::net::pretend::Pretend::on(&there, &offline);
+        Box::new(line) as Box<dyn crate::net::Net>
+    };
+    (0..LINES).map(line).collect()
+}
+
 #[cfg(test)]
 thread_local! {
     /// The GitHub in memory that the window made last on this thread talks to.
@@ -150,6 +169,13 @@ pub(crate) fn say(problem: &Problem) -> String {
                 "não está mais no seu GitHub."
             ),
         ),
+        Problem::NotYours(at) => format!(
+            "{at} {}",
+            tr(
+                "is someone else's: only its owner changes it.",
+                "é de outra pessoa: só quem é dono pode mudar.",
+            ),
+        ),
         Problem::NotAnAddress(_) => tr(
             "Write the address as owner/name, or paste the address of the repository.",
             "Escreva o endereço como dono/nome, ou cole o endereço do repositório.",
@@ -166,6 +192,18 @@ pub(crate) fn say(problem: &Problem) -> String {
                 "estão ocupados. Dê outro nome ao projeto.",
             ),
         ),
+        Problem::Taken(name) => format!(
+            "{} “{name}”.",
+            tr(
+                "Another version is already called",
+                "Outra versão já se chama",
+            ),
+        ),
+        Problem::NoRoom => tr(
+            "There is no room left on this computer to write that down.",
+            "Não há mais espaço neste computador para guardar isso.",
+        )
+        .to_owned(),
         Problem::Denied => tr(
             "The connection was refused on GitHub.",
             "A conexão foi recusada no GitHub.",
@@ -274,6 +312,7 @@ impl App {
             // Something else is on the bench by now.
             return;
         }
+        let whose = self.whose_versions();
         let source = &published.project.source;
         let stamp = |project: &mut Project| {
             if is_it(project) {
@@ -285,6 +324,7 @@ impl App {
             stamp(&mut step.project);
         }
         stamp(&mut self.sim.opened.project);
+        self.versions_went(whose.as_ref(), &at);
         self.keep();
         if published.is_new {
             let kept = tr(
@@ -294,6 +334,10 @@ impl App {
             self.tell(&format!("{kept} {at}."));
         }
         self.moved(published, from);
+        if self.history.sheet.open {
+            // There is one more of them.
+            self.read_versions();
+        }
     }
 
     /// A project came from GitHub: it goes on the bench, and what was there
@@ -334,6 +378,7 @@ impl App {
         }
         self.sim.opened.project.name.clone_from(&name);
         self.github.renamed(&old, &name);
+        self.versions_renamed();
         self.keep();
     }
 
@@ -543,6 +588,14 @@ impl App {
                  compartilhar.",
             ));
         self.standing(ui);
+        let about = tr(
+            "Every version of this project, to look at and to go back to. (H)",
+            "Todas as versões deste projeto, para olhar e para voltar. (H)",
+        );
+        if crate::versions::button(ui).on_hover_text(about).clicked() {
+            ui.close();
+            self.browse_versions();
+        }
 
         theme::rule(ui);
         let browse = tr("Browse projects", "Ver os projetos");

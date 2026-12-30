@@ -27,6 +27,7 @@ mod follow;
 mod gallery;
 mod github;
 mod guide;
+mod history;
 mod inspect;
 mod kept;
 mod language;
@@ -35,6 +36,7 @@ mod libraries;
 mod library;
 #[cfg(not(target_arch = "wasm32"))]
 mod live;
+mod marks;
 #[cfg(not(target_arch = "wasm32"))]
 mod mcp;
 mod menu;
@@ -43,6 +45,7 @@ mod net;
 mod overlay;
 mod palette;
 mod panels;
+mod past;
 mod plot;
 #[cfg(not(target_arch = "wasm32"))]
 mod ports;
@@ -50,6 +53,7 @@ mod preview;
 mod problems;
 mod projects;
 mod reports;
+mod saves;
 mod schematic;
 mod scope;
 mod select;
@@ -69,9 +73,11 @@ mod together;
 #[cfg(not(target_arch = "wasm32"))]
 mod toolchain;
 mod trail;
+mod versions;
 mod visit;
 #[cfg(target_arch = "wasm32")]
 mod webports;
+mod when;
 mod wiring;
 
 use protobench_engine_avr::parse_hex;

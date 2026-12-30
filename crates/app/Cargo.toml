@@ -33,6 +33,14 @@ web-time.workspace = true
 # Already under egui: here it names the sessions of `protobench mcp --http`
 # with what nobody can guess.
 getrandom = "0.4.4"
+# What time it is where the person is: the system knows, and this asks it. A
+# browser is asked by `js-sys`.
+jiff = { version = "1.1", default-features = false, features = [
+  "std",
+  "tz-system",
+  "tzdb-bundle-platform",
+  "tzdb-zoneinfo",
+] }
 serde.workspace = true
 cpal.workspace = true
 image.workspace = true
@@ -44,6 +52,7 @@ serialport = { version = "4.10", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook = "0.1"
+js-sys = "0.3"
 wasm-bindgen = "0.2.128"
 wasm-bindgen-futures = "0.4.78"
 web-sys = { version = "0.3", features = [

@@ -1,6 +1,12 @@
 //! Keeping the project between visits, in a browser, and how it is looked at
 //! and in what language, there and on a desktop.
 
+#[cfg(not(target_arch = "wasm32"))]
+use protobench_publish::Memory;
+#[cfg(target_arch = "wasm32")]
+use protobench_publish::Put;
+use protobench_publish::{Drawer, Limits};
+
 use crate::{carry::Shown, palette, shelf, text::Language};
 
 /// What was kept last time.
@@ -395,6 +401,93 @@ pub(crate) fn save_shown(shown: Shown) {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn save_shown(_: Shown) {}
+
+/// How many versions of a project are kept on this computer, and how much
+/// room they take: on a disk, plenty.
+#[cfg(not(target_arch = "wasm32"))]
+const ROOM: Limits = Limits {
+    versions: 50,
+    project: 8 * 1024 * 1024,
+    all: 64 * 1024 * 1024,
+};
+
+/// A page has some five million letters for all it keeps, and the project
+/// that is on the bench and its program are never to be left out.
+#[cfg(target_arch = "wasm32")]
+const ROOM: Limits = Limits {
+    versions: 50,
+    project: 600_000,
+    all: 1_500_000,
+};
+
+/// Where the versions of the projects of this computer are, and how much
+/// goes there: in a folder beside the settings.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn drawer() -> (Box<dyn Drawer>, Limits) {
+    use protobench_publish::native::{Folder, folder};
+    match folder() {
+        Some(folder) => (Box::new(Folder::new(folder.join("history"))), ROOM),
+        None => (Box::new(Memory::default()), ROOM),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn drawer() -> (Box<dyn Drawer>, Limits) {
+    (Box::new(Memory::default()), ROOM)
+}
+
+/// In a browser they are with the rest that the page keeps.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn drawer() -> (Box<dyn Drawer>, Limits) {
+    (Box::new(Page), ROOM)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug)]
+struct Page;
+
+#[cfg(target_arch = "wasm32")]
+impl Page {
+    const START: &str = "protobench.history.";
+
+    fn key(name: &str) -> String {
+        format!("{}{name}", Self::START)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drawer for Page {
+    fn names(&self) -> Vec<String> {
+        let Some(storage) = storage() else {
+            return Vec::new();
+        };
+        let many = storage.length().unwrap_or(0);
+        let keys = (0..many).filter_map(|n| storage.key(n).ok()?);
+        keys.filter_map(|key| Some(key.strip_prefix(Self::START)?.to_owned()))
+            .collect()
+    }
+
+    fn read(&self, name: &str) -> Option<String> {
+        storage()?.get_item(&Self::key(name)).ok()?
+    }
+
+    fn write(&mut self, name: &str, text: &str) -> Put {
+        let Some(storage) = storage() else {
+            return Put::Refused;
+        };
+        match storage.set_item(&Self::key(name), text) {
+            Ok(()) => Put::There,
+            // The one thing a page is refused this for, once it has storage.
+            Err(_) => Put::NoRoom,
+        }
+    }
+
+    fn remove(&mut self, name: &str) {
+        if let Some(storage) = storage() {
+            let _ = storage.remove_item(&Self::key(name));
+        }
+    }
+}
 
 /// The GitHub account that was connected here, if one was.
 #[cfg(all(not(target_arch = "wasm32"), not(test)))]

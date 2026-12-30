@@ -16,6 +16,7 @@ use crate::{
     github::Standing,
     inspect::{self, Step},
     panels::{self, SPEEDS},
+    past,
     schematic::{self, Kept},
     scope,
     select::{self, stays_there},
@@ -873,6 +874,16 @@ pub(super) static ACTIONS: &[Action] = &[
         Sign::Drawn(tiles),
         |app, _| app.browse_projects(),
     ),
+    Action::new(
+        "history",
+        Section::Project,
+        ["History", "Histórico"],
+        "versions version before go back restore undo saves older versao versoes antes voltar \
+         restaurar anterior antigo",
+        Sign::Drawn(past::clock),
+        |app, _| app.browse_versions(),
+    )
+    .key(NONE, Key::H),
     Action::new(
         "github",
         Section::Project,

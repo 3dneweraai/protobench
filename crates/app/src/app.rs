@@ -159,6 +159,10 @@ pub struct App {
     pub(crate) pictures: crate::kept::Pictures,
     /// What was done last, for a report of what breaks.
     pub(crate) trail: crate::trail::Trail,
+    /// The versions of the project that are kept on this computer.
+    pub(crate) saves: crate::saves::Keeper,
+    /// The versions of the project, to look through and to go back to.
+    pub(crate) history: crate::past::Past,
     /// What broke, and what the person says is done with it.
     pub(crate) offers: crate::reports::Offers,
 }
@@ -250,6 +254,8 @@ impl App {
             projects: crate::projects::Browser::default(),
             shopping: Shopping::default(),
             pictures: crate::kept::Pictures::default(),
+            saves: crate::saves::keeper(),
+            history: crate::past::Past::new(sharing::lines(&cc.egui_ctx)),
         })
     }
 
@@ -710,13 +716,24 @@ impl App {
     /// Lets the buzzers that sound now be heard, unless they are muted. A
     /// note is heard as it is however slowly time is made to go: slowed down
     /// with it, most would be too low to hear.
-    fn play(&mut self) {
+    pub(crate) fn play(&mut self) {
         let voices = if self.muted {
             Vec::new()
         } else {
             self.sim.voices()
         };
         self.speaker.play(&voices);
+    }
+
+    /// What was said goes away by itself, and nothing is drawn for it after.
+    fn forget_what_was_said(&mut self, ctx: &egui::Context) {
+        match self.said.as_ref().map(|(_, until)| until - self.now) {
+            Some(left) if left > 0.0 => {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+            }
+            Some(_) => self.said = None,
+            None => {}
+        }
     }
 }
 
@@ -734,8 +751,10 @@ impl eframe::App for App {
             self.watch(ui.ctx());
         }
         self.code_frame(ui.ctx());
+        self.keep_versions(ui.ctx());
         let seconds = ui.input(|i| i.stable_dt);
         if self.github.account.is_none() {
+            self.leave_version();
             // Nothing is built before an account is connected. A button of a
             // project that is being visited can still be pressed.
             self.sim.hold(self.held);
@@ -747,14 +766,21 @@ impl eframe::App for App {
             }
             return;
         }
+        self.versions_frame(ui.ctx());
+        if self.look_back(ui) {
+            // An older version stands where the bench does, only to be seen.
+            self.forget_what_was_said(ui.ctx());
+            return;
+        }
         // A report that is being asked about has all the keys. With the
-        // projects over the bench they are theirs, and with the palette there,
-        // its own.
+        // projects or the versions over the bench they are theirs, and with
+        // the palette there, its own.
         let is_asking = self.offers.is_asking();
         if !is_asking {
             self.palette_keys(ui.ctx());
         }
-        if !self.projects.open && !is_asking && !self.palette.has_the_keys() {
+        let is_covered = self.projects.open || self.history.sheet.open || is_asking;
+        if !is_covered && !self.palette.has_the_keys() {
             // Before the rest: Escape puts away the card of a part first.
             self.shelf_keys(ui);
             self.shopping_keys(ui);
@@ -1040,21 +1066,15 @@ impl eframe::App for App {
             .interactable(false)
             .show(&ctx, |ui| {
                 // Over the projects, it is said there.
-                if !self.projects.open {
+                if !self.projects.open && !self.history.sheet.open {
                     self.status(ui, glass, room);
                 }
             });
         self.projects(&ctx, glass);
+        self.versions(&ctx, glass);
         self.palette(&ctx, glass);
         self.panels = panels;
-        // What was said goes away by itself, and nothing is drawn for it after.
-        match self.said.as_ref().map(|(_, until)| until - self.now) {
-            Some(left) if left > 0.0 => {
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
-            }
-            Some(_) => self.said = None,
-            None => {}
-        }
+        self.forget_what_was_said(&ctx);
         let runs = self.sim.running && self.sim.error.is_none();
         if runs || self.held.is_some() || self.carry.is_some() || self.has_just_broken() {
             ctx.request_repaint();

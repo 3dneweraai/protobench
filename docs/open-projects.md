@@ -142,6 +142,64 @@ is copied, the lists.
 - **Undo does not rename back.** A new name is the name of the project in
   what can be taken back too.
 
+### The versions of a project
+
+Every time a project is sent is a version of it, and none is ever lost: the
+repository has them all, one commit each. **History**, in the panel of the line
+under the name of the project, or the key H, shows them over the bench by the
+day they were saved, each with the hour and what changed in it.
+
+- **Looked at**, a version stands on a bench of its own, where it runs and its
+  buttons can be pressed, under a line that says which one it is. Nothing done
+  there reaches the project. Whatever the bench had that was in no version is
+  saved first, and Escape goes back to it.
+- **What is different now is marked on it**: what was added since with a dashed
+  line and a plus, what is gone with a minus, and what changed with a wave, in
+  three colors, with how many there are of each. The marks can be hidden. When
+  the program is another one, its lines show beside the bench, or under it on a
+  phone: those that came, those that went, and a few around them.
+- **Restored**, it goes on the bench as one change, which undo takes back, and
+  is saved as a new version. If GitHub does not answer, how the bench was is
+  kept on this computer.
+- **Given a name**, such as `works with the sensor`, it is found by it. On
+  GitHub the name is a tag of the repository, where anyone finds it too. Two
+  versions cannot have the same name, and a new one takes the place of the old.
+  Only the owner of a project names its versions.
+
+Under that are the rules `publish` keeps:
+
+- **Listed**, the newest first, thirty at a time, each with when it was made,
+  by whom, and what was said of it. What is saved while somebody looks through
+  the list does not move it: the next thirty go on from where it began.
+- **Opened**, a version is the project as it was then, with its program. One
+  that an older Protobench wrote opens as any other. One that is broken, or
+  that was there before the project was, says so and leaves the rest alone.
+- **Gone back to**, a version is saved again, as a new one on top. Nothing
+  after it is taken away, so going back can be gone back from. The name of the
+  project, its license, who made it and a README somebody wrote stay as they
+  are now. Only the owner of the repository does it.
+
+What changed between two versions is told from the two projects and not from
+their files: `R1 from 220 Ω to 1 kΩ`, `D2 and D3 added`, `3 wires added`, `the
+program changed (12 lines added, 3 removed)`. How a knob was left is no
+change. `project` works it out, in English and in Portuguese.
+
+A project that is in no repository has versions too, **on this computer**: one
+that was not sent yet, one that is kept nowhere, or a file that the window
+follows. One is kept when a project would be sent, twenty seconds after the
+bench stops changing or after two minutes with no stop, and also when another
+project takes its place on the bench. On a desktop they are in the folder
+`history`, beside the settings; in a browser, with what the page keeps.
+
+There is not room for all of them. A project has fifty at most, and no more
+than 8 MB on a desktop and 600 KB in a browser. The first and the last always
+stay, unless they are too large, and the others are thinned by age: the last
+minutes are there step by step, and of last month a few days. All projects
+together have 64 MB, or 1.5 MB in a browser, and the one that was saved longest
+ago leaves first, and a version with a name leaves after those with none. Once
+a project goes to GitHub its versions are kept there, and the ones from before
+stay on the computer, in the same list.
+
 ### Unlinking a project
 
 The panel of a project that is kept has `Unlink from Protobench`. It asks
@@ -304,6 +362,9 @@ is public is read with nothing signed.
 
 ## What this does not do yet
 
+- **An assistant has the versions of this computer only.** Those on GitHub are
+  seen in the window, which lists them, looks at one and goes back to one, and
+  was run only against a GitHub in memory.
 - **Nobody has connected from a page yet.** In a browser a page asked for a
   code through the relay and was given one by GitHub. Typing it and what
   comes after were not tried there.

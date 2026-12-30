@@ -8,7 +8,7 @@ use protobench_contracts::Span;
 use protobench_project::{Facts, Finding, Pick, Project, Severity, findings};
 use serde_json::{Value, json};
 
-use super::{PATIENCE, circuit, files, hosted::Place, open, run, shared, there};
+use super::{PATIENCE, circuit, files, hosted::Place, open, past, run, shared, there};
 use crate::{
     Opened,
     cures::{self, Fix},
@@ -165,7 +165,10 @@ pub(super) fn fix(place: Place, args: &Value, act: &mut Act) -> Result<String, S
                 .to_owned(),
         );
     }
+    // As with `build`, how it was and how it is now are versions to go back to.
+    past::keep(place, args);
     follow::stage(&files.project, &text)?.put()?;
+    past::keep(place, args);
     place.built();
     let mut news = None;
     if place.is_here() {

@@ -2,6 +2,7 @@
 //! keeping the account that was connected.
 
 use std::{
+    fs::{File, TryLockError},
     io::{self, Write as _},
     path::{Path, PathBuf},
     sync::Arc,
@@ -11,7 +12,7 @@ use std::{
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::{
-    Account, Problem, base64,
+    Account, Drawer, Problem, Put, base64,
     files::LARGEST_PICTURE,
     http::{Method, Request, Response, Step, VERSION, answers_again},
 };
@@ -26,6 +27,7 @@ pub fn send(request: &Request) -> Result<Response, Problem> {
         Method::Post => ureq::http::Method::POST,
         Method::Put => ureq::http::Method::PUT,
         Method::Patch => ureq::http::Method::PATCH,
+        Method::Delete => ureq::http::Method::DELETE,
     };
     let mut builder = ureq::http::Request::builder()
         .method(method)
@@ -186,6 +188,77 @@ pub fn folder() -> Option<PathBuf> {
         named("XDG_CONFIG_HOME").or_else(|| named("HOME").map(|home| home.join(".config")))
     };
     settings.map(|settings| settings.join("protobench"))
+}
+
+/// A folder that keeps the versions of the projects of this computer, a file
+/// for each project.
+#[derive(Debug, Clone)]
+pub struct Folder(PathBuf);
+
+impl Folder {
+    /// The one at that path. It is made when there is something to go in it.
+    pub fn new(path: PathBuf) -> Self {
+        Self(path)
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.0.join(format!("{name}.json"))
+    }
+}
+
+impl Drawer for Folder {
+    fn names(&self) -> Vec<String> {
+        let files = std::fs::read_dir(&self.0).into_iter().flatten().flatten();
+        let names = files.filter_map(|file| file.file_name().into_string().ok());
+        names
+            .filter_map(|name| Some(name.strip_suffix(".json")?.to_owned()))
+            .collect()
+    }
+
+    fn read(&self, name: &str) -> Option<String> {
+        std::fs::read_to_string(self.file(name)).ok()
+    }
+
+    fn write(&mut self, name: &str, text: &str) -> Put {
+        // Another window may be reading it: it finds the one or the other.
+        let beside = self
+            .0
+            .join(format!(".{name}.{}.writing", std::process::id()));
+        let written = std::fs::create_dir_all(&self.0)
+            .and_then(|()| std::fs::write(&beside, text))
+            .and_then(|()| std::fs::rename(&beside, self.file(name)));
+        let Err(error) = written else {
+            return Put::There;
+        };
+        let _ = std::fs::remove_file(&beside);
+        match error.kind() {
+            io::ErrorKind::StorageFull
+            | io::ErrorKind::QuotaExceeded
+            | io::ErrorKind::FileTooLarge => Put::NoRoom,
+            _ => Put::Refused,
+        }
+    }
+
+    fn remove(&mut self, name: &str) {
+        let _ = std::fs::remove_file(self.file(name));
+    }
+
+    /// Another window has it for a moment at most. One that keeps it longer
+    /// is not waited for: what is on the bench matters more.
+    fn hold(&self) -> Option<File> {
+        std::fs::create_dir_all(&self.0).ok()?;
+        let mut options = File::options();
+        options.create(true).truncate(false).write(true);
+        let lock = options.open(self.0.join(".lock")).ok()?;
+        for _ in 0..40 {
+            match lock.try_lock() {
+                Ok(()) => return Some(lock),
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+                Err(TryLockError::Error(_)) => return None,
+            }
+        }
+        None
+    }
 }
 
 /// The account that was connected on this computer, if one was.
@@ -393,6 +466,50 @@ mod tests {
         assert!(!file.exists());
     }
 
+    #[test]
+    fn a_folder_keeps_the_versions_of_each_project_in_a_file() {
+        use crate::{Fetched, History, Limits, Saved, Saves};
+        use protobench_project::Project;
+
+        let folder = scratch("history").join("deep");
+        let limits = Limits {
+            versions: 3,
+            project: 100_000,
+            all: 1_000_000,
+        };
+        let open = || Saves::new(Box::new(Folder::new(folder.clone())), limits);
+        // Nothing is made before there is something to keep.
+        assert_eq!(open().versions("lamp"), History::default());
+        assert!(!folder.exists());
+        let mut work = Fetched {
+            project: Project::empty("Lamp", "lamp.hex"),
+            program: vec![0xcfff],
+            source: None,
+        };
+        for (when, of) in [(1, "lamp"), (2, "/home/ada/lamp.json"), (3, "lamp")] {
+            work.program.push(0);
+            assert!(
+                matches!(open().save(of, &work, when), Saved::New(_)),
+                "{of}"
+            );
+        }
+        // Another window finds them, and a file is all there is of each,
+        // beside the one by which a window holds the folder.
+        assert_eq!(open().versions("lamp").versions.len(), 2);
+        assert_eq!(open().open("lamp", "1"), Ok(work));
+        let mut names = Folder::new(folder.clone()).names();
+        names.sort();
+        assert_eq!(names.len(), 2);
+        assert!(names[0].starts_with("home-ada-lamp-json-"), "{names:?}");
+        assert!(names[1].starts_with("lamp-"), "{names:?}");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3);
+        // A folder that cannot be made keeps nothing, and says so.
+        let file = folder.join(format!("{}.json", names[0]));
+        let mut nowhere = Folder::new(file.join("history"));
+        assert_eq!(nowhere.write("lamp", "{}"), Put::Refused);
+        assert_eq!(nowhere.names(), [""; 0]);
+    }
+
     // It leaves the machine, so it waits to be asked for. It signs nothing
     // and reads a repository that is public and has no project in it.
     #[test]
@@ -433,5 +550,25 @@ mod tests {
         write_account(&file, None).unwrap();
         assert_eq!(read_account(&file), None);
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_folder_is_held_by_one_window_at_a_time() {
+        let path = std::env::temp_dir().join(format!("protobench-hold-{}", std::process::id()));
+        let mut folder = Folder::new(path.clone());
+        let held = folder.hold();
+        assert!(held.is_some());
+        // Another one does not wait for ever.
+        assert!(Folder::new(path.clone()).hold().is_none());
+        drop(held);
+        assert!(Folder::new(path.clone()).hold().is_some());
+        assert_eq!(folder.write("lamp", "text"), Put::There);
+        assert_eq!(folder.names(), ["lamp"]);
+        // Something is where the file would be written.
+        let way = path.join(format!(".fan.{}.writing", std::process::id()));
+        std::fs::create_dir(way).unwrap();
+        assert_eq!(folder.write("fan", "text"), Put::Refused);
+        assert_eq!(folder.names(), ["lamp"]);
+        std::fs::remove_dir_all(path).unwrap();
     }
 }

@@ -93,6 +93,16 @@ The tools are made to take few words and few turns.
 | `send` | Puts the program of a project on the real Uno at a port, and reads it back. |
 | `hear` | Starts the real board at a port over and tells what it prints, for 30 seconds at most. Can type a line to it. |
 | `report` | Writes down a fault of Protobench, with what the assistant saw, the version, the system and what broke. It sends nothing: it answers the text and a link that opens an issue with it, for the person to read and to post or not. |
+| `history` | Lists the versions of a project kept on this computer, each with what changed in it, or tells what changed from one to another or to now, with the lines of the program. |
+| `restore` | Puts the circuit and the program back as they were in a version. |
+
+A version is kept before and after each `build`, `duplicate` and `fix`, so what
+the person did in between is one too, and a change that made it worse can be
+undone. They are the versions the window shows under **History**, and either
+side can go back on what the other did. `restore` keeps how the project is first, and going back is a new
+version: nothing is lost by it. The name of the project, its license, who made
+it and its repository stay as they are. The versions a project has on GitHub are
+seen in the window only.
 
 The window that `show` opens follows the project file. Each time `build`
 writes it again, the bench changes within about a second to what it holds now,

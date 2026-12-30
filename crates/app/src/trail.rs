@@ -32,7 +32,7 @@ const WORDS: usize = 4_000;
 
 /// What a click can land on, by the name of its area, and what it is called
 /// in a report.
-const PLACES: [(&str, &str); 19] = [
+const PLACES: [(&str, &str); 23] = [
     ("title", "the title bar"),
     ("transport", "the bar of the run"),
     ("tools", "the tools"),
@@ -52,11 +52,15 @@ const PLACES: [(&str, &str); 19] = [
     ("visited", "the project being visited"),
     ("visit transport", "the bar of the run"),
     ("visit connect", "the gate"),
+    ("versions", "the history"),
+    ("asking the name of a version", "the history"),
+    ("the version looked at", "the version looked at"),
+    ("the clock of the version", "the bar of the run"),
 ];
 
 /// The keys that do something in the window when nothing is being typed. Any
 /// other is not told.
-const KEYS: [Key; 24] = [
+const KEYS: [Key; 25] = [
     Key::Space,
     Key::Escape,
     Key::Delete,
@@ -70,6 +74,7 @@ const KEYS: [Key; 24] = [
     Key::B,
     Key::E,
     Key::F,
+    Key::H,
     Key::I,
     Key::K,
     Key::L,
@@ -91,7 +96,7 @@ pub(crate) struct Trail {
     /// not: a fault can tell of what is there no more.
     words: BTreeSet<String>,
     /// What is in the fields where something private may be being typed.
-    typed: [String; 3],
+    typed: [String; 4],
     was: Option<Standing>,
     /// The project whose changes were told of last.
     project: Option<Project>,
@@ -100,7 +105,7 @@ pub(crate) struct Trail {
 /// How the window is.
 #[derive(Debug, Clone, PartialEq)]
 struct Standing {
-    shows: [(&'static str, bool); 13],
+    shows: [(&'static str, bool); 15],
     runs: bool,
     broke: bool,
     connected: bool,
@@ -472,7 +477,15 @@ impl App {
             words.extend(name(path.file_name()));
             words.extend(name(path.file_stem()));
         }
-        let typed = [&self.github.token, &self.query, &self.talk.line].map(Clone::clone);
+        if self.history.sheet.open || self.history.looked_at().is_some() {
+            let reader = &self.history.reader;
+            words.extend(reader.projects().flat_map(words_of));
+            words.extend(reader.said());
+        }
+        let naming = self.history.sheet.naming();
+        let typed = [&self.github.token, &self.query, &self.talk.line];
+        let [token, query, line] = typed.map(Clone::clone);
+        let typed = [token, query, line, naming.to_owned()];
         let trail = &mut self.trail;
         let is_new = words.iter().any(|word| !trail.words.contains(word));
         if !is_new && typed == trail.typed {
@@ -508,6 +521,8 @@ impl App {
                 ("the shopping list", self.shopping.open),
                 ("the real board", self.board.open),
                 ("the projects", self.projects.open),
+                ("the history", self.history.sheet.open),
+                ("an older version", self.history.looked_at().is_some()),
                 ("the list of parts", self.listed),
                 ("the inspector", self.inspecting),
                 ("the labels", self.shown.labels),

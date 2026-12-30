@@ -33,7 +33,7 @@ pub(crate) fn call(name: &str, args: &Value) -> (String, bool) {
 }
 
 /// A folder of its own for a test, and a project file in it.
-fn bench(name: &str) -> String {
+pub(super) fn bench(name: &str) -> String {
     let folder =
         std::env::temp_dir().join(format!("protobench-test-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -91,6 +91,8 @@ fn it_speaks_the_protocol() {
         "send",
         "hear",
         "report",
+        "history",
+        "restore",
     ];
     assert_eq!(names, all);
     for (tool, (name, takes)) in tools.iter().zip(TAKES) {
@@ -123,7 +125,8 @@ fn it_speaks_the_protocol() {
             "shopping",
             "schematic",
             "ports",
-            "report"
+            "report",
+            "history"
         ]
     );
 

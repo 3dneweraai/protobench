@@ -8,7 +8,7 @@
 
 use std::sync::OnceLock;
 
-use protobench_project::{Kind, Project};
+use protobench_project::Project;
 use protobench_publish::{
     Account, Fetch, Fetched, Problem, Publish, Published, Release, Rename, Repository, Request,
     Response, Step, Work,
@@ -25,9 +25,9 @@ use crate::{
 };
 
 /// How long the bench has to be still before it is sent, in seconds.
-const QUIET: f64 = 20.0;
+pub(crate) const QUIET: f64 = 20.0;
 /// And how long a bench that never stops is left unsent.
-const LONGEST: f64 = 120.0;
+pub(crate) const LONGEST: f64 = 120.0;
 /// How long after something went wrong it is tried again.
 const AGAIN: f64 = 60.0;
 /// The same, after GitHub said there were too many requests.
@@ -203,12 +203,17 @@ pub(crate) struct Github {
     /// window, and what each was made from: the name of the file and its
     /// text. The newest is the last.
     beside: Vec<(Vec<u16>, (String, String))>,
+    /// How many times something was learned of what a program was made from.
+    pub(crate) heard: u64,
     /// A repository to let go of.
     leaving: Option<Repository>,
     /// What became of the repository the last time the project went with a
     /// new name.
     pub(crate) rename: Option<Rename>,
     shot: Shot,
+    /// The version of it the project just went back to, with the project as
+    /// it was then.
+    back: Option<(Project, String)>,
     /// Where the last picture went, and the circuit it shows.
     pictured: Option<(String, Project)>,
 }
@@ -221,29 +226,6 @@ impl std::fmt::Debug for Github {
     }
 }
 
-/// A part as it is when nobody touches it: how a switch was left or what a
-/// sensor feels is not part of the design.
-fn still(kind: Kind) -> Kind {
-    match kind {
-        Kind::Switch { .. } => Kind::Switch { closed: false },
-        Kind::LightSensor { .. } => Kind::LightSensor { light: 0.0 },
-        Kind::Potentiometer { ohms, .. } => Kind::Potentiometer { ohms, turn: 0.0 },
-        Kind::TemperatureSensor { .. } => Kind::TemperatureSensor { celsius: 0.0 },
-        Kind::DistanceSensor { .. } => Kind::DistanceSensor { cm: 0.0 },
-        Kind::MotionSensor { .. } => Kind::MotionSensor { moving: false },
-        Kind::Encoder { .. } => Kind::Encoder { position: 0 },
-        Kind::Dht11 { .. } => Kind::Dht11 {
-            celsius: 0.0,
-            humidity: 0.0,
-        },
-        Kind::Dht22 { .. } => Kind::Dht22 {
-            celsius: 0.0,
-            humidity: 0.0,
-        },
-        other => other,
-    }
-}
-
 /// What of a project is its design: all but where it is kept and how its
 /// knobs were left.
 pub(crate) fn design(project: &Project) -> Project {
@@ -252,7 +234,7 @@ pub(crate) fn design(project: &Project) -> Project {
     project.apart = false;
     project.source = None;
     for part in &mut project.parts {
-        part.kind = still(part.kind);
+        part.kind = part.kind.at_rest();
     }
     project
 }
@@ -267,7 +249,7 @@ fn bare(project: &Project) -> Project {
 
 /// Whether a project is the person's own: something was built, and it is not
 /// an example as it comes, or the program it runs is one they made.
-fn is_own(project: &Project, program: &[u16]) -> bool {
+pub(crate) fn is_own(project: &Project, program: &[u16]) -> bool {
     static EXAMPLE: OnceLock<Vec<Project>> = OnceLock::new();
     static NOTHING: OnceLock<Vec<u16>> = OnceLock::new();
     let examples = EXAMPLE.get_or_init(|| {
@@ -321,9 +303,11 @@ impl Github {
             shelf: Shelf::default(),
             programs: Vec::new(),
             beside: Vec::new(),
+            heard: 0,
             leaving: None,
             rename: None,
             shot: Shot::Never,
+            back: None,
             pictured: None,
         }
     }
@@ -422,6 +406,14 @@ impl Github {
     pub(crate) fn open(&mut self, address: &str) -> Result<(), Problem> {
         self.wanted = Some(Repository::parse(address)?);
         Ok(())
+    }
+
+    /// Saves at once a project that went back to one of its versions, by its
+    /// name there when it is one of those.
+    pub(crate) fn go_back(&mut self, project: &Project, version: Option<&str>, now: f64) {
+        let of = |version: &str| (bare(project), version.to_owned());
+        self.back = version.map(of);
+        self.keep_it(project, now);
     }
 
     /// The project that is being opened, or is about to be.
@@ -574,6 +566,7 @@ impl Github {
         program: &[u16],
         source: Option<(String, String)>,
     ) {
+        self.heard += 1;
         let repository = repository.to_lowercase();
         let before = self
             .programs
@@ -598,6 +591,7 @@ impl Github {
         let Some(source) = source else {
             return;
         };
+        self.heard += 1;
         self.beside.retain(|(of, _)| of != program);
         self.beside.push((program.to_vec(), source));
         if self.beside.len() > MEMORY {
@@ -795,6 +789,9 @@ impl Github {
             };
             work.picture = picture;
             let mut flow = Publish::new(&account, work);
+            if let Some((_, version)) = self.back.take().filter(|(of, _)| *of == bare(project)) {
+                flow = flow.told_back_to(&version);
+            }
             let first = flow.start();
             self.start(Job::Publish(Box::new(flow), Box::new(sent)), first);
         }
@@ -1105,7 +1102,7 @@ impl Github {
 mod tests {
     use std::{cell::RefCell, rc::Rc};
 
-    use protobench_project::{Part, Terminal};
+    use protobench_project::{Kind, Part, Terminal};
     use protobench_publish::{PROJECT, fake::GitHub};
 
     use super::*;

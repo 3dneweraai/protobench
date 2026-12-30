@@ -19,6 +19,20 @@ pub type Files = BTreeMap<String, String>;
 /// bytes. No text starts like this.
 const BLOB: &str = "\0blob ";
 
+/// One commit.
+#[derive(Debug, Clone)]
+struct Commit {
+    tree: String,
+    said: String,
+    /// The one it goes on top of. The first has none.
+    parent: Option<String>,
+    /// The account it is of, or the name of someone GitHub knows no account
+    /// of.
+    by: Result<String, String>,
+    /// In seconds since 1970.
+    when: u64,
+}
+
 #[derive(Debug, Clone)]
 struct Kept {
     /// As it was written when made: `Ada/Blink`.
@@ -28,8 +42,7 @@ struct Kept {
     topics: Vec<String>,
     /// The commit its branch is at.
     head: String,
-    /// Every commit: its tree and what it says.
-    commits: BTreeMap<String, (String, String)>,
+    commits: BTreeMap<String, Commit>,
     trees: BTreeMap<String, Files>,
     /// What its commits say, the first one first.
     history: Vec<String>,
@@ -42,6 +55,8 @@ struct Kept {
     stars: u64,
     /// Files that are not text, by the name GitHub gave their bytes.
     blobs: BTreeMap<String, Vec<u8>>,
+    /// The commits that have a tag, by its name.
+    tags: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -77,6 +92,8 @@ pub struct GitHub {
     /// Whether tokens it gives for a code run out, as those of an app
     /// registered from 2027 on do.
     pub expiring: bool,
+    /// What time it is there, in seconds since 1970: a commit is made at it.
+    pub clock: u64,
     /// The code that waits to be typed, and who typed it.
     code: Option<(String, Option<String>)>,
     count: u64,
@@ -223,14 +240,13 @@ impl GitHub {
     /// The files a repository has now.
     pub fn files(&self, repository: &str) -> Option<&Files> {
         let kept = self.kept.get(&repository.to_lowercase())?;
-        kept.trees.get(&kept.commits.get(&kept.head)?.0)
+        kept.files_at(None)
     }
 
     /// The bytes of a file of a repository that is not text.
     pub fn bytes(&self, repository: &str, path: &str) -> Option<&[u8]> {
         let kept = self.kept.get(&repository.to_lowercase())?;
-        let name = self.files(repository)?.get(path)?.strip_prefix(BLOB)?;
-        kept.blobs.get(name).map(Vec::as_slice)
+        kept.bytes(self.files(repository)?.get(path)?)
     }
 
     /// What the commits of a repository say, the first one first.
@@ -261,9 +277,9 @@ impl GitHub {
         let mut files = self.files(repository).cloned().unwrap_or_default();
         files.insert(path.to_owned(), text.to_owned());
         self.count += 1;
-        let count = self.count;
+        let (count, when) = (self.count, self.clock);
         if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
-            kept.commit(files, "By hand", count);
+            kept.commit(files, "By hand", Err("Somebody".to_owned()), count, when);
         }
     }
 
@@ -342,11 +358,13 @@ impl GitHub {
             pushed: None,
             stars: 0,
             blobs: BTreeMap::new(),
+            tags: BTreeMap::new(),
         };
         let project = project.map(|text| (crate::PROJECT.to_owned(), text.to_owned()));
         let readme = ("README.md".to_owned(), format!("# {name}\n"));
         let files = [readme].into_iter().chain(project).collect();
-        kept.commit(files, "By hand", self.count);
+        let by = Ok(owner.to_owned());
+        kept.commit(files, "By hand", by, self.count, self.clock);
         self.kept.insert(kept.full.to_lowercase(), kept);
     }
 
@@ -369,6 +387,13 @@ impl GitHub {
     pub fn date(&mut self, repository: &str, pushed: u64) {
         if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
             kept.pushed = Some(pushed);
+        }
+    }
+
+    /// Someone puts a tag on a commit, by hand.
+    pub fn mark(&mut self, repository: &str, commit: &str, tag: &str) {
+        if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
+            kept.tags.insert(tag.to_owned(), commit.to_owned());
         }
     }
 
@@ -477,17 +502,22 @@ impl GitHub {
                     return self.change(&key, &body);
                 }
                 self.count += 1;
-                let count = self.count;
+                let now = Now {
+                    count: self.count,
+                    clock: self.clock,
+                    login: self.holder(request).map(|holder| holder.login.clone()),
+                };
                 let Some(kept) = self.kept.get_mut(&key) else {
                     return not_found();
                 };
-                kept.answer(method, rest, &body, count)
+                kept.answer(method, rest, query, &body, &now)
             }
             _ => not_found(),
         }
     }
 
-    /// A file as it is, from where GitHub serves those: `/owner/name/HEAD/file`.
+    /// A file as it is, from where GitHub serves those: `/owner/name/HEAD/file`,
+    /// or with the name of a commit in the place of `HEAD`.
     /// It is not the API, and does not count what the API counts.
     /// A picture is bytes, and comes written as base64: that is what
     /// whatever sends a request for one makes of them.
@@ -498,13 +528,17 @@ impl GitHub {
         }
         let pieces: Vec<&str> = path.trim_matches('/').split('/').collect();
         let found = match pieces.as_slice() {
-            [owner, name, "HEAD", file] => {
+            [owner, name, version, file] => {
                 let mut at = format!("{owner}/{name}").to_lowercase();
                 if let Some(now) = self.moved.get(&at) {
                     at.clone_from(now);
                 }
-                let bytes = self.bytes(&at, file).map(base64::encode);
-                let text = self.files(&at).and_then(|files| files.get(*file));
+                let version = Some(*version).filter(|version| *version != "HEAD");
+                let kept = self.kept.get(&at);
+                let files = kept.and_then(|kept| kept.files_at(version));
+                let text = files.and_then(|files| files.get(*file));
+                let bytes = kept.zip(text).and_then(|(kept, text)| kept.bytes(text));
+                let bytes = bytes.map(base64::encode);
                 let text = text.filter(|text| !text.starts_with(BLOB));
                 if is_picture {
                     bytes.or_else(|| text.map(|text| base64::encode(text.as_bytes())))
@@ -588,6 +622,7 @@ impl GitHub {
             pushed: None,
             stars: 0,
             blobs: BTreeMap::new(),
+            tags: BTreeMap::new(),
         };
         let first = [
             (
@@ -596,7 +631,8 @@ impl GitHub {
             ),
             ("README.md".to_owned(), format!("# {name}\n")),
         ];
-        kept.commit(first.into(), "Initial commit", self.count);
+        let by = Ok(holder.login.clone());
+        kept.commit(first.into(), "Initial commit", by, self.count, self.clock);
         // The name is in use again: nobody is sent on from it any more.
         self.moved.remove(&key);
         self.kept.insert(key, kept);
@@ -704,20 +740,114 @@ impl GitHub {
     }
 }
 
+/// Whether git takes that as the name of a tag, by the rules of
+/// `git check-ref-format`.
+pub(crate) fn is_tag(tag: &str) -> bool {
+    let is_piece = |piece: &str| {
+        let ends = piece.to_lowercase().ends_with(".lock");
+        !piece.is_empty() && !piece.starts_with('.') && !ends
+    };
+    let is_sign = |c: char| c.is_ascii_control() || " ~^:?*[\\".contains(c);
+    tag.split('/').all(is_piece)
+        && !tag.contains(is_sign)
+        && !tag.contains("..")
+        && !tag.contains("@{")
+        && !tag.starts_with('-')
+        && !tag.ends_with('.')
+        && tag.len() < 256
+}
+
+/// When a request came, and whose it is.
+struct Now {
+    count: u64,
+    clock: u64,
+    login: Option<String>,
+}
+
 impl Kept {
-    fn commit(&mut self, files: Files, message: &str, count: u64) -> String {
+    fn commit(
+        &mut self,
+        files: Files,
+        said: &str,
+        by: Result<String, String>,
+        count: u64,
+        when: u64,
+    ) {
         let tree = tree_sha(&files);
         self.trees.insert(tree.clone(), files);
-        let commit = sha(&format!("{tree}{}{message}{count}", self.head));
-        self.commits
-            .insert(commit.clone(), (tree, message.to_owned()));
-        self.history.push(message.to_owned());
-        self.head.clone_from(&commit);
+        let name = sha(&format!("{tree}{}{said}{count}", self.head));
+        let commit = Commit {
+            tree,
+            said: said.to_owned(),
+            parent: Some(self.head.clone()).filter(|head| !head.is_empty()),
+            by,
+            when,
+        };
+        self.commits.insert(name.clone(), commit);
+        self.history.push(said.to_owned());
+        self.head = name;
         self.changed = count;
-        commit
     }
 
-    fn answer(&mut self, method: Method, rest: &[&str], body: &Value, count: u64) -> Response {
+    /// The files of a commit, or of the last one.
+    fn files_at(&self, version: Option<&str>) -> Option<&Files> {
+        let commit = self.commits.get(version.unwrap_or(&self.head))?;
+        self.trees.get(&commit.tree)
+    }
+
+    /// The bytes of what stands in a tree for a file that is not text.
+    fn bytes(&self, text: &str) -> Option<&[u8]> {
+        let name = text.strip_prefix(BLOB)?;
+        self.blobs.get(name).map(Vec::as_slice)
+    }
+
+    /// A page of the commits, from one of them back, the newest first.
+    fn log(&self, query: &str) -> Response {
+        let part = |name: &str| query.split('&').find_map(|pair| pair.strip_prefix(name));
+        let number = |name: &str, or: usize| part(name).and_then(|n| n.parse().ok()).unwrap_or(or);
+        let (per, page) = (number("per_page=", 30), number("page=", 1).max(1));
+        let mut name = part("sha=").unwrap_or(&self.head).to_owned();
+        let mut found = Vec::new();
+        while let Some(commit) = self.commits.get(&name) {
+            let (Ok(signed) | Err(signed)) = &commit.by;
+            let login = commit
+                .by
+                .as_ref()
+                .ok()
+                .map(|login| json!({ "login": login }));
+            let when = written(commit.when);
+            let parents = commit.parent.iter();
+            let parents: Vec<Value> = parents.map(|sha| json!({ "sha": sha })).collect();
+            found.push(json!({
+                "sha": name,
+                "commit": {
+                    "author": { "name": signed, "date": when },
+                    "committer": { "name": signed, "date": when },
+                    "message": commit.said,
+                },
+                "author": login,
+                "parents": parents,
+            }));
+            let Some(parent) = &commit.parent else {
+                break;
+            };
+            name.clone_from(parent);
+        }
+        if found.is_empty() {
+            return not_found();
+        }
+        let page: Vec<Value> = found.into_iter().skip(per * (page - 1)).take(per).collect();
+        answer(200, &Value::Array(page))
+    }
+
+    fn answer(
+        &mut self,
+        method: Method,
+        rest: &[&str],
+        query: &str,
+        body: &Value,
+        now: &Now,
+    ) -> Response {
         let text = |key: &str| body.get(key).and_then(Value::as_str).unwrap_or_default();
         let invalid = || answer(422, &json!({ "message": "Validation Failed" }));
         match (method, rest) {
@@ -740,7 +870,7 @@ impl Kept {
                     self.missing -= 1;
                     return answer(404, &json!({ "message": "Branch not found" }));
                 }
-                let tree = self.commits.get(&self.head).map(|(tree, _)| tree);
+                let tree = self.commits.get(&self.head).map(|commit| &commit.tree);
                 answer(
                     200,
                     &json!({
@@ -789,37 +919,70 @@ impl Kept {
                 if !self.trees.contains_key(tree) || !self.commits.contains_key(parent) {
                     return invalid();
                 }
-                let commit = sha(&format!("{tree}{parent}{message}{count}"));
-                // Its parent is kept with it, to know whether it follows.
-                let kept = (tree.to_owned(), format!("{parent}\n{message}"));
-                self.commits.insert(commit.clone(), kept);
-                answer(201, &json!({ "sha": commit }))
+                let name = sha(&format!("{tree}{parent}{message}{}", now.count));
+                let commit = Commit {
+                    tree: tree.to_owned(),
+                    said: message.to_owned(),
+                    parent: Some(parent.to_owned()),
+                    by: now.login.clone().ok_or_else(String::new),
+                    when: now.clock,
+                };
+                self.commits.insert(name.clone(), commit);
+                answer(201, &json!({ "sha": name }))
             }
             (Method::Patch, ["git", "refs", "heads", "main"]) => {
-                let commit = text("sha");
-                let Some((tree, said)) = self.commits.get(commit).cloned() else {
+                let name = text("sha");
+                let Some(commit) = self.commits.get(name) else {
                     return invalid();
                 };
-                let Some((parent, message)) = said.split_once('\n') else {
-                    return invalid();
-                };
-                if parent != self.head {
+                if commit.parent.as_ref() != Some(&self.head) {
                     let said = "Update is not a fast forward";
                     return answer(422, &json!({ "message": said }));
                 }
-                self.commits
-                    .insert(commit.to_owned(), (tree, message.to_owned()));
-                self.history.push(message.to_owned());
-                commit.clone_into(&mut self.head);
-                self.changed = count;
+                self.history.push(commit.said.clone());
+                name.clone_into(&mut self.head);
+                self.changed = now.count;
                 answer(
                     200,
-                    &json!({ "ref": "refs/heads/main", "object": { "sha": commit } }),
+                    &json!({ "ref": "refs/heads/main", "object": { "sha": name } }),
                 )
             }
+            (Method::Get, ["commits"]) => self.log(query),
+            (Method::Get, ["tags"]) => {
+                let part = |name: &str| query.split('&').find_map(|pair| pair.strip_prefix(name));
+                let number = |name: &str| part(name).and_then(|n| n.parse().ok());
+                let per: usize = number("per_page=").unwrap_or(30);
+                let page = number("page=").unwrap_or(1).max(1);
+                let tags = self.tags.iter().rev().skip(per * (page - 1)).take(per);
+                let tags = tags.map(|(tag, sha)| json!({ "name": tag, "commit": { "sha": sha } }));
+                answer(200, &tags.collect())
+            }
+            (Method::Post, ["git", "refs"]) => {
+                let Some(tag) = text("ref").strip_prefix("refs/tags/") else {
+                    return invalid();
+                };
+                if !is_tag(tag) || !self.commits.contains_key(text("sha")) {
+                    return invalid();
+                }
+                if self.tags.contains_key(tag) {
+                    return answer(422, &json!({ "message": "Reference already exists" }));
+                }
+                self.tags.insert(tag.to_owned(), text("sha").to_owned());
+                answer(201, &json!({ "ref": text("ref") }))
+            }
+            (Method::Delete, ["git", "refs", "tags", tag]) => {
+                if self.tags.remove(&decoded(tag)).is_none() {
+                    return answer(422, &json!({ "message": "Reference does not exist" }));
+                }
+                Response {
+                    again: None,
+                    status: 204,
+                    body: String::new(),
+                }
+            }
             (Method::Get, ["contents", path]) => {
-                let tree = self.commits.get(&self.head).map(|(tree, _)| tree);
-                let files = tree.and_then(|tree| self.trees.get(tree));
+                let version = query.split('&').find_map(|pair| pair.strip_prefix("ref="));
+                let files = self.files_at(version);
                 match files.and_then(|files| files.get(*path)) {
                     Some(text) => Response {
                         again: None,

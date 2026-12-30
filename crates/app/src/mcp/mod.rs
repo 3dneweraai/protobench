@@ -7,8 +7,9 @@
 //! the circuit and `fix` does what surely cures it, `run` plays with it and
 //! tells what happened, `read` gives back a project, `show` opens the window
 //! for whoever asked, `shopping` tells what to buy to make it on a real table,
-//! and `schematic` draws the circuit. `ports`, `send` and `hear` are for a real
-//! Uno on this computer, and `report` is for when Protobench itself goes wrong.
+//! `schematic` draws the circuit, and `history` and `restore` go back on what
+//! turned out worse. `ports`, `send` and `hear` are for a real Uno on this
+//! computer, and `report` is for when Protobench itself goes wrong.
 
 mod check;
 mod circuit;
@@ -16,6 +17,7 @@ mod hosted;
 mod http;
 mod inside;
 mod kept;
+mod past;
 mod real;
 mod report;
 mod run;
@@ -69,8 +71,9 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     file, and shows each later `build` by itself. The person works on the same project at the \
     same time, by hand in that window: what they do is written to the same file, a `build` \
     keeps it and says so, and `read` tells how it all is. `read` before you change what they \
-    touched, and keep what they did unless they ask otherwise. Say that it works only after a `run` showed it. When \
-    they want to make it for real, `shopping` tells what to buy and how to wire it by hand. \
+    touched, and keep what they did unless they ask otherwise. When a change made it worse, \
+    `history` tells how the project was and `restore` goes back. Say that it works \
+    only after a `run` showed it. When they want to make it for real, `shopping` tells what to buy and how to wire it by hand. \
     With a real Uno plugged in, `ports` lists where, `send` puts the program on it and `hear` \
     tells what it prints. That changes what the person has on their desk: do it only when they \
     ask for it, on the port they mean, and ask which when there are several. \
@@ -425,6 +428,10 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
                         sent.map(|told| vec![words(&told)])
                     }
                     "hear" => real::hear(&real::Usb, args).map(|told| vec![words(&told)]),
+                    "history" => past::history(place, args).map(|told| vec![words(&told)]),
+                    "restore" => {
+                        past::restore(place, args, &mut act).map(|told| vec![words(&told)])
+                    }
                     "report" => report::report(args).map(|told| vec![words(&told)]),
                     _ => show(place, args).map(|told| vec![words(&told)]),
                 })
@@ -449,7 +456,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 }
 
 /// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 14] = [
+const TAKES: [(&str, &[&str]); 16] = [
     ("parts", &[]),
     ("read", &["path"]),
     (
@@ -469,6 +476,8 @@ const TAKES: [(&str, &[&str]); 14] = [
     ("send", &["path", "port"]),
     ("hear", &["port", "ms", "baud", "type"]),
     ("report", &["saw"]),
+    ("history", &["path", "version", "to"]),
+    ("restore", &["path", "version"]),
 ];
 
 /// Refuses an argument a tool does not have: one that was misspelled would
@@ -536,7 +545,7 @@ fn tools() -> Value {
     });
     // What changes nothing: a client may let these go with no asking.
     let reads = json!({"readOnlyHint": true, "openWorldHint": false});
-    json!([
+    let mut tools = json!([
         {
             "name": "parts",
             "title": "What can go on the bench",
@@ -892,7 +901,11 @@ fn tools() -> Value {
                 "required": ["saw"],
             },
         },
-    ])
+    ]);
+    if let Some(tools) = tools.as_array_mut() {
+        tools.extend(past::tools(&path, &reads));
+    }
+    tools
 }
 
 /// What an example is asked for by.
@@ -1401,7 +1414,11 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     if let Some(folder) = files.project.parent() {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
+    // How it was, which may be what the person did, and how it is now: each is
+    // a version to go back to.
+    past::keep(place, args);
     let moved = writes.put(&files, &in_the_way)?;
+    past::keep(place, args);
     place.built();
     if place.is_here() {
         shared::built(&files.project, base, code);
@@ -1496,7 +1513,10 @@ fn duplicate(place: Place, args: &Value, act: &mut Act) -> Result<String, String
     let beside = beside.filter_map(|path| path.metadata().ok());
     let beside: u64 = beside.map(|file| file.len()).sum();
     let _held = place.room(&files, text.len() as u64 + beside)?;
+    // As with `build`, how it was and how it is now are versions to go back to.
+    past::keep(place, args);
     follow::stage(&files.project, &text)?.put()?;
+    past::keep(place, args);
     place.built();
     act.changes = was.changes(&project);
     let mut told = format!("Wrote {}.\n", files.project.display());
