@@ -327,6 +327,11 @@ impl App {
     pub(crate) fn hear(&mut self, ctx: &egui::Context) {
         let clock = SystemTime::now().duration_since(UNIX_EPOCH);
         let clock = clock.map_or(0, |since| since.as_secs());
+        if self.github.owes() {
+            self.shopping.costs.want();
+        }
+        self.shopping.costs.keep_up(ctx, self.now);
+        self.github.prices = self.shopping.costs.prices();
         let (project, program) = (&self.sim.opened.project, &self.sim.opened.program);
         for event in self.github.frame(self.now, clock, project, program) {
             match event {

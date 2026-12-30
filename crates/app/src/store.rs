@@ -1,6 +1,7 @@
 //! Keeping the project between visits, in a browser, and how it is looked at
 //! and in what language, there and on a desktop.
 
+use protobench_project::Region;
 #[cfg(not(target_arch = "wasm32"))]
 use protobench_publish::Memory;
 #[cfg(target_arch = "wasm32")]
@@ -41,7 +42,7 @@ pub(crate) fn save(_: &protobench_project::Project) {}
 pub(crate) mod kept {
     use std::cell::{Cell, RefCell};
 
-    use protobench_project::Project;
+    use protobench_project::{Project, Region};
 
     use crate::{shelf, text::Language};
 
@@ -52,6 +53,16 @@ pub(crate) mod kept {
         static PROGRAM: RefCell<Option<(Option<String>, Vec<u16>)>> = const { RefCell::new(None) };
         static LANGUAGE: Cell<Option<Language>> = const { Cell::new(None) };
         static REPORTS: Cell<bool> = const { Cell::new(false) };
+        static REGION: Cell<Option<Region>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn keep_region(region: Region) {
+        REGION.with(|kept| kept.set(Some(region)));
+    }
+
+    /// Where parts are bought, as it was kept last.
+    pub(crate) fn region() -> Option<Region> {
+        REGION.with(Cell::get)
     }
 
     pub(crate) fn keep_reports(go: bool) {
@@ -369,6 +380,57 @@ pub(crate) fn save_reports(go: bool) {
     kept::keep_reports(go);
 }
 
+/// Under what name it is where the person buys parts.
+#[cfg(not(target_arch = "wasm32"))]
+const REGION: &str = "region";
+
+#[cfg(target_arch = "wasm32")]
+const REGION: &str = "protobench.region";
+
+/// Where the person buys parts, when they said it.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn load_region() -> Option<Region> {
+    let file = protobench_publish::native::folder()?.join(SETTINGS);
+    region_in(&std::fs::read_to_string(file).ok()?)
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn save_region(region: Region) {
+    let kept = write_settings(|before| with_setting(before, REGION, region.key().into()));
+    if let Err(error) = kept {
+        eprintln!("protobench: where parts are bought was not kept: {error}");
+    }
+}
+
+/// How the settings have it.
+#[cfg(not(target_arch = "wasm32"))]
+fn region_in(settings: &str) -> Option<Region> {
+    let settings: serde_json::Value = serde_json::from_str(settings).ok()?;
+    Region::read(settings.get(REGION)?.as_str()?)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_region() -> Option<Region> {
+    Region::read(&storage()?.get_item(REGION).ok()??)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn save_region(region: Region) {
+    if let Some(storage) = storage() {
+        let _ = storage.set_item(REGION, region.key());
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn load_region() -> Option<Region> {
+    kept::region()
+}
+
+#[cfg(test)]
+pub(crate) fn save_region(region: Region) {
+    kept::keep_region(region);
+}
+
 #[cfg(target_arch = "wasm32")]
 const HIDDEN: &str = "protobench.hidden";
 
@@ -634,6 +696,18 @@ mod tests {
         // What was not settings is not kept as if it were.
         let mended = with_language("[1, 2]", Language::English);
         assert_eq!(language_in(&mended), Some(Language::English));
+    }
+
+    #[test]
+    fn where_parts_are_bought_is_kept_with_the_rest() {
+        for unsaid in ["", "[1]", "{}", r#"{"region":"mars"}"#, r#"{"region":1}"#] {
+            assert_eq!(region_in(unsaid), None, "{unsaid}");
+        }
+        for region in Region::ALL {
+            let kept = with_setting(r#"{"language":"pt"}"#, REGION, region.key().into());
+            assert_eq!(region_in(&kept), Some(region));
+            assert_eq!(language_in(&kept), Some(Language::Portuguese));
+        }
     }
 
     #[test]
