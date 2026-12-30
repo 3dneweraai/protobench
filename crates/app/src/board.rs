@@ -228,19 +228,24 @@ pub(crate) async fn converse(
     })
 }
 
+/// Resets the board. What it said until then is let go of.
+pub(crate) async fn start_over(port: &mut impl Transport) -> Result<(), protobench_flash::Lost> {
+    // The capacitor before the reset pin has to empty first.
+    port.lines(false).await?;
+    port.pause(Duration::from_millis(250)).await;
+    let mut before = [0; 4096];
+    let end = port.clock() + Duration::from_millis(50);
+    while port.clock() < end && port.read(&mut before, Duration::from_millis(1)).await? > 0 {}
+    port.lines(true).await
+}
+
 async fn pass_on(
     port: &mut impl Transport,
     typed: &Receiver<Vec<u8>>,
     ear: &Ear,
 ) -> Result<(), protobench_flash::Lost> {
     let mut bytes = [0; 4096];
-    // The capacitor before the reset pin has to empty first.
-    port.lines(false).await?;
-    port.pause(Duration::from_millis(250)).await;
-    // What it said until now is of before.
-    let end = port.clock() + Duration::from_millis(50);
-    while port.clock() < end && port.read(&mut bytes, Duration::from_millis(1)).await? > 0 {}
-    port.lines(true).await?;
+    start_over(port).await?;
     ear.voice.say(Voice::On);
     loop {
         match typed.try_recv() {
@@ -1902,7 +1907,7 @@ mod tests {
         until(&mut harness, |app| app.board.deaf.is_some());
         assert!(shows(&harness, "sudo usermod -aG dialout $USER"));
         picture(&mut harness, "voice-not-allowed.png");
-        assert_eq!(*bench.opened.lock().unwrap(), [""; 0]);
+        assert_eq!(bench.opened.lock().unwrap().len(), 0);
         *bench.trouble.lock().unwrap() = None;
         harness
             .get_by_label(tr("Try again", "Tentar de novo"))
