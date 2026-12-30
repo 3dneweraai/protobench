@@ -6,6 +6,7 @@ use protobench_project::{Kind, LedColor};
 use crate::{
     Body, Lamp, Scene,
     decal::Tag,
+    desk::quarter,
     mesh::Paint,
     place::{BREADBOARD, BREADBOARD_SIZE, Spread, spread},
     scene::{BLACK, LEAD, light},
@@ -48,6 +49,61 @@ const TIP: f32 = 0.75;
 
 fn middle(legs: &[Vec3]) -> Vec3 {
     (legs[0] + legs[legs.len() - 1]) / 2.0
+}
+
+/// How far from what it goes around a cable lies.
+const CLEAR: f32 = 9.0;
+
+/// The way of a thread of a cable that ends beside what it is of, or in front
+/// of it: past a corner of it, and in from outside, never over its face.
+/// `aside` is how far the thread is from the middle of the cable, which comes
+/// from `from`, and `over` how much higher it goes for what is in between.
+fn around(
+    own: &Body,
+    from: f32,
+    start: Vec3,
+    [aside, over]: [f32; 2],
+    end: Vec3,
+    out: Vec3,
+) -> Vec<Vec3> {
+    // By the side its end is on; in front, by the one it comes from.
+    let is_beside = out.x.abs() > 0.5;
+    let is_left = if is_beside {
+        out.x < 0.0
+    } else {
+        from * 2.0 < own.min.x + own.max.x
+    };
+    let (edge, side) = if is_left {
+        (own.min.x, -1.0)
+    } else {
+        (own.max.x, 1.0)
+    };
+    // The threads stay side by side, in the order they left in.
+    let x = edge + side * CLEAR + aside;
+    let last = if is_beside {
+        end.z - CLEAR
+    } else {
+        own.max.z + CLEAR + side * aside
+    };
+    let mut way = vec![
+        start,
+        start + Vec3::new(0.0, 5.0 + over, 3.0),
+        Vec3::new(x, 10.0 + over, own.min.z.min(last - 4.0)),
+        Vec3::new(x, 5.0 + over, last),
+        end + out * 4.0,
+        end,
+    ];
+    // Its corners are cut, and cut again, until it bends as a cable does.
+    for _ in 0..3 {
+        let cut = way
+            .windows(2)
+            .flat_map(|pair| [0.25, 0.75].map(|part| pair[0].lerp(pair[1], part)));
+        let mut soft = vec![start];
+        soft.extend(cut);
+        soft.push(end);
+        way = soft;
+    }
+    way
 }
 
 impl Scene {
@@ -435,7 +491,8 @@ impl Scene {
     }
 
     /// A cable from a row of holes to something on the desk, that ends `reach`
-    /// behind its middle. It goes over whatever stands between.
+    /// behind its middle, or beside it or in front when it is turned. It goes
+    /// over whatever stands between.
     pub(crate) fn cable(&mut self, legs: &[Vec3], colors: &[u32], stand: Vec3, reach: f32) {
         let center = middle(legs);
         let is_loose = self.is_loose;
@@ -444,8 +501,14 @@ impl Scene {
         } else {
             BREADBOARD.z + BREADBOARD_SIZE.1
         };
+        let (facing, own) = (self.facing, self.own);
         let bend = |leg: Vec3, over: f32| -> Vec<Vec3> {
             let aside = (leg.x - center.x) * 0.55;
+            if let Some(own) = &own {
+                let end = stand + quarter(Vec3::new(aside, 3.0, -reach), facing);
+                let out = quarter(-Vec3::Z, facing);
+                return around(own, center.x, leg + Vec3::Y * 8.0, [aside, over], end, out);
+            }
             let end = Vec3::new(stand.x + aside, 3.0, stand.z - reach);
             let start = leg + Vec3::Y * 8.0;
             let lying = leg.with_y(1.3) + Vec3::Z * 7.0;
@@ -500,6 +563,7 @@ impl Scene {
             paths.push(path);
         }
         self.threads = paths;
+        self.after_cable = self.mesh.vertices.len();
         let wide = Vec3::new(1.4, 0.0, 1.4);
         self.cables.push(Body {
             min: legs[0].min(legs[legs.len() - 1]) - wide,

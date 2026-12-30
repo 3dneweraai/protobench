@@ -132,7 +132,8 @@ pub struct Part {
     /// takes the nearest free place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stand: Option<[f64; 2]>,
-    /// How many quarters it is turned by, when its legs are loose.
+    /// How many quarters it is turned by on the desk: with its legs loose, or
+    /// at the end of its cable.
     #[serde(default, rename = "quarters", skip_serializing_if = "is_zero")]
     pub turn: u8,
 }
