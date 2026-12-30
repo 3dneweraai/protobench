@@ -128,7 +128,7 @@ jobs:
           name: web
           path: |
             web
-            web-test.png
+            web-test*.png
 
   # The bootloader of a real Uno, in the simulated chip, is sent a program. It is
   # GPL, so it is fetched here and not kept in the repository.
