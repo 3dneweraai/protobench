@@ -327,6 +327,8 @@ impl Tables<'_> {
                 );
                 ui.label(RichText::new(nothing).color(t.ink_dim));
             });
+            // Clear of the line over the buttons.
+            ui.add_space(48.0);
             return;
         }
         let note = tr(
@@ -1011,7 +1013,9 @@ mod window_tests {
             "Nothing to wire yet. Put parts on the bench and they show here.",
             "Nada pra ligar ainda. Ponha componentes na bancada e eles aparecem aqui.",
         );
-        assert!(shows(&harness, nothing));
+        let said = harness.get_by_label(nothing).rect();
+        let copy = harness.get_by_label(tr("Copy", "Copiar")).rect();
+        assert!(said.bottom() + 40.0 <= copy.top(), "{said:?} {copy:?}");
         picture(&mut harness, "shopping-empty.png");
     }
 }
