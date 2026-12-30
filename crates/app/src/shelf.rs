@@ -1,8 +1,9 @@
 //! The list of parts: a shelf to look through, to search, and to take from.
 //!
 //! It shows as rows or as a grid of pictures, under headings that stay while
-//! what is under them goes by. A card beside it tells what a part is for, what
-//! it needs and what its legs are, before it is on the bench.
+//! what is under them goes by. A card beside it tells what a part is for and
+//! what it needs, before it is on the bench; asked for, it stays, and has the
+//! whole guide of the part (see [`card`]).
 
 use std::sync::Arc;
 
@@ -10,12 +11,14 @@ use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Event, Galley, Id, Key, Modifiers, Rect, Response,
     Sense, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2, text::LayoutJob, vec2,
 };
-use protobench_project::{Kind, LedColor};
+use protobench_project::Kind;
 use serde_json::{Value, json};
 
 use crate::{
-    app::{App, Carry},
-    explain,
+    app::{App, Carry, EDGE, NARROW},
+    card::{self, Page, Wish},
+    files,
+    guide::{self, say},
     library::{self, Entry, Group},
     panels::portrait,
     store,
@@ -36,7 +39,9 @@ const TILE: f32 = 78.0;
 /// How long the pointer rests on a part before its card shows, in seconds.
 const REST: f64 = 0.45;
 /// How wide the card is.
-const CARD: f32 = 272.0;
+const CARD: f32 = 344.0;
+/// How tall one that stays is, at most.
+const CARD_TALL: f32 = 640.0;
 /// How many of the parts used last are remembered.
 const USED: usize = 10;
 
@@ -94,6 +99,13 @@ pub(crate) struct Shelf {
     /// The search is to be typed into from the next frame on.
     wanted: bool,
     card: Option<Card>,
+    /// What of a part is being read, in the card and in the inspector.
+    page: Page,
+    pub(crate) placed: Page,
+    /// The parts that were read before the one in the card, to go back to.
+    trail: Vec<Kind>,
+    /// Where the card that stays is, over the bench.
+    stands: Option<Rect>,
     /// What the pointer rests on, and since when.
     over: Option<(Kind, f64)>,
     /// The name of each part that was drawn, its card, and the words on it.
@@ -111,6 +123,12 @@ impl Shelf {
             kept: store::load_parts(),
             ..Self::default()
         }
+    }
+
+    /// Whether the card that stays is over that point.
+    pub(crate) fn covers(&self, at: egui::Pos2) -> bool {
+        self.card.is_some_and(|card| card.pinned)
+            && self.stands.is_some_and(|stands| stands.contains(at))
     }
 }
 
@@ -156,7 +174,7 @@ struct Drawn {
 }
 
 /// Words in at most so many lines, and an ellipsis when there are more.
-fn words(
+pub(crate) fn words(
     ui: &Ui,
     text: &str,
     font: egui::FontId,
@@ -170,7 +188,7 @@ fn words(
 
 /// The same words with a number and its unit held together: `5 V` is not to
 /// end a line with the 5.
-fn held(text: &str) -> String {
+pub(crate) fn held(text: &str) -> String {
     const NO_BREAK: char = '\u{A0}';
     let mut held = String::with_capacity(text.len());
     let mut after_digit = false;
@@ -222,7 +240,7 @@ fn about_button(ui: &Ui, t: Tokens, part: &Response, at: Rect, name: &str, look:
 }
 
 /// The picture of a part, on a plate of its own.
-fn plate(ui: &Ui, t: Tokens, rect: Rect, picture: TextureId) {
+pub(crate) fn plate(ui: &Ui, t: Tokens, rect: Rect, picture: TextureId) {
     ui.painter().rect_filled(rect, 9.0, t.inset);
     portrait(ui.painter(), picture, rect.shrink(1.0), Color32::WHITE);
 }
@@ -498,12 +516,8 @@ impl App {
             ui.set_width(size.x - 2.0 * MARGIN);
             if let Some(card) = told {
                 // There is nowhere beside the list: it gives its place.
-                let room = size.y - 2.0 * MARGIN;
-                egui::ScrollArea::vertical()
-                    .id_salt("about a part")
-                    .max_height(room)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| self.card(ui, card));
+                self.shelf.stands = None;
+                self.guide(ui, card, size.y - 2.0 * MARGIN);
                 return;
             }
             let top = ui.cursor().top();
@@ -780,6 +794,9 @@ impl App {
                 });
                 first += shown.entries.len();
             }
+            if searched && found {
+                self.relatives(ui, view, &shown);
+            }
             // What is cut by the edges fades there, for it to be seen that
             // the list goes on.
             let end = ui.min_rect().bottom();
@@ -820,6 +837,75 @@ impl App {
                     self.taken(ui, entry, drawn, look);
                 }
             });
+        }
+    }
+
+    /// The parts that go with the best of those found, when they are not among
+    /// them already.
+    fn relatives(&mut self, ui: &mut Ui, view: Rect, shown: &[Shown]) {
+        let found = || shown.iter().flat_map(|shown| &shown.entries);
+        let Some(best) = found().next() else {
+            return;
+        };
+        let mut related = guide::related(best.kind);
+        related.retain(|related| !found().any(|entry| guide::alike(entry.kind, related.kind)));
+        if related.is_empty() {
+            return;
+        }
+        let title = format!("{} {}", tr("Goes with", "Vai junto com"), best.name);
+        let mut wanted = None;
+        under(ui, view, (&title, ""), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for related in related {
+                    let picture = self.portraits[library::picture_of(related.kind)];
+                    let name = library::called(related.kind);
+                    let label = format!("{} {name}", tr("Goes with it:", "Vai junto:"));
+                    if card::chip(ui, picture, related, &label).clicked() {
+                        wanted = Some(related.kind);
+                    }
+                }
+            });
+        });
+        if let Some(kind) = wanted {
+            self.shelf.trail.clear();
+            self.tell_of(kind);
+        }
+    }
+
+    /// Opens the guide of a part, in the card that stays.
+    pub(crate) fn tell_of(&mut self, kind: Kind) {
+        if self.whole_rect.width() < NARROW {
+            // There the list has its place, and what was asked about is in it.
+            self.asked = None;
+            self.listed = true;
+        }
+        self.shelf.page = Page::About;
+        self.shelf.card = Some(Card {
+            kind,
+            from: Rect::NOTHING,
+            pinned: true,
+        });
+    }
+
+    /// Does what was asked for in a guide.
+    pub(crate) fn grant(&mut self, wish: Wish) {
+        match wish {
+            Wish::Go(kind) => {
+                match self.shelf.card.filter(|card| card.pinned) {
+                    Some(card) => self.shelf.trail.push(card.kind),
+                    None => self.shelf.trail.clear(),
+                }
+                self.tell_of(kind);
+            }
+            Wish::Open(example) => {
+                self.shelf.card = None;
+                if self.whole_rect.width() < NARROW {
+                    self.listed = false;
+                }
+                self.open_example(example);
+            }
+            Wish::Copied => self.tell(tr("Copied.", "Copiado.")),
         }
     }
 
@@ -866,6 +952,8 @@ impl App {
                     ..card
                 };
                 self.shelf.card = (!look.pinned).then_some(card);
+                self.shelf.page = Page::About;
+                self.shelf.trail.clear();
                 return;
             }
         }
@@ -1071,94 +1159,139 @@ impl App {
             self.shelf.card = None;
             return;
         }
+        if card.pinned {
+            let at = pos2(left, ui.min_rect().top());
+            self.card_that_stays(ui.ctx(), glass, at);
+            return;
+        }
         egui::Area::new(Id::unique("part card"))
             .order(egui::Order::Foreground)
-            .interactable(card.pinned)
+            .interactable(false)
             .fixed_pos(pos2(left, card.from.top() - 8.0))
-            .constrain_to(ui.ctx().content_rect().shrink(crate::app::EDGE))
+            .constrain_to(ui.ctx().content_rect().shrink(EDGE))
             .show(ui.ctx(), |ui| {
                 glass.panel(ui, 16, 14, |ui| {
                     ui.set_width(CARD - 28.0);
-                    self.card(ui, card);
+                    self.glance(ui, card);
                 });
             });
     }
 
-    /// What a part is for, what it needs and its legs.
-    fn card(&mut self, ui: &mut Ui, card: Card) {
-        let t = theme::of(ui);
-        let entry = library::entry(card.kind);
-        let name = match card.kind {
-            Kind::Led {
-                color: LedColor::Red,
-            } => entry.name.clone(),
-            Kind::Resistor { ohms } if ohms.to_bits() == 220_f64.to_bits() => entry.name.clone(),
-            kind => crate::text::describe(kind),
+    /// The card that was asked for, with its corner there. It keeps its place
+    /// and its size while its pages are turned.
+    pub(crate) fn card_that_stays(&mut self, ctx: &egui::Context, glass: Glass, at: egui::Pos2) {
+        let Some(card) = self.shelf.card.filter(|card| card.pinned) else {
+            return;
         };
-        ui.spacing_mut().item_spacing.y = 6.0;
+        let free = ctx.content_rect().bottom() - EDGE - at.y;
+        let room = free.min(CARD_TALL) - 28.0;
+        let shown = egui::Area::new(Id::unique("part guide"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(at)
+            .constrain_to(ctx.content_rect().shrink(EDGE))
+            .show(ctx, |ui| {
+                ui.set_max_height(room + 28.0);
+                glass.panel(ui, 16, 14, |ui| {
+                    ui.set_width(CARD - 28.0);
+                    self.guide(ui, card, room);
+                });
+            });
+        self.shelf.stands = Some(shown.response.rect);
+    }
+
+    /// The picture of a part, its name and its group. On a card that stays,
+    /// the way back and the way out as well.
+    fn head(&mut self, ui: &mut Ui, card: Card) {
+        const TALL: f32 = 56.0;
+        let t = theme::of(ui);
+        let name = library::called(card.kind);
+        let before = self.shelf.trail.last().copied().filter(|_| card.pinned);
         ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(60.0), Sense::hover());
-            plate(ui, t, rect, self.portraits[entry.picture]);
-            let close = if card.pinned { 38.0 } else { 0.0 };
-            let wide = ui.available_width() - close;
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(TALL), Sense::hover());
+            plate(ui, t, rect, self.portraits[library::picture_of(card.kind)]);
+            let each = |there: bool| if there { 38.0 } else { 0.0 };
+            let buttons = each(card.pinned) + each(before.is_some());
+            let wide = ui.available_width() - buttons;
             let name = words(ui, &name, theme::bold(14.0), t.ink, (wide, 2));
             let group = library::group(card.kind).title();
             let group = words(ui, group, theme::regular(11.5), t.ink_faint, (wide, 1));
-            let (rect, _) = ui.allocate_exact_size(vec2(wide, 60.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(wide, TALL), Sense::hover());
             let tall = name.size().y + 1.0 + group.size().y;
             let at = rect.left_center() - vec2(0.0, tall / 2.0);
             let under = at + vec2(0.0, name.size().y + 1.0);
             ui.painter().galley(at, name, t.ink);
             ui.painter().galley(under, group, t.ink_faint);
+            if let Some(before) = before {
+                let name = library::called(before);
+                let name = format!("{} {name}", tr("Back to", "Voltar pra"));
+                if files::back(ui, &name).clicked() {
+                    self.shelf.trail.pop();
+                    self.tell_of(before);
+                }
+            }
             if card.pinned
                 && theme::icon_button(ui, icon::CLOSE, tr("Close", "Fechar"), false).clicked()
             {
                 self.shelf.card = None;
+                self.shelf.trail.clear();
             }
         });
-        let about = explain::briefly(card.kind);
-        ui.add(egui::Label::new(egui::RichText::new(held(about)).color(t.ink_dim)).wrap());
+    }
+
+    /// What a part is for, its numbers and what it needs, at a glance.
+    fn glance(&mut self, ui: &mut Ui, card: Card) {
+        let t = theme::of(ui);
+        ui.spacing_mut().item_spacing.y = 6.0;
+        self.head(ui, card);
+        let what = egui::RichText::new(held(say(guide::what(card.kind))));
+        ui.add(egui::Label::new(what.color(t.ink)).wrap());
+        card::facts(ui, card.kind);
+        card::needs(ui, card.kind);
         ui.add_space(4.0);
-        ui.label(theme::section(t, tr("What it needs", "Do que precisa")));
-        for need in library::needs(card.kind) {
-            let text = egui::RichText::new(held(need)).font(theme::regular(12.5));
-            let left = ui.cursor().left_top();
-            ui.horizontal(|ui| {
-                ui.add_space(14.0);
-                ui.spacing_mut().item_spacing.x = 0.0;
-                ui.add(egui::Label::new(text.color(t.ink)).wrap());
-            });
-            ui.painter()
-                .circle_filled(left + vec2(4.0, 10.0), 2.5, t.accent);
+        let more = tr(
+            "Click the “i” for the wiring, a sketch and more.",
+            "Clique no “i” pra ver a ligação, um sketch e mais.",
+        );
+        let more = egui::RichText::new(more).small().color(t.ink_faint);
+        ui.add(egui::Label::new(more).wrap());
+    }
+
+    /// The whole guide of a part, a page at a time, in that much height.
+    fn guide(&mut self, ui: &mut Ui, card: Card, room: f32) {
+        let t = theme::of(ui);
+        let top = ui.cursor().top();
+        ui.spacing_mut().item_spacing.y = 8.0;
+        self.head(ui, card);
+        card::tabs(ui, &mut self.shelf.page);
+        let above = ui.cursor().top() - top;
+        // The button under it, and the space between them.
+        let room = (room - above - 28.0 - 8.0).max(60.0);
+        let page = self.shelf.page;
+        // Each page of each part from its own top.
+        let salt = (
+            "guide of a part",
+            page.title(),
+            library::picture_of(card.kind),
+        );
+        let wish = egui::ScrollArea::vertical()
+            .id_salt(salt)
+            .max_height(room)
+            .min_scrolled_height(room)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                // Clear of the bar that scrolls it.
+                ui.set_width(ui.available_width() - 6.0);
+                card::show(ui, card.kind, &self.portraits, false, &mut self.shelf.page)
+            })
+            .inner;
+        let text = tr("Put it on the bench", "Pôr na bancada");
+        if theme::button(ui, icon::PLUS, text, t.accent).clicked() {
+            self.shelf.card = None;
+            self.pick_up(card.kind, true);
         }
-        ui.add_space(4.0);
-        let legs = card.kind.legs();
-        let title = format!("{} · {}", tr("Its legs", "As pernas"), legs.len());
-        ui.label(theme::section(t, &title));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            for (n, leg) in legs.iter().enumerate() {
-                let name = match *leg {
-                    "" => (n + 1).to_string(),
-                    "-" => "−".to_owned(),
-                    name => name.to_owned(),
-                };
-                let font = egui::FontId::monospace(11.0);
-                let text = ui.painter().layout_no_wrap(name, font, t.ink);
-                let size = vec2((text.size().x + 12.0).max(22.0), 20.0);
-                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                ui.painter().rect_filled(rect, 6.0, t.inset);
-                let at = rect.center() - text.size() / 2.0;
-                ui.painter().galley(at, text, t.ink);
-            }
-        });
-        if card.pinned {
-            ui.add_space(4.0);
-            let text = tr("Put it on the bench", "Pôr na bancada");
-            if theme::button(ui, icon::PLUS, text, t.accent).clicked() {
-                self.shelf.card = None;
-                self.pick_up(card.kind, true);
-            }
+        if let Some(wish) = wish {
+            self.grant(wish);
         }
     }
 }
@@ -1204,6 +1337,7 @@ fn under<R>(
 #[cfg(test)]
 mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
+    use protobench_project::LedColor;
 
     use super::*;
     use crate::{
@@ -1458,21 +1592,21 @@ mod tests {
             harness.run_steps(2);
             harness.hover_at(size.to_pos2() - vec2(400.0, 30.0));
             harness.run_steps(4);
-            assert!(shows(&harness, need));
+            let put = tr("Put it on the bench", "Pôr na bancada");
+            assert!(shows(&harness, put));
             // Escape puts it away, and what is selected stays so.
             harness.state_mut().asked = Some(protobench_view::Thing::Chip);
             harness.key_press(Key::Escape);
             harness.run_steps(2);
-            assert!(!shows(&harness, need));
+            assert!(!shows(&harness, put));
             assert!(harness.state().asked.is_some());
             harness.hover_at(row.center());
             harness.run_steps(3);
             harness.get_by_label(&about).click();
             harness.run_steps(3);
-            let put = tr("Put it on the bench", "Pôr na bancada");
             harness.get_by_label(put).click();
             harness.run_steps(2);
-            assert!(!shows(&harness, need));
+            assert!(!shows(&harness, put));
             assert!(harness.state().carry.is_some());
         }
     }
@@ -1512,7 +1646,10 @@ mod tests {
             harness.get_by_label(&about).click();
             harness.run_steps(3);
             picture(&mut harness, &format!("parts-phone-card-{night}.png"));
+            harness.get_by_label(Page::Wiring.title()).click();
+            harness.run_steps(3);
             assert!(shows(&harness, &held(library::needs(Kind::Servo)[0])));
+            picture(&mut harness, &format!("guide-phone-{night}.png"));
             harness.get_by_label(tr("Close", "Fechar")).click();
             harness.run_steps(3);
             harness.get_by_label("Servo").click();
@@ -1526,5 +1663,139 @@ mod tests {
                 })
             ));
         }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_guide_of_a_part_shows_how_it_is_wired() {
+        let parts = [
+            (
+                "led",
+                Kind::Led {
+                    color: LedColor::Red,
+                },
+            ),
+            (
+                "dht22",
+                Kind::Dht22 {
+                    celsius: 24.0,
+                    humidity: 50.0,
+                },
+            ),
+            ("servo", Kind::Servo),
+            ("oled", Kind::Oled),
+            ("keypad", Kind::Keypad),
+            ("transistor", Kind::Transistor),
+            ("ws2812", Kind::Ws2812),
+            ("motor", Kind::Motor),
+            ("relay", Kind::Relay),
+            ("shift", Kind::ShiftRegister),
+        ];
+        for (theme, night) in [(egui::Theme::Dark, "night"), (egui::Theme::Light, "day")] {
+            let mut harness = window(LARGE, theme);
+            harness.run_steps(3);
+            for (name, kind) in parts {
+                harness.state_mut().tell_of(kind);
+                harness.run_steps(3);
+                harness.get_by_label(Page::Wiring.title()).click();
+                harness.run_steps(3);
+                assert!(shows(&harness, &crate::wiring::told(kind)), "{name}");
+                picture(&mut harness, &format!("guide-{name}-{night}.png"));
+            }
+            for page in Page::ALL {
+                harness.state_mut().tell_of(parts[0].1);
+                harness.state_mut().shelf.page = page;
+                harness.run_steps(3);
+                let page = format!("{page:?}").to_lowercase();
+                picture(&mut harness, &format!("guide-page-{page}-{night}.png"));
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_part_that_goes_with_another_is_one_click_away() {
+        let mut harness = window(LARGE, egui::Theme::Light);
+        harness.run_steps(3);
+        harness.state_mut().query = "dht11".to_owned();
+        harness.run_steps(3);
+        // The search offers what goes with what it found, and does not count
+        // it as found.
+        assert_eq!(names(&harness).len(), 1);
+        let dht22 = Kind::Dht22 {
+            celsius: 24.0,
+            humidity: 50.0,
+        };
+        let name = library::called(dht22);
+        let label = format!("{} {name}", tr("Goes with it:", "Vai junto:"));
+        picture(&mut harness, "guide-related.png");
+        harness.get_by_label(&label).click();
+        harness.run_steps(3);
+        let told = |harness: &Harness<'static, App>| harness.state().shelf.card.map(|c| c.kind);
+        assert!(guide::alike(told(&harness).unwrap(), dht22));
+        // From its card to another, and back.
+        let oled = library::called(Kind::Oled);
+        let label = format!("{} {oled}", tr("Related:", "Relacionado:"));
+        harness.get_by_label(Page::Related.title()).click();
+        harness.run_steps(3);
+        picture(&mut harness, "guide-related-card.png");
+        harness.get_by_label(&label).click();
+        harness.run_steps(3);
+        assert_eq!(told(&harness), Some(Kind::Oled));
+        let back = format!("{} {name}", tr("Back to", "Voltar pra"));
+        harness.get_by_label(&back).click();
+        harness.run_steps(3);
+        assert!(guide::alike(told(&harness).unwrap(), dht22));
+        assert!(!shows(&harness, &back));
+        // The card is over the bench: what is let go on it is not let go there.
+        let stands = harness.state().shelf.stands.unwrap();
+        assert!(harness.state().is_covered(stands.center()));
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_guide_opens_an_example_that_has_the_part() {
+        for size in [LARGE, PHONE] {
+            let mut harness = window(size, egui::Theme::Dark);
+            harness.run_steps(3);
+            harness.state_mut().tell_of(Kind::Ws2812);
+            harness.state_mut().shelf.page = Page::Example;
+            harness.run_steps(3);
+            let example = guide::practice(Kind::Ws2812).example().unwrap();
+            let name = tr(example.name[0], example.name[1]);
+            let open = format!("{} {name}", tr("Open the example", "Abrir o exemplo"));
+            let button = harness.get_by_label(&open);
+            button.scroll_to_me();
+            harness.run_steps(20);
+            harness.get_by_label(&open).click();
+            harness.run_steps(3);
+            assert_eq!(harness.state().sim.opened.project.name, name);
+            assert!(harness.state().shelf.card.is_none());
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_part_on_the_bench_has_the_same_guide_in_the_inspector() {
+        let mut harness = window(LARGE, egui::Theme::Light);
+        harness.run_steps(3);
+        let parts = &harness.state().sim.opened.project.parts;
+        let led = parts
+            .iter()
+            .position(|p| matches!(p.kind, Kind::Led { .. }));
+        harness.state_mut().asked = Some(protobench_view::Thing::Part(led.unwrap()));
+        harness.state_mut().shelf.placed = Page::Wiring;
+        harness.run_steps(4);
+        picture(&mut harness, "guide-inspector.png");
+        let red = Kind::Led {
+            color: LedColor::Red,
+        };
+        assert!(shows(&harness, &crate::wiring::told(red)));
+        // With the list away, the guide of another part shows by itself.
+        harness.state_mut().listed = false;
+        harness.state_mut().tell_of(Kind::RgbLed);
+        harness.run_steps(4);
+        assert!(shows(&harness, tr("Put it on the bench", "Pôr na bancada")));
+        picture(&mut harness, "guide-alone.png");
     }
 }

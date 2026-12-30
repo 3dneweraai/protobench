@@ -3,6 +3,7 @@
 mod app;
 mod assistant;
 mod bundle;
+mod card;
 mod carry;
 mod code;
 #[cfg(not(target_arch = "wasm32"))]
@@ -19,6 +20,7 @@ mod firmware;
 mod follow;
 mod gallery;
 mod github;
+mod guide;
 mod inspect;
 mod kept;
 mod language;
@@ -50,6 +52,7 @@ mod theme;
 #[cfg(not(target_arch = "wasm32"))]
 mod toolchain;
 mod visit;
+mod wiring;
 
 use protobench_engine_avr::parse_hex;
 use protobench_project::{Built, Project, build};

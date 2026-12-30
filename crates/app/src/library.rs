@@ -112,60 +112,119 @@ pub(crate) fn kinds() -> Vec<Kind> {
     all
 }
 
-/// What it is for, in both languages.
+/// What it does, in both languages: in a few words that need no other part to
+/// be understood.
 fn hints(kind: Kind) -> [&'static str; 2] {
-    // The two of them, where `tr` would pick one.
-    let tr = |english, portuguese| [english, portuguese];
     match kind {
-        Kind::Resistor { .. } => tr("Limits the current", "Limita a corrente"),
-        Kind::Diode => tr("One way only", "Só deixa passar num sentido"),
-        Kind::Button => tr("On while pressed", "Liga enquanto aperta"),
-        Kind::Switch { .. } => tr("Stays on or off", "Fica ligada ou desligada"),
-        Kind::LightSensor { .. } => tr("Feels the light", "Sente a luz do ambiente"),
-        Kind::Buzzer => tr("Beeps with 5 V", "Apita com 5 V"),
-        Kind::PassiveBuzzer => tr("Plays the note it is given", "Toca a nota que recebe"),
-        Kind::Potentiometer { .. } => tr("A knob to read", "Um botão de girar"),
-        Kind::Capacitor { .. } => tr("Takes noise away", "Tira o ruído"),
-        Kind::Electrolytic { .. } => tr("Stores more energy", "Guarda mais energia"),
-        Kind::Transistor => tr("A pin runs more with it", "O pino controla mais corrente"),
-        Kind::TemperatureSensor { .. } => tr("NTC of 10 kΩ", "NTC de 10 kΩ"),
-        Kind::DistanceSensor { .. } => tr("Ultrasonic, HC-SR04", "Ultrassônico, HC-SR04"),
-        Kind::MotionSensor { .. } => tr("Sees who passes, PIR", "Vê quem passa, PIR"),
-        Kind::Keypad => tr("16 keys on 8 wires", "16 teclas em 8 fios"),
-        Kind::Encoder { .. } => tr(
-            "A knob that turns forever, by clicks",
-            "Um botão que gira sem fim, aos cliques",
-        ),
-        Kind::Dht11 { .. } => tr(
-            "Warmth and humidity, on one wire",
-            "Temperatura e umidade, num fio só",
-        ),
-        Kind::Dht22 { .. } => tr(
-            "The finer one: tenths, and below zero",
-            "O mais fino: décimos, e abaixo de zero",
-        ),
-        Kind::RgbLed => tr("Any color", "Qualquer cor"),
-        Kind::SevenSegment => tr("Shows a digit", "Mostra um número"),
-        Kind::Lcd => tr(
-            "Two lines of text, over I²C",
-            "Duas linhas de texto, por I²C",
-        ),
-        Kind::Oled => tr("128 × 64 dots, over I²C", "128 × 64 pontos, por I²C"),
-        Kind::Ws2812 => tr(
-            "8 lights of any color, on one wire",
-            "8 luzes de qualquer cor, num fio só",
-        ),
-        Kind::Servo => tr("Goes to an angle", "Vai até um ângulo"),
-        Kind::Motor => tr("Turns, with a propeller", "Gira, com hélice"),
-        Kind::Relay => tr("Turns on another circuit", "Liga outro circuito"),
-        Kind::ShiftRegister => tr(
-            "8 outputs from 3 pins, 74HC595",
-            "8 saídas com 3 pinos, 74HC595",
-        ),
-        Kind::Led { .. } => tr(
-            "Five colors, with a resistor",
-            "Cinco cores, com um resistor",
-        ),
+        Kind::Resistor { .. } => [
+            "Limits the current through a circuit",
+            "Limita a corrente de um circuito",
+        ],
+        Kind::Diode => [
+            "Lets current pass in one direction only",
+            "Deixa a corrente passar num sentido só",
+        ],
+        Kind::Button => [
+            "Closes a contact while you press it",
+            "Fecha um contato enquanto você aperta",
+        ],
+        Kind::Switch { .. } => [
+            "Turns on or off and stays that way",
+            "Liga ou desliga e fica assim",
+        ],
+        Kind::LightSensor { .. } => [
+            "Measures how bright it is around it",
+            "Mede a claridade do ambiente",
+        ],
+        Kind::Buzzer => [
+            "Beeps at a fixed pitch when powered",
+            "Apita num tom fixo quando recebe energia",
+        ],
+        Kind::PassiveBuzzer => [
+            "Plays notes and melodies from a program",
+            "Toca notas e melodias que o programa manda",
+        ],
+        Kind::Potentiometer { .. } => [
+            "A knob the program reads as a number",
+            "Um botão de girar que o programa lê como número",
+        ],
+        Kind::Capacitor { .. } => [
+            "Smooths fast noise in the supply",
+            "Filtra ruídos rápidos da alimentação",
+        ],
+        Kind::Electrolytic { .. } => [
+            "Stores charge and steadies the voltage",
+            "Guarda carga e segura a tensão firme",
+        ],
+        Kind::Transistor => [
+            "Switches a large current with a small one",
+            "Liga uma corrente grande com uma pequena",
+        ],
+        Kind::TemperatureSensor { .. } => [
+            "Measures temperature by its resistance",
+            "Mede temperatura pela resistência",
+        ],
+        Kind::DistanceSensor { .. } => [
+            "Measures distance from 2 to 400 cm by sound",
+            "Mede distâncias de 2 a 400 cm com som",
+        ],
+        Kind::MotionSensor { .. } => [
+            "Detects people and animals moving nearby",
+            "Detecta gente e animais se mexendo por perto",
+        ],
+        Kind::Keypad => [
+            "16 keys to type numbers and passwords",
+            "16 teclas pra digitar números e senhas",
+        ],
+        Kind::Encoder { .. } => [
+            "A knob that counts turns, with a push button",
+            "Botão giratório que conta os giros e também aperta",
+        ],
+        Kind::Dht11 { .. } => [
+            "Measures temperature and humidity of the air",
+            "Mede a temperatura e a umidade do ar",
+        ],
+        Kind::Dht22 { .. } => [
+            "Measures temperature and humidity in tenths, below zero too",
+            "Mede temperatura e umidade em décimos, até abaixo de zero",
+        ],
+        Kind::RgbLed => [
+            "One light that mixes into any color",
+            "Uma luz só que vira qualquer cor",
+        ],
+        Kind::SevenSegment => ["Shows a digit from 0 to 9", "Mostra um número de 0 a 9"],
+        Kind::Lcd => [
+            "Shows two lines of 16 characters",
+            "Mostra duas linhas de 16 letras",
+        ],
+        Kind::Oled => [
+            "Shows text and drawings on 128 × 64 dots",
+            "Mostra textos e desenhos em 128 × 64 pontos",
+        ],
+        Kind::Ws2812 => [
+            "8 lights, each with its own color",
+            "8 luzes, cada uma com a sua cor",
+        ],
+        Kind::Servo => [
+            "Turns to an angle and holds it",
+            "Gira até um ângulo e fica parado nele",
+        ],
+        Kind::Motor => [
+            "Spins a propeller while it has power",
+            "Gira uma hélice enquanto tem energia",
+        ],
+        Kind::Relay => [
+            "Lets a pin switch a separate circuit",
+            "Faz um pino ligar um circuito separado",
+        ],
+        Kind::ShiftRegister => [
+            "Gives 8 outputs using only 3 pins",
+            "Dá 8 saídas usando só 3 pinos",
+        ],
+        Kind::Led { .. } => [
+            "Lights up when current passes through",
+            "Acende quando passa corrente",
+        ],
     }
 }
 
@@ -326,6 +385,17 @@ pub(crate) fn needs(kind: Kind) -> Vec<&'static str> {
             ),
             tr("A resistor for each LED", "Um resistor pra cada LED"),
         ],
+    }
+}
+
+/// What one is called with what it is set to, when that is not the usual:
+/// the value of a resistor, the color of an LED.
+pub(crate) fn called(kind: Kind) -> String {
+    match kind {
+        Kind::Led {
+            color: LedColor::Red,
+        } => "LED".to_owned(),
+        kind => describe(kind),
     }
 }
 

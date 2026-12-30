@@ -355,7 +355,7 @@ fn append(job: &mut LayoutJob, text: &str, font: &FontId, color: Color32) {
 }
 
 /// A whole text in its colors.
-fn painted(text: &str, language: Language, font: &FontId, t: Tokens) -> LayoutJob {
+pub(crate) fn painted(text: &str, language: Language, font: &FontId, t: Tokens) -> LayoutJob {
     let mut job = LayoutJob::default();
     let mut inside = false;
     for (n, line) in text.split('\n').enumerate() {
