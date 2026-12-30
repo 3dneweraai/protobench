@@ -30,11 +30,11 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
   const told = async (expression) => JSON.parse(await evaluate(`JSON.stringify(${expression})`));
   const rows = () => told(`[...document.querySelectorAll("#list > li")].map((line) => [
     line.dataset.id, line.querySelector("h2").lastChild.data.trim(), line.querySelector(".count").textContent])`);
-  // Of a line: its stores, where each goes, and what is said beside them.
+  // Of a line: its stores, where each goes, and all that is written there.
   const stores = (id) => told(`(() => {
     const line = [...document.querySelectorAll("#list > li")].find((line) => line.dataset.id === ${JSON.stringify(id)});
     return { to: Object.fromEntries([...line.querySelectorAll("a")].map((a) => [a.dataset.store, a.href])),
-      rel: [...line.querySelectorAll("a")].map((a) => a.rel), paid: line.querySelector(".paid")?.textContent ?? null };
+      rel: [...line.querySelectorAll("a")].map((a) => a.rel), said: line.querySelector(".buy").innerText.trim().split(/\\s*\\n\\s*/) };
   })()`);
   const press = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const look = async (name, width, height, scheme) => {
@@ -43,7 +43,7 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
     // Nothing goes out of the window, or over what is beside it.
     const wide = await told(`[document.documentElement.scrollWidth, innerWidth]`);
     if (wide[0] > wide[1]) throw new Error(`the shop is ${wide[0]} wide in a window of ${wide[1]}`);
-    const cut = await told(`[...document.querySelectorAll("a, button, h1, h2, .count, .have, .paid")]
+    const cut = await told(`[...document.querySelectorAll("a, button, h1, h2, .count, .have")]
       .filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== "inline")
       .map((one) => one.textContent)`);
     same(cut, [], "what is cut");
@@ -79,11 +79,12 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
       "shopee-br": "https://shopee.com.br/search?keyword=resistor%20220%20ohm%201%2F4w",
     },
     rel: ["noopener", "noopener", "noopener"],
-    paid: null,
+    said: ["Amazon", "Mercado Livre", "Shopee"],
   }, "a line of the sample");
   same((await stores("resistor:10 kΩ")).to["mercado-livre"],
     "https://lista.mercadolivre.com.br/resistor-10k-1-4w", "a search");
-  same(await evaluate("document.getElementById('foot').textContent.includes('commission')"), false, "a note of a commission");
+  const note = () => evaluate("document.getElementById('foot').textContent.includes('commission')");
+  same(await note(), false, "a note of a commission");
 
   // The other region has its own stores, and is the one of the next visit.
   await press('[data-region="world"]');
@@ -107,8 +108,9 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
   same(await told(`[...document.querySelectorAll("input")].map((box) => box.checked)`), [true, false], "what the person has");
   await evaluate("localStorage.removeItem('protobench.shop.have')");
 
-  // A table that pays: it is said beside the links of each line, and to the
-  // browser. A link that is not one is not used.
+  // A table that pays: a line has its stores and not a word more, the foot of
+  // the page has one note, and the browser is told. A link that is not one is
+  // not used.
   served.set(table, JSON.stringify({
     stores: {
       "amazon-br": { name: "Amazon", region: "br", search: "https://www.amazon.com.br/s?k={query}&tag=made-up-20" },
@@ -124,29 +126,28 @@ export const shop = async ({ call, evaluate, page, picture, served }) => {
   }));
   await evaluate("localStorage.setItem('protobench.shop.region', 'br')");
   await visit(LIST);
-  const said = "Paid link: we earn a commission if you buy through it";
+  same(await note(), true, "a note of a commission");
   same(await stores("uno"), {
     to: {
       "amazon-br": "https://www.amazon.com.br/s?k=arduino%20uno%20r3%20usb%20cable&tag=made-up-20",
       "shopee-br": "https://s.shopee.com.br/made-up",
     },
-    rel: ["sponsored noopener", "sponsored noopener"], paid: said,
+    rel: ["sponsored noopener", "sponsored noopener"], said: ["Amazon", "Shopee"],
   }, "a line that pays");
   same(await stores("breadboard"), {
     to: {
       "amazon-br": "https://www.amazon.com.br/dp/MADEUP",
       "shopee-br": "https://shopee.com.br/search?keyword=breadboard%20400%20points",
     },
-    rel: ["noopener", "noopener"], paid: null,
+    rel: ["noopener", "noopener"], said: ["Amazon", "Shopee"],
   }, "a line that does not pay");
-  same((await stores("lcd")).paid, said, "a line whose links are no links");
+  same((await stores("lcd")).rel[0], "sponsored noopener", "a line whose links are no links");
 
   // As it looks, in either language, by night and by day.
   await press('[data-id="breadboard"] input');
   await look("night", 1280, 860, "dark");
   await look("narrow-day", 760, 900, "light");
   await press('[data-language="pt"]');
-  same((await stores("uno")).paid, "Publicidade: ganhamos comissão se você comprar por este link", "the label");
   same((await rows())[4][1], "LED vermelho de 5 mm", "a name in Portuguese");
   await look("day", 1280, 860, "light");
   await look("phone-night", 390, 844, "dark");

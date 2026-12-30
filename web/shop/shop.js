@@ -29,7 +29,7 @@ const PLAIN = {
 };
 
 // A link of the table: an address, or an address and whether it pays. One
-// that does not say so counts as paid: to say too much is no harm.
+// that does not say so counts as paid.
 const link = (told, paid) => {
   const url = typeof told === "string" ? told : has(told, "url") ? told.url : null;
   if (typeof url !== "string" || !url.startsWith("https://") || !URL.canParse(url)) return null;
@@ -155,12 +155,10 @@ const row = (item, have) => {
     element("span", { className: "count", textContent: String(item.count) }), ` ${name}`));
   if (item.part.note) what.append(element("p", { className: "note", textContent: of(item.part.note) }));
   const buy = element("div", { className: "buy" });
-  let paid = false;
   for (const [id, store] of Object.entries(table?.stores ?? {})) {
     if (store.region !== region) continue;
     const found = where(table, item, id);
     if (!found) continue;
-    paid ||= found.paid;
     const button = element("a", {
       className: "store", href: found.url, target: "_blank", textContent: store.name,
       rel: found.paid ? "sponsored noopener" : "noopener",
@@ -178,11 +176,6 @@ const row = (item, have) => {
     sum();
   });
   what.append(element("label", { className: "have" }, box, say("I already have this", "Já tenho")));
-  if (paid) {
-    buy.append(element("p", { className: "paid", textContent: say(
-      "Paid link: we earn a commission if you buy through it",
-      "Publicidade: ganhamos comissão se você comprar por este link") }));
-  }
   const line = element("li", { className: have.has(item.id) ? "had" : "" }, picture, what, buy);
   line.dataset.id = item.id;
   return line;
@@ -265,7 +258,7 @@ const show = () => {
     notes.push(say(
       "The stores set the price, the stock and the delivery. Look at the value and the count before you buy.",
       "Preço, estoque e entrega são de cada loja. Confira o valor e a quantidade antes de comprar."));
-    if (document.querySelector(".paid")) {
+    if (document.querySelector('a[rel~="sponsored"]')) {
       notes.push(say(
         "Protobench is free. The commission from these links helps to keep it going, and you pay nothing more for it.",
         "O Protobench é gratuito. A comissão destes links ajuda a manter o projeto, e você não paga nada a mais por isso."));

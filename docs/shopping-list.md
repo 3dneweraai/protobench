@@ -110,11 +110,11 @@ the plain searches: a line always has somewhere to go.
 
 ### Two rules
 
-- **A paid link says that it is one, right beside it**: "Paid link: we earn a
-  commission if you buy through it", or "Publicidade: ganhamos comissão se você
-  comprar por este link". The page does it by itself, from `paid`, and marks the
-  link as `sponsored`. Do not write `"paid": false` on one that pays. No price
-  is shown: a store changes it, and does not want an old one told.
+- **One note at the foot of the page** says that the commission of the links
+  keeps the project going, when some link on it pays. Nothing is written beside
+  the links. The page does it by itself, from `paid`, and marks those links as
+  `sponsored` for the browser. No price is shown: a store changes it, and does
+  not want an old one told.
 - **No link to a store goes in the program**, nor in what an assistant is told.
   Amazon does not take links from inside a program that runs on a computer, nor
   ones that go through another site on the way. So the program opens the page,
