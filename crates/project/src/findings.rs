@@ -341,13 +341,11 @@ impl Search<'_> {
         // beside it. Only one that is all there is on the way blocks it.
         let is_told = polar.iter().any(is_wrong) && (!is_diode || self.is_in_line(part));
         let is_measured = wiring.facts.is_some_and(|facts| facts.is_reversed(part));
-        if !is_told && !(is_electrolytic && is_measured) {
-            return;
-        }
-        let severity = if is_electrolytic {
-            Severity::Breaks
-        } else {
-            Severity::Fails
+        // The run only tells of what bursts.
+        let severity = match (is_electrolytic, is_told || is_measured) {
+            (true, true) => Severity::Breaks,
+            (false, _) if is_told => Severity::Fails,
+            _ => return,
         };
         let at = self.legs_of(part);
         self.add(severity, Trouble::Backwards, vec![part], at);
