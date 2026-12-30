@@ -11,7 +11,7 @@ use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
 pub(crate) use crate::carry::{Carry, Shown};
 use crate::{
-    Opened, carry,
+    Opened, carry, choose,
     code::Code,
     explain,
     files::one_line,
@@ -401,10 +401,16 @@ impl App {
             let held = i.modifiers;
             (held.shift || held.command, held.command)
         });
+        let choosing = self.group.choosing;
+        let adds = adds || choosing;
         if pressed && self.carry.is_none() && self.scope.picking.is_none() {
             let takes = primary && !frames;
-            self.group.frame = origin.filter(|_| primary && frames);
             self.grabbed = origin.and_then(under).filter(|_| takes);
+            let is_selected = self.grabbed.is_some_and(|thing| self.is_selected(thing));
+            // While choosing, only what is chosen already is taken in hand.
+            let frames = frames || choosing && !is_selected;
+            self.group.frame = origin.filter(|_| primary && frames);
+            self.grabbed = self.grabbed.filter(|_| !frames);
             self.held = match self.grabbed.filter(|_| !adds) {
                 Some(Thing::Part(part)) if self.sim.is_keypad(part) => {
                     // The key under the finger: between two keys it holds
@@ -428,6 +434,7 @@ impl App {
         if fingers.is_some() {
             self.group.frame = None;
         }
+        self.finger_rests(ui, pressed);
         let framing = self.group.frame.is_some();
         let clicked = response.clicked() && self.carry.is_none() && !self.put;
         if !ui.input(|i| i.pointer.any_down()) {
@@ -480,6 +487,7 @@ impl App {
             } else {
                 self.grabbed = None;
                 self.held = None;
+                self.finger_leaves();
                 let from = origin.map(|at| ray(&camera, at));
                 if !self.grab_together(thing, from) {
                     self.grab(thing);
@@ -658,7 +666,7 @@ impl App {
     /// Which stretches the circuit being asked about goes along.
     fn circuit(&self) -> Option<Vec<bool>> {
         // With several selected, none of them hides the others.
-        let alone = !self.fresh && self.several().is_empty();
+        let alone = !self.fresh && !self.group.choosing && self.several().is_empty();
         let asked = self.asked.filter(|_| alone)?;
         let (at, terminal) = explain::entry(asked, &self.sim)?;
         Some(self.sim.paths.circuit(at, terminal))
@@ -797,6 +805,12 @@ impl eframe::App for App {
                 panel("list", Align2::CENTER_BOTTOM, above, &mut |ui| {
                     self.list(ui, glass, size, true);
                 });
+            } else if self.group.choosing {
+                if self.carry.is_none() {
+                    panel("choosing", Align2::CENTER_BOTTOM, above, &mut |ui| {
+                        self.choosing_bar(ui, glass);
+                    });
+                }
             } else if self.shows_problems() && self.carry.is_none() {
                 let size = Self::problems_size(whole);
                 panel("problems", Align2::CENTER_BOTTOM, above, &mut |ui| {
@@ -934,6 +948,15 @@ impl eframe::App for App {
             };
             let at = (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - above));
             (at, right - left + 2.0 * EDGE)
+        };
+        let up = if self.group.choosing && self.carry.is_none() && !narrow {
+            // What is said goes over the bar.
+            panel("choosing", up.0, up.1, &mut |ui| {
+                self.choosing_bar(ui, glass);
+            });
+            (up.0, up.1 - vec2(0.0, choose::TALL + 8.0))
+        } else {
+            up
         };
         // Not among the panels: a part can be put down through it.
         egui::Area::new(Id::unique("status"))

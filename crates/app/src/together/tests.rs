@@ -353,6 +353,18 @@ fn the_arrows_move_them_by_a_hole_and_with_shift_by_five() {
         [["d24", "d28"], ["e28", "e29"]],
     );
 
+    // With a menu open they are for the menu.
+    harness.get_by_label("GitHub").click();
+    harness.run_steps(3);
+    to(
+        &mut harness,
+        one,
+        Key::ArrowRight,
+        [["d24", "d28"], ["e28", "e29"]],
+    );
+    press(&mut harness, one, Key::Escape);
+    harness.state_mut().select(vec![0, 1]);
+
     // One alone goes too, and with nothing selected nothing does.
     harness.state_mut().select(vec![1]);
     harness.run_steps(2);

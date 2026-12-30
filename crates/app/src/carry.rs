@@ -161,6 +161,7 @@ impl App {
     pub(crate) fn turn_to(&mut self, project: Project) {
         #[cfg(not(target_arch = "wasm32"))]
         self.leave_file(&project);
+        self.group.choosing = false;
         match self.program_of(&project) {
             Ok(program) => self.exchange(Opened { project, program }),
             Err(error) => self.tell(&error),
@@ -274,14 +275,14 @@ impl App {
         let (held, chosen) = (self.held.and_then(part), part(self.chosen));
         let typed_for = self.typed_for.and_then(part);
         let typed = std::mem::take(&mut self.typed);
-        let group = std::mem::take(&mut self.group);
+        let (group, frame) = (self.group.parts.clone(), self.group.frame);
         let naming = self.naming.take().and_then(|mut naming| {
             naming.part = part(naming.part)?;
             Some(naming)
         });
         self.settle();
-        self.group.parts = group.parts.into_iter().filter_map(part).collect();
-        self.group.frame = group.frame;
+        self.group.parts = group.into_iter().filter_map(part).collect();
+        self.group.frame = frame;
         self.naming = naming;
         self.carry = carry;
         self.asked = asked;
@@ -829,7 +830,7 @@ impl App {
             return;
         }
         if hit(Modifiers::NONE, Key::Escape) && self.scope.picking.take().is_none() {
-            self.asked = None;
+            self.stop_choosing();
         }
         self.nudge_keys(ui);
         // One at a time is turned, and is called something.
