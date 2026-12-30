@@ -53,6 +53,11 @@ fn learn(path: &Path, change: impl FnOnce(&mut Known)) {
     }
 }
 
+/// The project as the assistant knows it, if it does.
+pub(super) fn project(path: &Path) -> Option<Project> {
+    of(path).project
+}
+
 /// The assistant read a project, and its source when that is there.
 pub(super) fn read(path: &Path, project: &Project, code: Option<&str>) {
     learn(path, |known| {
@@ -174,8 +179,56 @@ pub(super) struct Shared {
 }
 
 /// Lays what was told, around what the person did since the assistant last
-/// knew the project. `now` is the project as it is in the file.
+/// knew the project. `now` is the project as it is in the file, whose names
+/// and locks are in what was told already.
 pub(super) fn lay(
+    path: &Path,
+    told: &Value,
+    stem: &str,
+    firmware: &str,
+    now: Option<&Project>,
+) -> Result<Shared, String> {
+    let mut shared = around(path, told, stem, firmware, now)?;
+    if let (Some(base), Some(now)) = (project(path), now) {
+        let marks = marked(&mut shared.base, &base, now);
+        if !marks.is_empty() {
+            let _ = writeln!(
+                shared.said,
+                "At the window, since you read it, the person did this too, and it is kept: {}.",
+                marks.join("; ")
+            );
+        }
+    }
+    Ok(shared)
+}
+
+/// The names and the locks that the person changed from `base` to `now`, in
+/// words. `laid`, what the assistant is taken to know from here on, gets them
+/// as they were.
+fn marked(laid: &mut Project, base: &Project, now: &Project) -> Vec<String> {
+    let mut marks = Vec::new();
+    for part in &mut laid.parts {
+        let (Some(was), Some(there)) = (base.part(&part.id), now.part(&part.id)) else {
+            continue;
+        };
+        let id = &there.id;
+        if there.name != was.name && part.name == there.name {
+            marks.push(match &there.name {
+                Some(name) => format!("{id} named {name:?}"),
+                None => format!("the name of {id} taken away"),
+            });
+            part.name.clone_from(&was.name);
+        }
+        if there.locked != was.locked && part.locked == there.locked {
+            let done = if there.locked { "locked" } else { "unlocked" };
+            marks.push(format!("{id} {done}"));
+            part.locked = was.locked;
+        }
+    }
+    marks
+}
+
+fn around(
     path: &Path,
     told: &Value,
     stem: &str,
@@ -264,7 +317,9 @@ fn deeds(base: &Project, now: &Project, alone: &Project, told: &Value) -> Vec<De
         let (was, own) = (base.part(&part.id), alone.part(&part.id));
         match (was, own) {
             (Some(was), Some(own)) => {
-                let is_as_known = !has_legs(&own.id) || own.is_placed_as(was);
+                // Of one that is locked, it is told where it is now.
+                let is_told = part.locked && own.is_placed_as(part);
+                let is_as_known = is_told || !has_legs(&own.id) || own.is_placed_as(was);
                 if !part.is_placed_as(was) && is_as_known {
                     deeds.push(Deed::Placed(part.clone()));
                 }
@@ -348,7 +403,7 @@ fn with(told: &Value, deeds: &[Deed], now: &Project) -> Value {
                     let mut set: Map<String, Value> = circuit::settings(there.kind);
                     set.insert("id".to_owned(), json!(there.id));
                     set.insert("kind".to_owned(), json!(circuit::tag(there.kind)));
-                    for key in ["legs", "stand", "quarters"] {
+                    for key in ["legs", "stand", "quarters", "name", "locked"] {
                         set.insert(key.to_owned(), parts[n][key].take());
                     }
                     parts[n] = Value::Object(set);

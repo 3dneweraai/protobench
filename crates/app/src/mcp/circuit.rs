@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use protobench_project::{
     COLUMNS, Kind, License, Part, Project, Refusal, Terminal, WIRE_COLORS, Wire,
 };
-use protobench_view::{Body, Ghost, fit, fit_across};
+use protobench_view::{Body, Ghost, Scene, fit, fit_across};
 use serde_json::{Map, Value, json};
 
 use crate::library;
@@ -38,7 +38,7 @@ pub(crate) fn settings(kind: Kind) -> Map<String, Value> {
 }
 
 /// What a part is told that is no setting of its kind.
-const PLACED: [&str; 5] = ["id", "kind", "legs", "stand", "quarters"];
+const PLACED: [&str; 7] = ["id", "kind", "legs", "stand", "quarters", "name", "locked"];
 
 /// A kind from what was told of the part called `id`: what is left out is as
 /// it comes out of the box, and what its kind does not have is refused.
@@ -764,6 +764,16 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
         let legs = legs.transpose().map_err(wrong)?;
         let stand = field("stand").map(serde_json::from_value::<[f64; 2]>);
         let turn = field("quarters").map(serde_json::from_value::<u8>);
+        let own = match field("name") {
+            None => None,
+            Some(Value::String(typed)) => Part::name_from(&typed).filter(|name| name != id),
+            Some(other) => return Err(format!("{id}: `name` is a text, not {other}")),
+        };
+        let locked = match field("locked") {
+            None => false,
+            Some(Value::Bool(locked)) => locked,
+            Some(other) => return Err(format!("{id}: `locked` is true or false, not {other}")),
+        };
         if legs
             .as_ref()
             .is_some_and(|legs| legs.len() != kind.legs().len())
@@ -781,8 +791,8 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
             legs: legs.unwrap_or_default(),
             stand: stand.transpose().map_err(wrong)?,
             turn: turn.transpose().map_err(wrong)?.unwrap_or(0),
-            name: None,
-            locked: false,
+            name: own,
+            locked,
         });
     }
     let mut laying = Laying {
@@ -903,9 +913,109 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
     }
     let mut project = laying.project;
     project.breadboard = project.uses_breadboard();
+    pin(&mut project);
     // What is asked of a file that is opened.
     project.check()?;
     Ok(project)
+}
+
+/// Gives each locked part that stands on the desk the place it found there,
+/// for it to be there still when others come near.
+fn pin(project: &mut Project) {
+    let is_lost = |part: &Part| part.locked && part.stand.is_none();
+    if !project.parts.iter().any(is_lost) {
+        return;
+    }
+    let scene = Scene::new(project);
+    for (n, part) in project.parts.iter_mut().enumerate() {
+        if is_lost(part) {
+            part.stand = scene.stand(n);
+        }
+    }
+}
+
+/// What was told, with what goes without saying of the parts that are in the
+/// file, `was`: the name each one has, whether it is locked, and where a
+/// locked one is. `known` is the project as the assistant knew it: what is
+/// told as it was there is no change of it.
+pub(super) fn held(told: &Value, was: &Project, known: Option<&Project>) -> Value {
+    let mut told = told.clone();
+    for part in told["parts"].as_array_mut().into_iter().flatten() {
+        let Some(there) = part["id"].as_str().and_then(|id| was.part(id)) else {
+            continue;
+        };
+        if part["kind"] != tag(there.kind).as_str() {
+            // Another part that is called the same.
+            continue;
+        }
+        let known = known.and_then(|known| known.part(&there.id));
+        let as_known = known.is_some_and(|known| {
+            known.name.is_some() && part["name"].as_str() == known.name.as_deref()
+        });
+        if part["name"].is_null() || as_known {
+            part["name"] = json!(there.name);
+        }
+        // That it is not locked is never told but to unlock it.
+        let as_known = known.is_some_and(|known| known.locked && part["locked"] == true);
+        if part["locked"].is_null() || as_known {
+            part["locked"] = json!(there.locked);
+        }
+        if !there.locked || part["locked"] == false {
+            continue;
+        }
+        // Where it is: told as it is there or as it was known, or not told.
+        let legs = serde_json::from_value::<Vec<Terminal>>(part["legs"].clone());
+        let is_there = legs
+            .is_ok_and(|legs| legs == there.legs || known.is_some_and(|known| legs == known.legs));
+        if part["legs"].is_null() || is_there {
+            part["legs"] = json!(there.legs);
+        }
+        let known = json!(known);
+        let there = json!(there);
+        for key in ["stand", "quarters"] {
+            if part[key].is_null() || part[key] == known[key] {
+                part[key] = there[key].clone();
+            }
+        }
+    }
+    told
+}
+
+/// Whether the locked parts of `was` are where they were in what was `laid`.
+/// The ones that `told` unlocks may go anywhere.
+pub(super) fn stays(told: &Value, was: &Project, laid: &Project) -> Result<(), String> {
+    let is_freed = |id: &str| {
+        let mut parts = told["parts"].as_array().into_iter().flatten();
+        parts.any(|part| part["id"] == id && part["locked"] == false)
+    };
+    let locked = was.parts.iter().filter(|part| part.locked);
+    for part in locked.filter(|part| !is_freed(&part.id)) {
+        // By where it is: one the person added may have got another `id`.
+        let is_it = |laid: &Part| {
+            tag(laid.kind) == tag(part.kind)
+                && laid.legs == part.legs
+                && laid.turn == part.turn
+                && (part.stand.is_none() || laid.stand == part.stand)
+        };
+        if laid.parts.iter().any(is_it) {
+            continue;
+        }
+        let id = &part.id;
+        let moved = laid.part(id);
+        if moved.is_some_and(|moved| tag(moved.kind) == tag(part.kind)) {
+            return Err(format!(
+                "{id} is locked where it is, and is not moved. Leave out its `legs` to keep it \
+                 there. To move it, unlock it, if whoever asked wants that: tell it with \
+                 \"locked\": false"
+            ));
+        }
+        return Err(format!(
+            "{id} is locked, and what was told takes it away or takes its holes. To take it \
+             away, unlock it first, if whoever asked wants that: tell it with \
+             \"locked\": false in one `build`, and leave it out of the next"
+        ));
+    }
+    Ok(())
 }
 
 /// A project as [`lay`] takes it.
@@ -966,7 +1076,15 @@ pub(crate) fn joined(project: &Project) -> String {
     let mut out = String::from("Where the parts are:\n");
     for part in &project.parts {
         let legs: Vec<String> = part.legs.iter().map(ToString::to_string).collect();
-        let _ = writeln!(out, "  {} {}", part.id, legs.join(" "));
+        let name = part.name.as_ref().map(|name| format!(", {name:?}"));
+        let lock = if part.locked { ", locked" } else { "" };
+        let _ = writeln!(
+            out,
+            "  {} {}{}{lock}",
+            part.id,
+            legs.join(" "),
+            name.unwrap_or_default()
+        );
     }
     let _ = writeln!(out, "{} wires. What is joined:", project.wires.len());
     let (joined, alone): (Vec<_>, Vec<_>) = points(project)
