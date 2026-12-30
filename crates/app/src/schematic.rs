@@ -34,7 +34,7 @@ pub(crate) const FEATURE: Feature = Feature::new("schematic")
     .tools(on_desk!(crate::mcp::schematic::TOOLS))
     .places(&[("schematic", "the schematic")])
     .shows(&[("the schematic", |app| app.states.get::<Diagram>().open)])
-    .bar(&[OnBar::new("schematic", Bar::Views, 70).leaves(20)]);
+    .bar(&[OnBar::new("schematic", Bar::Views, 70).leaves(25)]);
 
 const ACTIONS: &[Action] = &[
     Action::new(

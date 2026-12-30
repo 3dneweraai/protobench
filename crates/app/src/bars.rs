@@ -447,8 +447,9 @@ fn across(pieces: &[Piece], bar: Bar, taken: &[u16], air: Air) -> f32 {
 /// and the others have what that leaves at each side; in a narrow window each
 /// goes across. Side by side, what is told in words is told in a sign before
 /// anything else gives. Then what has no room gives up its air, and the steps
-/// are taken, from the lowest, until all of it fits. What left with no
-/// difference made is taken back.
+/// are taken, from the lowest, each when a bar it makes room on still lacks
+/// some. In a narrow window nothing is beside anything, so what turned out not
+/// to be needed comes back.
 fn fit(whole: f32, is_narrow: bool, pieces: &[Piece]) -> Fit {
     let all = [Bar::Run, Bar::Project, Bar::Views];
     let all = all.map(|bar| (bar, *bar.airs(is_narrow).last().expect("each has some")));
@@ -461,12 +462,11 @@ fn fit(whole: f32, is_narrow: bool, pieces: &[Piece]) -> Fit {
             (whole - across(pieces, Bar::Run, taken, run)) / 2.0 - APART - EDGE
         }
     };
-    let fits = |taken: &[u16], run: Air| {
-        all.iter().all(|(bar, tight)| {
-            let air = if *bar == Bar::Run { run } else { *tight };
-            across(pieces, *bar, taken, air) <= room(*bar, taken, run)
-        })
+    let has_room = |(bar, tight): (Bar, Air), taken: &[u16], run: Air| {
+        let air = if bar == Bar::Run { run } else { tight };
+        across(pieces, bar, taken, air) <= room(bar, taken, run)
     };
+    let fits = |taken: &[u16], run: Air| all.iter().all(|bar| has_room(*bar, taken, run));
     let is_airy = || {
         all.iter().all(|(bar, _)| {
             let [air, run] = [*bar, Bar::Run].map(|bar| bar.airs(is_narrow)[0]);
@@ -477,25 +477,40 @@ fn fit(whole: f32, is_narrow: bool, pieces: &[Piece]) -> Fit {
 
     let left = pieces.iter().filter_map(|piece| piece.leaves);
     let short = pieces.iter().filter_map(|piece| piece.short);
-    let short: Vec<u16> = short.map(|(step, _)| step).collect();
     let mut steps: Vec<u16> = left.map(|leaves| leaves.step).collect();
-    steps.extend(&short);
+    steps.extend(short.map(|(step, _)| step));
     steps.sort_unstable();
     steps.dedup();
-    let mut taken = Vec::new();
+    // What the bar in the middle gives up is room for the ones beside it.
+    let makes_room = |step: u16, on: Bar| {
+        let is_of = |piece: &Piece| {
+            let left = piece.leaves.map(|leaves| leaves.step);
+            left == Some(step) || piece.short.is_some_and(|(at, _)| at == step)
+        };
+        let is_felt = |bar: Bar| bar == on || (bar == Bar::Run && !is_narrow);
+        pieces
+            .iter()
+            .any(|piece| is_of(piece) && is_felt(piece.bar))
+    };
+    let mut taken: Vec<u16> = Vec::new();
     for step in steps {
         let is_sooner = step == IN_A_SIGN && !is_narrow && !is_airy();
-        if !is_sooner && fits(&taken, tight) {
-            break;
+        let lacks = |bar: &(Bar, Air)| !has_room(*bar, &taken, tight);
+        let helps = all.iter().any(|bar| lacks(bar) && makes_room(step, bar.0));
+        if is_sooner || helps {
+            taken.push(step);
         }
-        taken.push(step);
     }
-    for n in (0..taken.len()).rev() {
-        let step = taken.remove(n);
-        // What got shorter does not get longer again in a narrower window.
-        let stays = !is_narrow && short.contains(&step);
-        if stays || !fits(&taken, tight) {
-            taken.insert(n, step);
+    // One that comes back may have been all there was in the menu of what
+    // left, whose button then makes room for others.
+    let mut before = usize::MAX;
+    while is_narrow && taken.len() < before {
+        before = taken.len();
+        for n in (0..before).rev() {
+            let step = taken.remove(n);
+            if !fits(&taken, tight) {
+                taken.insert(n, step);
+            }
         }
     }
 
@@ -813,6 +828,24 @@ pub(crate) mod tests {
         // Then the air goes, and only then the words under the name.
         assert_eq!(set(whole(4.0) - 41.0), (AIRS[1], vec![IN_A_SIGN]));
         assert_eq!(set(whole(0.0) - 41.0).1, [IN_A_SIGN, 7]);
+    }
+
+    #[test]
+    fn on_a_phone_nothing_leaves_a_bar_for_what_another_lacks() {
+        // The speeds have no room, and all of the rest does, with none to
+        // spare for the button of what left.
+        let mut speeds = piece("speeds", Bar::Run, 300.0);
+        speeds.short = Some((50, 50.0));
+        let pieces = [
+            speeds,
+            leaving("board", Bar::Run, 30),
+            leaving("shopping", Bar::Project, 10),
+            leaving("search", Bar::Views, 40),
+            leaving("labels", Bar::Views, 20),
+            piece(MORE, Bar::Views, BUTTON),
+            piece("undo", Bar::Views, 210.0),
+        ];
+        assert_eq!(fit(300.0, true, &pieces).taken, [50]);
     }
 
     #[test]
