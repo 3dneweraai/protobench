@@ -146,10 +146,6 @@
           ],
           "known": [
             [
-              "A change on a pin (PCINT) is answered a few cycles sooner than the datasheet draws: the chip takes three edges of its clock to notice it. This is an error of Protobench, and is known.",
-              "Uma mudança em um pino (PCINT) é atendida alguns ciclos antes do que a folha de dados desenha: o chip leva três bordas do relógio para notá-la. É um erro do Protobench, já conhecido."
-            ],
-            [
               "For INT0 and INT1 the datasheet gives no such delay, so they are held to the least an interrupt takes.",
               "Para INT0 e INT1 a folha de dados não dá esse atraso, então eles são comparados com o mínimo que uma interrupção leva."
             ]
@@ -175,16 +171,6 @@
           "about": [
             "The cycles from the start of a conversion to its end, however it is started and at every speed of its clock.",
             "Os ciclos do começo ao fim de uma conversão, de qualquer jeito que ela comece e em todas as velocidades do relógio dela."
-          ],
-          "known": [
-            [
-              "A conversion that the program starts begins at once here. On the chip it waits for the next edge of the converter's own clock, so it ends up to one period of that clock sooner here. This is an error of Protobench, and is known.",
-              "Uma conversão que o programa inicia começa na hora aqui. No chip ela espera a próxima borda do relógio do próprio conversor, então aqui ela termina até um período desse relógio antes. É um erro do Protobench, já conhecido."
-            ],
-            [
-              "One started by a timer lacks the three cycles the chip takes to notice it. This too is an error of Protobench.",
-              "Uma iniciada por um temporizador não tem os três ciclos que o chip leva para notá-lo. Isso também é um erro do Protobench."
-            ]
           ]
         },
         {
@@ -298,6 +284,10 @@
             [
               "simavr answers an interrupt in no time. The chip takes at least 4 cycles, and more to wake up, as Protobench does.",
               "O simavr atende uma interrupção sem gastar tempo. O chip leva pelo menos 4 ciclos, e mais alguns para acordar, como o Protobench faz."
+            ],
+            [
+              "simavr notices a pin that changes at once, where the chip takes three cycles.",
+              "O simavr nota na hora um pino que muda, e o chip leva três ciclos."
             ]
           ]
         },
@@ -656,6 +646,7 @@
     "the bytes the serial port takes": "os bytes que a porta serial recebe",
     "the clock": "o relógio",
     "the converter one number after the other": "o conversor, um número atrás do outro",
+    "the converter turned off in PRR": "o conversor desligado em PRR",
     "the first, to a clock of the converter": "a primeira, até um pulso do relógio do conversor",
     "the interrupt vectors moved": "os vetores de interrupção mudados de lugar",
     "the interrupts of a timer counting its pin, not the time": "as interrupções de um temporizador que conta o pino, sem o tempo",
