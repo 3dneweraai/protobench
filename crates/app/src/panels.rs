@@ -416,7 +416,7 @@ impl App {
                         self.asked = None;
                     }
                 }
-                if self.sim.heard.fresh && !self.talk.open {
+                if (self.sim.heard.fresh || self.board.heard.fresh) && !self.talk.open {
                     // The board said something nobody has read.
                     let at = monitor.rect.right_top() + vec2(-7.0, 7.0);
                     ui.painter().circle_filled(at, 3.0, theme::of(ui).accent);

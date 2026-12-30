@@ -162,6 +162,12 @@ Linux account use the port, another program that holds it, a cable that only
 carries power, the driver of a clone, a board that is not an Uno. Only an Uno
 can be sent to.
 
+The serial monitor hears it too: **Real board** in it opens the port, at the rate
+the program on the bench speaks at or another you pick, starts the program over,
+writes or draws what comes and sends what you type. What the simulated board said
+stays apart. The port is let go of when the monitor is closed, and while a program
+is sent.
+
 In a browser it works the same in Chrome and Edge on a computer, which have Web
 Serial: the browser asks once which port the page may use. There is no compiler
 there, so what goes is the program the project came with, or the `.hex` given to

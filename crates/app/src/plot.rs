@@ -191,7 +191,11 @@ impl App {
         });
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 8.0, t.inset);
-        let plot = &self.sim.heard.plot;
+        let plot = if self.talk.real {
+            &self.board.heard.plot
+        } else {
+            &self.sim.heard.plot
+        };
         if plot.lines.is_empty() {
             let text = tr(
                 "Lines of numbers become curves here:\n512   or   1.2, 3.4   or   light:512,warm:23.5",
@@ -301,7 +305,11 @@ impl App {
 
     /// The name of each curve, with its line and its value.
     fn legend(&self, painter: &Painter, place: Rect, read: &[f32; CURVES], step: f32, t: Tokens) {
-        let plot = &self.sim.heard.plot;
+        let plot = if self.talk.real {
+            &self.board.heard.plot
+        } else {
+            &self.sim.heard.plot
+        };
         let mut left = place.left();
         for (curve, value) in read.iter().enumerate().take(plot.names.len()) {
             let name = painter.layout_no_wrap(plot.name(curve), theme::medium(11.5), t.ink);
