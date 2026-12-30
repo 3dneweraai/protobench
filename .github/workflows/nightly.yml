@@ -22,25 +22,15 @@ jobs:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsimavr-dev libelf-dev
       - uses: dtolnay/rust-toolchain@stable
-      - run: make -C tools/simavr-bridge
-      # What each test measured goes to a folder, and is told and kept even
-      # when one of them failed.
-      - run: cargo test -p protobench-engine-simavr --locked --no-fail-fast -- --ignored
-        env:
-          PROTOBENCH_ACCURACY: ${{ github.workspace }}/measures
-      # What simavr has no answer for is held to the datasheet. This runs in
+      # What each test measured is told and kept even when one of them failed.
+      # What simavr has no answer for is held to the datasheet: that runs in
       # every pull request too, and is only kept here.
-      - if: always()
-        run: cargo test -p protobench-accuracy --locked --no-fail-fast --test datasheet
-        env:
-          PROTOBENCH_ACCURACY: ${{ github.workspace }}/measures
-      - if: always()
-        run: cargo run -p protobench-accuracy --locked -- show measures
+      - run: scripts/accuracy.sh simavr datasheet
       - if: always()
         uses: actions/upload-artifact@v7
         with:
           name: measures-simavr
-          path: measures
+          path: target/accuracy/measures
 
   ngspice:
     name: Circuits solved by ngspice
@@ -49,16 +39,47 @@ jobs:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libngspice0
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p protobench-circuit-ngspice --locked --no-fail-fast -- --ignored
-        env:
-          PROTOBENCH_ACCURACY: ${{ github.workspace }}/measures
-      - if: always()
-        run: cargo run -p protobench-accuracy --locked -- show measures
+      - run: scripts/accuracy.sh ngspice
       - if: always()
         uses: actions/upload-artifact@v7
         with:
           name: measures-ngspice
-          path: measures
+          path: target/accuracy/measures
+
+  # Whatever is worse than what web/accuracy says fails here. What is not
+  # measured is worse, so this also runs when one of the two above failed.
+  accuracy:
+    name: No less accurate than published
+    needs: [simavr, ngspice]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: measures-*
+          path: target/accuracy/measures
+          merge-multiple: true
+      - run: scripts/accuracy.sh judge
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: accuracy
+          path: target/accuracy/new
+      - if: always()
+        env:
+          HERE: ${{ github.run_id }}
+        run: |
+          {
+            echo "## How accurate it is"
+            cat target/accuracy/verdict.md || echo "The run left no verdict."
+            echo
+            echo "To publish the numbers of this run, in a branch of its own:"
+            echo '```bash'
+            echo "gh run download $HERE -n accuracy -D web/accuracy"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   macos:
     name: Test (macos-latest)
