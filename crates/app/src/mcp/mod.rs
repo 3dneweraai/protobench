@@ -533,8 +533,10 @@ fn tools() -> Value {
                         "description": "Each {\"id\": \"R1\", \"kind\": \"resistor\", \
                             \"ohms\": 220}: an `id` of its own, a `kind` and its settings as \
                             `parts` lists them. `legs`, holes in the order of its legs, only \
-                            to keep it where it is. Left out, the project keeps the circuit \
-                            it has.",
+                            to keep it where it is. `quarters`, 0 to 3, only to ask for a \
+                            side: 0 as it is seen from the front, 2 from behind. Left out, it \
+                            goes on the side it reads best from. With no `parts`, the project \
+                            keeps the circuit it has.",
                         "items": {"type": "object"},
                     },
                     "nets": {

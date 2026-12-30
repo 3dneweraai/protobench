@@ -7,10 +7,14 @@ use std::fmt::Write as _;
 use protobench_project::{
     COLUMNS, Kind, License, Part, Project, Refusal, Terminal, WIRE_COLORS, Wire,
 };
-use protobench_view::{Body, Ghost, fit, fit_across};
+use protobench_view::{Body, Camera, Ghost, fit, fit_across, legs, place};
 use serde_json::{Map, Value, json};
 
-use crate::library;
+use crate::{
+    carry::middle,
+    facing::{Bench, Over, Way, best},
+    library,
+};
 
 const RED: &str = "#d83a34";
 const BLACK: &str = "#2b2d31";
@@ -264,8 +268,9 @@ impl Laying {
 
     /// Finds holes for a part: beside what it is joined to where it can be, so
     /// that no wire is needed, then where it takes the least room, as far left
-    /// as it fits with some air around it.
-    fn place(&mut self, part: usize) -> Result<(), String> {
+    /// as it fits with some air around it. It is turned by as many quarters as
+    /// was asked, or else to the side it reads best from.
+    fn place(&mut self, part: usize, asked: Option<u8>) -> Result<(), String> {
         let kind = self.project.parts[part].kind;
         let id = self.project.parts[part].id.clone();
         let across = (1..=COLUMNS).filter_map(|column| fit_across(kind, column));
@@ -276,8 +281,29 @@ impl Laying {
         let along = ROWS
             .into_iter()
             .flat_map(|row| (1..=COLUMNS).filter_map(move |column| fit(kind, row, column)));
+        // What is on a cable turns on the desk, and not in its holes.
+        let is_apart = kind.stands_apart();
+        let ways: Vec<Vec<Terminal>> = match asked.filter(|_| !is_apart) {
+            None => across.chain(turned).chain(along).collect(),
+            Some(turn) => {
+                let across = if turn % 2 == 1 {
+                    over_the_gap(kind, turn)
+                } else {
+                    Vec::new()
+                };
+                if across.is_empty() {
+                    // Those in a row only have two ways.
+                    let half = turn % 4 / 2 * 2;
+                    along
+                        .filter_map(|straight| legs(kind, middle(&straight), half))
+                        .collect()
+                } else {
+                    across
+                }
+            }
+        };
         let mut found: Vec<(usize, u8, Vec<Terminal>)> = Vec::new();
-        for legs in across.chain(turned).chain(along) {
+        for legs in ways {
             if found.iter().any(|(.., seen)| *seen == legs) {
                 continue;
             }
@@ -313,8 +339,23 @@ impl Laying {
                 if body.is_some_and(|body| others.iter().any(|other| crowds(&body, other, air))) {
                     continue;
                 }
-                self.bodies[part] = body;
-                self.project.parts[part].legs.clone_from(legs);
+                let mut chosen = (body, legs.clone());
+                let mut facing = asked.unwrap_or(0);
+                if asked.is_none()
+                    && let Some(way) = self.side(part, Over::Holes(legs))
+                {
+                    if is_apart {
+                        facing = way.turn;
+                    } else if self.shares(part, &way.legs) >= self.shares(part, legs) {
+                        let body = Ghost::new(kind, &way.legs, true, &[]).body;
+                        if !others.iter().any(|other| crowds(&body, other, air)) {
+                            chosen = (Some(body), way.legs);
+                        }
+                    }
+                }
+                (self.bodies[part], self.project.parts[part].legs) = chosen;
+                // What goes in the holes is turned by its legs alone.
+                self.project.parts[part].turn = if is_apart { facing } else { 0 };
                 return Ok(());
             }
         }
@@ -322,6 +363,18 @@ impl Laying {
             "no room left on the breadboard for {id}: use fewer parts, give it `legs`, or lay \
              it all with \"layout\": \"loose\""
         ))
+    }
+
+    /// The side a part reads best from, there, for who sees the bench as it
+    /// opens.
+    fn side(&self, part: usize, over: Over<'_>) -> Option<Way> {
+        let bench = Bench {
+            project: &self.project,
+            bodies: &self.bodies,
+            yaw: Camera::whole(1.0).yaw,
+            moving: Some(part),
+        };
+        best(&bench, self.project.parts[part].kind, over, None)
     }
 
     /// How many legs would land beside something of their own net. `None` when
@@ -609,6 +662,21 @@ fn crowds(a: &Body, b: &Body, air: f32) -> bool {
     apart.x < air && apart.z < air.min(0.0)
 }
 
+/// The holes for a part of two legs across the gap in each column, turned by a
+/// quarter or by three. None for what does not stand so.
+fn over_the_gap(kind: Kind, turn: u8) -> Vec<Vec<Terminal>> {
+    let there = |column: u8| {
+        let [front, back] = [4, 5].map(|row| place(leg_at(row, column)));
+        legs(kind, (front + back) / 2.0, turn)
+    };
+    let is_across = |legs: &Vec<Terminal>| {
+        let first = column_of(legs[0]);
+        legs.iter().all(|leg| column_of(*leg) == first)
+    };
+    let all = (1..=COLUMNS).filter_map(there);
+    all.filter(is_across).collect()
+}
+
 fn leg_at(row: u8, column: u8) -> Terminal {
     Terminal::Hole { row, column }
 }
@@ -736,6 +804,7 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
         Some(other) => return Err(format!("no layout called {other:?}: breadboard or loose")),
     };
     let mut placed = Vec::new();
+    let mut asked = Vec::new();
     for part in list(told, "parts")? {
         let Value::Object(part) = part else {
             return Err(
@@ -775,12 +844,14 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
             ));
         }
         placed.push(legs.is_some());
+        let turn = turn.transpose().map_err(wrong)?;
+        asked.push(turn);
         project.parts.push(Part {
             id: id.to_owned(),
             kind,
             legs: legs.unwrap_or_default(),
             stand: stand.transpose().map_err(wrong)?,
-            turn: turn.transpose().map_err(wrong)?.unwrap_or(0),
+            turn: turn.unwrap_or(0),
         });
     }
     let mut laying = Laying {
@@ -866,9 +937,14 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
         let count = laying.project.parts[part].kind.legs().len();
         if is_loose {
             let legs = laying.project.loose(count);
+            if asked[part].is_none()
+                && let Some(way) = laying.side(part, Over::Desk)
+            {
+                laying.project.parts[part].turn = way.turn;
+            }
             laying.project.parts[part].legs = legs;
         } else {
-            laying.place(part)?;
+            laying.place(part, asked[part])?;
         }
     }
     for net in 0..laying.nets.len() {

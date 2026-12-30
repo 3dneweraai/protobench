@@ -7,6 +7,8 @@ use super::*;
 
 /// What is of a person is not lost, and what is wrong is said.
 mod safety;
+/// Which side a part is laid on, asked for or not.
+mod sides;
 /// A person at the window and an assistant on one project.
 mod together;
 mod truth;

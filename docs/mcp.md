@@ -182,11 +182,26 @@ pins are one point.
 It finds a place for each part on the breadboard and lays the wires, power
 along the rails. A part given with its `legs` stays where it is, and `wires`
 given are kept, so a circuit made by hand is changed without being laid again.
-`"layout": "loose"` leaves out the breadboard. Nothing is written when
-something is wrong: an unknown leg, a setting its kind does not have or that is
-out of its range, a net of one end, a part with no room, a program that does
-not compile or that is empty. The answer says what, and what there is in its
-place.
+`"layout": "loose"` leaves out the breadboard.
+
+A part can be asked for on a side of its own with `quarters`, how many quarters
+of a turn it is from the way it comes, against the clock as seen from above: 0
+shows its front to who opens the bench, 2 its back. In the breadboard, without
+`legs`, 0 has its second leg to the right of the first, 1 behind it, across the
+gap, 2 to the left and 3 in front; what has its legs in a row, or on both sides
+of the gap, has only two ways there, and 1 is as 0 and 3 as 2. With `legs`,
+they say which way it is, and `quarters` counts only for what stands on the
+desk by a cable, such as a display, or lies there with its legs loose.
+
+When neither is given, Protobench chooses as it does under a hand: what has a
+front shows it to the bench as it opens, and among sides that are as good, the
+one that covers less of the rest. Which leg goes where is what `nets` say, and
+no side changes it. `read` tells the `legs` and the `quarters` of what was laid.
+
+Nothing is written when something is wrong: an unknown leg, a setting its kind
+does not have or that is out of its range, a net of one end, a part with no
+room, a program that does not compile or that is empty. The answer says what,
+and what there is in its place.
 
 `path` is the whole path of the file, and `~/` is the home folder; a path
 that is not whole is taken from the folder the server was started in. It ends
