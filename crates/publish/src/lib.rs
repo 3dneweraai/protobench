@@ -26,6 +26,7 @@ mod http;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 mod problem;
+mod shop;
 
 pub use account::Account;
 pub use address::{PAGE, Repository, slug};
@@ -37,3 +38,4 @@ pub use github::{
 pub use hex::write_hex;
 pub use http::{Body, Method, Request, Response, Step, VERSION, answers_again};
 pub use problem::Problem;
+pub use shop::{SHOP, shop};
