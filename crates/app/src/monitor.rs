@@ -11,6 +11,7 @@ use protobench_project::Framing;
 
 use crate::{
     app::App,
+    board::RATES,
     plot::{self, Plot},
     text::tr,
     theme::{self, Glass, icon},
@@ -22,6 +23,9 @@ const LINES: usize = 400;
 const CHARS: usize = 12_000;
 /// A line the board never ends is cut at this many characters.
 const LONGEST: usize = 400;
+/// Under this width which board is heard has a line of its own, so tall.
+pub(crate) const FOLDED: f32 = 580.0;
+pub(crate) const FOLD: f32 = 36.0;
 /// Rates a program is likely to have asked for, in bits a second. The chip
 /// divides its clock, so what it makes is near one of them, seldom on it.
 pub(crate) const USUAL: [f64; 18] = [
@@ -53,6 +57,10 @@ pub(crate) struct Talk {
     /// Whether it draws the numbers that come, instead of writing them.
     pub(crate) plots: bool,
     pub(crate) look: plot::Look,
+    /// Whether it is of the real board, and not of the one on the bench.
+    pub(crate) real: bool,
+    /// The rate picked for the real board.
+    pub(crate) rate: Option<u32>,
 }
 
 /// What came over the serial port, as lines to read, among what was typed.
@@ -184,27 +192,56 @@ pub(crate) fn setting(framing: &Framing) -> String {
     format!("{baud:.0} baud · {}{parity}{}", framing.bits, framing.stops)
 }
 
+/// A rate to pick, in a list of them. Answers whether it was.
+fn rate_row(ui: &mut Ui, rate: u32, is_picked: bool) -> bool {
+    let t = theme::of(ui);
+    let size = vec2(ui.available_width(), 26.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, 6.0, t.raised);
+    }
+    let ink = if is_picked { t.accent } else { t.ink };
+    let at = rect.left_center() + vec2(8.0, 0.0);
+    let font = FontId::monospace(12.0);
+    ui.painter()
+        .text(at, Align2::LEFT_CENTER, rate.to_string(), font, ink);
+    let name = format!("{rate} baud");
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::MenuItemRadio, true, is_picked, &name)
+    });
+    response.clicked()
+}
+
 impl App {
     /// What the board says on its serial port, and a line to type to it.
     pub(crate) fn monitor(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
         let t = theme::of(ui);
         let framing = self.sim.built.serial.framing();
         let is_on = framing.sends || framing.listens;
-        self.sim.heard.fresh = false;
+        let real = self.talk.real;
+        self.heard_mut().fresh = false;
+        // Where it is narrow, which board it is has a line of its own.
+        let folded = size.x < FOLDED;
         ui.set_max_height(size.y);
         glass.panel(ui, 16, 12, |ui| {
             ui.set_width(size.x - 24.0);
             ui.horizontal(|ui| {
                 ui.set_height(30.0);
                 ui.spacing_mut().item_spacing.x = 4.0;
-                if size.x > 440.0 || !is_on {
+                if size.x > 440.0 || !is_on && !real {
                     // On a phone how it is set says what it is.
                     let name = tr("Serial monitor", "Monitor serial");
                     let name = egui::RichText::new(name).font(theme::bold(13.0));
                     ui.label(name.color(t.ink));
                     ui.add_space(6.0);
                 }
-                if is_on {
+                if !folded {
+                    self.which(ui);
+                    ui.add_space(6.0);
+                }
+                if real {
+                    self.rates(ui, glass);
+                } else if is_on {
                     ui.label(theme::figure(setting(&framing), 11.5, t.ink_dim))
                         .on_hover_text(tr(
                             "As the program set it. The monitor follows by itself.",
@@ -217,14 +254,14 @@ impl App {
                     }
                     let name = tr("Clear", "Limpar");
                     if theme::icon_button(ui, icon::TRASH, name, false).clicked() {
-                        self.sim.heard.clear();
+                        self.heard_mut().clear();
                     }
                     let views = [(false, tr("Text", "Texto")), (true, tr("Plot", "Gráfico"))];
                     if let Some(plots) = theme::segmented(ui, &views, self.talk.plots) {
                         self.talk.plots = plots;
                     }
                     let broken = self.sim.built.serial.broken();
-                    if broken > 0 {
+                    if broken > 0 && !real {
                         let text = format!("{broken} {}", tr("garbled", "com erro"));
                         ui.label(theme::figure(text, 11.5, t.warn))
                             .on_hover_text(tr(
@@ -235,36 +272,141 @@ impl App {
                 });
             });
             ui.add_space(4.0);
+            if folded {
+                self.which(ui);
+                ui.add_space(4.0);
+            }
 
             // What was said, in a screen of its own.
-            let tall = (size.y - 24.0 - 30.0 - 4.0 - 6.0 - 30.0 - 16.0).max(40.0);
-            if self.talk.plots {
+            let above = if folded { 30.0 + FOLD } else { 30.0 };
+            let tall = (size.y - 24.0 - above - 4.0 - 6.0 - 30.0 - 16.0).max(40.0);
+            let listens = if real {
+                self.board.listens()
+            } else {
+                framing.listens
+            };
+            // With no curve to show, why there is none.
+            let is_silent = real && !listens && self.board.heard.plot.lines.is_empty();
+            if self.talk.plots && !is_silent {
                 self.plotter(ui, vec2(size.x - 24.0, tall + 16.0));
                 ui.add_space(6.0);
-                self.typing(ui, framing.listens);
+                self.typing(ui, listens);
                 return;
             }
             let screen = egui::Frame::new()
                 .fill(t.inset)
                 .corner_radius(8.0)
                 .inner_margin(8.0);
+            let has_said = self.heard().lines().next().is_some();
             screen.show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(tall)
                     .auto_shrink([false, false])
-                    .stick_to_bottom(true)
-                    .show(ui, |ui| self.said(ui, is_on));
+                    .stick_to_bottom(has_said)
+                    .show(ui, |ui| {
+                        self.said(ui, is_on);
+                        if real {
+                            self.board_silence(ui);
+                        }
+                    });
             });
             ui.add_space(6.0);
-            self.typing(ui, framing.listens);
+            self.typing(ui, listens);
         });
+    }
+
+    /// What the board that is shown said.
+    fn heard_mut(&mut self) -> &mut Heard {
+        if self.talk.real {
+            &mut self.board.heard
+        } else {
+            &mut self.sim.heard
+        }
+    }
+
+    fn heard(&self) -> &Heard {
+        if self.talk.real {
+            &self.board.heard
+        } else {
+            &self.sim.heard
+        }
+    }
+
+    /// Which board is heard: the one on the bench or a real one.
+    fn which(&mut self, ui: &mut Ui) {
+        let boards = [
+            (false, tr("Simulated", "Simulada")),
+            (true, tr("Real board", "Real")),
+        ];
+        if let Some(real) = theme::segmented(ui, &boards, self.talk.real) {
+            self.talk.real = real;
+        }
+    }
+
+    /// The rate the real board is heard at, and the others.
+    fn rates(&mut self, ui: &mut Ui, glass: Glass) {
+        let t = theme::of(ui);
+        let rate = self.board_rate();
+        let name = format!("{rate} baud");
+        let text = ui
+            .painter()
+            .layout_no_wrap(name.clone(), FontId::monospace(11.5), t.ink_dim);
+        let size = vec2(text.size().x + 30.0, 28.0);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        let fill = if response.hovered() {
+            t.rule_strong
+        } else {
+            t.raised
+        };
+        ui.painter().rect_filled(rect, 7.0, fill);
+        if response.has_focus() {
+            let ring = Stroke::new(2.0, t.accent);
+            ui.painter()
+                .rect_stroke(rect, 7.0, ring, StrokeKind::Inside);
+        }
+        let at = rect.left_center() + vec2(9.0, -text.size().y / 2.0);
+        ui.painter().galley(at, text, t.ink_dim);
+        let tip = rect.right_center() + vec2(-12.0, 2.0);
+        let caret = vec![tip + vec2(-3.5, -3.5), tip, tip + vec2(3.5, -3.5)];
+        ui.painter()
+            .add(egui::Shape::line(caret, Stroke::new(1.5, t.ink_dim)));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+        let response = response.on_hover_text(tr(
+            "The number the program gives to Serial.begin. With another, what comes makes no \
+             sense.",
+            "O número que o programa passa para Serial.begin. Com outro, o que chega não faz \
+             sentido.",
+        ));
+        egui::Popup::menu(&response)
+            .gap(6.0)
+            .frame(egui::Frame::NONE)
+            .show(|ui| {
+                glass.panel(ui, 12, 6, |ui| {
+                    ui.set_width(112.0);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    egui::ScrollArea::vertical()
+                        .max_height(208.0)
+                        .show(ui, |ui| {
+                            for choice in RATES {
+                                if rate_row(ui, choice, choice == rate) {
+                                    self.talk.rate = Some(choice);
+                                    ui.close();
+                                }
+                            }
+                        });
+                });
+            });
     }
 
     /// The lines that came and went.
     fn said(&self, ui: &mut Ui, is_on: bool) {
         let t = theme::of(ui);
         let font = FontId::monospace(12.0);
-        if self.sim.heard.lines().next().is_none() {
+        if self.heard().lines().next().is_none() {
+            if self.talk.real {
+                // Why is said under this.
+                return;
+            }
             let nothing = if is_on {
                 tr("Nothing came yet.", "Ainda não chegou nada.")
             } else {
@@ -277,7 +419,7 @@ impl App {
             return;
         }
         let mut job = LayoutJob::default();
-        for (n, (line, typed)) in self.sim.heard.lines().enumerate() {
+        for (n, (line, typed)) in self.heard().lines().enumerate() {
             if n > 0 {
                 job.append("\n", 0.0, TextFormat::simple(font.clone(), t.ink));
             }
@@ -302,6 +444,8 @@ impl App {
                 "Type a line and press Enter",
                 "Digite uma linha e aperte Enter",
             )
+        } else if self.talk.real {
+            tr("No board is heard", "Nenhuma placa sendo ouvida")
         } else {
             tr(
                 "The program is not listening",
@@ -344,7 +488,11 @@ impl App {
         let entered = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         if listens && (entered || send.clicked()) {
             let line = std::mem::take(&mut self.talk.line);
-            self.sim.type_line(&line);
+            if self.talk.real {
+                self.board.type_line(&line);
+            } else {
+                self.sim.type_line(&line);
+            }
             edit.request_focus();
         }
     }

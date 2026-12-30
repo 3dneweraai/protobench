@@ -3,13 +3,14 @@
 
 use std::{
     io::{ErrorKind, Read, Write},
+    sync::mpsc::Receiver,
     time::{Duration, Instant},
 };
 
 use protobench_flash::{BAUD, Image, Lost, Progress, Sent, Transport, send};
 use serialport::{SerialPort, SerialPortType};
 
-use crate::board::{Found, Hint, News, Port, Ports, Post, Trouble, What};
+use crate::board::{Ear, Found, Hint, News, Port, Ports, Post, Trouble, What, converse};
 
 /// How long a write may take. What is written is a page at most, which goes
 /// out in 12 ms.
@@ -43,10 +44,24 @@ impl Ports for Real {
             news.say(News::Done(sent));
         });
     }
+
+    fn listen(&self, port: &str, baud: u32, typed: Receiver<Vec<u8>>, ear: Ear) {
+        let port = port.to_owned();
+        std::thread::spawn(move || {
+            let mut cable = match Cable::open(&port, baud) {
+                Ok(cable) => cable,
+                Err(trouble) => return ear.close(Err(trouble)),
+            };
+            let over = pollster::block_on(converse(&mut cable, &typed, &ear));
+            // Whoever waits for the end may open it at once.
+            drop(cable);
+            ear.close(over);
+        });
+    }
 }
 
 fn send_to(port: &str, image: &Image, tell: impl FnMut(Progress)) -> Result<Sent, Trouble> {
-    let mut cable = Cable::open(port)?;
+    let mut cable = Cable::open(port, BAUD)?;
     pollster::block_on(send(&mut cable, image, tell)).map_err(Trouble::Failed)
 }
 
@@ -150,8 +165,8 @@ struct Cable {
 }
 
 impl Cable {
-    fn open(name: &str) -> Result<Self, Trouble> {
-        let port = serialport::new(name, BAUD).timeout(WRITING).open();
+    fn open(name: &str, baud: u32) -> Result<Self, Trouble> {
+        let port = serialport::new(name, baud).timeout(WRITING).open();
         let port = port.map_err(|error| {
             let is_there = usb_ports().iter().any(|port| port.name == name);
             refused(name, &error, is_there)

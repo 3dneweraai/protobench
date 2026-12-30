@@ -327,7 +327,9 @@ impl App {
                 .min(tall)
                 .min(half)
         } else if self.talk.open {
-            MONITOR
+            let wide = self.instrument(whole).0.min(620.0);
+            let is_folded = wide < crate::monitor::FOLDED;
+            MONITOR + if is_folded { crate::monitor::FOLD } else { 0.0 }
         } else {
             0.0
         }
@@ -881,7 +883,7 @@ impl eframe::App for App {
                     self.oscilloscope(ui, glass, size);
                 });
             } else if self.talk.open {
-                let size = vec2(free.clamp(320.0, 620.0), MONITOR);
+                let size = vec2(free.clamp(320.0, 620.0), under);
                 panel("monitor", Align2::CENTER_BOTTOM, place, &mut |ui| {
                     self.monitor(ui, glass, size);
                 });
