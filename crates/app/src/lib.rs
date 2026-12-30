@@ -30,6 +30,7 @@ mod plot;
 mod preview;
 mod scope;
 mod sharing;
+mod shelf;
 mod signal;
 mod sim;
 #[cfg(not(target_arch = "wasm32"))]

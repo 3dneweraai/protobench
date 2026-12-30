@@ -1,7 +1,7 @@
 //! Keeping the project between visits, in a browser, and how it is looked at
 //! and in what language, there and on a desktop.
 
-use crate::{carry::Shown, text::Language};
+use crate::{carry::Shown, shelf, text::Language};
 
 /// What was kept last time.
 #[cfg(target_arch = "wasm32")]
@@ -37,9 +37,10 @@ pub(crate) mod kept {
 
     use protobench_project::Project;
 
-    use crate::text::Language;
+    use crate::{shelf, text::Language};
 
     thread_local! {
+        static PARTS: RefCell<Option<shelf::Kept>> = const { RefCell::new(None) };
         static PROJECT: RefCell<Option<Project>> = const { RefCell::new(None) };
         static PROGRAM: RefCell<Option<(Option<String>, Vec<u16>)>> = const { RefCell::new(None) };
         static LANGUAGE: Cell<Option<Language>> = const { Cell::new(None) };
@@ -56,6 +57,15 @@ pub(crate) mod kept {
 
     pub(crate) fn keep_language(language: Language) {
         LANGUAGE.with(|kept| kept.set(Some(language)));
+    }
+
+    pub(crate) fn keep_parts(parts: &shelf::Kept) {
+        PARTS.with(|kept| *kept.borrow_mut() = Some(parts.clone()));
+    }
+
+    /// How the list of parts was kept last.
+    pub(crate) fn parts() -> Option<shelf::Kept> {
+        PARTS.with(|kept| kept.borrow().clone())
     }
 
     /// The project that was kept last on this thread.
@@ -115,16 +125,77 @@ pub(crate) fn load_language() -> Option<Language> {
 /// A desktop that does not let it be written speaks it until it is closed.
 #[cfg(all(not(target_arch = "wasm32"), not(test)))]
 pub(crate) fn save_language(language: Language) {
+    let kept = write_settings(|before| with_language(before, language));
+    if let Err(error) = kept {
+        eprintln!("protobench: the language was not kept: {error}");
+    }
+}
+
+/// Writes the settings over with what `change` makes of them.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+fn write_settings(change: impl FnOnce(&str) -> String) -> std::io::Result<()> {
     let Some(folder) = protobench_publish::native::folder() else {
-        return;
+        return Ok(());
     };
     let file = folder.join(SETTINGS);
     let before = std::fs::read_to_string(&file).unwrap_or_default();
-    let written = std::fs::create_dir_all(&folder)
-        .and_then(|()| std::fs::write(&file, with_language(&before, language)));
-    if let Err(error) = written {
-        eprintln!("protobench: the language was not kept: {error}");
+    std::fs::create_dir_all(&folder)?;
+    std::fs::write(&file, change(&before))
+}
+
+/// How the list of parts was left, and what was used of it.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn load_parts() -> shelf::Kept {
+    let file = protobench_publish::native::folder().map(|folder| folder.join(SETTINGS));
+    let settings = file.and_then(|file| std::fs::read_to_string(file).ok());
+    parts_in(&settings.unwrap_or_default())
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn save_parts(parts: &shelf::Kept) {
+    let kept = write_settings(|before| with_setting(before, PARTS, parts.write()));
+    if let Err(error) = kept {
+        eprintln!("protobench: how the list of parts is was not kept: {error}");
     }
+}
+
+/// Under what name the list of parts is in the settings.
+#[cfg(not(target_arch = "wasm32"))]
+const PARTS: &str = "parts";
+
+#[cfg(target_arch = "wasm32")]
+const PARTS: &str = "protobench.parts";
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_parts() -> shelf::Kept {
+    let kept = storage().and_then(|storage| storage.get_item(PARTS).ok()?);
+    let kept = kept.and_then(|kept| serde_json::from_str(&kept).ok());
+    kept.map(|kept| shelf::Kept::read(&kept))
+        .unwrap_or_default()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn save_parts(parts: &shelf::Kept) {
+    if let Some(storage) = storage() {
+        let _ = storage.set_item(PARTS, &parts.write().to_string());
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn load_parts() -> shelf::Kept {
+    kept::parts().unwrap_or_default()
+}
+
+#[cfg(test)]
+pub(crate) fn save_parts(parts: &shelf::Kept) {
+    kept::keep_parts(parts);
+}
+
+/// How the settings have the list of parts.
+#[cfg(not(target_arch = "wasm32"))]
+fn parts_in(settings: &str) -> shelf::Kept {
+    let settings: serde_json::Value = serde_json::from_str(settings).unwrap_or_default();
+    shelf::Kept::read(&settings[PARTS])
 }
 
 /// A test speaks the language of the system, and keeps what is picked where
@@ -149,12 +220,18 @@ fn language_in(settings: &str) -> Option<Language> {
 /// The settings with that language in them, and all else they had.
 #[cfg(not(target_arch = "wasm32"))]
 fn with_language(settings: &str, language: Language) -> String {
+    with_setting(settings, "language", language.code().into())
+}
+
+/// The settings with one of them changed, and all else they had.
+#[cfg(not(target_arch = "wasm32"))]
+fn with_setting(settings: &str, name: &str, value: serde_json::Value) -> String {
     let read = serde_json::from_str(settings).ok();
     let mut settings = match read {
         Some(serde_json::Value::Object(settings)) => settings,
         _ => serde_json::Map::new(),
     };
-    settings.insert("language".to_owned(), language.code().into());
+    settings.insert(name.to_owned(), value);
     let text = serde_json::to_string_pretty(&settings).unwrap_or_default();
     text + "\n"
 }
@@ -337,5 +414,23 @@ mod tests {
         // What was not settings is not kept as if it were.
         let mended = with_language("[1, 2]", Language::English);
         assert_eq!(language_in(&mended), Some(Language::English));
+    }
+    #[test]
+    fn how_the_list_of_parts_is_left_is_kept_with_the_rest() {
+        use protobench_project::Kind;
+
+        assert_eq!(parts_in(""), shelf::Kept::default());
+        assert_eq!(parts_in(r#"{"parts":7}"#), shelf::Kept::default());
+        let kept = shelf::Kept {
+            grid: true,
+            used: vec![Kind::Resistor { ohms: 10e3 }, Kind::Servo],
+        };
+        let settings = with_setting(r#"{"language":"pt"}"#, PARTS, kept.write());
+        assert_eq!(parts_in(&settings), kept);
+        assert_eq!(language_in(&settings), Some(Language::Portuguese));
+        // A part this version does not know, or that cannot be, is passed over.
+        let odd = r#"{"parts":{"grid":true,"used":[{"kind":"warp"},{"kind":"resistor","ohms":-1},
+            {"kind":"servo"}]}}"#;
+        assert_eq!(parts_in(odd).used, [Kind::Servo]);
     }
 }

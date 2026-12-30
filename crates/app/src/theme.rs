@@ -271,6 +271,38 @@ impl Glass {
         ])
     }
 
+    /// A stretch of the pane over what is on it, `from` this much at its top
+    /// `to` this much at its bottom: what scrolls under it fades into the
+    /// glass.
+    pub(crate) fn fade(self, ui: &Ui, rect: Rect, from: f32, to: f32) {
+        let t = of(ui);
+        let part = |at: egui::Pos2| {
+            let at = (at - self.whole.min) / self.whole.size();
+            pos2(at.x, at.y)
+        };
+        let glass = (self.picture, Color32::WHITE);
+        for (texture, color) in [glass, (TextureId::default(), t.tint)] {
+            let mut mesh = egui::Mesh::with_texture(texture);
+            for (at, much) in [
+                (rect.left_top(), from),
+                (rect.right_top(), from),
+                (rect.left_bottom(), to),
+                (rect.right_bottom(), to),
+            ] {
+                let uv = if texture == self.picture {
+                    part(at)
+                } else {
+                    egui::epaint::WHITE_UV
+                };
+                let color = color.gamma_multiply(much);
+                mesh.vertices
+                    .push(egui::epaint::Vertex { pos: at, uv, color });
+            }
+            mesh.indices = vec![0, 1, 2, 2, 1, 3];
+            ui.painter().add(Shape::mesh(mesh));
+        }
+    }
+
     /// A panel of glass as large as what is in it.
     pub(crate) fn panel<R>(
         self,
