@@ -12,6 +12,7 @@ authors = ["Leandro Ferreira"]
 publish = false
 
 [workspace.dependencies]
+protobench-accuracy = { path = "crates/accuracy" }
 protobench-arrange = { path = "crates/arrange" }
 protobench-contracts = { path = "crates/contracts" }
 protobench-core = { path = "crates/core" }
