@@ -234,9 +234,11 @@ impl App {
     pub(crate) fn look_inside(&mut self, narrow: bool) {
         self.inside.open = !self.inside.open;
         if self.inside.open {
-            // It takes the place of what is asked about.
+            // It takes the place of what is asked about, and of the real
+            // board.
             self.asked = None;
             self.problems.open = false;
+            self.board.open = false;
             if narrow {
                 // They share the bottom of a narrow window.
                 self.listed = false;

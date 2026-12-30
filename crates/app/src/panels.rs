@@ -136,8 +136,8 @@ impl App {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| glass.panel(ui, 14, 12, |ui| self.sharing(ui)));
                 // On a phone the bar with the clock has no room for it.
-                if narrow {
-                    self.board_button(ui, glass);
+                if wide < PHONE {
+                    self.board_button(ui);
                 }
                 if !narrow {
                     // A phone has no assistant to give the bench to.
@@ -261,6 +261,7 @@ impl App {
             self.listed = false;
             self.inside.open = false;
             self.problems.open = false;
+            self.board.open = false;
             self.asked = None;
         }
     }
@@ -335,11 +336,11 @@ impl App {
                     let (place, _) = ui.allocate_exact_size(vec2(46.0, 28.0), Sense::hover());
                     self.pace(ui, place, Align2::CENTER_CENTER, reached);
                 }
-                if whole >= crate::app::NARROW {
+                if whole >= PHONE {
                     if !narrow {
                         theme::divider(ui);
                     }
-                    self.board_button(ui, glass);
+                    self.board_button(ui);
                 }
             });
         });

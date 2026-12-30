@@ -797,15 +797,15 @@ impl App {
         if hit(Modifiers::NONE, Key::P) {
             self.toggle_problems();
         }
+        if hit(Modifiers::NONE, Key::U) {
+            self.toggle_board();
+        }
         if busy {
             return;
         }
-        // With the panel of the real board open, Escape is for that.
-        #[cfg(not(target_arch = "wasm32"))]
-        let is_free = !self.board.open;
-        #[cfg(target_arch = "wasm32")]
-        let is_free = true;
-        if is_free && hit(Modifiers::NONE, Key::Escape) && self.scope.picking.take().is_none() {
+        if hit(Modifiers::NONE, Key::Escape) && self.scope.picking.take().is_none() {
+            // What is asked about is over the real board, and goes first.
+            self.board.open &= self.asked.is_some();
             self.asked = None;
         }
         // One at a time is turned, and is called something.
