@@ -97,10 +97,6 @@ impl App {
                     .show(|ui| glass.panel(ui, 14, 8, |ui| self.examples(ui, folded)));
                 let open = theme::icon_button(ui, icon::SHARE, "GitHub", false);
                 let asked = open.clicked() || by_name;
-                if asked {
-                    // The list is asked for again each time it is opened.
-                    self.github.found = None;
-                }
                 egui::Popup::menu(&open)
                     .open_memory(asked.then_some(egui::SetOpenCommand::Toggle))
                     .gap(14.0)

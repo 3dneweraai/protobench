@@ -14,15 +14,15 @@ use web_time::{SystemTime, UNIX_EPOCH};
 use crate::{
     Opened,
     app::App,
-    github::{Event, Github, Standing, Whose},
+    github::{Event, Github, Standing},
     store,
     text::tr,
     theme::{self, icon},
 };
 
-/// How large the picture of a project is in a list: as wide for its height
-/// as the one that is drawn.
-const THUMB: egui::Vec2 = vec2(54.0, 34.0);
+/// By how many lines other projects are read: a list of thirty comes in the
+/// time of a few.
+const LINES: usize = 6;
 
 /// Where a person makes a token that may make public repositories.
 const TOKENS: &str =
@@ -47,9 +47,11 @@ pub(crate) fn connect(ctx: &egui::Context, opened: &Opened) -> Github {
     let net = Box::new(crate::net::Line::new(ctx));
     let account = crate::store::load_account();
     let mut github = Github::new(net, account, CLIENT, crate::store::save_account);
-    // The pictures of other projects come by a line of their own: none of
-    // them is signed, and none waits for what is being sent.
-    github.show_pictures(Box::new(crate::net::Line::new(ctx)));
+    // Other projects come by lines of their own, and their pictures: none of
+    // that is signed, and none waits for what is being sent.
+    for _ in 0..LINES {
+        github.show_pictures(Box::new(crate::net::Line::new(ctx)));
+    }
     github.draws();
     recall(&mut github, opened);
     github
@@ -78,9 +80,12 @@ pub(crate) fn connect(_: &egui::Context, opened: &Opened) -> Github {
         refresh: None,
         expires: None,
     };
-    let gallery = crate::net::pretend::Pretend::on(&net.github, &net.offline);
+    let (there, offline) = (net.github.clone(), net.offline.clone());
     let mut github = Github::new(Box::new(net), Some(account), None, |_| {});
-    github.show_pictures(Box::new(gallery));
+    for _ in 0..LINES {
+        let line = crate::net::pretend::Pretend::on(&there, &offline);
+        github.show_pictures(Box::new(line));
+    }
     github.draws();
     recall(&mut github, opened);
     github
@@ -116,11 +121,14 @@ pub(crate) fn say(problem: &Problem) -> String {
              permissão public_repo.",
         )
         .to_owned(),
-        Problem::Busy => tr(
-            "GitHub asks to wait: too many requests. It will be tried again in a few minutes.",
-            "O GitHub pediu para esperar: pedidos demais. Vou tentar de novo em alguns minutos.",
-        )
-        .to_owned(),
+        Problem::Busy(until) => format!(
+            "{} {}.",
+            tr(
+                "GitHub asks to wait: too many requests. It answers again",
+                "O GitHub pediu para esperar: pedidos demais. Ele volta a responder",
+            ),
+            crate::projects::again(*until),
+        ),
         Problem::NotFound(at) => format!(
             "{} {at}.",
             tr(
@@ -178,7 +186,7 @@ pub(crate) fn say(problem: &Problem) -> String {
 }
 
 /// A field to type in, carved into the panel.
-fn field(ui: &mut Ui, text: TextEdit<'_>) -> egui::Response {
+pub(crate) fn field(ui: &mut Ui, text: TextEdit<'_>) -> egui::Response {
     let t = theme::of(ui);
     let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
     ui.painter().rect_filled(place, 8.0, t.inset);
@@ -240,6 +248,7 @@ impl App {
                     name,
                 } => self.published(&published, from.as_deref(), &name),
                 Event::Opened(fetched) => self.opened(fetched),
+                Event::Renamed { published, from } => self.renamed_there(&published, &from),
                 Event::Released(at) => self.released(&at),
                 Event::Gone(at) => self.gone(&at),
                 Event::Trouble(problem) => self.trouble(&say(&problem)),
@@ -293,6 +302,7 @@ impl App {
     fn opened(&mut self, fetched: Fetched) {
         let at = fetched.project.repository.clone();
         self.asked = None;
+        self.projects.open = false;
         self.came_by_link(&fetched.project);
         self.turn_to(fetched.project);
         // It may be what was on the bench already, and then nothing moved.
@@ -341,6 +351,7 @@ impl App {
         ui.painter()
             .rect_filled(rect, 0.0, Color32::from_black_alpha(96));
         (self.carry, self.held, self.asked) = (None, None, None);
+        self.projects.open = false;
         // The files can be read behind the glass, and leave it less room.
         let room = self.files.free(rect);
         let wide = (room.width() - 64.0).min(400.0);
@@ -503,11 +514,11 @@ impl App {
         });
     }
 
-    /// Where the project is kept, others to open, and the account.
+    /// Where the project is kept, the way to the others, and the account.
     pub(crate) fn sharing(&mut self, ui: &mut Ui) {
         let t = theme::of(ui);
-        ui.set_width(304.0);
-        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.set_width(320.0);
+        ui.spacing_mut().item_spacing.y = 8.0;
 
         ui.label(theme::section(t, tr("THIS PROJECT", "ESTE PROJETO")));
         let mut name = self.github.name.clone();
@@ -524,7 +535,7 @@ impl App {
             self.rename(&name);
         }
         let open = RichText::new(self.open_line()).font(theme::regular(11.0));
-        ui.add(egui::Label::new(open.color(t.ink_faint)).truncate())
+        ui.add(egui::Label::new(open.color(t.ink_faint)).wrap())
             .on_hover_text(tr(
                 "Every Protobench project is open: anyone can use, study, change and share it.",
                 "Todo projeto do Protobench é aberto: qualquer um pode usar, estudar, mudar e \
@@ -533,49 +544,36 @@ impl App {
         self.standing(ui);
 
         theme::rule(ui);
-        ui.label(theme::section(t, tr("OPEN FROM GITHUB", "ABRIR DO GITHUB")));
-        let hint = tr("owner/name, or its address", "dono/nome, ou o endereço");
-        let hint = RichText::new(hint).color(t.ink_faint);
-        let text = TextEdit::singleline(&mut self.github.address).hint_text(hint);
-        let edit = field(ui, text);
-        let label = tr("Address of a project", "Endereço de um projeto");
-        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, label));
-        let entered = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let open = tr("Open", "Abrir");
-        if (theme::button(ui, icon::NEXT, open, t.ink).clicked() || entered)
-            && !self.github.address.trim().is_empty()
-        {
-            let address = self.github.address.clone();
-            match self.github.open(&address) {
-                Ok(()) => {
-                    self.github.address.clear();
-                    ui.close();
-                }
-                Err(problem) => self.tell(&say(&problem)),
-            }
+        let browse = tr("Browse projects", "Ver os projetos");
+        let wide = ui.available_width();
+        let button = theme::main_button_as_wide(ui, icon::SEARCH, browse, wide);
+        let about = tr(
+            "Yours and everyone's, to search and to open.",
+            "Os seus e os de todos, para procurar e abrir.",
+        );
+        if button.on_hover_text(about).clicked() {
+            ui.close();
+            self.browse_projects();
         }
-        let choices = [
-            (Whose::Mine, tr("Mine", "Meus")),
-            (Whose::Everyone, tr("Everyone's", "De todos")),
-        ];
-        if let Some(whose) = theme::segmented(ui, &choices, self.github.whose) {
-            self.github.whose = whose;
-            self.github.found = None;
-            self.github.look();
-        }
-        self.found(ui);
 
         theme::rule(ui);
         let login = self.github.account.as_ref().map(|a| a.login.clone());
+        let login = login.unwrap_or_default();
         ui.horizontal(|ui| {
-            let login = format!("@{}", login.unwrap_or_default());
-            ui.label(RichText::new(login).font(theme::medium(12.5)).color(t.ink));
+            let (place, _) = ui.allocate_exact_size(vec2(20.0, 28.0), Sense::hover());
+            crate::projects::initial(ui, place.center(), &login);
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 let leave = tr("Disconnect", "Desconectar");
                 if theme::button(ui, icon::CLOSE, leave, t.ink_dim).clicked() {
                     self.github.disconnect();
                     ui.close();
                 }
+                ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
+                    // The longest name an account may have takes two lines.
+                    let login = RichText::new(format!("@{login}"));
+                    let login = login.font(theme::medium(12.5)).color(t.ink);
+                    ui.add(egui::Label::new(login).wrap());
+                });
             });
         });
     }
@@ -651,80 +649,6 @@ impl App {
         let button = theme::button(ui, icon::SHARE, copy, t.ink);
         if button.on_hover_text(at.link()).clicked() {
             self.copy_link(ui.ctx(), at);
-        }
-    }
-
-    /// The published projects, to open with a click.
-    fn found(&mut self, ui: &mut Ui) {
-        let t = theme::of(ui);
-        let dim = |text: &str| RichText::new(text).color(t.ink_dim);
-        let found = match &self.github.found {
-            None => {
-                if !self.github.is_looking() {
-                    self.github.look();
-                }
-                ui.label(dim(tr("Looking on GitHub…", "Procurando no GitHub…")));
-                return;
-            }
-            Some(Err(problem)) => {
-                ui.label(RichText::new(say(problem)).color(t.warn));
-                return;
-            }
-            Some(Ok(found)) => found.clone(),
-        };
-        if found.is_empty() {
-            let none = if self.github.whose == Whose::Everyone {
-                tr(
-                    "Nobody published one yet.",
-                    "Ninguém publicou nenhum ainda.",
-                )
-            } else {
-                tr(
-                    "None of yours yet. Build something and it shows here.",
-                    "Nenhum seu ainda. Monte alguma coisa e ele aparece aqui.",
-                )
-            };
-            ui.label(dim(none));
-            return;
-        }
-        let mut chosen = None;
-        egui::ScrollArea::vertical()
-            .max_height(232.0)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                for found in &found {
-                    let size = vec2(ui.available_width(), 44.0);
-                    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-                    if response.hovered() || response.has_focus() {
-                        ui.painter().rect_filled(rect, 9.0, t.raised);
-                    }
-                    // The picture of its bench, when it is in sight: only
-                    // those are asked for.
-                    let picture = egui::Rect::from_min_size(rect.min + vec2(6.0, 5.0), THUMB);
-                    if ui.is_rect_visible(rect) {
-                        self.thumb(ui, picture, &found.repository);
-                    }
-                    let name = found.repository.to_string();
-                    let left = THUMB.x + 16.0;
-                    let wide = rect.width() - left - 8.0;
-                    let line = one_line(ui, &name, theme::medium(12.5), t.ink, wide);
-                    ui.painter().galley(rect.min + vec2(left, 6.0), line, t.ink);
-                    let line = one_line(ui, &found.about, theme::regular(11.0), t.ink_dim, wide);
-                    ui.painter()
-                        .galley(rect.min + vec2(left, 24.0), line, t.ink_dim);
-                    response
-                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-                    if response.clicked() {
-                        chosen = Some(name);
-                    }
-                }
-            });
-        if let Some(address) = chosen {
-            if let Err(problem) = self.github.open(&address) {
-                self.tell(&say(&problem));
-            }
-            ui.close();
         }
     }
 }
@@ -1166,8 +1090,8 @@ pub(crate) mod tests {
         assert_eq!(github.repositories(), [at.as_str()]);
         let kept: Project = serde_json::from_str(&github.files(&at).unwrap()[PROJECT]).unwrap();
         assert_eq!(kept, project);
-        // The panel says where it is, and it is in the list of one's own.
-        assert_eq!(harness.query_all_by_label(&at).count(), 2);
+        // The panel says where it is.
+        assert_eq!(harness.query_all_by_label(&at).count(), 1);
         assert!(!shows(&harness, send));
         assert!(harness.state().said.is_some());
         drop(github);
@@ -1188,35 +1112,23 @@ pub(crate) mod tests {
 
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
-    fn a_project_of_someone_else_opens_by_its_address_and_from_the_list() {
+    fn a_project_of_someone_else_opens_and_is_not_published_again() {
         let mut harness = window(SIZE, egui::Theme::Light);
         harness.run_steps(4);
         let theirs = grace_publishes();
         let blink = harness.state().sim.opened.project.clone();
 
-        harness.get_by_label("GitHub").click();
-        harness.run_steps(3);
-        let address = tr("Address of a project", "Endereço de um projeto");
-        harness.get_by_label(address).focus();
-        harness.run_steps(1);
         harness
-            .get_by_label(address)
-            .type_text("grace/nothing-there");
-        harness.run_steps(1);
-        harness.get_by_label(tr("Open", "Abrir")).click();
+            .state_mut()
+            .github
+            .open("grace/nothing-there")
+            .unwrap();
         harness.run_steps(6);
         // What is not there is said, and the bench stays as it was.
         assert_eq!(harness.state().sim.opened.project, blink);
         assert!(harness.state().said.is_some());
 
-        harness.get_by_label("GitHub").click();
-        harness.run_steps(3);
-        harness.get_by_label(address).focus();
-        harness.run_steps(1);
-        harness.get_by_label(address).type_text(&theirs);
-        harness.run_steps(1);
-        picture(&mut harness, "github-open.png");
-        harness.get_by_label(tr("Open", "Abrir")).click();
+        harness.state_mut().github.open(&theirs).unwrap();
         harness.run_steps(8);
         picture(&mut harness, "github-opened.png");
         let opened = harness.state().sim.opened.project.clone();
@@ -1233,17 +1145,52 @@ pub(crate) mod tests {
         harness.state_mut().undo();
         harness.run_steps(2);
         assert_eq!(harness.state().sim.opened.project, blink);
+    }
 
-        // And it is in the list of what everyone published.
-        harness.get_by_label("GitHub").click();
-        harness.run_steps(6);
-        assert!(!shows(&harness, &theirs));
-        harness.get_by_label(tr("Everyone's", "De todos")).click();
-        harness.run_steps(6);
-        picture(&mut harness, "github-everyone.png");
-        harness.get_by_label(theirs.as_str()).click();
-        harness.run_steps(8);
-        let opened = &harness.state().sim.opened.project;
-        assert_eq!(opened.repository.as_deref(), Some(theirs.as_str()));
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn nothing_in_the_panel_of_github_leaves_it() {
+        let layouts = [
+            ("night", SIZE, egui::Theme::Dark),
+            ("day", SIZE, egui::Theme::Light),
+            ("1000", vec2(1000.0, 760.0), egui::Theme::Dark),
+            ("phone", vec2(390.0, 760.0), egui::Theme::Light),
+        ];
+        for (tag, size, theme) in layouts {
+            let mut harness = window(size, theme);
+            harness.run_steps(4);
+            build(&mut harness);
+            harness
+                .state_mut()
+                .rename("A night light that comes on in the dark by itself");
+            harness.state_mut().github.send_now();
+            harness.run_steps(30);
+            harness.get_by_label("GitHub").click();
+            harness.run_steps(4);
+            picture(&mut harness, &format!("github-panel-{tag}.png"));
+            let at = harness.state().sim.opened.project.repository.clone();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            let browse = harness
+                .get_by_label(tr("Browse projects", "Ver os projetos"))
+                .rect();
+            for label in [
+                at.unwrap().as_str(),
+                "@ada",
+                tr("Disconnect", "Desconectar"),
+                tr("Copy the link", "Copiar o link"),
+                tr("Unlink from Protobench", "Desvincular do Protobench"),
+            ] {
+                let rect = harness.get_by_label(label).rect();
+                assert!(screen.contains_rect(rect), "{tag} {label}: {rect:?}");
+                assert!(
+                    rect.left() >= browse.left() - 1.0,
+                    "{tag} {label}: {rect:?}"
+                );
+                assert!(
+                    rect.right() <= browse.right() + 1.0,
+                    "{tag} {label}: {rect:?}"
+                );
+            }
+        }
     }
 }

@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use eframe::{
-    egui::{self, Color32, Id, Rect, RichText, Sense, Stroke, Ui, pos2, vec2},
+    egui::{self, Color32, Id, RichText, Sense, Stroke, Ui, pos2, vec2},
     egui_wgpu::RenderState,
 };
 use protobench_project::Project;
@@ -16,7 +16,8 @@ use protobench_view::{Camera, Frame, Look, Snapshot};
 
 use crate::{
     app::App,
-    github::{Standing, Thumb},
+    gallery::Thumb,
+    github::Standing,
     preview,
     text::tr,
     theme::{self, icon},
@@ -48,7 +49,7 @@ impl std::fmt::Debug for Pictures {
 }
 
 /// Whether a project says it is kept at that address.
-fn names(project: &Project, at: &str) -> bool {
+pub(crate) fn names(project: &Project, at: &str) -> bool {
     let named = project.repository.as_deref();
     named.is_some_and(|named| named.eq_ignore_ascii_case(at))
 }
@@ -233,13 +234,11 @@ impl App {
         ctx.request_repaint();
     }
 
-    /// The picture of a published project, in a list: the one its repository
-    /// carries, or a drawing in its place while it comes and when there is
-    /// none.
-    pub(crate) fn thumb(&mut self, ui: &Ui, rect: Rect, at: &Repository) {
-        let t = theme::of(ui);
+    /// The picture of a published project, for a list: the one its repository
+    /// carries, or nothing while it comes and when there is none.
+    pub(crate) fn thumb(&mut self, ui: &Ui, at: &Repository) -> Option<egui::TextureHandle> {
         let key = at.to_string().to_lowercase();
-        let texture = match self.github.thumb(at) {
+        match self.github.thumb(at) {
             Thumb::Png(file) => {
                 if self.pictures.shown.len() >= SHOWN && !self.pictures.shown.contains_key(&key) {
                     self.pictures.shown.clear();
@@ -256,25 +255,6 @@ impl App {
                 // The one that was there is not the one that is coming.
                 self.pictures.shown.remove(&key);
                 None
-            }
-        };
-        ui.painter().rect_filled(rect, 5.0, t.inset);
-        if let Some(texture) = texture {
-            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            egui::Image::from_texture(&texture)
-                .uv(whole)
-                .corner_radius(5.0)
-                .paint_at(ui, rect);
-            return;
-        }
-        // A bench with nothing on it: a board, and the holes beside it.
-        let board = Rect::from_min_size(rect.min + vec2(7.0, 11.0), vec2(14.0, 14.0));
-        ui.painter().rect_filled(board, 2.0, t.rule_strong);
-        for row in 0..3_u8 {
-            for column in 0..6_u8 {
-                let hole = rect.min + vec2(27.0, 12.0);
-                let hole = hole + vec2(f32::from(column) * 4.5, f32::from(row) * 6.0);
-                ui.painter().circle_filled(hole, 1.0, t.ink_faint);
             }
         }
     }
@@ -366,7 +346,16 @@ impl App {
 
     /// A project was unlinked: it stays on the bench, kept nowhere.
     pub(crate) fn released(&mut self, at: &Repository) {
+        let was_here = names(&self.sim.opened.project, &at.to_string());
         self.set_apart(&at.to_string());
+        if !was_here {
+            let said = tr(
+                "is unlinked from Protobench. It stays on your GitHub as it is.",
+                "foi desvinculado do Protobench. Ele continua no seu GitHub como está.",
+            );
+            self.tell_for(&format!("{at} {said}"), LONG);
+            return;
+        }
         let said = format!(
             "{at} {}",
             tr(
@@ -400,7 +389,7 @@ impl App {
 
     /// The person wants a project that was apart kept again: it goes to a
     /// new repository, now.
-    fn keep_again(&mut self) {
+    pub(crate) fn keep_again(&mut self) {
         let name = self.sim.opened.project.name.clone();
         let back = |project: &mut Project| {
             if project.apart && project.name == name {
@@ -493,30 +482,9 @@ impl App {
             return;
         }
         theme::rule(ui);
-        let title = tr(
-            "Unlink this project from Protobench?",
-            "Desvincular este projeto do Protobench?",
-        );
+        let (title, stays, changes) = unlink_words(at, true);
         ui.label(RichText::new(title).font(theme::medium(12.5)).color(t.ink));
-        let stays = format!(
-            "{} {at} {}",
-            tr("The repository", "O repositório"),
-            tr(
-                "stays on your GitHub exactly as it is: every file and every commit, and its \
-                 link still opens it.",
-                "continua no seu GitHub exatamente como está: todos os arquivos e todos os \
-                 commits, e o link dele continua abrindo.",
-            ),
-        );
         ui.label(dim(stays));
-        let changes = tr(
-            "What changes: it stops being listed as a Protobench project, and this bench stops \
-             sending it there. The circuit stays here, kept nowhere, until you ask to keep it \
-             on your GitHub again, in a new repository.",
-            "O que muda: ele deixa de aparecer como projeto do Protobench, e esta bancada para \
-             de enviar para lá. O circuito fica aqui, sem estar guardado em lugar nenhum, até \
-             você pedir para guardar no seu GitHub de novo, num repositório novo.",
-        );
         ui.label(dim(changes.to_owned()));
         ui.horizontal(|ui| {
             let unlink = tr("Unlink", "Desvincular");
@@ -530,6 +498,43 @@ impl App {
             }
         });
     }
+}
+
+/// What unlinking a project means, as it is asked: the question, what stays
+/// and what changes. More changes when it is the one on the bench.
+pub(crate) fn unlink_words(at: &Repository, is_here: bool) -> (&'static str, String, &'static str) {
+    let title = tr(
+        "Unlink this project from Protobench?",
+        "Desvincular este projeto do Protobench?",
+    );
+    let stays = format!(
+        "{} {at} {}",
+        tr("The repository", "O repositório"),
+        tr(
+            "stays on your GitHub exactly as it is: every file and every commit, and its link \
+             still opens it.",
+            "continua no seu GitHub exatamente como está: todos os arquivos e todos os commits, \
+             e o link dele continua abrindo.",
+        ),
+    );
+    let changes = if is_here {
+        tr(
+            "What changes: it stops being listed as a Protobench project, and this bench stops \
+             sending it there. The circuit stays here, kept nowhere, until you ask to keep it \
+             on your GitHub again, in a new repository.",
+            "O que muda: ele deixa de aparecer como projeto do Protobench, e esta bancada para \
+             de enviar para lá. O circuito fica aqui, sem estar guardado em lugar nenhum, até \
+             você pedir para guardar no seu GitHub de novo, num repositório novo.",
+        )
+    } else {
+        tr(
+            "What changes: it stops being listed as a Protobench project, for you and for \
+             everyone.",
+            "O que muda: ele deixa de aparecer como projeto do Protobench, para você e para \
+             todo mundo.",
+        )
+    };
+    (title, stays, changes)
 }
 
 /// Whether a repository is the one at that address.
@@ -1033,7 +1038,7 @@ mod tests {
         assert_eq!(blobs(&github().borrow().asked[asked..]), 0);
 
         // In the list of one's own it shows, once it came.
-        harness.get_by_label("GitHub").click();
+        harness.state_mut().browse_projects();
         harness.run_steps(12);
         let own = Repository::parse(BLINK).unwrap();
         assert!(matches!(
@@ -1046,7 +1051,8 @@ mod tests {
         ));
         picture(&mut harness, "thumbs-mine.png");
         // One with no picture has a drawing in its place.
-        harness.get_by_label(tr("Everyone's", "De todos")).click();
+        let everyone = format!("{}  2", tr("Everyone's", "De todos"));
+        harness.get_by_label(&everyone).click();
         harness.run_steps(12);
         let other = Repository::parse(&theirs).unwrap();
         assert_eq!(harness.state_mut().github.thumb(&other), Thumb::No);

@@ -16,6 +16,7 @@ mod files;
 mod firmware;
 #[cfg(not(target_arch = "wasm32"))]
 mod follow;
+mod gallery;
 mod github;
 mod kept;
 mod language;
@@ -32,6 +33,7 @@ mod overlay;
 mod panels;
 mod plot;
 mod preview;
+mod projects;
 mod scope;
 mod sharing;
 mod shelf;

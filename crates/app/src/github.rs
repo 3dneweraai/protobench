@@ -10,15 +10,19 @@ use std::sync::OnceLock;
 
 use protobench_project::{Kind, Project};
 use protobench_publish::{
-    Account, Fetch, Fetched, Found, Problem, Publish, Published, Release, Rename, Repository,
-    Request, Response, Step, Work,
+    Account, Fetch, Fetched, Problem, Publish, Published, Release, Rename, Repository, Request,
+    Response, Step, Work,
     device::{self, Code, Grant, Poll},
-    explore, preview, read_found, read_preview, read_who, who,
+    explore, read_found, read_who, who,
 };
 
 use std::task::Poll as Ready;
 
-use crate::{EXAMPLES, IDLE, Opened, net::Net};
+use crate::{
+    EXAMPLES, IDLE, Opened,
+    gallery::{Shelf, Thumb},
+    net::Net,
+};
 
 /// How long the bench has to be still before it is sent, in seconds.
 const QUIET: f64 = 20.0;
@@ -33,8 +37,6 @@ const MEMORY: usize = 32;
 /// How long a picture of the bench is waited for before the project goes
 /// without one.
 const PATIENCE: f64 = 5.0;
-/// How many pictures of other projects are kept at hand.
-const THUMBS: usize = 96;
 
 /// What happened, for the window to act on.
 #[derive(Debug)]
@@ -50,6 +52,9 @@ pub(crate) enum Event {
     },
     /// A project came from GitHub, to be put on the bench.
     Opened(Fetched),
+    /// A project that is not on the bench was given another name. `from` is
+    /// where it was.
+    Renamed { published: Published, from: String },
     /// A project was let go: its repository is there as it was, and does
     /// not carry the topic of Protobench any more.
     Released(Repository),
@@ -70,6 +75,24 @@ enum Job {
     Fetch(Box<Fetch>),
     Explore,
     Release(Box<Release>),
+    /// Reading a project that is to have another name, and giving it that.
+    Read(Box<Fetch>, String),
+    Rename(Box<Publish>, Box<Renaming>),
+}
+
+/// A project that is being given another name.
+struct Renaming {
+    at: Repository,
+    program: Vec<u16>,
+    source: Option<(String, String)>,
+}
+
+/// What is being done to a published project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Doing {
+    Opening,
+    Renaming,
+    Unlinking,
 }
 
 /// What of a project was sent, to be remembered once it is there.
@@ -97,17 +120,6 @@ enum Shot {
     Ready(Option<Vec<u8>>),
 }
 
-/// The picture of a published project, for a list to show.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Thumb<'a> {
-    /// It was asked for, and is on its way.
-    Coming,
-    /// The project has none, or it could not be read.
-    No,
-    /// A PNG, as it came: whatever the owner of the repository put there.
-    Png(&'a [u8]),
-}
-
 /// A code that waits to be typed on GitHub.
 #[derive(Debug)]
 pub(crate) struct Waiting {
@@ -122,15 +134,6 @@ struct Known {
     repository: String,
     program: Vec<u16>,
     source: Option<(String, String)>,
-}
-
-/// Whose published projects are listed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Whose {
-    /// Those of the account that is connected.
-    Mine,
-    /// Those of anyone.
-    Everyone,
 }
 
 /// How the project on the bench stands with GitHub.
@@ -186,14 +189,15 @@ pub(crate) struct Github {
     hurry: bool,
     /// A repository to open.
     wanted: Option<Repository>,
-    /// An address being typed.
-    pub(crate) address: String,
+    /// A project to give another name, and the name.
+    retitled: Option<(Repository, String)>,
+    /// A circuit the person asked to have kept as it is: an example nobody
+    /// changed, or a project of someone else.
+    chosen: Option<Project>,
     /// A name being typed for the project.
     pub(crate) name: Option<String>,
-    /// Whose projects are listed.
-    pub(crate) whose: Whose,
-    looking: bool,
-    pub(crate) found: Option<Result<Vec<Found>, Problem>>,
+    /// The published projects, one's own and everyone's.
+    pub(crate) shelf: Shelf,
     programs: Vec<Known>,
     /// Programs that came from a file on this computer or were made in the
     /// window, and what each was made from: the name of the file and its
@@ -201,23 +205,12 @@ pub(crate) struct Github {
     beside: Vec<(Vec<u16>, (String, String))>,
     /// A repository to let go of.
     leaving: Option<Repository>,
-    /// The ones that were let go since the window opened. GitHub goes on
-    /// listing them for a while, and they are not shown.
-    released: Vec<String>,
     /// What became of the repository the last time the project went with a
     /// new name.
     pub(crate) rename: Option<Rename>,
     shot: Shot,
     /// Where the last picture went, and the circuit it shows.
     pictured: Option<(String, Project)>,
-    /// What carries the pictures of other projects, apart from everything
-    /// else: none of that is signed.
-    gallery: Option<Box<dyn Net>>,
-    /// The pictures that came, by where they are from.
-    thumbs: Vec<(String, Option<Vec<u8>>)>,
-    /// The ones still to ask for, and the one being asked for.
-    wanted_thumbs: Vec<Repository>,
-    thumbing: Option<String>,
 }
 
 impl std::fmt::Debug for Github {
@@ -322,29 +315,23 @@ impl Github {
             not_before: 0.0,
             hurry: false,
             wanted: None,
-            address: String::new(),
+            retitled: None,
+            chosen: None,
             name: None,
-            whose: Whose::Mine,
-            looking: false,
-            found: None,
+            shelf: Shelf::default(),
             programs: Vec::new(),
             beside: Vec::new(),
             leaving: None,
-            released: Vec::new(),
             rename: None,
             shot: Shot::Never,
             pictured: None,
-            gallery: None,
-            thumbs: Vec::new(),
-            wanted_thumbs: Vec::new(),
-            thumbing: None,
         }
     }
 
-    /// Gives it what carries the pictures of other projects: with none, a
-    /// list shows no picture.
+    /// Gives it a line to read other projects by, and their pictures. More
+    /// than one are used at a time.
     pub(crate) fn show_pictures(&mut self, gallery: Box<dyn Net>) {
-        self.gallery = Some(gallery);
+        self.shelf.add_line(gallery);
     }
 
     /// Whether an account can be connected with a code, with no token typed.
@@ -422,8 +409,10 @@ impl Github {
         self.code = None;
         self.trouble = why;
         self.failed = None;
-        self.found = None;
+        self.shelf.forget();
         self.leaving = None;
+        self.retitled = None;
+        self.chosen = None;
         self.drop_shot();
         self.token.clear();
     }
@@ -435,17 +424,56 @@ impl Github {
         Ok(())
     }
 
-    /// Whether a project is being opened, or is about to be.
-    #[cfg(test)]
-    pub(crate) fn is_opening(&self) -> bool {
-        self.wanted.is_some() || matches!(self.job, Some(Job::Fetch(_)))
+    /// The project that is being opened, or is about to be.
+    pub(crate) fn opening(&self) -> Option<&Repository> {
+        match &self.job {
+            Some(Job::Fetch(flow)) if self.wanted.is_none() => Some(flow.repository()),
+            _ => self.wanted.as_ref(),
+        }
     }
 
-    /// Asks for the list of published projects again.
-    pub(crate) fn look(&mut self) {
-        self.looking = true;
-        // And for the pictures that did not come the last time.
-        self.thumbs.retain(|(_, picture)| picture.is_some());
+    /// What is being done to a published project, if anything is.
+    pub(crate) fn doing(&self, at: &Repository) -> Option<Doing> {
+        let is_it = |other: &Repository| {
+            other.is_of(&at.owner) && other.name.eq_ignore_ascii_case(&at.name)
+        };
+        let renaming = match (&self.job, &self.retitled) {
+            (Some(Job::Read(flow, _)), _) => Some(flow.repository()),
+            (Some(Job::Rename(_, renaming)), _) => Some(&renaming.at),
+            (_, Some((at, _))) => Some(at),
+            _ => None,
+        };
+        if self.opening().is_some_and(is_it) {
+            Some(Doing::Opening)
+        } else if renaming.is_some_and(is_it) {
+            Some(Doing::Renaming)
+        } else if self.letting_go().is_some_and(is_it) {
+            Some(Doing::Unlinking)
+        } else {
+            None
+        }
+    }
+
+    /// The repository that is being let go of, or is about to be.
+    fn letting_go(&self) -> Option<&Repository> {
+        match &self.job {
+            Some(Job::Release(flow)) => Some(flow.repository()),
+            _ => self.leaving.as_ref(),
+        }
+    }
+
+    /// Gives a project of the person's that is not on the bench another
+    /// name: there, and to its repository.
+    pub(crate) fn retitle(&mut self, at: Repository, name: &str) {
+        self.retitled = Some((at, name.to_owned()));
+    }
+
+    /// Keeps what is on the bench on the person's GitHub though they did not
+    /// build it: they asked.
+    pub(crate) fn keep_it(&mut self, project: &Project, now: f64) {
+        self.chosen = Some(bare(project));
+        self.settle(project, now);
+        self.send_now();
     }
 
     /// Lets a project go: its repository stays as it is, and stops being
@@ -524,44 +552,12 @@ impl Github {
     /// The picture of a published project, asked for the first time it is
     /// wanted and kept after that.
     pub(crate) fn thumb(&mut self, at: &Repository) -> Thumb<'_> {
-        let key = at.to_string().to_lowercase();
-        if let Some(n) = self.thumbs.iter().position(|(of, _)| *of == key) {
-            return match &self.thumbs[n].1 {
-                Some(picture) => Thumb::Png(picture),
-                None => Thumb::No,
-            };
-        }
-        if self.gallery.is_none() {
-            return Thumb::No;
-        }
-        let is_asked = self.thumbing.as_deref() == Some(key.as_str())
-            || self.wanted_thumbs.iter().any(|wanted| wanted == at);
-        if !is_asked {
-            self.wanted_thumbs.push(at.clone());
-        }
-        Thumb::Coming
+        self.shelf.thumb(at)
     }
 
-    /// Takes the picture that came, and asks for the next one.
-    fn gather(&mut self) {
-        let Some(gallery) = &mut self.gallery else {
-            return;
-        };
-        if let Some(answer) = gallery.take()
-            && let Some(at) = self.thumbing.take()
-        {
-            // One that cannot be read is the same as none.
-            let picture = answer.ok().and_then(|answer| read_preview(&answer).ok());
-            self.thumbs.push((at, picture.flatten()));
-            if self.thumbs.len() > THUMBS {
-                self.thumbs.remove(0);
-            }
-        }
-        if self.thumbing.is_none() && !self.wanted_thumbs.is_empty() {
-            let next = self.wanted_thumbs.remove(0);
-            gallery.send(preview(&next));
-            self.thumbing = Some(next.to_string().to_lowercase());
-        }
+    /// Whether the project on the bench is on its way, or goes at once.
+    pub(crate) fn is_sending(&self) -> bool {
+        matches!(self.job, Some(Job::Publish(..))) || self.owed.is_some() && self.hurry
     }
 
     /// Sends the project now, without waiting for the bench to be still.
@@ -661,7 +657,11 @@ impl Github {
         let at = project.repository.as_deref();
         let at = at.and_then(|text| Repository::parse(text).ok());
         let theirs = at.clone().filter(|at| login.is_none_or(|l| !at.is_of(l)));
-        if self.leaving.is_some() || matches!(self.job, Some(Job::Release(_))) {
+        let is_it = |leaving: &Repository| {
+            at.as_ref()
+                .is_some_and(|at| at.to_string().eq_ignore_ascii_case(&leaving.to_string()))
+        };
+        if self.letting_go().is_some_and(is_it) {
             return Standing::Leaving;
         }
         match (&self.job, &self.failed, self.owed.is_some(), at) {
@@ -675,21 +675,15 @@ impl Github {
         }
     }
 
-    /// Whether the list of projects is being asked for.
-    pub(crate) fn is_looking(&self) -> bool {
-        self.looking || matches!(self.job, Some(Job::Explore | Job::Fetch(_)))
-    }
-
     /// Whether there is something to do on a later frame, with nobody moving
     /// anything.
     pub(crate) fn wants_frames(&self) -> bool {
         self.job.is_some()
             || self.code.is_some()
             || self.wanted.is_some()
-            || self.looking
-            || self.thumbing.is_some()
-            || !self.wanted_thumbs.is_empty()
-            || self.account.is_some() && self.leaving.is_some()
+            || self.shelf.is_reading()
+            || self.account.is_some()
+                && (self.leaving.is_some() || self.retitled.is_some() || self.shelf.has_wanted())
             || self.account.is_some() && self.owed.is_some() && self.not_before.is_finite()
     }
 
@@ -713,7 +707,7 @@ impl Github {
         {
             self.net.send(request);
         }
-        self.gather();
+        self.shelf.gather();
         if self.seen.as_ref() != Some(project) || self.ran != program {
             self.seen = Some(project.clone());
             self.ran = program.to_vec();
@@ -768,10 +762,14 @@ impl Github {
             self.start(Job::Fetch(Box::new(flow)), first);
             return events;
         }
-        if self.looking {
-            self.looking = false;
-            let of = (self.whose == Whose::Mine).then_some(account.login.as_str());
-            let request = explore(Some(&account), of, "");
+        if let Some((repository, name)) = self.retitled.take() {
+            let mut flow = Fetch::new(repository, Some(&account));
+            let first = flow.start();
+            self.start(Job::Read(Box::new(flow), name), first);
+            return events;
+        }
+        if let Some(search) = self.shelf.next(&account.login) {
+            let request = explore(Some(&account), &search);
             self.start(Job::Explore, request);
             return events;
         }
@@ -809,8 +807,17 @@ impl Github {
         // The same circuit with another program is not what is there.
         let rebuilt = self.kept_program != self.ran;
         // One that was let go is kept nowhere until the person asks.
-        let is_kept = !project.apart && is_own(project, &self.ran);
-        if is_kept && (there != Some(design(project)) || rebuilt) {
+        // One nobody built is kept when they ask for that, once.
+        if self
+            .chosen
+            .as_ref()
+            .is_some_and(|chosen| *chosen != bare(project))
+        {
+            self.chosen = None;
+        }
+        let is_chosen = self.chosen.is_some();
+        let is_kept = !project.apart && (is_chosen || is_own(project, &self.ran));
+        if is_kept && (is_chosen || there != Some(design(project)) || rebuilt) {
             self.owed.get_or_insert(now);
         } else {
             self.owed = None;
@@ -913,6 +920,7 @@ impl Github {
                     self.renewed = false;
                     self.failed = None;
                     self.owed = None;
+                    self.chosen = None;
                     self.kept = Some(published.project.clone());
                     self.kept_program.clone_from(&sent.program);
                     let at = published.repository.to_string();
@@ -920,17 +928,11 @@ impl Github {
                     if let Some(seen) = self.seen.clone() {
                         self.settle(&seen, now);
                     }
-                    let key = at.to_lowercase();
-                    let moved = sent.from.as_ref().is_some_and(|from| *from != at);
-                    if published.is_new || moved {
-                        // The list was made before this one was there.
-                        self.found = None;
-                    }
-                    // A name that was let go is in use again.
-                    self.released.retain(|released| *released != key);
+                    let (there, from) = (&published.repository, sent.from.as_deref());
+                    self.shelf.put(there, &published.project, from, clock);
                     if let Some(drawn) = sent.drawn.filter(|_| published.pictured) {
                         // The one a list showed is not the one that is there.
-                        self.thumbs.retain(|(of, _)| *of != key);
+                        self.shelf.drop_picture(&at);
                         self.pictured = Some((at.clone(), drawn));
                     } else if let (Some((there, _)), Some(from)) = (&mut self.pictured, &sent.from)
                         && there.eq_ignore_ascii_case(from)
@@ -967,15 +969,12 @@ impl Github {
                 Err(problem) => events.push(Event::Trouble(problem)),
             },
             Job::Explore => match answer.and_then(|answer| read_found(&answer)) {
-                Err(Problem::Refused) => self.refused(),
-                Ok(mut found) => {
-                    let released = &self.released;
-                    found.retain(|found| {
-                        !released.contains(&found.repository.to_string().to_lowercase())
-                    });
-                    self.found = Some(Ok(found));
+                Err(Problem::Refused) => {
+                    // It is asked again once the account is good again.
+                    self.shelf.unanswered();
+                    self.refused();
                 }
-                found => self.found = Some(found),
+                listing => self.shelf.answered(listing),
             },
             Job::Release(mut flow) => match answer.and_then(|answer| flow.answer(&answer)) {
                 Ok(Step::Send(request) | Step::Wait(_, request)) => {
@@ -984,17 +983,67 @@ impl Github {
                 Ok(Step::Done(repository)) => {
                     self.renewed = false;
                     let key = repository.to_string().to_lowercase();
-                    if let Some(Ok(found)) = &mut self.found {
-                        found.retain(|found| found.repository.to_string().to_lowercase() != key);
-                    }
                     self.let_go(&key);
-                    self.released.push(key);
                     events.push(Event::Released(repository));
                 }
                 Err(Problem::Refused) => self.refused(),
                 // Nothing was forgotten: it is said, and can be asked again.
                 Err(problem) => events.push(Event::Trouble(problem)),
             },
+            Job::Read(mut flow, name) => match answer.and_then(|answer| flow.answer(&answer)) {
+                Ok(Step::Send(request) | Step::Wait(_, request)) => {
+                    self.start(Job::Read(flow, name), request);
+                }
+                Ok(Step::Done(fetched)) => {
+                    let Some(account) = self.account.clone() else {
+                        return;
+                    };
+                    let mut project = fetched.project;
+                    project.name = name;
+                    let renaming = Renaming {
+                        at: flow.repository().clone(),
+                        program: fetched.program.clone(),
+                        source: project.source.clone().zip(fetched.source.clone()),
+                    };
+                    let work = Work {
+                        project,
+                        program: fetched.program,
+                        source: fetched.source,
+                        // The bench is the same, and so is its picture.
+                        picture: None,
+                    };
+                    let mut flow = Publish::new(&account, work);
+                    let first = flow.start();
+                    self.start(Job::Rename(Box::new(flow), Box::new(renaming)), first);
+                }
+                Err(Problem::Refused) => self.refused(),
+                Err(problem) => events.push(Event::Trouble(problem)),
+            },
+            Job::Rename(mut flow, renaming) => {
+                match answer.and_then(|answer| flow.answer(&answer)) {
+                    Ok(Step::Send(request)) => self.start(Job::Rename(flow, renaming), request),
+                    Ok(Step::Wait(seconds, request)) => {
+                        self.job = Some(Job::Rename(flow, renaming));
+                        self.later = Some((now + f64::from(seconds), request));
+                    }
+                    Ok(Step::Done(published)) => {
+                        self.renewed = false;
+                        let from = renaming.at.to_string();
+                        let there = &published.repository;
+                        self.remember(&there.to_string(), &renaming.program, renaming.source);
+                        let project = &published.project;
+                        self.shelf.put(there, project, Some(&from), clock);
+                        events.push(Event::Renamed { published, from });
+                    }
+                    Err(Problem::Refused) => self.refused(),
+                    Err(problem) => {
+                        if let Problem::Gone(at) = &problem {
+                            self.shelf.hide(at);
+                        }
+                        events.push(Event::Trouble(problem));
+                    }
+                }
+            }
         }
     }
 
@@ -1013,9 +1062,13 @@ impl Github {
             .pictured
             .take()
             .filter(|(at, _)| !at.eq_ignore_ascii_case(key));
-        self.owed = None;
-        self.failed = None;
-        self.rename = None;
+        self.shelf.hide(key);
+        // What the bench owes is its own, when something else is on it.
+        if self.seen.as_ref().is_some_and(names) {
+            self.owed = None;
+            self.failed = None;
+            self.rename = None;
+        }
     }
 
     /// Sending did not work: it is tried again later, and said once.
@@ -1032,12 +1085,16 @@ impl Github {
             return;
         }
         self.not_before = match problem {
-            Problem::Busy => now + CALM,
+            Problem::Busy(_) => now + CALM,
             // Trying again changes nothing until the person does something.
             Problem::NotAllowed | Problem::NoName(_) | Problem::NotAProject(_) => f64::INFINITY,
             _ => now + AGAIN,
         };
-        if self.failed.as_ref() != Some(&problem) {
+        // Asked to wait again, until another moment, is the same trouble.
+        let is_same = |failed: &Problem| {
+            matches!((failed, &problem), (Problem::Busy(_), Problem::Busy(_))) || *failed == problem
+        };
+        if !self.failed.as_ref().is_some_and(is_same) {
             events.push(Event::Trouble(problem.clone()));
         }
         self.failed = Some(problem);
@@ -1052,7 +1109,11 @@ mod tests {
     use protobench_publish::{PROJECT, fake::GitHub};
 
     use super::*;
-    use crate::{SOURCES, net::pretend::Pretend};
+    use crate::{
+        SOURCES,
+        gallery::{Card, Sort, Whose},
+        net::pretend::Pretend,
+    };
 
     thread_local! {
         /// Every account that was kept for the next time, and every time it
@@ -1195,11 +1256,33 @@ mod tests {
                 Event::Connected(login) => format!("connected {login}"),
                 Event::Published { published, .. } => format!("published {}", published.repository),
                 Event::Opened(_) => "opened".to_owned(),
+                Event::Renamed { published, from } => {
+                    format!("renamed {from} to {}", published.repository)
+                }
                 Event::Released(at) => format!("released {at}"),
                 Event::Gone(at) => format!("gone {at}"),
                 Event::Trouble(_) => "trouble".to_owned(),
             };
             self.events.iter().map(name).collect()
+        }
+
+        /// One line to read other projects by.
+        fn add_line(&mut self) {
+            let line = Pretend::on(&self.github, &self.offline);
+            self.driver.show_pictures(Box::new(line));
+        }
+
+        /// The projects of a list, by their addresses, asked for again.
+        fn listed(&mut self, whose: Whose) -> Vec<String> {
+            let key = self.driver.shelf.key(whose, "", Sort::Recent);
+            self.driver.shelf.show(whose);
+            self.driver.shelf.refresh(&key);
+            self.pass(4.0);
+            let view = self.driver.shelf.view(whose, "", Sort::Recent);
+            assert_eq!((view.problem, view.unread), (None, 0));
+            let cards = view.cards.iter();
+            let name = |card: &Card| card.found.repository.to_string();
+            cards.map(name).collect()
         }
 
         fn topics(&self, repository: &str) -> Vec<String> {
@@ -1595,7 +1678,7 @@ mod tests {
         world.github.borrow_mut().limited = true;
         world.build();
         world.pass(QUIET + 4.0);
-        assert_eq!(world.standing(), Standing::Failed(Problem::Busy));
+        assert_eq!(world.standing(), Standing::Failed(Problem::Busy(None)));
         world.github.borrow_mut().asked.clear();
         world.pass(CALM - 30.0);
         assert_eq!(world.github.borrow().asked, [""; 0]);
@@ -1735,11 +1818,11 @@ mod tests {
         world.pass(2.0);
         assert_eq!(world.github.borrow().asked, [""; 0]);
         world.driver.open("ada/dimmer").unwrap();
-        assert!(world.driver.is_opening() && world.driver.wants_frames());
+        assert!(world.driver.opening().is_some() && world.driver.wants_frames());
         world.pass(3.0);
         assert_eq!(world.bench.project, published.project);
         assert_eq!(world.bench.program, published.program);
-        assert!(!world.driver.is_opening());
+        assert!(world.driver.opening().is_none());
         // Nothing was signed, nobody was connected by it, and looking at it
         // sends nothing anywhere.
         assert_eq!(world.driver.account, None);
@@ -1802,30 +1885,113 @@ mod tests {
     #[test]
     fn published_projects_are_listed() {
         let mut world = World::connected();
+        world.add_line();
         world.bench.project.name = "Dimmer".to_owned();
         world.build();
         world.pass(QUIET + 4.0);
-        let names = |world: &World| {
-            let found = world.driver.found.clone().unwrap().unwrap();
-            let names = found.iter().map(|found| found.repository.to_string());
-            names.collect::<Vec<_>>()
-        };
-        world.driver.look();
-        assert!(world.driver.is_looking());
-        world.pass(1.0);
-        assert_eq!(names(&world), ["ada/dimmer"]);
-        assert!(!world.driver.is_looking());
+        assert_eq!(world.listed(Whose::Mine), ["ada/dimmer"]);
 
         // Someone else sees it among everyone's, not among their own.
         world.driver.disconnect();
         world.connect("bob");
-        world.driver.look();
+        assert_eq!(world.listed(Whose::Mine), [""; 0]);
+        assert_eq!(world.listed(Whose::Everyone), ["ada/dimmer"]);
+        assert!(!world.driver.wants_frames());
+    }
+
+    #[test]
+    fn a_project_that_is_not_on_the_bench_is_renamed_where_it_is_kept() {
+        let mut world = World::connected();
+        world.add_line();
+        world.bench.project.name = "Dimmer".to_owned();
+        world.build();
+        world.pass(QUIET + 4.0);
+        let files = world.github.borrow().files("ada/dimmer").unwrap().clone();
+        // Something else is on the bench by now, and it is owed.
+        world.bench = Opened::blink().unwrap();
+        world.build();
         world.pass(1.0);
-        assert_eq!(names(&world), [""; 0]);
-        world.driver.whose = Whose::Everyone;
-        world.driver.look();
+        let bench = world.bench.project.clone();
+
+        world.driver.retitle(at("ada/dimmer"), "Luz da noite");
+        assert_eq!(world.driver.doing(&at("ada/dimmer")), Some(Doing::Renaming));
+        assert!(world.driver.wants_frames());
+        world.pass(8.0);
+        assert_eq!(world.driver.doing(&at("ada/dimmer")), None);
+        assert!(
+            world
+                .happened()
+                .contains(&"renamed ada/dimmer to ada/luz-da-noite".to_owned())
+        );
+        assert_eq!(world.repositories(), ["ada/luz-da-noite"]);
+        assert_eq!(world.kept_name("ada/luz-da-noite"), "Luz da noite");
+        // The same project, but for its name and where it is.
+        let now = world
+            .github
+            .borrow()
+            .files("ada/luz-da-noite")
+            .unwrap()
+            .clone();
+        assert_eq!(now["blink.hex"], files["blink.hex"]);
+        assert_eq!(now.len(), files.len());
+        // The bench is as it was, and still goes.
+        assert_eq!(world.bench.project, bench);
+        assert_eq!(world.standing(), Standing::Owed);
+        assert_eq!(world.listed(Whose::Mine), ["ada/luz-da-noite"]);
+
+        // A name another one has leaves the address, and the name is given.
+        world.pass(QUIET + 6.0);
+        world
+            .driver
+            .retitle(at("ada/luz-da-noite"), "Blink with a button");
+        world.pass(8.0);
+        assert_eq!(world.kept_name("ada/luz-da-noite"), "Blink with a button");
+        let there = ["ada/blink-with-a-button", "ada/luz-da-noite"];
+        assert_eq!(world.repositories(), there);
+    }
+
+    #[test]
+    fn letting_go_of_another_project_leaves_the_bench_as_it_stands() {
+        let mut world = World::connected();
+        world.add_line();
+        world.bench.project.name = "Dimmer".to_owned();
+        world.build();
+        world.pass(QUIET + 4.0);
+        world.bench = Opened::blink().unwrap();
+        world.build();
         world.pass(1.0);
-        assert_eq!(names(&world), ["ada/dimmer"]);
+        assert_eq!(world.standing(), Standing::Owed);
+
+        world.driver.release(at("ada/dimmer"));
+        assert_eq!(
+            world.driver.doing(&at("ada/dimmer")),
+            Some(Doing::Unlinking)
+        );
+        // It is not the one on the bench that is going.
+        assert_eq!(world.standing(), Standing::Owed);
+        world.pass(3.0);
+        assert_eq!(world.topics("ada/dimmer"), [""; 0]);
+        assert_eq!(world.standing(), Standing::Owed);
+        assert_eq!(world.listed(Whose::Mine), [""; 0]);
+        world.pass(QUIET + 6.0);
+        assert_eq!(world.listed(Whose::Mine), ["ada/blink-with-a-button"]);
+    }
+
+    #[test]
+    fn an_example_is_kept_as_it_is_when_the_person_asks() {
+        let mut world = World::connected();
+        world.pass(QUIET + 4.0);
+        assert_eq!(world.standing(), Standing::Nothing);
+        assert_eq!(world.repositories(), [""; 0]);
+        world.driver.keep_it(&world.bench.project, world.now);
+        assert!(world.driver.is_sending());
+        world.pass(8.0);
+        let there = "ada/blink-with-a-button";
+        assert_eq!(world.repositories(), [there]);
+        assert_eq!(world.standing(), Standing::Kept(at(there)));
+        world.pass(600.0);
+        assert_eq!(world.commits(there), 2);
+        assert!(!world.driver.is_sending());
     }
 
     #[test]
@@ -2059,9 +2225,8 @@ mod tests {
 
         // GitHub may go on listing it for a while: the list does not.
         world.github.borrow_mut().tag(was, "protobench");
-        world.driver.look();
-        world.pass(1.0);
-        assert_eq!(world.driver.found, Some(Ok(Vec::new())));
+        world.add_line();
+        assert_eq!(world.listed(Whose::Mine), [""; 0]);
 
         // Asked to keep it again, it goes to a repository that is new, and
         // the one that was let go is not written to.
@@ -2072,11 +2237,7 @@ mod tests {
         assert_eq!(world.standing(), Standing::Kept(at(again)));
         assert_eq!(world.commits(was), 2);
         assert_eq!(world.github.borrow().files(was).unwrap(), &files);
-        world.driver.look();
-        world.pass(1.0);
-        let found = world.driver.found.clone().unwrap().unwrap();
-        let names: Vec<String> = found.iter().map(|f| f.repository.to_string()).collect();
-        assert_eq!(names, [again]);
+        assert_eq!(world.listed(Whose::Mine), [again]);
     }
 
     #[test]
@@ -2259,7 +2420,7 @@ mod tests {
         world.pass(2.0);
         assert_eq!(world.driver.thumb(&there), Thumb::Png(&png(2)));
         // One that did not come is asked for again with the list.
-        world.driver.look();
+        world.driver.shelf.read_again();
         assert_eq!(world.driver.thumb(&nowhere), Thumb::Coming);
     }
 
