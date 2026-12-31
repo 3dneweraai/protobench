@@ -390,7 +390,9 @@ impl App {
                         Some(step) => self.assembly_step(ui, &table.assembly, step),
                         None => all_done(ui),
                     }
-                    can_be_asked(ui, table)
+                    let check = can_be_asked(ui, table);
+                    let page = on_paper(ui, table);
+                    check.or(page)
                 });
                 asked = check.or(asked);
                 if let Some((text, _)) = &self.said {
@@ -429,10 +431,6 @@ impl App {
                     if theme::drawn_button_of(ui, FINGER, name, is_on, draw).clicked() {
                         asked = Some(Asked::Above);
                     }
-                }
-                let page = tr("Page to print", "Página para imprimir");
-                if theme::drawn_button_of(ui, FINGER, page, false, printer).clicked() {
-                    asked = Some(Asked::Page);
                 }
                 if table.at > 0 {
                     let first = tr("Back to the first step", "Voltar pro primeiro passo");
@@ -790,6 +788,23 @@ fn can_be_asked(ui: &mut Ui, table: &Table) -> Option<Asked> {
     );
     let button = button.on_hover_text(about);
     button.clicked().then_some(Asked::Check(true))
+}
+
+/// The button that has the steps on paper: before the first of them, and once
+/// they are done.
+fn on_paper(ui: &mut Ui, table: &Table) -> Option<Asked> {
+    if table.at > 0 && table.step().is_some() {
+        return None;
+    }
+    let t = theme::of(ui);
+    let name = tr("Page to print", "Página para imprimir");
+    let button = theme::button_as_tall(ui, FINGER, name, t.ink, printer);
+    let about = tr(
+        "Every step with its picture, for paper or for a phone",
+        "Cada passo com a sua figura, para o papel ou para o celular",
+    );
+    let button = button.on_hover_text(about);
+    button.clicked().then_some(Asked::Page)
 }
 
 /// With nothing left to do.
