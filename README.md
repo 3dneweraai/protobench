@@ -122,7 +122,8 @@ Each thing Protobench does has a page in [docs](docs/). To begin with:
   [generators](docs/generator.md) of signals, and
   [a spectrum and a Bode plot](docs/spectrum.md).
 - [Inside the chip](docs/inside.md), line by line or instruction by instruction.
-- [On a real table](docs/shopping-list.md): what to buy, and how to wire it.
+- [On a real table](docs/build-it.md): led one step at a time, each part and each
+  wire to its hole, from [what there is to buy](docs/shopping-list.md) on.
 - [On a real Uno](docs/real-board.md), by its USB cable.
 - [A board of your own](docs/kicad.md), from KiCad.
 - [Try a project by itself](docs/scenarios.md), in the window, from a terminal

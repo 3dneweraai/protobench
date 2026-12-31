@@ -1,4 +1,4 @@
-use eframe::egui::{Key, Pos2, Rect, Theme, Vec2, vec2};
+use eframe::egui::{Key, OutputCommand, Pos2, Rect, Theme, Vec2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use protobench_arrange::is_same_circuit;
 use protobench_assembly::{Assembly, Stage, What};
@@ -15,6 +15,7 @@ use crate::{
     board::Board,
     feature,
     palette::tests::finds,
+    schematic::Diagram,
     selftest::Desk,
     store,
     text::{self, Language, tr},
@@ -481,6 +482,18 @@ fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
     harness.run_steps(60);
     assert_ne!(harness.state().camera, was);
     picture(&mut harness, "assembly-wrong-there.png");
+    // It can be told from here, and the keys are of what is being told.
+    let was = step(&harness);
+    press(&mut harness, tr("Report this", "Relatar isto"));
+    harness.run_steps(6);
+    assert!(harness.state().offers.is_asking());
+    picture(&mut harness, "assembly-wrong-told.png");
+    for key in [Key::ArrowRight, Key::Escape] {
+        harness.key_press(key);
+        harness.run_steps(3);
+        assert_eq!(step(&harness), was);
+    }
+    assert!(!harness.state().offers.is_asking());
     harness.get_by_label(tr("Back", "Voltar")).click();
     harness.run_steps(3);
     harness.get_by_label(so_far());
@@ -491,4 +504,45 @@ fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
 fn with_no_wire_on_a_pin_there_is_nothing_to_ask() {
     let harness = on_a_desk(WIDE, Theme::Light, DIMMER, 3, read(DIMMER));
     assert!(harness.query_by_label(so_far()).is_none());
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn the_steps_are_kept_as_a_page_and_the_panel_says_where() {
+    let folder = std::env::temp_dir().join(format!("protobench steps-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    for (size, theme, called) in [(WIDE, Theme::Dark, "wide"), (PHONE, Theme::Light, "phone")] {
+        let mut harness = with(size, theme, read(DIMMER));
+        harness.state_mut().states.get_mut::<Diagram>().folder = Some(folder.clone());
+        opens(&mut harness);
+        harness.run_steps(20);
+        harness
+            .get_by_label(tr("Page to print", "Página para imprimir"))
+            .click();
+        let mut opened = Vec::new();
+        for _ in 0..4 {
+            harness.run_steps(1);
+            opened.extend(harness.output().platform_output.commands.clone());
+        }
+        let [OutputCommand::OpenUrl(page)] = &opened[..] else {
+            panic!("{opened:?}");
+        };
+        // A folder with a space in its name is a folder too.
+        let to = &page.url;
+        assert!(to.starts_with("file:///") && to.contains("%20"), "{to}");
+        assert!(to.contains(".html"), "{to}");
+        harness.run_steps(3);
+        let said = harness.state().said.clone().unwrap().0;
+        assert!(said.contains(".html"), "{said}");
+        harness.get_by_label(&said);
+        picture(&mut harness, &format!("assembly-page-{called}.png"));
+    }
+    // Two of them, and none over the other.
+    let pages: Vec<_> = std::fs::read_dir(&folder).unwrap().collect();
+    assert_eq!(pages.len(), 2);
+    for page in pages {
+        let page = std::fs::read_to_string(page.unwrap().path()).unwrap();
+        assert!(page.starts_with("<!DOCTYPE html>") && page.ends_with("</html>\n"));
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }
