@@ -1,11 +1,12 @@
 //! What an assistant can ask for: each feature says its own tools, and the
 //! server lists them, reads what they are given and calls them from here.
 
-use std::{fmt::Write as _, sync::LazyLock};
+use std::{fmt::Write as _, sync::LazyLock, time::Instant};
 
 use protobench_project::Project;
 use serde_json::{Map, Value, json};
 
+pub(crate) use super::circuit::terminal;
 use super::{hosted::Place, past, shared};
 use crate::{
     Opened, feature, follow,
@@ -27,6 +28,16 @@ impl Call<'_> {
     /// example, or one that a session keeps.
     pub(crate) fn opened(&self) -> Result<Opened, String> {
         super::open(self.place, self.args).map(|(opened, _)| opened)
+    }
+
+    /// Simulates when it is its turn, for others may be at it on a server. It
+    /// is told by when it has to be over: nobody waits for longer.
+    pub(crate) fn in_turn<T>(
+        &self,
+        run: impl FnOnce(Instant) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let _turn = self.place.turn()?;
+        run(Instant::now() + super::PATIENCE)
     }
 
     /// Puts another project in the file of the one it is about, which

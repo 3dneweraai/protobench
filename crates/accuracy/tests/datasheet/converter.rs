@@ -137,20 +137,14 @@ fn every_conversion_takes_what_the_datasheet_says() {
             });
         }
     }
-    // "The prescaler starts counting from the moment the ADC is switched on",
-    // and a conversion "starts at the following rising edge of the ADC clock
-    // cycle" (23.4). Ours starts at once: up to a clock of the converter
-    // early.
-    let early = ("started by the program", 130.0);
-    // "Three additional CPU clock cycles are used for synchronization logic."
-    // (23.4) Ours has none.
-    let known = [early, ("started by a timer", 3.0)];
     let cases = vec![first, free, asked, flagged];
-    keep("converter-time", Unit::Cycles, cases, &known);
+    keep("converter-time", Unit::Cycles, cases, &[]);
 }
 
 /// A conversion the program starts `late` cycles after the one before was
-/// told: when it ended, and when it was to.
+/// told: when it ended, and when it was to. "The prescaler starts counting from
+/// the moment the ADC is switched on", and a conversion "starts at the following
+/// rising edge of the ADC clock cycle" (23.4).
 fn started(bits: u16, divided: u64, late: u64) -> (Option<u64>, u64) {
     let again = sts(ADCSRA, 16);
     let main = words![
@@ -181,7 +175,8 @@ fn started(bits: u16, divided: u64, late: u64) -> (Option<u64>, u64) {
 }
 
 /// Three conversions started by the compare match of timer 0, every 6 400
-/// cycles: when each was told, and when it was to be.
+/// cycles: when each was told, and when it was to be. "Three additional CPU
+/// clock cycles are used for synchronization logic" (23.4).
 fn triggered(bits: u16, divided: u64) -> [(Option<u64>, u64); 3] {
     let main = [
         vec![sbi(DDRB, 5), ldi(18, 2)],

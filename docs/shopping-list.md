@@ -51,7 +51,7 @@ up.
 with the list after the `#` of its address:
 
 ```
-https://paginas.leandroferreira.me/protobench/shop/#uno=1&resistor:220%20%CE%A9=5&led:red=2
+https://3dneweraai.github.io/protobench/shop/#uno=1&resistor:220%20%CE%A9=5&led:red=2
 ```
 
 That is all it is told: what, of what value, and how many. Nothing of who asks
