@@ -64,6 +64,13 @@ desempacotado. `protobench doctor` diz a qualquer momento o que há e o que falt
   Rosetta até o macOS 27.
 - **Windows** 10 ou 11, em x86-64. Não é preciso instalar nada antes.
 
+Antes de ser publicada, cada versão é instalada e usada por uma máquina de cada
+tipo: Ubuntu 22.04 e 26.04, Debian 12, o Fedora mais novo, Windows Server 2025,
+macOS 15 em Intel e 26 em Apple silicon. A janela abre em todas, menos no Fedora,
+onde só os comandos são experimentados. O Windows 10 e os macOS mais antigos devem
+rodá-la, e ninguém viu isso acontecer:
+[conte para nós](https://github.com/3dneweraai/protobench/issues).
+
 Para qualquer outro computador, [compile](#compilar).
 
 ## Ninguém o assinou

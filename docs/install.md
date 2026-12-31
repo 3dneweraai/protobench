@@ -64,6 +64,12 @@ time what is there and what is missing.
   Rosetta until macOS 27.
 - **Windows** 10 or 11, on x86-64. Nothing has to be installed first.
 
+Before it is published, each release is installed and used by a machine of each
+kind: Ubuntu 22.04 and 26.04, Debian 12, the newest Fedora, Windows Server 2025,
+macOS 15 on Intel and 26 on Apple silicon. The window opens on all of them but
+Fedora, where only the commands are tried. Windows 10 and the older macOS should
+run it, and nobody saw them do it: [tell us](https://github.com/3dneweraai/protobench/issues).
+
 For any other computer, [build it](#building-it).
 
 ## Nobody signed it
