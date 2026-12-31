@@ -83,6 +83,28 @@ breadboard. What is chosen is the row and the place of each part, which way it
 faces, and which leg each wire goes to next, so that the wires are the shortest
 that join the net and cross the least.
 
+## In the window
+
+The button that arranges is beside undo and redo, and its key is A. It opens a
+panel with the two ways, and picking one changes nothing yet. The bench shows how
+the circuit would be, running, and the panel tells how many wires, how many
+crossings and how much wire there were and there would be. The other way is one
+click from there, to compare them.
+
+**Use this** puts it on the bench, as one change: one undo brings back all that
+was there. **Keep it as it was**, or Escape, goes back to the bench with nothing
+changed. The bars are away until one of them is chosen, because the bench that
+shows is not the person's yet. A switch that is flipped on it, to try the circuit,
+is not kept either.
+
+When the circuit is laid that way already and there is nothing to gain, the panel
+says so. When it cannot be done, it says why, as below. When something in the
+circuit would burn, it says that it still would, and shows the way to the list of
+problems.
+
+If the project changes while the panel is open, because an assistant or a file
+wrote it, what was found is let go and the two ways are there to pick again.
+
 ## For an assistant
 
 The tool `arrange` of [the MCP server](mcp.md) does this to a project file. It

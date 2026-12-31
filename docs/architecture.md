@@ -692,6 +692,11 @@ Places come from `view`: the holes a hand would find under a part, the body it
 has there and where its legs end on the desk. So a part that is drawn another
 way is arranged by what is drawn, with nothing to change here.
 
+In the window what was found is a second bench, with a simulation of its own. It
+takes the place of the person's while it is drawn, as an older version does, and
+nothing of it is saved. Only using it changes the project, by the same way as any
+other change.
+
 ## What is wrong with a circuit
 
 `findings` in `protobench-project` looks at a project and lists what is wrong

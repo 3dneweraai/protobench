@@ -1,0 +1,328 @@
+use eframe::egui::{Pos2, Rect, Theme, pos2};
+use egui_kittest::{Harness, kittest::Queryable};
+use protobench_project::{Kind, Terminal};
+use protobench_view::Thing;
+
+use super::*;
+use crate::{
+    app::tests::{picture, window},
+    bars::tests::press,
+    feature,
+    palette::tests::finds,
+    store::kept,
+    text::{self, Language},
+};
+
+type Window = Harness<'static, App>;
+
+const WIDE: Vec2 = vec2(1360.0, 860.0);
+const PHONE: Vec2 = vec2(390.0, 760.0);
+
+const CHASER: &str = include_str!("../../../../../examples/chaser/chaser.json");
+const DIMMER: &str = include_str!("../../../../../examples/dimmer/dimmer.json");
+const VOLUME: &str = include_str!("../../../../../examples/volume/volume.json");
+
+fn read(text: &str) -> Project {
+    Project::read(text).unwrap()
+}
+
+/// A window with that on the bench.
+fn with(size: Vec2, theme: Theme, project: Project) -> Window {
+    let mut harness = window(size, theme);
+    harness.run_steps(3);
+    harness.state_mut().turn_to(project);
+    harness.state_mut().see_all();
+    harness.run_steps(45);
+    harness
+}
+
+/// Opens the panel by its key.
+fn opens(harness: &mut Window) {
+    harness.key_press(Key::A);
+    harness.run_steps(45);
+    assert!(harness.state().is_arranging());
+}
+
+fn table(harness: &Window) -> &Table {
+    let order = harness.state().states.get::<Order>();
+    order.open.as_ref().unwrap()
+}
+
+/// Picks a way, and waits for what comes of it however long that takes.
+fn pick(harness: &mut Window, way: Way) {
+    harness.get_by_label(words_of(way).0).click();
+    harness.run_steps(2);
+    while table(harness).job.is_some() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        harness.run_steps(1);
+    }
+    // The view gets to where all of it shows.
+    harness.run_steps(45);
+}
+
+fn use_it() -> &'static str {
+    tr("Use this", "Usar assim")
+}
+
+fn keep_it() -> &'static str {
+    tr("Keep it as it was", "Deixar como estava")
+}
+
+#[test]
+fn it_is_found_by_what_a_person_would_call_it() {
+    finds(&[
+        ("arrange", "arrange"),
+        ("tidy", "arrange"),
+        ("organizar", "arrange"),
+        ("arrumar", "arrange"),
+    ]);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn each_way_is_shown_before_anything_changes_and_one_undo_brings_it_back() {
+    for (text, name) in [(CHASER, "chaser"), (VOLUME, "volume")] {
+        for (way, told) in [(Way::Breadboard, "breadboard"), (Way::Direct, "direct")] {
+            let name = format!("arrange-{name}-{told}");
+            let mut harness = with(WIDE, Theme::Light, read(text));
+            let was = harness.state().sim.opened.clone();
+            let undos = harness.state().past.len();
+            picture(&mut harness, &format!("{name}-1-before.png"));
+
+            let button = feature::action("arrange").unwrap().called().0;
+            press(&mut harness, &format!("{button} (A)"));
+            pick(&mut harness, way);
+            assert_eq!(harness.state().sim.opened, was, "it is only shown");
+            assert_eq!(harness.state().past.len(), undos);
+            assert_eq!(table(&harness).drawn, Some(way));
+            let found = table(&harness).found().unwrap();
+            let done = found.project.clone();
+            let (before, after) = (was.project.wires.len(), done.wires.len());
+            let wires = format!("{}: {before} → {after}", tr("Wires", "Fios"));
+            harness.get_by_label(&wires);
+            picture(&mut harness, &format!("{name}-2-shown.png"));
+
+            harness.get_by_label(use_it()).click();
+            harness.run_steps(45);
+            let app = harness.state();
+            assert!(!app.is_arranging());
+            assert_eq!(app.sim.opened.project, done);
+            assert_eq!(app.sim.opened.program, was.program);
+            assert_eq!(app.past.len(), undos + 1, "one step");
+            assert!(app.said.is_some());
+            picture(&mut harness, &format!("{name}-3-after.png"));
+
+            harness.state_mut().undo();
+            harness.run_steps(2);
+            assert_eq!(harness.state().sim.opened, was);
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn escape_and_the_buttons_leave_the_bench_as_it_was() {
+    let mut harness = with(WIDE, Theme::Dark, read(DIMMER));
+    let was = harness.state().sim.opened.clone();
+    let undos = harness.state().past.len();
+    let from = harness.state().camera;
+    for leave in [None, Some(keep_it()), Some(tr("Close", "Fechar"))] {
+        opens(&mut harness);
+        pick(&mut harness, Way::Direct);
+        assert!(table(&harness).drawn.is_some());
+        match leave {
+            Some(name) => harness.get_by_label(name).click(),
+            None => harness.key_press(Key::Escape),
+        }
+        harness.run_steps(90);
+        let app = harness.state();
+        assert!(!app.is_arranging(), "{leave:?}");
+        assert_eq!(app.sim.opened, was);
+        assert_eq!(app.past.len(), undos);
+        // It is seen from where it was.
+        let far = |camera: Option<Camera>| camera.unwrap().distance;
+        assert!((far(app.camera) - far(from)).abs() < 1.0);
+    }
+    picture(&mut harness, "arrange-left.png");
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn it_fits_any_window_and_a_finger_finds_everything_in_either_language() {
+    let system = text::language();
+    for language in Language::ALL {
+        text::speak(language);
+        for (size, theme) in [
+            (WIDE, Theme::Light),
+            (vec2(1000.0, 700.0), Theme::Dark),
+            (PHONE, Theme::Light),
+            (PHONE, Theme::Dark),
+        ] {
+            let hour = if theme == Theme::Dark { "night" } else { "day" };
+            let name = format!("{}-{hour}-{}", size.x, language.code());
+            let mut harness = with(size, theme, read(DIMMER));
+            opens(&mut harness);
+            picture(&mut harness, &format!("arrange-open-{name}.png"));
+            pick(&mut harness, Way::Breadboard);
+            picture(&mut harness, &format!("arrange-shown-{name}.png"));
+            let whole = Rect::from_min_size(Pos2::ZERO, size);
+            for label in [
+                words_of(Way::Breadboard).0,
+                words_of(Way::Direct).0,
+                use_it(),
+                keep_it(),
+                tr("Close", "Fechar"),
+            ] {
+                let place = harness.get_by_label(label).rect();
+                assert!(whole.contains_rect(place), "{name}: {label} {place:?}");
+                assert!(place.height() >= 32.0, "{name}: {label} {place:?}");
+            }
+        }
+    }
+    text::speak(system);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn why_not_is_said_and_there_is_nothing_to_use() {
+    let mut project = read(DIMMER);
+    project.parts[0].locked = true;
+    let mut harness = with(WIDE, Theme::Light, project);
+    let was = harness.state().sim.opened.clone();
+    opens(&mut harness);
+    pick(&mut harness, Way::Direct);
+    let why = say(&Why::Held { part: 0 }, Way::Direct, &was.project);
+    harness.get_by_label(&why);
+    assert!(harness.query_by_label(use_it()).is_none());
+    assert_eq!(table(&harness).drawn, None);
+    assert_eq!(harness.state().sim.opened, was);
+    picture(&mut harness, "arrange-held.png");
+
+    // An empty bench has no way to pick.
+    let mut harness = with(WIDE, Theme::Light, Project::empty("one", "blink.hex"));
+    opens(&mut harness);
+    let why = say(&Why::Empty, Way::Direct, &Project::empty("one", "one.hex"));
+    harness.get_by_label(&why);
+    assert!(harness.query_by_label(words_of(Way::Direct).0).is_none());
+    picture(&mut harness, "arrange-empty.png");
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_circuit_that_is_in_order_has_nothing_to_gain() {
+    // Each time takes less than the one before, so this ends.
+    let mut project = read(DIMMER);
+    let takes = |project: &Project| measure(project, &protobench_view::Scene::new(project));
+    loop {
+        let next = arrange(&project, Way::Breadboard).unwrap().project;
+        if is_laid(&project, Way::Breadboard) && takes(&next) >= takes(&project) {
+            break;
+        }
+        project = next;
+    }
+    let mut harness = with(WIDE, Theme::Light, project);
+    opens(&mut harness);
+    pick(&mut harness, Way::Breadboard);
+    assert!(table(&harness).answer().is_some());
+    assert!(harness.query_by_label(use_it()).is_none());
+    assert_eq!(table(&harness).drawn, None);
+    picture(&mut harness, "arrange-nothing-to-gain.png");
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn what_would_burn_is_told_and_leads_to_the_list_of_problems() {
+    // The light with no resistor before it.
+    let mut project = read(DIMMER);
+    let pin = Terminal::parse("D9").unwrap();
+    let wire = project.wires.iter_mut().find(|wire| wire.from == pin);
+    wire.unwrap().to = Terminal::parse("a14").unwrap();
+    let mut harness = with(WIDE, Theme::Light, project);
+    let was = harness.state().sim.opened.clone();
+    opens(&mut harness);
+    pick(&mut harness, Way::Breadboard);
+    picture(&mut harness, "arrange-burns.png");
+    harness.get_by_label(use_it());
+    let see = tr("See the problems", "Ver os problemas");
+    harness.get_by_label(see).click();
+    harness.run_steps(3);
+    let app = harness.state();
+    assert!(!app.is_arranging() && app.shows_problems());
+    assert_eq!(app.sim.opened, was);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn what_is_played_with_while_it_is_shown_is_not_kept() {
+    let mut project = read(DIMMER);
+    project.parts[3].kind = Kind::Switch { closed: false };
+    project.parts[3].legs = ["c22", "c24"]
+        .map(|leg| Terminal::parse(leg).unwrap())
+        .into();
+    let mut harness = with(WIDE, Theme::Light, project);
+    let was = harness.state().sim.opened.clone();
+    opens(&mut harness);
+    pick(&mut harness, Way::Breadboard);
+    let switch = |harness: &Window| {
+        let sim = &table(harness).found().unwrap().sim;
+        (
+            sim.opened.project.parts[3].kind,
+            sim.scene.body(Thing::Part(3)),
+        )
+    };
+    let body = switch(&harness).1.unwrap();
+    let camera = harness.state().camera.unwrap();
+    let at = camera.project((body.min + body.max) / 2.0, WIDE.x / WIDE.y);
+    let at = at.unwrap();
+    let at = pos2(at.x * WIDE.x, at.y * WIDE.y);
+    harness.hover_at(at);
+    harness.run_steps(2);
+    harness.drag_at(at);
+    harness.run_steps(1);
+    harness.drop_at(at);
+    harness.run_steps(3);
+    assert_eq!(switch(&harness).0, Kind::Switch { closed: true });
+    assert_eq!(harness.state().sim.opened, was);
+    assert_eq!(kept::project(), Some(was.project));
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn when_the_bench_changes_under_it_what_was_found_is_let_go() {
+    let mut harness = with(WIDE, Theme::Light, read(DIMMER));
+    opens(&mut harness);
+    pick(&mut harness, Way::Breadboard);
+    assert!(table(&harness).found().is_some());
+    harness
+        .state_mut()
+        .change(|project| "Other".clone_into(&mut project.name));
+    harness.run_steps(3);
+    assert_eq!(table(&harness).way, None);
+    assert_eq!(table(&harness).drawn, None);
+    assert_eq!(table(&harness).of, harness.state().sim.opened);
+    assert!(harness.query_by_label(use_it()).is_none());
+}
+
+#[test]
+fn every_reason_is_told_in_words() {
+    let project = Project::empty("one", "one.hex");
+    let pins = vec![Terminal::Digital(3), Terminal::Digital(5)];
+    for way in WAYS {
+        for why in [
+            Why::Empty,
+            Why::Broken("R1".to_owned()),
+            Why::NoRoom { part: None },
+            // A part that is not there is no reason to stop.
+            Why::NoRoom { part: Some(9) },
+            Why::Held { part: 9 },
+            Why::Pins { pins: pins.clone() },
+            Why::NotTheSame,
+            Why::Worse,
+        ] {
+            let told = say(&why, way, &project);
+            assert!(told.ends_with('.') && told.len() > 20, "{told}");
+        }
+    }
+    let told = say(&Why::Pins { pins }, Way::Direct, &project);
+    assert!(told.starts_with("D3, D5 "), "{told}");
+}

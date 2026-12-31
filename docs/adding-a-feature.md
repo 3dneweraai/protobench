@@ -201,6 +201,7 @@ the bars have no room, the lowest step first. Those there are now:
 | 5 | the words of the count of problems: the number stays |
 | 10 | the shopping list, and the button of a new project |
 | 20 | the labels, the current, the sound and the schematic |
+| 22 | what puts the circuit in order |
 | 30 | the real board |
 | 40 | what searches everything |
 | 50 | the speeds: the one it goes at stays, and opens the others |

@@ -1,0 +1,716 @@
+//! The panel that puts the circuit in order: the two ways to do it, the bench
+//! as it would be with each, and what it takes before and after.
+//!
+//! Nothing of the person's changes until they say so. The bench that is shown
+//! is another one, which stands in the place of theirs while it is drawn, as an
+//! older version does, and the bars are away meanwhile: there is nothing to
+//! change on a bench that is only shown. Using it is one change as any other,
+//! and one undo brings back what was there.
+
+use eframe::egui::{
+    self, Align, Align2, Color32, Context, Id, Key, Layout, Modifiers, Painter, Pos2, Rect,
+    RichText, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
+};
+use protobench_arrange::{Arranged, Measure, Way, Why, arrange, measure};
+use protobench_project::{Project, Severity};
+use protobench_view::Camera;
+
+use super::is_laid;
+use crate::{
+    Opened,
+    app::{App, EDGE, INSPECTOR, NARROW},
+    problems,
+    sim::Sim,
+    text::tr,
+    theme::{self, FINGER, Glass, Tokens, icon},
+};
+
+const WAYS: [Way; 2] = [Way::Breadboard, Way::Direct];
+
+/// The most the panel takes of the height of a phone, from below.
+const SHARE: f32 = 0.46;
+/// Between the edge of the panel and what is in it.
+const MARGIN: f32 = 14.0;
+
+/// The panel, while it is open.
+#[derive(Default)]
+struct Order {
+    open: Option<Table>,
+}
+
+/// What is on it.
+struct Table {
+    /// The bench it is about.
+    of: Opened,
+    /// What that takes as it is.
+    before: Measure,
+    way: Option<Way>,
+    answers: Vec<(Way, Answer)>,
+    job: Option<(Way, Job)>,
+    /// Which of them the renderer has, when it is not the person's bench.
+    drawn: Option<Way>,
+    /// From where the bench was seen before.
+    from: Option<Camera>,
+}
+
+enum Answer {
+    Done(Box<Preview>),
+    No(Why),
+}
+
+/// The circuit in order, and running.
+struct Preview {
+    project: Project,
+    /// What it takes now.
+    after: Measure,
+    /// Whether there is something to gain by it.
+    is_better: bool,
+    sim: Sim,
+}
+
+/// Work that takes about a second, away from the window where that can be.
+struct Job {
+    #[cfg(not(target_arch = "wasm32"))]
+    answer: std::sync::mpsc::Receiver<Result<Arranged, Why>>,
+    /// A page has nobody else to do it. It is done some frames after, once it
+    /// was said that it is being done.
+    #[cfg(target_arch = "wasm32")]
+    waits: u8,
+    #[cfg(target_arch = "wasm32")]
+    project: Project,
+}
+
+impl Job {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn new(project: Project, way: Way, ctx: &Context) -> Self {
+        let (told, answer) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            // Nobody listens any more when the panel was closed.
+            let _ = told.send(arrange(&project, way));
+            ctx.request_repaint();
+        });
+        Self { answer }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn new(project: Project, _: Way, ctx: &Context) -> Self {
+        ctx.request_repaint();
+        Self { waits: 3, project }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn poll(&mut self, _: Way, _: &Context) -> Option<Result<Arranged, Why>> {
+        use std::sync::mpsc::TryRecvError;
+        match self.answer.try_recv() {
+            Ok(answer) => Some(answer),
+            Err(TryRecvError::Empty) => None,
+            // It ended with nothing to say, which is a fault of ours.
+            Err(TryRecvError::Disconnected) => Some(Err(Why::NotTheSame)),
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn poll(&mut self, way: Way, ctx: &Context) -> Option<Result<Arranged, Why>> {
+        ctx.request_repaint();
+        self.waits = self.waits.saturating_sub(1);
+        (self.waits == 0).then(|| arrange(&self.project, way))
+    }
+}
+
+/// What was asked of the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    Way(Way),
+    Use,
+    Keep,
+    Problems,
+}
+
+impl Table {
+    fn new(sim: &Sim, from: Option<Camera>) -> Self {
+        Self {
+            of: sim.opened.clone(),
+            before: measure(&sim.opened.project, &sim.scene),
+            way: None,
+            answers: Vec::new(),
+            job: None,
+            drawn: None,
+            from,
+        }
+    }
+
+    fn answer(&self) -> Option<&Answer> {
+        let way = self.way?;
+        let mut answers = self.answers.iter();
+        let answer = answers.find(|(own, _)| *own == way);
+        answer.map(|(_, answer)| answer)
+    }
+
+    /// What there is to use, of the way that was picked.
+    fn found(&self) -> Option<&Preview> {
+        match self.answer()? {
+            Answer::Done(preview) if preview.is_better => Some(preview),
+            _ => None,
+        }
+    }
+
+    /// Takes one way, and has it worked out if it was not yet.
+    fn pick(&mut self, way: Way, ctx: &Context) {
+        self.way = Some(way);
+        let is_known = self.answers.iter().any(|(own, _)| *own == way);
+        let is_coming = self.job.as_ref().is_some_and(|(own, _)| *own == way);
+        if !is_known && !is_coming {
+            let project = self.of.project.clone();
+            self.job = Some((way, Job::new(project, way, ctx)));
+        }
+    }
+
+    /// Takes what was worked out.
+    fn gather(&mut self, ctx: &Context) {
+        let Some((way, job)) = &mut self.job else {
+            return;
+        };
+        let way = *way;
+        let Some(found) = job.poll(way, ctx) else {
+            return;
+        };
+        self.job = None;
+        let answer = match found.and_then(|found| self.preview(found.project, way)) {
+            Ok(preview) => Answer::Done(Box::new(preview)),
+            Err(why) => Answer::No(why),
+        };
+        self.answers.push((way, answer));
+    }
+
+    fn preview(&self, project: Project, way: Way) -> Result<Preview, Why> {
+        let opened = Opened {
+            project: project.clone(),
+            program: self.of.program.clone(),
+        };
+        let sim = Sim::new(opened).map_err(Why::Broken)?;
+        let after = measure(&project, &sim.scene);
+        Ok(Preview {
+            // One that is laid this way already is only touched to gain by it.
+            is_better: !is_laid(&self.of.project, way) || after < self.before,
+            project,
+            after,
+            sim,
+        })
+    }
+}
+
+/// What a way is called, and what it is.
+fn words_of(way: Way) -> (&'static str, &'static str) {
+    match way {
+        Way::Breadboard => (
+            tr("On a breadboard", "Na protoboard"),
+            tr(
+                "Parts share rows, and power goes through the rails.",
+                "Os componentes dividem fileiras, e a energia vai pelos trilhos.",
+            ),
+        ),
+        Way::Direct => (
+            tr("Without a breadboard", "Sem protoboard"),
+            tr(
+                "Parts lie on the desk, with wires from leg to leg.",
+                "Os componentes ficam na mesa, com fios de perna a perna.",
+            ),
+        ),
+    }
+}
+
+/// Why a circuit is left as it is, and what can be done about it.
+fn say(why: &Why, way: Way, project: &Project) -> String {
+    let called = |part: usize| project.parts.get(part).map_or("?", |part| part.called());
+    match why {
+        Why::Empty => tr(
+            "There is nothing on the bench to arrange yet.",
+            "Ainda não tem nada na bancada pra organizar.",
+        )
+        .to_owned(),
+        Why::Broken(what) => {
+            let start = tr(
+                "This project cannot be arranged:",
+                "Este projeto não pode ser organizado:",
+            );
+            format!("{start} {what}.")
+        }
+        Why::NoRoom { part } => {
+            let start = match way {
+                Way::Breadboard => tr(
+                    "It does not all fit on one breadboard.",
+                    "Nem tudo cabe em uma protoboard.",
+                ),
+                Way::Direct => tr("It does not all fit on the desk.", "Nem tudo cabe na mesa."),
+            };
+            let left = tr("There was no room for", "Não teve lugar pra");
+            match part {
+                Some(part) => format!("{start} {left} {}.", called(*part)),
+                None => start.to_owned(),
+            }
+        }
+        Why::Held { part } => {
+            let held = tr(
+                "is locked, and in the way. Unlock it, or pick the other way.",
+                "está travado, e no caminho. Destrave, ou escolha o outro jeito.",
+            );
+            format!("{} {held}", called(*part))
+        }
+        Why::Pins { pins } => {
+            let pins: Vec<String> = pins.iter().map(ToString::to_string).collect();
+            let joined = tr(
+                "are joined to each other and to no part. A pin takes one wire, so that takes a \
+                 row of holes: join them to a part, or take those wires away.",
+                "estão ligados entre si e a nenhum componente. Cada pino recebe um fio, então \
+                 isso pede uma fileira de furos: ligue a um componente, ou tire esses fios.",
+            );
+            format!("{} {joined}", pins.join(", "))
+        }
+        Why::NotTheSame | Why::Worse => tr(
+            "No arrangement was found that keeps this circuit just as it is, so nothing changes.",
+            "Não achei um jeito que mantenha este circuito igual, então nada muda.",
+        )
+        .to_owned(),
+    }
+}
+
+/// Three parts in line, each with its wire, straight.
+pub(super) fn in_order(painter: &Painter, middle: Pos2, ink: Color32) {
+    let stroke = Stroke::new(1.5, ink);
+    for (row, wide) in [(-5.0, 5.0), (0.0, 7.5), (5.0, 5.0)] {
+        let left = middle + vec2(-6.0, row);
+        painter.circle_stroke(left, 1.6, stroke);
+        painter.line_segment(
+            [left + vec2(4.0, 0.0), left + vec2(5.0 + wide, 0.0)],
+            stroke,
+        );
+    }
+}
+
+/// How large the panel is at most, in a window like this.
+fn room(whole: Rect) -> Vec2 {
+    if whole.width() < NARROW {
+        vec2(whole.width() - 2.0 * EDGE, whole.height() * SHARE)
+    } else {
+        vec2(INSPECTOR, whole.height() - 2.0 * EDGE)
+    }
+}
+
+impl App {
+    /// Whether the panel that puts the circuit in order is open.
+    pub(super) fn is_arranging(&self) -> bool {
+        self.states.get::<Order>().open.is_some()
+    }
+
+    /// Opens it, with nothing in hand.
+    pub(super) fn open_arrange(&mut self) {
+        self.stop_choosing();
+        self.clear_the_bench();
+        (self.carry, self.grabbed, self.held) = (None, None, None);
+        self.pointed = None;
+        self.renderer.set_ghost(&self.gpu.device, None);
+        self.said = None;
+        let table = Table::new(&self.sim, self.flight.or(self.camera));
+        self.states.get_mut::<Order>().open = Some(table);
+        self.flight = Some(self.view_to_arrange());
+    }
+
+    /// Closes it, with the bench as it was.
+    fn close_arrange(&mut self) {
+        if let Some(table) = self.states.get_mut::<Order>().open.take() {
+            self.held = None;
+            self.bench_is_back(&table);
+            self.flight = table.from.or(self.flight);
+        }
+    }
+
+    /// The renderer has the bench of the person again, if it had another.
+    fn bench_is_back(&mut self, table: &Table) {
+        if table.drawn.is_some() {
+            self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
+            self.history.was_drawn();
+        }
+    }
+
+    /// With no account there is nothing to change, and nothing to arrange.
+    pub(super) fn arrange_watch(&mut self, _: &Context) {
+        if self.is_arranging() && self.github.account.is_none() {
+            self.close_arrange();
+        }
+    }
+
+    /// Puts the circuit in order on the bench.
+    fn use_arrangement(&mut self) {
+        let table = self.states.get_mut::<Order>().open.take();
+        let Some((table, found)) = table.and_then(|table| {
+            let found = table.found()?.project.clone();
+            Some((table, found))
+        }) else {
+            return;
+        };
+        self.held = None;
+        self.bench_is_back(&table);
+        self.swap(found.clone());
+        self.see_all();
+        if self.sim.opened.project != found {
+            // It said why.
+            return;
+        }
+        let done = tr(
+            "Arranged, and still the same circuit. One undo brings back what was there.",
+            "Organizado, e ainda é o mesmo circuito. Um desfazer traz de volta o que estava aqui.",
+        );
+        self.tell_for(done, 8.0);
+    }
+
+    /// All of the bench, in what the panel leaves free.
+    fn view_to_arrange(&self) -> Camera {
+        let whole = self.whole_rect;
+        let (tall, taken) = (whole.height().max(1.0), room(whole) + Vec2::splat(EDGE));
+        let extent = self.sim.scene.extent();
+        if whole.width() < NARROW {
+            let free = (tall - taken.y).max(1.0);
+            let aspect = whole.width() / free;
+            let mut camera = Camera::whole(aspect).holding(&extent, aspect);
+            camera.distance *= tall / free;
+            camera.pan(glam::Vec2::new(0.0, -taken.y / 2.0), tall);
+            camera
+        } else {
+            let aspect = (whole.width() - taken.x) / tall;
+            let mut camera = Camera::whole(aspect).holding(&extent, aspect);
+            camera.pan(glam::Vec2::new(-taken.x / 2.0, 0.0), tall);
+            camera
+        }
+    }
+
+    /// Shows the panel, and the bench as it would be, in the place of all
+    /// else. Whether it is open.
+    pub(crate) fn arrange_frame(&mut self, ui: &mut Ui) -> bool {
+        let Some(mut table) = self.states.get_mut::<Order>().open.take() else {
+            return false;
+        };
+        let ctx = ui.ctx().clone();
+        if table.of != self.sim.opened {
+            // An assistant, a file or a switch changed the bench under it:
+            // what was found is of another.
+            self.bench_is_back(&table);
+            table = Table::new(&self.sim, table.from);
+        }
+        table.gather(&ctx);
+        // A report that is being asked about has the keys.
+        let mut asked = None;
+        if !self.offers.is_asking() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            asked = Some(Asked::Keep);
+        }
+
+        let way = table.way;
+        let mut answers = table.answers.iter_mut();
+        let mut shown = answers.find_map(|(own, answer)| match answer {
+            Answer::Done(preview) if Some(*own) == way && preview.is_better => {
+                Some(&mut preview.sim)
+            }
+            _ => None,
+        });
+        let which = way.filter(|_| shown.is_some());
+        if let Some(sim) = shown.as_deref_mut() {
+            std::mem::swap(&mut self.sim, sim);
+            self.history.stand_in(true);
+        }
+        if table.drawn != which {
+            table.drawn = which;
+            self.held = None;
+            self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
+            self.flight = Some(self.view_to_arrange());
+        }
+        self.sim.hold(self.held);
+        self.sim.frame(f64::from(ui.input(|i| i.stable_dt)));
+        self.play();
+        let runs = self.sim.running && self.sim.error.is_none();
+        let (glass, _) = self.look(ui);
+        if let Some(sim) = shown.as_deref_mut() {
+            std::mem::swap(&mut self.sim, sim);
+            self.history.stand_in(false);
+        }
+        self.panels.clear();
+
+        asked = self.arrange_panel(ui, glass, &table).or(asked);
+        if let Some(Asked::Way(way)) = asked {
+            table.pick(way, &ctx);
+        }
+        self.states.get_mut::<Order>().open = Some(table);
+        match asked {
+            Some(Asked::Use) => self.use_arrangement(),
+            Some(Asked::Keep) => self.close_arrange(),
+            Some(Asked::Problems) => {
+                self.close_arrange();
+                self.open_in_column(&problems::COLUMN);
+            }
+            Some(Asked::Way(_)) | None => {}
+        }
+        if runs || asked.is_some() {
+            ctx.request_repaint();
+        }
+        true
+    }
+
+    /// Beside the bench, and from below on a phone.
+    fn arrange_panel(&self, ui: &Ui, glass: Glass, table: &Table) -> Option<Asked> {
+        /// What it is called, and the air under that.
+        const HEAD: f32 = FINGER + 8.0;
+        let whole = ui.max_rect();
+        let is_narrow = whole.width() < NARROW;
+        let size = room(whole);
+        let (corner, by) = if is_narrow {
+            (Align2::CENTER_BOTTOM, vec2(0.0, -EDGE))
+        } else {
+            (Align2::RIGHT_TOP, vec2(-EDGE, EDGE))
+        };
+        // Side by side on a phone, and one over the other where it is not as
+        // wide.
+        let rows = if is_narrow || table.found().is_none() {
+            1.0
+        } else {
+            2.0
+        };
+        let foot = rows * (FINGER + 8.0);
+        let area = egui::Area::new(Id::unique("arrange")).anchor(corner, by);
+        let shown = area.show(ui.ctx(), |ui| {
+            ui.set_max_height(size.y);
+            glass.panel(ui, 16, 14, |ui| {
+                ui.set_width(size.x - 2.0 * MARGIN);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                let mut asked = heading(ui);
+                let tall = (size.y - 2.0 * MARGIN - HEAD - foot).max(60.0);
+                let inner = glass.scroll(ui, "arrange", tall, |ui| {
+                    self.arrange_choices(ui, table, is_narrow)
+                });
+                asked = inner.or(asked);
+                if table.answer().is_some() {
+                    asked = answers(ui, table.found().is_some(), is_narrow).or(asked);
+                }
+                asked
+            })
+        });
+        shown.inner
+    }
+
+    /// The two ways, and what came of the one that was picked.
+    fn arrange_choices(&self, ui: &mut Ui, table: &Table, is_narrow: bool) -> Option<Asked> {
+        let t = theme::of(ui);
+        let project = &table.of.project;
+        ui.spacing_mut().item_spacing.y = 8.0;
+        if project.parts.is_empty() {
+            line(ui, &say(&Why::Empty, Way::Breadboard, project), t.ink_dim);
+            return None;
+        }
+        let mut asked = None;
+        // On a phone what came of it needs the room, once there is something.
+        let is_short = is_narrow && table.way.is_some();
+        for way in WAYS {
+            if choice(ui, t, way, table.way == Some(way), is_short).clicked() {
+                asked = Some(Asked::Way(way));
+            }
+        }
+        let Some(way) = table.way else {
+            let promise = tr(
+                "The parts and what they are joined to stay the same. You see it before anything \
+                 changes.",
+                "Os componentes e as ligações continuam iguais. Você vê antes de mudar qualquer \
+                 coisa.",
+            );
+            line(ui, promise, t.ink_dim);
+            return asked;
+        };
+        match table.answer() {
+            None => {
+                let looking = tr("Finding the best places…", "Achando os melhores lugares…");
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().size(16.0).color(t.accent));
+                    line(ui, looking, t.ink_dim);
+                });
+            }
+            Some(Answer::No(why)) => line(ui, &say(why, way, project), t.ink),
+            Some(Answer::Done(preview)) if preview.is_better => {
+                gains(ui, t, table.before, preview.after);
+                if preview.after.wires > table.before.wires && way == Way::Direct {
+                    let more = tr(
+                        "Without rows and rails to share, it takes more wires.",
+                        "Sem fileiras e trilhos pra dividir, precisa de mais fios.",
+                    );
+                    line(ui, more, t.ink_dim);
+                }
+                if self.keeps_a_problem(ui, t) {
+                    asked = Some(Asked::Problems);
+                }
+            }
+            Some(Answer::Done(_)) => {
+                let done = tr(
+                    "It is already as simple as this gets: there is nothing to gain.",
+                    "Já está tão simples quanto dá: não tem nada a ganhar.",
+                );
+                line(ui, done, t.ink);
+            }
+        }
+        asked
+    }
+
+    /// Says that what would burn still would, when something does. Answers
+    /// whether the list of what is wrong was asked for.
+    fn keeps_a_problem(&self, ui: &mut Ui, t: Tokens) -> bool {
+        let mut findings = self.sim.findings().iter();
+        if !findings.any(|finding| finding.severity == Severity::Breaks) {
+            return false;
+        }
+        let still = tr(
+            "Something in this circuit would burn. Arranging keeps it wired as it is, problems \
+             included.",
+            "Algo neste circuito queimaria. Organizar mantém tudo ligado como está, com os \
+             problemas junto.",
+        );
+        line(ui, still, t.warn);
+        let see = tr("See the problems", "Ver os problemas");
+        quiet_button(ui, icon::WARNING, see).clicked()
+    }
+}
+
+/// What it is called, and what closes it.
+fn heading(ui: &mut Ui) -> Option<Asked> {
+    let t = theme::of(ui);
+    let row = ui.horizontal(|ui| {
+        ui.set_height(FINGER);
+        let title = RichText::new(tr("Arrange", "Organizar"));
+        ui.label(title.font(theme::bold(14.0)).color(t.ink));
+        let end = Layout::right_to_left(Align::Center);
+        let close = ui.with_layout(end, |ui| {
+            let close = tr("Close", "Fechar");
+            theme::drawn_button_of(ui, FINGER, close, false, |painter, middle, ink| {
+                sign(painter, middle, icon::CLOSE, ink);
+            })
+        });
+        close.inner.clicked()
+    });
+    row.inner.then_some(Asked::Keep)
+}
+
+/// Whether to use it. With nothing to use, the bench can only be kept.
+fn answers(ui: &mut Ui, has_found: bool, is_narrow: bool) -> Option<Asked> {
+    let mut asked = None;
+    let layout = if is_narrow {
+        Layout::left_to_right(Align::Center)
+    } else {
+        Layout::top_down(Align::Min)
+    };
+    let size = vec2(ui.available_width(), 0.0);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+        if has_found {
+            let name = tr("Use this", "Usar assim");
+            if theme::main_word(ui, name).clicked() {
+                asked = Some(Asked::Use);
+            }
+        }
+        let keep = tr("Keep it as it was", "Deixar como estava");
+        if quiet_button(ui, icon::UNDO, keep).clicked() {
+            asked = Some(Asked::Keep);
+        }
+    });
+    asked
+}
+
+fn line(ui: &mut Ui, text: &str, ink: Color32) {
+    let text = RichText::new(text).font(theme::regular(12.5)).color(ink);
+    ui.add(egui::Label::new(text).wrap());
+}
+
+fn sign(painter: &Painter, middle: Pos2, sign: char, ink: Color32) {
+    painter.text(middle, Align2::CENTER_CENTER, sign, theme::icons(15.0), ink);
+}
+
+/// A button with words that is not the main one, as tall as a finger needs.
+fn quiet_button(ui: &mut Ui, icon: char, name: &str) -> egui::Response {
+    let ink = theme::of(ui).ink;
+    theme::button_as_tall(ui, FINGER, name, ink, |painter, middle, ink| {
+        sign(painter, middle, icon, ink);
+    })
+}
+
+/// One of the two ways, with what it is.
+fn choice(ui: &mut Ui, t: Tokens, way: Way, is_picked: bool, is_short: bool) -> egui::Response {
+    let (name, what) = words_of(way);
+    let wide = ui.available_width();
+    let layout = |text: &str, font, ink| {
+        let painter = ui.painter();
+        painter.layout(text.to_owned(), font, ink, wide - 24.0)
+    };
+    let title = layout(name, theme::medium(13.0), t.ink);
+    let text = (!is_short).then(|| layout(what, theme::regular(12.0), t.ink_dim));
+    let under = text.as_ref().map_or(0.0, |text| text.size().y + 3.0);
+    let tall = (title.size().y + under + 16.0).max(FINGER);
+    let (rect, response) = ui.allocate_exact_size(vec2(wide, tall), Sense::click());
+    let fill = match (is_picked, response.hovered()) {
+        (true, _) => t.accent_soft,
+        (false, true) => t.rule_strong,
+        (false, false) => t.raised,
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, 9.0, fill);
+    if is_picked || response.has_focus() {
+        let ring = Stroke::new(if response.has_focus() { 2.0 } else { 1.0 }, t.accent);
+        painter.rect_stroke(rect, 9.0, ring, StrokeKind::Inside);
+    }
+    let at = rect.min + vec2(12.0, 8.0);
+    let below = at + vec2(0.0, title.size().y + 3.0);
+    painter.galley(at, title, t.ink);
+    if let Some(text) = text {
+        painter.galley(below, text, t.ink_dim);
+    }
+    let role = egui::Role::Button;
+    response.widget_info(|| WidgetInfo::selected(role, true, is_picked, name));
+    response
+}
+
+/// What it takes, before and after.
+fn gains(ui: &mut Ui, t: Tokens, before: Measure, after: Measure) {
+    let wires = tr("Wires", "Fios");
+    gain(ui, t, wires, before.wires, after.wires, "");
+    let crossings = tr("Crossings", "Cruzamentos");
+    gain(ui, t, crossings, before.crossings, after.crossings, "");
+    let centimeters = |of: Measure| of.length.div_ceil(10);
+    let length = tr("Wire in all", "Fio no total");
+    gain(
+        ui,
+        t,
+        length,
+        centimeters(before),
+        centimeters(after),
+        " cm",
+    );
+}
+
+/// A number before and after, in the color of what is good when there is less
+/// of it.
+fn gain<T: Copy + PartialOrd + std::fmt::Display>(
+    ui: &mut Ui,
+    t: Tokens,
+    name: &str,
+    before: T,
+    after: T,
+    unit: &str,
+) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+    let ink = if after < before { t.ok } else { t.ink };
+    let painter = ui.painter();
+    let (left, right) = (rect.left_center(), rect.right_center());
+    let font = theme::regular(12.5);
+    painter.text(left, Align2::LEFT_CENTER, name, font, t.ink_dim);
+    let told = format!("{before} → {after}{unit}");
+    let number = theme::medium(13.0);
+    painter.text(right, Align2::RIGHT_CENTER, &told, number, ink);
+    let label = format!("{name}: {told}");
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &label));
+}
+
+#[cfg(test)]
+mod tests;
