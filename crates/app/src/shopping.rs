@@ -337,7 +337,7 @@ impl Tables<'_> {
         let painter = ui.painter();
         painter.rect_filled(tile, 9.0, t.inset);
         match buy.good {
-            Good::Board => board(painter, tile.center()),
+            Good::Board(_) => board(painter, tile.center()),
             Good::Breadboard => breadboard(painter, tile.center()),
             Good::Jumpers(_) => {
                 // The colors there are most of; the usual three without any.
@@ -760,7 +760,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use protobench_project::Jumper;
+    use protobench_project::{Board, Jumper};
 
     use super::*;
 
@@ -821,7 +821,7 @@ mod tests {
         let shop = std::path::Path::new(SHOP);
         let text = std::fs::read_to_string(shop.join("parts.json")).unwrap();
         let told: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let mut goods = vec![Good::Board, Good::Breadboard];
+        let mut goods = vec![Good::Board(Board::default()), Good::Breadboard];
         goods.extend(library::kinds().into_iter().map(Good::Part));
         goods.extend(
             [
@@ -885,7 +885,10 @@ mod tests {
         shopping.turn("resistor:220 Ω".to_owned());
         let left = shopping.left(&list);
         assert_eq!(left.len(), list.len() - 2);
-        assert!(left.iter().all(|buy| buy.good != Good::Board));
+        assert!(
+            left.iter()
+                .all(|buy| buy.good != Good::Board(Board::default()))
+        );
         assert!(left.iter().any(|buy| buy.good.id() == "resistor:10 kΩ"));
         // As the page where parts are bought reads it.
         let kept = store::load_text(HAVE).unwrap();

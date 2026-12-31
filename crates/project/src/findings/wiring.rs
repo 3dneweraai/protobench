@@ -2,7 +2,7 @@
 //! leads from one point to another.
 
 use crate::{
-    Facts, Kind, Part, Project, Terminal,
+    Facts, Kind, Project, Terminal,
     build::{Joined, strip},
 };
 use protobench_engine_avr::Reads;
@@ -59,8 +59,8 @@ impl<'a> Wiring<'a> {
         for wire in &project.wires {
             joined.join(wire.from, wire.to);
         }
-        for (leg, twin) in project.parts.iter().flat_map(Part::joints) {
-            joined.join(leg, twin);
+        for (one, other) in project.joints() {
+            joined.join(one, other);
         }
         let mut used: Vec<Terminal> = Vec::new();
         used.extend(project.wires.iter().flat_map(|wire| [wire.from, wire.to]));
@@ -70,6 +70,7 @@ impl<'a> Wiring<'a> {
         let on = on.flat_map(|(n, one)| one.ends(project).into_iter().map(move |(_, at)| (n, at)));
         let driven: Vec<(usize, Terminal)> = on.collect();
         used.extend(driven.iter().map(|(_, at)| *at));
+        used.extend(project.seats_in_use().map(|(pin, _)| pin));
         used.sort_unstable();
         used.dedup();
 
@@ -77,7 +78,7 @@ impl<'a> Wiring<'a> {
             let found = used.iter().filter(|terminal| of(**terminal));
             found.map(|at| (*at, joined.of(*at))).collect()
         };
-        let board = project.board();
+        let board = project.board;
         let pins = nets(&|at| board.chip_pin(at).is_some());
         let rails = nets(&|at| matches!(at, Terminal::Rail { .. }));
         let ends = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
@@ -217,6 +218,9 @@ impl<'a> Wiring<'a> {
         let on = self.plugged.iter().filter(|(_, at)| *at == net);
         let on: Vec<Terminal> = on.map(|(hole, _)| *hole).collect();
         let is_last = |hole: &Terminal| {
+            if self.project.board.pin_by(*hole).is_some() {
+                return false;
+            }
             let same = on.iter().filter(|other| strip(**other) == strip(*hole));
             same.count() == 1
         };
