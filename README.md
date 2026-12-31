@@ -1,4 +1,9 @@
-# Protobench
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/protobench-logo-dark.svg">
+    <img src="assets/brand/protobench-logo.svg" alt="Protobench" width="360">
+  </picture>
+</h1>
 
 **English** · [Português](README.pt-BR.md)
 
@@ -112,9 +117,10 @@ Each thing Protobench does has a page in [docs](docs/). To begin with:
 - [The files and the code](docs/code.md), in C or as an Arduino sketch, written
   and built in the page too, [with nothing installed](docs/compiling-in-the-page.md).
 - [What is wrong with a circuit](docs/problems.md), and what to do about it.
-- [Instruments](docs/instruments.md): the oscilloscope and the serial monitor.
-- An assistant has more of them: [a logic analyzer](docs/analyzer.md),
-  [generators](docs/generator.md) and [a spectrum](docs/spectrum.md).
+- [Instruments](docs/instruments.md): the oscilloscope, the serial monitor,
+  [a logic analyzer](docs/analyzer.md) that reads eight protocols,
+  [generators](docs/generator.md) of signals, and
+  [a spectrum and a Bode plot](docs/spectrum.md).
 - [Inside the chip](docs/inside.md), line by line or instruction by instruction.
 - [On a real table](docs/shopping-list.md): what to buy, and how to wire it.
 - [On a real Uno](docs/real-board.md), by its USB cable.

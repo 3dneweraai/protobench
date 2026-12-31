@@ -889,6 +889,10 @@ bench that remembers its run: the last change of that pin.
 `Answer::worked_until` says of what was found whether the pin was until then as it
 has to be, or never was.
 
+Of an instant the bench went back to, nothing may be left of the ten seconds
+before it. `Record::recall` knows them again: the bench does them once more, and
+what each step counted is noted as it was the first time.
+
 ## The scenarios
 
 `scenario` reads what a person does on the bench and what must then be true,

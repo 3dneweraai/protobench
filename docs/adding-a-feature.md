@@ -204,6 +204,7 @@ the bars have no room, the lowest step first. To choose one by, and not to be ad
 | --- | --- |
 | 5 | the words of the count of problems: the number stays |
 | 6 | what puts the circuit in order: to the panel at the right, and to the menu on a phone |
+| 7 | what records the run: to the panel at the right, and to the menu on a phone |
 | 10 | the shopping list, and the button of a new project |
 | 20 | the labels, the current, the inside of the chip and the schematic |
 | 30 | the real board |
@@ -228,6 +229,11 @@ When it needs more:
   too, with `app.open_menu("ruler")`;
 - `OnBar::own(..)` for what is not a button: it says how wide it is and draws
   itself.
+
+What measures goes beside the oscilloscope and not on a bar: `Bar::Instruments`
+puts its button in the head of that panel, with its name where there is room for
+words. It is always its action that is done there: the rest of an `OnBar` but
+`.lit(..)` is not for it.
 
 ## A side panel
 
@@ -272,6 +278,14 @@ app.states.get_mut::<Ruler>()
 
 What has to be done in every frame, with nothing of it showing, goes in
 `.each_frame(App::ruler_frame)`.
+
+## In the place of the bench
+
+What takes the window for a while, with another bench in the place of the
+person's and no bars, says `.stands_in(App::ruler_frame)`: it draws, and answers
+whether it did. The circuit put in order, the one that is being built and an
+older version are such. `app.look_around(..)` draws the bench that is only
+shown, and `app.history.stand_in(..)` keeps it from being saved as theirs.
 
 ## Tests
 

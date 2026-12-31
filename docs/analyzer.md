@@ -1,5 +1,9 @@
 # The logic analyzer
 
+[Em português](analyzer.pt-BR.md)
+
+![Two lines of I²C, with what was said on them under each pulse](analyzer.webp)
+
 It records points of the circuit: pins, legs and holes, 16 at once. This is a
 simulation, so there is no sampling rate: every change is kept, at the
 picosecond it happened, and no glitch is short enough to be missed.
@@ -20,6 +24,40 @@ or wider than a time, or something said on a bus. And it reads what is said:
 
 A frame that is broken says what is wrong with it: no ACK from an address where
 no part answers, no stop bit, a check sum that is another.
+
+## In the window
+
+It opens with the C key, or by its button in the head of the oscilloscope, and
+records at once the pins in use. When parts are on the pins of I²C, that bus is
+read from the start.
+
+- **Points** says what is recorded, and **Read as** how it is read: which line is
+  which, the rate, the mode.
+- **Trigger** holds the picture when something happens: an edge, levels, a pulse,
+  or a frame.
+- The wheel, or two fingers, change how much time is on the screen, from a
+  nanosecond to minutes. A drag slides it.
+- **Cursors** measure between two instants, and take hold of the edges: the time
+  from one to the other, and how many edges, how often and how long high on each
+  line.
+- Under the traces is all that was said, to search and to copy. A click on a row
+  shows it.
+- **Save** writes a VCD file or a CSV, of all of it or of what is between the
+  cursors.
+
+It goes on recording while it is closed, for the buttons of the bench to be
+pressed meanwhile, and says when what it waits for came.
+
+### Try it
+
+1. Open the example *Thermometer*, and press C. What the board writes on its
+   display is under the two lines, and in the list.
+2. In **Trigger**, choose **Frame**, then **Address**, and leave `0x27`, which is
+   the display. The program writes only when the temperature changes, so
+   nothing comes yet.
+3. Close it, and press **Start over**. The window says that it caught
+   I²C 0x27, at 51.2 ms: the first thing the program ever says.
+4. Open it again. The picture is held there, with what came before and after.
 
 ## `capture`
 

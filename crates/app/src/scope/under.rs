@@ -364,7 +364,7 @@ fn small(ui: &mut Ui, dot: Option<egui::Color32>, name: &str) -> egui::Response 
 }
 
 /// One of a list, and what goes with it. Answers whether it was clicked.
-fn entry(ui: &mut Ui, name: &str, beside: &str, ink: egui::Color32) -> bool {
+pub(crate) fn entry(ui: &mut Ui, name: &str, beside: &str, ink: egui::Color32) -> bool {
     let t = theme::of(ui);
     let size = vec2(ui.available_width(), 24.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
