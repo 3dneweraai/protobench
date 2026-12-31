@@ -8,7 +8,7 @@ use std::{
     thread,
 };
 
-use protobench_project::{LedColor, Wave, Wire};
+use protobench_project::{LedColor, Note, Wave, Wire};
 
 use super::*;
 use crate::shapes::has_front;
@@ -258,6 +258,24 @@ fn wires_cross_no_more_than_they_did_but_where_it_is_known() {
         // Nor by far: it was 22 for a row of lights.
         let most = 3 * before.crossings + 5;
         assert!(after.crossings <= most, "{name} {way:?}: {after:?}");
+    }
+}
+
+/// How much of its most covered part is behind another, in thousandths.
+fn most_hidden(project: &Project) -> i64 {
+    let hidden = hidden(project, &without_wires(project));
+    hidden.into_iter().max().unwrap_or(0)
+}
+
+#[test]
+fn no_part_hides_behind_another() {
+    for (name, way, before, arranged, _) in all_examples() {
+        let (was, is) = (most_hidden(before), most_hidden(&arranged.project));
+        say(&format!("arrange: {name} {way:?} hides {is} and hid {was}"));
+        // A full breadboard, with a sensor as tall as four rows: one part was
+        // behind another before as well.
+        let is_known = (*name, *way) == ("parking", Way::Breadboard);
+        assert!(is <= COVERED || is_known, "{name} {way:?}: {is}");
     }
 }
 
@@ -718,5 +736,40 @@ fn a_generator_goes_along_with_what_it_is_clipped_to() {
         let mut other = after.clone();
         other.generators[0].to[0] = Some(leg(&after, last));
         assert!(!is_same_circuit(&project, &other), "{way:?}");
+    }
+}
+
+#[test]
+fn a_note_goes_on_pointing_at_the_same_leg() {
+    let mut project = example("dimmer");
+    let leg = |project: &Project, part: usize| project.parts[part].legs[0];
+    let nothing = Terminal::Loose(u16::MAX);
+    let last = project.parts.len() - 1;
+    for to in [
+        Some(leg(&project, last)),
+        Some(at("D2")),
+        Some(nothing),
+        None,
+    ] {
+        project.notes.push(Note {
+            text: "Look here".to_owned(),
+            at: Some([10.0, 20.0]),
+            to,
+            ..Note::default()
+        });
+    }
+    for way in WAYS {
+        let after = arrange(&project, way).unwrap().project;
+        assert_ne!(leg(&after, last), leg(&project, last), "{way:?}");
+        let to: Vec<Option<Terminal>> = after.notes.iter().map(|note| note.to).collect();
+        assert_eq!(to, [Some(leg(&after, last)), Some(at("D2")), None, None]);
+        // Nothing else of a note changes.
+        let told = |project: &Project| {
+            let notes = project.notes.iter();
+            notes
+                .map(|note| (note.text.clone(), note.at))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(told(&after), told(&project), "{way:?}");
     }
 }

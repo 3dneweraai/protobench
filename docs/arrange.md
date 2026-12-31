@@ -44,8 +44,9 @@ most to what matters least:
    together. A wire does not start under a part when it can be helped.
 3. **Easy to read.** Displays, sensors and chips have their front to you.
    Parts with a + have it on the left. Parts of the same kind are in line. There
-   is room between parts for their names, and nothing low goes right behind
-   something tall. Nothing goes under the cable of a display or a motor.
+   is room between parts for their names, and no part hides another, seen from
+   where a bench is first seen: in front, as high as it is far, and a little to
+   the left. To be all hidden costs as much as three crossings. Nothing goes under the cable of a display or a motor.
 4. **Colors.** Red is 5 V and black is ground. Each other net has a color of
    its own, the same in all of its wires, for as long as there are colors: there
    are seven, and then they start again.
@@ -74,8 +75,9 @@ move, so the search only guesses it: out of the back pins behind the board, out
 of the front ones in front of it, and each in the lane it would have.
 
 The best of each start is then drawn as it would be on the bench, and the one
-with fewer wires and fewer crossings **as drawn** is taken. If wires still cross
-more than in the circuit as it was, it looks again with other random numbers, up
+with fewer crossings **as drawn** is taken, where a part that hides counts as four
+of them, and then the one with fewer wires. If wires still cross more than in the
+circuit as it was, or a part is behind another, it looks again with other random numbers, up
 to three times in all. When even that crosses more, it is said wherever the
 result is shown.
 

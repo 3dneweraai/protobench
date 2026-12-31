@@ -277,14 +277,27 @@ fn why_not_is_said_and_there_is_nothing_to_use() {
 #[ignore = "needs a GPU, or lavapipe"]
 fn one_where_wires_cross_more_is_told_and_is_no_gain() {
     // On the breadboard, where it is: fewer wires, but harder to follow.
-    let mut harness = with(WIDE, Theme::Light, read(PARKING));
+    let project = read(PARKING);
+    let mut harness = with(WIDE, Theme::Light, project.clone());
     opens(&mut harness);
-    pick(&mut harness, Way::Breadboard);
-    let Some(Answer::Done(found)) = table(&harness).answer() else {
-        panic!("something is found");
+    let order = harness.state_mut().states.get_mut::<Order>();
+    let open = order.open.as_mut().unwrap();
+    let before = open.before;
+    let after = Measure {
+        wires: before.wires - 6,
+        crossings: before.crossings + 3,
+        length: before.length,
     };
-    let (before, after) = (table(&harness).before, found.after);
-    assert!(crosses_more(before, after) && after.wires < before.wires);
+    let sim = Sim::new(open.of.clone()).unwrap();
+    let is_better = is_worth_it(&project, Way::Breadboard, before, after);
+    let found = Answer::Done(Box::new(Preview {
+        project,
+        after,
+        is_better,
+        sim,
+    }));
+    open.answers.push((Way::Breadboard, found));
+    pick(&mut harness, Way::Breadboard);
     harness.get_by_label(&crossed(before, after));
     assert!(harness.query_by_label(use_it()).is_none());
     assert_eq!(table(&harness).drawn, None);

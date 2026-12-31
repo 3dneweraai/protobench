@@ -279,7 +279,8 @@ impl App {
         self.stores(ui, None);
         self.sound(ui);
         self.pin_names(ui);
-        let taken = self.tags(ui, None, Vec::new());
+        let notes = self.notes_on_bench(ui, true);
+        let taken = self.tags(ui, None, notes);
         if self.held.is_some() || response.dragged() {
             ui.ctx().request_repaint();
         }
@@ -421,6 +422,7 @@ mod tests {
             turn: 0,
             name: None,
             locked: false,
+            notes: Vec::new(),
         });
         let with_switch = played.clone();
         played.parts.last_mut().unwrap().kind = Kind::Switch { closed: true };

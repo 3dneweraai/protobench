@@ -278,6 +278,7 @@ impl App {
         self.typed_for = None;
         self.typed.clear();
         self.naming = None;
+        self.notes = crate::notes::Notes::default();
         self.group.frame = None;
         self.renderer.set_ghost(&self.gpu.device, None);
         self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
@@ -364,7 +365,9 @@ impl App {
             naming.part = part(naming.part)?;
             Some(naming)
         });
+        let writing = self.notes.writing.take();
         self.settle();
+        self.notes.writing = writing;
         self.group.parts = group.into_iter().filter_map(part).collect();
         self.group.frame = frame;
         self.naming = naming;

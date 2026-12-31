@@ -1,10 +1,11 @@
-//! The generators of the bench, which are clipped to the circuit: when it is
-//! laid another way, each clip goes along with what it was on.
+//! The generators of the bench, which are clipped to the circuit, and the
+//! arrows of its notes, which point at it: when it is laid another way, each
+//! goes along with what it was on.
 
 use protobench_project::{Netlist, Project, Terminal};
 
-/// Puts every clip where what it was on is now. One that was on nothing is
-/// left on nothing: there may be something there now.
+/// Puts every clip and every arrow where what it was on is now. One that was
+/// on nothing is left on nothing: there may be something there now.
 pub(crate) fn follow(before: &Project, netlist: &Netlist, after: &mut Project) {
     let place = |at: Terminal, after: &Project| {
         if at.is_on_board() {
@@ -25,6 +26,11 @@ pub(crate) fn follow(before: &Project, netlist: &Netlist, after: &mut Project) {
         *clip = clip.and_then(|at| place(at, after));
     }
     after.generators = clips;
+    let mut notes = after.notes.clone();
+    for note in &mut notes {
+        note.to = note.to.and_then(|at| place(at, after));
+    }
+    after.notes = notes;
 }
 
 /// What each clip is on, told by what does not change when a circuit is laid
