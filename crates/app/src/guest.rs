@@ -100,7 +100,8 @@ impl App {
                 Asked::Put(opened, again) => {
                     let is_first = self.visit.linked.is_none();
                     self.visit.linked = Some(opened.project.clone());
-                    if *opened != self.sim.opened {
+                    let is_other = *opened != self.sim.opened;
+                    if is_other {
                         self.exchange(*opened);
                     } else if again || is_first {
                         self.sim.restart();
@@ -109,8 +110,10 @@ impl App {
                     if is_first {
                         self.see_all();
                     }
-                    // Said by the board that is not there any more.
-                    said.clear();
+                    if is_other || again || is_first {
+                        // Said by the board that is not there any more.
+                        said.clear();
+                    }
                 }
             }
         }
@@ -234,6 +237,16 @@ mod tests {
             put(TALK[0], TALK[1], true).unwrap();
             assert!(go(&mut harness, 40).starts_with("Hello."), "{name}");
             assert!(harness.state().sim.seconds() < seconds, "{name}");
+
+            // An editor that gives the same files in each frame takes away
+            // nothing of what is said meanwhile.
+            put(TALK[0], TALK[1], true).unwrap();
+            let mut all = String::new();
+            for _ in 0..40 {
+                all += &go(&mut harness, 1);
+                put(TALK[0], TALK[1], false).unwrap();
+            }
+            assert!(all.starts_with("Hello."), "{name}: {all:?}");
 
             // Nor is there with the monitor in the place of what says so.
             harness.state_mut().talk.open = true;

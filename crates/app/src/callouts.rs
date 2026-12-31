@@ -139,7 +139,7 @@ fn lines(total: f32, room: f32) -> usize {
 /// Where names start on a line, each with the middle it would have and how
 /// long it is: in their order, with room between them, moved as little as can
 /// be, and from `first` to `last` when they all fit there.
-fn apart(wanted: &[(f32, f32)], first: f32, last: f32) -> Vec<f32> {
+pub(crate) fn apart(wanted: &[(f32, f32)], first: f32, last: f32) -> Vec<f32> {
     // With what goes before each one taken off, they only have not to go
     // back: those that would are joined in one group, at its mean.
     let mut before = 0.0;
