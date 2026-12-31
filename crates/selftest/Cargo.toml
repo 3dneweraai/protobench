@@ -18,6 +18,7 @@ protobench-contracts.workspace = true
 protobench-engine-avr.workspace = true
 # How a port is spoken to.
 protobench-flash.workspace = true
+protobench-library.workspace = true
 protobench-project.workspace = true
 
 [dev-dependencies]

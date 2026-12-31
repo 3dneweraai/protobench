@@ -456,7 +456,7 @@ impl Search<'_> {
         let lets = |way: &Way, is_with: bool| match way.how {
             How::Metal | How::Contact => true,
             How::Channel | How::Diode => is_with,
-            How::Light | How::Resists | How::Supply => false,
+            How::Light | How::Resists | How::Supply | How::Holds | How::Pushes => false,
         };
         let mut pins: Vec<Terminal> = Vec::new();
         let mut is_bare = false;
