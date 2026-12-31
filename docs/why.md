@@ -1,7 +1,7 @@
 # Why doesn't it work?
 
-**Why doesn't it work?** (`W`) opens at the right of the bench, or from below on
-a phone. A part is pointed at, or picked from the list of all of them, where
+**Why doesn't it work?** (`W`, or the end of the list of problems) opens at the
+right of the bench, or from below on a phone. A part is pointed at, or picked from the list of all of them, where
 each says whether it does what it is for. Then what it should do is picked, and
 for what a button or a sensor should set off, which one.
 

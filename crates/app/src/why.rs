@@ -15,7 +15,6 @@ use protobench_view::Thing;
 
 use crate::{
     app::App,
-    bars::{Bar, OnBar},
     column::Column,
     cures::{self, Fix},
     feature::{Action, Feature, Section, Sign, on_desk},
@@ -31,8 +30,7 @@ pub(crate) const FEATURE: Feature = Feature::new("why")
     .tools(on_desk!(tools::TOOLS))
     .places(&[("why", "why a part does not work")])
     .shows(&[("why a part does not work", |app| app.is_in_column(&COLUMN))])
-    .column(&COLUMN)
-    .bar(&[OnBar::new("why", Bar::Run, 55).leaves(20)]);
+    .column(&COLUMN);
 
 /// The way to what was expected, where the inspector is. It stays while parts
 /// are pointed at: that is how one is asked about.
@@ -658,6 +656,14 @@ impl App {
     }
 }
 
+/// The way here from the list of what is wrong, for what that list does not
+/// tell. Answers whether it was clicked.
+pub(crate) fn way_here(ui: &mut Ui) -> bool {
+    let t = theme::of(ui);
+    let name = tr("Why doesn't it work?", "Por que não funciona?");
+    theme::button_as_tall(ui, FINGER, name, t.accent, question).clicked()
+}
+
 /// The parts that may make another do that when they are used.
 fn triggers(project: &Project, part: usize, deed: Deed) -> Vec<usize> {
     if matches!(deed, Deed::IsHeard | Deed::LetsThrough | Deed::Charges) {
@@ -886,6 +892,25 @@ mod tests {
                 harness.run_steps(4);
                 assert_eq!(shows(&harness, &untried), 1);
             }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_list_of_what_is_wrong_leads_here_at_any_width() {
+        for (size, name) in SIZES {
+            let mut harness = window(size, Theme::Light);
+            harness.run_steps(4);
+            run(&mut harness, 1_000);
+            harness.state_mut().toggle_problems();
+            harness.run_steps(4);
+            picture(&mut harness, &format!("why-from-problems-{name}-day.png"));
+            let way = harness.get_by_label(tr("Why doesn't it work?", "Por que não funciona?"));
+            assert!(way.rect().height() >= 32.0);
+            way.click();
+            harness.run_steps(4);
+            assert!(harness.state().shows_in_column(&COLUMN), "{name}");
+            assert!(!harness.state().shows_problems());
         }
     }
 

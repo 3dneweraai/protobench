@@ -18,6 +18,7 @@ use crate::{
     feature::{Action, Feature, Section, Sign, on_desk},
     text::tr,
     theme::{self, Glass, Tokens, icon},
+    why,
 };
 
 /// What it adds to the window.
@@ -390,6 +391,7 @@ impl App {
         let seeks = std::mem::take(&mut self.states.get_mut::<Problems>().seeks);
         let mut clicked = None;
         let mut fixed = None;
+        let mut asks_why = false;
         ui.set_max_height(size.y);
         glass.panel(ui, 16, 14, |ui| {
             ui.set_width(size.x - 28.0);
@@ -438,9 +440,15 @@ impl App {
                             clicked = Some((finding.clone(), is_picked));
                         }
                     }
+                    ui.add_space(6.0);
+                    asks_why = why::way_here(ui);
                 });
             glass.fade_ends(ui, &list);
         });
+        if let Some(why) = feature::action("why").filter(|_| asks_why) {
+            (why.act)(self, ui.ctx());
+            return;
+        }
         let fix = fixed.and_then(|n| {
             self.states
                 .get::<Problems>()
