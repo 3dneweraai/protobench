@@ -284,7 +284,7 @@ mod tests {
         }
         assert!(told.contains(&report.commit[..7]), "{told}");
         assert!(told.contains("Not simulated"), "{told}");
-        assert!(told.contains("/protobench/accuracy/"), "{told}");
+        assert!(told.contains("/accuracy/"), "{told}");
     }
 
     #[test]

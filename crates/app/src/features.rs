@@ -28,6 +28,7 @@ pub(crate) static FEATURES: &[&Feature] = &[
     #[cfg(not(target_arch = "wasm32"))]
     &crate::mcp::FEATURE,
     &crate::monitor::FEATURE,
+    &crate::notes::FEATURE,
     &crate::overlay::FEATURE,
     &crate::palette::FEATURE,
     &crate::panels::FEATURE,

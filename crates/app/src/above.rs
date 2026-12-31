@@ -7,20 +7,26 @@
 //! camera alone, so that nothing else has to keep up with it.
 
 use eframe::egui::{
-    Align2, Color32, Key, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, vec2,
+    Align2, Color32, InputState, Key, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, vec2,
 };
 use protobench_project::{COLUMNS, Terminal};
 use protobench_view::Camera;
 
 use crate::{
     app::App,
+    bars::{Bar, OnBar},
     feature::{Action, Feature, Section, Sign},
+    text::tr,
     theme,
 };
 
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("above")
     .actions(ACTIONS)
+    // The bars are full in the window of a laptop. There it is in the panel.
+    .bar(&[OnBar::new("from above", Bar::Views, 33)
+        .when_narrow()
+        .leaves(3)])
     .shows(&[("the bench from above", App::is_above)]);
 
 const ACTIONS: &[Action] = &[Action::new(
@@ -75,6 +81,19 @@ fn eye_over(painter: &Painter, middle: Pos2, ink: Color32) {
 }
 
 impl App {
+    /// The button of the panel that looks from above and goes back.
+    pub(crate) fn above_button(&mut self, ui: &mut Ui) {
+        let t = theme::of(ui);
+        let is_touched = ui.input(InputState::has_touch_screen);
+        let tall = if is_touched { theme::FINGER } else { 28.0 };
+        let ink = if self.is_above() { t.accent } else { t.ink };
+        let name = tr("From above", "Vista de cima");
+        let button = theme::button_as_tall(ui, tall, name, ink, eye_over);
+        if button.on_hover_text(tr("Key T", "Tecla T")).clicked() {
+            self.toggle_above();
+        }
+    }
+
     /// Whether the bench is seen from straight above, or is about to be.
     pub(crate) fn is_above(&self) -> bool {
         let now = self.flight.or(self.camera);
