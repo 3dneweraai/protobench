@@ -18,7 +18,7 @@ use protobench_core::BenchError;
 use protobench_engine_avr::Atmega328p;
 
 use super::Built;
-use crate::{Did, Kind};
+use crate::{Did, Generator, Kind};
 
 /// How often the state is kept.
 const EVERY: Span = Span::from_ms(100);
@@ -46,6 +46,8 @@ enum Act {
     Replace(usize),
     /// Bytes sent to the serial port.
     Type(Box<[u8]>),
+    /// What a generator was told to play.
+    Generate(usize, Arc<Generator>),
 }
 
 /// Acts that came one after the other.
@@ -352,6 +354,7 @@ impl Tape {
 fn typed(act: &Act) -> usize {
     match act {
         Act::Type(bytes) => bytes.len(),
+        Act::Generate(_, now) => size_of::<Generator>() + now.id.len() + now.wave.size(),
         _ => 0,
     }
 }
@@ -429,7 +432,12 @@ impl Built {
     /// [`Built::bench`] itself, nor sent to [`Built::serial`] and not with
     /// [`Built::type_in`].
     pub fn remember(&mut self, most: usize) {
-        self.tape = Some(Box::new(Tape::new(most, self.bench.now())));
+        let mut tape = Tape::new(most, self.bench.now());
+        if let Some(was) = &self.tape {
+            // What came after where it is, if it went back, is gone as well.
+            tape.dropped = was.dropped + u32::from(was.is_behind());
+        }
+        self.tape = Some(Box::new(tape));
     }
 
     /// What it remembers, once there is any.
@@ -446,6 +454,11 @@ impl Built {
             most: tape.most,
             taken: tape.taken,
         })
+    }
+
+    /// [`Past::dropped`] alone, which costs nothing to ask at every step.
+    pub(crate) fn dropped(&self) -> Option<u32> {
+        self.tape.as_ref().map(|tape| tape.dropped)
     }
 
     /// Goes to an instant it remembers, back or forward, or to the nearest to
@@ -528,6 +541,10 @@ impl Built {
             Act::Replace(part) => self.mend(part),
             Act::Type(bytes) => {
                 self.serial.send(self.bench.now(), &bytes);
+                Ok(())
+            }
+            Act::Generate(generator, now) => {
+                self.generate(generator, &now);
                 Ok(())
             }
         }
@@ -637,6 +654,16 @@ impl Built {
         self.turn(part, kind)?;
         self.wrote(Act::Set(part, kind));
         Ok(())
+    }
+
+    /// Has a generator play what it now says, from now on, or turns it off,
+    /// with everything running. Where its outputs go is as it was built.
+    pub fn set_generator(&mut self, generator: usize, now: &Generator) {
+        self.go_on();
+        self.generate(generator, now);
+        if self.tape.is_some() {
+            self.wrote(Act::Generate(generator, Arc::new(now.clone())));
+        }
     }
 
     /// Burns a part: from now on nothing goes through it. Of what has a chip
