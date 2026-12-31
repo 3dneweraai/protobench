@@ -125,7 +125,9 @@ const github = ({ url }) => {
   return body ? { body } : { code: 404, body: '{"message": "Not Found"}' };
 };
 
-const site = await serve(new URL("web/", root).pathname);
+// What answers for a link that was shared when nothing draws its card.
+const nothing = (await bytes("web/404.html")).toString();
+const site = await serve(new URL("web/", root).pathname, new Map([["/s/grace/crossing", nothing], ["/s/grace", nothing]]));
 const tab = await browser(github);
 const { evaluate, until, asked } = tab;
 
@@ -207,11 +209,11 @@ try {
   // A person copies its link, and picks another language and other stores.
   await evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } })");
   await press("#copy");
-  same(await evaluate("window.copied"), `${site.url}p/?grace/crossing`, "the link that is copied");
-  // Once there is what draws a card for it, the link goes through that.
-  await evaluate("document.querySelector('meta[name=\"protobench-share\"]').content = 'https://cards.example/'");
+  same(await evaluate("window.copied"), "https://protobench.3dneweraai.com/s/grace/crossing", "the link that draws a card");
+  // Where nothing draws a card for it, the link is of the page itself.
+  await evaluate("document.querySelector('meta[name=\"protobench-share\"]').content = ''");
   await press("#copy");
-  same(await evaluate("window.copied"), "https://cards.example/grace/crossing", "the link that draws a card");
+  same(await evaluate("window.copied"), `${site.url}p/?grace/crossing`, "the link that is copied");
   await press('[data-language="pt"]');
   await press('[data-region="br"]');
   same(await texts("h2"), ["Esquemático", "Código", "O que comprar", "Como montar"], "the headings in Portuguese");
@@ -321,6 +323,16 @@ try {
     await isSafe(query);
   }
   await look("missing", 1280, 700, "light");
+
+  // A link that was shared still leads to the page with nothing to draw its
+  // card, and one that names no project says there is nothing.
+  await tab.call("Page.navigate", { url: `${site.url}s/grace/crossing` });
+  await until("location.href.endsWith('/p/?grace/crossing') && document.documentElement.dataset.ready === 'yes'", "a shared link did not get to the page", 40);
+  same(await state(), "there", "where a shared link leads");
+  await tab.call("Page.navigate", { url: `${site.url}s/grace` });
+  await until("document.readyState === 'complete' && location.pathname === '/s/grace'", "the page of nothing did not open", 40);
+  await tab.drawn(5);
+  same(await evaluate("location.pathname"), "/s/grace", "where a link to nothing leads");
 
   // One made to do harm is only words.
   await visit("?mallory/evil");

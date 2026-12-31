@@ -77,6 +77,33 @@ impl Recording {
         self.capture.take(&seen, built.bench.now());
     }
 
+    /// Records one more point from now on. Answers whether there is something
+    /// plugged in there.
+    pub fn add(&mut self, built: &mut Built, name: String, at: Terminal) -> bool {
+        let Some(probe) = built.watch(at) else {
+            return false;
+        };
+        // What the others did up to now, for all of them to be known as far.
+        self.collect(built);
+        self.probes.push(probe);
+        self.capture.add(name);
+        self.collect(built);
+        true
+    }
+
+    /// Lets go of one of the points, by its place, and of what it did.
+    pub fn remove(&mut self, built: &mut Built, point: usize) {
+        if point < self.probes.len() {
+            built.bench.unwatch(self.probes.remove(point));
+            self.capture.remove(point);
+        }
+    }
+
+    /// What was recorded, when the bench it was on is there no more.
+    pub fn left(self) -> Capture {
+        self.capture
+    }
+
     /// Lets go of the points. What was recorded stays with who asks for it.
     pub fn stop(self, built: &mut Built) -> Capture {
         for probe in self.probes {

@@ -369,25 +369,37 @@ impl App {
             return;
         };
         let name = file_name(&self.sim.opened.project.name);
-        self.keep_file(&name, kept.ending(), &bytes);
+        let folder = self.folder_to_keep_in();
+        self.save_file(&name, kept.ending(), &bytes, folder.as_deref());
     }
 
-    /// Puts a file among what the person downloads, and says where. Answers
-    /// where it is, when it is in a folder.
-    pub(crate) fn keep_file(
+    /// The folder that was chosen for what is saved, if it is not the one of
+    /// what the person downloads.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(clippy::unused_self, clippy::unnecessary_wraps)
+    )]
+    pub(crate) fn folder_to_keep_in(&self) -> Option<std::path::PathBuf> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.states.get::<super::Diagram>().folder.clone();
+        // A browser has the one it has.
+        #[cfg(target_arch = "wasm32")]
+        None
+    }
+
+    /// Saves a file among what the person downloads, or in that folder, and
+    /// says where. Answers where it is, when it is in a folder.
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+    pub(crate) fn save_file(
         &mut self,
         name: &str,
         ending: &str,
         bytes: &[u8],
+        folder: Option<&std::path::Path>,
     ) -> Option<std::path::PathBuf> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let folder = self
-                .states
-                .get::<super::Diagram>()
-                .folder
-                .clone()
-                .or_else(downloads);
+            let folder = folder.map(std::path::Path::to_owned).or_else(downloads);
             let saved = folder.map(|folder| put_in(&folder, name, ending, bytes));
             let told = match &saved {
                 Some(Ok(path)) => format!("{} {}", tr("Saved:", "Salvo:"), path.display()),
@@ -403,8 +415,7 @@ impl App {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let name = format!("{name}.{ending}");
-            if hand_over(&name, bytes).is_none() {
+            if hand_over(&format!("{name}.{ending}"), bytes).is_none() {
                 self.tell(tr(
                     "The browser did not take the file",
                     "O navegador não aceitou o arquivo",

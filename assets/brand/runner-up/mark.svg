@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Protobench">
+  <title>Protobench</title>
+  <path d="M16 58V18a8 8 0 0 1 8-8h12a14 14 0 0 1 0 28h-2" fill="none" stroke="#161513" stroke-width="8"/>
+  <path d="M24 33h10v10H24z" fill="#e8500f"/>
+</svg>

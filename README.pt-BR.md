@@ -1,4 +1,9 @@
-# Protobench
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/protobench-logo-dark.svg">
+    <img src="assets/brand/protobench-logo.svg" alt="Protobench" width="360">
+  </picture>
+</h1>
 
 [English](README.md) · **Português**
 
@@ -114,9 +119,10 @@ Para começar:
 - [As peças](docs/parts.md) que existem, e todas funcionam.
 - [Os arquivos e o código](docs/code.md), em C ou como sketch de Arduino.
 - [O que há de errado em um circuito](docs/problems.md) e o que fazer.
-- [Instrumentos](docs/instruments.md): o osciloscópio e o monitor serial.
-- Um assistente tem mais deles: [um analisador lógico](docs/analyzer.md),
-  [geradores](docs/generator.md) e [um espectro](docs/spectrum.md).
+- [Instrumentos](docs/instruments.md): o osciloscópio, o monitor serial,
+  [um analisador lógico](docs/analyzer.pt-BR.md) que lê oito protocolos,
+  [geradores](docs/generator.pt-BR.md) de sinais e
+  [um espectro e um diagrama de Bode](docs/spectrum.pt-BR.md).
 - [Por dentro do chip](docs/inside.md), linha por linha ou instrução por
   instrução.
 - [Em uma mesa de verdade](docs/build-it.pt-BR.md): um passo de cada vez, cada

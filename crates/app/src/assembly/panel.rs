@@ -356,7 +356,9 @@ impl App {
         let page = Assembly::new(project).page(project, language);
         let word = tr("step-by-step", "passo-a-passo");
         let name = format!("{}-{word}", protobench_publish::slug(&project.name));
-        if let Some(path) = self.keep_file(&name, "html", page.as_bytes()) {
+        let folder = self.folder_to_keep_in();
+        let kept = self.save_file(&name, "html", page.as_bytes(), folder.as_deref());
+        if let Some(path) = kept {
             ctx.open_url(OpenUrl::new_tab(address_of(&path)));
         }
         // It is said in the panel, long enough to be read there.

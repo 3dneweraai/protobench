@@ -134,6 +134,11 @@ impl Plot {
         }
     }
 
+    /// What each of the curves is called.
+    pub(crate) fn curves(&self) -> impl Iterator<Item = String> {
+        (0..self.names.len()).map(|curve| self.name(curve))
+    }
+
     /// What a curve is called: those with no name are numbered.
     fn name(&self, curve: usize) -> String {
         let before = self.names[..=curve].iter().filter(|n| n.is_none());
@@ -203,6 +208,16 @@ fn number(value: f32, step: f32) -> String {
 }
 
 impl App {
+    /// What was said in lines of numbers: by the real board while the monitor
+    /// is on it, and by the bench.
+    pub(crate) fn plot(&self) -> &Plot {
+        if self.talk.real {
+            &self.states.get::<crate::board::Board>().heard.plot
+        } else {
+            &self.sim.heard.plot
+        }
+    }
+
     /// The curves, and what each is called and at.
     pub(crate) fn plotter(&mut self, ui: &mut Ui, size: Vec2) {
         let t = theme::of(ui);
@@ -213,6 +228,7 @@ impl App {
         });
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 8.0, t.inset);
+        // Not by `App::plot`: how it is looked at changes meanwhile.
         let plot = if self.talk.real {
             &self.states.get::<crate::board::Board>().heard.plot
         } else {
@@ -327,11 +343,7 @@ impl App {
 
     /// The name of each curve, with its line and its value.
     fn legend(&self, painter: &Painter, place: Rect, read: &[f32; CURVES], step: f32, t: Tokens) {
-        let plot = if self.talk.real {
-            &self.states.get::<crate::board::Board>().heard.plot
-        } else {
-            &self.sim.heard.plot
-        };
+        let plot = self.plot();
         let mut left = place.left();
         for (curve, value) in read.iter().enumerate().take(plot.names.len()) {
             let name = painter.layout_no_wrap(plot.name(curve), theme::medium(11.5), t.ink);
