@@ -1,6 +1,7 @@
 //! Protobench: the window, on a desktop or in a browser.
 
 mod above;
+mod analyzer;
 mod app;
 mod arrange;
 mod assistant;
@@ -34,6 +35,8 @@ mod gallery;
 mod github;
 mod guide;
 mod history;
+#[cfg(test)]
+mod hurts;
 mod inspect;
 mod kept;
 mod keys;

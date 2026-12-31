@@ -88,7 +88,7 @@ The tools are made to take few words and few turns.
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
 | `shopping` | Tells what to buy to make the project, or `example:<name>`, on a real table, and how to wire it by hand: the two tables of [the shopping list](shopping-list.md), as data. |
-| `schematic` | Tells the netlist of a project, or `example:<name>`, as JSON, and draws its schematic as an SVG. With `"svg": false`, the netlist alone. |
+| `schematic` | Tells the netlist of a project, or `example:<name>`, as JSON, and draws its schematic as an SVG. With `"svg": false`, the netlist alone. With `"format": "kicad"`, the files of [a project of KiCad](kicad.md) as text, in place of the SVG. |
 | `ports` | Tells which boards are plugged into the computer, and opens none. |
 | `send` | Puts the program of a project on the real Uno at a port, and reads it back. |
 | `hear` | Starts the real board at a port over and tells what it prints, for 30 seconds at most. Can type a line to it. |
@@ -107,6 +107,9 @@ side can go back on what the other did. `restore` keeps how the project is first
 version: nothing is lost by it. The name of the project, its license, who made
 it and its repository stay as they are. The versions a project has on GitHub are
 seen in the window only.
+
+[The logic analyzer](analyzer.md#capture) tells of the one that records the lines and
+reads what is said on them.
 
 The window that `show` opens follows the project file. Each time `build`
 writes it again, the bench changes within about a second to what it holds now,
