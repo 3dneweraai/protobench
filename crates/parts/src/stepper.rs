@@ -23,24 +23,24 @@ use crate::{
 
 /// How a rotor answers its field, in steps of the motor and seconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Make {
+pub(crate) struct Make {
     /// How much a coil at its rated current speeds it up when it pulls square
     /// to it, in steps per second, each second.
-    pull: f64,
+    pub(crate) pull: f64,
     /// How much it is held back for each step per second it goes at: the
     /// voltage it makes as it turns, and the grease.
-    drag: f64,
+    pub(crate) drag: f64,
     /// What holds it back however slow it goes.
-    friction: f64,
+    pub(crate) friction: f64,
 }
 
 /// The rotor, between two fields: four steps take it around one turn of the
 /// field.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Rotor {
+pub(crate) struct Rotor {
     make: Make,
     /// Where it is, in steps from where it started, and how fast it goes.
-    place: f64,
+    pub(crate) place: f64,
     speed: f64,
     /// The pull of the two pairs of coils, at right angles.
     field: [f64; 2],
@@ -53,7 +53,7 @@ struct Rotor {
     /// Since when that is only the nearest place the field points to.
     guessed: Option<Time>,
     /// Whether it is where nothing moves it.
-    is_still: bool,
+    pub(crate) is_still: bool,
 }
 state!(struct Rotor {
     place, speed, field, at, heading, asked, guessed, is_still,
@@ -67,7 +67,7 @@ impl Rotor {
     /// Steps in a turn of the field.
     const AROUND: f64 = 4.0;
 
-    fn new(make: Make) -> Self {
+    pub(crate) fn new(make: Make) -> Self {
         Self {
             make,
             place: 0.0,
@@ -82,7 +82,7 @@ impl Rotor {
     }
 
     /// Follows it until `to`.
-    fn pass(&mut self, to: Time) {
+    pub(crate) fn pass(&mut self, to: Time) {
         while !self.is_still && self.at < to {
             let next = (self.at + Self::PIECE).min(to);
             self.turn((next - self.at).as_secs_f64());
@@ -113,7 +113,7 @@ impl Rotor {
     }
 
     /// The field changes, at `at`.
-    fn feel(&mut self, at: Time, field: [f64; 2]) {
+    pub(crate) fn feel(&mut self, at: Time, field: [f64; 2]) {
         self.pass(at);
         self.field = field;
         self.is_still = false;
@@ -145,7 +145,7 @@ impl Rotor {
     /// How many steps it was told to take and did not, less than none when it
     /// was to go backwards. It loses them by the turn of the field, four at a
     /// time.
-    fn lost(&self) -> f64 {
+    pub(crate) fn lost(&self) -> f64 {
         Self::AROUND * libm::round((self.asked - self.place) / Self::AROUND)
     }
 }
