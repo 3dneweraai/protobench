@@ -4,7 +4,7 @@ use protobench_project::{Along, Asked, Keys, Kind, Knob, Panel, Screen, Terminal
 use protobench_view::Thing;
 
 use crate::{
-    guide,
+    guide, points,
     select::row_name,
     sim::{STILL, Sim},
     text::{describe, quantity, short, tr},
@@ -167,22 +167,18 @@ pub(crate) fn reading(kind: Kind) -> Option<String> {
 /// Where a wire ends, in words: a hole, a pin, or a leg of a part.
 fn end_name(end: Terminal, sim: &Sim) -> String {
     let parts = &sim.opened.project.parts;
-    let leg = parts.iter().find_map(|part| {
-        let leg = part.legs.iter().position(|leg| *leg == end)?;
-        part.is_loose().then_some((part, leg))
-    });
-    let Some((part, leg)) = leg else {
-        return end.to_string();
-    };
-    let called = short(part.called(), LETTERS);
-    match part.kind.legs()[leg] {
-        "" => format!("{called} {} {}", tr("leg", "perna"), leg + 1),
-        "-" => format!("{called} −"),
-        name => format!("{called} {name}"),
-    }
+    let leg = parts
+        .iter()
+        .filter(|part| part.is_loose())
+        .find_map(|part| {
+            let leg = part.legs.iter().position(|leg| *leg == end)?;
+            Some(points::leg_name(part, leg))
+        });
+    leg.unwrap_or_else(|| end.to_string())
 }
 
-/// Only its name, for the pointer passing over it.
+/// Its name, for the pointer passing over it. A point says what it is joined
+/// to as well.
 pub(crate) fn name(thing: Thing, sim: &Sim) -> String {
     let project = &sim.opened.project;
     match thing {
@@ -199,13 +195,10 @@ pub(crate) fn name(thing: Thing, sim: &Sim) -> String {
         }),
         Thing::Leg { part, leg } => {
             let end = project.parts.get(part).and_then(|part| part.legs.get(leg));
-            end.map_or_else(String::new, |end| end_name(*end, sim))
+            end.map_or_else(String::new, |end| points::told(*end, sim))
         }
-        Thing::Pin(Terminal::Ground | Terminal::GroundAlso(_)) => "GND".to_owned(),
-        Thing::Pin(Terminal::Five) => "5V".to_owned(),
-        Thing::Pin(pin) => format!("{} {pin}", tr("Pin", "Pino")),
+        Thing::Pin(at) | Thing::Hole(at) => points::told(at, sim),
         Thing::OtherPin(name) => name.to_owned(),
-        Thing::Hole(hole) => format!("{} {hole}", tr("Hole", "Furo")),
         _ => fixed(thing).0.to_owned(),
     }
 }

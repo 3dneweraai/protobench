@@ -233,7 +233,8 @@ impl App {
         } else if self.held.is_none() && response.dragged() {
             let drag = response.drag_delta();
             let drag = glam::Vec2::new(drag.x, drag.y);
-            let slides = ui.input(|i| i.modifiers.shift)
+            let slides = camera.is_from_above()
+                || ui.input(|i| i.modifiers.shift)
                 || !response.dragged_by(egui::PointerButton::Primary);
             if slides {
                 camera.pan(drag, rect.height());
@@ -253,15 +254,8 @@ impl App {
             // Back to where everything shows.
             self.flight = Some(whole);
         }
-        if let Some(there) = self.flight {
-            let step = 1.0 - (-ui.input(|i| i.stable_dt).min(0.1) * 11.0).exp();
-            camera = camera.toward(there, step);
-            if (camera.distance - there.distance).abs() < 0.2
-                && camera.target.distance(there.target) < 0.1
-            {
-                self.flight = None;
-            }
-            ui.ctx().request_repaint();
+        if let Some(there) = self.fly(ui, camera, false) {
+            camera = there;
         }
         self.camera = Some(camera);
         let can_press = |thing: Thing| match thing {
@@ -278,7 +272,7 @@ impl App {
         self.stores(ui, None);
         self.sound(ui);
         self.pin_names(ui);
-        let taken = self.tags(ui, None);
+        let taken = self.tags(ui, None, Vec::new());
         if self.held.is_some() || response.dragged() {
             ui.ctx().request_repaint();
         }
