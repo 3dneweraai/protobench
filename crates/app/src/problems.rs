@@ -839,7 +839,7 @@ mod tests {
 
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
-    fn a_wire_left_by_a_part_that_is_gone_is_told_and_marked_at_both_ends() {
+    fn the_wires_of_parts_that_are_gone_are_told_and_marked_at_both_ends() {
         for (size, theme, name) in [
             (WIDE, Theme::Light, "1360-day"),
             (vec2(1000.0, 700.0), Theme::Dark, "1000-night"),
@@ -860,17 +860,16 @@ mod tests {
                 panic!("{all:?}");
             };
             assert_eq!(finding.trouble, Trouble::WireToNothing);
-            let [pin, hole] = finding.at[..] else {
-                panic!("{finding:?}");
-            };
+            // Two pins, and where the wire of each ends.
+            assert_eq!(finding.at.len(), 4, "{finding:?}");
             press_button(&mut harness);
             // The list does not say that nothing is loose over what is.
             let loose = tr("nothing left loose", "nem nada solto");
             assert_eq!(harness.query_all_by_label_contains(loose).count(), 0);
             harness.get_by_label(what).click();
             harness.run_steps(90);
-            for at in [pin, hole] {
-                let thing = harness.state().thing_at(at).unwrap();
+            for at in &finding.at {
+                let thing = harness.state().thing_at(*at).unwrap();
                 let mark = format!(
                     "{} {}",
                     tr("What is wrong with", "O que há de errado com"),
