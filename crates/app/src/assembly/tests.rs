@@ -392,12 +392,11 @@ fn so_far() -> &'static str {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_real_board_says_whether_it_is_right_so_far() {
-    let assembly = Assembly::new(&read(DIMMER));
-    let steps = assembly.steps();
-    let signals = steps.iter().take_while(|step| step.stage <= Stage::Signals);
-    let done = signals.count();
+    let assembly = Assembly::new(&read(BLINK));
+    let steps = assembly.steps().iter();
+    let done = steps.take_while(|step| step.stage <= Stage::Ground).count() - 1;
     for (size, theme, called) in [(WIDE, Theme::Light, "wide"), (PHONE, Theme::Dark, "phone")] {
-        let mut harness = on_a_desk(size, theme, DIMMER, done, assembly.built(done + 1));
+        let mut harness = on_a_desk(size, theme, BLINK, done, assembly.built(done + 1));
         picture(&mut harness, &format!("assembly-can-ask-{called}.png"));
         harness.get_by_label(so_far()).click();
         harness.run_steps(10);
@@ -420,6 +419,28 @@ fn a_real_board_says_whether_it_is_right_so_far() {
         assert!(!harness.state().is_checking());
         assert_eq!(step(&harness).0, done + 1);
     }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_board_that_feels_nothing_yet_does_not_say_that_all_is_right() {
+    let assembly = Assembly::new(&read(DIMMER));
+    let steps = assembly.steps().iter();
+    // The wires of the signals, and none to ground.
+    let done = steps
+        .take_while(|step| step.stage <= Stage::Signals)
+        .count()
+        - 1;
+    let there = assembly.built(done + 1);
+    let mut harness = on_a_desk(WIDE, Theme::Light, DIMMER, done, there);
+    harness.get_by_label(so_far()).click();
+    harness.run_steps(10);
+    asks(&mut harness);
+    harness.get_by_label(tr(
+        "The board feels nothing of this yet.",
+        "A placa ainda não sente nada disto.",
+    ));
+    picture(&mut harness, "assembly-blind.png");
 }
 
 #[test]

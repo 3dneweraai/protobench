@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use eframe::egui::{self, Align, Align2, Label, RichText, Ui};
+use eframe::egui::{self, Align, Align2, Label, RichText, Stroke, Ui, vec2};
 use protobench_flash::{Failure as Unsent, Image, Problem};
 use protobench_project::{Project, Terminal};
 use protobench_selftest::{
@@ -517,7 +517,12 @@ impl Came {
     fn title(&self) -> String {
         let title = match &self.what {
             Ok(Told::Wiring { verdict, .. }) => {
-                if matches!(verdict, Verdict::Right { .. }) {
+                if verdict.is_blind(&self.project) {
+                    tr(
+                        "The board feels nothing of this yet.",
+                        "A placa ainda não sente nada disto.",
+                    )
+                } else if matches!(verdict, Verdict::Right { .. }) {
                     tr(
                         "All that the board can feel is wired as the project says.",
                         "Tudo o que a placa consegue sentir está montado como no projeto.",
@@ -547,6 +552,14 @@ impl Came {
             Err(Halt::Trouble(trouble)) => return format!("{}.", title(trouble)),
         };
         title.to_owned()
+    }
+
+    /// Whether it says nothing, right or wrong, of what is on the table.
+    fn is_blind(&self) -> bool {
+        match &self.what {
+            Ok(Told::Wiring { verdict, .. }) => verdict.is_blind(&self.project),
+            _ => false,
+        }
     }
 
     /// Whether the real board is as it should be.
@@ -599,7 +612,10 @@ impl Came {
             trouble_said(ui, t, trouble);
         } else {
             verdict(ui, &self.title(), t.ink, |painter, at| {
-                if self.is_right() {
+                if self.is_blind() {
+                    let dash = [at - vec2(5.0, 0.0), at + vec2(5.0, 0.0)];
+                    painter.line_segment(dash, Stroke::new(2.0, t.ink_dim));
+                } else if self.is_right() {
                     tick(painter, at, t.ok);
                 } else {
                     let ink = if self.what.is_ok() { t.warn } else { t.danger };
@@ -682,6 +698,16 @@ impl Came {
         let project = &self.project;
         let mut asked = None;
         match verdict {
+            _ if verdict.is_blind(project) => aside(
+                ui,
+                t,
+                tr(
+                    "What is wired does not change what gets to its pins. With more of it built, \
+                     ask again.",
+                    "O que está ligado não muda o que chega nos pinos dela. Com mais coisas \
+                     montadas, pergunte de novo.",
+                ),
+            ),
             Verdict::Right {
                 unfelt_parts,
                 unfelt_wires,
