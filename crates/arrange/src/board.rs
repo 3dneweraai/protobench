@@ -171,8 +171,8 @@ impl Board {
             standing: standing(on).map(|body| Area::of(&body, 0.0)),
             undo: Undo::default(),
         };
-        for hole in 0..HOLES {
-            board.is_taken[hole] = on.is_over(terminal(hole));
+        for (hole, is_taken) in board.is_taken.iter_mut().enumerate() {
+            *is_taken = on.is_over(terminal(hole));
         }
         for seat in on.seats().iter().filter_map(|(_, seat)| hole(*seat)) {
             // One more than any leg: it is never free.
