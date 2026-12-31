@@ -20,8 +20,9 @@ nunca fez isso.
 Clique na bancada vazia e depois em **Montar de verdade**, no painel ao lado.
 Ou aperte **D**. No celular, fica na barra ou no menu no fim dela.
 
-A bancada fica só com o Arduino, e o painel diz o que fazer com ele. Quando
-terminar, aperte **Próximo**, ou a tecla **→**.
+A bancada fica só com o Arduino, e o painel diz o que fazer com ele. Um Arduino
+Nano entra na protoboard: nesse caso você começa pela protoboard, e o Nano é o
+passo seguinte. Quando terminar, aperte **Próximo**, ou a tecla **→**.
 
 ## Um passo
 
