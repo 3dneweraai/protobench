@@ -47,7 +47,7 @@ fn run(project: &str, hex: &str, step: Span) -> (State, Sums) {
         }
         built.serial.send(end, b"on\nknob\n");
         for (n, part) in project.parts.iter().enumerate() {
-            if part.kind == Kind::Button {
+            if part.kind == Kind::ours("button") {
                 built.press(n, true).unwrap();
             }
         }
@@ -114,17 +114,16 @@ fn a_project_run_at_once_or_in_small_steps_ends_the_same() {
         let has = |is: fn(&Kind) -> bool| kinds.iter().any(|part| is(&part.kind));
         // A capacitor moves in steps of its own, and a step of the run ends
         // one: how it is cut shows in the last digits of its voltage.
-        if has(|k| matches!(k, Kind::Capacitor { .. } | Kind::Electrolytic { .. })) {
+        if has(|k| k.is("capacitor") || k.is("electrolytic")) {
             continue;
         }
         // What moves is looked at once a millisecond from where a run began,
         // so there a step is a whole number of them.
         let moves = has(|k| {
-            use Kind::{Encoder, Lcd, Motor, Oled, Relay, Servo, Ws2812};
-            matches!(
-                k,
-                Encoder { .. } | Lcd | Motor | Oled | Relay | Servo | Ws2812
-            )
+            let moving = [
+                "encoder", "lcd", "motor", "oled", "relay", "servo", "ws2812",
+            ];
+            moving.contains(&k.package().id.as_str())
         });
         let step = if moves {
             Span::from_ms(1)

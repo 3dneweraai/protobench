@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn the_other_two_legs_are_at_the_other_two_corners() {
-        let twins = |legs: [&str; 2]| Kind::Button.twins(&legs.map(at));
+        let twins = |legs: [&str; 2]| Kind::ours("button").twins(&legs.map(at));
         assert_eq!(twins(["e10", "f12"]), Some(["f10", "e12"].map(at)));
         assert_eq!(twins(["f12", "e10"]), Some(["e12", "f10"].map(at)));
         assert_eq!(twins(["e12", "f10"]), Some(["f12", "e10"].map(at)));
@@ -124,7 +124,10 @@ mod tests {
 
     #[test]
     fn no_other_part_has_any() {
-        for kind in every().into_iter().filter(|kind| *kind != Kind::Button) {
+        for kind in every()
+            .into_iter()
+            .filter(|kind| *kind != Kind::ours("button"))
+        {
             assert_eq!(kind.twins(&["e10", "f12"].map(at)), None, "{kind:?}");
         }
     }

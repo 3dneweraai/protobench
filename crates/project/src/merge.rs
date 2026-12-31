@@ -404,7 +404,7 @@ fn apart(base: &Project, ours: &Project, theirs: &Project) -> Project {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Kind, LedColor};
+    use crate::Kind;
 
     fn end(name: &str) -> Terminal {
         Terminal::parse(name).unwrap()
@@ -414,19 +414,18 @@ mod tests {
         names.map(end).to_vec()
     }
 
-    const LED: Kind = Kind::Led {
-        color: LedColor::Red,
-    };
+    static LED: std::sync::LazyLock<Kind> =
+        std::sync::LazyLock::new(|| Kind::ours("led").with_chosen("color", "red"));
 
     fn ohms(ohms: f64) -> Kind {
-        Kind::Resistor { ohms }
+        Kind::ours("resistor").with("ohms", ohms)
     }
 
-    /// An LED with its resistor, on D9.
+    /// An *LED with its resistor, on D9.
     fn lamp() -> Project {
         let mut project = Project::empty("Lamp", "lamp.hex");
         project.add_part(ohms(220.0), legs(["b5", "b9"]));
-        project.add_part(LED, legs(["c9", "c10"]));
+        project.add_part(*LED, legs(["c9", "c10"]));
         project.add_wire(end("D9"), end("a5"));
         project.add_wire(end("GND"), end("a10"));
         project
@@ -442,12 +441,12 @@ mod tests {
     #[test]
     fn what_each_did_to_different_things_stays() {
         let (mut ours, mut theirs) = (lamp(), lamp());
-        ours.add_part(Kind::Button, legs(["e20", "e22"]));
+        ours.add_part(Kind::ours("button"), legs(["e20", "e22"]));
         ours.parts[0].kind = ohms(330.0);
         ours.wires.remove(1);
         theirs.name = "Night light".to_owned();
         theirs.parts[1].legs = legs(["c9", "c12"]);
-        theirs.add_part(Kind::Buzzer, legs(["a25", "a28"]));
+        theirs.add_part(Kind::ours("buzzer"), legs(["a25", "a28"]));
         theirs.add_wire(end("D3"), end("b25"));
         for last in [Last::Ours, Last::Theirs] {
             let whole = merge(&ours, &theirs, last);
@@ -523,8 +522,8 @@ mod tests {
     #[test]
     fn two_parts_called_the_same_are_two_parts() {
         let (mut ours, mut theirs) = (lamp(), lamp());
-        ours.add_part(LED, legs(["c20", "c21"]));
-        theirs.add_part(LED, legs(["c25", "c26"]));
+        ours.add_part(*LED, legs(["c20", "c21"]));
+        theirs.add_part(*LED, legs(["c25", "c26"]));
         let whole = merge(&ours, &theirs, Last::Theirs);
         // Theirs keeps the name they know it by.
         assert_eq!(whole.part("D2").unwrap().legs, legs(["c25", "c26"]));
@@ -533,8 +532,8 @@ mod tests {
         // On the desk, each has legs of its own, and its wires go along.
         let (mut ours, mut theirs) = (lamp(), lamp());
         for (project, pin, kind) in [
-            (&mut ours, "D3", Kind::Buzzer),
-            (&mut theirs, "D4", Kind::PassiveBuzzer),
+            (&mut ours, "D3", Kind::ours("buzzer")),
+            (&mut theirs, "D4", Kind::ours("passive_buzzer")),
         ] {
             let ends = project.loose(2);
             project.add_wire(end(pin), ends[0]);
@@ -555,9 +554,9 @@ mod tests {
     #[test]
     fn what_has_no_place_left_gives_way_to_the_last_one() {
         let (mut ours, mut theirs) = (lamp(), lamp());
-        ours.add_part(LED, legs(["c20", "c21"]));
+        ours.add_part(*LED, legs(["c20", "c21"]));
         ours.add_wire(end("D3"), end("a25"));
-        theirs.add_part(Kind::Button, legs(["c20", "c22"]));
+        theirs.add_part(Kind::ours("button"), legs(["c20", "c22"]));
         theirs.add_wire(end("D4"), end("a25"));
         let merged = Project::merge(&lamp(), &ours, &theirs, Last::Theirs);
         assert_eq!(merged.lost, ["D2"]);
@@ -573,7 +572,7 @@ mod tests {
         // One that was only moved goes back to where it was.
         let (mut ours, mut theirs) = (lamp(), lamp());
         ours.parts[1].legs = legs(["c20", "c21"]);
-        theirs.add_part(Kind::Button, legs(["c20", "c22"]));
+        theirs.add_part(Kind::ours("button"), legs(["c20", "c22"]));
         let whole = merge(&ours, &theirs, Last::Theirs);
         assert_eq!(whole.part("D1").unwrap().legs, legs(["c9", "c10"]));
     }
@@ -584,7 +583,7 @@ mod tests {
         assert!(was.changes(&now).is_empty());
         now.parts[0].kind = ohms(1.0);
         now.remove_part(1);
-        now.add_part(Kind::Button, legs(["c20", "c22"]));
+        now.add_part(Kind::ours("button"), legs(["c20", "c22"]));
         now.wires.remove(0);
         now.add_wire(end("D2"), end("a20"));
         let changes = was.changes(&now);

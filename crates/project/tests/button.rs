@@ -15,7 +15,7 @@ fn at(name: &str) -> Terminal {
 /// A button with its legs there, a wire from pin 2 and another to ground.
 fn wired(legs: [&str; 2], pin: &str, ground: &str) -> Project {
     let mut project = Project::empty("Button", "blink.hex");
-    project.add_part(Kind::Button, legs.map(at).to_vec());
+    project.add_part(Kind::ours("button"), legs.map(at).to_vec());
     project.add_wire(at("D2"), at(pin));
     project.add_wire(at(ground), at("GND"));
     project.check().unwrap();
@@ -109,10 +109,10 @@ fn a_leg_with_no_name_takes_its_hole_and_joins_what_is_beside_it() {
     let legs = ["e20", "f22"].map(at);
     let refused = Err(Refusal::Taken(at("f20")));
     assert_eq!(project.allows(&legs, None), Ok(()));
-    assert_eq!(project.takes(Kind::Button, &legs, None), refused);
+    assert_eq!(project.takes(Kind::ours("button"), &legs, None), refused);
     // A resistor beside one of them is on the pin.
     project.add_part(
-        Kind::Resistor { ohms: 1e3 },
+        Kind::ours("resistor").with("ohms", 1e3),
         ["g10", "g14"].map(at).to_vec(),
     );
     let netlist = Netlist::new(&project);
@@ -126,8 +126,8 @@ fn a_leg_with_no_name_takes_its_hole_and_joins_what_is_beside_it() {
 #[test]
 fn wires_on_every_leg_go_along_with_it() {
     let mut project = Project::empty("Two", "blink.hex");
-    project.add_part(Kind::Button, ["e10", "f12"].map(at).to_vec());
-    project.add_part(Kind::Button, ["e20", "f22"].map(at).to_vec());
+    project.add_part(Kind::ours("button"), ["e10", "f12"].map(at).to_vec());
+    project.add_part(Kind::ours("button"), ["e20", "f22"].map(at).to_vec());
     // Between two legs with no name.
     project.add_wire(at("j10"), at("a22"));
     let to = |legs: [&str; 2]| legs.map(at).to_vec();

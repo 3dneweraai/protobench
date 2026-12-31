@@ -115,10 +115,8 @@ fn a_run_that_stopped_at_an_error_is_gone_back_in() {
 fn the_first_time_something_took_too_much_is_found() {
     let mut opened = Opened::blink().unwrap();
     let parts = &mut opened.project.parts;
-    let resistor = parts
-        .iter_mut()
-        .find(|part| matches!(part.kind, Kind::Resistor { .. }));
-    resistor.unwrap().kind = Kind::Resistor { ohms: 10.0 };
+    let resistor = parts.iter_mut().find(|part| part.kind.is("resistor"));
+    resistor.unwrap().kind = Kind::ours("resistor").with("ohms", 10.0);
     let mut sim = Sim::new(opened).unwrap();
     sim.remember(Some(1 << 20));
     for _ in 0..1_500 {

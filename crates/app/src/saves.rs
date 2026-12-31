@@ -418,7 +418,7 @@ mod tests {
         }
 
         fn resistor(&mut self, ohms: u32) {
-            self.opened.project.parts[0].kind = Kind::Resistor { ohms: ohms.into() };
+            self.opened.project.parts[0].kind = Kind::ours("resistor").with("ohms", ohms.into());
         }
 
         fn write(&mut self, text: Option<&str>) {
@@ -444,7 +444,7 @@ mod tests {
     const BLINK: &str = "bench:Blink with a button";
 
     fn ohms<const N: usize>(all: [u32; N]) -> [Kind; N] {
-        all.map(|ohms| Kind::Resistor { ohms: ohms.into() })
+        all.map(|ohms| Kind::ours("resistor").with("ohms", ohms.into()))
     }
 
     #[test]
@@ -484,9 +484,9 @@ mod tests {
     #[test]
     fn how_a_knob_was_left_makes_no_version() {
         let mut world = World::new();
-        world.opened.project.parts[1].kind = Kind::Switch { closed: false };
+        world.opened.project.parts[1].kind = Kind::ours("switch").with("closed", 0.0);
         world.pass(QUIET + 5.0);
-        world.opened.project.parts[1].kind = Kind::Switch { closed: true };
+        world.opened.project.parts[1].kind = Kind::ours("switch").with("closed", 1.0);
         world.pass(QUIET + 5.0);
         assert_eq!(world.kept(BLINK).len(), 1);
     }
@@ -660,21 +660,21 @@ mod tests {
         let name = app.sim.opened.project.name.clone();
         let key = |name: &str| format!("bench:{name}");
         let many = |app: &App, name: &str| app.saves.saves.versions(&key(name)).versions.len();
-        app.change(|project| project.parts[0].kind = Kind::Resistor { ohms: 330.0 });
+        app.change(|project| project.parts[0].kind = Kind::ours("resistor").with("ohms", 330.0));
         app.keep_versions(&egui::Context::default());
         later(app);
         assert_eq!(many(app, &name), 1);
         // It goes on under another name, and ends when another comes.
         app.rename("Lamp");
         assert_eq!((many(app, &name), many(app, "Lamp")), (0, 1));
-        app.change(|project| project.parts[0].kind = Kind::Resistor { ohms: 470.0 });
+        app.change(|project| project.parts[0].kind = Kind::ours("resistor").with("ohms", 470.0));
         // It leaves before a frame sees the change.
         app.turn_to(Project::empty("Lamp", crate::code::START));
         app.keep_versions(&egui::Context::default());
         assert_eq!(many(app, "Lamp"), 2);
         app.change(|project| {
             let legs = project.loose(2);
-            project.add_part(Kind::Button, legs);
+            project.add_part(Kind::ours("button"), legs);
         });
         app.keep_versions(&egui::Context::default());
         later(app);

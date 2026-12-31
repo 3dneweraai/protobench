@@ -180,7 +180,7 @@ mod tests {
         let mut project = Project::empty("Test", "bench.hex");
         let legs = ["c3", "c7"].map(|at| protobench_project::Terminal::parse(at).unwrap());
         project.add_part(
-            protobench_project::Kind::Resistor { ohms: 1_000.0 },
+            protobench_project::Kind::ours("resistor").with("ohms", 1_000.0),
             legs.to_vec(),
         );
         std::fs::write(&path, project.write().unwrap()).unwrap();

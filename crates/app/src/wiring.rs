@@ -437,10 +437,10 @@ mod tests {
     #[test]
     fn the_only_legs_left_free_are_the_ones_that_may_be() {
         for kind in library::kinds() {
-            let expected: &[&str] = match kind {
-                Kind::Dht11 { .. } | Kind::Dht22 { .. } | Kind::Relay => &["NC"],
-                Kind::SevenSegment => &["DP"],
-                Kind::ShiftRegister => &["Q7S"],
+            let expected: &[&str] = match kind.package().id.as_str() {
+                "dht11" | "dht22" | "relay" => &["NC"],
+                "seven_segment" => &["DP"],
+                "shift_register" => &["Q7S"],
                 _ => &[],
             };
             assert_eq!(free(kind), expected, "{kind:?}");

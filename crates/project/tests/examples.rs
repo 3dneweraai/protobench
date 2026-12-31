@@ -81,7 +81,7 @@ fn the_parking_sensor_shows_how_far_it_is() {
         (5.0, 0x3f, true, false, Some(true)),
         (180.0, 0x40, false, true, Some(false)),
     ] {
-        table.set("U1", Kind::DistanceSensor { cm });
+        table.set("U1", Kind::ours("distance_sensor").with("cm", cm));
         table.wait(250);
         table.is_safe();
         assert_eq!(digit(&table), shown, "at {cm} cm");
@@ -109,13 +109,18 @@ fn the_fan_turns_when_it_is_warm_and_the_knob_turns_the_servo() {
     assert!((table.built.moves(motor).angle - before).abs() > 5.0);
 
     for (turn, degrees) in [(0.35, 63.0), (0.0, 0.0), (1.0, 180.0), (0.5, 90.0)] {
-        table.set("R1", Kind::Potentiometer { ohms: 10e3, turn });
+        table.set(
+            "R1",
+            Kind::ours("potentiometer")
+                .with("ohms", 10e3)
+                .with("turn", turn),
+        );
         table.wait(700);
         let angle = table.built.moves(servo).angle;
         assert!((angle - degrees).abs() < 6.0, "{angle}°, not {degrees}°");
     }
 
-    table.set("R2", Kind::TemperatureSensor { celsius: 22.0 });
+    table.set("R2", Kind::ours("temperature_sensor").with("celsius", 22.0));
     table.wait(200);
     assert!(table.milliamps("M1")[0].abs() < 0.1);
 }
@@ -127,14 +132,14 @@ fn the_light_turns_on_when_someone_walks_by() {
     table.wait(300);
     assert!(table.milliamps("D2")[0] < 0.1);
     assert!(!table.built.moves(relay).is_pulled);
-    table.set("U1", Kind::MotionSensor { moving: true });
+    table.set("U1", Kind::ours("motion_sensor").with("moving", 1.0));
     table.wait(400);
     table.is_safe();
     assert!(table.built.moves(relay).is_pulled);
     assert!(table.milliamps("D2")[0] > 5.0);
     assert!(table.milliamps("K1")[0] > 60.0);
     // It stays a while, and goes off by itself.
-    table.set("U1", Kind::MotionSensor { moving: false });
+    table.set("U1", Kind::ours("motion_sensor").with("moving", 0.0));
     table.wait(2_000);
     assert!(table.milliamps("D2")[0] > 5.0);
     table.wait(4_500);
@@ -160,7 +165,10 @@ fn the_thermometer_writes_how_warm_it_is_on_the_display() {
         (36.6, "██████████████\u{fffd} "),
         (104.0, "████████████████"),
     ] {
-        table.set("R1", Kind::TemperatureSensor { celsius });
+        table.set(
+            "R1",
+            Kind::ours("temperature_sensor").with("celsius", celsius),
+        );
         table.wait(300);
         table.is_safe();
         let [first, second] = glass.lines();
@@ -209,7 +217,7 @@ fn a_shift_register_runs_a_light_along_eight_leds() {
         // The chip gives it by that output, and takes it in by VCC with the
         // little it uses itself.
         let ways = table.built.currents(chip);
-        assert_eq!(ways.len(), Kind::ShiftRegister.branches().len());
+        assert_eq!(ways.len(), Kind::ours("shift_register").branches().len());
         assert!((ways[0] * 1e6 - 50.0).abs() < 1.0, "{} A", ways[0]);
         for (way, amps) in ways.iter().enumerate().skip(1) {
             let given = if way == 1 + lit[0] { through } else { 0.0 };
@@ -233,7 +241,7 @@ fn a_shift_register_with_no_resistors_gives_more_than_it_can() {
     let through = table.milliamps("D1")[0];
     assert!((80.0..95.0).contains(&through), "{through} mA");
     let chip = table.part("U1");
-    let limit = Kind::ShiftRegister.limit().unwrap();
+    let limit = Kind::ours("shift_register").limit().unwrap();
     assert!(table.built.worst(chip) > limit && table.built.worst(first) > limit);
 }
 
