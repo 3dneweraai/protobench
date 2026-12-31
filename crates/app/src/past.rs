@@ -372,7 +372,7 @@ impl App {
             author: now.author.clone(),
             repository: now.repository.clone(),
             apart: now.apart,
-            format: protobench_project::FORMAT,
+            format: work.project.format_now(),
             ..work.project
         };
         let source = project.source.clone().zip(work.source);
