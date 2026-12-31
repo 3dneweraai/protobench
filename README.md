@@ -114,6 +114,7 @@ to install: [docs/open-projects.md](docs/open-projects.md). Each has
 Each thing Protobench does has a page in [docs](docs/). To begin with:
 
 - [The parts](docs/parts.md) that are there, and all of them work.
+- [The board](docs/boards.md) of a project: an Arduino Uno or a Nano.
 - [The files and the code](docs/code.md), in C or as an Arduino sketch, written
   and built in the page too, [with nothing installed](docs/compiling-in-the-page.md).
 - [What is wrong with a circuit](docs/problems.md), and what to do about it.

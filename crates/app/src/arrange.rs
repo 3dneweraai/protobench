@@ -18,6 +18,8 @@ pub(crate) use self::panel::{line, quiet_button, room, sign};
 #[cfg(not(target_arch = "wasm32"))]
 mod tools;
 
+pub(crate) use tools::onto;
+
 /// What it adds.
 pub(crate) const FEATURE: Feature = Feature::new("arrange")
     .actions(ACTIONS)

@@ -12,6 +12,7 @@ use protobench_view::{Body, Camera, Ghost, Scene, fit, fit_across, legs, place, 
 use serde_json::{Map, Value, json};
 
 use crate::{
+    arrange,
     carry::middle,
     facing::{Bench, Over, Way, best},
     library,
@@ -808,7 +809,8 @@ fn sign(project: &mut Project, told: &Value) -> Result<(), String> {
 }
 
 /// The project that is in the file, for who tells no parts: its circuit as it
-/// is, parts and wires where they are, with what was told of the rest.
+/// is, parts and wires where they are, with what was told of the rest. Told
+/// another board, it is the same circuit laid again on that one.
 pub(crate) fn kept(told: &Value, mut project: Project) -> Result<Project, String> {
     for key in ["nets", "wires", "layout"] {
         if told.get(key).is_some_and(|given| !given.is_null()) {
@@ -818,12 +820,11 @@ pub(crate) fn kept(told: &Value, mut project: Project) -> Result<Project, String
             ));
         }
     }
-    if !told["board"].is_null() && board_of(told)? != project.board {
-        return Err(format!(
-            "the circuit in the file is on the {}, and its wires go to the pins of that board: \
-             tell `board` with `parts` and `nets`, to have it laid again on another",
-            project.board.package().name[0]
-        ));
+    if !told["board"].is_null() {
+        let board = board_of(told)?;
+        if board != project.board {
+            project = arrange::onto(&project, board)?;
+        }
     }
     sign(&mut project, told)?;
     Ok(project)
@@ -1122,7 +1123,9 @@ fn pin(project: &mut Project) {
 /// knew it: what is told as it was there is no change of it.
 pub(super) fn held(told: &Value, was: &Project, known: Option<&Project>) -> Value {
     let mut told = told.clone();
-    if told["board"].is_null() {
+    // The board stays, and the person may have changed it since it was known.
+    let as_known = known.is_some_and(|known| told["board"] == json!(known.board));
+    if told["board"].is_null() || as_known {
         told["board"] = json!(was.board);
     }
     // The notes of the bench as they were known: what was written since stays.

@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use protobench_project::Board;
 
 use super::*;
@@ -114,4 +116,80 @@ fn a_pin_of_a_nano_is_its_column() {
     asked["board"] = json!("due");
     let said = circuit::lay(&asked, "due", "due.hex").unwrap_err();
     assert!(said.contains("there are uno, nano"), "{said}");
+}
+
+/// A circuit on an Uno in a file of its own, as an assistant makes one.
+fn light(name: &str) -> PathBuf {
+    let folder = format!("protobench-test-{}-board-{name}", std::process::id());
+    let folder = std::env::temp_dir().join(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("light.json");
+    let (told, wrong) = call(
+        "build",
+        &json!({
+            "path": path,
+            "parts": [
+                {"id": "R1", "kind": "resistor", "ohms": 220, "name": "Limiter"},
+                {"id": "D1", "kind": "led", "color": "red"}
+            ],
+            "nets": [["D9", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]]
+        }),
+    );
+    assert!(!wrong, "{told}");
+    path
+}
+
+fn on_file(path: &Path) -> Project {
+    Project::read(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn an_assistant_puts_a_circuit_on_another_board_and_back() {
+    let path = light("back");
+    let was = on_file(&path);
+    let does = |args: Value| {
+        let (told, wrong) = call("build", &args);
+        assert!(!wrong, "{told}");
+        told
+    };
+    let told = does(json!({"path": path, "board": "nano"}));
+    assert!(told.contains("is on the Arduino Nano now"), "{told}");
+    let there = on_file(&path);
+    assert_eq!(there.board, Board::named("nano").unwrap());
+    assert_eq!(there.parts[0].name.as_deref(), Some("Limiter"));
+    assert_eq!(nets(&there), nets(&was));
+    let (told, wrong) = call("read", &json!({"path": path}));
+    assert!(!wrong && told.contains("\"board\":\"nano\""), "{told}");
+
+    // Parts told with no board stay on the one it has.
+    let asked = json!({
+        "path": path,
+        "parts": [{"id": "R1", "kind": "resistor", "ohms": 330}],
+        "nets": [["D9", "R1.1"], ["R1.2", "GND"]]
+    });
+    does(asked);
+    assert_eq!(on_file(&path).board, there.board);
+
+    let told = does(json!({"path": path, "board": "uno"}));
+    assert!(told.contains("is on the Arduino Uno now"), "{told}");
+    assert!(on_file(&path).board.is_usual());
+    // The one it is on already moves nothing.
+    let before = on_file(&path);
+    let told = does(json!({"path": path, "board": "uno"}));
+    assert!(told.contains("The circuit is as it was."), "{told}");
+    assert_eq!(on_file(&path), before);
+}
+
+#[test]
+fn every_board_there_is_can_be_asked_for() {
+    let tools = ask("tools/list", &Value::Null);
+    let mut tools = tools["result"]["tools"].as_array().unwrap().iter();
+    let build = tools.find(|tool| tool["name"] == "build").unwrap();
+    let ids: Vec<&str> = Board::all().map(Board::id).collect();
+    let told = &build["inputSchema"]["properties"]["board"]["enum"];
+    assert_eq!(told, &json!(ids));
+    let about = parts();
+    for id in ids {
+        assert!(about.contains(&format!("`{id}`, an Arduino")), "{id}");
+    }
 }

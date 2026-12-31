@@ -33,7 +33,7 @@ pub(crate) enum Place<'a> {
     Hosted(&'a Hosted, &'a Session),
 }
 
-const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around it, exactly, and \
+const HOW: &str = "Protobench simulates an Arduino Uno, or a Nano, with the circuit around it, exactly, and \
     shows it in 3D. To make something for a person: call `parts` once to see what there is; \
     `build` the circuit by naming its parts and what is joined to what (holes and wires are \
     found for you), with its firmware as an Arduino sketch, with setup() and loop(), or in \
