@@ -54,7 +54,9 @@ mod tests {
             .entry(ViewportId::ROOT)
             .or_default()
             .monitor_size = screen;
-        let out = ctx.run_ui(input, |ui| fill_when_small(looked, ui.ctx()));
+        let mut out = ctx.run_ui(input, |ui| fill_when_small(looked, ui.ctx()));
+        // Nothing is drawn here.
+        out.textures_delta.clear();
         out.viewport_output[&ViewportId::ROOT]
             .commands
             .contains(&ViewportCommand::Maximized(true))
