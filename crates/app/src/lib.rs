@@ -87,6 +87,8 @@ mod together;
 #[cfg(not(target_arch = "wasm32"))]
 mod toolchain;
 mod trail;
+#[cfg(not(target_arch = "wasm32"))]
+mod trials;
 mod versions;
 mod visit;
 #[cfg(target_arch = "wasm32")]
@@ -103,6 +105,8 @@ pub use bundle::Bundle;
 pub use doctor::doctor;
 #[cfg(not(target_arch = "wasm32"))]
 pub use mcp::serve;
+#[cfg(not(target_arch = "wasm32"))]
+pub use trials::trial;
 
 /// A project that comes with Protobench.
 #[derive(Debug)]
