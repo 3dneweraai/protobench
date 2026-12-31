@@ -224,9 +224,11 @@ mod tests {
     fn they_go_around_a_board_that_stands_on_the_breadboard() {
         let nano = bench().on(Board::named("nano").unwrap());
         let led = legs(&[&["b18", "b19"]]);
-        // Rows a and b are free in front of it, but not beside its reset.
+        // Rows a and b are free in front of it, but not beside its A6 and A7,
+        // which do nothing here.
         let left = |holes: f32| names(shift_to(&led, -Vec3::X * holes * PITCH, &nano));
-        assert_eq!(left(8.0), [["b10", "b11"]]);
+        assert_eq!(left(10.0), [["b8", "b9"]]);
+        assert_eq!(left(8.0), [["b8", "b9"]]);
         let all = shifts(&led, &nano);
         let mut to = all.iter().flat_map(|shift| shift.legs.iter().flatten());
         assert!(to.all(|hole| !nano.board.is_over(*hole)));
