@@ -7,7 +7,9 @@
 
 use std::mem::discriminant;
 
-use crate::{Kind, LedColor, License, Part, Pick, Project, Terminal, Wire};
+use protobench_library::Unit;
+
+use crate::{Board, Kind, License, Part, Pick, Project, Terminal, Wire};
 
 /// How many edits of a program are counted one by one. One with more than
 /// that is another program.
@@ -50,6 +52,8 @@ pub enum Change {
     Licensed(License),
     /// It says someone else made it, or nobody.
     Signed(Option<String>),
+    /// It is on another board: this.
+    Board(Board),
     /// There is a breadboard now, or there is none any more.
     Breadboard(bool),
     /// A part that was not there.
@@ -93,21 +97,18 @@ pub struct Story {
 impl Kind {
     /// The value it was picked with, for one that has any.
     fn value(self, pick: Pick) -> Option<String> {
-        match self {
-            Self::Resistor { ohms } | Self::Potentiometer { ohms, .. } => Some(resistance(ohms)),
-            Self::Capacitor { farads } | Self::Electrolytic { farads } => Some(capacitance(farads)),
-            Self::Led { color } => {
-                let color = match color {
-                    LedColor::Red => pick("red", "vermelho"),
-                    LedColor::Yellow => pick("yellow", "amarelo"),
-                    LedColor::Green => pick("green", "verde"),
-                    LedColor::Blue => pick("blue", "azul"),
-                    LedColor::White => pick("white", "branco"),
-                };
-                Some(color.to_owned())
-            }
-            _ => None,
+        let package = self.package();
+        if let Some(color) = self.color() {
+            let mut all = package.choices.iter().flat_map(|choice| &choice.of);
+            let told = &all.find(|one| one.is == color.word())?.told;
+            return Some(pick(&told[0], &told[1]).to_owned());
         }
+        let mut settings = package.settings.iter().zip(self.settings());
+        settings.find_map(|(range, (_, at))| match range.unit {
+            Some(Unit::Ohm) => Some(resistance(at)),
+            Some(Unit::Farad) => Some(capacitance(at)),
+            _ => None,
+        })
     }
 }
 
@@ -434,6 +435,10 @@ impl Change {
                 pick("the note “{}” taken away", "saiu a nota “{}”"),
                 &[&short(text)],
             ),
+            Self::Board(board) => fill(
+                pick("the board is now {}", "a placa agora é {}"),
+                &[pick(&board.package().name[0], &board.package().name[1])],
+            ),
             Self::Breadboard(true) => pick("breadboard added", "entrou a protoboard").to_owned(),
             Self::Breadboard(false) => pick("breadboard removed", "saiu a protoboard").to_owned(),
             Self::Program(lines) => {
@@ -640,6 +645,9 @@ impl Story {
         parts(before, after, &mut changes);
         wires(before, after, &mut changes);
         notes(before, after, &mut changes);
+        if before.board != after.board {
+            changes.push(Change::Board(after.board));
+        }
         if before.breadboard != after.breadboard {
             changes.push(Change::Breadboard(after.breadboard));
         }
@@ -705,6 +713,7 @@ impl Story {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LedColor;
 
     const ENGLISH: Pick = |english, _| english;
     const PORTUGUESE: Pick = |_, portuguese| portuguese;

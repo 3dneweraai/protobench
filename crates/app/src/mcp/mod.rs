@@ -83,177 +83,6 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
 /// The windows that were opened from here, by the file each one follows.
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
 
-/// What an assistant should know of a kind that its name and legs do not say.
-const NOTES: [(&str, &str); 28] = [
-    (
-        "lcd",
-        "16 x 2 characters (HD44780) behind a PCF8574 at I2C address 0x27: SDA to A4, SCL to \
-         A5; it pulls both up itself. A byte written to it is the pins of the display: bit 0 \
-         RS, 1 RW, 2 E, 3 the backlight, 4 to 7 its data D4 to D7, four bits at a time. In a \
-         sketch: LiquidCrystal_I2C lcd(0x27, 16, 2), with lcd.init() and lcd.backlight(). `run` \
-         tells what it shows",
-    ),
-    (
-        "oled",
-        "128 x 64 dots that shine, an SSD1306 at I2C address 0x3C: SDA to A4, SCL to A5; it \
-         pulls both up itself. After the address comes a control byte: 0x00 and commands \
-         follow, 0x40 and bytes of the picture follow. A byte is 8 dots down, its lowest bit at \
-         the top. It takes what the usual libraries send at the start, and shines once the \
-         charge pump (0x8D 0x14) and the glass (0xAF) are on. It scrolls by itself when told \
-         to. It has no height but 64: asked for another, the run stops and says so. In a sketch: \
-         Adafruit_SSD1306 display(128, 64, &Wire, -1), with \
-         begin(SSD1306_SWITCHCAPVCC, 0x3C), which takes half of the memory of the chip; or \
-         U8g2, U8G2_SSD1306_128X64_NONAME_1_HW_I2C display(U8G2_R0, U8X8_PIN_NONE), which \
-         takes an eighth. `run` tells how many dots are lit, and draws them at the end",
-    ),
-    (
-        "ws2812",
-        "a stick of eight WS2812B lights, sold as NeoPixel, of any color each: legs VCC, DIN and \
-         GND, DIN to any pin, with 470 Ω in between by good practice. A bit is DIN high and then \
-         low, 1.25 µs in all: high for 0.4 µs is a 0, for 0.8 µs a 1, each within 0.15 µs. 24 \
-         bits a light, green, red and blue, the top bit first; the first 24 are for the first \
-         light, and DIN low for 50 µs shows what was sent. At 16 MHz a bit is 20 ticks of the \
-         clock: send with interrupts off and every instruction counted, as example:rainbow does; \
-         digitalWrite takes 4 µs and reads as all ones, white. In a sketch: Adafruit_NeoPixel \
-         strip(8, 6, NEO_GRB + NEO_KHZ800), or FastLED.addLeds<WS2812B, 6, GRB>(lights, 8); \
-         setBrightness(60) of either. A light takes 1 mA dark and 20 mA more for each color at \
-         its brightest: all eight white are 0.49 A, so keep them dim. `run` tells the color of \
-         each light as #rrggbb from the first, how many times it was told to show, and the pulses \
-         that were neither a 0 nor a 1",
-    ),
-    (
-        "shift_register",
-        "a 74HC595, eight outputs from three pins, by SPI or by hand: DS to D11, SHCP to D13, \
-         STCP to any pin; MR to 5V and OE to GND; 35 mA an output at most. In a sketch: \
-         SPI.transfer() or shiftOut(), then STCP high and low",
-    ),
-    ("resistor", "limits a current"),
-    (
-        "potentiometer",
-        "a knob: 1 and 2 are its ends, and OUT slides from 1 (`turn` 0) to 2 (`turn` 1). Its \
-         legs go by these names, not by their place",
-    ),
-    ("capacitor", "ceramic, no sides"),
-    (
-        "electrolytic",
-        "1 to 1000 µF, with sides: its + goes to the higher voltage, or it bursts",
-    ),
-    ("diode", "lets current from + to - only"),
-    (
-        "transistor",
-        "NPN 2N2222: a pin on B, through 1 kΩ, switches up to 600 mA from C to E",
-    ),
-    (
-        "button",
-        "joins its legs while pressed; read it with the pin's pull-up, other leg to GND. It has \
-         four, across the gap: 1 and 2 are at opposite corners, such as e10 and f12, and the \
-         other two, f10 and e12, are the same metal as the one each faces",
-    ),
-    ("switch", "stays `closed` or open"),
-    (
-        "keypad",
-        "a membrane keypad, 4 x 4, with no chip: a key held joins its row to its column \
-         through 100 Ω. Legs R1 to R4, the rows from the top, then C1 to C4, the columns from \
-         the left; keys 1 2 3 A, 4 5 6 B, 7 8 9 C, * 0 # D. Scan it: columns as inputs with the \
-         pin's pull-up, one row at a time as an output that is low, and the others as inputs, \
-         let go, never high, for two keys in a column would short a high row to the low one. \
-         A column that reads low is the key. In a sketch: Keypad(makeKeymap(keys), rows, \
-         columns, 4, 4) and getKey(). {\"press\": \"KP1\", \"key\": \"5\"} holds a key \
-         and {\"release\": \"KP1\", \"key\": \"5\"} lets go of it; three held at the corners of \
-         a rectangle read as four, and `run` tells which keys are held and which a scan reads",
-    ),
-    (
-        "encoder",
-        "a KY-040: a knob with no end, 20 clicks a turn, with a button. Set `position`, in clicks \
-         from where it began, more for clockwise, and a hand takes it there at 16 ms a click, \
-         each a whole cycle of its two contacts, 4 ms a step: clockwise CLK goes low, then DT, \
-         then CLK high, then DT; the other way DT goes first. At rest both are high, pulled to + \
-         by 10 kΩ each on the module, so join + to 5V. Wait for CLK to fall and read DT: high, \
-         it went clockwise. `press` and `release` hold its button, which joins SW to GND: read \
-         SW with the pin's pull-up. In a sketch: Encoder knob(DT, CLK), its two pins, and \
-         knob.read() / 4 is the clicks. Its contacts do not bounce here, as real ones do. `run` \
-         tells the click it is at",
-    ),
-    (
-        "light_sensor",
-        "LDR: 100 kΩ in the dark (`light` 0) to 1 kΩ in the sun (1)",
-    ),
-    (
-        "temperature_sensor",
-        "NTC of 10 kΩ at 25 °C, less when warmer; read it in a divider",
-    ),
-    (
-        "distance_sensor",
-        "HC-SR04: 10 µs on TRIG, then ECHO stays high 58 µs for each `cm`. In a sketch: \
-         NewPing sonar(TRIG, ECHO, 200), its two pins and how far to wait for, and \
-         ping_cm(), 0 for nothing there; or pulseIn(ECHO, HIGH) / 58",
-    ),
-    (
-        "motion_sensor",
-        "HC-SR501: OUT is at 3.3 V while something is `moving`, and for 2.5 s after it stops",
-    ),
-    (
-        "dht11",
-        "temperature and humidity on one wire. Hold DATA low for 18 ms and let it go: 30 µs \
-         later it holds it low for 80 µs and leaves it high for 80 µs, then come 40 bits, each \
-         50 µs low and then high for 27 µs (a 0) or 70 µs (a 1), the highest first: humidity, \
-         0, degrees, 0, and the sum of those four bytes. DATA needs 10 kΩ to 5V, or the pin's \
-         own pull-up. It does not answer in its first second, and measures once a second. \
-         Whole numbers, 0 to 50 °C and 20 to 90 %. In a sketch, from DHT.h: \
-         DHT sensor(2, DHT11), its pin, with begin(), and readTemperature() and readHumidity() \
-         after delay(2000). NC is joined to nothing. `run` tells how \
-         often it answered",
-    ),
-    (
-        "dht22",
-        "temperature and humidity on one wire, in tenths. Hold DATA low for 1 ms and let it go: \
-         30 µs later it holds it low for 80 µs and leaves it high for 80 µs, then come 40 bits, \
-         each 50 µs low and then high for 27 µs (a 0) or 70 µs (a 1), the highest first: \
-         humidity x 10 and degrees x 10, two bytes each with the high one first and the top bit \
-         of the degrees set below zero, then the sum of the four. DATA needs 10 kΩ to 5V, or the \
-         pin's own pull-up. -40 to 80 °C and 0 to 100 %. It measures every 2 s: asked sooner, \
-         it says the same again. In a sketch, from DHT.h: DHT sensor(2, DHT22)",
-    ),
-    (
-        "rgb_led",
-        "three LEDs with one negative: a resistor on each color",
-    ),
-    (
-        "seven_segment",
-        "a digit; its two - are one negative: a resistor on each segment",
-    ),
-    (
-        "buzzer",
-        "beeps by itself while it has 5 V, about 30 mA; in the window it is heard",
-    ),
-    (
-        "passive_buzzer",
-        "a coil of 16 Ω and a plate, with no oscillator: it sounds the note it is given, a \
-         voltage that goes up and down, as tone() or a timer makes on a pin, from 20 times a \
-         second up; a steady voltage only heats it. Put 100 Ω in line: straight on a pin it takes \
-         more than the 40 mA a pin gives. In a sketch: tone(9, 440). `run` tells the note it \
-         sounds at the end of a stretch, in Hz",
-    ),
-    (
-        "servo",
-        "SG90: a pulse every 20 ms on SIG sets its angle, from 0.5 ms for 0° to 2.5 ms for \
-         180°, 1.5 ms for the middle. In a sketch: Servo, with attach(9, 500, 2500), or it \
-         goes from 4° to 171° only",
-    ),
-    (
-        "motor",
-        "takes 250 mA to start: through a transistor, with a diode across it",
-    ),
-    (
-        "relay",
-        "its coil, S1 to S2, takes 70 mA at 5 V: through a transistor, with a diode",
-    ),
-    (
-        "led",
-        "about 2 V (3 V blue and white), 30 mA at most: always with a resistor",
-    ),
-];
-
 const BOARD: &str = "\
 Board: an Arduino Uno, an ATmega328P at 16 MHz and 5 V. Pins: D0 to D13, A0 to A5, 5V, GND \
 (GND2 and GND3 are the same ground, at the other holes the board has for it). There is no \
@@ -442,7 +271,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 
 /// What an example is asked for by.
 pub(crate) fn slug(example: &Example) -> String {
-    example.name[0].to_lowercase().replace(' ', "-")
+    example.slug()
 }
 
 fn parts() -> String {
@@ -465,7 +294,7 @@ fn parts() -> String {
             let mut sorts: Vec<&str> = alike.iter().filter_map(|a| a[&key].as_str()).collect();
             sorts.dedup();
             match sorts.len() {
-                0 => match circuit::range(&name, &key) {
+                0 => match circuit::range(*kind, &key) {
                     Some(range) => format!("{key} {value} ({range})"),
                     None => format!("{key} {value}"),
                 },
@@ -473,18 +302,19 @@ fn parts() -> String {
             }
         });
         let settings: Vec<String> = settings.collect();
-        let note = NOTES.iter().find(|(kind, _)| *kind == name);
+        let note = match kind.package().guide.note.as_str() {
+            "" => String::new(),
+            note => format!(" — {note}"),
+        };
         let _ = writeln!(
             told,
-            "  {name}: {} | {}{}",
+            "  {name}: {} | {}{note}",
             circuit::legs_of(*kind),
             if settings.is_empty() {
                 "-".to_owned()
             } else {
                 settings.join(", ")
             },
-            note.map(|(_, note)| format!(" — {note}"))
-                .unwrap_or_default(),
         );
         seen.push(name);
     }
@@ -973,7 +803,7 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     }
     told += &circuit::joined(&project);
     if is_laid {
-        told += &circuit::mistaken(args);
+        told += &circuit::mistaken(project.board, args);
     }
     // What the wiring alone shows, before anything runs.
     let found = findings(&project, None);

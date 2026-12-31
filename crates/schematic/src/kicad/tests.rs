@@ -209,15 +209,18 @@ fn joined(project: &Project) -> Nets {
             .map(|pin| ("A1".to_owned(), (*pin).to_owned()))
             .collect();
         for (part, leg) in &net.legs {
-            let entry = parts::of(project.parts[*part].kind, is_spare_free(&netlist, *part));
+            let entry = parts::of(project.parts[*part].kind, |legs| {
+                is_spare(&netlist, *part, legs)
+            })
+            .unwrap();
             let own = entry.pins[*leg].iter();
             let drawing = library::find(entry.library, entry.name).unwrap();
-            let has_inside = |number: &&&str| {
+            let has_inside = |number: &&String| {
                 let mut pins = drawing.pins.iter();
                 pins.any(|pin| pin.number == **number && pin.role != "no_connect")
             };
             let own = own.filter(has_inside);
-            pins.extend(own.map(|pin| (names[*part].clone(), (*pin).to_owned())));
+            pins.extend(own.map(|pin| (names[*part].clone(), pin.clone())));
         }
         if pins.len() > 1 {
             nets.insert(pins);
@@ -348,12 +351,12 @@ fn every_example_is_the_same_circuit_in_kicad() {
 fn every_part_on_the_shelf_has_a_symbol_and_a_footprint_with_all_its_pins() {
     for kind in kinds() {
         for is_spare_free in [true, false] {
-            let entry = parts::of(kind, is_spare_free);
+            let entry = parts::of(kind, |_| is_spare_free).unwrap();
             let drawing = library::find(entry.library, entry.name);
             let drawing = drawing.unwrap_or_else(|| panic!("no {}", entry.name));
             assert_eq!(entry.pins.len(), kind.legs().len(), "{kind:?}");
             // Each pin is one leg, and none is left.
-            let ours: Vec<&str> = entry.pins.iter().copied().flatten().copied().collect();
+            let ours: Vec<&str> = entry.pins.iter().flatten().map(String::as_str).collect();
             let once: BTreeSet<&str> = ours.iter().copied().collect();
             let all: BTreeSet<&str> = drawing.pins.iter().map(|pin| &pin.number[..]).collect();
             assert_eq!(ours.len(), once.len(), "{kind:?}");

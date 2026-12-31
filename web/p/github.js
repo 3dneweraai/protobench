@@ -79,8 +79,8 @@ const read = async (answer, most) => {
 /// Asks for something. `state` is `there`, with the `bytes` of it, whether it
 /// was `cut` at `most`, and `since` when it was kept if it is not from now;
 /// or why it did not come: `missing`, `busy` when GitHub asks to wait, `away`
-/// when it cannot be reached.
-export const ask = async (url, most, fresh = 0) => {
+/// when it cannot be reached. With `keeps` off, nothing of it is kept.
+export const ask = async (url, most, fresh = 0, keeps = true) => {
   const before = await find(url);
   if (before && Date.now() - before.since < fresh) return { state: "there", cut: false, ...before, since: null };
   let answer = null;
@@ -89,7 +89,7 @@ export const ask = async (url, most, fresh = 0) => {
     answer = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(12_000) });
     if (answer.ok) {
       const { bytes, cut } = await read(answer, most);
-      if (!cut) await keep(url, bytes);
+      if (!cut && keeps) await keep(url, bytes);
       return { state: "there", bytes, cut, since: null };
     }
     if ([404, 410, 451].includes(answer.status)) state = "missing";
@@ -123,9 +123,11 @@ export const about = async (at) => {
 
 /// The picture of the bench, as an address for an `img`, or `null`. It is
 /// shown only when it is a PNG no larger than the ones Protobench writes: a
-/// few bytes can ask for a picture that takes all the memory there is.
-export const picture = async (at) => {
-  const { state, bytes, cut } = await ask(file(at, "preview.png"), 512 * 1024);
+/// few bytes can ask for a picture that takes all the memory there is. A list
+/// of many projects does not keep theirs, which would put away the ones that
+/// were opened.
+export const picture = async (at, keeps = true) => {
+  const { state, bytes, cut } = await ask(file(at, "preview.png"), 512 * 1024, 0, keeps);
   if (state !== "there" || cut || bytes.length < 33) return null;
   const isPng = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((byte, n) => bytes[n] === byte);
   const sides = new DataView(bytes.buffer, bytes.byteOffset);

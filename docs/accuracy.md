@@ -18,6 +18,9 @@ scripts/accuracy.sh
 | Whole sketches, for an Uno and for a Mega 2560, and the examples, pin by pin and byte by byte | simavr 1.6 | `crates/engine-simavr/tests/simavr/programs.rs` |
 | Circuits of a textbook and of the examples | ngspice | `crates/circuit-ngspice/tests/accuracy.rs` |
 
+The ESP32-C3 is not among them: what its engine is compared with is in
+[ESP32](esp32.md).
+
 A test that measures makes a `Measure` of `crates/accuracy` and calls its
 `keep`, which writes it to the folder `PROTOBENCH_ACCURACY` names. A measure
 has cases, and each case says how many things were compared, how many were as
