@@ -30,6 +30,7 @@ use serde_json::Value;
 use super::{
     VERSIONS, answer_at, failed,
     hosted::{Hosted, Limits, Place, Refused, address},
+    sandbox::Shut,
 };
 
 /// Bytes of the first line and the headers of a request.
@@ -51,7 +52,8 @@ const TOKEN: usize = 16;
 
 const USAGE: &str = "protobench mcp --http ADDRESS [--origin ORIGIN]... [--token-file FILE] \
     [--hosted --root FOLDER --page URL [--public URL] [--sessions N] [--per-address N] \
-    [--address-header NAME] [--idle SECONDS] [--projects N] [--at-once N] [--rate N]]";
+    [--address-header NAME] [--idle SECONDS] [--projects N] [--at-once N] [--rate N] \
+    [--compiler container|here]]";
 
 /// What a server over HTTP is started with.
 #[derive(Debug)]
@@ -70,6 +72,8 @@ struct Options {
     public: Option<String>,
     /// The header a proxy in front tells the address of a caller in.
     address_header: Option<String>,
+    /// Where the code of a stranger is compiled.
+    compiler: Shut,
     limits: Limits,
 }
 
@@ -82,6 +86,7 @@ impl Options {
             hosted: None,
             public: None,
             address_header: None,
+            compiler: Shut::default(),
             limits: Limits::default(),
         }
     }
@@ -131,6 +136,7 @@ impl Options {
                     // One that is empty is none, as with the token.
                     options.address_header = header_name(value?)?;
                 }
+                "--compiler" => options.compiler = Shut::named(value?)?,
                 "--idle" => options.limits.idle = Duration::from_secs(number(1)?),
                 "--projects" => options.limits.projects = count(1)?,
                 "--at-once" => options.limits.at_once = count(1)?,
@@ -228,6 +234,11 @@ pub(super) fn serve(args: &[String]) -> Result<(), String> {
             options.limits.per_address
         );
     }
+    // A compiler that is not shut in here is known now, and not by the first
+    // stranger who sends it code.
+    if options.hosted.is_some() {
+        options.compiler.ready()?;
+    }
     let server = Server::bind(options)?;
     let state = &server.state;
     eprintln!(
@@ -296,7 +307,8 @@ impl Server {
         let (mut page, mut hosted) = (None, None);
         if let Some((root, shows)) = &options.hosted {
             page = Some(origin_of(shows)?);
-            hosted = Some(Hosted::new(root, shows, &public, options.limits)?);
+            let host = Hosted::new(root, shows, &public, options.limits)?;
+            hosted = Some(host.compiling(options.compiler));
         }
         let name = origin_of(&public)?;
         let name = name.split_once("://").map_or("", |(_, host)| host);
@@ -671,11 +683,15 @@ impl State {
 
 /// The answer to a request.
 fn respond(state: &State, request: &Request) -> Reply {
+    // Whether it is up is asked by what keeps it up, by whatever name that
+    // has for it, and tells nothing.
+    if (request.method.as_str(), request.path.as_str()) == ("GET", "/health") {
+        return Reply::text(200, "ok");
+    }
     if !state.is_called(request.header("host")) {
         return Reply::text(403, "this server is not reached by that name");
     }
     match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/health") => Reply::text(200, "ok"),
         (_, "/mcp") => mcp(state, request),
         (method, path) if path.starts_with("/shared/") => match (&state.hosted, &state.page) {
             (Some(hosted), Some(page)) => shared(hosted, page, method, request),
