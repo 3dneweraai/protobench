@@ -3,7 +3,7 @@
 Every project on GitHub has a public page:
 
 ```
-https://paginas.leandroferreira.me/protobench/p/?owner/name
+https://3dneweraai.github.io/protobench/p/?owner/name
 ```
 
 It shows what the project is, whose, under which license, what its author says
