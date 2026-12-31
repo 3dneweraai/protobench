@@ -261,8 +261,15 @@ interpretá-lo duas vezes. Nada disso está feito, e nada acima atrapalha.
 As pastas das nossas peças estão em [`library/parts`](../library/parts/), dentro do
 repositório principal, e a crate `library` as lê. Um `part.json` tem as pernas de
 uma peça e quais delas empurram, o que há entre elas, a corrente que ela aguenta,
-e como ela fica na mesa. Todo o resto continua onde estava, nas crates, e vem para
-cá um tipo de fato por vez.
+e como ela fica na mesa; o que ela precisa para cumprir o papel dela, o que se diz
+dela quando isso é só dela, do que o guia de montagem avisa, e como ela se chama na
+lista de compras. Um `symbol.json` é como ela é desenhada num esquema e o que ela é
+no KiCad. Um `drawing.json` é a aparência dela na bancada, com o que está impresso
+nela e o que gira, brilha ou é apertado, e como ela é vista de cima nas páginas do
+guia.
+
+O que uma peça faz, que é o circuito e o código dela, continua nas crates `project`
+e `parts`, e também o que a janela tem de próprio para cada peça.
 
 ## A ordem
 

@@ -7,25 +7,23 @@
 //! person.
 
 mod board;
+mod cable;
 mod camera;
-mod chip;
 mod decal;
 mod desk;
-mod encoder;
+mod drawn;
 mod glass;
 mod harm;
 mod keypad;
 mod lcd;
 mod mesh;
 mod oled;
-mod parts;
 mod place;
 mod render;
 mod route;
 mod scene;
 mod snap;
 mod standing;
-mod strip;
 mod together;
 
 pub use camera::{Camera, Ray};

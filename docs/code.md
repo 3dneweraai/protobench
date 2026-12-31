@@ -25,9 +25,10 @@ What a tutorial tells you to paste runs here, on the simulated chip and
 against the simulated parts: a sketch with `setup()` and `loop()`, and the
 libraries most of them include. Servo, Wire, SPI, EEPROM, SoftwareSerial,
 LiquidCrystal and LiquidCrystal I2C, Adafruit NeoPixel, FastLED, the DHT
-sensor library, Adafruit SSD1306 with GFX, U8g2, Keypad, Encoder and NewPing
-come in the container `protobench doctor --fix --docker` makes, each at a
-fixed version, and compiling reaches no network. `examples/sketches` has one
-for each part, and `protobench doctor` tells which are there. The page has the
-same ones, each at the same version.
+sensor library, Adafruit SSD1306 with GFX, U8g2, Keypad, Encoder, NewPing,
+Stepper, AccelStepper, RTClib, SD, Adafruit ST7735 and ILI9341, two for the
+MPU6050 and IRremote come in the container `protobench doctor --fix --docker`
+makes, each at a fixed version, and compiling reaches no network.
+`examples/sketches` has one for each part, and `protobench doctor` tells which
+are there. The page has the same ones, each at the same version.
 [What a sketch has](mcp.md#what-a-sketch-has) has the rest.

@@ -109,7 +109,8 @@ público de lá, onde qualquer pessoa o abre pelo endereço. Um link o abre no
 navegador de quem o tiver, para ver e rodar, sem conta e sem instalar nada:
 [docs/open-projects.md](docs/open-projects.md). Cada um tem também
 [uma página pública](docs/project-page.md), que conta o que é preciso para
-montá-lo.
+montá-lo. E [a galeria](https://protobench.3dneweraai.com/gallery/) mostra os
+projetos de quem disse sim a ela: [docs/gallery.pt-BR.md](docs/gallery.pt-BR.md).
 
 ## O que ele faz
 

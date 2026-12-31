@@ -442,7 +442,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 
 /// What an example is asked for by.
 pub(crate) fn slug(example: &Example) -> String {
-    example.name[0].to_lowercase().replace(' ', "-")
+    example.slug()
 }
 
 fn parts() -> String {
@@ -465,7 +465,7 @@ fn parts() -> String {
             let mut sorts: Vec<&str> = alike.iter().filter_map(|a| a[&key].as_str()).collect();
             sorts.dedup();
             match sorts.len() {
-                0 => match circuit::range(&name, &key) {
+                0 => match circuit::range(*kind, &key) {
                     Some(range) => format!("{key} {value} ({range})"),
                     None => format!("{key} {value}"),
                 },

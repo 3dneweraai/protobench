@@ -2,7 +2,11 @@
   "format": 1,
   "id": "light_sensor",
   "letter": "R",
+  "shopping": {"name": ["Light sensor (LDR)", "Sensor de luz (LDR)"]},
   "alike": true,
+  "settings": [
+    {"name": "light", "from": 0, "to": 1, "rest": 0, "unit": "share"}
+  ],
   "legs": [
     {},
     {}
@@ -10,5 +14,11 @@
   "branches": [
     {"between": [1, 2], "how": "resists"}
   ],
-  "stands": {"placed": 3}
+  "deeds": [
+    {"does": "is-heard", "needs": ["joined", {"divides": null}]}
+  ],
+  "stands": {"holes": {"pair": 1}, "placed": 3},
+  "assembly": [
+    {"note": ["Either way round.", "De qualquer lado."]}
+  ]
 }
