@@ -11,22 +11,24 @@ use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
 pub(crate) use crate::carry::{Carry, Shown};
 use crate::{
-    Opened, carry, choose,
+    Opened,
+    bars::{Bar, Bars},
+    carry, choose,
     code::Code,
-    explain,
+    column::Column,
+    explain, feature,
     files::one_line,
     github::Github,
     inspect::Inside,
-    library,
+    keys, library,
     monitor::Talk,
-    problems::Problems,
     scope::Scope,
     select::{Group, Naming},
     sharing,
     shelf::Shelf,
-    shopping::Shopping,
     sim::Sim,
     sound::Speaker,
+    states::States,
     store,
     theme::{self, Glass},
 };
@@ -132,14 +134,18 @@ pub struct App {
     pub(crate) talk: Talk,
     /// And the oscilloscope.
     pub(crate) scope: Scope,
+    /// What was opened in the place of the inspector.
+    pub(crate) column: Option<&'static Column>,
+    /// How the bars are set.
+    pub(crate) bars: Bars,
+    /// What the features keep, by the type of it.
+    pub(crate) states: States,
     /// And the inside of the chip.
     pub(crate) inside: Inside,
     /// And the code of the program.
     pub(crate) code: Code,
     /// The palette over it all.
     pub(crate) palette: crate::palette::Palette,
-    /// And what is wrong with the circuit.
-    pub(crate) problems: Problems,
     /// Where the panels were last drawn.
     pub(crate) panels: Vec<Rect>,
     /// The account on GitHub, and what is kept there.
@@ -152,16 +158,10 @@ pub struct App {
     /// The assistants that are connected, and what they did.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) company: crate::company::Company,
-    /// The real board, and sending the program to it.
-    pub(crate) board: crate::board::Board,
     /// The files of the project, beside the bench.
     pub(crate) files: crate::files::Files,
-    /// The circuit as an electrical diagram, in the same place.
-    pub(crate) diagram: crate::schematic::Diagram,
     /// The projects on GitHub, to look through.
     pub(crate) projects: crate::projects::Browser,
-    /// What to buy to make the project, and how to wire it.
-    pub(crate) shopping: Shopping,
     /// The picture of the bench that goes to GitHub, and those of others.
     pub(crate) pictures: crate::kept::Pictures,
     /// What was done last, for a report of what breaks.
@@ -244,21 +244,20 @@ impl App {
             inspecting: true,
             talk: Talk::default(),
             scope: Scope::default(),
+            column: None,
+            bars: Bars::default(),
+            states: States::default(),
             inside: Inside::default(),
             code: Code::default(),
             palette: crate::palette::Palette::kept(),
-            problems: Problems::default(),
             panels: Vec::new(),
             visit: crate::visit::Visit::default(),
             #[cfg(not(target_arch = "wasm32"))]
             file: None,
             #[cfg(not(target_arch = "wasm32"))]
             company: crate::company::Company::default(),
-            board: crate::board::Board::default(),
             files: crate::files::Files::default(),
-            diagram: crate::schematic::Diagram::default(),
             projects: crate::projects::Browser::default(),
-            shopping: Shopping::default(),
             pictures: crate::kept::Pictures::default(),
         })
     }
@@ -758,7 +757,7 @@ impl eframe::App for App {
         self.keys_anywhere(ui.ctx());
         self.reports_frame(ui.ctx());
         self.hear(ui.ctx());
-        self.board_frame(ui.ctx());
+        feature::each_frame(self, ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.meet(ui.ctx());
@@ -786,15 +785,13 @@ impl eframe::App for App {
             self.forget_what_was_said(ui.ctx());
             return;
         }
-        // A report that is being asked about has all the keys. With the
-        // projects or the versions over the bench they are theirs, and with
-        // the palette there, its own.
-        let is_asking = self.offers.is_asking();
-        if !is_asking {
+        // A report that is being asked about has all the keys. With another
+        // sheet over the bench they are its own, but for the one of the
+        // palette, and with the palette there they are the palette's.
+        if !self.offers.is_asking() {
             self.palette_keys(ui.ctx());
         }
-        let is_covered = self.projects.open || self.history.sheet.open || is_asking;
-        if !is_covered && !self.palette.has_the_keys() {
+        if !keys::is_under_a_sheet(self) && !self.palette.has_the_keys() {
             self.bench_keys(ui.ctx());
             self.one_beside();
         }
@@ -822,8 +819,9 @@ impl eframe::App for App {
             shown.response.rect
         };
 
+        self.set_bars(ui);
         panel("title", Align2::LEFT_TOP, vec2(EDGE, EDGE), &mut |ui| {
-            self.title(ui, glass, narrow);
+            self.bar(ui, glass, Bar::Project);
         });
         let place = if narrow {
             (Align2::CENTER_BOTTOM, vec2(0.0, -EDGE))
@@ -831,7 +829,7 @@ impl eframe::App for App {
             (Align2::CENTER_TOP, vec2(0.0, EDGE))
         };
         panel("transport", place.0, place.1, &mut |ui| {
-            self.transport(ui, glass);
+            self.bar(ui, glass, Bar::Run);
         });
         let place = if narrow {
             vec2(-EDGE, EDGE + BAR + 8.0)
@@ -839,7 +837,7 @@ impl eframe::App for App {
             vec2(-EDGE, EDGE)
         };
         panel("tools", Align2::RIGHT_TOP, place, &mut |ui| {
-            self.tools(ui, glass, narrow);
+            self.bar(ui, glass, Bar::Views);
         });
 
         let below = EDGE + BAR + 8.0;
@@ -859,6 +857,8 @@ impl eframe::App for App {
         // Whether something stands at the right of the bench.
         let mut is_beside = false;
         let by_touch = self.has_copies_by_touch(ui);
+        // One thing at a time, and what is asked about comes over it.
+        let column = self.column_shown();
         if narrow && files {
             // They take the window: nothing else comes from below.
         } else if narrow {
@@ -885,17 +885,14 @@ impl eframe::App for App {
                         self.choosing_bar(ui, glass);
                     }));
                 }
-            } else if self.shows_problems() && self.carry.is_none() {
-                let size = Self::problems_size(whole);
-                low = Some(panel("problems", Align2::CENTER_BOTTOM, above, &mut |ui| {
-                    self.problems_list(ui, glass, size);
-                }));
-            } else if self.shows_board() && self.carry.is_none() {
-                let most = tall - 2.0 * (BAR + 8.0);
-                let size = vec2(wide, (whole.height() * 0.56).min(most).max(180.0));
-                low = Some(panel("board", Align2::CENTER_BOTTOM, above, &mut |ui| {
-                    self.board_panel(ui, glass, size);
-                }));
+            } else if let Some(column) = column.filter(|_| self.carry.is_none()) {
+                let size = column.low(whole);
+                low = Some(panel(
+                    column.name,
+                    Align2::CENTER_BOTTOM,
+                    above,
+                    &mut |ui| (column.draw)(self, ui, glass, size),
+                ));
             } else if self.asked.is_some() && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
                 low = Some(panel(
@@ -906,16 +903,6 @@ impl eframe::App for App {
                         self.inspector(ui, glass, size);
                     },
                 ));
-            } else if self.shopping.open && self.carry.is_none() {
-                let size = vec2(wide, whole.height() * 0.56);
-                low = Some(panel("shopping", Align2::CENTER_BOTTOM, above, &mut |ui| {
-                    self.shopping(ui, glass, size);
-                }));
-            } else if self.inside.open && self.carry.is_none() {
-                let size = vec2(wide, whole.height() * 0.46);
-                low = Some(panel("inside", Align2::CENTER_BOTTOM, above, &mut |ui| {
-                    self.inside(ui, glass, size);
-                }));
             } else if self.talk.open && self.carry.is_none() {
                 let size = vec2(wide, whole.height() * 0.40);
                 low = Some(panel("monitor", Align2::CENTER_BOTTOM, above, &mut |ui| {
@@ -944,11 +931,7 @@ impl eframe::App for App {
             // Beside something the bench is small: the inspector comes over it
             // only for what is asked about.
             let is_asked = self.inspecting && self.asked.is_some();
-            // What is asked about comes over the chip, until it is closed.
-            let (problems, board) = (self.shows_problems(), self.shows_board());
-            let shopping = self.shows_shopping();
-            let is_open = problems || board || shopping || self.inside.open;
-            is_beside = is_asked || is_open || self.inspecting && !beside;
+            is_beside = is_asked || column.is_some() || self.inspecting && !beside;
             if is_beside {
                 let under = if beside && under > 0.0 {
                     under + 8.0
@@ -960,18 +943,9 @@ impl eframe::App for App {
                     "inspector",
                     Align2::RIGHT_TOP,
                     vec2(-EDGE, below),
-                    &mut |ui| {
-                        if problems {
-                            self.problems_list(ui, glass, size);
-                        } else if shopping {
-                            self.shopping(ui, glass, size);
-                        } else if board {
-                            self.board_panel(ui, glass, size);
-                        } else if self.inside.open && !is_asked {
-                            self.inside(ui, glass, size);
-                        } else {
-                            self.inspector(ui, glass, size);
-                        }
+                    &mut |ui| match column {
+                        Some(column) => (column.draw)(self, ui, glass, size),
+                        None => self.inspector(ui, glass, size),
                     },
                 );
             }
@@ -1004,7 +978,7 @@ impl eframe::App for App {
         // Who else is at work, beside the title: after the list of parts, or
         // after the files.
         #[cfg(not(target_arch = "wasm32"))]
-        let (lower, company) = {
+        let lower = {
             let with = self.has_company() && !(narrow && (files || schematic));
             let (at, free) = if narrow {
                 let at = vec2(EDGE, EDGE + 2.0 * (BAR + 8.0));
@@ -1017,28 +991,15 @@ impl eframe::App for App {
             } else {
                 (vec2(EDGE, below), f32::INFINITY)
             };
-            let company = with.then(|| {
+            if with {
                 panel("company", Align2::LEFT_TOP, at, &mut |ui| {
                     self.company(ui, glass, free);
-                })
-            });
-            (if narrow && with { 42.0 } else { 0.0 }, company)
+                });
+            }
+            if narrow && with { 42.0 } else { 0.0 }
         };
         #[cfg(target_arch = "wasm32")]
-        let (lower, company) = (0.0, None);
-        // How many problems there are: under the bar in the middle, or beside
-        // the title of a narrow window.
-        let (corner, at) = if narrow {
-            (Align2::RIGHT_TOP, vec2(-EDGE, EDGE))
-        } else {
-            let at = self.problems_spot(whole, is_beside, company);
-            (Align2::LEFT_TOP, at - whole.min)
-        };
-        if self.has_a_circuit() && !self.shelf.covers(whole.min + at) {
-            panel("problems button", corner, at, &mut |ui| {
-                self.problems_button(ui, glass, narrow);
-            });
-        }
+        let lower = 0.0;
         // The line that says things is between the panels, over none of them.
         let (up, room) = if narrow {
             let down = EDGE + 2.0 * BAR + 20.0 + lower;
@@ -1074,13 +1035,14 @@ impl eframe::App for App {
             .anchor(up.0, up.1)
             .interactable(false)
             .show(&ctx, |ui| {
-                // Over the projects, it is said there.
-                if !self.projects.open && !self.history.sheet.open {
+                // Over a sheet, it is said there.
+                if !feature::sheets().any(|sheet| sheet.draw.is_some() && (sheet.is_open)(self)) {
                     self.status(ui, glass, room);
                 }
             });
-        self.projects(&ctx, glass);
-        self.versions(&ctx, glass);
+        for sheet in feature::sheets().filter_map(|sheet| sheet.draw) {
+            sheet(self, &ctx, glass);
+        }
         self.palette(&ctx, glass);
         self.panels = panels;
         self.forget_what_was_said(&ctx);

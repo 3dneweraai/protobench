@@ -624,7 +624,7 @@ impl App {
             },
             Way::Differs | Way::None => return,
         };
-        let is_wanted = self.inside.open || !self.code.marks.is_empty();
+        let is_wanted = self.is_in_column(&crate::inspect::COLUMN) || !self.code.marks.is_empty();
         if !was_asked && !is_wanted {
             return;
         }
@@ -834,7 +834,7 @@ impl App {
         let t = theme::of(ui);
         // Ctrl+Enter builds, wherever the keys go: before the text takes it.
         #[cfg(not(target_arch = "wasm32"))]
-        if keys::is_pressed(ui.ctx(), "build") {
+        if keys::is_pressed(self, ui.ctx(), "build") {
             self.build(ui.ctx());
         }
         ui.allocate_ui_with_layout(
@@ -851,7 +851,9 @@ impl App {
         );
         // The steps come when there is something to step through: a line it
         // stops at, or the program standing still.
-        let steps = !self.code.marks.is_empty() || !self.sim.running || self.inside.open;
+        let steps = !self.code.marks.is_empty()
+            || !self.sim.running
+            || self.is_in_column(&crate::inspect::COLUMN);
         let steps = if steps { self.code_steps(ui, t) } else { 0.0 };
         ui.add_space(4.0);
         // The text takes what the bar over it and the room under it leave.
