@@ -58,6 +58,8 @@ mod menu;
 mod monitor;
 mod motion;
 mod net;
+#[cfg(test)]
+mod newcomers;
 mod notes;
 mod overlay;
 mod palette;
