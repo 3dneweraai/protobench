@@ -150,6 +150,16 @@ fn a_note_is_written_pointed_moved_changed_and_taken_away() {
 
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
+fn the_button_beside_the_bench_writes_one_on_it() {
+    let mut harness = start(WIDE, Theme::Light);
+    press(&mut harness, tr("New note", "Nova nota"));
+    types(&mut harness, "Built on a Sunday");
+    done(&mut harness);
+    assert_eq!(said(&harness), [(None, "Built on a Sunday".to_owned())]);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
 fn a_note_with_nothing_on_it_is_none_and_escape_gives_up() {
     let mut harness = start(WIDE, Theme::Dark);
     harness.key_press(Key::M);
@@ -181,8 +191,11 @@ fn a_note_of_a_part_goes_where_the_part_goes() {
     let part = place(&harness, Thing::Part(1), WIDE);
     tap(&mut harness, part);
     harness.run_steps(20);
-    harness.key_press(Key::M);
-    harness.run_steps(3);
+    picture(&mut harness, "note-button-night.png");
+    press(
+        &mut harness,
+        tr("Write a note (M)", "Escrever uma nota (M)"),
+    );
     types(&mut harness, "The long leg is +");
     done(&mut harness);
     let id = project(&harness).parts[1].id.clone();
