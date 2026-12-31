@@ -998,7 +998,7 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     }
     told += &circuit::joined(&project);
     if is_laid {
-        told += &circuit::mistaken(args);
+        told += &circuit::mistaken(project.board, args);
     }
     // What the wiring alone shows, before anything runs.
     let found = findings(&project, None);
