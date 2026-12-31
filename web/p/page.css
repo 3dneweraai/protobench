@@ -44,9 +44,14 @@ section { margin: 0 0 44px; }
 /* The picture has its place before it comes, so nothing jumps. */
 .stage { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; border-radius: 20px; overflow: hidden;
   background: var(--sheet) radial-gradient(var(--rule-strong) 1.5px, transparent 2px) 0 0 / 18px 18px;
-  box-shadow: inset 0 0 0 1px var(--rule), var(--shadow); text-decoration: none; }
+  box-shadow: inset 0 0 0 1px var(--rule), var(--shadow); }
+.stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.stage.runs > :not(iframe) { display: none; }
+/* Once it runs it has all the width there is. */
+.top.runs { grid-template-columns: minmax(0, 1fr); }
+.top.runs .about { max-width: 720px; }
 .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.play { position: relative; display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 24px 0 20px;
+.play { position: relative; border: 0; display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 24px 0 20px;
   border-radius: 26px; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 650;
   box-shadow: 0 6px 24px #00000059; transition: transform .15s; }
 .play::before { content: ""; border-left: 14px solid; border-block: 9px solid transparent; }
@@ -75,7 +80,9 @@ section { margin: 0 0 44px; }
 #words ul { margin: 0 0 12px; padding-left: 22px; }
 #words code { padding: 1px 5px; border-radius: 5px; background: var(--raised); font-size: .92em; }
 #words pre { overflow: auto; max-height: 360px; padding: 14px 16px; border-radius: 12px; background: var(--inset); font-size: 13px; }
-#words div { overflow: auto; }
+#words div { overflow: auto; margin: 0 0 14px; }
+#words details { margin: 0 0 12px; }
+#words summary { margin-bottom: 8px; cursor: pointer; }
 #words table { width: auto; }
 
 /* The drawing is on white paper, by night too. */
@@ -124,6 +131,19 @@ tbody th span { color: var(--dim); font-weight: 400; }
 .comment { color: var(--comment); } .string { color: var(--string); } .number { color: var(--number); } .type { color: var(--type); }
 .word { color: var(--word); } .call { color: var(--call); } .order { color: var(--order); }
 
+#embed { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px; border: 0; border-radius: 18px;
+  background: var(--sheet); color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule), var(--shadow); overflow: auto; }
+#embed::backdrop { background: #00000080; }
+#embed .note { margin: 0 0 12px; }
+#embed-ways { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 14px; font-size: 14px; }
+#embed-ways label { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; }
+#embed-ways input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+#embed-ways select { min-height: 30px; padding: 0 8px; border: 1px solid var(--rule-strong); border-radius: 8px; background: var(--sheet); color: inherit; font: inherit; }
+#embed-look iframe { display: block; width: 100%; aspect-ratio: 16 / 10; min-height: 340px; border: 0; border-radius: 12px; }
+#embed-code { display: block; width: 100%; margin: 14px 0 0; padding: 10px 12px; border: 1px solid var(--rule-strong); border-radius: 10px; resize: vertical;
+  background: var(--inset); color: var(--ink); font: 12px/1.5 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+#embed .ways { margin-top: 12px; }
+
 #nothing { max-width: 560px; margin: 12vh auto; text-align: center; }
 #nothing h1 { font-size: 26px; }
 #nothing p { color: var(--dim); overflow-wrap: anywhere; }
@@ -139,6 +159,7 @@ tbody th span { color: var(--dim); font-weight: 400; }
   .stage { border-radius: 16px; }
   section { margin-bottom: 36px; }
   .button { min-height: 44px; }
+  .stage.runs { aspect-ratio: 4 / 5; }
   .button.small { min-height: 36px; }
 }
 @media (max-width: 620px) {

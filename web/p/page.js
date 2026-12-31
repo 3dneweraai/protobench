@@ -6,6 +6,7 @@ import { REGIONS, buttons, element, keep, kept, load, notices, read, regionOf, w
 import { colored, opening } from "./code.js";
 import { about, ask, file, isPlain, named, picture, repository, text } from "./github.js";
 import { prose } from "./prose.js";
+import { TROUBLES } from "./troubles.js";
 
 const PROJECT = 512 * 1024;
 const SOURCE = 256 * 1024;
@@ -29,7 +30,7 @@ const inside = (id, tag) => at(id).querySelector(tag);
 // written again when the language changes.
 const known = {
   at: null, state: "loading", why: "", since: null, project: null, sheet: null, drawing: undefined,
-  repository: null, readme: null, source: null, table: null, parts: null,
+  repository: null, readme: null, translated: undefined, source: null, table: null, parts: null,
 };
 let region = regionOf(spoken);
 
@@ -66,6 +67,66 @@ const line = (words, most = 120) => {
   return letters.length > most ? `${letters.slice(0, most - 1).join("")}…` : letters.join("");
 };
 
+/// The bench goes where its picture was: the same one another page would have
+/// in a frame, which nobody downloads before they ask for it.
+const run = () => {
+  const bench = element("iframe", { allow: "fullscreen", title: at("name").textContent });
+  bench.src = `../embed/?${known.at}&play${innerWidth > 820 ? "&inputs" : ""}&language=${portuguese ? "pt" : "en"}`;
+  at("stage").append(bench);
+  at("stage").classList.add("runs");
+  at("stage").parentElement.classList.add("runs");
+  bench.focus();
+};
+
+/// What puts the bench in another page. The name in it is of whoever made the
+/// project, and it is going to be HTML there.
+const frame = (address, name, ways) => {
+  const safe = name.replace(/[&<>"']/g, (letter) => `&#${letter.codePointAt(0)};`);
+  const from = new URL(`../embed/?${address}${ways}`, location.href).href.replaceAll("&", "&amp;");
+  return `<iframe src="${from}" title="${safe}" loading="lazy" allow="fullscreen" `
+    + 'style="width: 100%; aspect-ratio: 16 / 10; min-height: 340px; border: 0; border-radius: 12px"></iframe>';
+};
+
+const ways = { inputs: true, serial: false, plot: false, code: false, theme: "" };
+const showEmbed = () => {
+  const { at: address, project } = known;
+  at("embed-title").textContent = say("Put it in your page", "Coloque na sua página");
+  at("embed-close").textContent = say("Close", "Fechar");
+  at("embed-close").onclick = () => at("embed").close();
+  at("embed-what").textContent = say("Paste this where your site takes HTML. It is a picture until somebody presses play.",
+    "Cole isto onde o seu site aceita HTML. É só uma imagem até alguém apertar o play.");
+  const tick = (id, name) => {
+    const box = element("input", { type: "checkbox", checked: ways[id], onchange: () => { ways[id] = box.checked; write(); } });
+    box.dataset.way = id;
+    return element("label", {}, box, name);
+  };
+  const themes = [["", say("Colors of the page", "Cores da página")], ["light", say("Always light", "Sempre claro")],
+    ["dark", say("Always dark", "Sempre escuro")]];
+  const theme = element("select", { onchange: () => { ways.theme = theme.value; write(); } },
+    ...themes.map(([value, name]) => element("option", { value, textContent: name, selected: value === ways.theme })));
+  theme.setAttribute("aria-label", say("Colors", "Cores"));
+  at("embed-ways").replaceChildren(tick("inputs", say("Controls", "Controles")), tick("serial", "Serial"), tick("plot", say("Plot", "Gráfico")),
+    tick("code", say("Code", "Código")), theme);
+  const write = () => {
+    const asked = ["inputs", "serial", "plot", "code"].filter((id) => ways[id]).map((id) => `&${id}`).join("") + (ways.theme && `&theme=${ways.theme}`);
+    const code = frame(address, line(project.name) || address, asked);
+    at("embed-code").value = code;
+    copies(at("embed-copy"), say("Copy the code", "Copiar o código"), () => code);
+    const look = element("iframe", { title: say("How it looks", "Como fica"), allow: "fullscreen" });
+    look.src = `../embed/?${address}${asked}&language=${portuguese ? "pt" : "en"}`;
+    if (at("embed-look").firstElementChild?.src !== look.src) at("embed-look").replaceChildren(look);
+  };
+  at("embed-code").setAttribute("aria-label", say("The code to paste", "O código pra colar"));
+  at("embed-code").onfocus = () => at("embed-code").select();
+  write();
+};
+
+/// The link of a project, to give to somebody.
+const shared = (address) => {
+  const through = document.querySelector('meta[name="protobench-share"]')?.content ?? "";
+  return /^https:\/\/[^\s?#]+$/.test(through) ? `${through.replace(/\/$/, "")}/${address}` : `${location.origin}${location.pathname}?${address}`;
+};
+
 const showTop = () => {
   const { at: address, project, repository: its } = known;
   const name = line(project.name) || address;
@@ -86,12 +147,15 @@ const showTop = () => {
     "Um circuito feito com o Protobench: veja funcionar, o que ele leva e como se monta.");
 
   const open = `../?open=${address}`;
-  at("stage").href = open;
   at("run").textContent = say("Run it", "Rodar");
+  at("run").onclick = run;
   at("picture").alt = say(`The bench of ${name}`, `A bancada de ${name}`);
   at("open").href = open;
   at("open").textContent = say("Open in Protobench", "Abrir no Protobench");
-  copies(at("copy"), say("Copy the link", "Copiar o link"), () => `${location.origin}${location.pathname}?${address}`);
+  copies(at("copy"), say("Copy the link", "Copiar o link"), () => shared(address));
+  at("share").textContent = say("Embed", "Incorporar");
+  at("share").onclick = () => { showEmbed(); at("embed").showModal(); };
+  if (at("embed").open) showEmbed();
 
   const facts = [];
   const license = line(project.license, 40);
@@ -108,13 +172,27 @@ const showTop = () => {
     element("dt", { textContent: what }), element("dd", {}, value)]));
 };
 
+/// The README in the language of the page, when its author wrote one: it is
+/// asked for only by who reads it, and only when the first one links to it.
+const translate = async () => {
+  const name = known.readme?.others[portuguese ? "pt" : "en"];
+  if (!name || known.translated !== undefined) return;
+  known.translated = null;
+  const its = await ask(file(known.at, name), 64 * 1024);
+  known.translated = its.state === "there" ? prose(text(its), known.at) : false;
+  show();
+};
+
 const showWords = () => {
-  const { readme } = known;
+  const isOther = known.readme?.others[portuguese ? "pt" : "en"] !== undefined;
+  // Until the other comes there is none, rather than one in the wrong language.
+  const readme = isOther && known.translated !== false ? known.translated : known.readme;
   at("words").hidden = !readme?.shown.length;
   if (!readme?.shown.length) return;
-  const more = element("p", {}, out(element("a", {
-    textContent: say("Read the rest on GitHub", "Ler o resto no GitHub") }), repository(known.at)));
-  at("words").replaceChildren(...readme.shown, ...(readme.more ? [more] : []));
+  const rest = readme.more ? say("Read the rest on GitHub", "Ler o resto no GitHub")
+    : say("See it on GitHub, with its pictures", "Ver no GitHub, com as imagens");
+  const more = element("p", {}, out(element("a", { textContent: rest }), repository(known.at)));
+  at("words").replaceChildren(...readme.shown, ...(readme.more || readme.hasPictures ? [more] : []));
 };
 
 const showSchematic = () => {
@@ -232,35 +310,12 @@ const showCode = () => {
   note.replaceChildren(more || source.cut ? say("The rest is on GitHub: ", "O resto está no GitHub: ") : say("On GitHub: ", "No GitHub: "), all);
 };
 
-const TROUBLES = {
-  unnamed: ["This address names no project", "Este endereço não aponta para nenhum projeto",
-    "One that does ends in ?owner/name, the repository it is in on GitHub.",
-    "Um que aponta termina em ?dono/nome, o repositório dele no GitHub."],
-  missing: ["This project is not here", "Este projeto não está aqui",
-    "It was deleted, made private, or the address has a mistake in it.",
-    "Ele foi apagado, virou privado, ou o endereço tem algum erro."],
-  invalid: ["This is not a Protobench project", "Isto não é um projeto do Protobench",
-    "The repository is there, and what is in it does not open on the bench.",
-    "O repositório existe, mas o que tem nele não abre na bancada."],
-  license: ["This project names no license", "Este projeto não diz a licença",
-    "Every project here is open: it shows once its author gives it an open license.",
-    "Todo projeto aqui é aberto: ele aparece quando o autor der a ele uma licença aberta."],
-  newer: ["This project is newer than this page", "Este projeto é mais novo que esta página",
-    "It was made with a newer Protobench. Reload the page in a while.",
-    "Ele foi feito com um Protobench mais novo. Recarregue a página daqui a pouco."],
-  busy: ["GitHub asks to wait a little", "O GitHub pediu pra esperar um pouco",
-    "Too many people here asked it for something. It answers again within the hour.",
-    "Muita gente daqui pediu coisas a ele. Ele volta a responder em menos de uma hora."],
-  away: ["GitHub cannot be reached", "Não deu pra falar com o GitHub",
-    "The project is kept there. Look at your connection and try again.",
-    "É lá que o projeto fica guardado. Confira a sua conexão e tente de novo."],
-};
-
 const show = () => {
   document.documentElement.lang = portuguese ? "pt-BR" : "en";
   at("languages").setAttribute("aria-label", say("Language", "Idioma"));
   segments(at("languages"), portuguese ? "pt" : "en", (picked) => {
     portuguese = picked === "pt";
+    translate();
     keep("protobench.language", picked);
     show();
   });
@@ -306,7 +361,7 @@ const glance = (told) => {
 
 /// Has the file read, away from the page, and hears what is in it.
 const study = (told, hear) => new Promise((done) => {
-  const reader = new Worker("reader.js", { type: "module" });
+  const reader = new Worker(new URL("reader.js", import.meta.url), { type: "module" });
   const end = () => { clearTimeout(late); reader.terminate(); done(); };
   // The first wait is for the network, which has its own pace.
   let late = setTimeout(end, 60_000);
@@ -381,12 +436,17 @@ const open = async () => {
     }),
     about(address).then((its) => { if (its.state === "there") { known.repository = its; show(); } }),
     ask(file(address, "README.md"), 64 * 1024).then((its) => {
-      if (its.state === "there") { known.readme = prose(text(its)); show(); }
+      if (its.state !== "there") return null;
+      known.readme = prose(text(its), address);
+      show();
+      return translate();
     }),
   ];
   await Promise.all(all);
 };
 
+// The preview is not left running behind a window that was closed.
+at("embed").addEventListener("close", () => at("embed-look").replaceChildren());
 show();
 await open();
 document.documentElement.dataset.ready = "yes";

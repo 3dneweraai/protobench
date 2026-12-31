@@ -76,7 +76,8 @@ pub(crate) fn language() -> Language {
     }
 }
 
-fn set(language: Language) {
+/// Speaks a language from now on, and leaves what was picked last as it is.
+pub(crate) fn set(language: Language) {
     let spoken = match language {
         Language::English => 1,
         Language::Portuguese => 2,

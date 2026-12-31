@@ -7,7 +7,10 @@
 <meta name="description" content="Build a circuit, run its firmware and see it work, in 3D, in your browser.">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0e0d0b; overscroll-behavior: none; }
-  canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+  /* What the site puts over the bench, a bar of its own, takes its room from
+     the bench, which has the rest of the window and no more. */
+  body { display: flex; flex-direction: column; }
+  canvas { display: block; flex: 1 1 0; width: 100%; min-height: 0; touch-action: none; outline: none; }
   #note { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px;
     color: #a7a295; font: 15px/1.5 system-ui, sans-serif; text-align: center; pointer-events: none; }
   /* What asks about a report, once the bench has stopped. */

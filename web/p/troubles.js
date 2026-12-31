@@ -1,0 +1,26 @@
+// What is said when a project does not show: in English and in Portuguese,
+// what happened, and then what it means.
+
+export const TROUBLES = {
+  unnamed: ["This address names no project", "Este endereço não aponta para nenhum projeto",
+    "One that does ends in ?owner/name, the repository it is in on GitHub.",
+    "Um que aponta termina em ?dono/nome, o repositório dele no GitHub."],
+  missing: ["This project is not here", "Este projeto não está aqui",
+    "It was deleted, made private, or the address has a mistake in it.",
+    "Ele foi apagado, virou privado, ou o endereço tem algum erro."],
+  invalid: ["This is not a Protobench project", "Isto não é um projeto do Protobench",
+    "The repository is there, and what is in it does not open on the bench.",
+    "O repositório existe, mas o que tem nele não abre na bancada."],
+  license: ["This project names no license", "Este projeto não diz a licença",
+    "Every project here is open: it shows once its author gives it an open license.",
+    "Todo projeto aqui é aberto: ele aparece quando o autor der a ele uma licença aberta."],
+  newer: ["This project is newer than this page", "Este projeto é mais novo que esta página",
+    "It was made with a newer Protobench. Reload the page in a while.",
+    "Ele foi feito com um Protobench mais novo. Recarregue a página daqui a pouco."],
+  busy: ["GitHub asks to wait a little", "O GitHub pediu pra esperar um pouco",
+    "Too many people here asked it for something. It answers again within the hour.",
+    "Muita gente daqui pediu coisas a ele. Ele volta a responder em menos de uma hora."],
+  away: ["GitHub cannot be reached", "Não deu pra falar com o GitHub",
+    "The project is kept there. Look at your connection and try again.",
+    "É lá que o projeto fica guardado. Confira a sua conexão e tente de novo."],
+};
