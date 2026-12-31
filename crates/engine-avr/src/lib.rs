@@ -60,6 +60,8 @@
 //! It also tells what the program does with each pin, for who says what is
 //! wired where the program does not expect it: [`Atmega328p::pin_use`].
 //!
+//! The [`Atmega2560`] is made of the same parts, and says what it has so far.
+//!
 //! [`EngineError::Unsupported`]: protobench_contracts::EngineError::Unsupported
 
 mod adc;
@@ -85,7 +87,7 @@ mod uart;
 mod uses;
 mod watchdog;
 
-pub use chips::Atmega328p;
+pub use chips::{Atmega328p, Atmega2560};
 pub use diary::{Mark, Trail};
 pub use disassemble::disassemble;
 pub use engine::{FlashError, HexError, parse_hex};

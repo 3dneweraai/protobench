@@ -274,7 +274,7 @@ fn a_push_button_that_is_selected_takes_the_others_along() {
     let to = hold(&mut harness, 2, holes(8.0, 0.0));
     assert_eq!(load(&harness).parts, [0, 2]);
     let_go(&mut harness, to);
-    let there = [["c16", "c20"], ["d12", "d13"], ["e28", "f28"]];
+    let there = [["c16", "c20"], ["d12", "d13"], ["e28", "f30"]];
     assert_eq!(legs(&harness), there);
     assert_eq!(harness.state().several(), [0, 2]);
     assert_eq!(harness.state().held, None);

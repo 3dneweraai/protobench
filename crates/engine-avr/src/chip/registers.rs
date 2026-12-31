@@ -74,7 +74,39 @@ macro_rules! wide {
     };
 }
 
-pub(super) use {block, narrow, port, timer, wide};
+/// A serial port, whose fourth address is empty.
+macro_rules! serial {
+    ($n:literal, $at:literal) => {
+        block!(concat!("serial port ", $n), from $at, {
+            0: concat!("UCSR", $n, "A") => Reg::Serial(0),
+            1: concat!("UCSR", $n, "B") => Reg::Serial(1),
+            2: concat!("UCSR", $n, "C") => Reg::Serial(2),
+            4: concat!("UBRR", $n, "L") => Reg::Serial(4),
+            5: concat!("UBRR", $n, "H") => Reg::Serial(5),
+            6: concat!("UDR", $n) => Reg::Serial(6),
+        })
+    };
+}
+
+pub(super) use {block, narrow, port, serial, timer, wide};
+
+/// Registers a chip has that nothing here simulates yet: using one stops the
+/// program, which is told its name. `N` is how many there are.
+pub(super) const fn later<const N: usize>(all: &[&[Register]]) -> [Register; N] {
+    let mut named = [(0, "", "", Reg::Unknown); N];
+    let (mut n, mut count) = (0, 0);
+    while n < all.len() {
+        let mut m = 0;
+        while m < all[n].len() {
+            let (at, name, of, _) = all[n][m];
+            named[count] = (at, name, of, Reg::Unknown);
+            (m, count) = (m + 1, count + 1);
+        }
+        n += 1;
+    }
+    assert!(count == N);
+    named
+}
 
 /// What is at the same address in every chip of the family.
 pub(super) const COMMON: &[Register] = &[
@@ -130,11 +162,6 @@ pub(super) const COMMON: &[Register] = &[
     (0x68, "PCICR", CHANGES, Reg::Kept(0x07)),
     (0x6b, "PCMSK0", CHANGES, Reg::Kept(0xff)),
     (0x6d, "PCMSK2", CHANGES, Reg::Kept(0xff)),
-    (0x78, "ADCL", CONVERTER, Reg::Converter(0)),
-    (0x79, "ADCH", CONVERTER, Reg::Converter(1)),
-    (0x7a, "ADCSRA", CONVERTER, Reg::Converter(2)),
-    (0x7b, "ADCSRB", CONVERTER, Reg::Converter(3)),
-    (0x7c, "ADMUX", CONVERTER, Reg::Converter(4)),
     // These two only turn input buffers off, to save power.
     (0x7e, "DIDR0", CONVERTER, Reg::Kept(0xff)),
     (0x7f, "DIDR1", COMPARATOR, Reg::Kept(0x03)),
@@ -146,3 +173,12 @@ pub(super) const COMMON: &[Register] = &[
     (0xbc, "TWCR", TWI, Reg::Bus(4)),
     (0xbd, "TWAMR", TWI, Reg::Bus(5)),
 ];
+
+/// The converter.
+pub(super) const CONVERTING: &[Register] = block!(CONVERTER, from 0x78, {
+    0: "ADCL" => Reg::Converter(0),
+    1: "ADCH" => Reg::Converter(1),
+    2: "ADCSRA" => Reg::Converter(2),
+    3: "ADCSRB" => Reg::Converter(3),
+    4: "ADMUX" => Reg::Converter(4),
+});

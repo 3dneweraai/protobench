@@ -150,7 +150,7 @@ fn a_flip_that_does_not_fit_says_why_and_moves_nothing() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_button_has_no_other_side_and_says_so() {
-    let own = ["e20", "f20"];
+    let own = ["e20", "f22"];
     let mut harness = with(SIZE, Theme::Dark, &[(Kind::Button, &own)], &[]);
     let part = harness.state().sim.opened.project.parts[0].clone();
     click(&mut harness, flip_name());

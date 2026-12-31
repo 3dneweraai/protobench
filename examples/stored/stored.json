@@ -5,14 +5,14 @@
   "author": "3D New Era AI",
   "firmware": "blink.hex",
   "parts": [
-    {"id": "S1", "kind": "button", "legs": ["e5", "f5"]},
+    {"id": "S1", "kind": "button", "legs": ["e3", "f5"]},
     {"id": "R1", "kind": "resistor", "ohms": 100, "legs": ["g5", "g9"]},
     {"id": "C1", "kind": "electrolytic", "farads": 0.001, "legs": ["i9", "i10"]},
     {"id": "R2", "kind": "resistor", "ohms": 1000, "legs": ["f9", "f13"]},
     {"id": "D1", "kind": "led", "color": "green", "legs": ["g13", "g14"]}
   ],
   "wires": [
-    {"from": "a5", "to": "B+5", "color": "#d83a34"},
+    {"from": "a3", "to": "B+3", "color": "#d83a34"},
     {"from": "h10", "to": "h14", "color": "#2b2d31"},
     {"from": "j14", "to": "T-14", "color": "#2b2d31"},
     {"from": "GND", "to": "B-1", "color": "#2b2d31"},

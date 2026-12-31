@@ -57,7 +57,8 @@ most to what matters least:
 
 Each part has a list of places: every one where a hand could put it, in any row
 and column, either way around, along a row, from the front to the back, or
-standing over the gap.
+standing over the gap. A push button always goes on its four legs, and nothing
+else goes in the four rows of holes they are in, but for what is joined to it.
 
 First, one part after another goes where it costs the least with those already
 there. Then parts are moved at random, thousands of times: one alone, two that
