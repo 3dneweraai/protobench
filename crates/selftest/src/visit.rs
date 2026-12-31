@@ -197,7 +197,7 @@ mod tests {
         let own = Image::from_hex(Way::UNO, PROGRAM).unwrap();
         let mut stages = Vec::new();
         let visit = done(feel(&mut board, Way::UNO, &plan, Some(&own), |at| {
-            stages.push(at)
+            stages.push(at);
         }));
         assert_eq!(visit.left, After::Returned);
         assert!(has(&board, &own));
