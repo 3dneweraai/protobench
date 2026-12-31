@@ -1179,6 +1179,15 @@ pub(crate) fn points(project: &Project) -> Vec<Vec<String>> {
     points.into_iter().map(|(_, names)| names).collect()
 }
 
+/// Whether two holes face each other across the gap, in one column.
+fn is_facing(one: Terminal, other: Terminal) -> bool {
+    let (Terminal::Hole { row: a, column }, Terminal::Hole { row: b, column: c }) = (one, other)
+    else {
+        return false;
+    };
+    column == c && (a < 5) != (b < 5)
+}
+
 /// Where each part is, and what is joined to what, in words.
 pub(crate) fn joined(project: &Project) -> String {
     let mut out = String::from("Where the parts are:\n");
@@ -1191,6 +1200,11 @@ pub(crate) fn joined(project: &Project) -> String {
                 ", and its other two legs in {with_one}, joined to {one}, and {with_other}, \
                  joined to {other}"
             ),
+            ([one, other], None) if part.kind == Kind::Button && is_facing(*one, *other) => {
+                ", a button with two legs: on one with four these are always joined, so use \
+                 opposite corners, two columns apart"
+                    .to_owned()
+            }
             _ => String::new(),
         };
         let _ = writeln!(

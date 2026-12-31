@@ -1,5 +1,8 @@
 //! The instruction set, decoded. Encodings from the AVR instruction set manual,
-//! for the chips with 16-bit program counters, multiplier and MOVW.
+//! for the chips with a multiplier and MOVW, whose program counter has 16 bits
+//! or 22.
+
+use crate::chip::Chip;
 
 /// Where an indirect access points, and what happens to the pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,14 +142,22 @@ pub(crate) enum Op {
     Rcall {
         k: i16,
     },
+    /// To a word of the flash: `page` is what of its number is past 16 bits.
     Jmp {
+        page: u8,
         k: u16,
     },
     Call {
+        page: u8,
         k: u16,
     },
-    Ijmp,
-    Icall,
+    /// IJMP, and EIJMP, which goes further than Z reaches.
+    Ijmp {
+        far: bool,
+    },
+    Icall {
+        far: bool,
+    },
     Ret {
         interrupt: bool,
     },
@@ -175,9 +186,11 @@ pub(crate) enum Op {
         r: u8,
         k: u16,
     },
+    /// LPM, and ELPM, which reads further than Z reaches.
     Lpm {
         d: u8,
         after: bool,
+        far: bool,
     },
     Spm,
 }
@@ -187,9 +200,10 @@ pub(crate) fn is_long(word: u16) -> bool {
     word & 0xfc0f == 0x9000 || word & 0xfe0c == 0x940c
 }
 
-/// Decodes `word`; `next` is the word after it, for the long ones.
+/// Decodes `word`; `next` is the word after it, for the long ones. What only
+/// larger chips have is nothing on a smaller one.
 #[allow(clippy::cast_possible_truncation)]
-pub(crate) fn decode(word: u16, next: u16) -> Option<Op> {
+pub(crate) fn decode<C: Chip>(word: u16, next: u16) -> Option<Op> {
     let d = (word >> 4 & 0x1f) as u8;
     let r = (word >> 5 & 0x10 | word & 0x0f) as u8;
     let high = 16 + (d & 0x0f);
@@ -248,6 +262,12 @@ pub(crate) fn decode(word: u16, next: u16) -> Option<Op> {
             0x4 | 0x5 if word & 0x0200 == 0 => Some(Op::Lpm {
                 d,
                 after: word & 1 == 1,
+                far: false,
+            }),
+            0x6 | 0x7 if word & 0x0200 == 0 && C::IS_FAR => Some(Op::Lpm {
+                d,
+                after: word & 1 == 1,
+                far: true,
             }),
             0x9 => Some(indirect(word, d, 28, Mode::After)),
             0xa => Some(indirect(word, d, 28, Mode::Before)),
@@ -258,7 +278,7 @@ pub(crate) fn decode(word: u16, next: u16) -> Option<Op> {
             0xf => Some(Op::Push { r: d }),
             _ => None,
         },
-        0x25 => misc(word, next, d),
+        0x25 => misc::<C>(word, next, d),
         0x26 => {
             let (a, set) = ((word >> 3 & 0x1f) as u8, word & 0x0200 != 0);
             Some(if word & 0x0100 == 0 {
@@ -321,7 +341,7 @@ fn indirect(word: u16, d: u8, pointer: u8, mode: Mode) -> Op {
 
 /// The 0x94 to 0x97 rows: one register, flags, jumps, ADIW and SBIW.
 #[allow(clippy::cast_possible_truncation)]
-fn misc(word: u16, next: u16, d: u8) -> Option<Op> {
+fn misc<C: Chip>(word: u16, next: u16, d: u8) -> Option<Op> {
     if word & 0x0200 != 0 {
         return Some(Op::Word {
             d: 24 + (word >> 3 & 6) as u8,
@@ -339,17 +359,35 @@ fn misc(word: u16, next: u16, d: u8) -> Option<Op> {
         0x6 => one(One::Lsr),
         0x7 => one(One::Ror),
         0xa => one(One::Dec),
-        // The chip has 16 K words: the bits of the first word are zero.
-        0xc | 0xd if word & 0x01f1 == 0 => Some(Op::Jmp { k: next }),
-        0xe | 0xf if word & 0x01f1 == 0 => Some(Op::Call { k: next }),
+        // Six bits of the first word go before the second. Those past the
+        // flash of the chip are zero.
+        0xc..=0xf => {
+            let page = (word >> 3 & 0x3e | word & 1) as u8;
+            (usize::from(page) << 16 < C::FLASH).then_some(if word & 2 == 0 {
+                Op::Jmp { page, k: next }
+            } else {
+                Op::Call { page, k: next }
+            })
+        }
         _ => match word {
-            0x9409 => Some(Op::Ijmp),
-            0x9509 => Some(Op::Icall),
+            0x9409 => Some(Op::Ijmp { far: false }),
+            0x9509 => Some(Op::Icall { far: false }),
+            0x9419 if C::IS_FAR => Some(Op::Ijmp { far: true }),
+            0x9519 if C::IS_FAR => Some(Op::Icall { far: true }),
             0x9508 => Some(Op::Ret { interrupt: false }),
             0x9518 => Some(Op::Ret { interrupt: true }),
             0x9588 => Some(Op::Sleep),
             0x95a8 => Some(Op::Wdr),
-            0x95c8 => Some(Op::Lpm { d: 0, after: false }),
+            0x95c8 => Some(Op::Lpm {
+                d: 0,
+                after: false,
+                far: false,
+            }),
+            0x95d8 if C::IS_FAR => Some(Op::Lpm {
+                d: 0,
+                after: false,
+                far: true,
+            }),
             0x95e8 => Some(Op::Spm),
             _ if word & 0xff0f == 0x9408 => Some(Op::Flag {
                 flag: (word >> 4 & 7) as u8,
@@ -364,6 +402,42 @@ fn misc(word: u16, next: u16, d: u8) -> Option<Op> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chip::{M328p, M2560};
+
+    fn decode(word: u16, next: u16) -> Option<Op> {
+        super::decode::<M328p>(word, next)
+    }
+
+    #[test]
+    fn what_reaches_past_64_kb_is_only_of_a_chip_that_has_them() {
+        let elpm = |d, after| {
+            Some(Op::Lpm {
+                d,
+                after,
+                far: true,
+            })
+        };
+        for (word, op) in [
+            (0x940d, Some(Op::Jmp { page: 1, k: 0x1234 })),
+            (0x940f, Some(Op::Call { page: 1, k: 0x1234 })),
+            (0x9419, Some(Op::Ijmp { far: true })),
+            (0x9519, Some(Op::Icall { far: true })),
+            (0x95d8, elpm(0, false)),
+            (0x9186, elpm(24, false)),
+            (0x9187, elpm(24, true)),
+        ] {
+            assert_eq!(super::decode::<M2560>(word, 0x1234), op, "{word:#06x}");
+            assert_eq!(decode(word, 0x1234), None, "{word:#06x}");
+        }
+        // The flash ends at 128 K words, and a jump has room for 4 M.
+        assert_eq!(super::decode::<M2560>(0x941c, 0), None);
+        assert_eq!(super::decode::<M2560>(0x95ff, 0), None);
+    }
+
+    #[test]
+    fn an_instruction_decoded_takes_no_more_room_than_it_did() {
+        assert_eq!(size_of::<Option<Op>>(), 6);
+    }
 
     #[test]
     fn decodes_what_avr_gcc_writes() {
@@ -491,7 +565,7 @@ mod tests {
         for (word, op) in cases {
             assert_eq!(decode(word, 0), Some(op), "{word:#06x}");
         }
-        assert_eq!(decode(0x940e, 0x0040), Some(Op::Call { k: 0x40 }));
+        assert_eq!(decode(0x940e, 0x0040), Some(Op::Call { page: 0, k: 0x40 }));
         assert_eq!(decode(0xffff, 0), None);
         assert_eq!(decode(0x9588, 0), Some(Op::Sleep));
         assert_eq!(decode(0x95e8, 0), Some(Op::Spm));

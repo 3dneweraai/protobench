@@ -515,12 +515,8 @@ impl Job<'_> {
             let own: Vec<Option<usize>> = (0..part.legs.len()).map(joint_of).collect();
             let all = if stays[n] {
                 let body = self.scene.bodies.get(n).map(|body| Area::of(body, 0.0));
-                let is_cable = part.kind.stands_apart();
-                vec![shapes::stays(
-                    &part.legs,
-                    body.unwrap_or_default(),
-                    is_cable,
-                )]
+                let body = body.unwrap_or_default();
+                vec![shapes::stays(part.kind, &part.legs, body)]
             } else {
                 // The size of a few goes by their value.
                 let is_known = |(kind, _): &&(Kind, Vec<Choice>)| {

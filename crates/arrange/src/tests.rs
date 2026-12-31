@@ -8,7 +8,7 @@ use std::{
     thread,
 };
 
-use protobench_project::{LedColor, Note, Wave, Wire};
+use protobench_project::{LedColor, Note, Part, Wave, Wire};
 
 use super::*;
 
@@ -118,7 +118,7 @@ fn assert_sound(name: &str, before: &Project, way: Way, arranged: &Arranged) {
 
     // One thing in each hole and in each pin, and both ends of every wire where
     // something else is.
-    let mut used: Vec<Terminal> = after.parts.iter().flat_map(|p| p.legs.clone()).collect();
+    let mut used: Vec<Terminal> = after.parts.iter().flat_map(Part::holes).collect();
     used.extend(after.wires.iter().flat_map(|wire| [wire.from, wire.to]));
     for end in &used {
         if !matches!(end, Terminal::Loose(_)) {
@@ -127,7 +127,7 @@ fn assert_sound(name: &str, before: &Project, way: Way, arranged: &Arranged) {
         }
         if !end.is_on_board() {
             let on = used.iter().filter(|other| other.is_joined_to(*end)).count();
-            let is_leg = after.parts.iter().any(|part| part.legs.contains(end));
+            let is_leg = after.parts.iter().any(|part| part.holes().contains(end));
             assert!(on > 1 || is_leg, "{name}: a wire ends alone in {end}");
         }
     }
@@ -494,6 +494,35 @@ fn a_part_locked_where_the_breadboard_goes_is_told() {
     let (project, part) = locked("loose", "D1");
     // It lies where the breadboard would be, and cannot stay.
     assert_eq!(arrange(&project, Way::Breadboard), Err(Why::Held { part }));
+}
+
+#[test]
+fn a_button_stands_on_its_four_legs_and_has_their_rows_to_itself() {
+    // One of an older project, with both legs in one column, and enough
+    // around it for something to be tempted by the rows it takes.
+    let mut project = Project::empty("button", "button.hex");
+    project.add_part(Kind::Button, vec![at("e20"), at("f20")]);
+    project.add_part(Kind::Resistor { ohms: 1e4 }, vec![at("b20"), at("b24")]);
+    project.add_part(Kind::Resistor { ohms: 1e3 }, vec![at("h20"), at("h24")]);
+    for (from, to) in [("D2", "a20"), ("5V", "a24"), ("GND", "j24"), ("D3", "j20")] {
+        project.add_wire(at(from), at(to));
+    }
+    let arranged = arrange(&project, Way::Breadboard).unwrap();
+    assert_sound("button", &project, Way::Breadboard, &arranged);
+    let mut after = arranged.project;
+    let button = &after.parts[0];
+    let twins = button.kind.twins(&button.legs).expect("four legs");
+    let others = after.parts[1..].iter().flat_map(Part::holes);
+    let wires = after.wires.iter().flat_map(|wire| [wire.from, wire.to]);
+    for end in others.chain(wires) {
+        assert!(!twins.iter().any(|twin| twin.is_joined_to(end)), "{end}");
+    }
+
+    // And everything goes around one that stays.
+    after.parts[0].locked = true;
+    let again = arrange(&after, Way::Breadboard).unwrap();
+    assert_sound("locked button", &after, Way::Breadboard, &again);
+    assert_eq!(again.project.parts[0], after.parts[0]);
 }
 
 #[test]

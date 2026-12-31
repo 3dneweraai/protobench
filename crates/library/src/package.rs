@@ -447,7 +447,8 @@ pub struct Stands {
 pub enum Holes {
     /// Two, so many holes apart, any way around.
     Pair(u8),
-    /// Two, on both sides of the gap.
+    /// Two, on both sides of the gap and two columns apart: opposite corners
+    /// of a part of four legs.
     Gap,
     /// All of them side by side.
     Row,

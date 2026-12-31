@@ -21,6 +21,9 @@ pub(crate) struct Choice {
     pub(crate) holes: Vec<usize>,
     /// The strip of each leg.
     pub(crate) strips: Vec<usize>,
+    /// The hole and the strip of each leg with no name. It has the strip to
+    /// itself: whatever goes there is joined to the part.
+    pub(crate) twins: Vec<(usize, usize)>,
     /// What it takes of the breadboard, or what its cable does.
     pub(crate) area: Area,
     pub(crate) is_cable: bool,
@@ -141,6 +144,7 @@ fn along(kind: Kind, base: &[Terminal], over: Option<Vec3>, turn: u8) -> Vec<Cho
         let is_edge = column == 0 || column + high - low + 1 == WIDE;
         all.push(Choice {
             strips: moved.iter().map(|hole| strip(*hole)).collect(),
+            twins: twins(kind, &hand),
             holes: moved,
             area,
             is_cable,
@@ -150,6 +154,12 @@ fn along(kind: Kind, base: &[Terminal], over: Option<Vec3>, turn: u8) -> Vec<Cho
         });
     }
     all
+}
+
+/// The hole and the strip of each leg with no name.
+fn twins(kind: Kind, legs: &[Terminal]) -> Vec<(usize, usize)> {
+    let twins = kind.twins(legs).into_iter().flatten().filter_map(hole);
+    twins.map(|hole| (hole, strip(hole))).collect()
 }
 
 /// The top of the breadboard, where parts start.
@@ -222,13 +232,13 @@ fn style(kind: Kind, holes: &[usize], points: &[Point], turn: u8) -> i64 {
 }
 
 /// A part that stays where it is.
-pub(crate) fn stays(legs: &[Terminal], body: Area, is_cable: bool) -> Choice {
+pub(crate) fn stays(kind: Kind, legs: &[Terminal], body: Area) -> Choice {
     let holes: Vec<usize> = legs
         .iter()
         .map(|leg| hole(*leg).unwrap_or(NOWHERE))
         .collect();
     let is_in = holes.iter().any(|hole| *hole != NOWHERE);
-    let is_cable = is_cable && is_in;
+    let is_cable = kind.stands_apart() && is_in;
     let points: Vec<Point> = legs.iter().map(|leg| flat(place(*leg))).collect();
     let area = if is_cable { cable(&points) } else { body };
     Choice {
@@ -242,6 +252,7 @@ pub(crate) fn stays(legs: &[Terminal], body: Area, is_cable: bool) -> Choice {
                 }
             })
             .collect(),
+        twins: twins(kind, legs),
         holes,
         area,
         is_cable,
@@ -274,7 +285,8 @@ mod tests {
         for choice in &resistor {
             assert_ne!(choice.strips[0], choice.strips[1]);
         }
-        // Between columns 2 and 29, and only over the gap.
+        // From any column that has another two to its right, and only over
+        // the gap.
         assert_eq!(choices(Kind::Button).len(), 2 * 28);
         assert_eq!(choices(Kind::ShiftRegister).len(), 2 * 23);
     }
