@@ -343,7 +343,11 @@ impl App {
     /// does not take the place of what the page kept, and it is nobody's to
     /// send to GitHub until something is built on it.
     fn put_sent(&mut self, bundle: Bundle, is_first: bool) {
-        let Bundle { mut opened, code } = bundle;
+        // What a link shows follows what is built elsewhere: a run that is in
+        // it is not done again.
+        let Bundle {
+            mut opened, code, ..
+        } = bundle;
         // Whatever it says of itself, it came from no repository: named
         // after one of the person's, the next change would be written there.
         opened.project.repository = None;

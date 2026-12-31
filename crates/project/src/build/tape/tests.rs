@@ -330,12 +330,17 @@ fn what_went_wrong_is_gone_back_from() {
         last = run.built.run_until(good + MS);
     }
     let error = last.unwrap_err();
-    assert_eq!(run.built.past().unwrap().to, good);
+    // Up to the instruction that is none, which is the last of the program.
+    let past = run.built.past().unwrap();
+    assert!(good < past.to && past.to < good + MS);
+    assert_eq!(past.now, past.to);
     run.sees(5);
     run.built.seek(at(1_000)).unwrap();
-    assert_eq!(run.built.bench.now(), good);
+    assert_eq!(run.built.bench.now(), past.to);
+    assert_eq!(run.built.avr().unwrap().program_counter(), 12);
     // Nothing changed: it goes wrong again, in the same way.
     assert_eq!(run.built.run_until(good + MS), Err(error));
+    assert_eq!(run.built.past().unwrap().to, past.to);
 }
 
 #[test]

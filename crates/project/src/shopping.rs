@@ -122,6 +122,16 @@ impl Good {
         }
     }
 
+    /// What it goes by where one value is told from another: `resistor:220 Ω`,
+    /// or its [`Good::key`] alone when it has none.
+    pub fn id(self) -> String {
+        let key = self.key();
+        match self.value() {
+            Some(value) => format!("{key}:{value}"),
+            None => key,
+        }
+    }
+
     /// What to ask for in a shop, with its value.
     pub fn name(self) -> Both {
         let kind = match self {

@@ -134,8 +134,10 @@ impl App {
         let Some(sought) = answer.sought() else {
             return;
         };
-        let Sought::Pin(pin) = &sought else { return };
-        let pin = pin.to_string();
+        let Sought::Pins(pins) = &sought else { return };
+        let Some(pin) = pins.first().map(ToString::to_string) else {
+            return;
+        };
         let now = self.sim.built.bench.now();
         let begun = self.states.get_mut::<Asking>().search.take();
         // One that was begun here, for the same, is gone on with.
