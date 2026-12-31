@@ -167,7 +167,7 @@ const costs = async ({ visit, told, press, look, evaluate, served, stores, over,
     served.set(table, broken);
     await visit(list);
     same([Object.values(await lines()), await foot()], [[null, null, null, null, null, null], []], `the cost with the table ${broken}`);
-    same((await stores("uno")).said, ["Amazon", "Mercado Livre", "Shopee"], `the stores with the prices ${broken}`);
+    same((await stores("uno")).said, ["Instituto Digital", "Amazon", "Mercado Livre", "Shopee"], `the stores with the prices ${broken}`);
   }
   same((await notes()).length, 1, "the foot with no price");
   served.delete(table);
@@ -236,12 +236,13 @@ export const test = async ({ call, evaluate, until, page, picture, served }) => 
   ], "the list");
   same(await stores("resistor:220 Ω"), {
     to: {
+      "instituto-digital": "https://institutodigital.com.br/?s=resistor%20220%20ohm%201%2F4w&post_type=product",
       "amazon-br": "https://www.amazon.com.br/s?k=resistor%20220%20ohm%201%2F4w",
       "mercado-livre": "https://lista.mercadolivre.com.br/resistor-220r",
       "shopee-br": "https://shopee.com.br/search?keyword=resistor%20220%20ohm%201%2F4w",
     },
-    rel: ["noopener", "noopener", "noopener"],
-    said: ["Amazon", "Mercado Livre", "Shopee"],
+    rel: ["noopener", "noopener", "noopener", "noopener"],
+    said: ["Instituto Digital", "Amazon", "Mercado Livre", "Shopee"],
   }, "a line of the sample");
   same((await stores("resistor:10 kΩ")).to["mercado-livre"],
     "https://lista.mercadolivre.com.br/resistor-10k-1-4w", "a search");
@@ -255,11 +256,12 @@ export const test = async ({ call, evaluate, until, page, picture, served }) => 
   // The other region has its own stores, and is the one of the next visit.
   await press('[data-region="world"]');
   same((await stores("resistor:220 Ω")).to, {
+    "arduino-us": "https://store-usa.arduino.cc/search?q=resistor%20220%20ohm%201%2F4w",
     "amazon-us": "https://www.amazon.com/s?k=resistor+kit+1%2F4w",
     "aliexpress": "https://www.aliexpress.com/wholesale?SearchText=resistor%20220%20ohm%201%2F4w",
   }, "a line somewhere else");
   await visit(LIST);
-  same(Object.keys((await stores("uno")).to), ["amazon-us", "aliexpress"], "the region picked last time");
+  same(Object.keys((await stores("uno")).to), ["arduino-us", "amazon-us", "aliexpress"], "the region picked last time");
 
   // What the person has is taken off, is kept, and is not copied.
   await evaluate(`Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => { window.copied = text; } } })`);
