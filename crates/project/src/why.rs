@@ -50,6 +50,8 @@ impl Wish {
 pub enum Check {
     /// 5 V and ground are not joined.
     Supply,
+    /// It did not burn.
+    Whole,
     /// Its legs are joined to something.
     Joined,
     /// It is the right way around.
@@ -118,6 +120,7 @@ impl Check {
     pub fn tag(self) -> &'static str {
         match self {
             Self::Supply => "supply",
+            Self::Whole => "whole",
             Self::Joined => "joined",
             Self::Faces => "faces",
             Self::Fed => "fed",

@@ -359,7 +359,21 @@ impl<'a> Trace<'a> {
         }
     }
 
+    /// It did not burn. That it worked a moment ago says nothing of now.
+    fn whole(&mut self, part: usize) -> Goes {
+        if !self.built.is_burnt(part) {
+            return Some(());
+        }
+        let cause = self.known(|f| f.severity == Severity::Breaks && f.parts.contains(&part));
+        self.steps.push(Step {
+            state: State::Broken,
+            ..Step::of(Check::Whole, part).known(cause)
+        });
+        None
+    }
+
     fn joined(&mut self, part: usize) -> Goes {
+        self.whole(part)?;
         let known = self.known(|f| {
             let is_loose = matches!(
                 f.trouble,
@@ -648,6 +662,7 @@ impl<'a> Trace<'a> {
     /// A way through another part, on the way of the current.
     fn along(&mut self, way: usize) -> Goes {
         let way = self.wiring.ways[way];
+        self.whole(way.part)?;
         match way.how {
             How::Contact => self.closes(way.part, way.branch),
             How::Channel => self.opens(way.part),

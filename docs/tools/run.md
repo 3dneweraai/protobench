@@ -85,6 +85,10 @@ pin, a pin, the chip or a part asked for more than it takes, an electrolytic
 capacitor the wrong way around, a short. `build` tells the ones that show in the
 wiring alone, before anything runs.
 
+A line of `HOT` goes with it for each thing that warmed for that in the stretch,
+at the hottest it was: `HOT: D1 glares, 38% of the way to a real one being lost`.
+A pin or a wire only says that it glows. The part goes on working here.
+
 ## Finding out why
 
 When a program does not do what it should, a `run` stops it where it matters

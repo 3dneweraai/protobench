@@ -10,7 +10,10 @@ use std::{
 use protobench_flash::{BAUD, Image, Lost, Progress, Sent, Transport, send};
 use serialport::{SerialPort, SerialPortType};
 
-use crate::board::{Ear, Found, Hint, News, Port, Ports, Post, Trouble, What, converse};
+use crate::{
+    board::{Ear, Found, Hint, News, Port, Ports, Post, Trouble, What, converse, unplugged},
+    selftest::errand::{self, At, Brought, Errand, Next, Word},
+};
 
 /// How long a write may take. What is written is a page at most, which goes
 /// out in 12 ms.
@@ -45,6 +48,14 @@ impl Ports for Real {
         });
     }
 
+    fn visit(&self, port: &str, errand: Errand, word: Post<Word>) {
+        let port = port.to_owned();
+        std::thread::spawn(move || {
+            let brought = visit_to(&port, &errand, &|at| word.say(Word::At(at)));
+            word.say(Word::Over(brought));
+        });
+    }
+
     fn listen(&self, port: &str, baud: u32, typed: Receiver<Vec<u8>>, ear: Ear) {
         let port = port.to_owned();
         std::thread::spawn(move || {
@@ -63,6 +74,21 @@ impl Ports for Real {
 fn send_to(port: &str, image: &Image, tell: impl FnMut(Progress)) -> Result<Sent, Trouble> {
     let mut cable = Cable::open(port, BAUD)?;
     pollster::block_on(send(&mut cable, image, tell)).map_err(Trouble::Failed)
+}
+
+fn visit_to(port: &str, errand: &Errand, tell: &impl Fn(At)) -> Result<Brought, Trouble> {
+    let next = {
+        let mut cable = Cable::open(port, BAUD)?;
+        pollster::block_on(errand::run(&mut cable, errand, tell))?
+    };
+    match next {
+        Next::Over(brought) => Ok(brought),
+        Next::Hear { baud, time } => {
+            let mut cable = Cable::open(port, baud)?;
+            let said = pollster::block_on(errand::hear(&mut cable, time, tell));
+            said.map(Brought::Said).map_err(unplugged)
+        }
+    }
 }
 
 /// Every port that is of something on USB, as a board always is.
