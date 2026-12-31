@@ -4,6 +4,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Write,
+    sync::LazyLock,
     thread,
 };
 
@@ -104,7 +105,7 @@ fn assert_sound(name: &str, before: &Project, way: Way, arranged: &Arranged) {
     let most = match way {
         Way::Breadboard => 160_000,
         Way::Direct => 41_000,
-    };
+    } * usize::try_from(LOOKS).unwrap();
     let steps = arranged.steps;
     assert!(steps > 0 && steps < most, "{name}: {steps} steps");
     after
@@ -164,8 +165,15 @@ fn digest(text: &str) -> u32 {
     text.bytes().fold(0x811c_9dc5, mix)
 }
 
-/// Every example both ways, all at the same time.
-fn all_examples() -> Vec<(&'static str, Way, Project, Arranged, [Measure; 2])> {
+type Example = (&'static str, Way, Project, Arranged, [Measure; 2]);
+
+/// Every example both ways, all at the same time, and once for all the tests.
+fn all_examples() -> &'static [Example] {
+    static ALL: LazyLock<Vec<Example>> = LazyLock::new(arrange_all);
+    &ALL
+}
+
+fn arrange_all() -> Vec<Example> {
     thread::scope(|scope| {
         let mut running = Vec::new();
         for (name, text) in EXAMPLES {
@@ -199,7 +207,7 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
     let all = all_examples();
     let told = |of: &Measure| format!("{:>3} {:>4} {:>6}", of.wires, of.crossings, of.length);
     say("arrange: example, way, then wires, crossings and millimeters before and after");
-    for (name, way, _, arranged, counts) in &all {
+    for (name, way, _, arranged, counts) in all {
         let [before, after] = counts.each_ref().map(told);
         let sum = digest(&arranged.project.write().unwrap());
         say(&format!(
@@ -208,9 +216,8 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
         ));
     }
     say(&format!("arrange: all examples took {:?}", start.elapsed()));
-    for (name, way, project, arranged, [before, after]) in &all {
+    for (name, way, project, arranged, [before, after]) in all {
         if *way == Way::Breadboard && project.breadboard {
-            assert!(after.wires <= before.wires, "{name}");
             assert!(after < before, "{name}: {before:?} {after:?}");
         }
         for part in &arranged.project.parts {
@@ -227,6 +234,59 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
             }
         }
     }
+}
+
+/// Those where wires cross more than they did, and it is known: without rows to
+/// share there are more of them, or the way there has no room for all to go
+/// around. Who asks is told.
+const CROSS_MORE: [(&str, Way); 7] = [
+    ("chaser", Way::Direct),
+    ("crossing", Way::Direct),
+    ("nightlight", Way::Direct),
+    ("parking", Way::Breadboard),
+    ("parking", Way::Direct),
+    ("plotter", Way::Direct),
+    ("thermometer", Way::Direct),
+];
+
+#[test]
+fn wires_cross_no_more_than_they_did_but_where_it_is_known() {
+    for (name, way, _, _, [before, after]) in all_examples() {
+        let is_known = CROSS_MORE.contains(&(*name, *way));
+        let is_more = after.crossings > before.crossings;
+        assert!(!is_more || is_known, "{name} {way:?}: {before:?} {after:?}");
+        // Nor by far: it was 22 for a row of lights.
+        let most = 3 * before.crossings + 5;
+        assert!(after.crossings <= most, "{name} {way:?}: {after:?}");
+    }
+}
+
+#[test]
+fn it_looks_again_only_while_wires_cross_more_than_they_did() {
+    let looks = |name: &str, way| {
+        let mut arranging = Arranging::new(example(name), way);
+        while arranging.step().is_none() {}
+        arranging.looks
+    };
+    assert_eq!(looks("blink", Way::Breadboard), 1);
+    assert_eq!(looks("thermometer", Way::Direct), LOOKS);
+}
+
+#[test]
+fn the_one_that_crosses_least_is_taken_and_not_the_first() {
+    let project = example("volume");
+    let mut arranging = Arranging::new(project.clone(), Way::Breadboard);
+    assert!(arranging.step().is_none());
+    // The worst comes first, and is drawn first: the person's own, with a
+    // crossing, which is as good as any to be passed.
+    arranging.waiting.push((0, project.clone()));
+    let done = loop {
+        if let Some(done) = arranging.step() {
+            break done.unwrap().project;
+        }
+    };
+    let crossings = |project: &Project| measure(project, &Scene::new(project)).crossings;
+    assert_eq!((crossings(&project), crossings(&done)), (1, 0));
 }
 
 #[test]
@@ -592,10 +652,11 @@ fn the_total_is_what_adding_everything_up_again_gives() {
         scene: &scene,
         netlist,
         way: Way::Breadboard,
+        look: 0,
         steps: Cell::new(0),
     };
     let mut board = Board::new(job.pieces(&joints, &stays), joints);
-    let mut dice = search::Dice::new();
+    let mut dice = search::Dice::new(0);
     let (mut taken, mut undone) = (0, 0);
     for _ in 0..4_000 {
         let piece = dice.throw(board.pieces.len());

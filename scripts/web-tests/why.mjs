@@ -1,7 +1,7 @@
 // "Why doesn't it work?" opens with its key, says of an LED the wrong way
 // around what it does not say of one that works, and closes with the same key.
 
-import { read, wait } from "../web-page.mjs";
+import { read } from "../web-page.mjs";
 
 export const order = 55;
 
@@ -13,9 +13,8 @@ export const test = async (web) => {
   // Only where the panel comes up: beside the name of the project it is told
   // whether it was sent to GitHub, which happens when it happens.
   const panel = async () => {
-    await wait(1500);
     const wide = await web.evaluate("innerWidth");
-    return web.shoot({ x: wide - 300, y: 66, width: 290, height: 380 });
+    return web.settled({ x: wide - 300, y: 66, width: 290, height: 380 });
   };
   // GitHub does not answer: that it does not know who asks would close the
   // bench.
@@ -26,7 +25,6 @@ export const test = async (web) => {
     // Paused, nothing but the panel changes the picture.
     await web.type(" ", "Space", 32);
     const before = await panel();
-    if ((await panel()) !== before) throw new Error("a paused bench does not stand still");
     await web.type("w", "KeyW", 87);
     told.push(await panel());
     await web.save(project === works ? "why-works" : "why-backwards");

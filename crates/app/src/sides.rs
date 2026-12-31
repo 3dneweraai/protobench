@@ -134,16 +134,17 @@ impl App {
     }
 
     /// The side a new part is shown on under the pointer, and its holes, until
-    /// the person turns it. `was` is where it was shown before: it is chosen
+    /// the person turns it. `holes` tells where its legs go when it is turned
+    /// by so many quarters, and `was` is where it was shown before: it is chosen
     /// again only when that changes.
     pub(crate) fn chosen_side(
         &self,
         kind: Kind,
-        ray: &Ray,
+        holes: &dyn Fn(u8) -> Option<Vec<Terminal>>,
         side: Side,
         was: Option<Over<'_>>,
     ) -> (Side, Option<Vec<Terminal>>) {
-        let here = self.holes(kind, ray, of_legs(kind, side));
+        let here = holes(of_legs(kind, side));
         let is_there = match (&here, was) {
             (Some(here), Some(Over::Holes(was))) => here == was,
             (None, Some(Over::Desk)) => true,
@@ -152,7 +153,7 @@ impl App {
         if is_there {
             return (side, here);
         }
-        let straight = self.holes(kind, ray, 0);
+        let straight = holes(0);
         let over = straight.as_deref().map_or(Over::Desk, Over::Holes);
         match self.best(kind, over, None, was.map(|_| side)) {
             Some(way) => {

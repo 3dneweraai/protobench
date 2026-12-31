@@ -12,16 +12,31 @@ use protobench_view::{Body, Scene};
 use crate::{
     board::Strand,
     nets::{Joint, Port},
-    place::{Area, Point, crosses, flat},
+    place::{Area, Course, Point, flat},
     search::{COOLINGS, Dice, Effort},
     shapes::has_front,
 };
 
-const CROSSING: i64 = 4_000;
-const OVER: i64 = 3_000;
 /// Between two parts of a row, and between two rows: names and wires go there.
-const GAP: i32 = 600;
-const LANE: i32 = 800;
+#[derive(Debug, Clone, Copy)]
+struct Room {
+    gap: i32,
+    lane: i32,
+}
+
+impl Room {
+    /// Wide first, for wires to pass each other. Every other look is closer,
+    /// where fewer of them have to go around.
+    fn of(look: u32) -> Self {
+        let (gap, lane) = if look.is_multiple_of(2) {
+            (900, 1_200)
+        } else {
+            (600, 800)
+        };
+        Self { gap, lane }
+    }
+}
+
 /// Where rows start: behind the boards, beside the Arduino, and in front of
 /// it, where there is nothing to its left.
 const FIRST_ROW: i32 = -2_400;
@@ -35,6 +50,8 @@ const DESK: Point = Point {
     x: 19_400,
     z: 12_600,
 };
+const CROSSING: i64 = 4_000;
+const OVER: i64 = 3_000;
 const OUT: i64 = 10_000_000;
 /// Facing away, or a display that lies on its side: no wire is worth it, for
 /// there is room all around.
@@ -133,14 +150,14 @@ impl Plan {
 }
 
 /// A plan with everything in its place and joined.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Laid {
     /// Where each part that moves stands, and how it is turned.
     pub(crate) stands: Vec<(usize, Point, u8)>,
     pub(crate) strands: Vec<(usize, Strand)>,
     /// A part there is no room for.
     pub(crate) out: Option<usize>,
-    cost: i64,
+    pub(crate) cost: i64,
 }
 
 #[derive(Debug)]
@@ -212,7 +229,7 @@ impl Table {
 
     /// Puts every row in its place and joins everything. `None` as soon as it
     /// shows that it costs more than `most`.
-    fn lay(&self, plan: &Plan, most: i64) -> Option<Laid> {
+    fn lay(&self, plan: &Plan, room: Room, most: i64) -> Option<Laid> {
         let mut laid = Laid::default();
         let mut at = vec![Point::default(); self.ways.len()];
         let mut z = FIRST_ROW;
@@ -231,9 +248,9 @@ impl Table {
                 let mut there = foot.moved(x - foot.low.x, back);
                 while let Some(other) = self.taken.iter().find(|other| {
                     let (x, z) = there.overlap(other);
-                    x > -GAP && z > -GAP
+                    x > -room.gap && z > -room.gap
                 }) {
-                    x = other.high.x + GAP;
+                    x = other.high.x + room.gap;
                     there = foot.moved(x - foot.low.x, back);
                 }
                 at[*part] = Point {
@@ -248,9 +265,9 @@ impl Table {
                     laid.cost += OUT + 10 * i64::from(far);
                     laid.out = laid.out.or(Some(*part));
                 }
-                x = there.high.x + GAP;
+                x = there.high.x + room.gap;
             }
-            z += deepest + LANE;
+            z += deepest + room.lane;
         }
         if laid.cost > most {
             return None;
@@ -274,23 +291,24 @@ impl Table {
             self.way(plan, *part).body.moved(at.x, at.z)
         });
         let bodies: Vec<Area> = moving.chain(self.held.iter().copied()).collect();
-        for (n, (_, strand)) in laid.strands.iter().enumerate() {
+        let courses: Vec<Course> = laid.strands.iter().map(|(_, one)| one.course()).collect();
+        for (n, course) in courses.iter().enumerate() {
             if laid.cost > most {
                 return None;
             }
-            let line = strand.line();
-            for (_, other) in &laid.strands[..n] {
-                laid.cost += i64::from(crosses(line, other.line())) * CROSSING;
+            for other in &courses[..n] {
+                laid.cost += course.crossings(other) * CROSSING;
             }
             for body in &bodies {
-                laid.cost += i64::from(body.is_under(line.0, line.1)) * OVER;
+                laid.cost += i64::from(course.is_over(body)) * OVER;
             }
         }
         (laid.cost <= most).then_some(laid)
     }
 
-    /// The best plan that is found, and how many were looked at.
-    pub(crate) fn search(&self, effort: Effort) -> (Laid, usize) {
+    /// The best plan that is found each time it starts again, from the one that
+    /// costs the least, and how many were looked at.
+    pub(crate) fn search(&self, effort: Effort) -> (Vec<Laid>, usize) {
         let count = self.moving.len();
         let mut wide = 1;
         while wide * wide < count {
@@ -300,16 +318,17 @@ impl Table {
             rows: self.moving.chunks(wide).map(<[usize]>::to_vec).collect(),
             turns: vec![0; self.ways.len()],
         };
-        let mut best = self.lay(&start, i64::MAX).unwrap_or_default();
+        let room = Room::of(effort.look);
+        let first = self.lay(&start, room, i64::MAX).unwrap_or_default();
         let mut steps = 1;
         if count == 0 {
-            return (best, steps);
+            return (vec![first], steps);
         }
-        let first = best.cost;
-        let mut found = start.clone();
-        let mut dice = Dice::new();
+        let mut dice = Dice::new(effort.look);
+        let mut all = Vec::new();
         for _ in 0..effort.rounds {
-            let mut now = (first, start.clone());
+            let mut best = (first.clone(), start.clone());
+            let mut now = (first.cost, start.clone());
             let mut warmth = WARM;
             for n in 0..effort.tries {
                 if n % (effort.tries / COOLINGS).max(1) == 0 && n > 0 {
@@ -320,34 +339,44 @@ impl Table {
                     continue;
                 };
                 let most = now.0 + dice.limit(warmth);
-                if let Some(laid) = self.lay(&plan, most) {
+                if let Some(laid) = self.lay(&plan, room, most) {
                     now = (laid.cost, plan);
-                    if laid.cost < best.cost {
-                        best = laid;
-                        found.clone_from(&now.1);
+                    if laid.cost < best.0.cost {
+                        best = (laid, now.1.clone());
                     }
                 }
             }
+            all.push(best);
         }
-        // Then each part everywhere else, for as long as it helps.
+        all.sort_by_key(|(laid, _)| laid.cost);
+        for one in &mut all {
+            self.descend(one, &mut steps, effort);
+        }
+        let mut all: Vec<Laid> = all.into_iter().map(|(laid, _)| laid).collect();
+        all.sort_by_key(|laid| laid.cost);
+        all.dedup_by(|a, b| a.stands == b.stands);
+        (all, steps)
+    }
+
+    /// Puts each part everywhere else, for as long as it helps and up to so
+    /// many steps.
+    fn descend(&self, best: &mut (Laid, Plan), steps: &mut usize, effort: Effort) {
         let mut helped = true;
         while helped {
             helped = false;
             for part in &self.moving {
-                if steps > effort.most {
-                    return (best, steps);
+                if *steps > effort.most {
+                    return;
                 }
-                for plan in self.others(&found, *part) {
-                    steps += 1;
-                    if let Some(laid) = self.lay(&plan, best.cost - 1) {
-                        best = laid;
-                        found = plan;
+                for plan in self.others(&best.1, *part) {
+                    *steps += 1;
+                    if let Some(laid) = self.lay(&plan, Room::of(effort.look), best.0.cost - 1) {
+                        *best = (laid, plan);
                         helped = true;
                     }
                 }
             }
         }
-        (best, steps)
     }
 
     /// Every plan where a part is turned, is somewhere else, or changes places
