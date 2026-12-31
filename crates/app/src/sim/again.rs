@@ -70,7 +70,7 @@ impl Again {
     /// The simulated seconds that were done, and all there are.
     pub(crate) fn seconds(&self) -> (f64, f64) {
         let (at, to) = self.replay.reached();
-        let of = |time| (time - Time::ZERO).as_secs_f64();
+        let of = |time: Time| (time - Time::ZERO).as_secs_f64();
         (of(at), of(to))
     }
 
