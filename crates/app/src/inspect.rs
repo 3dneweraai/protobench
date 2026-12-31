@@ -1514,9 +1514,9 @@ mod tests {
     fn the_inside_of_the_chip_is_found_by_its_words() {
         use crate::palette::tests::{finds, found_ids as found};
         finds(&[("debugger", "inside"), ("depurador", "inside")]);
-        // The steps come with it, after it.
+        // The steps come with it, after it, the one back among them.
         let steps = found("debugger").into_iter();
-        assert_eq!(steps.filter(|id| id.starts_with("step")).count(), 4);
+        assert_eq!(steps.filter(|id| id.starts_with("step")).count(), 5);
     }
 
     #[test]

@@ -432,6 +432,8 @@ fn a_person_tells_of_a_problem_in_their_words_and_with_what_they_tick() {
         let name = format!("report-tell-{}-{}", size.x, language.code());
         let mut harness = window(size, theme);
         let line = sends(&mut harness);
+        let project = &mut harness.state_mut().sim.opened.project;
+        project.repository = Some("ada/hideout".to_owned());
         harness.run_steps(4);
         asks_to_tell(&mut harness);
         let (send, not_now) = (tr("Send", "Enviar"), tr("Not now", "Agora não"));
@@ -481,8 +483,10 @@ fn a_person_tells_of_a_problem_in_their_words_and_with_what_they_tick() {
         assert!(!sent.contains("project.json"));
         // Whoever gets it opens it, and it is the same run.
         let run = sent.lines().find(|line| line.contains("\"run\":")).unwrap();
-        let run = crate::Bundle::read(run).unwrap().run.unwrap().unwrap();
-        assert!(run.sum().is_some());
+        let bundle = crate::Bundle::read(run).unwrap();
+        assert_eq!(bundle.opened.project.repository, None);
+        assert!(!sent.contains("hideout"));
+        assert!(bundle.run.unwrap().unwrap().sum().is_some());
         let png = parcel.body.windows(4).position(|four| four == b"\x89PNG");
         let shown = preview::decode(&parcel.body[png.unwrap()..]).unwrap();
         assert_eq!(shown.resolution(), [960, 600]);

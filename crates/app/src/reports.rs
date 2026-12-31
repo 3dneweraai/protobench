@@ -665,7 +665,7 @@ impl App {
 
     /// The run so far, for whoever gets the report to see it again.
     fn run_of_a_report(&self) -> Option<Attachment> {
-        Attachment::run(&self.run_in_text()?)
+        Attachment::run(&self.run_in_text(true)?)
     }
 
     /// Takes the picture of the bench, once it was drawn, to the report that

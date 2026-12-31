@@ -105,17 +105,22 @@ fn is_waited_for(ctx: &Context, again: &Again) -> bool {
 }
 
 impl App {
-    /// The text of the run so far, from when the power came to its end.
-    pub(crate) fn run_in_text(&self) -> Option<String> {
-        let (first, replay) = self.sim.replay()?;
+    /// The text of the run so far, from when the power came to its end. One
+    /// that is `for_others` says nothing of where the project is published,
+    /// which has the name of an account in it.
+    pub(crate) fn run_in_text(&self, for_others: bool) -> Option<String> {
+        let (mut first, replay) = self.sim.replay()?;
         let source = self.github.source_of(&first.project, &first.program);
         let code = source.as_ref().map(|(_, text)| text.as_str());
+        if for_others {
+            first.project.repository = None;
+        }
         Bundle::write_run(&first.project, &first.program, code, &replay).ok()
     }
 
     /// Saves it among what the person downloads, and says where.
     pub(crate) fn save_run(&mut self) {
-        let Some(text) = self.run_in_text() else {
+        let Some(text) = self.run_in_text(false) else {
             return self.tell(too_long());
         };
         let slug = protobench_publish::slug(&self.sim.opened.project.name);

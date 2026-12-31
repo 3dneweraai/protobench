@@ -37,9 +37,9 @@ for what Protobench does not notice by itself: a part that does not behave as
 the real one, something that looks wrong. What you write goes as you wrote it,
 but for the keys of an account and the folders of your computer, which are
 taken out.
-With it goes what is listed below, and two things only when you tick them,
-each time: your project, and a picture of the bench, which is shown there
-before it goes. What you wrote and did not send is there if you open it again,
+With it goes what is listed below, and three things only when you tick them,
+each time: your project, a picture of the bench, which is shown there before it
+goes, and the run. What you wrote and did not send is there if you open it again,
 until Protobench is closed.
 
 An assistant that works with `protobench mcp` can write such a report too, with
@@ -70,8 +70,16 @@ text and a link to an issue, to show you, and it sends nothing.
   any computer is left, such as `crates/app/src/app.rs`.
 - What you see on the screen.
 
-The circuit and the code, and the picture of the bench, go only when you tick
-that they go, for that one report.
+The circuit and the code, the picture of the bench and the run go only when you
+tick that they go, for that one report.
+
+**With the run too** is off each time as well. Ticked, `run.json` goes: the
+circuit, its program and its code, and all that was done to the bench since it was
+turned on, which is each button and knob, when, and every line typed to the board.
+Where the project is published is taken out of it.
+With it whoever gets the report sees the very same run. It is offered when you
+tell of a problem and when the simulation stopped, and never after a crash that
+closed the window.
 
 ## How that is held to
 
