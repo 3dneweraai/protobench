@@ -5,7 +5,7 @@
 Prototype electronics with AI: it builds the circuit, writes the firmware and
 tests everything in an emulator, in 3D, before any board exists. A native app in
 Rust, running on your machine, and
-[a page in a browser](https://3dneweraai.github.io/protobench/).
+[a page in a browser](https://protobench.3dneweraai.com/).
 
 ![A board and a breadboard on a desk, a red LED lit](docs/bench.png)
 
@@ -23,7 +23,7 @@ Rust, running on your machine, and
 It is compared, over and over, with the datasheet of the chip, with
 [simavr](https://github.com/buserror/simavr) and with
 [ngspice](https://ngspice.sourceforge.io).
-[A page has the numbers](https://3dneweraai.github.io/protobench/accuracy/):
+[A page has the numbers](https://protobench.3dneweraai.com/accuracy/):
 what was compared, how much of it came out the same, what differs and why, and
 what is not simulated. They are written by a run, never by hand, and one command
 makes them again on your computer: [docs/accuracy.md](docs/accuracy.md).
@@ -34,7 +34,7 @@ makes them again on your computer: [docs/accuracy.md](docs/accuracy.md).
 
 **[Maestro 2KB](https://github.com/3dneweraai/maestro-2kb)** is an Arduino Uno
 that composes music with a transformer, note by note, inside its 2 KB of
-memory. [Run it in the browser](https://3dneweraai.github.io/protobench/?open=3dneweraai/maestro-2kb),
+memory. [Run it in the browser](https://protobench.3dneweraai.com/?open=3dneweraai/maestro-2kb),
 with no account and nothing to install. Its tests play it here and compare
 every note with a reference in Python.
 
@@ -119,7 +119,8 @@ Each thing Protobench does has a page in [docs](docs/). To begin with:
   wire to its hole, from [what there is to buy](docs/shopping-list.md) on.
 - [On a real Uno](docs/real-board.md), by its USB cable.
 - [A board of your own](docs/kicad.md), from KiCad.
-- [Try a project by itself](docs/scenarios.md), from a terminal or on GitHub.
+- [Try a project by itself](docs/scenarios.md), in the window, from a terminal
+  or on GitHub.
 - [Ask for anything](docs/palette.md): one field, with Ctrl+K, for all the rest.
 
 Protobench tells its makers nothing unless you say yes:

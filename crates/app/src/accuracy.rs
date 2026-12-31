@@ -67,7 +67,7 @@ mod tests {
             panic!("{commands:?}");
         };
         assert!(opened.new_tab, "{opened:?}");
-        assert!(opened.url.ends_with("/protobench/accuracy/"), "{opened:?}");
+        assert!(opened.url.ends_with("/accuracy/"), "{opened:?}");
         // And the page is there, in what is published.
         let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/accuracy/index.html");
         assert!(std::path::Path::new(page).is_file());

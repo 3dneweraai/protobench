@@ -12,7 +12,7 @@
 import { opening } from "../../web/p/code.js";
 import { file, isPlain, named } from "../../web/p/github.js";
 
-const PAGE = "https://3dneweraai.github.io/protobench/p/";
+const PAGE = "https://protobench.3dneweraai.com/p/";
 
 /// Reads a file of GitHub up to `most` bytes: `null` when it does not come or
 /// is larger, and `undefined` when GitHub says there is none.

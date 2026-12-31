@@ -21,14 +21,15 @@
 //!
 //! [`read`] reads a file against the project it is about, and says what is
 //! wrong with it by its lines. [`run()`] tries a scenario with no window. A
-//! [`Player`] is for who has a bench already, a window: it says what to do at
-//! each millisecond, and is told what came of it.
+//! [`Play`] is for who has a bench already, a window: it goes a millisecond at a
+//! time on any [`Stage`], and [`run()`] is one of them that goes to its end.
 
 mod amount;
 mod expect;
 mod judge;
 mod ledger;
 mod pattern;
+mod play;
 mod player;
 mod record;
 mod report;
@@ -42,6 +43,7 @@ use std::fmt;
 use protobench_project::{Pick, Project, fill};
 
 pub use judge::View;
+pub use play::{Play, Stage};
 pub use player::{Act, End, Failure, Mark, Missed, Player};
 pub use record::Recorder;
 pub use report::{Report, Tried};
