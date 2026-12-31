@@ -14,7 +14,8 @@ use protobench_view::Camera;
 
 use crate::{
     app::App,
-    feature::{Action, Bar, Feature, OnBar, Section, Sign},
+    bars::{Bar, OnBar},
+    feature::{Action, Feature, Section, Sign},
     theme,
 };
 
