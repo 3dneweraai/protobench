@@ -11,6 +11,7 @@ use crate::{
 };
 
 pub(crate) mod errand;
+mod marks;
 mod panel;
 #[cfg(test)]
 pub(crate) use panel::tests::Desk;

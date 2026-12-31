@@ -140,13 +140,34 @@ fn cell(text: &str) -> String {
     out
 }
 
-/// What to buy to make a project, with the page where it is bought, and how
-/// to wire it by hand: the end of its README.
+/// What a person wrote on the bench and on its parts, in a list.
+fn notes(project: &Project) -> String {
+    let mut text = String::new();
+    for (part, note) in project.all_notes() {
+        if text.is_empty() {
+            text.push_str("\n## Notes\n\n");
+        }
+        let said = cell(&note.text.replace('\n', " "));
+        let of = match (part, note.to) {
+            (Some(part), _) => format!("**{}:** ", cell(&part.titled())),
+            (None, Some(to)) => {
+                let [at, _] = project.place_words(to);
+                format!("**{}:** ", cell(&at))
+            }
+            (None, None) => String::new(),
+        };
+        let _ = writeln!(text, "- {of}{said}");
+    }
+    text
+}
+
+/// The notes of a project, what to buy to make it, with the page where it is
+/// bought, and how to wire it by hand: the end of its README.
 pub(crate) fn lists(project: &Project) -> String {
     let list = project.shopping();
-    let mut text = "\n## What to buy\n\n\
-                    | How many | What | For |\n| ---: | --- | --- |\n"
-        .to_owned();
+    let mut text = notes(project);
+    text += "\n## What to buy\n\n\
+                    | How many | What | For |\n| ---: | --- | --- |\n";
     for buy in &list {
         let ([what, _], [of, _]) = (buy.good.name(), project.purpose_words(buy));
         let _ = writeln!(text, "| {} | {} | {} |", buy.count, cell(&what), cell(&of));
@@ -598,6 +619,36 @@ mod tests {
         assert_eq!(cell("see WWW.a.example"), r"see WWW\.a.example");
         assert_eq!(cell("<b> `x` \\ a_b"), r"\<b\> \`x\` \\ a\_b");
         assert_eq!(cell("4.7 kΩ"), "4.7 kΩ");
+    }
+
+    #[test]
+    fn the_readme_has_the_notes_of_the_bench_and_of_the_parts() {
+        let (mut project, _) = blink().files(&at(), true).unwrap();
+        assert!(!lists(&project).contains("## Notes"));
+        let note = |text: &str| protobench_project::Note {
+            text: text.to_owned(),
+            ..Default::default()
+        };
+        project.notes = vec![note("Built on\na Sunday"), note("PWM")];
+        project.notes[1].to = protobench_project::Terminal::parse("D9");
+        project.parts[1].notes = vec![note("<b> [no](https://a.example) |")];
+        let lists = lists(&project);
+        let end = lists.find("\n## What to buy").unwrap();
+        let [pin, _] = project.place_words(project.notes[1].to.unwrap());
+        let part = cell(&project.parts[1].titled());
+        assert_eq!(
+            lists[..end],
+            format!(
+                "\n## Notes\n\n- Built on a Sunday\n- **{}:** PWM\n\
+                 - **{part}:** \\<b\\> \\[no\\](https\\://a.example)\n",
+                cell(&pin)
+            )
+        );
+        // Written on after it was published, they are in it with the rest.
+        let (there, _) = blink().files(&at(), true).unwrap();
+        let old = readme(&there, &at(), NONE, true);
+        let after = readme_after(&old, &there, &at(), (&project, &at()), NONE, None);
+        assert!(after.unwrap().contains("- Built on a Sunday\n"));
     }
 
     #[test]

@@ -21,6 +21,7 @@ use protobench_selftest::{
 
 use super::{
     errand::{At, Brought, Errand, HANDFUL, STARTS, Word},
+    marks::{Spot, named, row, spots},
     name, parting, waves,
 };
 use crate::{
@@ -55,17 +56,17 @@ enum Asked {
 
 /// What the panel keeps of it.
 #[derive(Debug, Default)]
-struct Selftest {
-    job: Option<Job>,
-    came: Option<Came>,
+pub(super) struct Selftest {
+    pub(super) job: Option<Job>,
+    pub(super) came: Option<Came>,
     /// Whether what there is to see just changed, and may be out of sight.
-    is_fresh: bool,
+    pub(super) is_fresh: bool,
 }
 
 /// What came of the last one, and the project it was about.
 #[derive(Debug)]
-struct Came {
-    project: Project,
+pub(super) struct Came {
+    pub(super) project: Project,
     /// What the board was left with, if it was visited.
     after: Option<After>,
     what: Result<Told, Halt>,
@@ -110,7 +111,7 @@ enum Halt {
 
 /// One that is going on.
 #[derive(Debug)]
-struct Job {
+pub(super) struct Job {
     port: String,
     project: Project,
     /// The program the board is left with.
@@ -557,7 +558,43 @@ impl Came {
         }
     }
 
-    fn draw(&self, ui: &mut Ui, t: Tokens) {
+    /// Each place of the project where the real board is not as it should be,
+    /// and what is told of it.
+    pub(super) fn places(&self) -> Vec<(Vec<Spot>, String)> {
+        match &self.what {
+            Ok(Told::Wiring {
+                verdict: Verdict::Wrong { found, unexplained },
+                ..
+            }) => {
+                let found = found.iter().filter_map(|found| {
+                    let first = found.may_be.first()?;
+                    Some((spots(first), first.words(&self.project, tr, name)))
+                });
+                let words = tr(
+                    "Something is not right at {pin}.",
+                    "Há alguma coisa errada em {pin}.",
+                );
+                let others = unexplained.iter().map(|pin| {
+                    let words = words.replace("{pin}", &pin.to_string());
+                    (vec![Spot::At(*pin)], words)
+                });
+                found.chain(others).collect()
+            }
+            Ok(Told::Pins { pins, .. }) => {
+                let apart = pins.iter().filter(|pin| pin.parting != Parting::Same);
+                let apart = apart.map(|pin| {
+                    let words = format!("{}: {}.", pin.pin, parting(pin.parting, tr));
+                    (vec![Spot::At(pin.pin)], words)
+                });
+                apart.collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Answers the place that is asked to be shown on the bench.
+    fn draw(&self, ui: &mut Ui, t: Tokens) -> Option<Vec<Spot>> {
+        let mut asked = None;
         if let Err(Halt::Trouble(trouble)) = &self.what {
             trouble_said(ui, t, trouble);
         } else {
@@ -573,7 +610,7 @@ impl Came {
         }
         match &self.what {
             Ok(Told::Wiring { verdict, left }) => {
-                self.wiring(ui, t, verdict);
+                asked = self.wiring(ui, t, verdict);
                 for (pin, why) in left {
                     let half = tr(
                         "{pin} is only half tested.",
@@ -593,10 +630,14 @@ impl Came {
             Ok(Told::Pins { pins, .. }) => {
                 let apart = pins.iter().filter(|pin| pin.parting != Parting::Same);
                 for pin in apart {
-                    card(ui, t, |ui| {
+                    let at = vec![Spot::At(pin.pin)];
+                    let is_asked = row(ui, t, &named(&at, &self.project), |ui| {
                         ui.label(theme::figure(pin.pin.to_string(), 12.0, t.ink));
                         aside(ui, t, &parting(pin.parting, tr));
                     });
+                    if is_asked {
+                        asked = Some(at);
+                    }
                 }
             }
             Ok(Told::Words { apart, .. }) => {
@@ -611,6 +652,7 @@ impl Came {
             }
         }
         self.left(ui, t);
+        asked
     }
 
     /// What to do about it, when there is no telling.
@@ -634,9 +676,11 @@ impl Came {
         })
     }
 
-    /// What is wrong on the table, or what cannot be told of it.
-    fn wiring(&self, ui: &mut Ui, t: Tokens, verdict: &Verdict) {
+    /// What is wrong on the table, or what cannot be told of it. Answers the
+    /// place that is asked to be shown on the bench.
+    fn wiring(&self, ui: &mut Ui, t: Tokens, verdict: &Verdict) -> Option<Vec<Spot>> {
         let project = &self.project;
+        let mut asked = None;
         match verdict {
             Verdict::Right {
                 unfelt_parts,
@@ -664,7 +708,8 @@ impl Came {
                     let [first, others @ ..] = &found.may_be[..] else {
                         continue;
                     };
-                    card(ui, t, |ui| {
+                    let at = spots(first);
+                    let is_asked = row(ui, t, &named(&at, project), |ui| {
                         let first = first.words(project, tr, name);
                         ui.label(RichText::new(first).color(t.ink));
                         if others.is_empty() {
@@ -682,6 +727,9 @@ impl Came {
                             aside(ui, t, &words.replace("{n}", &more.to_string()));
                         }
                     });
+                    if is_asked {
+                        asked = Some(at);
+                    }
                 }
                 if !unexplained.is_empty() {
                     let pins: Vec<String> = unexplained.iter().map(ToString::to_string).collect();
@@ -697,6 +745,7 @@ impl Came {
             }
             _ => {}
         }
+        asked
     }
 
     /// What the board was left with.
@@ -748,6 +797,21 @@ fn card(ui: &mut Ui, t: Tokens, add: impl FnOnce(&mut Ui)) {
         ui.spacing_mut().item_spacing.y = 3.0;
         add(ui);
     });
+}
+
+/// The button that takes the marks off the bench, once all was put right.
+fn forget(ui: &mut Ui, t: Tokens) -> bool {
+    ui.add_space(4.0);
+    let name = tr("Clear the marks", "Limpar as marcas");
+    let clear = theme::button_as_tall(ui, theme::FINGER, name, t.ink_dim, |painter, at, ink| {
+        let center = Align2::CENTER_CENTER;
+        painter.text(at, center, icon::CLOSE, theme::icons(15.0), ink);
+    });
+    let about = tr(
+        "Forgets what the board said, and takes the marks off the bench",
+        "Esquece o que a placa disse e tira as marcas da bancada",
+    );
+    clear.on_hover_text(about).clicked()
 }
 
 /// The line where the two part, as each has it.
@@ -891,8 +955,16 @@ impl App {
             ui.label(RichText::new(doing).font(theme::medium(13.0)).color(t.ink));
             way(ui, t, part, words);
         } else if let Some(came) = &state.came {
-            came.draw(ui, t);
-            if came.project != self.sim.opened.project && !self.is_checking() {
+            let asked = came.draw(ui, t);
+            if came.project == self.sim.opened.project {
+                let is_marked = !came.places().is_empty();
+                if let Some(at) = asked {
+                    self.selftest_go_to(&at);
+                }
+                if is_marked && forget(ui, t) {
+                    self.states.get_mut::<Selftest>().came = None;
+                }
+            } else {
                 let words = tr(
                     "The project changed after that.",
                     "O projeto mudou depois disso.",

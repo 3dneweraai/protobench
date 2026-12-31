@@ -19,6 +19,7 @@ mod lately;
 mod merge;
 mod needs;
 mod netlist;
+mod note;
 mod paths;
 mod record;
 mod recording;
@@ -45,6 +46,7 @@ pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
 pub use merge::{Changes, Last, Merged};
 pub use needs::{Deed, Need, Talk};
 pub use netlist::{Net, NetKind, Netlist};
+pub use note::{BENCH_NOTES, NOTE_LIMIT, Note, PART_NOTES, Paper};
 pub use paths::{Along, Link, Paths, Route};
 pub use protobench_core::Tally;
 pub use protobench_engine_avr::{PinUse, Reads};
@@ -147,6 +149,9 @@ pub struct Project {
     /// What drives a point of it with no program for it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub generators: Vec<Generator>,
+    /// What was written on the bench, and on no part of it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
     /// What a later version wrote that this one does not know: it is kept as
     /// it came, for that version to find it again.
     #[serde(flatten)]
@@ -184,6 +189,9 @@ pub struct Part {
     /// until it is unlocked. All else about it can change.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
+    /// What was written on it. It goes where the part goes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
 }
 
 /// How long the name a person gives a part is at most, in letters.

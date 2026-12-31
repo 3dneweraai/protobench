@@ -31,6 +31,7 @@ pub(crate) fn table(parts: &[(&str, Kind)], wires: &[[&str; 2]]) -> Project {
             turn: 0,
             name: None,
             locked: false,
+            notes: Vec::new(),
         });
     }
     for ends in wires {

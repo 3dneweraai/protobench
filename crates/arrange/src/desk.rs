@@ -10,7 +10,7 @@ use protobench_project::{Kind, Project, Terminal};
 use protobench_view::{Body, Scene};
 
 use crate::{
-    board::Strand,
+    board::{Strand, covering},
     nets::{Joint, Port},
     place::{Area, Course, Point, flat},
     search::{COOLINGS, Dice, Effort},
@@ -291,6 +291,10 @@ impl Table {
             self.way(plan, *part).body.moved(at.x, at.z)
         });
         let bodies: Vec<Area> = moving.chain(self.held.iter().copied()).collect();
+        for (n, one) in bodies.iter().enumerate() {
+            let others = bodies[..n].iter();
+            laid.cost += others.map(|other| covering(one, other)).sum::<i64>();
+        }
         let courses: Vec<Course> = laid.strands.iter().map(|(_, one)| one.course()).collect();
         for (n, course) in courses.iter().enumerate() {
             if laid.cost > most {

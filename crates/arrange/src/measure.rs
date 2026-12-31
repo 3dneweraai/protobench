@@ -3,7 +3,7 @@
 use protobench_project::Project;
 use protobench_view::Scene;
 
-use crate::place::{Point, crosses, flat, hundredths};
+use crate::place::{Area, Point, crosses, flat, hundredths};
 
 /// What an arrangement takes. The less the better, and the first ones matter
 /// the most.
@@ -44,6 +44,16 @@ pub fn measure(project: &Project, scene: &Scene) -> Measure {
         crossings,
         length: length / 100,
     }
+}
+
+/// How much of each part is behind another, in thousandths, from where a bench
+/// is first seen. Motors and displays that stand apart have only a cable there.
+pub(crate) fn hidden(project: &Project, scene: &Scene) -> Vec<i64> {
+    let parts = scene.bodies.iter().zip(&project.parts);
+    let there = parts.filter(|(_, part)| !part.kind.stands_apart() || part.is_loose());
+    let areas: Vec<Area> = there.map(|(body, _)| Area::of(body, body.min.y)).collect();
+    let most = |area: &Area| areas.iter().map(|front| area.hidden_by(front)).max();
+    areas.iter().filter_map(most).collect()
 }
 
 /// A path from above, with no more points than it takes: two that meet in the
