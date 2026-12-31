@@ -8,6 +8,8 @@ use protobench_core::{BenchError, ProbeId};
 use protobench_project::{
     Along, Built, Did, Facts, Finding, Keys, Kind, Paths, Record, Severity, Terminal, findings,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use protobench_project::{Answer, Harm, Wish};
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
@@ -338,6 +340,19 @@ impl Sim {
     /// last moments.
     pub(crate) fn burns(&self, part: usize) -> bool {
         self.record.burns(part)
+    }
+
+    /// What is hot for taking too much. Nothing, where all is well.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn harms(&self) -> Vec<Harm> {
+        self.built.harms()
+    }
+
+    /// Why a part does not do what was expected of it, from what the run told
+    /// up to now.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn why(&self, wish: Wish) -> Option<Answer> {
+        protobench_project::why(&self.opened.project, &self.built, &self.record, wish)
     }
 
     /// Looks again for what is wrong, when the run told something new.

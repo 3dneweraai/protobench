@@ -1,6 +1,7 @@
 //! What too much current does to things as they run: how hot each of them got.
 //! It is only told, for the bench to show: nothing here changes the circuit.
 
+use protobench_contracts::{State, Unfit};
 use protobench_core::Tally;
 
 use crate::{
@@ -53,19 +54,47 @@ pub struct Harm {
     pub hurt: Hurt,
     /// How far it went, from 0 to 1. At 1 the real one is lost.
     pub heat: f64,
+    /// Whether it burned here too: it is of no use, hot or cold.
+    pub is_burnt: bool,
 }
 
-/// How hot each thing on the bench is, step after step.
-#[derive(Debug, Clone, Default)]
-pub struct Harms {
+/// How hot each thing on the bench is. It is of the bench, and goes back in
+/// time with it.
+#[derive(Debug, Default)]
+pub(crate) struct Harms {
     parts: Vec<f64>,
-    pins: Vec<(Terminal, f64)>,
+    pins: Vec<f64>,
     wires: Vec<f64>,
-    /// The wires between 5 V and ground, once they were looked for.
-    shorting: Option<Vec<usize>>,
-    /// Those that take what goes through a part that shorts the supply, which
-    /// it was.
-    through: Option<(usize, Vec<usize>)>,
+    /// What each of the pins is.
+    names: Vec<Terminal>,
+    /// The wires between 5 V and ground.
+    shorting: Vec<usize>,
+    /// Those that take what goes through each part, when it shorts the supply.
+    through: Vec<Vec<usize>>,
+}
+
+impl State for Harms {
+    fn save(&self, to: &mut Vec<u8>) {
+        let Self {
+            parts,
+            pins,
+            wires,
+            // Of the project, which stays as it is while there is a bench.
+            names: _,
+            shorting: _,
+            through: _,
+        } = self;
+        for heats in [parts, pins, wires] {
+            State::save(&heats[..], to);
+        }
+    }
+
+    fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
+        for heats in [&mut self.parts, &mut self.pins, &mut self.wires] {
+            State::restore(&mut heats[..], from)?;
+        }
+        Ok(())
+    }
 }
 
 /// What too much does to a part, if anything does.
@@ -87,15 +116,19 @@ fn excess(kind: Kind, way: &Tally) -> f64 {
         return 0.0;
     }
     if matches!(kind, Kind::Resistor { .. }) {
-        return ((steady(way) / limit).powi(2) - 1.0).max(0.0);
+        return (squared(steady(way) / limit) - 1.0).max(0.0);
     }
     // For as much of the time as it is over.
     let share = way.over.as_secs_f64() / span;
     if share > RUSH {
-        ((way.most / limit).powi(2) - 1.0).max(0.0) * share
+        (squared(way.most / limit) - 1.0).max(0.0) * share
     } else {
         0.0
     }
+}
+
+fn squared(value: f64) -> f64 {
+    value * value
 }
 
 /// A heat a while later.
@@ -108,18 +141,52 @@ fn after(heat: f64, rate: f64, seconds: f64) -> f64 {
 }
 
 impl Harms {
-    /// Takes note of a step that went by: `did` is what was counted in it.
-    /// Of another circuit, there are others.
-    pub fn note(&mut self, project: &Project, built: &Built, did: &Did) {
-        self.parts.resize(project.parts.len(), 0.0);
-        let mut seconds = did.led.span.as_secs_f64();
+    /// All of it cold.
+    pub(crate) fn new(project: &Project, pins: impl Iterator<Item = Terminal>) -> Self {
+        let names: Vec<_> = pins.collect();
+        // What has a limit of its own is lost before its wires are.
+        let through = project.parts.iter().enumerate().map(|(n, part)| {
+            if part.kind.limit().is_none() {
+                around(project, n)
+            } else {
+                Vec::new()
+            }
+        });
+        Self {
+            parts: vec![0.0; project.parts.len()],
+            pins: vec![0.0; names.len()],
+            wires: vec![0.0; project.wires.len()],
+            names,
+            shorting: shorting(project),
+            through: through.collect(),
+        }
+    }
+
+    /// Another part was put in the place of one that burned: it is cold.
+    pub(crate) fn replaced(&mut self, part: usize) {
+        if let Some(heat) = self.parts.get_mut(part) {
+            *heat = 0.0;
+        }
+    }
+
+    /// Takes note of a step that went by. `volts` is what is across each part
+    /// now.
+    fn note(
+        &mut self,
+        kind: impl Fn(usize) -> Option<Kind>,
+        volts: impl Fn(usize) -> f64,
+        did: &Did,
+    ) {
+        let spans = did.parts.iter().map(|part| part.all.span);
+        let span = spans.fold(did.led.span, Ord::max);
+        let seconds = span.as_secs_f64();
         let mut shorts = None;
-        let parts = project.parts.iter().zip(&did.parts).enumerate();
-        for (heat, (n, (part, did))) in self.parts.iter_mut().zip(parts) {
-            seconds = seconds.max(did.all.span.as_secs_f64());
-            let kind = part.kind;
+        for (n, (heat, did)) in self.parts.iter_mut().zip(&did.parts).enumerate() {
+            let Some(kind) = kind(n) else {
+                continue;
+            };
             let rate = if matches!(kind, Kind::Electrolytic { .. }) {
-                f64::from(u8::from(built.voltage(n) < -REVERSED)) / SWELLS
+                f64::from(u8::from(volts(n) < -REVERSED)) / SWELLS
             } else {
                 let excess = did.ways.iter().map(|way| excess(kind, way));
                 (excess.fold(0.0, f64::max) * WARMS).min(FASTEST)
@@ -135,50 +202,63 @@ impl Harms {
                 shorts = shorts.or(Some(n));
             }
         }
-        self.pins.resize(did.pins.len(), (Terminal::Ground, 0.0));
-        for ((pin, heat), did) in self.pins.iter_mut().zip(&did.pins) {
-            *pin = did.pin;
+        for (heat, did) in self.pins.iter_mut().zip(&did.pins) {
             let over = did.current.over.as_secs_f64();
             let is_over = over > did.current.span.as_secs_f64() * RUSH;
             *heat = after(*heat, f64::from(u8::from(is_over)) / GLOWS, seconds);
         }
-        self.wires(project, shorts, seconds);
-    }
-
-    /// Warms the wires that short the supply, by themselves or through a part.
-    fn wires(&mut self, project: &Project, shorts: Option<usize>, seconds: f64) {
-        self.wires.resize(project.wires.len(), 0.0);
-        let shorting = self.shorting.get_or_insert_with(|| shorting(project));
-        match shorts {
-            Some(part) if self.through.as_ref().is_none_or(|(was, _)| *was != part) => {
-                self.through = Some((part, around(project, part)));
-            }
-            Some(_) => {}
-            None => self.through = None,
-        }
-        let through = self.through.as_ref().map(|(_, wires)| wires);
+        // Those that short the supply, by themselves or through a part.
+        let through = shorts.and_then(|part| self.through.get(part));
         for (n, heat) in self.wires.iter_mut().enumerate() {
-            let is_hot = shorting.contains(&n) || through.is_some_and(|all| all.contains(&n));
+            let is_hot = self.shorting.contains(&n) || through.is_some_and(|all| all.contains(&n));
             *heat = after(*heat, f64::from(u8::from(is_hot)) / GLOWS, seconds);
         }
     }
+}
 
-    /// What is hot now. Nothing, on a bench where all is well.
-    pub fn all(&self, project: &Project) -> Vec<Harm> {
-        let harm = |what, hurt, heat: f64| (heat > 0.0).then_some(Harm { what, hurt, heat });
-        let parts = project.parts.iter().zip(&self.parts).enumerate();
-        let parts =
-            parts.filter_map(|(n, (part, heat))| harm(Suffers::Part(n), hurts(part.kind)?, *heat));
-        let wires = self.wires.iter().enumerate();
-        let wires = wires.filter_map(|(n, heat)| harm(Suffers::Wire(n), Hurt::Glows, *heat));
-        let pins = self.pins.iter();
-        let pins = pins.filter_map(|(pin, heat)| harm(Suffers::Pin(*pin), Hurt::Glows, *heat));
+impl Built {
+    /// Warms what took too much in a step, and cools the rest.
+    pub(crate) fn warm(&mut self, did: &Did) {
+        let mut harms = std::mem::take(&mut self.harms);
+        harms.note(|part| self.kind(part), |part| self.voltage(part), did);
+        self.harms = harms;
+    }
+
+    /// What is hot now, or burnt. Nothing, on a bench where all is well. It is
+    /// as of the last step that was counted: see [`Built::did`].
+    pub fn harms(&self) -> Vec<Harm> {
+        let harm = |what, hurt, heat: f64, is_burnt| {
+            (heat > 0.0 || is_burnt).then_some(Harm {
+                what,
+                hurt,
+                heat,
+                is_burnt,
+            })
+        };
+        let parts = self.harms.parts.iter().enumerate();
+        let parts = parts.filter_map(|(n, heat)| {
+            let hurt = hurts(self.kind(n)?)?;
+            harm(Suffers::Part(n), hurt, *heat, self.is_burnt(n))
+        });
+        let wires = self.harms.wires.iter().enumerate();
+        let wires = wires.filter_map(|(n, heat)| harm(Suffers::Wire(n), Hurt::Glows, *heat, false));
+        let pins = self.harms.names.iter().zip(&self.harms.pins);
+        let pins =
+            pins.filter_map(|(pin, heat)| harm(Suffers::Pin(*pin), Hurt::Glows, *heat, false));
         parts.chain(wires).chain(pins).collect()
+    }
+
+    /// The parts that take no more, and are not burnt yet: for who lets parts
+    /// burn to open them, with [`Built::burn`].
+    pub fn lost(&self) -> Vec<usize> {
+        let parts = 0..self.harms.parts.len();
+        let lost = parts.filter(|part| self.is_lost(*part) && !self.is_burnt(*part));
+        lost.collect()
     }
 
     /// Whether a part took all it could: the real one no longer works.
     pub fn is_lost(&self, part: usize) -> bool {
-        self.parts.get(part).is_some_and(|heat| *heat >= 1.0)
+        self.harms.parts.get(part).is_some_and(|heat| *heat >= 1.0)
     }
 }
 

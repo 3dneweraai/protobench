@@ -73,7 +73,12 @@ mod tests {
     }
 
     fn harms(heat: f64) -> [Harm; 5] {
-        let harm = |what, hurt| Harm { what, hurt, heat };
+        let harm = |what, hurt| Harm {
+            what,
+            hurt,
+            heat,
+            is_burnt: false,
+        };
         [
             harm(Suffers::Part(0), Hurt::Chars),
             harm(Suffers::Part(1), Hurt::Glares),
