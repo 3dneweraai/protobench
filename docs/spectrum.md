@@ -1,5 +1,9 @@
 # The spectrum, and what a filter does
 
+[Em português](spectrum.pt-BR.md)
+
+![The Bode plot of a filter, with its corner marked at 1.6 Hz](spectrum.webp)
+
 ## In the window
 
 **Spectrum** opens with the Q key, or by its button in the head of the
@@ -12,6 +16,16 @@ is told by how many lines it takes to repeat.
 and the capacitor that are on the bench, and both ends can be others.
 **Measure** draws the gain over the phase, with the corner marked. The bench
 goes on meanwhile: what is measured is another one, equal to it.
+
+### Try it
+
+1. Open the example *Filter*, and press Q. The pin D9 goes on and off a
+   thousand times a second: its fundamental is 1 kHz, and the harmonics are
+   those of a narrow pulse.
+2. Choose **Bode plot**, from 0.1 Hz to 1 kHz, and **Measure**. 10 kΩ and 10 µF
+   have their corner at 1.6 Hz, where what comes out is 45° late. The 1 kHz of
+   the pin is far to the right of it, more than 50 dB down: that is why the
+   voltage on the capacitor is steady.
 
 ## `spectrum`
 

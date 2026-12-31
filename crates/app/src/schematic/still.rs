@@ -369,8 +369,12 @@ impl App {
             return;
         };
         let name = file_name(&self.sim.opened.project.name);
+        #[cfg(not(target_arch = "wasm32"))]
         let folder = self.states.get::<super::Diagram>().folder.clone();
-        self.save_file(&name, kept.ending(), &bytes, folder);
+        // A browser has the one it has.
+        #[cfg(target_arch = "wasm32")]
+        let folder: Option<std::path::PathBuf> = None;
+        self.save_file(&name, kept.ending(), &bytes, folder.as_deref());
     }
 
     /// Saves a file among what the person downloads, or in that folder, and
@@ -381,11 +385,11 @@ impl App {
         name: &str,
         ending: &str,
         bytes: &[u8],
-        folder: Option<std::path::PathBuf>,
+        folder: Option<&std::path::Path>,
     ) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let folder = folder.or_else(downloads);
+            let folder = folder.map(std::path::Path::to_owned).or_else(downloads);
             let saved = folder.map(|folder| put_in(&folder, name, ending, bytes));
             let told = match saved {
                 Some(Ok(path)) => format!("{} {}", tr("Saved:", "Salvo:"), path.display()),

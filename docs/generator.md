@@ -1,5 +1,9 @@
 # Generators
 
+[Em português](generator.pt-BR.md)
+
+![A square wave on D5, with its frequency and how much of the time it is high](generator.webp)
+
 A generator puts a signal on a pin, a leg or a hole, with no program for it: a
 square wave, a train of pulses, a sine, a ramp, a table of times and voltages,
 or a message as a serial port, a master of I²C or a master of SPI sends
@@ -26,6 +30,14 @@ running. **Drawn** is a wave made by hand: a drag over the picture draws it.
 
 **On** and **Off** are beside each. All of them are turned off at once by "Turn
 all the generators off", in the palette. All of it can be undone.
+
+### Try it
+
+1. Press G, then **New generator**, and choose the point D5.
+2. Write `2k` in **Frequency** and `25` in **Time high**.
+3. Put the oscilloscope on D5: it reads 2 kHz, high for a quarter of the time.
+4. Choose **Drawn** and drag over the picture. What you draw is what is on the
+   pin, ten milliseconds of it, again and again.
 
 ## `drive`
 

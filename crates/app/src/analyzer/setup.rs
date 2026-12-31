@@ -173,8 +173,8 @@ impl App {
         #[cfg(test)]
         let folder = analyzer.folder.clone();
         #[cfg(not(test))]
-        let folder = None;
-        self.save_file(&name, ending, text.as_bytes(), folder);
+        let folder: Option<std::path::PathBuf> = None;
+        self.save_file(&name, ending, text.as_bytes(), folder.as_deref());
     }
 }
 

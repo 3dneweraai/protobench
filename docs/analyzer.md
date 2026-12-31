@@ -1,5 +1,9 @@
 # The logic analyzer
 
+[Em português](analyzer.pt-BR.md)
+
+![Two lines of I²C, with what was said on them under each pulse](analyzer.webp)
+
 It records points of the circuit: pins, legs and holes, 16 at once. This is a
 simulation, so there is no sampling rate: every change is kept, at the
 picosecond it happened, and no glitch is short enough to be missed.
@@ -43,6 +47,17 @@ read from the start.
 
 It goes on recording while it is closed, for the buttons of the bench to be
 pressed meanwhile, and says when what it waits for came.
+
+### Try it
+
+1. Open the example *Thermometer*, and press C. What the board writes on its
+   display is under the two lines, and in the list.
+2. In **Trigger**, choose **Frame**, then **Address**, and leave `0x27`, which is
+   the display. The program writes only when the temperature changes, so
+   nothing comes yet.
+3. Close it, and press **Start over**. The window says that it caught
+   I²C 0x27, at 51.2 ms: the first thing the program ever says.
+4. Open it again. The picture is held there, with what came before and after.
 
 ## `capture`
 
