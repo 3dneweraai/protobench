@@ -334,9 +334,6 @@ fn ends_of_stages(assembly: &Assembly) -> Vec<usize> {
 
 #[test]
 fn a_real_board_finds_every_example_right_at_the_end_of_each_stage() {
-    // The circuit of this one, with no ground yet, is more than the solver can
-    // do with the program that tests it: the simulated board stops.
-    const UNSOLVED: (&str, usize) = ("parking", 21);
     let mut asked = 0;
     let mut odd = Vec::new();
     for (name, project) in examples() {
@@ -349,10 +346,6 @@ fn a_real_board_finds_every_example_right_at_the_end_of_each_stage() {
             let so_far = assembly.built(done);
             let verdict = judged(&so_far, &so_far);
             asked += 1;
-            let is_lost = matches!(&verdict, Err(why) if why == "Lost");
-            if is_lost && (name.as_str(), done) == UNSOLVED {
-                continue;
-            }
             if !matches!(verdict, Ok(Verdict::Right { .. })) {
                 odd.push(format!("{name}, {done}: {verdict:?}"));
             }
