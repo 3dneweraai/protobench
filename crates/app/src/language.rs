@@ -17,7 +17,10 @@ pub(crate) const FEATURE: Feature =
             .called(|_| tr("Language", "Idioma"))
             .signed(|_| Sign::Word(code()))
             .menu(Menu::new(8, |app, ui, _, _| {
-                choices(ui, |ui| app.offers.choice(ui));
+                choices(ui, |ui| {
+                    app.offers.choice(ui);
+                    app.which_this_is(ui);
+                });
             }))]);
 
 const ACTIONS: &[Action] = &[

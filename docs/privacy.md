@@ -98,6 +98,21 @@ It is not perfect: a fault could say something of yours in words nobody
 thought of. That is why the report is shown to you, word for word as it would
 go, before it does.
 
+## Asking whether there is a newer one
+
+The Protobench that is downloaded as a release asks GitHub, as its window
+opens and once a day at most, which release is the newest:
+`https://api.github.com/repos/3dneweraai/protobench/releases/latest`, the
+address anyone can open. It sends nothing with the question: no account, no
+version, nothing of the computer. GitHub sees your internet address, as any
+site you open does. The makers of Protobench are told nothing of it.
+
+When there is a newer one, the window says so, and the menu of the language has
+a button that opens its page. Nothing is downloaded and nothing changes by
+itself. To never be asked for, take the mark off **Tell me of new versions**, in
+the same menu. What is built from the source, `protobench mcp` and the other
+commands with no window never ask, and neither does the page.
+
 ## What compiling asks for
 
 Code you build in the page is compiled in your browser and sent nowhere. The

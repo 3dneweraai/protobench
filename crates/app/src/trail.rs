@@ -19,7 +19,8 @@ use crate::{
 
 /// The commit this was built from, when whoever built it said so. GitHub
 /// Actions says it by itself.
-const COMMIT: &str = match (option_env!("PROTOBENCH_COMMIT"), option_env!("GITHUB_SHA")) {
+pub(crate) const COMMIT: &str = match (option_env!("PROTOBENCH_COMMIT"), option_env!("GITHUB_SHA"))
+{
     (Some(commit), _) | (None, Some(commit)) => commit,
     (None, None) => "",
 };
