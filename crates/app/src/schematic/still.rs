@@ -372,16 +372,29 @@ impl App {
         self.keep_in_a_file(&name, kept.ending(), &bytes);
     }
 
-    /// Saves a file among what the person downloads, and says where.
+    /// Saves a file where those of the diagram go, and says where.
     pub(crate) fn keep_in_a_file(&mut self, name: &str, ending: &str, bytes: &[u8]) {
         #[cfg(not(target_arch = "wasm32"))]
+        let folder = self.states.get::<super::Diagram>().folder.clone();
+        // A browser has the one it has.
+        #[cfg(target_arch = "wasm32")]
+        let folder: Option<std::path::PathBuf> = None;
+        self.save_file(name, ending, bytes, folder.as_deref());
+    }
+
+    /// Saves a file among what the person downloads, or in that folder, and
+    /// says where.
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+    pub(crate) fn save_file(
+        &mut self,
+        name: &str,
+        ending: &str,
+        bytes: &[u8],
+        folder: Option<&std::path::Path>,
+    ) {
+        #[cfg(not(target_arch = "wasm32"))]
         {
-            let folder = self
-                .states
-                .get::<super::Diagram>()
-                .folder
-                .clone()
-                .or_else(downloads);
+            let folder = folder.map(std::path::Path::to_owned).or_else(downloads);
             let saved = folder.map(|folder| put_in(&folder, name, ending, bytes));
             let told = match saved {
                 Some(Ok(path)) => format!("{} {}", tr("Saved:", "Salvo:"), path.display()),
@@ -395,14 +408,11 @@ impl App {
             self.tell(&told);
         }
         #[cfg(target_arch = "wasm32")]
-        {
-            let name = format!("{name}.{ending}");
-            if hand_over(&name, bytes).is_none() {
-                self.tell(tr(
-                    "The browser did not take the file",
-                    "O navegador não aceitou o arquivo",
-                ));
-            }
+        if hand_over(&format!("{name}.{ending}"), bytes).is_none() {
+            self.tell(tr(
+                "The browser did not take the file",
+                "O navegador não aceitou o arquivo",
+            ));
         }
     }
 }

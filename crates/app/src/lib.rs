@@ -6,6 +6,7 @@ mod again;
 mod analyzer;
 mod app;
 mod arrange;
+mod assembly;
 mod assistant;
 mod bars;
 mod before;

@@ -675,7 +675,7 @@ const LETTERS: usize = 14;
 
 /// What a point is called in few letters: a pin by its name, and a hole by
 /// the leg that is in it.
-fn name_of(at: Terminal, sim: &Sim) -> String {
+pub(crate) fn name_of(at: Terminal, sim: &Sim) -> String {
     name_within(at, sim, LETTERS)
 }
 
@@ -713,7 +713,7 @@ fn is_power(at: Terminal, sim: &Sim) -> bool {
 
 /// The pins of the board in use, and the legs that are on no pin: what there
 /// is to look at.
-fn points(sim: &Sim) -> (Vec<Terminal>, Vec<Terminal>) {
+pub(crate) fn points(sim: &Sim) -> (Vec<Terminal>, Vec<Terminal>) {
     let project = &sim.opened.project;
     let wires = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
     let legs = || project.parts.iter().flat_map(|p| p.legs.iter().copied());
@@ -922,6 +922,7 @@ impl App {
                     .font(theme::bold(13.0))
                     .color(t.ink),
             );
+            let wide = ui.available_width();
             ui.add_space(4.0);
             let (state, ink) = match self.scope.state {
                 _ if self.scope.picking.is_some() => (
@@ -962,9 +963,23 @@ impl App {
                     self.scope.armed = None;
                     self.scope.fired = None;
                 }
+                if self.scope.picking.is_none() {
+                    ui.add_space(4.0);
+                    self.instruments(ui, wide >= NARROW);
+                }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let text = egui::RichText::new(state).font(theme::medium(11.5));
-                    ui.add(egui::Label::new(text.color(ink)).truncate());
+                    let font = theme::medium(11.5);
+                    let whole = ui.painter().layout_no_wrap(state.to_owned(), font, ink);
+                    if self.scope.picking.is_some() || whole.size().x <= ui.available_width() {
+                        let text = egui::RichText::new(state).font(theme::medium(11.5));
+                        ui.add(egui::Label::new(text.color(ink)).truncate());
+                        return;
+                    }
+                    // Its color, where there is no room for the word.
+                    let (place, light) = ui.allocate_exact_size(vec2(8.0, 30.0), Sense::hover());
+                    ui.painter().circle_filled(place.center(), 3.5, ink);
+                    light.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, state));
+                    light.on_hover_text(state);
                 });
             });
         });
@@ -1146,7 +1161,7 @@ fn tag(ui: &mut Ui, color: Color32, name: &str) -> egui::Response {
 }
 
 mod screen;
-mod under;
+pub(crate) mod under;
 
 #[cfg(test)]
 mod tests;

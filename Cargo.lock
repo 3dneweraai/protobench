@@ -3019,6 +3019,7 @@ dependencies = [
  "pollster",
  "protobench-accuracy",
  "protobench-arrange",
+ "protobench-assembly",
  "protobench-contracts",
  "protobench-core",
  "protobench-engine-avr",

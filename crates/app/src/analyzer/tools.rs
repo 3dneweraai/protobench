@@ -19,6 +19,8 @@ use crate::{
 };
 
 /// How many lines are recorded at most.
+use super::tape::{length_of, number};
+
 const LINES: usize = 16;
 
 pub(super) const TOOLS: &[Tool] = &[Tool::new(
@@ -334,37 +336,6 @@ impl Asked {
             }
         }
     }
-}
-
-/// A time as a person writes it with its unit, such as `10 us`, in
-/// picoseconds.
-fn length_of(text: &str) -> Option<u64> {
-    let units = [
-        ("ns", 1e3),
-        ("us", 1e6),
-        ("µs", 1e6),
-        ("ms", 1e9),
-        ("s", 1e12),
-    ];
-    let text = text.trim();
-    let (value, scale) = units
-        .into_iter()
-        .find_map(|(unit, scale)| Some((text.strip_suffix(unit)?, scale)))?;
-    let value: f64 = value.trim().replace(',', ".").parse().ok()?;
-    let length = value * scale;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let whole = length.round() as u64;
-    (1e3..=1e13).contains(&length).then_some(whole)
-}
-
-/// A number as a program writes it: `0x3C` or `60`.
-fn number(text: &str) -> Option<u16> {
-    let text = text.trim();
-    let hex = text.strip_prefix("0x").or(text.strip_prefix("0X"));
-    hex.map_or_else(
-        || text.parse().ok(),
-        |hex| u16::from_str_radix(hex, 16).ok(),
-    )
 }
 
 fn called(kind: &str, names: &[&str]) -> String {
