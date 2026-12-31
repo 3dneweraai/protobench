@@ -98,7 +98,12 @@ fn holds(name: &str, project: &Project) -> Assembly {
         .flat_map(|part| assembly.spare(part).to_vec())
         .collect();
     assert_eq!(shared(&table, &spare), shared(project, &[]), "{name}");
-    // A leg with no name joins nothing: its strip has nothing else in it.
+    // The third leg of a switch joins nothing: its strip has nothing else in it.
+    // Those of a button are joined to the ones with a name.
+    let switches = (0..table.parts.len())
+        .filter(|part| matches!(table.parts[*part].kind, Kind::Switch { .. }))
+        .flat_map(|part| assembly.spare(part).to_vec());
+    let spare: Vec<Terminal> = switches.collect();
     let ends = table.wires.iter().flat_map(|wire| [wire.from, wire.to]);
     let legs = table.parts.iter().flat_map(|part| part.legs.clone());
     for end in ends.chain(legs) {

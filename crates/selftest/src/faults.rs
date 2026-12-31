@@ -1,6 +1,6 @@
 //! What a hand gets wrong with a breadboard, one thing at a time.
 
-use protobench_project::{COLUMNS, Kind, Netlist, Project, Terminal};
+use protobench_project::{COLUMNS, Kind, Netlist, Part, Project, Terminal};
 
 /// One thing that is not on the table as it is in the project. Parts and wires
 /// are told by their index there.
@@ -226,10 +226,7 @@ pub(crate) fn all(project: &Project) -> Vec<Fault> {
 fn bridges(project: &Project) -> Vec<Fault> {
     let netlist = Netlist::new(project);
     let ends = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
-    let legs = project
-        .parts
-        .iter()
-        .flat_map(|part| part.legs.iter().copied());
+    let legs = project.parts.iter().flat_map(Part::holes);
     let mut used: Vec<Terminal> = ends.chain(legs).map(Terminal::strip).collect();
     used.sort_unstable();
     used.dedup();

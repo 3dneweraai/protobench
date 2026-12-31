@@ -322,7 +322,7 @@ impl Copies {
             return Some(self.lie(project, scene, Vec3::ZERO)).filter(stays);
         }
         let ends = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
-        let used = project.parts.iter().flat_map(|part| part.legs.clone());
+        let used = project.parts.iter().flat_map(Part::holes);
         let used: HashSet<Terminal> = used.chain(ends).collect();
         let is_free = |leg: &Terminal| {
             let is_rail = matches!(leg, Terminal::Rail { .. });
@@ -330,7 +330,11 @@ impl Copies {
         };
         shifts(&legs, project.breadboard)
             .into_iter()
-            .filter(|shift| shift.legs.iter().flatten().all(is_free))
+            .filter(|shift| {
+                let parts = self.copied.parts().iter().filter(|part| !part.is_loose());
+                let mut parts = parts.zip(&shift.legs);
+                parts.all(|(part, legs)| part.kind.holes(legs).iter().all(is_free))
+            })
             .map(|shift| self.lay(project, scene, shift))
             .find(stays)
     }
