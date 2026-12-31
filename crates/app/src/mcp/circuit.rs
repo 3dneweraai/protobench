@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use protobench_project::{
-    COLUMNS, Kind, License, Net, NetKind, Netlist, Note, Part, Project, Refusal, Terminal,
+    Board, COLUMNS, Kind, License, Net, NetKind, Netlist, Note, Part, Project, Refusal, Terminal,
     WIRE_COLORS, Wire,
 };
 use protobench_view::{Body, Camera, Ghost, Scene, fit, fit_across, legs, place};
@@ -93,9 +93,7 @@ pub(crate) fn kind_of(id: &str, told: &Map<String, Value>) -> Result<Kind, Strin
     whole.insert("kind".to_owned(), json!(name));
     let kind: Kind =
         serde_json::from_value(Value::Object(whole)).map_err(|e| format!("{id}: a {name}: {e}"))?;
-    within(kind)
-        .and_then(|()| kind.check())
-        .map_err(|e| format!("{id}: {e}"))?;
+    kind.check_strictly().map_err(|e| format!("{id}: {e}"))?;
     Ok(kind)
 }
 
@@ -128,56 +126,10 @@ pub(crate) fn settings_of(has: &Map<String, Value>) -> String {
         .join(", ")
 }
 
-/// What each setting that is a number is held to, by its kind and its name:
-/// the least and the most. What has no most is anything above the least.
-const RANGES: [(&str, &str, f64, f64); 13] = [
-    ("resistor", "ohms", 0.0, f64::INFINITY),
-    ("potentiometer", "ohms", 0.0, f64::INFINITY),
-    ("potentiometer", "turn", 0.0, 1.0),
-    ("capacitor", "farads", 0.0, f64::INFINITY),
-    ("electrolytic", "farads", 0.0, f64::INFINITY),
-    ("light_sensor", "light", 0.0, 1.0),
-    ("temperature_sensor", "celsius", -55.0, 150.0),
-    ("distance_sensor", "cm", 2.0, 400.0),
-    // Fifty turns either way: more than a hand does, and a run is short.
-    ("encoder", "position", -1_000.0, 1_000.0),
-    ("dht11", "celsius", 0.0, 50.0),
-    ("dht11", "humidity", 20.0, 90.0),
-    ("dht22", "celsius", -40.0, 80.0),
-    ("dht22", "humidity", 0.0, 100.0),
-];
-
 /// What a setting takes, in words: `from 0 to 1`, `above 0`.
-pub(crate) fn range(kind: &str, key: &str) -> Option<String> {
-    let range = RANGES.iter().find(|row| (row.0, row.1) == (kind, key));
-    range.map(|(.., low, high)| {
-        if high.is_finite() {
-            format!("from {low} to {high}")
-        } else {
-            format!("above {low}")
-        }
-    })
-}
-
-/// Whether each setting is within what the bench takes, and what it takes
-/// when one is not.
-fn within(kind: Kind) -> Result<(), String> {
-    let (name, set) = (tag(kind), settings(kind));
-    for (_, key, low, high) in RANGES.iter().filter(|row| row.0 == name) {
-        let Some(value) = set.get(*key).and_then(Value::as_f64) else {
-            continue;
-        };
-        let is_within = if high.is_finite() {
-            (*low..=*high).contains(&value)
-        } else {
-            value.is_finite() && value > *low
-        };
-        if !is_within {
-            let takes = range(&name, key).unwrap_or_default();
-            return Err(format!("`{key}` is {takes}, not {value}"));
-        }
-    }
-    Ok(())
+pub(crate) fn range(kind: Kind, key: &str) -> Option<String> {
+    let mut all = kind.package().settings.iter();
+    all.find(|range| range.name == key)?.told()
 }
 
 /// The leg of a kind that goes by a name, or by its place counted from 1. A
@@ -687,7 +639,8 @@ fn meant(name: &str) -> Option<String> {
         return is(format!("D{pin}"));
     }
     // Upper case is a pin: lower case is a row of the breadboard.
-    let is_pin = |text: &str| Terminal::parse(text).is_some_and(is_pin);
+    let board = Board::default();
+    let is_pin = |text: &str| Terminal::parse(text).is_some_and(|at| board.has(at));
     [plain, &*upper]
         .into_iter()
         .find(|text| *text != name && is_pin(text))
@@ -735,6 +688,9 @@ fn why(refusal: Refusal) -> String {
         Refusal::Taken(hole) => format!("{hole} is taken, and a hole takes one thing"),
         Refusal::AlreadyJoined => "both ends are on holes that are already joined".to_owned(),
         Refusal::NoHole(leg) => format!("no hole beside {leg} is free for its wire"),
+        Refusal::UnderBoard(at) => {
+            format!("the board is over {at}, or stands on it: use a free hole of the same column")
+        }
     }
 }
 
@@ -806,8 +762,8 @@ pub(crate) fn kept(told: &Value, mut project: Project) -> Result<Project, String
 }
 
 /// What to say of the holes that were named and that nothing else uses, when a
-/// pin is called the same in upper case: `d9` was meant as `D9`.
-pub(crate) fn mistaken(told: &Value) -> String {
+/// pin of the board is called the same in upper case: `d9` was meant as `D9`.
+pub(crate) fn mistaken(board: Board, told: &Value) -> String {
     let lists = |key: &str| told[key].as_array().into_iter().flatten();
     let parts = lists("parts").filter_map(|part| part["legs"].as_array());
     let ends = lists("nets")
@@ -816,11 +772,13 @@ pub(crate) fn mistaken(told: &Value) -> String {
     let read = |name: &Value| Terminal::parse(name.as_str()?);
     let mut named: Vec<Terminal> = parts.chain(ends).flatten().filter_map(read).collect();
     // The legs of a button that nobody has to name.
-    let buttons = lists("parts").filter(|part| part["kind"] == "button");
-    let legs = buttons.filter_map(|part| part["legs"].as_array());
-    named.extend(legs.flat_map(|legs| {
+    let known = lists("parts").filter_map(|part| {
+        let kind = Kind::new(part["kind"].as_str()?)?;
+        Some((kind, part["legs"].as_array()?))
+    });
+    named.extend(known.flat_map(|(kind, legs)| {
         let legs: Vec<Terminal> = legs.iter().filter_map(read).collect();
-        Kind::Button.twins(&legs).into_iter().flatten()
+        kind.twins(&legs).into_iter().flatten()
     }));
     named.sort_unstable();
     named.dedup();
@@ -828,10 +786,12 @@ pub(crate) fn mistaken(told: &Value) -> String {
     for hole in named.iter().filter(|end| is_hole(**end)) {
         let name = hole.to_string();
         let pin = name.to_ascii_uppercase();
-        let is_shared = named
-            .iter()
-            .any(|other| other != hole && other.strip() == hole.strip());
-        if pin != name && !is_shared && Terminal::parse(&pin).is_some_and(is_pin) {
+        let is_shared = board.pin_by(*hole).is_some()
+            || named
+                .iter()
+                .any(|other| other != hole && other.strip() == hole.strip());
+        let is_pin = Terminal::parse(&pin).is_some_and(|pin| board.has(pin));
+        if pin != name && !is_shared && is_pin {
             let _ = writeln!(
                 said,
                 "{name} is a hole of the breadboard, and nothing else that was told is joined to \
@@ -847,6 +807,7 @@ pub(crate) fn mistaken(told: &Value) -> String {
 pub(crate) fn keep(told: &Value, was: &Project, laid: &mut Project) -> Result<(), String> {
     let circuit = std::mem::replace(laid, was.clone());
     laid.format = circuit.format;
+    laid.board = circuit.board;
     laid.firmware = circuit.firmware;
     laid.breadboard = circuit.breadboard;
     laid.parts = circuit.parts;
@@ -1248,7 +1209,7 @@ pub(crate) fn joined(project: &Project) -> String {
                 ", and its other two legs in {with_one}, joined to {one}, and {with_other}, \
                  joined to {other}"
             ),
-            ([one, other], None) if part.kind == Kind::Button && is_facing(*one, *other) => {
+            ([one, other], None) if part.kind.has_four_legs() && is_facing(*one, *other) => {
                 ", a button with two legs: on one with four these are always joined, so use \
                  opposite corners, two columns apart"
                     .to_owned()

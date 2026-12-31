@@ -1,7 +1,7 @@
 //! Why a part does not do what was expected of it, told to an assistant as
 //! data: each thing on the way to it, with what was measured there.
 
-use protobench_project::{Deed, Kind, Pick, Project, State, Step, Wish};
+use protobench_project::{Deed, Pick, Project, State, Step, Unit, Wish};
 use serde_json::{Value, json};
 
 use crate::{
@@ -192,21 +192,32 @@ fn usual(project: &Project, wish: Wish) -> Vec<Value> {
             json!({"ms": 600}),
         ]
     };
-    match touched.map(|part| (&part.id, part.kind)) {
-        Some((id, Kind::Button)) => twice(json!({"press": id}), json!({"release": id})),
-        Some((id, Kind::Encoder { position })) => twice(
-            json!({"set": id, "position": position.saturating_add(4)}),
-            json!({"set": id, "position": position}),
-        ),
-        Some((id, Kind::Keypad)) => twice(
+    let Some(part) = touched else {
+        return vec![json!({"ms": 3100})];
+    };
+    let (id, package) = (&part.id, part.kind.package());
+    // Turned by a few clicks, or flipped, as a hand does.
+    let mut settings = package.settings.iter().zip(part.kind.settings());
+    let turned = settings.find_map(|(range, (name, at))| {
+        let (on, off) = match range.unit? {
+            #[allow(clippy::cast_possible_truncation)]
+            Unit::Clicks => (json!(at as i64 + 4), json!(at as i64)),
+            Unit::YesOrNo if range.hand.as_ref()?.by_click => (json!(at == 0.0), json!(at != 0.0)),
+            _ => return None,
+        };
+        Some((json!({"set": id, name: on}), json!({"set": id, name: off})))
+    });
+    if let Some((on, off)) = turned {
+        twice(on, off)
+    } else if !package.keys.is_empty() {
+        twice(
             json!({"press": id, "key": "5"}),
             json!({"release": id, "key": "5"}),
-        ),
-        Some((id, Kind::Switch { closed })) => twice(
-            json!({"set": id, "closed": !closed}),
-            json!({"set": id, "closed": closed}),
-        ),
-        _ => vec![json!({"ms": 3100})],
+        )
+    } else if package.presses.is_some() {
+        twice(json!({"press": id}), json!({"release": id}))
+    } else {
+        vec![json!({"ms": 3100})]
     }
 }
 

@@ -481,9 +481,9 @@ impl Sheet<'_> {
                 let Some(((entry, drawing), own)) = own else {
                     continue;
                 };
-                for number in entry.pins.get(*leg).copied().unwrap_or(&[]) {
+                for number in entry.pins.get(*leg).into_iter().flatten() {
                     let role = role(drawing, number);
-                    pins.push([own.id.clone(), (*number).to_owned(), role]);
+                    pins.push([own.id.clone(), (*number).clone(), role]);
                 }
             }
             let name = match net.kind {
@@ -557,7 +557,7 @@ impl Sheet<'_> {
         let mut out = "Reference,Quantity,Value,Description,Symbol,Footprint\n".to_owned();
         for buy in self.project.shopping() {
             let (references, value, entry) = match buy.good {
-                Good::Board => {
+                Good::Board(_) => {
                     let [reference, value] = look::BOARD.map(ToOwned::to_owned);
                     (reference, value, &parts::BOARD)
                 }

@@ -17,22 +17,15 @@ AI**.
 
 ## Installing
 
-There is no release to download yet. With [Rust](https://rustup.rs), it is
-built on your computer:
-
-```sh
-cargo install --locked --git https://github.com/3dneweraai/protobench protobench
-```
-
-Then `protobench doctor --fix` gets a compiler when there is none: see
-[Compiling](#compiling). `protobench doctor` tells what an assistant needs and
-whether it is there:
+[install.md](install.md) has the line that puts `protobench` on a computer, with a
+compiler. `protobench doctor` tells what an assistant needs and whether it is
+there:
 
 ```
 protobench 0.1.0
 
 Firmware: ready. Protobench's own avr-gcc, in /home/ada/.local/share/protobench/avr-gcc/bin, compiled a test program.
-Sketches: ready, by arduino-cli in a container of the image protobench-avr-tools. Its libraries, by what a sketch includes: Adafruit_GFX.h, Adafruit_NeoPixel.h, Adafruit_Sensor.h, Adafruit_SSD1306.h, DHT.h, EEPROM.h, Encoder.h, FastLED.h, Keypad.h, LiquidCrystal.h, LiquidCrystal_I2C.h, NewPing.h, Servo.h, SoftwareSerial.h, SPI.h, U8g2lib.h, Wire.h
+Sketches: ready, by arduino-cli in a container of the image protobench-avr-tools. Its libraries, by what a sketch includes: AccelStepper.h, Adafruit_GFX.h, Adafruit_ILI9341.h, Adafruit_MPU6050.h, Adafruit_NeoPixel.h, Adafruit_Sensor.h, Adafruit_SSD1306.h, Adafruit_ST7735.h, DHT.h, EEPROM.h, Encoder.h, FastLED.h, IRremote.hpp, Keypad.h, LiquidCrystal.h, LiquidCrystal_I2C.h, MPU6050.h, NewPing.h, RTClib.h, SD.h, Servo.h, SoftwareSerial.h, SPI.h, Stepper.h, U8g2lib.h, Wire.h
 Window: ready. It is drawn by a graphics card (Vulkan).
 GitHub: no account connected. The window asks for one when it opens, to keep your projects; an assistant needs none.
 
@@ -45,44 +38,6 @@ being there. It asks arduino-cli which libraries it has, and says how to get
 the ones that are missing. It ends in failure when firmware cannot be
 compiled, and only then: a computer with nothing to draw the window with still
 builds and tests, and gets no pictures.
-
-### Once there is a release
-
-These two are ready for the first one, and until it is out their addresses
-answer nothing.
-
-On Linux and macOS, in a terminal:
-
-```sh
-curl -fsSL https://github.com/3dneweraai/protobench/releases/latest/download/install.sh | sh
-```
-
-On Windows, in PowerShell:
-
-```powershell
-irm https://github.com/3dneweraai/protobench/releases/latest/download/install.ps1 | iex
-```
-
-Neither asks for a password. Each fetches the release for the computer,
-checks it against the `SHA256SUMS` published with it, and puts `protobench`
-in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\protobench`, which it adds
-to the `PATH` of the person. Then it runs `protobench doctor --fix`, which
-gets a compiler when there is none: see [Compiling](#compiling).
-
-| To | Linux and macOS | Windows |
-| --- | --- | --- |
-| leave the compiler for later | `… \| sh -s -- --no-compiler` | `$env:PROTOBENCH_NO_COMPILER = '1'` |
-| install one release, and not the newest | `PROTOBENCH_VERSION=v0.1.0` | `$env:PROTOBENCH_VERSION = 'v0.1.0'` |
-| put the command in another folder | `PROTOBENCH_INSTALL_DIR=…` | `$env:PROTOBENCH_INSTALL_DIR = '…'` |
-
-The checksum tells that what arrived is what was published, and not who
-published it. To take it all away, remove the command, and the folder
-`protobench doctor --fix` names when it gets a compiler.
-
-A release has a build for Linux on x86-64 with glibc 2.35 or newer, for Windows
-on x86-64, and for macOS on Apple silicon and on Intel. They are not signed by
-Apple or Microsoft: one fetched with a browser, and not with the script, is
-stopped by the system until you allow it.
 
 ## What it can do
 
@@ -267,6 +222,12 @@ with the part it drives:
 | LiquidCrystal | `LiquidCrystal.h` | | the display with no I²C on its back, which is not on the bench |
 | SPI | `SPI.h` | `shift_register` | |
 | Wire, EEPROM, SoftwareSerial | `Wire.h`, `EEPROM.h`, `SoftwareSerial.h` | | |
+
+These are there too, and a sketch with them builds, but what they talk to is not
+on the bench yet: Stepper (`Stepper.h`) and AccelStepper (`AccelStepper.h`),
+RTClib (`RTClib.h`), SD (`SD.h`), Adafruit ST7735 (`Adafruit_ST7735.h`),
+Adafruit ILI9341 (`Adafruit_ILI9341.h`), Adafruit MPU6050
+(`Adafruit_MPU6050.h`), MPU6050 (`MPU6050.h`) and IRremote (`IRremote.hpp`).
 
 `examples/sketches` has one for each part, on the circuit of an example, and
 `read` answers them with the example. Each of them is compiled and run by a
