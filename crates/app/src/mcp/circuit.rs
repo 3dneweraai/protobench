@@ -849,11 +849,13 @@ pub(crate) fn mistaken(board: Board, told: &Value) -> String {
     let read = |name: &Value| Terminal::parse(name.as_str()?);
     let mut named: Vec<Terminal> = parts.chain(ends).flatten().filter_map(read).collect();
     // The legs of a button that nobody has to name.
-    let buttons = lists("parts").filter(|part| part["kind"] == "button");
-    let legs = buttons.filter_map(|part| part["legs"].as_array());
-    named.extend(legs.flat_map(|legs| {
+    let known = lists("parts").filter_map(|part| {
+        let kind = Kind::new(part["kind"].as_str()?)?;
+        Some((kind, part["legs"].as_array()?))
+    });
+    named.extend(known.flat_map(|(kind, legs)| {
         let legs: Vec<Terminal> = legs.iter().filter_map(read).collect();
-        Kind::Button.twins(&legs).into_iter().flatten()
+        kind.twins(&legs).into_iter().flatten()
     }));
     named.sort_unstable();
     named.dedup();
@@ -1293,7 +1295,7 @@ pub(crate) fn joined(project: &Project) -> String {
                 ", and its other two legs in {with_one}, joined to {one}, and {with_other}, \
                  joined to {other}"
             ),
-            ([one, other], None) if part.kind == Kind::Button && is_facing(*one, *other) => {
+            ([one, other], None) if part.kind.has_four_legs() && is_facing(*one, *other) => {
                 ", a button with two legs: on one with four these are always joined, so use \
                  opposite corners, two columns apart"
                     .to_owned()

@@ -13,40 +13,43 @@ macro_rules! parts {
             part: include_str!(concat!("../../../library/parts/", $id, "/part.json")),
             symbol: include_str!(concat!("../../../library/parts/", $id, "/symbol.json")),
             drawing: include_str!(concat!("../../../library/parts/", $id, "/drawing.json")),
+            guide: include_str!(concat!("../../../library/parts/", $id, "/guide.json")),
+            practice: include_str!(concat!("../../../library/parts/", $id, "/practice.ino")),
         }),*];
     };
 }
 
-// A part is added by its folder and by its line here.
+// A part is added by its folder and by its line here. This is the order the
+// parts are listed in.
 parts![
     "resistor",
-    "led",
-    "button",
-    "diode",
-    "switch",
-    "light_sensor",
-    "buzzer",
     "potentiometer",
     "capacitor",
     "electrolytic",
+    "diode",
     "transistor",
+    "button",
+    "switch",
+    "encoder",
+    "keypad",
+    "light_sensor",
     "temperature_sensor",
     "distance_sensor",
     "motion_sensor",
+    "dht11",
+    "dht22",
     "rgb_led",
     "seven_segment",
+    "lcd",
+    "oled",
+    "ws2812",
+    "buzzer",
+    "passive_buzzer",
     "servo",
     "motor",
     "relay",
-    "lcd",
     "shift_register",
-    "oled",
-    "dht11",
-    "dht22",
-    "encoder",
-    "keypad",
-    "ws2812",
-    "passive_buzzer",
+    "led",
 ];
 
 static PACKAGES: LazyLock<Vec<Package>> = LazyLock::new(|| {
