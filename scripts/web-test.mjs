@@ -25,16 +25,11 @@ const tests = await Promise.all(names.filter((name) => !only.length || only.incl
 }));
 tests.sort((one, other) => one.order - other.order || (one.name < other.name ? -1 : 1));
 
-const web = await launch(picture);
-
-/// One try of a test, from a page with nothing of another test left in it.
-const tried = async (test) => {
-  await web.clear();
-  web.strays = 0;
-  await test(web);
-  if (web.errors.length) throw new Error("the page logged errors");
-  if (web.strays) throw new Error("the page asked for something from a place that is not played here");
-};
+// On the machines of the checks two browsers run side by side, each with its
+// own page and its own server, and each takes the next test that waits: the
+// tests are most of what a pull request waits for, and one browser leaves
+// half of the machine idle. `LANES` says another number; here it is one.
+const lanes = Math.max(1, Math.min(tests.length, Number(process.env.LANES ?? (process.env.GITHUB_ACTIONS ? 2 : 1)) || 1));
 
 // A test that fails is tried once more, from the start. One that then passes
 // waited for a moment and not for the thing it means, which a slow machine
@@ -43,33 +38,52 @@ const tried = async (test) => {
 // tried: a page that does not open would fail each of them as slowly.
 let failed = null;
 const twice = [];
-for (const { name, test } of tests) {
-  const began = Date.now();
-  const whys = [];
-  while (whys.length < 2) {
-    try {
-      await tried(test);
-      break;
-    } catch (error) {
-      whys.push(error.message);
-      // How it was when it failed says more than the words.
-      await web.save(`${name}-failed${whys.length > 1 ? "-again" : ""}`).catch(() => {});
-      for (const said of web.errors) console.error(`  ${name}: ${said}`);
+const waiting = [...tests];
+const lane = async () => {
+  const web = await launch(picture);
+
+  /// One try of a test, from a page with nothing of another test left in it.
+  const tried = async (test) => {
+    await web.clear();
+    web.strays = 0;
+    await test(web);
+    if (web.errors.length) throw new Error("the page logged errors");
+    if (web.strays) throw new Error("the page asked for something from a place that is not played here");
+  };
+
+  try {
+    while (!failed && waiting.length) {
+      const { name, test } = waiting.shift();
+      const began = Date.now();
+      const whys = [];
+      while (whys.length < 2) {
+        try {
+          await tried(test);
+          break;
+        } catch (error) {
+          whys.push(error.message);
+          // How it was when it failed says more than the words.
+          await web.save(`${name}-failed${whys.length > 1 ? "-again" : ""}`).catch(() => {});
+          for (const said of web.errors) console.error(`  ${name}: ${said}`);
+        }
+      }
+      const took = `${((Date.now() - began) / 1000).toFixed(1)} s`;
+      if (whys.length === 2) {
+        failed ??= `${name}: ${whys[1]}`;
+      } else if (whys.length) {
+        twice.push(`${name}: ${whys[0]}`);
+        console.log(`ok ${name}, at the second try, in ${took}`);
+      } else {
+        console.log(`ok ${name}, in ${took}`);
+      }
     }
+  } finally {
+    web.close();
   }
-  const took = `${((Date.now() - began) / 1000).toFixed(1)} s`;
-  if (whys.length === 2) {
-    failed = `${name}: ${whys[1]}`;
-    break;
-  }
-  if (whys.length) {
-    twice.push(`${name}: ${whys[0]}`);
-    console.log(`ok ${name}, at the second try, in ${took}`);
-  } else {
-    console.log(`ok ${name}, in ${took}`);
-  }
-}
-web.close();
+};
+const began = Date.now();
+await Promise.all(Array.from({ length: lanes }, lane));
+console.log(`${tests.length} tests in ${lanes} ${lanes === 1 ? "browser" : "browsers side by side"}, ${((Date.now() - began) / 1000).toFixed(0)} s`);
 for (const which of twice) {
   // In a pull request this stands beside the check, where it is seen.
   console.log(process.env.GITHUB_ACTIONS

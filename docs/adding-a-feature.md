@@ -347,6 +347,11 @@ waited for a moment and not for the thing it means, and the run says so (in a
 pull request, as a warning beside the check): mend the test, the run is not
 stopped by it. A test that fails twice fails the run.
 
+In the checks two browsers run side by side, each with its own page, and each
+takes the next test that waits, so a test cannot count on which ran before it
+or on being alone on the machine. On your computer it is one browser;
+`LANES=2 node scripts/web-test.mjs web-test.png` asks for two.
+
 ## What the CI runs
 
 A pull request that adds a feature gets the unit tests, its own window tests
