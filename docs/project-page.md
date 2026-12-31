@@ -3,7 +3,7 @@
 Every project on GitHub has a public page:
 
 ```
-https://3dneweraai.github.io/protobench/p/?owner/name
+https://protobench.3dneweraai.com/p/?owner/name
 ```
 
 It shows what the project is, whose, under which license, what its author says
@@ -115,7 +115,7 @@ use.
 project, gives the code and shows how it looks:
 
 ```html
-<iframe src="https://3dneweraai.github.io/protobench/embed/?owner/name&amp;inputs"
+<iframe src="https://protobench.3dneweraai.com/embed/?owner/name&amp;inputs"
   title="The name of the project" loading="lazy" allow="fullscreen"
   style="width: 100%; aspect-ratio: 16 / 10; min-height: 340px; border: 0; border-radius: 12px"></iframe>
 ```
