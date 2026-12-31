@@ -1054,7 +1054,6 @@ fn meter(ui: &mut Ui, text: &str) {
 #[cfg(test)]
 mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
-    use protobench_project::Kind;
     use protobench_publish::Account;
 
     use super::*;
@@ -1318,10 +1317,10 @@ mod tests {
     }
 
     fn ohms(harness: &Harness<'static, App>) -> f64 {
-        match harness.state().sim.opened.project.parts[0].kind {
-            Kind::Resistor { ohms } => ohms,
-            other => panic!("{other:?}"),
-        }
+        harness.state().sim.opened.project.parts[0]
+            .kind
+            .at("ohms")
+            .unwrap()
     }
 
     /// Types over the whole of the project file.

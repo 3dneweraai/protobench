@@ -1241,11 +1241,10 @@ mod window_tests {
                 square.put_pixel(to.0, to.1, *alone.get_pixel(*x, *y));
             }
             if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
-                let name = match kind {
-                    protobench_project::Kind::Led { .. } => {
-                        format!("{}-{}", good.key(), good.value().unwrap())
-                    }
-                    _ => good.key(),
+                let name = if kind.is("led") {
+                    format!("{}-{}", good.key(), good.value().unwrap())
+                } else {
+                    good.key()
                 };
                 let path = std::path::Path::new(&folder).join(format!("part-{name}.png"));
                 square.save(path).unwrap();

@@ -1156,7 +1156,9 @@ mod tests {
         let mut opened = Opened::blink().unwrap();
         let legs = opened.project.loose(2);
         let color = LedColor::Red;
-        opened.project.add_part(Kind::Led { color }, legs);
+        opened
+            .project
+            .add_part(Kind::ours("led").with_chosen("color", color.word()), legs);
         let sim = Sim::new(opened).unwrap();
         let netlist = Netlist::new(&sim.opened.project);
         let part = sim.opened.project.parts.len() - 1;
@@ -1565,7 +1567,7 @@ mod tests {
         let mut project = harness.state().sim.opened.project.clone();
         let legs = project.loose(2);
         project.add_wire(Terminal::Digital(5), legs[0]);
-        project.add_part(Kind::Button, legs);
+        project.add_part(Kind::ours("button"), legs);
         harness.state_mut().turn_to(project);
         harness.run_steps(3);
         let id = harness.state().sim.opened.project.parts[parts].id.clone();

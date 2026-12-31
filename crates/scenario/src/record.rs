@@ -261,10 +261,9 @@ steps:
         let knob = part(&project, "R1");
         let set = |turn: f64| Act::Set {
             part: knob,
-            kind: Kind::Potentiometer {
-                ohms: 10_000.0,
-                turn,
-            },
+            kind: Kind::ours("potentiometer")
+                .with("ohms", 10_000.0)
+                .with("turn", turn),
         };
         let mut recorder = Recorder::default();
         for (ms, turn) in [(100, 0.35), (116, 0.41), (300, 0.5), (900, 0.8)] {
@@ -292,7 +291,7 @@ steps:
     #[test]
     fn a_keypad_says_which_key_and_nothing_done_is_still_a_scenario() {
         let project = project(include_str!("../../../examples/safe/safe.json"));
-        let is_keypad = |part: &protobench_project::Part| part.kind == Kind::Keypad;
+        let is_keypad = |part: &protobench_project::Part| part.kind == Kind::ours("keypad");
         let pad = project.parts.iter().position(is_keypad).unwrap();
         let mut recorder = Recorder::default();
         let (done, _) = played(&project, &recorder.write("Nothing", &project, 0));

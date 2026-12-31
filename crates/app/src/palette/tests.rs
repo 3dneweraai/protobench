@@ -2,7 +2,7 @@
 
 use eframe::egui::{Event, Pos2, Theme};
 use egui_kittest::{Harness, kittest::Queryable};
-use protobench_project::{LedColor, Project};
+use protobench_project::Project;
 use protobench_view::Thing;
 
 use super::*;
@@ -87,37 +87,34 @@ fn a_part_is_found_by_its_name_by_what_it_does_and_by_its_value() {
         found.iter().position(is_it)
     };
     let whole: [(&str, Is); 13] = [
-        ("dht22", |kind| matches!(kind, Kind::Dht22 { .. })),
-        ("DHT 22", |kind| matches!(kind, Kind::Dht22 { .. })),
-        ("potenciometro", |kind| {
-            matches!(kind, Kind::Potentiometer { .. })
+        ("dht22", |kind| kind.is("dht22")),
+        ("DHT 22", |kind| kind.is("dht22")),
+        ("potenciometro", |kind| kind.is("potentiometer")),
+        ("potentiometer", |kind| kind.is("potentiometer")),
+        ("neopixel", |kind| kind == Kind::ours("ws2812")),
+        ("10k", |kind| {
+            kind == Kind::ours("resistor").with("ohms", 10e3)
         }),
-        ("potentiometer", |kind| {
-            matches!(kind, Kind::Potentiometer { .. })
+        ("4k7", |kind| {
+            kind == Kind::ours("resistor").with("ohms", 4_700.0)
         }),
-        ("neopixel", |kind| kind == Kind::Ws2812),
-        ("10k", |kind| kind == Kind::Resistor { ohms: 10e3 }),
-        ("4k7", |kind| kind == Kind::Resistor { ohms: 4_700.0 }),
-        ("resistor 10k", |kind| kind == Kind::Resistor { ohms: 10e3 }),
-        ("10 kΩ", |kind| kind == Kind::Resistor { ohms: 10e3 }),
-        (
-            "capacitor 22p",
-            |kind| matches!(kind, Kind::Capacitor { farads } if farads < 1e-10),
-        ),
+        ("resistor 10k", |kind| {
+            kind == Kind::ours("resistor").with("ohms", 10e3)
+        }),
+        ("10 kΩ", |kind| {
+            kind == Kind::ours("resistor").with("ohms", 10e3)
+        }),
+        ("capacitor 22p", |kind| {
+            kind.is("capacitor") && kind.at("farads").unwrap() < 1e-10
+        }),
         ("led azul", |kind| {
-            kind == Kind::Led {
-                color: LedColor::Blue,
-            }
+            kind == Kind::ours("led").with_chosen("color", "blue")
         }),
         ("blue led", |kind| {
-            kind == Kind::Led {
-                color: LedColor::Blue,
-            }
+            kind == Kind::ours("led").with_chosen("color", "blue")
         }),
         ("led", |kind| {
-            kind == Kind::Led {
-                color: LedColor::Red,
-            }
+            kind == Kind::ours("led").with_chosen("color", "red")
         }),
     ];
     for (query, is) in whole {
@@ -125,18 +122,14 @@ fn a_part_is_found_by_its_name_by_what_it_does_and_by_its_value() {
     }
     // By what it does, it is among what is found.
     let does: [(&str, Is); 8] = [
-        ("temperatura", |kind| {
-            matches!(kind, Kind::TemperatureSensor { .. })
-        }),
-        ("temperature", |kind| matches!(kind, Kind::Dht11 { .. })),
-        ("umidade", |kind| matches!(kind, Kind::Dht22 { .. })),
-        ("som", |kind| kind == Kind::Buzzer),
-        ("sound", |kind| kind == Kind::PassiveBuzzer),
-        ("luz", |kind| matches!(kind, Kind::LightSensor { .. })),
-        ("light", |kind| matches!(kind, Kind::Led { .. })),
-        ("distancia", |kind| {
-            matches!(kind, Kind::DistanceSensor { .. })
-        }),
+        ("temperatura", |kind| kind.is("temperature_sensor")),
+        ("temperature", |kind| kind.is("dht11")),
+        ("umidade", |kind| kind.is("dht22")),
+        ("som", |kind| kind == Kind::ours("buzzer")),
+        ("sound", |kind| kind == Kind::ours("passive_buzzer")),
+        ("luz", |kind| kind.is("light_sensor")),
+        ("light", |kind| kind.is("led")),
+        ("distancia", |kind| kind.is("distance_sensor")),
     ];
     for (query, is) in does {
         assert!(finds(query, is).is_some(), "{query}: {:?}", found(query));
@@ -193,7 +186,7 @@ fn how_a_part_is_wired_is_found_by_asking_so() {
         let found = ranked(places::guides_found(query));
         let first = found.first().unwrap_or_else(|| panic!("{query}"));
         assert!(
-            matches!(first.choice, Choice::Read(Kind::Dht22 { .. })),
+            matches!(first.choice, Choice::Read(kind) if kind.is("dht22")),
             "{query}: {found:?}"
         );
         let how = tr("how to wire it", "como ligar");
@@ -203,7 +196,7 @@ fn how_a_part_is_wired_is_found_by_asking_so() {
     }
     // One guide is of every color of an LED.
     let leds = places::guides_found("como ligar led");
-    let is_led = |item: &Item| matches!(item.choice, Choice::Read(Kind::Led { .. }));
+    let is_led = |item: &Item| matches!(item.choice, Choice::Read(kind) if kind.is("led"));
     assert_eq!(leds.iter().filter(|(_, item)| is_led(item)).count(), 1);
     for (query, id) in [
         ("como ligar um LED", "LED"),
@@ -461,7 +454,7 @@ fn a_part_that_is_typed_comes_to_the_hand_and_goes_on_the_bench() {
         Some(Carry::Part { kind, follows, .. }) => Some((*kind, *follows)),
         _ => None,
     };
-    let resistor = Kind::Resistor { ohms: 10e3 };
+    let resistor = Kind::ours("resistor").with("ohms", 10e3);
     assert_eq!(in_hand(&harness), Some((resistor, true)));
     let one = at(&harness, "b25", WIDE);
     let hole = one.lerp(at(&harness, "b29", WIDE), 0.5);
@@ -474,7 +467,7 @@ fn a_part_that_is_typed_comes_to_the_hand_and_goes_on_the_bench() {
     asks(&mut harness, "dht22");
     assert!(matches!(
         in_hand(&harness),
-        Some((Kind::Dht22 { .. }, true))
+        Some((kind, true)) if kind.is("dht22")
     ));
     opens(&mut harness);
     assert_eq!(in_hand(&harness), None);
@@ -483,7 +476,7 @@ fn a_part_that_is_typed_comes_to_the_hand_and_goes_on_the_bench() {
     hits(&mut harness, Key::Enter);
     assert!(matches!(
         in_hand(&harness),
-        Some((Kind::Dht22 { .. }, true))
+        Some((kind, true)) if kind.is("dht22")
     ));
 }
 
@@ -907,7 +900,7 @@ fn the_guide_of_a_part_opens_where_it_tells_how_to_wire_it() {
         asks(&mut harness, "how to wire a dht22");
         let told = harness.state().is_told();
         assert!(
-            matches!(told, Some((Kind::Dht22 { .. }, crate::card::Page::Wiring))),
+            matches!(&told, Some((kind, crate::card::Page::Wiring)) if kind.is("dht22")),
             "{told:?}"
         );
         harness.run_steps(6);
@@ -991,7 +984,7 @@ fn what_nothing_is_called_says_so_and_offers_what_is_near() {
         tr("Perhaps one of these", "Talvez um destes")
     ));
     let nearest = harness.state().palette.items().next().cloned().unwrap();
-    let is_resistor = matches!(nearest.choice, Choice::Take(Kind::Resistor { .. }));
+    let is_resistor = matches!(nearest.choice, Choice::Take(kind) if kind.is("resistor"));
     assert!(is_resistor, "{nearest:?}");
     let nearest = format!("{}, {}", nearest.name, nearest.choice.sort());
     assert!(shows(&harness, &nearest));
@@ -1015,7 +1008,7 @@ fn on_a_phone_it_comes_from_above_and_shows_the_bench_what_it_opens() {
     presses_the_button(&mut harness);
     types(&mut harness, "dht");
     // The lines are over where the keyboard of a phone comes.
-    let is_sensor = |item: &&Item| matches!(item.choice, Choice::Take(Kind::Dht22 { .. }));
+    let is_sensor = |item: &&Item| matches!(item.choice, Choice::Take(kind) if kind.is("dht22"));
     let sensor = harness.state().palette.items().find(is_sensor);
     let line = sensor.map(|item| format!("{}, {}", item.name, item.choice.sort()));
     let line = line.unwrap();
@@ -1028,7 +1021,7 @@ fn on_a_phone_it_comes_from_above_and_shows_the_bench_what_it_opens() {
         Some(Carry::Part { kind, .. }) => Some(*kind),
         _ => None,
     };
-    assert!(matches!(kind, Some(Kind::Dht22 { .. })), "{kind:?}");
+    assert!(kind.is_some_and(|kind| kind.is("dht22")), "{kind:?}");
 
     // The files take the window there: they make room for what is asked for.
     harness.state_mut().carry = None;
@@ -1054,7 +1047,7 @@ fn it_looks_the_same_by_day_and_by_night_and_nothing_leaves_it() {
     for (theme, time) in [(Theme::Light, "day"), (Theme::Dark, "night")] {
         for size in [WIDE, vec2(1000.0, 700.0), PHONE] {
             let mut harness = fresh(size, theme);
-            let servo = Choice::Take(Kind::Servo).id();
+            let servo = Choice::Take(Kind::ours("servo")).id();
             harness.state_mut().palette.used = vec!["scope".to_owned(), servo];
             harness.run_steps(6);
             harness.state_mut().asked = Some(Thing::Part(1));

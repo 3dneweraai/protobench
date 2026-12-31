@@ -141,10 +141,7 @@ fn what_burned_and_what_a_generator_was_told_are_written_too() {
     let square = |hertz| Wave::Square { hertz, duty: 0.3 };
     project.add_generator(square(700.0), vec![Terminal::parse("D7")]);
     let mut built = written(&project, &program);
-    let led = project
-        .parts
-        .iter()
-        .position(|part| matches!(part.kind, Kind::Led { .. }));
+    let led = project.parts.iter().position(|part| part.kind.is("led"));
     goes(&mut built, &project, 0..20);
     assert!(built.burn_by(led.unwrap(), 0.1 + 0.2).unwrap());
     goes(&mut built, &project, 20..40);
@@ -218,14 +215,11 @@ fn what_could_not_have_been_done_is_refused() {
             .position(|part| is(&part.kind))
             .unwrap()
     };
-    let knob = place(|kind| matches!(kind, Kind::Potentiometer { .. }));
-    let button = place(|kind| matches!(kind, Kind::Button));
+    let knob = place(|kind| kind.is("potentiometer"));
+    let button = place(|kind| kind.is("button"));
     let read = |acts: Value| Replay::read(&json!({ "version": 1, "acts": acts }), &project);
-    let turned =
-        |ohms: f64, turn: f64| json!({ "set": [knob, Kind::Potentiometer { ohms, turn }] });
-    let Kind::Potentiometer { ohms, .. } = project.parts[knob].kind else {
-        unreachable!()
-    };
+    let turned = |ohms: f64, turn: f64| json!({ "set": [knob, Kind::ours("potentiometer").with("ohms", ohms).with("turn", turn)] });
+    let ohms = project.parts[knob].kind.told("ohms").unwrap();
     let good = json!([{ "steps": [1_000_000_000, 3] }, turned(ohms, 0.7), { "press": [button, true] },
         { "run": 3_500_000_000_u64 }, "count"]);
     assert_eq!(
@@ -248,7 +242,7 @@ fn what_could_not_have_been_done_is_refused() {
         json!([{ "generate": [0, { "id": "G1", "kind": "nothing" }] }]),
         json!([turned(ohms, 1.5)]),
         json!([turned(ohms + 1.0, 0.5)]),
-        json!([{ "set": [button, Kind::Potentiometer { ohms, turn: 0.5 }] }]),
+        json!([{ "set": [button, Kind::ours("potentiometer").with("ohms", ohms).with("turn", 0.5)] }]),
         // No act at all.
         json!([{ "explode": 1 }]),
         json!(7),
