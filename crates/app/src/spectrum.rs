@@ -56,9 +56,10 @@ const ACTIONS: &[Action] = &[
     Action::new(
         "bode",
         Section::Panels,
-        ["Bode plot of a filter", "Diagrama de Bode de um filtro"],
+        ["Bode plot of a filter", "Curva de Bode de um filtro"],
+        // By "diagrama" alone, what is meant is the schematic.
         "sweep frequency response gain phase corner cutoff low pass varredura resposta ganho fase \
-         corte passa baixa",
+         corte passa baixa diagrama",
         Sign::Drawn(sign),
         |app, _| app.open_spectrum(View::Filter),
     )

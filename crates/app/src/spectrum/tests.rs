@@ -22,6 +22,8 @@ fn both_views_are_found_by_their_words() {
         ("espectro", "spectrum"),
         ("bode", "bode"),
         ("frequency response", "bode"),
+        ("diagrama de bode", "bode"),
+        ("diagrama", "schematic"),
     ]);
 }
 
