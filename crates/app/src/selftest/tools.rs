@@ -4,21 +4,25 @@
 use std::{fmt::Write as _, time::Duration};
 
 use pollster::block_on;
-use protobench_flash::{BAUD, Image, Lost, Transport};
-use protobench_project::{Part, Pick};
+use protobench_flash::{BAUD, Image, Lost};
+use protobench_project::Pick;
 use protobench_selftest::{
     Judge, Plan, Verdict,
     compare::{
-        Levels, Like, Line, Lines, NoShadow, Pair, Parting, Shadow, Twin, by_levels, by_text,
-        first_apart, pairs, pins, shadow,
+        Levels, Like, Line, Lines, NoShadow, Pair, Shadow, Twin, by_levels, by_text, first_apart,
+        pairs, pins, shadow,
     },
     visit::{After, Stopped, feel, watch},
 };
 use serde_json::Value;
 
+use super::{
+    errand::{HANDFUL, STARTS, hear, patience},
+    name, parting,
+};
 use crate::{
     Opened,
-    board::{Port, start_over},
+    board::Port,
     mcp::{
         real::{PORT, Reach, Usb, told, uno},
         tool::{Done, Effect, Given, PATH, Takes, Tool, say},
@@ -98,11 +102,6 @@ const ENGLISH: Pick = |english, _| english;
 /// most.
 const USUALLY: u64 = 5_000;
 const LONGEST: u64 = 10_000;
-/// What a board may take to say its first word, on top of that: its bootloader
-/// waits for a program first.
-const STARTS: Duration = Duration::from_secs(3);
-/// How often the simulated board is asked what it said.
-const HANDFUL: Duration = Duration::from_millis(16);
 /// Of what may be wrong at one place, how many are told.
 const MOST: usize = 5;
 /// The lines that are shown before the one where the two part, and from it on.
@@ -110,10 +109,6 @@ const BEFORE: usize = 2;
 const AFTER: usize = 6;
 /// The letters of a line that are shown.
 const LETTERS: usize = 100;
-
-fn name(part: &Part) -> &str {
-    &part.id
-}
 
 /// The program of a project as it goes to a board.
 fn image(opened: &Opened) -> Result<Image, String> {
@@ -276,14 +271,13 @@ fn by_pins(
     let visit = {
         let cable = reach.open(&port.name, BAUD);
         let mut cable = cable.map_err(|trouble| told(port, trouble))?;
-        // One that tells nothing is not waited for without an end: this is
-        // asked ten times a second.
-        let mut left = (time + STARTS).as_millis() / 100;
-        let goes_on = |levels: &Levels| {
-            left = left.saturating_sub(1);
-            left > 0 && levels.time() < time
-        };
-        block_on(watch(&mut cable, &with_shadow, Some(own), |_| {}, goes_on))
+        block_on(watch(
+            &mut cable,
+            &with_shadow,
+            Some(own),
+            |_| {},
+            patience(time),
+        ))
     };
     let after = left(&visit.left);
     let real = visit.heard.map_err(|why| stopped(why, &visit.left))?;
@@ -301,41 +295,16 @@ fn by_pins(
     );
     for pin in &pins {
         let does = if pin.is_driven { "driven" } else { "read" };
-        let _ = writeln!(answer, "{}, {does}: {}", pin.pin, parts(pin.parting));
+        let _ = writeln!(
+            answer,
+            "{}, {does}: {}",
+            pin.pin,
+            parting(pin.parting, ENGLISH)
+        );
     }
     answer += "What goes up and down between two looks, 0.8 ms apart, is not seen, nor is any \
                voltage. ";
     Ok(answer + &after)
-}
-
-/// How a pin of the real board is not as the simulated one.
-fn parts(parting: Parting) -> String {
-    let level = |high: bool| if high { "high" } else { "low" };
-    match parting {
-        Parting::Same => "the same".to_owned(),
-        Parting::Level { high } => format!(
-            "always {} on the real board, and always {} on the simulated one",
-            level(high),
-            level(!high)
-        ),
-        Parting::Still { high } => format!(
-            "always {} on the real board, and it changes on the simulated one",
-            level(high)
-        ),
-        Parting::Restless => "changes on the real board, and never on the simulated one".to_owned(),
-        Parting::Share { by } => format!(
-            "goes up and down fast on both, and is high for {:.0}% {} of the time on the real one",
-            by.abs() * 100.0,
-            if by > 0.0 { "more" } else { "less" }
-        ),
-        Parting::Timing { by } => format!(
-            "does the same, {:.1}% {} on the real board",
-            by.abs() * 100.0,
-            if by > 0.0 { "slower" } else { "faster" }
-        ),
-        Parting::Unlike { at } => format!("the same until {:.2} s", at.as_secs_f64()),
-        _ => "not the same".to_owned(),
-    }
 }
 
 fn by_words(
@@ -358,7 +327,7 @@ fn by_words(
     }
     let cable = reach.open(&port.name, baud);
     let mut cable = cable.map_err(|trouble| told(port, trouble))?;
-    let real = block_on(hear(&mut cable, time));
+    let real = block_on(hear(&mut cable, time, |_| {}));
     let real = real.map_err(|Lost| {
         "the board was unplugged. The program of the project is on it.".to_owned()
     })?;
@@ -398,27 +367,6 @@ fn said(twin: &mut Twin, time: Duration) -> Option<Lines> {
     Some(lines)
 }
 
-/// The same of the real one, which is started over.
-async fn hear(port: &mut impl Transport, time: Duration) -> Result<Lines, Lost> {
-    start_over(port).await?;
-    let start = port.clock();
-    let mut lines = Lines::default();
-    let mut first = None;
-    let mut bytes = [0; 1024];
-    loop {
-        let left = (first.unwrap_or(start + STARTS) + time).saturating_sub(port.clock());
-        if left.is_zero() {
-            return Ok(lines);
-        }
-        let count = port.read(&mut bytes, left.min(HANDFUL)).await?;
-        if count > 0 {
-            let now = port.clock();
-            let since = now.saturating_sub(*first.get_or_insert(now));
-            lines.hear(since, bytes.get(..count).unwrap_or_default());
-        }
-    }
-}
-
 /// The lines of the two side by side, about where they part.
 fn beside(real: &Lines, simulated: &Lines, pairs: &[Pair]) -> String {
     let mut answer = String::new();
@@ -446,7 +394,7 @@ fn beside(real: &Lines, simulated: &Lines, pairs: &[Pair]) -> String {
 mod tests {
     use std::{cell::RefCell, rc::Rc};
 
-    use protobench_flash::fake::Fake;
+    use protobench_flash::{Transport, fake::Fake};
     use protobench_project::{Kind, Project, Terminal};
     use protobench_selftest::Table;
     use serde_json::json;

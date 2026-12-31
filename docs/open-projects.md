@@ -275,7 +275,7 @@ server for one to ask:
    address, `description` says what it is called.
 2. The picture of each is at the address above, and may be put in an `<img>`
    as it is. One that answers 404 has no picture yet.
-3. `https://paginas.leandroferreira.me/protobench/?open={owner}/{name}` opens
+3. `https://3dneweraai.github.io/protobench/?open={owner}/{name}` opens
    it.
 
 `explore`, `sheet` and `preview` in `crates/publish` are the first two, with
@@ -286,7 +286,7 @@ has a `project.json` that opens, not all that the search answers.
 
 ### A link
 
-`https://paginas.leandroferreira.me/protobench/?open=owner/name` opens that
+`https://3dneweraai.github.io/protobench/?open=owner/name` opens that
 project in a browser, with nothing to install. The README of a published
 project carries it, as "Open in Protobench", and the panel of a project that
 is on GitHub copies it. The address of the page is `PAGE`, in

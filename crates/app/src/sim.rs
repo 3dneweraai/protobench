@@ -8,6 +8,8 @@ use protobench_core::{BenchError, ProbeId};
 use protobench_project::{
     Along, Built, Did, Facts, Finding, Keys, Kind, Paths, Record, Severity, Terminal, findings,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use protobench_project::{Answer, Harm, Wish};
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
@@ -338,6 +340,19 @@ impl Sim {
     /// last moments.
     pub(crate) fn burns(&self, part: usize) -> bool {
         self.record.burns(part)
+    }
+
+    /// What is hot for taking too much. Nothing, where all is well.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn harms(&self) -> Vec<Harm> {
+        self.built.harms()
+    }
+
+    /// Why a part does not do what was expected of it, from what the run told
+    /// up to now.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn why(&self, wish: Wish) -> Option<Answer> {
+        protobench_project::why(&self.opened.project, &self.built, &self.record, wish)
     }
 
     /// Looks again for what is wrong, when the run told something new.
@@ -1015,6 +1030,15 @@ mod tests {
         };
 
         let real = tr("Real pace:", "Ritmo real:");
+        let speeds = tr("Speed:", "Velocidade:");
+        // On a phone they are all under the one it goes at.
+        let choose = |harness: &mut egui_kittest::Harness<'static, crate::app::App>, name: &str| {
+            if harness.query_by_label(name).is_none() {
+                harness.get_by_label_contains(speeds).click();
+                harness.run_steps(3);
+            }
+            harness.get_by_label(name).click();
+        };
         for size in [egui::vec2(1360.0, 860.0), egui::vec2(390.0, 760.0)] {
             let mut harness = window(size, egui::Theme::Dark);
             harness.run_steps(4);
@@ -1022,7 +1046,7 @@ mod tests {
                 // With all the time a frame needs, it goes as fast as asked,
                 // and nothing says otherwise.
                 harness.state_mut().sim.budget = f64::INFINITY;
-                harness.get_by_label(name).click();
+                choose(&mut harness, name);
                 harness.run_steps(2);
                 assert!((harness.state().sim.speed - speed).abs() < 1e-12);
                 let from = harness.state().sim.seconds();
@@ -1042,16 +1066,17 @@ mod tests {
                 let shown = harness.get_by_label(&shown);
                 // On a phone too, all of the bar is on the screen.
                 let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-                let ends = [tr("Start over", "Recomeçar"), "4×"];
-                let ends = ends.map(|end| harness.get_by_label(end).rect());
-                for part in [shown.rect(), ends[0], ends[1]] {
+                let first = harness.get_by_label(tr("Start over", "Recomeçar"));
+                let last = harness.query_by_label("4×");
+                let last = last.unwrap_or_else(|| harness.get_by_label_contains(speeds));
+                for part in [shown.rect(), first.rect(), last.rect()] {
                     assert!(screen.shrink(8.0).contains_rect(part), "{part:?}");
                 }
             }
             // Slower than the clock, with the time a frame really has, any
             // computer keeps up.
             harness.state_mut().sim.budget = BUDGET;
-            harness.get_by_label("1/10×").click();
+            choose(&mut harness, "1/10×");
             harness.run_steps(40);
             assert_eq!(harness.state().sim.reached, None);
             assert!(harness.query_all_by_label_contains(real).next().is_none());

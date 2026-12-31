@@ -206,8 +206,22 @@ try {
   const save = async (name) =>
     writeFile(picture.replace(/(\.png)?$/, `-${name}.png`), Buffer.from(await shoot(), "base64"));
   const clickAt = async ([x, y]) => press((await evaluate("innerWidth")) - x, y);
-  const places = { board: [825, 33], choose: [1124, 296], send: [1124, 253] };
-  await clickAt(places.board);
+  // A button of the bars, by its name in the source, wherever it stands now:
+  // in the menu of what has no room, when it is not on its bar.
+  const place = async (name) => evaluate(`import("${page}pkg/protobench.js")
+    .then((bench) => JSON.stringify([...bench.place_of_a_button("${name}")]))`).then(JSON.parse);
+  const pressButton = async (name) => {
+    let at = await place(name);
+    if (!at.length) {
+      await clickAt(await place("more"));
+      await new Promise((later) => setTimeout(later, 1000));
+      at = await place(name);
+    }
+    if (!at.length) throw new Error(`there is no button ${name}`);
+    await clickAt(at);
+  };
+  const places = { choose: [1124, 296], send: [1124, 253] };
+  await pressButton("board");
   await new Promise((later) => setTimeout(later, 1500));
   await save("board");
   if (await evaluate("uno.asked.length + uno.opened")) throw new Error("a port was asked for before a click");
@@ -304,7 +318,7 @@ try {
   await started();
   await new Promise((later) => setTimeout(later, 1500));
   if (await evaluate("sound.contexts.length")) throw new Error("the page sounds before a click");
-  const click = () => press(213, 33);
+  const click = () => pressButton("sound");
   await click();
   // The tune is of these five notes, in hertz, a little under their names:
   // a beat of the chip is not quite a millionth of a second.

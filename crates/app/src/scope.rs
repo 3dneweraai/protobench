@@ -11,6 +11,7 @@ use web_time::Instant;
 
 use crate::{
     app::App,
+    bars::{Bar, OnBar},
     decode::{self, Frame, Item, Row, Spi},
     explain::pin_name,
     feature::{Action, Feature, Section, Sign},
@@ -25,7 +26,8 @@ use crate::{
 pub(crate) const FEATURE: Feature = Feature::new("scope")
     .actions(ACTIONS)
     .places(&[("scope", "the oscilloscope")])
-    .shows(&[("the oscilloscope", |app| app.scope.open)]);
+    .shows(&[("the oscilloscope", |app| app.scope.open)])
+    .bar(&[OnBar::new("scope", Bar::Views, 60).lit(|app| app.scope.open)]);
 
 const ACTIONS: &[Action] = &[Action::new(
     "scope",

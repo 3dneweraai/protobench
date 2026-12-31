@@ -359,14 +359,24 @@ impl App {
     pub(crate) fn save_schematic(&mut self, kept: Kept) {
         // It can be asked for with the drawing not in sight.
         self.draw_schematic();
-        let drawing = self.diagram.made.as_ref().map(|made| &made.drawing);
+        let drawing = self
+            .states
+            .get::<super::Diagram>()
+            .made
+            .as_ref()
+            .map(|made| &made.drawing);
         let Some(bytes) = drawing.and_then(|drawing| kept.write(drawing)) else {
             return;
         };
         let name = file_name(&self.sim.opened.project.name);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let folder = self.diagram.folder.clone().or_else(downloads);
+            let folder = self
+                .states
+                .get::<super::Diagram>()
+                .folder
+                .clone()
+                .or_else(downloads);
             let saved = folder.map(|folder| put_in(&folder, &name, kept.ending(), &bytes));
             let told = match saved {
                 Some(Ok(path)) => format!("{} {}", tr("Saved:", "Salvo:"), path.display()),

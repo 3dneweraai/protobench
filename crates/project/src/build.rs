@@ -13,7 +13,7 @@ use protobench_parts::{
     Ranger, Screen, ServoEar, ShiftRegister, Sort, Strip, Tone, UsbSerial,
 };
 
-use crate::{Kind, LedColor, Part, Project, Terminal, heed::Heeds, kind::SHIFTED};
+use crate::{Kind, LedColor, Part, Project, Terminal, harm::Harms, heed::Heeds, kind::SHIFTED};
 
 /// The board's crystal.
 const CLOCK: u64 = 16_000_000;
@@ -46,6 +46,8 @@ pub struct Built {
     pins: Vec<(Terminal, PinId)>,
     /// The watches on all of it.
     pub(crate) heeds: Heeds,
+    /// How hot all of it is.
+    pub(crate) harms: Harms,
     /// What feeds the 5 V of the board.
     supply: EngineId,
 }
@@ -70,6 +72,8 @@ struct Made {
     keys: Option<Keys>,
     /// Whether a button is held.
     is_held: bool,
+    /// Whether it burned, and lets nothing through.
+    is_burnt: bool,
     /// What each of its legs is on.
     legs: Vec<NetId>,
     /// What drives its legs, if anything does.
@@ -554,6 +558,36 @@ impl Built {
         self.bench.set_resistance(branch, to)
     }
 
+    /// Burns a part: from now on nothing goes through it. Of what has a chip
+    /// inside it is not known what is left, and it stays as it is. Whether it
+    /// burned is the answer.
+    pub fn burn(&mut self, part: usize) -> Result<bool, BenchError> {
+        self.open(part, true)
+    }
+
+    /// Puts another in the place of a part that burned.
+    pub fn replace(&mut self, part: usize) -> Result<(), BenchError> {
+        self.harms.replaced(part);
+        self.open(part, false).map(drop)
+    }
+
+    /// Whether a part burned, and no other was put in its place.
+    pub fn is_burnt(&self, part: usize) -> bool {
+        self.parts.get(part).is_some_and(|made| made.is_burnt)
+    }
+
+    fn open(&mut self, part: usize, is_open: bool) -> Result<bool, BenchError> {
+        let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
+        if made.engine.is_some() {
+            return Ok(false);
+        }
+        made.is_burnt = is_open;
+        for branch in made.branches.clone() {
+            self.bench.set_open(branch, is_open)?;
+        }
+        Ok(is_open)
+    }
+
     /// Sets what a person sets on a part, with everything running: a switch, a
     /// knob, how warm or how far something is.
     pub fn set(&mut self, part: usize, kind: Kind) -> Result<(), BenchError> {
@@ -859,6 +893,7 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
         heeds.part(&mut bench, part.kind, &made.branches, made.engine);
         parts.push(made);
     }
+    let harms = Harms::new(project, pins.iter().map(|(terminal, _)| *terminal));
     Ok(Built {
         bench,
         chip,
@@ -868,6 +903,7 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
         nets,
         pins,
         heeds,
+        harms,
         supply,
     })
 }
@@ -1014,6 +1050,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         knob,
         keys: (kind == Kind::Keypad).then(Keys::default),
         is_held: false,
+        is_burnt: false,
         legs: legs.to_vec(),
         screen: screen.map(|screen| (screen, true)),
         panel: panel.map(|panel| (panel, OLED_ASLEEP)),

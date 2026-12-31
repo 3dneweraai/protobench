@@ -19,9 +19,18 @@ pub(crate) fn no_menu(app: &App, ctx: &Context) -> bool {
     hands_free(app, ctx) && !Popup::is_any_open(ctx)
 }
 
+/// Whether something is over all of the bench, and has its keys.
+pub(crate) fn is_under_a_sheet(app: &App) -> bool {
+    feature::sheets().any(|sheet| (sheet.is_open)(app))
+}
+
 /// Whether the key of that action was pressed: for a [`Heard::Itself`], asked
-/// where it is drawn. It is only told once.
-pub(crate) fn is_pressed(ctx: &Context, id: &str) -> bool {
+/// where it is drawn. It is only told once, and not at all to what a sheet is
+/// over: that has the keyboard.
+pub(crate) fn is_pressed(app: &App, ctx: &Context, id: &str) -> bool {
+    if is_under_a_sheet(app) {
+        return false;
+    }
     let shortcuts = feature::action(id).map(Action::shortcuts);
     let mut shortcuts = shortcuts.into_iter().flatten();
     shortcuts.any(|Shortcut { modifiers, key }| ctx.input_mut(|i| i.consume_key(modifiers, key)))
@@ -176,17 +185,17 @@ mod tests {
         harness.run_steps(4);
         harness.key_press(Key::I);
         harness.run_steps(3);
-        assert!(harness.state().inside.open);
+        assert!(harness.state().is_in_column(&crate::inspect::COLUMN));
         // On a phone the files are over it, and the key puts them away.
         harness.state_mut().toggle_files();
         harness.run_steps(3);
         harness.key_press(Key::I);
         harness.run_steps(3);
         let app = harness.state();
-        assert!(app.inside.open && !app.files.open);
+        assert!(app.is_in_column(&crate::inspect::COLUMN) && !app.files.open);
         harness.key_press(Key::I);
         harness.run_steps(3);
-        assert!(!harness.state().inside.open);
+        assert!(!harness.state().is_in_column(&crate::inspect::COLUMN));
 
         harness.state_mut().sim.error = Some("it broke".to_owned());
         harness.run_steps(2);
