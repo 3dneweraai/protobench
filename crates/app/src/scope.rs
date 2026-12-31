@@ -968,8 +968,18 @@ impl App {
                     self.instruments(ui, wide >= NARROW);
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let text = egui::RichText::new(state).font(theme::medium(11.5));
-                    ui.add(egui::Label::new(text.color(ink)).truncate());
+                    let font = theme::medium(11.5);
+                    let whole = ui.painter().layout_no_wrap(state.to_owned(), font, ink);
+                    if self.scope.picking.is_some() || whole.size().x <= ui.available_width() {
+                        let text = egui::RichText::new(state).font(theme::medium(11.5));
+                        ui.add(egui::Label::new(text.color(ink)).truncate());
+                        return;
+                    }
+                    // Its color, where there is no room for the word.
+                    let (place, light) = ui.allocate_exact_size(vec2(8.0, 30.0), Sense::hover());
+                    ui.painter().circle_filled(place.center(), 3.5, ink);
+                    light.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, state));
+                    light.on_hover_text(state);
                 });
             });
         });

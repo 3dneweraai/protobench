@@ -306,6 +306,10 @@ fn it_is_found_in_the_head_of_the_oscilloscope() {
         let button = tr("Logic analyzer", "Analisador lógico");
         let place = harness.get_by_label(button).rect();
         assert!(whole.contains_rect(place), "{name}: {place:?}");
+        // What the oscilloscope is doing is told beside them, in a word or by
+        // a light of that name.
+        let doing = harness.get_by_label(tr("rolling", "correndo")).rect();
+        assert!(doing.right() <= place.left(), "{name}: {doing:?}");
         click(&mut harness, button);
         assert!(state(&harness).open, "{name}");
         // Closed it goes on, and is still there.
