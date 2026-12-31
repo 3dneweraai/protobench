@@ -19,6 +19,8 @@ with none is the same file as always.
 
 ## `drive`
 
+An assistant asks for it by the tool [`drive`](tools/drive.md):
+
 ```json
 {"path": "~/bench/lamp.json",
  "generators": [{"wave": "square", "hertz": 1000, "duty": 0.25, "to": ["D2"]}]}

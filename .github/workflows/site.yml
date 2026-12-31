@@ -1,0 +1,82 @@
+name: Site
+
+# What reaches main is the site anyone opens, some minutes later:
+# https://3dneweraai.github.io/protobench/. It is built here and not in the CI,
+# so that it waits for no test and no test waits for it. What reaches main was
+# checked as a pull request, and the CI of main says whether joining broke it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One at a time, never stopped half way; of those that wait, the newest alone
+# is built.
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: Build the site
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: site
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.131
+      # Only the site knows where the reports people agree to send go.
+      - run: scripts/web.sh
+        env:
+          PROTOBENCH_REPORTS_DSN: ${{ secrets.PROTOBENCH_REPORTS_DSN }}
+      # What a page runs goes in a folder named after what is in it, and those
+      # of the last day stay, so that a page opened before this still finds
+      # its files: see scripts/publish.mjs.
+      - uses: actions/cache/restore@v6
+        with:
+          path: versions
+          key: site-versions-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: site-versions-
+      - run: node scripts/publish.mjs web site versions
+      - uses: actions/cache/save@v6
+        with:
+          path: versions
+          key: site-versions-${{ github.run_id }}-${{ github.run_attempt }}
+      # The tables of links to the stores and of prices are kept out of the
+      # repository, as secrets, and go over the samples when they exist.
+      - env:
+          LINKS: ${{ secrets.PROTOBENCH_SHOP_LINKS }}
+          PRICES: ${{ secrets.PROTOBENCH_SHOP_PRICES }}
+        run: |
+          if [ -n "$LINKS" ]; then printf '%s' "$LINKS" | python3 -m json.tool > site/shop/links.json; fi
+          if [ -n "$PRICES" ]; then printf '%s' "$PRICES" | python3 -m json.tool > site/shop/prices.json; fi
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  publish:
+    name: Publish the site
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.published.outputs.page_url }}
+    steps:
+      - id: published
+        uses: actions/deploy-pages@v5
