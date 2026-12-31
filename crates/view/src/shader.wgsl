@@ -28,6 +28,9 @@ struct Globals {
     // 1 for each thing in focus and -1 for each that is not drawn, four to a
     // vector.
     focus: array<vec4<f32>, 64>,
+    // What too much current did to each thing, four to a vector: up to 1 for
+    // how charred it is, below 0 for how much it glows, 2 when it is marked.
+    harm: array<vec4<f32>, 64>,
     // The dots of each display that are dark, a bit each, row after row: ten
     // vectors a display.
     screens: array<vec4<u32>, 40>,
@@ -259,9 +262,16 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
         // A hole through the board.
         discard;
     }
-    let color = in.color.rgb * print.rgb;
-    let rough = in.color.a;
-    let metal = in.extra.x;
+    let item = u32(in.item);
+    var harm = 0.0;
+    if item < 256u {
+        harm = g.harm[item / 4u][item % 4u];
+    }
+    // Soot, less of it on metal.
+    let soot = select(0.0, harm, harm > 0.0 && harm <= 1.0) * (1.0 - in.extra.x * 0.7);
+    let color = mix(in.color.rgb * print.rgb, vec3(0.012, 0.010, 0.009), soot * 0.98);
+    let rough = mix(in.color.a, 0.92, soot);
+    let metal = in.extra.x * (1.0 - soot);
     // Its own lamps, from the first to the last: none when the first is -1.
     let first = i32(floor(in.extra.y));
     let own = vec2(first, select(-2, first + i32(round(fract(in.extra.y) * 16.0)), first >= 0));
@@ -298,11 +308,15 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
         light = mix(light, light * 0.35 + vec3(0.36, 0.56, 0.03), dots.y);
         light = mix(light, light * vec3(0.03, 0.04, 0.07), dots.x);
     }
+    // Hot enough to give light of its own, more of it where it faces the eye.
+    light += vec3(2.6, 0.42, 0.05) * max(-harm, 0.0) * (0.35 + 0.65 * max(dot(n, v), 0.0));
     var shown = film(light);
-    let item = u32(in.item);
     if g.count.z > 0.0 && in.item >= g.count.z && in.item < 999.0 {
         // The sides of a wire fall away from the eye: a dark line along it.
         shown *= mix(0.32, 1.0, smoothstep(0.42, 0.68, n.y));
+    }
+    if harm > 1.5 {
+        shown = mix(shown, vec3(1.0, 0.62, 0.08) * (0.45 + 0.55 * dot(shown, vec3(0.3, 0.59, 0.11))), 0.72);
     }
     if g.count.y > 0.0 && item < 256u && g.focus[item / 4u][item % 4u] < 0.5 {
         // Still there, only far from what matters now.

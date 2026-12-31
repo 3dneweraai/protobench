@@ -2,6 +2,7 @@
 
 mod above;
 mod accuracy;
+mod analyzer;
 mod app;
 mod arrange;
 mod assistant;
@@ -34,6 +35,8 @@ mod gallery;
 mod github;
 mod guide;
 mod history;
+#[cfg(test)]
+mod hurts;
 mod inspect;
 mod kept;
 mod keys;
@@ -65,6 +68,7 @@ mod saves;
 mod schematic;
 mod scope;
 mod select;
+mod selftest;
 mod sharing;
 mod shelf;
 mod shopping;

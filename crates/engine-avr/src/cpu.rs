@@ -4,7 +4,7 @@ use protobench_contracts::{State, Unfit, Value, state};
 
 use crate::{
     Port,
-    adc::{Analog, Converter, Source},
+    adc::{ADEN, Analog, Converter, Source},
     burst::{Watch, countdowns},
     comparator::Comparator,
     eeprom::Eeprom,
@@ -103,6 +103,11 @@ const SERIAL_OFF: u8 = 1 << 1;
 const TWI_OFF: u8 = 1 << 7;
 /// `PRSPI`, which stops the SPI.
 const SPI_OFF: u8 = 1 << 2;
+/// `PRADC`, which stops the converter.
+const CONVERTER_OFF: u8 = 1 << 0;
+/// Cycles from a pin that changes to its flag: the way there is a latch, a
+/// synchronizer and two flip-flops (figure 12-1).
+const SEEN: u64 = 3;
 /// `TSM`, which holds the prescalers at zero.
 const HELD: u8 = 1 << 7;
 /// `SE`, without which SLEEP does nothing.
@@ -224,9 +229,9 @@ pub(crate) struct Cpu {
     spi: Spi,
     /// The high byte of a 16-bit register of timer 1, on its way in or out.
     temp: u8,
-    /// `EIFR` and `PCIFR`.
+    /// `EIFR`, and the flags of `PCIFR`.
     outside: u8,
-    changed: u8,
+    changed: [Changed; 3],
     /// Pins that went up or down since the program last saw them, and the
     /// count timer 1 had when its pin did.
     rose: [u8; 3],
@@ -295,6 +300,37 @@ fn sign(result: u8, overflow: bool) -> u8 {
     flag(result == 0, Z) | flag(negative, N) | flag(overflow, V) | flag(negative != overflow, S)
 }
 
+/// A flag of `PCIFR`, which goes up a few cycles after a pin changes: when it
+/// first does, `u64::MAX` when it is down, and when it last does. Of pins that
+/// change in the few cycles in between, only the last can bring it up again
+/// after it is taken down.
+#[derive(Debug, Clone, Copy)]
+struct Changed {
+    first: u64,
+    last: u64,
+}
+state!(value Changed { first, last });
+
+impl Changed {
+    const NOT: Self = Self {
+        first: u64::MAX,
+        last: 0,
+    };
+
+    fn raise(&mut self, cycle: u64) {
+        (self.first, self.last) = (self.first.min(cycle), cycle);
+    }
+
+    /// Taken down at `cycle`.
+    fn lower(&mut self, cycle: u64) {
+        if self.last > cycle {
+            self.first = self.last;
+        } else {
+            *self = Self::NOT;
+        }
+    }
+}
+
 impl Cpu {
     /// `program` fits in the flash; the rest of it stays erased.
     pub(crate) fn new(program: &[u16]) -> Self {
@@ -330,7 +366,7 @@ impl Cpu {
             spi: Spi::new(),
             temp: 0,
             outside: 0,
-            changed: 0,
+            changed: [Changed::NOT; 3],
             rose: [0; 3],
             fell: [0; 3],
             caught: None,
@@ -451,7 +487,7 @@ impl Cpu {
         self.converter = Converter::new();
         self.timers = [0, 1, 2].map(|n| Timer::starting(n, cycle));
         self.eeprom.restart();
-        (self.temp, self.outside, self.changed) = (0, 0, 0);
+        (self.temp, self.outside, self.changed) = (0, 0, [Changed::NOT; 3]);
         self.caught = None;
         (self.wake, self.bite, self.when) = (u64::MAX, u64::MAX, cycle);
         (self.held, self.asleep) = (false, false);
@@ -585,7 +621,10 @@ impl Cpu {
             TIFR..=TIFR_END => Ok(self.timers[usize::from(at - TIFR)].flags_at(when)),
             TIMSK..=TIMSK_END => Ok(self.timers[usize::from(at - TIMSK)].mask),
             EIFR => Ok(self.outside),
-            PCIFR => Ok(self.changed),
+            PCIFR => {
+                let up = |n: usize| u8::from(self.changed[n].first <= when) << n;
+                Ok(up(0) | up(1) | up(2))
+            }
             SPI..=SPI_END => Ok(self.spi.look(at - SPI, when)),
             TIMER0..=TIMER0_END => Ok(self.peek_timer(0, at - TIMER0, when)),
             TIMER2..=TIMER2_END => Ok(self.peek_timer(2, at - TIMER2, when)),
@@ -735,7 +774,13 @@ impl Cpu {
                 self.timers[n].mask = value & if n == 1 { ICF | 0x07 } else { 0x07 };
             }
             EIFR => self.outside &= !value,
-            PCIFR => self.changed &= !value,
+            PCIFR => {
+                for (n, flag) in self.changed.iter_mut().enumerate() {
+                    if value >> n & 1 == 1 {
+                        flag.lower(self.when);
+                    }
+                }
+            }
             EIMSK => keep(self, 0x03),
             EICRA | SMCR => keep(self, 0x0f),
             PCICR => keep(self, 0x07),
@@ -779,6 +824,9 @@ impl Cpu {
                     "the two-wire interface turned off to save power".into(),
                 ));
             }
+            PRR if value & CONVERTER_OFF != 0 && self.converter.is_on() => {
+                return Err(told("the converter turned off to save power".into()));
+            }
             PRR if value & SPI_OFF != 0 => {
                 return Err(told("the SPI turned off to save power".into()));
             }
@@ -793,9 +841,12 @@ impl Cpu {
 
     /// Writes `ADCSRA`, `ADCSRB` or `ADMUX`.
     fn write_converter(&mut self, at: u16, value: u8) -> Result<(), Unsupported> {
+        let off = self.data[usize::from(PRR)] & CONVERTER_OFF != 0;
+        if off && at == ADCSRA && value & ADEN != 0 {
+            return Err("the converter turned off to save power".into());
+        }
         self.converter.run_to(self.when, &self.analog);
         let was = self.is_triggered();
-        // What the program starts is timed from where its instruction began.
         self.converter.write(at - ADCSRA, value, self.cycles)?;
         let shown = self.converter.shown();
         if shown.on && (shown.busy || self.converter.source().is_some()) {
@@ -909,7 +960,7 @@ impl Cpu {
         Ok(())
     }
 
-    /// `INT0`, `INT1` or a pin that changed, if one asks for an interrupt.
+    /// `INT0` or `INT1`, if one asks for an interrupt.
     fn asked_outside(&self) -> Option<(u8, Asked)> {
         let (enabled, sense) = (self.data[usize::from(EIMSK)], self.data[usize::from(EICRA)]);
         for n in 0..2 {
@@ -919,11 +970,20 @@ impl Cpu {
                 return Some((1 + n, Asked::Outside(n)));
             }
         }
-        let changed = self.changed & self.data[usize::from(PCICR)];
-        [0, 1, 2]
-            .into_iter()
-            .find(|n| changed >> n & 1 == 1)
-            .map(|n| (3 + n, Asked::Change(n)))
+        None
+    }
+
+    /// From which cycle the pins of each port that changed ask for an
+    /// interrupt; `u64::MAX` for a port whose pins do not.
+    fn asks_changed(&self) -> [u64; 3] {
+        let enabled = self.data[usize::from(PCICR)];
+        [0, 1, 2].map(|n: usize| {
+            if enabled >> n & 1 == 1 {
+                self.changed[n].first
+            } else {
+                u64::MAX
+            }
+        })
     }
 
     /// The interrupt to serve at the cycle `at`: of those asked for and
@@ -931,6 +991,11 @@ impl Cpu {
     fn asked(&self, at: u64) -> Option<(u8, Asked)> {
         if let Some(found) = self.asked_outside() {
             return Some(found);
+        }
+        for (n, asks) in (0..).zip(self.asks_changed()) {
+            if asks <= at {
+                return Some((3 + n, Asked::Change(n)));
+            }
         }
         if self.watchdog.asks() <= at {
             return Some((6, Asked::Watchdog));
@@ -989,6 +1054,7 @@ impl Cpu {
         } else {
             u64::MAX
         };
+        let now = self.asks_changed().into_iter().fold(now, u64::min);
         let timers = self.timers.iter().filter_map(Timer::asks).min();
         now.min(timers.unwrap_or(u64::MAX))
             .min(self.spi.asks())
@@ -1010,9 +1076,9 @@ impl Cpu {
             let level = sense & 3 << (2 * n) == 0;
             enabled >> n & 1 == 1 && level && self.pins[2] >> (2 + n) & 1 == 0
         };
-        let changed = self.changed & self.data[usize::from(PCICR)] != 0;
-        let mut asks = self.watchdog.asks();
-        if is_low(0) || is_low(1) || changed {
+        let changed = self.asks_changed().into_iter();
+        let mut asks = changed.fold(self.watchdog.asks(), u64::min);
+        if is_low(0) || is_low(1) {
             asks = 0;
         }
         if self.depth == QUIET {
@@ -1089,7 +1155,7 @@ impl Cpu {
         // Being served is what takes the request back.
         match asked {
             Asked::Outside(n) => self.outside &= !(1 << n),
-            Asked::Change(n) => self.changed &= !(1 << n),
+            Asked::Change(n) => self.changed[usize::from(n)].lower(end),
             Asked::Timer(n, flag) => {
                 self.timers[n].run_to(at);
                 self.timers[n].flags &= !flag;
@@ -1197,6 +1263,11 @@ impl Cpu {
         // In a sleep deeper than idle the clock of the I/O is stopped, and
         // what needs it to find an edge finds none.
         let deep = self.depth != IDLE;
+        // A pin that changed needs none, and there it does not wait for any.
+        if self.data[usize::from(PCMSK) + port] >> bit & 1 == 1 {
+            self.changed[port].raise(if deep { cycle } else { cycle + SEEN });
+            self.stale = true;
+        }
         // PB0 is where timer 1 catches its count, unless the comparator
         // took that place.
         if (port, bit) == (0, 0)
@@ -1267,7 +1338,7 @@ impl Cpu {
     }
 
     fn edges(&mut self) {
-        let before = (self.outside, self.changed);
+        let before = self.outside;
         let sense = self.data[usize::from(EICRA)];
         // An edge of INT0 or INT1 needs the clock of the I/O to be found,
         // which a sleep deeper than idle stops.
@@ -1283,10 +1354,6 @@ impl Cpu {
             };
             self.outside |= u8::from(asks) << n;
         }
-        for (port, mask) in (PCMSK..=PCMSK_END).enumerate() {
-            let moved = self.rose[port] | self.fell[port];
-            self.changed |= u8::from(moved & self.data[usize::from(mask)] != 0) << port;
-        }
         (self.rose, self.fell) = ([0; 3], [0; 3]);
         let caught = self.caught.take();
         if let Some(count) = caught {
@@ -1296,7 +1363,7 @@ impl Cpu {
         // listen to the level.
         if self.stale
             || caught.is_some()
-            || (self.outside, self.changed) != before
+            || self.outside != before
             || self.data[usize::from(EIMSK)] != 0
             || self.converter.source().is_some()
         {
