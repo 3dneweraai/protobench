@@ -63,8 +63,23 @@ change places. A move that makes things better is kept. One that makes them
 worse is kept now and then, often at first and almost never at the end, because
 the way to a better arrangement often goes through a worse one. That is done
 again from the start a few times, because luck has a part in it. At the end,
-from the best that was found, every part tries every other place, for as long
-as that helps. The random numbers are always the same ones.
+from the best that was found each time, every part tries every other place, for
+as long as that helps. The random numbers are always the same ones.
+
+### Wires are drawn before one is chosen
+
+A wire is not drawn as a straight line: it goes around parts, in lanes, with
+right angles. To find that way for every wire is far too slow to do for each
+move, so the search only guesses it: out of the back pins behind the board, out
+of the front ones in front of it, and each in the lane it would have.
+
+The best of each start is then drawn as it would be on the bench, and the one
+with fewer wires and fewer crossings **as drawn** is taken. If wires still cross
+more than in the circuit as it was, it looks again with other random numbers, up
+to three times in all. When even that crosses more, it is said wherever the
+result is shown.
+
+### How long it takes
 
 How long it looks goes by how many parts there are: about a thousand moves each
 time for a handful of them, and twenty thousand for a full breadboard. `Arranged::steps`
@@ -98,8 +113,14 @@ changed. The bars are away until one of them is chosen, because the bench that
 shows is not the person's yet. A switch that is flipped on it, to try the circuit,
 is not kept either.
 
+When wires would cross more than they do now, the panel says so, with the number
+in another color. It happens most without a breadboard, where there are more
+wires. The person may still want it, and can use it, but it is not told as
+better.
+
 When the circuit is laid that way already and there is nothing to gain, the panel
-says so. When it cannot be done, it says why, as below. When something in the
+says so. Fewer wires that cross more are no gain either: then the circuit stays,
+and the panel tells what was found and why it is not offered. When it cannot be done, it says why, as below. When something in the
 circuit would burn, it says that it still would, and shows the way to the list of
 problems.
 
@@ -116,8 +137,9 @@ is open to anybody, where it counts as a run.
 
 It writes the project and nothing beside it, and on this computer how it was is
 kept as a version first, so `restore` goes back. When the project is laid that
-way already and the best that was found is no better by those three numbers,
-nothing is written. Nothing is written either when somebody changed the project
+way already and the best that was found is no better by those three numbers, or
+crosses more, nothing is written. When wires cross more than they did, the answer
+says so. Nothing is written either when somebody changed the project
 while it was looking.
 
 It does not mend the circuit. If something in it would burn, the answer says so,

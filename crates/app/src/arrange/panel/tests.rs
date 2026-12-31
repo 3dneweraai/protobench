@@ -10,7 +10,7 @@ use crate::{
     feature,
     palette::tests::finds,
     store::kept,
-    text::{self, Language},
+    text,
 };
 
 type Window = Harness<'static, App>;
@@ -20,6 +20,7 @@ const PHONE: Vec2 = vec2(390.0, 760.0);
 
 const CHASER: &str = include_str!("../../../../../examples/chaser/chaser.json");
 const DIMMER: &str = include_str!("../../../../../examples/dimmer/dimmer.json");
+const PARKING: &str = include_str!("../../../../../examples/parking/parking.json");
 const VOLUME: &str = include_str!("../../../../../examples/volume/volume.json");
 
 fn read(text: &str) -> Project {
@@ -238,13 +239,46 @@ fn why_not_is_said_and_there_is_nothing_to_use() {
 
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
+fn one_where_wires_cross_more_is_told_and_is_no_gain() {
+    // On the breadboard, where it is: fewer wires, but harder to follow.
+    let mut harness = with(WIDE, Theme::Light, read(PARKING));
+    opens(&mut harness);
+    pick(&mut harness, Way::Breadboard);
+    let Some(Answer::Done(found)) = table(&harness).answer() else {
+        panic!("something is found");
+    };
+    let (before, after) = (table(&harness).before, found.after);
+    assert!(crosses_more(before, after) && after.wires < before.wires);
+    harness.get_by_label(&crossed(before, after));
+    assert!(harness.query_by_label(use_it()).is_none());
+    assert_eq!(table(&harness).drawn, None);
+    picture(&mut harness, "arrange-crosses-more-stays.png");
+
+    // The other way can be used, for whoever wants it, and is told as it is.
+    let mut harness = with(WIDE, Theme::Dark, read(CHASER));
+    opens(&mut harness);
+    pick(&mut harness, Way::Direct);
+    let after = table(&harness).found().unwrap().after;
+    assert!(crosses_more(table(&harness).before, after));
+    let told = tr(
+        "Yours is easier to follow.",
+        "O seu é mais fácil de acompanhar.",
+    );
+    harness.get_by_label_contains(told);
+    harness.get_by_label(use_it());
+    picture(&mut harness, "arrange-crosses-more-told.png");
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
 fn a_circuit_that_is_in_order_has_nothing_to_gain() {
     // Each time takes less than the one before, so this ends.
     let mut project = read(DIMMER);
     let takes = |project: &Project| measure(project, &protobench_view::Scene::new(project));
     loop {
-        let next = arrange(&project, Way::Breadboard).unwrap().project;
-        if is_laid(&project, Way::Breadboard) && takes(&next) >= takes(&project) {
+        let next = protobench_arrange::arrange(&project, Way::Breadboard);
+        let next = next.unwrap().project;
+        if !is_worth_it(&project, Way::Breadboard, takes(&project), takes(&next)) {
             break;
         }
         project = next;
