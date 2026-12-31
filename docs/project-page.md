@@ -197,13 +197,13 @@ Files, and nothing else is needed:
 - **Nobody may be asked to sign in** to get `p/`, `embed/`, `shop/` and `pkg/`:
   a frame of another site sends no cookie, and would show the sign-in page.
 
-Cloudflare Pages sends none of the headers above unless `web/_headers` says so,
-and the page, the embed and the app need none: there is no `X-Frame-Options`, so
-any site can have the embed in it, and what each page may do is said in the page
-itself. The one that is missed is `frame-ancestors 'self'` for all but `embed/`,
-which a page cannot say of itself: another site can put the window in a frame.
-It gets nothing by that, for a browser gives a page in a frame of another site a
-storage of its own, with no account connected in it.
+The site is on Cloudflare Pages, and `web/_headers` sends what a page cannot
+say of itself: `frame-ancestors 'self'` for all but `embed/`, so another site
+cannot put the window in a frame, and `no-transform` for each page, so the zone
+adds no script of its own to it (see `docs/ci.md`, "The site"). It sends no
+`X-Frame-Options`, and any site can have the embed in it. What each page may do
+is still said in the page itself, so a copy on a host of plain files (GitHub
+Pages had it before) loses only the frame rule.
 
 ## Where the link is shared
 
