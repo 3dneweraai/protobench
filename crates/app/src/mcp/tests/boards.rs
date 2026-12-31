@@ -74,8 +74,9 @@ fn a_pin_of_a_nano_is_its_column() {
     });
     let project = circuit::lay(&asked, "nano", "nano.hex").unwrap();
     let mut told = nets(&project);
-    told.iter_mut()
-        .for_each(|net| net.retain(|name| !name.contains('.')));
+    for net in &mut told {
+        net.retain(|name| !name.contains('.'));
+    }
     told.retain(|net| !net.is_empty());
     assert_eq!(told, [["3V3"], ["D9"], ["GND"]]);
     // As `read` tells it, it is laid the same.
