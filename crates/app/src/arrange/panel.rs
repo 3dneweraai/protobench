@@ -289,7 +289,7 @@ pub(super) fn in_order(painter: &Painter, middle: Pos2, ink: Color32) {
 }
 
 /// How large the panel is at most, in a window like this.
-fn room(whole: Rect) -> Vec2 {
+pub(crate) fn room(whole: Rect) -> Vec2 {
     if whole.width() < NARROW {
         vec2(whole.width() - 2.0 * EDGE, whole.height() * SHARE)
     } else {
@@ -379,8 +379,8 @@ impl App {
         self.tell_for(done, 8.0);
     }
 
-    /// All of the bench, in what the panel leaves free.
-    fn view_to_arrange(&self) -> Camera {
+    /// All of the bench, in what a panel of this size leaves free.
+    pub(crate) fn view_to_arrange(&self) -> Camera {
         let whole = self.whole_rect;
         let (tall, taken) = (whole.height().max(1.0), room(whole) + Vec2::splat(EDGE));
         let extent = self.sim.scene.extent();
@@ -634,17 +634,17 @@ fn answers(ui: &mut Ui, has_found: bool, is_narrow: bool) -> Option<Asked> {
     asked
 }
 
-fn line(ui: &mut Ui, text: &str, ink: Color32) {
+pub(crate) fn line(ui: &mut Ui, text: &str, ink: Color32) {
     let text = RichText::new(text).font(theme::regular(12.5)).color(ink);
     ui.add(egui::Label::new(text).wrap());
 }
 
-fn sign(painter: &Painter, middle: Pos2, sign: char, ink: Color32) {
+pub(crate) fn sign(painter: &Painter, middle: Pos2, sign: char, ink: Color32) {
     painter.text(middle, Align2::CENTER_CENTER, sign, theme::icons(15.0), ink);
 }
 
 /// A button with words that is not the main one, as tall as a finger needs.
-fn quiet_button(ui: &mut Ui, icon: char, name: &str) -> egui::Response {
+pub(crate) fn quiet_button(ui: &mut Ui, icon: char, name: &str) -> egui::Response {
     let ink = theme::of(ui).ink;
     theme::button_as_tall(ui, FINGER, name, ink, |painter, middle, ink| {
         sign(painter, middle, icon, ink);

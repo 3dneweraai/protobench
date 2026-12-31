@@ -18,6 +18,7 @@ use protobench_publish::{PROJECT, Repository, Scenarios, native};
 use protobench_scenario::{Act, Outcome, Report, Scenario, Table, Tried, read, run, waves};
 use serde_json::{Value, json};
 
+pub(crate) use crate::scenarios::stem;
 use crate::{IDLE, Opened, firmware, follow, picture, sim::Sim};
 
 /// Something was not as it should be.
@@ -352,12 +353,6 @@ fn print(text: &[u8]) -> bool {
 
 /// The scenarios of a file, or what is wrong with it.
 type Scenes = Result<Vec<Scenario>, Vec<protobench_scenario::Flaw>>;
-
-/// What a file is called with no folder and no ending.
-pub(crate) fn stem(file: &str) -> &str {
-    let name = file.rsplit('/').next().unwrap_or(file);
-    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
-}
 
 /// Keeps the scenarios that were asked for, by their names, by their files or
 /// by the line each begins on, as `tests/button.yaml:12`.

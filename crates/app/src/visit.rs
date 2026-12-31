@@ -222,9 +222,12 @@ impl App {
         if !down || fingers.is_some() {
             self.held = None;
         }
+        // A bench that a scenario goes through is in its hands.
+        let is_free = self.sim.play.is_none();
         if response.clicked()
             && let Some((part, kind)) = self
                 .pointed
+                .filter(|_| is_free)
                 .and_then(|thing| carry::flips(&self.sim, thing))
         {
             self.set(part, kind);
@@ -270,7 +273,7 @@ impl App {
             _ => false,
         };
         let plays = |thing: Thing| can_press(thing) || carry::flips(&self.sim, thing).is_some();
-        if self.pointed.is_some_and(plays) && !response.dragged() {
+        if is_free && self.pointed.is_some_and(plays) && !response.dragged() {
             ui.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
 
