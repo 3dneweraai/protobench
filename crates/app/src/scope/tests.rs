@@ -461,5 +461,5 @@ fn on_a_nano_the_pins_in_use_are_offered_though_no_wire_ends_in_them() {
     // A leg in the column of a pin is that pin, and is not offered twice.
     let is_on_pin = |leg: &Terminal| project.board.pin_by(*leg).is_some();
     assert!(!legs.iter().any(is_on_pin), "{legs:?}");
-    assert!(!legs.is_empty());
+    assert_ne!(legs, []);
 }
