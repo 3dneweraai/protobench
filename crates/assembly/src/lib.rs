@@ -124,7 +124,8 @@ impl Assembly {
     }
 
     /// The holes a part takes that the project does not name: the other two
-    /// legs of a button, the third one of a switch.
+    /// legs of a button, each joined to one that is named, and the third one of
+    /// a switch, joined to nothing.
     pub fn spare(&self, part: usize) -> &[Terminal] {
         self.spare.get(part).map_or(&[], Vec::as_slice)
     }

@@ -270,6 +270,14 @@ impl Laying {
         }
     }
 
+    /// Joins the legs of a part that are always joined, once it has a place.
+    fn settle(&mut self, part: usize) {
+        let joints: Vec<_> = self.project.parts[part].joints().collect();
+        for (leg, twin) in joints {
+            self.join(leg, twin);
+        }
+    }
+
     fn at(&self, end: End) -> Option<Terminal> {
         match end {
             End::At(terminal) => Some(terminal),
@@ -387,6 +395,7 @@ impl Laying {
                 (self.bodies[part], self.project.parts[part].legs) = chosen;
                 // What goes in the holes is turned by its legs alone.
                 self.project.parts[part].turn = if is_apart { facing } else { 0 };
+                self.settle(part);
                 return Ok(());
             }
         }
@@ -411,7 +420,16 @@ impl Laying {
     /// How many legs would land beside something of their own net. `None` when
     /// one would land on something else, or on a hole that is taken.
     fn shares(&self, part: usize, legs: &[Terminal]) -> Option<usize> {
-        self.project.allows(legs, Some(part)).ok()?;
+        let kind = self.project.parts[part].kind;
+        self.project.takes(kind, legs, Some(part)).ok()?;
+        let twins = kind.twins(legs).into_iter().flatten().enumerate();
+        for (leg, hole) in twins {
+            let own = self.net_of(End::Leg(part, leg));
+            let there = self.tenants(hole, part);
+            if there.iter().any(|net| net.is_none() || *net != own) {
+                return None;
+            }
+        }
         let mut shared = 0;
         for (leg, hole) in legs.iter().enumerate() {
             let own = self.net_of(End::Leg(part, leg));
@@ -795,11 +813,15 @@ pub(crate) fn mistaken(told: &Value) -> String {
     let ends = lists("nets")
         .chain(lists("wires"))
         .filter_map(Value::as_array);
-    let mut named: Vec<Terminal> = parts
-        .chain(ends)
-        .flatten()
-        .filter_map(|name| Terminal::parse(name.as_str()?))
-        .collect();
+    let read = |name: &Value| Terminal::parse(name.as_str()?);
+    let mut named: Vec<Terminal> = parts.chain(ends).flatten().filter_map(read).collect();
+    // The legs of a button that nobody has to name.
+    let buttons = lists("parts").filter(|part| part["kind"] == "button");
+    let legs = buttons.filter_map(|part| part["legs"].as_array());
+    named.extend(legs.flat_map(|legs| {
+        let legs: Vec<Terminal> = legs.iter().filter_map(read).collect();
+        Kind::Button.twins(&legs).into_iter().flatten()
+    }));
     named.sort_unstable();
     named.dedup();
     let mut said = String::new();
@@ -919,7 +941,7 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
         if !placed {
             continue;
         }
-        if let Err(refusal) = laying.project.allows(&made.legs, Some(part)) {
+        if let Err(refusal) = laying.project.takes(made.kind, &made.legs, Some(part)) {
             return Err(format!("{} cannot go there: {}", made.id, why(refusal)));
         }
         let on_board = made
@@ -929,6 +951,7 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
         if on_board && !made.kind.stands_apart() {
             laying.bodies[part] = Some(Ghost::new(made.kind, &made.legs, true, &[]).body);
         }
+        laying.settle(part);
     }
     for wire in list(told, "wires")? {
         // With its color, as `read` tells it, or with none.
@@ -1176,6 +1199,9 @@ pub(crate) fn points(project: &Project) -> Vec<Vec<String>> {
     for wire in &project.wires {
         laying.join(wire.from, wire.to);
     }
+    for part in 0..project.parts.len() {
+        laying.settle(part);
+    }
     let mut points: Vec<(Terminal, Vec<String>)> = Vec::new();
     let mut put = |at: Terminal, name: String| {
         let root = laying.root(at);
@@ -1208,9 +1234,16 @@ pub(crate) fn joined(project: &Project) -> String {
         let legs: Vec<String> = part.legs.iter().map(ToString::to_string).collect();
         let name = part.name.as_ref().map(|name| format!(", {name:?}"));
         let lock = if part.locked { ", locked" } else { "" };
+        let more = match (&part.legs[..], part.kind.twins(&part.legs)) {
+            ([one, other], Some([with_one, with_other])) => format!(
+                ", and its other two legs in {with_one}, joined to {one}, and {with_other}, \
+                 joined to {other}"
+            ),
+            _ => String::new(),
+        };
         let _ = writeln!(
             out,
-            "  {} {}{}{lock}",
+            "  {} {}{}{more}{lock}",
             part.id,
             legs.join(" "),
             name.unwrap_or_default()

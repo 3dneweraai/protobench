@@ -19,11 +19,8 @@
 use protobench_contracts::state;
 
 use crate::{
-    cpu::{
-        ADCSRA, ADCSRB, ADMUX, Cpu, DATA, EEPROM, EEPROM_END, EICRA, EIMSK, FLASH_WORDS, GPIOR0,
-        GPIOR1, GPIOR2, I, IO, PCICR, PCMSK, PCMSK_END, PORTS, PORTS_END, RAM, SERIAL, SPH, SPI,
-        SPL, SREG, TIFR, TIFR_END, TIMSK, TIMSK_END, TWI, TWI_END, Unsupported, jump,
-    },
+    chip::{Chip, Many, Reg},
+    cpu::{Cpu, I, IO, Unsupported},
     op::{Imm, Mode, One, Op},
 };
 
@@ -86,12 +83,13 @@ impl Watch {
         last: 1,
     };
 
-    /// Takes note of what a register of the I/O read as.
-    fn read(&mut self, at: u16, value: u8) {
+    /// Takes note of what a register of the I/O read as, and whether it is
+    /// one that can be followed.
+    fn read(&mut self, at: u16, value: u8, is_followed: bool) {
         if self.reads[..self.count].contains(&(at, value)) {
             return;
         }
-        if self.count == READS || !is_followed(at) {
+        if self.count == READS || !is_followed {
             self.is_same = false;
             return;
         }
@@ -104,32 +102,6 @@ impl Watch {
         self.last = (self.last * 2).min(256);
         self.patience = self.last;
     }
-}
-
-/// Whether it can be told until when a register of the I/O reads the same, and
-/// reading it again changes nothing. Each bit of these either stays as it is
-/// until the program, a pin or an interrupt does something, or changes once.
-fn is_followed(at: u16) -> bool {
-    matches!(
-        at,
-        PORTS..PORTS_END
-            | TIFR..=TIFR_END
-            | TIMSK..=TIMSK_END
-            | EEPROM..=EEPROM_END
-            | ADCSRA..=ADMUX
-            | TWI..=TWI_END
-            | PCMSK..=PCMSK_END
-            | SERIAL
-            | EIMSK
-            | EICRA
-            | PCICR
-            | GPIOR0
-            | GPIOR1
-            | GPIOR2
-            | SPL
-            | SPH
-            | SREG
-    ) || at == SPI + 1
 }
 
 /// The loops that only count down to zero: for each branch, how many
@@ -193,7 +165,7 @@ pub(crate) fn countdowns(ops: &[Option<Op>]) -> Vec<u8> {
         .collect()
 }
 
-impl Cpu {
+impl<C: Chip> Cpu<C> {
     /// Runs the program for as long as nothing else can happen: up to `last`,
     /// and until the cycle before `edge`, when something moves a pin. What it
     /// leaves undone, and it may be all of it, is for [`Cpu::step`].
@@ -248,7 +220,7 @@ impl Cpu {
                     cycles += 1;
                     if (self.sreg >> flag & 1 == 1) == on {
                         cycles += 1;
-                        next = jump(next, i16::from(k)) % FLASH_WORDS;
+                        next = Self::jump(next, i16::from(k)) % C::FLASH;
                         if k < 0 {
                             let turns = self.countdowns[pc];
                             if turns != 0 {
@@ -260,21 +232,21 @@ impl Cpu {
                 }
                 Op::Rjmp { k } => {
                     cycles += 2;
-                    next = jump(next, k) % FLASH_WORDS;
+                    next = Self::jump(next, k) % C::FLASH;
                     if k < 0 {
                         cycles = self.turn(next, cycles, until);
                     }
                 }
                 Op::Jmp { k } => {
                     cycles += 3;
-                    next = usize::from(k) % FLASH_WORDS;
+                    next = usize::from(k) % C::FLASH;
                     if next <= pc {
                         cycles = self.turn(next, cycles, until);
                     }
                 }
                 Op::Ijmp => {
                     cycles += 2;
-                    next = usize::from(self.pair(30)) % FLASH_WORDS;
+                    next = usize::from(self.pair(30)) % C::FLASH;
                 }
                 Op::SkipReg { .. } | Op::Cpse { .. } => {
                     self.pc = pc;
@@ -282,7 +254,7 @@ impl Cpu {
                     if self.skips(op) == Some(true) {
                         let words = self.skipped_words();
                         cycles += words as u64;
-                        next = (next + words) % FLASH_WORDS;
+                        next = (next + words) % C::FLASH;
                     }
                 }
                 Op::SkipBit { a, bit, set } => {
@@ -294,44 +266,44 @@ impl Cpu {
                     let Ok(value) = self.peek(at, cycles) else {
                         break Next::Step;
                     };
-                    self.watch.read(at, value);
+                    self.watch.read(at, value, C::reg(at).is_followed());
                     self.look_at_bit(at, bit);
                     cycles += 1;
                     if (value >> bit & 1 == 1) == set {
                         let words = self.skipped_words();
                         cycles += words as u64;
-                        next = (next + words) % FLASH_WORDS;
+                        next = (next + words) % C::FLASH;
                     }
                 }
                 Op::Rcall { .. } | Op::Icall | Op::Call { .. } => {
-                    if !(RAM + 1..DATA_END).contains(&self.sp) {
+                    if !(C::RAM + 1..C::END).contains(&self.sp) {
                         break Next::Step;
                     }
                     let (to, back, cost) = match op {
-                        Op::Rcall { k } => (jump(next, k), next, 3),
+                        Op::Rcall { k } => (Self::jump(next, k), next, 3),
                         Op::Call { k } => (usize::from(k), next + 1, 4),
                         _ => (usize::from(self.pair(30)), next, 3),
                     };
                     // The flash is 16 K words: it fits.
-                    let back = u16::try_from(back % FLASH_WORDS).unwrap_or(0);
+                    let back = u16::try_from(back % C::FLASH).unwrap_or(0);
                     for byte in back.to_le_bytes() {
                         self.stack(byte);
                     }
                     cycles += cost;
-                    next = to % FLASH_WORDS;
+                    next = to % C::FLASH;
                 }
                 Op::Ret { interrupt: false } => {
-                    if !(RAM - 1..DATA_END - 2).contains(&self.sp) {
+                    if !(C::RAM - 1..C::END - 2).contains(&self.sp) {
                         break Next::Step;
                     }
                     let at = usize::from(self.sp);
                     let back = u16::from_be_bytes([self.data[at + 1], self.data[at + 2]]);
                     self.sp += 2;
                     cycles += 4;
-                    next = usize::from(back) % FLASH_WORDS;
+                    next = usize::from(back) % C::FLASH;
                 }
                 Op::Push { r } => {
-                    if !(RAM..DATA_END).contains(&self.sp) {
+                    if !(C::RAM..C::END).contains(&self.sp) {
                         break Next::Step;
                     }
                     self.stack(self.reg(r));
@@ -344,7 +316,7 @@ impl Cpu {
                         Mode::After => old,
                         Mode::Before => old.wrapping_sub(1),
                     };
-                    if !(RAM..DATA_END).contains(&at) {
+                    if !(C::RAM..C::END).contains(&at) {
                         break Next::Step;
                     }
                     let value = self.reg(r);
@@ -353,12 +325,12 @@ impl Cpu {
                     cycles += 2;
                 }
                 Op::Sts { r, k } => {
-                    if !(RAM..DATA_END).contains(&k) {
+                    if !(C::RAM..C::END).contains(&k) {
                         break Next::Step;
                     }
                     self.keep(k, self.reg(r));
                     cycles += 2;
-                    next = (next + 1) % FLASH_WORDS;
+                    next = (next + 1) % C::FLASH;
                 }
                 Op::Load { .. } | Op::Lds { .. } | Op::In { .. } | Op::Pop { .. } => {
                     let (d, at, cost) = match op {
@@ -374,8 +346,8 @@ impl Cpu {
                         }
                         _ => break Next::Step,
                     };
-                    next %= FLASH_WORDS;
-                    if (RAM..DATA_END).contains(&at) {
+                    next %= C::FLASH;
+                    if (C::RAM..C::END).contains(&at) {
                         let value = self.data[usize::from(at)];
                         self.set(d, value);
                         cycles += cost;
@@ -384,7 +356,7 @@ impl Cpu {
                         self.when = cycles + cost;
                         let value = self.read(at).map_err(|what| Self::blamed(&what, pc))?;
                         if at >= IO {
-                            self.watch.read(at, value);
+                            self.watch.read(at, value, C::reg(at).is_followed());
                         }
                         self.set(d, value);
                         cycles += cost;
@@ -403,7 +375,7 @@ impl Cpu {
                     };
                     cycles += 1;
                     if !was & self.sreg & I != 0 {
-                        (pc, held) = (next % FLASH_WORDS, true);
+                        (pc, held) = (next % C::FLASH, true);
                         break Next::Again;
                     }
                 }
@@ -427,7 +399,7 @@ impl Cpu {
                     cycles += 1;
                 }
             }
-            pc = next % FLASH_WORDS;
+            pc = next % C::FLASH;
         };
         (self.pc, self.cycles) = (pc, cycles);
         // With nothing done, it is as it was.
@@ -537,7 +509,7 @@ impl Cpu {
     #[inline(never)]
     fn examine(&mut self, top: usize, cycles: u64, until: u64) -> u64 {
         let mut registers = [0; 32];
-        registers.copy_from_slice(&self.data[..32]);
+        registers.copy_from_slice(&self.data.all()[..32]);
         let watch = &mut self.watch;
         let mut now = cycles;
         if watch.top == top {
@@ -608,19 +580,12 @@ impl Cpu {
     /// program does nothing to it.
     fn holds(&self, at: u16, value: u8, when: u64) -> bool {
         // Started by something else, a conversion comes and goes.
-        if (ADCSRA..=ADCSRB).contains(&at) && self.converter.source().is_some() {
+        if matches!(C::reg(at), Reg::Converter(2 | 3)) && self.converter.source().is_some() {
             return false;
-        }
-        if at == SERIAL {
-            return self.uart.status(when) == value;
         }
         self.peek(at, when).is_ok_and(|now| now == value)
     }
 }
-
-/// Where the RAM ends.
-#[allow(clippy::cast_possible_truncation)]
-const DATA_END: u16 = DATA as u16;
 
 #[cfg(test)]
 mod tests {
