@@ -23,11 +23,20 @@ const HOLDS: &str = "The button holds it on";
 /// One that is wrong on purpose.
 const WRONG: &str = include_str!("../../../../../.github/fixtures/failing/tests/held.yaml");
 
-/// The example of that program.
+/// Every example that comes with scenarios. More than one may run the same
+/// program, and not all of those have the parts its scenarios name.
+fn examples() -> impl Iterator<Item = Opened> {
+    let all = EXAMPLES.iter().map(|example| {
+        let hex = |_: &str| Ok(example.hex.to_owned());
+        Opened::read(example.project, hex).unwrap()
+    });
+    all.filter(|opened| !own_of(&opened.project).is_empty())
+}
+
 fn example(program: &str) -> Opened {
-    let example = EXAMPLES.iter().find(|e| e.firmware == program);
-    let example = example.unwrap_or_else(|| panic!("no example runs {program}"));
-    Opened::read(example.project, |_| Ok(example.hex.to_owned())).unwrap()
+    let mut all = examples();
+    let example = all.find(|opened| opened.project.firmware == program);
+    example.unwrap_or_else(|| panic!("no example runs {program}"))
 }
 
 /// Goes through a scenario on the bench of the window, by its frames.
@@ -53,19 +62,24 @@ fn it_is_found_by_what_a_person_would_call_it() {
     finds(&[
         ("scenarios", "scenarios"),
         ("cenarios", "scenarios"),
-        ("testar", "scenarios"),
+        ("automatic", "scenarios"),
     ]);
 }
 
 #[test]
 fn the_bench_of_the_window_tells_the_same_as_the_command() {
-    for (program, file, text) in OWN {
-        let opened = example(program);
-        let scenarios = read(text, stem(file), &opened.project, tr).unwrap();
-        for scenario in scenarios.into_iter().map(Arc::new) {
-            let alone = run(&opened.project, &opened.program, &scenario, tr, None);
-            assert!(alone.is_passed(), "{file}: {}", alone.why());
-            assert_eq!(came(&through(&opened, &scenario, 4.0)), alone, "{file}");
+    for (program, ..) in OWN {
+        example(program);
+    }
+    for opened in examples() {
+        for (file, text) in own_of(&opened.project) {
+            let scenarios = read(&text, stem(&file), &opened.project, tr).unwrap();
+            for scenario in scenarios.into_iter().map(Arc::new) {
+                let name = format!("{}, {file}", opened.project.name);
+                let alone = run(&opened.project, &opened.program, &scenario, tr, None);
+                assert!(alone.is_passed(), "{name}: {}", alone.why());
+                assert_eq!(came(&through(&opened, &scenario, 4.0)), alone, "{name}");
+            }
         }
     }
 }
