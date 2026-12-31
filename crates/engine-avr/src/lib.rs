@@ -98,7 +98,7 @@ pub use diary::{Mark, Trail};
 pub use disassemble::disassemble;
 pub use engine::{FlashError, HexError, parse_hex};
 pub use look::{ConverterLook, register_name};
-pub use pads::{PINS, Pads, Port, pb, pc, pd};
+pub use pads::{ADC6, ADC7, PINS, Pads, Port, pb, pc, pd};
 pub use serial::{Serial, SerialSetup};
 pub use timer::{Counts, Look as TimerLook, OutputLook, Wave};
 pub use uses::{PinUse, Reads};
