@@ -28,7 +28,7 @@ const PLAIN = {
 // that pays nobody; `pays` is the mark of whoever sends the buyer, there or in
 // a short address of the affiliates.
 const LOOKS = [
-  { host: /(^|\.)amazon\.com(\.br)?$/, short: /^amzn\.to$/, plain: ["k"], pays: ["tag"], amazon: true },
+  { host: /(^|\.)amazon\.com(\.br)?$/, short: /^amzn\.to$/, plain: ["k"], cart: /^(ASIN|Quantity)\.\d+$/, pays: ["tag", "AssociateTag"], amazon: true },
   { host: /(^|\.)mercadolivre\.com(\.br)?$/, short: /^meli\.la$/, plain: [], pays: ["matt_tool", "matt_word"], path: /^\/(sec|social)\// },
   { host: /(^|\.)shopee\.com\.br$/, short: /^(s\.shopee\.com\.br|shope\.ee)$/, plain: ["keyword"], pays: ["affiliate_id", "mmp_pid"] },
   { host: /(^|\.)aliexpress\.com$/, short: /^s\.click\.aliexpress\.com$/, plain: ["SearchText"], pays: ["aff_fcid", "aff_short_key", "aff_trace_key"] },
@@ -38,28 +38,39 @@ const LOOKS = [
 // affiliate does, whatever the table says, and one that is surely plain does
 // not, unless the table says so. Of the rest the table is believed, and with
 // nothing said it counts as paid: a notice too many is no harm.
-const pays = (url, told) => {
+export const pays = (url, told) => {
   const { hostname, pathname, searchParams } = new URL(url);
   const look = LOOKS.find(({ host, short }) => host.test(hostname) || short.test(hostname));
   if (look) {
     const isMarked = look.short.test(hostname) || look.path?.test(pathname) || look.pays.some((key) => searchParams.get(key))
       || searchParams.get("utm_medium") === "affiliates";
     if (isMarked) return true;
-    const isPlain = [...searchParams.keys()].every((key) => look.plain.includes(key));
+    const isPlain = [...searchParams.keys()].every((key) => look.plain.includes(key) || look.cart?.test(key));
     if (isPlain) return told === true;
   }
   return told !== false;
 };
-const isAmazon = (url) => {
+export const isAmazon = (url) => {
   const { hostname } = new URL(url);
   return LOOKS.some(({ host, short, amazon }) => amazon && (host.test(hostname) || short.test(hostname)));
 };
 
 // A link of the table: an address, or an address and whether it pays.
-const link = (told, paid) => {
+export const link = (told, paid) => {
   const url = typeof told === "string" ? told : has(told, "url") ? told.url : null;
   if (typeof url !== "string" || !url.startsWith("https://") || !URL.canParse(url)) return null;
   return { url, paid: has(told, "paid") ? told.paid : paid };
+};
+
+// How a store is given a whole cart in one address: the address, with `{items}`
+// where the things go, how each is written there, and what goes between them.
+// `null` when what the table says cannot make one.
+const cart = (told, paid) => {
+  const found = link(told, paid);
+  if (!found || found.url.split("{items}").length !== 2) return null;
+  const { item, between = "&" } = told;
+  if (typeof item !== "string" || !item.includes("{id}") || !item.includes("{count}")) return null;
+  return typeof between === "string" ? { ...found, item, between } : null;
 };
 
 // The table with only what is right in it.
@@ -68,13 +79,14 @@ export const read = (table) => {
   for (const [id, told] of Object.entries((has(table, "stores") && table.stores) || {})) {
     if (typeof told?.name !== "string" || !told.name.trim() || !has(REGIONS, told.region)) continue;
     const { paid } = told;
-    stores[id] = { name: told.name.trim().slice(0, 40), region: told.region, paid, search: link(told.search, paid) };
+    stores[id] = { name: told.name.trim().slice(0, 40), region: told.region, paid, search: link(told.search, paid), cart: cart(told.cart, paid) };
   }
   for (const region of Object.keys(REGIONS)) {
     if (Object.values(stores).some((store) => store.region === region)) continue;
     for (const [id, store] of Object.entries(PLAIN)) if (store.region === region) stores[id] = store;
   }
-  return { stores, links: (has(table, "links") && table.links) || {} };
+  const inside = (name) => (has(table, name) && table[name]) || {};
+  return { stores, links: inside("links"), products: inside("products") };
 };
 
 export const load = async (from) => {
@@ -131,7 +143,7 @@ const slug = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toL
 
 // Where a store has it: the link of that very value, the one of the kind, or
 // a search.
-const where = (table, item, id, language) => {
+export const where = (table, item, id, language) => {
   const store = table.stores[id];
   for (const key of [item.id, item.kind]) {
     const links = has(table.links, key) ? table.links[key] : null;
