@@ -24,6 +24,7 @@ use super::asm::serial::{
 use super::asm::{
     DDRB, DDRC, NOP, PORTB, PORTC, SEI, SLEEP, SMCR, ldi, lds, out, rjmp, sts, words,
 };
+use super::rig::UNO;
 use super::{Random, SUPPLY, agreed, alike, clock, handled, simavr};
 
 /// Any way of making frames, and any rate: the divisor, whether the rate is
@@ -179,7 +180,7 @@ fn sender(random: &mut Random) -> Sender {
         if asleep { "asleep" } else { "awake" }
     );
     Sender {
-        program: handled(main, PORTB, &body),
+        program: handled(random.rig, main, PORTB, &body),
         bit,
         format,
         style,
@@ -199,9 +200,10 @@ fn sender(random: &mut Random) -> Sender {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_serial_port_sends_as_in_simavr() {
+    let rig = UNO;
     let (mut bytes, mut timed, mut worst) = (0, 0, 0);
     for seed in 1..=400 {
-        let mut random = Random(0xbb67_ae85_84ca_a73b ^ seed);
+        let mut random = rig.random(0xbb67_ae85_84ca_a73b ^ seed);
         let Sender {
             program,
             bit,
@@ -272,9 +274,9 @@ fn the_serial_port_sends_as_in_simavr() {
     assert!(bytes > 400 * 10, "only {bytes} bytes compared");
     assert!(timed > 300, "only {timed} changes compared in time");
     let name = "the bytes the serial port sends, not the time";
-    agreed("sent", name, 400, bytes, 0);
+    agreed(rig, "sent", name, 400, bytes, 0);
     let name = "when the serial port has room for the next byte";
-    agreed("sent-time", name, 400, timed, worst);
+    agreed(rig, "sent-time", name, 400, timed, worst);
 }
 
 /// A program that takes each byte that comes and shows it, with the flags
@@ -328,7 +330,12 @@ fn receiver(random: &mut Random) -> (Vec<u16>, (u64, Format), (bool, bool), Stri
          {asleep}, echo {echo}"
     );
     let how = (interrupts, echo);
-    (handled(main, PORTB, &body), (bit, format), how, what)
+    (
+        handled(random.rig, main, PORTB, &body),
+        (bit, format),
+        how,
+        what,
+    )
 }
 
 /// Bytes that come on RXD, at any moment and any rate, are the same to a
@@ -346,9 +353,10 @@ fn receiver(random: &mut Random) -> (Vec<u16>, (u64, Format), (bool, bool), Stri
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_serial_port_receives_as_in_simavr() {
+    let rig = UNO;
     let (mut compared, mut back, mut worst) = (0, 0, 0);
     for seed in 1..=400 {
-        let mut random = Random(0x3c6e_f372_fe94_f82b ^ seed);
+        let mut random = rig.random(0x3c6e_f372_fe94_f82b ^ seed);
         let (program, (bit, format), (interrupts, echo), what) = receiver(&mut random);
         let what = format!("{what}, seed {seed}, program {program:04x?}");
 
@@ -409,6 +417,7 @@ fn the_serial_port_receives_as_in_simavr() {
     assert!(compared > 400 * 25, "only {compared} changes compared");
     assert!(back > 100 * 8, "only {back} bytes sent back");
     agreed(
+        rig,
         "received",
         "the bytes the serial port takes",
         400,
