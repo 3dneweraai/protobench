@@ -184,6 +184,8 @@ jobs:
       - run: node scripts/web-test.mjs web-test.png
         env:
           SENDS_REPORTS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.PROTOBENCH_REPORTS_DSN != '' && 'yes' || '' }}
+      # What a person saves from the page comes down whole.
+      - run: node scripts/saves-test.mjs web-test-saves
       # The public page of a project, over a GitHub that is played here.
       - run: node scripts/page-test.mjs web-test-page
       # What lets a page connect a GitHub account with a code.

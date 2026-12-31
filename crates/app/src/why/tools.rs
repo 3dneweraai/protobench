@@ -177,7 +177,7 @@ fn wish(project: &Project, args: &Value) -> Result<Wish, String> {
 /// What is done to a circuit when nobody says: nothing, for 3 seconds, or the
 /// button that matters pressed twice.
 fn usual(project: &Project, wish: Wish) -> Vec<Value> {
-    let own = Some(wish.part).filter(|_| wish.deed == Deed::IsHeard);
+    let own = (wish.deed == Deed::IsHeard).then_some(wish.part);
     let touched = wish.when.or(own).and_then(|part| project.parts.get(part));
     let twice = |on: Value, off: Value| {
         vec![
