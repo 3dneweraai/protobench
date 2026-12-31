@@ -1,7 +1,8 @@
-//! The code panel: what the program on the bench was made from, to read and,
-//! on a computer, to change and build again. It is compiled as `protobench
-//! mcp` compiles for an assistant. A page in a browser has no compiler: it
-//! shows the source, and takes a program built elsewhere as a `.hex` file.
+//! The code panel: what the program on the bench was made from, to read, to
+//! change and to build again. On a computer it is compiled as `protobench mcp`
+//! compiles for an assistant, and a page in a browser compiles by itself. A
+//! page also takes a program built elsewhere as a `.hex` file, and one that
+//! was put somewhere without its compiler has only that.
 
 use std::{collections::BTreeSet, ops::Range};
 
@@ -9,7 +10,6 @@ use eframe::egui::{
     self, Align, Color32, FontId, Layout, Rect, Sense, TextFormat, Ui, Vec2, pos2, text::LayoutJob,
     vec2,
 };
-#[cfg(not(target_arch = "wasm32"))]
 use eframe::egui::{Key, Modifiers};
 use protobench_engine_avr::parse_hex;
 
@@ -17,20 +17,16 @@ use crate::{
     FLASH, Opened,
     app::App,
     debug::Why,
-    feature::{Action, Feature, Section, Sign},
-    store,
+    feature::{Action, Feature, Heard, Section, Sign},
+    firmware, keys, store,
     text::tr,
     theme::{self, Tokens, icon},
 };
-
-#[cfg(not(target_arch = "wasm32"))]
-use crate::{feature::Heard, keys};
 
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("code").actions(ACTIONS);
 
 const ACTIONS: &[Action] = &[
-    #[cfg(not(target_arch = "wasm32"))]
     Action::new(
         "build",
         Section::Panels,
@@ -48,6 +44,12 @@ const ACTIONS: &[Action] = &[
     )
     .key(Modifiers::COMMAND, Key::Enter)
     .unless(|app| {
+        if !app.code.can_build() {
+            return Some(tr(
+                "This page came without its compiler",
+                "Esta página veio sem o seu compilador",
+            ));
+        }
         let is_at_it = || tr("It is being built", "Já está compilando");
         (app.code.built == Built::Building).then(is_at_it)
     })
@@ -63,7 +65,7 @@ const ACTIONS: &[Action] = &[
         Sign::Word(".hex"),
         |app, ctx| app.pick(ctx),
     )
-    .at(160),
+    .at(161),
 ];
 
 /// What the program a new project starts with is called.
@@ -95,30 +97,24 @@ const BAR: f32 = 28.0;
 /// How wide the room of the dots before the numbers is.
 const DOT: f32 = 14.0;
 
-/// What compiles a source: its HEX and what the compiler warned, or why not.
+/// What compiles a source.
 #[cfg(not(target_arch = "wasm32"))]
 type Compiler = fn(&str) -> Answer;
 
-/// What a compiler answers.
-#[cfg(not(target_arch = "wasm32"))]
+/// What a compiler answers: a HEX and what was warned, or why there is none.
 type Answer = Result<(String, String), String>;
 
 /// A source that is being compiled, and where the answer comes.
-#[cfg(not(target_arch = "wasm32"))]
 type Job = (String, std::sync::mpsc::Receiver<Answer>);
 
 /// The way back from the program on the bench to the lines of its source.
 #[derive(Debug, Default)]
-#[cfg_attr(
-    target_arch = "wasm32",
-    expect(dead_code, reason = "a page in a browser builds nothing")
-)]
 pub(crate) enum Way {
     /// Nobody needed it yet.
     #[default]
     Unasked,
     /// The source is being compiled again, only for it.
-    Asked(std::sync::mpsc::Receiver<()>),
+    Asked(std::sync::mpsc::Receiver<Answer>),
     /// The source makes another program here than the one on the bench.
     Differs,
     /// There is none.
@@ -142,10 +138,6 @@ pub(crate) struct Note {
 
 /// How the last build went.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(
-    target_arch = "wasm32",
-    expect(dead_code, reason = "a page in a browser builds nothing")
-)]
 pub(crate) enum Built {
     /// Nothing was built since this text came.
     Not,
@@ -188,7 +180,9 @@ pub(crate) struct Code {
     way: Way,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) compiler: Compiler,
-    #[cfg(not(target_arch = "wasm32"))]
+    /// The one of the page, when it came with one.
+    #[cfg(target_arch = "wasm32")]
+    compiler: Option<firmware::Page>,
     job: Option<Job>,
     #[cfg(target_arch = "wasm32")]
     given: Given,
@@ -218,8 +212,9 @@ impl Default for Code {
             marks: BTreeSet::new(),
             way: Way::Unasked,
             #[cfg(not(target_arch = "wasm32"))]
-            compiler: crate::firmware::compile,
-            #[cfg(not(target_arch = "wasm32"))]
+            compiler: firmware::compile_for_the_window,
+            #[cfg(target_arch = "wasm32")]
+            compiler: firmware::Page::here(),
             job: None,
             #[cfg(target_arch = "wasm32")]
             given: Given::default(),
@@ -231,6 +226,35 @@ impl Code {
     /// Whether the text is not what the program on the bench was made from.
     pub(crate) fn is_edited(&self) -> bool {
         self.text != self.clean
+    }
+
+    /// Whether there is what to build with. On a computer that is found out by
+    /// building, and said then.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[expect(clippy::unused_self, reason = "a page has to look")]
+    pub(crate) fn can_build(&self) -> bool {
+        true
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn can_build(&self) -> bool {
+        self.compiler.is_some()
+    }
+
+    /// The text and what was said of it, for a test of the page.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn told(&self) -> (String, String) {
+        let said = match &self.built {
+            Built::Not | Built::Building => String::new(),
+            Built::Failed(said) | Built::Done { said, .. } => said.clone(),
+        };
+        (self.text.clone(), said)
+    }
+
+    /// How much of the compiler came, of how much, while a page waits for it.
+    #[cfg(target_arch = "wasm32")]
+    fn coming(&self) -> Option<(f64, f64)> {
+        self.compiler.as_ref()?.coming()
     }
 
     /// Brings a line into view, counted from 1.
@@ -252,11 +276,15 @@ impl Code {
             );
         }
         match self.way {
-            Way::Unasked if cfg!(target_arch = "wasm32") => tr(
-                "A browser has no compiler to tell the lines of the source: it goes by \
+            Way::Unasked if !self.can_build() => tr(
+                "This page came without a compiler to tell the lines of the source: it goes by \
                  instructions.",
-                "O navegador não tem compilador para dizer as linhas do código: ele anda por \
+                "Esta página veio sem um compilador para dizer as linhas do código: ele anda por \
                  instruções.",
+            ),
+            Way::Unasked if cfg!(target_arch = "wasm32") => tr(
+                "Mark a line in the code, or build it, for the program to go by its lines.",
+                "Marque uma linha no código, ou compile, para o programa andar pelas linhas dele.",
             ),
             Way::Unasked | Way::Asked(_) => tr(
                 "Finding which line each instruction came from…",
@@ -276,7 +304,6 @@ impl Code {
     }
 
     /// The text changed by hand: the marks go with their lines.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn moved(&mut self, before: &str) {
         let same = |a: &str, b: &str| a == b;
         let (old, new): (Vec<_>, Vec<_>) = (
@@ -317,7 +344,6 @@ impl Code {
     /// known now, or be another text.
     pub(crate) fn ask_again(&mut self) {
         // What is being compiled is of the text that is there.
-        #[cfg(not(target_arch = "wasm32"))]
         if self.job.is_some() {
             return;
         }
@@ -373,15 +399,11 @@ impl Code {
         self.jump = None;
         self.marks.clear();
         self.way = Way::Unasked;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            // What was being compiled was for the program that left.
-            self.job = None;
-        }
+        // What was being compiled was for the program that left.
+        self.job = None;
     }
 
     /// It did not become a program.
-    #[cfg(not(target_arch = "wasm32"))]
     fn fail(&mut self, said: String) {
         self.notes = notes(&said);
         self.jump = self.notes.iter().find(|n| n.is_error).map(|n| n.line);
@@ -389,7 +411,6 @@ impl Code {
     }
 
     /// The text that was compiled is on the bench, as this program.
-    #[cfg(not(target_arch = "wasm32"))]
     fn done(&mut self, program: &[u16], source: (String, String), said: String) {
         (self.name, self.clean) = source;
         self.known = true;
@@ -402,27 +423,49 @@ impl Code {
         };
     }
 
-    /// Gives what is written to the compiler, on a thread of its own: a
-    /// container takes a second or two to start. `wake` is called when it is
-    /// done.
+    /// Gives a text to the compiler, on a thread of its own: a container takes
+    /// a second or two to start. `wake` is called when it is done.
     #[cfg(not(target_arch = "wasm32"))]
-    fn start(&mut self, wake: impl FnOnce() + Send + 'static) {
-        if self.job.is_some() {
-            return;
-        }
+    fn ask(
+        &self,
+        text: String,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> std::sync::mpsc::Receiver<Answer> {
         let (answer, job) = std::sync::mpsc::channel();
-        let (compiler, text) = (self.compiler, self.text.clone());
-        self.job = Some((text.clone(), job));
-        self.built = Built::Building;
-        self.notes.clear();
+        let compiler = self.compiler;
         std::thread::spawn(move || {
             let _ = answer.send(compiler(&text));
             wake();
         });
+        job
+    }
+
+    /// Gives a text to the compiler of the page, which is a worker of its own.
+    #[cfg(target_arch = "wasm32")]
+    fn ask(&self, text: String, wake: impl Fn() + 'static) -> std::sync::mpsc::Receiver<Answer> {
+        let (answer, job) = std::sync::mpsc::channel();
+        if let Some(compiler) = &self.compiler {
+            compiler.compile(text, answer, wake);
+        }
+        job
+    }
+
+    /// Compiles what is written, unless something is being compiled.
+    fn start(
+        &mut self,
+        #[cfg(not(target_arch = "wasm32"))] wake: impl FnOnce() + Send + 'static,
+        #[cfg(target_arch = "wasm32")] wake: impl Fn() + 'static,
+    ) {
+        if self.job.is_some() || !self.can_build() {
+            return;
+        }
+        let text = self.text.clone();
+        self.job = Some((text.clone(), self.ask(text, wake)));
+        self.built = Built::Building;
+        self.notes.clear();
     }
 
     /// The text that was compiled and what came of it, once it is done.
-    #[cfg(not(target_arch = "wasm32"))]
     fn take(&mut self) -> Option<(String, Answer)> {
         use std::sync::mpsc::TryRecvError;
         let (_, job) = self.job.as_ref()?;
@@ -453,7 +496,6 @@ fn program(hex: &str) -> Result<Vec<u16>, String> {
 
 /// What a compiler said of lines of the source: `main.c:12:5: error: ...`.
 /// Where it only adds to what it said before, nothing is taken.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn notes(said: &str) -> Vec<Note> {
     let note = |line: &str| {
         let (file, rest) = line.split_once(':')?;
@@ -596,21 +638,21 @@ impl App {
             self.code.show(&opened.program, source, name);
             self.keep();
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if let Some((text, answer)) = self.code.take() {
-                self.built(text, answer);
-            }
-            self.find_lines(ctx);
+        if let Some((text, answer)) = self.code.take() {
+            self.built(text, answer);
+            #[cfg(target_arch = "wasm32")]
+            crate::tried::a_build_ended();
         }
+        self.find_lines(ctx);
         self.mark_lines();
         self.given(ctx);
+        #[cfg(target_arch = "wasm32")]
+        self.show_a_test();
     }
 
     /// Finds the way back from the program to the lines of its source, once a
     /// person wants to go by them: it is known of what was built here, and of
     /// anything else the source is compiled again to know.
-    #[cfg(not(target_arch = "wasm32"))]
     fn find_lines(&mut self, ctx: &egui::Context) {
         use std::sync::mpsc::TryRecvError;
         if self.sim.debug.map.is_some() || !self.code.known {
@@ -620,15 +662,18 @@ impl App {
             Way::Unasked => false,
             Way::Asked(done) => match done.try_recv() {
                 Err(TryRecvError::Empty) => return,
-                Ok(()) | Err(TryRecvError::Disconnected) => true,
+                Ok(_) | Err(TryRecvError::Disconnected) => true,
             },
             Way::Differs | Way::None => return,
         };
-        let is_wanted = self.is_in_column(&crate::inspect::COLUMN) || !self.code.marks.is_empty();
+        // A page would fetch its compiler for it, some megabytes: for that, a
+        // line has to be marked.
+        let looks = !cfg!(target_arch = "wasm32") && self.is_in_column(&crate::inspect::COLUMN);
+        let is_wanted = self.code.can_build() && (looks || !self.code.marks.is_empty());
         if !was_asked && !is_wanted {
             return;
         }
-        match crate::firmware::way_back(&self.code.clean) {
+        match firmware::way_back(&self.code.clean) {
             Some((program, map)) if program == self.sim.opened.program => {
                 self.sim.debug.map = Some(map);
                 self.code.way = Way::Unasked;
@@ -636,15 +681,10 @@ impl App {
             Some(_) => self.code.way = Way::Differs,
             None if was_asked => self.code.way = Way::None,
             None => {
-                let (tell, done) = std::sync::mpsc::channel();
-                let (compiler, text) = (self.code.compiler, self.code.clean.clone());
                 let ctx = ctx.clone();
-                std::thread::spawn(move || {
-                    // What it is for is remembered where it is compiled.
-                    let _ = compiler(&text);
-                    let _ = tell.send(());
-                    ctx.request_repaint();
-                });
+                let text = self.code.clean.clone();
+                // What it is for is remembered where it is compiled.
+                let done = self.code.ask(text, move || ctx.request_repaint());
                 self.code.way = Way::Asked(done);
             }
         }
@@ -667,7 +707,6 @@ impl App {
     }
 
     /// Compiles what is written, unless it is being compiled already.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn build(&mut self, ctx: &egui::Context) {
         let ctx = ctx.clone();
         self.code.start(move || ctx.request_repaint());
@@ -675,17 +714,25 @@ impl App {
 
     /// The compiler is done with a text. A program goes on the bench in the
     /// place of the one that is there, and can be taken back like any change.
-    #[cfg(not(target_arch = "wasm32"))]
     fn built(&mut self, text: String, answer: Answer) {
         let made = answer.and_then(|(hex, said)| Ok((program(&hex)?, said)));
         let (program, said) = match made {
             Ok(made) => made,
             Err(said) => return self.code.fail(said),
         };
+        #[cfg_attr(
+            target_arch = "wasm32",
+            expect(unused_mut, reason = "it follows no file")
+        )]
         let mut project = self.sim.opened.project.clone();
+        #[cfg_attr(
+            target_arch = "wasm32",
+            expect(unused_mut, reason = "it follows no file")
+        )]
         let mut name = self.code.name.clone();
         // Beside a file it is called as the file is, the way an assistant
         // names it, and so is what it was made from.
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(beside) = self
             .file
             .as_ref()
@@ -695,7 +742,7 @@ impl App {
             project.firmware = beside;
         }
         // A sketch is kept as one, and plain C as C, as an assistant's is.
-        let ending = crate::firmware::Written::of(&text).ending();
+        let ending = firmware::Written::of(&text).ending();
         let name = std::path::Path::new(&name).with_extension(ending);
         let source = (name.to_string_lossy().into_owned(), text);
         self.github.came_with(&program, Some(source.clone()));
@@ -708,6 +755,7 @@ impl App {
             let why = self.said.as_ref().map(|(why, _)| why.clone());
             return self.code.fail(why.unwrap_or_default());
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(file) = &mut self.file {
             file.built();
         }
@@ -826,14 +874,13 @@ impl App {
 
     /// The source of the program on the bench and building it again, in a
     /// room of this size of any `Ui`: the name of the file, the button that
-    /// builds (or, in a browser, loads a `.hex`), the text with its lines
+    /// builds (and, in a browser, the one that loads a `.hex`), the text with its lines
     /// numbered, and what the compiler said. It keeps nothing in the `Ui`:
     /// what is written is in `App::code`, which `App::code_frame` keeps up
     /// with the bench between two pictures.
     pub(crate) fn code_editor(&mut self, ui: &mut Ui, size: Vec2) {
         let t = theme::of(ui);
         // Ctrl+Enter builds, wherever the keys go: before the text takes it.
-        #[cfg(not(target_arch = "wasm32"))]
         if keys::is_pressed(self, ui.ctx(), "build") {
             self.build(ui.ctx());
         }
@@ -860,7 +907,7 @@ impl App {
         let said = self.code_said_height();
         let gaps = 2.0 * ui.spacing().item_spacing.y + 4.0 + 6.0 + steps;
         let tall = (size.y - BAR - gaps - 16.0 - said).max(60.0);
-        if self.code.known || cfg!(not(target_arch = "wasm32")) {
+        if self.code.known || self.code.can_build() {
             let screen = egui::Frame::new()
                 .fill(t.inset)
                 .corner_radius(8.0)
@@ -932,7 +979,7 @@ impl App {
 
     /// What the file is called, and whether it was changed since it was built.
     fn code_name(&self, ui: &mut Ui, t: Tokens) {
-        if !self.code.known && cfg!(target_arch = "wasm32") {
+        if !self.code.known && !self.code.can_build() {
             return;
         }
         let name = theme::figure(self.code.name.clone(), 11.5, t.ink_dim);
@@ -951,34 +998,32 @@ impl App {
         }
     }
 
-    /// Building, on a computer.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// Building, and in a browser loading a program that was built elsewhere.
     fn code_actions(&mut self, ui: &mut Ui) {
         let t = theme::of(ui);
-        let is_building = self.code.built == Built::Building;
-        ui.add_enabled_ui(!is_building, |ui| {
-            let name = tr("Build", "Compilar");
-            let build = theme::button(ui, icon::PLAY, name, t.ink).on_hover_text(tr(
-                "Compiles it and puts it on the bench (Ctrl+Enter)",
-                "Compila e põe na bancada (Ctrl+Enter)",
+        if self.code.can_build() {
+            let is_building = self.code.built == Built::Building;
+            ui.add_enabled_ui(!is_building, |ui| {
+                let name = tr("Build", "Compilar");
+                let build = theme::button(ui, icon::PLAY, name, t.ink).on_hover_text(tr(
+                    "Compiles it and puts it on the bench (Ctrl+Enter)",
+                    "Compila e põe na bancada (Ctrl+Enter)",
+                ));
+                if build.clicked() {
+                    self.build(ui.ctx());
+                }
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let name = tr("Load a .hex", "Carregar um .hex");
+            let load = theme::button(ui, icon::PLUS, name, t.ink).on_hover_text(tr(
+                "A program that was already built becomes the one of this project",
+                "Um programa já compilado vira o programa deste projeto",
             ));
-            if build.clicked() {
-                self.build(ui.ctx());
+            if load.clicked() {
+                self.pick(ui.ctx());
             }
-        });
-    }
-
-    /// Loading a program that was built elsewhere, in a browser.
-    #[cfg(target_arch = "wasm32")]
-    fn code_actions(&mut self, ui: &mut Ui) {
-        let t = theme::of(ui);
-        let name = tr("Load a .hex", "Carregar um .hex");
-        let load = theme::button(ui, icon::PLUS, name, t.ink).on_hover_text(tr(
-            "A program that was already built becomes the one of this project",
-            "Um programa já compilado vira o programa deste projeto",
-        ));
-        if load.clicked() {
-            self.pick(ui.ctx());
         }
     }
 
@@ -990,8 +1035,8 @@ impl App {
             Built::Done { said, .. } => said.is_empty(),
         };
         // One line says how to build. It takes two to say that the source
-        // is not here, or that a browser has no compiler.
-        let is_one_line = self.code.known && cfg!(not(target_arch = "wasm32"));
+        // is not here, or that the page has no compiler.
+        let is_one_line = self.code.known && self.code.can_build();
         match (is_brief, is_one_line) {
             (true, true) => 22.0,
             (true, false) => 40.0,
@@ -1031,17 +1076,16 @@ impl App {
                     .layouter(&mut layouter)
                     .show(ui)
             };
-            // A page can read it, and copy it, and has nothing to build it with.
-            #[cfg(target_arch = "wasm32")]
-            let shown = edit(&mut self.code.text.as_str(), ui);
-            #[cfg(not(target_arch = "wasm32"))]
-            let shown = {
+            let shown = if self.code.can_build() {
                 let before = (!self.code.marks.is_empty()).then(|| self.code.text.clone());
                 let shown = edit(&mut self.code.text, ui);
                 if let Some(before) = before.filter(|_| shown.response.response.changed()) {
                     self.code.moved(&before);
                 }
                 shown
+            } else {
+                // It can be read, and copied, and there is nothing to build it with.
+                edit(&mut self.code.text.as_str(), ui)
             };
             let jump = self.code.jump.take();
             let (mut line, mut starts) = (1, true);
@@ -1152,7 +1196,7 @@ impl App {
         if !self.code.marks.remove(&line) {
             self.code.marks.insert(line);
         }
-        if cfg!(target_arch = "wasm32") && self.sim.debug.map.is_none() {
+        if !self.code.can_build() && self.sim.debug.map.is_none() {
             // It would never stop there.
             self.code.marks.clear();
             self.tell(self.code.why_no_lines());
@@ -1163,7 +1207,7 @@ impl App {
     /// one.
     fn code_said(&mut self, ui: &mut Ui, t: Tokens) {
         let small = |text: &str, ink: Color32| egui::RichText::new(text).small().color(ink);
-        if !self.code.known && cfg!(not(target_arch = "wasm32")) && self.code.built == Built::Not {
+        if !self.code.known && self.code.can_build() && self.code.built == Built::Not {
             let none = tr(
                 "What this program was made from is not here. Build puts what is written \
                  above in its place.",
@@ -1173,12 +1217,12 @@ impl App {
             ui.add(egui::Label::new(small(none, t.ink_dim)).wrap());
         }
         match self.code.built.clone() {
-            Built::Not if cfg!(target_arch = "wasm32") => {
+            Built::Not if !self.code.can_build() => {
                 let how = tr(
-                    "A browser has no compiler. Build with Protobench on a computer, or with \
-                     an assistant, and load the .hex here.",
-                    "O navegador não tem compilador. Compile com o Protobench num computador, \
-                     ou com um assistente, e carregue o .hex aqui.",
+                    "This page came without its compiler. Build with Protobench on a computer, \
+                     or with an assistant, and load the .hex here.",
+                    "Esta página veio sem o seu compilador. Compile com o Protobench num \
+                     computador, ou com um assistente, e carregue o .hex aqui.",
                 );
                 ui.add(egui::Label::new(small(how, t.ink_dim)).wrap());
             }
@@ -1194,7 +1238,7 @@ impl App {
             Built::Building => {
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new().size(12.0));
-                    ui.label(small(tr("Compiling…", "Compilando…"), t.ink_dim));
+                    ui.label(small(&self.code_at_it(), t.ink_dim));
                 });
                 ui.ctx().request_repaint();
             }
@@ -1215,6 +1259,25 @@ impl App {
                 }
             }
         }
+    }
+
+    /// What the compiler is at. The first time in a page it has to come, and it
+    /// is said how much is left of that.
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        expect(clippy::unused_self, reason = "only a page has it to fetch")
+    )]
+    fn code_at_it(&self) -> String {
+        #[cfg(target_arch = "wasm32")]
+        if let Some((got, all)) = self.code.coming() {
+            let getting = tr(
+                "Getting the compiler, only this once:",
+                "Buscando o compilador, só desta vez:",
+            );
+            let of = tr("of", "de");
+            return format!("{getting} {:.1} {of} {:.1} MB", got / 1e6, all / 1e6);
+        }
+        tr("Compiling…", "Compilando…").to_owned()
     }
 
     /// What the compiler said of which lines: a click goes to the line.

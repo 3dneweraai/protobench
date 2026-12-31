@@ -103,6 +103,42 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// The program in such a file, as it goes in the flash: what is to be loaded
+/// there, each part where it is to be, and nothing of the EEPROM or the fuses,
+/// which are kept far after it.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) fn program(bytes: &[u8]) -> Option<Vec<u16>> {
+    if bytes.get(..6)? != [0x7f, b'E', b'L', b'F', 1, 1] {
+        return None;
+    }
+    let table = Reader::new(bytes, 0x1c).u32()? as usize;
+    let mut header = Reader::new(bytes, 0x2a);
+    let (each, count) = (header.u16()?, header.u16()?);
+    let mut flash = Vec::new();
+    for n in 0..count {
+        let at = table.checked_add(usize::from(n) * usize::from(each))?;
+        let mut row = Reader::new(bytes, at);
+        let (kind, from) = (row.u32()?, row.u32()? as usize);
+        row.u32()?;
+        let (to, size) = (row.u32()? as usize, row.u32()? as usize);
+        // The largest of these chips has 256 kB.
+        if kind != 1 || size == 0 || to >= 0x4_0000 {
+            continue;
+        }
+        let held = bytes.get(from..from.checked_add(size)?)?;
+        let end = to + held.len();
+        if flash.len() < end {
+            flash.resize(end, 0xff);
+        }
+        flash[to..end].copy_from_slice(held);
+    }
+    if flash.len() % 2 == 1 {
+        flash.push(0xff);
+    }
+    let (words, _) = flash.as_chunks();
+    Some(words.iter().map(|two| u16::from_le_bytes(*two)).collect())
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Section<'a> {
     name: &'a str,
@@ -241,6 +277,32 @@ mod tests {
         assert_eq!(reader.sleb(), Some(-1));
         assert_eq!(reader.sleb(), Some(-128));
         assert_eq!(reader.uleb(), None, "it does not end");
+    }
+
+    #[test]
+    fn the_program_is_what_is_loaded_in_the_flash() {
+        // A header, and the rows of what is loaded: the code, then the values
+        // the variables start with, right after it, and the EEPROM.
+        let mut file = vec![0x7f, b'E', b'L', b'F', 1, 1];
+        file.resize(0x34, 0);
+        file[0x1c] = 0x34;
+        (file[0x2a], file[0x2c]) = (32, 3);
+        let held = 0x34 + 3 * 32;
+        for (from, address, to, size) in [
+            (held, 0, 0, 4),
+            (held + 4, 0x0080_0100, 4, 3),
+            (held + 7, 0x0081_0000, 0x0081_0000, 1),
+        ] {
+            for word in [1, from, address, to, size, size, 5, 1] {
+                file.extend(u32::to_le_bytes(word));
+            }
+        }
+        file.extend([1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(program(&file), Some(vec![0x0201, 0x0403, 0x0605, 0xff07]));
+        // One that was cut has none.
+        file.truncate(file.len() - 3);
+        assert_eq!(program(&file), None);
+        assert_eq!(program(b":100000000C9434"), None);
     }
 
     #[test]

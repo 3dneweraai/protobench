@@ -1,10 +1,8 @@
 //! The types of the variables, and their values as text.
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-#[cfg(not(target_arch = "wasm32"))]
 use super::dwarf::{Dwarf, tag};
 
 /// A type, as far as a value of it is told by it.
@@ -251,14 +249,12 @@ fn quoted(at: u16, room: u16, byte: &dyn Fn(u16) -> Option<u8>) -> Option<String
 }
 
 /// The types of a program, each made once.
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct Kinds<'d, 'a> {
     dwarf: &'d Dwarf<'a>,
     index: &'d HashMap<usize, usize>,
     made: HashMap<usize, Kind>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl<'d, 'a> Kinds<'d, 'a> {
     pub(super) fn new(dwarf: &'d Dwarf<'a>, index: &'d HashMap<usize, usize>) -> Self {
         Self {

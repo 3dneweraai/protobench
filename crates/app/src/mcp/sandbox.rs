@@ -21,6 +21,7 @@ use std::{
 use crate::{
     firmware::{self, Written},
     libraries,
+    text::Language,
 };
 
 /// The most a compile takes on the clock, with the start of its container.
@@ -167,6 +168,7 @@ pub(super) fn compile(code: &str) -> Result<(String, String), String> {
             code,
             &said,
             work,
+            Language::English,
             libraries::in_the_container,
         )),
     }
