@@ -16,6 +16,9 @@ const EDITS: usize = 2_000;
 /// than that are counted.
 const NAMED: usize = 3;
 
+/// How many letters of a note are told.
+const LETTERS: usize = 32;
+
 /// A project as it was at one moment, with its program.
 #[derive(Debug, Clone, Copy)]
 pub struct Side<'a> {
@@ -67,6 +70,10 @@ pub enum Change {
     Unwired(Wire, [String; 2]),
     /// A wire of another color.
     Recolored(Wire, [String; 2]),
+    /// Something written on the bench or on a part.
+    Noted(String),
+    /// Something that was written there, and is not any more.
+    Unnoted(String),
     /// Another program, with how many lines of it are different when both
     /// are known.
     Program(Option<Lines>),
@@ -374,6 +381,8 @@ impl Change {
             Self::Wired(..) => ("", "", pick("{} wires added", "{} fios a mais")),
             Self::Unwired(..) => ("", "", pick("{} wires removed", "{} fios a menos")),
             Self::Recolored(..) => ("", "", pick("{} wires recolored", "{} fios com outra cor")),
+            Self::Noted(_) => ("", "", pick("{} notes written", "{} notas a mais")),
+            Self::Unnoted(_) => ("", "", pick("{} notes taken away", "{} notas a menos")),
             _ => return None,
         };
         Some(Alike { one, few, many })
@@ -417,6 +426,14 @@ impl Change {
                 ),
                 &[from, to],
             ),
+            Self::Noted(text) => fill(
+                pick("the note “{}” written", "entrou a nota “{}”"),
+                &[&short(text)],
+            ),
+            Self::Unnoted(text) => fill(
+                pick("the note “{}” taken away", "saiu a nota “{}”"),
+                &[&short(text)],
+            ),
             Self::Breadboard(true) => pick("breadboard added", "entrou a protoboard").to_owned(),
             Self::Breadboard(false) => pick("breadboard removed", "saiu a protoboard").to_owned(),
             Self::Program(lines) => {
@@ -444,6 +461,17 @@ impl Change {
             ),
         }
     }
+}
+
+/// What was written, in one line and in few letters.
+fn short(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let line = words.join(" ");
+    if line.chars().count() <= LETTERS {
+        return line;
+    }
+    let start: String = line.chars().take(LETTERS).collect();
+    format!("{}…", start.trim_end())
 }
 
 /// What the end of a wire is called: by the part, when it is on the leg of one
@@ -585,6 +613,25 @@ fn wires(before: &Project, after: &Project, changes: &mut Vec<Change>) {
     }
 }
 
+fn notes(before: &Project, after: &Project, changes: &mut Vec<Change>) {
+    let all = |project: &Project| -> Vec<String> {
+        let notes = project.all_notes();
+        notes.map(|(_, note)| note.text.clone()).collect()
+    };
+    let (was, now) = (all(before), all(after));
+    let only = |some: &[String], others: &[String]| -> Vec<String> {
+        let mut others = others.to_vec();
+        let mut left = some.to_vec();
+        left.retain(|text| {
+            let there = others.iter().position(|other| other == text);
+            there.map(|n| others.swap_remove(n)).is_none()
+        });
+        left
+    };
+    changes.extend(only(&now, &was).into_iter().map(Change::Noted));
+    changes.extend(only(&was, &now).into_iter().map(Change::Unnoted));
+}
+
 impl Story {
     /// What was done to a project between two moments of it.
     pub fn between(was: Side<'_>, now: Side<'_>) -> Self {
@@ -592,6 +639,7 @@ impl Story {
         let mut changes = Vec::new();
         parts(before, after, &mut changes);
         wires(before, after, &mut changes);
+        notes(before, after, &mut changes);
         if before.breadboard != after.breadboard {
             changes.push(Change::Breadboard(after.breadboard));
         }
@@ -999,6 +1047,34 @@ mod tests {
         let portuguese = "saiu a protoboard, o projeto agora se chama “Lamp”, assinado por Ada, \
                           sob a licença MIT";
         assert_eq!(said[1], portuguese);
+    }
+
+    #[test]
+    fn what_was_written_is_told() {
+        let note = |text: &str| crate::Note {
+            text: text.to_owned(),
+            ..crate::Note::default()
+        };
+        let long = "This light is\non while it listens, and off when it sleeps";
+        let said = told(|project| project.parts[1].notes = vec![note(long)]);
+        assert_eq!(
+            said,
+            [
+                "the note “This light is on while it listen…” written",
+                "entrou a nota “This light is on while it listen…”"
+            ]
+        );
+        let said = told(|project| project.notes = vec![note("a"), note("a")]);
+        assert_eq!(said, ["2 notes written", "2 notas a mais"]);
+        let (was, mut now) = (blink(), blink());
+        now.notes.push(note("Mine"));
+        let story = Story::between(side(&now), side(&was));
+        assert_eq!(story.told(ENGLISH), ["the note “Mine” taken away"]);
+        // From the bench to a part, it is the same one.
+        let mut on_part = blink();
+        on_part.parts[0].notes = std::mem::take(&mut now.notes);
+        now.notes = on_part.parts[0].notes.clone();
+        assert!(Story::between(side(&now), side(&on_part)).is_empty());
     }
 
     #[test]

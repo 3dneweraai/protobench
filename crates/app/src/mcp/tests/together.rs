@@ -355,6 +355,60 @@ fn what_the_person_unlocked_or_renamed_is_not_undone_by_what_was_known() {
 }
 
 #[test]
+fn notes_are_read_and_written_and_those_of_the_person_stay() {
+    let path = file("together-notes");
+    let note = |text: &str| json!({"text": text});
+    let mut noted = lamp(&path);
+    noted["parts"][0]["notes"] = json!([note("Keeps the light from burning")]);
+    noted["notes"] = json!([{"text": "PWM", "color": "blue", "to": "D8"}]);
+    built(&noted);
+    let whole = on_file(&path);
+    assert_eq!(whole.parts[0].notes[0].text, "Keeps the light from burning");
+    assert_eq!(whole.notes[0].to.unwrap().to_string(), "D8");
+    let (told, is_wrong) = call("read", &json!({"path": &path}));
+    assert!(
+        !is_wrong && told.contains("Keeps the light") && told.contains("PWM"),
+        "{told}"
+    );
+
+    // What the person writes meanwhile is there after the same is told again,
+    // with the notes and without them.
+    let theirs = by_hand(&path, |project| {
+        project.parts[0].notes[0].text = "Bought on Monday".to_owned();
+        project.notes[0].text = "PWM, not here".to_owned();
+    });
+    for args in [&noted, &lamp(&path)] {
+        built(args);
+        let whole = on_file(&path);
+        assert_eq!(whole.notes, theirs.notes);
+        assert_eq!(whole.parts[0].notes, theirs.parts[0].notes);
+    }
+    // Told otherwise, they are the assistant's, and with none they are gone.
+    noted["notes"] = json!([note("Sunday")]);
+    built(&noted);
+    assert_eq!(on_file(&path).notes[0].text, "Sunday");
+    noted["notes"] = json!([]);
+    noted["parts"][0]["notes"] = json!([]);
+    built(&noted);
+    assert_eq!(on_file(&path).all_notes().count(), 0);
+
+    // What is no note is refused, with why, and nothing is written.
+    let before = on_file(&path);
+    for (notes, why) in [
+        (json!("PWM"), "`notes` is a list"),
+        (json!([{"text": "PWM", "to": 9}]), "`notes` is a list of"),
+        (json!([note("")]), "a note of the bench is a text"),
+        (json!([note(&"a".repeat(281))]), "280 letters at most"),
+    ] {
+        noted["notes"] = notes;
+        let (told, is_wrong) = call("build", &noted);
+        assert!(is_wrong && told.contains(why), "{told}");
+        assert_eq!(on_file(&path), before);
+    }
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn copies_of_parts_are_put_beside_them_and_nothing_else_changes() {
     let path = file("duplicate");
     built(&lamp(&path));

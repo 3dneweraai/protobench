@@ -134,6 +134,9 @@ fn told(changes: &Changes) -> String {
             all.push(format!("{what} {}", wires.join(", ")));
         }
     }
+    if changes.noted {
+        all.push("wrote on the bench".to_owned());
+    }
     all.join("; ")
 }
 
