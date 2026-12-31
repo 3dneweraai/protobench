@@ -172,6 +172,7 @@ pub(crate) enum Given {
     Text,
     OneOf(&'static [&'static str]),
     Whole,
+    Number,
     YesOrNo,
     /// A list, and what is in it.
     Texts,
@@ -231,6 +232,7 @@ impl Takes {
             Given::Text => json!({"type": "string"}),
             Given::OneOf(all) => json!({"type": "string", "enum": all}),
             Given::Whole => json!({"type": "integer"}),
+            Given::Number => json!({"type": "number"}),
             Given::YesOrNo => json!({"type": "boolean"}),
             Given::Texts => list(json!({"type": "string"})),
             Given::Lists => list(list(json!({"type": "string"}))),
@@ -246,6 +248,7 @@ impl Takes {
         let (is_right, is) = match self.kind {
             Given::Text | Given::OneOf(_) => (value.is_string(), "a text"),
             Given::Whole => (value.is_u64(), "a whole number"),
+            Given::Number => (value.is_number(), "a number"),
             Given::YesOrNo => (value.is_boolean(), "true or false"),
             Given::Texts | Given::Lists | Given::Objects | Given::TextsOrObjects => {
                 (value.is_array(), "a list")

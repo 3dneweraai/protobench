@@ -55,6 +55,8 @@ impl Project {
             breadboard: true,
             parts: Vec::new(),
             wires: Vec::new(),
+            generators: Vec::new(),
+            rest: serde_json::Map::new(),
         }
     }
 
@@ -129,6 +131,7 @@ impl Project {
         if gone.is_loose() {
             let held = |t: &Terminal| gone.legs.contains(t);
             self.wires.retain(|w| !held(&w.from) && !held(&w.to));
+            self.lead_generators(&gone.legs, &[]);
         }
     }
 
@@ -141,6 +144,7 @@ impl Project {
         if before == after || !matches!(before.first(), Some(Terminal::Loose(_))) {
             return;
         }
+        self.lead_generators(&before, &after);
         let mut wires = std::mem::take(&mut self.wires);
         wires.sort_by_key(|w| before.contains(&w.from) || before.contains(&w.to));
         for mut wire in wires {

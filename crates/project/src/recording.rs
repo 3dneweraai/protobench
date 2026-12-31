@@ -5,11 +5,14 @@ use protobench_instruments::Capture;
 
 use crate::{Built, Terminal};
 
-/// A recording of some points of a [`Built`], as it goes on.
+/// A recording of some points of a [`Built`], as it goes on. When that goes back
+/// in time so does the recording: see [`Capture::go_to`].
 #[derive(Debug)]
 pub struct Recording {
     probes: Vec<ProbeId>,
     capture: Capture,
+    /// How many times the bench had gone to another instant by now.
+    rewound: u64,
 }
 
 impl Recording {
@@ -31,14 +34,22 @@ impl Recording {
         let mut recording = Self {
             probes,
             capture: Capture::new(names, built.bench.now()),
+            rewound: built.bench.rewound().0,
         };
         // How they are now.
         recording.collect(built);
         Ok(recording)
     }
 
-    /// Takes in what they did since this was last done.
+    /// Takes in what they did since this was last done: also after the bench
+    /// went to another instant and something else is done to it, and never while
+    /// an instant is being searched for, when where it is means nothing.
     pub fn collect(&mut self, built: &mut Built) {
+        let (rewound, to) = built.bench.rewound();
+        if rewound != self.rewound {
+            self.rewound = rewound;
+            self.capture.go_to(to);
+        }
         let probes = self.probes.iter();
         let seen: Vec<_> = probes.map(|probe| built.bench.seen(*probe)).collect();
         self.capture.take(&seen, built.bench.now());
