@@ -259,6 +259,47 @@ impl Variable {
     }
 }
 
+/// The variable of a name. Of those with the same one: that of the function
+/// asked for, or else of the one the program is in, or of none.
+fn named<'m>(map: &'m Map, of: Option<&str>, name: &str, pc: u16) -> Option<&'m Variable> {
+    let here = map.place(pc).function;
+    let rank = |v: &&Variable| {
+        let is_near = v.of.is_some() && v.of == here;
+        (!is_near, v.of.is_some(), !v.mine)
+    };
+    let named = map.variables.iter().filter(|v| v.name == name);
+    let named = named.filter(|v| of.is_none() || v.of.as_deref() == of);
+    named.min_by_key(rank)
+}
+
+/// Where in the data what is asked for by its name is, and how many bytes it
+/// has: for what the program can write to.
+pub(crate) fn place_of(what: &str, chip: &impl Held, map: Option<&Map>) -> Option<(u16, u16)> {
+    let what = what.trim();
+    let (of, rest) = match what.split_once("::") {
+        Some((of, rest)) => (Some(of.trim()), rest),
+        None => (None, what),
+    };
+    if let Some(map) = map
+        && let Some((name, parts)) = cut(rest)
+        && let Some(found) = named(map, of, name, chip.pc())
+    {
+        let (kind, space) = found.inside(&parts)?;
+        return match space {
+            Space::Ram(at) => Some((at, kind.size().max(1))),
+            _ => None,
+        };
+    }
+    match of_chip(what)? {
+        Of::Register(at) | Of::Io(at) => Some((at, 1)),
+        Of::Pair(at) | Of::Wide(at) => Some((at, 2)),
+        Of::Bytes(Memory::Data, at, count) => Some((at, count)),
+        Of::Sreg => Some((0x5f, 1)),
+        Of::Sp => Some((0x5d, 2)),
+        Of::Pc | Of::Bytes(..) => None,
+    }
+}
+
 impl Reading {
     /// Reads what is asked for by its name: a variable, or a part of one, as
     /// `count`, `where.x`, `hits[2]` or `twice::calls` for the one that is
@@ -274,16 +315,7 @@ impl Reading {
                 None => (None, what),
             };
             if let Some((name, parts)) = cut(rest) {
-                let here = map.place(chip.pc()).function;
-                // Of those with one name: the one of the function asked for,
-                // or else of the one the program is in, or of none.
-                let rank = |v: &&Variable| {
-                    let is_near = v.of.is_some() && v.of == here;
-                    (!is_near, v.of.is_some(), !v.mine)
-                };
-                let named = map.variables.iter().filter(|v| v.name == name);
-                let named = named.filter(|v| of.is_none() || v.of.as_deref() == of);
-                if let Some(found) = named.min_by_key(rank) {
+                if let Some(found) = named(map, of, name, chip.pc()) {
                     let (kind, space) = found.inside(&parts).ok_or(Unread::NoPart)?;
                     return Ok(Self {
                         name: what.to_owned(),
@@ -328,6 +360,20 @@ mod tests {
         );
         assert_eq!(of_chip("eeprom:3"), Some(Of::Bytes(Memory::Eeprom, 3, 1)));
         assert_eq!(of_chip("count"), None);
+    }
+
+    #[test]
+    fn what_can_be_written_to_is_somewhere_in_the_data() {
+        let sim = crate::sim::Sim::new(crate::Opened::blink().unwrap()).unwrap();
+        let place = |what| place_of(what, sim.chip().unwrap(), None);
+        assert_eq!(place("r24"), Some((24, 1)));
+        assert_eq!(place("PORTB"), Some((0x25, 1)));
+        assert_eq!(place("TCNT1"), Some((0x84, 2)));
+        assert_eq!(place("SREG"), Some((0x5f, 1)));
+        assert_eq!(place("0x100:16"), Some((0x100, 16)));
+        for nowhere in ["PC", "flash:0", "eeprom:0", "count"] {
+            assert_eq!(place(nowhere), None, "{nowhere}");
+        }
     }
 
     #[test]

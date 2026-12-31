@@ -8,8 +8,12 @@ use std::collections::VecDeque;
 
 use protobench_contracts::{Span, Time};
 use protobench_core::BenchError;
-use protobench_project::{Did, Keys, Kind, Past, Record, findings};
+use protobench_engine_avr::{Mark, Trail};
+use protobench_project::{
+    Did, Finding, Found, Keys, Kind, Look, Past, Record, Search, Sought, findings,
+};
 use protobench_view::Scene;
+use web_time::Instant;
 
 use super::{MEMORY, Sim, Terminal, Trace};
 
@@ -19,6 +23,8 @@ const EYE: Span = Span::from_ms(16);
 const METER: Span = Span::from_ms(100);
 /// How many times what the run told may change and be kept.
 const TOLD: usize = 2_000;
+/// How many problems have their first instant kept.
+const MARKS: usize = 40;
 
 /// See the module.
 #[derive(Default)]
@@ -29,6 +35,9 @@ pub(super) struct Travel {
     steps: VecDeque<Time>,
     /// What the run told, each time it was something else.
     told: VecDeque<(Time, Record)>,
+    /// When each thing that is dangerous was first seen to be so, in order;
+    /// with no instant, it was so before the recording began.
+    marks: Vec<(Option<Time>, Finding)>,
     /// What there was at the end of the run, while an earlier instant is
     /// looked at.
     ahead: Option<Box<Ahead>>,
@@ -68,6 +77,20 @@ impl Travel {
             self.told.pop_front();
         }
     }
+
+    /// These are dangerous now: of each that was not yet, this is when it
+    /// began.
+    pub(super) fn mark<'a>(&mut self, dangers: impl Iterator<Item = &'a Finding>, now: Time) {
+        if self.most.is_none() {
+            return;
+        }
+        for danger in dangers {
+            let is_known = self.marks.iter().any(|(_, known)| known.is_same(danger));
+            if !is_known && self.marks.len() < MARKS {
+                self.marks.push((Some(now), danger.clone()));
+            }
+        }
+    }
 }
 
 /// So long before an instant, or the start.
@@ -86,9 +109,16 @@ impl Sim {
         self.goes_on();
         self.travel.most = most;
         self.travel.told.clear();
+        self.travel.marks.clear();
         match most {
             Some(most) => {
                 self.built.remember(most);
+                let now = self.built.bench.now();
+                // What was wrong already did not begin here, but for what is
+                // so from the moment the power comes.
+                let since = (now == Time::ZERO).then_some(now);
+                let dangers: Vec<_> = self.dangers().map(|it| (since, it.clone())).collect();
+                self.travel.marks = dangers;
                 self.travel.told(&self.record, self.built.bench.now());
             }
             None => self.built.forget(),
@@ -160,6 +190,54 @@ impl Sim {
         self.findings = findings(&self.opened.project, Some(&self.facts));
         self.travel.ahead = self.built.is_behind().then_some(ahead);
         is_other
+    }
+
+    /// Goes on with a search for something that happened before now, for so
+    /// many seconds of this computer. The bench is where it was after it, or
+    /// where that happened, when it was found: [`Self::go_to`] shows it then.
+    pub(crate) fn look_back(&mut self, search: &mut Search, budget: f64) -> Option<Look> {
+        let started = Instant::now();
+        let looked = loop {
+            match self.built.look(search) {
+                Ok(Look::Further(_)) if started.elapsed().as_secs_f64() < budget => {}
+                Ok(Look::Further(at)) => {
+                    let back = self.built.seek(search.from());
+                    break back.map(|()| Look::Further(at));
+                }
+                looked => break looked,
+            }
+        };
+        // What the points that are watched did meanwhile is of the past.
+        for probe in self.channels.iter().filter_map(|channel| channel.probe) {
+            self.built.bench.seen(probe);
+        }
+        match looked {
+            Ok(look) => Some(look),
+            Err(error) => {
+                self.error = Some(error.to_string());
+                None
+            }
+        }
+    }
+
+    /// The instruction the program was at just before now. The bench is there
+    /// after it.
+    pub(crate) fn instruction_before(&mut self) -> Option<Mark> {
+        let mut search = self.built.search(Sought::Chip(Trail::Step));
+        // One that sleeps for long was at none.
+        match self.look_back(&mut search, 0.1)? {
+            Look::Found(Found::Chip(mark)) => Some(mark),
+            _ => None,
+        }
+    }
+
+    /// When each thing that was dangerous in the run began to be so, in order,
+    /// of what there is still a way back to.
+    pub(crate) fn marks(&self) -> impl Iterator<Item = (Time, &Finding)> {
+        let from = self.past().map(|past| past.from);
+        let marks = self.travel.marks.iter();
+        let marks = marks.filter_map(|(at, finding)| Some(((*at)?, finding)));
+        marks.filter(move |(at, _)| from.is_some_and(|from| from <= *at))
     }
 
     /// Makes sure that the last seconds are known, of an earlier instant that
@@ -289,6 +367,8 @@ impl Sim {
             let at = ahead.at;
             self.travel.ahead = None;
             self.travel.told.retain(|(told, _)| *told <= at);
+            let marks = &mut self.travel.marks;
+            marks.retain(|(began, _)| began.is_none_or(|began| began <= at));
             self.heard.go_on();
             // What it took note of was done to a run that is no more.
             self.recorder = None;
@@ -297,4 +377,4 @@ impl Sim {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
