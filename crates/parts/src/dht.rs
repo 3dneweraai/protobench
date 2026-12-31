@@ -12,7 +12,8 @@ use std::sync::{
 };
 
 use protobench_contracts::{
-    Descriptor, Drive, Engine, EngineError, Input, Ohm, Output, PinId, Span, Stop, Time, Volt,
+    Descriptor, Drive, Engine, EngineError, Input, Ohm, Output, PinId, Span, State, Stop, Time,
+    Unfit, Value, Volt, snapshots, state,
 };
 
 use crate::{
@@ -128,6 +129,22 @@ impl Asked {
     }
 }
 
+/// Kept and put back in place: whoever holds one goes on seeing this.
+impl State for Asked {
+    fn save(&self, to: &mut Vec<u8>) {
+        for count in &*self.0 {
+            count.load(Ordering::Relaxed).to_state(to);
+        }
+    }
+
+    fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
+        for count in &*self.0 {
+            count.store(u32::from_state(from)?, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+}
+
 /// A DHT11 or a DHT22. Its wire needs a resistor to the supply, 10 kΩ or
 /// less: it only ever pulls it down.
 #[derive(Debug)]
@@ -151,6 +168,10 @@ pub struct Dht {
     shown: Drive,
     now: Time,
 }
+state!(struct Dht {
+    celsius, percent, volts, fed, fell, measured, plan, pulls, asked, shown,
+    now,
+} leaves { descriptor, sort });
 
 impl Dht {
     /// Supply, 3.3 to 5.5 V.
@@ -336,6 +357,8 @@ impl Engine for Dht {
         *self = Self::new(self.sort, self.celsius.clone(), self.percent.clone());
         self.asked = asked;
     }
+
+    snapshots!();
 }
 
 #[cfg(test)]

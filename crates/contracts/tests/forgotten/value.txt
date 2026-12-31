@@ -1,0 +1,4 @@
+use protobench_contracts::state;
+
+struct Lamp { is_lit: bool, burnt: bool }
+state!(value Lamp { is_lit });

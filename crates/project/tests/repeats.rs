@@ -5,36 +5,9 @@ use protobench_contracts::{PinId, Span, Time};
 use protobench_engine_avr::{PINS, parse_hex};
 use protobench_project::{Built, Kind, Project, build};
 
-macro_rules! examples {
-    ($($project:literal $program:literal),* $(,)?) => {
-        [$((
-            $project,
-            include_str!(concat!("../../../examples/", $project, "/", $project, ".json")),
-            include_str!(concat!("../../../examples/", $program, "/", $program, ".hex")),
-        )),*]
-    };
-}
+mod all;
 
-const EXAMPLES: [(&str, &str, &str); 18] = examples![
-    "blink" "blink",
-    "chaser" "chaser",
-    "crossing" "crossing",
-    "dimmer" "dimmer",
-    "fan" "fan",
-    "filter" "filter",
-    "loose" "blink",
-    "melody" "melody",
-    "nightlight" "nightlight",
-    "parking" "parking",
-    "plotter" "plotter",
-    "rainbow" "rainbow",
-    "safe" "safe",
-    "stored" "blink",
-    "talk" "talk",
-    "thermometer" "thermometer",
-    "volume" "volume",
-    "weather" "weather",
-];
+use all::EXAMPLES;
 
 /// Long enough for every program to be past its start.
 const LASTS: Span = Span::from_ms(260);

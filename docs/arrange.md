@@ -83,6 +83,25 @@ breadboard. What is chosen is the row and the place of each part, which way it
 faces, and which leg each wire goes to next, so that the wires are the shortest
 that join the net and cross the least.
 
+## For an assistant
+
+The tool `arrange` of [the MCP server](mcp.md) does this to a project file. It
+takes the `path` and the `way`, `breadboard` or `direct`, and answers how many
+wires there were and there are, how long they are together and how many times
+one goes over another, or why it was not done. It is the same on the server that
+is open to anybody, where it counts as a run.
+
+It writes the project and nothing beside it, and on this computer how it was is
+kept as a version first, so `restore` goes back. When the project is laid that
+way already and the best that was found is no better by those three numbers,
+nothing is written. Nothing is written either when somebody changed the project
+while it was looking.
+
+It does not mend the circuit. If something in it would burn, the answer says so,
+and `check` tells what. A `build` that tells the parts again places anew the
+ones it gives no `legs`, so this comes last. One that gives only the program
+leaves everything where it is.
+
 ## When it says no
 
 Then nothing changes, and it says which of these it is:

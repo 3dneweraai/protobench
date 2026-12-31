@@ -1,7 +1,8 @@
 use std::fmt;
 
 use protobench_contracts::{
-    Capability, Clock, Descriptor, Engine, EngineError, Hertz, Input, Output, Stop, Time, Volt,
+    Capability, Clock, Descriptor, Engine, EngineError, Hertz, Input, Output, State, Stop, Time,
+    Volt, state,
 };
 
 use crate::{
@@ -125,6 +126,12 @@ pub struct Atmega328p {
     told: u64,
     now: Time,
 }
+
+// The processor goes aside, with its flash. What the serial port tells outside
+// is `told`.
+state!(struct Atmega328p { levels, shown, edge, told, now } leaves {
+    descriptor, clock, pads, cpu, serial,
+});
 
 impl Atmega328p {
     /// A chip with `program` in its flash, in 16-bit words from address 0.
@@ -367,5 +374,18 @@ impl Engine for Atmega328p {
         self.shown = [Port::default(); 3];
         self.edge = u64::MAX;
         self.now = Time::ZERO;
+    }
+
+    fn snapshot(&self, to: &mut Vec<u8>) -> Result<(), EngineError> {
+        self.save(to);
+        self.cpu.snapshot(to);
+        Ok(())
+    }
+
+    fn rewind(&mut self, from: &mut &[u8]) -> Result<(), EngineError> {
+        self.restore(from)?;
+        self.cpu.rewind(from)?;
+        self.serial.keep(self.told);
+        Ok(())
     }
 }

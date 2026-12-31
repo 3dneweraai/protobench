@@ -1,0 +1,23 @@
+[package]
+name = "protobench-accuracy"
+description = "How close to a reference what is simulated comes, in numbers a run found"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+protobench-conformance.workspace = true
+protobench-contracts.workspace = true
+protobench-core.workspace = true
+protobench-engine-avr.workspace = true
+
+[lints]
+workspace = true

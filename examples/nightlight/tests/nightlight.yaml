@@ -1,0 +1,14 @@
+name: The light comes on when someone walks by, and stays a while
+steps:
+  - expect: { D2: dark, K1: released }
+    within: 300 ms
+  - set: U1
+    moving: yes
+  - expect: { D2: lit, K1: pulled }
+    within: 500 ms
+  - set: U1
+    moving: no
+  - expect: { D2: lit, K1: pulled }
+    for: 2 s
+  - expect: { D2: dark, K1: released }
+    within: 5 s

@@ -1,5 +1,7 @@
 //! Registers, memory, the program counter and the ports. Knows cycles, not time.
 
+use protobench_contracts::{State, Unfit, Value, state};
+
 use crate::{
     Port,
     adc::{Analog, Converter, Source},
@@ -271,6 +273,17 @@ pub(crate) struct Cpu {
     #[cfg(test)]
     pub(crate) is_slow: bool,
 }
+// What the flash holds goes aside, see `snapshot`. Where a debugger stops is
+// no part of what the chip is at.
+state!(struct Cpu {
+    burner, data, sreg, sp, pc, cycles, when, ports, pins, analog, converter,
+    comparator, eeprom, watchdog, cause, timers, uart, twi, spi, temp, outside,
+    changed, rose, fell, caught, wake, bite, held, asleep, depth, roused, nap,
+    stale, touched, ported, deepest, watch, uses,
+} leaves {
+    flash, ops, countdowns, given, first, stops, passed, paused,
+    #[cfg(test)] is_slow,
+});
 
 fn flag(on: bool, mask: u8) -> u8 {
     u8::from(on) * mask
@@ -383,6 +396,42 @@ impl Cpu {
         self.uses = Uses::default();
         (self.stale, self.touched, self.ported) = (false, false, false);
         (self.passed, self.paused, self.deepest) = (u64::MAX, false, self.sp);
+    }
+
+    /// Its state, with the flash only when the program wrote to it: the one it
+    /// was given is there anyway.
+    pub(crate) fn snapshot(&self, to: &mut Vec<u8>) {
+        self.given.is_some().to_state(to);
+        if self.given.is_some() {
+            self.flash.to_state(to);
+        }
+        self.save(to);
+    }
+
+    /// Goes to a state [`Self::snapshot`] gave, of a chip with the same
+    /// program. The debugger goes on stopping where it did.
+    pub(crate) fn rewind(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
+        let written = Option::<Vec<u16>>::from_state(from)?;
+        self.restore(from)?;
+        if self.pc >= FLASH_WORDS {
+            return Err(Unfit);
+        }
+        match written {
+            Some(flash) if flash.len() == FLASH_WORDS => {
+                let before = std::mem::replace(&mut self.flash, flash);
+                self.given.get_or_insert(before);
+                self.learn();
+            }
+            Some(_) => return Err(Unfit),
+            None => {
+                if let Some(given) = self.given.take() {
+                    self.flash = given;
+                    self.learn();
+                }
+            }
+        }
+        (self.passed, self.paused) = (u64::MAX, false);
+        Ok(())
     }
 
     /// What any reset does, at `cycle`: the program starts again, and every

@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      deps: ${{ steps.scope.outputs.deps }}
       shards: ${{ steps.scope.outputs.shards }}
       of: ${{ steps.scope.outputs.of }}
       filter: ${{ steps.scope.outputs.filter }}
@@ -241,7 +242,7 @@ jobs:
   msrv:
     name: MSRV (1.95)
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.deps == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -257,8 +258,16 @@ jobs:
   deny:
     name: Licenses and advisories
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.deps == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  # The other versions of KiCad open it every night.
+  kicad:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    uses: ./.github/workflows/kicad.yml
+    with:
+      versions: '["9.0"]'

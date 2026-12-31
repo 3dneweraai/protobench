@@ -5,6 +5,7 @@
 
 mod amount;
 mod build;
+mod bus;
 mod check;
 mod copied;
 mod cost;
@@ -30,11 +31,11 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use amount::capacitance;
-pub use build::{Built, Moves, Problem, build};
+pub use build::{Built, Moves, Problem, build, build_on};
 pub use copied::{Copied, Pasted};
 pub use cost::{Cost, Day, Estimate, Offer, Prices, Region, Span};
 pub use edit::{Refusal, WIRE_COLORS};
-pub use findings::{Finding, Pick, Severity, Trouble, Words, findings, nominal, quantity};
+pub use findings::{Finding, Pick, Severity, Trouble, Words, fill, findings, nominal, quantity};
 pub use harm::{Harm, Harms, Hurt, Suffers};
 pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
 pub use merge::{Changes, Last, Merged};

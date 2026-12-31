@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// The port of the board.
-const PORT: Takes = Takes::new(
+pub(crate) const PORT: Takes = Takes::new(
     "port",
     Given::Text,
     "The port of the board, as `ports` names it, such as /dev/ttyACM0 or \
@@ -97,14 +97,14 @@ const TYPES: Duration = Duration::from_secs(2);
 const KEPT: usize = 8_000;
 
 /// The ports of this computer, or those of a test.
-pub(super) trait Reach {
+pub(crate) trait Reach {
     type Cable: Transport;
     fn list(&self) -> Vec<Port>;
     fn open(&self, port: &str, baud: u32) -> Result<Self::Cable, Trouble>;
 }
 
 /// Those of this computer.
-pub(super) struct Usb;
+pub(crate) struct Usb;
 
 impl Reach for Usb {
     type Cable = ports::Cable;
@@ -159,7 +159,7 @@ fn named(reach: &impl Reach, args: &Value) -> Result<Port, String> {
 }
 
 /// Why a port did not serve, and what to do about it.
-fn told(port: &Port, trouble: Trouble) -> String {
+pub(crate) fn told(port: &Port, trouble: Trouble) -> String {
     let name = &port.name;
     match trouble {
         Trouble::NotAllowed(Some(group)) => format!(
@@ -178,8 +178,8 @@ fn told(port: &Port, trouble: Trouble) -> String {
     }
 }
 
-/// Sends a program to the board on the port that was named.
-pub(super) fn send(reach: &impl Reach, program: &[u16], args: &Value) -> Result<String, String> {
+/// The same, when a program can be sent to what is there.
+pub(crate) fn uno(reach: &impl Reach, args: &Value) -> Result<Port, String> {
     let port = named(reach, args)?;
     if let What::Other(name) = port.what {
         return Err(format!(
@@ -187,6 +187,12 @@ pub(super) fn send(reach: &impl Reach, program: &[u16], args: &Value) -> Result<
             port.name
         ));
     }
+    Ok(port)
+}
+
+/// Sends a program to the board on the port that was named.
+pub(super) fn send(reach: &impl Reach, program: &[u16], args: &Value) -> Result<String, String> {
+    let port = uno(reach, args)?;
     let image = Image::from_words(program).map_err(|problem| problem.to_string())?;
     let mut cable = reach
         .open(&port.name, BAUD)

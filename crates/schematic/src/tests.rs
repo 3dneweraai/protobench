@@ -12,7 +12,7 @@ macro_rules! examples {
     };
 }
 
-const EXAMPLES: [(&str, &str); 18] = examples!(
+pub(crate) const EXAMPLES: [(&str, &str); 18] = examples!(
     "blink",
     "chaser",
     "crossing",
@@ -431,7 +431,7 @@ fn what_is_added_leaves_the_rest_where_it_was() {
 }
 
 /// One of each kind.
-fn kinds() -> Vec<Kind> {
+pub(crate) fn kinds() -> Vec<Kind> {
     vec![
         Kind::Resistor { ohms: 4_700.0 },
         Kind::Led {
@@ -510,7 +510,7 @@ impl Dice {
 }
 
 /// A circuit nobody would make, with anything joined to anything.
-fn nonsense(seed: u64, parts: usize) -> Project {
+pub(crate) fn nonsense(seed: u64, parts: usize) -> Project {
     let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(1));
     let mut project = Project::empty("nonsense", "nonsense.hex");
     let kinds = kinds();

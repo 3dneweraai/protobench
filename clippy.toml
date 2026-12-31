@@ -1,0 +1,2 @@
+# Names that are written like this, and are no code.
+doc-valid-idents = ["KiCad", ".."]

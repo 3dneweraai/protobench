@@ -2,6 +2,7 @@
 
 use protobench_contracts::{
     Descriptor, Drive, Engine, EngineError, Input, Ohm, Output, PinId, Span, Stop, Time, Volt,
+    snapshots, state,
 };
 
 use crate::modules::{describe, hear};
@@ -30,6 +31,9 @@ pub struct ShiftRegister {
     shown: [Drive; 9],
     now: Time,
 }
+state!(struct ShiftRegister {
+    volts, stages, held, before, clock, latch, changed, shown, now,
+} leaves { descriptor });
 
 impl ShiftRegister {
     /// The outputs, `Q0` to `Q7`: pin 15, then pins 1 to 7.
@@ -186,4 +190,6 @@ impl Engine for ShiftRegister {
     fn reset(&mut self) {
         *self = Self::new();
     }
+
+    snapshots!();
 }

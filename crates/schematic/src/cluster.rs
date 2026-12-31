@@ -8,10 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use protobench_project::{Kind, Terminal};
 
 use crate::{
-    Sign,
-    draft::{Draft, End, beyond, over, under},
+    PinOf, Point, Sign,
+    draft::{Draft, End},
+    look::{Look, Outline, Tip, Turn, moved},
     rows::{Row, Rows},
-    size::{LABEL, LINE, PIN, Spot, count, up, width},
+    size::{LABEL, LINE, PIN, Spot, count, down, up, width},
 };
 
 /// A pin of the board something is joined to.
@@ -121,6 +122,16 @@ pub(crate) enum Form {
     },
     /// A box with named pins.
     Block(Block),
+    /// A symbol of KiCad.
+    Drawn {
+        part: usize,
+        /// With what goes to the board on its left.
+        outline: Outline,
+        /// The room before it.
+        before: i32,
+        /// Where what is written on it starts, and the middle of its lines.
+        label: Point,
+    },
 }
 
 /// Something in a column.
@@ -174,11 +185,6 @@ pub(crate) fn girth(kind: Kind) -> (f64, f64) {
         Kind::Capacitor { .. } | Kind::Electrolytic { .. } => (1.2, 1.0),
         _ => (1.0, 0.9),
     }
-}
-
-/// From the line of a part that stands to what is written at its side.
-pub(crate) fn aside(kind: Kind) -> f64 {
-    girth(kind).1.max(0.9) + 0.5
 }
 
 impl<'a> Cluster<'a> {
@@ -267,7 +273,13 @@ impl<'a> Cluster<'a> {
     fn order(&mut self) {
         self.sweep(true);
         let mut fewest = self.crossings();
-        for _ in 0..4 {
+        let times = match self.draft.look {
+            Look::Own => 4,
+            // Its symbols keep their pins where they are, so all of the names
+            // may have to turn around: each time one of them gets there.
+            Look::Kicad { .. } => self.pins.len().max(4),
+        };
+        for _ in 0..times {
             let before = fewest;
             for column in 1..self.columns.len() {
                 for n in 1..self.columns[column].len() {
@@ -454,7 +466,8 @@ impl<'a> Cluster<'a> {
         let mut edges: Vec<(i32, i32)> = Vec::new();
         for (pin, row) in self.pins.iter().zip(&self.rows) {
             let sign = self.draft.sign(pin.net);
-            edges.push((row - over(sign).max(1), row + under(sign).max(1)));
+            let (over, under) = (self.draft.over(sign), self.draft.under(sign));
+            edges.push((row - over.max(1), row + under.max(1)));
         }
         edges.extend(self.nodes.iter_mut().map(|node| node.settle(&rows)));
         self.top = edges.iter().map(|(top, _)| *top).min().unwrap_or(0);
@@ -745,6 +758,9 @@ impl Maker<'_> {
         if self.draft.is_plain(self.part) {
             return self.plain();
         }
+        if let Some(outline) = self.draft.outline(self.part) {
+            return self.drawn(outline);
+        }
         match self.draft.kinds[self.part] {
             Kind::Potentiometer { .. } => self.potentiometer(),
             Kind::Transistor => self.transistor(),
@@ -771,11 +787,13 @@ impl Maker<'_> {
     fn plain(&self) -> Node {
         let part = self.part;
         let ends = self.draft.ends(part);
-        let kind = self.draft.kinds[part];
+        let (long, girth) = (self.draft.long(part), self.draft.girth(part, true));
         for (high, low) in [(0, 1), (1, 0)] {
             if ends[high].is(Sign::Supply) && ends[low].is(Sign::Ground) {
-                let wide = 3 + up(aside(kind) + self.draft.label_width(part));
-                let size = [LONG + beyond(ends[high].sign), beyond(ends[low].sign), wide];
+                let label = self.draft.aside(part) + self.draft.label_width(part);
+                let wide = self.draft.before(part) + up(label);
+                let [over, under] = [high, low].map(|leg| self.draft.beyond(ends[leg]));
+                let size = [self.draft.long(part) + over, under, wide];
                 return self.node(Form::Standing { part, low }, Vec::new(), size);
             }
         }
@@ -792,26 +810,33 @@ impl Maker<'_> {
         };
         let lines = self.draft.label_over(part);
         let wide = |line: &&[crate::draft::Line]| {
-            let words = line.iter().map(|(text, _)| width(text, LABEL));
+            let words = line.iter().map(|(text, _)| self.draft.width(text, LABEL));
             words.sum::<f64>() + GAP * f64::from(count(line.len()) - 1)
         };
         let label = lines.iter().map(wide).fold(0.0, f64::max);
-        let mut lift = girth(kind).0;
-        if label > 4.4 && ends.iter().any(|end| end.is(Sign::Supply)) {
+        let mut lift = girth.0;
+        if let Look::Kicad { .. } = self.draft.look {
+            // Over the signs, which are at the ends of its line.
+            if ends.iter().any(|end| end.sign.is_some()) {
+                lift = lift.max(1.4);
+            }
+        } else if label > 4.4 && ends.iter().any(|end| end.is(Sign::Supply)) {
             // Over the sign of the supply, which would be in its way.
             lift = 2.7;
         }
         // What is written may be wider than the part.
-        let spare = (label - f64::from(LONG)) / 2.0;
+        let spare = (label - f64::from(long)) / 2.0;
         let [before, after] =
             [first, 1 - first].map(|leg| up(self.draft.beside(ends[leg]).max(spare).max(0.0)));
-        let signs = ends.iter().map(|end| (over(end.sign), under(end.sign)));
+        let draft = self.draft;
+        let signs = ends.iter();
+        let signs = signs.map(|end| (draft.over(end.sign), draft.under(end.sign)));
         let sides = signs.fold((0, 0), |most, one| (most.0.max(one.0), most.1.max(one.1)));
         let label_top = lift + 0.2 + LINE * f64::from(count(lines.len()));
         let size = [
             sides.0.max(up(label_top)),
-            sides.1.max(up(girth(kind).1)),
-            before + LONG + after,
+            sides.1.max(up(girth.1)),
+            before + long + after,
         ];
         let mut ports = Vec::new();
         for (leg, side) in [(first, Side::In), (1 - first, Side::Out)] {
@@ -886,15 +911,15 @@ impl Maker<'_> {
             let x = f64::from(at.0);
             let beside = self.draft.beside(end);
             if face.1 == 0 {
-                top = top.max(over(end.sign) - at.1);
-                bottom = bottom.max(under(end.sign) + at.1);
+                top = top.max(self.draft.over(end.sign) - at.1);
+                bottom = bottom.max(self.draft.under(end.sign) + at.1);
                 if face.0 < 0 {
                     before = before.max(beside - x);
                 } else {
                     after = after.max(x + beside);
                 }
             } else {
-                let tip = at.1 + face.1 * beyond(end.sign);
+                let tip = at.1 + face.1 * self.draft.beyond(end);
                 top = top.max(-tip);
                 bottom = bottom.max(tip);
                 if end.is(Sign::Name) {
@@ -936,6 +961,104 @@ impl Maker<'_> {
             lift,
         };
         self.node(form, ports, [top, bottom, wide])
+    }
+
+    /// A symbol as KiCad has it, with what goes to the board towards it.
+    fn drawn(&self, outline: &Outline) -> Node {
+        let ends = self.draft.ends(self.part);
+        let is = |leg: usize, sign| ends.get(leg).is_some_and(|end| end.is(sign));
+        // The end on the supply goes up, and the one on ground down.
+        let is_over = match self.draft.kinds[self.part] {
+            Kind::Potentiometer { .. } => {
+                !is(0, Sign::Supply)
+                    && !is(2, Sign::Ground)
+                    && (is(0, Sign::Ground) || is(2, Sign::Supply))
+            }
+            Kind::Relay => is(0, Sign::Ground) || is(1, Sign::Supply),
+            _ => false,
+        };
+        let mut outline = outline.clone();
+        if outline.is_backwards {
+            outline = outline.turned(Turn::MIRRORED);
+        }
+        if is_over {
+            outline = outline.turned(Turn::FLIPPED);
+        }
+        // It starts where the first thing of it is.
+        let first = outline.tips.iter().map(|tip| tip.at.0);
+        let first = first.fold(down(outline.body.from.x), i32::min);
+        for tip in &mut outline.tips {
+            tip.at.0 -= first;
+            tip.pin.0 -= first;
+        }
+        outline.body = moved(outline.body, Point::new(-f64::from(first), 0.0));
+
+        let body = outline.body;
+        let mut before = 0.0_f64;
+        let mut after = body.to.x;
+        let [mut top, mut bottom] = [-body.from.y, body.to.y];
+        let mut ports = Vec::new();
+        for tip in &outline.tips {
+            let Tip { of, at, face, .. } = *tip;
+            let Some(PinOf::Leg(leg)) = of else {
+                continue;
+            };
+            let end = ends[leg];
+            let (x, y) = (f64::from(at.0), f64::from(at.1));
+            if face.1 == 0 {
+                let stub = self.draft.stub(self.part, &outline, tip);
+                let beside = self.draft.beside(end) + f64::from(stub);
+                let sign = [self.draft.over(end.sign), self.draft.under(end.sign)];
+                top = top.max(f64::from(sign[0]) - y);
+                bottom = bottom.max(f64::from(sign[1]) + y);
+                if face.0 < 0 {
+                    before = before.max(beside - x);
+                } else {
+                    after = after.max(x + beside);
+                }
+            } else {
+                let tip = y + f64::from(face.1 * self.draft.beyond(end));
+                top = top.max(-tip);
+                bottom = bottom.max(tip);
+                let half = self.draft.half(end);
+                before = before.max(half - x);
+                after = after.max(x + half);
+            }
+            if let Some(net) = end.wired() {
+                let side = if face.0 < 0 {
+                    Side::In
+                } else {
+                    self.found.side(net, self.column)
+                };
+                ports.push(port(net, side, leg, at.1 + face.1));
+            }
+        }
+
+        // It is called something on the side with no pins, or over it all,
+        // past the ones that go up.
+        let wide = self.draft.label_width(self.part);
+        let high = LINE * f64::from(count(self.draft.label(self.part).len()));
+        let label = if outline.tips.iter().any(|tip| tip.face.0 > 0) {
+            let ups = outline.tips.iter().filter(|tip| tip.face.1 < 0);
+            let last = ups.map(|tip| f64::from(tip.at.0) + 2.0);
+            let x = last.fold(body.from.x.max(0.0), f64::max);
+            Point::new(x, body.from.y - 0.3 - high / 2.0)
+        } else {
+            let y = f64::midpoint(body.from.y, body.to.y);
+            Point::new(body.to.x + 0.8, y)
+        };
+        after = after.max(label.x + wide);
+        top = top.max(high / 2.0 - label.y);
+        bottom = bottom.max(high / 2.0 + label.y);
+        let before = up(before);
+        let size = [up(top), up(bottom), before + up(after)];
+        let form = Form::Drawn {
+            part: self.part,
+            outline,
+            before,
+            label,
+        };
+        self.node(form, ports, size)
     }
 
     /// A box with a name in the middle and its pins around it.
@@ -1034,20 +1157,21 @@ fn hanging(draft: &Draft, net: usize, hung: &[Hung], column: usize) -> Node {
         let pair = [over.get(n).copied(), under.get(n).copied()];
         let [mut before, mut after] = [1.0_f64, 1.0];
         for hung in pair.iter().flatten() {
-            let kind = draft.kinds[hung.0];
-            before = before.max(girth(kind).0);
-            after = after.max(aside(kind) + 0.1 + draft.label_width(hung.0));
-            if far(hung).is(Sign::Name) {
-                let half = draft.beside(far(hung)) / 2.0;
-                (before, after) = (before.max(half), after.max(half));
-            }
+            let half = draft.half(far(hung));
+            before = before.max(draft.girth(hung.0, false).0).max(half);
+            after = after.max(draft.aside(hung.0) + 0.1 + draft.label_width(hung.0));
+            after = after.max(half);
         }
         x += up(before);
         columns.push((x, pair));
         x += up(after);
     }
     let room = |hung: &[Hung]| {
-        let signs = hung.iter().map(|hung| LONG + beyond(far(hung).sign));
+        let signs = hung.iter();
+        let signs = signs.map(|hung| {
+            let end = far(hung);
+            draft.long(hung.0) + draft.past(hung.0, end) + draft.beyond(end)
+        });
         signs.max().unwrap_or(1)
     };
     Node {

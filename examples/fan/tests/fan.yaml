@@ -1,0 +1,14 @@
+name: The fan turns when it is warm, and the knob turns the servo
+steps:
+  - expect:
+      M1: { speed: above 80% }
+    within: 1 s
+  - set: R1
+    turn: 50%
+  - expect:
+      M2: { angle: 90° ± 6 }
+    within: 1 s
+  - set: R2
+    celsius: 22
+  - expect: { M1: stopped }
+    within: 2 s

@@ -1,0 +1,62 @@
+$version Protobench $end
+$comment #0 is 0.000000000000 s after power came $end
+$timescale 100 ps $end
+$scope module bench $end
+$var wire 1 ! D13 $end
+$var wire 1 " D11 $end
+$var wire 1 # D10 $end
+$upscope $end
+$enddefinitions $end
+#0
+$dumpvars
+z!
+z"
+z#
+$end
+#1250
+0!
+0"
+1#
+#2500
+0#
+#3750
+1"
+#5000
+1!
+#6250
+0!
+0"
+#7500
+1!
+#8750
+0!
+#10000
+1!
+#11250
+0!
+1"
+#12500
+1!
+#13750
+0!
+0"
+#15000
+1!
+#16250
+0!
+#17500
+1!
+#18750
+0!
+1"
+#20000
+1!
+#21250
+0!
+#22500
+1!
+#23750
+0!
+#24375
+1#
+#26250

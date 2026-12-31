@@ -1,5 +1,6 @@
 use protobench_contracts::{
     Capability, Descriptor, Drive, Fidelity, Level, Ohm, Output, PinId, PinInfo, Thresholds, Volt,
+    state,
 };
 
 /// The pins of the chip's three ports: `PB0` to `PB7`, `PC0` to `PC6`, then
@@ -43,6 +44,7 @@ pub struct Port {
     /// `PORTx`: the level of an output, the pull-up of an input.
     pub port: u8,
 }
+state!(value Port { ddr, port });
 
 /// The electrical side of the ports, the same whichever engine runs the
 /// program.
