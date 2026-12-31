@@ -245,15 +245,22 @@ impl App {
     /// changed: an example, an empty bench, one that came from GitHub. It
     /// runs its own program, whatever the one that leaves was called.
     pub(crate) fn turn_to(&mut self, project: Project) {
-        self.leave_version();
-        self.versions_turn();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.leave_file(&project);
-        self.group.choosing = false;
+        self.leave_for(&project);
         match self.program_of(&project) {
             Ok(program) => self.exchange(Opened { project, program }),
             Err(error) => self.tell(&error),
         }
+    }
+
+    /// What there is to do before a project that is another one comes.
+    pub(crate) fn leave_for(&mut self, coming: &Project) {
+        self.leave_version();
+        self.versions_turn();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.leave_file(coming);
+        #[cfg(target_arch = "wasm32")]
+        let _ = coming;
+        self.group.choosing = false;
     }
 
     /// Keeps what was on the bench, to be taken back.
