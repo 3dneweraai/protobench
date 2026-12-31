@@ -744,7 +744,7 @@ impl App {
             ui.close();
             self.browse_versions();
         }
-        self.listing(ui);
+        self.gallery_question(ui);
 
         theme::rule(ui);
         let browse = tr("Browse projects", "Ver os projetos");

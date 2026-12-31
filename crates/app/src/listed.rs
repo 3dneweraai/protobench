@@ -58,6 +58,19 @@ fn sign(painter: &Painter, middle: Pos2, ink: Color32) {
     painter.add(Shape::line(hills, stroke));
 }
 
+/// Why it could not be asked or changed. What is kept goes again by itself
+/// once there is a network, and an answer does not.
+fn why(problem: &Problem) -> String {
+    match problem {
+        Problem::Offline(_) => tr(
+            "GitHub could not be reached: nothing changed in the gallery.",
+            "Não deu para falar com o GitHub: nada mudou na galeria.",
+        )
+        .to_owned(),
+        problem => say(problem),
+    }
+}
+
 /// What is known of the project on the bench, and what is being asked.
 #[derive(Default)]
 struct Listed {
@@ -87,7 +100,7 @@ impl Listed {
 
 impl App {
     /// Whether the project may be in the public gallery, and the way there.
-    pub(crate) fn listing(&mut self, ui: &mut Ui) {
+    pub(crate) fn gallery_question(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let standing = self.github.standing(&self.sim.opened.project);
         // What is someone else's is for them to say.
@@ -123,7 +136,7 @@ impl App {
                 )
                 .to_owned()
             },
-            |(_, problem)| say(problem),
+            |(_, problem)| why(problem),
         );
         // What was just asked for shows at once.
         let mut is_in = turning.or(known).unwrap_or(false);
@@ -205,7 +218,7 @@ impl App {
                 }
             }
             Err(problem) => {
-                let said = say(&problem);
+                let said = why(&problem);
                 listed.problem = Some((at, problem));
                 said
             }
@@ -239,6 +252,13 @@ mod tests {
             ("public gallery", "gallery"),
             ("galeria pública", "gallery"),
         ]);
+    }
+
+    #[test]
+    fn it_does_not_say_it_will_try_again() {
+        let offline = Problem::Offline(String::new());
+        assert_ne!(why(&offline), say(&offline));
+        assert_eq!(why(&Problem::Refused), say(&Problem::Refused));
     }
 
     fn name() -> &'static str {
