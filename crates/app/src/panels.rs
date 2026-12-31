@@ -16,7 +16,7 @@ use crate::{
     files::one_line,
     keys, library, menu,
     select::row_name,
-    text::{capacitance, describe, nominal, quantity, tr},
+    text::{board_name, capacitance, describe, nominal, quantity, tr},
     theme::{self, FINGER, Glass, Tokens, icon},
 };
 
@@ -103,7 +103,7 @@ impl App {
                     tr("New project", "Projeto novo").to_owned()
                 } else {
                     let on = tr("New project on an", "Projeto novo em um");
-                    format!("{on} {}", boards::called(*board))
+                    format!("{on} {}", board_name(*board))
                 };
                 let about = tr(
                     "An empty bench, to build from nothing.",

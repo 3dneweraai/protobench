@@ -23,7 +23,7 @@ use crate::{
     bars::TALL,
     boards, problems,
     sim::Sim,
-    text::{Language, language, tr},
+    text::{Language, board_name, language, tr},
     theme::{self, FINGER, Glass, Tokens, icon},
 };
 
@@ -53,7 +53,7 @@ impl Pick {
         if self.board == was {
             words_of(self.way)
         } else {
-            (boards::called(self.board), boards::stands(self.board))
+            (board_name(self.board), boards::stands(self.board))
         }
     }
 

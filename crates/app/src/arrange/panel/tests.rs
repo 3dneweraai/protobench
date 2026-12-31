@@ -539,10 +539,10 @@ fn another_board_is_shown_before_anything_changes_and_one_undo_brings_it_back() 
         // Its own board is not one to pick.
         assert!(
             harness
-                .query_by_label(boards::called(was.project.board))
+                .query_by_label(board_name(was.project.board))
                 .is_none()
         );
-        pick_called(&mut harness, boards::called(nano()));
+        pick_called(&mut harness, board_name(nano()));
         assert_eq!(harness.state().sim.opened, was, "it is only shown");
         let found = table(&harness).found().unwrap().project.clone();
         assert_eq!(found.board, nano());
@@ -575,7 +575,7 @@ fn an_empty_bench_goes_on_another_board() {
     let mut harness = with(WIDE, Theme::Light, Project::empty("one", "blink.hex"));
     harness.state_mut().open_boards();
     harness.run_steps(45);
-    pick_called(&mut harness, boards::called(nano()));
+    pick_called(&mut harness, board_name(nano()));
     harness.get_by_label(use_it()).click();
     harness.run_steps(45);
     let project = &harness.state().sim.opened.project;

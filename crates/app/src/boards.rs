@@ -44,12 +44,6 @@ const ACTIONS: &[Action] = &[
     .at(12),
 ];
 
-/// What a board is called.
-pub(crate) fn called(board: Board) -> &'static str {
-    let [english, portuguese] = board.called();
-    tr(english, portuguese)
-}
-
 /// Where a board is on the bench, and what that is good for.
 pub(crate) fn stands(board: Board) -> &'static str {
     if board.is_on_breadboard() {
@@ -98,14 +92,14 @@ pub(crate) fn sign(painter: &Painter, middle: Pos2, ink: Color32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{feature, palette::tests::finds};
+    use crate::{feature, palette::tests::finds, text::board_name};
 
     #[test]
     fn a_new_project_can_be_on_any_board() {
         for board in Board::all().filter(|board| !board.is_usual()) {
             let action = feature::action(&format!("new {}", board.id())).unwrap();
             let name = action.called().0;
-            assert!(name.contains(called(board)), "{name}");
+            assert!(name.contains(board_name(board)), "{name}");
         }
         finds(&[
             ("nano", "new nano"),
