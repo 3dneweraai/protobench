@@ -5,13 +5,14 @@
 //! one bit of it. Which one is found in the instructions that follow the read:
 //! the compiler puts the mask right after it.
 
-use protobench_contracts::{PinId, state};
+use protobench_contracts::PinId;
 
 use crate::{
-    Atmega328p, Port,
-    cpu::Cpu,
+    Port,
+    chip::{Chip, Many, kept},
+    cpu::{Cpu, measured},
+    engine::Avr,
     op::{Imm, One, Op, Two},
-    pads::place,
 };
 
 /// How far after a read what is done with it is looked for, in instructions.
@@ -64,30 +65,40 @@ impl PinUse {
 }
 
 /// What is kept of it as the program runs, a byte for each port.
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Uses {
+#[derive(Debug)]
+pub(crate) struct Uses<C: Chip> {
     /// Pins that were outputs, and pins that were set high or pulled up.
-    outputs: [u8; 3],
-    raised: [u8; 3],
+    outputs: C::Ports<u8>,
+    raised: C::Ports<u8>,
     /// Pins it looked at.
-    read: [u8; 3],
+    read: C::Ports<u8>,
     /// Ports it read without it being known what it looks at.
-    whole: [bool; 3],
+    whole: C::Ports<bool>,
     /// Inputs of the converter.
     pub(crate) measured: u16,
-    /// Whether it asked the comparator, which is on PD6 and PD7.
+    /// Whether it asked the comparator, which has two pins.
     pub(crate) compared: bool,
 }
-state!(value Uses { outputs, raised, read, whole, measured, compared });
+kept!(struct Uses { measured, compared } many { outputs, raised, read, whole } leaves {});
 
-impl Uses {
-    /// The ports were written.
-    #[inline]
-    pub(crate) fn set(&mut self, ports: [Port; 3]) {
-        for (n, port) in ports.into_iter().enumerate() {
-            self.outputs[n] |= port.ddr;
-            self.raised[n] |= port.port;
+impl<C: Chip> Uses<C> {
+    pub(crate) fn new() -> Self {
+        let none = C::Ports::each(|_| 0);
+        Self {
+            outputs: none,
+            raised: none,
+            read: none,
+            whole: C::Ports::each(|_| false),
+            measured: 0,
+            compared: false,
         }
+    }
+
+    /// A port was written, and is so now.
+    #[inline]
+    pub(crate) fn set(&mut self, n: usize, port: Port) {
+        self.outputs[n] |= port.ddr;
+        self.raised[n] |= port.port;
     }
 
     /// The program looks at one pin.
@@ -96,7 +107,7 @@ impl Uses {
     }
 }
 
-impl Cpu {
+impl<C: Chip> Cpu<C> {
     /// Takes note of the pins the program looks at with the instruction it is
     /// at, which reads a whole port.
     #[inline(never)]
@@ -173,15 +184,15 @@ impl Cpu {
     }
 }
 
-impl Atmega328p {
+impl<C: Chip> Avr<C> {
     /// What the program does with a pin, since power came on.
-    pub fn pin_use(&self, pin: PinId) -> PinUse {
-        let (port, bit) = place(pin.0);
+    pub(crate) fn pin_use(&self, pin: PinId) -> PinUse {
+        let spot @ (port, bit) = C::place(pin.0);
         let has = |mask: u8| mask >> bit & 1 == 1;
         let uses = &self.cpu.uses;
         let is_on_bus = has(self.cpu.on_bus()[port]);
         let now = self.shown_port(port);
-        let compared = uses.compared && port == 2 && bit >= 6;
+        let compared = uses.compared && C::COMPARED.contains(&spot);
         let reads = if has(uses.read[port]) || has(self.cpu.awaited()[port]) {
             Reads::Yes
         } else if uses.whole[port] || compared {
@@ -195,7 +206,7 @@ impl Atmega328p {
             was_output: has(uses.outputs[port]),
             was_raised: has(uses.raised[port]),
             reads,
-            is_measured: port == 1 && uses.measured >> bit & 1 == 1,
+            is_measured: measured::<C>(spot).is_some_and(|input| uses.measured >> input & 1 == 1),
             is_on_bus,
         }
     }

@@ -6,8 +6,9 @@
 use protobench_contracts::Time;
 
 use crate::{
-    Atmega328p,
-    cpu::{Cpu, DATA, IO, PORTS, PORTS_END, RAM, Unsupported},
+    chip::{Chip, Many, Reg},
+    cpu::{Cpu, IO, Unsupported},
+    engine::Avr,
     op::{Mode, Op},
 };
 
@@ -63,44 +64,45 @@ pub(crate) struct Diary {
 }
 
 impl Diary {
-    fn range(&self) -> std::ops::Range<usize> {
+    /// Where the bytes looked for are, in a chip whose data ends at `end`.
+    fn range(&self, end: u16) -> std::ops::Range<usize> {
         let (Trail::Write { from, count } | Trail::Change { from, count }) = self.trail else {
             return 0..0;
         };
-        let from = usize::from(from).min(DATA);
-        from..(from + usize::from(count)).min(DATA)
+        let end = usize::from(end);
+        let from = usize::from(from).min(end);
+        from..(from + usize::from(count)).min(end)
     }
 
     /// The bytes looked for, as they are now. Those of the registers of the
     /// I/O are not with the others: each device has its own.
-    fn bytes(&self, cpu: &Cpu) -> impl Iterator<Item = u8> {
-        self.range().map(|at| {
-            let of_io = usize::from(IO)..usize::from(RAM);
-            let kept = cpu.data[at];
+    fn bytes<C: Chip>(&self, cpu: &Cpu<C>) -> impl Iterator<Item = u8> {
+        self.range(C::END).map(|at| {
+            let of_io = usize::from(IO)..usize::from(C::RAM);
             if of_io.contains(&at) {
                 let at = u16::try_from(at).ok();
                 at.and_then(|at| cpu.look(at)).unwrap_or(0)
             } else {
-                kept
+                cpu.data[at]
             }
         })
     }
 
-    fn hold(&mut self, cpu: &Cpu) {
+    fn hold<C: Chip>(&mut self, cpu: &Cpu<C>) {
         self.held = self.bytes(cpu).collect();
     }
 
-    fn is_other(&self, cpu: &Cpu) -> bool {
-        let range = self.range();
-        if range.start >= usize::from(RAM) || range.end <= usize::from(IO) {
+    fn is_other<C: Chip>(&self, cpu: &Cpu<C>) -> bool {
+        let range = self.range(C::END);
+        if range.start >= usize::from(C::RAM) || range.end <= usize::from(IO) {
             // This is asked after each instruction.
-            return cpu.data[range] != self.held[..];
+            return cpu.data.all()[range] != self.held[..];
         }
         !self.bytes(cpu).eq(self.held.iter().copied())
     }
 }
 
-impl Cpu {
+impl<C: Chip> Cpu<C> {
     /// Begins to look for something, or stops looking.
     pub(crate) fn look_for(&mut self, trail: Option<Trail>) {
         self.diary = trail.map(|trail| {
@@ -123,7 +125,7 @@ impl Cpu {
         let (began, at) = (self.cycles, self.pc);
         // Asleep, it does no instruction: it wakes.
         let op = (!self.enters()).then(|| self.op_at(at)).flatten();
-        let range = diary.range();
+        let range = diary.range(C::END);
         let written = match (&diary.trail, op) {
             (Trail::Write { .. }, Some(op)) => self.written(op),
             _ => None,
@@ -131,9 +133,11 @@ impl Cpu {
         let writes = written.is_some_and(|(low, high)| low < range.end && high >= range.start);
         // One in a pin's register turns the port over. What else changes in
         // the I/O does so by itself.
-        let ports = usize::from(PORTS)..usize::from(PORTS_END);
-        let by_pin = written.is_some_and(|(low, _)| ports.contains(&low));
-        let of_io = range.start < usize::from(RAM) && range.end > usize::from(IO);
+        let by_pin = written.is_some_and(|(low, _)| {
+            let reg = u16::try_from(low).map_or(Reg::Nothing, C::reg);
+            matches!(reg, Reg::Pins(_) | Reg::Direction(_) | Reg::Port(_))
+        });
+        let of_io = range.start < usize::from(C::RAM) && range.end > usize::from(IO);
         let done = self.do_next(end);
         // What takes no time is on the way to something that does.
         if done.is_ok() && self.cycles > began {
@@ -169,7 +173,7 @@ impl Cpu {
                 })
             }
             Op::Push { .. } => one(self.sp),
-            Op::Rcall { .. } | Op::Icall | Op::Call { .. } if self.sp >= RAM => {
+            Op::Rcall { .. } | Op::Icall | Op::Call { .. } if self.sp >= C::RAM => {
                 Some((usize::from(self.sp) - 1, usize::from(self.sp)))
             }
             _ => None,
@@ -177,16 +181,12 @@ impl Cpu {
     }
 }
 
-impl Atmega328p {
-    /// Looks for something in what the chip does from now on, or, with
-    /// `None`, for nothing any more. What it does is the same, only slower to
-    /// simulate.
-    pub fn look_for(&mut self, trail: Option<Trail>) {
+impl<C: Chip> Avr<C> {
+    pub(crate) fn look_for(&mut self, trail: Option<Trail>) {
         self.cpu.look_for(trail);
     }
 
-    /// The last of what it looks for that there was, since it began to look.
-    pub fn last_mark(&self) -> Option<Mark> {
+    pub(crate) fn last_mark(&self) -> Option<Mark> {
         let (began, at, before, after) = self.cpu.diary.as_ref()?.last.clone()?;
         Some(Mark {
             at: self.clock.time_of(began),

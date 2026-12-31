@@ -67,7 +67,7 @@ impl Project {
     }
 
     /// Whether legs or ends can go in these holes. `moving` is a part whose own
-    /// legs do not count.
+    /// legs do not count. For a whole part, ask [`Project::takes`].
     pub fn allows(&self, ends: &[Terminal], moving: Option<usize>) -> Result<(), Refusal> {
         let joined = |n: usize| ends[n + 1..].iter().any(|t| t.is_joined_to(ends[n]));
         if (0..ends.len()).any(joined) {
@@ -76,7 +76,7 @@ impl Project {
         let wires = self.wires.iter().flat_map(|w| [w.from, w.to]);
         let parts = self.parts.iter().enumerate();
         let parts = parts.filter(|(n, _)| Some(*n) != moving);
-        let mut taken = wires.chain(parts.flat_map(|(_, p)| p.legs.iter().copied()));
+        let mut taken = wires.chain(parts.flat_map(|(_, p)| p.holes()));
         taken
             .find(|t| !matches!(t, Terminal::Loose(_)) && ends.contains(t))
             .map_or(Ok(()), |t| Err(Refusal::Taken(t)))

@@ -846,6 +846,9 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
     for leg in project.parts.iter().flat_map(|p| p.legs.iter().copied()) {
         joined.of(leg);
     }
+    for (leg, twin) in project.parts.iter().flat_map(Part::joints) {
+        joined.join(leg, twin);
+    }
     let ends = project.generators.iter().map(|one| one.ends(project));
     let ends: Vec<Vec<(u16, Terminal)>> = ends.collect();
     for (_, to) in ends.iter().flatten() {

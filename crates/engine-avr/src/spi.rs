@@ -28,7 +28,7 @@
 
 use protobench_contracts::state;
 
-use crate::{Port, cpu::Unsupported};
+use crate::{Port, chip::SpiPins, cpu::Unsupported};
 
 /// `SPCR`: the interrupt, the SPI itself, the last bit first, master, the
 /// clock high between bytes, the second edge sampling, and the rate.
@@ -44,12 +44,9 @@ const SPIF: u8 = 1 << 7;
 const WCOL: u8 = 1 << 6;
 const SPI2X: u8 = 1 << 0;
 
-/// Its pins on port B.
-const SS: u8 = 1 << 2;
-const MOSI: u8 = 1 << 3;
-const MISO: u8 = 1 << 4;
-const SCK: u8 = 1 << 5;
-
+/// The two of its pins it goes by as they are, in what it keeps of them.
+const SS: u8 = 1 << 0;
+const MISO: u8 = 1 << 1;
 /// Edges of the clock in a byte.
 const EDGES: u8 = 16;
 /// Cycles from the last of them to the flag.
@@ -237,9 +234,11 @@ impl Spi {
         seen != 0
     }
 
-    /// Writes a register at the cycle `when`. `ddr` is `DDRB`.
+    /// Writes a register at the cycle `when`. `ddr` says which pins of its
+    /// port are outputs.
     pub(crate) fn write(
         &mut self,
+        pins: SpiPins,
         which: u16,
         value: u8,
         when: u64,
@@ -270,7 +269,7 @@ impl Spi {
                 // With nothing on its way, the pin rests high if the first
                 // edge is the one that samples.
                 self.mosi |= !busy && !self.is(CPHA);
-                self.held(ddr, when)
+                self.held(pins, ddr, when)
             }
             1 => {
                 let double = value & SPI2X != 0;
@@ -308,27 +307,28 @@ impl Spi {
     /// low, it is another master taking the bus, and the chip gives way. It
     /// stops being a master, lets go of MOSI and SCK, and raises the flag.
     #[inline]
-    pub(crate) fn held(&mut self, ddr: u8, when: u64) -> Result<(), Unsupported> {
+    pub(crate) fn held(&mut self, pins: SpiPins, ddr: u8, when: u64) -> Result<(), Unsupported> {
         if !self.is(SPE) || self.high & SS != 0 {
             return Ok(());
         }
-        if self.is(MSTR) && ddr & SS == 0 {
+        if self.is(MSTR) && ddr & pins.ss == 0 {
             self.run_to(when);
             self.control &= !MSTR;
             self.flags |= SPIF;
             self.edges = None;
         }
         // Selected as a slave, it would answer on MISO.
-        if !self.is(MSTR) && ddr & MISO != 0 {
+        if !self.is(MSTR) && ddr & pins.miso != 0 {
             return Err(FELL.into());
         }
         Ok(())
     }
 
-    /// A pin of port B went up or down at `cycle`. Answers whether that took
+    /// A pin of its port went up or down at `cycle`. Answers whether that took
     /// it out of master mode.
     pub(crate) fn pin(
         &mut self,
+        pins: SpiPins,
         bit: u16,
         rising: bool,
         cycle: u64,
@@ -336,19 +336,21 @@ impl Spi {
     ) -> Result<bool, Unsupported> {
         match 1 << bit {
             // What was sampled up to here was the level before this one.
-            MISO => {
+            pin if pin == pins.miso => {
                 self.run_to(cycle);
                 self.high = self.high & !MISO | (u8::from(rising) * MISO);
             }
-            SS => {
+            pin if pin == pins.ss => {
                 self.run_to(cycle);
                 self.high = self.high & !SS | (u8::from(rising) * SS);
                 let master = self.is(SPE | MSTR);
-                self.held(ddr, cycle)?;
+                self.held(pins, ddr, cycle)?;
                 return Ok(master && !self.is(MSTR));
             }
             // A clock from outside would shift a bit in.
-            SCK if self.is(SPE) && !self.is(MSTR) && self.high & SS == 0 => return Err(FELL.into()),
+            pin if pin == pins.sck && self.is(SPE) && !self.is(MSTR) && self.high & SS == 0 => {
+                return Err(FELL.into());
+            }
             _ => {}
         }
         Ok(false)
@@ -373,26 +375,26 @@ impl Spi {
         self.seen &= !SPIF;
     }
 
-    /// Takes its pins on port B at the cycle `when`. A master puts its own
+    /// Takes its pins from their port at the cycle `when`. A master puts its own
     /// levels on MOSI and SCK where they are outputs, and MISO is an input
-    /// whatever `DDRB` says. `shared` says timer 2 has MOSI too, as `OC2A`:
+    /// whatever its `DDR` says. `shared` says a timer has MOSI too:
     /// then the pin is high when either wants it high.
-    pub(crate) fn take(&self, when: u64, port: &mut Port, shared: bool) {
+    pub(crate) fn take(&self, pins: SpiPins, when: u64, port: &mut Port, shared: bool) {
         if !self.is(SPE) {
             return;
         }
         let spi = self.ahead(when);
         if !spi.is(MSTR) {
             // Given way, all four are inputs.
-            port.ddr &= !(SS | MOSI | MISO | SCK);
+            port.ddr &= !(pins.ss | pins.mosi | pins.miso | pins.sck);
             return;
         }
-        let mosi = spi.mosi || shared && port.port & MOSI != 0;
+        let mosi = spi.mosi || shared && port.port & pins.mosi != 0;
         let sck = spi.is(CPOL) != spi.edges.is_some_and(|n| n % 2 == 1);
-        let outputs = port.ddr & (MOSI | SCK);
-        let levels = (u8::from(mosi) * MOSI) | (u8::from(sck) * SCK);
+        let outputs = port.ddr & (pins.mosi | pins.sck);
+        let levels = (u8::from(mosi) * pins.mosi) | (u8::from(sck) * pins.sck);
         port.port = port.port & !outputs | levels & outputs;
-        port.ddr &= !MISO;
+        port.ddr &= !pins.miso;
     }
 
     /// The first cycle after `after` at which it moves SCK or MOSI;

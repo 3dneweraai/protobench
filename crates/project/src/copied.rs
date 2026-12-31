@@ -9,7 +9,9 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    FORMAT, NAME_LIMIT, Part, Project, Refusal, Terminal, Wire, note::FAR, together::lead,
+    FORMAT, NAME_LIMIT, Part, Project, Refusal, Terminal, Wire,
+    note::FAR,
+    together::{lead, lead_from},
 };
 
 /// How long the text of a copy is at most, in bytes, and how many parts and
@@ -162,10 +164,9 @@ impl Project {
             };
             let has_all = there.len() == part.legs.len();
             let there = if has_all { there } else { part.legs.clone() };
-            let room = project.allows(&there, None);
+            let room = project.takes(part.kind, &there, None);
             refused = refused.or(room.err());
-            before.extend_from_slice(&part.legs);
-            after.extend_from_slice(&there);
+            lead_from(part.kind, &part.legs, &there, &mut before, &mut after);
             let index = project.add_part(part.kind, there);
             let name = part.name.as_deref();
             let name = name.map(|name| name_of_copy(name, &names));

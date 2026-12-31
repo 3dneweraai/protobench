@@ -8,3 +8,32 @@
 # The compiler, by its version: another one has another number, never the same.
 /avr/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Only this site draws its pages: the window of `/` keeps the access a person
+# gave to their GitHub, and in a frame of another site it could be put under
+# somebody else's buttons. A file is what its type says, and nothing guessed.
+# And a browser that came once comes by HTTPS from then on, without asking.
+/*
+  Content-Security-Policy: frame-ancestors 'self'
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=31536000
+
+# `embed/` is the one made to be in other sites, and has no account in it.
+/embed/*
+  ! Content-Security-Policy
+
+# A page is sent as it was written. `no-transform` is what tells Cloudflare so:
+# without it the zone adds a script of its own (Web Analytics) to every page it
+# passes on, and a script from another place has no business in the window that
+# holds a sign-in. Only the pages are named, so a file of `v/` is still
+# compressed on the way. The rest of the line is what Pages says of a page.
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/p/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/embed/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/shop/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/accuracy/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform

@@ -64,6 +64,8 @@
 
 mod adc;
 mod burst;
+mod chip;
+mod chips;
 mod comparator;
 mod cpu;
 mod diary;
@@ -83,9 +85,10 @@ mod uart;
 mod uses;
 mod watchdog;
 
+pub use chips::Atmega328p;
 pub use diary::{Mark, Trail};
 pub use disassemble::disassemble;
-pub use engine::{Atmega328p, FlashError, HexError, parse_hex};
+pub use engine::{FlashError, HexError, parse_hex};
 pub use look::{ConverterLook, register_name};
 pub use pads::{PINS, Pads, Port, pb, pc, pd};
 pub use serial::{Serial, SerialSetup};
