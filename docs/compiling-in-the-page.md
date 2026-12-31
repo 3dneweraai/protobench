@@ -71,9 +71,10 @@ file, and a chip other than the ATmega328P of the Uno.
 
 ## What it costs
 
-Nothing by the month. The files are part of the site: 22 MB on GitHub Pages,
-which is free for a public repository, and a visit that builds nothing fetches
-none of them. In the browser it takes some 700 MB of memory while it compiles.
+Nothing by the month. The files are part of the site, 22 MB of it on Cloudflare
+Pages, whose free plan charges nothing for the files a page fetches. The largest
+has 7.6 MB, and one may have 25. A visit that builds nothing fetches none of
+them. In the browser it takes some 700 MB of memory while it compiles.
 Two minutes after the last build it leaves the memory, and the next build takes
 about a second more to bring it back.
 

@@ -69,9 +69,9 @@ e outro chip que não o ATmega328P do Uno.
 
 ## Quanto custa
 
-Nada por mês. Os arquivos são parte do site: 22 MB no GitHub Pages, que é
-gratuito para um repositório público, e uma visita que não compila nada não
-busca nenhum deles. No navegador, ele ocupa uns 700 MB de memória enquanto
+Nada por mês. Os arquivos são parte do site, 22 MB dele no Cloudflare Pages, cujo
+plano gratuito não cobra pelos arquivos que uma página busca. O maior tem 7,6 MB,
+e cada um pode ter 25. Uma visita que não compila nada não busca nenhum deles. No navegador, ele ocupa uns 700 MB de memória enquanto
 compila. Dois minutos depois da última compilação ele sai da memória, e a
 próxima leva perto de um segundo a mais para trazê-lo de volta.
 
