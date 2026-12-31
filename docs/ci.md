@@ -104,6 +104,12 @@ goes up whole or not at all. To publish again by hand:
 gh workflow run Site --ref main
 ```
 
+It is published every two hours too, with nothing new on `main`, for [the public
+gallery](gallery.md): its list is made there, by `scripts/gallery.mjs`, with the
+token GitHub gives the workflow. When GitHub does not answer, the last list is
+used for a day, and the site goes up all the same. GitHub stops the clock of a
+repository where nothing happened for sixty days, and says so by mail.
+
 The workflow publishes with two more secrets, `CLOUDFLARE_API_TOKEN` (a token
 that may write Cloudflare Pages, and nothing else) and `CLOUDFLARE_ACCOUNT_ID`.
 `functions/` goes up with the site: `/login/…`, through which a page connects

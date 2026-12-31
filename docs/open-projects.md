@@ -267,8 +267,12 @@ is still the one Protobench wrote, the next time a picture of the bench goes.
 
 ### A gallery
 
-The picture is all a gallery of open projects needs, and Protobench has no
-server for one to ask:
+[The public gallery](gallery.md) shows the projects whose authors said yes to
+it, which is another topic, `protobench-gallery`: to be on GitHub is not to be
+listed there.
+
+For a gallery of somebody else's, the picture is all it needs, and Protobench has
+no server for one to ask:
 
 1. `GET https://api.github.com/search/repositories?q=topic:protobench&sort=updated`
    lists the projects, newest first, thirty a page: `full_name` is the
@@ -283,6 +287,7 @@ what reads each answer.
 A project that was unlinked leaves the search when GitHub notices its topic
 is gone. Anyone can put the topic on any repository, so a gallery shows what
 has a `project.json` that opens, not all that the search answers.
+`scripts/gallery.mjs` is how ours does it.
 
 ### A link
 
@@ -301,6 +306,10 @@ With `&remix` after it, which is "Remix" in that page, the window offers a copy
 in a repository of the person's: it asks for an account, if there is none, and
 opens the panel of GitHub, where "Make my copy now" is. It makes none by itself,
 for anyone can send a link.
+
+`?example=crossing` opens one of the examples as a link does, by its name in
+English with `-` for each space. Nothing is asked of GitHub: it comes with the
+page.
 
 - **It takes no account to look.** Whoever has the link sees the project,
   whose it is and its license, and it runs: paused, restarted, slower or

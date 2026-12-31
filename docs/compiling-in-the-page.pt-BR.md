@@ -107,9 +107,11 @@ que são compilados estão todas em `tools/avr-web`.
 
 ## Para mudá-lo
 
-Mude o que está em `tools/avr-web`, dê ao `kept.js` o número
-seguinte e faça o merge. Quando o pré-lançamento existir, ponha também no
-`kept.js` a soma de verificação, que está nas notas dele.
+Mude o que está em `tools/avr-web`, ponha o número seguinte no `version` dali e
+faça o merge. Uma biblioteca nova é uma linha em `tools/avr-tools/Dockerfile`, e
+pede um número novo também. A página segue com o compilador que tinha até que,
+com o pré-lançamento pronto, o `kept.js` receba o número e a soma de verificação
+dele, que está nas suas notas.
 
 ```bash
 scripts/web.sh                            # a página, com seu compilador

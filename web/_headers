@@ -35,5 +35,7 @@
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /shop/
   Cache-Control: public, max-age=0, must-revalidate, no-transform
+/gallery/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
 /accuracy/
   Cache-Control: public, max-age=0, must-revalidate, no-transform
