@@ -3,6 +3,7 @@
 //! both as text to copy. Where to buy it is on a page of ours, which it opens:
 //! no link to a store is in here.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -22,6 +23,7 @@ use crate::{
     keys::hands_free,
     library,
     panels::portrait,
+    store,
     text::{Language, language, of, tr},
     theme::{self, Glass, Tokens, icon},
 };
@@ -48,7 +50,7 @@ const ACTIONS: &[Action] = &[Action::new(
     "shopping",
     Section::Panels,
     ["Shopping list", "Lista de compras"],
-    "buy purchase cart store materials bom wiring comprar carrinho loja onde materiais \
+    "buy purchase cart store kit materials bom wiring comprar carrinho loja onde materiais \
          montagem",
     Sign::Drawn(cart),
     |app, _| {
@@ -64,8 +66,14 @@ const ACTIONS: &[Action] = &[Action::new(
 
 /// The side of the picture of what is bought.
 const PICTURE: f32 = 40.0;
+/// The room of the box beside it, ticked for what the person has.
+const TICK: f32 = 26.0;
 /// For how long it is said that the list was copied, in seconds.
 const COPIED: f64 = 2.0;
+
+/// Under what name it is kept what the person has at home. In a browser it is
+/// the same the page where parts are bought reads and writes.
+const HAVE: &str = "shop.have";
 
 /// Which of the two tables shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -80,6 +88,8 @@ enum Page {
 pub(crate) struct Shopping {
     page: Page,
     pub(crate) costs: Costs,
+    /// What the person said they already have, by the [`Good::id`] of each.
+    have: BTreeSet<String>,
     /// Until when it is said that it was copied.
     copied: Option<f64>,
     /// Where the tables are, and every text that was drawn in them.
@@ -90,9 +100,42 @@ pub(crate) struct Shopping {
     foot: Option<Rect>,
 }
 
+impl Shopping {
+    /// What the person has, as it was kept last: by this window, or by the page
+    /// where parts are bought.
+    fn remember(&mut self) {
+        let kept = store::load_text(HAVE);
+        let kept = kept.and_then(|kept| serde_json::from_str(&kept).ok());
+        self.have = kept.unwrap_or_default();
+    }
+
+    /// Says that the person has something, or takes it back.
+    fn turn(&mut self, id: String) {
+        if !self.have.remove(&id) {
+            self.have.insert(id);
+        }
+        if let Ok(have) = serde_json::to_string(&self.have) {
+            store::save_text(HAVE, &have);
+        }
+    }
+
+    /// Of a list, what is still to be bought.
+    fn left(&self, list: &[Buy]) -> Vec<Buy> {
+        let left = list
+            .iter()
+            .filter(|buy| !self.have.contains(&buy.good.id()));
+        left.cloned().collect()
+    }
+}
+
 /// What the panel is called, and what opens it.
 pub(crate) fn title() -> &'static str {
     tr("Shopping list", "Lista de compras")
+}
+
+/// What the button that takes the list to the stores is called.
+fn buy_kit() -> &'static str {
+    tr("Buy the kit", "Comprar o kit")
 }
 
 /// How many of something, and what they are, one or several.
@@ -248,10 +291,34 @@ fn shade([red, green, blue]: [u8; 3]) -> Color32 {
     Color32::from_rgb(red, green, blue)
 }
 
+/// The box of a line of the list, ticked when the person has it.
+fn tick(ui: &Ui, middle: Pos2, is_on: bool, is_hovered: bool) {
+    let t = theme::of(ui);
+    let square = Rect::from_center_size(middle, vec2(16.0, 16.0));
+    if is_on {
+        ui.painter().rect_filled(square, 4.5, t.accent);
+        let ink = if t.dark { t.deep } else { Color32::WHITE };
+        let at = |x: f32, y: f32| middle + vec2(x, y);
+        let line = vec![at(-3.8, 0.2), at(-1.2, 2.8), at(3.8, -2.8)];
+        ui.painter().add(Shape::line(line, Stroke::new(1.7, ink)));
+        return;
+    }
+    let edge = if is_hovered { t.ink_dim } else { t.ink_faint };
+    let edge = Stroke::new(1.2, edge);
+    ui.painter()
+        .rect_stroke(square, 4.5, edge, StrokeKind::Inside);
+}
+
 /// The tables as they are drawn.
 struct Tables<'a> {
     project: &'a Project,
     portraits: &'a [TextureId],
+    /// What the person has, by the [`Good::id`] of each, and what of the list
+    /// is still to be bought.
+    have: &'a BTreeSet<String>,
+    left: &'a [Buy],
+    /// The line that was pressed, by its [`Good::id`].
+    turned: Option<String>,
     /// What is told of the cost, when anything is.
     told: Option<Told>,
     /// Where every text went.
@@ -299,7 +366,9 @@ impl Tables<'_> {
             let count = format!("{} ×", buy.count);
             let font = theme::medium(14.0);
             let count = laid(ui, &count, font, t.ink, (80.0, 1));
-            let left = PICTURE + 14.0;
+            let id = buy.good.id();
+            let has = self.have.contains(&id);
+            let left = TICK + PICTURE + 14.0;
             let room = wide - left - count.size().x - 16.0;
             let name = of(buy.good.name());
             let purpose = of(self.project.purpose_words(buy));
@@ -308,42 +377,57 @@ impl Tables<'_> {
                 Some(cost) => format!("{} × {name}, {}", buy.count, small(cost)),
                 None => format!("{} × {name}", buy.count),
             };
-            let name = laid(ui, &name, theme::medium(13.5), t.ink, (room, 3));
+            let (ink, dim) = if has {
+                (t.ink_faint, t.ink_faint)
+            } else {
+                (t.ink, t.ink_dim)
+            };
+            let name = laid(ui, &name, theme::medium(13.5), ink, (room, 3));
             let under = [Some(purpose).filter(|text| !text.is_empty()), cost];
             let under = under.into_iter().flatten();
             let under = under.map(|text| {
                 let font = theme::regular(11.5);
-                laid(ui, &text, font, t.ink_dim, (room, 3))
+                laid(ui, &text, font, dim, (room, 3))
             });
             let under: Vec<Arc<Galley>> = under.collect();
             let more: f32 = under.iter().map(|text| text.size().y + 3.0).sum();
             let words = name.size().y + more;
             let tall = (words + 18.0).max(PICTURE + 14.0);
-            let (rect, response) = ui.allocate_exact_size(vec2(wide, tall), Sense::hover());
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
+            let (rect, response) = ui.allocate_exact_size(vec2(wide, tall), Sense::click());
+            let about = tr("Tick what you already have", "Marque o que você já tem");
+            let response = response.on_hover_text(about);
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::CheckBox, true, has, &label)
+            });
+            if response.clicked() {
+                self.turned = Some(id);
+            }
+            let box_at = pos2(rect.left() + 8.0, rect.center().y);
+            tick(ui, box_at, has, response.hovered());
             if n > 0 {
                 let line = Stroke::new(1.0, t.rule);
                 let across = rect.left() + left..=rect.right();
                 ui.painter().hline(across, rect.top(), line);
             }
-            let tile = pos2(rect.left(), rect.center().y - PICTURE / 2.0);
+            let tile = pos2(rect.left() + TICK, rect.center().y - PICTURE / 2.0);
             let tile = Rect::from_min_size(tile, vec2(PICTURE, PICTURE));
             self.picture(ui, tile, buy);
             let mut at = pos2(rect.left() + left, rect.center().y - words / 2.0);
             let mut down = name.size().y + 3.0;
-            self.text(ui, at, name, t.ink);
+            self.text(ui, at, name, ink);
             for under in under {
                 at.y += down;
                 down = under.size().y + 3.0;
-                self.text(ui, at, under, t.ink_dim);
+                self.text(ui, at, under, dim);
             }
             let at = pos2(
                 rect.right() - count.size().x,
                 rect.center().y - count.size().y / 2.0,
             );
-            self.text(ui, at, count, t.ink);
+            self.text(ui, at, count, ink);
         }
-        self.notes(ui, &list);
+        let left = self.left;
+        self.notes(ui, left);
     }
 
     /// A line of the wiring: each text in a column of its own, as wide as
@@ -504,6 +588,7 @@ impl App {
         let shopping = self.states.get_mut::<Shopping>();
         shopping.page = Page::Buy;
         shopping.copied = None;
+        shopping.remember();
         shopping.costs.want();
     }
 
@@ -556,12 +641,17 @@ impl App {
             let project = &self.sim.opened.project;
             let shopping = self.states.get::<Shopping>();
             let page = shopping.page;
-            let told = shopping.costs.of(&project.shopping());
+            let list = project.shopping();
+            let left = shopping.left(&list);
+            let told = shopping.costs.of(&list, &left);
             let told = told.filter(|_| page == Page::Buy);
             let foot = told.as_ref().map_or(0.0, |_| FOOT);
             let mut tables = Tables {
                 project,
                 portraits: &self.portraits,
+                have: &shopping.have,
+                left: &left,
+                turned: None,
                 told,
                 texts: Vec::new(),
             };
@@ -577,10 +667,14 @@ impl App {
             // where its last line does.
             let mut body = shown.inner_rect;
             body.max.y = body.max.y.min(body.min.y + shown.content_size.y);
+            let (told, turned) = (tables.told.take(), tables.turned.take());
             #[cfg(test)]
             {
-                self.states.get_mut::<Shopping>().drawn =
-                    (Some(body), std::mem::take(&mut tables.texts));
+                let texts = std::mem::take(&mut tables.texts);
+                self.states.get_mut::<Shopping>().drawn = (Some(body), texts);
+            }
+            if let Some(id) = turned {
+                self.states.get_mut::<Shopping>().turn(id);
             }
             let across = Stroke::new(1.0, t.rule);
             ui.painter().hline(body.x_range(), body.bottom(), across);
@@ -588,7 +682,7 @@ impl App {
             {
                 self.states.get_mut::<Shopping>().foot = None;
             }
-            if let Some(told) = tables.told.take() {
+            if let Some(told) = told {
                 self.states.get_mut::<Shopping>().costs.foot(ui, &told);
                 #[cfg(test)]
                 {
@@ -621,9 +715,17 @@ impl App {
         let size = vec2(ui.available_width(), 32.0);
         ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            let buy = tr("Where to buy", "Onde comprar");
-            if theme::main_button_with(ui, buy, cart).clicked() {
-                let page = shop(&self.sim.opened.project.shopping());
+            // With nothing left to buy, the page has the whole list to look at.
+            let list = self.sim.opened.project.shopping();
+            let left = self.states.get::<Shopping>().left(&list);
+            let kit = theme::main_button_with(ui, buy_kit(), cart).on_hover_text(tr(
+                "Opens our page, with what is left to buy: there one click fills the cart of the \
+                 store you pick",
+                "Abre a nossa página com o que falta comprar: lá, um clique enche o carrinho da \
+                 loja que você escolher",
+            ));
+            if kit.clicked() {
+                let page = shop(if left.is_empty() { &list } else { &left });
                 ui.ctx().open_url(OpenUrl::new_tab(page));
             }
             let is_copied = self
@@ -675,6 +777,7 @@ mod tests {
             ("shopping list", "shopping"),
             ("comprar", "shopping"),
             ("onde comprar", "shopping"),
+            ("comprar kit", "shopping"),
         ]);
     }
 
@@ -774,6 +877,32 @@ mod tests {
     }
 
     #[test]
+    fn what_is_left_to_buy_is_what_was_not_ticked() {
+        let list = example("Crossing").shopping();
+        let mut shopping = Shopping::default();
+        assert_eq!(shopping.left(&list), list);
+        shopping.turn("uno".to_owned());
+        shopping.turn("resistor:220 Ω".to_owned());
+        let left = shopping.left(&list);
+        assert_eq!(left.len(), list.len() - 2);
+        assert!(left.iter().all(|buy| buy.good != Good::Board));
+        assert!(left.iter().any(|buy| buy.good.id() == "resistor:10 kΩ"));
+        // As the page where parts are bought reads it.
+        let kept = store::load_text(HAVE).unwrap();
+        assert_eq!(kept, r#"["resistor:220 Ω","uno"]"#);
+        shopping.turn("uno".to_owned());
+        let mut other = Shopping::default();
+        other.remember();
+        assert_eq!(other.left(&list).len(), list.len() - 1);
+        // What cannot be read is as nothing.
+        for broken in ["", "{", "7", "[7]"] {
+            store::save_text(HAVE, broken);
+            other.remember();
+            assert_eq!(other.left(&list), list, "{broken}");
+        }
+    }
+
+    #[test]
     fn an_empty_bench_has_a_list_and_nothing_to_wire() {
         let project = Project::empty("New", "a.hex");
         let text = as_text(&project, Language::English);
@@ -817,7 +946,7 @@ mod window_tests {
         assert!(!texts.is_empty(), "{tag}");
         assert!(body.height() > 150.0, "{tag}: {body:?}");
         let whole = harness.ctx.content_rect().shrink(crate::app::EDGE);
-        let buy = harness.get_by_label(tr("Where to buy", "Onde comprar"));
+        let buy = harness.get_by_label(buy_kit());
         let copy = harness.get_by_label(tr("Copy", "Copiar"));
         for button in [buy.rect(), copy.rect()] {
             assert!(whole.contains_rect(button), "{tag}: {button:?}");
@@ -920,11 +1049,8 @@ mod window_tests {
             assert!(shows(&harness, tr("Copied", "Copiado")));
             picture(&mut harness, &format!("shopping-copied-{tag}.png"));
 
-            // Where to buy opens the page, with the list in it, and nothing
-            // else.
-            harness
-                .get_by_label(tr("Where to buy", "Onde comprar"))
-                .click();
+            // The kit opens the page, with the list in it, and nothing else.
+            harness.get_by_label(buy_kit()).click();
             harness.step();
             let page = OpenUrl::new_tab(shop(&project.shopping()));
             assert!(page.url.ends_with("&jumper:male-male=21"), "{}", page.url);
@@ -945,6 +1071,59 @@ mod window_tests {
                 harness.run_steps(2);
                 assert_eq!(harness.state().is_in_column(&COLUMN), is_open, "{tag}");
             }
+        }
+    }
+
+    /// What the person ticks goes neither to the sum nor to the store, and is
+    /// still ticked in another window.
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn what_the_person_has_is_left_out_of_the_kit() {
+        for (size, tag) in [(vec2(1360.0, 860.0), "1360"), (vec2(390.0, 760.0), "phone")] {
+            store::save_text(HAVE, "[]");
+            costs::pretend::serve(Some((200, costs::pretend::PRICES)));
+            store::save_region(protobench_project::Region::Brazil);
+            let mut harness = window(size, egui::Theme::Dark);
+            harness.run_steps(4);
+            harness.state_mut().open_shopping();
+            harness.run_steps(4);
+            let list = harness.state().sim.opened.project.shopping();
+            // Each line has its price in what it is called: by how it begins.
+            let board = tr("1 × Arduino Uno R3, with", "1 × Arduino Uno R3, com");
+            let sum = |harness: &Window, [english, portuguese]: [&'static str; 2]| {
+                shows(harness, tr(english, portuguese))
+            };
+            let whole = [
+                "About R$\u{a0}97 to R$\u{a0}184",
+                "Cerca de R$\u{a0}97 a R$\u{a0}184",
+            ];
+            let less = [
+                "About R$\u{a0}37 to R$\u{a0}74",
+                "Cerca de R$\u{a0}37 a R$\u{a0}74",
+            ];
+            assert!(sum(&harness, whole), "{tag}");
+            harness.get_by_label_contains(board).click();
+            harness.run_steps(4);
+            assert!(sum(&harness, less), "{tag}");
+            nothing_collides(&harness, tag);
+            picture(&mut harness, &format!("shopping-have-{tag}.png"));
+            harness.get_by_label(buy_kit()).click();
+            harness.step();
+            let page = OpenUrl::new_tab(shop(&list[1..]));
+            assert!(!page.url.contains("uno="), "{}", page.url);
+            let opened = egui::OutputCommand::OpenUrl(page);
+            assert_eq!(harness.output().platform_output.commands, [opened]);
+
+            let mut other = window(size, egui::Theme::Dark);
+            other.run_steps(4);
+            other.state_mut().open_shopping();
+            other.run_steps(4);
+            assert!(sum(&other, less), "{tag}: in another window");
+            // Taken back, it is to be bought again.
+            other.get_by_label_contains(board).click();
+            other.run_steps(4);
+            assert!(sum(&other, whole), "{tag}: taken back");
+            assert_eq!(store::load_text(HAVE).as_deref(), Some("[]"), "{tag}");
         }
     }
 
