@@ -142,7 +142,7 @@ pub(crate) struct Cpu<C: Chip> {
     pub(crate) pins: C::Ports<u8>,
     /// The voltages the converter and the comparator see, and the supply.
     analog: Analog,
-    pub(crate) converter: Converter,
+    pub(crate) converter: Converter<C>,
     comparator: Comparator,
     eeprom: Eeprom<C>,
     watchdog: Watchdog,
@@ -815,7 +815,7 @@ impl<C: Chip> Cpu<C> {
             .write(u16::from(which) - 2, value, self.cycles)?;
         let shown = self.converter.shown();
         if shown.on && (shown.busy || self.converter.source().is_some()) {
-            self.uses.measured |= 1 << shown.input;
+            self.uses.measured |= self.converter.input().map_or(0, |input| 1 << input);
         }
         // Going over to a flag that is up is an edge, and starts it.
         if which == 3 && !was && self.is_triggered() {

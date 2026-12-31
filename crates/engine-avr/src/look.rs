@@ -16,9 +16,11 @@ pub struct ConverterLook {
     /// Whether a conversion is under way.
     pub busy: bool,
     /// The input: 0 to 7 for A0 to A7, 14 for the 1.1 V of the chip, 15 for
-    /// ground.
+    /// ground. On an `ATmega2560`, 0 to 15 for A0 to A15, and 30 and 31 for
+    /// those two.
     pub input: u8,
-    /// `REFS`: 0 for `AREF`, 1 for the supply, 3 for the 1.1 V of the chip.
+    /// `REFS`: 0 for `AREF`, 1 for the supply, 3 for the 1.1 V of the chip. On
+    /// an `ATmega2560`, 2 for the 1.1 V and 3 for the 2.56 V.
     pub reference: u8,
     /// Cycles of the chip in one of its clocks.
     pub divider: u64,

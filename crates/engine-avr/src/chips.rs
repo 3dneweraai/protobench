@@ -261,10 +261,11 @@ chip! {
 chip! {
     /// The `ATmega2560` of an Arduino Mega 2560.
     ///
-    /// So far it has its processor, with 256 KB of flash, 8 KB of RAM and 4 KB
-    /// of EEPROM, its eleven ports, its six timers, its four serial ports, the
-    /// watchdog, the comparator, SPI and I²C. Its converter is not simulated
-    /// yet: a program that uses it stops, and is told which register it was.
+    /// It has 256 KB of flash, 8 KB of RAM and 4 KB of EEPROM, its eleven
+    /// ports, its six timers, its four serial ports, a converter of sixteen
+    /// inputs, and what the smaller chip has besides. A program that uses its
+    /// external memory, or has the converter read the difference of two
+    /// inputs, stops and is told which register it was.
     Atmega2560 is M2560, with 86 pins on 11 ports, 4096 bytes of EEPROM and 6 timers of 3
     outputs, whose flash has addresses of u32
 }
