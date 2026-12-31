@@ -274,6 +274,9 @@ const BAD_KEYS: u16 = 43;
 /// The longest Ethernet frame, and how many wait for one that sleeps.
 const LONGEST: usize = 1514;
 const HELD: usize = 64;
+/// How many frames wait for the air to be free. What comes after is lost, as in
+/// any access point that is asked faster than it can answer.
+const LINE: usize = 512;
 
 /// 1, 2, 5.5 and 11 Mbit/s, which all have to know, and 6, 9, 12 and 18; and
 /// 24, 36, 48 and 54.
@@ -536,6 +539,9 @@ impl AccessPoint {
 
     /// Puts a frame in line, to leave after `delay`.
     fn send(&mut self, delay: Span, frame: Vec<u8>, sealed: bool) {
+        if self.waiting.len() >= LINE {
+            return;
+        }
         let at = self.now + delay;
         let place = self.waiting.partition_point(|one| one.at <= at);
         self.waiting.insert(place, Waiting { at, frame, sealed });
