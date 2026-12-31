@@ -1,5 +1,6 @@
 //! Behaviour of the parts on the bench.
 
+mod bipolar;
 mod bus;
 mod button;
 mod buzzer;
@@ -23,6 +24,7 @@ mod stepper;
 mod tft;
 mod ws2812;
 
+pub use bipolar::{BipolarStepper, StepDriver};
 pub use bus::{Device, I2c, Own};
 pub use button::Button;
 pub use buzzer::{Ear, Tone};

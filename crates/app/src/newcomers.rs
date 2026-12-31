@@ -8,8 +8,8 @@ use protobench_contracts::{Element, Engine, Hertz, NodeId, Ohm, PinId, Span, Vol
 use protobench_core::{Bench, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, parse_hex, pb, pc, pd};
 use protobench_parts::{
-    Card, Clock, ClockChip, Disk, Eye, Framing, GearedStepper, Glass, Hand, I2c, Line, Load,
-    Moment, Mpu6050, Remote, Spi, Tft, TftChip, UsbSerial,
+    BipolarStepper, Card, Clock, ClockChip, Dial, Disk, Eye, Framing, GearedStepper, Glass, Hand,
+    I2c, Line, Load, Moment, Mpu6050, Remote, Spi, StepDriver, Tft, TftChip, UsbSerial,
 };
 
 use crate::firmware;
@@ -483,4 +483,53 @@ fn the_colour_displays_show_what_adafruit_gfx_draws() {
         told.sort_by_key(|(x, y)| (*y, *x));
         assert_eq!(seen, told, "{chip:?}");
     }
+}
+
+/// A motor of two coils on its driver, fed 12 V, with STEP on pin 3 and DIR on
+/// pin 2, as the example of the library for a driver has them.
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn accelstepper_turns_a_motor_through_its_driver() {
+    let code = "#include <AccelStepper.h>\nAccelStepper motor(AccelStepper::DRIVER, 3, 2);\nvoid \
+                setup() {\n  motor.setMaxSpeed(1500);\n  motor.setAcceleration(4000);\n  \
+                motor.runToNewPosition(400);\n  motor.runToNewPosition(300);\n}\nvoid loop() \
+                {}\n";
+    let mut table = Table::new(code);
+    let wires = [(StepDriver::STEP, pd(3)), (StepDriver::DIR, pd(2))];
+    let driver = StepDriver::new(Dial::new(1.5));
+    let driver = table.put(driver, [StepDriver::GND, StepDriver::VDD], &wires);
+    for pin in [StepDriver::SLEEP, StepDriver::RESET] {
+        table.bench.connect(table.supply, driver, pin).unwrap();
+    }
+    let motor = table.bench.add(BipolarStepper::new());
+    let twelve = table.bench.net("12 V");
+    let supply = table.bench.add(Load::new(Volt(12.0), Ohm(0.05)));
+    table.bench.connect(twelve, supply, Load::PIN).unwrap();
+    table
+        .bench
+        .connect(twelve, driver, StepDriver::VMOT)
+        .unwrap();
+    for (from, to) in [
+        (StepDriver::COIL_1, BipolarStepper::A),
+        (StepDriver::COIL_2, BipolarStepper::B),
+    ] {
+        let ends = [0, 1].map(|n| {
+            let net = table.bench.net(format!("coil {}", to[n].0));
+            table.bench.connect(net, driver, from[n]).unwrap();
+            table.bench.connect(net, motor, to[n]).unwrap();
+            net
+        });
+        let coil = Element::Resistor {
+            a: NodeId(0),
+            b: NodeId(0),
+            resistance: Ohm(BipolarStepper::COIL),
+        };
+        table.bench.part(coil, ends[0], ends[1]).unwrap();
+    }
+    table.wait(2_000);
+    let motor = table.bench.engine::<BipolarStepper>(motor).unwrap();
+    // Two turns, and half a turn back. The driver starts between two steps.
+    let took = motor.steps();
+    assert!((took - 300.5).abs() < 0.1, "{took}");
+    assert!(motor.lost().abs() < 0.1);
 }
