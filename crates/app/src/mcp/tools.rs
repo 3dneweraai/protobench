@@ -16,8 +16,9 @@ pub(crate) const FEATURE: Feature = Feature::new("mcp").tools(TOOLS);
 
 /// What `show` is where there is no window to open.
 const SHOWN_THERE: &str = "Answers a link that opens the project in the Protobench page, in a browser, \
-    in 3D and running, for the person to look at and touch: give them the link. It shows the \
-    project as the last `build` left it, and works for as long as this session does.";
+    in 3D and running, for the person to look at and touch: give them the link, once. The page \
+    follows by itself what `build` makes next, until the person changes the project there. The \
+    link works for as long as this session does.";
 
 const TOOLS: &[Tool] = &[
     Tool::new(

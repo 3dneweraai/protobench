@@ -99,7 +99,7 @@ fn on_ours(rig: Rig, program: &Program) -> (Vec<Option<Did>>, Option<String>) {
 }
 
 fn on_simavr(rig: Rig, program: &Program) -> (Vec<Option<Did>>, Option<String>) {
-    program.run(rig, &mut *rig.simavr(&program.words))
+    program.run(rig, &mut rig.simavr(&program.words))
 }
 
 /// What to say of a trial that did not come out the same.
