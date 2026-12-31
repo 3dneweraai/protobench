@@ -331,9 +331,9 @@ fn the_sd_library_reads_a_file_and_writes_another() {
     let (mut table, line) = slotted(&disk, code);
     table.wait(1_000);
     assert_eq!(printed(&line), "from a hand\r\ngone\r\n");
-    let rows: String = (0..300).map(|n| format!("{n},reading\r\n")).collect();
+    let rows: Vec<_> = (0..300).map(|n| format!("{n},reading\r\n")).collect();
     let log = disk.read("LOGS/DAY.CSV").unwrap();
-    assert_eq!(String::from_utf8(log).unwrap(), rows);
+    assert_eq!(String::from_utf8(log).unwrap(), rows.concat());
     let names = disk.entries().unwrap().into_iter().map(|one| one.path);
     let names: Vec<String> = names.collect();
     assert_eq!(names, ["DATA", "DATA/HELLO.TXT", "LOGS", "LOGS/DAY.CSV"]);
