@@ -6,9 +6,11 @@ use crate::Problem;
 /// `?open=owner/name` after it.
 pub const PAGE: &str = "https://3dneweraai.github.io/protobench/";
 
-/// Where it ran before, and where nothing answers a stranger now: what was
-/// written then has links that go there.
-pub(crate) const PAGE_BEFORE: &str = "https://paginas.leandroferreira.me/protobench/";
+/// Where it ran before: what was written then has links that go there.
+pub(crate) const PAGES_BEFORE: [&str; 2] = [
+    "https://paginas.leandroferreira.me/protobench/",
+    "https://3dneweraai.github.io/protobench/",
+];
 
 /// A repository on GitHub: whose it is, and its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,14 +214,12 @@ mod tests {
     #[test]
     fn a_project_has_a_public_page_and_goes_in_another_one() {
         let at = Repository::parse("ada/luz-com-dimmer").unwrap();
-        assert_eq!(
-            at.shared(),
-            "https://3dneweraai.github.io/protobench/p/?ada/luz-com-dimmer"
-        );
+        assert_eq!(at.shared(), format!("{PAGE}p/?ada/luz-com-dimmer"));
         let code = at.embed("Luz com dimmer");
-        let start = "<iframe src=\"https://3dneweraai.github.io/protobench/embed/\
-                     ?ada/luz-com-dimmer&amp;inputs\" title=\"Luz com dimmer\" ";
-        assert!(code.starts_with(start), "{code}");
+        let start = format!(
+            "<iframe src=\"{PAGE}embed/?ada/luz-com-dimmer&amp;inputs\" title=\"Luz com dimmer\" "
+        );
+        assert!(code.starts_with(&start), "{code}");
         assert!(code.ends_with("\"></iframe>"), "{code}");
         // A name is only a name, whatever is in it.
         let code = at.embed("\"><script>alert('1')</script>\n&amp;");

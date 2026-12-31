@@ -7,7 +7,7 @@ use protobench_schematic::Schematic;
 
 use crate::{
     PAGE, Problem, Repository,
-    address::{PAGE_BEFORE, is_plain},
+    address::{PAGES_BEFORE, is_plain},
     hex::write_hex,
     shop,
 };
@@ -332,7 +332,8 @@ pub(crate) fn readme_after(
     shows: Shows,
     cost: Option<&str>,
 ) -> Option<String> {
-    let text = &text.replace(PAGE_BEFORE, PAGE);
+    let mended = |text: String, before: &&str| text.replace(before, PAGE);
+    let text = &PAGES_BEFORE.iter().fold(text.to_owned(), mended);
     let (bare, told) = without_cost(text);
     let after = bare_after(&bare, there, was, now, shows)?;
     if after == bare {
@@ -668,7 +669,7 @@ mod tests {
         );
         // Written on after it was published, they are in it with the rest.
         let (there, _) = blink().files(&at(), true).unwrap();
-        let old = readme(&there, &at(), NONE, true);
+        let old = readme(&there, &at(), NONE, Age::Now);
         let after = readme_after(&old, &there, &at(), (&project, &at()), NONE, None);
         assert!(after.unwrap().contains("- Built on a Sunday\n"));
     }
@@ -744,15 +745,17 @@ mod tests {
     fn a_readme_from_before_the_public_page_goes_there_from_now_on() {
         let (there, _) = blink().files(&at(), true).unwrap();
         let old = readme(&there, &at(), NONE, Age::NoPage);
-        assert!(old.contains("/protobench/?open=ada/blink)"), "{old}");
+        assert!(old.contains("/?open=ada/blink)"), "{old}");
         let after = readme_after(&old, &there, &at(), (&there, &at()), NONE, None).unwrap();
         assert_eq!(after, old.replace("?open=ada/blink", "p/?ada/blink"));
         assert_ne!(after, old);
         // Nor does it lead any more to where Protobench ran before.
-        let older = old.replace(PAGE, PAGE_BEFORE);
-        assert_ne!(older, old);
-        let mended = readme_after(&older, &there, &at(), (&there, &at()), NONE, None);
-        assert_eq!(mended, Some(after));
+        for before in PAGES_BEFORE {
+            let older = old.replace(PAGE, before);
+            assert!(older.contains(before), "{older}");
+            let mended = readme_after(&older, &there, &at(), (&there, &at()), NONE, None);
+            assert_eq!(mended, Some(after.clone()));
+        }
     }
 
     #[test]
