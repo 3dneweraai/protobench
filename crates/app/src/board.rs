@@ -393,8 +393,6 @@ pub(crate) struct Board {
     is_news: bool,
     /// Whether the panel shows: a part that is selected comes over it.
     shown: bool,
-    /// Whether what is plugged in is asked about elsewhere, in this frame.
-    is_wanted: bool,
 }
 
 impl Default for Board {
@@ -418,7 +416,6 @@ impl Default for Board {
             outcome: None,
             is_news: false,
             shown: false,
-            is_wanted: false,
         }
     }
 }
@@ -1014,8 +1011,7 @@ impl App {
     /// Takes in what the board had to say since the last frame, and looks at
     /// what is plugged in while its panel shows.
     pub(crate) fn board_frame(&mut self, ctx: &egui::Context) {
-        let is_wanted = std::mem::take(&mut self.states.get_mut::<Board>().is_wanted);
-        let shows = self.shows_board() || is_wanted;
+        let shows = self.shows_board() || self.is_checking();
         if shows && !self.states.get::<Board>().shown {
             // What was plugged in before is of before.
             self.states.get_mut::<Board>().next = 0.0;
@@ -1080,7 +1076,6 @@ impl App {
     /// What is plugged in, to pick the one that is meant, and how to get there
     /// when nothing is. Answers the one that is picked.
     pub(crate) fn board_pick(&mut self, ui: &mut Ui, t: Tokens) -> Option<Port> {
-        self.states.get_mut::<Board>().is_wanted = true;
         let Some(found) = self.states.get::<Board>().found.clone() else {
             let looking = tr("Looking for a board…", "Procurando uma placa…");
             ui.label(RichText::new(looking).color(t.ink_dim));

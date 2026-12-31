@@ -459,7 +459,7 @@ fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
     let all = harness.query_all_by_label_contains(see);
     all.last().unwrap().click();
     harness.run_steps(60);
-    assert!(harness.state().camera != was);
+    assert_ne!(harness.state().camera, was);
     picture(&mut harness, "assembly-wrong-there.png");
     harness.get_by_label(tr("Back", "Voltar")).click();
     harness.run_steps(3);
