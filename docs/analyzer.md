@@ -23,7 +23,7 @@ no part answers, no stop bit, a check sum that is another.
 
 ## In the window
 
-It opens with the A key, or by its button in the head of the oscilloscope, and
+It opens with the C key, or by its button in the head of the oscilloscope, and
 records at once the pins in use. When parts are on the pins of I²C, that bus is
 read from the start.
 

@@ -56,7 +56,7 @@ const ACTIONS: &[Action] = &[Action::new(
     Sign::Drawn(sign),
     |app, _| app.toggle_analyzer(),
 )
-.key(Modifiers::NONE, Key::A)
+.key(Modifiers::NONE, Key::C)
 .on(|app| app.states.get::<Analyzer>().open)
 .at(45)];
 
