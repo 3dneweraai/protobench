@@ -19,6 +19,7 @@ use crate::{
     explain::pin_name,
     feature::{Action, Feature, Section, Sign},
     select::select_a_part,
+    text::tr,
     theme,
 };
 
@@ -355,11 +356,20 @@ impl App {
         paint(ui, &points, &names, texts);
         names
     }
+
+    /// The button of the inspector that shows them and puts them away.
+    pub(crate) fn names_button(&mut self, ui: &mut Ui, side: f32) {
+        let name = tr("Pin names (N)", "Nomes dos pinos (N)");
+        if theme::drawn_button_of(ui, side, name, self.names_pins, named_legs).clicked() {
+            self.names_pins ^= true;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use eframe::egui::Theme;
+    use egui_kittest::kittest::Queryable;
     use protobench_project::Project;
 
     use super::*;
@@ -520,6 +530,22 @@ mod tests {
                 harness.key_press(Key::N);
                 harness.run_steps(2);
                 assert_eq!(harness.state().named_around(), None);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_button_of_the_inspector_names_them_too() {
+        let blink = include_str!("../../../examples/blink/blink.json");
+        for (size, theme) in [(vec2(1360.0, 860.0), Theme::Light), (PHONE, Theme::Dark)] {
+            let mut harness = named(size, theme, blink, 1);
+            picture(&mut harness, &format!("names-button-{}.png", size.x));
+            for is_named in [false, true] {
+                let name = tr("Pin names (N)", "Nomes dos pinos (N)");
+                harness.get_by_label(name).click();
+                harness.run_steps(2);
+                assert_eq!(harness.state().names_pins, is_named, "{size}");
             }
         }
     }
