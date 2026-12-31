@@ -49,12 +49,8 @@ impl App {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn keep_export(&mut self, export: &Export) {
-        let folder = self
-            .states
-            .get::<super::Diagram>()
-            .folder
-            .clone()
-            .or_else(super::still::downloads);
+        let folder = self.states.get::<super::Diagram>().folder.clone();
+        let folder = folder.or_else(super::still::downloads);
         let told = match folder.map(|folder| put_all(&folder, export)) {
             Some(Ok(path)) => {
                 let open = tr("Open in KiCad:", "Abra no KiCad:");

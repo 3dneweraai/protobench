@@ -327,8 +327,13 @@ only says when it runs. With the page built,
 
 ## What the CI runs
 
-A pull request that adds a feature touches `lib.rs` and gets the whole of it:
-see [ci.md](ci.md).
+A pull request that adds a feature gets the unit tests, its own window tests
+and those of what holds for every feature: see [ci.md](ci.md).
+
+Two pull requests can each be green and not compile together: one moves
+something, the other reads it where it was, and no line of the two clashes. A
+green check is of the `main` there was when it ran. So before merging one that
+touches `crates/app`, join it to the `main` of now and compile that.
 
 ## What not to do
 
