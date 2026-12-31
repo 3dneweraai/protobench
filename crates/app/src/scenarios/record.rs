@@ -93,8 +93,15 @@ impl App {
         } else {
             1.0
         };
-        let area = egui::Area::new(Id::unique("recording"))
-            .anchor(Align2::CENTER_TOP, vec2(0.0, EDGE + rows * (BAR + 8.0)));
+        #[allow(unused_mut)] // There are no assistants in the browser.
+        let mut down = EDGE + rows * (BAR + 8.0);
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.has_company() {
+            // And under who else is at work.
+            down += 42.0;
+        }
+        let area =
+            egui::Area::new(Id::unique("recording")).anchor(Align2::CENTER_TOP, vec2(0.0, down));
         let stop = area.show(ctx, |ui| {
             let frame = Frame::new()
                 .fill(t.surface)

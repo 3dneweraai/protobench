@@ -23,19 +23,18 @@ const HOLDS: &str = "The button holds it on";
 /// One that is wrong on purpose.
 const WRONG: &str = include_str!("../../../../../.github/fixtures/failing/tests/held.yaml");
 
-/// Every example that comes with scenarios. More than one may run the same
-/// program, and not all of those have the parts its scenarios name.
 fn examples() -> impl Iterator<Item = Opened> {
-    let all = EXAMPLES.iter().map(|example| {
+    EXAMPLES.iter().map(|example| {
         let hex = |_: &str| Ok(example.hex.to_owned());
         Opened::read(example.project, hex).unwrap()
-    });
-    all.filter(|opened| !own_of(&opened.project).is_empty())
+    })
 }
 
+/// The example of that program. More than one may run the same, and not all of
+/// those have the parts its scenarios name.
 fn example(program: &str) -> Opened {
-    let mut all = examples();
-    let example = all.find(|opened| opened.project.firmware == program);
+    let all = examples().filter(|opened| opened.project.firmware == program);
+    let example = all.max_by_key(|opened| own_of(&opened.project).len());
     example.unwrap_or_else(|| panic!("no example runs {program}"))
 }
 
@@ -68,8 +67,8 @@ fn it_is_found_by_what_a_person_would_call_it() {
 
 #[test]
 fn the_bench_of_the_window_tells_the_same_as_the_command() {
-    for (program, ..) in OWN {
-        example(program);
+    for (program, file, _) in OWN {
+        assert_eq!(own_of(&example(program).project).len(), 1, "{file}");
     }
     for opened in examples() {
         for (file, text) in own_of(&opened.project) {

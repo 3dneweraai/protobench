@@ -538,9 +538,11 @@ fn heading(ui: &mut Ui, tests: &Tests) -> Option<Asked> {
         let title = RichText::new(tr("Scenarios", "Cenários"));
         ui.label(title.font(theme::bold(14.0)).color(t.ink));
         if let Some((passed, tried)) = tally(tests) {
-            let of = tr("passed of", "passaram de");
             let ink = if passed == tried { t.ok } else { t.danger };
-            let told = RichText::new(format!("{passed} {of} {tried}"));
+            let told = RichText::new(crate::text::of([
+                format!("{passed} of {tried} passed"),
+                format!("passou em {passed} de {tried}"),
+            ]));
             ui.label(told.font(theme::medium(12.0)).color(ink));
         }
         let end = Layout::right_to_left(Align::Center);
