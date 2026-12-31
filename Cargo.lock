@@ -3017,6 +3017,7 @@ dependencies = [
  "js-sys",
  "png",
  "pollster",
+ "protobench-accuracy",
  "protobench-arrange",
  "protobench-contracts",
  "protobench-core",
