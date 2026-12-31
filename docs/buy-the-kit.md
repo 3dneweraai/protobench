@@ -29,7 +29,8 @@ sells nothing, signs in nowhere and never finishes a purchase.
 - **What does not**: something the store does not have is told, with a link to look
   for it.
 
-A store that ran out of something leaves it out of the cart, and says so there.
+A store that ran out of something leaves it out of the cart, and says so there. In
+some, the kit takes the place of what was in your cart.
 
 **Some stores have no link that fills a cart.** The page says it, and the button
 opens the page of each thing instead, one at a time, in order. Nothing is opened
@@ -72,13 +73,21 @@ links](shopping-list.md#links-to-the-stores), and changes with no release:
   `pack`.
 - **A product of a kind that has values is an assortment**, with a `pack` of each
   value: red and green LEDs take one box, not two. One of a value goes before it.
+  `"mixed": true` says the same of a product of one value, for a box that has
+  only some of them.
+- **`also`** is what has to go with a product, by what the store calls it: the
+  cable of a board sold without one, `{ "id": "403", "also": ["428"] }`.
 
 Forms that are known to exist:
 
 | Kind of store | `url` | `item` | `between` |
 | --- | --- | --- | --- |
 | WooCommerce, 10 or later ([its guide](https://developer.woocommerce.com/docs/best-practices/urls-and-routing/checkout-urls/)) | `https://…/checkout-link/?products={items}` | `{id}:{count}` | `,` |
-| Shopify | `https://…/cart/{items}` | `{id}:{count}`, with the number of the variant | `,` |
+| Shopify ([its guide](https://shopify.dev/docs/apps/build/checkout/create-cart-permalinks)) | `https://…/cart/{items}?storefront=true` | `{id}:{count}`, with the number of the variant | `,` |
+
+**Amazon is not in it.** Its address that fills a cart, `/gp/aws/cart/add.html`,
+asked for a sign-in on 2026-12-31, in Brazil and in the United States, and its
+guide is no longer there. It gets a page for each thing.
 
 Open the address signed out before putting a store in the table: a shop may have
 turned it off.
@@ -92,9 +101,12 @@ the address each gives for a list. It asks nothing of any store.
 
 ### The table in this repository
 
-It pays nobody. On 2026-12-31 its cart was opened, signed out, with the list of
-the example Crossing: Instituto Digital, in Brazil, had the eleven things in it, in the
-right quantities. Its products are what the shop had that day.
+It pays nobody. On 2026-12-31 its two carts were opened, signed out. Instituto
+Digital, in Brazil, had the eleven things of the example Crossing in it, in the
+right quantities. The Arduino Store of the United States had the eight products
+that were asked of it, but it sells few parts by themselves: of the Crossing it has the
+board, the breadboard, the LEDs, the button and the wires. The products are what
+the shops had that day.
 
 The real table, with the marks of an affiliate, comes from the secret
 `PROTOBENCH_SHOP_LINKS` when the site is published, and is not in the repository.

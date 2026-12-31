@@ -79,6 +79,17 @@ const addresses = async () => {
   twice.products["led:green"] = { commas: "9" };
   same(kit(read(twice), wanted(parts, "led:red=2&led:green=6"), "commas", 0).cart.url, "https://commas.example/cart/9:8?ref=made-up", "the same product twice");
 
+  // Values that say they come in one box take one; the rest of what the box
+  // has is not claimed. What goes along is counted once for each it goes with.
+  const boxed = structuredClone(TABLE);
+  boxed.products["led:red"].commas = { id: "9", pack: 10, mixed: true };
+  boxed.products["led:green"] = { commas: { id: "9", pack: 5, mixed: true } };
+  boxed.products.uno.commas = { id: "4501", also: ["77"] };
+  boxed.products.breadboard.commas = { id: "4502", also: ["77", "78"] };
+  const boxes = kit(read(boxed), wanted(parts, "uno=1&breadboard=2&led:red=2&led:green=6&led:blue=1"), "commas", 0);
+  same([boxes.cart.url, out(boxes).map(([id]) => id)], ["https://commas.example/cart/4501:1,77:3,4502:2,78:2,9:2?ref=made-up", ["led:blue"]],
+    "one box for two values, and what goes along");
+
   // A store with no such address, one that sells nothing of the list, one that is not there.
   for (const [what, found] of [["a store with no cart", of("searches")], ["a store with nothing of it", of("commas", list.slice(4))]]) {
     same([found.cart, found.inside, found.pages.every(({ to }) => to !== null)], [null, [], true], what);
@@ -97,7 +108,7 @@ const addresses = async () => {
     broken.stores.hyphens.cart = cart;
     same(kit(read(broken), list, "hyphens", 0).cart, null, `the cart of ${JSON.stringify(cart)}`);
   }
-  for (const id of ["1&sku=2", "1/../2", "", "{count}", "a b", "1".repeat(41), { id: "1", pack: 1.5 }, { id: "1", pack: "2" }, null, ["1"]]) {
+  for (const id of ["1&sku=2", "1/../2", "", "{count}", "a b", "1".repeat(41), { id: "1", pack: 1.5 }, { id: "1", pack: "2" }, { id: "1", also: "2" }, { id: "1", also: ["2&3"] }, null, ["1"]]) {
     const broken = structuredClone(TABLE);
     broken.products.uno.hyphens = id;
     same(kit(read(broken), wanted(parts, "uno=1"), "hyphens", 0).cart, null, `the cart of the product ${JSON.stringify(id)}`);
@@ -116,6 +127,11 @@ const checked = async () => {
   const { cart, pages } = kit(read(await beside("../../web/shop/links.json")), crossing, "instituto-digital", 0);
   same([cart, pages], [{ url: "https://institutodigital.com.br/checkout-link/?products=1511:1,862:1,2075:5,2636:1,2638:1,2637:1,1037:1,2177:1,944:1,1817:1,1104:1"
     + "&utm_source=protobench", paid: false }, []], "the cart of the crossing");
+  // Abroad, what the store does not sell is told, and looked for in it.
+  const abroad = kit(read(await beside("../../web/shop/links.json")), crossing, "arduino-us", 0);
+  same([abroad.cart, abroad.pages.map(({ item }) => item.id)], [{ url: "https://store-usa.arduino.cc/cart/40391997587663:1,42839295099087:1,42822091047119:1"
+    + ",42819757801679:1,42819211690191:1,42819757179087:1?storefront=true&utm_source=protobench", paid: false },
+  ["resistor:220 Ω", "buzzer", "light_sensor", "resistor:10 kΩ"]], "the cart of the crossing abroad");
   for (const guide of ["buy-the-kit.md", "buy-the-kit.pt-BR.md"]) {
     const text = await readFile(new URL(`../../docs/${guide}`, import.meta.url), "utf8");
     const examples = [...text.matchAll(/```json\n(\{\n  "stores"[^`]*)```/g)].map(([, json]) => JSON.parse(json));

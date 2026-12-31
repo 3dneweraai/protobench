@@ -40,7 +40,7 @@ export const check = (table, parts) => {
   }
   for (const [name, isRight, what] of [
     ["links", (told) => link(told) || (isTable(told) && link(told.url)), "is not an address that begins with https://"],
-    ["products", (_, store, item) => product(book, item, store), "is not a product: it is \"123\", or { \"id\": \"123\", \"pack\": 10 }"],
+    ["products", (_, store, item) => product(book, item, store), "is not a product: it is \"123\", or { \"id\": \"123\", \"pack\": 10 }, with \"mixed\": true or \"also\": [\"456\"] when needed"],
   ]) {
     if (has(table, name) && !isTable(table[name])) { wrong.push(`${name}: is not an object, between { and }`); continue; }
     for (const [key, told] of Object.entries(table[name] ?? {})) {
