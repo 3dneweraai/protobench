@@ -1611,13 +1611,13 @@ fn a_sketch_is_compiled_and_kept_beside_the_project() {
     assert!(!told.contains("/sketch/"), "{told}");
     assert_eq!(beside(".ino").as_deref(), Some(blink));
     // A library that is not there is told with the ones that are.
-    let fetched = format!("#include <IRremote.h>\n{blink}");
+    let fetched = format!("#include <PubSubClient.h>\n{blink}");
     let (told, wrong) = call("build", &json!({"path": path, "code": fetched}));
     assert!(
         wrong
-            && told.starts_with("There is no library with IRremote.h")
+            && told.starts_with("There is no library with PubSubClient.h")
             && told.contains("LiquidCrystal_I2C.h")
-            && told.contains("IRremote.h: No such file"),
+            && told.contains("PubSubClient.h: No such file"),
         "{told}"
     );
     // What the compiler warns of is told, and the firmware is made.

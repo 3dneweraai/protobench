@@ -83,6 +83,15 @@ RUN printf '%s\n' \
     'Keypad@3.1.1|Keypad.h|GPL-3.0, or LGPL-2.1 as its files say' \
     'Encoder@1.4.4|Encoder.h|MIT' \
     'NewPing@1.9.7|NewPing.h|its own: used as it is, not changed' \
+    'Stepper@1.1.3|Stepper.h|LGPL-2.1-or-later' \
+    'AccelStepper@1.64.0|AccelStepper.h|GPL-3.0' \
+    'RTClib@2.1.4|RTClib.h|MIT' \
+    'SD@1.3.0|SD.h|GPL-3.0' \
+    'Adafruit ST7735 and ST7789 Library@1.12.0|Adafruit_ST7735.h|MIT' \
+    'Adafruit ILI9341@1.7.1|Adafruit_ILI9341.h|BSD' \
+    'Adafruit MPU6050@2.2.9|Adafruit_MPU6050.h|BSD-3-Clause' \
+    'MPU6050@1.4.5|MPU6050.h|MIT' \
+    'IRremote@4.7.1|IRremote.hpp|MIT' \
     > /opt/arduino/libraries \
     && cli=/opt/arduino/arduino-cli \
     && $cli lib update-index \

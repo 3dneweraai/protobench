@@ -12,7 +12,7 @@ process are adapters, and swapping one does not touch the rest.
 | `core` | The bench: event scheduler, a circuit solver, and the power in every part. |
 | `conformance` | The checks every engine has to pass. |
 | `accuracy` | How close to a reference something comes, as the numbers a run found. |
-| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. The `ATmega2560` is being made of the same parts: its instructions are there, and what is missing stops the program and says so. |
+| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. The `ATmega2560` is being made of the same parts: its instructions, its ports and its timers are there, and what is missing stops the program and says so. |
 | `engine-esp` | ESP32-C3 in Rust, from the ROM of the chip and the flash image of a build: the processor, the pins, the usual peripherals and Wi-Fi. By instruction, not by cycle, and not in the window yet: [ESP32](esp32.md). |
 | `engine-simavr` | The same chips run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |

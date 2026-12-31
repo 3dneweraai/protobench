@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 
+import { KEPT } from "../web/compiler/kept.js";
 import { functions, includes, source } from "../web/compiler/sketch.js";
 import { here, hex } from "./page-compiler.mjs";
 
@@ -82,6 +83,19 @@ test("every example in C is the same as on a computer", { skip }, async (t) => {
   await rm(folder, { recursive: true });
 });
 
+test("every library of the container is here, with what a sketch includes", { skip: !process.env.CI && "web/avr/ may be of before the last one" }, async () => {
+  const lines = (await read("tools/avr-tools/Dockerfile")).matchAll(/^ {4}'([^@']+)@([^|']+)\|([^|']+)\|[^|']+' \\$/gm);
+  const { version } = KEPT;
+  const { libraries } = JSON.parse(await read(`web/avr/${version}/files.json`));
+  const asked = [...lines].map(([, name, version, header]) => ({ name, version, header }));
+  assert.ok(asked.length > 20);
+  for (const { name, version, header } of asked) {
+    const there = libraries.find((one) => one.name === name);
+    assert.equal(there?.version, version, name);
+    assert.ok(there.headers.includes(header), `${name} has no ${header}`);
+  }
+});
+
 test("every sketch compiles, with nothing to warn of, and fits", async (t) => {
   for (const path of examples.filter((path) => path.endsWith(".ino"))) {
     await t.test(path, async () => {
@@ -100,8 +114,8 @@ test("what is wrong is said of its line", async () => {
   assert.match(c.said, /^main\.c:2:10: error: 'half' undeclared/m);
   const ino = await all.compile("void setup() {}\nvoid loop() { half(); }\n", true);
   assert.match(ino.said, /^sketch\.ino:2:15: error: 'half' was not declared/m);
-  const none = await all.compile("#include <IRremote.h>\nvoid setup() {}\nvoid loop() {}\n", true);
-  assert.match(none.said, /^sketch\.ino:1:10: fatal error: IRremote\.h: No such file or directory/m);
+  const none = await all.compile("#include <PubSubClient.h>\nvoid setup() {}\nvoid loop() {}\n", true);
+  assert.match(none.said, /^sketch\.ino:1:10: fatal error: PubSubClient\.h: No such file or directory/m);
   const main = await all.compile("int x;\n", false);
   assert.match(main.said, /undefined reference to `main'/);
   const large = await all.compile("char all[3000];\nint main(void) { return all[1]; }\n", false);
