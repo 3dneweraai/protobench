@@ -10,7 +10,7 @@ use eframe::egui::{
 use protobench_contracts::{Time, Volt};
 use protobench_core::{Moment, ProbeId};
 use protobench_instruments::{Spectrum, Tones, hertz};
-use protobench_project::{Kind, Sweep, Sweeping, Terminal};
+use protobench_project::{Sweep, Sweeping, Terminal};
 use web_time::Instant;
 
 use crate::{
@@ -133,12 +133,7 @@ fn filter(sim: &Sim) -> Option<[Terminal; 2]> {
     let net = |at: Terminal| sim.built.net(at);
     let ground = net(Terminal::Ground)?;
     let parts = &sim.opened.project.parts;
-    let capacitors = parts.iter().filter(|part| {
-        matches!(
-            part.kind,
-            Kind::Capacitor { .. } | Kind::Electrolytic { .. }
-        )
-    });
+    let capacitors = parts.iter().filter(|part| part.kind.package().is_store());
     let mut ends = capacitors.flat_map(|part| match part.legs[..] {
         [one, other] => vec![[one, other], [other, one]],
         _ => Vec::new(),
@@ -149,7 +144,7 @@ fn filter(sim: &Sim) -> Option<[Terminal; 2]> {
         }
         let mut resistors = parts
             .iter()
-            .filter(|p| matches!(p.kind, Kind::Resistor { .. }));
+            .filter(|p| p.kind.package().is_plain_resistor());
         resistors.find_map(|part| match part.legs[..] {
             [one, other] if net(one) == net(hot) => Some([other, hot]),
             [one, other] if net(other) == net(hot) => Some([one, hot]),

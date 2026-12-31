@@ -9,9 +9,7 @@ use std::collections::VecDeque;
 use protobench_contracts::{Span, Time};
 use protobench_core::BenchError;
 use protobench_engine_avr::{Mark, Trail};
-use protobench_project::{
-    Did, Finding, Found, Keys, Kind, Look, Past, Record, Search, Sought, findings,
-};
+use protobench_project::{Did, Finding, Found, Keys, Look, Past, Record, Search, Sought, findings};
 use protobench_view::Scene;
 use web_time::Instant;
 
@@ -347,8 +345,8 @@ impl Sim {
             let Some(kind) = self.built.kind(n).filter(|kind| *kind != part.kind) else {
                 continue;
             };
+            is_other |= !kind.looks_like(part.kind);
             part.kind = kind;
-            is_other |= matches!(kind, Kind::Switch { .. });
         }
         if is_other {
             self.scene = Scene::new(&self.opened.project);

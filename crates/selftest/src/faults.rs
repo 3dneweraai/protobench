@@ -158,10 +158,7 @@ pub(crate) fn with(project: &Project, faults: &[Fault]) -> Option<Project> {
 
 /// Whether it has two legs that are not the same, and goes in either way.
 fn has_sides(kind: Kind) -> bool {
-    matches!(
-        kind,
-        Kind::Led { .. } | Kind::Diode | Kind::Transistor | Kind::RgbLed
-    )
+    kind.package().has_sides()
 }
 
 /// The places beside one, where what should be in it goes by mistake.
