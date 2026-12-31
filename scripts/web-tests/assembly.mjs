@@ -16,7 +16,7 @@ export const test = async (web) => {
       await web.drawn(3);
     }
   };
-  const before = await web.settled();
+  const before = await web.shoot();
   await web.type("m", "KeyM", 77);
   await web.drawn(5);
   const first = await web.settled();
@@ -40,8 +40,9 @@ export const test = async (web) => {
   await web.until(`${AT} === 9`, "it did not go on from where it was left", { tell: AT });
   await web.save("phone", await web.settled());
 
-  // To the end, where it runs: something changes with nobody touching it.
+  // To the end, where it runs.
   await steps(60, "ArrowRight", "ArrowRight", 39);
-  await web.save("done", await web.settled());
+  await web.drawn(30);
+  await web.save("done", await web.shoot());
   if (web.asked.length) throw new Error("GitHub was asked for something");
 };

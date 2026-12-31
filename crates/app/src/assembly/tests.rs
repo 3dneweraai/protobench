@@ -77,7 +77,7 @@ fn on_to(harness: &mut Window, is_it: impl Fn(&Assembly, What) -> bool) {
 #[test]
 fn it_is_found_by_what_a_person_would_call_it() {
     finds(&[
-        ("build", "assembly"),
+        ("build it for real", "assembly"),
         ("assemble", "assembly"),
         ("montar", "assembly"),
         ("passo a passo", "assembly"),
