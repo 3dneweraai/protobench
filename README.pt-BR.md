@@ -119,7 +119,8 @@ Para começar:
   [geradores](docs/generator.md) e [um espectro](docs/spectrum.md).
 - [Por dentro do chip](docs/inside.md), linha por linha ou instrução por
   instrução.
-- [Em uma mesa de verdade](docs/shopping-list.md): o que comprar e como ligar.
+- [Em uma mesa de verdade](docs/build-it.pt-BR.md): um passo de cada vez, cada
+  componente e cada fio no seu furo, a partir [do que comprar](docs/shopping-list.md).
 - [Em um Uno de verdade](docs/real-board.md), pelo cabo USB dele.
 - [Uma placa sua](docs/kicad.md), a partir do KiCad.
 - [Testar um projeto sozinho](docs/scenarios.md), em um terminal ou no GitHub.
