@@ -350,7 +350,7 @@ mod tests {
     fn no_more_than_the_last_seconds_is_kept() {
         let mut kept = history(&[(200, false, 0, 0); 60]);
         kept.trim();
-        assert!(kept.lately().seconds < BACK + 1e-6 && kept.pieces.len() >= 49);
+        assert!(kept.lately().seconds < BACK.as_secs_f64() + 1e-6 && kept.pieces.len() >= 49);
         // Nor more pieces than so many, when something is pressed very fast.
         let mut kept = history(&[(1, false, 0, 0); PIECES + 9]);
         kept.trim();
