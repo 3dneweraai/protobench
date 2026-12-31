@@ -106,7 +106,10 @@ pub struct Paint {
 
 /// A color, or how it comes from a setting.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "a color is written as in `1c58a8`, or is `by` a setting, or a `band` of one"
+)]
 pub enum Color {
     /// Always the same.
     Is(#[serde(deserialize_with = "color")] Rgb),
