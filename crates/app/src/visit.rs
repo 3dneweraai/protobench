@@ -421,6 +421,7 @@ mod tests {
             turn: 0,
             name: None,
             locked: false,
+            notes: Vec::new(),
         });
         let with_switch = played.clone();
         played.parts.last_mut().unwrap().kind = Kind::Switch { closed: true };

@@ -1,7 +1,7 @@
 //! What a point of the bench is and what it is joined to, in words: a hole, a
 //! pin of the board, a leg of a part.
 
-use protobench_project::{Netlist, Part, Terminal};
+use protobench_project::{Netlist, Part, Project, Terminal};
 
 use crate::{
     explain::pin_name,
@@ -85,6 +85,25 @@ fn listed(names: &[String]) -> String {
     }
 }
 
+/// What a wire that goes in there is joined to, in the few words that fit
+/// beside the pointer: the pin, the legs on its column, or only the hole.
+pub(crate) fn near(at: Terminal, project: &Project) -> String {
+    if at.is_on_board() {
+        return pin_name(at);
+    }
+    let legs = project.parts.iter().flat_map(|part| {
+        let legs = part.legs.iter().enumerate();
+        let there = legs.filter(|(_, leg)| leg.is_joined_to(at));
+        there.map(|(n, _)| leg_name(part, n))
+    });
+    let legs: Vec<String> = legs.collect();
+    if legs.is_empty() {
+        at.to_string()
+    } else {
+        listed(&legs)
+    }
+}
+
 /// What a point is and what it is joined to, in a line: `Hole a12, joined to
 /// R1 leg 2 and D1 +`.
 pub(crate) fn told(at: Terminal, sim: &Sim) -> String {
@@ -146,6 +165,19 @@ mod tests {
         let said = told(light.legs[0], &sim);
         assert_eq!(said.matches("D1 +").count(), 1, "{said}");
         assert!(said.contains(&light.legs[0].to_string()), "{said}");
+    }
+
+    #[test]
+    fn a_wire_is_told_the_leg_it_goes_to_and_not_the_hole() {
+        let project = Opened::blink().unwrap().project;
+        let leg = tr("leg", "perna");
+        assert_eq!(near(at("a8"), &project), format!("R1 {leg} 1"));
+        let both = format!("R1 {leg} 2 {} D1 +", tr("and", "e"));
+        assert_eq!(near(at("e12"), &project), both);
+        assert_eq!(near(at("j8"), &project), "j8");
+        assert_eq!(near(at("D13"), &project), "D13");
+        assert_eq!(near(at("5V"), &project), "5V");
+        assert_eq!(near(at("GND2"), &project), "GND");
     }
 
     #[test]

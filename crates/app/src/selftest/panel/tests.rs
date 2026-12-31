@@ -168,6 +168,19 @@ fn wait(harness: &mut Window) {
     panic!("nothing came of it");
 }
 
+/// The name of the sign over that on the bench.
+fn mark(of: &str) -> String {
+    let says = tr(
+        "What the real board says of {it}",
+        "O que a placa de verdade diz de {it}",
+    );
+    says.replace("{it}", of)
+}
+
+fn clear_marks() -> &'static str {
+    tr("Clear the marks", "Limpar as marcas")
+}
+
 fn shows(harness: &Window, words: &str) -> bool {
     harness.query_all_by_label_contains(words).next().is_some()
 }
@@ -212,6 +225,43 @@ fn what_is_wrong_on_the_table_is_told_and_the_program_goes_back() {
 
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
+fn what_is_wrong_is_marked_on_the_bench_until_it_is_cleared() {
+    for (size, theme, called) in [
+        (vec2(1360.0, 860.0), Theme::Light, "day-1360"),
+        (vec2(1000.0, 760.0), Theme::Dark, "night-1000"),
+        (vec2(390.0, 760.0), Theme::Light, "day-phone"),
+    ] {
+        let (mut harness, _desk) = desk(size, theme, backwards);
+        assert!(harness.query_by_label(&mark("D1")).is_none());
+        test_it(&mut harness);
+        wait(&mut harness);
+        // From the words to the bench.
+        let see = tr("See D1 on the bench", "Ver D1 na bancada");
+        press(&mut harness, see);
+        harness.run_steps(90);
+        let sign = harness.get_by_label(&mark("D1")).rect();
+        assert!(!harness.state().is_covered(sign.center()), "{sign:?}");
+        picture(&mut harness, &format!("selftest-mark-close-{called}.png"));
+        // It stays with the panel away, and brings it back.
+        harness.key_press(Key::Escape);
+        harness.run_steps(6);
+        assert!(!harness.state().shows_board());
+        harness.state_mut().see_all();
+        harness.run_steps(90);
+        picture(&mut harness, &format!("selftest-mark-{called}.png"));
+        harness.get_by_label(&mark("D1")).click();
+        harness.run_steps(30);
+        assert!(harness.state().shows_board());
+        let what = tr("D1 is the wrong way round", "D1 está ao contrário");
+        fits(&harness, size, what);
+        press(&mut harness, clear_marks());
+        assert!(harness.query_by_label(&mark("D1")).is_none());
+        assert!(!shows(&harness, what));
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
 fn a_right_board_is_told_so_until_the_project_changes() {
     let size = vec2(1360.0, 860.0);
     let (mut harness, desk) = desk(size, Theme::Light, |_| {});
@@ -224,6 +274,8 @@ fn a_right_board_is_told_so_until_the_project_changes() {
     assert!(desk.has_its_own(harness.state()));
     let changed = tr("The project changed after", "O projeto mudou depois");
     assert!(!shows(&harness, changed));
+    // With nothing wrong there is no mark to clear.
+    assert!(!shows(&harness, clear_marks()));
     picture(&mut harness, "selftest-right.png");
     harness.state_mut().change(backwards);
     harness.run_steps(3);
@@ -268,6 +320,14 @@ fn a_pin_that_does_not_follow_the_program_is_told() {
         // The program with nothing behind it.
         assert!(desk.has_its_own(harness.state()));
         picture(&mut harness, &format!("compare-pins-{called}.png"));
+        harness.key_press(Key::Escape);
+        harness.run_steps(6);
+        // It is on the pin, and not on what moved after.
+        assert!(harness.query_by_label(&mark("D8")).is_some());
+        picture(&mut harness, &format!("compare-mark-{called}.png"));
+        harness.state_mut().change(backwards);
+        harness.run_steps(3);
+        assert!(harness.query_by_label(&mark("D8")).is_none());
     }
 }
 
