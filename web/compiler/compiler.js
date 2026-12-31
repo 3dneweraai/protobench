@@ -1,0 +1,52 @@
+// The page's way to its compiler: a worker, made the first time something is
+// compiled, and kept, with what it fetched, for the next.
+
+import { KEPT } from "./kept.js";
+
+/// How long a compile may take once everything it needs is here.
+const PATIENCE = 60_000;
+
+const base = new URL(`avr/${KEPT.version}/`, document.baseURI).href;
+let worker = null;
+let last = Promise.resolve();
+
+const one = (code, isSketch, tell) => new Promise((done) => {
+  worker ??= new Worker(new URL("worker.js", import.meta.url), { type: "module" });
+  let late;
+  const wait = () => {
+    clearTimeout(late);
+    late = setTimeout(() => end({ late: true }, true), PATIENCE);
+  };
+  const end = (made, isOver = false) => {
+    clearTimeout(late);
+    // One that is stuck, or broken, is not asked again.
+    if (isOver) {
+      worker?.terminate();
+      worker = null;
+    }
+    done(made);
+  };
+  worker.onmessage = ({ data }) => {
+    // While something comes, it is the line that is slow and not the code.
+    if (data.all) { wait(); tell(data.got, data.all); return; }
+    if (data.done) end(data.done);
+    else if (data.broke) { console.warn(data.broke); end({ said: data.broke }, true); }
+    else end(data);
+  };
+  worker.onerror = (event) => {
+    event.preventDefault();
+    end({ unreachable: event.message || "worker.js" }, true);
+  };
+  wait();
+  worker.postMessage({ code, isSketch, base });
+});
+
+/// Compiles plain C, or an Arduino sketch: `{ elf, said }`, with no `elf` when
+/// it does not compile; `{ unreachable, library }` when the compiler, or a
+/// library, did not come; `{ late }` when it was stopped. `tell(got, all)`
+/// hears of the bytes that come. One at a time.
+export const compile = (code, isSketch, tell = () => {}) => {
+  const next = last.then(() => one(code, isSketch, tell));
+  last = next.catch(() => {});
+  return next;
+};

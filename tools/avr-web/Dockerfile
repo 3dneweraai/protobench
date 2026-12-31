@@ -28,6 +28,8 @@ COPY --from=emsdk /emsdk /emsdk
 ENV EMSDK=/emsdk EM_CONFIG=/emsdk/.emscripten \
     PATH=/emsdk:/emsdk/upstream/emscripten:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     CC_FOR_BUILD=gcc CXX_FOR_BUILD=g++
+# Emscripten declares it and does not have it: libiberty is not to write its own.
+ENV ac_cv_func_psignal=yes
 # How each tool is linked: a module a worker makes anew for each step, with a
 # file system of its own in memory. What only starting other programs needs is
 # not there, and is never called.
@@ -52,7 +54,7 @@ RUN mkdir /build && cd /build \
         --without-zstd --without-debuginfod MAKEINFO=true \
         CFLAGS=-O2 CXXFLAGS=-O2 \
     && make -j"$(nproc)" configure-host MAKEINFO=true \
-    && make -j"$(nproc)" all-gas all-ld MAKEINFO=true
+    && make -k -j"$(nproc)" all-gas all-ld MAKEINFO=true
 # What was built is linked once more, now as a page takes it.
 RUN cd /build && rm gas/as-new ld/ld-new \
     && make -C gas as-new LDFLAGS="$LINKED" MAKEINFO=true \
@@ -95,7 +97,7 @@ RUN mkdir /build && cd /build \
     && make -j"$(nproc)" MAKEINFO=true all-build all-libiberty all-libcpp all-libdecnumber \
         all-libbacktrace all-libcody all-zlib \
     && make MAKEINFO=true configure-gcc
-RUN cd /build/gcc && make -j"$(nproc)" MAKEINFO=true LDFLAGS="$LINKED" cc1 cc1plus \
+RUN cd /build/gcc && make -k -j"$(nproc)" MAKEINFO=true LDFLAGS="$LINKED" cc1 cc1plus \
     && mkdir /out && for tool in cc1 cc1plus; do \
         cp $tool /out/$tool.js && cp $tool.wasm /out/ || exit 1; \
     done && gzip -9n /out/*.wasm && ls -l /out
