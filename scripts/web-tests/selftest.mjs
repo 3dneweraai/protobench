@@ -42,6 +42,6 @@ export const test = async (web) => {
     throw new Error("the program of the project did not go back to the board");
   }
   // What was felt is worked out after, a little in each frame.
-  await web.drawn(60);
+  for (let n = 0; n < 3; n++) await web.drawn(60);
   await web.save("board-wiring");
 };
