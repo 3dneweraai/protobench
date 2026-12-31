@@ -38,7 +38,8 @@ struct Seen {
     project: Project,
     pressed: Vec<bool>,
     traces: Vec<VecDeque<f32>>,
-    moves: Vec<Vec<crate::signal::Point>>,
+    /// As text: what floats is no number, and is not even itself.
+    moves: Vec<String>,
     found: Vec<String>,
 }
 
@@ -59,7 +60,7 @@ fn seen(sim: &Sim) -> Seen {
         moves: sim
             .channels
             .iter()
-            .map(|channel| channel.trace.points().collect())
+            .map(|channel| format!("{:?}", channel.trace.points().collect::<Vec<_>>()))
             .collect(),
         found: sim.findings.iter().map(|f| format!("{f:?}")).collect(),
     }
@@ -108,9 +109,12 @@ fn all_of_the_window_goes_back_to_an_instant_and_forward_again() {
     other.set(knob, Kind::Potentiometer { ohms, turn });
     run(&mut other, 12);
     other.type_line("off");
-    run(&mut other, 24);
-    sim.running = true;
-    run(&mut sim, 12);
+    run(&mut other, 12);
+    // To the same instant: how much of a step was owed is of each window.
+    for sim in [&mut sim, &mut other] {
+        let left = Time::ZERO + Span::from_ms(1_000) - sim.built.bench.now();
+        sim.run_for(left);
+    }
     let (went, never) = (seen(&sim), seen(&other));
     assert_eq!((went.said, went.state), (never.said, never.state));
 }
@@ -119,13 +123,15 @@ fn all_of_the_window_goes_back_to_an_instant_and_forward_again() {
 fn from_an_earlier_instant_the_run_goes_on_and_what_came_after_is_gone() {
     let mut sim = example("talk");
     sim.remember(MOST);
-    run(&mut sim, 8);
-    let then = seen(&sim);
+    run(&mut sim, 7);
+    let first = seen(&sim);
+    run(&mut sim, 1);
+    let then = sim.built.bench.now();
     run(&mut sim, 1);
     sim.type_line("on");
     run(&mut sim, 12);
     let end = sim.built.bench.now();
-    sim.go_to(then.at);
+    sim.go_to(then);
     // Only to look at it drops nothing, whatever the hand is not on.
     for _ in 0..3 {
         sim.hold(None);
@@ -144,8 +150,8 @@ fn from_an_earlier_instant_the_run_goes_on_and_what_came_after_is_gone() {
 
     // What never came is not found again by going back and forth.
     let end = seen(&sim);
-    sim.go_to(then.at);
-    assert_eq!(seen(&sim), then);
+    sim.go_to(first.at);
+    assert_eq!(seen(&sim), first);
     sim.go_to(Time::MAX);
     assert_eq!(seen(&sim), end);
 }
