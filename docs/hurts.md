@@ -21,7 +21,9 @@ Two things can be turned on, by searching for them (`Ctrl+K`), and are kept:
 - **Parts can burn**, off at first. A part that took all it could stops working
   and opens the circuit. Starting over does not mend it, and neither does
   changing what is around it: **Replace it**, beside it, puts another there.
-  What has a chip inside does not burn.
+  What has a chip inside does not burn. While it is burnt it is in the list of
+  problems, with the most that went through it and what it stands, and the button
+  is there too.
 
 With parts that do not burn, it only shows: the circuit does what it would.
 How the heat is worked out is in

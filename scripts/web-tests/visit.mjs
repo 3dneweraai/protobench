@@ -63,7 +63,7 @@ export const test = async (web) => {
   // A link that names no repository asks GitHub for nothing.
   web.forget();
   await web.open({ account: null, search: "?open=grace/../crossing" });
-  await wait(3000);
+  await web.drawn(20);
   await web.save("no-link");
   if (web.asked.length) throw new Error(`GitHub was asked for ${web.asked[0].url} by a link that names nothing`);
 };
