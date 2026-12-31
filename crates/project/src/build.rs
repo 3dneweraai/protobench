@@ -584,6 +584,16 @@ impl Built {
         Ok(is_open)
     }
 
+    /// Burns a part, for having taken this much. Whether it burned is the
+    /// answer.
+    fn char(&mut self, part: usize, by: f64) -> Result<bool, BenchError> {
+        let burned = self.open(part, true)?;
+        if burned {
+            self.harms.burned(part, by);
+        }
+        Ok(burned)
+    }
+
     fn mend(&mut self, part: usize) -> Result<(), BenchError> {
         self.harms.replaced(part);
         self.open(part, false).map(drop)
@@ -592,6 +602,18 @@ impl Built {
     /// Whether a part burned, and no other was put in its place.
     pub fn is_burnt(&self, part: usize) -> bool {
         self.parts.get(part).is_some_and(|made| made.is_burnt)
+    }
+
+    /// How many parts there are.
+    pub(crate) fn count_parts(&self) -> usize {
+        self.parts.len()
+    }
+
+    /// What burned a part, when it did: the most it took, in amperes, or the
+    /// volts an electrolytic capacitor was held at the wrong way around. 0 when
+    /// it burned with nothing seen to go through it.
+    pub fn burnt_by(&self, part: usize) -> Option<f64> {
+        self.is_burnt(part).then(|| self.harms.took(part))
     }
 
     fn turn(&mut self, part: usize, kind: Kind) -> Result<(), BenchError> {

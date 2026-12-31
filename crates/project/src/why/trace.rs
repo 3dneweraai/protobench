@@ -364,10 +364,11 @@ impl<'a> Trace<'a> {
         if !self.built.is_burnt(part) {
             return Some(());
         }
-        let cause = self.known(|f| f.severity == Severity::Breaks && f.parts.contains(&part));
+        let known =
+            self.known(|f| matches!(f.trouble, Trouble::Burnt { .. }) && f.parts.contains(&part));
         self.steps.push(Step {
             state: State::Broken,
-            ..Step::of(Check::Whole, part).known(cause)
+            ..Step::of(Check::Whole, part).known(known)
         });
         None
     }

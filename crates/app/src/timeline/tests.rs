@@ -48,6 +48,12 @@ fn record_in(harness: &mut Harness<'static, App>) {
         "Record the run, to go back in it",
         "Gravar a execução, para voltar no tempo",
     );
+    let in_panel = tr("Record the run", "Gravar a execução");
+    if harness.query_by_label(in_panel).is_some() {
+        harness.get_by_label(in_panel).click();
+        harness.run_steps(3);
+        return;
+    }
     if harness.query_by_label(name).is_none() {
         let more = tr(
             "More: what shows and is heard",

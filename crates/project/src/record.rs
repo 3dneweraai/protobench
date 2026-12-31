@@ -94,6 +94,8 @@ pub struct Record {
     pins: Vec<(Terminal, Worst)>,
     chip: Worst,
     supply: Worst,
+    /// What burned each part that did.
+    burnt: Vec<Option<f64>>,
     /// Steps in a row in which the board gave more than it can.
     heavy: u32,
     uses: [PinUse; 20],
@@ -107,6 +109,7 @@ impl Record {
         self.now = (built.bench.now() - Time::ZERO).as_secs_f64();
         let now = self.now;
         self.history.note(built, did, now);
+        self.note_burnt(built);
         self.parts.resize(project.parts.len(), Worst::default());
         self.reversed.resize(project.parts.len(), Worst::default());
         let worst = self.parts.iter_mut().zip(&mut self.reversed);
@@ -160,6 +163,14 @@ impl Record {
         }
     }
 
+    /// Takes note of which parts are burnt, and what burned them, with nothing
+    /// having run: one burned, or was replaced.
+    pub fn note_burnt(&mut self, built: &Built) {
+        self.burnt.clear();
+        self.burnt
+            .extend((0..built.count_parts()).map(|part| built.burnt_by(part)));
+    }
+
     /// The same with nothing of how the last seconds went, which is most of
     /// what it holds: to be kept, and gone back to with [`Record::again`].
     #[must_use]
@@ -173,6 +184,7 @@ impl Record {
             supply: self.supply,
             heavy: self.heavy,
             uses: self.uses,
+            burnt: self.burnt.clone(),
             history: History::default(),
         }
     }
@@ -215,6 +227,7 @@ impl Record {
             pins: pins.filter_map(|(p, w)| Some((*p, w.most()?))).collect(),
             chip: self.chip.most(),
             supply: self.supply.most(),
+            burnt: self.burnt.clone(),
         }
     }
 }
@@ -234,6 +247,7 @@ pub struct Facts {
     pub(crate) chip: Option<f64>,
     /// What everything on 5 V took together.
     pub(crate) supply: Option<f64>,
+    burnt: Vec<Option<f64>>,
 }
 
 impl Facts {
@@ -255,12 +269,18 @@ impl Facts {
             pins: Vec::new(),
             chip: None,
             supply: None,
+            burnt: Vec::new(),
         }
     }
 
     /// The most a part took, when that was too much.
     pub(crate) fn part(&self, part: usize) -> Option<f64> {
         self.parts.get(part).copied().flatten()
+    }
+
+    /// What burned a part, when it is burnt: see [`Built::burnt_by`].
+    pub(crate) fn burnt(&self, part: usize) -> Option<f64> {
+        self.burnt.get(part).copied().flatten()
     }
 
     /// Whether a capacitor was held the wrong way.
