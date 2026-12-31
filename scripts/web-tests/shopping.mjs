@@ -1,13 +1,13 @@
-// What scripts/web-test.mjs asks of the page where parts are bought: that it
-// shows the list of its address, that each button goes where the table says,
-// and that it still sells with a table that is missing or broken. No store is
-// ever asked for anything: the buttons are read, and not clicked.
+// The page where parts are bought, which needs nothing built: that it shows
+// the list of its address, that each button goes where the table says, and
+// that it still sells with a table that is missing or broken. No store is ever
+// asked for anything: the buttons are read, and not clicked.
 
 import { execFile } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 
-import { cost, estimate, isFresh, looked, range, read } from "../web/shop/prices.js";
-import { blank, check } from "./check-prices.mjs";
+import { cost, estimate, isFresh, looked, range, read } from "../../web/shop/prices.js";
+import { blank, check } from "../check-prices.mjs";
 
 const LIST = "uno=1&breadboard=1&resistor:220%20%CE%A9=5&resistor:10%20k%CE%A9=1&led:red=2&lcd=1"
   + "&jumper:male-male=21&jumper:male-female=4";
@@ -23,7 +23,7 @@ const spaced = (words) => words.map((text) => text.replaceAll("\u00a0", " "));
 
 // The sums, with the answers the program is held to as well.
 const sums = async () => {
-  const { tables, cases, ranges, dates, fresh, useless } = await beside("price-cases.json");
+  const { tables, cases, ranges, dates, fresh, useless } = await beside("../price-cases.json");
   for (const { what, table, today, region, list, lines, ...wanted } of cases) {
     const book = read(tables[table]);
     const items = list.map(([id, count]) => ({ id, kind: id.split(":")[0], count }));
@@ -46,10 +46,10 @@ const sums = async () => {
 // The table is checked before it goes to the site: a blank one, the sample and
 // the one of the documents are right, and each mistake is told.
 const checked = async () => {
-  const parts = await beside("../web/shop/parts.json");
+  const parts = await beside("../../web/shop/parts.json");
   const date = "2026-12-30";
   same(check(JSON.parse(blank(parts, date)), parts, date).wrong, [], "what is wrong in a blank table");
-  const documents = await readFile(new URL("../docs/shopping-list.md", import.meta.url), "utf8");
+  const documents = await readFile(new URL("../../docs/shopping-list.md", import.meta.url), "utf8");
   const example = JSON.parse(documents.match(/```json\n(\{\n  "months"[^`]*)```/)[1]);
   const { wrong, counts } = check(example, parts, example.seen);
   same([wrong, counts], [[], { br: 5, world: 4 }], "the table in the documents");
@@ -70,17 +70,17 @@ const checked = async () => {
   ], "what is odd in it");
   // By hand, as it is done before the site goes up.
   const run = (file) => new Promise((done) => {
-    execFile(process.execPath, [new URL("check-prices.mjs", import.meta.url).pathname, new URL(file, import.meta.url).pathname],
+    execFile(process.execPath, [new URL("../check-prices.mjs", import.meta.url).pathname, new URL(file, import.meta.url).pathname],
       (error, out) => done([error?.code ?? 0, out.trim().split("\n").at(-1)]));
   });
-  same(await run("../web/shop/prices.json"), [0, "Good to go. Prices: 0 in br, 0 in world."], "the sample");
-  same(await run("../web/shop/index.html"), [1, ""], "what is no table");
+  same(await run("../../web/shop/prices.json"), [0, "Good to go. Prices: 0 in br, 0 in world."], "the sample");
+  same(await run("../../web/shop/index.html"), [1, ""], "what is no table");
 };
 
 // The price beside each line, the sum at the foot, and the kit.
 const costs = async ({ visit, told, press, look, evaluate, served, stores, over, notes }) => {
   const table = "/shop/prices.json";
-  const { tables } = await beside("price-cases.json");
+  const { tables } = await beside("../price-cases.json");
   // Looked at now, whenever that is: the page asks the clock.
   const now = new Date();
   const seen = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
@@ -173,9 +173,9 @@ const costs = async ({ visit, told, press, look, evaluate, served, stores, over,
   served.delete(table);
 };
 
-/// `served` holds what the server answers in place of a file: text, or `null`
-/// for a file that is not there.
-export const shop = async ({ call, evaluate, page, picture, served }) => {
+export const order = 10;
+
+export const test = async ({ call, evaluate, page, picture, served }) => {
   await sums();
   await checked();
   const table = "/shop/links.json";

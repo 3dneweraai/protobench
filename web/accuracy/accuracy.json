@@ -1,0 +1,2336 @@
+{
+  "commit": "96a23d076327b88c0dfaddb615361bc2b5d2074d",
+  "date": "2026-12-31",
+  "run": "https://github.com/3dneweraai/protobench/actions/runs/52954950550",
+  "measures": [
+    {
+      "id": "analog-write",
+      "against": "datasheet",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "analogWrite on pin 3",
+          "compared": 1524,
+          "matched": 1524,
+          "worst": 0.0
+        },
+        {
+          "name": "analogWrite on pin 5",
+          "compared": 1524,
+          "matched": 1524,
+          "worst": 0.0
+        },
+        {
+          "name": "analogWrite on pin 6",
+          "compared": 1524,
+          "matched": 1524,
+          "worst": 0.0
+        },
+        {
+          "name": "analogWrite on pin 9",
+          "compared": 1524,
+          "matched": 1524,
+          "worst": 0.0
+        },
+        {
+          "name": "analogWrite on pin 10",
+          "compared": 1524,
+          "matched": 1524,
+          "worst": 0.0
+        },
+        {
+          "name": "analogWrite on pin 11",
+          "compared": 1524,
+          "matched": 1524,
+          "worst": 0.0
+        }
+      ]
+    },
+    {
+      "id": "circuits",
+      "against": "ngspice",
+      "unit": "percent",
+      "cases": [
+        {
+          "name": "a divider, voltages",
+          "compared": 147,
+          "matched": 147,
+          "worst": 0.000025001238705968376
+        },
+        {
+          "name": "a divider, currents",
+          "compared": 98,
+          "matched": 98,
+          "worst": 4.997424695776505e-7
+        },
+        {
+          "name": "an LED and its resistor, voltages",
+          "compared": 384,
+          "matched": 384,
+          "worst": 0.0009892345998352423
+        },
+        {
+          "name": "an LED and its resistor, currents",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.03280810163823145
+        },
+        {
+          "name": "a clamp of two diodes, voltages",
+          "compared": 300,
+          "matched": 300,
+          "worst": 0.0009935105989604094
+        },
+        {
+          "name": "a clamp of two diodes, currents",
+          "compared": 225,
+          "matched": 225,
+          "worst": 0.05833446199944515
+        },
+        {
+          "name": "a transistor as a switch, voltages",
+          "compared": 400,
+          "matched": 400,
+          "worst": 0.00888835581607239
+        },
+        {
+          "name": "a transistor as a switch, currents",
+          "compared": 320,
+          "matched": 320,
+          "worst": 0.008153152406543115
+        },
+        {
+          "name": "a capacitor that charges, voltages",
+          "compared": 252,
+          "matched": 252,
+          "worst": 0.008880586636603738
+        },
+        {
+          "name": "a capacitor that charges, currents",
+          "compared": 168,
+          "matched": 168,
+          "worst": 0.02862083398573665
+        }
+      ]
+    },
+    {
+      "id": "converter-time",
+      "against": "datasheet",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the first, to a clock of the converter",
+          "compared": 8,
+          "matched": 8,
+          "worst": 2.0
+        },
+        {
+          "name": "one after the other",
+          "compared": 32,
+          "matched": 32,
+          "worst": 0.0
+        },
+        {
+          "name": "started by the program",
+          "compared": 512,
+          "matched": 512,
+          "worst": 0.0
+        },
+        {
+          "name": "started by a timer",
+          "compared": 24,
+          "matched": 24,
+          "worst": 0.0
+        }
+      ]
+    },
+    {
+      "id": "converter",
+      "against": "datasheet",
+      "unit": "steps",
+      "cases": [
+        {
+          "name": "against the supply",
+          "compared": 18432,
+          "matched": 18432,
+          "worst": 0.0
+        },
+        {
+          "name": "against the 1.1 V of the chip",
+          "compared": 18432,
+          "matched": 18432,
+          "worst": 0.0
+        }
+      ]
+    },
+    {
+      "id": "examples",
+      "against": "ngspice",
+      "unit": "percent",
+      "cases": [
+        {
+          "name": "blink, voltages",
+          "compared": 53,
+          "matched": 53,
+          "worst": 0.00025354272362498875
+        },
+        {
+          "name": "blink, currents",
+          "compared": 50,
+          "matched": 50,
+          "worst": 0.026148347330327396
+        },
+        {
+          "name": "chaser, voltages",
+          "compared": 1443,
+          "matched": 1443,
+          "worst": 0.0002204699432661883
+        },
+        {
+          "name": "chaser, currents",
+          "compared": 1216,
+          "matched": 1216,
+          "worst": 0.02263559483527615
+        },
+        {
+          "name": "crossing, voltages",
+          "compared": 220,
+          "matched": 220,
+          "worst": 0.00025354268096133836
+        },
+        {
+          "name": "crossing, currents",
+          "compared": 272,
+          "matched": 272,
+          "worst": 0.026148342002032143
+        },
+        {
+          "name": "dimmer, voltages",
+          "compared": 93,
+          "matched": 93,
+          "worst": 0.000010269891319580893
+        },
+        {
+          "name": "dimmer, currents",
+          "compared": 112,
+          "matched": 112,
+          "worst": 0.0008519134397093209
+        },
+        {
+          "name": "fan, voltages",
+          "compared": 11492,
+          "matched": 11492,
+          "worst": 0.04467062182675896
+        },
+        {
+          "name": "fan, currents",
+          "compared": 16653,
+          "matched": 15939,
+          "worst": 100.0,
+          "differs": [
+            "at 0.000055526475 s, through Capacitor { a: NodeId(6), b: NodeId(5), capacitance: Farad(0.0001) }: 0.1883522488471101 A, not 0.19353067494683449 A",
+            "at 0.000066144877 s, through Capacitor { a: NodeId(6), b: NodeId(5), capacitance: Farad(0.0001) }: 0.057693446261083636 A, not 0.06677966675243979 A",
+            "at 0.000100810859 s, through Capacitor { a: NodeId(6), b: NodeId(5), capacitance: Farad(0.0001) }: 0 A, not 0.0020449641048413828 A"
+          ]
+        },
+        {
+          "name": "filter, voltages",
+          "compared": 41103,
+          "matched": 41103,
+          "worst": 0.005269215016837166
+        },
+        {
+          "name": "filter, currents",
+          "compared": 35244,
+          "matched": 35244,
+          "worst": 0.0026280374917079102
+        },
+        {
+          "name": "loose, voltages",
+          "compared": 53,
+          "matched": 53,
+          "worst": 0.00025354272362498875
+        },
+        {
+          "name": "loose, currents",
+          "compared": 50,
+          "matched": 50,
+          "worst": 0.026148347330327396
+        },
+        {
+          "name": "melody, voltages",
+          "compared": 22,
+          "matched": 22,
+          "worst": 9.99999905104687e-8
+        },
+        {
+          "name": "melody, currents",
+          "compared": 24,
+          "matched": 24,
+          "worst": 3.4792712045972722e-9
+        },
+        {
+          "name": "nightlight, voltages",
+          "compared": 35,
+          "matched": 35,
+          "worst": 0.00016014588585022693
+        },
+        {
+          "name": "nightlight, currents",
+          "compared": 84,
+          "matched": 84,
+          "worst": 0.011431422478726624
+        },
+        {
+          "name": "parking, voltages",
+          "compared": 405,
+          "matched": 405,
+          "worst": 0.00022855690738232684
+        },
+        {
+          "name": "parking, currents",
+          "compared": 475,
+          "matched": 475,
+          "worst": 0.026584305291557073
+        },
+        {
+          "name": "plotter, voltages",
+          "compared": 574,
+          "matched": 574,
+          "worst": 4.723596624955917e-7
+        },
+        {
+          "name": "plotter, currents",
+          "compared": 679,
+          "matched": 679,
+          "worst": 5.024943109364881e-7
+        },
+        {
+          "name": "rainbow, voltages",
+          "compared": 27,
+          "matched": 27,
+          "worst": 9.99999905104687e-8
+        },
+        {
+          "name": "rainbow, currents",
+          "compared": 32,
+          "matched": 32,
+          "worst": 5.000002303443173e-7
+        },
+        {
+          "name": "safe, voltages",
+          "compared": 88,
+          "matched": 88,
+          "worst": 6.991271366274532e-6
+        },
+        {
+          "name": "safe, currents",
+          "compared": 242,
+          "matched": 242,
+          "worst": 1.2468827058446762e-7
+        },
+        {
+          "name": "stored, voltages",
+          "compared": 459,
+          "matched": 459,
+          "worst": 0.012120511016915358
+        },
+        {
+          "name": "stored, currents",
+          "compared": 343,
+          "matched": 343,
+          "worst": 0.05166628460443554
+        },
+        {
+          "name": "talk, voltages",
+          "compared": 65,
+          "matched": 65,
+          "worst": 2.4221876060437353e-7
+        },
+        {
+          "name": "talk, currents",
+          "compared": 72,
+          "matched": 72,
+          "worst": 4.999556324492005e-7
+        },
+        {
+          "name": "thermometer, voltages",
+          "compared": 64,
+          "matched": 64,
+          "worst": 4.7181737627965974e-7
+        },
+        {
+          "name": "thermometer, currents",
+          "compared": 84,
+          "matched": 84,
+          "worst": 5.019215492402606e-7
+        },
+        {
+          "name": "volume, voltages",
+          "compared": 67,
+          "matched": 67,
+          "worst": 3.49997538506841e-6
+        },
+        {
+          "name": "volume, currents",
+          "compared": 120,
+          "matched": 120,
+          "worst": 4.999990110832214e-7
+        },
+        {
+          "name": "weather, voltages",
+          "compared": 23,
+          "matched": 23,
+          "worst": 1.000770222248093e-6
+        },
+        {
+          "name": "weather, currents",
+          "compared": 36,
+          "matched": 36,
+          "worst": 5.003801106795436e-7
+        }
+      ]
+    },
+    {
+      "id": "fade",
+      "against": "datasheet",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "how wide",
+          "compared": 2443,
+          "matched": 2443,
+          "worst": 0.0
+        },
+        {
+          "name": "how often",
+          "compared": 2339,
+          "matched": 2339,
+          "worst": 0.0
+        }
+      ]
+    },
+    {
+      "id": "i2c",
+      "against": "datasheet",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the clock",
+          "compared": 108,
+          "matched": 108,
+          "worst": 0.0
+        }
+      ]
+    },
+    {
+      "id": "instructions-datasheet",
+      "against": "datasheet",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "SBI on PINx turns over one pin",
+          "compared": 48,
+          "matched": 48,
+          "worst": 0.0,
+          "facts": {
+            "simavr": 0
+          }
+        },
+        {
+          "name": "a skip over ADIW or SBIW goes over one word",
+          "compared": 16,
+          "matched": 16,
+          "worst": 0.0,
+          "facts": {
+            "simavr": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "instructions",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "NOP",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1,
+            "words_of": 1
+          }
+        },
+        {
+          "name": "MOVW Rd, Rr",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "MULS Rd, Rr",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "MULSU Rd, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 64,
+            "words_of": 64
+          }
+        },
+        {
+          "name": "FMUL Rd, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 64,
+            "words_of": 64
+          }
+        },
+        {
+          "name": "FMULS Rd, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 64,
+            "words_of": 64
+          }
+        },
+        {
+          "name": "FMULSU Rd, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 64,
+            "words_of": 64
+          }
+        },
+        {
+          "name": "CPC Rd, Rr",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "SBC Rd, Rr",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "ADD Rd, Rr",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "CP Rd, Rr",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "SUB Rd, Rr",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "ADC Rd, Rr",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "AND Rd, Rr",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "EOR Rd, Rr",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "OR Rd, Rr",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "MOV Rd, Rr",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "CPI Rd, K",
+          "compared": 4096,
+          "matched": 4096,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 4096,
+            "words_of": 4096
+          }
+        },
+        {
+          "name": "SBCI Rd, K",
+          "compared": 4096,
+          "matched": 4096,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 4096,
+            "words_of": 4096
+          }
+        },
+        {
+          "name": "SUBI Rd, K",
+          "compared": 4096,
+          "matched": 4096,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 4096,
+            "words_of": 4096
+          }
+        },
+        {
+          "name": "ORI Rd, K",
+          "compared": 4096,
+          "matched": 4096,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 4096,
+            "words_of": 4096
+          }
+        },
+        {
+          "name": "ANDI Rd, K",
+          "compared": 4096,
+          "matched": 4096,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 4096,
+            "words_of": 4096
+          }
+        },
+        {
+          "name": "LDI Rd, K",
+          "compared": 4096,
+          "matched": 4096,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 4096,
+            "words_of": 4096
+          }
+        },
+        {
+          "name": "COM Rd",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "NEG Rd",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "SWAP Rd",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "INC Rd",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "ASR Rd",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "LSR Rd",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "ROR Rd",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "DEC Rd",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "ADIW Rd, K",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBIW Rd, K",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "MUL Rd, Rr",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "BSET s",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 8,
+            "words_of": 8
+          }
+        },
+        {
+          "name": "BCLR s",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 8,
+            "words_of": 8
+          }
+        },
+        {
+          "name": "BLD Rd, b",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "BST Rd, b",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "WDR",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1,
+            "words_of": 1
+          }
+        },
+        {
+          "name": "LDD Rd, Z+q",
+          "compared": 2048,
+          "matched": 2048,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 2048,
+            "words_of": 2048
+          }
+        },
+        {
+          "name": "LDD Rd, Y+q",
+          "compared": 2048,
+          "matched": 2048,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 2048,
+            "words_of": 2048
+          }
+        },
+        {
+          "name": "STD Z+q, Rr",
+          "compared": 2048,
+          "matched": 2048,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 2048,
+            "words_of": 2048
+          }
+        },
+        {
+          "name": "STD Y+q, Rr",
+          "compared": 2048,
+          "matched": 2048,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 2048,
+            "words_of": 2048
+          }
+        },
+        {
+          "name": "LD Rd, X",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "ST X, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "LDS Rd, k",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "STS k, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "PUSH Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "POP Rd",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "LPM",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 3,
+            "ours": 3,
+            "words": 1,
+            "words_of": 1
+          }
+        },
+        {
+          "name": "LPM Rd, Z",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 3,
+            "ours": 3,
+            "words": 32,
+            "words_of": 32
+          }
+        },
+        {
+          "name": "LD Rd, X+",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "LD Rd, -X",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "LD Rd, Y+",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "LD Rd, -Y",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "LD Rd, Z+",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "LD Rd, -Z",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "ST X+, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "ST -X, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "ST Y+, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "ST -Y, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "ST Z+, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "ST -Z, Rr",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "LPM Rd, Z+",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 3,
+            "ours": 3,
+            "words": 30,
+            "words_of": 30
+          }
+        },
+        {
+          "name": "SBI A, b",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 44,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "CBI A, b",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 44,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "IN Rd, A",
+          "compared": 480,
+          "matched": 480,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 480,
+            "words_of": 2048
+          }
+        },
+        {
+          "name": "OUT A, Rr",
+          "compared": 480,
+          "matched": 480,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 480,
+            "words_of": 2048
+          }
+        },
+        {
+          "name": "CPSE Rd, Rr, no skip",
+          "compared": 992,
+          "matched": 992,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 992,
+            "words_of": 992
+          }
+        },
+        {
+          "name": "CPSE Rd, Rr, over one word",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "CPSE Rd, Rr, over two words",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 3,
+            "ours": 3,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "SBRC Rr, b, no skip",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBRC Rr, b, over one word",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBRC Rr, b, over two words",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 3,
+            "ours": 3,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBRS Rr, b, no skip",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBRS Rr, b, over one word",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBRS Rr, b, over two words",
+          "compared": 256,
+          "matched": 256,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 3,
+            "ours": 3,
+            "words": 256,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBIC A, b, no skip",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 32,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBIC A, b, over one word",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 30,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBIC A, b, over two words",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 3,
+            "ours": 3,
+            "words": 30,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBIS A, b, no skip",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 30,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBIS A, b, over one word",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 32,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "SBIS A, b, over two words",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 3,
+            "ours": 3,
+            "words": 32,
+            "words_of": 256
+          }
+        },
+        {
+          "name": "BRBS s, k, taken",
+          "compared": 1016,
+          "matched": 1016,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 1016,
+            "words_of": 1016
+          }
+        },
+        {
+          "name": "BRBS s, k, not taken",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "BRBC s, k, taken",
+          "compared": 1016,
+          "matched": 1016,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 1016,
+            "words_of": 1016
+          }
+        },
+        {
+          "name": "BRBC s, k, not taken",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 1,
+            "ours": 1,
+            "words": 1024,
+            "words_of": 1024
+          }
+        },
+        {
+          "name": "RJMP k",
+          "compared": 4095,
+          "matched": 4095,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 4095,
+            "words_of": 4095
+          }
+        },
+        {
+          "name": "RCALL k",
+          "compared": 4095,
+          "matched": 4095,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 3,
+            "ours": 3,
+            "words": 4095,
+            "words_of": 4095
+          }
+        },
+        {
+          "name": "JMP k",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 3,
+            "ours": 3,
+            "words": 1,
+            "words_of": 1
+          }
+        },
+        {
+          "name": "CALL k",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 4,
+            "ours": 4,
+            "words": 1,
+            "words_of": 1
+          }
+        },
+        {
+          "name": "IJMP",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 2,
+            "ours": 2,
+            "words": 1,
+            "words_of": 1
+          }
+        },
+        {
+          "name": "ICALL",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 3,
+            "ours": 3,
+            "words": 1,
+            "words_of": 1
+          }
+        },
+        {
+          "name": "RET",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 4,
+            "ours": 4,
+            "words": 1,
+            "words_of": 1
+          }
+        },
+        {
+          "name": "RETI",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "cycles": 4,
+            "ours": 4,
+            "words": 1,
+            "words_of": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "interrupts",
+      "against": "datasheet",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "timer 0",
+          "compared": 540,
+          "matched": 540,
+          "worst": 0.0
+        },
+        {
+          "name": "timer 1",
+          "compared": 480,
+          "matched": 480,
+          "worst": 0.0
+        },
+        {
+          "name": "timer 2",
+          "compared": 540,
+          "matched": 540,
+          "worst": 0.0
+        },
+        {
+          "name": "an edge on INT0 or INT1",
+          "compared": 480,
+          "matched": 480,
+          "worst": 0.0
+        },
+        {
+          "name": "a pin that changes",
+          "compared": 570,
+          "matched": 570,
+          "worst": 0.0
+        }
+      ]
+    },
+    {
+      "id": "not-simulated",
+      "against": "datasheet",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "timer 2 on a watch crystal",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the noise canceler of the capture",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the timers held together by TSM",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "a timer turned off in PRR",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the serial port turned off in PRR",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the SPI turned off in PRR",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "I2C turned off in PRR",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the converter turned off in PRR",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the interrupt vectors moved",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "a conversion started by the comparator",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "a conversion started by INT0",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "a conversion started by a capture",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the temperature of the chip",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the serial port with a clock",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the serial port as an SPI",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the serial port among many",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the SPI as a slave",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "the BREAK of a debugger",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "SPM outside the bootloader",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        },
+        {
+          "name": "a sleep in the middle of a frame",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        }
+      ]
+    },
+    {
+      "id": "power",
+      "against": "datasheet",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the time-outs of the watchdog",
+          "compared": 40,
+          "matched": 40,
+          "worst": 0.0
+        },
+        {
+          "name": "a write to the EEPROM",
+          "compared": 3,
+          "matched": 3,
+          "worst": 0.0
+        },
+        {
+          "name": "waking from each sleep",
+          "compared": 48,
+          "matched": 48,
+          "worst": 0.0
+        },
+        {
+          "name": "SLEEP that is not let sleep",
+          "compared": 1,
+          "matched": 1,
+          "worst": 0.0
+        }
+      ]
+    },
+    {
+      "id": "programs",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "sketch blink",
+          "compared": 22,
+          "matched": 22,
+          "worst": 116.0
+        },
+        {
+          "name": "sketch button",
+          "compared": 6,
+          "matched": 6,
+          "worst": 103.0
+        },
+        {
+          "name": "sketch tones",
+          "compared": 1951,
+          "matched": 1951,
+          "worst": 137.0
+        },
+        {
+          "name": "sketch sweep",
+          "compared": 119,
+          "matched": 119,
+          "worst": 99.0
+        },
+        {
+          "name": "sketch states",
+          "compared": 77,
+          "matched": 77,
+          "worst": 133.0
+        },
+        {
+          "name": "sketch shift",
+          "compared": 21796,
+          "matched": 21796,
+          "worst": 1650.0
+        },
+        {
+          "name": "sketch strip",
+          "compared": 7681,
+          "matched": 7681,
+          "worst": 185.0
+        },
+        {
+          "name": "sketch second",
+          "compared": 1671,
+          "matched": 1671,
+          "worst": 225.0
+        },
+        {
+          "name": "sketch knob",
+          "compared": 20,
+          "matched": 20,
+          "worst": 3491.0
+        },
+        {
+          "name": "sketch numbers, what it says",
+          "compared": 1594,
+          "matched": 1594,
+          "worst": 0.0
+        },
+        {
+          "name": "sketch pulses",
+          "compared": 109,
+          "matched": 109,
+          "worst": 60.0
+        },
+        {
+          "name": "example blink",
+          "compared": 5,
+          "matched": 5,
+          "worst": 0.0
+        },
+        {
+          "name": "example crossing",
+          "compared": 9,
+          "matched": 9,
+          "worst": 0.0
+        },
+        {
+          "name": "example nightlight",
+          "compared": 2,
+          "matched": 2,
+          "worst": 0.0
+        },
+        {
+          "name": "example fan",
+          "compared": 109,
+          "matched": 109,
+          "worst": 8800.0
+        },
+        {
+          "name": "example parking",
+          "compared": 59,
+          "matched": 59,
+          "worst": 0.0
+        },
+        {
+          "name": "example melody",
+          "compared": 935,
+          "matched": 935,
+          "worst": 13.0
+        },
+        {
+          "name": "example rainbow",
+          "compared": 2689,
+          "matched": 2689,
+          "worst": 32.0
+        },
+        {
+          "name": "example safe",
+          "compared": 2342,
+          "matched": 2342,
+          "worst": 11.0
+        },
+        {
+          "name": "example volume",
+          "compared": 9,
+          "matched": 9,
+          "worst": 11.0
+        },
+        {
+          "name": "example volume, what it says",
+          "compared": 15,
+          "matched": 15,
+          "worst": 0.0
+        },
+        {
+          "name": "sketch echo, what it says",
+          "compared": 78,
+          "matched": 78,
+          "worst": 0.0
+        }
+      ]
+    },
+    {
+      "id": "pwm",
+      "against": "datasheet",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "timer 0, a square wave",
+          "compared": 1680,
+          "matched": 1680,
+          "worst": 0.0
+        },
+        {
+          "name": "timer 0, fast PWM",
+          "compared": 1750,
+          "matched": 1750,
+          "worst": 0.0
+        },
+        {
+          "name": "timer 0, phase correct PWM",
+          "compared": 1400,
+          "matched": 1400,
+          "worst": 0.0
+        },
+        {
+          "name": "timer 1, a square wave",
+          "compared": 2280,
+          "matched": 2280,
+          "worst": 0.0
+        },
+        {
+          "name": "timer 1, fast PWM",
+          "compared": 4850,
+          "matched": 4850,
+          "worst": 0.0
+        },
+        {
+          "name": "timer 1, phase correct PWM",
+          "compared": 5840,
+          "matched": 5840,
+          "worst": 0.0
+        },
+        {
+          "name": "timer 2, a square wave",
+          "compared": 2160,
+          "matched": 2160,
+          "worst": 0.0
+        },
+        {
+          "name": "timer 2, fast PWM",
+          "compared": 2300,
+          "matched": 2300,
+          "worst": 0.0
+        },
+        {
+          "name": "timer 2, phase correct PWM",
+          "compared": 1800,
+          "matched": 1800,
+          "worst": 0.0
+        }
+      ]
+    },
+    {
+      "id": "serial",
+      "against": "datasheet",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "sending at 300",
+          "compared": 432,
+          "matched": 432,
+          "worst": 0.0
+        },
+        {
+          "name": "sending at 9600",
+          "compared": 432,
+          "matched": 432,
+          "worst": 0.0
+        },
+        {
+          "name": "sending at 9600, not doubled",
+          "compared": 432,
+          "matched": 432,
+          "worst": 0.0
+        },
+        {
+          "name": "sending at 19200",
+          "compared": 432,
+          "matched": 432,
+          "worst": 0.0
+        },
+        {
+          "name": "sending at 57600",
+          "compared": 432,
+          "matched": 432,
+          "worst": 0.0
+        },
+        {
+          "name": "sending at 115200",
+          "compared": 432,
+          "matched": 432,
+          "worst": 0.0
+        },
+        {
+          "name": "sending at 1000000",
+          "compared": 432,
+          "matched": 432,
+          "worst": 0.0
+        },
+        {
+          "name": "sending at 2000000",
+          "compared": 432,
+          "matched": 432,
+          "worst": 0.0
+        },
+        {
+          "name": "receiving",
+          "compared": 360,
+          "matched": 360,
+          "worst": 0.0
+        },
+        {
+          "name": "receiving at twice the speed",
+          "compared": 360,
+          "matched": 360,
+          "worst": 0.0
+        }
+      ]
+    },
+    {
+      "id": "simavr-comparator",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the interrupts of the comparator, not the time",
+          "compared": 1340,
+          "matched": 1340,
+          "worst": 0.0,
+          "facts": {
+            "programs": 200
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-converter-free",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the converter one number after the other",
+          "compared": 4280,
+          "matched": 4280,
+          "worst": 7.0,
+          "facts": {
+            "programs": 120
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-converter",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the numbers of the converter, to one step",
+          "compared": 1600,
+          "matched": 1600,
+          "worst": 125.0,
+          "facts": {
+            "programs": 200
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-counted",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the interrupts of a timer counting its pin, not the time",
+          "compared": 200,
+          "matched": 200,
+          "worst": 0.0,
+          "facts": {
+            "programs": 200
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-edges",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the interrupts of the pins",
+          "compared": 8496,
+          "matched": 8496,
+          "worst": 9.0,
+          "facts": {
+            "programs": 300
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-eeprom",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "what the EEPROM keeps, not the time",
+          "compared": 1330,
+          "matched": 1330,
+          "worst": 0.0,
+          "facts": {
+            "programs": 150
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-i2c",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "I2C, the status and the byte at every step, not the time",
+          "compared": 6620,
+          "matched": 6620,
+          "worst": 0.0,
+          "facts": {
+            "programs": 300
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-outputs",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the pins a timer turns over",
+          "compared": 3332,
+          "matched": 3332,
+          "worst": 1.0,
+          "facts": {
+            "programs": 200
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-pins",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "every pin, at every cycle",
+          "compared": 34500000,
+          "matched": 34500000,
+          "worst": 0.0,
+          "facts": {
+            "programs": 1000
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-received",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the bytes the serial port takes",
+          "compared": 11370,
+          "matched": 11370,
+          "worst": 73461.0,
+          "facts": {
+            "programs": 400
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-sent-time",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "when the serial port has room for the next byte",
+          "compared": 1674,
+          "matched": 1674,
+          "worst": 0.0,
+          "facts": {
+            "programs": 400
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-sent",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the bytes the serial port sends, not the time",
+          "compared": 6382,
+          "matched": 6382,
+          "worst": 0.0,
+          "facts": {
+            "programs": 400
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-sleeps",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "what wakes each sleep, not the time",
+          "compared": 2182,
+          "matched": 2182,
+          "worst": 0.0,
+          "facts": {
+            "programs": 120
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-spi",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the SPI, what comes and goes, not the time",
+          "compared": 3841,
+          "matched": 3841,
+          "worst": 0.0,
+          "facts": {
+            "programs": 300
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-timers",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the interrupts of the three timers, in any mode",
+          "compared": 7243,
+          "matched": 7243,
+          "worst": 1.0,
+          "facts": {
+            "programs": 600
+          }
+        }
+      ]
+    },
+    {
+      "id": "simavr-watchdog",
+      "against": "simavr",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the watchdog",
+          "compared": 1125,
+          "matched": 1125,
+          "worst": 9.0,
+          "facts": {
+            "programs": 90
+          }
+        }
+      ]
+    },
+    {
+      "id": "spi",
+      "against": "datasheet",
+      "unit": "cycles",
+      "cases": [
+        {
+          "name": "the clock",
+          "compared": 1920,
+          "matched": 1920,
+          "worst": 0.0
+        },
+        {
+          "name": "the bits, where they are sampled",
+          "compared": 1024,
+          "matched": 1024,
+          "worst": 0.0
+        }
+      ]
+    }
+  ]
+}

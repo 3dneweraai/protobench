@@ -145,11 +145,24 @@ mod tests {
             }
         }
         assert_eq!(id(Modifiers::SHIFT, Key::L), Some("lock"));
-        assert_eq!(id(Modifiers::SHIFT, Key::O), Some("scope"));
         assert_eq!(id(ctrl, Key::Z), Some("undo"));
         assert_eq!(id(ctrl | Modifiers::SHIFT, Key::Z), Some("redo"));
-        assert_eq!(id(ctrl, Key::O), None);
-        assert_eq!(id(Modifiers::NONE, Key::Q), None);
+        assert_eq!(id(Modifiers::NONE, Key::F24), None);
+        // A key alone is itself with Shift held too, and with Ctrl it is not,
+        // where no other action is by the two.
+        let all = || feature::actions().iter().flat_map(|one| one.shortcuts());
+        for alone in all().filter(|shortcut| shortcut.modifiers == Modifiers::NONE) {
+            let has = |held: fn(Modifiers) -> bool| {
+                all().any(|other| other.key == alone.key && held(other.modifiers))
+            };
+            if !has(|held| held.shift) {
+                let meant = id(Modifiers::NONE, alone.key);
+                assert_eq!(id(Modifiers::SHIFT, alone.key), meant, "{alone:?}");
+            }
+            if !has(|held| held.command || held.ctrl) {
+                assert_eq!(id(ctrl, alone.key), None, "{alone:?}");
+            }
+        }
     }
 
     #[test]

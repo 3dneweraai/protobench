@@ -1,0 +1,18 @@
+# Instruments
+
+## The oscilloscope
+
+The square wave at the top of the window, or the key O, opens an oscilloscope
+under the bench. Put it on up to four points, by their names or by a click on
+a pin, a hole or a leg: it draws volts, or high and low where that is all
+there is, and reads the frequency, the duty and the extremes of each. It sets
+itself; the time base, the trigger, a single shot and two cursors are there
+for the rest. Choose UART, I²C or SPI and what the bus says is written under
+its traces, byte by byte, and listed.
+
+## The serial monitor
+
+The serial monitor writes what the board says, or draws it: lines of numbers,
+such as `512` or `asked:4000,there:2722`, become curves, as in the Arduino
+IDE. The example *Filter* shows both: a fast PWM that a capacitor makes into a
+steady voltage.

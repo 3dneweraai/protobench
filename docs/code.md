@@ -1,0 +1,31 @@
+# The files and the code
+
+The window shows the files of the project too: the sheet in the title bar, or
+the key F, puts them beside the bench, open on the code of the program. The
+project file is text that can be typed in, and what is typed goes on the bench
+as soon as it is a project the bench can build; the code is written and built
+there; the program and what publishing adds are there to read.
+
+## The program
+
+Among the files of the project is what the program on the bench was made from:
+the C of an example, of a project from GitHub, or the file beside the one the
+window follows. On a desktop you change it and press **Build**, or Ctrl+Enter:
+what the compiler refuses is shown at its lines, and what it accepts goes on
+the bench, where undo takes it back like any change. It needs the same
+compiler as `protobench mcp`. In a browser there is no compiler: the code is
+only read, and a `.hex` picked or dropped on the page becomes the program of
+the project, kept between visits. A new project starts with a program that
+does nothing.
+
+## Arduino sketches
+
+What a tutorial tells you to paste runs here, on the simulated chip and
+against the simulated parts: a sketch with `setup()` and `loop()`, and the
+libraries most of them include. Servo, Wire, SPI, EEPROM, SoftwareSerial,
+LiquidCrystal and LiquidCrystal I2C, Adafruit NeoPixel, FastLED, the DHT
+sensor library, Adafruit SSD1306 with GFX, U8g2, Keypad, Encoder and NewPing
+come in the container `protobench doctor --fix --docker` makes, each at a
+fixed version, and compiling reaches no network. `examples/sketches` has one
+for each part, and `protobench doctor` tells which are there.
+[What a sketch has](mcp.md#what-a-sketch-has) has the rest.

@@ -5,8 +5,8 @@ where a circuit becomes a board that a factory makes. *Export to KiCad* is in
 the menu that saves the schematic, and in the palette (Ctrl+K). On a computer
 it writes a folder among the downloads, and in a browser it gives a ZIP of it.
 Nothing that is there is written over: the second one is `-2`. An assistant
-gets the same files as text, from the tool `schematic` of the
-[MCP server](mcp.md). It is a project of KiCad 8 or later:
+gets the same files as text, from the tool
+[`schematic`](tools/schematic.md). It is a project of KiCad 8 or later:
 
 | File | What it is |
 | --- | --- |

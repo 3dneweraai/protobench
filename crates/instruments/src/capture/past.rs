@@ -3,7 +3,7 @@
 use protobench_contracts::Time;
 
 use super::Capture;
-use crate::line::{Line, Reader};
+use crate::line::{Edge, Level, Line, Reader};
 
 /// Changes less than this apart, in picoseconds, are the same one. When a slow
 /// slope goes by a level is found between two instants at which its voltage is
@@ -20,8 +20,35 @@ impl Capture {
     /// between. When what was done again was not the same, it is let go of.
     /// Nothing is made up: on an instant of which nothing is known the
     /// recording begins again.
+    ///
+    /// It compares the two to tell. Who knows that it is the same run goes
+    /// [`Capture::along_to`] it instead.
     pub fn go_to(&mut self, at: Time) {
+        self.turn_to(at.as_ps(), true);
+    }
+
+    /// The same, in a run that is known to do again what it did: what is known
+    /// of later is what comes, until [`Capture::forget_later`].
+    pub fn along_to(&mut self, at: Time) {
+        self.turn_to(at.as_ps(), false);
+    }
+
+    /// The run goes another way from here on: what was known of later will not
+    /// come.
+    pub fn forget_later(&mut self) {
+        self.later.clear();
+    }
+
+    /// Lets go of all of it, and begins again at an instant.
+    pub fn begin_at(&mut self, at: Time) {
         let at = at.as_ps();
+        self.turns += 1;
+        self.later.clear();
+        self.lines.fill(nothing(at));
+        self.readers.fill(Reader::at(Level::default()));
+    }
+
+    fn turn_to(&mut self, at: u64, compares: bool) {
         self.turns += 1;
         let Some((from, until)) = range(&self.lines) else {
             return;
@@ -29,7 +56,8 @@ impl Capture {
         let mut later = std::mem::take(&mut self.later);
         if let Some((again, end)) = range(&later) {
             if again <= until {
-                if end > until && is_same(&self.lines, &later, again.max(from), until) {
+                let is_same = || is_same(&self.lines, &later, again.max(from), until);
+                if end > until && (!compares || is_same()) {
                     join(&mut self.lines, &mut later);
                 }
                 later.clear();
@@ -43,13 +71,8 @@ impl Capture {
         let rest: Vec<Line> = if (from..=until).contains(&at) {
             self.lines.iter_mut().map(|line| cut(line, at)).collect()
         } else {
-            let line = Line {
-                from: at,
-                until: at,
-                ..Line::default()
-            };
             let count = self.lines.len();
-            std::mem::replace(&mut self.lines, vec![line; count])
+            std::mem::replace(&mut self.lines, vec![nothing(at); count])
         };
         if later.is_empty() && at < until {
             later = rest;
@@ -64,6 +87,15 @@ impl Capture {
     /// lines before is to be read again.
     pub fn turns(&self) -> u64 {
         self.turns
+    }
+}
+
+/// A line of which nothing is known yet.
+fn nothing(at: u64) -> Line {
+    Line {
+        from: at,
+        until: at,
+        ..Line::default()
     }
 }
 
@@ -88,7 +120,19 @@ fn is_same(lines: &[Line], others: &[Line], from: u64, to: u64) -> bool {
 /// Adds to lines what others know after them.
 fn join(lines: &mut [Line], later: &mut [Line]) {
     for (line, other) in lines.iter_mut().zip(later) {
-        let known = other.edges.partition_point(|edge| edge.at <= line.until);
+        let (until, is) = (line.until, line.level(line.until));
+        let mut known = other.edges.partition_point(|edge| edge.at <= until);
+        let was = other.level(until);
+        if was != is {
+            // One of the two found a change a hair before this, and the other
+            // a hair after: it is there once.
+            let next = other.edges.get(known);
+            if next.is_some_and(|edge| edge.to == is && edge.at - until <= SAME) {
+                known += 1;
+            } else {
+                line.edges.push(Edge { at: until, to: was });
+            }
+        }
         line.edges.extend(other.edges.drain(known..));
         line.until = other.until;
     }
@@ -114,7 +158,6 @@ mod tests {
     use protobench_core::Moment;
 
     use super::*;
-    use crate::{Edge, Level};
 
     const US: u64 = 1_000_000;
 
@@ -245,6 +288,45 @@ mod tests {
         let is_like = |at| is_same(&line(50 * US), &line(at), 0, 100 * US);
         assert!(is_like(50 * US + 900_000));
         assert!(!is_like(52 * US));
+    }
+
+    #[test]
+    fn who_knows_it_is_the_same_run_has_a_change_near_the_cut_once() {
+        // The same rise, found a little before 50 the first time and a little
+        // after the second, or the other way around.
+        let low = still(0, 0.0).remove(0);
+        let rise = |ps: u64| Moment {
+            at: Time::from_ps(ps),
+            ..still(50, 5.0).remove(0)
+        };
+        let near = 400_000;
+        for (first, second) in [
+            (50 * US - near, 50 * US + near),
+            (50 * US + near, 50 * US - near),
+        ] {
+            let mut capture = Capture::new(vec!["A0".to_owned()], us(0));
+            capture.take(&[vec![low, rise(first)]], us(100));
+            capture.along_to(us(20));
+            let mut again = vec![still(20, 0.0).remove(0)];
+            again.extend((second <= 50 * US).then(|| rise(second)));
+            capture.take(&[again], us(50));
+            capture.along_to(us(100));
+            let line = &capture.lines()[0];
+            assert_eq!(capture.range(), (0, 100 * US));
+            assert_eq!(line.edges().len(), 1, "{first} and {second}: {line:?}");
+            assert_eq!(line.level(100 * US), Level::High);
+        }
+    }
+
+    #[test]
+    fn what_will_not_come_is_forgotten_even_when_it_looks_the_same() {
+        let mut capture = begun(0, 200);
+        capture.along_to(us(52));
+        capture.forget_later();
+        // The same so far, in a run that is another.
+        capture.take(&[seen(52, 90)], us(90));
+        capture.along_to(us(120));
+        assert_eq!(capture.range(), (120 * US, 120 * US));
     }
 
     #[test]
