@@ -9,7 +9,9 @@ use std::collections::VecDeque;
 use protobench_contracts::{Span, Time};
 use protobench_core::BenchError;
 use protobench_engine_avr::{Mark, Trail};
-use protobench_project::{Did, Found, Keys, Kind, Look, Past, Record, Search, Sought, findings};
+use protobench_project::{
+    Did, Finding, Found, Keys, Kind, Look, Past, Record, Search, Sought, findings,
+};
 use protobench_view::Scene;
 use web_time::Instant;
 
@@ -198,6 +200,25 @@ impl Sim {
             Look::Found(Found::Chip(mark)) => Some(mark),
             _ => None,
         }
+    }
+
+    /// When the first of what is dangerous now was so for the first time, of
+    /// what is still known of the run.
+    pub(crate) fn first_danger(&self) -> Option<(Time, Finding)> {
+        let now = self.built.bench.now();
+        let mut left: Vec<&Finding> = self.dangers().collect();
+        let mut first = None;
+        // From now back: each until a time when it was not so.
+        let told = self.travel.told.iter().rev();
+        for (at, record) in told.skip_while(|(at, _)| *at > now) {
+            let then = findings(&self.opened.project, Some(&record.facts()));
+            left.retain(|danger| then.iter().any(|was| was.is_same(danger)));
+            let Some(danger) = left.first() else {
+                break;
+            };
+            first = Some((*at, (*danger).clone()));
+        }
+        first
     }
 
     /// Goes there by way of a little before: the eye and the meters take that

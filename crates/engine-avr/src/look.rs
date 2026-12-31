@@ -1,6 +1,8 @@
 //! What is inside the chip, for a debugger to show, and where it stops the
 //! program. Looking changes nothing: a run goes on as if nobody had looked.
 
+use protobench_contracts::Time;
+
 use crate::{
     Atmega328p, disassemble, names,
     timer::{Look as TimerLook, Timer},
@@ -44,6 +46,12 @@ impl Atmega328p {
     /// Cycles since power-on, by the end of the last instruction.
     pub fn cycles(&self) -> u64 {
         self.cpu.cycles
+    }
+
+    /// The instant the last instruction was over. It may be past the bench's,
+    /// for the chip goes ahead while nobody is told of anything.
+    pub fn time(&self) -> Time {
+        self.clock.time_of(self.cpu.cycles)
     }
 
     /// Whether it is asleep, waiting for something to wake it.

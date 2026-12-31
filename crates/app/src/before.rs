@@ -219,7 +219,8 @@ impl App {
         let Some((about, mut search)) = self.states.get_mut::<Before>().search.take() else {
             return;
         };
-        if self.sim.running || self.sim.built.bench.now() != search.from() {
+        let now = self.sim.past().map(|past| past.now);
+        if self.sim.running || now != Some(search.from()) {
             // Something else was done meanwhile.
             return;
         }

@@ -464,7 +464,7 @@ impl Built {
         let tape = self.tape.as_ref()?;
         Some(Past {
             from: tape.kept.front()?.at,
-            now: self.bench.now(),
+            now: self.shown(tape),
             to: tape.until,
             is_behind: tape.is_behind(),
             dropped: tape.dropped,
@@ -473,6 +473,16 @@ impl Built {
             most: tape.most,
             taken: tape.taken,
         })
+    }
+
+    /// The instant it is at. After something went wrong it is at none, and the
+    /// last there is a way to is told.
+    fn shown(&self, tape: &Tape) -> Time {
+        if tape.spot == Spot::Nowhere {
+            tape.until
+        } else {
+            self.bench.now()
+        }
     }
 
     /// [`Past::dropped`] alone, which costs nothing to ask at every step.
@@ -605,7 +615,11 @@ impl Built {
 
     /// Writes down what was done.
     fn wrote(&mut self, act: Act) {
-        let now = self.bench.now();
+        self.wrote_until(act, self.bench.now());
+    }
+
+    /// The same, for an act that was over at `now`.
+    fn wrote_until(&mut self, act: Act, now: Time) {
         if let Some(tape) = &mut self.tape
             && tape.spot != Spot::Nowhere
         {
@@ -626,7 +640,14 @@ impl Built {
         let from = self.bench.now();
         let (is_settled, ran) = self.advance(deadline);
         if !matches!(ran, Ok(()) | Err(BenchError::Paused)) {
-            // It is not one to do again: the way back is to before it.
+            // It is done again up to the instruction that went wrong, which
+            // is not. Of what else goes wrong, nothing is.
+            let chip = self.avr().map(Atmega328p::time);
+            let is_chip = matches!(ran, Err(BenchError::Engine { .. }));
+            let good = chip.filter(|to| is_chip && (from..=deadline).contains(to));
+            if let Some(to) = good.filter(|to| *to > from) {
+                self.wrote_until(Act::Run(to), to);
+            }
             if let Some(tape) = &mut self.tape {
                 tape.spot = Spot::Nowhere;
             }

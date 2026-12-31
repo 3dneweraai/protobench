@@ -87,7 +87,8 @@ pub enum Look {
 impl Built {
     /// Begins to look for the last of something before now.
     pub fn search(&self, sought: Sought) -> Search {
-        let now = self.bench.now();
+        let tape = self.tape.as_deref();
+        let now = tape.map_or_else(|| self.bench.now(), |tape| self.shown(tape));
         Search {
             sought,
             from: now,

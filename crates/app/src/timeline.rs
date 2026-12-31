@@ -17,7 +17,7 @@ use protobench_project::Past;
 use crate::{
     app::{App, NARROW},
     bars::{Bar, OnBar, TALL},
-    feature::{Action, Feature, Section, Sign},
+    feature::{Action, Feature, Section, Sign, on_desk},
     text::tr,
     theme::{self, Glass, icon},
 };
@@ -27,6 +27,7 @@ pub(crate) const FEATURE: Feature = Feature::new("timeline")
     .actions(ACTIONS)
     .places(&[("timeline", "the line of the run")])
     .shows(&[("the line of the run", |app| app.sim.remembers().is_some())])
+    .tools(on_desk!(crate::mcp::rewind::TOOLS))
     .bar(&[OnBar::new("timeline", Bar::Run, 45).leaves(15)])
     .each_frame(App::timeline_frame);
 
