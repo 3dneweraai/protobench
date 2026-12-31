@@ -238,16 +238,26 @@ export const launch = async (picture) => {
   /// A click on a button of the bars, by the name it has in the source,
   /// wherever it stands now: in the menu of what has no room, if it left.
   web.press = async (name) => {
-    const place = async (name) => JSON.parse(await evaluate(`import("${page}pkg/protobench.js")
+    const told = async (name) => JSON.parse(await evaluate(`import("${page}pkg/protobench.js")
       .then((bench) => JSON.stringify([...bench.place_of_a_button("${name}")]))`));
+    // The bars and a menu measure what is in them in their first frames, and
+    // only then is each thing in its place: where it is twice in a row.
+    const place = async (name) => {
+      let at = await told(name);
+      for (let tries = 0; tries < 20; tries++) {
+        await web.drawn(3);
+        const next = await told(name);
+        if (`${next}` === `${at}`) return at;
+        at = next;
+      }
+      throw new Error(`the button called ${name} does not stand still`);
+    };
     let at = await place(name);
     if (!at.length) {
       const more = await place("more");
       if (more.length) {
         await web.click(more);
-        // A menu measures itself in its first frame, and only then goes to
-        // its place, and what is in it with it.
-        await web.drawn(5);
+        await web.drawn(3);
         at = await place(name);
       }
     }
