@@ -11,7 +11,7 @@ use eframe::egui::{
     RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use protobench_assembly::{Assembly, Stage, Step, What, Words};
-use protobench_project::{Kind, bands};
+use protobench_project::{Kind, Terminal, bands};
 use protobench_view::{BAND_COLORS, Camera, Thing};
 
 use super::{BACK, NEXT, bench, plugged};
@@ -602,8 +602,14 @@ fn where_it_goes(ui: &mut Ui, t: Tokens, assembly: &Assembly, step: Step, wire: 
         return;
     }
     let spots = assembly.words(step).spots;
+    // A chip has many legs, all in holes: the letter and the number do.
+    let is_many = places.len() > 4;
     let mut lines = Vec::new();
     for (leg, at) in &places {
+        if is_many && matches!(at, Terminal::Hole { .. }) {
+            lines.push((at.to_string(), leg.clone()));
+            continue;
+        }
         // Those of a button that are not in the words are holes too.
         let words = spots.iter().find(|spot| spot.at == *at);
         let words = words.map_or_else(
@@ -612,8 +618,7 @@ fn where_it_goes(ui: &mut Ui, t: Tokens, assembly: &Assembly, step: Step, wire: 
         );
         lines.push((words, leg.clone()));
     }
-    // A chip has many legs, and they are short.
-    let columns: u8 = if lines.len() > 4 { 2 } else { 1 };
+    let columns: u8 = if is_many { 2 } else { 1 };
     let wide = ui.available_width() / f32::from(columns);
     let mut dots: Vec<Pos2> = Vec::new();
     let rows = lines.chunks(usize::from(columns));
