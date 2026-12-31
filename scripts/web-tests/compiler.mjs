@@ -36,7 +36,13 @@ export const test = async (web) => {
     await web.open({ project, kept: more });
     await seen();
     await web.press("files");
+    for (let tries = 0; !(await seen()).text; tries++) {
+      if (tries > 120) throw new Error("the code is not shown");
+      await wait(500);
+    }
+    // The panel comes in with a movement.
     await wait(1000);
+    await web.drawn(3);
   };
   const press = async (key, code, number, times = 1, more) => {
     for (let n = 0; n < times; n++) await web.type(key, code, number, more);
@@ -76,13 +82,14 @@ export const test = async (web) => {
     if ((await seen()).text !== text) throw new Error("the text was not pasted");
   };
   const build = async () => {
+    const { built } = await seen();
     await web.type("Enter", "Enter", 13, { ctrl: true });
     for (let tries = 0; tries < 400; tries++) {
       await wait(250);
       const now = await seen();
-      if (!now.building && tries > 2) return now;
+      if (now.built > built) return now;
     }
-    throw new Error("it is building still");
+    throw new Error("the build did not begin, or did not end");
   };
   /// How long the light takes from one time it comes on to the next, in the
   /// seconds of the bench. A slow machine sees it ten times in one of those:

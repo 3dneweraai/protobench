@@ -241,15 +241,14 @@ impl Code {
         self.compiler.is_some()
     }
 
-    /// The text, what was said of it, and whether it is being built, for a test
-    /// of the page.
+    /// The text and what was said of it, for a test of the page.
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn told(&self) -> (String, String, bool) {
+    pub(crate) fn told(&self) -> (String, String) {
         let said = match &self.built {
             Built::Not | Built::Building => String::new(),
             Built::Failed(said) | Built::Done { said, .. } => said.clone(),
         };
-        (self.text.clone(), said, self.built == Built::Building)
+        (self.text.clone(), said)
     }
 
     /// How much of the compiler came, of how much, while a page waits for it.
@@ -641,6 +640,8 @@ impl App {
         }
         if let Some((text, answer)) = self.code.take() {
             self.built(text, answer);
+            #[cfg(target_arch = "wasm32")]
+            crate::tried::a_build_ended();
         }
         self.find_lines(ctx);
         self.mark_lines();

@@ -21,7 +21,8 @@ struct Seen {
     light: Vec<(f64, f32)>,
     text: String,
     said: String,
-    is_building: bool,
+    /// How many builds came to an end.
+    built: u32,
 }
 
 thread_local! {
@@ -45,10 +46,15 @@ pub fn seen_by_a_test(part: &str) -> String {
             "light": light,
             "text": seen.text,
             "said": seen.said,
-            "building": seen.is_building,
+            "built": seen.built,
         })
         .to_string()
     })
+}
+
+/// A build came to an end. It can begin and end between two pictures.
+pub(crate) fn a_build_ended() {
+    SEEN.with_borrow_mut(|seen| seen.built += 1);
 }
 
 impl App {
@@ -67,7 +73,7 @@ impl App {
                 }
                 seen.light.push((self.sim.seconds(), *shines));
             }
-            (seen.text, seen.said, seen.is_building) = self.code.told();
+            (seen.text, seen.said) = self.code.told();
         });
     }
 }
