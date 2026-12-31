@@ -42,8 +42,8 @@ const ALL: &[(&str, &str)] = &[
         include_str!("footprints/kicad/DIP-16_W7.62mm.kicad_mod"),
     ),
     (
-        "LED_THT:LED_D5.0mm-4_RGB",
-        include_str!("footprints/kicad/LED_D5.0mm-4_RGB.kicad_mod"),
+        "LED_THT:LED_D5.0mm-4_RGB_Wide_Pins",
+        include_str!("footprints/kicad/LED_D5.0mm-4_RGB_Wide_Pins.kicad_mod"),
     ),
     (
         "LED_THT:LED_D5.0mm",

@@ -31,7 +31,7 @@ pub struct Rules {
 pub const RULES: Rules = Rules {
     clear: 2_000,
     track: 3_000,
-    ring: 2_500,
+    ring: 2_000,
     holes: 5_000,
     edge: 5_000,
     hole: 4_000,
@@ -146,28 +146,34 @@ pub fn problems(board: &Board) -> Vec<String> {
             found.push(format!("{} is over a plug of the Arduino", told(metal)));
         }
     }
-    let mut holes: Vec<(usize, Blob, String)> = Vec::new();
-    for (n, placed) in board.placed.iter().enumerate() {
+    found.extend(holes(board));
+    found
+}
+
+/// What is wrong with the holes of a board: those that are too near to each
+/// other, and those with too little copper around them. The hole of a part can
+/// be no less than its maker has it, and one that no factory takes is told of
+/// the same.
+fn holes(board: &Board) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut holes: Vec<(Blob, String)> = Vec::new();
+    for placed in &board.placed {
         for pad in &placed.footprint.pads {
+            let told = format!("pad {} of {}", pad.number, placed.piece.reference);
+            let ring = (pad.size.x - pad.hole.x).min(pad.size.y - pad.hole.y) / 2;
+            if pad.is_plated && ring < RULES.ring {
+                found.push(format!("{told} has {:.3} mm around its hole", mm(ring)));
+            }
             let hole = pad.hole_blob(placed.on(pad.at), placed.turn(pad));
-            holes.push((
-                n,
-                hole,
-                format!("the hole of a pad of {}", placed.piece.reference),
-            ));
+            holes.push((hole, format!("the hole of {told}")));
         }
     }
-    let parts = board.placed.len();
-    for (n, via) in board.vias.iter().enumerate() {
-        holes.push((
-            parts + n,
-            Blob::round(via.at, VIA_HOLE),
-            "a hole".to_owned(),
-        ));
+    for via in &board.vias {
+        holes.push((Blob::round(via.at, VIA_HOLE), "a hole".to_owned()));
     }
-    for (n, (of, hole, told)) in holes.iter().enumerate() {
-        for (other_of, other, other_told) in &holes[..n] {
-            if of != other_of && hole.far_from(other) < mm(RULES.holes) - NONE {
+    for (n, (hole, told)) in holes.iter().enumerate() {
+        for (other, other_told) in &holes[..n] {
+            if hole.far_from(other) < mm(RULES.holes) - NONE {
                 found.push(format!("{told} is too near to {other_told}"));
             }
         }

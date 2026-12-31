@@ -201,7 +201,7 @@ pub(crate) fn of(kind: Kind, is_spare_free: bool) -> Entry {
             ..entry(
                 "Device",
                 "LED_RKGB",
-                "LED_THT:LED_D5.0mm-4_RGB",
+                "LED_THT:LED_D5.0mm-4_RGB_Wide_Pins",
                 &[&["1"], &["2"], &["3"], &["4"]],
             )
         },

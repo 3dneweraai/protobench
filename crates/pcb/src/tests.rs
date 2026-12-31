@@ -197,6 +197,17 @@ fn copper_that_is_too_near_or_out_of_the_board_is_a_problem() {
     assert!(
         problems(&holes)
             .iter()
-            .any(|p| p.contains("the hole of a pad"))
+            .any(|p| p.contains("the hole of pad"))
+    );
+    // A pad with next to no copper around its hole, as the closest of the
+    // footprints of an RGB LED has.
+    let mut thin = good;
+    let pad = &mut thin.placed[1].footprint.pads[0];
+    pad.size.x = pad.hole.x + 1_700;
+    let found = problems(&thin);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].ends_with("has 0.085 mm around its hole"),
+        "{found:?}"
     );
 }
