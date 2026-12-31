@@ -106,6 +106,19 @@ LiquidCrystal I2C makes your browser fetch that library from
 `downloads.arduino.cc`, since their licenses let nobody else give them, and
 Arduino then sees your internet address, as any site does, and not your code.
 
+## What being in the gallery shows
+
+[The public gallery](gallery.md) has nothing of yours unless you say yes, for
+each project. Then anyone sees the name of your account on GitHub and, of that
+project, its address, its name, the description of its repository, its picture,
+its board and parts, its stars and the day its repository was made. All of that
+is public on GitHub already. Whoever is written as `author` in the file is not
+shown. When you take the yes back it is gone in about two hours, and we keep no
+copy.
+
+Looking at the gallery tells us nothing. The pictures come from GitHub, which
+sees the internet address of whoever asks for them, as any site does.
+
 ## Where it goes
 
 To [Sentry](https://sentry.io), a service that keeps faults for whoever makes a

@@ -27,6 +27,9 @@ a { color: var(--on-soft); }
 .bar, main { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
 .bar { display: flex; align-items: center; justify-content: space-between; height: 68px; }
 .brand { color: var(--ink); font-weight: 650; text-decoration: none; letter-spacing: -.01em; }
+.bar nav { display: flex; align-items: baseline; gap: 18px; }
+#gallery { color: var(--dim); font-size: 14px; font-weight: 550; text-decoration: none; }
+#gallery:hover { color: var(--ink); }
 .segments { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--inset); }
 .segments button { border: 0; background: none; color: var(--dim); font-size: 13px; font-weight: 550;
   padding: 5px 13px; min-height: 30px; border-radius: 7px; }

@@ -107,7 +107,9 @@ window asks for a GitHub account, and keeps each project of yours in a public
 repository there, where anyone can open it by its address. A link opens it in
 a browser for whoever has it, to look at and run, with no account and nothing
 to install: [docs/open-projects.md](docs/open-projects.md). Each has
-[a public page](docs/project-page.md) too, that tells what it takes.
+[a public page](docs/project-page.md) too, that tells what it takes. And
+[the gallery](https://protobench.3dneweraai.com/gallery/) shows the ones whose
+authors said yes to it: [docs/gallery.md](docs/gallery.md).
 
 ## What it does
 

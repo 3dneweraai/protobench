@@ -138,9 +138,15 @@ pub(crate) struct Example {
     hex: &'static str,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl Example {
+    /// What it is asked for by, in an address and by an assistant:
+    /// `parking-sensor`.
+    pub(crate) fn slug(&self) -> String {
+        self.name[0].to_lowercase().replace(' ', "-")
+    }
+
     /// What its folder and its files are called.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn called(&self) -> &'static str {
         self.firmware.trim_end_matches(".hex")
     }
@@ -596,6 +602,8 @@ mod web {
         let query = web_sys::window().and_then(|window| window.location().search().ok());
         let query = query.unwrap_or_default();
         let link = Repository::linked(&query);
+        // Or one of ours, `?example=crossing`, as the public gallery opens it.
+        let ours = crate::visit::example_in(&query).map(str::to_owned);
         // Or the address of one that an assistant built, `?from=https://…`,
         // which is asked for the same way.
         let sent = crate::sent::address(&query);
@@ -612,6 +620,8 @@ mod web {
                     } else if let Some(link) = link {
                         app.visit.copies = crate::visit::asks_for_a_copy(&query);
                         app.open_link(link);
+                    } else if let Some(ours) = ours {
+                        app.open_ours(&ours);
                     }
                     Ok(Box::new(app))
                 }),
