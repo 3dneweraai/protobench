@@ -355,7 +355,7 @@ const glance = (told) => {
 
 /// Has the file read, away from the page, and hears what is in it.
 const study = (told, hear) => new Promise((done) => {
-  const reader = new Worker("reader.js", { type: "module" });
+  const reader = new Worker(new URL("reader.js", import.meta.url), { type: "module" });
   const end = () => { clearTimeout(late); reader.terminate(); done(); };
   // The first wait is for the network, which has its own pace.
   let late = setTimeout(end, 60_000);

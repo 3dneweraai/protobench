@@ -7,10 +7,15 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { extname, join, normalize } from "node:path";
+import { extname, join, normalize, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm",
   ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png" };
+
+/// The folder the pages are opened from: `web/`, or the one that goes to the
+/// site, when `PROTOBENCH_SITE` says where that is.
+export const pages = process.env.PROTOBENCH_SITE ? pathToFileURL(`${resolve(process.env.PROTOBENCH_SITE)}/`) : new URL("../web/", import.meta.url);
 
 export const wait = (ms) => new Promise((later) => setTimeout(later, ms));
 

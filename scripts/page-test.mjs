@@ -6,7 +6,7 @@
 
 import { readFile } from "node:fs/promises";
 
-import { browser, same, serve, wait } from "./browser.mjs";
+import { browser, pages, same, serve, wait } from "./browser.mjs";
 
 const picture = process.argv[2] ?? "web-test-page";
 const root = new URL("../", import.meta.url);
@@ -124,7 +124,7 @@ const github = ({ url }) => {
   return body ? { body } : { code: 404, body: '{"message": "Not Found"}' };
 };
 
-const site = await serve(new URL("web/", root).pathname);
+const site = await serve(pages.pathname);
 const tab = await browser(github);
 const { evaluate, until, asked } = tab;
 

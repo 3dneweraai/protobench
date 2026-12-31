@@ -176,5 +176,21 @@ Files, and nothing else is needed:
   `p/`, `embed/` and `shop/` ask to go without it, as it lets a page do:
   `<meta name="paginas-barra" content="nao">`.
 - **`.wasm` as `application/wasm`**, compressed, as for the app.
+- **Files of one site, together.** A host of files lets each be kept for some
+  minutes by itself, and the script of one site with the WebAssembly of another
+  opens nothing: the window stays at "Loading the bench…", and the bench in a
+  page blames the browser. So `scripts/publish.mjs` makes the folder that goes
+  up: what a page runs is in `v/<hash>/`, named after what is in it, each page
+  says which is its own, and the folders of the last day stay, for a page that
+  was kept or left open. A `?v=` in the address would not do: GitHub Pages
+  answers with what it kept, whatever is after the `?`.
+
+GitHub Pages sends none of the headers above and lets nobody add one, and the
+page, the embed and the app need none of them: it sends no `X-Frame-Options`, so
+any site can have the embed in it, and what each page may do is said in the page
+itself. The one that is missed is `frame-ancestors 'self'` for all but `embed/`,
+which a page cannot say of itself: another site can put the window in a frame.
+It gets nothing by that, for a browser gives a page in a frame of another site a
+storage of its own, with no account connected in it.
 - **Nobody may be asked to sign in** to get `p/`, `embed/`, `shop/` and `pkg/`:
   a frame of another site sends no cookie, and would show the sign-in page.
