@@ -45,17 +45,24 @@ com uma referência em Python.
 
 ## Instale
 
-Ainda não há uma versão pronta para baixar, então ele é compilado no seu
-computador, com o [Rust](https://rustup.rs), no Linux, no macOS ou no Windows:
+No Linux e no macOS, em um terminal:
 
 ```sh
-cargo install --locked --git https://github.com/3dneweraai/protobench protobench
+curl -fsSL https://github.com/3dneweraai/protobench/releases/latest/download/install.sh | sh
 ```
 
-No Linux, ele precisa do que uma janela e o som usam para compilar:
-`sudo apt install libasound2-dev` no Debian e no Ubuntu. Depois,
-`protobench doctor --fix` busca um compilador de firmware quando o computador
-não tem nenhum, e `protobench doctor` diz o que há nele a qualquer momento.
+No Windows, no PowerShell:
+
+```powershell
+irm https://github.com/3dneweraai/protobench/releases/latest/download/install.ps1 | iex
+```
+
+Ela não pede senha, confere o que baixou e busca um compilador de firmware quando
+o computador não tem nenhum. A mesma linha atualiza, e `protobench doctor` diz o
+que há nele a qualquer momento. Ninguém o assinou ainda, e os sistemas dizem isso:
+[docs/install.pt-BR.md](docs/install.pt-BR.md) conta o que você pode encontrar,
+onde ele roda, como fazer à mão, como tirar do computador e como compilar a partir
+daqui.
 
 ## Rode
 

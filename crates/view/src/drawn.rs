@@ -392,7 +392,7 @@ impl Scene {
                 color: subject.light(light) * near(*times),
                 reach: near(*reach),
             }),
-            Shape::Turns { at, shapes } => {
+            Shape::Turns { at, shapes, .. } => {
                 let pivot = to(at);
                 let spinner = Some(self.spinner(pivot));
                 let pen = pen.moved(pivot);

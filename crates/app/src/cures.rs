@@ -153,13 +153,13 @@ pub(crate) fn fix(
 /// Whether an LED still has a resistor in line when those too small to be one
 /// for it are taken for wires. Any other part has nothing to hold back.
 fn is_held_back(project: &Project, facts: &Facts, part: usize) -> bool {
-    let what = project.parts.get(part).map(|part| part.kind);
-    if !matches!(what, Some(Kind::Led { .. })) {
+    let what = project.parts.get(part);
+    if !what.is_some_and(|part| part.kind.package().is_one_light()) {
         return true;
     }
     let mut made = project.clone();
     for small in &project.parts {
-        let is_small = matches!(small.kind, Kind::Resistor { ohms } if ohms < ENOUGH);
+        let is_small = small.kind.resistance().is_some_and(|ohms| ohms < ENOUGH);
         if let (true, [from, to]) = (is_small, &small.legs[..]) {
             made.wires.push(Wire {
                 from: *from,
@@ -208,7 +208,7 @@ fn turned_around(project: &Project, part: usize) -> Option<Project> {
 /// that come to it. Answers which part it is.
 fn resisted(project: &Project, bodies: &[Body], part: usize) -> Option<(Project, usize)> {
     let what = project.parts.get(part)?;
-    if !matches!(what.kind, Kind::Led { .. }) {
+    if !what.kind.package().is_one_light() {
         return None;
     }
     let mut legs = what.legs.iter();
@@ -219,7 +219,10 @@ fn resisted(project: &Project, bodies: &[Body], part: usize) -> Option<(Project,
     })
 }
 
-const RESISTOR: Kind = Kind::Resistor { ohms: SERIES };
+/// A resistor of so many ohms, which comes with the program.
+fn resistor(ohms: f64) -> Option<Kind> {
+    Some(Kind::new("resistor")?.with("ohms", ohms))
+}
 
 /// The wires that come to the leg go to another column, and the resistor from
 /// there to the leg.
@@ -235,7 +238,8 @@ fn in_line(project: &Project, bodies: &[Body], leg: Terminal) -> Option<(Project
     if wires.filter(|at| is_on(at)).count() == 0 {
         return None;
     }
-    spans(RESISTOR, leg).into_iter().find_map(|(near, far)| {
+    let resistor = resistor(SERIES)?;
+    spans(resistor, leg).into_iter().find_map(|(near, far)| {
         if !is_free(project, far) {
             return None;
         }
@@ -250,7 +254,7 @@ fn in_line(project: &Project, bodies: &[Body], leg: Terminal) -> Option<(Project
             made.wires[n].from = place(from, &made)?;
             made.wires[n].to = place(to, &made)?;
         }
-        plugged(made, bodies, RESISTOR, near, far)
+        plugged(made, bodies, resistor, near, far)
     })
 }
 
@@ -270,7 +274,7 @@ fn in_line_on_the_desk(project: &Project, leg: Terminal) -> Option<(Project, usi
             }
         }
     }
-    let part = made.add_part(RESISTOR, vec![near, far]);
+    let part = made.add_part(resistor(SERIES)?, vec![near, far]);
     let (from, to) = (near, leg);
     made.wires.push(Wire {
         from,
@@ -288,7 +292,7 @@ fn pulled(
     pin: Terminal,
     supply: Terminal,
 ) -> Option<(Project, usize)> {
-    let kind = Kind::Resistor { ohms: PULL };
+    let kind = resistor(PULL)?;
     let color = if supply == Terminal::Five { RED } else { BLACK };
     let joined = tied(project, pin);
     let fed = tied(project, supply);

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use protobench_project::{Kind, Netlist, Project, Terminal};
+use protobench_project::{Netlist, Project, Terminal};
 
 use crate::{
     protocol::{PINS, Step, pin_of},
@@ -76,8 +76,8 @@ impl Plan {
         let mut steps = vec![Step::Rest];
         steps.extend(each(ALL).map(Step::Pull));
         steps.extend(each(low).map(Step::Hold));
-        let is_ranger = |kind| matches!(kind, Kind::DistanceSensor { .. });
-        let pause = if project.parts.iter().any(|part| is_ranger(part.kind)) {
+        let mut parts = project.parts.iter();
+        let pause = if parts.any(|part| part.kind.package().asked_by.is_some()) {
             ECHO
         } else {
             Duration::ZERO

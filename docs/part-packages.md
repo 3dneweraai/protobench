@@ -7,7 +7,7 @@ of such folders. Protobench comes with one,
 `3dneweraai/protobench-parts`, and opens any other from the name of its
 repository. This is how that is designed, and why.
 
-**It is a design, and little of it is in the program yet.** [The order](#the-order)
+**It is being built, and not all of it is in the program yet.** [The order](#the-order)
 says what comes first, and [where it stands](#where-it-stands) what is in place.
 
 ## What a package has to say
@@ -17,24 +17,24 @@ say is a fault of the format, and the format is what changes.
 
 | Fact | Where it is said |
 | --- | --- |
-| Name, short name, name on a wire, in English and Portuguese; with a value or a color in it | `part.json`, `names` |
-| What it is, how it works, its numbers, what a hand can do; what it needs, goes with or stands in for | `part.json`, `guide` |
-| Words it is found by, group and place in the list, usual values, picture | `part.json`, `shelf` |
+| Name, short name, name on a wire, in English and Portuguese; with a value or a color in it | `guide.json`, `name`, `short` and `tag` |
+| What it is, how it works, its numbers, what a hand can do; what it needs, goes with or stands in for | `guide.json` |
+| Words it is found by, and the group it is in | `guide.json`, `search` and `shelf` |
 | What it is called in a shop, by value; packs; what its cable ends in; how a leg is told from the others | `part.json`, `shopping` |
-| Settings: range, value at rest, unit, how it is written; whether a hand moves it while it runs, by which control and how far; how it varies between two real ones | `part.json`, `settings` |
+| Settings: range, value out of the box and at rest, unit, how it is written; whether a hand moves it while it runs, how far and in what words, or the values it is chosen from | `part.json`, `settings` |
 | Legs: name, what each is for, its place on the KiCad symbol and footprint, which have to be joined | `part.json`, `legs` |
 | What is between the legs: resistance, capacitor, diode, transistor, contact, by formulas of the settings | `part.json`, `branches` |
 | The most it takes, how that is averaged, and what happens to it past that | `part.json`, `limits` |
 | What the checker, "why does it not work" and the wiring test need: which way conducts, which leg pushes, listens, answers, or is of a bus, and the deeds it is there to do | `part.json`, `legs`, `branches` and `deeds` |
 | What it does in time | `behaviour.wasm`, and what it hears in `part.json`, `hears` |
-| What it shows: light, colors, dots, characters, angle, speed, note, counters, state | `part.json`, `shows` |
-| What is said of it while it runs, in the window, to an assistant and by a scenario | `part.json`, `says` |
+| What a scenario can see of it: light, color, text, dots, angle, speed, note, outputs | `part.json`, `shows` |
+| What is read off it while it runs, in the window and by an assistant | `guide.json`, `now` and `reading` |
 | How it looks, what moves, shines or is pressed | `drawing.json` |
 | Its symbol, how big it is, which way it reads | `symbol.json` |
 | How it stands: across the gap, on its own cable, which side is the front, in what order it is placed | `part.json`, `stands` |
 | What the assembly guide warns of, by how it was placed | `part.json`, `assembly` |
-| The first circuit to try, and its sketch | `part.json`, `wiring`, and `practice.ino` |
-| What an assistant is told of it | `part.json`, `note` |
+| The first circuit to try, and its sketch | `guide.json`, `wiring`, and `practice.ino` |
+| What an assistant is told of it | `guide.json`, `note` |
 | Proof that it works | `tests/`, projects with [scenarios](scenarios.md) |
 
 What belongs to no part stays in the program: the rules of the checker, the
@@ -45,7 +45,7 @@ way around", a motor's legs 1 and 2 are "a coil".
 
 ## Data, and only then code
 
-`part.json`, `drawing.json` and `symbol.json` are data. A number in them may be
+`part.json`, `guide.json`, `drawing.json` and `symbol.json` are data. A number in them may be
 a formula of the settings, such as `"1e5 * pow(10, -2 * light)"`, with a small
 fixed set of functions, the same ones and in the same order on every computer.
 There is no loop in a formula, nor anything that can fail to end. Resistors,
@@ -91,6 +91,30 @@ calls the module with something whole:
 A new protocol is a new ear, in the program. Until there is one, a part can
 follow the wire edge by edge.
 
+### The number of the interface, and what it promises
+
+A module says by the name of one export, `protobench_1`, which interface it was
+written for, and a file says its `format`. **Every number that was published
+keeps working for good.** A library that nobody has touched for years runs as it
+did.
+
+- **What is new is added to the number there is**: an ear, an export, something
+  to show, room after the end of the block. A module that does not use it does
+  not change, and nothing about it does. One that asks for something a program
+  does not have yet is refused before it runs, with the name of what it lacks and
+  the advice to update.
+- **A new number is only for what cannot be added**, when something that is there
+  has to mean something else. The old number stays beside it, with its own way to
+  the bench.
+- What an instruction costs is part of the promise, for the limit is counted in
+  them: a newer interpreter comes in only if it counts the same.
+
+The tests hold it. They keep one packed library of each number, as the bytes that
+were published and never built again, with a part that uses all there is and one
+that stops at an exact instruction, and compare what each run gives with what was
+written down when it was kept. An addition brings one more. A pull request that
+changes one of those files is the one to refuse.
+
 ### Why this, in numbers
 
 The same Rust, called directly as it is today, and as WebAssembly in wasmi. The
@@ -113,6 +137,11 @@ with other work on it, the best of the runs, 2026-12-31:
   hundred, took 49 ms directly and 51 ms with the ears.
 - Counting what each call spends costs nothing that could be measured, so it is
   always on.
+- **On a slower computer it is still to be measured**: the page with the processor
+  held back 4 and 6 times, on the showcase and on the display alone, in the CI. If
+  it does not reach real time there, what gives is how many pictures a second are
+  drawn, and then the speed of the run, which the window says. The result never
+  gives.
 - The interpreter adds 1.7 MB to the page, 350 KB as it travels.
 - Two of our own engines did work nobody noticed while it was compiled: the
   display drew its 8,192 dots one by one after every 16 bytes, and the buzzer
@@ -129,6 +158,34 @@ What was left aside:
   never returns would freeze the window.
 - **A scripting language**: slower than wasmi, and one more language, when the
   parts we have are in Rust and move almost as they are.
+
+### When a part is dear
+
+The raw ear is a way out, and it is slow: following every edge took the showcase
+from 5.2 times real time to 1.8 in V8, in the table above. So a part that hears
+it is told, from a count and not from a guess. How many times a part is called and
+how many instructions it spends are the same on every computer, and
+`protobench part check` says both, by ear, for each millisecond of its own tests.
+It calls dear a part that is called more than 100 times in a millisecond, or
+spends more than a tenth of the limit, and says which ear does it. While a
+project runs slower than real, the window names the part that spends the most.
+
+A new ear comes later as an addition: the program learns to hear the protocol,
+and whoever wrote a part for the raw ear changes to it in a new version, or not:
+the old one goes on as it was.
+
+### Room for what comes next
+
+None of this is built. It is here so that interface 1 has where to put it, and
+each is an addition.
+
+| What | How it goes in |
+| --- | --- |
+| SPI | An ear, `spi`: the part is chosen, a byte came with the level of the leg that tells a command from data, and the byte that goes back; it is let go. Bytes that need no answer come many at a time, as pulses do. |
+| A color screen, 240 by 320, drawn fast | A picture in the part's own memory, 150 KiB of the 1 MiB, two bytes a dot. The block says where it is and how many times it changed, and the window reads it once for each picture it draws, never for each byte. |
+| What lasts with no power, such as the time of a clock | A piece of memory the part names, which is not wiped when power goes. It is part of the run and goes back in time with it. |
+| The date | A setting of the part, kept in the project. The clock of the computer never enters, or a run would not be the same twice. |
+| A memory card | Its image is a file of the project. The part asks the block for a sector by its number and is called when it is there; what it writes is kept by the run, and becomes a file only when somebody asks for it. |
 
 ### The same run every time
 
@@ -227,7 +284,7 @@ or say something false. So:
 
 It accepts public libraries that a project names by commit and hash, in the same
 sandbox, with a limit for the whole session as well: 16 parts with code and 4
-libraries. It asks `api.github.com` and no other host, for a name that has to
+libraries. It asks GitHub, `api.github.com` and where it serves files, and no other host, for a name that has to
 look like `owner/name`, with a limit of size and of time. The choice is a switch,
 `--libraries`, and it stays off until the tests that attack it pass. Ours only
 would be simpler, but then a project that works in the window would not work for
@@ -239,36 +296,74 @@ The program fetches the file with the person's own GitHub sign-in and hands on
 its bytes. The key never goes into a project, a library's code or the hosted
 server, which refuses a private library and says why.
 
-GitHub's sign-in does not separate reading from writing private repositories,
-and Protobench asks today only for `public_repo`. It will go on doing so. Whoever
-adds a private library chooses then: to sign in again allowing private
-repositories, or to paste a key that only reads that one repository, which is
-what we recommend. `protobench` on the command line and the GitHub Action take
-that key from `PROTOBENCH_LIBRARY_TOKEN`.
+Whoever adds a private library is offered two ways, in this order, with what each
+lets the program do said before the choice:
 
-## Boards, later
+1. **A key for this library only.** It lets Protobench read that one repository.
+   It cannot write to it, nor see any other. The window opens the page of GitHub
+   where it is made and says what to mark there: only this repository, and
+   *Contents: read-only*.
+2. **To sign in again, allowing private repositories.** It is quicker, and it
+   gives more: GitHub does not separate reading from writing here, so Protobench
+   could read and change every private repository of that person. It would only
+   read libraries, but the permission is that wide.
 
-A package says `"is": "part"`. One that says `"is": "board"` will have what a
-board adds: the names of its pins and where they are, what is already soldered
-to them, its limits, and which chip it carries, by a name from a list the program
-has. The chip itself stays in the program: at 16 million instructions a second it
-cannot be interpreted twice. Nothing of this is built, and nothing above is in
-its way.
+The sign-in that everybody has goes on asking only for `public_repo`.
+
+The key is kept where the one of the sign-in is, on that computer or in that
+browser, by the name of the library, and goes nowhere but to `api.github.com`.
+Signing out of GitHub forgets every one of them, and the next time the library is
+needed it is asked for again; what was already loaded stays, by its hash, until it
+is removed. `protobench` on the command line and the GitHub Action take the key
+from `PROTOBENCH_LIBRARY_TOKEN` and keep it nowhere.
+
+## Boards
+
+A folder in `library/boards` is a board, and its `board.json` says `"is":
+"board"`. The Uno is one, and is loaded from there. A board has no code: the chip
+stays in the program, for at 16 million instructions a second it cannot be
+interpreted twice.
+
+| What a board says | Where |
+| --- | --- |
+| Which chip it carries, by a name from a list the program has, and how fast its crystal goes | `chip`, `clock` |
+| Its pins, header by header: the name a project has each by, what is printed beside it, the pin of the chip behind it, or what it feeds, and where it is | `headers` |
+| How what is joined to it is fed: the voltage and what is between it and a pin | `supply` |
+| The light soldered to it: which pin, which color, which resistor | `light` |
+| How it is flashed and heard: the pins its USB chip is on | `usb` |
+| Its size, and whether it is beside the breadboard or across its gap | `size`, `stands` |
+
+**Which pins do PWM, serial, I²C, SPI or analog is not said by the board**: it
+follows from the pin of the chip behind each one, and the program knows the chip.
+Said twice, one day it would be said differently.
+
+Still in the program and on its way to the folder: how a board is drawn, how the
+program for it is compiled and sent (the name `arduino-cli` has for it and the
+speed of its bootloader), and how else it can be fed. A board of a library that is
+not ours is loaded as a part is, with the chips the program has.
 
 ## Where it stands
 
 The folders of our parts are in [`library/parts`](../library/parts/), inside the
-main repository, and the crate `library` reads them. A `part.json` has the legs of
-a part and which of them push, what is between them, the current it takes, and
-how it stands on the table; what it has to have to do its job, what is said of it
-where that is its own, what the guide of assembly warns of, and how it is called
-in the shopping list. A `symbol.json` is how it is drawn in a schematic and what
-it is in KiCad. A `drawing.json` is what it looks like on the bench, with what is
-printed on it and what turns, shines or is pressed, and what it is from above on
-the pages of the guide.
+main repository, and the crate `library` reads them:
 
-What a part does, which is its circuit and its code, is still in the crates
-`project` and `parts`, and so is what the window has of its own for each part.
+- `part.json`: its settings and how a hand reaches each, its legs, what is
+  between them and how much that takes, how it stands on the table, what it has
+  to have to do its job, what the guide of assembly warns of, and how it is
+  called in the shopping list.
+- `guide.json` and `practice.ino`: everything that is told of it to whoever
+  builds with it, how it is wired for its first sketch, that sketch, what is read
+  off it while it runs, and which parts it goes with.
+- `symbol.json`: how it is drawn in a schematic, and what it is in KiCad.
+- `drawing.json`: what it looks like on the bench, with what is printed on it
+  and what turns, shines or is pressed, and what it is from above on the pages of
+  the guide.
+
+The checker, the wiring test, the assembly, the schematic, the bench and the
+window ask a part what it has and never which one it is. What a part does in time
+is still Rust, in the crate `parts`, behind one trait, `Works`, that is the same
+for all of them and that the interpreter is going to stand behind. What is left
+that names our parts is the type that a project keeps each one in, `Kind`.
 
 ## The order
 
