@@ -91,7 +91,7 @@ impl<T: Transport> Link<'_, T> {
     pub(super) async fn point_at(&mut self, at: u32) -> Result<(), Problem> {
         // It counts in words, and takes the highest bit for a chip with more
         // than 64 K of them.
-        let [a, b, c, d] = (at / 2 | 0x8000_0000).to_be_bytes();
+        let [a, b, c, d] = ((at / 2) | 0x8000_0000).to_be_bytes();
         self.demand(&[ADDRESS, a, b, c, d], &mut []).await
     }
 

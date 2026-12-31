@@ -77,7 +77,7 @@ mod tests {
         assert_eq!(pages[0].1[..4], [0x34, 0x12, 0x34, 0x12]);
         assert_eq!(pages[1].1[..3], [0x34, 0x12, 0xff]);
         // A Mega takes twice as much at once, and has pages past 64 KB.
-        let image = Image::from_words(Way::MEGA, &[0x1234; 0x8001]).unwrap();
+        let image = Image::from_words(Way::MEGA, &vec![0x1234; 0x8001]).unwrap();
         let (at, last) = image.pages().last().unwrap();
         assert_eq!((at, last.len()), (0x1_0000, 256));
     }
