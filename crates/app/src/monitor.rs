@@ -141,9 +141,24 @@ pub(crate) struct Heard {
     pub(crate) plot: Plot,
     /// Whether something came that nobody has looked at.
     pub(crate) fresh: bool,
+    /// All that came since someone else took it, for who asked to be told.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    tap: Option<String>,
 }
 
 impl Heard {
+    /// Keeps what comes from now on, for [`Self::tapped`] to answer.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn tap(&mut self) {
+        self.tap.get_or_insert_default();
+    }
+
+    /// What came since this was last asked, as text, with its ends of lines.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn tapped(&mut self) -> String {
+        self.tap.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
     /// Takes in bytes the board sent, as UTF-8. What is not text shows as �.
     pub(crate) fn hear(&mut self, bytes: &[u8]) {
         if bytes.is_empty() {
@@ -181,6 +196,10 @@ impl Heard {
 
     fn put(&mut self, c: char) {
         self.plot.put(c);
+        #[cfg(any(test, target_arch = "wasm32"))]
+        if let Some(tap) = &mut self.tap {
+            tap.push(c);
+        }
         match c {
             '\n' => {
                 if self.open.take().is_none() {

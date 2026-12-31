@@ -23,6 +23,8 @@ no part answers, no stop bit, a check sum that is another.
 
 ## `capture`
 
+An assistant asks for it by the tool [`capture`](tools/capture.md):
+
 ```json
 {"path": "example:thermometer", "decode": [{"i2c": ["A4", "A5"]}],
  "trigger": "address 0x27", "ms": 5}

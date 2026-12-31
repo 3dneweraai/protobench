@@ -13,6 +13,9 @@ pub struct Recording {
     capture: Capture,
     /// How many times the bench had gone to another instant by now.
     rewound: u64,
+    /// See [`Past::dropped`](crate::Past::dropped). `None` on a bench that
+    /// remembers nothing.
+    dropped: Option<u32>,
 }
 
 impl Recording {
@@ -35,6 +38,7 @@ impl Recording {
             probes,
             capture: Capture::new(names, built.bench.now()),
             rewound: built.bench.rewound().0,
+            dropped: built.dropped(),
         };
         // How they are now.
         recording.collect(built);
@@ -44,12 +48,30 @@ impl Recording {
     /// Takes in what they did since this was last done: also after the bench
     /// went to another instant and something else is done to it, and never while
     /// an instant is being searched for, when where it is means nothing.
+    ///
+    /// A bench that remembers its run says when it went another way. Of one
+    /// that does not, it is found by comparing.
     pub fn collect(&mut self, built: &mut Built) {
-        let (rewound, to) = built.bench.rewound();
-        if rewound != self.rewound {
-            self.rewound = rewound;
-            self.capture.go_to(to);
+        let ((rewound, to), dropped) = (built.bench.rewound(), built.dropped());
+        let went_another_way = dropped != self.dropped;
+        if went_another_way {
+            // Before it went back, if it did: this is of a run that is no more.
+            self.capture.forget_later();
         }
+        match rewound - self.rewound {
+            0 => {}
+            // It went back more than once since it was last asked, and on in
+            // another way at one of them: which one is not known, nor what of
+            // the recording still holds.
+            2.. if went_another_way => self.capture.begin_at(to),
+            _ if dropped.is_some() => self.capture.along_to(to),
+            _ => self.capture.go_to(to),
+        }
+        if went_another_way {
+            // And what it just set aside is of that run too.
+            self.capture.forget_later();
+        }
+        (self.rewound, self.dropped) = (rewound, dropped);
         let probes = self.probes.iter();
         let seen: Vec<_> = probes.map(|probe| built.bench.seen(*probe)).collect();
         self.capture.take(&seen, built.bench.now());
