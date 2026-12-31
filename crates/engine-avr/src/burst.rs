@@ -198,7 +198,7 @@ impl Cpu {
     /// and until the cycle before `edge`, when something moves a pin. What it
     /// leaves undone, and it may be all of it, is for [`Cpu::step`].
     pub(crate) fn burst(&mut self, last: u64, edge: u64) -> Result<(), Unsupported> {
-        if self.asleep || self.touched {
+        if self.asleep || self.touched || self.diary.is_some() {
             return Ok(());
         }
         #[cfg(test)]

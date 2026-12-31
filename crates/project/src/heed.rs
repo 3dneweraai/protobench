@@ -136,8 +136,9 @@ impl Heeds {
 }
 
 impl Built {
-    /// What went on on the bench since the last time this was asked.
-    pub fn did(&mut self) -> Did {
+    /// What went on on the bench since the last time this was asked, which
+    /// begins to count again.
+    pub(crate) fn count(&mut self) -> Did {
         let bench = &mut self.bench;
         let mut take = |watch: &WatchId| bench.take(*watch).unwrap_or_default();
         let heeds = &self.heeds;
