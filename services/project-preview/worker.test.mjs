@@ -2,8 +2,10 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
+import { onRequest } from "../../functions/s/[[path]].js";
 import worker from "./worker.js";
 
 const RAW = "https://raw.githubusercontent.com/";
@@ -137,4 +139,23 @@ test("what is not there is not vouched for, and what did not come is asked again
 
 test("it only answers what reads", async () => {
   assert.equal((await ask("/ada/lamp", {}, "POST")).status, 405);
+});
+
+test("it is a part of the site, where the links that are copied go", async () => {
+  const asked = github(lamp());
+  const root = new URL("../../", import.meta.url);
+  const text = (path) => readFile(new URL(path, root), "utf8");
+  const here = (await text("web/p/index.html")).match(/<meta name="protobench-share" content="([^"]*)">/)[1];
+  const { pathname } = new URL(here);
+  assert.ok(JSON.parse(await text("web/_routes.json")).include.includes(`${pathname}/*`));
+  assert.equal(here, new URL("..", PAGE).href + pathname.slice(1));
+
+  const get = (path, headers = {}) => onRequest({ request: new Request(`${here}${path}`, { headers }) });
+  const person = await get("/ada/lamp?fbclid=1", { "Sec-Fetch-Mode": "navigate" });
+  assert.equal(person.headers.get("location"), `${PAGE}?ada/lamp`);
+  assert.equal(asked.length, 0);
+  const page = await (await get("/ada/lamp")).text();
+  assert.equal(tag(page, "og:title"), "Lamp");
+  assert.equal(tag(page, "og:url"), `${here}/ada/lamp`);
+  for (const path of ["", "/", "/ada"]) assert.equal((await get(path)).status, 404, path);
 });

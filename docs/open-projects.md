@@ -290,7 +290,8 @@ has a `project.json` that opens, not all that the search answers.
 project in a browser, with nothing to install. "Open in Protobench", in
 [the public page of the project](project-page.md), is it. That page is what
 people give each other: the README of a published project leads to it, and the
-panel of a project that is on GitHub copies its link, and the code that puts the
+panel of a project that is on GitHub copies [a link to
+it](project-page.md#where-the-link-is-shared), and the code that puts the
 bench in another page. A README from before there was such a page has the link
 above, and gets the new one the next time the project is saved, if nobody wrote
 in it. The address of the place is `PAGE`, in

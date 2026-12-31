@@ -88,37 +88,38 @@ ${tags.join("\n")}
   });
 };
 
-export default {
-  async fetch(request) {
-    if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-    const { origin, pathname } = new URL(request.url);
-    const project = named(pathname.replace(/^\//, "").replace(/\/$/, ""));
-    const to = project ? `${PAGE}?${project}` : new URL("..", PAGE).href;
-    // A browser that opens a link says so, and what draws cards does not.
-    if (request.headers.get("Sec-Fetch-Mode") === "navigate") {
-      return new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store", Vary: "Sec-Fetch-Mode" } });
-    }
-    const general = "Circuits on a breadboard, that run in the browser.";
-    if (!project) return say(404, { title: "Protobench", about: general, at: to, to });
+/// Answers for `/owner/name`, after the path it is `under` where it is served.
+export const card = async (request, under = "") => {
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+  const { origin, pathname } = new URL(request.url);
+  const project = named(pathname.slice(under.length).replace(/^\//, "").replace(/\/$/, ""));
+  const to = project ? `${PAGE}?${project}` : new URL("..", PAGE).href;
+  // A browser that opens a link says so, and what draws cards does not.
+  if (request.headers.get("Sec-Fetch-Mode") === "navigate") {
+    return new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store", Vary: "Sec-Fetch-Mode" } });
+  }
+  const general = "Circuits on a breadboard, that run in the browser.";
+  if (!project) return say(404, { title: "Protobench", about: general, at: to, to });
 
-    const at = `${origin}/${project}`;
-    const [told, hasPicture] = await Promise.all([read(file(project, "project.json"), 512 * 1024), isThere(file(project, "preview.png"))]);
-    let its = null;
-    try { its = JSON.parse(told); } catch {}
-    // Nothing is said in the name of a repository that is no project.
-    if (told === undefined || (told && !Array.isArray(its?.parts))) return say(404, { title: "Protobench", about: general, at: to, to });
-    const source = isPlain(its?.source) ? await read(file(project, its.source), 256 * 1024) : null;
-    const author = line(its?.author, 80);
-    const about = line(opening(source ?? ""), 200)
-      || `A circuit on a breadboard${author && `, by ${author}`}. It runs in your browser, with its schematic, its code and what to buy.`;
-    return say(200, {
-      title: line(its?.name, 90) || project,
-      about,
-      picture: hasPicture ? file(project, "preview.png") : "",
-      at,
-      to,
-      // GitHub did not answer: the next one asks again.
-      isKept: Boolean(told),
-    });
-  },
+  const at = `${origin}${under}/${project}`;
+  const [told, hasPicture] = await Promise.all([read(file(project, "project.json"), 512 * 1024), isThere(file(project, "preview.png"))]);
+  let its = null;
+  try { its = JSON.parse(told); } catch {}
+  // Nothing is said in the name of a repository that is no project.
+  if (told === undefined || (told && !Array.isArray(its?.parts))) return say(404, { title: "Protobench", about: general, at: to, to });
+  const source = isPlain(its?.source) ? await read(file(project, its.source), 256 * 1024) : null;
+  const author = line(its?.author, 80);
+  const about = line(opening(source ?? ""), 200)
+    || `A circuit on a breadboard${author && `, by ${author}`}. It runs in your browser, with its schematic, its code and what to buy.`;
+  return say(200, {
+    title: line(its?.name, 90) || project,
+    about,
+    picture: hasPicture ? file(project, "preview.png") : "",
+    at,
+    to,
+    // GitHub did not answer: the next one asks again.
+    isKept: Boolean(told),
+  });
 };
+
+export default { fetch: (request) => card(request) };

@@ -63,6 +63,13 @@ impl Repository {
         format!("{PAGE}p/?{self}")
     }
 
+    /// The link to give to somebody: it goes on to its public page, and where
+    /// it is shared it shows the name and the picture of the project, which
+    /// that page cannot. It is `functions/s/`.
+    pub fn to_share(&self) -> String {
+        format!("{PAGE}s/{self}")
+    }
+
     /// What puts its bench in another page: the same HTML that its public
     /// page gives. `name` is what the project is called, by whoever made it,
     /// and stays a name there.
@@ -215,6 +222,7 @@ mod tests {
     fn a_project_has_a_public_page_and_goes_in_another_one() {
         let at = Repository::parse("ada/luz-com-dimmer").unwrap();
         assert_eq!(at.shared(), format!("{PAGE}p/?ada/luz-com-dimmer"));
+        assert_eq!(at.to_share(), format!("{PAGE}s/ada/luz-com-dimmer"));
         let code = at.embed("Luz com dimmer");
         let start = format!(
             "<iframe src=\"{PAGE}embed/?ada/luz-com-dimmer&amp;inputs\" title=\"Luz com dimmer\" "

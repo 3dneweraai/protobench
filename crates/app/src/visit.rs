@@ -198,9 +198,9 @@ impl App {
         }
     }
 
-    /// Copies the link of the public page of a project.
+    /// Copies the link that takes anyone to the public page of a project.
     pub(crate) fn copy_link(&mut self, ctx: &egui::Context, at: &Repository) {
-        let link = at.shared();
+        let link = at.to_share();
         ctx.copy_text(link.clone());
         let copied = tr("Link copied:", "Link copiado:");
         self.tell(&format!("{copied} {link}"));

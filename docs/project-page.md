@@ -186,26 +186,27 @@ Files, and nothing else is needed:
   page blames the browser. So `scripts/publish.mjs` makes the folder that goes
   up: what a page runs is in `v/<hash>/`, named after what is in it, each page
   says which is its own, and the folders of the last day stay, for a page that
-  was kept or left open. A `?v=` in the address would not do: GitHub Pages
-  answers with what it kept, whatever is after the `?`.
+  was kept or left open. A `?v=` in the address would not do: a host
+  may answer with what it kept, whatever is after the `?`.
+- **Nobody may be asked to sign in** to get `p/`, `embed/`, `shop/` and `pkg/`:
+  a frame of another site sends no cookie, and would show the sign-in page.
 
-GitHub Pages sends none of the headers above and lets nobody add one, and the
-page, the embed and the app need none of them: it sends no `X-Frame-Options`, so
+Cloudflare Pages sends none of the headers above unless `web/_headers` says so,
+and the page, the embed and the app need none: there is no `X-Frame-Options`, so
 any site can have the embed in it, and what each page may do is said in the page
 itself. The one that is missed is `frame-ancestors 'self'` for all but `embed/`,
 which a page cannot say of itself: another site can put the window in a frame.
 It gets nothing by that, for a browser gives a page in a frame of another site a
 storage of its own, with no account connected in it.
-- **Nobody may be asked to sign in** to get `p/`, `embed/`, `shop/` and `pkg/`:
-  a frame of another site sends no cookie, and would show the sign-in page.
 
 ## Where the link is shared
 
 A chat or a social network draws a card for a link: a picture, a name, a
 sentence. What asks for them runs no script, and the page is made by one, in the
 browser of whoever opens it: shared as it is, the link says "Protobench" and
-nothing of the project. `services/project-preview` is what tells: a Cloudflare
-Worker whose address is `/owner/name`.
+nothing of the project. So the link that "Copy the link" gives, here and in the
+window, is another one, `/s/owner/name`: `functions/s/` of the site, a function
+of Cloudflare Pages, and all it does is in `services/project-preview`.
 
 - A browser that opens it goes on to the page (`302`), and nothing is read. It
   is told by `Sec-Fetch-Mode: navigate`, which every browser of today sends, and
@@ -219,29 +220,25 @@ hour would be shared by all who use Cloudflare. All that anyone wrote is
 escaped, and cut; no address in the answer comes from it. It keeps nothing: the
 answers of GitHub stay ten minutes in Cloudflare's own cache.
 
-The page works the same without it. To deploy it, with a Cloudflare account:
-
-```sh
-cd services/project-preview
-npx wrangler deploy
-```
-
-It has no secret, no storage and no binding. `wrangler` puts together the
-worker and the two files of `web/p/` it uses, so it goes from a whole checkout.
-Then the address it prints, `https://protobench-project.<account>.workers.dev`,
-goes in `web/p/index.html` where the page is served, and "Copy the link" gives
-that one:
+It goes up with the site, and has no secret, no storage and no binding.
+`web/_routes.json` says that `/s/` is a function, and `web/p/index.html` where
+the links that are copied go:
 
 ```html
-<meta name="protobench-share" content="https://protobench-project.<account>.workers.dev">
+<meta name="protobench-share" content="https://protobench.3dneweraai.com/s">
 ```
+
+A page served somewhere else can leave it empty, and then gives its own
+address. The same file is also a Worker by itself, with `npx wrangler deploy` in
+its folder.
 
 If the address of the page changes, it is `PAGE` in `worker.js`.
 
 **What it costs**: nothing on Cloudflare's free plan, which gives 100,000
-requests a day to all the Workers of an account together, the sign-in relay
-among them. One link opened is one request, and one card drawn is one, with
-three files read of the fifty a request may ask for. Past the limit it answers
-an error until midnight UTC, and links that were given through it do not open
-until then. A Worker's own time is limited to 10 ms, and waiting for GitHub does
-not count.
+requests a day to all the functions and Workers of an account together, the
+sign-in relay among them. One link opened is one request, and one card drawn is
+one, with three files read of the fifty a request may ask for. Past the limit
+the links go on opening, with no card until midnight UTC, as long as the project
+is set to "fail open" in Cloudflare: then `web/404.html` answers, and takes
+`/s/owner/name` to the page. A request's own time is limited to 10 ms, and
+waiting for GitHub does not count.
