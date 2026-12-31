@@ -79,8 +79,8 @@ as the chip has it.
   off, where the chip would stop.
 - The protection of the memory, the watch on the stack and what is told apart
   as safe and unsafe keep what they are told and do nothing.
-- The converter is a straight line with no noise. The real one bends near its
-  ends.
+- The converter has no noise, and bends away from a straight line as much as the
+  driver of Espressif allows for: a typical chip, and not the one on a table.
 - The slow clock is 136 kHz, and erasing and writing the flash take their usual
   times. Both change from one chip to the next.
 - In the air nothing is lost unless the network is told to lose it, and what is

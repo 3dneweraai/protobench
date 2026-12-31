@@ -169,7 +169,7 @@ fn pwm_has_the_frequency_and_the_share_it_is_told() {
 
 #[test]
 fn the_converter_reads_what_is_on_the_pin() {
-    for (volts, within) in [(0.5, 8), (1.2, 8), (2.4, 20)] {
+    for (volts, within) in [(0.1, 4), (0.5, 4), (1.2, 4), (2.4, 4)] {
         let mut rig = parts();
         let sensor = rig.wire("sensor", 0);
         let source = rig.rail("source", volts * 2.0);
@@ -188,22 +188,19 @@ fn the_converter_reads_what_is_on_the_pin() {
 #[test]
 fn a_press_interrupts_the_program_when_it_comes() {
     let mut rig = parts();
-    let presses = vec![ms(100), ms(110), ms(123), ms(130)];
+    let presses = vec![ms(100), ms(110), ms(223), ms(230)];
     let button = rig.bench.add(Button::new(presses));
     rig.join("button", 1, button, Button::PIN);
     ready(&mut rig);
-    rig.run(ms(140));
-    let said = rig.ask("b");
-    let at: f64 = said
-        .strip_prefix("presses 2 at ")
-        .unwrap_or_else(|| panic!("{said}"))
-        .parse()
-        .unwrap();
-    // Its clock starts with the application, a little after the power.
-    let said = rig.ask("t");
-    let clock: f64 = said.split(' ').nth(2).unwrap().parse().unwrap();
-    assert!((60_000.0..123_000.0).contains(&at), "{at}");
-    assert!(clock > at, "{clock}");
+    let mut pressed = |after: u64, times: u32| -> i64 {
+        rig.run(ms(after));
+        let said = rig.ask("b");
+        let at = said.strip_prefix(&format!("presses {times} at "));
+        at.unwrap_or_else(|| panic!("{said}")).parse().unwrap()
+    };
+    let (first, second) = (pressed(115, 1), pressed(240, 2));
+    // Its clock counts microseconds, from some time after the power.
+    assert!((second - first - 123_000).abs() <= 1, "{first} {second}");
 }
 
 /// 256 bytes: the first byte written is the place, and it goes on from there.
@@ -252,7 +249,8 @@ fn a_part_on_the_two_wires_is_written_and_read() {
     let mut kept = vec![0; 256];
     kept[0x13] = 0x3c;
     let memory = rig.bench.add(I2c::new("memory", Bytes { kept, at: None }));
-    let feed = rig.rail("feed", 5.0);
+    // At 5 V it would want 3.5 V for a high level, which this chip has not.
+    let feed = rig.rail("feed", 4.5);
     let ground = rig.rail("ground", 0.0);
     type Memory = I2c<Bytes>;
     rig.bench.connect(feed, memory, Memory::VCC).unwrap();
@@ -272,7 +270,9 @@ fn a_part_on_the_two_wires_is_written_and_read() {
 fn nobody_on_the_two_wires_is_told_to_the_program() {
     let mut rig = parts();
     ready(&mut rig);
-    assert_eq!(rig.ask("i"), "i2c 2 0");
+    // 4, "other error", and not the 2 of an Uno: that is how the core 4.0.0
+    // passes on what the driver of Espressif says of an address nobody takes.
+    assert_eq!(rig.ask("i"), "i2c 4 0");
 }
 
 #[test]
@@ -338,7 +338,7 @@ fn it_joins_a_network_and_talks_to_a_page_and_to_a_broker() {
         .set_air(air());
     rig.run(ms(2_500));
     assert!(
-        rig.said.ends_with("192.168.1.100\r\n200 good morning\r\n"),
+        rig.said.ends_with("192.168.1.100\r\n200 good morning\n"),
         "{:?}",
         rig.said
     );
@@ -352,7 +352,7 @@ fn it_joins_a_network_and_talks_to_a_page_and_to_a_broker() {
     });
     rig.run(ms(3_000));
     assert!(
-        rig.said.ends_with("board/light is 64\r\n"),
+        rig.said.ends_with("board/light is 64\n"),
         "{:?}",
         rig.said
     );

@@ -6,6 +6,12 @@
 //! of what those peripherals do. The processor is apart from the rest for
 //! that: [`riscv`] knows nothing of what is on its bus.
 
+// A register holds the low bits of what is written there, and what a register
+// or an address gives fits a place in memory.
+#![allow(clippy::cast_possible_truncation)]
+// Registers read best in the order of their addresses, as in the manual.
+#![allow(clippy::match_same_arms)]
+
 pub mod riscv;
 
 mod blocks;

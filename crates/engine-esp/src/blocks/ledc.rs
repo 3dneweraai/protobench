@@ -31,6 +31,7 @@ state!(value Timer { conf, taken, since, still });
 
 /// What a channel is set to.
 #[derive(Debug, Clone, Copy, Default)]
+#[allow(clippy::struct_excessive_bools)]
 struct Channel {
     conf: u32,
     high: u32,

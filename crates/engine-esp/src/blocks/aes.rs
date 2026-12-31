@@ -27,7 +27,7 @@ type Words = [u8; 16];
 
 /// Twice a byte, among the numbers of the cipher.
 const fn twice(byte: u8) -> u8 {
-    byte << 1 ^ 0x1b * (byte >> 7)
+    (byte << 1) ^ (0x1b * (byte >> 7))
 }
 
 fn times(byte: u8, by: u8) -> u8 {

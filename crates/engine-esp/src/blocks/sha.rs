@@ -118,6 +118,7 @@ const FIRST: [[u32; 8]; 3] = [
     ],
 ];
 
+#[allow(clippy::many_single_char_names)] // They are those of the standard.
 fn sha1(hash: &mut [u32; 8], text: [u32; 16]) {
     let mut w = [0; 80];
     w[..16].copy_from_slice(&text);
@@ -145,6 +146,7 @@ fn sha1(hash: &mut [u32; 8], text: [u32; 16]) {
     }
 }
 
+#[allow(clippy::many_single_char_names)]
 fn sha256(hash: &mut [u32; 8], text: [u32; 16]) {
     let mut w = [0_u32; 64];
     w[..16].copy_from_slice(&text);

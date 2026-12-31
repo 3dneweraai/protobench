@@ -205,9 +205,9 @@ impl<T: State> State for Pair<T> {
 }
 
 state!(struct Soc {
-    memory, pace, clocks, interrupts, systimer, timers, rtc, flash, cache_flash, pins, uarts,
-    usb, ledc, adc, i2c, rmt, spi, wifi, radio, fronts, base, blue, sha, aes, analog, cache, leads, system, guard, debug, world, random, when, event, sources,
-    line, is_turned, is_moved, signals,
+    memory, pace, clocks, interrupts, systimer, timers, rtc, flash, cache_flash, pins, uarts, usb,
+    ledc, adc, i2c, rmt, spi, wifi, radio, fronts, base, blue, sha, aes, analog, cache, leads,
+    system, guard, debug, world, random, when, event, sources, line, is_turned, is_moved, signals,
 } leaves { efuse });
 
 /// Where the flash is told to do something.
@@ -564,7 +564,7 @@ impl Soc {
         }
         for (n, bit) in [(0, 13), (1, 15)] {
             resets(&[bit], &mut |soc| {
-                soc.timers[n] = Timers::new(now, bus, false)
+                soc.timers[n] = Timers::new(now, bus, false);
             });
         }
         resets(&[6], &mut |soc| soc.spi = Spi::new(bus));

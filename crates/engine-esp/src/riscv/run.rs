@@ -288,7 +288,7 @@ impl Pieces {
                     return Left::There;
                 }
             }
-            let places = &self.places[piece.first as usize..][..piece.len as usize + 1];
+            let places = &self.places[piece.first as usize..][..=piece.len as usize];
             let mut len = piece.len as usize;
             let left = until - cpu.cycles;
             if u64::from(places[len - 1].cycles) >= left {

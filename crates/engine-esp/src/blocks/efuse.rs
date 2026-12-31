@@ -19,9 +19,11 @@ impl Efuse {
     /// that address.
     pub(crate) fn new(address: [u8; 6]) -> Self {
         let mut words = [0; 0x80];
-        let [a, b, c, d, e, f] = address;
-        words[ADDRESS] = u32::from_be_bytes([c, d, e, f]);
-        words[ADDRESS + 1] = u32::from_be_bytes([0, 0, a, b]);
+        let whole = address
+            .iter()
+            .fold(0, |sum, byte| sum << 8 | u64::from(*byte));
+        words[ADDRESS] = whole as u32;
+        words[ADDRESS + 1] = (whole >> 32) as u32;
         // Revision 0.4, package 1 (flash of 4 MB inside), fuses of version 1.3.
         words[VERSION] = 4 << 18 | 1 << 21 | 3 << 24 | 1 << 27;
         words[WAFER] = 0;

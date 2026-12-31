@@ -196,7 +196,7 @@ fn put(wifi: &mut Wifi, memory: &mut Memory, frame: &[u8], channel: u8, now: u64
     // channel, twice; when it came; how long it is.
     let channel = u32::from(channel);
     let mut header = [0_u32; HEADER / 4];
-    header[0] = 1 << 28 | u32::from(-40_i8 as u8);
+    header[0] = 1 << 28 | u32::from((-40_i8).cast_unsigned());
     header[2] = channel << 16 | channel << 20;
     header[3] = (now / MICROSECOND) as u32;
     header[5] = 0xa6;

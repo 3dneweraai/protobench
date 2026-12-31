@@ -101,6 +101,7 @@ state!(
 /// The I²C port, as the master (chapter 28 of the manual), step by step on its
 /// two wires.
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct I2c {
     kept: Kept,
     flags: Flags,
@@ -147,7 +148,7 @@ impl I2c {
                 &[
                     (CTR, 1 << 9 | 1 << 3 | 3),
                     (TIMEOUT, 0x10),
-                    (FIFO, 1 << 14 | 4 << 5 | 11),
+                    (FIFO, 1 << 14 | 4 << 5 | 0xb),
                     (START_HOLD, 8),
                     (START_SETUP, 8),
                     (STOP_HOLD, 8),
@@ -274,10 +275,7 @@ impl I2c {
             }
             1 | 3 if self.to_go > 0 => self.next_byte(now),
             1 | 3 => self.done(now),
-            2 => {
-                self.go(Step::StopLow, now, self.setting(LOW) + 1);
-                self.data = false;
-            }
+            2 => self.stop(now),
             4 => {
                 self.finish_command();
                 self.flags.raw |= 1 << ENDED;
@@ -286,6 +284,11 @@ impl I2c {
             _ => return None,
         }
         Some(())
+    }
+
+    fn stop(&mut self, now: u64) {
+        self.go(Step::StopLow, now, self.setting(LOW) + 1);
+        self.data = false;
     }
 
     fn finish_command(&mut self) {
@@ -368,9 +371,9 @@ impl I2c {
         if self.is_writing() {
             let command = self.commands[self.at as usize];
             if bit(command, 8) && self.answer != bit(command, 9) {
+                // It says so, and ends with a stop by itself.
                 self.flags.raw |= 1 << REFUSED;
-                self.finish_command();
-                self.stop_here();
+                self.stop(now);
                 return;
             }
         } else {

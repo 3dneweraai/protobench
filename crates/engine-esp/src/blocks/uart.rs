@@ -154,7 +154,7 @@ impl Uart {
         )
     }
 
-    const fn after(&self, frame: Frame, bit: u64, halves: u64) -> u64 {
+    const fn after(frame: Frame, bit: u64, halves: u64) -> u64 {
         frame.since + ((bit * halves / 2) >> PARTS)
     }
 
@@ -202,13 +202,13 @@ impl Uart {
     fn sent_at(&self) -> u64 {
         self.sending.map_or(NEVER, |frame| {
             let halves = (2 * u64::from(frame.done)).min(self.halves());
-            self.after(frame, self.bit(), halves)
+            Self::after(frame, self.bit(), halves)
         })
     }
 
     fn heard_at(&self) -> u64 {
         self.hearing.map_or(NEVER, |frame| {
-            self.after(frame, self.bit(), 2 * u64::from(frame.done) + 1)
+            Self::after(frame, self.bit(), 2 * u64::from(frame.done) + 1)
         })
     }
 
@@ -269,7 +269,7 @@ impl Uart {
         self.weigh();
         let silence = u64::from(bits(self.kept.get(SILENCE), 16, 10));
         self.silent = if bit(self.kept.get(LIMITS), 21) {
-            now + (self.bit() * silence >> PARTS)
+            now + ((self.bit() * silence) >> PARTS)
         } else {
             NEVER
         };

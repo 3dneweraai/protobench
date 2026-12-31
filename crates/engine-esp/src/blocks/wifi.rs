@@ -56,7 +56,7 @@ pub(crate) struct Wifi {
     done: u32,
     errors: u32,
     /// Its clock: microseconds away from those of the chip.
-    apart: i64,
+    apart: u64,
     told: u64,
     /// The list of places for what comes.
     first: u32,
@@ -142,7 +142,7 @@ impl Wifi {
     }
 
     const fn clock(&self, now: u64) -> u64 {
-        ((now / MICROSECOND) as i64).wrapping_add(self.apart) as u64
+        (now / MICROSECOND).wrapping_add(self.apart)
     }
 }
 
@@ -191,7 +191,7 @@ impl Block for Wifi {
                 if bit(value, 4) {
                     let at = CLOCK_LOAD as usize / 4;
                     let to = u64::from(self.words[at]) | u64::from(self.words[at + 1]) << 32;
-                    self.apart = (to as i64).wrapping_sub((now / MICROSECOND) as i64);
+                    self.apart = to.wrapping_sub(now / MICROSECOND);
                 }
             }
             _ => {

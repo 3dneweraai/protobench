@@ -47,6 +47,7 @@ state!(
 /// The SPI port, as the master, over one wire each way (chapter 27 of the
 /// manual). Two and four wires, the DMA and the slave are not here yet.
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Spi {
     kept: Kept,
     bus: u64,

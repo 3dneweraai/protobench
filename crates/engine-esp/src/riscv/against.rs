@@ -419,7 +419,7 @@ fn is_fair(word: u32) -> bool {
         }
         _ => false,
     };
-    !is_loop && !(op.kind == Kind::Illegal && matches!(word & 0x7f, 0x13 | 0x2f | 0x33))
+    !is_loop && (op.kind != Kind::Illegal || !matches!(word & 0x7f, 0x13 | 0x2f | 0x33))
 }
 
 fn hold(encodings: &[u32], fill: Fill) {
@@ -440,9 +440,9 @@ fn hold(encodings: &[u32], fill: Fill) {
 }
 
 /// Each list on its own processors, side by side.
-fn hold_all(lists: [(Vec<u32>, Fill); 3]) {
+fn hold_all(lists: &[(Vec<u32>, Fill); 3]) {
     std::thread::scope(|scope| {
-        for (encodings, fill) in &lists {
+        for (encodings, fill) in lists {
             scope.spawn(|| hold(encodings, *fill));
         }
     });
@@ -458,7 +458,7 @@ fn short(what: fn(u32) -> bool) -> Vec<u32> {
 
 /// One that goes where a register says.
 const fn goes(word: u32) -> bool {
-    word & 0xe003 == 0x8002 && word >> 2 & 31 == 0
+    word & 0xe07f == 0x8002
 }
 
 /// One that loads or writes.
@@ -469,7 +469,7 @@ const fn loads(word: u32) -> bool {
 #[test]
 #[ignore = "needs Espressif's QEMU, in PROTOBENCH_QEMU"]
 fn short_instructions_do_what_they_do_in_qemu() {
-    hold_all([
+    hold_all(&[
         (short(|word| !goes(word) && !loads(word)), NUMBERS),
         (short(loads), POINTERS),
         (short(goes), CODES),
@@ -562,5 +562,5 @@ fn long_instructions_do_what_they_do_in_qemu() {
             draw(&mut numbers, &mut seed, 50, opcode, !0x7f);
         }
     }
-    hold_all([(numbers, NUMBERS), (pointers, POINTERS), (codes, CODES)]);
+    hold_all(&[(numbers, NUMBERS), (pointers, POINTERS), (codes, CODES)]);
 }

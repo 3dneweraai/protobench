@@ -13,6 +13,7 @@ process are adapters, and swapping one does not touch the rest.
 | `conformance` | The checks every engine has to pass. |
 | `accuracy` | How close to a reference something comes, as the numbers a run found. |
 | `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. |
+| `engine-esp` | ESP32-C3 in Rust, from the ROM of the chip and the flash image of a build: the processor, the pins, the usual peripherals and Wi-Fi. By instruction, not by cycle, and not in the window yet: [ESP32](esp32.md). |
 | `engine-simavr` | The same chip run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
 | `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. |

@@ -6,7 +6,7 @@ use std::ops::Range;
 use protobench_contracts::{State, Unfit};
 
 /// Bytes of a page of the table, and how many pages the addresses of memory
-/// make: those of 0x3000_0000 to 0x5fff_ffff.
+/// make: those of `0x3000_0000` to `0x5fff_ffff`.
 const PAGE: u32 = 0x4000;
 const FIRST: u32 = 0x3000_0000;
 const PAGES: usize = 0x3000_0000 / PAGE as usize;
@@ -59,8 +59,7 @@ impl State for Memory {
             Ok(())
         }
         fill(&mut self.bytes[self.written.clone()], from)?;
-        let was = std::mem::take(&mut self.changed);
-        self.changed = was.clone();
+        let was = self.changed.clone();
         self.changed[..].restore(from)?;
         for (sector, was) in was.into_iter().enumerate() {
             let place = self.sector(sector);
@@ -203,9 +202,7 @@ impl Memory {
 
     /// Those of the flash in `range` are others.
     pub(crate) fn flash_changed(&mut self, range: Range<usize>) {
-        for sector in range.start / SECTOR..range.end.div_ceil(SECTOR) {
-            self.changed[sector] = true;
-        }
+        self.changed[range.start / SECTOR..range.end.div_ceil(SECTOR)].fill(true);
         let lines = &self.is_run[(self.flash.start + range.start) / LINE..];
         self.was_run |= lines[..(range.end - range.start).div_ceil(LINE)].contains(&true);
     }
