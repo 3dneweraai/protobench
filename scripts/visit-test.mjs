@@ -5,7 +5,7 @@
 
 import { readFile } from "node:fs/promises";
 
-import { browser, same, serve, wait } from "./browser.mjs";
+import { browser, same, serve } from "./browser.mjs";
 
 const picture = process.argv[2] ?? "web-test-visit";
 const root = new URL("../", import.meta.url);
@@ -53,7 +53,7 @@ try {
     // It is drawn for the room it has, and not made smaller or larger.
     const drawn = `(() => { const { width, height } = document.querySelector("canvas"); return [width, height]; })()`;
     await until(`${drawn}.join() === "${width},${height - BAR}"`, "it is drawn for another room");
-    await wait(1500);
+    await tab.drawn(10);
     await tab.shoot(`${picture}-${width}.png`, false);
   }
   same(tab.strays, [], "what was asked of other places");

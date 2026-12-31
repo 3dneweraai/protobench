@@ -1,16 +1,14 @@
 // With an account the bench is there to be used: it draws, and it runs.
 
-import { wait } from "../web-page.mjs";
-
 export const order = 30;
 
 export const test = async (web) => {
   await web.open();
-  // Two pictures half a blink apart: something has to have changed.
+  // Some frames apart, something has to have changed.
   const pictures = new Set();
   let shot;
   for (let n = 0; n < 6; n++) {
-    await wait(700);
+    await web.drawn(5);
     shot = await web.shoot();
     pictures.add(shot);
   }
