@@ -159,6 +159,7 @@ struct Part {
     base: Ampere,
     takes: Watt,
     usage: Usage,
+    is_open: bool,
 }
 
 /// What is on one piece of the circuit, which nothing on another moves.
@@ -200,6 +201,8 @@ pub struct Bench {
     watches: Vec<Watch>,
     /// The points being watched. One let go of leaves its place to the next.
     probes: Vec<Option<Probe>>,
+    /// How many times it went to another instant, and which was the last.
+    rewound: (u64, Time),
     /// Those to look again, and those with something to add up as time goes by.
     waking: Vec<usize>,
     adding: Vec<usize>,
@@ -248,6 +251,7 @@ impl Bench {
             events: 0,
             watches: Vec::new(),
             probes: Vec::new(),
+            rewound: (0, Time::ZERO),
             waking: Vec::new(),
             adding: Vec::new(),
         }
@@ -256,6 +260,13 @@ impl Bench {
     /// The bench's current instant.
     pub fn now(&self) -> Time {
         self.now
+    }
+
+    /// How many times it went to another instant with [`Bench::rewind`], and to
+    /// which the last time. Who writes down what it does tells by it that what
+    /// comes next does not follow what came before.
+    pub fn rewound(&self) -> (u64, Time) {
+        self.rewound
     }
 
     /// How many times something changed on the wires since the start, by an
@@ -329,6 +340,7 @@ impl Bench {
             base: Ampere(0.0),
             takes: Watt(0.0),
             usage: Usage::default(),
+            is_open: false,
         });
         self.wired = false;
         Ok(PartId(self.parts.len() - 1))
@@ -371,6 +383,24 @@ impl Bench {
         let change = Change::Resistance {
             element: element_id(part.0),
             resistance: to,
+        };
+        self.circuit.change(change).map_err(BenchError::Circuit)?;
+        self.touch(self.parts[part.0].element.nodes().0);
+        self.settle()
+    }
+
+    /// Opens a part now, as one that burned: nothing goes through it. Or makes
+    /// it whole again.
+    pub fn set_open(&mut self, part: PartId, is_open: bool) -> Result<(), BenchError> {
+        let known = self.parts.get_mut(part.0).ok_or(BenchError::UnknownPin)?;
+        known.is_open = is_open;
+        if !self.wired {
+            return Ok(());
+        }
+        self.meter()?;
+        let change = Change::Open {
+            element: element_id(part.0),
+            is_open,
         };
         self.circuit.change(change).map_err(BenchError::Circuit)?;
         self.touch(self.parts[part.0].element.nodes().0);
@@ -703,6 +733,13 @@ impl Bench {
             let change = Change::Drive {
                 port: pin.port,
                 drive: pin.drive,
+            };
+            self.circuit.change(change).map_err(BenchError::Circuit)?;
+        }
+        for (index, _) in self.parts.iter().enumerate().filter(|(_, p)| p.is_open) {
+            let change = Change::Open {
+                element: element_id(index),
+                is_open: true,
             };
             self.circuit.change(change).map_err(BenchError::Circuit)?;
         }
@@ -1098,7 +1135,7 @@ mod tests {
 
     #[test]
     fn a_pin_hears_a_slow_voltage_move_however_short_the_runs() {
-        let paper = |at: Time| 5.0 * (1.0 - (-(at - Time::ZERO).as_secs_f64() / 0.1).exp());
+        let paper = |at: Time| 5.0 * (1.0 - libm::exp(-(at - Time::ZERO).as_secs_f64() / 0.1));
         for slice in [Span::from_us(250), Span::from_ms(1), Span::from_ms(300)] {
             let heard = charged(1e-5, slice, Span::from_ms(300));
             assert!(heard.len() > 20, "{} at {slice:?}", heard.len());

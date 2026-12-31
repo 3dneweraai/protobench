@@ -111,10 +111,16 @@ impl Past {
         }
     }
 
-    /// Whether a version stands in the place of the bench: nothing of it is
-    /// the person's to keep.
+    /// Whether a version, or another bench that is only shown, stands in the
+    /// place of the person's: nothing of it is theirs to keep.
     pub(crate) fn is_in_place(&self) -> bool {
         self.is_in_place
+    }
+
+    /// Another bench stands in the place of the person's while it is drawn,
+    /// or theirs is back.
+    pub(crate) fn stand_in(&mut self, is_in_place: bool) {
+        self.is_in_place = is_in_place;
     }
 
     /// The renderer was given the bench that is in place.

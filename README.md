@@ -15,6 +15,16 @@ Rust, running on your machine.
 > builds, programs and tests a project through `protobench mcp`; there is no
 > assistant inside the window yet.
 
+## Made with it
+
+[![An Arduino Uno wired to a breadboard, a keypad, a strip of lights and a display that draws a melody](docs/maestro-2kb.webp)](https://github.com/3dneweraai/maestro-2kb)
+
+**[Maestro 2KB](https://github.com/3dneweraai/maestro-2kb)** is an Arduino Uno
+that composes music with a transformer, note by note, inside its 2 KB of
+memory. [Run it in the browser](https://3dneweraai.github.io/protobench/?open=3dneweraai/maestro-2kb),
+with no account and nothing to install. Its tests play it here and compare
+every note with a reference in Python.
+
 ## Every project is open
 
 A project made with Protobench names an open license, or it does not open. The
@@ -220,6 +230,14 @@ When it does not go, the panel says why and what to do: the command that lets a
 Linux account use the port, another program that holds it, a cable that only
 carries power, the driver of a clone, a board that is not an Uno. Only an Uno
 can be sent to.
+
+The same panel tests what you built. **Test the wiring** feels what is wired to
+each pin and tells what is not as in the project: an LED the wrong way round, a
+wire one row over, a part that is missing. **Compare with the simulated one** runs
+your program on both boards and tells where they part. Either takes the place of
+what is on the board for some seconds, and then the program of the project goes
+there. [How the test works](docs/wiring-test.md), and
+[how the two are compared](docs/real-and-simulated.md).
 
 The serial monitor hears it too: **Real board** in it opens the port, at the rate
 the program on the bench speaks at or another you pick, starts the program over,

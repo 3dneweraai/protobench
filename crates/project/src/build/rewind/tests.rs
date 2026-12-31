@@ -7,35 +7,8 @@ use crate::{Did, FORMAT, Kind, License, Part, Project, Terminal, Wire, build, ki
 
 #[path = "../../../tests/all/mod.rs"]
 mod all;
-
-/// The same part after a hand did something to it, the `n`th time.
-fn touched(kind: Kind, n: u32) -> Kind {
-    let (is_odd, share) = (n % 2 == 1, f64::from(n % 10) / 10.0);
-    match kind {
-        Kind::Switch { .. } => Kind::Switch { closed: is_odd },
-        Kind::MotionSensor { .. } => Kind::MotionSensor { moving: is_odd },
-        Kind::Encoder { position } => Kind::Encoder {
-            position: position + if is_odd { 3 } else { -2 },
-        },
-        Kind::LightSensor { .. } => Kind::LightSensor { light: share },
-        Kind::Potentiometer { ohms, .. } => Kind::Potentiometer { ohms, turn: share },
-        Kind::TemperatureSensor { .. } => Kind::TemperatureSensor {
-            celsius: 10.0 + 40.0 * share,
-        },
-        Kind::DistanceSensor { .. } => Kind::DistanceSensor {
-            cm: 5.0 + 200.0 * share,
-        },
-        Kind::Dht11 { .. } => Kind::Dht11 {
-            celsius: 10.0 + share,
-            humidity: 50.0 + share,
-        },
-        Kind::Dht22 { .. } => Kind::Dht22 {
-            celsius: 10.0 + share,
-            humidity: 50.0 + share,
-        },
-        other => other,
-    }
-}
+#[path = "../../../tests/all/hand.rs"]
+mod hand;
 
 /// A bench and all that is done to it, one step after another. The steps are
 /// not all as long.
@@ -55,23 +28,7 @@ impl Run {
     /// Does the `n`th step, and tells all there is to tell of it.
     fn step(&mut self, n: u32) -> (Did, Vec<u8>) {
         let built = &mut self.built;
-        for (at, part) in self.project.parts.iter().enumerate() {
-            if n % 7 != 3 {
-                continue;
-            }
-            let kind = touched(built.kind(at).unwrap(), n / 7);
-            built.set(at, kind).unwrap();
-            if matches!(part.kind, Kind::Button | Kind::Encoder { .. }) {
-                built.press(at, (n / 7).is_multiple_of(3)).unwrap();
-            }
-            if part.kind == Kind::Keypad {
-                let key = usize::try_from(n / 14 % 16).unwrap();
-                built.press_key(at, key, (n / 7).is_multiple_of(2)).unwrap();
-            }
-        }
-        if n % 11 == 5 {
-            built.serial.send(built.bench.now(), b"on\nknob\n");
-        }
+        hand::does(n, &self.project, built).unwrap();
         let long = if n % 5 == 4 { 370 } else { 1_000 };
         let until = built.bench.now() + Span::from_us(long);
         built.run_until(until).unwrap();
@@ -193,6 +150,8 @@ fn alone(kind: Kind) -> Project {
             locked: false,
         }],
         wires,
+        generators: Vec::new(),
+        rest: serde_json::Map::new(),
     }
 }
 

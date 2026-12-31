@@ -36,11 +36,11 @@
 //!
 //! Of what is there a few corners are left out: timer 2 on a watch crystal,
 //! the noise canceler of the capture, a converter started by the comparator,
-//! by INT0 or by a capture, or reading the temperature of the chip, an EEPROM
-//! write in the mode the chip has not, the lock bits, the fuses and the
-//! signature read by the program, the interrupt of SPM, the interrupt vectors
-//! moved to the boot section, a sleep that begins in the middle of a frame or
-//! of a byte on a bus; and a serial port that is synchronous, an SPI master, in
+//! by INT0 or by a capture, reading the temperature of the chip, or turned off
+//! in `PRR` while it is on, an EEPROM write in the mode the chip has not, the
+//! lock bits, the fuses and the signature read by the program, the interrupt of
+//! SPM, the interrupt vectors moved to the boot section, a sleep that begins in
+//! the middle of a frame or of a byte on a bus; and a serial port that is synchronous, an SPI master, in
 //! multi-processor mode, or turned off in `PRR`. Of I²C: the chip as a slave, called by its own address or by the
 //! general call; going on after refusing a byte as master receiver, which the
 //! datasheet does not define; a START or a STOP another master puts in the
@@ -54,7 +54,8 @@
 //!
 //! A debugger looks inside it where it is on the bench, with nothing moved by
 //! the looking, and tells it where to stop the program:
-//! [`Atmega328p::stop_at`].
+//! [`Atmega328p::stop_at`]. In a run that is done again it finds what was
+//! last done to a variable: [`Atmega328p::look_for`].
 //!
 //! It also tells what the program does with each pin, for who says what is
 //! wired where the program does not expect it: [`Atmega328p::pin_use`].
@@ -65,6 +66,7 @@ mod adc;
 mod burst;
 mod comparator;
 mod cpu;
+mod diary;
 mod disassemble;
 mod eeprom;
 mod engine;
@@ -81,6 +83,7 @@ mod uart;
 mod uses;
 mod watchdog;
 
+pub use diary::{Mark, Trail};
 pub use disassemble::disassemble;
 pub use engine::{Atmega328p, FlashError, HexError, parse_hex};
 pub use look::{ConverterLook, register_name};

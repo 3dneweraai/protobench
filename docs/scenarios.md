@@ -121,3 +121,66 @@ asterisk. A line that was found is not found again by the next `prints`.
   the most there was since then, with every pulse in it.
 - A blink takes three times of coming on to be one.
 - A pin is `high` or `low` when it was so for all of the last millisecond.
+
+## From a terminal
+
+```sh
+protobench test                 # the project of this folder
+protobench test examples/blink  # of that one
+protobench test ada/blink       # of a repository on GitHub
+```
+
+It needs no window, no screen and no graphics card. It ends with 0 when all
+passed, with 1 when one failed, and with 2 when something could not be tried: a
+file that is not a scenario yet, a program that did not compile, no scenario at
+all.
+
+| | |
+| --- | --- |
+| `--scenario NAME` | Only that one, by its name or its file. It may be given again. |
+| `--junit FILE` | What came of it, as `JUnit` writes it, for a CI. |
+| `--json FILE` | The same with each step, for a program. |
+| `--pictures FOLDER` | The bench as it was when each one failed. This does need something to draw with. |
+| `--vcd FOLDER` | What every pin did in each one that failed, from when the board was turned on to that moment, to the cycle. `GTKWave` and `PulseView` open it. |
+| `--list` | Tells which scenarios there are, as JSON, and tries none. |
+| `--build` | Compiles the program first, always. |
+| `--no-build` | Never. |
+
+With neither of the last two the program is compiled when its source, the
+`.ino` or the `.c` beside it, was written after it. That takes `avr-gcc` or
+`arduino-cli`: `protobench doctor` tells whether one is there.
+
+`protobench build` only compiles. `protobench run --for 5s --serial` runs a
+project and writes what the board says, and `protobench check` tells what is
+wrong with its circuit.
+
+## From an assistant
+
+The tool `test` of [the MCP server](mcp.md) tries the scenarios beside a
+project, or one that the assistant has just written and gives as `scenario`,
+which goes in no file. `only` names which to try. The answer is what the
+terminal shows. A scenario that fails is an answer, and one that cannot be read
+is an error, with the line and what may go there.
+
+## In GitHub Actions
+
+```yaml
+- uses: actions/checkout@v7
+- uses: 3dneweraai/protobench@COMMIT
+  with: { project: my-circuit }
+```
+
+`COMMIT` is the whole name of a commit of this repository, all 40 letters of
+it: what it names never changes. The lines that failed are marked in the files
+of the pull request, what came of it is in the summary of the run, and
+`protobench-report/junit.xml` is there for a step that wants it.
+
+What is tried is the `.hex` that is in the repository. To compile it from the
+source beside it, install a compiler in a step before, `sudo apt-get install -y
+gcc-avr avr-libc` for a program in C or `arduino-cli` with the core
+`arduino:avr` for a sketch, and add `build: always`.
+
+There is no release of Protobench to download yet, so the first run builds it,
+in some ten minutes, and keeps it in the cache of the repository: the next ones
+take seconds. When there is a release the action will download it, and nothing
+changes for who uses it.

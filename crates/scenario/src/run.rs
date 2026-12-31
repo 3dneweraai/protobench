@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use protobench_contracts::{Span, Time};
-use protobench_core::BenchError;
+use protobench_core::{BenchError, Moment, ProbeId};
 use protobench_project::{
-    Built, Did, Facts, Finding, Pick, Problem, Project, Record, build, fill, findings,
+    Built, Did, Facts, Finding, Pick, Problem, Project, Record, Terminal, build, fill, findings,
 };
 use web_time::Instant;
 
@@ -99,6 +99,16 @@ impl Table {
         }
     }
 
+    /// Watches a pin from now on. `None` for one that cannot be.
+    pub(crate) fn watch(&mut self, pin: Terminal) -> Option<ProbeId> {
+        self.built.watch(pin)
+    }
+
+    /// What a probe saw since this was last asked.
+    pub(crate) fn seen(&mut self, probe: ProbeId) -> Vec<Moment> {
+        self.built.bench.seen(probe)
+    }
+
     /// Sends what was typed, once the board listens: a person waits for it to
     /// start.
     fn send(&mut self) {
@@ -146,6 +156,9 @@ pub struct Outcome {
     pub steps: Vec<(usize, String, Mark)>,
     /// The last lines the board said, the oldest first.
     pub said: Vec<String>,
+    /// What was done, and at which simulated millisecond: done again on the
+    /// same project, it leads to the same bench.
+    pub done: Vec<(u64, Act)>,
 }
 
 impl Outcome {
@@ -166,10 +179,11 @@ pub fn run(
     most: Option<Duration>,
 ) -> Outcome {
     let mut player = Player::new(Arc::clone(scenario), pick);
+    let mut done = Vec::new();
     match Table::new(project.clone(), program) {
         Ok(mut table) => {
             let until = most.and_then(|most| Instant::now().checked_add(most));
-            if let Err(why) = play(&mut table, &mut player, until, pick) {
+            if let Err(why) = play(&mut table, &mut player, &mut done, until, pick) {
                 player.stop(why);
             }
         }
@@ -191,23 +205,27 @@ pub fn run(
         // It goes until there is one.
         end: end.unwrap_or(End::Passed),
         said: player.said(),
+        done,
     }
 }
 
 fn play(
     table: &mut Table,
     player: &mut Player,
+    done: &mut Vec<(u64, Act)>,
     until: Option<Instant>,
     pick: Pick,
 ) -> Result<(), String> {
     let is_late = |ms: u64| ms.is_multiple_of(CLOCK) && until.is_some_and(|at| Instant::now() > at);
     loop {
         let acts = player.turn(&table.view());
+        // What is done last is done too, though no time goes by after it.
+        for act in acts {
+            table.act(&act).map_err(|error| error.to_string())?;
+            done.push((player.ms(), act));
+        }
         if player.end().is_some() {
             break;
-        }
-        for act in &acts {
-            table.act(act).map_err(|error| error.to_string())?;
         }
         pass(table, player)?;
         if is_late(player.ms()) {

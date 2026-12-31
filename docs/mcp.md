@@ -84,11 +84,13 @@ The tools are made to take few words and few turns.
 | `build` | Writes a project: the parts, what is joined, and the firmware, as an Arduino sketch or in plain C. With no `parts`, the circuit stays and only what is given changes. |
 | `duplicate` | Puts a copy of some parts beside them, with their values and the wires among them, and tells what each copy is called. All else stays as it is. |
 | `check` | Tells everything that is wrong with the circuit, as data: what, why, what to do, and where. Also of `example:<name>`. |
+| `why` | Tells why a part of a project, or of `example:<name>`, does not do what was expected of it: each thing it needs, what was measured there, and the first that is missing. |
 | `fix` | Cures one of those by its `id`, where a change is certain to: turns a part around, or puts in the resistor that is missing. |
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
+| `test` | Tries the [scenarios](scenarios.md) beside a project, or one that is given, on `example:<name>` too, and tells which passed and why the others did not. |
 | `show` | Opens the project in the window, once: the window follows the file. |
 | `shopping` | Tells what to buy to make the project, or `example:<name>`, on a real table, and how to wire it by hand: the two tables of [the shopping list](shopping-list.md), as data. |
-| `schematic` | Tells the netlist of a project, or `example:<name>`, as JSON, and draws its schematic as an SVG. With `"svg": false`, the netlist alone. |
+| `schematic` | Tells the netlist of a project, or `example:<name>`, as JSON, and draws its schematic as an SVG. With `"svg": false`, the netlist alone. With `"format": "kicad"`, the files of [a project of KiCad](kicad.md) as text, in place of the SVG. |
 | `ports` | Tells which boards are plugged into the computer, and opens none. |
 | `send` | Puts the program of a project on the real Uno at a port, and reads it back. |
 | `hear` | Starts the real board at a port over and tells what it prints, for 30 seconds at most. Can type a line to it. |
@@ -107,6 +109,11 @@ side can go back on what the other did. `restore` keeps how the project is first
 version: nothing is lost by it. The name of the project, its license, who made
 it and its repository stay as they are. The versions a project has on GitHub are
 seen in the window only.
+
+[The logic analyzer](analyzer.md#capture) tells of the one that records the lines and
+reads what is said on them, [the generators](generator.md#drive) of the one that
+puts a signal on a point, and [the spectrum](spectrum.md#spectrum) of the two that
+tell what a signal is made of and what a filter does to it.
 
 The window that `show` opens follows the project file. Each time `build`
 writes it again, the bench changes within about a second to what it holds now,
@@ -189,7 +196,7 @@ and keeps what was done since; undo brings it again. When a file is changed by
 anything that is not an assistant connected by MCP, such as an editor, undo
 brings back what was on the bench before.
 
-`parts`, `read`, `check` and `run` change nothing and say so (`readOnlyHint`), so a
+`parts`, `read`, `check`, `run` and `test` change nothing and say so (`readOnlyHint`), so a
 client can let them go without asking each time.
 
 `build` asks only what a person would say: which parts, and which legs and
@@ -341,6 +348,10 @@ pin, a pin, the chip or a part asked for more than it takes, an electrolytic
 capacitor the wrong way around, a short. `build` tells the ones that show in the
 wiring alone, before anything runs.
 
+A line of `HOT` goes with it for each thing that warmed for that in the stretch,
+at the hottest it was: `HOT: D1 glares, 38% of the way to a real one being lost`.
+A pin or a wire only says that it glows. The part goes on working here.
+
 ### Looking for problems
 
 `check` answers what the button for problems of the window lists, as data. It
@@ -384,6 +395,32 @@ certain, such as with no room on the breadboard or with a part that is locked,
 A `fix` writes only the project, and what the person did stays. If they change
 it while it is being looked at, nothing is written, and the answer asks to look
 again.
+
+### Why a part does not work
+
+`why` takes a `part`, and what is `expected` of it: `lights`, `blinks`,
+`sounds`, `turns`, `pulls`, `shows`, `is-heard`, `lets-through`, `charges` or
+`outputs`. With no `expected`, it is what such a part is for where it is. `when`
+names the button or the sensor that should make it happen.
+
+```json
+{ "path": "~/bench/lamp.json", "part": "D1", "expected": "blinks" }
+```
+
+The answer has `works`, and `steps`, in the order in which one leads to the next:
+
+- `state` is `passed`, `broken`, or `untried` when nobody pressed or changed what
+  would tell. The steps end at the first that did not pass.
+- `what` was looked at, in words, and `check`, the same in one that does not
+  change. `measured` is what proves it: a voltage, a current, a bit the program
+  wrote. `parts` and `at` are where.
+- `cure` is what to do, and `fix`, when a change is certain to cure it, has the
+  `id` that the tool `fix` takes.
+
+What it says of the program is what the chip did, and not what its text says.
+The circuit runs for some three seconds from power-on, and a button that matters
+is pressed twice meanwhile. `steps`, as in `run`, says what is done instead; the
+last ten seconds count.
 
 ### Finding out why
 

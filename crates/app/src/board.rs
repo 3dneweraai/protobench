@@ -22,6 +22,7 @@ use crate::{
     feature::{Action, Feature, Section, Sign, on_desk},
     files::{copy, one_line},
     monitor::Heard,
+    selftest::errand::{Errand, Word},
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
@@ -37,7 +38,7 @@ pub(crate) const FEATURE: Feature = Feature::new("board")
     .bar(&[OnBar::new("board", Bar::Run, 50)
         .after_a_line()
         .leaves(30)
-        .lit(|app| app.shows_board() || app.states.get::<Board>().sending.is_some())
+        .lit(|app| app.shows_board() || app.states.get::<Board>().is_busy())
         .mark(|app, t| {
             // It is done, and nobody has seen what came of it.
             let board = app.states.get::<Board>();
@@ -216,6 +217,10 @@ pub(crate) trait Ports: std::fmt::Debug {
     /// Sends a program to the board on a port.
     fn send(&self, port: &str, image: Image, news: Post<News>);
 
+    /// Does something with the board on a port that goes from one end to the
+    /// other by itself.
+    fn visit(&self, port: &str, errand: Errand, word: Post<Word>);
+
     /// Opens a port at so many bits a second, and keeps it until `typed` is
     /// let go of: what comes on it goes to the ear, and what is typed to it.
     fn listen(&self, port: &str, baud: u32, typed: Receiver<Vec<u8>>, ear: Ear);
@@ -263,11 +268,14 @@ pub(crate) async fn converse(
     ear: &Ear,
 ) -> Result<(), Trouble> {
     let over = pass_on(port, typed, ear).await;
-    over.map_err(|protobench_flash::Lost| {
-        Trouble::Failed(Failure {
-            problem: Problem::Unplugged,
-            is_halfway: false,
-        })
+    over.map_err(unplugged)
+}
+
+/// The board went away while it was talked to.
+pub(crate) fn unplugged(_: protobench_flash::Lost) -> Trouble {
+    Trouble::Failed(Failure {
+        problem: Problem::Unplugged,
+        is_halfway: false,
     })
 }
 
@@ -336,6 +344,13 @@ struct Sending {
     at: Progress,
 }
 
+/// What goes to a board once its port is free.
+#[derive(Debug)]
+enum Waiting {
+    Program(Image, Post<News>),
+    Visit(Errand, Post<Word>),
+}
+
 /// A port that is listened to.
 #[derive(Debug)]
 struct Line {
@@ -362,8 +377,10 @@ pub(crate) struct Board {
     /// The port the person picked, while it is there.
     picked: Option<String>,
     sending: Option<Sending>,
-    /// The program that goes once the port is not listened to any more.
-    waiting: Option<(String, Image, Post<News>)>,
+    /// What goes to a port once it is not listened to any more.
+    waiting: Option<(String, Waiting)>,
+    /// Whether the board is being visited: nothing else is done with it.
+    visits: bool,
     line: Option<Line>,
     /// What went wrong with listening to a port at a rate. It is not tried
     /// again by itself while the port is there.
@@ -392,6 +409,7 @@ impl Default for Board {
             picked: None,
             sending: None,
             waiting: None,
+            visits: false,
             line: None,
             deaf: None,
             heard: Heard::default(),
@@ -427,7 +445,7 @@ impl Board {
 
     /// Listens to the board at this rate, or to none, and keeps the port to
     /// one use at a time: a program goes once nobody listens.
-    fn attend(&mut self, ctx: &egui::Context, baud: Option<u32>) {
+    pub(crate) fn attend(&mut self, ctx: &egui::Context, baud: Option<u32>) {
         let mut ended = None;
         if let Some(line) = &mut self.line {
             while ended.is_none() {
@@ -457,7 +475,7 @@ impl Board {
         if self.deaf.as_ref().is_some_and(|(port, ..)| !is_there(port)) {
             self.deaf = None;
         }
-        let wanted = baud.filter(|_| self.sending.is_none());
+        let wanted = baud.filter(|_| !self.is_busy());
         let wanted = wanted.and_then(|baud| Some((self.sure()?.name.clone(), baud)));
         if let Some(line) = &mut self.line {
             let is_it =
@@ -467,8 +485,11 @@ impl Board {
             }
             return;
         }
-        if let Some((port, image, post)) = self.waiting.take() {
-            self.ports.send(&port, image, post);
+        if let Some((port, waiting)) = self.waiting.take() {
+            match waiting {
+                Waiting::Program(image, post) => self.ports.send(&port, image, post),
+                Waiting::Visit(errand, post) => self.ports.visit(&port, errand, post),
+            }
         } else if let Some((port, baud)) = wanted
             && self
                 .deaf
@@ -546,7 +567,7 @@ impl Board {
             }
         }
         // While a program goes, its port may come and go.
-        if !(self.shown || listens) || self.sending.is_some() {
+        if !(self.shown || listens) || self.is_busy() {
             return;
         }
         if now >= self.next {
@@ -560,7 +581,7 @@ impl Board {
 
     /// Sends a program to a port.
     fn send(&mut self, ctx: &egui::Context, port: &str, program: &[u16]) {
-        if self.sending.is_some() {
+        if self.is_busy() {
             return;
         }
         self.outcome = None;
@@ -579,9 +600,38 @@ impl Board {
             news,
             at: Progress::Calling(1),
         });
-        self.waiting = Some((port.to_owned(), image, post));
+        self.waiting = Some((port.to_owned(), Waiting::Program(image, post)));
         self.deaf = None;
         ctx.request_repaint();
+    }
+
+    /// Whether something is being done with the board, which has one port.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.sending.is_some() || self.visits
+    }
+
+    /// Visits the board on a port, and answers where what comes of it is
+    /// posted. Whoever asks says with [`Board::is_back`] that it is over.
+    pub(crate) fn visit(
+        &mut self,
+        ctx: &egui::Context,
+        port: &str,
+        errand: Errand,
+    ) -> Receiver<Word> {
+        let (post, words) = Post::new(ctx);
+        self.waiting = Some((port.to_owned(), Waiting::Visit(errand, post)));
+        self.visits = true;
+        self.outcome = None;
+        self.deaf = None;
+        ctx.request_repaint();
+        words
+    }
+
+    /// The visit is over, and the port is free.
+    pub(crate) fn is_back(&mut self) {
+        self.visits = false;
+        // The board may have come back by another name.
+        self.next = 0.0;
     }
 
     /// Takes in what there is to say of the program on its way. Answers
@@ -614,7 +664,7 @@ impl Board {
 }
 
 /// How much of the way is behind, from 0 to 1, and how to say it.
-fn told(at: Progress) -> (f32, String) {
+pub(crate) fn told(at: Progress) -> (f32, String) {
     // No program takes more than 32 KB.
     #[allow(clippy::cast_precision_loss)]
     let part = |done: usize, of: usize| done as f32 / of.max(1) as f32;
@@ -880,14 +930,31 @@ pub(crate) fn trident(painter: &egui::Painter, middle: Pos2, ink: Color32) {
 }
 
 /// A tick around a point.
-fn tick(painter: &egui::Painter, middle: Pos2, ink: Color32) {
+pub(crate) fn tick(painter: &egui::Painter, middle: Pos2, ink: Color32) {
     let at = |x: f32, y: f32| middle + vec2(x, y);
     let line = vec![at(-4.5, 0.3), at(-1.4, 3.4), at(4.6, -3.4)];
     painter.add(Shape::line(line, Stroke::new(2.0, ink)));
 }
 
+/// How much of the way is behind, as a bar and in words.
+pub(crate) fn way(ui: &mut Ui, t: Tokens, part: f32, words: String) {
+    let size = vec2(ui.available_width(), 6.0);
+    let (track, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(track, 3.0, t.inset);
+    let done = vec2((track.width() * part).max(6.0), track.height());
+    ui.painter()
+        .rect_filled(Rect::from_min_size(track.min, done), 3.0, t.accent);
+    ui.add_space(4.0);
+    ui.label(theme::figure(words, 11.5, t.ink_dim));
+}
+
 /// A line of what came of it: a sign, and words that wrap beside it.
-fn verdict(ui: &mut Ui, words: &str, ink: Color32, draw: impl FnOnce(&egui::Painter, Pos2)) {
+pub(crate) fn verdict(
+    ui: &mut Ui,
+    words: &str,
+    ink: Color32,
+    draw: impl FnOnce(&egui::Painter, Pos2),
+) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let (sign, _) = ui.allocate_exact_size(vec2(14.0, 17.0), Sense::hover());
@@ -1032,9 +1099,10 @@ impl App {
             if matches!(self.states.get::<Board>().outcome, Some(Err(_))) {
                 self.board_outcome(ui, t);
             }
+            self.selftest_shown(ui, t);
             return;
         };
-        ui.add_enabled_ui(self.states.get::<Board>().sending.is_none(), |ui| {
+        ui.add_enabled_ui(!self.states.get::<Board>().is_busy(), |ui| {
             for port in &found.ports {
                 if port_row(ui, port, *port == picked).clicked() {
                     self.states.get_mut::<Board>().pick(port.name.clone());
@@ -1069,14 +1137,7 @@ impl App {
         ui.add_space(4.0);
         if let Some(sending) = &self.states.get::<Board>().sending {
             let (part, words) = told(sending.at);
-            let size = vec2(ui.available_width(), 6.0);
-            let (track, _) = ui.allocate_exact_size(size, Sense::hover());
-            ui.painter().rect_filled(track, 3.0, t.inset);
-            let done = vec2((track.width() * part).max(6.0), track.height());
-            ui.painter()
-                .rect_filled(Rect::from_min_size(track.min, done), 3.0, t.accent);
-            ui.add_space(4.0);
-            ui.label(theme::figure(words, 11.5, t.ink_dim));
+            way(ui, t, part, words);
             return;
         }
         if let What::Other(name) = picked.what {
@@ -1095,7 +1156,9 @@ impl App {
                 tr("Send to the board", "Enviar para a placa")
             };
             let wide = ui.available_width();
-            if theme::main_button_as_wide(ui, icon::SHARE, name, wide).clicked() {
+            let is_free = !self.states.get::<Board>().is_busy();
+            let send = |ui: &mut Ui| theme::main_button_as_wide(ui, icon::SHARE, name, wide);
+            if ui.add_enabled_ui(is_free, send).inner.clicked() {
                 let program = &self.sim.opened.program;
                 self.states
                     .get_mut::<Board>()
@@ -1103,6 +1166,9 @@ impl App {
             }
         }
         self.board_outcome(ui, t);
+        if !matches!(picked.what, What::Other(_)) {
+            self.selftest_section(ui, t, &picked.name);
+        }
     }
 
     /// The rate to listen at: the one that was picked, or the one the program
@@ -1135,7 +1201,7 @@ impl App {
         let say_so = |ui: &mut Ui, words: &str| {
             ui.label(RichText::new(words).color(t.ink_dim));
         };
-        if self.states.get::<Board>().sending.is_some() {
+        if self.states.get::<Board>().is_busy() {
             let words = tr(
                 "A program is on its way to the board. It is heard again after that.",
                 "Um programa está indo para a placa. Ela volta a ser ouvida depois disso.",
@@ -1229,7 +1295,7 @@ impl App {
 }
 
 /// The rate a program most likely asked for, of what its chip makes.
-fn usual(baud: f64) -> u32 {
+pub(crate) fn usual(baud: f64) -> u32 {
     let far = |usual: f64| (usual / baud).ln().abs();
     let near = RATES.into_iter().min_by(|a, b| {
         let (a, b) = (far(f64::from(*a)), far(f64::from(*b)));
@@ -1238,8 +1304,13 @@ fn usual(baud: f64) -> u32 {
     near.unwrap_or(9_600)
 }
 
+/// What went wrong, in a few words.
+pub(crate) fn title(trouble: &Trouble) -> String {
+    say(trouble).title
+}
+
 /// What went wrong, with its cure.
-fn trouble_said(ui: &mut Ui, t: Tokens, trouble: &Trouble) {
+pub(crate) fn trouble_said(ui: &mut Ui, t: Tokens, trouble: &Trouble) {
     let said = say(trouble);
     verdict(ui, &said.title, t.ink, |painter, at| {
         let center = egui::Align2::CENTER_CENTER;
@@ -1422,6 +1493,11 @@ mod tests {
                 let sent = bench.send_to(&port, &image, |at| news.say(News::At(at)));
                 news.say(News::Done(sent));
             });
+        }
+
+        /// Visits are tried with a board of their own.
+        fn visit(&self, _: &str, _: Errand, word: Post<Word>) {
+            word.say(Word::Over(Err(Trouble::Gone)));
         }
 
         /// A board that greets, and says back what it is told.

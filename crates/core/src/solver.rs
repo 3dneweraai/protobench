@@ -8,11 +8,17 @@
 //! A pin that goes up and down takes its piece back and forth between a few
 //! states. Each is solved once and then known again, when all that the solution
 //! came from is the same to the last bit: so is what comes out.
+//!
+//! And it is on every system and in a browser: the exponential and the
+//! logarithm are those of `libm`, and not of each system, whose last digits
+//! are its own.
 
 use protobench_contracts::{
     Ampere, Change, Circuit, Drive, Element, ElementId, EngineError, Netlist, NodeId, PortId, Span,
     State, Time, TransistorModel, Unfit, Volt, state,
 };
+
+use crate::math::{exp, log};
 
 /// kT/q at 27 °C.
 const THERMAL: f64 = 0.025_852;
@@ -63,6 +69,8 @@ pub struct Resistive {
     /// The voltage each capacitor holds, and where it is going.
     held: Vec<f64>,
     goals: Vec<f64>,
+    /// Which elements let nothing through but a leak.
+    open: Vec<bool>,
     work: Work,
 }
 
@@ -129,6 +137,7 @@ impl State for Resistive {
             bases,
             held,
             goals,
+            open,
             work: _,
         } = self;
         now.save(to);
@@ -145,6 +154,7 @@ impl State for Resistive {
         State::save(&bases[..], to);
         State::save(&held[..], to);
         State::save(&goals[..], to);
+        State::save(&open[..], to);
     }
 
     fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
@@ -162,6 +172,7 @@ impl State for Resistive {
         State::restore(&mut self.bases[..], from)?;
         State::restore(&mut self.held[..], from)?;
         State::restore(&mut self.goals[..], from)?;
+        State::restore(&mut self.open[..], from)?;
         self.dirty.clear();
         for piece in &mut self.pieces {
             piece.dirty = false;
@@ -277,6 +288,8 @@ impl Resistive {
         work.last.clear();
         work.last.resize(size, f64::INFINITY);
         for _ in 0..MAX_ITERATIONS {
+            #[cfg(test)]
+            crate::math::ROUNDS.set(crate::math::ROUNDS.get() + 1);
             work.matrix.clear();
             work.matrix.resize(size * width, 0.0);
             let mut rows = Rows {
@@ -301,6 +314,7 @@ impl Resistive {
                     emitter,
                     model,
                 } = &self.netlist.elements[element]
+                    && !self.open[element]
                 {
                     let (c, b, e) = (*collector, *base, *emitter);
                     let near = Bent::new(model, self.junctions[element]);
@@ -309,6 +323,10 @@ impl Resistive {
                 } else {
                     let (slope, offset) = self.line(element, capacitors);
                     rows.current(a, b, &[(slope, a, b)], offset);
+                    // The third leg of an open transistor is not left alone.
+                    if let Some(base) = self.netlist.elements[element].base() {
+                        rows.current(base, b, &[(slope, base, b)], offset);
+                    }
                 }
             }
             work.holds.clear();
@@ -325,6 +343,9 @@ impl Resistive {
             let volts = |node: NodeId| solution[self.row_of[node.0 as usize]];
             let mut moved = false;
             for &element in &piece.elements {
+                if self.open[element] {
+                    continue;
+                }
                 let old = self.junctions[element];
                 let (width, saturation, wanted) = match &self.netlist.elements[element] {
                     Element::Diode {
@@ -353,7 +374,7 @@ impl Resistive {
                 // By where it wants to be: a step cut short is no rest.
                 moved |= wanted.iter().zip(old).any(|(new, old)| {
                     let highest = (new.max(old) / width).min(100.0);
-                    let slope = saturation.0 / width * highest.exp() + LEAK;
+                    let slope = saturation.0 / width * exp(highest) + LEAK;
                     let step = (new - old).abs();
                     step > TOLERANCE && step * slope > TOLERANCE_AMPERES
                 });
@@ -374,6 +395,9 @@ impl Resistive {
     /// An element of two nodes as a conductance and a current beside it, around
     /// what it was last seen at.
     fn line(&self, element: usize, capacitors: Capacitors) -> (f64, f64) {
+        if self.open[element] {
+            return (LEAK, 0.0);
+        }
         match &self.netlist.elements[element] {
             Element::Resistor { resistance, .. } => (1.0 / resistance.0, 0.0),
             Element::Capacitor { capacitance, .. } => match capacitors {
@@ -390,7 +414,7 @@ impl Resistive {
             Element::Diode { model, .. } => {
                 let junction = self.junctions[element][0];
                 let width = model.emission * THERMAL;
-                let grown = model.saturation.0 * (junction / width).exp();
+                let grown = model.saturation.0 * exp(junction / width);
                 let slope = grown / width + LEAK;
                 let offset = grown - model.saturation.0 + LEAK * junction - slope * junction;
                 // The series resistance folded in.
@@ -428,6 +452,7 @@ impl Resistive {
                 emitter,
                 model,
             } = what
+                && !self.open[element]
             {
                 let near = Bent::new(model, self.junctions[element]);
                 let forward = volts(*base) - volts(*emitter);
@@ -439,7 +464,11 @@ impl Resistive {
                 let across = volts(a) - volts(b);
                 let (slope, offset) = self.line(element, capacitors);
                 self.currents[element] = Ampere(slope * across + offset);
-                if matches!(what, Element::Capacitor { .. }) && capacitors != Capacitors::Held {
+                self.bases[element] = Ampere(0.0);
+                if matches!(what, Element::Capacitor { .. })
+                    && capacitors != Capacitors::Held
+                    && !self.open[element]
+                {
                     self.held[element] = across;
                 }
             }
@@ -533,12 +562,14 @@ impl Resistive {
 
     fn is_at_rest(&self, index: usize) -> bool {
         let mut capacitors = self.pieces[index].capacitors.iter();
-        capacitors.all(|&c| (self.goals[c] - self.held[c]).abs() < REST)
+        capacitors.all(|&c| self.open[c] || (self.goals[c] - self.held[c]).abs() < REST)
     }
 
     /// Finds when the first capacitor will have moved a step.
     fn plan(&mut self, index: usize) {
-        let steps = self.pieces[index].capacitors.iter().filter_map(|&c| {
+        let whole = self.pieces[index].capacitors.iter();
+        let whole = whole.filter(|capacitor| !self.open[**capacitor]);
+        let steps = whole.filter_map(|&c| {
             let Element::Capacitor { capacitance, .. } = &self.netlist.elements[c] else {
                 return None;
             };
@@ -565,7 +596,7 @@ struct Bent {
 impl Bent {
     fn new(model: &TransistorModel, [to_emitter, to_collector]: [f64; 2]) -> Self {
         let junction = |volts: f64| {
-            let grown = model.saturation.0 * (volts / THERMAL).exp();
+            let grown = model.saturation.0 * exp(volts / THERMAL);
             let slope = grown / THERMAL + LEAK;
             (
                 slope,
@@ -593,16 +624,16 @@ impl Bent {
 
 /// Keeps Newton from overshooting up the exponential, as SPICE does.
 fn limit(slope: f64, saturation: Ampere, old: f64, new: f64) -> f64 {
-    let critical = slope * (slope / (std::f64::consts::SQRT_2 * saturation.0)).ln();
+    let critical = slope * log(slope / (std::f64::consts::SQRT_2 * saturation.0));
     if new <= critical || (new - old).abs() <= 2.0 * slope {
         return new;
     }
     if old <= 0.0 {
-        return slope * (new / slope).max(1.0).ln();
+        return slope * log((new / slope).max(1.0));
     }
     let step = 1.0 + (new - old) / slope;
     if step > 0.0 {
-        old + slope * step.ln()
+        old + slope * log(step)
     } else {
         critical
     }
@@ -719,6 +750,7 @@ impl Circuit for Resistive {
         self.bases = vec![Ampere(0.0); netlist.elements.len()];
         self.held = vec![0.0; netlist.elements.len()];
         self.goals = vec![0.0; netlist.elements.len()];
+        self.open = vec![false; netlist.elements.len()];
         self.currents = vec![Ampere(0.0); netlist.elements.len()];
         self.netlist = netlist.clone();
         Ok(())
@@ -774,6 +806,18 @@ impl Circuit for Resistive {
                 *resistance = new;
                 let node = *a;
                 if is_other {
+                    let piece = &mut self.pieces[self.piece_of[node.0 as usize]];
+                    (piece.known, piece.oldest) = (Vec::new(), 0);
+                }
+                node
+            }
+            Change::Open { element, is_open } => {
+                let at = element.0 as usize;
+                let node = self.netlist.elements[at].nodes().0;
+                if std::mem::replace(&mut self.open[at], is_open) != is_open {
+                    // It starts again from nothing, and what was known is of
+                    // another circuit.
+                    self.junctions[at] = [0.0; 2];
                     let piece = &mut self.pieces[self.piece_of[node.0 as usize]];
                     (piece.known, piece.oldest) = (Vec::new(), 0);
                 }
@@ -938,7 +982,7 @@ mod tests {
         }
         let across = circuit.voltage(NodeId(1)).unwrap() - circuit.voltage(NodeId(2)).unwrap();
         let junction = across.0 - current * RED.series.0;
-        let shockley = RED.saturation.0 * ((junction / (RED.emission * THERMAL)).exp() - 1.0);
+        let shockley = RED.saturation.0 * (exp(junction / (RED.emission * THERMAL)) - 1.0);
         assert!((shockley / current - 1.0).abs() < 1e-6);
     }
 
@@ -972,7 +1016,7 @@ mod tests {
         while let Some(at) = circuit.next_event() {
             circuit.advance(at).unwrap();
             events += 1;
-            let paper = 5.0 * (1.0 - (-(at - Time::ZERO).as_secs_f64() / 1e-3).exp());
+            let paper = 5.0 * (1.0 - exp(-(at - Time::ZERO).as_secs_f64() / 1e-3));
             let volts = circuit.voltage(NodeId(1)).unwrap().0;
             assert!((volts - paper).abs() < 0.01, "{volts} V, not {paper} V");
         }
@@ -990,6 +1034,76 @@ mod tests {
         let later = circuit.now() + Span::from_ms(100);
         circuit.advance(later).unwrap();
         assert!((circuit.voltage(NodeId(1)).unwrap().0 - 5.0).abs() < 0.01);
+    }
+
+    fn opened(circuit: &mut Resistive, element: u32, is_open: bool) {
+        let element = ElementId(element);
+        circuit.change(Change::Open { element, is_open }).unwrap();
+        circuit.settle().unwrap();
+    }
+
+    #[test]
+    fn what_is_open_lets_nothing_through_until_it_is_whole_again() {
+        let elements = vec![resistor(0, 1, 220.0), led(1, 2)];
+        let drives = [(0, source(5.0, 25.0)), (2, source(0.0, 0.01))];
+        for burned in [0, 1] {
+            let mut circuit = solved(3, elements.clone(), &drives);
+            let before = circuit.current(ElementId(1)).0;
+            assert!(before > 0.005);
+            opened(&mut circuit, burned, true);
+            assert!(circuit.current(ElementId(0)).0.abs() < 1e-8);
+            assert!(circuit.current(ElementId(1)).0.abs() < 1e-8);
+            // An LED that is open holds nothing back: all of it is across it.
+            let volts = circuit.voltage(NodeId(1)).unwrap().0;
+            assert!(burned == 0 || volts > 4.9, "{volts} V");
+            opened(&mut circuit, burned, false);
+            assert!((circuit.current(ElementId(1)).0 - before).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn an_open_transistor_takes_nothing_by_any_leg() {
+        let model = TransistorModel {
+            saturation: Ampere(1e-14),
+            gain: 200.0,
+            reverse_gain: 3.0,
+        };
+        let npn = Element::Transistor {
+            collector: NodeId(1),
+            base: NodeId(3),
+            emitter: NodeId(2),
+            model,
+        };
+        let elements = vec![resistor(0, 1, 220.0), npn, resistor(4, 3, 1_000.0)];
+        let drives = [
+            (0, source(5.0, 25.0)),
+            (2, source(0.0, 0.01)),
+            (4, source(5.0, 25.0)),
+        ];
+        let mut circuit = solved(5, elements, &drives);
+        assert!(circuit.current(ElementId(1)).0 > 0.01);
+        assert!(circuit.base_current(ElementId(1)).0 > 1e-3);
+        opened(&mut circuit, 1, true);
+        assert!(circuit.current(ElementId(1)).0.abs() < 1e-8);
+        assert!(circuit.base_current(ElementId(1)).0.abs() < 1e-8);
+        assert!(circuit.current(ElementId(2)).0.abs() < 1e-8);
+        opened(&mut circuit, 1, false);
+        assert!(circuit.current(ElementId(1)).0 > 0.01);
+    }
+
+    #[test]
+    fn an_open_capacitor_no_longer_moves() {
+        let elements = vec![resistor(0, 1, 975.0), capacitor(1, 2, 1e-6)];
+        let drives = [(0, source(5.0, 25.0)), (2, source(0.0, 1e-3))];
+        let mut circuit = solved(3, elements, &drives);
+        assert!(circuit.next_event().is_some());
+        opened(&mut circuit, 1, true);
+        assert_eq!(circuit.next_event(), None);
+        assert!((circuit.voltage(NodeId(1)).unwrap().0 - 5.0).abs() < 1e-3);
+        // Whole, it goes on from the charge it had: none.
+        opened(&mut circuit, 1, false);
+        assert!(circuit.voltage(NodeId(1)).unwrap().0 < 0.1);
+        assert!(circuit.next_event().is_some());
     }
 
     #[test]
@@ -1073,6 +1187,57 @@ mod tests {
             assert_eq!(bits(&knows), bits(&solves), "step {step}: {change:?}");
         }
         assert!(knows.pieces.iter().all(|piece| piece.known.len() <= KEPT));
+    }
+
+    /// What a sweep of an LED and of a transistor comes to, and how often the
+    /// solver went around for it.
+    fn sweep() -> (Vec<f64>, u64) {
+        let npn = || Element::Transistor {
+            collector: NodeId(1),
+            base: NodeId(2),
+            emitter: NodeId(3),
+            model: TransistorModel {
+                saturation: Ampere(1e-14),
+                gain: 200.0,
+                reverse_gain: 3.0,
+            },
+        };
+        let before = crate::math::ROUNDS.get();
+        let mut found = Vec::new();
+        for tenth in -50..=120 {
+            let volts = f64::from(tenth) / 10.0;
+            for ohms in [47.0, 220.0, 1_000.0, 10_000.0] {
+                let ground = (3, source(0.0, 0.01));
+                let lit = [(1, source(volts, 25.0)), ground];
+                let lit = solved(4, vec![led(1, 2), resistor(2, 3, ohms)], &lit);
+                let on = [(1, source(5.0, ohms)), (2, source(volts, 10_000.0)), ground];
+                let on = solved(4, vec![npn()], &on);
+                for at in [lit.voltage(NodeId(2)), on.voltage(NodeId(1))] {
+                    found.push(at.unwrap().0);
+                }
+            }
+        }
+        (found, crate::math::ROUNDS.get() - before)
+    }
+
+    #[test]
+    fn the_same_functions_everywhere_take_no_more_rounds_than_those_of_the_system() {
+        let (volts, rounds) = sweep();
+        let (of_the_system, theirs) = crate::math::of_the_system(sweep);
+        let furthest = volts.iter().zip(&of_the_system);
+        let furthest = furthest.fold(0.0, |most, (a, b)| f64::max(most, (a - b).abs()));
+        // Straight to the log, where a test that passes shows nothing.
+        let said = std::io::Write::write_fmt(
+            &mut std::io::stderr(),
+            format_args!(
+                "{} circuits: {rounds} rounds, and {theirs} with the functions of this system; \
+                 {furthest:e} V between them at most\n",
+                volts.len(),
+            ),
+        );
+        said.unwrap();
+        assert!(furthest < TOLERANCE, "{furthest} V");
+        assert!(rounds <= theirs + theirs / 100, "{rounds}, not {theirs}");
     }
 
     #[test]

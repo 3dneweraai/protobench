@@ -203,7 +203,7 @@ impl Player {
 
     /// Goes as far as it can without time going by, and answers what is to be
     /// done on the bench before the next millisecond, in order. With an
-    /// [`end`](Self::end) there is nothing more to do.
+    /// [`end`](Self::end) these are the last there are.
     pub fn turn(&mut self, view: &View<'_>) -> Vec<Act> {
         let mut acts = Vec::new();
         if self.end.is_some() || self.is_broken(view) {

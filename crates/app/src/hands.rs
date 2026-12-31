@@ -257,14 +257,14 @@ impl App {
                         if n > 0 {
                             theme::rule(ui);
                         }
-                        ui.push_id(part, |ui| self.hand(ui, *part, *kind, title));
+                        ui.push_id(part, |ui| self.control(ui, *part, *kind, title));
                     }
                 });
         });
     }
 
     /// The controls of one part.
-    fn hand(&mut self, ui: &mut Ui, part: usize, kind: Kind, title: &str) {
+    fn control(&mut self, ui: &mut Ui, part: usize, kind: Kind, title: &str) {
         let t = theme::of(ui);
         ui.spacing_mut().item_spacing.y = 5.0;
         ui.horizontal(|ui| {

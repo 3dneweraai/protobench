@@ -38,6 +38,7 @@ impl State for Part {
             base,
             takes,
             usage,
+            is_open,
         } = self;
         // Of what it is, only this changes.
         if let Element::Resistor { resistance, .. } = element {
@@ -45,6 +46,7 @@ impl State for Part {
         }
         (*across, *current).save(to);
         (*base, *takes, *usage).save(to);
+        is_open.save(to);
     }
 
     fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
@@ -53,7 +55,7 @@ impl State for Part {
         }
         (self.across, self.current) = Value::from_state(from)?;
         (self.base, self.takes, self.usage) = Value::from_state(from)?;
-        Ok(())
+        self.is_open.restore(from)
     }
 }
 
@@ -109,7 +111,9 @@ impl Bench {
             metered: _,
             events: _,
             watches,
+            // Of who looks.
             probes: _,
+            rewound: _,
         } = self;
         self.head().save(to);
         for (index, slot) in slots.iter().enumerate() {
@@ -159,6 +163,7 @@ impl Bench {
         }
         (self.all, self.now, self.metered, self.events) =
             (head.all, head.now, head.metered, head.events);
+        self.rewound = (self.rewound.0 + 1, head.now);
         self.touched.clear();
         self.live = places(self.pieces.iter().map(|piece| piece.is_live));
         self.waking = places(self.watches.iter().map(|watch| watch.is_waking));

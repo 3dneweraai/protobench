@@ -6,7 +6,8 @@ use std::iter;
 use protobench_contracts::{Span, Time};
 use protobench_core::{BenchError, ProbeId};
 use protobench_project::{
-    Along, Built, Did, Facts, Finding, Keys, Kind, Paths, Record, Severity, Terminal, findings,
+    Along, Answer, Built, Did, Facts, Finding, Harm, Keys, Kind, Paths, Record, Severity, Terminal,
+    Wish, findings, why,
 };
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
@@ -80,6 +81,8 @@ impl Channel {
     }
 }
 
+// Each is so or not by itself, and none says anything of another.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Sim {
     pub(crate) opened: Opened,
     pub(crate) built: Built,
@@ -115,6 +118,8 @@ pub(crate) struct Sim {
     pub(crate) moved: Vec<f32>,
     /// What the run told of the circuit up to now.
     record: Record,
+    /// Whether a part that took all it could stops working.
+    lets_burn: bool,
     /// What is wrong with it, and what was known when that was looked for.
     findings: Vec<Finding>,
     facts: Facts,
@@ -195,6 +200,7 @@ impl Sim {
             pressed: vec![false; scene.buttons],
             findings: findings(&opened.project, Some(&facts)),
             record,
+            lets_burn: false,
             facts,
             did: Did::default(),
             traces: vec![VecDeque::new(); opened.project.parts.len()],
@@ -243,7 +249,11 @@ impl Sim {
             self.opened = opened;
             return Ok(());
         }
-        let fresh = Self::new(opened)?;
+        let mut fresh = Self::new(opened)?;
+        fresh.lets_burn = self.lets_burn;
+        for part in self.burnt_in(&fresh.opened) {
+            fresh.burn(part);
+        }
         let (running, speed, budget) = (self.running, self.speed, self.budget);
         let watched: Vec<Terminal> = self.channels.iter().map(|c| c.at).collect();
         // What was asked of a program is asked of it again, and of no other.
@@ -259,6 +269,24 @@ impl Sim {
         self.watch(&watched);
         self.arm();
         Ok(())
+    }
+
+    /// The parts that burned and are in that project too, by their place in it.
+    /// Starting over mends nothing, nor does moving a wire. Where the circuit
+    /// and the program are both others, so are the parts.
+    fn burnt_in(&self, opened: &Opened) -> Vec<usize> {
+        let was = &self.opened;
+        if opened.program != was.program && opened.project != was.project {
+            return Vec::new();
+        }
+        let parts = was.project.parts.iter().enumerate();
+        let burnt = parts.filter(|(part, _)| self.built.is_burnt(*part));
+        burnt
+            .filter_map(|(_, was)| {
+                let mut now = opened.project.parts.iter();
+                now.position(|now| now.id == was.id && now.kind == was.kind)
+            })
+            .collect()
     }
 
     /// Watches these points from now on, and no other. One that was watched
@@ -338,6 +366,44 @@ impl Sim {
     /// last moments.
     pub(crate) fn burns(&self, part: usize) -> bool {
         self.record.burns(part)
+    }
+
+    /// What is hot for taking too much, or burned. Nothing, where all is well.
+    pub(crate) fn harms(&self) -> Vec<Harm> {
+        self.built.harms()
+    }
+
+    /// Whether a part that takes all it can stops working from then on. When
+    /// they no longer burn, those that did work again.
+    pub(crate) fn let_burn(&mut self, lets: bool) {
+        if self.lets_burn && !lets {
+            for part in 0..self.opened.project.parts.len() {
+                if self.built.is_burnt(part) {
+                    self.replace(part);
+                }
+            }
+        }
+        self.lets_burn = lets;
+    }
+
+    /// Burns a part: nothing goes through it until it is replaced.
+    fn burn(&mut self, part: usize) {
+        if let Err(error) = self.built.burn(part) {
+            self.error = Some(error.to_string());
+        }
+    }
+
+    /// Puts another in the place of a part that burned.
+    pub(crate) fn replace(&mut self, part: usize) {
+        if let Err(error) = self.built.replace(part) {
+            self.error = Some(error.to_string());
+        }
+    }
+
+    /// Why a part does not do what was expected of it, from what the run told
+    /// up to now.
+    pub(crate) fn why(&self, wish: Wish) -> Option<Answer> {
+        why(&self.opened.project, &self.built, &self.record, wish)
     }
 
     /// Looks again for what is wrong, when the run told something new.
@@ -544,7 +610,7 @@ impl Sim {
     fn send_typed(&mut self) {
         if !self.unsent.is_empty() && self.built.serial.framing().listens {
             let bytes = std::mem::take(&mut self.unsent);
-            self.built.serial.send(self.built.bench.now(), &bytes);
+            self.built.type_in(&bytes);
         }
     }
 
@@ -709,6 +775,11 @@ impl Sim {
         }
         let did = self.built.did();
         self.record.note(&self.opened.project, &self.built, &did);
+        if self.lets_burn {
+            for part in self.built.lost() {
+                self.burn(part);
+            }
+        }
         self.did.add(&did);
     }
 

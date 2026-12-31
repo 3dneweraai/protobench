@@ -1,6 +1,7 @@
 //! The bench: engines, the circuit between them, and the power in every part.
 
 mod bench;
+mod math;
 mod probe;
 mod solver;
 mod watch;

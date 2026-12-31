@@ -1,6 +1,8 @@
 //! Protobench: the window, on a desktop or in a browser.
 
 mod above;
+mod accuracy;
+mod analyzer;
 mod app;
 mod arrange;
 mod assistant;
@@ -8,6 +10,7 @@ mod bars;
 mod bench;
 mod board;
 mod bundle;
+mod callouts;
 mod card;
 mod carry;
 mod choose;
@@ -32,10 +35,12 @@ mod firmware;
 #[cfg(not(target_arch = "wasm32"))]
 mod follow;
 mod gallery;
+mod generator;
 mod github;
 mod guide;
 mod hands;
 mod history;
+mod hurts;
 mod inspect;
 mod kept;
 mod keys;
@@ -50,12 +55,14 @@ mod marks;
 mod mcp;
 mod menu;
 mod monitor;
+mod motion;
 mod net;
 mod overlay;
 mod palette;
 mod panels;
 mod past;
 mod plot;
+mod points;
 #[cfg(not(target_arch = "wasm32"))]
 mod ports;
 mod preview;
@@ -64,6 +71,7 @@ mod projects;
 mod reports;
 mod run;
 mod saves;
+mod scenarios;
 mod schematic;
 mod scope;
 mod select;
@@ -77,6 +85,7 @@ mod sim;
 #[cfg(not(target_arch = "wasm32"))]
 mod sketches;
 mod sound;
+mod spectrum;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod stage;
 mod states;
@@ -87,11 +96,14 @@ mod together;
 #[cfg(not(target_arch = "wasm32"))]
 mod toolchain;
 mod trail;
+#[cfg(not(target_arch = "wasm32"))]
+mod trials;
 mod versions;
 mod visit;
 #[cfg(target_arch = "wasm32")]
 mod webports;
 mod when;
+mod why;
 mod wiring;
 
 use protobench_engine_avr::parse_hex;
@@ -103,6 +115,8 @@ pub use bundle::Bundle;
 pub use doctor::doctor;
 #[cfg(not(target_arch = "wasm32"))]
 pub use mcp::serve;
+#[cfg(not(target_arch = "wasm32"))]
+pub use trials::trial;
 
 /// A project that comes with Protobench.
 #[derive(Debug)]

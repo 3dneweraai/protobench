@@ -11,6 +11,7 @@
 //! at real chance: the same project gets the same arrangement on any computer.
 
 mod board;
+mod clips;
 mod desk;
 mod measure;
 mod nets;
@@ -111,7 +112,8 @@ pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
         way,
         steps: Cell::new(0),
     };
-    let after = job.run()?;
+    let mut after = job.run()?;
+    clips::follow(project, &job.netlist, &mut after);
 
     if !is_same_circuit(project, &after) {
         return Err(Why::NotTheSame);
@@ -164,6 +166,10 @@ pub fn is_same_circuit(one: &Project, other: &Project) -> bool {
             part.stand = None;
             part.turn = 0;
         }
+        // Where they are clipped is looked at apart.
+        for generator in &mut bare.generators {
+            generator.to.clear();
+        }
         bare
     };
     let nets = |project: &Project| {
@@ -178,7 +184,7 @@ pub fn is_same_circuit(one: &Project, other: &Project) -> bool {
             legs.sort_unstable();
         }
         nets.sort_unstable();
-        nets
+        (nets, clips::held(project, &netlist))
     };
     bare(one) == bare(other) && nets(one) == nets(other)
 }

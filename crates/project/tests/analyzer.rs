@@ -3,7 +3,7 @@
 use protobench_contracts::{Span, Time};
 use protobench_engine_avr::parse_hex;
 use protobench_instruments::{Capture, Level, Limit, Line, Look, Trigger, Way, csv, vcd};
-use protobench_project::{Built, Project, Terminal, build};
+use protobench_project::{Built, Project, Recording, Terminal, build};
 
 mod recorded;
 use recorded::record_by;
@@ -126,4 +126,88 @@ fn what_was_recorded_is_written_to_files() {
             .skip(1)
             .all(|line| line.split(',').count() == 4)
     );
+}
+
+#[test]
+fn a_recording_begins_when_it_is_asked_for_and_not_where_nothing_is() {
+    let mut built = chaser();
+    let nowhere = Terminal::parse("j1").unwrap();
+    let points = [("D13".to_owned(), LINES[0]), ("j1".to_owned(), nowhere)];
+    assert_eq!(Recording::new(&mut built, &points).err(), Some(nowhere));
+
+    let begins = Time::ZERO + Span::from_ms(50);
+    built.run_until(begins).unwrap();
+    let mut recording = Recording::new(&mut built, &points[..1]).unwrap();
+    assert_eq!(recording.capture().names(), ["D13"]);
+    built.run_until(begins + Span::from_ms(50)).unwrap();
+    recording.collect(&mut built);
+    // The byte of the start went by before, and the next comes at 80 ms.
+    let capture = recording.stop(&mut built);
+    assert_eq!(capture.range(), (50_000_000_000, 100_000_000_000));
+    let edges = capture.lines()[0].edges().iter();
+    assert_eq!(edges.filter(|edge| edge.to == Level::High).count(), 8);
+}
+
+#[test]
+fn a_recording_goes_back_and_on_with_the_run() {
+    let named = LINES.map(|at| (at.to_string(), at));
+    let start = || {
+        let mut built = chaser();
+        let recording = Recording::new(&mut built, &named).unwrap();
+        (built, recording)
+    };
+    // Always cut at the same instants, as a run that is done again has to be.
+    let run_to = |(built, recording): &mut (Built, Recording), ms: u64| {
+        let end = Time::ZERO + Span::from_ms(ms);
+        while built.bench.now() < end {
+            let next = built.bench.now() + Span::from_ms(10);
+            built.run_until(next).unwrap();
+            recording.collect(built);
+        }
+    };
+    let straight = |ms| {
+        let mut run = start();
+        run_to(&mut run, ms);
+        let (mut built, recording) = run;
+        recording.stop(&mut built)
+    };
+    let mut run = start();
+    let mut kept = Vec::new();
+    for ms in [30, 100, 200] {
+        run_to(&mut run, ms);
+        let mut state = Vec::new();
+        run.0.snapshot(&mut state).unwrap();
+        kept.push(state);
+    }
+    let go = |(built, recording): &mut (Built, Recording), state: &[u8]| {
+        built.rewind(state).unwrap();
+        recording.collect(built);
+    };
+    let is_as_at = |run: &(Built, Recording), ms| {
+        let lines = straight(ms);
+        assert!(lines.lines()[0].edges().len() > 8, "{ms} ms");
+        assert_eq!(run.1.capture().lines(), lines.lines(), "{ms} ms");
+    };
+    go(&mut run, &kept[0]);
+    is_as_at(&run, 30);
+    // On again at once, with nothing done again in between.
+    go(&mut run, &kept[1]);
+    is_as_at(&run, 100);
+    run_to(&mut run, 140);
+    is_as_at(&run, 140);
+    go(&mut run, &kept[2]);
+    is_as_at(&run, 200);
+    // To an instant after the one a state is of: it is looked at only there.
+    run.0.rewind(&kept[0]).unwrap();
+    for _ in 0..3 {
+        let next = run.0.bench.now() + Span::from_ms(10);
+        run.0.run_until(next).unwrap();
+    }
+    run.1.collect(&mut run.0);
+    is_as_at(&run, 60);
+    go(&mut run, &kept[2]);
+    is_as_at(&run, 200);
+    go(&mut run, &kept[0]);
+    run_to(&mut run, 230);
+    is_as_at(&run, 230);
 }

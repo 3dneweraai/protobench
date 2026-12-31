@@ -1,11 +1,12 @@
 //! What an assistant can ask for: each feature says its own tools, and the
 //! server lists them, reads what they are given and calls them from here.
 
-use std::{fmt::Write as _, sync::LazyLock};
+use std::{fmt::Write as _, sync::LazyLock, time::Instant};
 
 use protobench_project::Project;
 use serde_json::{Map, Value, json};
 
+pub(crate) use super::circuit::terminal;
 use super::{hosted::Place, past, shared};
 use crate::{
     Opened, feature, follow,
@@ -27,6 +28,16 @@ impl Call<'_> {
     /// example, or one that a session keeps.
     pub(crate) fn opened(&self) -> Result<Opened, String> {
         super::open(self.place, self.args).map(|(opened, _)| opened)
+    }
+
+    /// Simulates when it is its turn, for others may be at it on a server. It
+    /// is told by when it has to be over: nobody waits for longer.
+    pub(crate) fn in_turn<T>(
+        &self,
+        run: impl FnOnce(Instant) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let _turn = self.place.turn()?;
+        run(Instant::now() + super::PATIENCE)
     }
 
     /// Puts another project in the file of the one it is about, which
@@ -161,6 +172,7 @@ pub(crate) enum Given {
     Text,
     OneOf(&'static [&'static str]),
     Whole,
+    Number,
     YesOrNo,
     /// A list, and what is in it.
     Texts,
@@ -220,6 +232,7 @@ impl Takes {
             Given::Text => json!({"type": "string"}),
             Given::OneOf(all) => json!({"type": "string", "enum": all}),
             Given::Whole => json!({"type": "integer"}),
+            Given::Number => json!({"type": "number"}),
             Given::YesOrNo => json!({"type": "boolean"}),
             Given::Texts => list(json!({"type": "string"})),
             Given::Lists => list(list(json!({"type": "string"}))),
@@ -235,6 +248,7 @@ impl Takes {
         let (is_right, is) = match self.kind {
             Given::Text | Given::OneOf(_) => (value.is_string(), "a text"),
             Given::Whole => (value.is_u64(), "a whole number"),
+            Given::Number => (value.is_number(), "a number"),
             Given::YesOrNo => (value.is_boolean(), "true or false"),
             Given::Texts | Given::Lists | Given::Objects | Given::TextsOrObjects => {
                 (value.is_array(), "a list")

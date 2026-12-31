@@ -484,21 +484,22 @@ fn a_flag_of_a_timer_starts_the_converter() {
     let inputs = || {
         vec![
             volts(0, pc(2), 1.0),
-            // One started this way takes the voltage two clocks in: the
-            // second at 1 624, the third at 2 424.
-            volts(1_623, pc(2), 2.5),
-            volts(2_424, pc(2), 4.0),
+            // One started this way begins three cycles after the flag, and
+            // takes the voltage two clocks in: the second at 1 627, the third
+            // at 2 427.
+            volts(1_626, pc(2), 2.5),
+            volts(2_427, pc(2), 4.0),
         ]
     };
-    // The first, of 25 clocks, ends at 916, and the others take 13 and a
-    // half, 54 cycles: 1 670, 2 470, 3 270. The handler shows each 12 or 11
-    // cycles later, as the loop is on an odd cycle or an even one.
+    // The first, of 25 clocks, ends at 919, and the others take 13 and a
+    // half, 54 cycles: 1 673, 2 473, 3 273. The handler shows each 11 or 12
+    // cycles later, as an `rjmp` ends there or a cycle after.
     let clears = words![out(TIFR0, 18), TELLS.to_vec()];
     let trace = run(&main(&clears), inputs(), 3_300);
-    assert_eq!(shown(&trace), [(928, 51), (1_681, 128), (3_281, 204)]);
+    assert_eq!(shown(&trace), [(930, 51), (1_685, 128), (3_285, 204)]);
     // With the flag left up there is no edge, and no other conversion.
     let trace = run(&main(&TELLS), inputs(), 3_300);
-    assert_eq!(shown(&trace), [(927, 51)]);
+    assert_eq!(shown(&trace), [(929, 51)]);
 }
 
 #[test]
@@ -526,8 +527,9 @@ fn going_over_to_a_flag_that_is_up_starts_the_converter() {
         vec![volts(0, pc(2), 1.0)],
         500,
     );
-    // 100 cycles from 319, then 4, 3, 2 and 1 from the end of an `rjmp`.
-    assert_eq!(shown(&trace), [(430, 51)]);
+    // 100 cycles from 322, three after the write, then 4, 3, 2 and 1 from the
+    // end of an `rjmp`.
+    assert_eq!(shown(&trace), [(432, 51)]);
 }
 
 /// One conversion with `mux` in ADMUX, and its high byte.
@@ -676,6 +678,58 @@ fn a_pin_that_changes_wakes_power_down() {
 }
 
 #[test]
+fn a_pin_that_changes_is_noticed_three_cycles_later() {
+    let main = words![
+        sbi(DDRB, 5),
+        ldi(16, 0x04),
+        sts(PCICR, 16),
+        ldi(16, 0x80),
+        sts(PCMSK2, 16),
+        ldi(16, 0x01),
+        out(SMCR, 16),
+        SEI,
+        SLEEP,
+        rjmp(-2),
+    ];
+    let program = program(&main, PCINT2, &[sbi(PINB, 5), RETI]);
+    let twice = |second| vec![volts(2_000, pd(7), 5.0), volts(second, pd(7), 0.0)];
+    // From 2 003, 8 to the vector, 3 in `jmp`, 2 in `sbi`. The way back is
+    // noticed by 2 011, where the vector is reached, and asks for no more.
+    let trace = run(&program, twice(2_008), 3_000);
+    assert_eq!(flips(&trace, pb(5)), [2_016]);
+    // A cycle later it asks again: 4 in `reti`, 2 in the `rjmp` that always
+    // runs after it, and then 4, 3 and 2.
+    let trace = run(&program, twice(2_009), 3_000);
+    assert_eq!(flips(&trace, pb(5)), [2_016, 2_031]);
+}
+
+#[test]
+fn turning_the_converter_off_to_save_power_stops_the_run_if_it_is_on() {
+    let on = words![ldi(16, 0x80), sts(ADCSRA, 16)];
+    let saved = words![ldi(16, 0x01), sts(PRR, 16)];
+    let what = "not simulated: the converter turned off to save power, written to";
+    let after = stopped(
+        &program(&words![on.clone(), saved.clone(), rjmp(-1)], WDT, &[RETI]),
+        100,
+    );
+    assert!(after.starts_with(&format!("{what} PRR at 0x64")), "{after}");
+    let before = stopped(
+        &program(&words![saved.clone(), on, rjmp(-1)], WDT, &[RETI]),
+        100,
+    );
+    assert!(
+        before.starts_with(&format!("{what} ADCSRA at 0x7a")),
+        "{before}"
+    );
+    // Off, as it is told to be first, there is nothing to stop.
+    run(
+        &program(&words![saved, rjmp(-1)], WDT, &[RETI]),
+        Vec::new(),
+        100,
+    );
+}
+
+#[test]
 fn the_watchdog_wakes_power_down_and_a_stopped_timer_goes_on_from_where_it_was() {
     let main = words![
         sbi(DDRD, 6),    // 3 to 5
@@ -747,12 +801,14 @@ fn the_sleep_of_the_converter_starts_a_conversion_and_wakes_at_its_end() {
         SLEEP,         // to 15
         rjmp(-2),
     ];
-    let inputs = vec![volts(0, pc(2), 1.0), volts(141, pc(2), 2.5)];
+    let inputs = vec![volts(0, pc(2), 1.0), volts(146, pc(2), 2.5)];
     let trace = run(&program(&main, ADC, &TELLS), inputs, 300);
-    // The first begins at 15 and ends at 115: 8 to the vector, 3 in `jmp`,
-    // 2 in `lds`, 1 in `out`. `reti` ends at 133, `rjmp` at 135, SLEEP at
-    // 136, and the second ends 52 cycles later.
-    assert_eq!(shown(&trace), [(129, 51), (202, 128)]);
+    // The clock of the converter has an edge every 4 cycles from 9, where the
+    // write to ADCSRA begins. The first conversion begins at 17 and ends at
+    // 117: 8 to the vector, 3 in `jmp`, 2 in `lds`, 1 in `out`. `reti` ends at
+    // 135, `rjmp` at 137, SLEEP at 138, and the second begins at 141 and ends
+    // 52 cycles later.
+    assert_eq!(shown(&trace), [(131, 51), (207, 128)]);
 }
 
 #[test]
