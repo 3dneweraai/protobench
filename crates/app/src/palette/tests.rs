@@ -1,6 +1,6 @@
 //! The palette as a person uses it, and what each thing typed finds.
 
-use eframe::egui::{Pos2, Theme};
+use eframe::egui::{Event, Pos2, Theme};
 use egui_kittest::{Harness, kittest::Queryable};
 use protobench_project::{LedColor, Project};
 use protobench_view::Thing;
@@ -28,6 +28,21 @@ fn found(query: &str) -> Vec<Choice> {
     let mut found = actions_found(&wanted);
     found.extend(parts_found(query, &wanted));
     ranked(found).into_iter().map(|item| item.choice).collect()
+}
+
+#[test]
+fn an_action_is_remembered_by_what_nothing_else_is() {
+    for action in feature::actions() {
+        let is_other = [PART, GUIDE, BENCH, EXAMPLE, PROJECT]
+            .iter()
+            .any(|kind| action.id.starts_with(kind));
+        assert!(!is_other, "{}", action.id);
+    }
+    for action in feature::listed() {
+        assert_eq!(Choice::Act(action).id(), action.id);
+        let read = Choice::read(action.id).map(|choice| choice.id());
+        assert_eq!(read.as_deref(), Some(action.id));
+    }
 }
 
 /// What it finds first, by what it is remembered by.
@@ -282,22 +297,9 @@ fn opens(harness: &mut Window) {
     assert!(harness.state().palette.open);
 }
 
-/// What a window barely wide has its button in.
-fn more() -> &'static str {
-    tr(
-        "More: what shows and is heard",
-        "Mais: o que aparece e se ouve",
-    )
-}
-
 /// Presses the button that opens it, wherever the window has it.
 fn presses_the_button(harness: &mut Window) {
-    if !shows(harness, button_name(false)) {
-        harness.get_by_label(more()).click();
-        harness.run_steps(3);
-    }
-    harness.get_by_label(button_name(false)).click();
-    harness.run_steps(3);
+    crate::bars::tests::press(harness, button_name(false));
 }
 
 fn types(harness: &mut Window, text: &str) {
@@ -553,6 +555,8 @@ fn no_key_reaches_the_bench_while_it_is_open_and_the_field_from_before_has_them_
             (app.sim.running, app.naming.is_some(), app.query.clone()),
         )
     };
+    let text = crate::copies::tests::copied(&mut harness);
+    harness.run_steps(2);
     let before = now(&harness);
     opens(&mut harness);
     // Every key that does something on the bench, and two that go through what
@@ -570,6 +574,14 @@ fn no_key_reaches_the_bench_while_it_is_open_and_the_field_from_before_has_them_
         harness.run_steps(2);
         assert!(is_open(&harness), "{key:?}");
         assert_eq!(now(&harness), before, "{key:?}");
+    }
+    // The clipboard is told of apart from the keys: in the field, cutting and
+    // pasting are of what is typed.
+    for event in [Event::Copy, Event::Cut, Event::Paste(text)] {
+        harness.event(event.clone());
+        harness.run_steps(2);
+        assert!(is_open(&harness), "{event:?}");
+        assert_eq!(now(&harness), before, "{event:?}");
     }
     // Something that cannot be done is first, so that Enter does nothing by
     // itself; and it does not build what is under it either.
@@ -709,12 +721,19 @@ fn what_opens_a_menu_or_a_field_leaves_it_ready() {
 
     // What is measured shows with the schematic, which it opens.
     asks(&mut harness, "multimetro");
-    let diagram = &harness.state().diagram;
+    let diagram = &harness.state().states.get::<crate::schematic::Diagram>();
     assert!(diagram.open && diagram.measures);
 
     // And so is what is looked for among the parts, that come in its place.
     asks(&mut harness, "search the parts");
-    assert!(harness.state().listed && !harness.state().diagram.open);
+    assert!(
+        harness.state().listed
+            && !harness
+                .state()
+                .states
+                .get::<crate::schematic::Diagram>()
+                .open
+    );
     types(&mut harness, "servo");
     assert_eq!(harness.state().query, "servo");
 
@@ -1067,19 +1086,14 @@ fn it_looks_the_same_by_day_and_by_night_and_nothing_leaves_it() {
                 );
                 hits(&mut harness, Key::Escape);
             }
-            // The button that opens it is the first of the tools, or with
-            // what a window barely wide has no room for.
+            // The button that opens it is the first of the tools, where they
+            // have room for it.
             let name = tr("Undo", "Desfazer");
             let undo = harness.get_by_label(name).rect();
             if let Some(button) = harness.query_by_label(button_name(false)) {
                 let tools = harness.state().panels[2];
                 assert!(tools.contains_rect(button.rect()));
                 assert!(button.rect().right() <= undo.left());
-            } else {
-                assert!(size.x < 1050.0);
-                harness.get_by_label(more()).click();
-                harness.run_steps(3);
-                picture(&mut harness, &format!("palette-button-{time}.png"));
             }
         }
     }

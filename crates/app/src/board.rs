@@ -17,10 +17,11 @@ use protobench_flash::{Failure, Image, LARGEST, Problem, Progress, Sent, Transpo
 
 use crate::{
     app::{App, NARROW},
+    bars::{Bar, OnBar},
+    column::Column,
     feature::{Action, Feature, Section, Sign, on_desk},
     files::{copy, one_line},
     monitor::Heard,
-    panels::Column,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
@@ -30,7 +31,22 @@ pub(crate) const FEATURE: Feature = Feature::new("board")
     .actions(ACTIONS)
     .tools(on_desk!(crate::mcp::real::TOOLS))
     .places(&[("board", "the real board")])
-    .shows(&[("the real board", |app| app.board.open)]);
+    .shows(&[("the real board", |app| app.is_in_column(&COLUMN))])
+    .column(&COLUMN)
+    .each_frame(App::board_frame)
+    .bar(&[OnBar::new("board", Bar::Run, 50)
+        .after_a_line()
+        .leaves(30)
+        .lit(|app| app.shows_board() || app.states.get::<Board>().sending.is_some())
+        .mark(|app, t| {
+            // It is done, and nobody has seen what came of it.
+            let board = app.states.get::<Board>();
+            let went = matches!(board.outcome, Some(Ok(_)));
+            board.is_news.then_some(if went { t.ok } else { t.danger })
+        })]);
+
+/// The panel of the board, where the inspector is.
+pub(crate) const COLUMN: Column = Column::new("board", App::board_panel);
 
 const ACTIONS: &[Action] = &[Action::new(
     "board",
@@ -358,9 +374,7 @@ pub(crate) struct Board {
     outcome: Option<Result<Sent, Trouble>>,
     /// Whether that is still to be seen.
     is_news: bool,
-    /// Whether the panel was asked for, and whether it shows: a part that is
-    /// selected comes over it.
-    pub(crate) open: bool,
+    /// Whether the panel shows: a part that is selected comes over it.
     shown: bool,
 }
 
@@ -383,7 +397,6 @@ impl Default for Board {
             heard: Heard::default(),
             outcome: None,
             is_news: false,
-            open: false,
             shown: false,
         }
     }
@@ -932,15 +945,15 @@ impl App {
     /// what is plugged in while its panel shows.
     pub(crate) fn board_frame(&mut self, ctx: &egui::Context) {
         let shows = self.shows_board();
-        if shows && !self.board.shown {
+        if shows && !self.states.get::<Board>().shown {
             // What was plugged in before is of before.
-            self.board.next = 0.0;
+            self.states.get_mut::<Board>().next = 0.0;
         }
-        self.board.shown = shows;
-        self.board.is_news &= !shows;
-        if self.board.hear() && self.board.is_news {
+        self.states.get_mut::<Board>().shown = shows;
+        self.states.get_mut::<Board>().is_news &= !shows;
+        if self.states.get_mut::<Board>().hear() && self.states.get::<Board>().is_news {
             // Nobody is looking at the panel.
-            let words = match &self.board.outcome {
+            let words = match &self.states.get::<Board>().outcome {
                 Some(Ok(sent)) => format!("{} {}.", arrived(), bytes(sent.bytes)),
                 Some(Err(trouble)) => format!("{}.", say(trouble).title),
                 None => return,
@@ -948,46 +961,21 @@ impl App {
             self.tell(&words);
         }
         let listens = self.talk.open && self.talk.real;
-        self.board.look(ctx, self.now, listens);
+        self.states.get_mut::<Board>().look(ctx, self.now, listens);
         let baud = listens.then(|| self.board_rate());
-        self.board.attend(ctx, baud);
+        self.states.get_mut::<Board>().attend(ctx, baud);
     }
 
     /// Whether the panel of the real board is what shows in its place:
     /// something of the bench that is asked about comes over it, until that is
     /// closed.
     pub(crate) fn shows_board(&self) -> bool {
-        // With the inspector put away there is nothing to come over it.
-        let is_alone = !self.inspecting && self.whole_rect.width() >= NARROW;
-        self.board.open && (self.asked.is_none() || is_alone)
+        self.shows_in_column(&COLUMN)
     }
 
     /// Shows the panel of the real board, or puts it away.
     pub(crate) fn toggle_board(&mut self) {
-        let shows = self.shows_board();
-        if shows {
-            self.board.open = false;
-            return;
-        }
-        self.open_in_column(Column::Board);
-    }
-
-    /// The button of the real board.
-    pub(crate) fn board_button(&mut self, ui: &mut Ui) {
-        let name = tr("Real board (U)", "Placa de verdade (U)");
-        let is_on = self.shows_board() || self.board.sending.is_some();
-        let button = theme::drawn_button(ui, name, is_on, trident);
-        if self.board.is_news {
-            // It is done, and nobody has seen what came of it.
-            let t = theme::of(ui);
-            let went = matches!(self.board.outcome, Some(Ok(_)));
-            let ink = if went { t.ok } else { t.danger };
-            let at = button.rect.right_top() + vec2(-6.0, 7.0);
-            ui.painter().circle_filled(at, 3.0, ink);
-        }
-        if button.clicked() {
-            self.toggle_board();
-        }
+        self.toggle_column(&COLUMN);
     }
 
     /// The panel of the real board, where the inspector is.
@@ -1003,7 +991,7 @@ impl App {
                 ui.label(name.color(t.ink));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if theme::icon_button(ui, icon::CLOSE, tr("Close", "Fechar"), false).clicked() {
-                        self.board.open = false;
+                        self.clear_column();
                     }
                 });
             });
@@ -1020,12 +1008,12 @@ impl App {
 
     /// What is plugged in, the button that sends, and what came of it.
     fn board_ports(&mut self, ui: &mut Ui, t: Tokens) {
-        let Some(found) = self.board.found.clone() else {
+        let Some(found) = self.states.get::<Board>().found.clone() else {
             let looking = tr("Looking for a board…", "Procurando uma placa…");
             ui.label(RichText::new(looking).color(t.ink_dim));
             return;
         };
-        let picked = self.board.port().cloned();
+        let picked = self.states.get::<Board>().port().cloned();
         let Some(picked) = picked else {
             if found.hint == Hint::NoWay {
                 no_way(ui, t);
@@ -1041,15 +1029,15 @@ impl App {
                 }
             }
             // Of a board that is not there, only what went wrong matters.
-            if matches!(self.board.outcome, Some(Err(_))) {
+            if matches!(self.states.get::<Board>().outcome, Some(Err(_))) {
                 self.board_outcome(ui, t);
             }
             return;
         };
-        ui.add_enabled_ui(self.board.sending.is_none(), |ui| {
+        ui.add_enabled_ui(self.states.get::<Board>().sending.is_none(), |ui| {
             for port in &found.ports {
                 if port_row(ui, port, *port == picked).clicked() {
-                    self.board.pick(port.name.clone());
+                    self.states.get_mut::<Board>().pick(port.name.clone());
                 }
             }
             if found.asks {
@@ -1079,7 +1067,7 @@ impl App {
             ui.label(RichText::new(note).font(theme::regular(11.5)).color(t.warn));
         }
         ui.add_space(4.0);
-        if let Some(sending) = &self.board.sending {
+        if let Some(sending) = &self.states.get::<Board>().sending {
             let (part, words) = told(sending.at);
             let size = vec2(ui.available_width(), 6.0);
             let (track, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -1100,7 +1088,7 @@ impl App {
             let words = format!("{is} {name}: {only}");
             ui.label(RichText::new(words).color(t.ink_dim));
         } else {
-            let again = matches!(self.board.outcome, Some(Err(_)));
+            let again = matches!(self.states.get::<Board>().outcome, Some(Err(_)));
             let name = if again {
                 tr("Send again", "Enviar de novo")
             } else {
@@ -1109,7 +1097,9 @@ impl App {
             let wide = ui.available_width();
             if theme::main_button_as_wide(ui, icon::SHARE, name, wide).clicked() {
                 let program = &self.sim.opened.program;
-                self.board.send(ui.ctx(), &picked.name, program);
+                self.states
+                    .get_mut::<Board>()
+                    .send(ui.ctx(), &picked.name, program);
             }
         }
         self.board_outcome(ui, t);
@@ -1145,44 +1135,44 @@ impl App {
         let say_so = |ui: &mut Ui, words: &str| {
             ui.label(RichText::new(words).color(t.ink_dim));
         };
-        if self.board.sending.is_some() {
+        if self.states.get::<Board>().sending.is_some() {
             let words = tr(
                 "A program is on its way to the board. It is heard again after that.",
                 "Um programa está indo para a placa. Ela volta a ser ouvida depois disso.",
             );
             return say_so(ui, words);
         }
-        if let Some(line) = &self.board.line {
+        if let Some(line) = &self.states.get::<Board>().line {
             if !line.is_on {
                 say_so(ui, tr("Opening the port…", "Abrindo a porta…"));
-            } else if self.board.heard.lines().next().is_none() {
+            } else if self.states.get::<Board>().heard.lines().next().is_none() {
                 say_so(ui, tr("Nothing came yet.", "Ainda não chegou nada."));
             }
             return;
         }
-        if let Some((_, _, trouble)) = &self.board.deaf {
+        if let Some((_, _, trouble)) = &self.states.get::<Board>().deaf {
             trouble_said(ui, t, trouble);
             ui.add_space(2.0);
             let again = tr("Try again", "Tentar de novo");
             if theme::button(ui, icon::RESTART, again, t.ink).clicked() {
-                self.board.deaf = None;
+                self.states.get_mut::<Board>().deaf = None;
             }
             return;
         }
-        let Some(found) = self.board.found.clone() else {
+        let Some(found) = self.states.get::<Board>().found.clone() else {
             return say_so(ui, tr("Looking for a board…", "Procurando uma placa…"));
         };
         if found.hint == Hint::NoWay {
             return no_way(ui, t);
         }
-        if self.board.sure().is_some() {
+        if self.states.get::<Board>().sure().is_some() {
             return;
         }
         if !found.ports.is_empty() {
             say_so(ui, tr("Which one is the board?", "Qual é a placa?"));
             for port in &found.ports {
                 if port_row(ui, port, false).clicked() {
-                    self.board.pick(port.name.clone());
+                    self.states.get_mut::<Board>().pick(port.name.clone());
                 }
             }
         }
@@ -1203,13 +1193,13 @@ impl App {
     /// Has the browser ask which port to use.
     fn board_ask(&mut self, ctx: &egui::Context) {
         let (picked, asking) = Post::new(ctx);
-        self.board.asking = Some(asking);
-        self.board.ports.ask(picked);
+        self.states.get_mut::<Board>().asking = Some(asking);
+        self.states.get::<Board>().ports.ask(picked);
     }
 
     /// What came of the last program that was sent, if one was.
     fn board_outcome(&mut self, ui: &mut Ui, t: Tokens) {
-        let Some(outcome) = &self.board.outcome else {
+        let Some(outcome) = &self.states.get::<Board>().outcome else {
             return;
         };
         ui.add_space(6.0);
@@ -1496,7 +1486,7 @@ mod tests {
         let mut harness = window(size, theme);
         let bench = Arc::new(Bench::default());
         bench.found.lock().unwrap().ports = ports;
-        harness.state_mut().board.ports = Box::new(Arc::clone(&bench));
+        harness.state_mut().states.get_mut::<Board>().ports = Box::new(Arc::clone(&bench));
         harness.run_steps(6);
         (harness, bench)
     }
@@ -1517,9 +1507,8 @@ mod tests {
 
     fn open(harness: &mut Harness<'static, App>) {
         let name = tr("Real board (U)", "Placa de verdade (U)");
-        harness.get_by_role_and_label(Role::Button, name).click();
-        harness.run_steps(2);
-        until(harness, |app| app.board.found.is_some());
+        crate::bars::tests::press(harness, name);
+        until(harness, |app| app.states.get::<Board>().found.is_some());
     }
 
     fn send(harness: &mut Harness<'static, App>) {
@@ -1677,7 +1666,14 @@ mod tests {
             let (mut harness, bench) = bench(size, theme, ports);
             open(&mut harness);
             // The most likely comes first, and is what is picked.
-            let first = harness.state().board.port().unwrap().name.clone();
+            let first = harness
+                .state()
+                .states
+                .get::<Board>()
+                .port()
+                .unwrap()
+                .name
+                .clone();
             assert_eq!(first, "/dev/ttyACM0");
             picture(&mut harness, &format!("board-{name}.png"));
             harness.get_by_label_contains("/dev/ttyUSB0").click();
@@ -1689,12 +1685,14 @@ mod tests {
             *bench.held.lock().unwrap() = Some((half, held));
             send(&mut harness);
             until(&mut harness, |app| {
-                let sending = app.board.sending.as_ref();
+                let sending = app.states.get::<Board>().sending.as_ref();
                 sending.is_some_and(|sending| sending.at == half)
             });
             picture(&mut harness, &format!("board-sending-{name}.png"));
             go.send(()).unwrap();
-            until(&mut harness, |app| app.board.sending.is_none());
+            until(&mut harness, |app| {
+                app.states.get::<Board>().sending.is_none()
+            });
 
             let program = harness.state().sim.opened.program.clone();
             let bytes: Vec<u8> = program.iter().flat_map(|word| word.to_le_bytes()).collect();
@@ -1736,7 +1734,9 @@ mod tests {
             *bench.trouble.lock().unwrap() = Some(trouble.clone());
             open(&mut harness);
             send(&mut harness);
-            until(&mut harness, |app| app.board.outcome.is_some());
+            until(&mut harness, |app| {
+                app.states.get::<Board>().outcome.is_some()
+            });
             let said = say(&trouble);
             fits(&harness, size, &said.title);
             fits(&harness, size, &said.cure);
@@ -1746,7 +1746,9 @@ mod tests {
             let again = tr("Send again", "Enviar de novo");
             harness.get_by_label(again).click();
             harness.run_steps(2);
-            until(&mut harness, |app| matches!(app.board.outcome, Some(Ok(_))));
+            until(&mut harness, |app| {
+                matches!(app.states.get::<Board>().outcome, Some(Ok(_)))
+            });
         }
     }
 
@@ -1770,7 +1772,9 @@ mod tests {
             picture(&mut harness, &format!("board-{name}.png"));
             // It shows by itself, with the panel open.
             bench.found.lock().unwrap().ports = vec![port("COM3", 0x2341, 0x0043)];
-            until(&mut harness, |app| app.board.port().is_some());
+            until(&mut harness, |app| {
+                app.states.get::<Board>().port().is_some()
+            });
             assert!(shows(&harness, "Arduino Uno"));
         }
     }
@@ -1791,16 +1795,16 @@ mod tests {
             let place = harness.get_by_role_and_label(Role::Button, name).rect();
             places.push((pos2(x, y), place));
         };
-        let name = tr("Real board (U)", "Placa de verdade (U)");
-        is_at(&harness, name, 825.0, 33.0);
         is_at(&harness, choose, 1124.0, 296.0);
         // Nothing picked: it can be asked again.
         harness.get_by_label(choose).click();
         harness.run_steps(3);
-        assert!(harness.state().board.asking.is_none());
+        assert!(harness.state().states.get::<Board>().asking.is_none());
         *bench.lets.lock().unwrap() = Some(port("USB 1", 0x2341, 0x0043));
         harness.get_by_label(choose).click();
-        until(&mut harness, |app| app.board.port().is_some());
+        until(&mut harness, |app| {
+            app.states.get::<Board>().port().is_some()
+        });
         let name = tr("Send to the board", "Enviar para a placa");
         is_at(&harness, name, 1124.0, 253.0);
         let is_there = |(at, place): &(Pos2, Rect)| place.contains(*at);
@@ -1810,11 +1814,16 @@ mod tests {
         *bench.lets.lock().unwrap() = Some(port("USB 2", 0x1a86, 0x7523));
         harness.get_by_label(tr("Another one…", "Outra…")).click();
         until(&mut harness, |app| {
-            app.board.port().is_some_and(|port| port.name == "USB 2")
+            app.states
+                .get::<Board>()
+                .port()
+                .is_some_and(|port| port.name == "USB 2")
         });
         picture(&mut harness, "board-asked.png");
         send(&mut harness);
-        until(&mut harness, |app| app.board.outcome.is_some());
+        until(&mut harness, |app| {
+            app.states.get::<Board>().outcome.is_some()
+        });
         assert_eq!(*bench.opened.lock().unwrap(), ["USB 2"]);
     }
 
@@ -1849,9 +1858,11 @@ mod tests {
             harness.run_steps(2);
             harness.key_press(Key::U);
             harness.run_steps(2);
-            until(&mut harness, |app| app.board.found.is_some());
+            until(&mut harness, |app| {
+                app.states.get::<Board>().found.is_some()
+            });
             fits(&harness, size, "Arduino Uno");
-            assert!(!harness.state().inside.open);
+            assert!(!harness.state().is_in_column(&crate::inspect::COLUMN));
             // What is selected comes over it, and gives the place back.
             harness.state_mut().asked = Some(Thing::Part(0));
             harness.run_steps(3);
@@ -1873,13 +1884,6 @@ mod tests {
             harness.run_steps(3);
             assert!(!harness.state().shows_problems());
             assert!(harness.query_by_label(title).is_some());
-            // The button is whole, and in the bar.
-            let button = tr("Real board (U)", "Placa de verdade (U)");
-            let button = harness.get_by_role_and_label(Role::Button, button).rect();
-            let app = harness.state();
-            let bar = usize::from(size.x >= 440.0);
-            assert!(app.panels[bar].contains_rect(button), "{name}: {button:?}");
-            assert!(app.whole_rect.contains_rect(app.panels[bar]));
             harness.key_press(Key::Escape);
             harness.run_steps(3);
             assert!(harness.query_by_label(title).is_none());
@@ -1910,17 +1914,19 @@ mod tests {
         send(&mut harness);
         harness.key_press(Key::Escape);
         harness.run_steps(3);
-        assert!(!harness.state().board.open);
+        assert!(!harness.state().is_in_column(&COLUMN));
         drop(go);
-        until(&mut harness, |app| app.board.outcome.is_some());
+        until(&mut harness, |app| {
+            app.states.get::<Board>().outcome.is_some()
+        });
         let title = tr("The board did not answer", "A placa não respondeu");
         assert!(harness.state().said.as_ref().unwrap().0.contains(title));
-        assert!(harness.state().board.is_news);
+        assert!(harness.state().states.get::<Board>().is_news);
         picture(&mut harness, "board-news.png");
         // Seen, it is news no more.
         open(&mut harness);
         assert!(shows(&harness, title));
-        assert!(!harness.state().board.is_news);
+        assert!(!harness.state().states.get::<Board>().is_news);
     }
 
     fn monitor(harness: &mut Harness<'static, App>) {
@@ -1944,7 +1950,9 @@ mod tests {
             let (mut harness, bench) = bench(size, theme, ports);
             harness.state_mut().sim.heard.hear(b"from the bench\n");
             monitor(&mut harness);
-            until(&mut harness, |app| app.board.heard.lines().count() == 2);
+            until(&mut harness, |app| {
+                app.states.get::<Board>().heard.lines().count() == 2
+            });
             // Each keeps what is its own.
             assert!(shows(&harness, "light:512 warm:23"));
             assert!(!shows(&harness, "from the bench"));
@@ -1959,7 +1967,7 @@ mod tests {
             harness.key_press(Key::Enter);
             harness.run_steps(2);
             until(&mut harness, |app| {
-                app.board.heard.said().contains("said on")
+                app.states.get::<Board>().heard.said().contains("said on")
             });
             picture(&mut harness, &format!("voice-{name}.png"));
             harness.get_by_label(tr("Plot", "Gráfico")).click();
@@ -1975,7 +1983,8 @@ mod tests {
             harness.get_by_label("19200 baud").click();
             harness.run_steps(2);
             until(&mut harness, |app| {
-                app.board
+                app.states
+                    .get::<Board>()
                     .line
                     .as_ref()
                     .is_some_and(|line| line.baud == 19_200 && line.is_on)
@@ -1986,7 +1995,7 @@ mod tests {
             let simulated = tr("Simulated", "Simulada");
             harness.get_by_label(simulated).click();
             harness.run_steps(2);
-            until(&mut harness, |app| app.board.line.is_none());
+            until(&mut harness, |app| app.states.get::<Board>().line.is_none());
             assert!(shows(&harness, "from the bench"));
             assert_eq!(*bench.rate.lock().unwrap(), None);
         }
@@ -1999,18 +2008,25 @@ mod tests {
         let (mut harness, bench) = bench(vec2(1360.0, 860.0), Theme::Dark, ports);
         open(&mut harness);
         send(&mut harness);
-        until(&mut harness, |app| app.board.outcome.is_some());
+        until(&mut harness, |app| {
+            app.states.get::<Board>().outcome.is_some()
+        });
         let hear = tr("Hear what it says", "Ouvir o que ela diz");
         harness.get_by_label(hear).click();
         harness.run_steps(2);
-        until(&mut harness, |app| app.board.listens());
+        until(&mut harness, |app| app.states.get::<Board>().listens());
         harness.key_press(Key::Escape);
         harness.run_steps(3);
         open(&mut harness);
         send(&mut harness);
-        until(&mut harness, |app| app.board.outcome.is_some());
-        assert!(matches!(harness.state().board.outcome, Some(Ok(_))));
-        until(&mut harness, |app| app.board.listens());
+        until(&mut harness, |app| {
+            app.states.get::<Board>().outcome.is_some()
+        });
+        assert!(matches!(
+            harness.state().states.get::<Board>().outcome,
+            Some(Ok(_))
+        ));
+        until(&mut harness, |app| app.states.get::<Board>().listens());
         assert_eq!(bench.opened.lock().unwrap().len(), 4);
     }
 
@@ -2024,11 +2040,13 @@ mod tests {
         let (mut harness, bench) = bench(vec2(1000.0, 760.0), Theme::Dark, vec![first, second]);
         *bench.trouble.lock().unwrap() = Some(Trouble::NotAllowed(Some("dialout".to_owned())));
         monitor(&mut harness);
-        until(&mut harness, |app| app.board.found.is_some());
-        assert!(harness.state().board.line.is_none());
+        until(&mut harness, |app| {
+            app.states.get::<Board>().found.is_some()
+        });
+        assert!(harness.state().states.get::<Board>().line.is_none());
         picture(&mut harness, "voice-which.png");
         harness.get_by_label_contains("/dev/ttyUSB1").click();
-        until(&mut harness, |app| app.board.deaf.is_some());
+        until(&mut harness, |app| app.states.get::<Board>().deaf.is_some());
         assert!(shows(&harness, "sudo usermod -aG dialout $USER"));
         picture(&mut harness, "voice-not-allowed.png");
         assert_eq!(bench.opened.lock().unwrap().len(), 0);
@@ -2036,7 +2054,7 @@ mod tests {
         harness
             .get_by_label(tr("Try again", "Tentar de novo"))
             .click();
-        until(&mut harness, |app| app.board.listens());
+        until(&mut harness, |app| app.states.get::<Board>().listens());
         assert_eq!(*bench.opened.lock().unwrap(), ["/dev/ttyUSB1"]);
     }
 
@@ -2053,20 +2071,24 @@ mod tests {
         harness.run_steps(2);
         harness.key_press(Key::Enter);
         harness.run_steps(2);
-        until(&mut harness, |app| app.board.found.is_some());
+        until(&mut harness, |app| {
+            app.states.get::<Board>().found.is_some()
+        });
         harness.get_by_label_contains("/dev/ttyUSB0").focus();
         harness.run_steps(2);
         harness.key_press(Key::Enter);
         harness.run_steps(2);
         assert_eq!(
-            harness.state().board.picked.as_deref(),
+            harness.state().states.get::<Board>().picked.as_deref(),
             Some("/dev/ttyUSB0")
         );
         harness.key_press(Key::Tab);
         harness.run_steps(2);
         harness.key_press(Key::Enter);
         harness.run_steps(2);
-        until(&mut harness, |app| app.board.outcome.is_some());
+        until(&mut harness, |app| {
+            app.states.get::<Board>().outcome.is_some()
+        });
         assert_eq!(*bench.opened.lock().unwrap(), ["/dev/ttyUSB0"]);
     }
 }
