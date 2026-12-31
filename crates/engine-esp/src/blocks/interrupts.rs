@@ -59,7 +59,9 @@ impl Interrupts {
         }
         // The line 0 leads nowhere: it is where a source that is not used is.
         level &= !1;
-        self.risen |= level & !self.level & self.is_edge & !self.clear;
+        // The driver of Espressif sets a bit to clear a line and never takes it
+        // back, and its next edge is still to be heard: it is a pulse.
+        self.risen |= level & !self.level & self.is_edge;
         self.level = level;
     }
 

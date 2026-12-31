@@ -20,6 +20,8 @@ struct Rig {
     bench: Bench,
     chip: EngineId,
     line: Line,
+    /// The wire it talks on.
+    sends: NetId,
     said: String,
 }
 
@@ -35,14 +37,17 @@ impl Rig {
             sends: true,
             listens: true,
         });
+        let sends = bench.net("sends");
+        bench.connect(sends, chip, PinId(21)).unwrap();
         let mut rig = Self {
             line: line.clone(),
             bench,
             chip,
+            sends,
             said: String::new(),
         };
         let usb = rig.bench.add(UsbSerial::new(line, Volt(3.3)));
-        rig.join("sends", 21, usb, UsbSerial::RX);
+        rig.bench.connect(sends, usb, UsbSerial::RX).unwrap();
         rig.join("hears", 20, usb, UsbSerial::TX);
         rig
     }
@@ -205,6 +210,61 @@ fn a_press_interrupts_the_program_when_it_comes() {
     assert!((second - first - 123_000).abs() <= 1, "{first} {second}");
 }
 
+#[test]
+fn a_press_wakes_a_program_that_waits() {
+    let mut rig = parts();
+    let press = ms(100) + Span::from_us(433);
+    let button = rig.bench.add(Button::new(vec![press]));
+    rig.join("button", 1, button, Button::PIN);
+    let woken = rig.wire("woken", 4);
+    let woken = rig.bench.watch_net(woken).unwrap();
+    ready(&mut rig);
+    rig.edges(woken);
+    assert_eq!(rig.ask("d"), "slept");
+    // Its interrupt comes after the press, and not in the past of a processor
+    // that was not looked at since it began to wait.
+    let edges = rig.edges(woken);
+    assert_eq!(edges.len(), 1, "{edges:?}");
+    let after = edges[0].0 - press;
+    assert!(
+        after > Span::from_us(1) && after < Span::from_us(20),
+        "{after:?}"
+    );
+}
+
+/// Pins that move by themselves while the system of the program counts its own
+/// time, and two presses while it waits.
+#[test]
+fn how_the_run_of_a_program_is_cut_changes_nothing() {
+    let run = |step: Span| {
+        let mut rig = parts();
+        let button = rig.bench.add(Button::new([120, 124, 133, 137].map(ms).to_vec()));
+        rig.join("button", 1, button, Button::PIN);
+        let nets = [rig.wire("led", 3), rig.wire("woken", 4), rig.sends];
+        let probes = nets.map(|net| rig.bench.watch_net(net).unwrap());
+        let (mut now, end) = (Time::ZERO, ms(160));
+        let mut letters = [(ms(80), "p"), (ms(85), "f"), (ms(110), "d")].into_iter();
+        let mut next = letters.next();
+        while now < end {
+            let stop = next.map_or(end, |(at, _)| at);
+            now = stop.min(now + step);
+            rig.run(now);
+            if let Some((_, letter)) = next.filter(|_| now == stop) {
+                rig.line.send(now, letter.as_bytes());
+                next = letters.next();
+            }
+        }
+        let edges = probes.map(|probe| rig.edges(probe));
+        (rig.said, edges)
+    };
+    let whole = run(Span::from_ms(160));
+    assert!(whole.0.contains("fade") && whole.0.contains("slept"));
+    assert!(whole.1.iter().all(|edges| edges.len() > 1));
+    for step in [Span::from_ns(23_456), Span::from_us(777)] {
+        assert!(run(step) == whole, "in steps of {step:?}");
+    }
+}
+
 /// 256 bytes: the first byte written is the place, and it goes on from there.
 #[derive(Debug)]
 struct Bytes {
@@ -345,8 +405,9 @@ fn it_joins_a_network_and_talks_to_a_page_and_to_a_broker() {
         "{:?}",
         rig.said
     );
+    let now = rig.bench.now();
     let engine = rig.bench.engine_mut::<Esp32c3>(chip).unwrap();
-    engine.change_air(|air, _| {
+    engine.change_air(now, |air| {
         air.network_mut().publish(Message {
             topic: "board/light".into(),
             content: b"64".to_vec(),

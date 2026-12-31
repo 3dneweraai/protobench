@@ -16,6 +16,9 @@ const START: u32 = 1 << 1;
 const ARRIVED: u32 = 1 << 2;
 const TAKEN: u32 = 1 << 3;
 
+/// The most bytes that wait for who reads what the computer got.
+pub(crate) const MOST: usize = 1 << 16;
+
 /// The serial port inside the chip that is a USB device (chapter 30 of the
 /// manual): the bytes and not the wire.
 #[derive(Debug)]
@@ -189,6 +192,10 @@ impl Block for Usb {
         if self.taken <= now {
             self.told
                 .extend(self.packet.drain(..).map(|byte| (now, byte)));
+            // Nobody may be there to take them.
+            if self.told.len() > MOST {
+                self.told.drain(..MOST / 2);
+            }
             self.is_ready = false;
             self.taken = NEVER;
             self.flags.raw |= TAKEN;

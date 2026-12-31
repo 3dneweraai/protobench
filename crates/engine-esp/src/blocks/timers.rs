@@ -87,8 +87,10 @@ impl Timers {
 
     /// The clock of the peripherals is another from `now` on.
     pub(crate) fn clocked(&mut self, now: u64, bus: u64) {
-        self.set(self.count(now), now);
+        let was = self.each();
+        self.settle(now);
         self.bus = bus;
+        self.go_on(was, now);
         self.set_dog();
     }
 
@@ -127,6 +129,30 @@ impl Timers {
     const fn set(&mut self, count: u64, now: u64) {
         self.count = count;
         self.since = now;
+    }
+
+    /// Takes the count it is at as where it goes on from. The part of a count
+    /// that is gone is not lost.
+    fn settle(&mut self, now: u64) {
+        let count = self.count(now);
+        self.since = if bit(self.conf, 31) {
+            now - (now - self.since) % self.each()
+        } else {
+            now
+        };
+        self.count = count;
+    }
+
+    /// Counts that last another time begin now.
+    fn go_on(&mut self, was: u64, now: u64) {
+        if self.each() != was {
+            self.since = now;
+        }
+    }
+
+    /// Its timer and its watchdog, a bit each, by which of them ask.
+    pub(crate) const fn which_ask(&self) -> u32 {
+        self.flags.shown() & 3
     }
 
     fn alarm(&self) -> u64 {
@@ -207,8 +233,14 @@ impl Block for Timers {
         let half = u64::from(value);
         match at {
             0x00 => {
-                self.set(self.count(now), now);
+                let was = self.each();
+                self.settle(now);
                 self.conf = value & !(1 << 12);
+                self.go_on(was, now);
+                // Its divider starts again.
+                if bit(value, 12) {
+                    self.since = now;
+                }
             }
             0x0c => self.told = self.count(now),
             0x10 => self.target = self.target & !0xffff_ffff | half,

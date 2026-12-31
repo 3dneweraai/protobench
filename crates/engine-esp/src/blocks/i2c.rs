@@ -320,7 +320,7 @@ impl I2c {
             } else {
                 byte
             };
-        } else if self.got.len() == DEEP {
+        } else if self.got.len() >= DEEP {
             self.step = Step::Starved;
             (self.ends, self.gives_up) = (NEVER, NEVER);
             return;
@@ -475,8 +475,9 @@ impl Block for I2c {
             COMMANDS..0x78 => self.commands[(at - COMMANDS) as usize / 4] = value,
             FREE => {
                 self.kept.set(FREE, value);
-                self.pulses = bits(value, 1, 5);
-                if bit(value, 0) && self.pulses > 0 {
+                let is_at_it = matches!(self.step, Step::FreeLow | Step::FreeHigh);
+                if bit(value, 0) && bits(value, 1, 5) > 0 && !is_at_it {
+                    self.pulses = bits(value, 1, 5);
                     self.clock = false;
                     self.go(Step::FreeLow, now, self.setting(LOW) + 1);
                 }

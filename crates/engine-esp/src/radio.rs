@@ -131,6 +131,8 @@ impl Radio {
             let frame: Vec<u8> = (0..len)
                 .map(|n| memory.near(from.wrapping_add(n)).map_or(0, |[byte]| byte))
                 .collect();
+            // One queue has one frame on its way: a new one takes its place.
+            self.going.retain(|one| one.1 != queue);
             let free = self.going.back().map_or(now, |last| last.0.max(now));
             let ends = free + AROUND + BYTE * u64::from(len);
             self.going.push_back((ends, queue, frame));

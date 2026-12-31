@@ -64,13 +64,18 @@ as the chip has it.
 
 ## What stops a run
 
-- The converter putting its measurements in memory, the DMA of SPI, AES and SHA,
-  the I²S and CAN ports, RSA and what else has no block of its own.
+- The DMA for anything but the AES and hash blocks: SPI, the converter putting
+  its measurements in memory, and memory to memory.
+- The I²S and CAN ports, RSA and what else has no block of its own.
 - Sleep: `esp_deep_sleep_start()` and `esp_light_sleep_start()`.
 - A flash that is written by more than one wire at a time, and one with a
   command that is not of the usual ones.
-- I²C as a slave, the remote control (RMT) receiving or with a carrier, a serial
-  port in infrared or RS-485.
+- I²C as a slave, the remote control (RMT) receiving, with a carrier or with two
+  channels that start together.
+- A serial port in infrared or RS-485, one that measures the speed of who sends,
+  one that sends a break, and one that tells the other end when to wait.
+- Pins that are held as they are, and pins the processor drives by itself
+  (dedicated GPIO).
 - Bluetooth.
 
 ## What is not as in the chip, and says nothing
@@ -81,6 +86,14 @@ as the chip has it.
   as safe and unsafe keep what they are told and do nothing.
 - The converter has no noise, and bends away from a straight line as much as the
   driver of Espressif allows for: a typical chip, and not the one on a table.
+- The thermometer inside reads 25 °C, and in a range other than the usual one of
+  the driver, some other number.
+- PWM leaves out the sixteenths of a step that a duty can have.
+- SPI lets go of who it chose half a clock after the last bit, however long it is
+  told to hold on.
+- The counter of the processor counts its cycles, whatever it is told to count.
+- The super watchdog never bites, and the alarm of the clock that is always on
+  never rings: a program uses that one to wake from sleep.
 - The slow clock is 136 kHz, and erasing and writing the flash take their usual
   times. Both change from one chip to the next.
 - In the air nothing is lost unless the network is told to lose it, and what is

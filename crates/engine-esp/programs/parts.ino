@@ -4,7 +4,7 @@
 #include <SPI.h>
 #include <Wire.h>
 
-const int LED = 3, SENSOR = 0, BUTTON = 1, PIXELS = 10;
+const int LED = 3, SENSOR = 0, BUTTON = 1, PIXELS = 10, WOKEN = 4;
 Adafruit_NeoPixel pixels(3, PIXELS, NEO_GRB + NEO_KHZ800);
 volatile int presses = 0;
 volatile unsigned long pressedAt = 0;
@@ -12,11 +12,13 @@ volatile unsigned long pressedAt = 0;
 void IRAM_ATTR pressed() {
   presses++;
   pressedAt = micros();
+  digitalWrite(WOKEN, !digitalRead(WOKEN));
 }
 
 void setup() {
   Serial.begin(115200);
   pinMode(BUTTON, INPUT_PULLUP);
+  pinMode(WOKEN, OUTPUT);
   attachInterrupt(digitalPinToInterrupt(BUTTON), pressed, FALLING);
   Wire.begin(8, 9);
   pixels.begin();
@@ -69,6 +71,10 @@ void loop() {
       pixels.setPixelColor(2, pixels.Color(1, 2, 3));
       pixels.show();
       Serial.println("pixels");
+      break;
+    case 'd':  // Nothing to do for a while: the processor waits.
+      delay(40);
+      Serial.println("slept");
       break;
     case 't':
       Serial.printf("t %lu %lu\n", millis(), micros());

@@ -163,6 +163,8 @@ impl Block for Rtc {
             }
             // To sleep.
             STATE if bit(value, 31) => return None,
+            // To hold pins as they are.
+            0xd0 | 0xd4 if value != 0 => return None,
             0x40 => self.flags.let_through = value,
             0x100 => self.flags.let_through |= value,
             0x104 => self.flags.let_through &= !value,

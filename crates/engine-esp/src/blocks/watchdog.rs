@@ -47,9 +47,11 @@ impl Watchdog {
 
     pub(crate) fn next(&self) -> u64 {
         if self.is_on {
-            let lasts = u128::from(self.lasts[self.stage]) * u128::from(self.slow) / 1024;
+            // One that is told to last nothing lasts a count, for time to go on.
+            let counts = self.lasts[self.stage].max(1);
+            let lasts = u128::from(counts) * u128::from(self.slow) / 1024;
             self.since
-                .saturating_add(u64::try_from(lasts).unwrap_or(NEVER))
+                .saturating_add(u64::try_from(lasts).unwrap_or(NEVER).max(1))
         } else {
             NEVER
         }
@@ -67,5 +69,25 @@ impl Watchdog {
             4 => Bite::Chip,
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stage_that_lasts_nothing_does_not_hold_time() {
+        let mut dog = Watchdog {
+            is_on: true,
+            ..Watchdog::default()
+        };
+        for slow in [0, 1, 12 * 1024] {
+            dog.count(slow);
+            dog.feed(5);
+            assert!(dog.next() > 5);
+            assert_eq!(dog.turn(dog.next()), None);
+            assert!(dog.next() > 6);
+        }
     }
 }

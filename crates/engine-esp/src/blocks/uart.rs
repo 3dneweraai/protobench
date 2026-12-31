@@ -34,9 +34,11 @@ struct Frame {
     since: u64,
     /// Bits that are done.
     done: u32,
+    /// Halves of a bit that were gone at `since`: 0 until its speed changes.
+    gone: u64,
 }
 
-state!(value Frame { bits, since, done });
+state!(value Frame { bits, since, done, gone });
 
 /// A serial port (chapter 26 of the manual), bit by bit on its wires.
 #[derive(Debug)]
@@ -105,8 +107,38 @@ impl Uart {
         }
     }
 
-    pub(crate) const fn clocked(&mut self, bus: u64) {
+    pub(crate) fn clocked(&mut self, bus: u64, now: u64) {
+        let was = self.bit();
         self.bus = bus;
+        self.go_on(was, now);
+    }
+
+    /// Bits that last another time begin with the one that is on the wire.
+    fn go_on(&mut self, was: u64, now: u64) {
+        let bit = self.bit();
+        if bit == was {
+            return;
+        }
+        // Where each frame last did something, and the halves of a bit from
+        // there to where it does something next.
+        let again = |frame: Frame, last: u64, next: u64| {
+            let began = Self::after(frame, was, last);
+            // What is due before now is due now, and only once.
+            let lasts = (bit * (next - last) / 2) >> PARTS;
+            Frame {
+                since: began.max(now.saturating_sub(lasts)),
+                gone: last,
+                ..frame
+            }
+        };
+        self.sending = self.sending.map(|frame| {
+            let next = 2 * u64::from(frame.done);
+            again(frame, next.saturating_sub(2), next)
+        });
+        self.hearing = self.hearing.map(|frame| {
+            let next = 2 * u64::from(frame.done) + 1;
+            again(frame, next.saturating_sub(2), next)
+        });
     }
 
     /// The level it sends.
@@ -125,6 +157,7 @@ impl Uart {
                 bits: 0,
                 since: now,
                 done: 0,
+                gone: 0,
             });
         }
     }
@@ -155,7 +188,7 @@ impl Uart {
     }
 
     const fn after(frame: Frame, bit: u64, halves: u64) -> u64 {
-        frame.since + ((bit * halves / 2) >> PARTS)
+        frame.since + ((bit * halves.saturating_sub(frame.gone) / 2) >> PARTS)
     }
 
     /// How many bits, in halves, a frame that is sent has.
@@ -184,6 +217,7 @@ impl Uart {
             bits,
             since: now,
             done: 1,
+            gone: 0,
         });
         self.weigh();
     }
@@ -335,9 +369,9 @@ impl Block for Uart {
                 self.weigh();
             }
             FRAME => {
-                // Infrared, a wire that is asked first, and itself as the
-                // other end.
-                if value & (1 << 16 | 1 << 15 | 1 << 14) != 0 {
+                // To measure the speed of who sends, infrared, a wire that is
+                // asked first, itself as the other end, and a long silence.
+                if value & (1 << 27 | 1 << 16 | 1 << 15 | 1 << 14 | 1 << 8) != 0 {
                     return None;
                 }
                 if bit(value, 17) {
@@ -349,13 +383,22 @@ impl Block for Uart {
                 self.kept.set(at, value);
                 self.weigh();
             }
+            // To tell the other end when to wait.
+            LIMITS if bit(value, 20) => return None,
             LIMITS => {
                 self.kept.set(at, value);
                 self.weigh();
             }
             0x34 | 0x4c if value & 1 != 0 => return None,
-            CLOCK => {
+            DIVIDER => {
+                let was = self.bit();
                 self.kept.set(at, value);
+                self.go_on(was, now);
+            }
+            CLOCK => {
+                let was = self.bit();
+                self.kept.set(at, value);
+                self.go_on(was, now);
                 if bit(value, 23) {
                     self.sending = None;
                     self.hearing = None;
@@ -388,5 +431,43 @@ impl Block for Uart {
 
     fn asks(&self) -> bool {
         self.flags.shown() != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs it until it does nothing, and gives when its wire moved.
+    fn moves(uart: &mut Uart, mut now: u64) -> Vec<u64> {
+        let (mut moves, mut out) = (Vec::new(), uart.sends());
+        while uart.next() != NEVER {
+            assert!(uart.next() >= now, "time went back");
+            now = uart.next();
+            uart.turn(now);
+            if uart.sends() != out {
+                out = uart.sends();
+                moves.push(now);
+            }
+        }
+        moves
+    }
+
+    #[test]
+    fn a_speed_that_changes_in_a_byte_takes_no_time_back() {
+        let mut uart = Uart::new(CRYSTAL);
+        uart.write(DIVIDER, 400, 0).unwrap();
+        // The bits are down and up in turns, from the first on.
+        uart.write(FIFO, 0x55, 0).unwrap();
+        let slow = uart.next();
+        for _ in 0..3 {
+            uart.turn(uart.next());
+        }
+        // Nearly at the end of the fourth, bits are ten times as short.
+        let now = 4 * slow - 10;
+        uart.write(DIVIDER, 40, now).unwrap();
+        let bit = slow / 10;
+        let expected: Vec<u64> = (0..6).map(|n| now + n * bit).collect();
+        assert_eq!(moves(&mut uart, now), expected);
     }
 }

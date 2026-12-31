@@ -126,6 +126,12 @@ impl Block for Adc {
             0x48 => Some(self.flags.shown()),
             // Only to be written.
             0x4c => Some(0),
+            // The thermometer inside, when it is on: 25 °C, as the driver of
+            // Espressif reads it in the range it uses unless it is told.
+            0x58 => {
+                let word = self.kept.get(at);
+                Some(word & !0xff | if bit(word, 22) { 104 } else { 0 })
+            }
             _ => self.kept.read(at, now),
         }
     }

@@ -128,10 +128,13 @@ impl Memory {
     }
 
     fn point(&mut self, at: u32, to: u32) {
+        // An instruction may have begun at the end of the page before.
+        let before = self.place(at.wrapping_sub(1)) / LINE;
+        let is_run = self.is_run.get(before).copied().unwrap_or(false);
         let page = &mut self.pages[((at - FIRST) / PAGE) as usize];
         if *page != to {
             // Code may have been run there, as something else.
-            self.was_run |= *page != NOTHING;
+            self.was_run |= *page != NOTHING || is_run;
             *page = to;
         }
     }
@@ -184,8 +187,8 @@ impl Memory {
 
     /// Writes over code, or across pages; `false` where nothing is written.
     pub(crate) fn write(&mut self, at: u32, bytes: &[u8]) -> bool {
-        for (byte, at) in bytes.iter().zip(at..) {
-            let to = self.place(at);
+        for (n, byte) in bytes.iter().enumerate() {
+            let to = self.place(at.wrapping_add(n as u32));
             if !self.written.contains(&to) {
                 return false;
             }

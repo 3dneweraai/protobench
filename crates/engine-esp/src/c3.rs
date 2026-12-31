@@ -13,9 +13,9 @@ use protobench_contracts::{
 
 use crate::{
     blocks::{
-        Adc, Aes, Analog, Bite, Block, CLOCK, Cause, Clocks, DATA, Efuse, Flash, Front, I2c, IN,
-        Interrupts, Kept, Ledc, Map, Pins, Rmt, Rtc, Sha, Signals, Spi, Systimer, Timers, Uart,
-        Usb, Wifi,
+        self, Adc, Aes, Analog, Bite, Block, CLOCK, Cause, Clocks, DATA, Dma, Efuse, Flash, Front,
+        I2c, IN, Interrupts, Kept, Ledc, MOST, Map, Pins, Rmt, Rtc, Sha, Signals, Spi, Systimer,
+        Timers, Uart, Usb, Wifi,
     },
     memory::Memory,
     pace::{self, CRYSTAL, NEVER, Pace},
@@ -85,9 +85,12 @@ mod source {
     pub(super) const RMT: u32 = 28;
     pub(super) const I2C: u32 = 29;
     pub(super) const USB: u32 = 26;
+    /// Of each group, its timer and then its watchdog.
     pub(super) const TIMERS: [u32; 2] = [32, 34];
     pub(super) const SYSTIMER: u32 = 37;
     pub(super) const ADC: u32 = 43;
+    pub(super) const DMA: u32 = 44;
+    pub(super) const AES: u32 = 48;
     pub(super) const SHA: u32 = 49;
     pub(super) const CALLS: u32 = 50;
 }
@@ -156,6 +159,7 @@ struct Soc {
     blue: Kept,
     sha: Sha,
     aes: Aes,
+    dma: Dma,
     analog: Analog,
     cache: Kept,
     leads: Vec<u32>,
@@ -206,7 +210,7 @@ impl<T: State> State for Pair<T> {
 
 state!(struct Soc {
     memory, pace, clocks, interrupts, systimer, timers, rtc, flash, cache_flash, pins, uarts, usb,
-    ledc, adc, i2c, rmt, spi, wifi, radio, fronts, base, blue, sha, aes, analog, cache, leads,
+    ledc, adc, i2c, rmt, spi, wifi, radio, fronts, base, blue, sha, aes, dma, analog, cache, leads,
     system, guard, debug, world, random, when, event, sources, line, is_turned, is_moved, signals,
 } leaves { efuse });
 
@@ -255,6 +259,7 @@ impl Soc {
             blue: Kept::new(&[(0x4c, 0x4c), (0x848, 0x848)], &[]),
             sha: Sha::default(),
             aes: Aes::default(),
+            dma: Dma::default(),
             analog: Analog::default(),
             cache: Kept::new(&[(0, 0x100), (0x3fc, 0x3fc)], CACHE),
             leads: vec![NOWHERE; 128],
@@ -301,6 +306,7 @@ impl Soc {
         self.signals = Signals::default();
         self.sha = Sha::default();
         self.aes = Aes::default();
+        self.dma = Dma::default();
         self.analog = Analog::default();
         self.cache.reset();
         self.system.reset();
@@ -323,6 +329,7 @@ impl Soc {
         self.leads.fill(NOWHERE);
         self.show_all();
         self.pins.power();
+        self.adc = Adc::new();
         self.usb.told.clear();
         self.usb.forget();
         self.radio.power();
@@ -396,8 +403,8 @@ impl Soc {
             }
             Who::Timers0 | Who::Timers1 => {
                 let n = who as usize - Who::Timers0 as usize;
-                let asks = self.timers[n].asks();
-                self.ask(source::TIMERS[n], 1, asks.into());
+                let asks = self.timers[n].which_ask();
+                self.ask(source::TIMERS[n], 2, asks.into());
                 if self.timers[n].is_bitten() {
                     self.is_turned = true;
                 }
@@ -457,6 +464,14 @@ impl Soc {
                 self.look_at_radio(now);
             }
         }
+    }
+
+    /// The DMA and those it works for, which never do anything by themselves.
+    fn look_at_carried(&mut self) {
+        let (aes, sha) = (self.aes.asks(), self.sha.asks());
+        self.ask(source::DMA, 3, self.dma.which_ask().into());
+        self.ask(source::AES, 1, aes.into());
+        self.ask(source::SHA, 1, sha.into());
     }
 
     fn look_at_all(&mut self, now: u64) {
@@ -528,7 +543,7 @@ impl Soc {
             timers.clocked(now, bus);
         }
         for uart in self.uarts.iter_mut() {
-            uart.clocked(bus);
+            uart.clocked(bus, now);
         }
         self.ledc.clocked(bus, now);
         self.rmt.clocked(bus);
@@ -573,6 +588,8 @@ impl Soc {
         resets(&[29], &mut |soc| soc.systimer.reset(now));
         resets(&[33], &mut |soc| soc.aes = Aes::default());
         resets(&[34], &mut |soc| soc.sha = Sha::default());
+        resets(&[38], &mut |soc| soc.dma = Dma::default());
+        self.look_at_carried();
         self.lead_in(now);
         self.look_at_all(now);
         Some(())
@@ -623,6 +640,7 @@ impl Soc {
             0x33..=0x35 => self.wifi.read((block - 0x33) << 12 | at, now),
             0x3a => self.aes.read(at, now),
             0x3b => self.sha.read(at, now),
+            0x3f => self.dma.read(at, now),
             0x40 => self.adc.read(at, now),
             0x43 => self.touch(Who::Usb, now, |usb| usb.read(at, now)),
             0xc0 => self.clocks.read(at, now),
@@ -692,14 +710,31 @@ impl Soc {
                 let at = (block - 0x33) << 12 | at;
                 self.touch(Who::Wifi, now, |wifi| wifi.write(at, value, now))
             }
-            0x3a => self.aes.write(at, value, now),
+            0x3a => {
+                self.aes.write(at, value, now)?;
+                if let Some(count) = self.aes.waits() {
+                    let text = self.dma.take(&mut self.memory, blocks::AES, (count, 16))?;
+                    let done = self.aes.through(&text)?;
+                    self.dma.give(&mut self.memory, blocks::AES, &done)?;
+                }
+                self.look_at_carried();
+                Some(())
+            }
             0x3b => {
                 self.sha.write(at, value, now)?;
-                if self.sha.waits().is_some() {
-                    return None;
+                if let Some((count, mut is_first)) = self.sha.waits() {
+                    let text = self.dma.take(&mut self.memory, blocks::SHA, (count, 64))?;
+                    for block in text.as_chunks::<4>().0.as_chunks().0 {
+                        self.sha.take(block.map(u32::from_le_bytes), is_first);
+                        is_first = false;
+                    }
                 }
-                let asks = self.sha.asks();
-                self.ask(source::SHA, 1, asks.into());
+                self.look_at_carried();
+                Some(())
+            }
+            0x3f => {
+                self.dma.write(at, value, now)?;
+                self.look_at_carried();
                 Some(())
             }
             0x40 => self.touch(Who::Adc, now, |adc| adc.write(at, value, now)),
@@ -868,7 +903,9 @@ impl Bus for Soc {
 
     #[inline]
     fn turned(&mut self) -> bool {
-        std::mem::take(&mut self.is_turned)
+        // A pin that may have moved is told at once, and not when the next
+        // thing happens.
+        std::mem::take(&mut self.is_turned) || self.is_moved
     }
 
     fn rewritten(&mut self) -> bool {
@@ -924,6 +961,9 @@ pub struct Esp32c3 {
 state!(struct Esp32c3 { cpu, soc, shown, now } leaves { descriptor, pieces });
 
 impl Esp32c3 {
+    /// How many bytes are surely kept for [`Esp32c3::take_usb`].
+    pub const TOLD: usize = MOST / 2;
+
     /// The ROM of the chip, as Espressif publishes it.
     pub const ROM: &[u8] = include_bytes!("../rom/esp32c3_rev3_rom.elf");
 
@@ -981,11 +1021,14 @@ impl Esp32c3 {
         self.soc.radio.air()
     }
 
-    /// Changes something in the air, now.
-    pub fn change_air<T>(&mut self, how: impl FnOnce(&mut Air, Time) -> T) -> Option<T> {
-        let now = self.now;
-        let done = self.soc.radio.air_mut().map(|air| how(air, now));
-        self.soc.look_at_radio(pace::clock().cycles_at(now));
+    /// Changes something in the air.
+    ///
+    /// `at` is the instant of the bench: a chip that sleeps may not have been
+    /// taken so far.
+    pub fn change_air<T>(&mut self, at: Time, how: impl FnOnce(&mut Air) -> T) -> Option<T> {
+        self.come(at);
+        let done = self.soc.radio.air_mut().map(how);
+        self.soc.look_at_radio(pace::clock().cycles_at(self.now));
         done
     }
 
@@ -994,20 +1037,33 @@ impl Esp32c3 {
         self.soc.radio.lost
     }
 
-    /// Types on the computer at the other end of the USB cable.
-    pub fn type_usb(&mut self, bytes: &[u8]) {
+    /// Types on the computer at the other end of the USB cable, at an instant
+    /// of the bench.
+    pub fn type_usb(&mut self, at: Time, bytes: &[u8]) {
+        self.come(at);
         self.soc.usb.hears(bytes);
         self.soc
             .look_at(Who::Usb, pace::clock().cycles_at(self.now));
     }
 
     /// What the computer at the other end of the USB cable got since it was
-    /// last asked, and when.
+    /// last asked, and when. It is not part of what [`Engine::snapshot`] keeps,
+    /// and only the last [`Esp32c3::TOLD`] are there for who asks late.
     pub fn take_usb(&mut self) -> Vec<(Time, u8)> {
         let told = std::mem::take(&mut self.soc.usb.told);
         told.into_iter()
             .map(|(tick, byte)| (pace::clock().time_of(tick), byte))
             .collect()
+    }
+
+    /// It is `at` now. One that waited for an interrupt went on waiting until
+    /// then, as it does when it is taken there by [`Engine::advance`].
+    fn come(&mut self, at: Time) {
+        self.now = self.now.max(at);
+        if self.cpu.waits && self.soc.line.is_none() {
+            let until = self.soc.pace.cycle(pace::after(self.now));
+            self.cpu.wait(until.max(self.cpu.cycles));
+        }
     }
 
     /// Starts again, for a reason.
@@ -1024,6 +1080,9 @@ impl Esp32c3 {
 
     fn start_for(&mut self, bite: Bite, cause: Cause, now: u64) {
         self.cpu.restart(ROM.code);
+        if bite == Bite::Chip {
+            self.soc.rtc = Rtc::new();
+        }
         self.soc.rtc.start(cause, now);
         if bite != Bite::Processor {
             self.soc.reset(self.cpu.cycles);
@@ -1129,7 +1188,8 @@ impl Engine for Esp32c3 {
                 }
             }
             if self.soc.event < end {
-                at = self.soc.event;
+                // One set to an instant that is past is due now.
+                at = self.soc.event.max(at);
                 self.soc.turn(at);
                 self.soc.is_turned = false;
                 self.starts_again();
@@ -1147,7 +1207,7 @@ impl Engine for Esp32c3 {
     }
 
     fn apply(&mut self, at: Time, input: Input) -> Result<(), EngineError> {
-        self.now = at;
+        self.come(at);
         match input {
             Input::Pin { pin, voltage } if usize::from(pin.0) < PINS => {
                 let now = pace::clock().cycles_at(at);
@@ -1172,6 +1232,7 @@ impl Engine for Esp32c3 {
 
     fn rewind(&mut self, from: &mut &[u8]) -> Result<(), EngineError> {
         self.restore(from)?;
+        self.soc.usb.told.clear();
         self.soc.show_all();
         Ok(())
     }

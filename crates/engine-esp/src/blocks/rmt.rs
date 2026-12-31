@@ -212,6 +212,8 @@ impl Block for Rmt {
             }
             // To receive.
             0x1c | 0x24 if bit(value, 0) => return None,
+            // Two that start together.
+            0x6c if bit(value, 2) => return None,
             0x1c | 0x24 => self.kept.set(at, value & !(1 << 15 | 1 << 14 | 6)),
             0x40 => self.flags.let_through = value,
             0x44 => self.flags.raw &= !value,

@@ -1,7 +1,7 @@
 use protobench_contracts::state;
 
 use super::{Block, Flags, Kept, Signals, bit, bits};
-use crate::pace::NEVER;
+use crate::pace::{CRYSTAL, NEVER};
 
 /// Its signals: the clock, what comes in, what goes out, and the first of the
 /// lines that choose who listens.
@@ -20,6 +20,7 @@ const MISC: u32 = 0x20;
 const DMA: u32 = 0x30;
 const WORDS: u32 = 0x98;
 const SLAVE: u32 = 0xe0;
+const GATE: u32 = 0xe8;
 
 const DONE: u32 = 12;
 
@@ -138,7 +139,12 @@ impl Spi {
         } else {
             (bits(divider, 18, 4) + 1) * (bits(divider, 12, 6) + 1)
         };
-        self.bus * u64::from(by) / 2
+        let source = if bit(self.kept.get(GATE), 2) {
+            self.bus
+        } else {
+            CRYSTAL
+        };
+        source * u64::from(by) / 2
     }
 
     fn parts(&self) -> Parts {
@@ -215,6 +221,7 @@ impl Spi {
             || self.kept.get(USER) & (1 << 17 | 1 << 15 | 3 << 12 | 1 << 3 | 3 << 24) != 0
             || self.kept.get(DMA) & (3 << 27) != 0
             || bit(self.kept.get(SLAVE), 26)
+            || bit(self.kept.get(MISC), 6)
     }
 
     /// Whether the clock is up between bits, and whether the data is read at
@@ -306,7 +313,7 @@ impl Block for Spi {
                     self.sample();
                 }
                 self.at += 1;
-                self.step = if self.at == self.parts().all {
+                self.step = if self.at >= self.parts().all {
                     Step::Last
                 } else {
                     if !reads_second {

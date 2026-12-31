@@ -76,7 +76,9 @@ impl Timer {
 
     /// Parts of a tick a count lasts, for a clock of so many parts.
     const fn count(&self, clock: u64) -> u64 {
-        let count = bits(self.taken, 4, 18) as u64 * clock / PARTS;
+        // A divider under one is none that it has.
+        let divider = bits(self.taken, 4, 18) as u64;
+        let count = if divider < PARTS { PARTS } else { divider } * clock / PARTS;
         if count == 0 { 1 } else { count }
     }
 
@@ -156,6 +158,9 @@ impl Ledc {
     /// The clock is another: the counters go on from where they are.
     fn go_on(&mut self, was: u64, now: u64) {
         let clock = self.clock();
+        if clock == was {
+            return;
+        }
         for timer in &mut self.timers {
             let count = timer.at(now, was);
             if timer.still.is_none() {
@@ -299,7 +304,8 @@ impl Block for Ledc {
         let clock = self.clock();
         let mut next = NEVER;
         for (n, timer) in self.timers.iter().enumerate() {
-            let is_heard = bit(self.flags.let_through & !self.flags.raw, n as u32)
+            // A program may ask for it without an interrupt.
+            let is_heard = !bit(self.flags.raw, n as u32)
                 || self
                     .channels
                     .iter()
