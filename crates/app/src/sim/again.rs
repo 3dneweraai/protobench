@@ -89,7 +89,7 @@ impl Again {
             }
             Act::Set(part, kind) => {
                 if let Some(part) = sim.opened.project.parts.get_mut(*part) {
-                    part.kind = *kind;
+                    part.kind = **kind;
                 }
             }
             Act::Type(bytes) => {

@@ -27,11 +27,11 @@ fn bench(parts: &[(Kind, [&str; 2])]) -> Project {
 }
 
 fn ohms(ohms: f64) -> Kind {
-    Kind::Resistor { ohms }
+    Kind::ours("resistor").with("ohms", ohms)
 }
 
 fn farads(farads: f64) -> Kind {
-    Kind::Capacitor { farads }
+    Kind::ours("capacitor").with("farads", farads)
 }
 
 fn swept(project: &Project, from: f64, to: f64) -> Response {

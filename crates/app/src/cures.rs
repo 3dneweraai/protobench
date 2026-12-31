@@ -1,5 +1,5 @@
 //! Changes that surely put right something that is wrong with a circuit: a
-//! part the wrong way around, an LED with no resistor, a button that leaves
+//! part the wrong way around, an *LED with no resistor, a button that leaves
 //! its pin to chance.
 //!
 //! Each one is tried on a copy of the project, which is then looked at as any
@@ -14,11 +14,11 @@ use protobench_view::{Body, Ghost, Scene};
 
 use crate::facing::tied;
 
-/// What holds the current of an LED back, in ohms.
+/// What holds the current of an *LED back, in ohms.
 const SERIES: f64 = 220.0;
 /// What holds a pin up, or down, while a button is open, in ohms.
 const PULL: f64 = 10_000.0;
-/// Under this, in ohms, a resistor alone on 5 V does not keep an LED within
+/// Under this, in ohms, a resistor alone on 5 V does not keep an *LED within
 /// the 30 mA it stands.
 const ENOUGH: f64 = 120.0;
 /// The colors of the wires of the supply.
@@ -30,9 +30,9 @@ const BLACK: &str = "#2b2d31";
 pub(crate) enum Cure {
     /// The part is turned end for end.
     Turn,
-    /// A resistor goes in line with an LED.
+    /// A resistor goes in line with an *LED.
     Resist,
-    /// Both of them: an LED that is turned lights, and would burn.
+    /// Both of them: an *LED that is turned lights, and would burn.
     TurnAndResist,
     /// A resistor from a pin to 5 V.
     PullUp,
@@ -150,7 +150,7 @@ pub(crate) fn fix(
     }
 }
 
-/// Whether an LED still has a resistor in line when those too small to be one
+/// Whether an *LED still has a resistor in line when those too small to be one
 /// for it are taken for wires. Any other part has nothing to hold back.
 fn is_held_back(project: &Project, facts: &Facts, part: usize) -> bool {
     let what = project.parts.get(part);
@@ -204,7 +204,7 @@ fn turned_around(project: &Project, part: usize) -> Option<Project> {
     Some(project)
 }
 
-/// Puts a resistor in line with an LED, between one of its legs and the wires
+/// Puts a resistor in line with an *LED, between one of its legs and the wires
 /// that come to it. Answers which part it is.
 fn resisted(project: &Project, bodies: &[Body], part: usize) -> Option<(Project, usize)> {
     let what = project.parts.get(part)?;
@@ -453,14 +453,13 @@ fn port(project: &Project, fed: &[Terminal], supply: Terminal, to: Terminal) -> 
 #[cfg(test)]
 mod tests {
     use protobench_contracts::Span;
-    use protobench_project::{LedColor, Record};
+    use protobench_project::Record;
 
     use super::*;
     use crate::{Opened, sim::Sim};
 
-    const LED: Kind = Kind::Led {
-        color: LedColor::Red,
-    };
+    static LED: std::sync::LazyLock<Kind> =
+        std::sync::LazyLock::new(|| Kind::ours("led").with_chosen("color", "red"));
 
     fn at(name: &str) -> Terminal {
         Terminal::parse(name).unwrap()
@@ -514,25 +513,25 @@ mod tests {
 
     #[test]
     fn an_led_with_no_resistor_gets_one_in_line() {
-        let bare = bench(&[(LED, &["c10", "c11"])], &[["5V", "a10"], ["GND", "a11"]]);
+        let bare = bench(&[(*LED, &["c10", "c11"])], &[["5V", "a10"], ["GND", "a11"]]);
         assert!(current(&bare, 0) > 0.03);
         let fix = fixed(&bare).unwrap();
         assert_eq!((fix.cure, fix.part), (Cure::Resist, 1));
         is_sound(&fix);
         let through = current(&fix.project, 0);
         assert!((0.005..0.02).contains(&through), "{through}");
-        // The LED is where it was, and no wire came or went.
+        // The *LED is where it was, and no wire came or went.
         assert_eq!(fix.project.parts[0], bare.parts[0]);
         assert_eq!(fix.project.wires.len(), bare.wires.len());
     }
 
     #[test]
     fn it_goes_on_the_side_where_nothing_else_is() {
-        // What is beside the + of the LED would be behind the resistor too.
+        // What is beside the + of the *LED would be behind the resistor too.
         let bare = bench(
             &[
-                (LED, &["c10", "c11"]),
-                (Kind::Resistor { ohms: 1e3 }, &["e10", "e14"]),
+                (*LED, &["c10", "c11"]),
+                (Kind::ours("resistor").with("ohms", 1e3), &["e10", "e14"]),
             ],
             &[["5V", "a10"], ["GND", "a11"], ["GND2", "a14"]],
         );
@@ -545,7 +544,7 @@ mod tests {
 
     #[test]
     fn with_no_room_for_it_there_is_only_the_advice() {
-        let mut bare = bench(&[(LED, &["c10", "c11"])], &[["5V", "a10"], ["GND", "a11"]]);
+        let mut bare = bench(&[(*LED, &["c10", "c11"])], &[["5V", "a10"], ["GND", "a11"]]);
         // Something on every other column of the breadboard.
         for column in 1..=COLUMNS {
             for row in [4, 5] {
@@ -568,9 +567,9 @@ mod tests {
 
     #[test]
     fn what_is_the_wrong_way_around_is_turned() {
-        let ohms = Kind::Resistor { ohms: 220.0 };
+        let ohms = Kind::ours("resistor").with("ohms", 220.0);
         let wrong = bench(
-            &[(LED, &["c11", "c10"]), (ohms, &["d11", "d15"])],
+            &[(*LED, &["c11", "c10"]), (ohms, &["d11", "d15"])],
             &[["5V", "a10"], ["GND", "a15"]],
         );
         assert!(current(&wrong, 0) < 1e-4);
@@ -580,7 +579,7 @@ mod tests {
         assert_eq!(fix.project.parts[0].legs, [at("c10"), at("c11")]);
         assert!(current(&fix.project, 0) > 0.005);
 
-        let electrolytic = Kind::Electrolytic { farads: 1e-5 };
+        let electrolytic = Kind::ours("electrolytic").with("farads", 1e-5);
         let wrong = bench(
             &[(electrolytic, &["c11", "c10"])],
             &[["5V", "a10"], ["GND", "a11"]],
@@ -592,7 +591,7 @@ mod tests {
 
     #[test]
     fn an_led_that_would_burn_once_it_is_turned_gets_a_resistor_too() {
-        let wrong = bench(&[(LED, &["c11", "c10"])], &[["5V", "a10"], ["GND", "a11"]]);
+        let wrong = bench(&[(*LED, &["c11", "c10"])], &[["5V", "a10"], ["GND", "a11"]]);
         let fix = fixed(&wrong).unwrap();
         assert_eq!((fix.cure, fix.part), (Cure::TurnAndResist, 0));
         is_sound(&fix);
@@ -603,9 +602,9 @@ mod tests {
     #[test]
     fn a_resistor_too_small_for_an_led_is_as_none_when_it_is_turned() {
         for (small, cure) in [(1.0, Cure::TurnAndResist), (150.0, Cure::Turn)] {
-            let ohms = Kind::Resistor { ohms: small };
+            let ohms = Kind::ours("resistor").with("ohms", small);
             let wrong = bench(
-                &[(LED, &["c11", "c10"]), (ohms, &["d11", "d15"])],
+                &[(*LED, &["c11", "c10"]), (ohms, &["d11", "d15"])],
                 &[["5V", "a10"], ["GND", "a15"]],
             );
             let fix = fixed(&wrong).unwrap();
@@ -618,19 +617,19 @@ mod tests {
 
     #[test]
     fn a_locked_part_is_not_turned() {
-        let mut wrong = bench(&[(LED, &["c11", "c10"])], &[["5V", "a10"], ["GND", "a11"]]);
+        let mut wrong = bench(&[(*LED, &["c11", "c10"])], &[["5V", "a10"], ["GND", "a11"]]);
         wrong.parts[0].locked = true;
         assert_eq!(fixed(&wrong), None);
     }
 
     #[test]
     fn it_is_done_on_the_desk_with_no_breadboard_too() {
-        let mut bare = bench(&[(LED, &["~1", "~2"])], &[["5V", "~1"], ["GND", "~2"]]);
+        let mut bare = bench(&[(*LED, &["~1", "~2"])], &[["5V", "~1"], ["GND", "~2"]]);
         bare.breadboard = false;
         let fix = fixed(&bare).unwrap();
         assert_eq!(fix.cure, Cure::Resist);
         is_sound(&fix);
-        let mut wrong = bench(&[(LED, &["~1", "~2"])], &[["GND", "~1"], ["5V", "~2"]]);
+        let mut wrong = bench(&[(*LED, &["~1", "~2"])], &[["GND", "~1"], ["5V", "~2"]]);
         wrong.breadboard = false;
         let fix = fixed(&wrong).unwrap();
         assert_eq!(fix.cure, Cure::TurnAndResist);
@@ -645,7 +644,7 @@ mod tests {
         let program = vec![0x9b4a, 0xcffe, 0xcffd];
         for (power, cure) in [("GND", Cure::PullUp), ("5V", Cure::PullDown)] {
             let project = bench(
-                &[(Kind::Button, &["e10", "f12"])],
+                &[(Kind::ours("button"), &["e10", "f12"])],
                 &[["D2", "a10"], [power, "j12"]],
             );
             let program = program.clone();
@@ -659,7 +658,7 @@ mod tests {
             assert_eq!(fix.cure, cure);
             assert_eq!(
                 fix.project.parts[fix.part].kind,
-                Kind::Resistor { ohms: PULL }
+                Kind::ours("resistor").with("ohms", PULL)
             );
             is_sound(&fix);
             // And the run, which is what tells of it, finds nothing after.

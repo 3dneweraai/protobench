@@ -45,7 +45,7 @@ fn is_right(project: &Project, facts: Option<&Facts>) {
 /// A red LED on pin 9 by a resistor.
 fn light(resistance: f64) -> Project {
     table(
-        &[("R1", ohms(resistance)), ("D1", RED)],
+        &[("R1", ohms(resistance)), ("D1", *RED)],
         &[["D9", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]],
     )
 }
@@ -78,7 +78,7 @@ fn five_volts_on_ground_is_a_short_by_the_wires_that_make_it() {
 #[test]
 fn a_contact_from_five_volts_to_ground_shorts_when_it_closes() {
     let across = [["5V", "S1.1"], ["S1.2", "GND"]];
-    let project = table(&[("S1", Kind::Button)], &across);
+    let project = table(&[("S1", Kind::ours("button"))], &across);
     let found = only(&project, Some(&ran(&project, &[], 5)));
     assert_eq!(found.trouble, Trouble::ShortsWhenClosed { most: None });
     assert_eq!(
@@ -88,17 +88,20 @@ fn a_contact_from_five_volts_to_ground_shorts_when_it_closes() {
     assert_eq!(only(&project, None), found);
 
     // Closed, it is told once, with what went through it.
-    let project = table(&[("S1", Kind::Switch { closed: true })], &across);
+    let project = table(&[("S1", Kind::ours("switch").with("closed", 1.0))], &across);
     let found = only(&project, Some(&ran(&project, &[], 5)));
     assert!(matches!(found.trouble, Trouble::ShortsWhenClosed { most: Some(most) } if most > 1.0));
 
-    let to_a_pin = table(&[("S1", Kind::Button)], &[["D2", "S1.1"], ["S1.2", "GND"]]);
+    let to_a_pin = table(
+        &[("S1", Kind::ours("button"))],
+        &[["D2", "S1.1"], ["S1.2", "GND"]],
+    );
     is_right(&to_a_pin, None);
 }
 
 #[test]
 fn an_led_needs_a_resistor_on_either_side() {
-    let bare = table(&[("D1", RED)], &[["D9", "D1.+"], ["D1.-", "GND"]]);
+    let bare = table(&[("D1", *RED)], &[["D9", "D1.+"], ["D1.-", "GND"]]);
     let found = only(&bare, None);
     assert_eq!(found.trouble, Trouble::NoResistor { most: None });
     assert_eq!(
@@ -115,7 +118,7 @@ fn an_led_needs_a_resistor_on_either_side() {
     let project = light(220.0);
     is_right(&project, Some(&ran(&project, &[high(9)], 20)));
     let after = table(
-        &[("D1", RED), ("R1", ohms(220.0))],
+        &[("D1", *RED), ("R1", ohms(220.0))],
         &[["D9", "D1.+"], ["D1.-", "R1.1"], ["R1.2", "GND"]],
     );
     is_right(&after, None);
@@ -124,7 +127,7 @@ fn an_led_needs_a_resistor_on_either_side() {
 #[test]
 fn a_button_or_a_transistor_on_the_way_of_an_led_is_no_resistor() {
     let button = table(
-        &[("S1", Kind::Button), ("D1", RED)],
+        &[("S1", Kind::ours("button")), ("D1", *RED)],
         &[["5V", "S1.1"], ["S1.2", "D1.+"], ["D1.-", "GND"]],
     );
     let found = only(&button, None);
@@ -134,8 +137,8 @@ fn a_button_or_a_transistor_on_the_way_of_an_led_is_no_resistor() {
     let transistor = |to: [&str; 2]| {
         table(
             &[
-                ("D1", RED),
-                ("Q1", Kind::Transistor),
+                ("D1", *RED),
+                ("Q1", Kind::ours("transistor")),
                 ("R1", ohms(1e3)),
                 ("R2", ohms(220.0)),
             ],
@@ -158,7 +161,7 @@ fn a_button_or_a_transistor_on_the_way_of_an_led_is_no_resistor() {
 
 #[test]
 fn each_color_of_a_light_of_three_needs_its_own() {
-    let parts = [("D1", Kind::RgbLed), ("R1", ohms(220.0))];
+    let parts = [("D1", Kind::ours("rgb_led")), ("R1", ohms(220.0))];
     let common = table(
         &parts,
         &[
@@ -187,7 +190,7 @@ fn each_color_of_a_light_of_three_needs_its_own() {
 #[test]
 fn an_led_against_the_current_does_not_light() {
     let project = table(
-        &[("R1", ohms(220.0)), ("D1", RED)],
+        &[("R1", ohms(220.0)), ("D1", *RED)],
         &[["D9", "R1.1"], ["R1.2", "D1.-"], ["D1.+", "GND"]],
     );
     let found = only(&project, None);
@@ -198,7 +201,7 @@ fn an_led_against_the_current_does_not_light() {
     assert_eq!(found.parts, [1]);
     // From a pin that takes the current in, it is the right way around.
     let taken_in = table(
-        &[("R1", ohms(220.0)), ("D1", RED)],
+        &[("R1", ohms(220.0)), ("D1", *RED)],
         &[["5V", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "D9"]],
     );
     is_right(&taken_in, None);
@@ -207,7 +210,7 @@ fn an_led_against_the_current_does_not_light() {
 #[test]
 fn an_electrolytic_capacitor_against_the_voltage_bursts() {
     // Small, so that filling it is over before anything warms.
-    let capacitor = [("C1", Kind::Electrolytic { farads: 1e-7 })];
+    let capacitor = [("C1", Kind::ours("electrolytic").with("farads", 1e-7))];
     let found = only(&table(&capacitor, &[["5V", "C1.-"], ["C1.+", "GND"]]), None);
     assert_eq!(
         (found.trouble, found.severity),
@@ -233,7 +236,7 @@ fn a_diode_in_line_against_the_current_blocks_it_and_one_that_protects_does_not(
     let in_line = |ends: [&str; 2]| {
         let [to, from] = ends;
         table(
-            &[("R1", ohms(1e3)), ("D1", Kind::Diode)],
+            &[("R1", ohms(1e3)), ("D1", Kind::ours("diode"))],
             &[["5V", "R1.1"], ["R1.2", to], [from, "GND"]],
         )
     };
@@ -247,9 +250,9 @@ fn a_diode_in_line_against_the_current_blocks_it_and_one_that_protects_does_not(
     // Across a motor, for what it gives back when it is turned off.
     let across = table(
         &[
-            ("M1", Kind::Motor),
-            ("D1", Kind::Diode),
-            ("Q1", Kind::Transistor),
+            ("M1", Kind::ours("motor")),
+            ("D1", Kind::ours("diode")),
+            ("Q1", Kind::ours("transistor")),
             ("R1", ohms(1e3)),
         ],
         &[
@@ -267,7 +270,7 @@ fn a_diode_in_line_against_the_current_blocks_it_and_one_that_protects_does_not(
 
 #[test]
 fn two_outputs_on_one_row_push_against_each_other() {
-    let sensor = Kind::MotionSensor { moving: false };
+    let sensor = Kind::ours("motion_sensor").with("moving", 0.0);
     let fed = [
         ["5V", "U1.VCC"],
         ["GND", "U1.GND"],
@@ -301,7 +304,10 @@ fn two_outputs_on_one_row_push_against_each_other() {
 fn a_motor_a_servo_and_a_relay_are_too_much_for_a_pin() {
     let pin = Terminal::Digital(9);
     let straight = Trouble::DrivenStraight { pin, most: None };
-    let motor = table(&[("M1", Kind::Motor)], &[["D9", "M1.1"], ["M1.2", "GND"]]);
+    let motor = table(
+        &[("M1", Kind::ours("motor"))],
+        &[["D9", "M1.1"], ["M1.2", "GND"]],
+    );
     let found = only(&motor, None);
     assert_eq!(
         (found.trouble, found.severity),
@@ -315,7 +321,7 @@ fn a_motor_a_servo_and_a_relay_are_too_much_for_a_pin() {
 
     // Two of them on one pin are two problems, each with its name.
     let motors = table(
-        &[("M1", Kind::Motor), ("M2", Kind::Motor)],
+        &[("M1", Kind::ours("motor")), ("M2", Kind::ours("motor"))],
         &[
             ["D9", "M1.1"],
             ["M1.2", "GND"],
@@ -328,12 +334,15 @@ fn a_motor_a_servo_and_a_relay_are_too_much_for_a_pin() {
     assert_eq!(names, ["driven-straight:M1", "driven-straight:M2"]);
     assert!(!found[0].is_same(&found[1]));
 
-    let relay = table(&[("K1", Kind::Relay)], &[["D9", "K1.S1"], ["K1.S2", "GND"]]);
+    let relay = table(
+        &[("K1", Kind::ours("relay"))],
+        &[["D9", "K1.S1"], ["K1.S2", "GND"]],
+    );
     assert_eq!(only(&relay, None).trouble, straight);
 
     let servo = |supply: &str| {
         table(
-            &[("M1", Kind::Servo)],
+            &[("M1", Kind::ours("servo"))],
             &[[supply, "M1.VCC"], ["GND", "M1.GND"], ["D10", "M1.SIG"]],
         )
     };
@@ -384,7 +393,7 @@ fn pins_that_are_each_right_can_be_too_much_together() {
 fn a_part_past_its_limit_is_told_and_so_is_one_that_shorts_the_supply() {
     let fed = |value| {
         table(
-            &[("R1", ohms(value)), ("D1", RED)],
+            &[("R1", ohms(value)), ("D1", *RED)],
             &[["5V", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]],
         )
     };
@@ -413,7 +422,7 @@ fn a_part_past_its_limit_is_told_and_so_is_one_that_shorts_the_supply() {
 #[test]
 fn a_supply_that_is_asked_for_too_much_is_told() {
     let motors = |ids: &[&'static str]| {
-        let parts: Vec<(&str, Kind)> = ids.iter().map(|id| (*id, Kind::Motor)).collect();
+        let parts: Vec<(&str, Kind)> = ids.iter().map(|id| (*id, Kind::ours("motor"))).collect();
         let ends: Vec<_> = ids
             .iter()
             .map(|id| [1, 2].map(|n| format!("{id}.{n}")))
@@ -435,7 +444,7 @@ fn a_supply_that_is_asked_for_too_much_is_told() {
 #[test]
 fn a_leg_joined_to_nothing_is_told_by_which() {
     let project = table(
-        &[("R1", ohms(220.0)), ("D1", RED)],
+        &[("R1", ohms(220.0)), ("D1", *RED)],
         &[["D9", "R1.1"], ["R1.2", "D1.+"]],
     );
     let found = only(&project, None);
@@ -449,10 +458,9 @@ fn a_leg_joined_to_nothing_is_told_by_which() {
     assert_eq!(words.what, "The leg - of D1 is joined to nothing.");
 
     // One end of a knob is enough, and the third leg of a sensor is nothing.
-    let knob = Kind::Potentiometer {
-        ohms: 10e3,
-        turn: 0.5,
-    };
+    let knob = Kind::ours("potentiometer")
+        .with("ohms", 10e3)
+        .with("turn", 0.5);
     let half = table(&[("R1", knob)], &[["5V", "R1.1"], ["R1.OUT", "A0"]]);
     is_right(&half, None);
     let none = table(&[("R1", knob)], &[["5V", "R1.1"], ["R1.2", "GND"]]);
@@ -460,10 +468,9 @@ fn a_leg_joined_to_nothing_is_told_by_which() {
         only(&none, None).trouble,
         Trouble::LooseLegs { legs: 0b010 }
     );
-    let sensor = Kind::Dht11 {
-        celsius: 20.0,
-        humidity: 50.0,
-    };
+    let sensor = Kind::ours("dht11")
+        .with("celsius", 20.0)
+        .with("humidity", 50.0);
     let sensor = table(
         &[("U1", sensor)],
         &[["5V", "U1.VCC"], ["U1.DATA", "D2"], ["U1.GND", "GND"]],
@@ -495,7 +502,12 @@ fn a_part_whose_legs_are_joined_does_nothing() {
 #[test]
 fn a_button_with_nothing_to_hold_its_pin_is_told_when_the_program_reads_it() {
     let pin = Terminal::Digital(2);
-    let to = |power: &str| table(&[("S1", Kind::Button)], &[["D2", "S1.1"], ["S1.2", power]]);
+    let to = |power: &str| {
+        table(
+            &[("S1", Kind::ours("button"))],
+            &[["D2", "S1.1"], ["S1.2", power]],
+        )
+    };
     let project = to("GND");
     is_right(&project, None);
     let found = only(&project, Some(&ran(&project, &[reads(2)], 5)));
@@ -517,7 +529,7 @@ fn a_button_with_nothing_to_hold_its_pin_is_told_when_the_program_reads_it() {
 
     // With a resistor to hold it.
     let held = table(
-        &[("S1", Kind::Button), ("R1", ohms(10e3))],
+        &[("S1", Kind::ours("button")), ("R1", ohms(10e3))],
         &[
             ["D2", "S1.1"],
             ["S1.2", "GND"],
@@ -590,7 +602,7 @@ fn keypad() -> Project {
         .iter()
         .map(|[pin, hole]| [&pin[..], &hole[..]])
         .collect();
-    let mut project = table(&[("KP1", Kind::Keypad)], &wires);
+    let mut project = table(&[("KP1", Kind::ours("keypad"))], &wires);
     project.move_part(
         0,
         (10..18)
@@ -690,7 +702,7 @@ fn a_display_goes_on_the_two_pins_of_its_bus() {
             ],
         )
     };
-    for kind in [Kind::Lcd, Kind::Oled] {
+    for kind in [Kind::ours("lcd"), Kind::ours("oled")] {
         is_right(&on(kind, "A4", "A5"), None);
         let found = only(&on(kind, "A5", "A4"), None);
         let is_swapped = true;
@@ -711,7 +723,7 @@ fn a_display_goes_on_the_two_pins_of_its_bus() {
 fn a_rail_that_nothing_feeds_is_told() {
     let on = |wires: &[[&str; 2]]| {
         let around = [["B+1", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "B-1"]];
-        let parts = [("R1", ohms(220.0)), ("D1", RED)];
+        let parts = [("R1", ohms(220.0)), ("D1", *RED)];
         table(&parts, &[&around[..], wires].concat())
     };
     let found = only(&on(&[["GND", "B-5"]]), None);
@@ -732,8 +744,8 @@ fn all_that_is_wrong_is_told_and_the_worst_of_it_first() {
     let project = table(
         &[
             ("R1", ohms(220.0)),
-            ("D1", RED),
-            ("D2", RED),
+            ("D1", *RED),
+            ("D2", *RED),
             ("R2", ohms(220.0)),
         ],
         &[

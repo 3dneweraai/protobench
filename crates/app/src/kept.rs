@@ -709,7 +709,7 @@ pub(crate) mod tests {
         let hole = |column: usize| Terminal::parse(&format!("j{column}")).unwrap();
         project.parts.push(Part {
             id: format!("R{}", n + 10),
-            kind: Kind::Resistor { ohms: 1e3 },
+            kind: Kind::ours("resistor").with("ohms", 1e3),
             legs: vec![hole(2 * n - 4), hole(2 * n - 3)],
             stand: None,
             turn: 0,

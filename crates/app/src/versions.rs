@@ -894,7 +894,7 @@ pub(crate) fn button(ui: &mut Ui) -> egui::Response {
 #[cfg(test)]
 mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
-    use protobench_project::{Kind, LedColor};
+    use protobench_project::Kind;
     use protobench_publish::Fetched;
     use protobench_report::{Broke, What};
 
@@ -916,7 +916,7 @@ mod tests {
     fn resistor(harness: &mut Window, ohms: f64) {
         harness
             .state_mut()
-            .change(|project| project.parts[0].kind = Kind::Resistor { ohms });
+            .change(|project| project.parts[0].kind = Kind::ours("resistor").with("ohms", ohms));
     }
 
     fn ohms(app: &App) -> Kind {
@@ -989,7 +989,7 @@ mod tests {
             source: None,
         };
         let mut now = then.clone();
-        now.project.parts[0].kind = Kind::Resistor { ohms: 1_000.0 };
+        now.project.parts[0].kind = Kind::ours("resistor").with("ohms", 1_000.0);
         let told = sentence(&Story::between(side(&then), side(&now)));
         assert!(told.contains("220\u{a0}Ω"), "{told}");
         assert!(told.ends_with("1\u{a0}kΩ"), "{told}");
@@ -1055,14 +1055,17 @@ mod tests {
         harness.run_steps(60);
         let app = harness.state();
         assert_eq!(app.history.looked_at(), None);
-        assert_eq!(ohms(app), Kind::Resistor { ohms: 330.0 });
+        assert_eq!(ohms(app), Kind::ours("resistor").with("ohms", 330.0));
         assert_eq!(app.sim.opened.project.repository, Some(at()));
         let history = github().borrow().history(&at()).to_vec();
         assert_eq!(history.len(), commits + 2);
         assert!(back(history.last().unwrap()).is_some(), "{history:?}");
         // One undo brings back what was there.
         harness.state_mut().undo();
-        assert_eq!(ohms(harness.state()), Kind::Resistor { ohms: 1_000.0 });
+        assert_eq!(
+            ohms(harness.state()),
+            Kind::ours("resistor").with("ohms", 1_000.0)
+        );
         // The list tells what it was.
         open(&mut harness);
         picture(&mut harness, "history-restored.png");
@@ -1133,7 +1136,10 @@ mod tests {
             tr("Restore this version", "Restaurar esta versão"),
         );
         harness.run_steps(20);
-        assert_eq!(ohms(harness.state()), Kind::Resistor { ohms: 330.0 });
+        assert_eq!(
+            ohms(harness.state()),
+            Kind::ours("resistor").with("ohms", 330.0)
+        );
         open(&mut harness);
         let rows = harness.state().history.reader.rows();
         assert_eq!(rows.len(), 3);
@@ -1231,9 +1237,9 @@ mod tests {
         let source = app.github.source_of(&opened.project, &opened.program);
         let (_, source) = source.unwrap();
         let mut project = opened.project;
-        project.parts[0].kind = Kind::Resistor { ohms: 330.0 };
+        project.parts[0].kind = Kind::ours("resistor").with("ohms", 330.0);
         let legs = project.loose(2);
-        project.add_part(Kind::Button, legs);
+        project.add_part(Kind::ours("button"), legs);
         let was = Fetched {
             project,
             program: opened.program,
@@ -1243,7 +1249,7 @@ mod tests {
         app.saves.saves_mut().save(&key, &was, clock);
         // And how it is: a wire less, and that value.
         app.change(|project| {
-            project.parts[0].kind = Kind::Resistor { ohms: 1_000.0 };
+            project.parts[0].kind = Kind::ours("resistor").with("ohms", 1_000.0);
             project.wires.pop();
         });
         harness.run_steps(2);
@@ -1291,7 +1297,7 @@ mod tests {
         harness.state_mut().change(|project| {
             for _ in 0..4 {
                 let legs = project.loose(2);
-                project.add_part(Kind::Button, legs);
+                project.add_part(Kind::ours("button"), legs);
             }
             project.wires.truncate(1);
         });
@@ -1328,12 +1334,7 @@ mod tests {
         harness.state_mut().change(|project| {
             project.parts.pop();
             let legs = project.loose(2);
-            project.add_part(
-                Kind::Led {
-                    color: LedColor::Green,
-                },
-                legs,
-            );
+            project.add_part(Kind::ours("led").with_chosen("color", "green"), legs);
         });
         resistor(harness, 1_000.0);
         harness.run_steps(2);
