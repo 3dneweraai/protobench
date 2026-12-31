@@ -32,7 +32,7 @@ impl Crossing {
     fn lit(&self) -> Vec<&str> {
         let on = |n: &usize| self.built.current(*n) > 0.005;
         let parts = &self.project.parts;
-        let leds = (0..parts.len()).filter(|n| matches!(parts[*n].kind, Kind::Led { .. }));
+        let leds = (0..parts.len()).filter(|n| parts[*n].kind.is("led"));
         leds.filter(on).map(|n| parts[n].id.as_str()).collect()
     }
 }
@@ -66,7 +66,7 @@ fn in_the_dark_yellow_flashes_alone() {
     let mut crossing = Crossing::new();
     let sensor = crossing.part("R6");
     crossing.wait(100);
-    let dark = Kind::LightSensor { light: 0.1 };
+    let dark = Kind::ours("light_sensor").with("light", 0.1);
     crossing.built.set(sensor, dark).unwrap();
     crossing.wait(250);
     assert_eq!(crossing.lit(), ["D2"]);

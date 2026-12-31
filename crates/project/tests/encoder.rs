@@ -48,7 +48,12 @@ impl Desk {
     }
 
     fn turn_to(&mut self, position: i32) {
-        self.built.set(0, Kind::Encoder { position }).unwrap();
+        self.built
+            .set(
+                0,
+                Kind::ours("encoder").with("position", f64::from(position)),
+            )
+            .unwrap();
     }
 
     /// What `CLK` and `DT` do, each time one of them changes, until the knob

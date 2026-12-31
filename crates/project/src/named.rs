@@ -1,30 +1,8 @@
 //! What a part is called, and what it is set to in words.
 
 use protobench_library::{Named, Package, Unit, guide, ours};
-use serde_json::{Map, Value};
 
 use crate::{Kind, amount::capacitance, nominal, shopping::Both};
-
-/// The part of a package as it comes out of the box, with its choice at the
-/// `nth` of what that can be.
-fn new(package: &Package, nth: usize) -> Option<Kind> {
-    let mut told = Map::new();
-    told.insert("kind".to_owned(), package.id.clone().into());
-    for range in &package.settings {
-        let at = match range.unit {
-            Some(Unit::YesOrNo) => Value::from(range.new != 0.0),
-            // Whole clicks.
-            #[allow(clippy::cast_possible_truncation)]
-            Some(Unit::Clicks) => Value::from(range.new as i64),
-            _ => Value::from(range.new),
-        };
-        told.insert(range.name.clone(), at);
-    }
-    for choice in &package.choices {
-        told.insert(choice.name.clone(), choice.of.get(nth)?.is.clone().into());
-    }
-    serde_json::from_value(told.into()).ok()
-}
 
 impl Kind {
     /// Every part there is, as it comes out of the box, in the order they are
@@ -32,16 +10,15 @@ impl Kind {
     /// once for each thing it can be.
     pub fn all_new() -> Vec<Self> {
         let each = |package: &'static Package| {
-            let many = package.choices.first().map_or(1, |choice| choice.of.len());
-            (0..many).filter_map(move |nth| new(package, nth))
+            let one = Self::of(package);
+            let choice = package.choices.first();
+            let each = choice.into_iter().flat_map(move |choice| {
+                let all = choice.of.iter();
+                all.map(move |is| one.with_chosen(&choice.name, &is.is))
+            });
+            each.chain(choice.is_none().then_some(one))
         };
         ours().iter().flat_map(each).collect()
-    }
-
-    /// The part with this name in a project, as it comes out of the box.
-    pub fn new(id: &str) -> Option<Self> {
-        let package = ours().iter().find(|package| package.id == id)?;
-        new(package, 0)
     }
 
     /// Whether it is what comes out of the box in what is chosen of it, such
@@ -124,21 +101,33 @@ mod tests {
     #[test]
     fn a_name_has_the_value_in_it() {
         let name = |kind: Kind| kind.named(&kind.package().guide.name);
-        assert_eq!(name(Kind::Resistor { ohms: 4_700.0 })[0], "Resistor 4.7 kΩ");
         assert_eq!(
-            name(Kind::Capacitor { farads: 100e-9 })[1],
+            name(Kind::ours("resistor").with("ohms", 4_700.0))[0],
+            "Resistor 4.7 kΩ"
+        );
+        assert_eq!(
+            name(Kind::ours("capacitor").with("farads", 100e-9))[1],
             "Capacitor cerâmico 100 nF"
         );
         let color = crate::LedColor::Blue;
-        assert_eq!(name(Kind::Led { color }), ["Blue LED", "LED azul"]);
-        assert!(!Kind::Led { color }.is_the_usual());
-        let warm = Kind::Dht22 {
-            celsius: -3.25,
-            humidity: 70.0,
-        };
+        assert_eq!(
+            name(Kind::ours("led").with_chosen("color", color.word())),
+            ["Blue LED", "LED azul"]
+        );
+        assert!(
+            !Kind::ours("led")
+                .with_chosen("color", color.word())
+                .is_the_usual()
+        );
+        let warm = Kind::ours("dht22")
+            .with("celsius", -3.25)
+            .with("humidity", 70.0);
         assert_eq!(warm.written("celsius").unwrap(), "-3.2 °C");
         assert_eq!(
-            Kind::Encoder { position: 3 }.written("position").unwrap(),
+            Kind::ours("encoder")
+                .with("position", 3.0)
+                .written("position")
+                .unwrap(),
             "+3"
         );
     }

@@ -539,11 +539,11 @@ mod tests {
     fn what_came_what_went_and_what_changed_have_each_their_mark() {
         let then = sim(|_| {});
         let now = sim(|project| {
-            project.parts[0].kind = Kind::Resistor { ohms: 1_000.0 };
+            project.parts[0].kind = Kind::ours("resistor").with("ohms", 1_000.0);
             project.parts[0].name = Some("limits it".to_owned());
             project.wires.pop();
             let legs = project.loose(2);
-            project.add_part(Kind::Button, legs);
+            project.add_part(Kind::ours("button"), legs);
         });
         let marks = between(&then, &now);
         assert_eq!(Sign::ALL.map(|sign| marks.count(sign)), [1, 1, 1]);

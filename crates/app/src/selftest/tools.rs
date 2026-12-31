@@ -395,7 +395,7 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     use protobench_flash::{Transport, fake::Fake};
-    use protobench_project::{Kind, Project, Terminal};
+    use protobench_project::{Project, Terminal};
     use protobench_selftest::Table;
     use serde_json::json;
 
@@ -595,8 +595,8 @@ mod tests {
 
         let mut there = opened.project.clone();
         for part in &mut there.parts {
-            if let Kind::Dht11 { celsius, humidity } = &mut part.kind {
-                (*celsius, *humidity) = (27.0, 60.0);
+            if part.kind.is("dht11") {
+                part.kind = part.kind.with("celsius", 27.0).with("humidity", 60.0);
             }
         }
         let told = compare(&Desk::new(there), &opened, &args).unwrap();

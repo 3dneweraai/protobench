@@ -309,14 +309,14 @@ mod tests {
 
     #[test]
     fn side_by_side_in_the_breadboard_they_stand_apart_on_the_desk() {
-        let motion = Kind::MotionSensor { moving: false };
+        let motion = Kind::ours("motion_sensor").with("moving", 0.0);
         let mut parts = vec![
-            part(Kind::Servo, 10),
-            part(Kind::Motor, 13),
+            part(Kind::ours("servo"), 10),
+            part(Kind::ours("motor"), 13),
             part(motion, 15),
-            part(Kind::Servo, 18),
-            part(Kind::Motor, 21),
-            part(Kind::Servo, 23),
+            part(Kind::ours("servo"), 18),
+            part(Kind::ours("motor"), 21),
+            part(Kind::ours("servo"), 23),
         ];
         let apart = |parts: &[Part]| {
             let stands = arrange(parts, &[]);
@@ -339,7 +339,7 @@ mod tests {
         let lying = |n: u16| Part {
             legs: vec![Terminal::Loose(2 * n + 1), Terminal::Loose(2 * n + 2)],
             stand: Some([130.0, 100.0]),
-            ..part(Kind::Buzzer, 1)
+            ..part(Kind::ours("buzzer"), 1)
         };
         let mut two = [lying(0), lying(1)];
         for locked in [0, 1] {
@@ -352,7 +352,7 @@ mod tests {
         }
         // Turned a quarter it takes the room of its other side.
         let long = |turn: u8| {
-            let mut display = part(Kind::Lcd, 13);
+            let mut display = part(Kind::ours("lcd"), 13);
             display.turn = turn;
             let body = arrange(&[display], &[])[0].unwrap().1;
             body.max - body.min
@@ -364,21 +364,21 @@ mod tests {
         assert!(off < 1e-3, "{:?} against {:?}", long(1), long(0));
         // And it is turned about where it stood, or not at all.
         let at = [130.0, 75.0];
-        assert_eq!(turned_at(Kind::Lcd, at, 1, &[]), Some(at));
+        assert_eq!(turned_at(Kind::ours("lcd"), at, 1, &[]), Some(at));
         let wall = |x: f32| Body {
             min: Vec3::new(x, 0.0, -80.0),
             max: Vec3::new(x + 10.0, 20.0, 400.0),
         };
-        let aside = turned_at(Kind::Lcd, at, 1, &[wall(150.0)]).unwrap();
+        let aside = turned_at(Kind::ours("lcd"), at, 1, &[wall(150.0)]).unwrap();
         assert!(aside[0] < 130.0, "{aside:?}");
         let everywhere = Body {
             min: Vec3::splat(-900.0),
             max: Vec3::splat(900.0),
         };
-        assert_eq!(turned_at(Kind::Lcd, at, 1, &[everywhere]), None);
+        assert_eq!(turned_at(Kind::ours("lcd"), at, 1, &[everywhere]), None);
         // Several move by the same: as far as wanted, or beside what is there.
         let feet = [130.0, 150.0].map(|x| Foot {
-            body: taken(Kind::Oled, Vec3::new(x, 0.0, 90.0), 0).unwrap(),
+            body: taken(Kind::ours("oled"), Vec3::new(x, 0.0, 90.0), 0).unwrap(),
             is_loose: false,
         });
         let want = Vec3::new(0.0, 0.0, 20.0);
@@ -391,7 +391,7 @@ mod tests {
         let edge = slide(&feet, Vec3::new(500.0, 0.0, 0.0), &[]).unwrap();
         assert!((feet[1].body.max.x + edge.x - REACH.max.x).abs() < 1e-3);
         // Alone, it is right in front of its holes.
-        let alone = arrange(&[part(Kind::Motor, 13)], &[])[0].unwrap().0;
+        let alone = arrange(&[part(Kind::ours("motor"), 13)], &[])[0].unwrap().0;
         let holes = terminal(Terminal::Hole { row: 0, column: 13 });
         assert!((alone.x - holes.x).abs() < 2.0);
     }

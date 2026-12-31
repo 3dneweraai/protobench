@@ -1,7 +1,7 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
 use protobench_project::{
-    Along, Asked, Keys, Kind, Knob, Panel, Screen, Terminal, Unit, guide::Now,
+    Along, Asked, Keys, Kind, Knob, Panel, Range, Screen, Terminal, Unit, guide::Now,
 };
 use protobench_view::Thing;
 
@@ -450,15 +450,21 @@ fn clicks_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
 }
 
 fn answers_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
-    let (celsius, percent) = kind.tells().unwrap_or_default();
-    let mut decimals = kind.package().settings.iter().map(|range| range.decimals);
-    let digits = usize::from(decimals.next().unwrap_or_default());
-    let tells = format!("{celsius:.digits$} °C, {percent:.digits$}%");
+    let one = |range: &Range| {
+        let (digits, told) = (usize::from(range.decimals), kind.told(&range.name));
+        let unit = match range.unit {
+            Some(Unit::Celsius) => " °C",
+            Some(Unit::Percent) => "%",
+            _ => "",
+        };
+        format!("{:.digits$}{unit}", told.unwrap_or_default())
+    };
+    let tells: Vec<_> = kind.package().settings.iter().map(one).collect();
     let asked = sim.built.asked(n);
     let answered = asked.map_or(0, Asked::answered);
     let refused = asked.map_or(0, |a| a.too_short() + a.too_soon());
     let mut now = vec![
-        (tr("It tells", "Ele informa"), tells),
+        (tr("It tells", "Ele informa"), tells.join(", ")),
         (tr("Answers given", "Respostas dadas"), answered.to_string()),
     ];
     if refused > 0 {
