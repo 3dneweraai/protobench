@@ -186,7 +186,7 @@ try {
     ["uno", "breadboard", "resistor:220 Ω", "led:red", "led:yellow", "led:green", "buzzer", "button", "light_sensor",
       "resistor:10 kΩ", "jumper:male-male"], "the list");
   same(await evaluate("[...document.querySelectorAll('#list > li:nth-child(3) a')].map((a) => a.href)"),
-    ["https://www.amazon.com/s?k=resistor+kit+1%2F4w", "https://www.aliexpress.com/wholesale?SearchText=resistor%20220%20ohm%201%2F4w"],
+    ["https://store-usa.arduino.cc/search?q=resistor%20220%20ohm%201%2F4w", "https://www.amazon.com/s?k=resistor+kit+1%2F4w", "https://www.aliexpress.com/wholesale?SearchText=resistor%20220%20ohm%201%2F4w"],
     "where a resistor is bought");
   same(await text("#paid"), null, "what is said over plain links");
   const legs = project.parts.reduce((sum, part) => sum + part.legs.length, 0);

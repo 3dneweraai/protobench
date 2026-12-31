@@ -256,11 +256,12 @@ export const test = async ({ call, evaluate, until, page, picture, served }) => 
   // The other region has its own stores, and is the one of the next visit.
   await press('[data-region="world"]');
   same((await stores("resistor:220 Ω")).to, {
+    "arduino-us": "https://store-usa.arduino.cc/search?q=resistor%20220%20ohm%201%2F4w",
     "amazon-us": "https://www.amazon.com/s?k=resistor+kit+1%2F4w",
     "aliexpress": "https://www.aliexpress.com/wholesale?SearchText=resistor%20220%20ohm%201%2F4w",
   }, "a line somewhere else");
   await visit(LIST);
-  same(Object.keys((await stores("uno")).to), ["amazon-us", "aliexpress"], "the region picked last time");
+  same(Object.keys((await stores("uno")).to), ["arduino-us", "amazon-us", "aliexpress"], "the region picked last time");
 
   // What the person has is taken off, is kept, and is not copied.
   await evaluate(`Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => { window.copied = text; } } })`);

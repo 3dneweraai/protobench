@@ -7,25 +7,29 @@ import { has, pays, where } from "./stores.js";
 
 // What a store calls a thing: letters and numbers, whatever the store.
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+const isId = (id) => typeof id === "string" && ID.test(id);
 const isCount = (n, most) => Number.isInteger(n) && n >= 1 && n <= most;
 
 // What a store sells a line of the list as: which product, how many of the
-// thing come in one, and whether it is of that very value or an assortment
-// with so many of each. `null` when the table does not know.
+// thing come in one, whether it is only that or an assortment with so many of
+// each, and what has to go with it: the cable of a board that comes with none.
+// `null` when the table does not know.
 export const product = (table, item, store) => {
   for (const key of [item.id, item.kind]) {
     const told = has(table.products, key) && has(table.products[key], store) ? table.products[key][store] : null;
     const id = typeof told === "string" ? told : has(told, "id") ? told.id : null;
     const pack = has(told, "pack") ? told.pack : 1;
-    if (typeof id !== "string" || !ID.test(id) || !isCount(pack, 10000)) continue;
-    return { id, pack, isMixed: key !== item.id };
+    const also = has(told, "also") ? told.also : [];
+    if (!isId(id) || !isCount(pack, 10000) || !Array.isArray(also) || also.length > 5 || !also.every(isId)) continue;
+    return { id, pack, also, isMixed: key !== item.id || (has(told, "mixed") && told.mixed === true) };
   }
   return null;
 };
 
 // The cart of these lines: each product once, with how many of it. Two lines
-// of the very same product are added up; two values that come in the same
+// of the very same product are added up; two things that come in the same
 // assortment take one, for it has some of each.
+const NONE = { exact: 0, mixed: 0 };
 const filled = (table, list, store) => {
   const products = new Map();
   const inside = [];
@@ -34,8 +38,12 @@ const filled = (table, list, store) => {
     const found = product(table, item, store);
     if (!found) { outside.push(item); continue; }
     const packs = Math.ceil(item.count / found.pack);
-    const { exact, mixed } = products.get(found.id) ?? { exact: 0, mixed: 0 };
+    const { exact, mixed } = products.get(found.id) ?? NONE;
     products.set(found.id, found.isMixed ? { exact, mixed: Math.max(mixed, packs) } : { exact: exact + packs, mixed });
+    for (const id of found.also) {
+      const other = products.get(id) ?? NONE;
+      products.set(id, { ...other, exact: other.exact + packs });
+    }
     inside.push({ item, packs, pack: found.pack, id: found.id, isMixed: found.isMixed });
   }
   return { products: [...products].map(([id, { exact, mixed }]) => ({ id, count: exact + mixed })), inside, outside };
