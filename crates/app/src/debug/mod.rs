@@ -1,18 +1,8 @@
 //! Looking inside a program that runs: the way back from its instructions to
 //! the lines a person wrote, and where it stops for them to look.
 
-#![cfg_attr(
-    target_arch = "wasm32",
-    expect(
-        dead_code,
-        reason = "a browser has no compiler, so nothing there goes by lines"
-    )
-)]
-
 pub(crate) mod chip;
-#[cfg(not(target_arch = "wasm32"))]
 mod dwarf;
-#[cfg(not(target_arch = "wasm32"))]
 mod elf;
 mod held;
 mod kinds;
@@ -20,6 +10,9 @@ mod map;
 mod read;
 mod steps;
 
+// A computer is given the program apart, as a HEX file.
+#[cfg(target_arch = "wasm32")]
+pub(crate) use elf::program;
 pub(crate) use held::{DATA, Held, Image};
 pub(crate) use kinds::Kind;
 pub(crate) use map::{Map, Space, Variable};

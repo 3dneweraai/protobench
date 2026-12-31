@@ -3068,8 +3068,10 @@ dependencies = [
 name = "protobench-assembly"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "protobench-arrange",
  "protobench-project",
+ "protobench-selftest",
 ]
 
 [[package]]
@@ -3151,6 +3153,7 @@ dependencies = [
 name = "protobench-page"
 version = "0.1.0"
 dependencies = [
+ "protobench-assembly",
  "protobench-project",
  "protobench-publish",
  "protobench-schematic",

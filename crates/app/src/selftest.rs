@@ -14,6 +14,8 @@ pub(crate) mod errand;
 mod letter;
 mod marks;
 mod panel;
+#[cfg(test)]
+pub(crate) use panel::tests::Desk;
 #[cfg(not(target_arch = "wasm32"))]
 mod tools;
 

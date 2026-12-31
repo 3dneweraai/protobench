@@ -147,7 +147,8 @@ impl App {
         };
         let slug = protobench_publish::slug(&self.sim.opened.project.name);
         let name = format!("{slug}-{}", tr("run", "execucao"));
-        self.keep_in_a_file(&name, "json", text.as_bytes());
+        let folder = self.folder_to_keep_in();
+        self.save_file(&name, "json", text.as_bytes(), folder.as_deref());
     }
 
     /// Opens the text of a run, or of a project with its program and no run.

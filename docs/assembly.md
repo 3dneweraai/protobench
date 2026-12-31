@@ -1,5 +1,7 @@
 # From the bench to a real table
 
+How it works inside. [The guide](build-it.md) is for whoever builds.
+
 A project that works on the bench is led to a real breadboard, one step at a
 time. **Build it for real**, in the panel beside the bench, or the key **D**,
 begins it. On a phone it is on the bar, or in the menu at its end.
@@ -65,3 +67,33 @@ printed on the breadboard; the side it goes on, where it has one; the bands of a
 resistor; and the color of a wire, as the bench shows it. The rails are told by
 the row they are beside and about where along it: a real one has fewer holes
 than there are columns, and any of them will do.
+
+## Is it right so far?
+
+In the desktop app, and in a browser that reaches a USB port, the panel has **Is
+it right so far?** from the first wire to a pin of the board on. It is
+[the wiring test](wiring-test.md) of the panel of the real board, asked of what
+is built and not of the whole project, with the step that shows as done:
+`Assembly::built` gives the circuit after so many steps, and the test plans, runs
+and judges with that. What is not there
+yet is not missed, and what is there and wrong is told before the rest is built
+over it. With all of it built it is **Is it built right?**.
+
+It takes the cable in, and out again before the next step: the panel says so.
+With no board, or none that can be reached, the steps are all the same.
+
+A test asks a simulated board at the end of each group of steps, for every
+example whose circuit can be tested, and it is found right each time.
+
+## On paper
+
+**Page to print**, in the panel at the first step and at the end, keeps all of the steps as one HTML file among
+what is downloaded, and opens it. Each step has its picture, seen from above:
+what was there before is faint, what goes in now is whole, and each hole it goes
+in is ringed and named. There is a box to tick on each, and the list of what it
+takes at the top. It asks for nothing from the network, and it is the same page
+at two steps a row on a sheet or on a wide window, and at one on a phone.
+
+`Assembly::page` makes it, and `Assembly::drawing` one picture of it by itself,
+as SVG. [The page of a project](project-page.md) has the same one, and an
+assistant has the steps as data by the tool [`assembly`](tools/assembly.md).

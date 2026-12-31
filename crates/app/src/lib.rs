@@ -33,7 +33,6 @@ mod faults;
 mod feature;
 mod features;
 mod files;
-#[cfg(not(target_arch = "wasm32"))]
 mod firmware;
 #[cfg(not(target_arch = "wasm32"))]
 mod follow;
@@ -50,7 +49,6 @@ mod kept;
 mod keys;
 mod landing;
 mod language;
-#[cfg(not(target_arch = "wasm32"))]
 mod libraries;
 mod library;
 #[cfg(not(target_arch = "wasm32"))]
@@ -107,6 +105,8 @@ mod toolchain;
 mod trail;
 #[cfg(not(target_arch = "wasm32"))]
 mod trials;
+#[cfg(target_arch = "wasm32")]
+mod tried;
 mod versions;
 mod visit;
 #[cfg(target_arch = "wasm32")]

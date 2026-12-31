@@ -17,9 +17,9 @@ Rust, running on your machine, and
 > **Status: early.** You can build a circuit by hand: drag parts from the list
 > onto the breadboard, pull wires from hole to hole, and watch it run with every
 > current measured. What you build is kept in a public repository on your
-> GitHub, by itself. The window shows the program in C and, on a desktop with
-> avr-gcc or Docker, builds what you change in it; in a browser it runs a
-> `.hex` you give it. All of it runs on an emulated ATmega328P. An assistant
+> GitHub, by itself. The window shows the program in C or as a sketch and
+> builds what you change in it: on a desktop with avr-gcc or Docker, and in a
+> browser with nothing installed. All of it runs on an emulated ATmega328P. An assistant
 > builds, programs and tests a project through `protobench mcp`; there is no
 > assistant inside the window yet.
 
@@ -114,14 +114,16 @@ to install: [docs/open-projects.md](docs/open-projects.md). Each has
 Each thing Protobench does has a page in [docs](docs/). To begin with:
 
 - [The parts](docs/parts.md) that are there, and all of them work.
-- [The files and the code](docs/code.md), in C or as an Arduino sketch.
+- [The files and the code](docs/code.md), in C or as an Arduino sketch, written
+  and built in the page too, [with nothing installed](docs/compiling-in-the-page.md).
 - [What is wrong with a circuit](docs/problems.md), and what to do about it.
 - [Instruments](docs/instruments.md): the oscilloscope, the serial monitor,
   [a logic analyzer](docs/analyzer.md) that reads eight protocols,
   [generators](docs/generator.md) of signals, and
   [a spectrum and a Bode plot](docs/spectrum.md).
 - [Inside the chip](docs/inside.md), line by line or instruction by instruction.
-- [On a real table](docs/shopping-list.md): what to buy, and how to wire it.
+- [On a real table](docs/build-it.md): led one step at a time, each part and each
+  wire to its hole, from [what there is to buy](docs/shopping-list.md) on.
 - [On a real Uno](docs/real-board.md), by its USB cable.
 - [A board of your own](docs/kicad.md), from KiCad.
 - [Try a project by itself](docs/scenarios.md), in the window, from a terminal
@@ -149,7 +151,9 @@ An Arduino sketch is compiled by arduino-cli (GPL-3.0), a separate program,
 with the Arduino core for AVR (LGPL-2.1) and libraries, each with a license of
 its own. None of them is in this repository: `tools/avr-tools/Dockerfile`
 names them with their licenses, and fetches them when its image is made. A
-firmware compiled from a sketch has their code in it.
+firmware compiled from a sketch has their code in it. In a browser, both are
+compiled by avr-gcc and binutils (GPL-3.0-or-later) built to WebAssembly, which
+`tools/avr-web/Dockerfile` makes from their sources and names.
 
 The serial ports of a computer are reached by
 [serialport](https://github.com/serialport/serialport-rs), under the MPL-2.0 and

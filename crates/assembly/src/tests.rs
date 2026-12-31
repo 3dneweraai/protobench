@@ -1,5 +1,11 @@
+use std::{
+    pin::pin,
+    task::{Context, Poll, Waker},
+};
+
 use protobench_arrange::{Way, arrange, is_same_circuit};
 use protobench_project::{Kind, LedColor, Project, Terminal, Wire};
+use protobench_selftest::{Judge, Plan, Simulated, Verdict, run};
 
 use crate::{Assembly, Stage, What};
 
@@ -23,6 +29,11 @@ fn examples() -> Vec<(String, Project)> {
     all.sort_by(|a, b| a.0.cmp(&b.0));
     assert!(all.len() >= 18, "{}", all.len());
     all
+}
+
+fn dimmer() -> Project {
+    let own = examples().into_iter().find(|(name, _)| name == "dimmer");
+    own.unwrap().1
 }
 
 /// The project somebody has who does only what the steps say: every leg and
@@ -301,5 +312,153 @@ fn each_kind_is_told_in_both_languages() {
         for note in &words.notes {
             assert_ne!(note.text[0], note.text[1]);
         }
+    }
+}
+
+/// What a real board says of a table wired as `there`, against `project`.
+fn judged(project: &Project, there: &Project) -> Result<Verdict, String> {
+    let plan = Plan::new(project).map_err(|refusal| format!("{refusal:?}"))?;
+    let mut board = Simulated::new(there).ok_or("it does not start")?;
+    let mut heard = pin!(run(&mut board, &plan, |_, _| {}));
+    let heard = heard.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+    let Poll::Ready(heard) = heard else {
+        panic!("a simulated board waits for nothing");
+    };
+    let heard = heard.map_err(|failure| format!("{failure:?}"))?;
+    let judge = Judge::new(project, &plan, heard).ok_or("it is not judged")?;
+    Ok(judge.finish())
+}
+
+/// How many steps are done at the end of each stage.
+fn ends_of_stages(assembly: &Assembly) -> Vec<usize> {
+    let steps = assembly.steps();
+    let ends =
+        (1..=steps.len()).filter(|n| steps.get(*n).map(|s| s.stage) != Some(steps[n - 1].stage));
+    ends.collect()
+}
+
+#[test]
+fn a_real_board_finds_every_example_right_at_the_end_of_each_stage() {
+    let mut asked = 0;
+    let mut odd = Vec::new();
+    for (name, project) in examples() {
+        let assembly = Assembly::new(&project);
+        if Plan::new(assembly.project()).is_err() {
+            // A circuit that is not tested whole is not tested in part either.
+            continue;
+        }
+        for done in ends_of_stages(&assembly) {
+            let so_far = assembly.built(done);
+            let verdict = judged(&so_far, &so_far);
+            asked += 1;
+            if !matches!(verdict, Ok(Verdict::Right { .. })) {
+                odd.push(format!("{name}, {done}: {verdict:?}"));
+            }
+        }
+    }
+    assert!(odd.is_empty(), "{odd:#?}");
+    assert!(asked > 50, "{asked}");
+}
+
+#[test]
+fn a_wire_one_hole_over_is_found_before_the_rest_is_built() {
+    let blink = examples().into_iter().find(|(name, _)| name == "blink");
+    let assembly = Assembly::new(&blink.unwrap().1);
+    let steps = assembly.steps().iter();
+    let done = steps.take_while(|step| step.stage <= Stage::Ground).count();
+    let so_far = assembly.built(done);
+    // The one that lights the LED.
+    let mut there = so_far.clone();
+    let pin = at("D8");
+    let mut wires = there.wires.iter_mut();
+    let wire = wires.find(|wire| wire.from == pin || wire.to == pin);
+    let wire = wire.unwrap();
+    for end in [&mut wire.from, &mut wire.to] {
+        if let Terminal::Hole { column, .. } = end {
+            *column -= 1;
+        }
+    }
+    let verdict = judged(&so_far, &there);
+    let Ok(Verdict::Wrong { found, .. }) = verdict else {
+        panic!("nobody saw it: {verdict:?}");
+    };
+    let english = |one: &'static str, _: &'static str| one;
+    let told = found.iter().flat_map(|found| &found.may_be);
+    let mut told = told.map(|fault| fault.words(&so_far, english, |part| &part.id));
+    assert!(told.any(|words| words.contains('8')), "{found:?}");
+}
+
+/// How many pictures there are in it.
+fn drawn(text: &str) -> usize {
+    text.matches("viewBox=").count()
+}
+
+#[test]
+fn every_step_of_every_example_has_a_picture_with_the_places_it_names() {
+    for (name, project) in examples() {
+        let assembly = Assembly::new(&project);
+        for (at, step) in assembly.steps().iter().enumerate() {
+            let picture = assembly.drawing(at);
+            assert!(picture.ends_with("</svg>"), "{name}: {at}");
+            assert!(
+                !picture.contains("NaN") && !picture.contains("inf"),
+                "{name}: {at}"
+            );
+            // Each hole that is told is named on it.
+            for spot in assembly.words(*step).spots {
+                if let Terminal::Hole { .. } = spot.at {
+                    let label = format!(">{}</text>", spot.at);
+                    assert!(picture.contains(&label), "{name}: {at} {label}");
+                }
+            }
+        }
+        // And one more of all of it.
+        let done = assembly.drawing(assembly.steps().len());
+        assert_eq!(drawn(&done), 1, "{name}");
+    }
+}
+
+#[test]
+fn the_page_has_every_step_in_words_and_in_pictures_and_asks_for_nothing() {
+    for (name, project) in examples() {
+        let assembly = Assembly::new(&project);
+        for language in 0..2 {
+            let page = assembly.page(&project, language);
+            assert_eq!(drawn(&page), assembly.steps().len(), "{name}");
+            // Where it is shown lets in no style but the one at its top.
+            assert!(!page.contains(" style="), "{name}");
+            for step in assembly.steps() {
+                let words = assembly.words(*step);
+                assert!(page.contains(&words.title[language]), "{name}");
+                for note in &words.notes {
+                    assert!(page.contains(&note.text[language]), "{name}");
+                }
+            }
+            for asked in ["http://", "https://", "<script", "src="] {
+                let own = "http://www.w3.org/2000/svg";
+                assert!(!page.replace(own, "").contains(asked), "{name}: {asked}");
+            }
+            // To be looked at, as the pictures of the window are.
+            if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
+                let file = format!("steps-{name}-{language}.html");
+                std::fs::write(std::path::Path::new(&folder).join(file), &page).unwrap();
+            }
+            // A person sends it by a message, or keeps many.
+            assert!(page.len() < 900_000, "{name}: {}", page.len());
+        }
+    }
+}
+
+#[test]
+fn what_a_stranger_wrote_in_a_project_is_only_text_on_the_page() {
+    let mut project = dimmer();
+    project.name = "<script>alert(1)</script>\u{202e}".to_owned();
+    project.author = Some("\"><img onerror=x>".to_owned());
+    project.parts[0].name = Some("<b>bold</b>".to_owned());
+    project.wires[0].color = "red;}</style><script>".to_owned();
+    let assembly = Assembly::new(&project);
+    let page = assembly.page(&project, 0);
+    for bad in ["<script", "<img", "<b>", "\u{202e}"] {
+        assert!(!page.contains(bad), "{bad}");
     }
 }

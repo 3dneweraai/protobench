@@ -20,16 +20,25 @@ export const test = async (web) => {
     code: "int main(void) { for (;;) {} }",
   });
   const from = `${web.page.replace(/\/$/, "")}${PATH}`;
-  // Every address the page asks for a project, and how.
+  // Every address the page asks for a project, how, and what it is answered
+  // once the answer is there: 0 until then, and -1 when none comes.
   await web.inEveryPage(`(() => {
     window.fetched = [];
     const real = window.fetch;
     window.fetch = (asked, ...rest) => {
-      if (asked instanceof Request) fetched.push([asked.url, asked.method, asked.cache, asked.credentials]);
-      return real(asked, ...rest);
+      const answer = real(asked, ...rest);
+      if (asked instanceof Request) {
+        const one = [asked.url, asked.method, asked.cache, asked.credentials, 0];
+        fetched.push(one);
+        answer.then((got) => { one[4] = got.status; }, () => { one[4] = -1; });
+      }
+      return answer;
     };
   })()`);
   const fetched = async () => JSON.parse(await evaluate("JSON.stringify(window.fetched)"));
+  // The page was told that the session is no more. It asks one question at a
+  // time, so the one that is told so is the last it has asked.
+  const ended = `window.fetched.some(([url, , , , code]) => url === ${JSON.stringify(from)} && code === 404)`;
   const title = (name) => `document.title.startsWith(${JSON.stringify(name)})`;
   const slow = { tries: 120, every: 500 };
 
@@ -49,7 +58,7 @@ export const test = async (web) => {
   // It was asked for with nothing that says who asks, and asking each time
   // whether it changed.
   const first = (await fetched()).filter(([url]) => url === from);
-  if (!first.length || first.some((how) => `${how.slice(1)}` !== "GET,no-cache,omit")) {
+  if (!first.length || first.some((how) => `${how.slice(1, 4)}` !== "GET,no-cache,omit")) {
     throw new Error(`the project was asked for as ${JSON.stringify(first)}`);
   }
   // The link is a key to the session it is of: it does not stay where an
@@ -65,15 +74,16 @@ export const test = async (web) => {
   await web.save("sent-next");
 
   // The session ends: what was built last stays, and it is asked no more.
+  // Which question is the first to find it gone is not this test's to say:
+  // one may be on its way while the session is taken away. So it waits for
+  // the answer itself, and counts from there.
   web.served.set(PATH, null);
+  await web.until(ended, "the page did not ask again after the session ended", slow);
   const asked = async () => (await fetched()).filter(([url]) => url === from).length;
-  let before = await asked();
-  await web.until(`window.fetched.filter(([url]) => url === ${JSON.stringify(from)}).length > ${before}`,
-    "the page stopped asking while the session was there", slow);
-  await web.drawn(30);
-  before = await asked();
+  const before = await asked();
   // Long enough for it to have asked twice more.
   await wait(9000);
+  await web.drawn(30);
   if ((await asked()) !== before) throw new Error("a session that ended is still asked for its project");
   if (!(await evaluate(title("Melody sent")))) throw new Error("what was built last went with its session");
   if ((await evaluate(PROJECT)) !== kept) throw new Error("what the page kept went with the session");
@@ -82,7 +92,7 @@ export const test = async (web) => {
   // A link to a session that ended opens what the page would have opened.
   web.forget();
   await web.open({ account: null, kept: { "protobench.project": kept }, search: `?from=${from}` });
-  await web.until(`window.fetched.some(([url]) => url === ${JSON.stringify(from)})`, "the link was not asked for", slow);
+  await web.until(ended, "the link was not asked for", slow);
   await web.drawn(60);
   await web.save("sent-ended");
   if (!(await evaluate(title(own.name)))) throw new Error(`a link to nothing opened ${await evaluate("document.title")}`);
