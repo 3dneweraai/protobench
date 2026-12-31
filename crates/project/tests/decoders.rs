@@ -5,7 +5,7 @@ use protobench_engine_avr::parse_hex;
 use protobench_instruments::{
     Capture, Decoded, Decoder, Fault, Item, Level, Look, Names, Row, Trigger, Want, What, rows,
 };
-use protobench_project::{Built, Kind, Project, Terminal, build};
+use protobench_project::{Built, Kind, Project, Recording, Terminal, build};
 
 mod recorded;
 use recorded::record_by;
@@ -36,14 +36,14 @@ fn read(built: &mut Built, points: &[Terminal], decoder: &Decoder, span: Span) -
     // Not a round number, so that it cuts through anything.
     let slice = Span::from_ps(span.as_ps() / 613);
     let capture = record_by(built, points, span, slice, |capture| {
-        live.take(capture.lines());
+        live.take(capture);
     });
     same(&capture, decoder, &live)
 }
 
 fn same(capture: &Capture, decoder: &Decoder, live: &Decoded) -> Vec<Item> {
     let mut whole = Decoded::new(decoder.clone());
-    whole.take(capture.lines());
+    whole.take(capture);
     assert_eq!(live.items(), whole.items());
     whole.items().to_vec()
 }
@@ -81,6 +81,39 @@ fn a_serial_port_is_read_at_a_rate_nobody_told() {
     let rows = rows(&items, &Names::new());
     assert_eq!(texts(&rows), ["\"ok\\n\"", "\"ok\\n\""]);
     assert!(rows.iter().all(|row| row.faults.is_empty()));
+}
+
+#[test]
+fn what_was_read_goes_back_with_the_run_and_is_read_again() {
+    let (_, mut built) = talker();
+    let points = [at("D1"), at("A4"), at("A5")].map(|at| (at.to_string(), at));
+    let decoders = [Decoder::uart(0, None), Decoder::I2c { sda: 1, scl: 2 }];
+    let mut recording = Recording::new(&mut built, &points).unwrap();
+    let mut live = decoders.clone().map(Decoded::new);
+    let mut look = |built: &mut Built, slices: u32| {
+        for _ in 0..slices {
+            let next = built.bench.now() + Span::from_us(1_300);
+            built.run_until(next).unwrap();
+            recording.collect(built);
+        }
+        recording.collect(built);
+        let capture = recording.capture();
+        let read = decoders.iter().zip(&mut live).map(|(decoder, live)| {
+            live.take(capture);
+            same(capture, decoder, live)
+        });
+        read.collect::<Vec<_>>()
+    };
+    // In the middle of a round.
+    let first = look(&mut built, 20);
+    let mut kept = Vec::new();
+    built.snapshot(&mut kept).unwrap();
+    let all = look(&mut built, 20);
+    assert!(first.iter().zip(&all).all(|(first, all)| first != all));
+    built.rewind(&kept).unwrap();
+    assert_eq!(look(&mut built, 0), first);
+    built.rewind(&kept).unwrap();
+    assert_eq!(look(&mut built, 20), all);
 }
 
 #[test]

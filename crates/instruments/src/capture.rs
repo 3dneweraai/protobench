@@ -1,12 +1,15 @@
 //! Several lines recorded together.
 
+mod past;
+
 use protobench_contracts::Time;
 use protobench_core::Moment;
 
 use crate::line::{Edge, Line, Reader};
 
 /// How many changes are kept at most, of all the lines together: 32 megabytes.
-/// Past that the oldest go, from every line up to the same instant.
+/// Past that the oldest go, from every line up to the same instant. What is set
+/// aside when a run goes back takes as much again at most.
 pub const MOST_EDGES: usize = 1 << 21;
 
 /// Lines recorded together, on one clock.
@@ -15,6 +18,9 @@ pub struct Capture {
     names: Vec<String>,
     lines: Vec<Line>,
     readers: Vec<Reader>,
+    /// What the lines did after now, as far as it is known: the run went back.
+    later: Vec<Line>,
+    turns: u64,
     most: usize,
     has_lost: bool,
 }
@@ -32,6 +38,8 @@ impl Capture {
             lines: vec![line; names.len()],
             readers: vec![Reader::default(); names.len()],
             names,
+            later: Vec::new(),
+            turns: 0,
             most: MOST_EDGES,
             has_lost: false,
         }

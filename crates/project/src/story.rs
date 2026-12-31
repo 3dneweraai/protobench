@@ -70,6 +70,9 @@ pub enum Change {
     /// Another program, with how many lines of it are different when both
     /// are known.
     Program(Option<Lines>),
+    /// A generator that was not there, is there no more, or plays another
+    /// thing, elsewhere, or not at all.
+    Generators,
 }
 
 /// All that is different between two moments of a project.
@@ -423,6 +426,7 @@ impl Change {
                     None => said.to_owned(),
                 }
             }
+            Self::Generators => pick("the generators changed", "os geradores mudaram").to_owned(),
             Self::Titled(name) => fill(
                 pick(
                     "the project is now called “{}”",
@@ -590,6 +594,9 @@ impl Story {
         wires(before, after, &mut changes);
         if before.breadboard != after.breadboard {
             changes.push(Change::Breadboard(after.breadboard));
+        }
+        if before.generators != after.generators {
+            changes.push(Change::Generators);
         }
         let counted = was.source.zip(now.source);
         let counted = counted.map(|(was, now)| lines(was, now));

@@ -8,11 +8,17 @@
 //! A pin that goes up and down takes its piece back and forth between a few
 //! states. Each is solved once and then known again, when all that the solution
 //! came from is the same to the last bit: so is what comes out.
+//!
+//! And it is on every system and in a browser: the exponential and the
+//! logarithm are those of `libm`, and not of each system, whose last digits
+//! are its own.
 
 use protobench_contracts::{
     Ampere, Change, Circuit, Drive, Element, ElementId, EngineError, Netlist, NodeId, PortId, Span,
     State, Time, TransistorModel, Unfit, Volt, state,
 };
+
+use crate::math::{exp, log};
 
 /// kT/q at 27 °C.
 const THERMAL: f64 = 0.025_852;
@@ -282,6 +288,8 @@ impl Resistive {
         work.last.clear();
         work.last.resize(size, f64::INFINITY);
         for _ in 0..MAX_ITERATIONS {
+            #[cfg(test)]
+            crate::math::ROUNDS.set(crate::math::ROUNDS.get() + 1);
             work.matrix.clear();
             work.matrix.resize(size * width, 0.0);
             let mut rows = Rows {
@@ -366,7 +374,7 @@ impl Resistive {
                 // By where it wants to be: a step cut short is no rest.
                 moved |= wanted.iter().zip(old).any(|(new, old)| {
                     let highest = (new.max(old) / width).min(100.0);
-                    let slope = saturation.0 / width * highest.exp() + LEAK;
+                    let slope = saturation.0 / width * exp(highest) + LEAK;
                     let step = (new - old).abs();
                     step > TOLERANCE && step * slope > TOLERANCE_AMPERES
                 });
@@ -406,7 +414,7 @@ impl Resistive {
             Element::Diode { model, .. } => {
                 let junction = self.junctions[element][0];
                 let width = model.emission * THERMAL;
-                let grown = model.saturation.0 * (junction / width).exp();
+                let grown = model.saturation.0 * exp(junction / width);
                 let slope = grown / width + LEAK;
                 let offset = grown - model.saturation.0 + LEAK * junction - slope * junction;
                 // The series resistance folded in.
@@ -588,7 +596,7 @@ struct Bent {
 impl Bent {
     fn new(model: &TransistorModel, [to_emitter, to_collector]: [f64; 2]) -> Self {
         let junction = |volts: f64| {
-            let grown = model.saturation.0 * (volts / THERMAL).exp();
+            let grown = model.saturation.0 * exp(volts / THERMAL);
             let slope = grown / THERMAL + LEAK;
             (
                 slope,
@@ -616,16 +624,16 @@ impl Bent {
 
 /// Keeps Newton from overshooting up the exponential, as SPICE does.
 fn limit(slope: f64, saturation: Ampere, old: f64, new: f64) -> f64 {
-    let critical = slope * (slope / (std::f64::consts::SQRT_2 * saturation.0)).ln();
+    let critical = slope * log(slope / (std::f64::consts::SQRT_2 * saturation.0));
     if new <= critical || (new - old).abs() <= 2.0 * slope {
         return new;
     }
     if old <= 0.0 {
-        return slope * (new / slope).max(1.0).ln();
+        return slope * log((new / slope).max(1.0));
     }
     let step = 1.0 + (new - old) / slope;
     if step > 0.0 {
-        old + slope * step.ln()
+        old + slope * log(step)
     } else {
         critical
     }
@@ -974,7 +982,7 @@ mod tests {
         }
         let across = circuit.voltage(NodeId(1)).unwrap() - circuit.voltage(NodeId(2)).unwrap();
         let junction = across.0 - current * RED.series.0;
-        let shockley = RED.saturation.0 * ((junction / (RED.emission * THERMAL)).exp() - 1.0);
+        let shockley = RED.saturation.0 * (exp(junction / (RED.emission * THERMAL)) - 1.0);
         assert!((shockley / current - 1.0).abs() < 1e-6);
     }
 
@@ -1008,7 +1016,7 @@ mod tests {
         while let Some(at) = circuit.next_event() {
             circuit.advance(at).unwrap();
             events += 1;
-            let paper = 5.0 * (1.0 - (-(at - Time::ZERO).as_secs_f64() / 1e-3).exp());
+            let paper = 5.0 * (1.0 - exp(-(at - Time::ZERO).as_secs_f64() / 1e-3));
             let volts = circuit.voltage(NodeId(1)).unwrap().0;
             assert!((volts - paper).abs() < 0.01, "{volts} V, not {paper} V");
         }
@@ -1179,6 +1187,57 @@ mod tests {
             assert_eq!(bits(&knows), bits(&solves), "step {step}: {change:?}");
         }
         assert!(knows.pieces.iter().all(|piece| piece.known.len() <= KEPT));
+    }
+
+    /// What a sweep of an LED and of a transistor comes to, and how often the
+    /// solver went around for it.
+    fn sweep() -> (Vec<f64>, u64) {
+        let npn = || Element::Transistor {
+            collector: NodeId(1),
+            base: NodeId(2),
+            emitter: NodeId(3),
+            model: TransistorModel {
+                saturation: Ampere(1e-14),
+                gain: 200.0,
+                reverse_gain: 3.0,
+            },
+        };
+        let before = crate::math::ROUNDS.get();
+        let mut found = Vec::new();
+        for tenth in -50..=120 {
+            let volts = f64::from(tenth) / 10.0;
+            for ohms in [47.0, 220.0, 1_000.0, 10_000.0] {
+                let ground = (3, source(0.0, 0.01));
+                let lit = [(1, source(volts, 25.0)), ground];
+                let lit = solved(4, vec![led(1, 2), resistor(2, 3, ohms)], &lit);
+                let on = [(1, source(5.0, ohms)), (2, source(volts, 10_000.0)), ground];
+                let on = solved(4, vec![npn()], &on);
+                for at in [lit.voltage(NodeId(2)), on.voltage(NodeId(1))] {
+                    found.push(at.unwrap().0);
+                }
+            }
+        }
+        (found, crate::math::ROUNDS.get() - before)
+    }
+
+    #[test]
+    fn the_same_functions_everywhere_take_no_more_rounds_than_those_of_the_system() {
+        let (volts, rounds) = sweep();
+        let (of_the_system, theirs) = crate::math::of_the_system(sweep);
+        let furthest = volts.iter().zip(&of_the_system);
+        let furthest = furthest.fold(0.0, |most, (a, b)| f64::max(most, (a - b).abs()));
+        // Straight to the log, where a test that passes shows nothing.
+        let said = std::io::Write::write_fmt(
+            &mut std::io::stderr(),
+            format_args!(
+                "{} circuits: {rounds} rounds, and {theirs} with the functions of this system; \
+                 {furthest:e} V between them at most\n",
+                volts.len(),
+            ),
+        );
+        said.unwrap();
+        assert!(furthest < TOLERANCE, "{furthest} V");
+        assert!(rounds <= theirs + theirs / 100, "{rounds}, not {theirs}");
     }
 
     #[test]

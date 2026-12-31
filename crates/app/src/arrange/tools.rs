@@ -6,6 +6,7 @@ use protobench_arrange::{Measure, Way, Why, measure};
 use protobench_project::{Project, Severity, findings};
 use protobench_view::Scene;
 
+use super::is_laid;
 use crate::mcp::tool::{Call, Done, Effect, Given, PATH, Takes, Tool, say};
 
 /// What an assistant can ask of it.
@@ -77,17 +78,6 @@ fn arrange(call: &mut Call) -> Result<String, String> {
         );
     }
     Ok(told)
-}
-
-/// Whether a project is laid that way already, but for what is locked.
-fn is_laid(project: &Project, way: Way) -> bool {
-    match way {
-        Way::Direct => !project.breadboard,
-        Way::Breadboard => {
-            let mut parts = project.parts.iter();
-            project.breadboard && parts.all(|part| part.locked || !part.is_loose())
-        }
-    }
 }
 
 /// What a circuit takes, in words.

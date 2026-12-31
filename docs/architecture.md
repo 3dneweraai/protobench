@@ -136,10 +136,34 @@ it is. The conformance checks hold every engine that gives its state to going
 back to it exactly, and tests do the same with every example and every kind of
 part. The state is of a bench in memory and is no format for a file.
 
+A project on the bench remembers its run once it is told how much memory that
+may take, `Built::remember`. What is done to it is written down: each run and
+where it ended, a button, a knob, a line typed. Ten times a second of simulated
+time the state is kept too, as what is not the same as in another a little
+before. `Built::seek` goes to the state before an instant and does the rest
+again, so the instant is what it was, to the last bit. Only where a debugger
+stopped the chip is there a difference, and none that can be seen: what it
+remembers of a loop, to go through it fast, is another. What came after stays,
+to go forward again, until something is done to the bench. When there is no room
+left the oldest goes, and what is old is kept further apart: a second between
+two states when they are ten minutes old. A test says what each example takes,
+in bytes for each second.
+
+What was last done to something, a variable, a pin, the program itself, is not
+written down as it happens. `Built::find_back` does the run again from one kept
+state to the next, the last first, with the chip told what to look for. So it
+costs a run nothing, and anything can be asked about once it has happened.
+
 Where a run is cut is part of what it did: a capacitor ends a step there, and
 what moves is looked at every millisecond from there on. So to do a run again
 is to cut it at the same instants. A run that a debugger stopped is one that
 was cut there.
+
+It is the same run on Linux, on Windows and in a browser. A sum, a product and
+a square root are exact everywhere; an exponential or a sine is not, for each
+system has its own last digits. So the crates that simulate take those from
+`libm`, and Clippy refuses the ones of the system there, by the `clippy.toml`
+beside each. `scripts/same.sh` holds a browser to it with every example.
 
 ## Fidelity
 
@@ -177,6 +201,44 @@ found from its shortest pulse. When no bit is alone, as in a row of 0xF0, that
 pulse is several bits long, and the rate is the usual one that breaks the fewest
 frames. Who answers at an address of I²C comes from the project, by the parts
 that are on those two wires.
+
+When a run goes back in time, the recording goes with it: it is shown up to that
+instant, and what came after is set aside. Going forward to an instant that is
+known, without doing again what is in between, brings it back. What is done again
+and comes out another way drops what was set aside, and at an instant of which
+nothing is known the recording begins again: no line is drawn over a time nobody
+saw.
+
+A generator is an engine like any other, a `Player`, that drives up to three
+points by a `Wave`: a square wave, a train of pulses, a sine, a ramp, a table of
+instants and voltages, or a message as a serial port, a master of I²C or one of
+SPI sends it. Each output is a voltage behind a resistance, 50 Ω unless told
+otherwise, and goes through the solver, so one that drives the same line as a pin
+ends up between the two, and `findings` says so. A sine and a ramp go in steps, up
+to 256 in each turn. The master of I²C has pull-ups of its own, takes the answers
+for granted and does not wait for a device that holds the clock.
+
+Generators are in the project file, under `generators`, and in no list of parts:
+an instrument is on the table, and not in the circuit. A file with none is written
+as it always was. The versions before generators refuse a file with one, for they
+refused every name they did not know; from there on a name at the top of the file
+that a version does not know is kept as it came and written back.
+
+A `Spectrum` is worked out from the straight lines a probe wrote down, and not from
+samples of them: each of the numbers that go into the Fourier transform is the
+average of a stretch of the signal, with nothing between one and the next, so a
+glitch counts for what it is. The transform goes to eight times the frequencies
+that are told, and what is above comes back as less than a thousandth of them. The
+fundamental is the highest frequency that all that stands out is a multiple of,
+which is not always the largest, nor always there.
+
+A `Sweep` measures what a filter does. It takes the project to a bench of its own,
+with a chip that does nothing, puts a generator at one point, and steps a sine
+through the frequencies. At each it waits until two turns in a row come out the
+same, and compares what is at the two points: the steps the sine is made of are in
+both, and so are in neither. The corner is measured too, and not only read between
+two others. With resistors and capacitors, which are what the solver knows, that is
+low-pass, high-pass and band-pass; there are no inductors yet.
 
 ## A bus on two wires
 
@@ -731,6 +793,11 @@ uses it.
 Places come from `view`: the holes a hand would find under a part, the body it
 has there and where its legs end on the desk. So a part that is drawn another
 way is arranged by what is drawn, with nothing to change here.
+
+In the window what was found is a second bench, with a simulation of its own. It
+takes the place of the person's while it is drawn, as an older version does, and
+nothing of it is saved. Only using it changes the project, by the same way as any
+other change.
 
 ## What is wrong with a circuit
 

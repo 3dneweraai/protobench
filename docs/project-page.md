@@ -9,11 +9,13 @@ https://3dneweraai.github.io/protobench/p/?owner/name
 It shows what the project is, whose, under which license, what its author says
 of it, its picture, its schematic, its code, what there is to buy and how to
 wire it. It opens at once, on a phone too: it is a page of plain HTML, and the
-bench is not loaded for it. Nobody needs an account to see it, and its author
-does nothing to have it: it is made, in the browser of whoever opens it, from
-what is already in the repository the project is published in.
+bench is loaded when somebody presses "Run it", and runs right there. Nobody
+needs an account to see it, and its author does nothing to have it: it is made,
+in the browser of whoever opens it, from what is already in the repository the
+project is published in.
 
-It is `web/p/`, with nothing to build but one small WebAssembly.
+It is `web/p/`, with nothing to build but one small WebAssembly, and the bench
+in it is [the one other sites have in theirs](#in-another-page).
 
 ## The address
 
@@ -60,9 +62,19 @@ away from the page, and is put away if it takes too long.
 The description of the repository, unless it is the one Protobench gave it, and
 what the author wrote in the README: what Protobench writes there by itself is
 left out, for the page tells it in its own way. With neither, the first words of
-the comment at the top of the program. Of Markdown it knows headings,
-paragraphs, lists, tables, code, bold, slanted and links to a site. HTML in a
-README is left out, and no picture of it is asked for.
+the comment at the top of the program.
+
+- **Of Markdown** it knows headings, paragraphs, lists, tables, code, bold,
+  slanted, and links, one inside another as they come. A link goes to a site, or
+  to a file of the same repository, on GitHub.
+- **Of HTML**, `<details>` folds. A tag that only says how words look goes and
+  its words stay. Any other block is left out whole, and so are comments.
+- **No picture of it is asked for**: a drawing is a program too, and the page of
+  a stranger is no place to run it. Badges are left out with them. When the
+  author put pictures of their own in it, the page says where to see them.
+- **In the language of who reads.** When the README begins with a line that links
+  to itself in the other language, as `**English** · [Português](README.pt-BR.md)`
+  does, the page takes the line out, and shows the one in the language it is in.
 
 ## None of it is to be trusted
 
@@ -96,3 +108,136 @@ The stores, their links and what is said of the ones that pay are those of
 [the page where parts are bought](shopping-list.md#where-to-buy): the table is
 `shop/links.json`, and what reads it is `web/shop/stores.js`, which both pages
 use.
+
+## In another page
+
+`web/embed/` is the bench alone, for an `iframe`. "Embed", in the page of a
+project, gives the code and shows how it looks:
+
+```html
+<iframe src="https://3dneweraai.github.io/protobench/embed/?owner/name&amp;inputs"
+  title="The name of the project" loading="lazy" allow="fullscreen"
+  style="width: 100%; aspect-ratio: 16 / 10; min-height: 340px; border: 0; border-radius: 12px"></iframe>
+```
+
+| In the address | What it does |
+| --- | --- |
+| `&inputs` | What there is to press and to turn is open beside the bench |
+| `&serial` | So is the serial port, with a line to write to the board |
+| `&plot` | So is the serial port, with the numbers it says as curves |
+| `&code` | So is the program |
+| `&theme=light`, `&theme=dark` | These colors, and not those of the page around it |
+| `&language=en`, `&language=pt` | This language, and not the browser's |
+| `&play` | It runs with nobody pressing play |
+
+The three that open are always a click away, asked for or not. With less than
+720 pixels one of them shows at a time.
+
+- **It costs nothing until play is pressed**: the picture of the project is all
+  it asks for. Ten in an article are ten pictures. The bench is 14 MB, about a
+  third of that on the way, and the browser keeps it for the others.
+- **It has the size the page gave it**, before and after play.
+- **The page around it goes on scrolling**: the wheel is the bench's only after
+  a click on it, until the pointer leaves. One finger that goes up or down
+  scrolls the page, and two fingers, or a pinch, are always the bench's.
+- **Tab goes through it and out**: the drawing takes no key, and all there is to
+  touch in it has a button or a slider in "Controls".
+- **It is heard**, when it has a buzzer: the click on play is what a browser
+  waits for. With `&play` there was none, and the loudspeaker says "Click to
+  hear it" until there is. It mutes it, too.
+- **Out of sight it stands still**, and takes no processor.
+- **Its colors are those of the page around it**, by the `color-scheme` that
+  page declares, and else by the computer's.
+
+What runs is `crates/app/src/stage.rs`: the bench as in the window, with no
+panel, nothing to edit, nothing kept and nothing sent. A program is a program of
+the chip, and what it can do ends at the pins.
+
+`scripts/embed-test.mjs` puts it in a page of another address and does all of
+that, with the program of an example really running.
+
+### What the host has to send
+
+Files, and nothing else is needed:
+
+- **`X-Frame-Options` and `frame-ancestors` must not be sent for `embed/`**:
+  either would keep it out of other sites. For the rest of the place, the app
+  above all, `Content-Security-Policy: frame-ancestors 'self'` is worth sending:
+  the app holds the sign-in of whoever connected GitHub, and should not be drawn
+  under somebody else's buttons. `embed/` has no sign-in and nothing to click
+  that changes anything of anyone.
+- **No `Cross-Origin-Resource-Policy: same-origin`, nor
+  `Cross-Origin-Embedder-Policy`.** The bench runs in one thread and needs
+  neither.
+- **What the site adds to its pages stays out of these.** A host that puts
+  something of its own into every page has to be told not to: the policy of
+  these takes the style from it, and leaves a grey box over the page; and in
+  another site it would be the bar of a stranger. Ours puts a bar over each, and
+  `p/`, `embed/` and `shop/` ask to go without it, as it lets a page do:
+  `<meta name="paginas-barra" content="nao">`.
+- **`.wasm` as `application/wasm`**, compressed, as for the app.
+- **Files of one site, together.** A host of files lets each be kept for some
+  minutes by itself, and the script of one site with the WebAssembly of another
+  opens nothing: the window stays at "Loading the bench…", and the bench in a
+  page blames the browser. So `scripts/publish.mjs` makes the folder that goes
+  up: what a page runs is in `v/<hash>/`, named after what is in it, each page
+  says which is its own, and the folders of the last day stay, for a page that
+  was kept or left open. A `?v=` in the address would not do: GitHub Pages
+  answers with what it kept, whatever is after the `?`.
+
+GitHub Pages sends none of the headers above and lets nobody add one, and the
+page, the embed and the app need none of them: it sends no `X-Frame-Options`, so
+any site can have the embed in it, and what each page may do is said in the page
+itself. The one that is missed is `frame-ancestors 'self'` for all but `embed/`,
+which a page cannot say of itself: another site can put the window in a frame.
+It gets nothing by that, for a browser gives a page in a frame of another site a
+storage of its own, with no account connected in it.
+- **Nobody may be asked to sign in** to get `p/`, `embed/`, `shop/` and `pkg/`:
+  a frame of another site sends no cookie, and would show the sign-in page.
+
+## Where the link is shared
+
+A chat or a social network draws a card for a link: a picture, a name, a
+sentence. What asks for them runs no script, and the page is made by one, in the
+browser of whoever opens it: shared as it is, the link says "Protobench" and
+nothing of the project. `services/project-preview` is what tells: a Cloudflare
+Worker whose address is `/owner/name`.
+
+- A browser that opens it goes on to the page (`302`), and nothing is read. It
+  is told by `Sec-Fetch-Mode: navigate`, which every browser of today sends, and
+  one that does not gets there by the one script in the answer.
+- Anything else gets a page of HTML with Open Graph tags: the name, the first
+  words of the comment at the top of the program, or a sentence with whose it
+  is, and `preview.png` where GitHub serves it.
+
+It reads only the files of the project, never the API, whose sixty questions an
+hour would be shared by all who use Cloudflare. All that anyone wrote is
+escaped, and cut; no address in the answer comes from it. It keeps nothing: the
+answers of GitHub stay ten minutes in Cloudflare's own cache.
+
+The page works the same without it. To deploy it, with a Cloudflare account:
+
+```sh
+cd services/project-preview
+npx wrangler deploy
+```
+
+It has no secret, no storage and no binding. `wrangler` puts together the
+worker and the two files of `web/p/` it uses, so it goes from a whole checkout.
+Then the address it prints, `https://protobench-project.<account>.workers.dev`,
+goes in `web/p/index.html` where the page is served, and "Copy the link" gives
+that one:
+
+```html
+<meta name="protobench-share" content="https://protobench-project.<account>.workers.dev">
+```
+
+If the address of the page changes, it is `PAGE` in `worker.js`.
+
+**What it costs**: nothing on Cloudflare's free plan, which gives 100,000
+requests a day to all the Workers of an account together, the sign-in relay
+among them. One link opened is one request, and one card drawn is one, with
+three files read of the fifty a request may ask for. Past the limit it answers
+an error until midnight UTC, and links that were given through it do not open
+until then. A Worker's own time is limited to 10 ms, and waiting for GitHub does
+not count.

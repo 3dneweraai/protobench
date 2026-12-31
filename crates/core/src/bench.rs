@@ -201,6 +201,8 @@ pub struct Bench {
     watches: Vec<Watch>,
     /// The points being watched. One let go of leaves its place to the next.
     probes: Vec<Option<Probe>>,
+    /// How many times it went to another instant, and which was the last.
+    rewound: (u64, Time),
     /// Those to look again, and those with something to add up as time goes by.
     waking: Vec<usize>,
     adding: Vec<usize>,
@@ -249,6 +251,7 @@ impl Bench {
             events: 0,
             watches: Vec::new(),
             probes: Vec::new(),
+            rewound: (0, Time::ZERO),
             waking: Vec::new(),
             adding: Vec::new(),
         }
@@ -257,6 +260,13 @@ impl Bench {
     /// The bench's current instant.
     pub fn now(&self) -> Time {
         self.now
+    }
+
+    /// How many times it went to another instant with [`Bench::rewind`], and to
+    /// which the last time. Who writes down what it does tells by it that what
+    /// comes next does not follow what came before.
+    pub fn rewound(&self) -> (u64, Time) {
+        self.rewound
     }
 
     /// How many times something changed on the wires since the start, by an
@@ -1125,7 +1135,7 @@ mod tests {
 
     #[test]
     fn a_pin_hears_a_slow_voltage_move_however_short_the_runs() {
-        let paper = |at: Time| 5.0 * (1.0 - (-(at - Time::ZERO).as_secs_f64() / 0.1).exp());
+        let paper = |at: Time| 5.0 * (1.0 - libm::exp(-(at - Time::ZERO).as_secs_f64() / 0.1));
         for slice in [Span::from_us(250), Span::from_ms(1), Span::from_ms(300)] {
             let heard = charged(1e-5, slice, Span::from_ms(300));
             assert!(heard.len() > 20, "{} at {slice:?}", heard.len());

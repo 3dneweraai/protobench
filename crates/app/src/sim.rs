@@ -610,7 +610,7 @@ impl Sim {
     fn send_typed(&mut self) {
         if !self.unsent.is_empty() && self.built.serial.framing().listens {
             let bytes = std::mem::take(&mut self.unsent);
-            self.built.serial.send(self.built.bench.now(), &bytes);
+            self.built.type_in(&bytes);
         }
     }
 

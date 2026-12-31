@@ -99,8 +99,9 @@ Each thing Protobench does has a page in [docs](docs/). To begin with:
 - [The parts](docs/parts.md) that are there, and all of them work.
 - [The files and the code](docs/code.md), in C or as an Arduino sketch.
 - [What is wrong with a circuit](docs/problems.md), and what to do about it.
-- [Instruments](docs/instruments.md): the oscilloscope and the serial monitor,
-  and [the logic analyzer](docs/analyzer.md) of an assistant.
+- [Instruments](docs/instruments.md): the oscilloscope and the serial monitor.
+- An assistant has more of them: [a logic analyzer](docs/analyzer.md),
+  [generators](docs/generator.md) and [a spectrum](docs/spectrum.md).
 - [Inside the chip](docs/inside.md), line by line or instruction by instruction.
 - [On a real table](docs/shopping-list.md): what to buy, and how to wire it.
 - [On a real Uno](docs/real-board.md), by its USB cable.
