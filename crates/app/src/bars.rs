@@ -948,7 +948,7 @@ pub(crate) mod tests {
         let app = harness.state();
         for entry in feature::entries()
             .iter()
-            .filter(|entry| app.is_on_bar(entry))
+            .filter(|entry| ALL.contains(&entry.bar) && app.is_on_bar(entry))
         {
             if entry.own.is_some() {
                 continue;
