@@ -396,8 +396,10 @@ impl App {
         let is_on = framing.sends || framing.listens;
         let real = self.talk.real;
         self.heard_mut().fresh = false;
+        // A visitor hears the one on the bench, and is asked nothing.
+        let alone = self.is_visitor();
         // Where it is narrow, which board it is has a line of its own.
-        let folded = size.x < FOLDED;
+        let folded = size.x < FOLDED && !alone;
         ui.set_max_height(size.y);
         glass.panel(ui, 16, 12, |ui| {
             ui.set_width(size.x - 24.0);
@@ -411,7 +413,7 @@ impl App {
                     ui.label(name.color(t.ink));
                     ui.add_space(6.0);
                 }
-                if !folded {
+                if !folded && !alone {
                     self.which(ui);
                     ui.add_space(6.0);
                 }

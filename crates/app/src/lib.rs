@@ -41,6 +41,7 @@ mod generator;
 mod github;
 mod guest;
 mod guide;
+mod hands;
 mod history;
 mod hurts;
 mod inspect;
@@ -608,9 +609,9 @@ mod web {
         }
         // A link names a project to open, `?open=owner/name`. It is asked of
         // GitHub once the window is there, and what was kept stays kept.
-        let link = web_sys::window()
-            .and_then(|window| window.location().search().ok())
-            .and_then(|query| Repository::linked(&query));
+        let query = web_sys::window().and_then(|window| window.location().search().ok());
+        let query = query.unwrap_or_default();
+        let link = Repository::linked(&query);
         eframe::WebRunner::new()
             .start(
                 canvas,
@@ -620,6 +621,7 @@ mod web {
                     let recorder = app.trail.recorder.clone();
                     crate::faults::watch(recorder, app.offers.ready.clone());
                     if let Some(link) = link {
+                        app.visit.copies = crate::visit::asks_for_a_copy(&query);
                         app.open_link(link);
                     }
                     Ok(Box::new(app))

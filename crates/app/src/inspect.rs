@@ -28,7 +28,9 @@ pub(crate) const FEATURE: Feature = Feature::new("inspect")
     .places(&[("inside", "the inside of the chip")])
     .shows(&[("the inside of the chip", |app| app.is_in_column(&COLUMN))])
     .column(&COLUMN)
-    .bar(&[OnBar::new("inside", Bar::Views, 80).lit(|app| app.is_in_column(&COLUMN))]);
+    .bar(&[OnBar::new("inside", Bar::Views, 80)
+        .leaves(20)
+        .lit(|app| app.is_in_column(&COLUMN))]);
 
 /// The chip, where the inspector is.
 pub(crate) const COLUMN: Column = Column::new("inside", App::inside).share(0.46);
@@ -1505,6 +1507,7 @@ mod tests {
     use super::*;
     use crate::{
         app::tests::{picture, window},
+        bars::tests::press,
         debug::tests::{C, SKETCH, line},
     };
 
@@ -1546,9 +1549,7 @@ mod tests {
 
     /// Shows the inside of the chip, by its button.
     fn look(harness: &mut Harness<'static, App>) {
-        let name = tr("Inside the chip (I)", "Dentro do chip (I)");
-        harness.get_by_label(name).click();
-        harness.run_steps(3);
+        press(harness, tr("Inside the chip (I)", "Dentro do chip (I)"));
         assert!(harness.state().is_in_column(&COLUMN));
     }
 

@@ -41,7 +41,7 @@ fn offers(address: Option<&str>, messages: &[&str]) -> (Offers, Pretend) {
     (offers, line)
 }
 
-fn sent(line: &Pretend) -> Vec<String> {
+pub(crate) fn sent(line: &Pretend) -> Vec<String> {
     let sent = line.sent().into_iter();
     sent.map(|parcel| String::from_utf8(parcel.body).unwrap())
         .collect()
@@ -76,6 +76,25 @@ fn nothing_goes_before_the_person_says_so_and_then_only_what_they_said() {
     let second = sent(&line).pop().unwrap();
     assert!(second.contains("porch") && second.contains("project.json"));
     assert!(!store::load_reports());
+}
+
+#[test]
+fn what_a_real_board_did_goes_only_while_it_is_ticked() {
+    let (mut offers, line) = offers(Some(SOMEWHERE), &[]);
+    for with_board in [false, true] {
+        let mut offer = Offer::new(caught("it broke"), When::Now);
+        offer.board = Some("D8 stays low".to_owned());
+        offer.with_board = with_board;
+        offer.read();
+        let shown = offer.lines.join("\n");
+        assert_eq!(shown.contains("D8 stays low"), with_board);
+        offers.send(offer);
+        let went = sent(&line).pop().unwrap();
+        assert_eq!(went.contains("D8 stays low"), with_board);
+        assert_eq!(went.contains("real-board.txt"), with_board);
+        assert!(!went.contains("project.json"));
+        assert!(offers.arrived().is_some());
+    }
 }
 
 #[test]
@@ -178,7 +197,7 @@ fn click(harness: &mut Window, label: &str) {
 }
 
 /// A window of a build that has somewhere to send.
-fn sends(harness: &mut Window) -> Pretend {
+pub(crate) fn sends(harness: &mut Window) -> Pretend {
     let line = Pretend::default();
     harness.state_mut().offers.post = Post::new(Some(SOMEWHERE), Box::new(line.clone()));
     line
