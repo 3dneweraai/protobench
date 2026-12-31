@@ -9,7 +9,7 @@
 
 import { readFile } from "node:fs/promises";
 
-import { browser, pages, same, serve, wait } from "./browser.mjs";
+import { browser, same, serve, wait } from "./browser.mjs";
 
 const picture = process.argv[2] ?? "web-test-embed";
 const root = new URL("../", import.meta.url);
@@ -49,10 +49,10 @@ const bar = `addEventListener("DOMContentLoaded", () => {
   if (document.querySelector('meta[name="paginas-barra"][content="nao"]')) return;
   document.body.prepend(document.createElement("site-bar"));
 });`;
-const withBar = async (path) => String(await readFile(new URL(path, pages))).replace("<head>", '<head><script src="/bar.js"></script>');
-const site = await serve(pages.pathname, new Map([["/bar.js", bar],
-  ["/embed/", await withBar("embed/index.html")], ["/p/", await withBar("p/index.html")],
-  ["/shop/", await withBar("shop/index.html")]]));
+const withBar = async (path) => String(await bytes(path)).replace("<head>", '<head><script src="/bar.js"></script>');
+const site = await serve(new URL("web/", root).pathname, new Map([["/bar.js", bar],
+  ["/embed/", await withBar("web/embed/index.html")], ["/p/", await withBar("web/p/index.html")],
+  ["/shop/", await withBar("web/shop/index.html")]]));
 // The page of somebody else, at another address: three of them, and room to
 // scroll past.
 const stands = new Map();

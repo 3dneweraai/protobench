@@ -5,7 +5,7 @@
 
 import { readFile } from "node:fs/promises";
 
-import { browser, pages, same, serve, wait } from "./browser.mjs";
+import { browser, same, serve, wait } from "./browser.mjs";
 
 const picture = process.argv[2] ?? "web-test-visit";
 const root = new URL("../", import.meta.url);
@@ -35,8 +35,8 @@ const bar = `addEventListener("DOMContentLoaded", () => {
   document.body.prepend(bar);
 });`;
 const stands = new Map([["/bar.js", bar],
-  ["/", (await readFile(new URL("index.html", pages), "utf8")).replace("<head>", '<head><script src="/bar.js"></script>')]]);
-const site = await serve(pages.pathname, stands);
+  ["/", (await text("web/index.html")).replace("<head>", '<head><script src="/bar.js"></script>')]]);
+const site = await serve(new URL("web/", root).pathname, stands);
 const tab = await browser(github);
 const { evaluate, until } = tab;
 
