@@ -21,8 +21,8 @@ use crate::{
 pub(crate) const FEATURE: Feature = Feature::new("bars").bar(&[OnBar::new(MORE, Bar::Views, 35)
     .called(|_| {
         tr(
-            "More: what shows and is heard",
-            "Mais: o que aparece e se ouve",
+            "More: what else there is to see",
+            "Mais: o que mais há para ver",
         )
     })
     .signed(|_| {
@@ -739,8 +739,8 @@ pub(crate) mod tests {
 
     fn more() -> &'static str {
         tr(
-            "More: what shows and is heard",
-            "Mais: o que aparece e se ouve",
+            "More: what else there is to see",
+            "Mais: o que mais há para ver",
         )
     }
 
@@ -905,6 +905,30 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn the_sound_and_what_runs_and_stops_the_bench_never_leave() {
+        for name in ["sound", "run", "restart"] {
+            let there: Vec<_> = feature::entries()
+                .iter()
+                .filter(|entry| entry.name == name)
+                .collect();
+            assert!(!there.is_empty(), "{name}");
+            for entry in there {
+                assert!(entry.leaves.is_none(), "{name} can leave");
+                assert_eq!(entry.windows, Windows::All, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_with_a_menu_of_its_own_goes_in_the_menu_of_what_left() {
+        for entry in feature::entries() {
+            let is_in_more = entry.leaves.is_some_and(|leaves| leaves.is_in_more);
+            let has_menu = entry.menu.is_some();
+            assert!(!(is_in_more && has_menu), "{} would not open", entry.name);
+        }
+    }
+
     /// Nothing on a bar is out of it or lower than a finger needs, and no bar
     /// is out of the window or over another.
     fn all_is_in_place(harness: &Window, tag: &str) {
@@ -973,7 +997,7 @@ pub(crate) mod tests {
 
     /// In the order the brief of the bars asks for: the shopping list, then
     /// the schematic, then the board, then what searches everything. The
-    /// count of problems never leaves.
+    /// count of problems and the sound never leave.
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn what_leaves_as_the_window_narrows_leaves_in_its_order() {
@@ -987,6 +1011,8 @@ pub(crate) mod tests {
             let left = ORDER.map(|name| app.has_left(name));
             assert!(left.is_sorted_by(|a, b| a >= b), "{wide}: {left:?}");
             assert!(!app.has_left("problems"));
+            let sound = tr("Turn the sound off", "Desligar o som");
+            assert!(harness.query_by_label(sound).is_some(), "{wide}");
             most = most.max(left.iter().filter(|left| **left).count());
             all_is_in_place(&harness, &wide.to_string());
         }
