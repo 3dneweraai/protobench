@@ -37,7 +37,7 @@ use crate::{
 pub(crate) const EDGE: f32 = 10.0;
 /// How tall the toolbar is, with its margins.
 pub(crate) const BAR: f32 = 46.0;
-const INSPECTOR: f32 = 292.0;
+pub(crate) const INSPECTOR: f32 = 292.0;
 const TALLEST: f32 = 700.0;
 /// How tall the serial monitor is.
 const MONITOR: f32 = 236.0;
@@ -790,8 +790,9 @@ impl eframe::App for App {
             return;
         }
         self.versions_frame(ui.ctx());
-        if self.look_back(ui) {
-            // An older version stands where the bench does, only to be seen.
+        if self.arrange_frame(ui) || self.look_back(ui) {
+            // Another bench stands where this one does, only to be seen: the
+            // circuit in order, or an older version.
             self.forget_what_was_said(ui.ctx());
             return;
         }
