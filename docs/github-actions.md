@@ -100,6 +100,10 @@ In a pull request the same words are on line 4 of `tests/button.yaml`. Put
   under `with`, says which, and the step goes once for each.
 - **The report for another tool** is in `protobench-report/junit.xml` and
   `report.json`, for a step that comes after with `if: always()`.
+- **A larger example**: [Maestro](https://github.com/3dneweraai/maestro-2kb), a
+  composer in 2 KB of memory, has four scenarios in
+  [`tests/maestro.yaml`](https://github.com/3dneweraai/maestro-2kb/blob/ba2bf43ecb7f8a9ad64037973372d89aa8320ecf/tests/maestro.yaml),
+  with its buzzer, its display, its keypad and its knob, run by this action.
 - **On your own computer** it is `protobench test`, in the folder of the
   project.
 

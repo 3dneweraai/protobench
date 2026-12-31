@@ -100,6 +100,11 @@ Volte para `lit`.
   de `with`, diz qual, e o passo se repete para cada um.
 - **O relatório para outra ferramenta** está em `protobench-report/junit.xml` e
   `report.json`, para um passo que venha depois com `if: always()`.
+- **Um exemplo maior**: o [Maestro](https://github.com/3dneweraai/maestro-2kb),
+  um compositor em 2 KB de memória, tem quatro cenários em
+  [`tests/maestro.yaml`](https://github.com/3dneweraai/maestro-2kb/blob/ba2bf43ecb7f8a9ad64037973372d89aa8320ecf/tests/maestro.yaml),
+  com o buzzer, o display, o teclado e o potenciômetro, executados por esta
+  action.
 - **No seu computador** é `protobench test`, na pasta do projeto.
 
 As 40 letras depois do `@` são um commit do Protobench. Elas apontam sempre para
