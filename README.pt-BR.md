@@ -72,7 +72,7 @@ desligado.
 No navegador, com WebGPU ou WebGL 2: `scripts/web.sh` monta a pasta `web/`,
 pronta para ser servida como está.
 
-## Monte com IA
+## Crie com IA
 
 `protobench mcp` é um servidor do
 [Model Context Protocol](https://modelcontextprotocol.io): um assistente que
@@ -89,7 +89,7 @@ Com o Claude Code: `claude mcp add protobench -- protobench mcp`.
 Depois, peça o que quiser: "uma luz noturna que acende no escuro". A janela
 acompanha o arquivo que o assistente escreve, então você vê o circuito ser
 montado e pode mexer nele a qualquer momento: os dois trabalham nele ao mesmo
-tempo. A estrela na barra de título da janela, **Montar com IA**, tem tudo isso
+tempo. A estrela na barra de título da janela, **Criar com IA**, tem tudo isso
 pronto para copiar. [docs/mcp.md](docs/mcp.md) conta como vocês dois dividem um
 projeto e o que é preciso para compilar, [docs/tools](docs/tools/) tem uma página
 para cada coisa que um assistente pode pedir, e
