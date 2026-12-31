@@ -85,6 +85,8 @@ const MCUCR_KEPT: u8 = 0x70;
 const GROUPS: usize = 3;
 /// BREAK, which stops the chip for a debugger.
 const BREAK: u16 = 0x9598;
+/// A word of flash nothing was written to.
+const ERASED: u16 = 0xffff;
 
 /// A reset by the watchdog lasts one.
 const RESET: u64 = 1;
@@ -1808,9 +1810,16 @@ impl<C: Chip> Cpu<C> {
         format!("{what}, by the instruction at {:#06x}", at * 2)
     }
 
-    /// The instruction it stopped before, once it is told to go on.
+    /// What it does at a word that has nothing to do: the instruction it
+    /// stopped before, once it is told to go on, and nothing at an erased word
+    /// of the boot section. A new Nano starts 1.5 KB before its bootloader, and
+    /// the chip runs over what is erased up to it.
     #[cold]
     fn passing(&self, at: usize) -> Option<Op> {
+        let is_before_a_bootloader = self.first != 0 && at >= self.first;
+        if is_before_a_bootloader && self.flash[at] == ERASED && !self.is_shut(at) {
+            return Some(Op::Nop);
+        }
         let goes = self.passed == self.cycles && self.stops.contains(&at) && !self.is_shut(at);
         goes.then(|| self.decoded(at)).flatten()
     }
