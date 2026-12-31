@@ -285,3 +285,29 @@ fn a_part_that_burned_is_whole_before_it_did_and_burnt_again_after() {
     sim.go_to(end);
     assert!(sim.built.is_burnt(light) && says(&sim));
 }
+
+#[test]
+fn what_a_scenario_took_note_of_is_left_when_the_run_goes_another_way() {
+    let mut sim = example("dimmer");
+    sim.remember(MOST);
+    sim.recorder = Some(protobench_scenario::Recorder::default());
+    let knob = part(&sim, "R1");
+    let Kind::Potentiometer { ohms, .. } = sim.opened.project.parts[knob].kind else {
+        panic!("a knob");
+    };
+    let turned = |turn| Kind::Potentiometer { ohms, turn };
+    run(&mut sim, 10);
+    sim.set(knob, turned(0.9));
+    run(&mut sim, 10);
+    let end = sim.past().unwrap().to;
+    // To look is nothing, and it goes on from the end as it was.
+    sim.go_to(Time::from_ps(end.as_ps() / 2));
+    sim.go_to(end);
+    sim.set(knob, turned(0.8));
+    assert!(sim.recorder.as_ref().is_some_and(|recorder| !recorder.is_empty()));
+    // Something done at an earlier instant is of another run.
+    run(&mut sim, 5);
+    sim.go_to(Time::from_ps(end.as_ps() / 2));
+    sim.set(knob, turned(0.1));
+    assert!(sim.recorder.is_none());
+}

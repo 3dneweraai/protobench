@@ -14,6 +14,7 @@ use protobench_project::{
     Along, Answer, Built, Did, Facts, Finding, Harm, Keys, Kind, Paths, Record, Severity, Terminal,
     Wish, findings, why,
 };
+use protobench_scenario::{Act, Play, Recorder, Stage, View};
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
@@ -32,6 +33,9 @@ const LONGEST: f64 = 0.1;
 const PAUSE: f64 = 0.5;
 /// The bench advances, and is measured, this much at a time.
 const STEP: Span = Span::from_ms(1);
+/// How many steps go by between two looks for what is wrong with the circuit,
+/// while a scenario goes: as many as with no window.
+const LOOK: u64 = 20;
 /// How many steps are remembered for the scope.
 const MEMORY: usize = 3_000;
 /// Between two of the dots that show current moving, in millimeters.
@@ -158,6 +162,12 @@ pub(crate) struct Sim {
     pub(crate) debug: Debugger,
     /// What it takes to go back to an instant of the run.
     travel: travel::Travel,
+    /// The scenario it goes through, if one was put on it as it was turned on.
+    /// It does what a person would, and stands still where that ends.
+    pub(crate) play: Option<Play>,
+    /// Takes note of what a person does on it, when that was asked for as it
+    /// was turned on.
+    pub(crate) recorder: Option<Recorder>,
 }
 
 /// How fast current is shown moving, in millimeters a second. Real charge
@@ -234,6 +244,8 @@ impl Sim {
             keeping: true,
             debug: Debugger::default(),
             travel: travel::Travel::default(),
+            play: None,
+            recorder: None,
             opened,
             built,
             scene,
@@ -349,6 +361,7 @@ impl Sim {
             return;
         }
         self.opened.project.parts[part].kind = kind;
+        self.did_by_hand(|| Act::Set { part, kind });
         if matches!(kind, Kind::Switch { .. }) {
             // Its lever moves.
             self.scene = Scene::new(&self.opened.project);
@@ -429,15 +442,20 @@ impl Sim {
         why(&self.opened.project, &self.built, &self.record, wish)
     }
 
-    /// Looks again for what is wrong, when the run told something new.
+    /// Looks again for what is wrong, when the run told something new. A
+    /// scenario looks by the time of the bench, and not by the frames.
     fn check(&mut self) {
         self.goes_on();
-        let facts = self.record.facts();
-        if facts != self.facts {
-            self.travel.told(&self.record, self.built.bench.now());
-            self.findings = findings(&self.opened.project, Some(&facts));
-            self.facts = facts;
+        if self.play.is_none() && self.record.facts() != self.facts {
+            self.find();
         }
+    }
+
+    /// Looks again for what is wrong.
+    fn find(&mut self) {
+        self.travel.told(&self.record, self.built.bench.now());
+        self.facts = self.record.facts();
+        self.findings = findings(&self.opened.project, Some(&self.facts));
     }
 
     pub(crate) fn seconds(&self) -> f64 {
@@ -485,12 +503,28 @@ impl Sim {
                 if let Err(error) = done {
                     self.error = Some(error.to_string());
                 }
+                let key = is_keypad.then_some(key);
+                self.did_by_hand(|| Act::Hold { part, key, down });
             }
         }
     }
 
+    /// Takes note of something a person did, while that is wanted.
+    fn did_by_hand(&mut self, act: impl FnOnce() -> Act) {
+        // From an earlier instant it is another run, that nobody took note of.
+        self.goes_on();
+        let ms = self.steps();
+        if let Some(recorder) = &mut self.recorder {
+            recorder.note(ms, act());
+        }
+    }
+
+    /// How many whole steps went by since it was turned on.
+    pub(crate) fn steps(&self) -> u64 {
+        (self.built.bench.now() - Time::ZERO).as_ps() / STEP.as_ps()
+    }
+
     /// Presses or lets go of one key of a keypad, whatever the others do.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn press_key(&mut self, part: usize, key: usize, down: bool) {
         let first = self.button_of.get(part).copied().flatten();
         let Some(first) = first.filter(|_| self.is_keypad(part) && key < Keys::COUNT) else {
@@ -503,7 +537,6 @@ impl Sim {
     }
 
     /// Presses or lets go of one button, whatever the others do.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn press(&mut self, part: usize, down: bool) {
         let Some(button) = self.button_of.get(part).copied().flatten() else {
             return;
@@ -543,8 +576,9 @@ impl Sim {
             // It stopped where it was asked to: the rest is not owed.
             self.owed = 0.0;
         }
-        if self.speed < 1.0 && done == 0.0 && self.owed > 0.0 {
-            // Slower than a step a frame: go by what there is.
+        if self.speed < 1.0 && done == 0.0 && self.owed > 0.0 && self.play.is_none() {
+            // Slower than a step a frame: go by what there is. A scenario
+            // goes by whole steps, whatever the pace.
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let span = Span::from_ps((self.owed * 1e12) as u64);
             self.advance(span);
@@ -639,6 +673,7 @@ impl Sim {
         self.unsent.push(b'\n');
         self.send_typed();
         self.heard.typed_at(self.built.bench.now().as_ps(), line);
+        self.did_by_hand(|| Act::Type(line.to_owned()));
     }
 
     /// Sends what was typed, once the board listens.
@@ -793,14 +828,21 @@ impl Sim {
     }
 
     fn step(&mut self, span: Span) {
+        if let Some(mut play) = self.play.take() {
+            play.go(self);
+            // It stands where that ended, to be looked at.
+            self.running &= !play.is_over();
+            self.play = Some(play);
+            return;
+        }
         self.advance(span);
         self.send_typed();
         self.note();
     }
 
     /// Takes note of a step that went by: for the scope, and of the most that
-    /// went through each part and pin.
-    fn note(&mut self) {
+    /// went through each part and pin. Answers what went on in it.
+    fn note(&mut self) -> Did {
         self.travel.step(self.built.bench.now());
         for (part, trace) in self.traces.iter_mut().enumerate() {
             #[allow(clippy::cast_possible_truncation)]
@@ -817,6 +859,7 @@ impl Sim {
             }
         }
         self.did.add(&did);
+        did
     }
 
     fn advance(&mut self, span: Span) {
@@ -947,6 +990,52 @@ impl Sim {
                 self.lamps[*lamp] = (f32::from(*color) / 255.0).powf(0.55);
             }
         }
+    }
+}
+
+/// A scenario goes on it as it does with no window: the same things, in the
+/// same order.
+impl Stage for Sim {
+    fn view(&self) -> View<'_> {
+        View {
+            project: &self.opened.project,
+            built: &self.built,
+            record: &self.record,
+            findings: &self.findings,
+        }
+    }
+
+    fn act(&mut self, act: &Act) -> Result<(), String> {
+        match act {
+            Act::Hold {
+                part,
+                key: Some(key),
+                down,
+            } => self.press_key(*part, *key, *down),
+            Act::Hold { part, down, .. } => self.press(*part, *down),
+            Act::Set { part, kind } => {
+                self.set(*part, *kind);
+                self.find();
+            }
+            Act::Type(line) => self.type_line(line),
+        }
+        self.error.clone().map_or(Ok(()), Err)
+    }
+
+    fn pass(&mut self) -> Result<(Did, Vec<u8>), String> {
+        self.advance(STEP);
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        self.send_typed();
+        let did = self.note();
+        if self.steps().is_multiple_of(LOOK) && self.record.facts() != self.facts {
+            self.find();
+        }
+        let said = self.built.serial.take();
+        let now = self.built.bench.now().as_ps();
+        self.heard.hear_at(now, &said);
+        Ok((did, said))
     }
 }
 

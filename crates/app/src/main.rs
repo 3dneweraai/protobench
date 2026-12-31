@@ -39,13 +39,14 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
         Runs a project for MS milliseconds (100) with no window and draws it.
 
     protobench test [folder | project.json | owner/name] [--scenario NAME]
-                    [--junit FILE] [--json FILE] [--pictures FOLDER] [--list]
-                    [--build | --no-build]
+                    [--junit FILE] [--json FILE] [--pictures FOLDER]
+                    [--vcd FOLDER] [--list] [--build | --no-build]
         Tries the scenarios of a project, the files tests/*.yaml beside it,
         with no window: the project of this folder, when none is named.
         --scenario tries one of them, by its name or its file, and may be
         given again, and --list only tells which there are. --pictures draws
-        the bench as it was when one failed.
+        the bench as it was when one failed, and --vcd writes what every
+        pin did until then.
         docs/scenarios.md tells how one is written.
 
     protobench run [project] [--for 5s] [--serial] [--build | --no-build]

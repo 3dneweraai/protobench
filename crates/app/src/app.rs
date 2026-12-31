@@ -797,9 +797,10 @@ impl eframe::App for App {
             return;
         }
         self.versions_frame(ui.ctx());
-        if self.arrange_frame(ui) || self.look_back(ui) {
+        if self.arrange_frame(ui) || self.scenarios_frame(ui) || self.look_back(ui) {
             // Another bench stands where this one does, only to be seen: the
-            // circuit in order, or an older version.
+            // circuit in order, one that a scenario goes through, or an older
+            // version.
             self.forget_what_was_said(ui.ctx());
             return;
         }
