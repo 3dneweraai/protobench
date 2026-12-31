@@ -143,6 +143,9 @@ pub(crate) struct Heard {
     pub(crate) fresh: bool,
     /// All of it with when it was said, to be able to go back.
     log: Log,
+    /// All that came since someone else took it, for who asked to be told.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    tap: Option<String>,
 }
 
 /// What was said and typed, by when.
@@ -215,23 +218,40 @@ impl Heard {
     /// Shows what had been said by an instant, before now or after.
     pub(crate) fn go_to(&mut self, at: u64) {
         let mut log = std::mem::take(&mut self.log);
-        *self = Self::default();
+        let mut then = Self::default();
         let said = log.words.partition_point(|(when, _)| *when <= at);
         for (_, word) in log.words.range(..said) {
             match word {
-                Word::Heard(bytes) => self.hear(bytes),
-                Word::Typed(line) => self.typed(line),
+                Word::Heard(bytes) => then.hear(bytes),
+                Word::Typed(line) => then.typed(line),
             }
         }
-        // It was read already.
-        self.fresh = false;
+        // It was read already, and told to who asked.
+        then.fresh = false;
+        #[cfg(any(test, target_arch = "wasm32"))]
+        {
+            then.tap = self.tap.take();
+        }
         log.shown = (said < log.words.len()).then_some(said);
-        self.log = log;
+        then.log = log;
+        *self = then;
     }
 
     /// The run goes on from the instant that is looked at.
     pub(crate) fn go_on(&mut self) {
         self.log.go_on();
+    }
+
+    /// Keeps what comes from now on, for [`Self::tapped`] to answer.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn tap(&mut self) {
+        self.tap.get_or_insert_default();
+    }
+
+    /// What came since this was last asked, as text, with its ends of lines.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn tapped(&mut self) -> String {
+        self.tap.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
     /// Takes in bytes the board sent, as UTF-8. What is not text shows as �.
@@ -271,6 +291,10 @@ impl Heard {
 
     fn put(&mut self, c: char) {
         self.plot.put(c);
+        #[cfg(any(test, target_arch = "wasm32"))]
+        if let Some(tap) = &mut self.tap {
+            tap.push(c);
+        }
         match c {
             '\n' => {
                 if self.open.take().is_none() {

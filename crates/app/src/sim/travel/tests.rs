@@ -65,6 +65,9 @@ fn seen(sim: &Sim) -> Seen {
     }
 }
 
+// Going to an instant takes all that was done at it, so what is compared with
+// one is seen before the hand does anything else.
+
 #[test]
 fn all_of_the_window_goes_back_to_an_instant_and_forward_again() {
     let mut sim = example("talk");
@@ -73,11 +76,13 @@ fn all_of_the_window_goes_back_to_an_instant_and_forward_again() {
     let knob = part(&sim, "R1");
     run(&mut sim, 8);
     let quiet = seen(&sim);
+    run(&mut sim, 1);
     sim.type_line("on");
     run(&mut sim, 8);
     let on = seen(&sim);
     let lamp = sim.scene.lamp_of[part(&sim, "D1")][0];
     assert!(sim.lamps[lamp] > 0.9);
+    run(&mut sim, 1);
     let (ohms, turn) = (10_000.0, 0.8);
     sim.set(knob, Kind::Potentiometer { ohms, turn });
     run(&mut sim, 12);
@@ -97,9 +102,9 @@ fn all_of_the_window_goes_back_to_an_instant_and_forward_again() {
     // It was only looked at: the run goes on as if nothing had been.
     let mut other = example("talk");
     other.watch(&[Terminal::Digital(13), Terminal::Analog(0)]);
-    run(&mut other, 8);
+    run(&mut other, 9);
     other.type_line("on");
-    run(&mut other, 8);
+    run(&mut other, 9);
     other.set(knob, Kind::Potentiometer { ohms, turn });
     run(&mut other, 12);
     other.type_line("off");
@@ -116,6 +121,7 @@ fn from_an_earlier_instant_the_run_goes_on_and_what_came_after_is_gone() {
     sim.remember(MOST);
     run(&mut sim, 8);
     let then = seen(&sim);
+    run(&mut sim, 1);
     sim.type_line("on");
     run(&mut sim, 12);
     let end = sim.built.bench.now();
@@ -159,6 +165,7 @@ fn a_button_that_was_held_is_held_again_and_a_switch_is_where_it_was() {
     step(&mut sim, None);
     step(&mut sim, Some(button));
     let held = seen(&sim);
+    step(&mut sim, Some(button));
     step(&mut sim, None);
     let end = seen(&sim);
     sim.go_to(held.at);

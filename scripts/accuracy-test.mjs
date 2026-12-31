@@ -43,7 +43,7 @@ export const accuracy = async ({ call, evaluate, page, picture, served }) => {
   const visit = async () => {
     await call("Page.navigate", { url: `${page}accuracy/?visit=${++visits}` });
     for (let tries = 0; !(await evaluate(
-      `location.search === "?visit=${visits}" && document.documentElement.dataset.ready === "yes"`)); tries++) {
+      `location.search === "?visit=${visits}" && document.documentElement?.dataset.ready === "yes"`)); tries++) {
       if (tries > 50) throw new Error("how accurate it is did not open");
       await new Promise((later) => setTimeout(later, 100));
     }
