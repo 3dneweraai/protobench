@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { goesToo } from "./chrome.mjs";
+
 const same = (got, wanted, what) => {
   const [one, other] = [JSON.stringify(got), JSON.stringify(wanted)];
   if (one !== other) throw new Error(`how accurate it is: ${what} is ${one}, not ${other}`);
@@ -215,9 +217,9 @@ const alone = async (picture) => {
     }
   });
   await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
-  const chrome = spawn(process.env.CHROME ?? "google-chrome", ["--headless=new", "--no-sandbox", "--window-size=1280,800",
+  const chrome = goesToo(spawn(process.env.CHROME ?? "google-chrome", ["--headless=new", "--no-sandbox", "--window-size=1280,800",
     "--remote-debugging-port=0", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
-    `--user-data-dir=${await mkdtemp(join(tmpdir(), "protobench-"))}`, "about:blank"]);
+    `--user-data-dir=${await mkdtemp(join(tmpdir(), "protobench-"))}`, "about:blank"]));
   const address = await new Promise((found, failed) => {
     let said = "";
     chrome.stderr.on("data", (chunk) => {
