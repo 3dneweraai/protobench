@@ -14,20 +14,20 @@ pub(crate) struct Aes {
     /// What the next block is joined with, as the memory has it.
     joined: [u32; 4],
     /// Whether the DMA brings the blocks, how many, and how they are joined.
-    is_brought: bool,
+    brought: u32,
     blocks: u32,
     how: u32,
-    is_wide: bool,
+    wide: u32,
     /// Blocks are to be brought now.
     waits: bool,
     /// They were, and nobody said yet that this was seen.
     is_through: bool,
     is_done: bool,
-    let_through: bool,
+    let_through: u32,
 }
 
 state!(struct Aes {
-    key, text, done, mode, joined, is_brought, blocks, how, is_wide, waits, is_through, is_done,
+    key, text, done, mode, joined, brought, blocks, how, wide, waits, is_through, is_done,
     let_through,
 } leaves {});
 
@@ -252,7 +252,7 @@ impl Aes {
         let joined = bytes(&self.joined);
         let mut joined = std::array::from_fn(|at| joined[at]);
         let key = self.ready();
-        let done = join(&key, self.how, is_back, self.is_wide, &mut joined, text)?;
+        let done = join(&key, self.how, is_back, self.wide != 0, &mut joined, text)?;
         for (word, bytes) in self.joined.iter_mut().zip(joined.as_chunks().0) {
             *word = u32::from_le_bytes(*bytes);
         }
@@ -280,11 +280,11 @@ impl Block for Aes {
             MODE => self.mode,
             STATE => 2 * u32::from(self.is_through),
             JOINED..0x60 => self.joined[place],
-            BROUGHT => self.is_brought.into(),
+            BROUGHT => self.brought,
             HOW => self.how,
             BLOCKS => self.blocks,
-            WIDE => self.is_wide.into(),
-            LET_THROUGH => self.let_through.into(),
+            WIDE => self.wide,
+            LET_THROUGH => self.let_through,
             _ => return None,
         })
     }
@@ -296,15 +296,15 @@ impl Block for Aes {
             // Keys of 192 bits are for other chips.
             MODE if value < 8 && value & 1 == 0 => self.mode = value,
             TRIGGER if value & 1 == 0 => {}
-            TRIGGER if self.is_brought => self.waits = true,
+            TRIGGER if self.brought != 0 => self.waits = true,
             TRIGGER => self.work(),
             JOINED..0x60 => self.joined[at as usize / 4 % 4] = value,
-            BROUGHT => self.is_brought = value & 1 != 0,
+            BROUGHT => self.brought = value & 1,
             HOW => self.how = value & 7,
             BLOCKS => self.blocks = value,
-            WIDE => self.is_wide = value & 1 != 0,
+            WIDE => self.wide = value & 1,
             CLEAR => self.is_done &= value & 1 == 0,
-            LET_THROUGH => self.let_through = value & 1 != 0,
+            LET_THROUGH => self.let_through = value & 1,
             LEAVE => self.is_through = false,
             _ => return None,
         }
@@ -312,7 +312,7 @@ impl Block for Aes {
     }
 
     fn asks(&self) -> bool {
-        self.is_done && self.let_through
+        self.is_done && self.let_through != 0
     }
 }
 

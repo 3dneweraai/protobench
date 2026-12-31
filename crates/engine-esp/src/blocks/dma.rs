@@ -306,22 +306,19 @@ mod tests {
 
     #[test]
     fn it_follows_its_lists_out_and_back() {
-        let mut memory = Memory::new(&[], 0x1000, &[]);
+        let mut memory = Memory::new(&[], 0x1_0000, &[]);
         let written = memory.written();
-        memory.map(AT, 0x1000, written);
+        memory.map(AT, 0x1_0000, written);
         let text: Vec<u8> = (1..=40).collect();
         memory.write(AT + 0x100, &text);
+        let piece = |len: u32, size: u32| OWNED | len << 12 | size;
         // Out: 25 bytes and then 15, from places that are no whole words.
-        put(
-            &mut memory,
-            AT,
-            [OWNED | 25 << 12 | 25, AT + 0x100, AT + 12],
-        );
-        let last = OWNED | END | 15 << 12 | 15;
+        put(&mut memory, AT, [piece(25, 25), AT + 0x100, AT + 12]);
+        let last = END | piece(15, 15);
         put(&mut memory, AT + 12, [last, AT + 0x119, 0]);
-        // Back: 32 bytes, and 16 of which 8 are for something else.
-        put(&mut memory, AT + 24, [OWNED | 32, AT + 0x200, AT + 36]);
-        put(&mut memory, AT + 36, [OWNED | 24, AT + 0x300, 0]);
+        // Back: 32 bytes, and 16 where there is room for 24.
+        put(&mut memory, AT + 24, [piece(0, 32), AT + 0x200, AT + 36]);
+        put(&mut memory, AT + 36, [piece(0, 24), AT + 0x300, 0]);
 
         let mut dma = Dma::default();
         for (at, value) in [
@@ -343,8 +340,8 @@ mod tests {
         assert_eq!(memory.near(AT + 0x200), Some([1_u8, 2, 3, 4]));
         assert_eq!(memory.near(AT + 0x300), Some([33_u8, 34, 35, 36]));
         let head = |at| memory.near(at).map(u32::from_le_bytes);
-        assert_eq!(head(AT + 24), Some(32 << 12 | 32));
-        assert_eq!(head(AT + 36), Some(END | 16 << 12 | 24));
+        assert_eq!(head(AT + 24), Some(piece(32, 32) & !OWNED));
+        assert_eq!(head(AT + 36), Some(END | piece(16, 24) & !OWNED));
         let all = OUT_DONE | OUT_END | OUT_ALL | BACK_DONE | BACK_END;
         assert_eq!(dma.read(0, 0), Some(all));
         assert_eq!(dma.which_ask(), 0);

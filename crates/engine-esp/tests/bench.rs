@@ -238,7 +238,9 @@ fn a_press_wakes_a_program_that_waits() {
 fn how_the_run_of_a_program_is_cut_changes_nothing() {
     let run = |step: Span| {
         let mut rig = parts();
-        let button = rig.bench.add(Button::new([120, 124, 133, 137].map(ms).to_vec()));
+        let button = rig
+            .bench
+            .add(Button::new([120, 124, 133, 137].map(ms).to_vec()));
         rig.join("button", 1, button, Button::PIN);
         let nets = [rig.wire("led", 3), rig.wire("woken", 4), rig.sends];
         let probes = nets.map(|net| rig.bench.watch_net(net).unwrap());
