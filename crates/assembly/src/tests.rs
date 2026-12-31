@@ -388,6 +388,11 @@ fn a_wire_one_hole_over_is_found_before_the_rest_is_built() {
     assert!(told.any(|words| words.contains('8')), "{found:?}");
 }
 
+/// How many pictures there are in it.
+fn drawn(text: &str) -> usize {
+    text.matches("viewBox=").count()
+}
+
 #[test]
 fn every_step_of_every_example_has_a_picture_with_the_places_it_names() {
     for (name, project) in examples() {
