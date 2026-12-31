@@ -3,9 +3,9 @@
 
 use std::collections::HashMap;
 
-use protobench_library::{Tip, Unit};
+use protobench_library::Tip;
 
-use crate::{Board, Kind, Part, Project, Terminal, amount::capacitance, build::Joined, nominal};
+use crate::{Board, Kind, Part, Project, Terminal, build::Joined};
 
 /// The same words in English and in Portuguese.
 pub type Both = [String; 2];
@@ -88,7 +88,7 @@ impl Good {
         match self {
             Self::Part(kind) => match kind.color() {
                 Some(color) => Some(color.word().to_owned()),
-                None => kind.measured().map(|(_, told)| told),
+                None => kind.measured(),
             },
             Self::Jumpers(jumper) => Some(
                 match jumper {
@@ -124,14 +124,7 @@ impl Good {
             Self::Jumpers(jumper) => return jumper.name(),
             Self::Part(kind) => kind,
         };
-        let shopping = &kind.package().shopping;
-        let by_color = || shopping.names.get(kind.color()?.word());
-        let own = shopping.name.as_ref().or_else(by_color);
-        let own = own.cloned().unwrap_or_default();
-        match kind.measured() {
-            Some((name, told)) => own.map(|own| own.replace(&format!("{{{name}}}"), &told)),
-            None => own,
-        }
+        kind.named(&kind.package().shopping)
     }
 }
 
@@ -258,17 +251,6 @@ impl Kind {
     /// a breadboard.
     fn tip(self) -> Tip {
         self.package().stands.wire_ends_in
-    }
-
-    /// The name of the setting it is picked with, such as its resistance, and
-    /// what that is at.
-    fn measured(self) -> Option<(&'static str, String)> {
-        let mut settings = self.package().settings.iter().zip(self.settings());
-        settings.find_map(|(range, (name, at))| match range.unit {
-            Some(Unit::Ohm) => Some((name, nominal(at, "Ω"))),
-            Some(Unit::Farad) => Some((name, capacitance(at))),
-            _ => None,
-        })
     }
 
     /// Whether each leg of it goes in a breadboard by a wire of its own, and not

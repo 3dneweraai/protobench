@@ -500,9 +500,11 @@ impl App {
     pub(crate) fn used(&mut self, kind: Kind) {
         let used = &mut self.shelf.kept.used;
         // An LED of another color is the same LED.
-        used.retain(|other| match (other, kind) {
-            (Kind::Led { .. }, Kind::Led { .. }) => false,
-            (other, kind) => *other != kind,
+        let package = kind.package();
+        let is_chosen = !package.choices.is_empty();
+        used.retain(|other| {
+            let is_same = is_chosen && std::ptr::eq(other.package(), package);
+            !is_same && *other != kind
         });
         used.insert(0, kind);
         used.truncate(USED);
