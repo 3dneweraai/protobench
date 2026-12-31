@@ -17,8 +17,8 @@ pub(crate) const FEATURE: Feature = Feature::new("sound")
     .actions(ACTIONS)
     .shows(&[("the sound", |app| !app.muted)])
     // What is heard of the bench, beside what is seen of it.
+    // It never leaves: who wants silence wants it at once.
     .bar(&[OnBar::new("sound", Bar::Views, 32)
-        .leaves(20)
         .called(|app| {
             if app.muted {
                 tr("Turn the sound on", "Ligar o som")
