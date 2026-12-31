@@ -12,6 +12,7 @@ publish.workspace = true
 [dependencies]
 protobench-contracts.workspace = true
 protobench-core.workspace = true
+protobench-instruments.workspace = true
 protobench-parts.workspace = true
 protobench-project.workspace = true
 saphyr-parser.workspace = true

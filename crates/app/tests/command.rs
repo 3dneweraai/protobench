@@ -137,7 +137,9 @@ fn a_scenario_that_fails_says_what_was_seen_and_marks_its_line_in_github() {
                  - expect: { D1: dark }\n";
     fs::write(folder.join("tests/held.yaml"), scene).unwrap();
     let path = folder.to_str().unwrap();
-    let output = protobench(&["test", path, "--scenario", "held"]);
+    let waves = folder.join("waves");
+    let vcd = waves.to_str().unwrap();
+    let output = protobench(&["test", path, "--scenario", "held", "--vcd", vcd]);
     let text = said(&output);
     assert_eq!(output.status.code(), Some(1), "{text}{}", error(&output));
     assert!(text.contains("FAIL It is dark while held"), "{text}");
@@ -145,6 +147,9 @@ fn a_scenario_that_fails_says_what_was_seen_and_marks_its_line_in_github() {
     assert!(text.contains("D1 should be dark."), "{text}");
     assert!(text.contains("0 passed, 1 failed"), "{text}");
     assert!(!text.contains("::error"), "{text}");
+    let wave = fs::read_to_string(waves.join("held-line-1.vcd")).unwrap();
+    assert!(wave.contains("$enddefinitions"), "{wave}");
+    assert!(wave.contains(" D13 $end"), "{wave}");
 
     let marked = Command::new(env!("CARGO_BIN_EXE_protobench"))
         .args(["test", path])

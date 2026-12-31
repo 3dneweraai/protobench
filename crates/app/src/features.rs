@@ -4,6 +4,7 @@
 use crate::feature::Feature;
 
 pub(crate) static FEATURES: &[&Feature] = &[
+    &crate::above::FEATURE,
     &crate::accuracy::FEATURE,
     &crate::analyzer::FEATURE,
     &crate::arrange::FEATURE,
@@ -11,12 +12,14 @@ pub(crate) static FEATURES: &[&Feature] = &[
     &crate::bars::FEATURE,
     &crate::bench::FEATURE,
     &crate::board::FEATURE,
+    &crate::callouts::FEATURE,
     &crate::carry::FEATURE,
     &crate::code::FEATURE,
     #[cfg(not(target_arch = "wasm32"))]
     &crate::company::FEATURE,
     &crate::copies::FEATURE,
     &crate::files::FEATURE,
+    &crate::hurts::FEATURE,
     &crate::inspect::FEATURE,
     &crate::language::FEATURE,
     #[cfg(not(target_arch = "wasm32"))]
@@ -30,6 +33,7 @@ pub(crate) static FEATURES: &[&Feature] = &[
     &crate::projects::FEATURE,
     &crate::reports::FEATURE,
     &crate::run::FEATURE,
+    &crate::scenarios::FEATURE,
     &crate::schematic::FEATURE,
     &crate::scope::FEATURE,
     &crate::select::FEATURE,

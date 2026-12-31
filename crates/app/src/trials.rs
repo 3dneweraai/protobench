@@ -12,9 +12,10 @@ use std::{
 };
 
 use protobench_contracts::Span;
+use protobench_instruments::vcd;
 use protobench_project::{Finding, Pick, Project, Severity};
 use protobench_publish::{PROJECT, Repository, Scenarios, native};
-use protobench_scenario::{Act, Outcome, Report, Scenario, Table, Tried, read, run};
+use protobench_scenario::{Act, Outcome, Report, Scenario, Table, Tried, read, run, waves};
 use serde_json::{Value, json};
 
 use crate::{IDLE, Opened, firmware, follow, picture, sim::Sim};
@@ -25,7 +26,7 @@ const FAILED: u8 = 1;
 const UNTRIED: u8 = 2;
 
 /// What a terminal is told, as the rest of the command does.
-const ENGLISH: Pick = |english, _| english;
+pub(crate) const ENGLISH: Pick = |english, _| english;
 
 /// The folder of a project its scenarios are in.
 const FOLDER: &str = "tests";
@@ -83,6 +84,7 @@ struct Asked {
     junit: Option<PathBuf>,
     json: Option<PathBuf>,
     pictures: Option<PathBuf>,
+    waves: Option<PathBuf>,
     /// Whether the scenarios are only told, and not tried.
     list: bool,
     /// How long to run for, in simulated milliseconds.
@@ -107,6 +109,7 @@ fn asked(mut args: impl Iterator<Item = String>, takes: &[&str]) -> Result<Asked
             "--junit" if is_ours => asked.junit = Some(value("a file to write")?.into()),
             "--json" if is_ours => asked.json = Some(value("a file to write")?.into()),
             "--pictures" if is_ours => asked.pictures = Some(value("a folder")?.into()),
+            "--vcd" if is_ours => asked.waves = Some(value("a folder")?.into()),
             "--for" if is_ours => {
                 let text = value("how long, such as 5s")?;
                 asked.ms = Some(lasting(&text).ok_or_else(|| {
@@ -240,7 +243,7 @@ fn inside(folder: &Path) -> Result<PathBuf, String> {
 }
 
 /// The files of scenarios of a project, in order, and what is in each.
-fn beside(project: &Path) -> Result<Vec<(String, String)>, String> {
+pub(crate) fn beside(project: &Path) -> Result<Vec<(String, String)>, String> {
     let folder = project.with_file_name(FOLDER);
     if !folder.is_dir() {
         return Ok(Vec::new());
@@ -351,14 +354,17 @@ fn print(text: &[u8]) -> bool {
 type Scenes = Result<Vec<Scenario>, Vec<protobench_scenario::Flaw>>;
 
 /// What a file is called with no folder and no ending.
-fn stem(file: &str) -> &str {
+pub(crate) fn stem(file: &str) -> &str {
     let name = file.rsplit('/').next().unwrap_or(file);
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
 /// Keeps the scenarios that were asked for, by their names, by their files or
 /// by the line each begins on, as `tests/button.yaml:12`.
-fn chosen(all: Vec<(String, Scenes)>, asked: &[String]) -> Result<Vec<(String, Scenes)>, String> {
+pub(crate) fn chosen(
+    all: Vec<(String, Scenes)>,
+    asked: &[String],
+) -> Result<Vec<(String, Scenes)>, String> {
     if asked.is_empty() {
         return Ok(all);
     }
@@ -402,7 +408,14 @@ fn chosen(all: Vec<(String, Scenes)>, asked: &[String]) -> Result<Vec<(String, S
 }
 
 fn test(args: impl Iterator<Item = String>) -> Result<bool, String> {
-    let takes = ["--scenario", "--junit", "--json", "--pictures", "--list"];
+    let takes = [
+        "--scenario",
+        "--junit",
+        "--json",
+        "--pictures",
+        "--vcd",
+        "--list",
+    ];
     let mut asked = asked(args, &takes)?;
     if asked.list {
         // What they are called has nothing to do with the program.
@@ -459,6 +472,9 @@ fn test(args: impl Iterator<Item = String>) -> Result<bool, String> {
     if let Some(folder) = &asked.pictures {
         draw(&target.opened, &report, folder)?;
     }
+    if let Some(folder) = &asked.waves {
+        record(&target.opened, &report, folder)?;
+    }
     if report.is_read() || report.outcomes().any(|outcome| !outcome.is_passed()) {
         return Ok(report.is_passed());
     }
@@ -497,6 +513,20 @@ fn on_github(folder: Option<&Path>) -> Option<String> {
     let from_top = folder.strip_prefix(top).ok()?;
     let names = from_top.iter().map(|name| name.to_string_lossy());
     Some(names.collect::<Vec<_>>().join("/"))
+}
+
+/// Writes what every pin did in each scenario that failed, up to there.
+fn record(opened: &Opened, report: &Report, folder: &Path) -> Result<(), String> {
+    for tried in &report.tried {
+        for outcome in tried.outcomes.iter().filter(|outcome| !outcome.is_passed()) {
+            let file = folder.join(format!("{}-line-{}.vcd", stem(&tried.file), outcome.line));
+            let capture = waves(&opened.project, &opened.program, outcome)?;
+            let (from, to) = capture.range();
+            write(&file, vcd(&capture, from, to).as_bytes())?;
+            println!("{}", file.display());
+        }
+    }
+    Ok(())
 }
 
 /// Draws the bench as it was when each scenario failed.
