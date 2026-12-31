@@ -137,7 +137,7 @@ impl Table {
         (self.at + 1).min(self.count())
     }
 
-    fn go_to(&mut self, at: usize) {
+    pub(super) fn go_to(&mut self, at: usize) {
         let was_done = self.step().is_none();
         self.at = at.min(self.count());
         self.to_see = true;

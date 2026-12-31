@@ -359,10 +359,9 @@ fn on_a_desk(size: Vec2, theme: Theme, text: &str, done: usize, there: Project) 
     let mut harness = with(size, theme, read(text));
     harness.state_mut().states.get_mut::<Board>().ports = Box::new(Desk::new(there));
     opens(&mut harness);
-    for _ in 0..done {
-        harness.key_press(Key::ArrowRight);
-        harness.run_steps(1);
-    }
+    // It opens where the last window left it.
+    let table = harness.state_mut().states.get_mut::<Guide>().open.as_mut();
+    table.unwrap().go_to(done);
     harness.run_steps(60);
     assert_eq!(step(&harness).0, done);
     harness
