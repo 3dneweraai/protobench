@@ -3,6 +3,7 @@
   "is": "board",
   "id": "uno",
   "name": ["Arduino Uno", "Arduino Uno"],
+  "shopping": ["Arduino Uno R3, with its USB cable", "Arduino Uno R3, com o cabo USB"],
   "chip": "atmega328p",
   "clock": 16000000,
   "supply": {"volts": 5, "ohms": 0.05},

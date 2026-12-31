@@ -644,6 +644,15 @@ fn about_pin(pin: Terminal) -> String {
             )
             .to_owned();
         }
+        Terminal::Three => {
+            return tr(
+                "3.3 V all the time, for the parts that 5 V would burn. It gives much less \
+                 current than the 5 V does.",
+                "3,3 V o tempo todo, para as peças que o 5 V queimaria. Dá bem menos corrente do \
+                 que o 5 V.",
+            )
+            .to_owned();
+        }
         Terminal::Analog(n) => {
             let bus = tr(
                 " This one is also part of the I²C bus, for sensors and displays.",

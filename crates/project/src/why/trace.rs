@@ -282,7 +282,7 @@ impl<'a> Trace<'a> {
             let mut nets = self.wiring.pins.iter().filter(|(at, _)| at == pin);
             is_used && !does.is_on_bus && nets.all(|(_, net)| self.wiring.parts_on(*net).is_empty())
         };
-        let board = self.project.board();
+        let board = self.project.board;
         let own = board.light();
         let pins = board.pins().iter().map(|(at, _)| *at);
         let mut pins = pins.filter(|pin| *pin != own);

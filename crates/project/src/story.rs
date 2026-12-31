@@ -9,7 +9,7 @@ use std::mem::discriminant;
 
 use protobench_library::Unit;
 
-use crate::{Kind, License, Part, Pick, Project, Terminal, Wire};
+use crate::{Board, Kind, License, Part, Pick, Project, Terminal, Wire};
 
 /// How many edits of a program are counted one by one. One with more than
 /// that is another program.
@@ -52,6 +52,8 @@ pub enum Change {
     Licensed(License),
     /// It says someone else made it, or nobody.
     Signed(Option<String>),
+    /// It is on another board: this.
+    Board(Board),
     /// There is a breadboard now, or there is none any more.
     Breadboard(bool),
     /// A part that was not there.
@@ -433,6 +435,10 @@ impl Change {
                 pick("the note “{}” taken away", "saiu a nota “{}”"),
                 &[&short(text)],
             ),
+            Self::Board(board) => fill(
+                pick("the board is now {}", "a placa agora é {}"),
+                &[pick(&board.package().name[0], &board.package().name[1])],
+            ),
             Self::Breadboard(true) => pick("breadboard added", "entrou a protoboard").to_owned(),
             Self::Breadboard(false) => pick("breadboard removed", "saiu a protoboard").to_owned(),
             Self::Program(lines) => {
@@ -639,6 +645,9 @@ impl Story {
         parts(before, after, &mut changes);
         wires(before, after, &mut changes);
         notes(before, after, &mut changes);
+        if before.board != after.board {
+            changes.push(Change::Board(after.board));
+        }
         if before.breadboard != after.breadboard {
             changes.push(Change::Breadboard(after.breadboard));
         }

@@ -89,7 +89,8 @@ fn place(at: Terminal) -> (u8, u8) {
         Terminal::Analog(n) => (120 + n, 0),
         Terminal::Ground | Terminal::GroundAlso(_) => (130, 0),
         Terminal::Five => (131, 0),
-        Terminal::Loose(n) => (132, u8::try_from(n).unwrap_or(u8::MAX)),
+        Terminal::Three => (132, 0),
+        Terminal::Loose(n) => (133, u8::try_from(n).unwrap_or(u8::MAX)),
     }
 }
 

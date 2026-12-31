@@ -170,6 +170,7 @@ fn on_board(at: Terminal) -> Point {
         Terminal::Digital(n) => pin(1640.0 - f64::from(n.saturating_sub(8)) * 100.0, 2000.0),
         Terminal::Analog(n) => pin(2000.0 + f64::from(n) * 100.0, 100.0),
         Terminal::Five => pin(1500.0, 100.0),
+        Terminal::Three => pin(1400.0, 100.0),
         Terminal::Ground => pin(1600.0, 100.0),
         Terminal::GroundAlso(3) => pin(1040.0, 2000.0),
         _ => pin(1700.0, 100.0),

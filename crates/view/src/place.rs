@@ -62,6 +62,7 @@ pub fn terminal(terminal: Terminal) -> Vec3 {
         // Wherever its part is: the scene knows.
         Terminal::Loose(_) => Vec3::ZERO,
         Terminal::Five => header(1500.0, 100.0),
+        Terminal::Three => header(1400.0, 100.0),
         Terminal::Hole { row: r, column: c } => hole(column(c), row(r)),
         Terminal::Rail {
             top,

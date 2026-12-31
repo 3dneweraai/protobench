@@ -557,7 +557,7 @@ impl Sheet<'_> {
         let mut out = "Reference,Quantity,Value,Description,Symbol,Footprint\n".to_owned();
         for buy in self.project.shopping() {
             let (references, value, entry) = match buy.good {
-                Good::Board => {
+                Good::Board(_) => {
                     let [reference, value] = look::BOARD.map(ToOwned::to_owned);
                     (reference, value, &parts::BOARD)
                 }

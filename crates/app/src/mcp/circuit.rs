@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use protobench_project::{
-    COLUMNS, Kind, License, Net, NetKind, Netlist, Note, Part, Project, Refusal, Terminal,
+    Board, COLUMNS, Kind, License, Net, NetKind, Netlist, Note, Part, Project, Refusal, Terminal,
     WIRE_COLORS, Wire,
 };
 use protobench_view::{Body, Camera, Ghost, Scene, fit, fit_across, legs, place};
@@ -639,7 +639,8 @@ fn meant(name: &str) -> Option<String> {
         return is(format!("D{pin}"));
     }
     // Upper case is a pin: lower case is a row of the breadboard.
-    let is_pin = |text: &str| Terminal::parse(text).is_some_and(is_pin);
+    let board = Board::default();
+    let is_pin = |text: &str| Terminal::parse(text).is_some_and(|at| board.has(at));
     [plain, &*upper]
         .into_iter()
         .find(|text| *text != name && is_pin(text))
@@ -687,6 +688,9 @@ fn why(refusal: Refusal) -> String {
         Refusal::Taken(hole) => format!("{hole} is taken, and a hole takes one thing"),
         Refusal::AlreadyJoined => "both ends are on holes that are already joined".to_owned(),
         Refusal::NoHole(leg) => format!("no hole beside {leg} is free for its wire"),
+        Refusal::UnderBoard(at) => {
+            format!("the board is over {at}, or stands on it: use a free hole of the same column")
+        }
     }
 }
 
@@ -758,8 +762,8 @@ pub(crate) fn kept(told: &Value, mut project: Project) -> Result<Project, String
 }
 
 /// What to say of the holes that were named and that nothing else uses, when a
-/// pin is called the same in upper case: `d9` was meant as `D9`.
-pub(crate) fn mistaken(told: &Value) -> String {
+/// pin of the board is called the same in upper case: `d9` was meant as `D9`.
+pub(crate) fn mistaken(board: Board, told: &Value) -> String {
     let lists = |key: &str| told[key].as_array().into_iter().flatten();
     let parts = lists("parts").filter_map(|part| part["legs"].as_array());
     let ends = lists("nets")
@@ -780,10 +784,12 @@ pub(crate) fn mistaken(told: &Value) -> String {
     for hole in named.iter().filter(|end| is_hole(**end)) {
         let name = hole.to_string();
         let pin = name.to_ascii_uppercase();
-        let is_shared = named
-            .iter()
-            .any(|other| other != hole && other.strip() == hole.strip());
-        if pin != name && !is_shared && Terminal::parse(&pin).is_some_and(is_pin) {
+        let is_shared = board.pin_by(*hole).is_some()
+            || named
+                .iter()
+                .any(|other| other != hole && other.strip() == hole.strip());
+        let is_pin = Terminal::parse(&pin).is_some_and(|pin| board.has(pin));
+        if pin != name && !is_shared && is_pin {
             let _ = writeln!(
                 said,
                 "{name} is a hole of the breadboard, and nothing else that was told is joined to \
@@ -799,6 +805,7 @@ pub(crate) fn mistaken(told: &Value) -> String {
 pub(crate) fn keep(told: &Value, was: &Project, laid: &mut Project) -> Result<(), String> {
     let circuit = std::mem::replace(laid, was.clone());
     laid.format = circuit.format;
+    laid.board = circuit.board;
     laid.firmware = circuit.firmware;
     laid.breadboard = circuit.breadboard;
     laid.parts = circuit.parts;

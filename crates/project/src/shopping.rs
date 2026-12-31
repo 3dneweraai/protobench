@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use protobench_library::{Tip, Unit};
 
-use crate::{Kind, Part, Project, Terminal, amount::capacitance, build::Joined, nominal};
+use crate::{Board, Kind, Part, Project, Terminal, amount::capacitance, build::Joined, nominal};
 
 /// The same words in English and in Portuguese.
 pub type Both = [String; 2];
@@ -57,8 +57,8 @@ impl Jumper {
 /// One thing to buy, whatever it is set to on the bench.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Good {
-    /// The Arduino Uno.
-    Board,
+    /// The board.
+    Board(Board),
     /// The breadboard.
     Breadboard,
     /// A part of a kind.
@@ -72,7 +72,7 @@ impl Good {
     /// in a project file.
     pub fn key(self) -> String {
         match self {
-            Self::Board => "uno".to_owned(),
+            Self::Board(board) => board.id().to_owned(),
             Self::Breadboard => "breadboard".to_owned(),
             Self::Jumpers(_) => "jumper".to_owned(),
             Self::Part(kind) => {
@@ -117,12 +117,7 @@ impl Good {
     /// What to ask for in a shop, with its value.
     pub fn name(self) -> Both {
         let kind = match self {
-            Self::Board => {
-                return both(
-                    "Arduino Uno R3, with its USB cable",
-                    "Arduino Uno R3, com o cabo USB",
-                );
-            }
+            Self::Board(board) => return board.package().shopping.clone(),
             Self::Breadboard => {
                 return both("Breadboard, 400 points", "Protoboard de 400 furos");
             }
@@ -342,7 +337,7 @@ impl Project {
             parts: Vec::new(),
             colors: Vec::new(),
         };
-        let mut list = vec![one(Good::Board)];
+        let mut list = vec![one(Good::Board(self.board))];
         if self.uses_breadboard() {
             list.push(one(Good::Breadboard));
         }
@@ -440,6 +435,9 @@ impl Project {
         for wire in &self.wires {
             joined.join(wire.from, wire.to);
         }
+        for (one, other) in self.joints() {
+            joined.join(one, other);
+        }
         let mut pins: HashMap<usize, Vec<Terminal>> = HashMap::new();
         let mut legs: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
         let placed = self.parts.iter().enumerate().flat_map(|(part, its)| {
@@ -448,7 +446,8 @@ impl Project {
         });
         let placed: Vec<(usize, usize, Terminal)> = placed.collect();
         let wires = self.wires.iter().flat_map(|wire| [wire.from, wire.to]);
-        for end in wires.chain(placed.iter().map(|(.., at)| *at)) {
+        let seats: Vec<Terminal> = self.seats_in_use().map(|(pin, _)| pin).collect();
+        for end in wires.chain(placed.iter().map(|(.., at)| *at)).chain(seats) {
             if end.is_on_board() {
                 pins.entry(joined.of(end)).or_default().push(end.strip());
             }
@@ -489,6 +488,7 @@ impl Project {
             }
             Terminal::Ground | Terminal::GroundAlso(_) => same("GND"),
             Terminal::Five => same("5V"),
+            Terminal::Three => same("3V3"),
             Terminal::Hole { .. } => [format!("hole {at}"), format!("furo {at}")],
             Terminal::Rail { top, plus, column } => {
                 let sign = if plus { "+" } else { "−" };
@@ -737,7 +737,8 @@ mod tests {
     #[test]
     fn every_kind_has_a_word_and_a_name_of_its_own() {
         let mut goods: Vec<Good> = crate::kind::every().into_iter().map(Good::Part).collect();
-        goods.extend([Good::Board, Good::Breadboard]);
+        goods.extend(Board::all().map(Good::Board));
+        goods.push(Good::Breadboard);
         goods.extend(
             [
                 Jumper::MaleMale,
