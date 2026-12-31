@@ -277,11 +277,13 @@ mod tests {
                 &Value::Null,
                 &json!("project.json"),
                 &json!("code.txt"),
+                &json!("real-board.txt"),
                 &json!("screenshot.png")
             ]
         );
         assert_eq!(things[1].1, b"{\n}");
         assert_eq!(things[2].1, b"void loop() {}\n");
-        assert_eq!(things[3].1, b"\x89PNG\n\xff");
+        assert_eq!(things[3].1, b"D8 stays low\n");
+        assert_eq!(things[4].1, b"\x89PNG\n\xff");
     }
 }
