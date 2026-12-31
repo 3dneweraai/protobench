@@ -6,7 +6,7 @@ use std::{
 
 use protobench_contracts::{Span, Time};
 use protobench_flash::{Lost, Transport};
-use protobench_project::{Built, Kind, LedColor, Project, Terminal};
+use protobench_project::{Board, Built, Kind, LedColor, Project, Terminal};
 
 use super::*;
 use crate::{
@@ -171,6 +171,35 @@ fn a_right_circuit_is_right() {
         .collect();
     assert_eq!(ids, ["S1"]);
     assert!(unfelt_wires.len() < project.wires.len());
+}
+
+#[test]
+fn a_nano_is_right_and_what_is_wrong_on_it_is_found() {
+    let nano = Board::named("nano").unwrap();
+    let onto = |project: &Project| {
+        let done = protobench_arrange::change_board(project, nano);
+        done.unwrap().project
+    };
+    // On pin 13 there is the light of the board, and it is tried on another.
+    let mut on_its_light = Project::empty("light", "light.hex");
+    on_its_light.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("a5"), at("a9")]);
+    let red = LedColor::Red;
+    on_its_light.add_part(Kind::Led { color: red }, vec![at("b9"), at("b10")]);
+    for (from, to) in [("D13", "b5"), ("GND", "c10")] {
+        on_its_light.add_wire(at(from), at(to));
+    }
+    for project in [blink(), seen_by_the_converter(), on_its_light] {
+        let project = onto(&project);
+        assert_eq!(project.board, nano);
+        let verdict = judged(&project, &project);
+        let is_right = matches!(verdict, Verdict::Right { .. });
+        assert!(is_right, "{}", told(&verdict, &project));
+        let light = project.parts.iter().position(|part| part.id == "D1");
+        let turned = Fault::Backwards {
+            part: light.unwrap(),
+        };
+        catches(&project, turned);
+    }
 }
 
 #[test]

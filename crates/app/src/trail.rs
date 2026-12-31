@@ -281,6 +281,9 @@ fn done(before: &Project, after: &Project) -> Vec<(&'static str, &'static str)> 
     if changes.noted {
         done.push(("wrote on the bench", ""));
     }
+    if before.board != after.board {
+        done.push(("changed the board", ""));
+    }
     if before.breadboard != after.breadboard {
         let what = if after.breadboard {
             "put the breadboard on the desk"

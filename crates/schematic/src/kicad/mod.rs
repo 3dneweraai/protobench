@@ -6,7 +6,7 @@
 //! they are when they are changed there. Each has a footprint, and its pins are
 //! the ones the parts have: from the schematic KiCad goes straight to a board.
 //!
-//! The board of the bench, an Arduino Uno, is there as KiCad has it, with
+//! The board of the bench, an Arduino, is there as KiCad has it, with
 //! every one of its pins. The breadboard is not, as a board takes its place,
 //! and neither is the program.
 
@@ -20,7 +20,7 @@ mod zip;
 
 use std::collections::BTreeSet;
 
-use protobench_project::{NetKind, Netlist, Part, Project, Terminal};
+use protobench_project::{Board, NetKind, Netlist, Part, Project, Terminal};
 
 use crate::{
     PinOf, Schematic,
@@ -75,7 +75,8 @@ pub fn export(project: &Project) -> Option<Export> {
     }
     let look = Look::Kicad {
         parts: &kit.outlines,
-        board: &kit.board.1,
+        board: &kit.board.2,
+        called: kit.board.0.name,
     };
     let drawing = Schematic::with(&told, &netlist, &parts::value, look);
     let sheet = write::Sheet {
@@ -99,14 +100,15 @@ struct Kit {
     parts: Vec<(Entry, Drawing)>,
     /// The room and the pins of each of them.
     outlines: Vec<Outline>,
-    board: (Drawing, Outline),
+    board: (Entry, Drawing, Outline),
 }
 
 impl Kit {
     fn new(project: &Project, netlist: &Netlist) -> Option<Self> {
-        let board = library::find(parts::BOARD.library, parts::BOARD.name)?;
+        let entry = parts::board(project.board)?;
+        let board = library::find(entry.library, entry.name)?;
         let outline = Outline {
-            tips: board_tips(&board.pins),
+            tips: board_tips(project.board, &board.pins),
             body: board.body,
             is_backwards: false,
             is_upright: false,
@@ -114,7 +116,7 @@ impl Kit {
         let mut kit = Self {
             parts: Vec::new(),
             outlines: Vec::new(),
-            board: (board, outline),
+            board: (entry, board, outline),
         };
         for (n, part) in project.parts.iter().enumerate() {
             let entry = parts::of(part.kind, |legs| is_spare(netlist, n, legs))?;
@@ -144,21 +146,11 @@ fn numbered<'a>(pins: &'a [LibraryPin], number: &str) -> Option<&'a LibraryPin> 
 }
 
 /// The pins of the board, each with what it is of ours.
-fn board_tips(pins: &[LibraryPin]) -> Vec<Tip> {
-    let digital = (0..14).map(Terminal::Digital);
-    let known = digital.chain((0..6).map(Terminal::Analog));
-    let known: Vec<Terminal> = known.chain([Terminal::Five, Terminal::Ground]).collect();
-    let mut grounds = 1;
+fn board_tips(board: Board, pins: &[LibraryPin]) -> Vec<Tip> {
     let tip = |pin: &LibraryPin| {
-        let is_it = |t: &&Terminal| parts::board_pins(**t).contains(&&pin.number[..]);
-        let mut of = known.iter().find(is_it).copied();
-        if of == Some(Terminal::Ground) {
-            // The first of them is the one all are joined to.
-            if parts::board_pins(Terminal::Ground).first() != Some(&&pin.number[..]) {
-                grounds += 1;
-                of = Some(Terminal::GroundAlso(grounds));
-            }
-        }
+        let mut own = parts::numbers(board);
+        let of = own.find(|(_, number)| *number == pin.number);
+        let of = of.map(|(terminal, _)| terminal);
         Tip {
             of: of.map(PinOf::Board),
             pin: pin.at,

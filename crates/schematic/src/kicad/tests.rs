@@ -4,12 +4,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use protobench_project::{Kind, LedColor};
+use protobench_project::{Kind, LedColor, Terminal};
 
 use super::{sx::Sx, *};
 use crate::{
     Area, Flag, Sign, Symbol, What, look, size,
-    tests::{EXAMPLES, kinds, nonsense},
+    tests::{EXAMPLES, kinds, nonsense, on_a_nano},
 };
 
 /// A pin, by the reference of its symbol and its number.
@@ -114,7 +114,7 @@ fn read(text: &str) -> Read {
             roles.insert(pin.clone(), role.clone());
             let here = points.entry((origin.0 + x, origin.1 + y)).or_default();
             here.insert(pin);
-            if id == "power:GND" || id == "power:+5V" {
+            if matches!(id, "power:GND" | "power:+5V" | "power:+3V3") {
                 here.insert(format!("name {id}"));
             }
         }
@@ -204,10 +204,11 @@ fn joined(project: &Project) -> Nets {
     let names = references(&project.parts);
     let mut nets = Nets::new();
     for net in netlist.nets() {
-        let board = net.pins.iter().flat_map(|t| parts::board_pins(*t));
-        let mut pins: BTreeSet<Pin> = board
-            .map(|pin| ("A1".to_owned(), (*pin).to_owned()))
-            .collect();
+        let board = net
+            .pins
+            .iter()
+            .flat_map(|t| parts::board_pins(project.board, *t));
+        let mut pins: BTreeSet<Pin> = board.map(|pin| ("A1".to_owned(), pin.to_owned())).collect();
         for (part, leg) in &net.legs {
             let entry = parts::of(project.parts[*part].kind, |legs| {
                 is_spare(&netlist, *part, legs)
@@ -263,7 +264,8 @@ fn is_clear(name: &str, project: &Project) {
     }
     let look = Look::Kicad {
         parts: &kit.outlines,
-        board: &kit.board.1,
+        board: &kit.board.2,
+        called: kit.board.0.name,
     };
     let drawing = Schematic::with(&told, &netlist, &parts::value, look);
     // Of the board there is also a room around it all, for its signs.
@@ -366,8 +368,48 @@ fn every_part_on_the_shelf_has_a_symbol_and_a_footprint_with_all_its_pins() {
             assert!(!drawing.description.is_empty(), "{kind:?}");
         }
     }
-    let board = library::find(parts::BOARD.library, parts::BOARD.name).unwrap();
-    assert_eq!(board.pins.len(), 32);
+}
+
+#[test]
+fn every_board_is_one_of_kicad_and_so_is_each_of_its_pins() {
+    for (board, name, pins) in [
+        ("uno", "Arduino_UNO_R3", 32),
+        ("nano", "Arduino_Nano_v3.x", 30),
+    ] {
+        let board = Board::named(board).unwrap();
+        let entry = parts::board(board).unwrap();
+        assert_eq!(entry.name, name);
+        let drawing = library::find(entry.library, entry.name).unwrap();
+        assert_eq!(drawing.pins.len(), pins, "{name}");
+        for (terminal, number) in parts::numbers(board) {
+            // The one with that number is the one with that name.
+            let own = format!("(number \"{number}\"");
+            let mut lines = drawing.text.lines();
+            let line = lines.find(|line| line.contains(&own));
+            let line = line.unwrap_or_else(|| panic!("{name} has no {number}"));
+            let called = line.split('"').nth(1).unwrap();
+            let word = match terminal {
+                Terminal::Ground | Terminal::GroundAlso(_) => "GND".to_owned(),
+                Terminal::Five => "+5V".to_owned(),
+                other => other.to_string(),
+            };
+            let mut words = called.split('/');
+            assert!(words.any(|own| own == word), "{number} is {called}");
+        }
+    }
+    assert!(Board::all().all(|board| parts::board(board).is_some()));
+}
+
+#[test]
+fn a_circuit_on_a_nano_is_the_same_in_kicad() {
+    for seed in 0..60 {
+        let project = nonsense(seed, 1 + usize::try_from(seed).unwrap() % 24);
+        is_sound(&format!("nonsense {seed} on a Nano"), &on_a_nano(project));
+    }
+    let export = export(&on_a_nano(nonsense(7, 5))).unwrap();
+    let found = read(file(&export, ".kicad_sch"));
+    let board = ["Arduino_Nano_v3.x", "Module:Arduino_Nano"].map(ToOwned::to_owned);
+    assert_eq!(found.parts["A1"], board);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! What each part is in KiCad: its symbol, its footprint, and which pin of
 //! them each of its legs is.
 
-use protobench_project::{Kind, Terminal};
+use protobench_project::{Board, Kind, Terminal};
 
 /// What KiCad has for one of our parts.
 #[derive(Debug, Clone, Copy)]
@@ -26,44 +26,32 @@ pub(crate) struct Entry {
 /// The library of the symbols KiCad has none for.
 pub(crate) const OWN: &str = "Protobench";
 
-/// The board.
-pub(crate) const BOARD: Entry = Entry {
-    library: "MCU_Module",
-    name: "Arduino_UNO_R3",
-    footprint: "Module:Arduino_UNO_R3",
-    pins: &[],
-    is_backwards: false,
-    is_upright: false,
-    lead: 0,
-};
+/// What KiCad has for a board, when it has any.
+pub(crate) fn board(board: Board) -> Option<Entry> {
+    let own = board.package().kicad.as_ref()?;
+    Some(Entry {
+        library: &own.library,
+        name: &own.name,
+        footprint: &own.footprint,
+        pins: &[],
+        is_backwards: false,
+        is_upright: false,
+        lead: 0,
+    })
+}
 
-/// The pins of the symbol of the board that a pin of ours is. KiCad has each
-/// `GND` of it, and ours is all of them.
-pub(crate) fn board_pins(terminal: Terminal) -> &'static [&'static str] {
-    const DIGITAL: [&[&str]; 14] = [
-        &["15"],
-        &["16"],
-        &["17"],
-        &["18"],
-        &["19"],
-        &["20"],
-        &["21"],
-        &["22"],
-        &["23"],
-        &["24"],
-        &["25"],
-        &["26"],
-        &["27"],
-        &["28"],
-    ];
-    const ANALOG: [&[&str]; 6] = [&["9"], &["10"], &["11"], &["12"], &["13"], &["14"]];
-    match terminal {
-        Terminal::Digital(n) => DIGITAL.get(usize::from(n)).copied().unwrap_or(&[]),
-        Terminal::Analog(n) => ANALOG.get(usize::from(n)).copied().unwrap_or(&[]),
-        Terminal::Five => &["5"],
-        Terminal::Ground => &["6", "7", "29"],
-        _ => &[],
-    }
+/// The pins of the symbol of a board that a pin of ours is, with the number of
+/// each. KiCad has every `GND` of it, and ours is all of them, `GND` the first.
+pub(crate) fn board_pins(board: Board, terminal: Terminal) -> Vec<&'static str> {
+    let own = numbers(board).filter(|(at, _)| at.strip() == terminal.strip());
+    own.map(|(_, number)| number).collect()
+}
+
+/// The pins of a board, each with its number in KiCad.
+pub(crate) fn numbers(board: Board) -> impl Iterator<Item = (Terminal, &'static str)> {
+    let own = board.package().kicad.as_ref();
+    let pins = own.into_iter().flat_map(|own| &own.pins);
+    pins.filter_map(|(name, number)| Some((Terminal::parse(name)?, &number[..])))
 }
 
 /// What KiCad has for a part: the first of what its folder tells that suits.

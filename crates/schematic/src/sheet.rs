@@ -58,7 +58,9 @@ impl Sheet {
                 let board = sheet.board(draft, &left, &right);
                 (board, (down(board.from.x) - 1, up(board.to.x) + 1))
             }
-            Look::Kicad { board, .. } => sheet.fixed_board(draft, board, &left, &right),
+            Look::Kicad { board, called, .. } => {
+                sheet.fixed_board(draft, (board, called), &left, &right)
+            }
         };
         let mut bottom = up(board.to.y) + 4;
         let mut sides = (ends.0, ends.1);
@@ -137,12 +139,16 @@ impl Sheet {
         // rest. Beside the name of each there is room for its voltage.
         let name = name.fold(width("D13", PIN), f64::max);
         let side = name + width(VOLTS, NOTE) + 1.3;
-        let wide = up(width("Arduino", TITLE) + 2.0 * side);
+        // Who makes it, and which it is.
+        let name = draft.board.called()[0];
+        let (brand, own) = name.split_once(' ').unwrap_or((name, ""));
+        let title = width(brand, TITLE).max(width(own, TITLE));
+        let wide = up(title + 2.0 * side);
 
         let mut maker = SymbolMaker::new(What::Board);
         let body = Area::between(point((0, top)), point((wide, bottom)));
         maker.block(body, Fill::Board);
-        for (line, under) in [("Arduino", -0.9), ("Uno", 0.9)] {
+        for (line, under) in [(brand, -0.9), (own, 0.9)] {
             let at = Point::new(
                 body.width() / 2.0,
                 f64::midpoint(body.from.y, body.to.y) + under,
@@ -181,7 +187,7 @@ impl Sheet {
     fn fixed_board(
         &mut self,
         draft: &Draft,
-        outline: &Outline,
+        (outline, called): (&Outline, &str),
         left: &[Placed],
         right: &[Placed],
     ) -> (Area, (i32, i32)) {
@@ -189,7 +195,7 @@ impl Sheet {
         let top = all().map(|(cluster, drop)| cluster.top + drop).min();
         let bottom = all().map(|(cluster, drop)| cluster.bottom + drop).max();
         let middle = i32::midpoint(top.unwrap_or(0), bottom.unwrap_or(0));
-        let net = |terminal| draft.netlist.of_terminal(terminal);
+        let net_of = |terminal| draft.netlist.of_terminal(terminal);
 
         let mut maker = SymbolMaker::new(What::Board);
         let at = point((0, middle));
@@ -197,6 +203,8 @@ impl Sheet {
         maker.room.push(body);
         let mut widest = draft.width("D13", PIN);
         let mut furthest = up(outline.body.to.x);
+        // How far over the body the signs there go, with room between.
+        let mut over = 6;
         // How far out of its pins what is beside them goes.
         let mut out = widest + 0.6;
         for tip in &outline.tips {
@@ -206,7 +214,7 @@ impl Sheet {
                 Some(PinOf::Board(terminal)) => Some(terminal),
                 _ => None,
             };
-            let own = terminal.and_then(|terminal| Some((terminal, net(terminal)?)));
+            let own = terminal.and_then(|terminal| Some((terminal, net_of(terminal)?)));
             let Some((terminal, net)) = own else {
                 self.end(draft, Some(Sign::Open), 0, end, tip.face);
                 continue;
@@ -228,6 +236,15 @@ impl Sheet {
                 let own = draft.sign(under).unwrap_or(Sign::Name);
                 look::stub(Some(sign), Some(own), draft.name(under))
             });
+            // The two supplies are side by side, and their signs would touch:
+            // that of the 3.3 V goes over the other.
+            let is_beside = terminal == Terminal::Three && net_of(Terminal::Five).is_some();
+            let stub = if is_beside && tip.face.0 == 0 {
+                over = look::beyond(Some(sign), "") * 2 + 2;
+                look::beyond(Some(sign), "")
+            } else {
+                stub
+            };
             if tip.face.1 == 0 {
                 out = out.max(f64::from(stub) + look::beside(Some(sign), draft.name(net)));
             }
@@ -237,11 +254,11 @@ impl Sheet {
         let names = furthest + up(out);
         // No wire goes by among all that is around it.
         let all = Area {
-            from: point((-names, down(body.from.y) - 6)),
+            from: point((-names, down(body.from.y) - over)),
             to: point((names, up(body.to.y) + 8)),
         };
         maker.room.push(all);
-        let label = look::BOARD.map(|line| (line.to_owned(), Tone::Strong));
+        let label = [look::BOARD, called].map(|line| (line.to_owned(), Tone::Strong));
         let y = body.from.y - 0.3 - LINE * f64::from(count(label.len())) / 2.0;
         maker.beside(draft, &label, at.x + 7.0, y);
         self.symbols.push(maker.finish());

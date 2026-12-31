@@ -152,9 +152,13 @@ impl Forecast {
             None => look(project, plan)?,
             // What is on pin 13 is tried on a pin with nothing of its own.
             Some(spare) => {
+                // Of a board that stands on the breadboard, what is on it is
+                // beside it.
+                let place = |n| project.board.seat(pin_of(n)).unwrap_or(pin_of(n));
+                let to = project.plug(pin_of(spare))?;
                 let there = |at: Terminal| {
-                    if at == pin_of(BOARD_LED) {
-                        pin_of(spare)
+                    if at.is_joined_to(place(BOARD_LED)) {
+                        to
                     } else {
                         at
                     }

@@ -207,6 +207,32 @@ fn board(painter: &egui::Painter, middle: Pos2) {
     }
 }
 
+/// One that stands on the breadboard, seen from above, with a row of pins at
+/// each side.
+fn small_board(painter: &egui::Painter, middle: Pos2) {
+    let at = |x: f32, y: f32| middle + vec2(x, y);
+    let blue = Color32::from_rgb(11, 90, 138);
+    let dark = Color32::from_rgb(28, 30, 34);
+    let metal = Color32::from_rgb(190, 194, 200);
+    painter.rect_filled(
+        Rect::from_min_max(at(-15.0, -6.5), at(15.0, 6.5)),
+        1.0,
+        blue,
+    );
+    painter.rect_filled(
+        Rect::from_min_max(at(-17.0, -3.0), at(-10.5, 3.0)),
+        1.0,
+        metal,
+    );
+    painter.rect_filled(Rect::from_min_max(at(-3.0, -3.0), at(3.0, 3.0)), 0.5, dark);
+    for y in [-5.0, 5.0] {
+        for x in -6..=6_i8 {
+            let gold = Color32::from_rgb(230, 194, 106);
+            painter.circle_filled(at(f32::from(x) * 2.1, y), 0.7, gold);
+        }
+    }
+}
+
 /// A breadboard, seen from above.
 fn breadboard(painter: &egui::Painter, middle: Pos2) {
     let at = |x: f32, y: f32| middle + vec2(x, y);
@@ -270,6 +296,7 @@ impl Tables<'_> {
         let painter = ui.painter();
         painter.rect_filled(tile, 9.0, t.inset);
         match buy.good {
+            Good::Board(own) if own.is_on_breadboard() => small_board(painter, tile.center()),
             Good::Board(_) => board(painter, tile.center()),
             Good::Breadboard => breadboard(painter, tile.center()),
             Good::Jumpers(_) => {
@@ -718,7 +745,8 @@ mod tests {
         let shop = std::path::Path::new(SHOP);
         let text = std::fs::read_to_string(shop.join("parts.json")).unwrap();
         let told: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let mut goods = vec![Good::Board(Board::default()), Good::Breadboard];
+        let mut goods = vec![Good::Breadboard];
+        goods.extend(Board::all().map(Good::Board));
         goods.extend(library::kinds().into_iter().map(Good::Part));
         goods.extend(
             [
@@ -779,6 +807,12 @@ mod tests {
         let text = as_text(&project, Language::English);
         let list = "Shopping list: New\n\n1 × Arduino Uno R3, with its USB cable\n";
         assert_eq!(text, list);
+        let nano = project.on(Board::named("nano").unwrap());
+        let text = as_text(&nano, Language::Portuguese);
+        assert!(
+            text.contains("1 × Arduino Nano com os pinos soldados"),
+            "{text}"
+        );
     }
 }
 

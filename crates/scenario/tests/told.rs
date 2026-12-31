@@ -160,6 +160,26 @@ fn a_circuit_that_would_burn_fails_by_itself_unless_it_is_meant_to() {
 }
 
 #[test]
+fn the_pins_of_a_nano_are_told_by_name_as_those_of_an_uno() {
+    let nano = protobench_project::Board::named("nano").unwrap();
+    let project = Project::read(BLINK[0]).unwrap();
+    let project = protobench_arrange::change_board(&project, nano);
+    let project = project.unwrap().project;
+    let text = "steps:\n  - expect: { pin 8: high, D1: lit }\n    within: 1 s\n";
+    let outcome = go(&project, BLINK[1], text, ENGLISH);
+    assert!(outcome.is_passed(), "{outcome:#?}");
+    let flaws = read(
+        "steps:\n  - expect: { pin 7: high }\n",
+        "test",
+        &project,
+        ENGLISH,
+    )
+    .unwrap_err();
+    let told = flaws[0].to_string();
+    assert!(told.contains("nothing is plugged into D7"), "{told}");
+}
+
+#[test]
 fn it_is_told_in_portuguese_too() {
     let project = Project::read(BLINK[0]).unwrap();
     let text = "steps:\n  - wait: 100 ms\n  - expect: { D1: dark }\n";

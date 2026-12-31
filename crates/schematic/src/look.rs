@@ -21,6 +21,8 @@ pub(crate) enum Look<'a> {
         parts: &'a [Outline],
         /// That of the board.
         board: &'a Outline,
+        /// And what KiCad calls it.
+        called: &'a str,
     },
 }
 
@@ -315,8 +317,8 @@ pub(crate) fn face(flag: &Flag) -> Spot {
     }
 }
 
-/// What the board is called, and what it is.
-pub(crate) const BOARD: [&str; 2] = ["A1", "Arduino_UNO_R3"];
+/// What the board is called.
+pub(crate) const BOARD: &str = "A1";
 
 /// Whether a pin of the board is `GND` once more: KiCad has all three, and a
 /// project one.
