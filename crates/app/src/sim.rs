@@ -453,9 +453,11 @@ impl Sim {
         self.button_of.get(part).is_some_and(Option::is_some)
     }
 
+    /// Whether it is held down: of a keypad, any of its keys.
     pub(crate) fn is_held(&self, part: usize) -> bool {
-        let button = self.button_of.get(part).copied().flatten();
-        button.is_some_and(|button| self.pressed[button])
+        let first = self.button_of.get(part).copied().flatten();
+        let count = if self.is_keypad(part) { Keys::COUNT } else { 1 };
+        first.is_some_and(|first| self.pressed[first..first + count].contains(&true))
     }
 
     /// Whether it has keys, each held by itself.

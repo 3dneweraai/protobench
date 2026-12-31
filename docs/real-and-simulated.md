@@ -10,6 +10,9 @@ press **Compare with the simulated one**: five seconds of the pins, or eight of
 what is printed. The board is left with the program of the project. A pin
 that does something else is marked on the bench too, as in
 [the test of the wiring](wiring-test.md). An assistant has the tool `compare`.
+When all is right on the table and the two still part, the fault may be ours:
+**Report this** opens a report with what both boards did, which you read before
+you send it. [What goes](privacy.md) is written down.
 
 ## A program that talks
 

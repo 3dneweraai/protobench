@@ -9,140 +9,15 @@
 //! kept in the browser, and nothing is asked of GitHub.
 
 use eframe::egui::{self, Rect, Theme, Ui};
-use protobench_project::{Good, Keys, Kind};
+use protobench_project::{Good, Keys};
 use protobench_view::Camera;
 use serde_json::{Value, json};
 
-use crate::{App, Opened, sim::Sim};
-
-/// One thing of a part that a visitor changes.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Way {
-    /// In English and in Portuguese.
-    name: [&'static str; 2],
-    look: Look,
-}
-
-/// How the page shows it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Look {
-    /// Pressed while a finger is on it.
-    Hold,
-    /// The keys of a keypad, each pressed the same way.
-    Keys,
-    /// One of two ways.
-    Tick(bool),
-    /// Anywhere from the lowest to the highest.
-    Slide {
-        at: f64,
-        ends: [f64; 2],
-        step: f64,
-        unit: &'static str,
-    },
-    /// A click at a time, for ever, to either side.
-    Clicks(i32),
-}
-
-/// What of a part a visitor changes: what a hand or the weather would, and
-/// nothing of how it was built.
-fn ways(kind: Kind) -> Vec<Way> {
-    let way = |english, portuguese, look| Way {
-        name: [english, portuguese],
-        look,
-    };
-    let slide = |at, ends, step, unit| Look::Slide {
-        at,
-        ends,
-        step,
-        unit,
-    };
-    let warm = |at, ends| way("Temperature", "Temperatura", slide(at, ends, 0.5, "°C"));
-    let damp = |at, ends| way("Humidity", "Umidade", slide(at, ends, 1.0, "%"));
-    match kind {
-        Kind::Button => vec![way("Press", "Apertar", Look::Hold)],
-        Kind::Keypad => vec![way("Keys", "Teclas", Look::Keys)],
-        Kind::Switch { closed } => vec![way("On", "Ligada", Look::Tick(closed))],
-        Kind::MotionSensor { moving } => {
-            vec![way("Someone moves", "Alguém passando", Look::Tick(moving))]
-        }
-        Kind::LightSensor { light } => {
-            let look = slide(light * 100.0, [0.0, 100.0], 1.0, "%");
-            vec![way("Light", "Luz", look)]
-        }
-        Kind::Potentiometer { turn, .. } => {
-            let look = slide(turn * 100.0, [0.0, 100.0], 1.0, "%");
-            vec![way("Turned to", "Posição", look)]
-        }
-        Kind::TemperatureSensor { celsius } => vec![warm(celsius, [-10.0, 60.0])],
-        Kind::DistanceSensor { cm } => {
-            let look = slide(cm, [2.0, 150.0], 1.0, "cm");
-            vec![way("Distance", "Distância", look)]
-        }
-        Kind::Dht11 { celsius, humidity } => {
-            vec![warm(celsius, [0.0, 50.0]), damp(humidity, [20.0, 90.0])]
-        }
-        Kind::Dht22 { celsius, humidity } => {
-            vec![warm(celsius, [-40.0, 80.0]), damp(humidity, [0.0, 100.0])]
-        }
-        Kind::Encoder { position } => vec![
-            way("Turn", "Girar", Look::Clicks(position)),
-            way("Press", "Apertar", Look::Hold),
-        ],
-        _ => Vec::new(),
-    }
-}
-
-/// The part with one of those changed, and never past its ends. `None` when
-/// there is no such thing in it to change.
-fn changed(kind: Kind, way: usize, to: f64) -> Option<Kind> {
-    if !to.is_finite() {
-        return None;
-    }
-    let to = match ways(kind).get(way)?.look {
-        Look::Slide { ends, .. } => to.clamp(ends[0], ends[1]),
-        Look::Tick(_) => to,
-        Look::Clicks(_) => to.clamp(-1e6, 1e6),
-        Look::Hold | Look::Keys => return None,
-    };
-    let changed = match kind {
-        Kind::Switch { .. } => Kind::Switch { closed: to > 0.5 },
-        Kind::MotionSensor { .. } => Kind::MotionSensor { moving: to > 0.5 },
-        Kind::LightSensor { .. } => Kind::LightSensor { light: to / 100.0 },
-        Kind::Potentiometer { ohms, .. } => Kind::Potentiometer {
-            ohms,
-            turn: to / 100.0,
-        },
-        Kind::TemperatureSensor { .. } => Kind::TemperatureSensor { celsius: to },
-        Kind::DistanceSensor { .. } => Kind::DistanceSensor { cm: to },
-        Kind::Dht11 { celsius, humidity } => match way {
-            0 => Kind::Dht11 {
-                celsius: to,
-                humidity,
-            },
-            _ => Kind::Dht11 {
-                celsius,
-                humidity: to,
-            },
-        },
-        Kind::Dht22 { celsius, humidity } => match way {
-            0 => Kind::Dht22 {
-                celsius: to,
-                humidity,
-            },
-            _ => Kind::Dht22 {
-                celsius,
-                humidity: to,
-            },
-        },
-        // It is a whole number, and not a large one.
-        #[allow(clippy::cast_possible_truncation)]
-        Kind::Encoder { .. } => Kind::Encoder {
-            position: to.round() as i32,
-        },
-        _ => return None,
-    };
-    Some(changed)
-}
+use crate::{
+    App, Opened,
+    hands::{self, Look, ways},
+    sim::Sim,
+};
 
 /// Everything on the bench that a visitor changes, for the page to make a
 /// control of each.
@@ -194,8 +69,6 @@ pub(crate) struct Stage {
     /// Whether the visitor left the view as it was: then all of the bench
     /// goes on showing, whatever becomes of the size of the page.
     is_framed: bool,
-    /// The part a button of the page holds down, and which key of it.
-    held: Option<(usize, usize)>,
     /// Whether the browser took a finger to scroll the page with: it is not
     /// on the bench any more, and nothing else says so.
     lets_go: bool,
@@ -212,14 +85,11 @@ impl Stage {
         app.visit.linked = Some(project);
         app.visit.here = true;
         app.github.account = None;
-        // Somebody pressed play to be here, and it is heard from then on.
-        app.muted = false;
         Ok(Self {
             app,
             ctx: cc.egui_ctx.clone(),
             rests: false,
             is_framed: true,
-            held: None,
             lets_go: false,
         })
     }
@@ -264,17 +134,13 @@ impl Stage {
     /// Holds a button down, or a key of a keypad, or lets go of it.
     pub(crate) fn press(&mut self, part: usize, key: usize, down: bool) {
         let is_one = self.app.sim.is_button(part) && key < Keys::COUNT;
-        self.held = (down && is_one).then_some((part, key));
+        self.app.visit.pressed = (down && is_one).then_some((part, key));
         self.ctx.request_repaint();
     }
 
     /// Changes one of the things of a part that [`controls`] tells.
     pub(crate) fn turn(&mut self, part: usize, way: usize, to: f64) {
-        let kind = self.app.sim.opened.project.parts.get(part);
-        let kind = kind.and_then(|part| changed(part.kind, way, to));
-        if let Some(kind) = kind {
-            self.app.set(part, kind);
-        }
+        self.app.turn_by_hand(part, way, to);
         self.ctx.request_repaint();
     }
 
@@ -286,15 +152,12 @@ impl Stage {
     /// How it goes, as JSON.
     pub(crate) fn state(&self) -> String {
         let sim = &self.app.sim;
-        let sounds = |part: &protobench_project::Part| {
-            matches!(part.kind, Kind::Buzzer | Kind::PassiveBuzzer)
-        };
         json!({
             "running": sim.running && sim.error.is_none(),
             "seconds": sim.seconds(),
             "error": sim.error,
             "pace": sim.reached,
-            "sounds": sim.opened.project.parts.iter().any(sounds),
+            "sounds": hands::has_a_voice(&sim.opened.project),
             "held_back": self.app.speaker.is_held_back(),
         })
         .to_string()
@@ -344,15 +207,10 @@ impl eframe::App for Stage {
         let all = self.all(ui.max_rect());
         let app = &mut self.app;
         app.now = ui.input(|i| i.time);
-        if let Some((_, key)) = self.held.filter(|_| app.held.is_none()) {
-            app.sim.key = key;
-        }
-        app.sim.hold(app.held.or(self.held.map(|(part, _)| part)));
         if self.rests {
             app.speaker.play(&[]);
         } else {
-            app.sim.frame(f64::from(ui.input(|i| i.stable_dt)));
-            app.play();
+            app.time_of_a_visit(f64::from(ui.input(|i| i.stable_dt)));
         }
 
         if self.is_framed {
@@ -519,6 +377,7 @@ mod web {
 mod tests {
     use eframe::egui::{pos2, vec2};
     use egui_kittest::Harness;
+    use protobench_project::Kind;
 
     use super::*;
     use crate::store::kept;
@@ -526,67 +385,6 @@ mod tests {
     fn example(name: &str) -> Opened {
         let found = crate::EXAMPLES.iter().find(|e| e.firmware == name).unwrap();
         Opened::read(found.project, |_| Ok(found.hex.to_owned())).unwrap()
-    }
-
-    /// Every value of a slider, from one end past the other, stays within.
-    #[test]
-    fn what_a_visitor_changes_never_leaves_its_ends() {
-        let mut slides = 0;
-        for example in &crate::EXAMPLES {
-            let opened = Opened::read(example.project, |_| Ok(example.hex.to_owned())).unwrap();
-            for part in &opened.project.parts {
-                for (n, way) in ways(part.kind).into_iter().enumerate() {
-                    assert_eq!(changed(part.kind, n, f64::NAN), None);
-                    let Look::Slide { ends, .. } = way.look else {
-                        continue;
-                    };
-                    slides += 1;
-                    for (asked, wanted) in [
-                        (-1e9, ends[0]),
-                        (ends[0], ends[0]),
-                        (ends[1], ends[1]),
-                        (1e9, ends[1]),
-                    ] {
-                        let now = changed(part.kind, n, asked).unwrap();
-                        let Look::Slide { at, .. } = ways(now)[n].look else {
-                            panic!("{now:?} is no slider any more");
-                        };
-                        assert!((at - wanted).abs() < 1e-9, "{now:?} for {asked}");
-                    }
-                }
-            }
-        }
-        assert!(slides >= 6);
-    }
-
-    #[test]
-    fn nothing_that_was_built_is_changed() {
-        let resistor = Kind::Resistor { ohms: 220.0 };
-        assert_eq!(ways(resistor), [] as [Way; 0]);
-        assert_eq!(changed(resistor, 0, 1.0), None);
-        // A button is held, and not turned.
-        assert_eq!(changed(Kind::Button, 0, 1.0), None);
-        assert_eq!(changed(Kind::Button, 7, 1.0), None);
-        let knob = Kind::Potentiometer {
-            ohms: 10_000.0,
-            turn: 0.0,
-        };
-        let half = Kind::Potentiometer {
-            ohms: 10_000.0,
-            turn: 0.5,
-        };
-        assert_eq!(changed(knob, 0, 50.0), Some(half));
-        let weather = Kind::Dht11 {
-            celsius: 20.0,
-            humidity: 50.0,
-        };
-        let damp = Kind::Dht11 {
-            celsius: 20.0,
-            humidity: 90.0,
-        };
-        assert_eq!(changed(weather, 1, 100.0), Some(damp));
-        let clicked = changed(Kind::Encoder { position: 3 }, 0, 4.0);
-        assert_eq!(clicked, Some(Kind::Encoder { position: 4 }));
     }
 
     #[test]
@@ -649,7 +447,7 @@ mod tests {
         // One that is not a button is not held.
         harness.state_mut().press(0, 0, true);
         harness.state_mut().press(99, 0, true);
-        assert_eq!(harness.state().held, None);
+        assert_eq!(harness.state().app.visit.pressed, None);
     }
 
     #[test]
