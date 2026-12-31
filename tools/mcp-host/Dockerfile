@@ -7,6 +7,10 @@
 # tools/avr-tools makes, so it is given the socket of a Docker when it runs.
 # The threat model in that document says what that means: read it first.
 FROM rust:1-trixie AS build
+# The sound of the bench is linked against ALSA, though a server plays none.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libasound2-dev pkg-config \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p protobench
@@ -15,7 +19,7 @@ FROM debian:trixie-slim
 # The command that talks to Docker, and Mesa's lavapipe, which draws the
 # pictures of `run` with no graphics card.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    docker-cli mesa-vulkan-drivers \
+    docker-cli libasound2t64 mesa-vulkan-drivers \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin bench
 COPY --from=build /src/target/release/protobench /usr/local/bin/protobench
