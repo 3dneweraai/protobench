@@ -358,10 +358,9 @@ fn on_a_desk(size: Vec2, theme: Theme, text: &str, done: usize, there: Project) 
     let mut harness = with(size, theme, read(text));
     harness.state_mut().states.get_mut::<Board>().ports = Box::new(Desk::new(there));
     opens(&mut harness);
-    for _ in 0..done {
-        harness.key_press(Key::ArrowRight);
-        harness.run_steps(1);
-    }
+    // It opens where the last window left it.
+    let table = harness.state_mut().states.get_mut::<Guide>().open.as_mut();
+    table.unwrap().go_to(done);
     harness.run_steps(60);
     assert_eq!(step(&harness).0, done);
     harness
@@ -397,7 +396,7 @@ fn a_real_board_says_whether_it_is_right_so_far() {
     let signals = steps.iter().take_while(|step| step.stage <= Stage::Signals);
     let done = signals.count();
     for (size, theme, called) in [(WIDE, Theme::Light, "wide"), (PHONE, Theme::Dark, "phone")] {
-        let mut harness = on_a_desk(size, theme, DIMMER, done, assembly.built(done));
+        let mut harness = on_a_desk(size, theme, DIMMER, done, assembly.built(done + 1));
         picture(&mut harness, &format!("assembly-can-ask-{called}.png"));
         harness.get_by_label(so_far()).click();
         harness.run_steps(10);
@@ -407,6 +406,11 @@ fn a_real_board_says_whether_it_is_right_so_far() {
             "All that the board can feel is wired as the project says.",
             "Tudo o que a placa consegue sentir está montado como no projeto.",
         ));
+        let changed = tr(
+            "The project changed after that.",
+            "O projeto mudou depois disso.",
+        );
+        assert!(harness.query_by_label(changed).is_none());
         picture(&mut harness, &format!("assembly-right-{called}.png"));
 
         // The next step puts it away, and it is asked again of what is there.
@@ -421,8 +425,9 @@ fn a_real_board_says_whether_it_is_right_so_far() {
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
     let assembly = Assembly::new(&read(BLINK));
-    let done = assembly.steps().len();
-    let mut there = assembly.project().clone();
+    let steps = assembly.steps().iter();
+    let done = steps.take_while(|step| step.stage <= Stage::Ground).count();
+    let mut there = assembly.built(done);
     let wire = there.wires.iter_mut().find(|wire| {
         let is_it = |at| at == Terminal::Digital(8);
         is_it(wire.from) || is_it(wire.to)
@@ -433,21 +438,31 @@ fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
             *column -= 1;
         }
     }
-    let mut harness = on_a_desk(WIDE, Theme::Dark, BLINK, done, there);
-    let ask = tr("Is it built right?", "Está montado certo?");
-    harness.get_by_label(ask).click();
+    let mut harness = on_a_desk(WIDE, Theme::Dark, BLINK, done - 1, there);
+    harness.get_by_label(so_far()).click();
     harness.run_steps(10);
     asks(&mut harness);
     harness.get_by_label(tr(
         "The board is not wired as the project says.",
         "A placa não está montada como no projeto.",
     ));
+    // It is on the bench too, and a click there takes the bench to it.
+    let marked = tr(
+        "What the real board says of",
+        "O que a placa de verdade diz de",
+    );
+    assert!(harness.query_all_by_label_contains(marked).next().is_some());
     picture(&mut harness, "assembly-wrong.png");
-    harness
-        .get_by_label(tr("Back to the end", "Voltar pro fim"))
-        .click();
+    let was = harness.state().camera;
+    let see = tr("on the bench", "na bancada");
+    let all = harness.query_all_by_label_contains(see);
+    all.last().unwrap().click();
+    harness.run_steps(60);
+    assert!(harness.state().camera != was);
+    picture(&mut harness, "assembly-wrong-there.png");
+    harness.get_by_label(tr("Back", "Voltar")).click();
     harness.run_steps(3);
-    harness.get_by_label(tr("It is all built", "Está tudo montado"));
+    harness.get_by_label(so_far());
 }
 
 #[test]

@@ -127,7 +127,12 @@ impl Table {
         self.assembly.steps().get(self.at).copied()
     }
 
-    fn go_to(&mut self, at: usize) {
+    /// How many steps are done once this one is.
+    fn with_this(&self) -> usize {
+        (self.at + 1).min(self.count())
+    }
+
+    pub(super) fn go_to(&mut self, at: usize) {
         let was_done = self.step().is_none();
         self.at = at.min(self.count());
         self.to_see = true;
@@ -303,6 +308,9 @@ impl App {
         } else {
             self.look(ui).0
         };
+        // What the board said of it is told on the bench too.
+        let so_far = table.assembly.built(table.with_this());
+        self.selftest_marks(ui, Vec::new(), Some(&so_far));
         std::mem::swap(&mut self.sim, &mut table.sim);
         self.history.stand_in(false);
         self.states.get_mut::<Guide>().hidden.clear();
@@ -361,7 +369,8 @@ impl App {
                 let name = format!("assembly {} {}", table.at, table.checks);
                 let check = glass.scroll(ui, &name, tall, |ui| {
                     if table.checks {
-                        return self.look_it_over(ui, table);
+                        self.look_it_over(ui, table);
+                        return None;
                     }
                     match table.step() {
                         Some(step) => self.assembly_step(ui, &table.assembly, step),
@@ -447,7 +456,7 @@ impl App {
     }
 
     /// Whether what is on the table is right, asked of the real board.
-    fn look_it_over(&mut self, ui: &mut Ui, table: &Table) -> Option<Asked> {
+    fn look_it_over(&mut self, ui: &mut Ui, table: &Table) {
         let t = theme::of(ui);
         ui.spacing_mut().item_spacing.y = 6.0;
         let title = RichText::new(so_far(table)).font(theme::bold(15.0));
@@ -464,30 +473,24 @@ impl App {
                 )
             } else {
                 tr(
-                    "Put the USB cable in only for this. A small program feels what gets to the \
-                     pins of the board, for some seconds. Take the cable out before you go on.",
-                    "Ligue o cabo USB só pra isto. Um programinha sente o que chega nos pinos da \
-                     placa, por alguns segundos. Tire o cabo antes de continuar.",
+                    "With this step done, put the USB cable in only for this. A small program \
+                     feels what gets to the pins of the board, for some seconds. Take the cable \
+                     out before you go on.",
+                    "Com este passo já feito, ligue o cabo USB só pra isto. Um programinha sente \
+                     o que chega nos pinos da placa, por alguns segundos. Tire o cabo antes de \
+                     continuar.",
                 )
             },
             t.ink_dim,
         );
         if let Some(port) = self.board_pick(ui, t) {
             let so_far = Opened {
-                project: table.assembly.built(table.at),
+                project: table.assembly.built(table.with_this()),
                 program: table.of.program.clone(),
             };
             ui.add_space(2.0);
             self.selftest_so_far(ui, &so_far, &port.name);
         }
-        ui.add_space(2.0);
-        let back = if is_done {
-            tr("Back to the end", "Voltar pro fim")
-        } else {
-            tr("Back to the step", "Voltar pro passo")
-        };
-        let button = theme::button_as_tall(ui, FINGER, back, t.ink, arrow);
-        button.clicked().then_some(Asked::Check(false))
     }
 
     /// Its picture, what it is, and what the project calls it.
@@ -747,7 +750,7 @@ fn so_far(table: &Table) -> &'static str {
 /// The button that asks it of the real board, once there is something on its
 /// pins for it to feel.
 fn can_be_asked(ui: &mut Ui, table: &Table) -> Option<Asked> {
-    if !bench::is_felt(&table.assembly, table.at) {
+    if !bench::is_felt(&table.assembly, table.with_this()) {
         return None;
     }
     let t = theme::of(ui);
@@ -787,17 +790,27 @@ fn go_on(ui: &mut Ui, table: &Table) -> Option<Asked> {
     let mut asked = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        ui.add_enabled_ui(table.at > 0, |ui| {
-            let ink = if table.at > 0 { t.ink } else { t.ink_faint };
+        if table.checks {
+            // It takes the place of the one that goes a step back.
             let back = tr("Back", "Voltar");
-            let button = theme::button_as_tall(ui, BUTTON, back, ink, |painter, at, ink| {
-                arrow(painter, at, ink);
-            });
-            let button = button.on_hover_text(tr("Key ←", "Tecla ←"));
-            if button.clicked() {
-                asked = Some(Asked::Go(false));
+            let button = theme::button_as_tall(ui, BUTTON, back, t.ink, arrow);
+            let about = tr("Back to the step", "Voltar pro passo");
+            if button.on_hover_text(about).clicked() {
+                asked = Some(Asked::Check(false));
             }
-        });
+        } else {
+            ui.add_enabled_ui(table.at > 0, |ui| {
+                let ink = if table.at > 0 { t.ink } else { t.ink_faint };
+                let back = tr("Back", "Voltar");
+                let button = theme::button_as_tall(ui, BUTTON, back, ink, |painter, at, ink| {
+                    arrow(painter, at, ink);
+                });
+                let button = button.on_hover_text(tr("Key ←", "Tecla ←"));
+                if button.clicked() {
+                    asked = Some(Asked::Go(false));
+                }
+            });
+        }
         let wide = ui.available_width();
         let Some(step) = table.step() else {
             let done = tr("Finish", "Concluir");

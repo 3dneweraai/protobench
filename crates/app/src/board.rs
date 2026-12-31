@@ -1126,7 +1126,7 @@ impl App {
             if matches!(self.states.get::<Board>().outcome, Some(Err(_))) {
                 self.board_outcome(ui, t);
             }
-            self.selftest_shown(ui, t);
+            self.selftest_shown(ui, t, None);
             return;
         };
         theme::rule(ui);

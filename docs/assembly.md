@@ -71,8 +71,9 @@ than there are columns, and any of them will do.
 In the desktop app, and in a browser that reaches a USB port, the panel has **Is
 it right so far?** from the first wire to a pin of the board on. It is
 [the wiring test](wiring-test.md) of the panel of the real board, asked of what
-is built and not of the whole project: `Assembly::built` gives the circuit after
-so many steps, and the test plans, runs and judges with that. What is not there
+is built and not of the whole project, with the step that shows as done:
+`Assembly::built` gives the circuit after so many steps, and the test plans, runs
+and judges with that. What is not there
 yet is not missed, and what is there and wrong is told before the rest is built
 over it. With all of it built it is **Is it built right?**.
 
