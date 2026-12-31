@@ -13,6 +13,8 @@ use crate::FORMAT;
 const PINS: usize = 120;
 /// The longest a name in it is, in letters.
 const NAME: usize = 40;
+/// And what it is called in a shop.
+const SHOPPING: usize = 100;
 /// The widest it is, in mils: half a meter.
 const WIDEST: u16 = 20_000;
 
@@ -23,6 +25,8 @@ pub struct Board {
     pub id: String,
     /// What it is called, in English and in Portuguese.
     pub name: [String; 2],
+    /// What to ask for in a shop, in the two languages.
+    pub shopping: [String; 2],
     /// The chip on it, by the name the program has for it.
     pub chip: String,
     /// How fast its crystal goes, in hertz.
@@ -79,6 +83,9 @@ pub struct Usb {
 pub enum OnDesk {
     /// Beside the breadboard, with wires that go into its headers.
     Beside,
+    /// On the breadboard, over the gap, from its first column: its pins are in
+    /// the holes. This is the row those of its front are in, from `a`.
+    Breadboard(char),
 }
 
 /// A pin of the headers of a board.
@@ -98,13 +105,15 @@ pub struct BoardPin {
 }
 
 /// What a pin that feeds gives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Gives {
     /// The ground.
     Ground,
     /// The voltage of the supply.
     Supply,
+    /// Another voltage, lower than that one.
+    Volts(f64),
 }
 
 /// The file as it is written.
@@ -116,6 +125,7 @@ struct Written {
     what: String,
     id: String,
     name: [String; 2],
+    shopping: [String; 2],
     chip: String,
     clock: u64,
     supply: Supply,
@@ -192,6 +202,7 @@ impl Board {
         let board = Self {
             id: written.id,
             name: written.name,
+            shopping: written.shopping,
             chip: written.chip,
             clock: written.clock,
             supply: written.supply,
@@ -201,9 +212,14 @@ impl Board {
             stands: written.stands,
             pins,
         };
-        let is_long = |name: &String| !(1..=NAME).contains(&name.chars().count());
-        if board.name.iter().any(is_long) {
-            return Err(format!("`name` is up to {NAME} letters in each language"));
+        for (key, words, most) in [
+            ("name", &board.name, NAME),
+            ("shopping", &board.shopping, SHOPPING),
+        ] {
+            let is_long = |text: &String| !(1..=most).contains(&text.chars().count());
+            if words.iter().any(is_long) {
+                return Err(format!("`{key}` is up to {most} letters in each language"));
+            }
         }
         for (key, name) in [
             ("light.pin", &board.light.pin),
@@ -252,6 +268,11 @@ fn laid(headers: Vec<Header>, size: [u16; 2]) -> Result<Vec<BoardPin>, String> {
             if pins.iter().any(|other| other.name == name) {
                 return Err(format!("two pins are called `{name}`"));
             }
+            if let Some(Gives::Volts(volts)) = pin.gives
+                && !(volts.is_finite() && volts > 0.0)
+            {
+                return Err(format!("{name} gives a voltage above 0, not {volts}"));
+            }
             if let Some(chip) = &pin.chip {
                 if pin.gives.is_some() {
                     return Err(format!("{name} is a pin of the chip, or gives, not both"));
@@ -286,6 +307,7 @@ mod tests {
 
     const GOOD: &str = r#"{
             "format": 1, "is": "board", "id": "tiny", "name": ["Tiny", "Pequena"],
+            "shopping": ["Tiny board", "Placa pequena"],
             "chip": "atmega328p", "clock": 8000000,
             "supply": {"volts": 3.3, "ohms": 0.05},
             "light": {"pin": "D2", "color": "red", "ohms": 470},
@@ -340,11 +362,13 @@ mod tests {
             ("[500, 400]", "[250, 400]", "D2 is off the board"),
             ("\"beside\"", "\"above\"", "above"),
             ("Pequena", "", "`name`"),
+            ("Tiny board", "", "`shopping`"),
             ("{\"pin\": \"D2\"", "{\"pin\": \"D9\"", "`light.pin`"),
             ("\"hears\": \"D1\"", "\"hears\": \"GND\"", "`usb.hears`"),
             ("\"NC\"", "\"D1\"", "two pins are called `D1`"),
             ("\"PD2\"", "\"PD1\"", "two pins are `PD1`"),
             ("\"PD2\"", "\"PD2\", \"gives\": \"ground\"", "not both"),
+            ("\"NC\"", "\"NC\", \"gives\": {\"volts\": 0}", "NC gives"),
             (", \"gives\": \"ground\"", "", "gives the ground"),
             (", \"gives\": \"supply\"", "", "gives the supply"),
             ("\"clock\"", "\"clocks\"", "clocks"),

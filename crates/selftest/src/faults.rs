@@ -175,7 +175,7 @@ fn beside(at: Terminal) -> Vec<Terminal> {
     match at {
         Terminal::Digital(n) => next(n, 2, 13).map(Terminal::Digital).collect(),
         Terminal::Analog(n) => next(n, 0, 5).map(Terminal::Analog).collect(),
-        Terminal::Ground | Terminal::GroundAlso(_) => vec![Terminal::Five],
+        Terminal::Ground | Terminal::GroundAlso(_) | Terminal::Three => vec![Terminal::Five],
         Terminal::Five => vec![Terminal::Ground],
         Terminal::Hole { row, column } => next(column, 1, COLUMNS)
             .map(|column| Terminal::Hole { row, column })

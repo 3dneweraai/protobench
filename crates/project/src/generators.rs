@@ -105,6 +105,9 @@ impl Project {
                 ));
             }
             generator.check()?;
+            for at in generator.to.iter().flatten() {
+                self.check_clip(*at).map_err(|e| format!("{id}: {e}"))?;
+            }
         }
         Ok(())
     }

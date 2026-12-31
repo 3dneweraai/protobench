@@ -1,7 +1,8 @@
 //! Changing a project, and what can go where.
 
 use crate::{
-    COLUMNS, FORMAT, Kind, LedColor, License, Part, Project, Terminal, Wire, build::strip,
+    Board, COLUMNS, FORMAT, FORMAT_OF_BOARDS, Kind, LedColor, License, Part, Project, Terminal,
+    Wire, build::strip,
 };
 
 /// Colors for wires, in the order they are handed out. Red and black are for
@@ -19,6 +20,8 @@ pub enum Refusal {
     AlreadyJoined,
     /// A wire goes along with this leg, and no hole beside it is free.
     NoHole(Terminal),
+    /// The board is over that hole, or stands on that pin of its own.
+    UnderBoard(Terminal),
 }
 
 impl Terminal {
@@ -52,6 +55,7 @@ impl Project {
             source: None,
             repository: None,
             apart: false,
+            board: Board::default(),
             breadboard: true,
             parts: Vec::new(),
             wires: Vec::new(),
@@ -61,9 +65,87 @@ impl Project {
         }
     }
 
+    /// The same on another board, with nothing else changed: what is where the
+    /// board goes now has to go somewhere else, which [`Project::check`] says.
+    #[must_use]
+    pub fn on(mut self, board: Board) -> Self {
+        self.board = board;
+        if !board.is_usual() || self.format > FORMAT {
+            self.format = self.format_now();
+        }
+        self.breadboard |= board.is_on_breadboard();
+        self
+    }
+
+    /// Takes off the clips of generators and the arrows of notes that are where
+    /// the board leaves nothing, or on a pin it has not.
+    pub(crate) fn unclip(&mut self) {
+        let mut ends = Vec::new();
+        ends.extend(self.generators.iter().flat_map(|one| &one.to).flatten());
+        ends.extend(self.notes.iter().filter_map(|note| note.to.as_ref()));
+        let gone: Vec<Terminal> = ends.into_iter().copied().collect();
+        let gone: Vec<Terminal> = gone
+            .into_iter()
+            .filter(|at| self.check_clip(*at).is_err())
+            .collect();
+        let is_gone = |end: &mut Terminal| gone.contains(end);
+        for end in self.generators.iter_mut().flat_map(|one| &mut one.to) {
+            end.take_if(is_gone);
+        }
+        for note in &mut self.notes {
+            note.to.take_if(is_gone);
+        }
+    }
+
+    /// The version of the format it is written in when it is made today.
+    pub fn format_now(&self) -> u32 {
+        if self.board.is_usual() {
+            FORMAT
+        } else {
+            FORMAT_OF_BOARDS
+        }
+    }
+
     /// The text of its file.
     pub fn write(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(self)
+    }
+
+    /// Each pin of a board that stands on the breadboard that has something
+    /// joined to it there, with the hole it is in. The others are left out: a
+    /// pin with nothing beside it is as one with no wire.
+    pub fn seats_in_use(&self) -> impl Iterator<Item = (Terminal, Terminal)> {
+        let seats = self.board.seats();
+        let mut used: Vec<Terminal> = Vec::new();
+        if !seats.is_empty() {
+            used.extend(self.wires.iter().flat_map(|wire| [wire.from, wire.to]));
+            used.extend(self.parts.iter().flat_map(Part::holes));
+            let ends = self.generators.iter().flat_map(|one| one.ends(self));
+            used.extend(ends.map(|(_, at)| at));
+        }
+        let is_used = move |hole: Terminal| used.iter().any(|at| at.is_joined_to(hole));
+        seats
+            .iter()
+            .copied()
+            .filter(move |(_, hole)| is_used(*hole))
+    }
+
+    /// Everything that is joined with no wire and not by the breadboard: the
+    /// legs of a part that are one piece of metal, and the pins of a board that
+    /// stands on the breadboard with the holes they are in.
+    pub fn joints(&self) -> impl Iterator<Item = (Terminal, Terminal)> {
+        let parts = self.parts.iter().flat_map(Part::joints);
+        parts.chain(self.seats_in_use())
+    }
+
+    /// Where a wire to this point goes: there, or, for a pin of a board that
+    /// stands on the breadboard, the nearest free hole joined to it. `None`
+    /// when no such hole is free.
+    pub fn plug(&self, at: Terminal) -> Option<Terminal> {
+        match self.board.seat(at) {
+            Some(hole) => self.beside(hole),
+            None => Some(at),
+        }
     }
 
     /// Whether legs or ends can go in these holes. `moving` is a part whose own
@@ -72,6 +154,9 @@ impl Project {
         let joined = |n: usize| ends[n + 1..].iter().any(|t| t.is_joined_to(ends[n]));
         if (0..ends.len()).any(joined) {
             return Err(Refusal::AlreadyJoined);
+        }
+        if let Some(under) = ends.iter().find(|end| self.board.is_over(**end)) {
+            return Err(Refusal::UnderBoard(*under));
         }
         let wires = self.wires.iter().flat_map(|w| [w.from, w.to]);
         let parts = self.parts.iter().enumerate();
@@ -122,6 +207,9 @@ impl Project {
 
     /// Whether anything is plugged in the breadboard.
     pub fn uses_breadboard(&self) -> bool {
+        if self.board.is_on_breadboard() {
+            return true;
+        }
         let wires = self.wires.iter().flat_map(|w| [w.from, w.to]);
         let legs = self.parts.iter().flat_map(|p| p.legs.iter().copied());
         wires.chain(legs).any(is_hole)
