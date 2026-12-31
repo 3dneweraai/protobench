@@ -2,6 +2,7 @@
 //! numbers that the last run left there: this opens it.
 
 use eframe::egui::{Color32, Context, OpenUrl, Painter, Pos2, Stroke};
+use protobench_publish::PAGE;
 
 use crate::feature::{Action, Feature, Section, Sign};
 
@@ -18,11 +19,11 @@ const ACTIONS: &[Action] = &[Action::new(
     |_, ctx| open(ctx),
 )];
 
-/// Where that page is.
-const PAGE: &str = "https://paginas.leandroferreira.me/protobench/accuracy/";
+/// The folder of that page, where Protobench itself is.
+const FOLDER: &str = "accuracy/";
 
 fn open(ctx: &Context) {
-    ctx.open_url(OpenUrl::new_tab(PAGE));
+    ctx.open_url(OpenUrl::new_tab(format!("{PAGE}{FOLDER}")));
 }
 
 /// A target, around a point.
@@ -55,6 +56,13 @@ mod tests {
         let ctx = Context::default();
         open(&ctx);
         let commands = ctx.output(|output| output.commands.clone());
-        assert_eq!(commands, [OutputCommand::OpenUrl(OpenUrl::new_tab(PAGE))]);
+        let [OutputCommand::OpenUrl(opened)] = &commands[..] else {
+            panic!("{commands:?}");
+        };
+        assert!(opened.new_tab, "{opened:?}");
+        assert!(opened.url.ends_with("/protobench/accuracy/"), "{opened:?}");
+        // And the page is there, in what is published.
+        let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/accuracy/index.html");
+        assert!(std::path::Path::new(page).is_file());
     }
 }
