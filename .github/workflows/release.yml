@@ -227,7 +227,7 @@ jobs:
             first: dnf install -yq curl ca-certificates bzip2 tar gzip findutils
             then: dnf install -yq alsa-lib
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -244,7 +244,9 @@ jobs:
           mkdir -p site/latest pictures
           cp -r release site/latest/download
           python3 -m http.server 8765 --bind 127.0.0.1 --directory site > /dev/null 2>&1 &
-          docker run --rm --network host -v "$PWD:/here:ro" -v "$PWD/pictures:/pictures" \
+          # With --init, since xvfb-run waits for a signal that the first process
+          # of a container is not given.
+          docker run --rm --init --network host -v "$PWD:/here:ro" -v "$PWD/pictures:/pictures" \
             -e FIRST -e TRY_THEN -e WINDOW \
             -e TRY_SERVED=http://127.0.0.1:8765 -e TRY_LACKS=libasound.so.2 "$IMAGE" bash -euc '
               export DEBIAN_FRONTEND=noninteractive

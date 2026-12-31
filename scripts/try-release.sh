@@ -43,7 +43,10 @@ ends() {
   tr -d '\r' < "$said" | sed 's/^/    /'
   [ "$ended" = "$wanted" ] || fail "$* ended with $ended, and not $wanted"
 }
-says() { tr -d '\r' < "$said" | grep -qF -- "$1" || fail "it does not say: $1"; }
+# PowerShell folds an error where the line ends, with a bar before each line and
+# colours in it: what is compared has none of that, and no spaces.
+flat() { sed $'s/\x1b\\[[0-9;]*m//g' | tr -d ' |\r\n\t'; }
+says() { flat < "$said" | grep -qF -- "$(printf '%s' "$1" | flat)" || fail "it does not say: $1"; }
 sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1; }
 
 if [ "$on" = windows ]; then
@@ -164,7 +167,7 @@ waits=
 printf 'older' >> "$command"
 ends 0 install none
 [ "$(sum "$command")" = "$(sum "$work/first")" ] || fail "the older one is still there"
-found=$(find "$folder" -name 'protobench*' | wc -l | tr -d ' ')
+found=$(find "$folder" -type f -name 'protobench*' | wc -l | tr -d ' ')
 [ "$found" = 1 ] || { ls -l "$folder"; fail "more than the command was left in $folder"; }
 
 if [ "$given" != published ] && [ -z "${TRY_SERVED:-}" ]; then
