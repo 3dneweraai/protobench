@@ -88,6 +88,12 @@ impl Attachment {
         Self::of("code.txt", "text/plain", text.as_bytes())
     }
 
+    /// The run: the project, its program and all that was done to it, in a
+    /// file that Protobench opens.
+    pub fn run(text: &str) -> Option<Self> {
+        Self::of("run.json", "application/json", text.as_bytes())
+    }
+
     /// What a real board did, beside the simulated one, in words.
     pub fn board(text: &str) -> Option<Self> {
         Self::of("real-board.txt", "text/plain", text.as_bytes())

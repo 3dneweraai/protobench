@@ -77,9 +77,9 @@ was taken for the other.
 
 ## What is not as on the screen
 
-- **A push button has four legs.** On the bench it is drawn with two. The steps
-  have it across the gap, and its wires on the corners that work whichever way
-  you put it in.
+- **A push button in an older project** may show two legs, one on each side of
+  the gap. Most real ones have four, and those two would be always joined. The
+  steps have it on its four legs, with the wires on opposite corners.
 - **A display, a servo or a keypad lies on the table**, with a wire for each of
   its pins.
 - **A transistor** has its legs in an order that changes with the maker. Look

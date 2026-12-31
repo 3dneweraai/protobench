@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "id": "lcd",
+  "letter": "LCD",
+  "legs": [
+    {"name": "GND"},
+    {"name": "VCC"},
+    {"name": "SDA"},
+    {"name": "SCL"}
+  ],
+  "branches": [
+    {"between": ["VCC", "GND"], "how": "supply"},
+    {"between": ["VCC", "SDA"], "how": "resists"},
+    {"between": ["VCC", "SCL"], "how": "resists"}
+  ],
+  "stands": {"apart": true, "placed": 5}
+}

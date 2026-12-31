@@ -113,15 +113,53 @@ fn an_instruction_is_stepped_back_as_it_is_stepped_on() {
 }
 
 #[test]
+fn a_port_that_is_turned_over_by_its_pins_is_written_to() {
+    let mut built = ran(&COUNTS, 130);
+    let n = (130 * 16_000 - LDI) / TURN;
+    let (high, low) = (vec![0x20], vec![0]);
+    for back in 0..2 {
+        let found = mark(built.find_back(writes(0x25)).unwrap());
+        assert_eq!(
+            (found.at, found.address),
+            (time(SBI + TURN * (n - back)), 8)
+        );
+        let is_high = (n - back).is_multiple_of(2);
+        let (before, after) = if is_high {
+            (&low, &high)
+        } else {
+            (&high, &low)
+        };
+        assert_eq!((&found.before, &found.after), (before, after));
+    }
+}
+
+#[test]
+fn a_write_of_what_was_there_already_is_no_change() {
+    // sbi DDRB,5, and then over and over: sbi DDRB,5; rjmp to 1.
+    let mut built = ran(&[0x9a25, 0x9a25, 0xcffe], 3);
+    let end = built.bench.now();
+    let of = |trail: fn(u16, u16) -> Trail| Sought::Chip(trail(0x24, 1));
+    let write = of(|from, count| Trail::Write { from, count });
+    let last = mark(built.find_back(write).unwrap());
+    assert_eq!((last.address, last.before), (2, last.after));
+    built.seek(end).unwrap();
+    let change = of(|from, count| Trail::Change { from, count });
+    let only = mark(built.find_back(change).unwrap());
+    assert_eq!((only.at, only.address), (Time::ZERO, 0));
+    assert_eq!((only.before, only.after), (vec![0], vec![0x20]));
+}
+
+#[test]
 fn a_pin_that_changed_is_gone_back_to_as_it_changed() {
     let mut built = ran(&COUNTS, 130);
-    let pin = Sought::Pin(Terminal::Digital(13));
+    let pin = Sought::Pins(vec![Terminal::Digital(13)]);
     let turn = (130 * 16_000 - LDI) / TURN;
     for back in 0..3 {
         let n = turn - back;
         // The instruction moves it as it ends. The first makes it high.
         let is_high = n.is_multiple_of(2);
         let wants = Found::Pin {
+            pin: Terminal::Digital(13),
             at: time(LDI + TURN * n),
             before: Some(!is_high),
             after: Some(is_high),
@@ -141,7 +179,7 @@ fn what_was_only_once_is_found_and_what_never_was_is_not() {
     let end = built.bench.now();
     assert_eq!(built.find_back(writes(0x200)).unwrap(), None);
     assert_eq!(built.bench.now(), end);
-    let nothing_there = Sought::Pin(Terminal::Digital(7));
+    let nothing_there = Sought::Pins(vec![Terminal::Digital(7)]);
     assert_eq!(built.find_back(nothing_there).unwrap(), None);
     assert_eq!(built.bench.now(), end);
 
@@ -221,23 +259,34 @@ fn a_voltage_that_slides_changes_where_it_is_read_as_another() {
     let fills: Vec<_> = (0..).zip(fills).map(|(n, v)| moment(n, v, v)).collect();
     let change = |at, after| {
         Some(Found::Pin {
+            pin: Terminal::Digital(13),
             at,
             before: Some(!after),
             after: Some(after),
         })
     };
-    assert_eq!(last_change(&fills, at(4)), None);
-    assert_eq!(last_change(&fills, at(5)), change(at(4), true));
-    assert_eq!(last_change(&fills, at(8)), change(at(4), true));
-    assert_eq!(last_change(&fills, at(20)), change(at(8), false));
+    assert_eq!(last_change(Terminal::Digital(13), &fills, at(4)), None);
+    assert_eq!(
+        last_change(Terminal::Digital(13), &fills, at(5)),
+        change(at(4), true)
+    );
+    assert_eq!(
+        last_change(Terminal::Digital(13), &fills, at(8)),
+        change(at(4), true)
+    );
+    assert_eq!(
+        last_change(Terminal::Digital(13), &fills, at(20)),
+        change(at(8), false)
+    );
     // Let go of, it is neither.
     let let_go = Moment {
         at: at(3),
         before: Some(Volt(5.0)),
         after: None,
     };
-    let found = last_change(&[let_go], at(9));
+    let found = last_change(Terminal::Digital(13), &[let_go], at(9));
     let wants = Found::Pin {
+        pin: Terminal::Digital(13),
         at: at(3),
         before: Some(true),
         after: None,

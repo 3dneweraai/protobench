@@ -15,6 +15,7 @@ mod kept;
 pub(crate) mod past;
 pub(crate) mod real;
 pub(crate) mod report;
+pub(crate) mod rewind;
 pub(crate) mod run;
 mod sandbox;
 pub(crate) mod scenarios;
@@ -144,7 +145,9 @@ const NOTES: [(&str, &str); 28] = [
     ),
     (
         "button",
-        "joins its legs while pressed; read it with the pin's pull-up, other leg to GND",
+        "joins its legs while pressed; read it with the pin's pull-up, other leg to GND. It has \
+         four, across the gap: 1 and 2 are at opposite corners, such as e10 and f12, and the \
+         other two, f10 and e12, are the same metal as the one each faces",
     ),
     ("switch", "stays `closed` or open"),
     (
@@ -981,6 +984,18 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     Ok(told)
 }
 
+/// How many bytes the last run may take to be gone back in.
+const RECORDED: usize = 16_000_000;
+
+/// What a run is of: the file of the project, or the example.
+fn of_run(place: Place, args: &Value) -> Result<PathBuf, String> {
+    let path = args["path"].as_str().unwrap_or_default();
+    match path.strip_prefix("example:") {
+        Some(_) => Ok(PathBuf::from(path)),
+        None => Ok(files(place, args)?.project),
+    }
+}
+
 fn run(place: Place, args: &Value, act: &mut Act) -> Answer {
     let (opened, code) = open(place, args)?;
     let second = [json!({"ms": 1000})];
@@ -998,16 +1013,25 @@ fn run(place: Place, args: &Value, act: &mut Act) -> Answer {
     };
     // Where runs are counted, this one waits for its turn.
     let _turn = place.turn()?;
-    let path = args["path"].as_str().unwrap_or_default();
-    let of = match path.strip_prefix("example:") {
-        Some(_) => PathBuf::from(path),
-        None => files(place, args)?.project,
-    };
+    let of = of_run(place, args)?;
     let goes_on = args["continue"].as_bool() == Some(true);
     let mut sim = if goes_on {
-        place.runs().take(place.who(), &of, &opened)?
+        let sim = place.runs().take(place.who(), &of, &opened)?;
+        if let Some(error) = sim.error.clone() {
+            place.runs().keep(place.who(), of, opened, sim);
+            return Err(format!(
+                "the last run stopped at an error, and there is no going on from it: {error}. \
+                 `rewind` goes back to before it, and leaving out `continue` starts from power-on"
+            ));
+        }
+        sim
     } else {
-        Sim::new(opened.clone())?
+        let mut sim = Sim::new(opened.clone())?;
+        if place.is_here() {
+            // For `rewind`, which strangers do not have.
+            sim.remember(Some(RECORDED));
+        }
+        sim
     };
     if looks {
         sim.debug.map = map;
@@ -1044,7 +1068,7 @@ fn run(place: Place, args: &Value, act: &mut Act) -> Answer {
             Err(error) => content.push(words(&format!("No picture: {error}"))),
         }
     }
-    if sim.error.is_none() {
+    if sim.error.is_none() || sim.past().is_some() {
         place.runs().keep(place.who(), of, opened, sim);
     } else {
         // One that cannot go on is not gone on with.

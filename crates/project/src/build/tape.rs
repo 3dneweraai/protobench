@@ -8,8 +8,10 @@
 //! than for one.
 
 mod back;
+mod log;
 
 pub use back::{Found, Look, Search, Sought};
+pub(super) use log::Log;
 
 use std::{collections::VecDeque, sync::Arc};
 
@@ -32,18 +34,22 @@ const FURTHEST: Span = Span::from_ms(2_000);
 
 /// Something that was done to the bench.
 #[derive(Debug, Clone, PartialEq)]
-enum Act {
+pub enum Act {
     /// It ran until then.
     Run(Time),
     /// What there was to do at the very instant it was at was done.
     Settle,
     /// What everything did was counted, and the counts began again.
     Count,
+    /// A button was pressed or let go of, by its part.
     Press(usize, bool),
+    /// The same, of a key of a keypad.
     Key(usize, usize, bool),
+    /// What a hand sets on a part was set.
     Set(usize, Kind),
     /// A part burned, for having taken this much.
     Burn(usize, f64),
+    /// Another was put in the place of a part.
     Replace(usize),
     /// Bytes sent to the serial port.
     Type(Box<[u8]>),
@@ -52,8 +58,9 @@ enum Act {
 }
 
 /// Acts that came one after the other.
-#[derive(Debug, Clone)]
-enum Acts {
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Acts {
+    /// Only this one.
     One(Act),
     /// So many times it ran for as long, and was counted.
     Steps(Span, u64),
@@ -107,6 +114,63 @@ impl Stretch {
         *count = kept / 2;
         // Half a step is a run that was not counted.
         (kept % 2 == 1).then(|| self.at(place - 1))
+    }
+}
+
+/// Writes down an act after the others, that began at `from` and was over at
+/// `to`. Whether it takes any more room.
+fn push(acts: &mut VecDeque<Stretch>, place: u64, from: Time, act: Act, to: Time) -> bool {
+    if act == Act::Count
+        && let Some(Stretch {
+            acts: ran @ Acts::One(Act::Run(_)),
+            from: began,
+            ..
+        }) = acts.back_mut()
+    {
+        // A step: one more of those before it, if it is as long.
+        let long = to - *began;
+        *ran = Acts::Steps(long, 1);
+        let last = acts.len() - 1;
+        if let Some(Stretch {
+            acts: Acts::Steps(before, count),
+            ..
+        }) = last.checked_sub(1).and_then(|n| acts.get_mut(n))
+            && *before == long
+        {
+            *count += 1;
+            acts.pop_back();
+        }
+        return false;
+    }
+    acts.push_back(Stretch {
+        place,
+        from,
+        acts: Acts::One(act),
+    });
+    true
+}
+
+/// Leaves only the acts that came before a place.
+fn cut(all: &mut VecDeque<Stretch>, place: u64) {
+    while all.back().is_some_and(|acts| acts.place >= place) {
+        all.pop_back();
+    }
+    if let Some(last) = all.back_mut()
+        && last.end() > place
+        && let Some(half) = last.cut(place)
+    {
+        let from = last.from;
+        let Acts::Steps(long, count) = last.acts else {
+            return;
+        };
+        if count == 0 {
+            all.pop_back();
+        }
+        all.push_back(Stretch {
+            place: place - 1,
+            from: from + Span::from_ps(long.as_ps() * count),
+            acts: Acts::One(half),
+        });
     }
 }
 
@@ -215,31 +279,10 @@ impl Tape {
         let (place, from) = (self.place, self.at);
         (self.place, self.end) = (place + 1, place + 1);
         (self.at, self.until) = (to, to);
-        if act == Act::Count
-            && let Some(Stretch {
-                acts: acts @ Acts::One(Act::Run(_)),
-                from: began,
-                ..
-            }) = self.acts.back_mut()
-        {
-            // A step: one more of those before it, if it is as long.
-            let long = to - *began;
-            *acts = Acts::Steps(long, 1);
-            let last = self.acts.len() - 1;
-            if let Some(Stretch {
-                acts: Acts::Steps(before, count),
-                ..
-            }) = last.checked_sub(1).and_then(|n| self.acts.get_mut(n))
-                && *before == long
-            {
-                *count += 1;
-                self.acts.pop_back();
-            }
+        let bytes = size_of::<Stretch>() + typed(&act);
+        if !push(&mut self.acts, place, from, act, to) {
             return;
         }
-        let bytes = size_of::<Stretch>() + typed(&act);
-        let acts = Acts::One(act);
-        self.acts.push_back(Stretch { place, from, acts });
         match self.room.checked_sub(bytes) {
             Some(room) => self.room = room,
             None => self.trim(),
@@ -262,32 +305,15 @@ impl Tape {
         self.room = self.most.saturating_sub(self.bytes());
     }
 
-    /// Forgets what came after where it is.
-    fn drop_future(&mut self) {
+    /// Forgets what came after where it is: how many acts.
+    fn drop_future(&mut self) -> u64 {
         self.dropped += 1;
         let place = self.place;
-        while self.acts.back().is_some_and(|acts| acts.place >= place) {
-            self.acts.pop_back();
-        }
-        if let Some(last) = self.acts.back_mut()
-            && last.end() > place
-            && let Some(half) = last.cut(place)
-        {
-            let from = last.from;
-            let Acts::Steps(long, count) = last.acts else {
-                return;
-            };
-            if count == 0 {
-                self.acts.pop_back();
-            }
-            self.acts.push_back(Stretch {
-                place: place - 1,
-                from: from + Span::from_ps(long.as_ps() * count),
-                acts: Acts::One(half),
-            });
-        }
+        cut(&mut self.acts, place);
         self.kept.retain(|kept| kept.place <= place);
+        let count = self.end - place;
         (self.end, self.until) = (place, self.at);
+        count
     }
 
     fn keep(&mut self, at: Time, state: &[u8]) {
@@ -433,16 +459,18 @@ impl Built {
     /// [`Built::bench`] itself, nor sent to [`Built::serial`] and not with
     /// [`Built::type_in`].
     pub fn remember(&mut self, most: usize) {
+        // What came after where it is, if it went back, is gone as well.
+        self.log_forgets();
         let mut tape = Tape::new(most, self.bench.now());
         if let Some(was) = &self.tape {
-            // What came after where it is, if it went back, is gone as well.
-            tape.dropped = was.dropped + u32::from(was.is_behind());
+            tape.dropped = was.dropped;
         }
         self.tape = Some(Box::new(tape));
     }
 
     /// Remembers nothing any more, and forgets what it did.
     pub fn forget(&mut self) {
+        self.log_forgets();
         self.tape = None;
     }
 
@@ -451,12 +479,21 @@ impl Built {
         self.tape.as_ref().is_some_and(|tape| tape.is_behind())
     }
 
+    /// When a part burned last, by now, if it remembers that.
+    pub fn burned(&self, part: usize) -> Option<Time> {
+        let tape = self.tape.as_ref()?;
+        let done = tape.acts.iter().rev();
+        let mut done = done.filter(|acts| acts.place < tape.place);
+        let burned = done.find(|acts| matches!(acts.acts, Acts::One(Act::Burn(n, _)) if n == part));
+        burned.map(|acts| acts.from)
+    }
+
     /// What it remembers, once there is any.
     pub fn past(&self) -> Option<Past> {
         let tape = self.tape.as_ref()?;
         Some(Past {
             from: tape.kept.front()?.at,
-            now: self.bench.now(),
+            now: self.shown(tape),
             to: tape.until,
             is_behind: tape.is_behind(),
             dropped: tape.dropped,
@@ -465,6 +502,16 @@ impl Built {
             most: tape.most,
             taken: tape.taken,
         })
+    }
+
+    /// The instant it is at. After something went wrong it is at none, and the
+    /// last there is a way to is told.
+    fn shown(&self, tape: &Tape) -> Time {
+        if tape.spot == Spot::Nowhere {
+            tape.until
+        } else {
+            self.bench.now()
+        }
     }
 
     /// [`Past::dropped`] alone, which costs nothing to ask at every step.
@@ -609,13 +656,16 @@ impl Built {
     pub fn go_on(&mut self) {
         let now = self.bench.now();
         let Some(tape) = &mut self.tape else { return };
-        if tape.is_behind() {
-            tape.drop_future();
+        let is_inside = tape.spot == Spot::Inside;
+        let dropped = tape.is_behind().then(|| (tape.drop_future(), tape.at));
+        if let Some((count, at)) = dropped {
+            self.log_drops(count, at);
         }
-        if tape.spot == Spot::Inside {
+        if is_inside && let Some(tape) = &mut self.tape {
             // The run that was cut to look at it did end here.
             tape.spot = Spot::After;
             tape.write(Act::Run(now), now);
+            self.logs(&Act::Run(now), now);
         }
     }
 
@@ -640,7 +690,12 @@ impl Built {
 
     /// Writes down what was done.
     fn wrote(&mut self, act: Act) {
-        let now = self.bench.now();
+        self.wrote_until(act, self.bench.now());
+    }
+
+    /// The same, for an act that was over at `now`.
+    fn wrote_until(&mut self, act: Act, now: Time) {
+        self.logs(&act, now);
         if let Some(tape) = &mut self.tape
             && tape.spot != Spot::Nowhere
         {
@@ -661,10 +716,15 @@ impl Built {
         let from = self.bench.now();
         let (is_settled, ran) = self.advance(deadline);
         if !matches!(ran, Ok(()) | Err(BenchError::Paused)) {
-            // It is not one to do again: the way back is to before it.
-            if let Some(tape) = &mut self.tape {
-                tape.spot = Spot::Nowhere;
+            // It is done again up to the instruction that went wrong, which
+            // is not. Of what else goes wrong, nothing is.
+            let chip = self.avr().map(Atmega328p::time);
+            let is_chip = matches!(ran, Err(BenchError::Engine { .. }));
+            let good = chip.filter(|to| is_chip && (from..=deadline).contains(to));
+            if let Some(to) = good.filter(|to| *to > from) {
+                self.wrote_until(Act::Run(to), to);
             }
+            self.goes_nowhere();
             return ran;
         }
         let now = self.bench.now();
@@ -715,7 +775,7 @@ impl Built {
     pub fn set_generator(&mut self, generator: usize, now: &Generator) {
         self.go_on();
         self.generate(generator, now);
-        if self.tape.is_some() {
+        if self.tape.is_some() || self.log.is_some() {
             self.wrote(Act::Generate(generator, Arc::new(now.clone())));
         }
     }
