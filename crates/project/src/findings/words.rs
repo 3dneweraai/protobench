@@ -106,9 +106,28 @@ impl Finding {
         };
         Words {
             what: about.what(),
-            why: about.why().to_owned(),
+            why: fill(about.why(), &[("ends", &self.ends(pick))]),
             cure: about.cure(),
         }
+    }
+
+    /// Where the wire of each pin ends: `D2 at j10 and D3 at j11`.
+    fn ends(&self, pick: Pick) -> String {
+        let mut ends: Vec<String> = Vec::new();
+        for at in &self.at {
+            match ends.last_mut() {
+                Some(end) if !is_pin(*at) => {
+                    end.push_str(if end.contains(' ') {
+                        ", "
+                    } else {
+                        pick(" at ", " em ")
+                    });
+                    end.push_str(&at.to_string());
+                }
+                _ => ends.push(at.to_string()),
+            }
+        }
+        listed(&ends, pick)
     }
 
     /// The names of the generators it is about.
@@ -333,6 +352,14 @@ impl About {
                 "The program uses the pins {pins}, and nothing is on them.",
                 "O programa usa os pinos {pins}, e não tem nada ligado neles.",
             ),
+            Trouble::WireToNothing if self.is_one => self.say(
+                "The wire of pin {pins} ends where there is nothing else.",
+                "O fio do pino {pins} termina onde não tem mais nada.",
+            ),
+            Trouble::WireToNothing => self.say(
+                "The wires of the pins {pins} end where there is nothing else.",
+                "Os fios dos pinos {pins} terminam onde não tem mais nada.",
+            ),
             Trouble::OffBus { is_swapped: true } => self.say(
                 "{part} has SDA and SCL swapped.",
                 "{part} está com SDA e SCL trocados.",
@@ -524,6 +551,12 @@ impl About {
                 "Ele liga, ou lê, um pino que não vai a lugar nenhum. O fio pode estar faltando, \
                  ou estar no pino do lado.",
             ),
+            Trouble::WireToNothing => (
+                "The program uses the pin, and no part has a leg in the row its wire goes to: \
+                 {ends}. The part may have been taken away, or be in the row beside.",
+                "O programa usa o pino, e nenhuma peça tem perna na fileira onde o fio dele \
+                 chega: {ends}. A peça pode ter sido tirada, ou estar na fileira do lado.",
+            ),
             Trouble::OffBus { .. } => (
                 "The board talks to a display like this by two pins only: A4 is SDA, and A5 is SCL.",
                 "A placa só conversa com um display desses por dois pinos: o A4 é o SDA, e o A5 é \
@@ -710,6 +743,12 @@ impl About {
                 "Take a wire from the pin to what it is for, or leave it, if nothing is missing.",
                 "Leve um fio do pino até a peça dele, ou deixe assim, se não falta nada.",
             ),
+            Trouble::WireToNothing => self.say(
+                "Put the part back in that row, or take the wire to where the part is. If nothing \
+                 is missing, the wire can go.",
+                "Ponha a peça de volta nessa fileira, ou leve o fio até onde ela está. Se não falta \
+                 nada, o fio pode sair.",
+            ),
             Trouble::OffBus { .. } => self.say(
                 "Take SDA to A4, and SCL to A5.",
                 "Leve o SDA pro A4, e o SCL pro A5.",
@@ -800,6 +839,7 @@ mod tests {
             Trouble::Floating { pin },
             Trouble::Untouched,
             Trouble::NothingOn,
+            Trouble::WireToNothing,
             Trouble::OffBus { is_swapped: true },
             Trouble::OffBus { is_swapped: false },
             Trouble::UnfedRail { plus: true },

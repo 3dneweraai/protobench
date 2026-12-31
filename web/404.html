@@ -10,4 +10,10 @@
 </head><body>
 <p>There is nothing at this address. <a href="/">Open Protobench</a>.</p>
 <p lang="pt">Não há nada neste endereço. <a href="/">Abrir o Protobench</a>.</p>
+<script>
+// Where a shared link goes when what draws its card has no more to give today:
+// functions/s/ of the repository.
+const [, project] = location.pathname.match(/^\/s\/([\w-]+\/[\w.-]+)\/?$/) ?? [];
+if (project) location.replace(`/p/?${project}`);
+</script>
 </body></html>
