@@ -3,6 +3,8 @@ use protobench_contracts::{
     state,
 };
 
+use crate::chip::{Chip, M328p, Many};
+
 /// The pins of the chip's three ports: `PB0` to `PB7`, `PC0` to `PC6`, then
 /// `PD0` to `PD7`.
 pub const PINS: u16 = 23;
@@ -25,15 +27,6 @@ pub const fn pc(n: u16) -> PinId {
 /// Port D pin `n`. Pins 0 to 7 of an Arduino Uno are `pd(0)` to `pd(7)`.
 pub const fn pd(n: u16) -> PinId {
     PinId(15 + n)
-}
-
-/// The port of a pin (0 for B, 1 for C, 2 for D) and its bit there.
-pub(crate) fn place(pin: u16) -> (usize, u16) {
-    match pin {
-        0..8 => (0, pin),
-        8..15 => (1, pin - 8),
-        _ => (2, pin - 15),
-    }
 }
 
 /// The registers that decide what a port does to its pins.
@@ -68,17 +61,22 @@ impl Pads {
 
     /// Describes an `ATmega328P` engine with these pads.
     pub fn descriptor(name: &str) -> Descriptor {
+        Self::described::<M328p>(name)
+    }
+
+    /// The same, of any chip.
+    pub(crate) fn described<C: Chip>(name: &str) -> Descriptor {
         let pin = |n| {
-            let (port, bit) = place(n);
+            let (port, bit) = C::place(n);
             PinInfo {
-                name: format!("P{}{bit}", ['B', 'C', 'D'][port]),
+                name: format!("P{}{bit}", C::PORTS[port].letter),
             }
         };
         Descriptor {
             name: name.into(),
             fidelity: Fidelity::Cycle,
             capabilities: vec![Capability::Gpio],
-            pins: (0..PINS).map(pin).collect(),
+            pins: (0..C::pins()).map(pin).collect(),
         }
     }
 
@@ -99,13 +97,21 @@ impl Pads {
     /// Appends what changes on the pins when the registers go from `before` to
     /// `after`.
     pub fn changes(self, before: [Port; 3], after: [Port; 3], out: &mut Vec<Output>) {
-        for (port, first) in [0, 8, 15].into_iter().enumerate() {
-            let (before, after) = (before[port], after[port]);
+        self.changed::<M328p>(before, after, out);
+    }
+
+    /// The same, of any chip.
+    #[inline]
+    pub(crate) fn changed<C: Chip>(
+        self,
+        before: C::Ports<Port>,
+        after: C::Ports<Port>,
+        out: &mut Vec<Output>,
+    ) {
+        for (port, side) in C::PORTS.all().iter().enumerate() {
+            let (first, before, after) = (C::first(port), before[port], after[port]);
             let mut moved = (before.ddr ^ after.ddr) | (before.port ^ after.port);
-            // Port C has no eighth pin.
-            if port == 1 {
-                moved &= 0x7f;
-            }
+            moved &= side.pins;
             while moved != 0 {
                 // A bit of a byte: below 8.
                 let bit = u16::try_from(moved.trailing_zeros()).unwrap_or(0);
@@ -124,7 +130,18 @@ impl Pads {
     /// Updates the levels on the ports once `pin` is at `voltage`. Between the
     /// thresholds it keeps the last one, as the input's hysteresis does.
     pub fn read(self, levels: &mut [u8; 3], pin: PinId, voltage: Option<Volt>) {
-        let (port, bit) = place(pin.0);
+        self.heard::<M328p>(levels, pin, voltage);
+    }
+
+    /// The same, of any chip.
+    #[inline]
+    pub(crate) fn heard<C: Chip>(
+        self,
+        levels: &mut C::Ports<u8>,
+        pin: PinId,
+        voltage: Option<Volt>,
+    ) {
+        let (port, bit) = C::place(pin.0);
         match self.thresholds.read(voltage) {
             Level::High => levels[port] |= 1 << bit,
             Level::Low => levels[port] &= !(1 << bit),

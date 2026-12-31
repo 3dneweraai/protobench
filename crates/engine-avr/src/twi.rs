@@ -1,5 +1,5 @@
-//! The two-wire interface, the chip's name for I²C: SDA on PC4 and SCL on PC5,
-//! each only ever pulled low or let go.
+//! The two-wire interface, the chip's name for I²C: SDA and SCL, each only ever
+//! pulled low or let go.
 //!
 //! It is the master of the bus, sending or receiving. Every bit is a level on
 //! the two pins at a cycle of its own, and what comes back is read off them:
@@ -20,7 +20,7 @@
 
 use protobench_contracts::state;
 
-use crate::{Port, cpu::Unsupported};
+use crate::{Port, chip::TwiPins, cpu::Unsupported};
 
 const TWINT: u8 = 1 << 7;
 const TWEA: u8 = 1 << 6;
@@ -38,10 +38,9 @@ const STARTED: u8 = 0x08;
 const STARTED_AGAIN: u8 = 0x10;
 const LOST: u8 = 0x38;
 
-/// The two lines, and the bit of port C each is on.
+/// The two lines.
 const SDA: usize = 0;
 const SCL: usize = 1;
-const BITS: [u8; 2] = [4, 5];
 
 /// What it is to the bus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -627,13 +626,13 @@ impl Twi {
         }
     }
 
-    /// Takes PC4 and PC5 from the port while it is on: pulled down or let
-    /// go, with the pull-up `PORTC` asks for.
-    pub(crate) fn pads(&self, port: &mut Port) {
+    /// Takes its two pins from their port while it is on: pulled down or let
+    /// go, with the pull-up their `PORT` asks for.
+    pub(crate) fn pads(&self, pins: TwiPins, port: &mut Port) {
         if !self.is_on() {
             return;
         }
-        for (pulls, bit) in self.pulls.into_iter().zip(BITS) {
+        for (pulls, bit) in self.pulls.into_iter().zip(pins.bits) {
             port.ddr = port.ddr & !(1 << bit) | u8::from(pulls) << bit;
             if pulls {
                 port.port &= !(1 << bit);

@@ -2,14 +2,13 @@ use std::fmt;
 
 use protobench_contracts::{
     Capability, Clock, Descriptor, Engine, EngineError, Hertz, Input, Output, State, Stop, Time,
-    Volt, state,
+    Volt,
 };
 
 use crate::{
-    PINS, Pads, Port, Serial,
-    cpu::{Cpu, FLASH_WORDS, PULLED},
-    pads::place,
-    pc, pd,
+    Pads, Port, Serial,
+    chip::{Chip, Many, kept},
+    cpu::{Cpu, PULLED},
 };
 
 /// Reads a program in Intel HEX, what avr-gcc and the Arduino IDE write, into
@@ -84,39 +83,29 @@ impl std::error::Error for HexError {}
 pub struct FlashError {
     /// Its size, in 16-bit words.
     pub words: usize,
+    /// And that of the flash.
+    pub room: usize,
 }
 
 impl fmt::Display for FlashError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} words do not fit in {FLASH_WORDS}", self.words)
+        write!(f, "{} words do not fit in {}", self.words, self.room)
     }
 }
 
 impl std::error::Error for FlashError {}
 
-/// Which of the voltages the chip measures or compares a pin carries: those
-/// of PC0 to PC5 for the converter, then `AIN0` and `AIN1`, which are PD6
-/// and PD7, for the comparator. The inputs 6 and 7 of the converter have no
-/// pin on this chip of 28.
-fn analog(pin: u16) -> Option<usize> {
-    let (first, inputs) = (pc(0).0, [pd(6).0, pd(7).0]);
-    match pin {
-        _ if (first..first + 6).contains(&pin) => Some(usize::from(pin - first)),
-        _ => inputs.iter().position(|input| *input == pin).map(|n| 8 + n),
-    }
-}
-
-/// The `ATmega328P` of an Arduino Uno.
+/// A chip of the family, as [`crate::Atmega328p`] is one.
 #[derive(Debug)]
-pub struct Atmega328p {
+pub(crate) struct Avr<C: Chip> {
     descriptor: Descriptor,
     pub(crate) clock: Clock,
     pads: Pads,
-    pub(crate) cpu: Cpu,
+    pub(crate) cpu: Cpu<C>,
     /// Levels on the pins. An instruction sees them as they were when it began.
-    levels: [u8; 3],
+    levels: C::Ports<u8>,
     /// The ports as the pins outside last got them.
-    shown: [Port; 3],
+    shown: C::Ports<Port>,
     /// The cycle a timer next moves a pin by itself; `u64::MAX` when none
     /// will.
     edge: u64,
@@ -129,21 +118,22 @@ pub struct Atmega328p {
 
 // The processor goes aside, with its flash. What the serial port tells outside
 // is `told`.
-state!(struct Atmega328p { levels, shown, edge, told, now } leaves {
+kept!(struct Avr { edge, told, now } many { levels, shown } leaves {
     descriptor, clock, pads, cpu, serial,
 });
 
-impl Atmega328p {
+impl<C: Chip> Avr<C> {
     /// A chip with `program` in its flash, in 16-bit words from address 0.
-    pub fn new(program: &[u16], clock: Hertz, supply: Volt) -> Result<Self, FlashError> {
-        if program.len() > FLASH_WORDS {
+    pub(crate) fn new(program: &[u16], clock: Hertz, supply: Volt) -> Result<Self, FlashError> {
+        if program.len() > C::FLASH {
             return Err(FlashError {
                 words: program.len(),
+                room: C::FLASH,
             });
         }
         let mut cpu = Cpu::new(program);
         cpu.power(supply.0, clock.0.get());
-        let mut descriptor = Pads::descriptor("atmega328p");
+        let mut descriptor = Pads::described::<C>(C::NAME);
         descriptor.capabilities.extend([
             Capability::Adc,
             Capability::Timers,
@@ -161,8 +151,8 @@ impl Atmega328p {
             serial: Serial::new(Clock::new(clock), told),
             told,
             cpu,
-            levels: [0; 3],
-            shown: [Port::default(); 3],
+            levels: C::Ports::each(|_| 0),
+            shown: C::Ports::each(|_| Port::default()),
             edge: u64::MAX,
             now: Time::ZERO,
         })
@@ -171,8 +161,7 @@ impl Atmega328p {
     /// The chip fused as the one of an Uno is, with a bootloader: every reset,
     /// and power coming on, starts in the last 512 bytes of the flash and not
     /// at address 0. The program it was given has to have one there.
-    #[must_use]
-    pub fn with_bootloader(mut self) -> Self {
+    pub(crate) fn with_bootloader(mut self) -> Self {
         self.cpu.boot();
         self
     }
@@ -183,7 +172,7 @@ impl Atmega328p {
     /// knows somebody may want to talk to it; the RAM, the EEPROM and the
     /// flash keep what they held. The time the crystal is waited for, 65 ms on
     /// an Uno, is not counted.
-    pub fn pull_reset(&mut self) {
+    pub(crate) fn pull_reset(&mut self) {
         let cycle = self.clock.cycles_at(self.now).max(self.cpu.cycles);
         self.cpu.restart(cycle, PULLED);
         self.cpu.see(self.levels);
@@ -195,18 +184,13 @@ impl Atmega328p {
 
     /// The chip's serial port, to follow from outside the bench: how fast it
     /// is, how it makes its frames, whether it is on.
-    pub fn serial(&self) -> Serial {
+    pub(crate) fn serial(&self) -> Serial {
         self.serial.clone()
     }
 
-    /// A port as the pins outside last got it: B, C or D.
+    /// A port as the pins outside last got it.
     pub(crate) fn shown_port(&self, port: usize) -> Port {
         self.shown[port]
-    }
-
-    #[cfg(test)]
-    pub(crate) fn cpu_mut(&mut self) -> &mut Cpu {
-        &mut self.cpu
     }
 
     /// Tells whoever follows the serial port how it is set up, if that
@@ -234,8 +218,8 @@ impl Atmega328p {
         self.put(ports, cycle, out)
     }
 
-    fn put(&mut self, ports: [Port; 3], cycle: u64, out: &mut Vec<Output>) -> bool {
-        self.pads.changes(self.shown, ports, out);
+    fn put(&mut self, ports: C::Ports<Port>, cycle: u64, out: &mut Vec<Output>) -> bool {
+        self.pads.changed::<C>(self.shown, ports, out);
         self.shown = ports;
         if out.is_empty() {
             return self.cpu.bus_stopped();
@@ -272,7 +256,7 @@ impl Atmega328p {
     }
 }
 
-impl Engine for Atmega328p {
+impl<C: Chip> Engine for Avr<C> {
     fn descriptor(&self) -> &Descriptor {
         &self.descriptor
     }
@@ -334,11 +318,11 @@ impl Engine for Atmega328p {
     fn apply(&mut self, at: Time, input: Input) -> Result<(), EngineError> {
         self.now = at;
         match input {
-            Input::Pin { pin, voltage } if pin.0 < PINS => {
+            Input::Pin { pin, voltage } if pin.0 < C::pins() => {
                 let cycle = self.clock.cycles_at(at);
-                let (port, bit) = place(pin.0);
+                let (port, bit) = C::place(pin.0);
                 let before = self.levels[port];
-                self.pads.read(&mut self.levels, pin, voltage);
+                self.pads.heard::<C>(&mut self.levels, pin, voltage);
                 if self.levels[port] != before {
                     let rising = self.levels[port] > before;
                     let seen = self.cpu.edge(port, bit, rising, cycle);
@@ -354,8 +338,8 @@ impl Engine for Atmega328p {
                 }
                 self.cpu.doze(cycle);
                 // A pin nothing holds keeps what was on it.
-                if let (Some(input), Some(volts)) = (analog(pin.0), voltage) {
-                    self.cpu.volt(cycle, input, volts.0);
+                if let Some(volts) = voltage {
+                    self.cpu.volt(cycle, (port, bit), volts.0);
                 }
                 // Otherwise the instruction has begun, and the next one sees it.
                 if cycle <= self.cpu.cycles {
@@ -370,20 +354,20 @@ impl Engine for Atmega328p {
     fn reset(&mut self) {
         self.cpu.reset();
         self.tell();
-        self.levels = [0; 3];
-        self.shown = [Port::default(); 3];
+        self.levels = C::Ports::each(|_| 0);
+        self.shown = C::Ports::each(|_| Port::default());
         self.edge = u64::MAX;
         self.now = Time::ZERO;
     }
 
     fn snapshot(&self, to: &mut Vec<u8>) -> Result<(), EngineError> {
-        self.save(to);
+        State::save(self, to);
         self.cpu.snapshot(to);
         Ok(())
     }
 
     fn rewind(&mut self, from: &mut &[u8]) -> Result<(), EngineError> {
-        self.restore(from)?;
+        State::restore(self, from)?;
         self.cpu.rewind(from)?;
         self.serial.keep(self.told);
         Ok(())

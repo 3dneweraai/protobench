@@ -6,10 +6,11 @@ use crate::{
     Port,
     adc::{ADEN, Analog, Converter, Source},
     burst::{Watch, countdowns},
+    chip::{Chip, Group, Many, Reg, Spot, Vector, kept},
     comparator::Comparator,
     diary::Diary,
     eeprom::Eeprom,
-    flash::{BOOT, Burner, PAGE, RESIDENT, Struck},
+    flash::{Burner, Struck},
     names,
     op::{Imm, Mode, One, Op, Two, decode, is_long},
     spi::Spi,
@@ -20,81 +21,32 @@ use crate::{
     watchdog::Watchdog,
 };
 
-/// Flash of the `ATmega328P`, in 16-bit words.
-pub(crate) const FLASH_WORDS: usize = 16 * 1024;
-/// Registers, I/O and 2 KB of RAM share one address space.
-pub(crate) const DATA: usize = 0x900;
-/// Where the I/O that IN and OUT reach starts in it.
+/// Where the I/O that IN and OUT reach starts, among the data.
 pub(crate) const IO: u16 = 0x20;
-/// Where the RAM starts in it.
-pub(crate) const RAM: u16 = 0x100;
 
-/// PINB, DDRB, PORTB, then the same for C and D.
-pub(crate) const PORTS: u16 = IO + 0x03;
-pub(crate) const PORTS_END: u16 = PORTS + 9;
-const PINB: u16 = PORTS;
-const PINC: u16 = PORTS + 3;
-const PIND: u16 = PORTS + 6;
-/// TIFR0, TIFR1 and TIFR2.
-pub(crate) const TIFR: u16 = 0x35;
-pub(crate) const TIFR_END: u16 = TIFR + 2;
-const PCIFR: u16 = 0x3b;
-const EIFR: u16 = 0x3c;
+// The registers the engine goes by that only hold what was written to them.
+// Every chip has them here, and a test holds each to it.
 pub(crate) const EIMSK: u16 = 0x3d;
-/// EECR, EEDR, EEARL and EEARH.
-pub(crate) const EEPROM: u16 = 0x3f;
-pub(crate) const EEPROM_END: u16 = EEPROM + 3;
-const GTCCR: u16 = 0x43;
-/// TCCR0A, TCCR0B, TCNT0, OCR0A and OCR0B.
-const TIMER0: u16 = 0x44;
-const TIMER0_END: u16 = TIMER0 + 4;
-/// SPCR, SPSR and SPDR.
-pub(crate) const SPI: u16 = 0x4c;
-const SPI_END: u16 = SPI + 2;
-const ACSR: u16 = 0x50;
 const SMCR: u16 = 0x53;
-const MCUSR: u16 = 0x54;
 const MCUCR: u16 = 0x55;
-const SPMCSR: u16 = 0x57;
-const WDTCSR: u16 = 0x60;
-pub(crate) const PCICR: u16 = 0x68;
-pub(crate) const EICRA: u16 = 0x69;
-/// PCMSK0, PCMSK1 and PCMSK2.
-pub(crate) const PCMSK: u16 = 0x6b;
-pub(crate) const PCMSK_END: u16 = PCMSK + 2;
-/// TIMSK0, TIMSK1 and TIMSK2.
-pub(crate) const TIMSK: u16 = 0x6e;
-pub(crate) const TIMSK_END: u16 = TIMSK + 2;
-const ADCL: u16 = 0x78;
-pub(crate) const ADCSRA: u16 = 0x7a;
-pub(crate) const ADCSRB: u16 = 0x7b;
-pub(crate) const ADMUX: u16 = 0x7c;
-/// Only turn input buffers off, to save power.
-const DIDR0: u16 = 0x7e;
-const DIDR1: u16 = 0x7f;
-/// Turns off what is not used, to save power.
 const PRR: u16 = 0x64;
-/// TCCR1A, TCCR1B and TCCR1C, a gap, then TCNT1, ICR1, OCR1A and OCR1B, each
-/// with its low byte first.
-const TIMER1: u16 = 0x80;
-const TIMER1_END: u16 = TIMER1 + 11;
-/// The same five as timer 0.
-const TIMER2: u16 = 0xb0;
-const TIMER2_END: u16 = TIMER2 + 4;
-const ASSR: u16 = 0xb6;
-/// UCSR0A, UCSR0B and UCSR0C, a gap, then UBRR0L, UBRR0H and UDR0.
-pub(crate) const SERIAL: u16 = 0xc0;
-const SERIAL_END: u16 = SERIAL + 6;
-const SERIAL_GAP: u16 = SERIAL + 3;
-/// TWBR, TWSR, TWAR, TWDR, TWCR and TWAMR.
-pub(crate) const TWI: u16 = 0xb8;
-pub(crate) const TWI_END: u16 = TWI + 5;
-pub(crate) const GPIOR0: u16 = IO + 0x1e;
-pub(crate) const GPIOR1: u16 = IO + 0x2a;
-pub(crate) const GPIOR2: u16 = IO + 0x2b;
-pub(crate) const SPL: u16 = IO + 0x3d;
-pub(crate) const SPH: u16 = IO + 0x3e;
-pub(crate) const SREG: u16 = IO + 0x3f;
+const PCICR: u16 = 0x68;
+/// `EICRA`.
+const EICR: u16 = 0x69;
+/// `PCMSK0`, and the two after it.
+const PCMSK: u16 = 0x6b;
+#[cfg(test)]
+pub(crate) const CELLS: [(u16, &str); 9] = [
+    (EIMSK, "EIMSK"),
+    (SMCR, "SMCR"),
+    (MCUCR, "MCUCR"),
+    (PRR, "PRR"),
+    (PCICR, "PCICR"),
+    (EICR, "EICRA"),
+    (PCMSK, "PCMSK0"),
+    (PCMSK + 1, "PCMSK1"),
+    (PCMSK + 2, "PCMSK2"),
+];
 
 /// `PRTIM2`, `PRTIM0` and `PRTIM1`, which stop a timer.
 const TIMERS_OFF: u8 = 1 << 6 | 1 << 5 | 1 << 3;
@@ -124,6 +76,8 @@ const NO_PULL_UPS: u8 = 1 << 4;
 const VECTORS_MOVED: u8 = 1 << 1;
 /// What it keeps of `MCUCR`: `BODS`, `BODSE` and `PUD`.
 const MCUCR_KEPT: u8 = 0x70;
+/// Groups of pins that ask for the same interrupt when they change.
+const GROUPS: usize = 3;
 /// BREAK, which stops the chip for a debugger.
 const BREAK: u16 = 0x9598;
 
@@ -148,35 +102,6 @@ const POWER_SAVE: u8 = 3;
 const STANDBY: u8 = 6;
 const EXTENDED_STANDBY: u8 = 7;
 
-/// The inputs of the comparator, `AIN0` and `AIN1`, are PD6 and PD7; and the
-/// pins timers 0 and 1 count the edges of, `T0` and `T1`, are PD4 and PD5.
-const COUNTED: [u16; 2] = [4, 5];
-
-/// The pins `OCnA` and `OCnB` of each timer: a port, B, C or D, and a bit.
-const OUTPUTS: [[(usize, u8); 2]; 3] = [[(2, 6), (2, 5)], [(0, 1), (0, 2)], [(0, 3), (2, 3)]];
-
-/// What asked for an interrupt, to take the request back when it is served.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Asked {
-    /// `INT0` or `INT1`.
-    Outside(u8),
-    /// A pin of port B, C or D that changed.
-    Change(u8),
-    /// A timer and its flag.
-    Timer(usize, u8),
-    /// The serial port and its flag.
-    Serial(u8),
-    Spi,
-    Converter,
-    /// The two-wire interface, which goes on asking until its flag is
-    /// written down.
-    Bus,
-    Watchdog,
-    /// The EEPROM, which goes on asking for as long as it is ready.
-    Eeprom,
-    Comparator,
-}
-
 const C: u8 = 1 << 0;
 const Z: u8 = 1 << 1;
 const N: u8 = 1 << 2;
@@ -192,7 +117,7 @@ pub(crate) type Unsupported = String;
 // Four things that are so or not, and none says anything of another.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug)]
-pub(crate) struct Cpu {
+pub(crate) struct Cpu<C: Chip> {
     flash: Vec<u16>,
     /// The same, decoded once: decoding is most of what an instruction costs.
     pub(crate) ops: Vec<Option<Op>>,
@@ -200,11 +125,11 @@ pub(crate) struct Cpu {
     pub(crate) countdowns: Vec<u8>,
     /// What was in it at first, once the program has written to it.
     given: Option<Vec<u16>>,
-    burner: Burner,
+    burner: Burner<C>,
     /// The word any reset starts at: the bootloader's, if it was told there
     /// is one.
     first: usize,
-    pub(crate) data: Box<[u8; DATA]>,
+    pub(crate) data: Box<C::Data>,
     pub(crate) sreg: u8,
     pub(crate) sp: u16,
     pub(crate) pc: usize,
@@ -212,19 +137,18 @@ pub(crate) struct Cpu {
     /// The cycle what it is doing ends in. It writes to the I/O there, and
     /// reads it a cycle before.
     pub(crate) when: u64,
-    /// Ports B, C and D.
-    pub(crate) ports: [Port; 3],
+    pub(crate) ports: C::Ports<Port>,
     /// What their input buffers read.
-    pub(crate) pins: [u8; 3],
+    pub(crate) pins: C::Ports<u8>,
     /// The voltages the converter and the comparator see, and the supply.
     analog: Analog,
     pub(crate) converter: Converter,
     comparator: Comparator,
-    eeprom: Eeprom,
+    eeprom: Eeprom<C>,
     watchdog: Watchdog,
     /// `MCUSR`: why it last started.
     cause: u8,
-    pub(crate) timers: [Timer; 3],
+    pub(crate) timers: C::Timers<Timer>,
     pub(crate) uart: Uart,
     twi: Twi,
     spi: Spi,
@@ -232,11 +156,11 @@ pub(crate) struct Cpu {
     temp: u8,
     /// `EIFR`, and the flags of `PCIFR`.
     outside: u8,
-    changed: [Changed; 3],
+    changed: [Changed; GROUPS],
     /// Pins that went up or down since the program last saw them, and the
     /// count timer 1 had when its pin did.
-    rose: [u8; 3],
-    fell: [u8; 3],
+    rose: C::Ports<u8>,
+    fell: C::Ports<u8>,
     caught: Option<u16>,
     /// From which cycle something enabled asks for an interrupt, or the
     /// watchdog resets the chip; `u64::MAX` when nothing will.
@@ -276,18 +200,20 @@ pub(crate) struct Cpu {
     /// The loop it may be going around in.
     pub(crate) watch: Watch,
     /// What the program did with the pins.
-    pub(crate) uses: Uses,
+    pub(crate) uses: Uses<C>,
     /// Never in bursts, for a test to compare with.
     #[cfg(test)]
     pub(crate) is_slow: bool,
 }
 // What the flash holds goes aside, see `snapshot`. Where a debugger stops is
 // no part of what the chip is at.
-state!(struct Cpu {
-    burner, data, sreg, sp, pc, cycles, when, ports, pins, analog, converter,
-    comparator, eeprom, watchdog, cause, timers, uart, twi, spi, temp, outside,
-    changed, rose, fell, caught, wake, bite, held, asleep, depth, roused, nap,
-    stale, touched, ported, deepest, watch, uses,
+kept!(struct Cpu {
+    burner, sreg, sp, pc, cycles, when, analog, converter, comparator, eeprom,
+    watchdog, cause, uart, twi, spi, temp, outside, changed, caught, wake,
+    bite, held, asleep, depth, roused, nap, stale, touched, ported, deepest,
+    watch, uses,
+} many {
+    data, ports, pins, timers, rose, fell,
 } leaves {
     flash, ops, countdowns, given, first, stops, passed, paused, diary,
     #[cfg(test)] is_slow,
@@ -334,13 +260,13 @@ impl Changed {
     }
 }
 
-impl Cpu {
+impl<C: Chip> Cpu<C> {
     /// `program` fits in the flash; the rest of it stays erased.
     pub(crate) fn new(program: &[u16]) -> Self {
-        let mut flash = vec![0xffff; FLASH_WORDS];
+        let mut flash = vec![0xffff; C::FLASH];
         flash[..program.len()].copy_from_slice(program);
-        let after = |at: usize| flash[(at + 1) % FLASH_WORDS];
-        let ops: Vec<_> = (0..FLASH_WORDS)
+        let after = |at: usize| flash[(at + 1) % C::FLASH];
+        let ops: Vec<_> = (0..C::FLASH)
             .map(|at| decode(flash[at], after(at)))
             .collect();
         let mut cpu = Self {
@@ -350,28 +276,28 @@ impl Cpu {
             first: 0,
             countdowns: countdowns(&ops),
             ops,
-            data: Box::new([0; DATA]),
+            data: Box::new(C::Data::each(|_| 0)),
             sreg: 0,
             sp: 0,
             pc: 0,
             cycles: 0,
-            ports: [Port::default(); 3],
-            pins: [0; 3],
+            ports: C::Ports::each(|_| Port::default()),
+            pins: C::Ports::each(|_| 0),
             analog: Analog::new(5.0),
             converter: Converter::new(),
             comparator: Comparator::new(),
             eeprom: Eeprom::new(16_000_000),
             watchdog: Watchdog::new(16_000_000),
             cause: POWERED,
-            timers: [0, 1, 2].map(Timer::new),
+            timers: C::Timers::each(Timer::new),
             uart: Uart::new(),
             twi: Twi::new(),
             spi: Spi::new(),
             temp: 0,
             outside: 0,
-            changed: [Changed::NOT; 3],
-            rose: [0; 3],
-            fell: [0; 3],
+            changed: [Changed::NOT; GROUPS],
+            rose: C::Ports::each(|_| 0),
+            fell: C::Ports::each(|_| 0),
             caught: None,
             wake: u64::MAX,
             bite: u64::MAX,
@@ -388,9 +314,9 @@ impl Cpu {
             diary: None,
             passed: u64::MAX,
             paused: false,
-            deepest: 0x8ff,
+            deepest: C::END - 1,
             watch: Watch::NEW,
-            uses: Uses::default(),
+            uses: Uses::new(),
             #[cfg(test)]
             is_slow: false,
         };
@@ -410,7 +336,7 @@ impl Cpu {
     /// Every reset starts in the boot section from now on, and so does the
     /// program, which has not begun.
     pub(crate) fn boot(&mut self) {
-        (self.first, self.pc) = (BOOT, BOOT);
+        (self.first, self.pc) = (C::BOOT, C::BOOT);
     }
 
     /// Power comes on: nothing is left of what was before, the EEPROM is as it
@@ -420,20 +346,20 @@ impl Cpu {
             self.flash = given;
             self.learn();
         }
-        self.data.fill(0);
+        self.data.all_mut().fill(0);
         self.cycles = 0;
-        self.pins = [0; 3];
+        self.pins = C::Ports::each(|_| 0);
         self.analog = Analog::new(self.analog.supply);
         self.eeprom.erase();
         self.uart = Uart::new();
         self.twi = Twi::new();
         self.spi = Spi::new();
-        (self.rose, self.fell) = ([0; 3], [0; 3]);
+        self.forget_edges();
         self.start(0);
         self.watchdog.restart(0, false);
         self.comparator = Comparator::new();
         self.cause = POWERED;
-        self.uses = Uses::default();
+        self.uses = Uses::new();
         (self.stale, self.touched, self.ported) = (false, false, false);
         (self.passed, self.paused, self.deepest) = (u64::MAX, false, self.sp);
     }
@@ -453,11 +379,11 @@ impl Cpu {
     pub(crate) fn rewind(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
         let written = Option::<Vec<u16>>::from_state(from)?;
         self.restore(from)?;
-        if self.pc >= FLASH_WORDS {
+        if self.pc >= C::FLASH {
             return Err(Unfit);
         }
         match written {
-            Some(flash) if flash.len() == FLASH_WORDS => {
+            Some(flash) if flash.len() == C::FLASH => {
                 let before = std::mem::replace(&mut self.flash, flash);
                 self.given.get_or_insert(before);
                 self.learn();
@@ -477,21 +403,21 @@ impl Cpu {
     /// What any reset does, at `cycle`: the program starts again, and every
     /// register of the I/O is as the datasheet says it starts.
     fn start(&mut self, cycle: u64) {
-        self.data[usize::from(IO)..usize::from(RAM)].fill(0);
+        self.data.all_mut()[usize::from(IO)..usize::from(C::RAM)].fill(0);
         self.sreg = 0;
         // The stack starts at the end of the RAM.
-        self.sp = 0x8ff;
+        self.sp = C::END - 1;
         self.pc = self.first;
         let was_closed = self.burner.is_closed();
         self.burner.restart();
         if was_closed {
             self.learn();
         }
-        self.ports = [Port::default(); 3];
+        self.ports = C::Ports::each(|_| Port::default());
         self.converter = Converter::new();
-        self.timers = [0, 1, 2].map(|n| Timer::starting(n, cycle));
+        self.timers = C::Timers::each(|n| Timer::starting(n, cycle));
         self.eeprom.restart();
-        (self.temp, self.outside, self.changed) = (0, 0, [Changed::NOT; 3]);
+        (self.temp, self.outside, self.changed) = (0, 0, [Changed::NOT; GROUPS]);
         self.caught = None;
         (self.wake, self.bite, self.when) = (u64::MAX, u64::MAX, cycle);
         (self.held, self.asleep) = (false, false);
@@ -510,7 +436,7 @@ impl Cpu {
         self.uart.restart(end);
         self.twi.restart();
         self.spi.restart();
-        (self.rose, self.fell) = ([0; 3], [0; 3]);
+        self.forget_edges();
         self.cause |= cause;
         self.watchdog.restart(end, cause == BITTEN);
         self.comparator = Comparator::new();
@@ -542,121 +468,119 @@ impl Cpu {
         self.sreg = self.sreg & !mask | value;
     }
 
+    /// Nothing went up or down that the program has not seen.
+    fn forget_edges(&mut self) {
+        self.rose = C::Ports::each(|_| 0);
+        self.fell = C::Ports::each(|_| 0);
+    }
+
     /// The timer a register belongs to, if it is one whose answer depends on
     /// how far the timer has counted.
     pub(crate) fn timer_of(at: u16) -> Option<usize> {
-        Some(usize::from(match at {
-            TIFR..=TIFR_END => at - TIFR,
-            TIMER0..=TIMER0_END => 0,
-            TIMER1..=TIMER1_END => 1,
-            TIMER2..=TIMER2_END => 2,
-            _ => return None,
-        }))
+        match C::reg(at) {
+            Reg::TimerFlags(n) | Reg::Timer(n, _) => Some(usize::from(n)),
+            _ => None,
+        }
     }
 
     /// Reads for the instruction under way, in its last cycle.
     pub(crate) fn read(&mut self, at: u16) -> Result<u8, Unsupported> {
-        if !(IO..RAM).contains(&at) {
-            return match self.data.get(usize::from(at)) {
+        if !(IO..C::RAM).contains(&at) {
+            return match self.data.all().get(usize::from(at)) {
                 Some(value) => Ok(*value),
                 None => Err(format!("read past the RAM, at {at:#06x}")),
             };
         }
         let when = self.when - 1;
-        match at {
-            PINB | PINC | PIND => self.look_at(usize::from(at - PORTS) / 3),
-            ACSR => self.uses.compared = true,
+        match C::reg(at) {
+            Reg::Pins(port) => self.look_at(port.into()),
+            Reg::Comparator => self.uses.compared = true,
+            // The timer catches up, so the next look at it is from close by.
+            Reg::TimerFlags(n) => self.timers[usize::from(n)].run_to(when),
+            Reg::Timer(n, which) => {
+                let timer = &mut self.timers[usize::from(n)];
+                timer.run_to(when);
+                // The low byte of a 16-bit register takes the high one along,
+                // so the two halves are of the same instant.
+                match which {
+                    4 if timer.is_wide() => self.temp = timer.count().to_le_bytes()[1],
+                    6 => self.temp = timer.capture().to_le_bytes()[1],
+                    _ => {}
+                }
+            }
+            // Reading the SPI is part of how its flags go down.
+            Reg::Spi(which) => self.stale |= self.spi.read(which.into(), when),
+            // The converter catches up, and its low byte holds the number
+            // still until the high one is read.
+            Reg::Converter(which) => {
+                self.converter.run_to(when, &self.analog);
+                self.converter.read(which.into());
+            }
+            Reg::Serial(which) => {
+                // Reading the data takes it out, and may take a request back.
+                self.stale |= which == 6;
+                return Ok(self.uart.read(which.into(), when));
+            }
             _ => {}
-        }
-        // The timer catches up, so the next look at it is from close by.
-        if let Some(n) = Self::timer_of(at) {
-            self.timers[n].run_to(when);
-        }
-        // Reading the SPI is part of how its flags go down.
-        if (SPI..=SPI_END).contains(&at) {
-            self.stale |= self.spi.read(at - SPI, when);
-        }
-        // The low byte of a 16-bit register takes the high one along, so the
-        // two halves are of the same instant.
-        match at.wrapping_sub(TIMER1) {
-            4 => self.temp = self.timers[1].count().to_le_bytes()[1],
-            6 => self.temp = self.timers[1].capture().to_le_bytes()[1],
-            _ => {}
-        }
-        // The converter catches up, and its low byte holds the number still
-        // until the high one is read.
-        if (ADCL..=ADMUX).contains(&at) {
-            self.converter.run_to(when, &self.analog);
-            self.converter.read(at - ADCL);
-        }
-        if (SERIAL..=SERIAL_END).contains(&at) && at != SERIAL_GAP {
-            // Reading the data takes it out, and may take a request back.
-            self.stale |= at == SERIAL_END;
-            return Ok(self.uart.read(at - SERIAL, when));
         }
         self.peek(at, when)
     }
 
     /// What a register holds at the cycle `when`, changing nothing.
     pub(crate) fn peek(&self, at: u16, when: u64) -> Result<u8, Unsupported> {
-        let kept = || Ok(self.data[usize::from(at)]);
-        match at {
-            0..IO | RAM.. => match self.data.get(usize::from(at)) {
+        if !(IO..C::RAM).contains(&at) {
+            return match self.data.all().get(usize::from(at)) {
                 Some(value) => Ok(*value),
                 None => Err(format!("read past the RAM, at {at:#06x}")),
-            },
-            PORTS..PORTS_END => {
-                let (port, what) = (usize::from(at - PORTS) / 3, (at - PORTS) % 3);
-                Ok(match what {
-                    0 => self.pins[port],
-                    1 => self.ports[port].ddr,
-                    _ => self.ports[port].port,
-                })
-            }
-            SPL => Ok(self.sp.to_le_bytes()[0]),
-            SPH => Ok(self.sp.to_le_bytes()[1]),
-            SREG => Ok(self.sreg),
-            ADCL..=ADMUX => Ok(self.converter.ahead(when, &self.analog).look(at - ADCL)),
-            EEPROM..=EEPROM_END => Ok(self.eeprom.read(at - EEPROM, when)),
-            ACSR => Ok(self.comparator.read(when)),
-            MCUSR => Ok(self.cause),
-            WDTCSR => Ok(self.watchdog.read(when)),
-            SPMCSR => Ok(self.burner.read(when)),
-            TIFR..=TIFR_END => Ok(self.timers[usize::from(at - TIFR)].flags_at(when)),
-            TIMSK..=TIMSK_END => Ok(self.timers[usize::from(at - TIMSK)].mask),
-            EIFR => Ok(self.outside),
-            PCIFR => {
-                let up = |n: usize| u8::from(self.changed[n].first <= when) << n;
-                Ok(up(0) | up(1) | up(2))
-            }
-            SPI..=SPI_END => Ok(self.spi.look(at - SPI, when)),
-            TIMER0..=TIMER0_END => Ok(self.peek_timer(0, at - TIMER0, when)),
-            TIMER2..=TIMER2_END => Ok(self.peek_timer(2, at - TIMER2, when)),
-            // The gap in timer 1.
-            0x83 => Err(names::unknown("read of", at)),
-            TIMER1..=TIMER1_END => Ok(self.peek_wide(at - TIMER1, when)),
-            // Their bits strike once and read as zero.
-            GTCCR | ASSR => Ok(0),
-            TWI..=TWI_END => Ok(self.twi.read(at - TWI)),
-            EIMSK
-            | EICRA
-            | PCICR
-            | PCMSK..=PCMSK_END
-            | SMCR
-            | GPIOR0
-            | GPIOR1
-            | GPIOR2
-            | DIDR0
-            | DIDR1
-            | MCUCR
-            | PRR => kept(),
-            _ => Err(names::unknown("read of", at)),
+            };
         }
+        Ok(match C::reg(at) {
+            Reg::Kept(_) | Reg::Control | Reg::Savings => self.data[usize::from(at)],
+            Reg::Pins(port) => self.pins[usize::from(port)],
+            Reg::Direction(port) => self.ports[usize::from(port)].ddr,
+            Reg::Port(port) => self.ports[usize::from(port)].port,
+            Reg::StackLow => self.sp.to_le_bytes()[0],
+            Reg::StackHigh => self.sp.to_le_bytes()[1],
+            Reg::Flags => self.sreg,
+            Reg::Converter(which) => {
+                let converter = self.converter.ahead(when, &self.analog);
+                converter.look(which.into())
+            }
+            Reg::Eeprom(which) => self.eeprom.read(which.into(), when),
+            Reg::Comparator => self.comparator.read(when),
+            Reg::Cause => self.cause,
+            Reg::Watchdog => self.watchdog.read(when),
+            Reg::Page => self.burner.read(when),
+            Reg::TimerFlags(n) => self.timers[usize::from(n)].flags_at(when),
+            Reg::TimerMask(n) => self.timers[usize::from(n)].mask,
+            Reg::Timer(n, which) => {
+                let timer = &self.timers[usize::from(n)];
+                if timer.is_wide() {
+                    self.peek_wide(timer, which, when)
+                } else {
+                    Self::peek_timer(timer, which, when)
+                }
+            }
+            Reg::OutsideFlags => self.outside,
+            Reg::ChangeFlags => {
+                let up = |n: usize| u8::from(self.changed[n].first <= when) << n;
+                up(0) | up(1) | up(2)
+            }
+            Reg::Spi(which) => self.spi.look(which.into(), when),
+            // Reading the data would take it out: that is for a copy.
+            Reg::Serial(which) => {
+                let mut uart = self.uart;
+                uart.read(which.into(), when)
+            }
+            Reg::Bus(which) => self.twi.read(which.into()),
+            // Their bits strike once and read as zero.
+            Reg::Prescalers | Reg::Crystal => 0,
+            Reg::Nothing | Reg::Unknown => return Err(names::unknown::<C>("read of", at)),
+        })
     }
 
-    /// A register of timer 0 or 2.
-    fn peek_timer(&self, n: usize, which: u16, when: u64) -> u8 {
-        let timer = &self.timers[n];
+    /// A register of a timer of 8 bits.
+    fn peek_timer(timer: &Timer, which: u8, when: u64) -> u8 {
         let [low, _] = match which {
             0 => return timer.control(0),
             1 => return timer.control(1),
@@ -668,9 +592,8 @@ impl Cpu {
         low
     }
 
-    /// A register of timer 1.
-    fn peek_wide(&self, which: u16, when: u64) -> u8 {
-        let timer = &self.timers[1];
+    /// A register of a timer of 16.
+    fn peek_wide(&self, timer: &Timer, which: u8, when: u64) -> u8 {
         let [low, high] = match which {
             0 => return timer.control(0),
             1 => return timer.control(1),
@@ -688,43 +611,43 @@ impl Cpu {
 
     /// Writes for the instruction under way, at its end.
     fn write(&mut self, at: u16, value: u8) -> Result<(), Unsupported> {
-        let keep = |cpu: &mut Self, mask: u8| cpu.data[usize::from(at)] = value & mask;
-        // A refusal says which register it was written to.
-        let told = |what: Unsupported| names::written(&what, at);
-        match at {
-            0..IO | RAM.. => {
-                match self.data.get_mut(usize::from(at)) {
-                    Some(cell) => *cell = value,
-                    None => return Err(format!("write past the RAM, at {at:#06x}")),
+        if !(IO..C::RAM).contains(&at) {
+            return match self.data.all_mut().get_mut(usize::from(at)) {
+                Some(cell) => {
+                    *cell = value;
+                    Ok(())
                 }
-                return Ok(());
-            }
-            SPL => {
+                None => Err(format!("write past the RAM, at {at:#06x}")),
+            };
+        }
+        // A refusal says which register it was written to.
+        let told = |what: Unsupported| names::written::<C>(&what, at);
+        match C::reg(at) {
+            Reg::StackLow => {
                 self.sp = self.sp & 0xff00 | u16::from(value);
                 return Ok(());
             }
-            // The pointer has as many bits as the RAM needs.
-            SPH => {
-                self.sp = self.sp & 0x00ff | u16::from(value & 0x0f) << 8;
+            Reg::StackHigh => {
+                self.sp = (self.sp & 0x00ff | u16::from(value) << 8) & C::STACK;
                 return Ok(());
             }
-            SREG => {
+            Reg::Flags => {
                 self.sreg = value;
                 return Ok(());
             }
-            PORTS..PORTS_END => {
-                let port = &mut self.ports[usize::from(at - PORTS) / 3];
-                match (at - PORTS) % 3 {
+            reg @ (Reg::Pins(port) | Reg::Direction(port) | Reg::Port(port)) => {
+                let port = usize::from(port);
+                let has = C::PORTS[port].pins;
+                let written = &mut self.ports[port];
+                match reg {
                     // Writing ones to PINx flips PORTx.
-                    0 => port.port ^= value,
-                    1 => port.ddr = value,
-                    _ => port.port = value,
+                    Reg::Pins(_) => written.port ^= value & has,
+                    Reg::Direction(_) => written.ddr = value & has,
+                    _ => written.port = value & has,
                 }
-                // Port C has no eighth pin.
-                self.ports[1].ddr &= 0x7f;
-                self.ports[1].port &= 0x7f;
-                self.uses.set(self.ports);
-                self.spi.held(self.ports[0].ddr, self.when).map_err(told)?;
+                self.uses.set(port, *written);
+                let ddr = self.ports[C::SPI.port].ddr;
+                self.spi.held(C::SPI, ddr, self.when).map_err(told)?;
                 // With the SPI off, a port moves its own pins and nothing
                 // else. What starts a conversion is looked for at every write.
                 if !self.spi.is_on() && self.converter.source().is_none() {
@@ -732,19 +655,19 @@ impl Cpu {
                     return Ok(());
                 }
             }
-            SPI..=SPI_END => {
-                let ddr = self.ports[0].ddr;
-                let written = self.spi.write(at - SPI, value, self.when, ddr);
+            Reg::Spi(which) => {
+                let ddr = self.ports[C::SPI.port].ddr;
+                let written = self.spi.write(C::SPI, which.into(), value, self.when, ddr);
                 written.map_err(told)?;
             }
-            ADCSRA..=ADMUX => self.write_converter(at, value).map_err(told)?,
-            EEPROM if self.burner.is_busy(self.when) => {
+            Reg::Converter(which @ 2..) => self.write_converter(which, value).map_err(told)?,
+            Reg::Eeprom(0) if self.burner.is_busy(self.when) => {
                 return Err(told(
                     "the EEPROM used while a page of flash is written".into(),
                 ));
             }
-            EEPROM..=EEPROM_END => {
-                let written = self.eeprom.write(at - EEPROM, value, self.when);
+            Reg::Eeprom(which) => {
+                let written = self.eeprom.write(which.into(), value, self.when);
                 let halt = written.map_err(told)?;
                 // The processor stops for a few cycles after a read or a
                 // write of it.
@@ -752,112 +675,127 @@ impl Cpu {
                     (self.asleep, self.nap) = (true, self.when + halt);
                 }
             }
-            ACSR => {
+            Reg::Comparator => {
                 self.uses.compared = true;
                 self.comparator.write(value, self.when).map_err(told)?;
                 self.compare(self.when);
             }
             // Its bits only go down, and only by a zero.
-            MCUSR => self.cause &= value,
-            MCUCR if value & VECTORS_MOVED != 0 => {
+            Reg::Cause => self.cause &= value,
+            Reg::Control if value & VECTORS_MOVED != 0 => {
                 return Err(told(
                     "the interrupt vectors moved to the boot section".into(),
                 ));
             }
-            MCUCR => keep(self, MCUCR_KEPT),
-            WDTCSR => {
+            Reg::Control => self.data[usize::from(at)] = value & MCUCR_KEPT,
+            Reg::Watchdog => {
                 let bitten = self.cause & BITTEN != 0;
                 let written = self.watchdog.write(value, self.when, bitten);
                 written.map_err(told)?;
             }
-            SPMCSR => self.burner.write(value, self.when).map_err(told)?,
+            Reg::Page => self.burner.write(value, self.when).map_err(told)?,
             // A one written to a flag takes it down.
-            TIFR..=TIFR_END => self.timer(usize::from(at - TIFR)).flags &= !value,
-            TIMSK..=TIMSK_END => {
-                let n = usize::from(at - TIMSK);
-                self.timers[n].mask = value & if n == 1 { ICF | 0x07 } else { 0x07 };
+            Reg::TimerFlags(n) => self.timer(n.into()).flags &= !value,
+            Reg::TimerMask(n) => {
+                let timer = &mut self.timers[usize::from(n)];
+                let captures = if timer.is_wide() { ICF } else { 0 };
+                timer.mask = value & (captures | OCF[0] | OCF[1] | TOV);
             }
-            EIFR => self.outside &= !value,
-            PCIFR => {
+            Reg::OutsideFlags => self.outside &= !value,
+            Reg::ChangeFlags => {
                 for (n, flag) in self.changed.iter_mut().enumerate() {
                     if value >> n & 1 == 1 {
                         flag.lower(self.when);
                     }
                 }
             }
-            EIMSK => keep(self, 0x03),
-            EICRA | SMCR => keep(self, 0x0f),
-            PCICR => keep(self, 0x07),
-            PCMSK..=PCMSK_END => keep(self, if at == PCMSK + 1 { 0x7f } else { 0xff }),
-            GTCCR => {
+            Reg::Kept(mask) => self.data[usize::from(at)] = value & mask,
+            Reg::Prescalers => {
                 if value & HELD != 0 {
                     return Err(told(
                         "the timers held while their prescalers start over".into(),
                     ));
                 }
-                // Timers 0 and 1 share a prescaler; timer 2 has its own.
-                for (n, bit) in [(0, 1), (1, 1), (2, 2)] {
-                    if value & bit != 0 {
-                        self.timer(n).restart_prescaler();
+                // Timer 2 has a prescaler of its own, and the others share
+                // one.
+                let when = self.when;
+                for timer in self.timers.all_mut() {
+                    if value & if timer.is_apart() { 2 } else { 1 } != 0 {
+                        timer.run_to(when);
+                        timer.restart_prescaler();
                     }
                 }
             }
-            TIMER0..=TIMER0_END => self.write_timer(0, at - TIMER0, value).map_err(told)?,
-            TIMER2..=TIMER2_END => self.write_timer(2, at - TIMER2, value).map_err(told)?,
-            0x83 => return Err(names::unknown("write to", at)),
-            TIMER1..=TIMER1_END => self.write_wide(at - TIMER1, value).map_err(told)?,
-            ASSR if value != 0 => return Err(told("timer 2 on a crystal of its own".into())),
-            ASSR => {}
-            SERIAL..=SERIAL_END if at != SERIAL_GAP => {
-                let written = self.uart.write(at - SERIAL, value, self.when);
+            Reg::Timer(n, which) => {
+                let n = usize::from(n);
+                let written = if self.timers[n].is_wide() {
+                    self.write_wide(n, which, value)
+                } else {
+                    self.write_timer(n, which, value)
+                };
                 written.map_err(told)?;
             }
-            PRR if value & SERIAL_OFF != 0 => {
-                return Err(told("the serial port turned off to save power".into()));
+            Reg::Crystal if value != 0 => {
+                return Err(told("timer 2 on a crystal of its own".into()));
             }
-            TWI..=TWI_END => {
+            Reg::Crystal => {}
+            Reg::Serial(which) => {
+                let written = self.uart.write(which.into(), value, self.when);
+                written.map_err(told)?;
+            }
+            Reg::Bus(which) => {
                 let off = self.data[usize::from(PRR)] & TWI_OFF != 0;
-                let written = self.twi.write(at - TWI, value, self.when, off);
+                let written = self.twi.write(which.into(), value, self.when, off);
                 written.map_err(told)?;
             }
-            PRR if value & TIMERS_OFF != 0 => {
-                return Err(told("a timer turned off to save power".into()));
+            Reg::Savings => {
+                self.save_power(value).map_err(told)?;
+                self.data[usize::from(at)] = value;
             }
-            PRR if value & TWI_OFF != 0 && self.twi.is_on() => {
-                return Err(told(
-                    "the two-wire interface turned off to save power".into(),
-                ));
+            // The number the converter made is only read.
+            Reg::Nothing | Reg::Unknown | Reg::Converter(_) => {
+                return Err(names::unknown::<C>("write to", at));
             }
-            PRR if value & CONVERTER_OFF != 0 && self.converter.is_on() => {
-                return Err(told("the converter turned off to save power".into()));
-            }
-            PRR if value & SPI_OFF != 0 => {
-                return Err(told("the SPI turned off to save power".into()));
-            }
-            DIDR1 => keep(self, 0x03),
-            GPIOR0 | GPIOR1 | GPIOR2 | DIDR0 | PRR => keep(self, 0xff),
-            _ => return Err(names::unknown("write to", at)),
         }
         // Anything here may move a pin, or what the next interrupt waits for.
         (self.stale, self.touched) = (true, true);
         Ok(())
     }
 
-    /// Writes `ADCSRA`, `ADCSRB` or `ADMUX`.
-    fn write_converter(&mut self, at: u16, value: u8) -> Result<(), Unsupported> {
+    /// Stops at what `PRR` turns off while it is there to be used.
+    fn save_power(&self, value: u8) -> Result<(), Unsupported> {
+        let what = if value & SERIAL_OFF != 0 {
+            "the serial port"
+        } else if value & TIMERS_OFF != 0 {
+            "a timer"
+        } else if value & TWI_OFF != 0 && self.twi.is_on() {
+            "the two-wire interface"
+        } else if value & CONVERTER_OFF != 0 && self.converter.is_on() {
+            "the converter"
+        } else if value & SPI_OFF != 0 {
+            "the SPI"
+        } else {
+            return Ok(());
+        };
+        Err(format!("{what} turned off to save power"))
+    }
+
+    /// Writes `ADCSRA`, `ADCSRB` or `ADMUX`, counted from `ADCL`.
+    fn write_converter(&mut self, which: u8, value: u8) -> Result<(), Unsupported> {
         let off = self.data[usize::from(PRR)] & CONVERTER_OFF != 0;
-        if off && at == ADCSRA && value & ADEN != 0 {
+        if off && which == 2 && value & ADEN != 0 {
             return Err("the converter turned off to save power".into());
         }
         self.converter.run_to(self.when, &self.analog);
         let was = self.is_triggered();
-        self.converter.write(at - ADCSRA, value, self.cycles)?;
+        self.converter
+            .write(u16::from(which) - 2, value, self.cycles)?;
         let shown = self.converter.shown();
         if shown.on && (shown.busy || self.converter.source().is_some()) {
             self.uses.measured |= 1 << shown.input;
         }
         // Going over to a flag that is up is an edge, and starts it.
-        if at == ADCSRB && !was && self.is_triggered() {
+        if which == 3 && !was && self.is_triggered() {
             self.converter.start(self.when);
         }
         // The comparator may have been lent an input, or have lost it.
@@ -898,15 +836,21 @@ impl Cpu {
         true
     }
 
-    /// The voltage on a pin the converter or the comparator reads changed,
-    /// at `cycle`: one of port C, counted from PC0, or `AIN0` or `AIN1`,
-    /// which come after those.
-    pub(crate) fn volt(&mut self, cycle: u64, input: usize, volts: f64) {
+    /// The voltage on a pin changed, at `cycle`: only on one the converter or
+    /// the comparator reads does it matter.
+    pub(crate) fn volt(&mut self, cycle: u64, spot: Spot, volts: f64) {
+        let measured = measured::<C>(spot);
+        let compared = C::COMPARED.iter().position(|pin| *pin == spot);
+        if measured.is_none() && compared.is_none() {
+            return;
+        }
         // What was measured up to here was the voltage before this one.
         self.converter.run_to(cycle, &self.analog);
-        match input.checked_sub(self.analog.volts.len()) {
-            None => self.analog.volts[input] = volts,
-            Some(n) => self.analog.inputs[n % 2] = volts,
+        if let Some(input) = measured {
+            self.analog.volts[input] = volts;
+        }
+        if let Some(input) = compared {
+            self.analog.inputs[input] = volts;
         }
         if self.compare(cycle) {
             self.refresh();
@@ -920,8 +864,8 @@ impl Cpu {
         timer
     }
 
-    /// Writes a register of timer 0 or 2.
-    fn write_timer(&mut self, n: usize, which: u16, value: u8) -> Result<(), Unsupported> {
+    /// Writes a register of a timer of 8 bits.
+    fn write_timer(&mut self, n: usize, which: u8, value: u8) -> Result<(), Unsupported> {
         let timer = self.timer(n);
         match which {
             0 => timer.set_control(0, value & 0xf3)?,
@@ -940,11 +884,11 @@ impl Cpu {
         Ok(())
     }
 
-    /// Writes a register of timer 1. A high byte waits for its low one, and
-    /// the two go in together.
-    fn write_wide(&mut self, which: u16, value: u8) -> Result<(), Unsupported> {
+    /// Writes a register of a timer of 16. A high byte waits for its low one,
+    /// and the two go in together.
+    fn write_wide(&mut self, n: usize, which: u8, value: u8) -> Result<(), Unsupported> {
         let whole = u16::from_le_bytes([value, self.temp]);
-        let timer = self.timer(1);
+        let timer = self.timer(n);
         match which {
             0 => timer.set_control(0, value & 0xf3)?,
             1 => timer.set_control(1, value & 0xdf)?,
@@ -964,75 +908,61 @@ impl Cpu {
         Ok(())
     }
 
-    /// `INT0` or `INT1`, if one asks for an interrupt.
-    fn asked_outside(&self) -> Option<(u8, Asked)> {
-        let (enabled, sense) = (self.data[usize::from(EIMSK)], self.data[usize::from(EICRA)]);
-        for n in 0..2 {
-            // Sensing the level, it asks for as long as the pin is low.
-            let low = sense & 3 << (2 * n) == 0 && self.pins[2] >> (2 + n) & 1 == 0;
-            if enabled >> n & 1 == 1 && (self.outside >> n & 1 == 1 || low) {
-                return Some((1 + n, Asked::Outside(n)));
-            }
-        }
-        None
+    /// Which edges, or which level, an external interrupt asks at: `ISCn`.
+    fn sense(&self, n: usize) -> u8 {
+        self.data[usize::from(EICR) + n / 4] >> (2 * (n % 4)) & 3
     }
 
-    /// From which cycle the pins of each port that changed ask for an
-    /// interrupt; `u64::MAX` for a port whose pins do not.
-    fn asks_changed(&self) -> [u64; 3] {
-        let enabled = self.data[usize::from(PCICR)];
-        [0, 1, 2].map(|n: usize| {
-            if enabled >> n & 1 == 1 {
-                self.changed[n].first
-            } else {
-                u64::MAX
-            }
-        })
+    /// Whether an external interrupt asks at the level of its pin, and does.
+    fn is_low(&self, n: usize) -> bool {
+        let (port, bit) = C::OUTSIDE[n];
+        self.sense(n) == 0 && self.pins[port] >> bit & 1 == 0
+    }
+
+    /// Whether an external interrupt is let ask.
+    fn is_let(&self, n: usize) -> bool {
+        self.data[usize::from(EIMSK)] >> n & 1 == 1
+    }
+
+    /// Whether an external interrupt asks for itself.
+    fn asks_outside(&self, n: usize) -> bool {
+        self.is_let(n) && (self.outside >> n & 1 == 1 || self.is_low(n))
+    }
+
+    /// From which cycle a group of pins of which one changed asks for an
+    /// interrupt; `u64::MAX` when it does not.
+    fn asks_changed(&self, n: usize) -> u64 {
+        if self.data[usize::from(PCICR)] >> n & 1 == 1 {
+            self.changed[n].first
+        } else {
+            u64::MAX
+        }
     }
 
     /// The interrupt to serve at the cycle `at`: of those asked for and
     /// enabled, the one with the lowest vector.
-    fn asked(&self, at: u64) -> Option<(u8, Asked)> {
-        if let Some(found) = self.asked_outside() {
-            return Some(found);
-        }
-        for (n, asks) in (0..).zip(self.asks_changed()) {
-            if asks <= at {
-                return Some((3 + n, Asked::Change(n)));
+    fn asked(&self, at: u64) -> Option<(u8, Vector)> {
+        let mut all = (0..).zip(C::VECTORS.iter().copied());
+        all.find(|(_, vector)| self.is_asked(*vector, at))
+    }
+
+    fn is_asked(&self, vector: Vector, at: u64) -> bool {
+        match vector {
+            Vector::Reset | Vector::Page => false,
+            Vector::Outside(n) => self.asks_outside(n.into()),
+            Vector::Change(n) => self.asks_changed(n.into()) <= at,
+            Vector::Timer(n, flag) => {
+                let timer = &self.timers[usize::from(n)];
+                timer.mask & flag != 0 && timer.is_up(flag, at)
             }
+            Vector::Serial(flag) => self.uart.is_asked(flag, at),
+            Vector::Spi => self.spi.asks() <= at,
+            Vector::Converter => self.converter.asks() <= at,
+            Vector::Bus => self.twi.asks() <= at,
+            Vector::Watchdog => self.watchdog.asks() <= at,
+            Vector::Eeprom => self.eeprom.asks() <= at,
+            Vector::Comparator => self.comparator.asks() <= at,
         }
-        if self.watchdog.asks() <= at {
-            return Some((6, Asked::Watchdog));
-        }
-        // Timers 2, 1 and 0, and where the vector of a capture is, or would be.
-        for (n, first) in [(2, 6), (1, 10), (0, 13)] {
-            if self.timers[n].mask == 0 {
-                continue;
-            }
-            let timer = self.timers[n].ahead(at);
-            let asked = timer.flags & timer.mask;
-            for (flag, vector) in [ICF, OCF[0], OCF[1], TOV].into_iter().zip(first..) {
-                if asked & flag != 0 {
-                    return Some((vector, Asked::Timer(n, flag)));
-                }
-            }
-        }
-        if self.spi.asks() <= at {
-            return Some((17, Asked::Spi));
-        }
-        if let Some((vector, flag)) = self.uart.asked(at) {
-            return Some((vector, Asked::Serial(flag)));
-        }
-        if self.converter.asks() <= at {
-            return Some((21, Asked::Converter));
-        }
-        if self.eeprom.asks() <= at {
-            return Some((22, Asked::Eeprom));
-        }
-        if self.comparator.asks() <= at {
-            return Some((23, Asked::Comparator));
-        }
-        (self.twi.asks() <= at).then_some((24, Asked::Bus))
     }
 
     /// Finds again from which cycle an interrupt is asked for, and from which
@@ -1053,13 +983,13 @@ impl Cpu {
 
     /// From which cycle something enabled asks for an interrupt.
     fn asks(&self) -> u64 {
-        let now = if self.asked_outside().is_some() {
+        let now = if (0..C::OUTSIDE.len()).any(|n| self.asks_outside(n)) {
             0
         } else {
             u64::MAX
         };
-        let now = self.asks_changed().into_iter().fold(now, u64::min);
-        let timers = self.timers.iter().filter_map(Timer::asks).min();
+        let now = (0..GROUPS).fold(now, |now, n| now.min(self.asks_changed(n)));
+        let timers = self.timers.all().iter().filter_map(Timer::asks).min();
         now.min(timers.unwrap_or(u64::MAX))
             .min(self.spi.asks())
             .min(self.uart.asks())
@@ -1071,18 +1001,13 @@ impl Cpu {
     }
 
     /// The same in a sleep deeper than idle, where only a few things are
-    /// heard: `INT0` and `INT1` by their level and not by an edge, a pin that
-    /// changed, the watchdog; the converter and the EEPROM in the sleep that
-    /// is for measuring in quiet; and timer 2 where it is left running.
+    /// heard: an external interrupt by its level and not by an edge, a pin
+    /// that changed, the watchdog; the converter and the EEPROM in the sleep
+    /// that is for measuring in quiet; and timer 2 where it is left running.
     fn rouses(&self) -> u64 {
-        let (enabled, sense) = (self.data[usize::from(EIMSK)], self.data[usize::from(EICRA)]);
-        let is_low = |n: u8| {
-            let level = sense & 3 << (2 * n) == 0;
-            enabled >> n & 1 == 1 && level && self.pins[2] >> (2 + n) & 1 == 0
-        };
-        let changed = self.asks_changed().into_iter();
-        let mut asks = changed.fold(self.watchdog.asks(), u64::min);
-        if is_low(0) || is_low(1) {
+        let asks = self.watchdog.asks();
+        let mut asks = (0..GROUPS).fold(asks, |asks, n| asks.min(self.asks_changed(n)));
+        if (0..C::OUTSIDE.len()).any(|n| self.is_let(n) && self.is_low(n)) {
             asks = 0;
         }
         if self.depth == QUIET {
@@ -1158,27 +1083,28 @@ impl Cpu {
         };
         // Being served is what takes the request back.
         match asked {
-            Asked::Outside(n) => self.outside &= !(1 << n),
-            Asked::Change(n) => self.changed[usize::from(n)].lower(end),
-            Asked::Timer(n, flag) => {
-                self.timers[n].run_to(at);
-                self.timers[n].flags &= !flag;
+            Vector::Outside(n) => self.outside &= !(1 << n),
+            Vector::Change(n) => self.changed[usize::from(n)].lower(end),
+            Vector::Timer(n, flag) => {
+                let timer = &mut self.timers[usize::from(n)];
+                timer.run_to(at);
+                timer.flags &= !flag;
             }
-            Asked::Serial(flag) => self.uart.served(flag, at),
-            Asked::Spi => {
+            Vector::Serial(flag) => self.uart.served(flag, at),
+            Vector::Spi => {
                 self.spi.run_to(at);
                 self.spi.served();
             }
-            Asked::Converter => {
+            Vector::Converter => {
                 self.converter.run_to(at, &self.analog);
                 self.converter.served();
             }
-            Asked::Watchdog => self.watchdog.served(at),
-            Asked::Comparator => {
+            Vector::Watchdog => self.watchdog.served(at),
+            Vector::Comparator => {
                 self.comparator.run_to(at);
                 self.comparator.served();
             }
-            Asked::Bus | Asked::Eeprom => {}
+            Vector::Bus | Vector::Eeprom | Vector::Reset | Vector::Page => {}
         }
         self.when = end;
         self.push_pc(self.pc)
@@ -1216,7 +1142,7 @@ impl Cpu {
                 }
                 // Timer 2 is the one that power-save leaves running.
                 let keeps = matches!(depth, POWER_SAVE | EXTENDED_STANDBY);
-                for (n, timer) in self.timers.iter_mut().enumerate() {
+                for (n, timer) in self.timers.all_mut().iter_mut().enumerate() {
                     if n != 2 || !keeps {
                         timer.stop(when);
                     }
@@ -1239,7 +1165,7 @@ impl Cpu {
     #[cold]
     fn thaw(&mut self, cycle: u64) {
         self.depth = IDLE;
-        for timer in &mut self.timers {
+        for timer in self.timers.all_mut() {
             timer.resume(cycle);
         }
         self.converter.resume(cycle);
@@ -1267,22 +1193,32 @@ impl Cpu {
         // In a sleep deeper than idle the clock of the I/O is stopped, and
         // what needs it to find an edge finds none.
         let deep = self.depth != IDLE;
+        let mut counted = false;
         // A pin that changed needs none, and there it does not wait for any.
-        if self.data[usize::from(PCMSK) + port] >> bit & 1 == 1 {
-            self.changed[port].raise(if deep { cycle } else { cycle + SEEN });
-            self.stale = true;
+        for group in C::CHANGES {
+            if group.port == port && self.picks(group) >> bit & 1 == 1 {
+                self.changed[group.mask].raise(if deep { cycle } else { cycle + SEEN });
+                self.stale = true;
+            }
         }
-        // PB0 is where timer 1 catches its count, unless the comparator
-        // took that place.
-        if (port, bit) == (0, 0)
-            && !deep
-            && !self.comparator.captures()
-            && let Some(count) = self.timers[1].caught(rising, cycle)
-        {
-            self.caught = Some(count);
+        for (n, reach) in C::TIMERS.all().iter().enumerate() {
+            // A timer catches its count here, unless the comparator took
+            // that place.
+            if reach.capture == Some((port, bit))
+                && !deep
+                && !self.comparator.captures()
+                && let Some(count) = self.timers[n].caught(rising, cycle)
+            {
+                self.caught = Some(count);
+            }
+            // Or counts the edges, when told to.
+            if reach.clock == Some((port, bit)) && self.timers[n].pin(rising, cycle) {
+                self.touched = true;
+                counted = true;
+            }
         }
-        // PD0 is where the serial port listens, and it hears at once.
-        if (port, bit) == (2, 0) {
+        // The serial port hears at once.
+        if (port, bit) == C::SERIAL.receives {
             if deep {
                 self.uart.miss(rising);
             } else {
@@ -1292,24 +1228,27 @@ impl Cpu {
                 }
             }
         }
-        // PD4 and PD5 are what timers 0 and 1 count the edges of, when told
-        // to.
-        if port == 2
-            && let Some(n) = COUNTED.iter().position(|pin| *pin == bit)
-            && self.timers[n].pin(rising, cycle)
-        {
-            self.touched = true;
+        if counted {
             self.refresh();
         }
-        // PC4 and PC5 are the two wires of the bus.
-        if let (1, 4..=5) = (port, bit) {
-            self.twi.pin(usize::from(bit - 4), rising, cycle);
+        if port == C::TWI.port
+            && let Some(line) = C::TWI.bits.iter().position(|wire| u16::from(*wire) == bit)
+        {
+            self.twi.pin(line, rising, cycle);
         }
         // Out of master mode, the SPI lets go of its pins.
-        if port == 0 && self.spi.pin(bit, rising, cycle, self.ports[0].ddr)? {
-            (self.stale, self.touched) = (true, true);
+        if port == C::SPI.port {
+            let ddr = self.ports[port].ddr;
+            if self.spi.pin(C::SPI, bit, rising, cycle, ddr)? {
+                (self.stale, self.touched) = (true, true);
+            }
         }
         Ok(())
+    }
+
+    /// The pins of its port that a group looks at now.
+    fn picks(&self, group: &Group) -> u8 {
+        self.data[usize::from(PCMSK) + group.mask] >> group.shift & group.pins
     }
 
     /// The cycle the two-wire interface next does something by itself, and
@@ -1329,42 +1268,50 @@ impl Cpu {
     /// The levels its input buffers read from now on, and what the edges on
     /// the way there ask for.
     #[inline]
-    pub(crate) fn see(&mut self, levels: [u8; 3]) {
+    pub(crate) fn see(&mut self, levels: C::Ports<u8>) {
         self.pins = levels;
-        if self.rose != [0; 3] || self.fell != [0; 3] {
+        if !self.is_still() {
             self.edges();
         }
     }
 
+    /// Whether no pin moved that the program has not seen.
+    #[inline]
+    fn is_still(&self) -> bool {
+        let none = |all: &C::Ports<u8>| all.all().iter().all(|pins| *pins == 0);
+        none(&self.rose) && none(&self.fell)
+    }
+
     /// Whether the program has seen everything there was on the pins.
-    pub(crate) fn has_seen(&self, levels: [u8; 3]) -> bool {
-        self.pins == levels && self.rose == [0; 3] && self.fell == [0; 3]
+    #[inline]
+    pub(crate) fn has_seen(&self, levels: C::Ports<u8>) -> bool {
+        self.pins.all() == levels.all() && self.is_still()
     }
 
     fn edges(&mut self) {
         let before = self.outside;
-        let sense = self.data[usize::from(EICRA)];
-        // An edge of INT0 or INT1 needs the clock of the I/O to be found,
-        // which a sleep deeper than idle stops.
-        let found = if self.depth == IDLE { 0..2 } else { 0..0 };
-        for n in found {
-            let pin = 1 << (2 + n);
-            let (rose, fell) = (self.rose[2] & pin != 0, self.fell[2] & pin != 0);
-            let asks = match sense >> (2 * n) & 3 {
-                0 => false,
-                1 => rose || fell,
-                2 => fell,
-                _ => rose,
-            };
-            self.outside |= u8::from(asks) << n;
+        // An edge of an external interrupt needs the clock of the I/O to be
+        // found, which a sleep deeper than idle stops.
+        if self.depth == IDLE {
+            for (n, (port, bit)) in C::OUTSIDE.iter().copied().enumerate() {
+                let moved = |pins: &C::Ports<u8>| pins[port] >> bit & 1 == 1;
+                let (rose, fell) = (moved(&self.rose), moved(&self.fell));
+                let asks = match self.sense(n) {
+                    0 => false,
+                    1 => rose || fell,
+                    2 => fell,
+                    _ => rose,
+                };
+                self.outside |= u8::from(asks) << n;
+            }
         }
-        (self.rose, self.fell) = ([0; 3], [0; 3]);
+        self.forget_edges();
         let caught = self.caught.take();
         if let Some(count) = caught {
             self.timers[1].catch(count);
         }
-        // An edge nothing listens to changes nothing. INT0 and INT1 may
-        // listen to the level.
+        // An edge nothing listens to changes nothing. An external interrupt
+        // may listen to the level.
         if self.stale
             || caught.is_some()
             || self.outside != before
@@ -1420,38 +1367,41 @@ impl Cpu {
     /// The ports as the pins get them at the cycle `when`: a timer that has
     /// taken an output puts its own level where PORT's would be, and the
     /// two-wire interface, brought up to then, takes its two pins.
-    pub(crate) fn pads_at(&mut self, when: u64) -> [Port; 3] {
+    pub(crate) fn pads_at(&mut self, when: u64) -> C::Ports<Port> {
         if self.twi.next() <= when {
             self.twi.run_to(when);
             self.refresh();
         }
         let mut ports = self.ports;
-        self.twi.pads(&mut ports[1]);
-        for (timer, pins) in self.timers.iter().zip(OUTPUTS) {
-            if !(timer.drives(0) || timer.drives(1)) {
+        self.twi.pads(C::TWI, &mut ports[C::TWI.port]);
+        for (timer, reach) in self.timers.all().iter().zip(C::TIMERS.all()) {
+            if !timer.drives_any() {
                 continue;
             }
             let timer = timer.ahead(when);
-            for (x, (port, bit)) in pins.into_iter().enumerate() {
+            for (x, (port, bit)) in reach.outputs.into_iter().enumerate() {
                 let port = &mut ports[port];
                 if timer.drives(x) && port.ddr >> bit & 1 == 1 {
                     port.port = port.port & !(1 << bit) | u8::from(timer.out[x]) << bit;
                 }
             }
         }
-        let [port, ..] = &mut ports;
-        self.spi.take(when, port, self.timers[2].drives(0));
-        // The serial port takes PD1 to send, and makes PD0 an input to listen.
+        let shared = C::SPI.shared.is_some_and(|(n, x)| self.timers[n].drives(x));
+        self.spi.take(C::SPI, when, &mut ports[C::SPI.port], shared);
+        // The serial port takes TXD to send, and makes RXD an input to listen.
         if let Some(high) = self.uart.drives(when) {
-            ports[2].ddr |= 1 << 1;
-            ports[2].port = ports[2].port & !(1 << 1) | u8::from(high) << 1;
+            let (port, bit) = C::SERIAL.sends;
+            let port = &mut ports[port];
+            port.ddr |= 1 << bit;
+            port.port = port.port & !(1 << bit) | u8::from(high) << bit;
         }
         if self.uart.listens() {
-            ports[2].ddr &= !1;
+            let (port, bit) = C::SERIAL.receives;
+            ports[port].ddr &= !(1 << bit);
         }
         // `PUD` leaves no input pulled up.
         if self.data[usize::from(MCUCR)] & NO_PULL_UPS != 0 {
-            for port in &mut ports {
+            for port in ports.all_mut() {
                 port.port &= port.ddr;
             }
         }
@@ -1463,8 +1413,8 @@ impl Cpu {
     /// `u64::MAX` when none will.
     pub(crate) fn next_edge(&self, after: u64) -> u64 {
         let moves = |timer: &Timer| timer.ahead(after).moves();
-        self.timers
-            .iter()
+        let timers = self.timers.all().iter();
+        timers
             .filter_map(moves)
             .min()
             .unwrap_or(u64::MAX)
@@ -1481,7 +1431,7 @@ impl Cpu {
     /// Brings the timers to where the program is, so what is asked of them
     /// next starts from close by.
     pub(crate) fn settle(&mut self) {
-        for timer in &mut self.timers {
+        for timer in self.timers.all_mut() {
             timer.run_to(self.cycles);
         }
         self.uart.run_to(self.cycles);
@@ -1502,7 +1452,7 @@ impl Cpu {
 
     fn push_pc(&mut self, at: usize) -> Result<(), Unsupported> {
         // The flash is 16 K words: it fits.
-        let [low, high] = u16::try_from(at % FLASH_WORDS).unwrap_or(0).to_le_bytes();
+        let [low, high] = u16::try_from(at % C::FLASH).unwrap_or(0).to_le_bytes();
         self.push(low)?;
         self.push(high)
     }
@@ -1528,7 +1478,7 @@ impl Cpu {
 
     /// Words of the instruction after this one.
     pub(crate) fn skipped_words(&self) -> usize {
-        1 + usize::from(is_long(self.flash[(self.pc + 1) % FLASH_WORDS]))
+        1 + usize::from(is_long(self.flash[(self.pc + 1) % C::FLASH]))
     }
 
     /// The cycle in which what it does next is over: an instruction, or the
@@ -1609,7 +1559,7 @@ impl Cpu {
         match self.run(op) {
             Ok(next) => {
                 // The program counter wraps around the flash.
-                self.pc = next % FLASH_WORDS;
+                self.pc = next % C::FLASH;
                 self.cycles = end;
                 // Interrupts let in now wait for one more instruction, and
                 // coming back from one always does.
@@ -1627,41 +1577,53 @@ impl Cpu {
     /// be a pin.
     #[inline]
     pub(crate) fn look_at_bit(&mut self, at: u16, bit: u8) {
-        if matches!(at, PINB | PINC | PIND) {
-            self.uses.look(usize::from(at - PORTS) / 3, bit);
+        if let Reg::Pins(port) = C::reg(at) {
+            self.uses.look(port.into(), bit);
         }
     }
 
     /// The pins the serial port, the SPI and the two-wire interface have, a
     /// byte for each port.
-    pub(crate) fn on_bus(&self) -> [u8; 3] {
-        [
-            flag(self.spi.is_on(), 0x3c),
-            flag(self.twi.is_on(), 0x30),
-            flag(self.uart.listens(), 0x01) | flag(self.uart.sends(), 0x02),
-        ]
+    pub(crate) fn on_bus(&self) -> C::Ports<u8> {
+        let mut all = C::Ports::each(|_| 0);
+        if self.spi.is_on() {
+            let pins = C::SPI;
+            all[pins.port] |= pins.ss | pins.mosi | pins.miso | pins.sck;
+        }
+        if self.twi.is_on() {
+            let [data, clock] = C::TWI.bits;
+            all[C::TWI.port] |= 1 << data | 1 << clock;
+        }
+        let mut serial = |(port, bit): Spot, is_on| all[port] |= flag(is_on, 1 << bit);
+        serial(C::SERIAL.receives, self.uart.listens());
+        serial(C::SERIAL.sends, self.uart.sends());
+        all
     }
 
     /// The pins an interrupt or a counter waits for, a byte for each port.
-    pub(crate) fn awaited(&self) -> [u8; 3] {
-        let kept = |at: u16| self.data[usize::from(at)];
-        let mut all = [0, 1, 2].map(|port: u8| {
-            let mask = kept(PCMSK + u16::from(port));
-            flag(kept(PCICR) >> port & 1 == 1, 0xff) & mask
-        });
-        // INT0 and INT1 are on PD2 and PD3.
-        all[2] |= (kept(EIMSK) & 0x03) << 2;
-        // The count of timer 1 is caught by PB0.
-        all[0] |= flag(self.timers[1].mask & ICF != 0, 0x01);
-        for (n, pin) in COUNTED.into_iter().enumerate() {
-            all[2] |= flag(self.timers[n].control(1) & 0x07 >= 6, 1 << pin);
+    pub(crate) fn awaited(&self) -> C::Ports<u8> {
+        let mut all = C::Ports::each(|_| 0);
+        for group in C::CHANGES {
+            let is_on = self.data[usize::from(PCICR)] >> group.mask & 1 == 1;
+            all[group.port] |= flag(is_on, 0xff) & self.picks(group);
+        }
+        for (n, (port, bit)) in C::OUTSIDE.iter().copied().enumerate() {
+            all[port] |= u8::from(self.is_let(n)) << bit;
+        }
+        for (timer, reach) in self.timers.all().iter().zip(C::TIMERS.all()) {
+            if let Some((port, bit)) = reach.capture {
+                all[port] |= u8::from(timer.mask & ICF != 0) << bit;
+            }
+            if let Some((port, bit)) = reach.clock {
+                all[port] |= u8::from(timer.control(1) & 0x07 >= 6) << bit;
+            }
         }
         all
     }
 
     /// The instruction at a word of the flash, wherever a debugger stops.
     pub(crate) fn op_at(&self, at: usize) -> Option<Op> {
-        let at = at % FLASH_WORDS;
+        let at = at % C::FLASH;
         self.ops[at].or_else(|| self.decoded(at))
     }
 
@@ -1679,14 +1641,14 @@ impl Cpu {
     }
 
     pub(crate) fn word(&self, at: usize) -> u16 {
-        self.flash[at % FLASH_WORDS]
+        self.flash[at % C::FLASH]
     }
 
-    pub(crate) fn eeprom(&self) -> &[u8; crate::eeprom::SIZE] {
+    pub(crate) fn eeprom(&self) -> &C::Eeprom {
         self.eeprom.bytes()
     }
 
-    pub(crate) fn timers(&self) -> &[Timer; 3] {
+    pub(crate) fn timers(&self) -> &C::Timers<Timer> {
         &self.timers
     }
 
@@ -1698,16 +1660,15 @@ impl Cpu {
     /// both halves of a register of 16 bits as they are, and the serial port
     /// with nothing taken out of it.
     pub(crate) fn look(&self, at: u16) -> Option<u8> {
-        let timer = &self.timers[1];
         let when = self.cycles;
-        match at.wrapping_sub(TIMER1) {
-            5 => return Some(timer.ahead(when).count().to_le_bytes()[1]),
-            7 => return Some(timer.capture().to_le_bytes()[1]),
-            _ => {}
-        }
-        if (SERIAL..=SERIAL_END).contains(&at) && at != SERIAL_GAP {
-            let mut uart = self.uart;
-            return Some(uart.read(at - SERIAL, when));
+        if let Reg::Timer(n, which @ (5 | 7)) = C::reg(at) {
+            let timer = self.timers[usize::from(n)].ahead(when);
+            let whole = if which == 5 {
+                timer.count()
+            } else {
+                timer.capture()
+            };
+            return Some(whole.to_le_bytes()[1]);
         }
         self.peek(at, when).ok()
     }
@@ -1723,19 +1684,19 @@ impl Cpu {
         for at in std::mem::take(&mut self.stops) {
             self.ops[at] = self.decoded(at);
         }
-        self.stops = stops.filter(|at| *at < FLASH_WORDS).collect();
+        self.stops = stops.filter(|at| *at < C::FLASH).collect();
         for at in &self.stops {
             self.ops[*at] = None;
         }
         if self.burner.is_closed() {
-            self.ops[..RESIDENT].fill(None);
+            self.ops[..C::RESIDENT].fill(None);
         }
     }
 
     /// Decodes the flash again, after it changed or was let in again.
     #[cold]
     fn learn(&mut self) {
-        self.ops = (0..FLASH_WORDS).map(|at| self.decoded(at)).collect();
+        self.ops = (0..C::FLASH).map(|at| self.decoded(at)).collect();
         self.countdowns = countdowns(&self.ops);
         for at in &self.stops {
             self.ops[*at] = None;
@@ -1743,7 +1704,7 @@ impl Cpu {
         // With nothing decoded there, whatever goes there is caught at no
         // cost to a program that does not.
         if self.burner.is_closed() {
-            self.ops[..RESIDENT].fill(None);
+            self.ops[..C::RESIDENT].fill(None);
         }
     }
 
@@ -1755,13 +1716,13 @@ impl Cpu {
     /// Whether the word `at` cannot be run nor read, because of a page that
     /// was written.
     fn is_shut(&self, at: usize) -> bool {
-        self.burner.is_closed() && at < RESIDENT
+        self.burner.is_closed() && at < C::RESIDENT
     }
 
     /// SPM: the program writes to its own flash.
     #[cold]
     fn burn(&mut self) -> Result<(), Unsupported> {
-        if self.pc < BOOT {
+        if self.pc < C::BOOT {
             return Err(
                 "SPM outside the last 512 bytes of the flash, where the chip of an Uno \
                  ignores it"
@@ -1785,18 +1746,18 @@ impl Cpu {
         if self.given.is_none() {
             self.given = Some(self.flash.clone());
         }
-        let cells = &mut self.flash[page..page + PAGE];
+        let cells = &mut self.flash[page..page + C::PAGE];
         match struck {
             Struck::Written(_, words) => {
-                for (cell, word) in cells.iter_mut().zip(words) {
-                    *cell &= word;
+                for (cell, word) in cells.iter_mut().zip(words.all()) {
+                    *cell &= *word;
                 }
             }
             _ => cells.fill(0xffff),
         }
         self.learn();
         // The part it runs from cannot be written under it: it stops.
-        if page >= RESIDENT {
+        if page >= C::RESIDENT {
             (self.asleep, self.nap) = (true, self.burner.done());
         }
         Ok(())
@@ -1808,7 +1769,7 @@ impl Cpu {
     }
 
     fn decoded(&self, at: usize) -> Option<Op> {
-        decode(self.flash[at], self.flash[(at + 1) % FLASH_WORDS])
+        decode(self.flash[at], self.flash[(at + 1) % C::FLASH])
     }
 
     /// Says which instruction did something that is not simulated.
@@ -1869,7 +1830,7 @@ impl Cpu {
                 }
             }
             Op::Spm => self.burn()?,
-            Op::Lpm { .. } if self.is_shut(usize::from(self.pair(30) >> 1) % FLASH_WORDS) => {
+            Op::Lpm { .. } if self.is_shut(usize::from(self.pair(30) >> 1) % C::FLASH) => {
                 return Err(
                     "a read of the flash it wrote to and did not open again (RWWSRE)".into(),
                 );
@@ -1882,8 +1843,11 @@ impl Cpu {
             Op::Bit { a, bit, set } => {
                 let at = IO + u16::from(a);
                 // On PINx, SBI flips only its own bit and CBI does nothing.
-                let is_pins = (PORTS..PORTS_END).contains(&at) && (at - PORTS).is_multiple_of(3);
-                let old = if is_pins { 0 } else { self.read(at)? };
+                let old = if matches!(C::reg(at), Reg::Pins(_)) {
+                    0
+                } else {
+                    self.read(at)?
+                };
                 let mask = 1 << bit;
                 self.write(at, if set { old | mask } else { old & !mask })?;
             }
@@ -1905,13 +1869,13 @@ impl Cpu {
             }
             Op::Branch { flag, on, k } => {
                 if (self.sreg >> flag & 1 == 1) == on {
-                    return Ok(jump(next, i16::from(k)));
+                    return Ok(Self::jump(next, i16::from(k)));
                 }
             }
-            Op::Rjmp { k } => return Ok(jump(next, k)),
+            Op::Rjmp { k } => return Ok(Self::jump(next, k)),
             Op::Rcall { k } => {
                 self.push_pc(next)?;
-                return Ok(jump(next, k));
+                return Ok(Self::jump(next, k));
             }
             Op::Jmp { k } => return Ok(usize::from(k)),
             Op::Call { k } => {
@@ -2023,7 +1987,7 @@ impl Cpu {
             }
             Op::Lpm { d, after } => {
                 let at = self.pair(30);
-                let word = self.flash[usize::from(at >> 1) % FLASH_WORDS];
+                let word = self.flash[usize::from(at >> 1) % C::FLASH];
                 self.set(d, word.to_le_bytes()[usize::from(at & 1)]);
                 if after {
                     self.set_pair(30, at.wrapping_add(1));
@@ -2053,7 +2017,14 @@ impl Cpu {
 
 // What most instructions come down to: a call would cost more than each does.
 #[allow(clippy::inline_always)]
-impl Cpu {
+impl<C: Chip> Cpu<C> {
+    /// Where a jump by `by` words goes, short of going around the flash.
+    #[inline(always)]
+    pub(crate) fn jump(from: usize, by: i16) -> usize {
+        // Below zero it wraps to the end of the flash, as the counter does.
+        (from + C::FLASH).wrapping_add_signed(isize::from(by))
+    }
+
     #[inline(always)]
     fn carry(&self) -> u8 {
         self.sreg & C
@@ -2178,14 +2149,20 @@ impl Cpu {
     }
 }
 
-pub(crate) fn jump(from: usize, by: i16) -> usize {
-    // Below zero it wraps to the end of the flash, as the counter does.
-    (from + FLASH_WORDS).wrapping_add_signed(isize::from(by))
+/// The input of the converter that a pin is, if it is one.
+#[inline]
+pub(crate) fn measured<C: Chip>((port, bit): Spot) -> Option<usize> {
+    let mut groups = C::MEASURED.iter();
+    let group = groups.find(|group| group.port == port && group.pins >> bit & 1 == 1)?;
+    Some(group.first + usize::from(bit))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chip::M328p;
+
+    type Cpu = super::Cpu<M328p>;
 
     impl Cpu {
         fn go(&mut self) -> Result<(), Unsupported> {
