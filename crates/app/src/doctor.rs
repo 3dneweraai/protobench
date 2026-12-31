@@ -352,7 +352,7 @@ mod tests {
         for line in [
             "Firmware: ready. avr-gcc, on the path, compiled a test program.\n",
             "Sketches: ready, by arduino-cli, on the path. Its libraries, by what a sketch \
-             includes: Adafruit_GFX.h, ",
+             includes: AccelStepper.h, ",
             "Window: ready. It is drawn by A graphics card (Vulkan).\n",
             "GitHub: connected as ada.\n",
             "    claude mcp add protobench -- protobench mcp\n",
