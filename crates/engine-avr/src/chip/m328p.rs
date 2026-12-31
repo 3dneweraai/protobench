@@ -132,6 +132,7 @@ impl Chip for M328p {
 
     const OUTSIDE: &'static [(usize, u16)] = &[(D, 2), (D, 3)];
     /// Each port has a mask of its own.
+    const UNCLOCKED: u8 = 0;
     const CHANGES: &'static [Group] = &[
         Group {
             port: B,
