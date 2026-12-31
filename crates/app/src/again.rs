@@ -30,8 +30,8 @@ const ACTIONS: &[Action] = &[Action::new(
     "save run",
     Section::Run,
     ["Save the run in a file", "Salvar a execução em um arquivo"],
-    "keep export recording record replay share timeline guardar exportar gravacao gravar \
-     compartilhar linha do tempo",
+    "keep export replay share repeat guardar exportar repetir \
+     compartilhar",
     Sign::Drawn(save),
     |app, _| app.save_run(),
 )
@@ -70,6 +70,38 @@ pub(crate) fn save(painter: &Painter, middle: Pos2, ink: Color32) {
     painter.line_segment([at(-6.0, 2.5), at(-6.0, 6.0)], stroke);
     painter.line_segment([at(-6.0, 6.0), at(6.0, 6.0)], stroke);
     painter.line_segment([at(6.0, 6.0), at(6.0, 2.5)], stroke);
+}
+
+/// Shows how far it is. Whether the person still waits.
+fn is_waited_for(ctx: &Context, again: &Again) -> bool {
+    let t = theme::tokens(ctx.global_style().visuals.dark_mode);
+    let (at, to) = again.seconds();
+    let frame = egui::Frame::new()
+        .fill(t.surface)
+        .stroke(Stroke::new(1.0, t.rule_strong))
+        .corner_radius(16)
+        .inner_margin(Margin::same(20));
+    let shown = Modal::new(Id::unique("a run done again"))
+        .backdrop_color(Color32::from_black_alpha(90))
+        .frame(frame)
+        .show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 72.0).min(340.0));
+            ui.spacing_mut().item_spacing = vec2(8.0, 10.0);
+            let title = tr("Doing the run again", "Refazendo a execução");
+            ui.label(RichText::new(title).font(theme::bold(16.0)).color(t.ink));
+            #[allow(clippy::cast_possible_truncation)]
+            let share = if to > 0.0 { (at / to) as f32 } else { 1.0 };
+            ui.add(ProgressBar::new(share).desired_height(6.0).fill(t.accent));
+            let of = tr("of", "de");
+            let far = format!("{at:.1} s {of} {to:.1} s");
+            ui.label(theme::figure(far, 12.0, t.ink_dim));
+            let stop = tr(
+                "Stop, and keep my bench",
+                "Parar, e ficar com a minha bancada",
+            );
+            theme::button(ui, icon::CLOSE, stop, t.ink).clicked()
+        });
+    !(shown.inner || shown.should_close())
 }
 
 impl App {
@@ -125,7 +157,7 @@ impl App {
             return;
         };
         match run.again.go(BUDGET) {
-            Went::On if self.is_waited_for(ctx, &run.again) => {
+            Went::On if is_waited_for(ctx, &run.again) => {
                 self.states.get_mut::<Coming>().run = Some(run);
                 ctx.request_repaint();
             }
@@ -150,38 +182,6 @@ impl App {
                 self.tell(&format!("{what} {error}."));
             }
         }
-    }
-
-    /// Shows how far it is. Whether the person still waits.
-    fn is_waited_for(&mut self, ctx: &Context, again: &Again) -> bool {
-        let t = theme::tokens(ctx.global_style().visuals.dark_mode);
-        let (at, to) = again.seconds();
-        let frame = egui::Frame::new()
-            .fill(t.surface)
-            .stroke(Stroke::new(1.0, t.rule_strong))
-            .corner_radius(16)
-            .inner_margin(Margin::same(20));
-        let shown = Modal::new(Id::unique("a run done again"))
-            .backdrop_color(Color32::from_black_alpha(90))
-            .frame(frame)
-            .show(ctx, |ui| {
-                ui.set_width((ctx.content_rect().width() - 72.0).min(340.0));
-                ui.spacing_mut().item_spacing = vec2(8.0, 10.0);
-                let title = tr("Doing the run again", "Refazendo a execução");
-                ui.label(RichText::new(title).font(theme::bold(16.0)).color(t.ink));
-                #[allow(clippy::cast_possible_truncation)]
-                let share = if to > 0.0 { (at / to) as f32 } else { 1.0 };
-                ui.add(ProgressBar::new(share).desired_height(6.0).fill(t.accent));
-                let of = tr("of", "de");
-                let far = format!("{at:.1} s {of} {to:.1} s");
-                ui.label(theme::figure(far, 12.0, t.ink_dim));
-                let stop = tr(
-                    "Stop, and keep my bench",
-                    "Parar, e ficar com a minha bancada",
-                );
-                theme::button(ui, icon::CLOSE, stop, t.ink).clicked()
-            });
-        !(shown.inner || shown.should_close())
     }
 
     /// It takes the place of what is on the bench, which can be taken back.
