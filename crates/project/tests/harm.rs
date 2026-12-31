@@ -6,15 +6,14 @@ mod table;
 use protobench_contracts::Span;
 use protobench_engine_avr::parse_hex;
 use protobench_project::{
-    Built, Harm, Harms, Hurt, Kind, Project, Record, Severity, Suffers, Terminal, Trouble, build,
-    findings,
+    Built, Check, Deed, Harm, Hurt, Kind, Project, Record, Severity, State, Suffers, Terminal,
+    Trouble, Wish, build, findings, why,
 };
 use table::{RED, forever, high, ohms, table, toggle, wait};
 
 struct Run {
     project: Project,
     built: Built,
-    harms: Harms,
     record: Record,
 }
 
@@ -24,7 +23,6 @@ impl Run {
         Self {
             project,
             built,
-            harms: Harms::default(),
             record: Record::default(),
         }
     }
@@ -34,7 +32,6 @@ impl Run {
             let until = self.built.bench.now() + Span::from_ms(5);
             self.built.run_until(until).unwrap();
             let did = self.built.did();
-            self.harms.note(&self.project, &self.built, &did);
             self.record.note(&self.project, &self.built, &did);
         }
     }
@@ -45,7 +42,7 @@ impl Run {
     }
 
     fn all(&self) -> Vec<Harm> {
-        self.harms.all(&self.project)
+        self.built.harms()
     }
 
     /// What happens to a part, and how far it went.
@@ -71,9 +68,9 @@ fn a_light_with_too_much_through_it_is_lost_in_seconds_and_a_right_one_never() {
         hurt == Hurt::Glares && (0.01..0.5).contains(&heat),
         "{heat}"
     );
-    assert!(!run.harms.is_lost(0));
+    assert!(!run.built.is_lost(0));
     run.run(8_000);
-    assert!(run.harms.is_lost(0));
+    assert!(run.built.is_lost(0));
     // The resistor stands it: a quarter of a watt is more than that.
     assert_eq!(run.part(1), None);
 
@@ -87,7 +84,7 @@ fn a_resistor_is_warmed_by_what_goes_through_it_on_average() {
     // Half a watt.
     let run = Run::new(across(50.0), &idle).after(6_000);
     assert_eq!(run.part(0).unwrap().0, Hurt::Chars);
-    assert!(run.harms.is_lost(0));
+    assert!(run.built.is_lost(0));
     // The checker says the same of it.
     let found = findings(&run.project, Some(&run.record.facts()));
     assert_eq!((found.len(), found[0].severity), (1, Severity::Breaks));
@@ -152,6 +149,151 @@ fn a_short_circuit_heats_the_wires_that_carry_it_and_no_other() {
     run.built.press(0, false).unwrap();
     run.run(4_000);
     assert_eq!(run.all(), []);
+}
+
+#[test]
+fn a_part_that_burns_opens_the_circuit_until_another_takes_its_place() {
+    let mut run = Run::new(lamp(47.0), &forever(&[], &[]));
+    let lights = |run: &Run| run.built.current(0) > 0.001;
+    assert_eq!(run.built.lost(), [0; 0]);
+    run.run(8_000);
+    assert!(lights(&run));
+    assert_eq!(run.built.lost(), [0]);
+    assert!(run.built.burn(0).unwrap() && run.built.is_burnt(0));
+    run.run(4_000);
+    assert!(!lights(&run));
+    assert_eq!(run.built.lost(), [0; 0]);
+    // Cold, it is still burnt.
+    let all = run.all();
+    assert!(
+        all.len() == 1 && all[0].is_burnt && all[0].heat <= 0.0,
+        "{all:?}"
+    );
+
+    // Asked why it does not light, that is what is told, and what did it.
+    let wish = Wish {
+        part: 0,
+        deed: Deed::Lights,
+        when: None,
+    };
+    let answer = why(&run.project, &run.built, &run.record, wish).unwrap();
+    let stop = answer.stop().unwrap();
+    assert_eq!((stop.check, stop.state), (Check::Whole, State::Broken));
+    // And so when it is another that it is in line with.
+    let line = [("D1", RED), ("R1", ohms(220.0)), ("D2", RED)];
+    let wires = [
+        ["5V", "R1.1"],
+        ["R1.2", "D1.+"],
+        ["D1.-", "D2.+"],
+        ["D2.-", "GND"],
+    ];
+    let mut two = Run::new(table(&line, &wires), &forever(&[], &[]));
+    two.built.burn(2).unwrap();
+    two.run(400);
+    let answer = why(&two.project, &two.built, &two.record, wish).unwrap();
+    let stop = answer.stop().unwrap();
+    assert_eq!((stop.check, &stop.parts[..]), (Check::Whole, &[2][..]));
+
+    run.built.replace(0).unwrap();
+    assert_eq!(run.all(), []);
+    run.run(100);
+    assert!(lights(&run) && !run.built.is_lost(0));
+}
+
+#[test]
+fn what_has_a_chip_inside_does_not_burn() {
+    let parts = [("U1", Kind::ShiftRegister)];
+    let wires = [["5V", "U1.VCC"], ["U1.GND", "GND"]];
+    let mut run = Run::new(table(&parts, &wires), &forever(&[], &[]));
+    assert!(!run.built.burn(0).unwrap() && !run.built.is_burnt(0));
+}
+
+#[test]
+fn what_burnt_is_whole_again_before_the_instant_it_burnt() {
+    let state = |run: &Run| {
+        let mut state = Vec::new();
+        run.built.snapshot(&mut state).unwrap();
+        state
+    };
+    let told = |run: &Run| (run.all(), run.built.is_burnt(0), run.built.current(0));
+    let idle = forever(&[], &[]);
+    let mut run = Run::new(lamp(47.0), &idle).after(400);
+    let (warm, was) = (state(&run), told(&run));
+    assert!(!was.1 && was.0.len() == 1 && was.2 > 0.001, "{was:?}");
+    run.run(2_000);
+    assert!(run.built.burn(0).unwrap());
+    run.run(500);
+    let (burnt, is) = (state(&run), told(&run));
+    assert!(is.1 && is.2 < 1e-6, "{is:?}");
+
+    // In the same bench, and in one where nothing ran.
+    for mut other in [run, Run::new(lamp(47.0), &idle)] {
+        other.built.rewind(&warm).unwrap();
+        assert_eq!(told(&other), was);
+        // It takes as long to burn as it took, and is the same then.
+        other.run(2_000);
+        assert_eq!(other.built.lost(), [0]);
+        other.built.burn(0).unwrap();
+        other.run(500);
+        assert!(told(&other) == is && state(&other) == burnt);
+        // To where it was burnt it goes too, and one put in its place works.
+        other.built.rewind(&warm).unwrap();
+        other.built.rewind(&burnt).unwrap();
+        assert_eq!(told(&other), is);
+        other.built.replace(0).unwrap();
+        other.run(5);
+        assert!(other.built.current(0) > 0.001);
+    }
+}
+
+#[test]
+fn whatever_burns_goes_back_to_it_and_on_again_to_the_last_bit() {
+    let parts = [
+        ("R1", ohms(220.0)),
+        ("D1", RED),
+        ("C1", Kind::Electrolytic { farads: 1e-4 }),
+        ("R2", ohms(1_000.0)),
+        ("Q1", Kind::Transistor),
+        ("R3", ohms(100.0)),
+        ("S1", Kind::Button),
+    ];
+    let wires = [
+        ["D8", "R1.1"],
+        ["R1.2", "D1.+"],
+        ["R1.2", "C1.+"],
+        ["C1.-", "GND"],
+        ["D1.-", "GND"],
+        ["D8", "R2.1"],
+        ["R2.2", "Q1.B"],
+        ["5V", "R3.1"],
+        ["R3.2", "Q1.C"],
+        ["Q1.E", "GND"],
+        ["5V", "S1.1"],
+        ["S1.2", "a1"],
+    ];
+    let blinks = [toggle(8), wait(2)].concat();
+    let program = forever(&[high(8)], &[blinks]);
+    let step = |run: &mut Run| {
+        let until = run.built.bench.now() + Span::from_ms(5);
+        run.built.run_until(until).unwrap();
+        let currents: Vec<_> = (0..parts.len()).map(|n| run.built.currents(n)).collect();
+        (run.built.did(), currents)
+    };
+    for (part, (id, _)) in parts.iter().enumerate() {
+        let mut run = Run::new(table(&parts, &wires), &program).after(20);
+        assert!(run.built.burn(part).unwrap());
+        step(&mut run);
+        let mut kept = Vec::new();
+        run.built.snapshot(&mut kept).unwrap();
+        let did: Vec<_> = (0..20).map(|_| step(&mut run)).collect();
+        run.built.replace(part).unwrap();
+        step(&mut run);
+        run.built.rewind(&kept).unwrap();
+        assert!(run.built.is_burnt(part));
+        for did in did {
+            assert!(step(&mut run) == did, "{id}");
+        }
+    }
 }
 
 macro_rules! example {

@@ -5,7 +5,7 @@ use protobench_core::BenchError;
 use protobench_engine_avr::parse_hex;
 
 use super::{AGES, Act, Acts, Built, EVERY, FURTHEST, Tape, pack, unpack};
-use crate::{Kind, Project, build};
+use crate::{Kind, Part, Project, build};
 
 // The same files as in the tests of the snapshots, which are a module of
 // their own.
@@ -246,6 +246,29 @@ fn a_debugger_does_not_stop_it_on_the_way_and_what_it_stopped_goes_the_same() {
         assert!(now == *was, "{at:?} is not what it was");
     }
     assert_eq!(run.built.avr().unwrap().stops(), [here]);
+}
+
+#[test]
+fn a_part_burns_again_at_its_instant_and_is_whole_before_it() {
+    let (project, program) = example("blink");
+    let is_led = |part: &Part| matches!(part.kind, Kind::Led { .. });
+    let led = project.parts.iter().position(is_led).unwrap();
+    let mut run = Run::new(&project, &program, LEAST);
+    run.steps(140);
+    assert!(run.built.burn(led).unwrap());
+    run.steps(140);
+    run.built.replace(led).unwrap();
+    run.steps(20);
+    for (step, is_burnt) in [
+        (299, false),
+        (279, true),
+        (140, true),
+        (139, false),
+        (280, false),
+    ] {
+        run.sees(step);
+        assert_eq!(run.built.is_burnt(led), is_burnt, "step {step}");
+    }
 }
 
 #[test]

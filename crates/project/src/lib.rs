@@ -37,7 +37,7 @@ pub use copied::{Copied, Pasted};
 pub use cost::{Cost, Day, Estimate, Offer, Prices, Region, Span};
 pub use edit::{Refusal, WIRE_COLORS};
 pub use findings::{Finding, Pick, Severity, Trouble, Words, fill, findings, nominal, quantity};
-pub use harm::{Harm, Harms, Hurt, Suffers};
+pub use harm::{Harm, Hurt, Suffers};
 pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
 pub use merge::{Changes, Last, Merged};
 pub use needs::{Deed, Need, Talk};

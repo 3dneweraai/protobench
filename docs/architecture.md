@@ -812,6 +812,26 @@ with one that is running or `run()` with one of its own, and both judge alike.
 What came of it has nothing of the computer it was tried on: two goes are
 compared for being equal, and a test does so for each example.
 
+## What too much current does
+
+`Built::did` counts what each part did in a step, and by it `Built::harms` says how
+hot each part, pin and wire got, from 0 to 1. An LED warms by how many times over
+its limit it is, a resistor by the power of a quarter-watt one, on average; a
+capacitor the wrong way around takes three seconds; a pin over 40 mA and the
+wires of a short circuit glow at once. All of it cools when it stops.
+
+Nothing of it changes the circuit. Who wants parts to burn asks for those that
+are `lost` and calls `Built::burn`, which opens the branches of a part in the
+solver (`Change::Open`); `Built::replace` closes them again. The heat and what
+burnt are part of the state of the bench: gone back to before it burnt, a part is
+whole, and as warm as it was.
+
+`view::Suffering` is how the bench is told of it. What it adds to a picture are a
+color for each thing that is hot, and one draw of at most 256 instances that face
+the eye: smoke, glows and marks. With nothing hot there is no draw, no buffer and
+no mesh, and a test counts them. `is_calm` puts a mark and a color in the place of
+all that moves. Portraits and snapshots never show any of it.
+
 ## Not decided yet
 
 - When the window should reach for ngspice, and how it gets installed.

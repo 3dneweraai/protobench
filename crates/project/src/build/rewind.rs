@@ -87,6 +87,7 @@ impl State for Made {
             knob,
             keys,
             is_held,
+            is_burnt,
             moves,
             screen,
             panel,
@@ -96,6 +97,7 @@ impl State for Made {
         knob.save(to);
         keys.save(to);
         is_held.save(to);
+        is_burnt.save(to);
         moves.save(to);
         if let Some((_, was_lit)) = screen {
             was_lit.save(to);
@@ -113,6 +115,7 @@ impl State for Made {
         self.knob.restore(from)?;
         self.keys.restore(from)?;
         self.is_held.restore(from)?;
+        self.is_burnt.restore(from)?;
         self.moves.restore(from)?;
         if let Some((_, was_lit)) = &mut self.screen {
             was_lit.restore(from)?;
@@ -135,6 +138,7 @@ impl Built {
     /// [`Bench::snapshot`]: protobench_core::Bench::snapshot
     pub fn snapshot(&self, to: &mut Vec<u8>) -> Result<(), BenchError> {
         State::save(&self.parts[..], to);
+        self.harms.save(to);
         self.bench.snapshot(to)
     }
 
@@ -146,6 +150,7 @@ impl Built {
     /// After an error it is fit for nothing but another state.
     pub fn rewind(&mut self, mut from: &[u8]) -> Result<(), BenchError> {
         State::restore(&mut self.parts[..], &mut from)?;
+        self.harms.restore(&mut from)?;
         self.bench.rewind(&mut from)?;
         if from.is_empty() {
             Ok(())

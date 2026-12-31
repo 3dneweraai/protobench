@@ -152,10 +152,12 @@ impl Built {
             current: take(current),
             volts: take(volts),
         };
-        Did {
+        let did = Did {
             parts,
             pins: heeds.pins.iter().map(pin).collect(),
             led: heeds.led.as_ref().map(take).unwrap_or_default(),
-        }
+        };
+        self.warm(&did);
+        did
     }
 }

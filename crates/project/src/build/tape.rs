@@ -42,6 +42,8 @@ enum Act {
     Press(usize, bool),
     Key(usize, usize, bool),
     Set(usize, Kind),
+    Burn(usize),
+    Replace(usize),
     /// Bytes sent to the serial port.
     Type(Box<[u8]>),
 }
@@ -522,6 +524,8 @@ impl Built {
             Act::Press(part, pressed) => self.push(part, pressed),
             Act::Key(part, key, pressed) => self.push_key(part, key, pressed),
             Act::Set(part, kind) => self.turn(part, kind),
+            Act::Burn(part) => self.open(part, true).map(drop),
+            Act::Replace(part) => self.mend(part),
             Act::Type(bytes) => {
                 self.serial.send(self.bench.now(), &bytes);
                 Ok(())
@@ -632,6 +636,24 @@ impl Built {
         self.go_on();
         self.turn(part, kind)?;
         self.wrote(Act::Set(part, kind));
+        Ok(())
+    }
+
+    /// Burns a part: from now on nothing goes through it. Of what has a chip
+    /// inside it is not known what is left, and it stays as it is. Whether it
+    /// burned is the answer.
+    pub fn burn(&mut self, part: usize) -> Result<bool, BenchError> {
+        self.go_on();
+        let burned = self.open(part, true)?;
+        self.wrote(Act::Burn(part));
+        Ok(burned)
+    }
+
+    /// Puts another in the place of a part that burned.
+    pub fn replace(&mut self, part: usize) -> Result<(), BenchError> {
+        self.go_on();
+        self.mend(part)?;
+        self.wrote(Act::Replace(part));
         Ok(())
     }
 

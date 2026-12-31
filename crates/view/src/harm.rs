@@ -129,6 +129,8 @@ impl Shown {
         #[allow(clippy::cast_possible_truncation)]
         let heat = harm.heat as f32;
         let calm = suffering.is_calm;
+        // One that burned looks it when it is cold too, and smokes no more.
+        let gone = if harm.is_burnt { 1.0 } else { heat };
         let (thing, top) = match harm.what {
             Suffers::Part(part) => {
                 let Some(body) = scene.bodies.get(part) else {
@@ -164,19 +166,19 @@ impl Shown {
             (Hurt::Swells, Suffers::Part(part)) => {
                 // Between 1 and the number of steps.
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let step = (heat * STEPS).ceil().clamp(1.0, STEPS) as u8;
+                let step = (gone * STEPS).ceil().clamp(1.0, STEPS) as u8;
                 self.swells.push((part, step));
             }
             (Hurt::Glares, Suffers::Part(part)) => {
-                let glare = 1.0 + GLARE * between(0.0, 0.2, heat);
-                let left = glare * (1.0 - between(FADES, 1.0, heat));
+                let glare = 1.0 + GLARE * between(0.0, 0.2, gone);
+                let left = glare * (1.0 - between(FADES, 1.0, gone));
                 let lamps = scene.lamp_of.get(part).into_iter().flatten();
                 self.lamps.extend(lamps.map(|lamp| (*lamp, left)));
-                self.colors.push((number, between(FADES, 1.0, heat)));
+                self.colors.push((number, between(FADES, 1.0, gone)));
                 self.smoke(top, number, heat, suffering.seconds);
             }
             _ => {
-                self.colors.push((number, between(0.1, 0.9, heat)));
+                self.colors.push((number, between(0.1, 0.9, gone)));
                 self.smoke(top, number, heat, suffering.seconds);
             }
         }
@@ -341,7 +343,13 @@ mod tests {
     }
 
     fn harm(what: Suffers, hurt: Hurt, heat: f64) -> Harm {
-        Harm { what, hurt, heat }
+        let is_burnt = false;
+        Harm {
+            what,
+            hurt,
+            heat,
+            is_burnt,
+        }
     }
 
     #[test]
@@ -381,6 +389,13 @@ mod tests {
         assert!(light > 2.0 && dark <= 0.0 && smoke == 0);
         let (light, dark, smoke) = at(1.0);
         assert!(light <= 0.0 && dark > 0.8 && smoke == 7);
+        // Burnt and cold, it is as dark, and there is no smoke.
+        let cold = Harm {
+            is_burnt: true,
+            ..harm(Suffers::Part(part), Hurt::Glares, 0.0)
+        };
+        let cold = shown(&scene, &[cold], false);
+        assert!(cold.lamps[0].1 <= 0.0 && cold.colors[0].1 > 0.8 && cold.puffs.is_empty());
         // Only marked, it shines as it did.
         let hot = [harm(Suffers::Part(part), Hurt::Glares, 1.0)];
         let calm = shown(&scene, &hot, true);
