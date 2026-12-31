@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use protobench_project::{Kind, LedColor};
+use protobench_project::Kind;
 pub(crate) use protobench_project::{capacitance, nominal, quantity};
 
 /// A language the window speaks.
@@ -114,56 +114,9 @@ pub(crate) fn short(name: &str, most: usize) -> String {
     format!("{}…", start.trim_end())
 }
 
-/// What a part is, in a few words.
+/// What a part is, in a few words, with what it is set to.
 pub(crate) fn describe(kind: Kind) -> String {
-    match kind {
-        Kind::Resistor { ohms } => format!("{} {}", tr("Resistor", "Resistor"), nominal(ohms, "Ω")),
-        Kind::Led { color } => match color {
-            LedColor::Red => tr("Red LED", "LED vermelho"),
-            LedColor::Yellow => tr("Yellow LED", "LED amarelo"),
-            LedColor::Green => tr("Green LED", "LED verde"),
-            LedColor::Blue => tr("Blue LED", "LED azul"),
-            LedColor::White => tr("White LED", "LED branco"),
-        }
-        .to_owned(),
-        Kind::Button => tr("Push button", "Botão").to_owned(),
-        Kind::Diode => tr("Diode", "Diodo").to_owned(),
-        Kind::Switch { .. } => tr("Switch", "Chave").to_owned(),
-        Kind::LightSensor { .. } => tr("Light sensor", "Sensor de luz").to_owned(),
-        Kind::Buzzer => "Buzzer".to_owned(),
-        Kind::PassiveBuzzer => tr("Passive buzzer", "Buzzer passivo").to_owned(),
-        Kind::Potentiometer { ohms, .. } => {
-            let name = tr("Potentiometer", "Potenciômetro");
-            format!("{name} {}", nominal(ohms, "Ω"))
-        }
-        Kind::Capacitor { farads } => {
-            let name = tr("Ceramic capacitor", "Capacitor cerâmico");
-            format!("{name} {}", capacitance(farads))
-        }
-        Kind::Electrolytic { farads } => {
-            let name = tr("Electrolytic capacitor", "Capacitor eletrolítico");
-            format!("{name} {}", capacitance(farads))
-        }
-        Kind::Transistor => tr("NPN transistor", "Transistor NPN").to_owned(),
-        Kind::TemperatureSensor { .. } => {
-            tr("Temperature sensor", "Sensor de temperatura").to_owned()
-        }
-        Kind::DistanceSensor { .. } => tr("Distance sensor", "Sensor de distância").to_owned(),
-        Kind::MotionSensor { .. } => tr("Motion sensor", "Sensor de movimento").to_owned(),
-        Kind::RgbLed => tr("RGB LED", "LED RGB").to_owned(),
-        Kind::SevenSegment => tr("7-segment display", "Display de 7 segmentos").to_owned(),
-        Kind::Servo => "Servo".to_owned(),
-        Kind::Motor => tr("DC motor", "Motor DC").to_owned(),
-        Kind::Relay => tr("Relay", "Relé").to_owned(),
-        Kind::Lcd => tr("LCD display, 16 × 2", "Display LCD 16 × 2").to_owned(),
-        Kind::ShiftRegister => tr("Shift register", "Registrador de deslocamento").to_owned(),
-        Kind::Oled => tr("OLED display, 128 × 64", "Display OLED 128 × 64").to_owned(),
-        Kind::Encoder { .. } => tr("Rotary encoder", "Encoder rotativo").to_owned(),
-        Kind::Keypad => tr("Keypad, 4 × 4", "Teclado 4 × 4").to_owned(),
-        Kind::Ws2812 => tr("Light strip, 8 × WS2812", "Fita de 8 LEDs WS2812").to_owned(),
-        Kind::Dht11 { .. } => tr("DHT11 sensor", "Sensor DHT11").to_owned(),
-        Kind::Dht22 { .. } => tr("DHT22 sensor", "Sensor DHT22").to_owned(),
-    }
+    of(kind.named(&kind.package().guide.name))
 }
 
 #[cfg(test)]

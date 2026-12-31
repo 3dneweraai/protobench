@@ -279,6 +279,12 @@ impl Reader<'_> {
     }
 }
 
+impl From<f64> for Formula {
+    fn from(number: f64) -> Self {
+        Self(Term::Number(number))
+    }
+}
+
 impl<'de> Deserialize<'de> for Formula {
     fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
