@@ -28,3 +28,8 @@ oscilloscope.
 To put a wave or a message on a pin with no program for it, there are
 [generators](generator.md): the key G, or their button beside the one of the
 analyzer.
+
+## The spectrum and the Bode plot
+
+What a signal is made of, and what a filter does to each frequency, are in one
+[sheet](spectrum.md): the key Q, or its button beside the others.
