@@ -75,6 +75,14 @@
           ],
           "known": [
             [
+              "A change of a pin counts as the same when it comes within 250 cycles (16 µs) of the one in simavr. Three programs are allowed more, for each delay in them is carried on to all that comes after: shift, knob and fan. The most is some 10,000 cycles (0.6 ms), for the fan at the end of a second.",
+              "Uma mudança de pino conta como igual quando vem a até 250 ciclos (16 µs) da do simavr. Três programas têm mais folga, porque neles cada atraso passa para tudo o que vem depois: shift, knob e fan. A maior é de uns 10.000 ciclos (0,6 ms), para o fan no fim de um segundo."
+            ],
+            [
+              "simavr starts to read a voltage at once. The chip waits for the next beat of the converter's clock, as Protobench does, so each analogRead may take up to 128 cycles more. That is why fan and knob, which read all the time, are the farthest.",
+              "O simavr começa a ler uma tensão na hora. O chip espera a próxima batida do relógio do conversor, como o Protobench faz, então cada analogRead pode levar até 128 ciclos a mais. É por isso que fan e knob, que leem o tempo todo, são os mais distantes."
+            ],
+            [
               "simavr answers an interrupt in no time. The chip takes at least 4 cycles, and more to wake up, as Protobench does. The clock behind millis() interrupts about a thousand times a second, so a program that counts its own cycles drifts a little from the one in simavr.",
               "O simavr atende uma interrupção sem gastar tempo. O chip leva pelo menos 4 ciclos, e mais alguns para acordar, como o Protobench faz. O relógio por trás de millis() interrompe umas mil vezes por segundo, então um programa que conta os próprios ciclos se afasta um pouco do que roda no simavr."
             ],
