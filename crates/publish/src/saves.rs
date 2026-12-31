@@ -583,7 +583,8 @@ mod tests {
     /// The blink with a resistor of that many ohms.
     fn with(ohms: u32) -> Fetched {
         let mut work = blink();
-        work.project.parts[0].kind = protobench_project::Kind::Resistor { ohms: ohms.into() };
+        work.project.parts[0].kind =
+            protobench_project::Kind::ours("resistor").with("ohms", ohms.into());
         work
     }
 

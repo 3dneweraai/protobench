@@ -21,7 +21,7 @@ use protobench_contracts::{
 };
 use protobench_core::{Bench, Resistive};
 use protobench_engine_avr::parse_hex;
-use protobench_project::{Built, Kind, Project, build_on};
+use protobench_project::{Built, Project, build_on};
 
 /// What every voltage is compared to: the supply of the board.
 const SUPPLY: f64 = 5.0;
@@ -512,22 +512,22 @@ fn play(name: &str, folder: &Path) -> Compared {
     let mut built = build_on(bench, &project, &program).unwrap();
     wait(&mut built, 200);
     for (n, part) in project.parts.iter().enumerate() {
-        match part.kind {
-            Kind::Button => {
+        match part.kind.package().id.as_str() {
+            "button" => {
                 built.press(n, true).unwrap();
                 wait(&mut built, 60);
                 built.press(n, false).unwrap();
                 wait(&mut built, 40);
             }
-            Kind::Potentiometer { ohms, .. } => {
+            "potentiometer" => {
                 for turn in [0.0, 0.3, 1.0] {
-                    built.set(n, Kind::Potentiometer { ohms, turn }).unwrap();
+                    built.set(n, part.kind.with("turn", turn)).unwrap();
                     wait(&mut built, 50);
                 }
             }
-            Kind::LightSensor { .. } => {
+            "light_sensor" => {
                 for light in [0.0, 0.5, 1.0] {
-                    built.set(n, Kind::LightSensor { light }).unwrap();
+                    built.set(n, part.kind.with("light", light)).unwrap();
                     wait(&mut built, 50);
                 }
             }
