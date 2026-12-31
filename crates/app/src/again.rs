@@ -10,6 +10,8 @@ use eframe::egui::{
     self, Color32, Context, Id, Margin, Modal, Painter, Pos2, ProgressBar, RichText, Stroke, vec2,
 };
 
+use protobench_project::Project;
+
 use crate::{
     App, Bundle,
     feature::{Action, Feature, Section, Sheet, Sign},
@@ -104,6 +106,26 @@ fn is_waited_for(ctx: &Context, again: &Again) -> bool {
     !(shown.inner || shown.should_close())
 }
 
+/// What the source of a project that came in a file is called. Anybody writes
+/// one: a name that leads to another folder is no name.
+fn called(project: &Project, code: &str) -> String {
+    let is_plain = |name: &&String| !name.contains(['/', '\\', ':']) && *name != "..";
+    if let Some(name) = project.source.as_ref().filter(is_plain) {
+        return name.clone();
+    }
+    let name = crate::code::source_name(&project.firmware);
+    // A page compiles nothing, and calls them all the same.
+    #[cfg(target_arch = "wasm32")]
+    let _ = code;
+    #[cfg(not(target_arch = "wasm32"))]
+    let name = {
+        let ending = crate::firmware::Written::of(code).ending();
+        let name = std::path::Path::new(&name).with_extension(ending);
+        name.to_string_lossy().into_owned()
+    };
+    name
+}
+
 impl App {
     /// The text of the run so far, from when the power came to its end. One
     /// that is `for_others` says nothing of where the project is published,
@@ -196,17 +218,7 @@ impl App {
         let before = self.sim.opened.clone();
         let project = sim.opened.project.clone();
         self.leave_for(&project);
-        let source = run.code.map(|code| {
-            let name = crate::code::source_name(&project.firmware);
-            // A page compiles nothing, and calls them all the same.
-            #[cfg(not(target_arch = "wasm32"))]
-            let name = {
-                let ending = crate::firmware::Written::of(&code).ending();
-                let name = std::path::Path::new(&name).with_extension(ending);
-                name.to_string_lossy().into_owned()
-            };
-            (name, code)
-        });
+        let source = run.code.map(|code| (called(&project, &code), code));
         self.github.came_with(&sim.opened.program, source);
         self.trail_change(&project);
         self.sim = sim;

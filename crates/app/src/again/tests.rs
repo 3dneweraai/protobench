@@ -156,3 +156,23 @@ fn a_file_that_is_no_run_is_told_and_one_of_later_opens_its_project() {
     arrives(&mut harness);
     assert_eq!(harness.state().sim.opened.program, blink.program);
 }
+
+#[test]
+fn the_code_of_a_run_is_called_as_its_project_says_and_never_leads_elsewhere() {
+    let mut project = crate::Opened::blink().unwrap().project;
+    let sketch = "void setup() {}\nvoid loop() {}\n";
+    project.source = Some("lamp.ino".to_owned());
+    assert_eq!(called(&project, sketch), "lamp.ino");
+    project.source = None;
+    let plain = called(&project, sketch);
+    for away in [
+        "../.bashrc",
+        "/etc/passwd",
+        "..\\run.bat",
+        "C:run.bat",
+        "..",
+    ] {
+        project.source = Some(away.to_owned());
+        assert_eq!(called(&project, sketch), plain, "{away}");
+    }
+}
