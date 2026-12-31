@@ -313,9 +313,9 @@ mod tests {
             ("\"light\"", "\"glows\"", "glows"),
             ("\"light\"", "\"light\", \"strong\": \"ohms <\"", "ohms <"),
             (
-                "\"metal\"",
-                "\"light\"}, {\"between\": [1, 2], \"how\": \"metal\"",
-                "",
+                "\"light\"",
+                "\"metal\"}, {\"between\": [1, 3], \"how\": \"light\"",
+                "shine come before",
             ),
             ("\"stands\"", "\"takes_by\": 3, \"stands\"", "`takes_by`"),
         ] {
