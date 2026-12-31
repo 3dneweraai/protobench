@@ -1,5 +1,7 @@
 # Protobench
 
+**English** · [Português](README.pt-BR.md)
+
 Prototype electronics with AI: it builds the circuit, writes the firmware and
 tests everything in an emulator, in 3D, before any board exists. A native app in
 Rust, running on your machine, and
