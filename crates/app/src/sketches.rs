@@ -220,6 +220,60 @@ mod tests {
         table.is_safe();
     }
 
+    /// The sketch of every tutorial, with its pins in this order.
+    fn stepped(pins: &str, turns_a_minute: u32) -> String {
+        format!(
+            "#include <Stepper.h>\nStepper motor(2048, {pins});\nvoid setup() {{\n  \
+             motor.setSpeed({turns_a_minute});\n  motor.step(512);\n}}\nvoid loop() {{}}\n"
+        )
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn stepper_with_the_pins_as_printed_makes_the_coils_fight() {
+        let mut table = Table::with("turntable", &stepped("8, 9, 10, 11", 10));
+        let motor = table.part("M1");
+        table.wait(1_000);
+        let moves = table.built.moves(motor);
+        assert!(
+            moves.is_clashing && moves.angle.abs() < 5.0,
+            "{}°",
+            moves.angle
+        );
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn stepper_asked_for_too_much_loses_steps() {
+        // 683 a second, from a standstill.
+        let mut table = Table::with("turntable", &stepped("8, 10, 9, 11", 20));
+        let motor = table.part("M1");
+        table.wait(1_000);
+        let moves = table.built.moves(motor);
+        assert!(moves.lost > 100.0 && !moves.is_clashing, "{}", moves.lost);
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn accelstepper_takes_the_motor_past_the_speed_it_starts_at() {
+        let code = "#include <AccelStepper.h>\nAccelStepper motor(AccelStepper::FULL4WIRE, 8, \
+                    10, 9, 11);\nvoid setup() {\n  motor.setMaxSpeed(850);\n  \
+                    motor.setAcceleration(800);\n  motor.moveTo(1529);\n}\nvoid loop() { \
+                    motor.run(); }\n";
+        let mut table = Table::with("turntable", code);
+        let motor = table.part("M1");
+        table.wait(1_400);
+        let before = table.built.moves(motor).angle;
+        table.wait(100);
+        // Of 2,038 a turn.
+        let speed = (table.built.moves(motor).angle - before) / 360.0 * 20_380.0;
+        assert!((800.0..900.0).contains(&speed), "{speed} steps a second");
+        table.wait(1_500);
+        let moves = table.built.moves(motor);
+        assert!((moves.angle - 270.1).abs() < 0.5, "{}°", moves.angle);
+        assert!(moves.lost.abs() < 0.1);
+    }
+
     #[test]
     #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
     fn new_ping_measures_how_far_the_wall_is() {

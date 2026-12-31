@@ -8,6 +8,7 @@ steps:
   - expect:
       M1: { angle: 90° ± 1 }
     within: 2 s
+  - wait: 200 ms
   - press: S1
     for: 100 ms
   - expect:
