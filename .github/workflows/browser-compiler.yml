@@ -1,0 +1,41 @@
+name: The compiler of the page
+
+# avr-gcc built to WebAssembly, which a browser compiles with by itself:
+# tools/avr-web/Dockerfile. It is made only when what makes it changes, and it
+# is kept as a prerelease of this repository, where scripts/web.sh fetches it.
+# GCC takes some twenty minutes, so its parts are made side by side.
+on:
+  pull_request:
+    paths: ["tools/avr-web/**", ".github/workflows/browser-compiler.yml"]
+  push:
+    branches: [main, "claude/browser-compiler*"]
+    paths: ["tools/avr-web/**", ".github/workflows/browser-compiler.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: browser-compiler-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [gcc, binutils, files]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      # The headers and the libraries come from the container of the compilers.
+      - if: matrix.part == 'files'
+        run: docker build -t protobench-avr-tools tools/avr-tools
+      - run: docker build --progress plain --target ${{ matrix.part }} --output out tools/avr-web
+      - run: ls -l out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: browser-compiler-${{ matrix.part }}
+          path: out
