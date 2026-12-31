@@ -22,6 +22,8 @@ pub(crate) static FEATURES: &[&Feature] = &[
     &crate::company::FEATURE,
     &crate::copies::FEATURE,
     &crate::files::FEATURE,
+    #[cfg(not(target_arch = "wasm32"))]
+    &crate::fits::FEATURE,
     &crate::generator::FEATURE,
     #[cfg(target_arch = "wasm32")]
     &crate::guest::FEATURE,
