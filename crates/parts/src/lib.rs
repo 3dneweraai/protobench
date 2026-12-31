@@ -13,6 +13,7 @@ mod modules;
 mod oled;
 mod serial;
 mod shift;
+mod stepper;
 mod ws2812;
 
 pub use bus::{Device, I2c};
@@ -28,4 +29,5 @@ pub use modules::{Motion, Ranger, ServoEar};
 pub use oled::{Oled, Panel};
 pub use serial::{Framing, Line, UsbSerial};
 pub use shift::ShiftRegister;
+pub use stepper::GearedStepper;
 pub use ws2812::{Pixels, Strip};
