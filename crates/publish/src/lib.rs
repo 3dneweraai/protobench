@@ -53,4 +53,4 @@ pub use newest::{RELEASES, is_after, newest, read_newest};
 pub use problem::Problem;
 pub use saves::{Drawer, Limits, Memory, Put, Saved, Saves};
 pub use scenarios::Scenarios;
-pub use shop::{SHOP, shop};
+pub use shop::{SHOP, board_shop, shop};

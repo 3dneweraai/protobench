@@ -97,6 +97,8 @@ const ACTIONS: &[Action] = &[
 ];
 
 pub(crate) use still::Kept;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use still::put_in;
 
 /// How large the side of a square of the grid is at most when all of it is
 /// shown, in points: a drawing of two parts does not fill the window.
