@@ -647,9 +647,17 @@ mod tests {
         )
     }
 
-    /// The window with that sheet open, by one of the actions of its feature.
+    /// The window with that sheet open, by one of the actions of its feature,
+    /// or by the file that opens it.
     fn with_sheet(feature: &Feature, is_open: fn(&App) -> bool) -> Harness<'static, App> {
-        for action in feature.actions {
+        let by_a_file: [fn(&mut App, &egui::Context); 1] =
+            [|app, _| crate::again::tests::open_an_hour(app)];
+        let ways: Vec<_> = if feature.name == "again" {
+            by_a_file.to_vec()
+        } else {
+            feature.actions.iter().map(|action| action.act).collect()
+        };
+        for open in ways {
             let mut harness = window(vec2(1360.0, 860.0), egui::Theme::Light);
             harness.run_steps(3);
             // The files are heard where they are drawn, and are behind it.
@@ -657,13 +665,13 @@ mod tests {
             harness.state_mut().open_in_column(&crate::inspect::COLUMN);
             harness.run_steps(3);
             let ctx = harness.ctx.clone();
-            (action.act)(harness.state_mut(), &ctx);
+            open(harness.state_mut(), &ctx);
             harness.run_steps(3);
             if is_open(harness.state()) {
                 return harness;
             }
         }
-        panic!("no action of {} opens its sheet", feature.name);
+        panic!("nothing opens the sheet of {}", feature.name);
     }
 
     /// With no field that is typed into, a letter is still the sheet's.

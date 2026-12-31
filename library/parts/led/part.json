@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "led",
+  "letter": "D",
+  "legs": [
+    {"name": "+"},
+    {"name": "-"}
+  ],
+  "branches": [
+    {"between": ["+", "-"], "how": "light", "strong": true}
+  ],
+  "limits": {"amperes": 0.03},
+  "stands": {"placed": 3}
+}

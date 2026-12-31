@@ -292,6 +292,12 @@ fn the_options_are_read_and_checked() {
         "6",
     ];
     let options = read(&hosted).unwrap();
+    // The code of a stranger goes to a container, unless it is said to be
+    // compiled here.
+    assert_eq!(options.compiler, Shut::Container);
+    let mut here = hosted.to_vec();
+    here.extend(["--compiler", "here"]);
+    assert_eq!(read(&here).unwrap().compiler, Shut::Here);
     assert_eq!(options.address, "127.0.0.1:8787");
     assert_eq!(
         options.hosted,
@@ -336,6 +342,14 @@ fn the_options_are_read_and_checked() {
         (
             &["--http", "127.0.0.1:1", "--address-header", "X-Real-IP"],
             "goes with --hosted",
+        ),
+        (
+            &["--http", "127.0.0.1:1", "--compiler", "here"],
+            "goes with --hosted",
+        ),
+        (
+            &["--http", "127.0.0.1:1", "--compiler", "docker"],
+            "takes `container`",
         ),
         (
             &["--http", "127.0.0.1:1", "--port", "1"],
@@ -383,6 +397,12 @@ fn a_page_that_was_not_named_is_refused() {
     }
     let refused = server.post(None, &[("Host", "evil.example:8787")], &ping);
     assert_eq!(refused.status, 403);
+    // Whether it is up is told by any name: what keeps a container up asks
+    // by the name it knows it by.
+    let up = server.ask("GET", "/health", &[("Host", "bench:8787")], "");
+    assert_eq!((up.status, up.body.as_str()), (200, "ok\n"));
+    let other = server.ask("GET", "/mcp", &[("Host", "bench:8787")], "");
+    assert_eq!(other.status, 403);
     let json = [("Content-Type", "application/json")];
     let no_host = server.raw(
         b"POST /mcp HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
@@ -608,6 +628,9 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
         !link.contains(&session),
         "the link proves nothing of the session"
     );
+    // The page asks again by itself: nobody is told to open the link twice.
+    assert!(told.contains("The page follows by itself"), "{told}");
+    assert!(!told.contains("open it again"), "{told}");
 
     let page = "https://page.example";
     let found = server.ask("GET", path, &[("Origin", page)], "");
