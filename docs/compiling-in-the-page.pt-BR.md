@@ -16,12 +16,21 @@ com o programa antigo até o novo ficar pronto. Seu código não é enviado a lu
 nenhum: não há servidor que compile, e portanto nenhum para pagar, para lotar
 ou para invadir.
 
-Na primeira vez a página busca o compilador no mesmo site: @C@ para um
-programa em C, @INO@ para um sketch, mais o que pesa cada biblioteca. O painel
+Na primeira vez a página busca o compilador no mesmo site: 8,4 MB para um
+programa em C, 9,2 MB para um sketch, mais o que pesa cada biblioteca. O painel
 diz quanto já veio. Nada disso vem antes de você compilar algo pela primeira
-vez, ou marcar uma linha para o programa parar nela. O navegador guarda para as próximas visitas, até haver um mais novo. Depois
-disso, um programa pequeno leva
-@FAST@ num computador comum, e um sketch, @SLOW@.
+vez, ou marcar uma linha para o programa parar nela. O navegador guarda tudo
+para as próximas visitas, até haver um mais novo.
+
+Quanto demora, medido no Chrome com o blink e com um sketch que move um servo:
+
+| | Primeira vez | Depois, C | Depois, sketch |
+| --- | --- | --- | --- |
+| Um computador de mesa, com o site ao lado | 1 a 6 s | 0,1 s | 0,2 s |
+| Meio núcleo dele, e uma linha de 10 Mbit/s | 13 s | 1,5 s | 2,3 s |
+| Um quarto de núcleo, e a mesma linha | 21 s | 2,8 s | 4 s |
+
+Nessa linha, 7 a 8 s da primeira vez são o que se baixa.
 
 Duas bibliotecas vêm de outro lugar. As licenças da NewPing e da LiquidCrystal
 I2C não deixam outros as distribuírem, então seu navegador as busca em
@@ -42,9 +51,11 @@ código que dá ao compilador um trabalho que não acaba.
 
 ## É igual ao de um computador?
 
-Um programa em C é igual, até o último byte: é a mesma versão do avr-gcc,
-14.2.0, com as mesmas opções e a mesma biblioteca C, 2.2.1. Um teste compila
-assim todos os exemplos do repositório e compara.
+Um programa em C é o que o avr-gcc 14.2.0, compilado do mesmo código-fonte para
+um computador, faz com as mesmas opções e a mesma biblioteca C, 2.2.1. Um teste
+compara todos os exemplos do repositório, até o último byte. O seu avr-gcc pode
+ser outro, e escrever o mesmo programa com outras instruções: o do Debian 13 se
+diz 14.2.0 e tem consertos posteriores, e 5 dos 16 exemplos saem diferentes lá.
 
 Um sketch faz a mesma coisa e tem outros bytes. Num computador, o arduino-cli o
 compila com o avr-gcc que a Arduino fornece, 7.3.0, e deixa o ligador otimizar
@@ -58,10 +69,11 @@ e outro chip que não o ATmega328P do Uno.
 
 ## Quanto custa
 
-Nada por mês. Os arquivos são parte do site: @SITE@ no GitHub Pages, que é
+Nada por mês. Os arquivos são parte do site: 22 MB no GitHub Pages, que é
 gratuito para um repositório público, e uma visita que não compila nada não
-busca nenhum deles. No navegador, ele ocupa uns @MEMORY@ de memória enquanto
-compila.
+busca nenhum deles. No navegador, ele ocupa uns 700 MB de memória enquanto
+compila. Dois minutos depois da última compilação ele sai da memória, e a
+próxima leva perto de um segundo a mais para trazê-lo de volta.
 
 Um serviço que compilasse também funcionaria, e por isto não há um. Ele
 precisaria de uma máquina sempre no ar, e compilar o que estranhos mandam pede

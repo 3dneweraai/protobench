@@ -1,17 +1,28 @@
 // The page's way to its compiler: a worker, made the first time something is
-// compiled, and kept, with what it fetched, for the next.
+// compiled, and kept for the next while there is one soon.
 
 import { KEPT } from "./kept.js";
 
 /// How long a compile may take once everything it needs is here.
 const PATIENCE = 60_000;
+/// How long one that compiles nothing stays. It takes hundreds of megabytes,
+/// and coming back takes it about a second: the browser has its files.
+const IDLE = 120_000;
 
 const base = new URL(`avr/${KEPT.version}/`, document.baseURI).href;
 let worker = null;
 let last = Promise.resolve();
 let asked = 0;
+let idle;
+
+const leave = () => {
+  clearTimeout(idle);
+  worker?.terminate();
+  worker = null;
+};
 
 const one = (code, isSketch, tell) => new Promise((done) => {
+  clearTimeout(idle);
   worker ??= new Worker(new URL("worker.js", import.meta.url), { type: "module" });
   const number = ++asked;
   let late;
@@ -23,10 +34,8 @@ const one = (code, isSketch, tell) => new Promise((done) => {
     clearTimeout(late);
     if (worker) worker.onmessage = null;
     // One that is stuck, or broken, is not asked again.
-    if (isOver) {
-      worker?.terminate();
-      worker = null;
-    }
+    if (isOver) leave();
+    else idle = setTimeout(leave, IDLE);
     done(made);
   };
   worker.onmessage = ({ data }) => {

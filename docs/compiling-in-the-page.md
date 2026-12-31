@@ -16,12 +16,22 @@ running the old program until the new one is ready. Your code is sent
 nowhere: there is no server that compiles, and so none to pay for, to fill up
 or to break into.
 
-The first time, the page fetches the compiler from the same site: @C@ for
-a program in C, @INO@ for a sketch, and what each library weighs. The
-panel says how much came. Nothing of it comes before you first build something,
-or mark a line for the program to stop at.
-The browser keeps it for the next visits, until there is a newer one. After that a small program takes @FAST@
-on a common computer, and a sketch @SLOW@.
+The first time, the page fetches the compiler from the same site: 8.4 MB for a
+program in C, 9.2 MB for a sketch, and what each library weighs. The panel says
+how much came. Nothing of it comes before you first build something, or mark a
+line for the program to stop at. The browser keeps it for the next visits,
+until there is a newer one.
+
+How long it takes, measured in Chrome with the blink and with a sketch that
+moves a servo:
+
+| | First time | After that, C | After that, sketch |
+| --- | --- | --- | --- |
+| A desktop computer, with the site beside it | 1 to 6 s | 0.1 s | 0.2 s |
+| Half a core of it, and a line of 10 Mbit/s | 13 s | 1.5 s | 2.3 s |
+| A quarter of a core, and the same line | 21 s | 2.8 s | 4 s |
+
+On that line, 7 to 8 s of the first time are the download.
 
 Two libraries come from somewhere else. The licenses of NewPing and of
 LiquidCrystal I2C do not let others give them, so your browser gets them from
@@ -42,9 +52,12 @@ code gives a compiler work that never ends.
 
 ## The same as on a computer?
 
-A program in C is the same, to the last byte: it is the same version of
-avr-gcc, 14.2.0, with the same options and the same C library, 2.2.1. A test
-builds every example of the repository this way and compares.
+A program in C is the one that avr-gcc 14.2.0, built from the same sources for
+a computer, makes with the same options and the same C library, 2.2.1. A test
+compares every example of the repository, to the last byte. Your own avr-gcc may
+be another one, and write the same program with other instructions: the one of
+Debian 13 calls itself 14.2.0 and has fixes of after it, and 5 of the 16
+examples come out different there.
 
 A sketch does the same and has other bytes. On a computer, arduino-cli builds
 it with the avr-gcc that Arduino gives, 7.3.0, and lets the linker optimize the
@@ -58,9 +71,11 @@ file, and a chip other than the ATmega328P of the Uno.
 
 ## What it costs
 
-Nothing by the month. The files are part of the site: @SITE@ on GitHub Pages,
+Nothing by the month. The files are part of the site: 22 MB on GitHub Pages,
 which is free for a public repository, and a visit that builds nothing fetches
-none of them. In the browser it takes some @MEMORY@ of memory while it compiles.
+none of them. In the browser it takes some 700 MB of memory while it compiles.
+Two minutes after the last build it leaves the memory, and the next build takes
+about a second more to bring it back.
 
 A service that compiles would work too, and this is why there is none. It would
 need a machine that is always there, and compiling what strangers send means
