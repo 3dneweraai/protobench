@@ -442,6 +442,11 @@ fn the_page_has_every_step_in_words_and_in_pictures_and_asks_for_nothing() {
                 let own = "http://www.w3.org/2000/svg";
                 assert!(!page.replace(own, "").contains(asked), "{name}: {asked}");
             }
+            // To be looked at, as the pictures of the window are.
+            if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
+                let file = format!("steps-{name}-{language}.html");
+                std::fs::write(std::path::Path::new(&folder).join(file), &page).unwrap();
+            }
             // A person sends it by a message, or keeps many.
             assert!(page.len() < 400_000, "{name}: {}", page.len());
         }
