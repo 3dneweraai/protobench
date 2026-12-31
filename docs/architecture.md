@@ -902,6 +902,13 @@ solver (`Change::Open`); `Built::replace` closes them again. The heat and what
 burnt are part of the state of the bench: gone back to before it burnt, a part is
 whole, and as warm as it was.
 
+`Built::burnt_by` says what burned a part: the most it took while it warmed. A
+current is over its limit only while it flows, and nothing flows through what is
+burnt, so by the currents alone the circuit would look right again. `Record` takes
+note of it with each step, and it is a finding of its own, `burnt`, until the part
+is replaced. An edit makes another bench, and `Built::burn_by` takes to it both
+what burned and by how much.
+
 `view::Suffering` is how the bench is told of it. What it adds to a picture are a
 color for each thing that is hot, and one draw of at most 256 instances that face
 the eye: smoke, glows and marks. With nothing hot there is no draw, no buffer and
