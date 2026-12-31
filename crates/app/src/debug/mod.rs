@@ -16,7 +16,7 @@ pub(crate) use elf::program;
 pub(crate) use held::{DATA, Held, Image};
 pub(crate) use kinds::Kind;
 pub(crate) use map::{Map, Space, Variable};
-pub(crate) use read::{FLAGS, Reading, Unread, flags};
+pub(crate) use read::{FLAGS, Reading, Unread, flags, place_of};
 pub(crate) use steps::{Debugger, Why, levels};
 // What is told in words, to an assistant.
 #[cfg(not(target_arch = "wasm32"))]

@@ -47,7 +47,7 @@ pub fn shop(list: &[Buy]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use protobench_project::{Good, Jumper, Kind, LedColor};
+    use protobench_project::{Board, Good, Jumper, Kind, LedColor};
 
     use super::*;
 
@@ -60,7 +60,7 @@ mod tests {
             colors: vec![(1, 2)],
         };
         let list = [
-            line(Good::Board, 1),
+            line(Good::Board(Board::default()), 1),
             line(Good::Part(Kind::Resistor { ohms: 220.0 }), 5),
             line(Good::Part(Kind::Capacitor { farads: 100e-6 }), 1),
             line(

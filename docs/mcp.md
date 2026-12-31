@@ -25,7 +25,7 @@ there:
 protobench 0.1.0
 
 Firmware: ready. Protobench's own avr-gcc, in /home/ada/.local/share/protobench/avr-gcc/bin, compiled a test program.
-Sketches: ready, by arduino-cli in a container of the image protobench-avr-tools. Its libraries, by what a sketch includes: Adafruit_GFX.h, Adafruit_NeoPixel.h, Adafruit_Sensor.h, Adafruit_SSD1306.h, DHT.h, EEPROM.h, Encoder.h, FastLED.h, Keypad.h, LiquidCrystal.h, LiquidCrystal_I2C.h, NewPing.h, Servo.h, SoftwareSerial.h, SPI.h, U8g2lib.h, Wire.h
+Sketches: ready, by arduino-cli in a container of the image protobench-avr-tools. Its libraries, by what a sketch includes: AccelStepper.h, Adafruit_GFX.h, Adafruit_ILI9341.h, Adafruit_MPU6050.h, Adafruit_NeoPixel.h, Adafruit_Sensor.h, Adafruit_SSD1306.h, Adafruit_ST7735.h, DHT.h, EEPROM.h, Encoder.h, FastLED.h, IRremote.hpp, Keypad.h, LiquidCrystal.h, LiquidCrystal_I2C.h, MPU6050.h, NewPing.h, RTClib.h, SD.h, Servo.h, SoftwareSerial.h, SPI.h, Stepper.h, U8g2lib.h, Wire.h
 Window: ready. It is drawn by a graphics card (Vulkan).
 GitHub: no account connected. The window asks for one when it opens, to keep your projects; an assistant needs none.
 
@@ -222,6 +222,12 @@ with the part it drives:
 | LiquidCrystal | `LiquidCrystal.h` | | the display with no I²C on its back, which is not on the bench |
 | SPI | `SPI.h` | `shift_register` | |
 | Wire, EEPROM, SoftwareSerial | `Wire.h`, `EEPROM.h`, `SoftwareSerial.h` | | |
+
+These are there too, and a sketch with them builds, but what they talk to is not
+on the bench yet: Stepper (`Stepper.h`) and AccelStepper (`AccelStepper.h`),
+RTClib (`RTClib.h`), SD (`SD.h`), Adafruit ST7735 (`Adafruit_ST7735.h`),
+Adafruit ILI9341 (`Adafruit_ILI9341.h`), Adafruit MPU6050
+(`Adafruit_MPU6050.h`), MPU6050 (`MPU6050.h`) and IRremote (`IRremote.hpp`).
 
 `examples/sketches` has one for each part, on the circuit of an example, and
 `read` answers them with the example. Each of them is compiled and run by a

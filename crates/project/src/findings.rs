@@ -655,7 +655,7 @@ impl Search<'_> {
     fn pins(&mut self, facts: &Facts) {
         let (mut bare, mut led) = (Vec::new(), Vec::new());
         let (mut untouched, mut parts_untouched) = (Vec::new(), Vec::new());
-        let board = self.wiring.project.board();
+        let board = self.wiring.project.board;
         for &(pin, _) in board.pins() {
             let does = facts.pin(pin);
             let net = self.wiring.pins.iter().find(|(at, _)| *at == pin);

@@ -184,6 +184,13 @@ impl Project {
         }
         for (part, note) in self.all_notes() {
             note.check(part.map_or("the bench", |part| &part.id))?;
+            if let Some(to) = note
+                .to
+                .filter(|to| to.is_on_board() && !self.board.has(*to))
+            {
+                let board = &self.board.package().name[0];
+                return Err(format!("a note goes to {to}, a pin the {board} has not"));
+            }
         }
         Ok(())
     }
