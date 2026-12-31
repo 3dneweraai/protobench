@@ -718,11 +718,15 @@ pub(crate) fn points(sim: &Sim) -> (Vec<Terminal>, Vec<Terminal>) {
     let wires = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
     let legs = || project.parts.iter().flat_map(|p| p.legs.iter().copied());
     let is_pin = |at: &Terminal| matches!(at, Terminal::Digital(_) | Terminal::Analog(_));
-    let mut pins: Vec<Terminal> = wires.chain(legs()).filter(is_pin).collect();
+    // Those of a board that stands on the breadboard are in no end of a wire.
+    let seats = project.seats_in_use().map(|(pin, _)| pin);
+    let ends = wires.chain(legs()).chain(seats);
+    let mut pins: Vec<Terminal> = ends.filter(is_pin).collect();
     pins.sort_unstable();
     pins.dedup();
+    let is_on_pin = |at: &Terminal| is_pin(at) || project.board.pin_by(*at).is_some();
     let rest =
-        legs().filter(|at| !is_pin(at) && !is_power(*at, sim) && sim.built.net(*at).is_some());
+        legs().filter(|at| !is_on_pin(at) && !is_power(*at, sim) && sim.built.net(*at).is_some());
     (pins, rest.collect())
 }
 

@@ -26,7 +26,7 @@ use crate::{
     notes::margin::margin,
     select::row_name,
     sim::Sim,
-    text::{Language, describe, language, quantity, tr},
+    text::{Language, board_name, describe, language, quantity, tr},
     theme::{self, Glass, Tokens, icon},
 };
 
@@ -710,7 +710,7 @@ impl App {
     fn told_of(&self, mark: Mark) -> String {
         let made = self.states.get::<Diagram>().made.as_ref();
         match mark {
-            Mark::Board => "Arduino Uno".to_owned(),
+            Mark::Board => board_name(self.sim.opened.project.board).to_owned(),
             Mark::Part(part) => {
                 let name = explain::name(Thing::Part(part), &self.sim);
                 format!("{name} · {}", self.amperes(part))
@@ -763,7 +763,7 @@ impl App {
             };
             let place = easel.area(symbol.area);
             let name = match symbol.what {
-                What::Board => "Arduino Uno".to_owned(),
+                What::Board => board_name(made.project.board).to_owned(),
                 What::Part(part) => self.symbol_name(part),
             };
             // For whoever cannot see it, and only while it is on the page.

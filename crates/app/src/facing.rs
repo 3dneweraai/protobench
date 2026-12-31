@@ -164,15 +164,17 @@ fn ways(kind: Kind, over: Over<'_>) -> Vec<Way> {
     vec![way(turn, now.to_vec()), way(turn + 2, back)]
 }
 
-/// The parts another one cannot be inside of.
-fn in_the_way<'a>(bench: &Bench<'a>) -> impl Iterator<Item = &'a Body> {
+/// What a part cannot be inside of: the others, and a board that stands on the
+/// breadboard.
+fn in_the_way<'a>(bench: &Bench<'a>) -> impl Iterator<Item = Body> + use<'a> {
     let moving = bench.moving;
     let parts = bench.project.parts.iter().zip(bench.bodies).enumerate();
     parts
         .filter(move |(n, (part, _))| {
             Some(*n) != moving && !part.kind.stands_apart() && !part.is_loose()
         })
-        .filter_map(|(_, (_, body))| body.as_ref())
+        .filter_map(|(_, (_, body))| *body)
+        .chain(protobench_view::standing(bench.project.board))
 }
 
 /// How much of the front of a part shows, from 1 when it faces the camera to
@@ -310,14 +312,17 @@ fn supply(points: &[Terminal]) -> Option<f32> {
     }
 }
 
-/// Every point wires tie to this one, itself first, each as its strip.
+/// Every point wires tie to this one, itself first, each as its strip. A pin of
+/// a board that stands on the breadboard is tied to the holes of its column.
 pub(crate) fn tied(project: &Project, at: Terminal) -> Vec<Terminal> {
     let mut all = vec![at.strip()];
+    let wires = project.wires.iter().map(|wire| (wire.from, wire.to));
+    let ties: Vec<_> = wires.chain(project.board.seats().iter().copied()).collect();
     let mut next = 0;
     while let Some(here) = all.get(next).copied() {
         next += 1;
-        for wire in &project.wires {
-            let (from, to) = (wire.from.strip(), wire.to.strip());
+        for (from, to) in &ties {
+            let (from, to) = (from.strip(), to.strip());
             for (end, other) in [(from, to), (to, from)] {
                 if end == here && !all.contains(&other) {
                     all.push(other);
