@@ -63,18 +63,21 @@ pub(crate) struct Footprint {
     pub(crate) rooms: Vec<Area>,
 }
 
+/// A line of a letter, by how far its ends are from the middle.
+type Dash = [(Length, Length); 2];
+
 /// A letter that is printed beside a pad, such as the sign of a leg.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Letter {
     pub(crate) at: At,
     pub(crate) quarters: u8,
     pub(crate) width: Length,
-    pub(crate) lines: &'static [[(Length, Length); 2]],
+    pub(crate) lines: &'static [Dash],
 }
 
 /// The letters there are in the footprints that are used, as KiCad draws them
-/// at their size: how far the ends of each line are from the middle.
-const LETTERS: &[(&str, &[[(Length, Length); 2]])] = &[
+/// at their size.
+const LETTERS: &[(&str, &[Dash])] = &[
     (
         "+",
         &[[(-3_810, 738), (3_810, 738)], [(0, -3_072), (0, 4_548)]],
