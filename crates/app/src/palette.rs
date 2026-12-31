@@ -156,10 +156,13 @@ impl Choice {
             Self::Visit(ref at) => at.name.clone(),
             Self::Act(action) => action.called().0.to_owned(),
             // The usual one is called what it is in the list of parts.
-            Self::Take(kind) if library::kinds().contains(&kind) => match kind {
-                Kind::Led { .. } => library::called(kind),
-                kind => library::title(kind),
-            },
+            Self::Take(kind) if library::kinds().contains(&kind) => {
+                if kind.package().choices.is_empty() {
+                    library::title(kind)
+                } else {
+                    library::called(kind)
+                }
+            }
             Self::Take(kind) => describe(kind),
         }
     }
@@ -1053,7 +1056,7 @@ fn parts_found(query: &str, wanted: &Wanted) -> Vec<(i32, Item)> {
         let is_valued = entry.name != library::entry(entry.kind).name;
         let score = match entry.kind {
             _ if !is_valued => 45,
-            Kind::Led { .. } => 88,
+            kind if !kind.package().choices.is_empty() => 88,
             _ if named || is_bare => 56,
             _ => 92,
         };

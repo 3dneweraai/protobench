@@ -6,7 +6,7 @@ use eframe::{
     egui_wgpu::RenderState,
     wgpu,
 };
-use protobench_project::{Along, Copied, Kind, Terminal};
+use protobench_project::{Along, Copied, Terminal};
 use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
 pub(crate) use crate::carry::{Carry, Shown};
@@ -204,9 +204,7 @@ impl App {
             })
             .collect();
         let parts = &sim.opened.project.parts;
-        let led = parts
-            .iter()
-            .position(|p| matches!(p.kind, Kind::Led { .. }));
+        let led = parts.iter().position(|p| p.kind.package().is_one_light());
         Ok(Self {
             trail: crate::trail::Trail::new(&gpu),
             offers: crate::reports::Offers::new(&cc.egui_ctx),
@@ -1096,7 +1094,7 @@ impl eframe::App for App {
 #[cfg(test)]
 pub(crate) mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
-    use protobench_project::Project;
+    use protobench_project::{Kind, Project};
 
     use protobench_project::Keys;
 

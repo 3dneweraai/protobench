@@ -5,6 +5,7 @@
   "shopping": {"name": ["Shift register 74HC595", "Registrador de deslocamento 74HC595"]},
   "shows": ["outputs"],
   "bits": ["Q0", "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7"],
+  "remembers": true,
   "legs": [
     {"name": "Q1", "pushes": true, "told": ["pin 1", "pino 1"]},
     {"name": "Q2", "pushes": true, "told": ["pin 2", "pino 2"]},
@@ -27,7 +28,7 @@
     {"all": ["GND", "MR", "SHCP", "STCP", "OE", "DS", "VCC"]}
   ],
   "branches": [
-    {"between": ["VCC", "GND"], "how": "supply"},
+    {"between": ["VCC", "GND"], "how": "supply", "ohms": 100000},
     {"between": ["VCC", "Q0"], "how": "pushes"},
     {"between": ["VCC", "Q1"], "how": "pushes"},
     {"between": ["VCC", "Q2"], "how": "pushes"},

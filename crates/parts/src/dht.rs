@@ -199,6 +199,11 @@ impl Dht {
 
     /// A sensor of a sort, and what it is in.
     pub fn new(sort: Sort, celsius: Dial, percent: Dial) -> Self {
+        Self::telling(sort, celsius, percent, Asked::default())
+    }
+
+    /// The same, and what goes on on its wire is told to whoever has `asked`.
+    pub fn telling(sort: Sort, celsius: Dial, percent: Dial, asked: Asked) -> Self {
         let name = match sort {
             Sort::Dht11 => "dht11",
             Sort::Dht22 => "dht22",
@@ -214,7 +219,7 @@ impl Dht {
             measured: None,
             plan: VecDeque::new(),
             pulls: false,
-            asked: Asked::default(),
+            asked,
             shown: Drive::HighZ,
             now: Time::ZERO,
         }

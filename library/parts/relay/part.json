@@ -16,8 +16,9 @@
     {"when": ["COM"], "any": ["NC", "NO"]},
     {"when": ["NC", "NO"], "all": ["COM"]}
   ],
+  "coil": ["S1", "S2"],
   "branches": [
-    {"between": ["S1", "S2"], "how": "resists", "strong": true},
+    {"between": ["S1", "S2"], "how": "resists", "ohms": 70, "strong": true},
     {"between": ["COM", "NC"], "how": "contact", "closed": 1, "strong": true},
     {"between": ["COM", "NO"], "how": "contact", "strong": true}
   ],
