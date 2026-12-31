@@ -1,7 +1,7 @@
 // The bench breaks, on purpose: the page says so and shows the report, and
 // nothing goes before the person says so.
 
-import { carries, wait } from "../web-page.mjs";
+import { carries } from "../web-page.mjs";
 
 export const order = 120;
 
@@ -13,14 +13,14 @@ export const test = async (web) => {
   const seen = (what) => evaluate(`document.querySelector("#stopped ${what}")?.textContent`);
   const click = async (what) => {
     await evaluate(`document.querySelector("#stopped ${what}").click()`);
-    await wait(1000);
+    await web.drawn(5);
   };
   const photograph = async (name) => {
     for (const [scheme, width, height] of [["dark", 1280, 800], ["light", 390, 760]]) {
       const features = [{ name: "prefers-color-scheme", value: scheme }];
       await call("Emulation.setEmulatedMedia", { features });
       await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-      await wait(300);
+      await web.drawn(5);
       await web.save(`${name}-${scheme}`);
     }
     await call("Emulation.clearDeviceMetricsOverride");
@@ -47,7 +47,7 @@ export const test = async (web) => {
   }
   // In a build of the site there is a real place to send it, and nobody has
   // said yes.
-  await wait(1500);
+  await web.drawn(20);
   if (web.strays || web.asked.length) {
     throw new Error("the page asked for something when it broke, before the person said so");
   }
@@ -65,7 +65,7 @@ export const test = async (web) => {
     web.answer = () => ({ code: 200, body: {} });
     const again = JSON.stringify(JSON.stringify({ ...given, post: POST, ...more }));
     await evaluate(`window.protobenchStopped(${again})`);
-    await wait(1500);
+    await web.drawn(5);
   };
   const reports = () => web.asked.filter((one) => one.url.startsWith("https://reports.example/"));
   await breaks({});
@@ -76,6 +76,9 @@ export const test = async (web) => {
   await click("input");
   if (reports().length) throw new Error("a report went before the person said so");
   await click(".main");
+  await web.comes(() => reports().length, "the report was not sent");
+  await web.until(`document.querySelector("#stopped [role=status]")?.textContent === ${JSON.stringify(given.words.sent)}`,
+    "the page does not say it was sent");
   const [one, ...more] = reports();
   if (more.length || one?.method !== "POST" || one.url !== POST.url || one.postData !== POST.alone) {
     throw new Error(`what was sent is not what was shown: ${JSON.stringify(reports())}`);
@@ -84,9 +87,10 @@ export const test = async (web) => {
     throw new Error("a report says where it comes from");
   }
   if (web.leaves.some((leave) => leave.url === POST.url)) throw new Error("a report asked leave first");
-  if ((await seen("[role=status]")) !== given.words.sent) throw new Error("the page does not say it was sent");
   // Told before to send them without asking, it does, and not the project.
   await breaks({ always: true });
+  await web.comes(() => reports().length, "a report that was to go by itself did not");
+  await web.drawn(10);
   if (reports().length !== 1 || reports()[0].postData !== POST.alone) {
     throw new Error(`a report that was to go by itself did not: ${JSON.stringify(reports())}`);
   }
