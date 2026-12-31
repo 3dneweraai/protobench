@@ -261,7 +261,7 @@ impl Answer {
         let is_pin = |at: &&Terminal| matches!(at, Terminal::Digital(_) | Terminal::Analog(_));
         at.find(is_pin)
             .filter(|_| is_still)
-            .map(|pin| Sought::Pin(*pin))
+            .map(|pin| Sought::Pins(vec![*pin]))
     }
 
     /// Until when the pin was as it has to be, by what was found. `None` when

@@ -1,6 +1,6 @@
-# On a real Uno or Nano
+# On a real Uno
 
-With an Arduino Uno or Nano plugged into the computer, the USB sign at the end of the
+With an Arduino Uno plugged into the computer, the USB sign at the end of the
 bar with the clock, or the key U, opens a panel that sends it the program on the
 bench. The panel lists what is plugged in by what it is, an Arduino Uno or a
 clone by its chip, finds a board that is plugged in while it is open, and says
@@ -9,10 +9,8 @@ called sent, and no other tool has to be installed.
 
 When it does not go, the panel says why and what to do: the command that lets a
 Linux account use the port, another program that holds it, a cable that only
-carries power, the driver of a clone, a board that is another. Only an Uno and a
-Nano can be sent to. A Nano comes with one of two bootloaders, the newer or the
-one of older boards and many clones, which listens at another speed: both are
-tried, and there is nothing to choose.
+carries power, the driver of a clone, a board that is not an Uno. Only an Uno
+can be sent to.
 
 The same panel tests what you built. **Test the wiring** feels what is wired to
 each pin and tells what is not as in the project: an LED the wrong way round, a

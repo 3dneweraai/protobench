@@ -131,7 +131,7 @@ Para começar:
   componente e cada fio no seu furo, a partir [do que comprar](docs/shopping-list.md).
 - [O kit em um clique](docs/buy-the-kit.pt-BR.md): uma loja abre com as peças do
   projeto no carrinho, nas quantidades certas, onde a loja permite.
-- [Em um Uno ou Nano de verdade](docs/real-board.md), pelo cabo USB dele.
+- [Em um Uno de verdade](docs/real-board.md), pelo cabo USB dele.
 - [Uma placa sua](docs/kicad.md), a partir do KiCad.
 - [Testar um projeto sozinho](docs/scenarios.md), em um terminal ou no GitHub.
 - [Peça qualquer coisa](docs/palette.md): um campo só, com Ctrl+K, para todo o

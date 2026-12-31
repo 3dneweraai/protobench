@@ -126,7 +126,7 @@ Each thing Protobench does has a page in [docs](docs/). To begin with:
   wire to its hole, from [what there is to buy](docs/shopping-list.md) on.
 - [The kit in one click](docs/buy-the-kit.md): a store opens with the parts of
   the project in the cart, in the right quantities, where the store allows it.
-- [On a real Uno or Nano](docs/real-board.md), by its USB cable.
+- [On a real Uno](docs/real-board.md), by its USB cable.
 - [A board of your own](docs/kicad.md), from KiCad.
 - [Try a project by itself](docs/scenarios.md), in the window, from a terminal
   or on GitHub.

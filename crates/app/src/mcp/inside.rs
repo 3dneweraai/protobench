@@ -283,7 +283,7 @@ fn until(sim: &Sim, source: &Source, told: &Value) -> Result<Until, String> {
 }
 
 /// What `read` names, each found to be something.
-fn names(sim: &Sim, source: &Source, told: &Value) -> Result<Vec<String>, String> {
+pub(super) fn names(sim: &Sim, source: &Source, told: &Value) -> Result<Vec<String>, String> {
     let named: Option<Vec<String>> = match told {
         Value::String(name) => Some(vec![name.trim().to_owned()]),
         Value::Array(names) => {
@@ -463,7 +463,7 @@ pub(super) fn look(
 }
 
 /// Where the program is, and the text of that line under it.
-fn here(sim: &Sim, source: &Source) -> (String, String) {
+pub(super) fn here(sim: &Sim, source: &Source) -> (String, String) {
     let Some(avr) = sim.chip() else {
         return (String::new(), String::new());
     };
@@ -502,7 +502,7 @@ fn here(sim: &Sim, source: &Source) -> (String, String) {
 }
 
 /// One thing that is read, on a line or a few.
-fn read(sim: &Sim, name: &str) -> String {
+pub(super) fn read(sim: &Sim, name: &str) -> String {
     let Some(avr) = sim.chip() else {
         return String::new();
     };
