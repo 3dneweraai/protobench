@@ -138,7 +138,7 @@ part. The state is of a bench in memory and is no format for a file.
 
 A project on the bench remembers its run once it is told how much memory that
 may take, `Built::remember`. What is done to it is written down: each run and
-where it ended, a button, a knob, a line typed. Ten times a second of simulated
+where it ended, a button, a knob, a line typed, what a generator is told to play. Ten times a second of simulated
 time the state is kept too, as what is not the same as in another a little
 before. `Built::seek` goes to the state before an instant and does the rest
 again, so the instant is what it was, to the last bit. Only where a debugger
@@ -204,10 +204,11 @@ that are on those two wires.
 
 When a run goes back in time, the recording goes with it: it is shown up to that
 instant, and what came after is set aside. Going forward to an instant that is
-known, without doing again what is in between, brings it back. What is done again
-and comes out another way drops what was set aside, and at an instant of which
-nothing is known the recording begins again: no line is drawn over a time nobody
-saw.
+known, without doing again what is in between, brings it back. A bench that
+remembers its run says when it went another way, `Past::dropped`, and what was
+set aside is dropped then. Of a bench that does not, the two runs are compared.
+At an instant of which nothing is known the recording begins again: no line is
+drawn over a time nobody saw.
 
 A generator is an engine like any other, a `Player`, that drives up to three
 points by a `Wave`: a square wave, a train of pulses, a sine, a ramp, a table of

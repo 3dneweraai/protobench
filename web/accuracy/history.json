@@ -1,0 +1,168 @@
+[
+  {
+    "commit": "96a23d076327b88c0dfaddb615361bc2b5d2074d",
+    "date": "2026-12-31",
+    "measures": {
+      "analog-write": {
+        "compared": 9144,
+        "matched": 9144,
+        "worst": 0.0
+      },
+      "circuits": {
+        "compared": 2550,
+        "matched": 2550,
+        "worst": 0.05833446199944515
+      },
+      "converter": {
+        "compared": 36864,
+        "matched": 36864,
+        "worst": 0.0
+      },
+      "converter-time": {
+        "compared": 576,
+        "matched": 576,
+        "worst": 2.0
+      },
+      "examples": {
+        "compared": 112074,
+        "matched": 111360,
+        "worst": 100.0
+      },
+      "fade": {
+        "compared": 4782,
+        "matched": 4782,
+        "worst": 0.0
+      },
+      "i2c": {
+        "compared": 108,
+        "matched": 108,
+        "worst": 0.0
+      },
+      "instructions": {
+        "compared": 73574,
+        "matched": 73574,
+        "worst": 0.0
+      },
+      "instructions-datasheet": {
+        "compared": 64,
+        "matched": 64,
+        "worst": 0.0
+      },
+      "interrupts": {
+        "compared": 2610,
+        "matched": 2610,
+        "worst": 0.0
+      },
+      "not-simulated": {
+        "compared": 20,
+        "matched": 20,
+        "worst": 0.0
+      },
+      "power": {
+        "compared": 92,
+        "matched": 92,
+        "worst": 0.0
+      },
+      "programs": {
+        "compared": 41298,
+        "matched": 41298,
+        "worst": 8800.0
+      },
+      "pwm": {
+        "compared": 24060,
+        "matched": 24060,
+        "worst": 0.0
+      },
+      "serial": {
+        "compared": 4176,
+        "matched": 4176,
+        "worst": 0.0
+      },
+      "simavr-comparator": {
+        "compared": 1340,
+        "matched": 1340,
+        "worst": 0.0
+      },
+      "simavr-converter": {
+        "compared": 1600,
+        "matched": 1600,
+        "worst": 125.0
+      },
+      "simavr-converter-free": {
+        "compared": 4280,
+        "matched": 4280,
+        "worst": 7.0
+      },
+      "simavr-counted": {
+        "compared": 200,
+        "matched": 200,
+        "worst": 0.0
+      },
+      "simavr-edges": {
+        "compared": 8496,
+        "matched": 8496,
+        "worst": 9.0
+      },
+      "simavr-eeprom": {
+        "compared": 1330,
+        "matched": 1330,
+        "worst": 0.0
+      },
+      "simavr-i2c": {
+        "compared": 6620,
+        "matched": 6620,
+        "worst": 0.0
+      },
+      "simavr-outputs": {
+        "compared": 3332,
+        "matched": 3332,
+        "worst": 1.0
+      },
+      "simavr-pins": {
+        "compared": 34500000,
+        "matched": 34500000,
+        "worst": 0.0
+      },
+      "simavr-received": {
+        "compared": 11370,
+        "matched": 11370,
+        "worst": 73461.0
+      },
+      "simavr-sent": {
+        "compared": 6382,
+        "matched": 6382,
+        "worst": 0.0
+      },
+      "simavr-sent-time": {
+        "compared": 1674,
+        "matched": 1674,
+        "worst": 0.0
+      },
+      "simavr-sleeps": {
+        "compared": 2182,
+        "matched": 2182,
+        "worst": 0.0
+      },
+      "simavr-spi": {
+        "compared": 3841,
+        "matched": 3841,
+        "worst": 0.0
+      },
+      "simavr-timers": {
+        "compared": 7243,
+        "matched": 7243,
+        "worst": 1.0
+      },
+      "simavr-watchdog": {
+        "compared": 1125,
+        "matched": 1125,
+        "worst": 9.0
+      },
+      "spi": {
+        "compared": 2944,
+        "matched": 2944,
+        "worst": 0.0
+      }
+    }
+  }
+]
