@@ -226,7 +226,7 @@ fn averages(moments: &[Moment], from: u64, until: u64, count: usize) -> Vec<f64>
         while at < piece.to && n < count {
             let end = (step * (n + 1) as f64).min(piece.to);
             if end > at {
-                let middle = piece.start + slope * (0.5 * (at + end) - piece.from);
+                let middle = piece.start + slope * (f64::midpoint(at, end) - piece.from);
                 all[n] += middle * (end - at) / step;
                 at = end;
             }
