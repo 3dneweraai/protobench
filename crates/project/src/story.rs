@@ -1053,8 +1053,8 @@ mod tests {
         assert_eq!(
             said,
             [
-                "the note “This light is on while it listens…” written",
-                "entrou a nota “This light is on while it listens…”"
+                "the note “This light is on while it listen…” written",
+                "entrou a nota “This light is on while it listen…”"
             ]
         );
         let said = told(|project| project.notes = vec![note("a"), note("a")]);
