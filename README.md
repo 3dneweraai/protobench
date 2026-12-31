@@ -21,7 +21,7 @@ Rust, running on your machine.
 
 **[Maestro 2KB](https://github.com/3dneweraai/maestro-2kb)** is an Arduino Uno
 that composes music with a transformer, note by note, inside its 2 KB of
-memory. [Run it in the browser](https://paginas.leandroferreira.me/protobench/?open=3dneweraai/maestro-2kb),
+memory. [Run it in the browser](https://3dneweraai.github.io/protobench/?open=3dneweraai/maestro-2kb),
 with no account and nothing to install. Its tests play it here and compare
 every note with a reference in Python.
 
