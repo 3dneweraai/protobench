@@ -65,6 +65,9 @@ pub(crate) struct Harms {
     parts: Vec<f64>,
     pins: Vec<f64>,
     wires: Vec<f64>,
+    /// The most each part took since it began to warm: amperes, or the volts
+    /// of a capacitor the wrong way around.
+    took: Vec<f64>,
     /// What each of the pins is.
     names: Vec<Terminal>,
     /// The wires between 5 V and ground.
@@ -79,18 +82,26 @@ impl State for Harms {
             parts,
             pins,
             wires,
+            took,
             // Of the project, which stays as it is while there is a bench.
             names: _,
             shorting: _,
             through: _,
         } = self;
-        for heats in [parts, pins, wires] {
+        for heats in [parts, pins, wires, took] {
             State::save(&heats[..], to);
         }
     }
 
     fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
-        for heats in [&mut self.parts, &mut self.pins, &mut self.wires] {
+        let Self {
+            parts,
+            pins,
+            wires,
+            took,
+            ..
+        } = self;
+        for heats in [parts, pins, wires, took] {
             State::restore(&mut heats[..], from)?;
         }
         Ok(())
@@ -127,6 +138,15 @@ fn excess(kind: Kind, way: &Tally) -> f64 {
     }
 }
 
+/// What a part took that way, to tell against what it stands.
+fn takes(kind: Kind, way: &Tally) -> f64 {
+    if matches!(kind, Kind::Resistor { .. }) {
+        steady(way)
+    } else {
+        way.most
+    }
+}
+
 fn squared(value: f64) -> f64 {
     value * value
 }
@@ -156,6 +176,7 @@ impl Harms {
             parts: vec![0.0; project.parts.len()],
             pins: vec![0.0; names.len()],
             wires: vec![0.0; project.wires.len()],
+            took: vec![0.0; project.parts.len()],
             names,
             shorting: shorting(project),
             through: through.collect(),
@@ -167,6 +188,19 @@ impl Harms {
         if let Some(heat) = self.parts.get_mut(part) {
             *heat = 0.0;
         }
+        self.burned(part, 0.0);
+    }
+
+    /// A part burned, by this much.
+    pub(crate) fn burned(&mut self, part: usize, by: f64) {
+        if let Some(took) = self.took.get_mut(part) {
+            *took = by;
+        }
+    }
+
+    /// The most a part took since it began to warm.
+    pub(crate) fn took(&self, part: usize) -> f64 {
+        self.took.get(part).copied().unwrap_or_default()
     }
 
     /// Takes note of a step that went by. `volts` is what is across each part
@@ -181,16 +215,23 @@ impl Harms {
         let span = spans.fold(did.led.span, Ord::max);
         let seconds = span.as_secs_f64();
         let mut shorts = None;
-        for (n, (heat, did)) in self.parts.iter_mut().zip(&did.parts).enumerate() {
+        let parts = self.parts.iter_mut().zip(&mut self.took);
+        for (n, ((heat, took), did)) in parts.zip(&did.parts).enumerate() {
             let Some(kind) = kind(n) else {
                 continue;
             };
-            let rate = if matches!(kind, Kind::Electrolytic { .. }) {
-                f64::from(u8::from(volts(n) < -REVERSED)) / SWELLS
+            let (rate, most) = if matches!(kind, Kind::Electrolytic { .. }) {
+                let back = -volts(n);
+                (f64::from(u8::from(back > REVERSED)) / SWELLS, back)
             } else {
                 let excess = did.ways.iter().map(|way| excess(kind, way));
-                (excess.fold(0.0, f64::max) * WARMS).min(FASTEST)
+                let most = did.ways.iter().map(|way| takes(kind, way));
+                let rate = (excess.fold(0.0, f64::max) * WARMS).min(FASTEST);
+                (rate, most.fold(0.0, f64::max))
             };
+            if rate > 0.0 {
+                *took = if *heat > 0.0 { took.max(most) } else { most };
+            }
             *heat = after(*heat, rate, seconds);
             // What has no limit of its own is watched for more than the board
             // gives.

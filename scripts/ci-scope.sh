@@ -7,12 +7,16 @@
 #
 # A pull request that keeps to its own files is checked in minutes: the lint,
 # the tests of the workspace, the page, and the window tests of the modules it
-# touches. One that touches what every window stands on has every window test,
-# and so has what reaches main, where pull requests meet.
+# touches. What reaches main has the same and no window: it was checked as a
+# pull request.
+#
+# One that touches what every window stands on has every window test, and so
+# has main once an hour (the event `hourly`), which is where pull requests
+# meet.
 #
 # Everything (Windows, the action, a real bootloader, KiCad, the oldest
-# compiler, the licenses) runs by the clock, when it is asked by hand, and for
-# a pull request that changes how things are built or checked. One that
+# compiler, the licenses) runs four times a day, when it is asked by hand, and
+# for a pull request that changes how things are built or checked. One that
 # changes what the workspace is built from has its licenses and its oldest
 # compiler checked, and no more of the window than its own files ask for.
 set -euo pipefail
@@ -39,13 +43,24 @@ windows() {
 
 case "$event" in
     pull_request) ;;
-    # Where pull requests meet: each was checked alone, the window says
-    # whether they hold together.
+    # What reaches main was checked as a pull request, window and all. Here it
+    # is only seen to build and to pass together: many things reach main in
+    # an hour, and each would hold six machines for twenty minutes.
     push)
+        echo "full=false"
+        echo "deps=false"
+        echo "shards=[]"
+        echo "of=0"
+        echo "filter="
+        exit
+        ;;
+    # Every hour, on main: where pull requests meet, the window says whether
+    # they hold together.
+    hourly)
         windows false
         exit
         ;;
-    # By the clock and by hand.
+    # Four times a day, and by hand.
     *)
         whole
         exit
