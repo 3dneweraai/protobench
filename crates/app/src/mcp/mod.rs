@@ -464,7 +464,7 @@ fn parts() -> String {
             let mut sorts: Vec<&str> = alike.iter().filter_map(|a| a[&key].as_str()).collect();
             sorts.dedup();
             match sorts.len() {
-                0 => match circuit::range(&name, &key) {
+                0 => match circuit::range(*kind, &key) {
                     Some(range) => format!("{key} {value} ({range})"),
                     None => format!("{key} {value}"),
                 },

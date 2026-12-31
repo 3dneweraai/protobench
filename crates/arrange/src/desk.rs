@@ -14,7 +14,6 @@ use crate::{
     nets::{Joint, Port},
     place::{Area, Course, Point, flat},
     search::{COOLINGS, Dice, Effort},
-    shapes::has_front,
 };
 
 /// Between two parts of a row, and between two rows: names and wires go there.
@@ -89,10 +88,8 @@ fn lying(kind: Kind, turn: u8) -> Lying {
     let area = |body: &Body| Area::of(body, 0.0).moved(-at.x, -at.z);
     let foot = scene.standing(None).last().map(area).unwrap_or_default();
     let is_side = turn % 2 == 1;
-    let is_shown = matches!(
-        kind,
-        Kind::Lcd | Kind::Oled | Kind::Keypad | Kind::SevenSegment
-    );
+    let package = kind.package();
+    let is_shown = package.stands.read;
     Lying {
         foot,
         body: scene.bodies.first().map(area).unwrap_or_default(),
@@ -100,7 +97,7 @@ fn lying(kind: Kind, turn: u8) -> Lying {
             .iter()
             .map(|leg| flat(scene.place(*leg)).plus(-at.x, -at.z))
             .collect(),
-        style: match (has_front(kind), is_side, turn) {
+        style: match (package.has_front(), is_side, turn) {
             (true, true, _) if !is_shown => SIDE,
             (true, true, _) | (true, false, 2) => BACK,
             (false, true, _) => ACROSS,

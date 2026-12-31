@@ -11,7 +11,7 @@ mod words;
 
 use protobench_contracts::Time;
 
-use crate::{Built, Deed, Finding, Found, Kind, Project, Record, Sought, Talk, Terminal, findings};
+use crate::{Built, Deed, Finding, Found, Project, Record, Sought, Talk, Terminal, findings};
 use trace::Trace;
 
 pub use words::Told;
@@ -33,7 +33,7 @@ impl Wish {
     pub fn usual(project: &Project, part: usize) -> Option<Self> {
         let kind = project.parts.get(part)?.kind;
         let (first, _) = kind.deeds().first()?;
-        let is_contact = matches!(kind, Kind::Button | Kind::Switch { .. });
+        let is_contact = kind.package().is_contact();
         let deed = if is_contact && !trace::is_on_a_pin(project, part) {
             Deed::LetsThrough
         } else {

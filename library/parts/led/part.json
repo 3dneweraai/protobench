@@ -2,13 +2,26 @@
   "format": 1,
   "id": "led",
   "letter": "D",
+  "shopping": {"names": {"red": ["Red LED, 5 mm", "LED vermelho de 5 mm"], "yellow": ["Yellow LED, 5 mm", "LED amarelo de 5 mm"], "green": ["Green LED, 5 mm", "LED verde de 5 mm"], "blue": ["Blue LED, 5 mm", "LED azul de 5 mm"], "white": ["White LED, 5 mm", "LED branco de 5 mm"]}},
+  "choices": [
+    {"name": "color", "of": [{"is": "red", "told": ["red", "vermelho"]}, {"is": "yellow", "told": ["yellow", "amarelo"]}, {"is": "green", "told": ["green", "verde"]}, {"is": "blue", "told": ["blue", "azul"]}, {"is": "white", "told": ["white", "branco"]}]}
+  ],
+  "shows": ["light"],
   "legs": [
-    {"name": "+"},
-    {"name": "-"}
+    {"name": "+", "told": ["long leg", "perna comprida"]},
+    {"name": "-", "told": ["short leg", "perna curta"]}
   ],
   "branches": [
     {"between": ["+", "-"], "how": "light", "strong": true}
   ],
+  "reversed": "dark",
   "limits": {"amperes": 0.03},
-  "stands": {"placed": 3}
+  "deeds": [
+    {"does": "lights", "needs": ["joined", {"current": {"least": 0.0005, "onwards": true}}]},
+    {"does": "blinks", "needs": ["joined", {"current": {"least": 0.0005, "onwards": true}}, "does"]}
+  ],
+  "stands": {"holes": {"pair": 1}, "placed": 3},
+  "assembly": [
+    {"care": ["The wrong way round it does not light. The flat side of its rim is the −.", "Ao contrário, ele não acende. O lado chato da borda é o −."]}
+  ]
 }

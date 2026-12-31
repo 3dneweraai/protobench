@@ -11,7 +11,6 @@ use std::{
 use protobench_project::{LedColor, Note, Part, Wave, Wire};
 
 use super::*;
-use crate::shapes::has_front;
 
 macro_rules! examples {
     ($($name:literal),*) => {
@@ -223,7 +222,7 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
         for part in &arranged.project.parts {
             // What has something to show does not show its back.
             assert!(
-                !has_front(part.kind) || part.turn != 2,
+                !part.kind.package().has_front() || part.turn != 2,
                 "{name}: {}",
                 part.id
             );

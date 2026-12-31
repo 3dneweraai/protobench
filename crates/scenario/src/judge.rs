@@ -1,6 +1,7 @@
 //! Whether what must be true is, and what is told of it when it is not.
 
 use protobench_contracts::Time;
+use protobench_library::Shows;
 use protobench_project::{Built, Finding, Kind, Pick, Project, Record, Severity, Terminal, fill};
 
 use crate::{
@@ -194,16 +195,22 @@ impl Sight<'_> {
         panel.map_or(0, protobench_project::Panel::count)
     }
 
+    fn shows(&self, what: Shows) -> bool {
+        let kind = self.kind();
+        kind.is_some_and(|kind| kind.package().shows.contains(&what))
+    }
+
     /// How it looks to an eye.
     fn look(&self) -> Look {
-        let is_lit = match self.kind() {
-            Some(Kind::Lcd) => {
-                let screen = self.part().and_then(|part| self.view.built.screen(part));
-                screen.is_some_and(protobench_project::Screen::is_lit)
-            }
-            Some(Kind::Oled) => self.dots() > 0,
-            Some(Kind::Ws2812) => self.colors().iter().any(|color| *color != [0; 3]),
-            _ => return look(self.light()),
+        let is_lit = if self.kind().is_some_and(|kind| kind.package().has_screen()) {
+            let screen = self.part().and_then(|part| self.view.built.screen(part));
+            screen.is_some_and(protobench_project::Screen::is_lit)
+        } else if self.shows(Shows::Dots) {
+            self.dots() > 0
+        } else if self.shows(Shows::Colors) {
+            self.colors().iter().any(|color| *color != [0; 3])
+        } else {
+            return look(self.light());
         };
         if is_lit { Look::Lit } else { Look::Dark }
     }
@@ -258,9 +265,10 @@ impl Sight<'_> {
     }
 
     fn is_heard(&self) -> bool {
-        match self.kind() {
-            Some(Kind::PassiveBuzzer) => self.note().is_some(),
-            _ => self.light() > LOUD,
+        if self.shows(Shows::Note) {
+            self.note().is_some()
+        } else {
+            self.light() > LOUD
         }
     }
 
@@ -499,10 +507,7 @@ impl Check {
             |english, portuguese, value: &str| fill(pick(english, portuguese), &[("value", value)]);
         match &self.want {
             Want::Lit | Want::Dark => {
-                let is_lamp = matches!(
-                    sight.kind(),
-                    None | Some(Kind::Led { .. } | Kind::RgbLed | Kind::SevenSegment)
-                );
+                let is_lamp = sight.kind().is_none_or(|kind| kind.package().lights > 0);
                 let said = match sight.look() {
                     Look::Lit => one("it was lit", "estava aceso"),
                     Look::Glowing => one("it only glowed", "só brilhava fraquinho"),

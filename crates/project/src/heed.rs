@@ -120,7 +120,7 @@ impl Heeds {
         let mut one = |what| bench.watch(vec![what], limit);
         let ways = match (kind, engine) {
             // The rush that fills it is over before anything warms.
-            (Kind::Capacitor { .. } | Kind::Electrolytic { .. }, _) => Vec::new(),
+            (kind, _) if kind.package().is_store() => Vec::new(),
             // Any of its outputs.
             (Kind::ShiftRegister, Some(engine)) => {
                 let outputs = SHIFTED.iter().map(|pin| one(Watched::Pin(engine, *pin)));
