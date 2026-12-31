@@ -36,9 +36,9 @@ input{width:15px;height:15px;margin:0 8px 0 0;vertical-align:-2px;accent-color:#
 .count{color:#5b5b62;font-size:12px;font-weight:400;white-space:nowrap}\
 .name{color:#5b5b62;font-size:13px;margin:1px 0 0 23px}\
 table{border-collapse:collapse;margin:8px 0 0}\
-td{padding:2px 14px 2px 0;vertical-align:top}\
+td{padding:2px 14px 2px 0;vertical-align:baseline}\
 td:last-child{font-weight:600}\
-.color{vertical-align:2px;margin-right:7px}\
+.color{vertical-align:1px;margin-right:7px}\
 .boards{position:absolute}\
 .care,.note{font-size:13.5px;margin:8px 0 0}\
 .care{border-left:3px solid #d98a1c;padding-left:9px}\
