@@ -8,11 +8,11 @@
 //! `docs/timeline.md`.
 
 use eframe::egui::{
-    Align, Color32, Context, Label, Layout, Margin, Painter, Pos2, Rect, RichText, Slider, Stroke,
-    Ui, WidgetInfo, style::HandleShape, vec2,
+    Align, Color32, Context, CursorIcon, Id, Label, Layout, Margin, Painter, Pos2, Rect, RichText,
+    Role, Sense, Slider, Stroke, Ui, WidgetInfo, style::HandleShape, vec2,
 };
 use protobench_contracts::{Span, Time};
-use protobench_project::Past;
+use protobench_project::{Part, Past};
 
 use crate::{
     app::{App, NARROW},
@@ -73,6 +73,26 @@ const ACTIONS: &[Action] = &[
         })
     })
     .at(34),
+    Action::new(
+        "first problem",
+        Section::Run,
+        [
+            "Go to where the problem began",
+            "Ir para onde o problema começou",
+        ],
+        "timeline danger burned first mark why linha do tempo perigo queimou primeiro marca",
+        Sign::Drawn(to_the_mark),
+        |app, _| app.go_to_the_problem(),
+    )
+    .unless(|app| {
+        app.sim.marks().next().is_none().then(|| {
+            tr(
+                "Nothing went wrong in what is recorded",
+                "Nada deu errado no que está gravado",
+            )
+        })
+    })
+    .at(36),
 ];
 
 /// What a recording may take, in bytes: past it, the oldest is let go. A page
@@ -86,6 +106,10 @@ pub(crate) const MOST: usize = if cfg!(target_arch = "wasm32") {
 /// How tall the line is, for a finger too, and all there is with what is under
 /// it.
 const LINE: f32 = 24.0;
+/// What the handle of the line is as wide as, of its height.
+const HANDLE: f32 = 0.4;
+/// How wide a mark is to a hand. It is drawn thinner.
+const MARK: f32 = 14.0;
 const TALLEST: f32 = LINE + TALL + 14.0;
 
 /// What the window last knew of the recording.
@@ -109,6 +133,14 @@ fn to_the_end(painter: &Painter, middle: Pos2, ink: Color32) {
     painter.line_segment([at(-0.5, -3.5), at(3.0, 0.0)], stroke);
     painter.line_segment([at(-0.5, 3.5), at(3.0, 0.0)], stroke);
     painter.line_segment([at(6.0, -5.5), at(6.0, 5.5)], stroke);
+}
+
+/// A mark on a line.
+fn to_the_mark(painter: &Painter, middle: Pos2, ink: Color32) {
+    let at = |x: f32, y: f32| middle + vec2(x, y);
+    let stroke = Stroke::new(1.5, ink);
+    painter.line_segment([at(-6.5, 3.0), at(6.5, 3.0)], stroke);
+    painter.line_segment([at(0.0, -5.5), at(0.0, 5.5)], stroke);
 }
 
 fn seconds(at: Time) -> f64 {
@@ -156,6 +188,14 @@ impl App {
     fn go_to_the_end(&mut self) {
         if let Some(past) = self.sim.past() {
             self.go_to(past.to);
+        }
+    }
+
+    /// Goes to when the first thing that is dangerous in the run began.
+    fn go_to_the_problem(&mut self) {
+        let first = self.sim.marks().next().map(|(at, _)| at);
+        if let Some(at) = first {
+            self.go_to(at);
         }
     }
 
@@ -265,7 +305,9 @@ impl App {
             .show_value(false)
             .smart_aim(false)
             .step_by(0.001)
-            .handle_shape(HandleShape::Rect { aspect_ratio: 0.4 })
+            .handle_shape(HandleShape::Rect {
+                aspect_ratio: HANDLE,
+            })
             .trailing_fill(true);
         let line = ui.add_enabled(past.is_some(), slider);
         let name = tr("Instant of the run", "Instante da execução");
@@ -277,6 +319,41 @@ impl App {
                 self.go_to(to);
             }
         }
+        if let Some(at) = self.timeline_marks(ui, line.rect, from, to) {
+            self.go_to(at);
+        }
+    }
+
+    /// Where on the line each problem began. One that is pressed is gone to.
+    fn timeline_marks(&self, ui: &mut Ui, line: Rect, from: f64, to: f64) -> Option<Time> {
+        // The middle of the handle goes this far to each side.
+        let way = line.x_range().shrink(line.height() / 2.5 * HANDLE);
+        let ink = theme::of(ui).danger;
+        let mut asked = None;
+        for (n, (at, finding)) in self.sim.marks().enumerate() {
+            #[allow(clippy::cast_possible_truncation)]
+            let share = ((seconds(at) - from) / (to - from).max(0.001)) as f32;
+            let x = way.min + way.span() * share.clamp(0.0, 1.0);
+            let middle = Pos2::new(x, line.center().y);
+            let rect = Rect::from_center_size(middle, vec2(MARK, LINE));
+            // Only a press is its own: a drag that begins on it is the line's.
+            let mark = ui.interact(rect, Id::unique(("mark", n)), Sense::click());
+            let words = finding.words(&self.sim.opened.project, tr, Part::called);
+            let told = format!("{:.3} s: {}", seconds(at), words.what);
+            mark.widget_info(|| WidgetInfo::labeled(Role::Button, true, &told));
+            let thick = if mark.hovered() || mark.has_focus() {
+                4.0
+            } else {
+                2.5
+            };
+            let tick = Rect::from_center_size(middle, vec2(thick, LINE - 8.0));
+            ui.painter().rect_filled(tick, 1.0, ink);
+            let mark = mark.on_hover_cursor(CursorIcon::PointingHand);
+            if mark.on_hover_text(told).clicked() {
+                asked = Some(at);
+            }
+        }
+        asked
     }
 }
 

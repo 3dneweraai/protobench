@@ -456,6 +456,9 @@ impl Sim {
         self.travel.told(&self.record, self.built.bench.now());
         self.facts = self.record.facts();
         self.findings = findings(&self.opened.project, Some(&self.facts));
+        let dangers = self.findings.iter();
+        let dangers = dangers.filter(|finding| finding.severity == Severity::Breaks);
+        self.travel.mark(dangers, self.built.bench.now());
     }
 
     pub(crate) fn seconds(&self) -> f64 {

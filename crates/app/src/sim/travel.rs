@@ -23,6 +23,8 @@ const EYE: Span = Span::from_ms(16);
 const METER: Span = Span::from_ms(100);
 /// How many times what the run told may change and be kept.
 const TOLD: usize = 2_000;
+/// How many problems have their first instant kept.
+const MARKS: usize = 40;
 
 /// See the module.
 #[derive(Default)]
@@ -33,6 +35,9 @@ pub(super) struct Travel {
     steps: VecDeque<Time>,
     /// What the run told, each time it was something else.
     told: VecDeque<(Time, Record)>,
+    /// When each thing that is dangerous was first seen to be so, in order;
+    /// with no instant, it was so before the recording began.
+    marks: Vec<(Option<Time>, Finding)>,
     /// What there was at the end of the run, while an earlier instant is
     /// looked at.
     ahead: Option<Box<Ahead>>,
@@ -69,6 +74,20 @@ impl Travel {
             self.told.pop_front();
         }
     }
+
+    /// These are dangerous now: of each that was not yet, this is when it
+    /// began.
+    pub(super) fn mark<'a>(&mut self, dangers: impl Iterator<Item = &'a Finding>, now: Time) {
+        if self.most.is_none() {
+            return;
+        }
+        for danger in dangers {
+            let is_known = self.marks.iter().any(|(_, known)| known.is_same(danger));
+            if !is_known && self.marks.len() < MARKS {
+                self.marks.push((Some(now), danger.clone()));
+            }
+        }
+    }
 }
 
 /// So long before an instant, or the start.
@@ -87,9 +106,16 @@ impl Sim {
         self.goes_on();
         self.travel.most = most;
         self.travel.told.clear();
+        self.travel.marks.clear();
         match most {
             Some(most) => {
                 self.built.remember(most);
+                let now = self.built.bench.now();
+                // What was wrong already did not begin here, but for what is
+                // so from the moment the power comes.
+                let since = (now == Time::ZERO).then_some(now);
+                let dangers: Vec<_> = self.dangers().map(|it| (since, it.clone())).collect();
+                self.travel.marks = dangers;
                 self.travel.told(&self.record, self.built.bench.now());
             }
             None => self.built.forget(),
@@ -221,6 +247,15 @@ impl Sim {
         first
     }
 
+    /// When each thing that was dangerous in the run began to be so, in order,
+    /// of what there is still a way back to.
+    pub(crate) fn marks(&self) -> impl Iterator<Item = (Time, &Finding)> {
+        let from = self.past().map(|past| past.from);
+        let marks = self.travel.marks.iter();
+        let marks = marks.filter_map(|(at, finding)| Some(((*at)?, finding)));
+        marks.filter(move |(at, _)| from.is_some_and(|from| from <= *at))
+    }
+
     /// Goes there by way of a little before: the eye and the meters take that
     /// long to read what there is.
     fn come_to(&mut self, to: Time) -> Result<(), BenchError> {
@@ -327,6 +362,8 @@ impl Sim {
             let at = ahead.at;
             self.travel.ahead = None;
             self.travel.told.retain(|(told, _)| *told <= at);
+            let marks = &mut self.travel.marks;
+            marks.retain(|(began, _)| began.is_none_or(|began| began <= at));
             self.heard.go_on();
             // What it took note of was done to a run that is no more.
             self.recorder = None;
