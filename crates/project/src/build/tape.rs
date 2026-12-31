@@ -456,7 +456,7 @@ impl Built {
         let tape = self.tape.as_ref()?;
         let done = tape.acts.iter().rev();
         let mut done = done.filter(|acts| acts.place < tape.place);
-        let burned = done.find(|acts| matches!(acts.acts, Acts::One(Act::Burn(n)) if n == part));
+        let burned = done.find(|acts| matches!(acts.acts, Acts::One(Act::Burn(n, _)) if n == part));
         burned.map(|acts| acts.from)
     }
 
