@@ -1,6 +1,6 @@
 use eframe::egui::{OutputCommand, Theme, pos2};
 use egui_kittest::kittest::Queryable;
-use protobench_project::{LedColor, Refusal};
+use protobench_project::Refusal;
 use protobench_view::place;
 
 use super::*;
@@ -78,7 +78,7 @@ fn copying_is_found_by_its_words() {
 #[ignore = "needs a GPU, or lavapipe"]
 fn what_is_copied_is_pasted_under_the_pointer_and_put_down_with_a_click() {
     for (theme, name) in [(Theme::Dark, "night"), (Theme::Light, "day")] {
-        let mut harness = with(theme, &CHAIN, &WIRES, 3);
+        let mut harness = with(theme, &*CHAIN, &WIRES, 3);
         let mut named = project(&harness).clone();
         named.parts[1].name = Some("Porch light".to_owned());
         harness.state_mut().swap(named);
@@ -126,7 +126,7 @@ fn what_is_copied_is_pasted_under_the_pointer_and_put_down_with_a_click() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn where_they_do_not_fit_they_stay_in_hand() {
-    let mut harness = with(Theme::Light, &CHAIN, &WIRES, 3);
+    let mut harness = with(Theme::Light, &*CHAIN, &WIRES, 3);
     let before = project(&harness).clone();
     let text = copied(&mut harness);
     send(&mut harness, Event::Paste(text));
@@ -166,7 +166,7 @@ fn where_they_do_not_fit_they_stay_in_hand() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_text_that_is_not_parts_does_nothing_and_it_is_said() {
-    let mut harness = with(Theme::Dark, &CHAIN, &WIRES, 1);
+    let mut harness = with(Theme::Dark, &*CHAIN, &WIRES, 1);
     let before = project(&harness).clone();
     for text in ["void setup() {}", "{\"protobench_parts\":1,\"parts\":[]}"] {
         harness.state_mut().said = None;
@@ -183,7 +183,7 @@ fn a_text_that_is_not_parts_does_nothing_and_it_is_said() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn what_is_cut_leaves_the_bench_and_what_is_locked_stays() {
-    let mut harness = with(Theme::Light, &CHAIN, &WIRES, 3);
+    let mut harness = with(Theme::Light, &*CHAIN, &WIRES, 3);
     harness.state_mut().lock(&[0], true);
     harness.run_steps(2);
     let steps = harness.state().past.len();
@@ -212,7 +212,7 @@ fn what_is_cut_leaves_the_bench_and_what_is_locked_stays() {
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_duplicate_goes_beside_and_is_joined_to_nothing_there() {
     for (theme, name) in [(Theme::Dark, "night"), (Theme::Light, "day")] {
-        let mut harness = with(theme, &CHAIN, &WIRES, 3);
+        let mut harness = with(theme, &*CHAIN, &WIRES, 3);
         let before = project(&harness).clone();
         let steps = harness.state().past.len();
         if theme == Theme::Dark {
@@ -286,10 +286,11 @@ fn with_no_free_place_beside_it_a_duplicate_is_in_hand() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn what_lies_on_the_desk_is_duplicated_beside_it_as_it_lies() {
-    let light = Kind::Led {
-        color: LedColor::Green,
-    };
-    let parts: [(Kind, &[&str]); 2] = [(light, &["~1", "~2"]), (Kind::Buzzer, &["~3", "~4"])];
+    let light = Kind::ours("led").with_chosen("color", "green");
+    let parts: [(Kind, &[&str]); 2] = [
+        (light, &["~1", "~2"]),
+        (Kind::ours("buzzer"), &["~3", "~4"]),
+    ];
     let mut harness = with(Theme::Light, &parts, &[("~2", "~3")], 2);
     let stand = |harness: &Window, n: usize| point(harness.state().sim.scene.stand(n).unwrap());
     let was = [stand(&harness, 0), stand(&harness, 1)];

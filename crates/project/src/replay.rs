@@ -66,7 +66,7 @@ impl From<&Acts> for Told {
             Act::Count => Self::Count,
             Act::Press(part, down) => Self::Press(*part, *down),
             Act::Key(part, key, down) => Self::Key(*part, *key, *down),
-            Act::Set(part, kind) => Self::Set(*part, *kind),
+            Act::Set(part, kind) => Self::Set(*part, **kind),
             Act::Burn(part, by) => Self::Burn(*part, *by),
             Act::Replace(part) => Self::Replace(*part),
             Act::Type(bytes) => Self::Type(bytes.to_vec()),
@@ -92,11 +92,11 @@ impl Told {
             Self::Count => Act::Count,
             Self::Press(part, down) => {
                 let kind = project.parts.get(part)?.kind;
-                matches!(kind, Kind::Button | Kind::Encoder { .. })
-                    .then_some(Act::Press(part, down))?
+                let is_pressed = kind.package().presses.is_some();
+                is_pressed.then_some(Act::Press(part, down))?
             }
             Self::Key(part, key, down) => {
-                let is_key = project.parts.get(part)?.kind == Kind::Keypad;
+                let is_key = !project.parts.get(part)?.kind.package().keys.is_empty();
                 (is_key && key < crate::Keys::COUNT).then_some(Act::Key(part, key, down))?
             }
             Self::Set(part, kind) => {
@@ -108,7 +108,7 @@ impl Told {
                 let mut same = *is;
                 same.restore(&mut &hand[..]).ok()?;
                 *is = kind;
-                (same == kind).then_some(Act::Set(part, kind))?
+                (same == kind).then_some(Act::Set(part, Box::new(kind)))?
             }
             Self::Burn(part, by) => {
                 project.parts.get(part)?;
