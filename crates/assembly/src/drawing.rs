@@ -3,7 +3,8 @@
 
 use std::{collections::BTreeMap, fmt::Write as _};
 
-use protobench_project::{COLUMNS, Kind, LedColor, Part, Terminal, bands};
+use protobench_library::drawing::{Case, Color, Drawn, Rgb};
+use protobench_project::{COLUMNS, Kind, Part, Terminal, bands};
 
 use crate::{Assembly, What};
 
@@ -189,35 +190,32 @@ fn pins() -> impl Iterator<Item = (Terminal, String)> {
     digital.chain(analog).chain(power)
 }
 
-/// The color of the light of an LED.
-fn light(color: LedColor) -> &'static str {
-    match color {
-        LedColor::Red => "#e5484d",
-        LedColor::Yellow => "#f0b429",
-        LedColor::Green => "#3aa861",
-        LedColor::Blue => "#3f7fd9",
-        LedColor::White => "#ffffff",
-    }
+/// A color as it is written.
+fn hex([red, green, blue]: Rgb) -> String {
+    format!("#{red:02x}{green:02x}{blue:02x}")
 }
 
-/// How a kind that is a case with pins looks: its color, that of what is
-/// written on it, and what that is.
-fn case(kind: Kind) -> (&'static str, &'static str, &'static str) {
-    match kind {
-        Kind::Lcd => ("#2f6b3c", "#ffffff", "LCD 16×2"),
-        Kind::Oled => ("#1f3a78", "#ffffff", "OLED"),
-        Kind::Servo => ("#2b5fae", "#ffffff", "SERVO"),
-        Kind::DistanceSensor { .. } => ("#2a6fb0", "#ffffff", "HC-SR04"),
-        Kind::MotionSensor { .. } => ("#2f7a45", "#ffffff", "PIR"),
-        Kind::Dht11 { .. } => ("#3f8fc4", "#ffffff", "DHT11"),
-        Kind::Dht22 { .. } => ("#f3f3f0", INK, "DHT22"),
-        Kind::Relay => ("#2b6cb8", "#ffffff", "RELAY"),
-        Kind::Encoder { .. } => ("#25262b", "#ffffff", "KY-040"),
-        Kind::Keypad => ("#2a2b30", "#ffffff", "4×4"),
-        Kind::Ws2812 => ("#f3f3f0", INK, "WS2812B"),
-        Kind::ShiftRegister => ("#25262b", "#ffffff", "74HC595"),
-        Kind::Motor => ("#b9bcc2", INK, "DC"),
-        _ => ("#e9e7e1", INK, ""),
+/// That of a line, or that there is none.
+fn edge(color: Option<Rgb>) -> String {
+    color.map_or_else(|| "none".to_owned(), hex)
+}
+
+/// The color something of a part has, which may go by what it is set to.
+fn tint(kind: Kind, color: &Color) -> String {
+    match color {
+        Color::Is(color) => hex(*color),
+        Color::By { is, .. } => {
+            let color = kind.color().and_then(|color| is.get(color.word()));
+            color.copied().map_or_else(|| INK.to_owned(), hex)
+        }
+        Color::Band { band, of } => {
+            let settings = kind.settings();
+            let ohms = settings.iter().find(|(name, _)| name == of);
+            let ([one, two], times) = bands::<2>(ohms.map_or(0.0, |(_, ohms)| *ohms));
+            let band = [one, two, times].get(usize::from(*band)).copied();
+            let color = band.and_then(|band| BANDS.get(band));
+            (*color.unwrap_or(&INK)).to_owned()
+        }
     }
 }
 
@@ -391,11 +389,8 @@ impl<'a> Table<'a> {
 
     /// How far the body of a part goes past its legs.
     fn reach(&self, n: usize) -> f64 {
-        match self.assembly.project().parts.get(n).map(|part| part.kind) {
-            Some(Kind::Buzzer | Kind::PassiveBuzzer) => 3.0,
-            Some(Kind::Potentiometer { .. } | Kind::SevenSegment | Kind::Relay) => 3.5,
-            _ => 2.0,
-        }
+        let part = self.assembly.project().parts.get(n);
+        part.map_or(2.0, |part| part.kind.package().drawing.above.reach)
     }
 
     fn board(pen: &mut Pen) {
@@ -512,30 +507,17 @@ impl<'a> Table<'a> {
         for leg in &legs {
             pen.line(*leg, around.middle(), "#9a9ca1", 0.7);
         }
-        match (part.kind, &legs[..]) {
-            (Kind::Resistor { ohms }, [a, b, ..]) => Self::resistor(pen, *a, *b, ohms),
-            (Kind::Diode, [a, b, ..]) => {
-                Self::along(pen, *a, *b, |pen| {
-                    let body = Area {
-                        from: [-2.6, -1.25],
-                        to: [2.6, 1.25],
-                    };
-                    pen.rect(body, 0.3, "#26272b", "#111113");
-                    let band = Area {
-                        from: [1.3, -1.25],
-                        to: [2.0, 1.25],
-                    };
-                    pen.rect(band, 0.0, "#d5d7da", "none");
-                });
-            }
-            (Kind::Capacitor { .. }, [a, b, ..]) => Self::along(pen, *a, *b, |pen| {
-                let body = Area {
-                    from: [-2.7, -1.3],
-                    to: [2.7, 1.3],
-                };
-                pen.rect(body, 1.3, "#dd9a3c", "#a86d1e");
+        let above = &part.kind.package().drawing.above;
+        match &legs[..] {
+            [a, b, ..] if above.lies => Self::along(pen, *a, *b, |pen| {
+                Self::marks(pen, part.kind, &above.marks, [0.0; 2], around);
             }),
-            (kind, _) => Self::standing(pen, kind, around, &legs),
+            _ => {
+                if above.marks.is_empty() || above.over {
+                    Self::case(pen, &above.case, around, &legs);
+                }
+                Self::marks(pen, part.kind, &above.marks, around.middle(), around);
+            }
         }
         Self::polarity(pen, part.kind, &legs);
     }
@@ -553,137 +535,84 @@ impl<'a> Table<'a> {
         pen.put("</g>");
     }
 
-    fn resistor(pen: &mut Pen, a: Point, b: Point, ohms: f64) {
-        /// The last band says how exact it is.
-        const GOLD: usize = 10;
-        Self::along(pen, a, b, |pen| {
-            let body = Area {
-                from: [-3.3, -1.25],
-                to: [3.3, 1.25],
-            };
-            pen.rect(body, 1.0, "#e4cea6", "#b59c6d");
-            let ([one, two], times) = bands::<2>(ohms);
-            for (x, band) in [(-2.2, one), (-1.2, two), (-0.2, times), (1.9, GOLD)] {
-                let band = BANDS.get(band).copied().unwrap_or(INK);
-                let area = Area {
-                    from: [x, -1.25],
-                    to: [x + 0.6, 1.25],
-                };
-                pen.rect(area, 0.0, band, "none");
-            }
-        });
-    }
-
-    /// What stands over its legs.
-    fn standing(pen: &mut Pen, kind: Kind, around: Area, legs: &[Point]) {
-        let middle = around.middle();
-        match kind {
-            Kind::Led { color } => {
-                pen.circle(middle, 2.5, light(color), "#55565b", 0.3);
-                pen.circle(
-                    [middle[0] - 0.8, middle[1] - 0.8],
-                    0.6,
-                    "#ffffff",
-                    "none",
-                    0.0,
-                );
-            }
-            Kind::RgbLed => {
-                pen.circle(middle, 2.5, "#fbfbfb", "#55565b", 0.3);
-                for (x, color) in [(-1.0, "#e5484d"), (0.0, "#3aa861"), (1.0, "#3f7fd9")] {
-                    pen.circle([middle[0] + x, middle[1]], 0.5, color, "none", 0.0);
-                }
-            }
-            Kind::Button => {
-                let body = Area {
-                    from: [middle[0] - 3.0, middle[1] - 3.0],
-                    to: [middle[0] + 3.0, middle[1] + 3.0],
-                };
-                pen.rect(body, 0.5, "#3b3d42", "#1c1d20");
-                pen.circle(middle, 1.75, "#d9dadd", "#85868b", 0.3);
-            }
-            Kind::Switch { .. } => {
-                let body = around.grown(1.6);
-                pen.rect(body, 0.4, "#5a5c62", "#2b2c30");
-                let slide = Area {
-                    from: [middle[0] - 1.6, middle[1] - 0.9],
-                    to: [middle[0] + 0.4, middle[1] + 0.9],
-                };
-                pen.rect(slide, 0.3, "#e9e9ea", "#85868b");
-            }
-            Kind::LightSensor { .. } => {
-                pen.circle(middle, 2.5, "#efc49a", "#a8764a", 0.3);
-                let [x, y] = middle;
-                let mut zigzag = format!("M{} {}", number(x - 1.5), number(y - 1.0));
-                for (n, dx) in [(0, -0.75), (1, 0.0), (0, 0.75), (1, 1.5)] {
-                    let dy = if n == 0 { 1.0 } else { -1.0 };
-                    let _ = write!(zigzag, "L{} {}", number(x + dx), number(y + dy));
-                }
-                pen.path(&zigzag, "#8a4a2a", 0.4);
-            }
-            Kind::TemperatureSensor { .. } => pen.circle(middle, 1.7, "#26272b", "#111113", 0.3),
-            Kind::Electrolytic { .. } => {
-                pen.circle(middle, 2.6, "#2b3350", "#161b2c", 0.3);
-                pen.circle(middle, 1.7, "#c9cbd0", "none", 0.0);
-            }
-            Kind::Buzzer | Kind::PassiveBuzzer => {
-                pen.circle(middle, 6.0, "#26272b", "#111113", 0.3);
-                pen.circle(middle, 1.0, "#77797f", "none", 0.0);
-            }
-            Kind::Potentiometer { .. } => {
-                let body = Area {
-                    from: [middle[0] - 4.8, middle[1] - 4.8],
-                    to: [middle[0] + 4.8, middle[1] + 4.8],
-                };
-                pen.rect(body, 0.6, "#2f63b8", "#1d4585");
-                pen.circle(middle, 3.1, "#eceded", "#85868b", 0.3);
-                pen.line(middle, [middle[0], middle[1] - 2.6], "#55565b", 0.6);
-            }
-            Kind::Transistor => {
-                // Its flat side goes by the maker, as its legs do.
-                pen.circle(middle, 2.4, "#26272b", "#111113", 0.3);
-            }
-            kind => {
-                let (fill, ink, name) = case(kind);
-                let body = around.grown(match kind {
-                    Kind::ShiftRegister => 0.4,
-                    Kind::SevenSegment | Kind::Relay => 1.8,
-                    _ => 2.2,
-                });
-                pen.rect(body, 0.6, fill, "#55565b");
-                if kind == Kind::SevenSegment {
-                    pen.words(middle, 12.0, "#e5484d", true, "8");
-                } else if !name.is_empty() {
-                    let across = body.size()[0] / 5.0;
-                    pen.words(middle, across.clamp(1.6, 2.8), ink, true, name);
-                }
-                if let (Kind::ShiftRegister, Some(first)) = (kind, legs.first()) {
-                    // The notch is on the side of leg 1.
-                    let side = if first[0] < middle[0] {
-                        body.from[0]
-                    } else {
-                        body.to[0]
+    /// What is drawn of a part around a point, with its legs in `around`.
+    fn marks(pen: &mut Pen, kind: Kind, marks: &[Drawn], [x, y]: Point, around: Area) {
+        let to = |[right, down]: Point| [x + right, y + down];
+        for mark in marks {
+            match mark {
+                Drawn::Box {
+                    from,
+                    to: end,
+                    round,
+                    fill,
+                    edge: line,
+                } => {
+                    let area = Area {
+                        from: to(*from),
+                        to: to(*end),
                     };
-                    pen.circle([side, middle[1]], 1.0, "#8a8c91", "none", 0.0);
+                    pen.rect(area, *round, &tint(kind, fill), &edge(*line));
+                }
+                Drawn::Around {
+                    by,
+                    round,
+                    fill,
+                    edge: line,
+                } => pen.rect(around.grown(*by), *round, &tint(kind, fill), &edge(*line)),
+                Drawn::Disc {
+                    at,
+                    radius,
+                    fill,
+                    edge: line,
+                } => {
+                    let wide = if line.is_some() { 0.3 } else { 0.0 };
+                    pen.circle(to(*at), *radius, &tint(kind, fill), &edge(*line), wide);
+                }
+                Drawn::Line { path, width, ink } => {
+                    if let [a, b] = path[..] {
+                        pen.line(to(a), to(b), &hex(*ink), *width);
+                    } else {
+                        let mut line = String::new();
+                        for (n, point) in path.iter().enumerate() {
+                            let [x, y] = to(*point).map(number);
+                            let _ = write!(line, "{}{x} {y}", if n == 0 { 'M' } else { 'L' });
+                        }
+                        pen.path(&line, &hex(*ink), *width);
+                    }
+                }
+                Drawn::Words { text, size, ink } => {
+                    pen.words([x, y], *size, &hex(*ink), true, text);
                 }
             }
         }
     }
 
+    /// A case over its legs, with its name.
+    fn case(pen: &mut Pen, case: &Case, around: Area, legs: &[Point]) {
+        let middle = around.middle();
+        let body = around.grown(case.grown);
+        pen.rect(body, 0.6, &hex(case.fill), "#55565b");
+        if !case.name.is_empty() {
+            let across = body.size()[0] / 5.0;
+            let ink = hex(case.ink);
+            pen.words(middle, across.clamp(1.6, 2.8), &ink, true, &case.name);
+        }
+        if let (true, Some(first)) = (case.notch, legs.first()) {
+            let side = if first[0] < middle[0] {
+                body.from[0]
+            } else {
+                body.to[0]
+            };
+            pen.circle([side, middle[1]], 1.0, "#8a8c91", "none", 0.0);
+        }
+    }
+
     /// A + by the leg that is the positive one, for what has a side.
     fn polarity(pen: &mut Pen, kind: Kind, legs: &[Point]) {
-        let has_sides = matches!(
-            kind,
-            Kind::Led { .. }
-                | Kind::Diode
-                | Kind::Electrolytic { .. }
-                | Kind::Buzzer
-                | Kind::PassiveBuzzer
-        );
         let [plus, minus, ..] = legs else {
             return;
         };
-        if !has_sides {
+        if !kind.package().is_polar() {
             return;
         }
         let across = [plus[0] - minus[0], plus[1] - minus[1]];
@@ -693,10 +622,8 @@ impl<'a> Table<'a> {
             f64::midpoint(plus[0], minus[0]),
             f64::midpoint(plus[1], minus[1]),
         ];
-        let out = match kind {
-            Kind::Buzzer | Kind::PassiveBuzzer => 4.4,
-            _ => (long / 2.0 + 1.6).max(3.7),
-        };
+        let past = (long / 2.0 + 1.6).max(3.7);
+        let out = kind.package().drawing.above.plus.unwrap_or(past);
         let at = [0, 1].map(|side| middle[side] + across[side] / long * out);
         let ink = if out > 4.3 && long > 6.0 {
             "#ffffff"
@@ -708,8 +635,9 @@ impl<'a> Table<'a> {
 
     /// What lies on the desk, with its pins on the side of the boards.
     fn on_the_desk(&self, pen: &mut Pen, part: &Part, area: Area) {
-        let (fill, ink, name) = case(part.kind);
-        pen.rect(area, 1.0, fill, "#55565b");
+        let above = &part.kind.package().drawing.above;
+        let (ink, name) = (&hex(above.case.ink)[..], &above.case.name);
+        pen.rect(area, 1.0, &hex(above.case.fill), "#55565b");
         let names = part.kind.legs();
         for (n, leg) in part.legs.iter().enumerate() {
             let [x, y] = self.at(*leg);
@@ -729,21 +657,22 @@ impl<'a> Table<'a> {
         } else {
             name.to_owned()
         };
-        match part.kind {
-            Kind::Resistor { ohms } => {
-                Self::resistor(pen, [x - 4.0, bottom - 6.4], [x + 4.0, bottom - 6.4], ohms);
-                pen.words([x, bottom - 2.6], 2.2, ink, true, &what);
+        if let Some(desk) = &above.on_desk {
+            let y = bottom - desk.up;
+            let draw = |pen: &mut Pen, middle| {
+                Self::marks(pen, part.kind, &desk.marks, middle, area);
+            };
+            if above.lies {
+                Self::along(pen, [x - 4.0, y], [x + 4.0, y], |pen| draw(pen, [0.0; 2]));
+            } else {
+                draw(pen, [x, y]);
             }
-            Kind::Led { color } => {
-                pen.circle([x, bottom - 7.0], 2.2, light(color), "#55565b", 0.3);
-                pen.words([x, bottom - 2.6], 2.2, ink, true, &what);
-            }
-            _ => {
-                let room = area.size()[0] / 0.6;
-                let letters = u32::try_from(what.chars().count()).unwrap_or(1).max(1);
-                let size = (room / f64::from(letters)).min(3.0);
-                pen.words([x, bottom - 5.6], size, ink, true, &what);
-            }
+            pen.words([x, bottom - 2.6], 2.2, ink, true, &what);
+        } else {
+            let room = area.size()[0] / 0.6;
+            let letters = u32::try_from(what.chars().count()).unwrap_or(1).max(1);
+            let size = (room / f64::from(letters)).min(3.0);
+            pen.words([x, bottom - 5.6], size, ink, true, &what);
         }
     }
 

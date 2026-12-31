@@ -1,5 +1,6 @@
 //! What is done, as it is written: `press: S1`, `wait: 500 ms`.
 
+use protobench_library::{Range, Unit};
 use protobench_parts::Keys;
 use protobench_project::{Kind, Pick, Project, build, fill};
 
@@ -232,7 +233,7 @@ impl<'a> Written<'a> {
     fn button(&self, project: &Project) -> Result<usize, Flaw> {
         let part = self.part(project)?;
         let kind = project.parts[part].kind;
-        if matches!(kind, Kind::Button | Kind::Encoder { .. } | Kind::Keypad) {
+        if kind.package().presses.is_some() || has_keys(kind) {
             return Ok(part);
         }
         let settings = settings(kind);
@@ -244,7 +245,7 @@ impl<'a> Written<'a> {
                 "{name} não é um botão: ele se ajusta, como em `- set: {name}` com {settings}",
             )
         };
-        let settings = listed(settings, self.pick);
+        let settings = listed(&settings, self.pick);
         let name = &project.parts[part].id;
         let said = fill(said, &[("name", name), ("settings", &settings)]);
         Err(Flaw::new(self.does.line, said))
@@ -268,7 +269,7 @@ impl<'a> Written<'a> {
 
     /// The one key of a keypad, and none of any other button.
     fn key(&self, project: &Project, part: usize) -> Result<Option<usize>, Flaw> {
-        let is_keypad = project.parts[part].kind == Kind::Keypad;
+        let is_keypad = has_keys(project.parts[part].kind);
         let entry = self.get("key");
         let said = match (is_keypad, entry) {
             (false, None) => return Ok(None),
@@ -296,7 +297,7 @@ impl<'a> Written<'a> {
     fn press(&self, project: &Project) -> Result<Vec<Move>, Flaw> {
         let part = self.button(project)?;
         let held = self.get("for").map(|entry| self.time(entry)).transpose()?;
-        let is_keypad = project.parts[part].kind == Kind::Keypad;
+        let is_keypad = has_keys(project.parts[part].kind);
         if let Some(entry) = self.get("keys").filter(|_| is_keypad) {
             self.only(&["keys", "for"])?;
             let held = held.unwrap_or(TYPED);
@@ -340,13 +341,13 @@ impl<'a> Written<'a> {
             count += 1;
             let at = |said: String| Flaw::new(entry.line, said);
             if !known.contains(&entry.key.as_str()) {
-                return Err(at(self.no_setting(&id, &entry.key, known)));
+                return Err(at(self.no_setting(&id, &entry.key, &known)));
             }
             to = setting(to, &entry.key, self.text(entry)?, self.pick).map_err(at)?;
         }
         let at = |said: String| Flaw::new(self.does.line, said);
         if count == 0 {
-            return Err(at(self.no_setting(&id, "", known)));
+            return Err(at(self.no_setting(&id, "", &known)));
         }
         project.parts[part].kind = to;
         // What is out of what a part can be is told by whoever makes it: with
@@ -387,75 +388,48 @@ impl<'a> Written<'a> {
     }
 }
 
+/// Whether it has keys to press, and not one button.
+fn has_keys(kind: Kind) -> bool {
+    !kind.package().keys.is_empty()
+}
+
 /// What a person sets on a part with the bench running.
-fn settings(kind: Kind) -> &'static [&'static str] {
-    match kind {
-        Kind::Potentiometer { .. } => &["turn"],
-        Kind::LightSensor { .. } => &["light"],
-        Kind::TemperatureSensor { .. } => &["celsius"],
-        Kind::DistanceSensor { .. } => &["cm"],
-        Kind::MotionSensor { .. } => &["moving"],
-        Kind::Switch { .. } => &["closed"],
-        Kind::Dht11 { .. } | Kind::Dht22 { .. } => &["celsius", "humidity"],
-        Kind::Encoder { .. } => &["position"],
-        _ => &[],
-    }
+fn settings(kind: Kind) -> Vec<&'static str> {
+    let all = kind.package().settings.iter();
+    let set = all.filter(|range| range.rest.is_some());
+    set.map(|range| range.name.as_str()).collect()
 }
 
 /// A part with one of its settings changed.
 fn setting(kind: Kind, key: &str, text: &str, pick: Pick) -> Result<Kind, String> {
-    let warm = || plain(text, &["°C", "°", "C"], pick);
-    let yes = || match text {
-        "yes" | "true" => Ok(true),
-        "no" | "false" => Ok(false),
-        _ => {
-            let said = pick("`{key}` is yes or no", "`{key}` é yes ou no");
-            Err(fill(said, &[("key", key)]))
-        }
-    };
-    let set = match kind {
-        Kind::Potentiometer { ohms, .. } => Kind::Potentiometer {
-            ohms,
-            turn: share(text, pick)?,
+    let mut all = kind.package().settings.iter();
+    let unit = all.find(|range| range.name == key);
+    let to = match unit.and_then(|range| range.unit) {
+        Some(Unit::Share) => share(text, pick)?,
+        Some(Unit::Celsius) => plain(text, &["°C", "°", "C"], pick)?,
+        Some(Unit::Centimeters) => plain(text, &["cm"], pick)?,
+        Some(Unit::Percent) => plain(text, &["%"], pick)?,
+        Some(Unit::YesOrNo) => match text {
+            "yes" | "true" => 1.0,
+            "no" | "false" => 0.0,
+            _ => {
+                let said = pick("`{key}` is yes or no", "`{key}` é yes ou no");
+                return Err(fill(said, &[("key", key)]));
+            }
         },
-        Kind::LightSensor { .. } => Kind::LightSensor {
-            light: share(text, pick)?,
-        },
-        Kind::TemperatureSensor { .. } => Kind::TemperatureSensor { celsius: warm()? },
-        Kind::DistanceSensor { .. } => Kind::DistanceSensor {
-            cm: plain(text, &["cm"], pick)?,
-        },
-        Kind::MotionSensor { .. } => Kind::MotionSensor { moving: yes()? },
-        Kind::Switch { .. } => Kind::Switch { closed: yes()? },
-        Kind::Encoder { .. } => {
-            let position = text.parse().map_err(|_| {
+        Some(Unit::Clicks) => {
+            let clicks: Result<i32, _> = text.parse();
+            f64::from(clicks.map_err(|_| {
                 let said = pick(
-                    "`position` is a whole number of clicks",
-                    "`position` é um número inteiro de cliques",
+                    "`{key}` is a whole number of clicks",
+                    "`{key}` é um número inteiro de cliques",
                 );
-                said.to_owned()
-            })?;
-            Kind::Encoder { position }
+                fill(said, &[("key", key)])
+            })?)
         }
-        Kind::Dht11 { humidity, .. } if key == "celsius" => Kind::Dht11 {
-            celsius: warm()?,
-            humidity,
-        },
-        Kind::Dht11 { celsius, .. } => Kind::Dht11 {
-            celsius,
-            humidity: plain(text, &["%"], pick)?,
-        },
-        Kind::Dht22 { humidity, .. } if key == "celsius" => Kind::Dht22 {
-            celsius: warm()?,
-            humidity,
-        },
-        Kind::Dht22 { celsius, .. } => Kind::Dht22 {
-            celsius,
-            humidity: plain(text, &["%"], pick)?,
-        },
-        other => other,
+        Some(Unit::Ohm | Unit::Farad) | None => return Ok(kind),
     };
-    Ok(set)
+    Ok(kind.with(key, to))
 }
 
 /// A setting on the way from one to another, `part` of the way there. `None`
@@ -464,44 +438,15 @@ pub(crate) fn between(from: Kind, to: Kind, part: f64) -> Option<Kind> {
     if part >= 1.0 {
         return Some(to);
     }
-    let mix = |from: f64, to: f64| from + (to - from) * part;
-    let kind = match (from, to) {
-        (Kind::Potentiometer { turn: a, .. }, Kind::Potentiometer { ohms, turn: b }) => {
-            Kind::Potentiometer {
-                ohms,
-                turn: mix(a, b),
-            }
-        }
-        (Kind::LightSensor { light: a }, Kind::LightSensor { light: b }) => {
-            Kind::LightSensor { light: mix(a, b) }
-        }
-        (Kind::TemperatureSensor { celsius: a }, Kind::TemperatureSensor { celsius: b }) => {
-            Kind::TemperatureSensor { celsius: mix(a, b) }
-        }
-        (Kind::DistanceSensor { cm: a }, Kind::DistanceSensor { cm: b }) => {
-            Kind::DistanceSensor { cm: mix(a, b) }
-        }
-        (
-            Kind::Dht11 { celsius, humidity },
-            Kind::Dht11 {
-                celsius: warm,
-                humidity: damp,
-            },
-        ) => Kind::Dht11 {
-            celsius: mix(celsius, warm),
-            humidity: mix(humidity, damp),
-        },
-        (
-            Kind::Dht22 { celsius, humidity },
-            Kind::Dht22 {
-                celsius: warm,
-                humidity: damp,
-            },
-        ) => Kind::Dht22 {
-            celsius: mix(celsius, warm),
-            humidity: mix(humidity, damp),
-        },
-        _ => return None,
-    };
-    Some(kind)
+    let package = to.package();
+    let is_moved = |range: &Range| range.rest.is_some() && range.unit.is_some_and(Unit::is_smooth);
+    let moved: Vec<bool> = package.settings.iter().map(is_moved).collect();
+    if from.package().id != package.id || !moved.contains(&true) {
+        return None;
+    }
+    let ends = from.settings().into_iter().zip(to.settings());
+    let ways = ends.zip(moved).filter(|(_, is_moved)| *is_moved);
+    Some(ways.fold(to, |kind, (((name, from), (_, to)), _)| {
+        kind.with(name, from + (to - from) * part)
+    }))
 }

@@ -2,14 +2,29 @@
   "format": 1,
   "id": "potentiometer",
   "letter": "R",
+  "shopping": {"name": ["Potentiometer {ohms}", "Potenciômetro {ohms}"]},
+  "settings": [
+    {"name": "ohms", "above": 0, "unit": "ohm"},
+    {"name": "turn", "from": 0, "to": 1, "rest": 0, "unit": "share"}
+  ],
   "legs": [
     {"name": "1"},
     {"name": "OUT"},
     {"name": "2"}
   ],
+  "must_join": [
+    {"all": ["OUT"]},
+    {"any": ["1", "2"]}
+  ],
   "branches": [
     {"between": ["1", "OUT"], "how": "resists", "strong": true},
     {"between": ["OUT", "2"], "how": "resists", "strong": true}
   ],
-  "stands": {"placed": 1}
+  "deeds": [
+    {"does": "is-heard", "needs": ["joined", {"divides": "OUT"}]}
+  ],
+  "stands": {"holes": "row", "placed": 1},
+  "assembly": [
+    {"note": ["With legs 1 and 2 swapped, it only turns the other way.", "Com as pernas 1 e 2 trocadas, ele só gira ao contrário."]}
+  ]
 }

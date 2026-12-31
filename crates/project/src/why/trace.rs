@@ -3,6 +3,7 @@
 
 use protobench_core::Tally;
 use protobench_engine_avr::{PinUse, Reads};
+use protobench_library::Shows;
 
 use super::{Answer, Check, Proof, State, Step, Stray, Wish};
 use crate::{
@@ -599,9 +600,10 @@ impl<'a> Trace<'a> {
                 self.level(pin, high)
             }
             End::Part(part, leg) => {
-                let Some((deed, needs)) = self.kind(part).deeds().first().copied() else {
+                let Some((deed, needs)) = self.kind(part).deeds().first() else {
                     return Some(());
                 };
+                let deed = *deed;
                 // What it takes for its outputs to say anything.
                 let goes = self.meet_some(part, deed, needs, |need| {
                     matches!(
@@ -625,7 +627,7 @@ impl<'a> Trace<'a> {
                 let check = if high { Check::High } else { Check::Low };
                 let mut step = self.step(check, part, leg);
                 step.proof = Some(volts).filter(|v| v.is_finite()).map(Proof::Volts);
-                if !is_so && matches!(self.kind(part), Kind::MotionSensor { .. }) {
+                if !is_so && self.kind(part).package().waits() {
                     return self.end(Step::of(Check::Tried, part), State::Untried);
                 }
                 self.check(is_so, step)
@@ -674,9 +676,11 @@ impl<'a> Trace<'a> {
     fn closes(&mut self, part: usize, branch: usize) -> Goes {
         let history = &self.record.history;
         let step = Step::of(Check::Closes, part);
-        if self.kind(part) == Kind::Relay {
-            // The one that rests on NC is closed while nothing pulls it.
-            let is_pulled = branch == 2;
+        let kind = self.kind(part);
+        if kind.needs(Deed::Pulls).is_some() {
+            // The one it rests on is closed while nothing pulls it.
+            let rests = &kind.package().branches[branch].closed;
+            let is_pulled = !rests.holds(&kind.settings());
             if history.was_closed(part, is_pulled) {
                 return self.pass(step);
             }
@@ -941,7 +945,7 @@ impl<'a> Trace<'a> {
         };
         step.at.insert(0, pin);
         let volts = self.lately.pin(pin);
-        if matches!(self.kind(part), Kind::MotionSensor { .. }) {
+        if self.kind(part).package().waits() {
             if volts.on.as_ps() == 0 {
                 return self.end(Step::of(Check::Tried, part), State::Untried);
             }
@@ -1119,7 +1123,7 @@ impl<'a> Trace<'a> {
 
     /// Whether somebody pressed or turned it, and any of its pins changed.
     fn tried_on(&mut self, part: usize, pins: &[Terminal]) -> Goes {
-        let is_keypad = self.kind(part) == Kind::Keypad;
+        let is_keypad = !self.kind(part).package().keys.is_empty();
         let while_held = self.record.history.while_closed(part, true);
         let seen = if is_keypad { &while_held } else { &self.lately };
         let changed = pins.iter().copied().find(|pin| seen.pin(*pin).falls > 0);
@@ -1144,49 +1148,51 @@ impl<'a> Trace<'a> {
 
     fn shows(&mut self, part: usize, deed: Deed) -> Goes {
         let step = Step::of(Check::Does(deed), part);
-        let (is_so, proof) = match self.kind(part) {
-            Kind::Capacitor { .. } => return self.holds(part, false),
-            Kind::Electrolytic { .. } => return self.holds(part, true),
-            Kind::PassiveBuzzer => {
+        let package = self.kind(part).package();
+        if package.is_store() {
+            return self.holds(part, package.reversed.is_some());
+        }
+        // The last of what it shows is what tells the most.
+        let (is_so, proof) = match package.shows.last() {
+            Some(Shows::Note) => {
                 let gaps = self.lately.way(part, 0).gaps;
                 let hertz = gaps.map(|(short, _)| 1.0 / short.as_secs_f64());
                 let is_heard = hertz.is_some_and(|hertz| HEARD.contains(&hertz));
                 (is_heard, hertz.map(Proof::Hertz))
             }
-            Kind::Motor => {
+            Some(Shows::Speed) => {
                 let speed = self.built.moves(part).speed();
                 (true, (speed > 0.01).then_some(Proof::Share(speed)))
             }
-            Kind::Servo => {
+            Some(Shows::Angle) => {
                 let angle = self.built.moves(part).angle;
                 (true, Some(Proof::Degrees(angle)))
             }
-            Kind::Relay => {
+            Some(Shows::Pull) => {
                 let is_pulled = self.record.history.was_closed(part, true);
                 (is_pulled, Some(Proof::Volts(self.volts_across(part))))
             }
-            Kind::Lcd => {
+            Some(Shows::Text) if package.has_screen() => {
                 let screen = self.built.screen(part);
                 let lines = screen.map(|screen| screen.lines().map(|l| l.trim().to_owned()));
                 let line = lines.into_iter().flatten().find(|line| !line.is_empty());
                 let has_dots = screen.is_some_and(|s| s.dots().iter().any(|dots| *dots != 0));
                 (line.is_some() || has_dots, line.map(Proof::Text))
             }
-            Kind::Oled => {
+            Some(Shows::Dots) => {
                 let panel = self.built.panel(part);
                 let lit = panel.filter(|panel| panel.is_on()).map_or(0, Panel::count);
                 (lit > 0, Some(Proof::Count(lit)))
             }
-            Kind::Ws2812 => {
+            Some(Shows::Colors) => {
                 let colors = self.built.pixels(part).map(Pixels::colors);
                 let lit = colors.into_iter().flatten().filter(|c| *c != [0; 3]);
                 let lit = u32::try_from(lit.count()).unwrap_or(u32::MAX);
                 (lit > 0, Some(Proof::Count(lit)))
             }
-            Kind::ShiftRegister => {
-                // Q0, then Q1 to Q7.
-                let outputs = [14, 0, 1, 2, 3, 4, 5, 6].into_iter();
-                let high = outputs.filter(|leg| self.lately.leg(part, *leg).high > HIGH);
+            Some(Shows::Outputs) => {
+                let outputs = package.bits.iter();
+                let high = outputs.filter(|leg| self.lately.leg(part, **leg).high > HIGH);
                 let high = u32::try_from(high.count()).unwrap_or(u32::MAX);
                 (high > 0, Some(Proof::Count(high)))
             }

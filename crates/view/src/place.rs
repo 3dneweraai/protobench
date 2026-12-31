@@ -1,6 +1,7 @@
 //! Where things are on the desk.
 
 use glam::Vec3;
+use protobench_library::Holes;
 use protobench_project::{COLUMNS, Kind, Terminal};
 
 /// The board, as wide and as deep as an Uno.
@@ -86,49 +87,13 @@ pub(crate) fn hole_at(point: Vec3) -> Option<Terminal> {
 }
 
 /// How the legs of a part go into a breadboard.
-enum Layout {
-    /// Two, so many holes apart, any way around.
-    Pair(u8),
-    /// Two, on both sides of the gap.
-    Gap,
-    /// So many, side by side.
-    Row(u8),
-    /// On both sides of the gap: the columns of those in front and of those
-    /// behind, counting from the left.
-    Across(&'static [u8], &'static [u8]),
-    /// A chip over the gap, so many legs on each side: the first in front on
-    /// the left, and around against the clock, as a chip counts them.
-    Chip(u8),
+fn holes(kind: Kind) -> &'static Holes {
+    &kind.package().stands.holes
 }
 
-fn layout(kind: Kind) -> Layout {
-    match kind {
-        Kind::Led { .. }
-        | Kind::LightSensor { .. }
-        | Kind::TemperatureSensor { .. }
-        | Kind::Electrolytic { .. } => Layout::Pair(1),
-        Kind::Switch { .. } | Kind::Capacitor { .. } => Layout::Pair(2),
-        Kind::Diode | Kind::Buzzer | Kind::PassiveBuzzer => Layout::Pair(3),
-        Kind::Resistor { .. } => Layout::Pair(4),
-        Kind::Button => Layout::Gap,
-        Kind::Motor => Layout::Row(2),
-        Kind::Potentiometer { .. }
-        | Kind::Transistor
-        | Kind::MotionSensor { .. }
-        | Kind::Servo
-        | Kind::Ws2812 => Layout::Row(3),
-        Kind::DistanceSensor { .. }
-        | Kind::RgbLed
-        | Kind::Lcd
-        | Kind::Oled
-        | Kind::Dht11 { .. }
-        | Kind::Dht22 { .. } => Layout::Row(4),
-        Kind::Encoder { .. } => Layout::Row(5),
-        Kind::Keypad => Layout::Row(8),
-        Kind::SevenSegment => Layout::Across(&[0, 1, 2, 3, 4], &[0, 1, 2, 3, 4]),
-        Kind::Relay => Layout::Across(&[0, 6], &[0, 3, 6]),
-        Kind::ShiftRegister => Layout::Chip(8),
-    }
+/// How many legs a part has: a few.
+fn count(kind: Kind) -> u8 {
+    u8::try_from(kind.legs().len()).unwrap_or(u8::MAX)
 }
 
 /// Whether what is held over a point goes in the breadboard, and not on the
@@ -148,21 +113,22 @@ pub fn legs(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
     if !is_over_breadboard(over) {
         return None;
     }
-    let mut holes = match layout(kind) {
-        Layout::Pair(span) => pair(span, at, turn)?.to_vec(),
-        Layout::Gap => {
+    let mut holes = match holes(kind) {
+        Holes::Pair(span) => pair(*span, at, turn)?.to_vec(),
+        Holes::Gap => {
             // Its legs only reach across the gap.
             let column = near_column(at.x, COLUMNS - 1).max(2);
             vec![hole(4, column), hole(5, column)]
         }
-        Layout::Row(count) => {
+        Holes::Row => {
+            let count = count(kind);
             let wide = f32::from(count - 1) * PITCH;
             let first = near_column(at.x - wide / 2.0, COLUMNS + 1 - count);
             let apart = |r: &u8| (row(*r) - at.z).abs();
             let row = (0..10).min_by(|a, b| apart(a).total_cmp(&apart(b)))?;
             (0..count).map(|n| hole(row, first + n)).collect()
         }
-        Layout::Across(front, back) => {
+        Holes::Across(front, back) => {
             let last = front.iter().chain(back).copied().max()?;
             let wide = f32::from(last) * PITCH;
             let first = near_column(at.x - wide / 2.0, COLUMNS - last);
@@ -175,7 +141,8 @@ pub fn legs(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
             let front = front.iter().map(|n| place(n, true));
             return Some(front.chain(back.iter().map(|n| place(n, false))).collect());
         }
-        Layout::Chip(side) => {
+        Holes::Chip => {
+            let side = count(kind) / 2;
             let wide = f32::from(side - 1) * PITCH;
             let first = near_column(at.x - wide / 2.0, COLUMNS + 1 - side);
             let is_turned = turn % 4 >= 2;
@@ -208,24 +175,25 @@ pub fn fit(kind: Kind, row: u8, column: u8) -> Option<Vec<Terminal>> {
     if row >= 10 {
         return None;
     }
-    match layout(kind) {
-        Layout::Pair(span) => along(row, &[0, span]),
+    match holes(kind) {
+        Holes::Pair(span) => along(row, &[0, *span]),
         // Its legs only reach across the gap.
-        Layout::Gap if (2..COLUMNS).contains(&column) => {
+        Holes::Gap if (2..COLUMNS).contains(&column) => {
             along(4, &[0]).zip(along(5, &[0])).map(|(mut front, back)| {
                 front.extend(back);
                 front
             })
         }
-        Layout::Gap => None,
-        Layout::Row(count) => along(row, &(0..count).collect::<Vec<_>>()),
-        Layout::Across(front, back) => {
+        Holes::Gap => None,
+        Holes::Row => along(row, &(0..count(kind)).collect::<Vec<_>>()),
+        Holes::Across(front, back) => {
             let mut holes = along(3, front)?;
             holes.extend(along(7, back)?);
             Some(holes)
         }
         // Around against the clock: those behind are counted from the right.
-        Layout::Chip(side) => {
+        Holes::Chip => {
+            let side = count(kind) / 2;
             let front: Vec<u8> = (0..side).collect();
             let back: Vec<u8> = (0..side).rev().collect();
             let mut holes = along(4, &front)?;
@@ -239,7 +207,7 @@ pub fn fit(kind: Kind, row: u8, column: u8) -> Option<Vec<Terminal>> {
 /// in a column, its first leg behind: the way a resistor takes the least room.
 /// `None` for what does not reach across.
 pub fn fit_across(kind: Kind, column: u8) -> Option<Vec<Terminal>> {
-    let reaches = matches!(layout(kind), Layout::Pair(span) if span >= 3);
+    let reaches = matches!(holes(kind), Holes::Pair(span) if *span >= 3);
     let inside = (1..=COLUMNS).contains(&column);
     (reaches && inside).then(|| vec![hole(5, column), hole(4, column)])
 }
@@ -247,9 +215,9 @@ pub fn fit_across(kind: Kind, column: u8) -> Option<Vec<Terminal>> {
 /// The pins of the board for the legs of a part held over a point of the
 /// headers: an LED fits in two of them, side by side.
 pub fn pins(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
-    let (count, step) = match layout(kind) {
-        Layout::Pair(span) => (2, f32::from(span) * PITCH),
-        Layout::Row(count) if !kind.stands_apart() => (count, PITCH),
+    let (count, step) = match holes(kind) {
+        Holes::Pair(span) => (2, f32::from(*span) * PITCH),
+        Holes::Row if !kind.stands_apart() => (count(kind), PITCH),
         _ => return None,
     };
     let all = board_pins();
@@ -298,10 +266,10 @@ pub(crate) enum Spread {
 }
 
 pub(crate) fn spread(kind: Kind) -> Spread {
-    match layout(kind) {
-        Layout::Pair(_) | Layout::Gap => Spread::Apart,
-        Layout::Row(_) => Spread::Front,
-        Layout::Across(..) | Layout::Chip(_) => Spread::Both,
+    match holes(kind) {
+        Holes::Pair(_) | Holes::Gap => Spread::Apart,
+        Holes::Row => Spread::Front,
+        Holes::Across(..) | Holes::Chip => Spread::Both,
     }
 }
 

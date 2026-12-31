@@ -15,7 +15,7 @@ use std::mem::discriminant;
 
 use protobench_engine_avr::Reads;
 
-use crate::{Facts, Kind, Project, SUPPLY_LIMIT, Terminal, record::PINS};
+use crate::{Facts, Kind, Project, Reversed, SUPPLY_LIMIT, Terminal, record::PINS};
 use wiring::{How, Way, Wiring};
 
 /// How much a finding matters, the worst first.
@@ -310,7 +310,7 @@ impl Search<'_> {
         for (n, part) in self.wiring.project.parts.iter().enumerate() {
             let Some(by) = facts.burnt(n) else { continue };
             let by = (by > 0.0).then_some(by);
-            let trouble = if matches!(part.kind, Kind::Electrolytic { .. }) {
+            let trouble = if part.kind.package().reversed == Some(Reversed::Bursts) {
                 Trouble::Burnt {
                     most: None,
                     reversed: by,
@@ -330,19 +330,19 @@ impl Search<'_> {
         if self.loose(part) || self.bypassed(part) {
             return;
         }
-        match self.wiring.project.parts[part].kind {
-            Kind::Led { .. } | Kind::RgbLed | Kind::SevenSegment => {
-                self.backwards(part);
-                self.bare(part);
-            }
-            Kind::Diode | Kind::Electrolytic { .. } => self.backwards(part),
-            Kind::Button | Kind::Switch { .. } => self.shorts(part),
-            Kind::Motor | Kind::Relay => self.straight(part, &[0, 1]),
-            Kind::Servo => self.straight(part, &[1]),
-            // Both have these two legs, each in its own order.
-            Kind::Lcd => self.bus(part, 2, 3),
-            Kind::Oled => self.bus(part, 3, 2),
-            _ => {}
+        let package = self.wiring.project.parts[part].kind.package();
+        if package.reversed.is_some() {
+            self.backwards(part);
+        }
+        if package.lights > 0 {
+            self.bare(part);
+        }
+        if package.is_contact() {
+            self.shorts(part);
+        }
+        self.straight(part, &package.heavy);
+        if let Some(bus) = package.i2c {
+            self.bus(part, bus.sda, bus.scl);
         }
     }
 
@@ -389,7 +389,8 @@ impl Search<'_> {
 
     /// The ways through a part from its + to its −.
     fn polar(&self, part: usize) -> Vec<(usize, usize)> {
-        if let Kind::Electrolytic { .. } = self.wiring.project.parts[part].kind {
+        let package = self.wiring.project.parts[part].kind.package();
+        if package.is_store() {
             let legs = &self.wiring.legs[part];
             return legs
                 .first()
@@ -418,8 +419,9 @@ impl Search<'_> {
             plus.is_only_ground() && (minus.five || minus.fed)
                 || minus.is_only_five() && (plus.ground || plus.fed)
         };
-        let is_diode = kind == Kind::Diode;
-        let is_electrolytic = matches!(kind, Kind::Electrolytic { .. });
+        let reversed = kind.package().reversed;
+        let is_diode = reversed == Some(Reversed::Blocks);
+        let is_electrolytic = reversed == Some(Reversed::Bursts);
         let polar = self.polar(part);
         // A diode is put against the current on purpose, to protect what is
         // beside it. Only one that is all there is on the way blocks it.
@@ -766,7 +768,7 @@ impl Search<'_> {
             let Some(most) = facts.part(n) else { continue };
             // A resistor that takes more than the board gives is a short
             // circuit first of all.
-            let is_all = matches!(part.kind, Kind::Resistor { .. }) && most > SUPPLY_LIMIT;
+            let is_all = part.kind.package().limits.by_heat && most > SUPPLY_LIMIT;
             let limit = part.kind.limit().filter(|_| !is_all);
             is_short |= limit.is_none();
             let is_told = |f: &Finding| {
@@ -846,45 +848,10 @@ impl Ends {
 /// Of some it takes any one: with none of them, all are told.
 fn missing(kind: Kind, joined: &[bool]) -> Vec<usize> {
     let is_joined = |leg: &usize| joined.get(*leg).copied().unwrap_or(false);
-    let one_of = |legs: &[usize]| {
-        if legs.iter().any(is_joined) {
-            Vec::new()
-        } else {
-            legs.to_vec()
-        }
-    };
-    let all_of = |legs: &[usize]| -> Vec<usize> {
-        legs.iter().copied().filter(|leg| !is_joined(leg)).collect()
-    };
-    let legs = match kind {
-        // What slides, and either end of what it slides along.
-        Kind::Potentiometer { .. } => vec![all_of(&[1]), one_of(&[0, 2])],
-        Kind::RgbLed => vec![all_of(&[1]), one_of(&[0, 2, 3])],
-        Kind::SevenSegment => vec![one_of(&[2, 7]), one_of(&[0, 1, 3, 4, 5, 6, 8, 9])],
-        // The third leg is joined to nothing inside.
-        Kind::Dht11 { .. } | Kind::Dht22 { .. } => vec![all_of(&[0, 1, 3])],
-        // Its contacts may be left alone, but not one side of them.
-        Kind::Relay => {
-            let contacts = if is_joined(&3) {
-                one_of(&[2, 4])
-            } else if is_joined(&2) || is_joined(&4) {
-                vec![3]
-            } else {
-                Vec::new()
-            };
-            vec![all_of(&[0, 1]), contacts]
-        }
-        // The + only feeds the resistors on its module.
-        Kind::Encoder { .. } => vec![all_of(&[0]), one_of(&[2, 3, 4])],
-        Kind::Keypad => vec![one_of(&[0, 1, 2, 3]), one_of(&[4, 5, 6, 7])],
-        // Its supply, and what it is told by: no output has to be used.
-        Kind::ShiftRegister => vec![all_of(&[7, 9, 10, 11, 12, 13, 15])],
-        kind => {
-            let all: Vec<usize> = (0..kind.legs().len()).collect();
-            vec![all_of(&all)]
-        }
-    };
-    legs.concat()
+    let groups = kind.package().must_join.iter();
+    groups
+        .flat_map(|group| group.missing(|leg| is_joined(&leg)))
+        .collect()
 }
 
 /// The wires that take 5 V to ground, by the shortest way.

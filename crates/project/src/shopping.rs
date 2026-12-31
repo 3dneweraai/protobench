@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
-use crate::{Kind, LedColor, Part, Project, Terminal, amount::capacitance, build::Joined, nominal};
+use protobench_library::{Tip, Unit};
+
+use crate::{Kind, Part, Project, Terminal, amount::capacitance, build::Joined, nominal};
 
 /// The same words in English and in Portuguese.
 pub type Both = [String; 2];
@@ -37,14 +39,6 @@ pub enum Jumper {
     MaleClip,
     /// A clip at both, from leg to leg.
     ClipClip,
-}
-
-/// What one end of a wire has on it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tip {
-    Pin,
-    Socket,
-    Clip,
 }
 
 impl Jumper {
@@ -92,22 +86,10 @@ impl Good {
     /// others: `220 Ω`, `red`, `male-female`.
     pub fn value(self) -> Option<String> {
         match self {
-            Self::Part(Kind::Resistor { ohms } | Kind::Potentiometer { ohms, .. }) => {
-                Some(nominal(ohms, "Ω"))
-            }
-            Self::Part(Kind::Capacitor { farads } | Kind::Electrolytic { farads }) => {
-                Some(capacitance(farads))
-            }
-            Self::Part(Kind::Led { color }) => Some(
-                match color {
-                    LedColor::Red => "red",
-                    LedColor::Yellow => "yellow",
-                    LedColor::Green => "green",
-                    LedColor::Blue => "blue",
-                    LedColor::White => "white",
-                }
-                .to_owned(),
-            ),
+            Self::Part(kind) => match kind.color() {
+                Some(color) => Some(color.word().to_owned()),
+                None => kind.measured().map(|(_, told)| told),
+            },
             Self::Jumpers(jumper) => Some(
                 match jumper {
                     Jumper::MaleMale => "male-male",
@@ -137,73 +119,13 @@ impl Good {
             Self::Jumpers(jumper) => return jumper.name(),
             Self::Part(kind) => kind,
         };
-        let value = self.value().unwrap_or_default();
-        let valued = |english: &str, portuguese: &str| {
-            [
-                format!("{english} {value}"),
-                format!("{portuguese} {value}"),
-            ]
-        };
-        match kind {
-            Kind::Resistor { .. } => valued("Resistor", "Resistor"),
-            Kind::Potentiometer { .. } => valued("Potentiometer", "Potenciômetro"),
-            Kind::Capacitor { .. } => valued("Ceramic capacitor", "Capacitor cerâmico"),
-            Kind::Electrolytic { .. } => valued("Electrolytic capacitor", "Capacitor eletrolítico"),
-            Kind::Led { color } => match color {
-                LedColor::Red => both("Red LED, 5 mm", "LED vermelho de 5 mm"),
-                LedColor::Yellow => both("Yellow LED, 5 mm", "LED amarelo de 5 mm"),
-                LedColor::Green => both("Green LED, 5 mm", "LED verde de 5 mm"),
-                LedColor::Blue => both("Blue LED, 5 mm", "LED azul de 5 mm"),
-                LedColor::White => both("White LED, 5 mm", "LED branco de 5 mm"),
-            },
-            Kind::Button => both("Push button", "Botão de apertar"),
-            Kind::Diode => both("Diode 1N4148", "Diodo 1N4148"),
-            Kind::Switch { .. } => both("Slide switch", "Chave liga-desliga"),
-            Kind::LightSensor { .. } => both("Light sensor (LDR)", "Sensor de luz (LDR)"),
-            Kind::Buzzer => both("Active buzzer, 5 V", "Buzzer ativo de 5 V"),
-            Kind::PassiveBuzzer => both("Passive buzzer", "Buzzer passivo"),
-            Kind::Transistor => both("NPN transistor 2N2222", "Transistor NPN 2N2222"),
-            Kind::TemperatureSensor { .. } => both(
-                "Temperature sensor (NTC, 10 kΩ)",
-                "Sensor de temperatura (NTC de 10 kΩ)",
-            ),
-            Kind::DistanceSensor { .. } => {
-                both("Distance sensor HC-SR04", "Sensor de distância HC-SR04")
-            }
-            Kind::MotionSensor { .. } => {
-                both("Motion sensor HC-SR501", "Sensor de movimento HC-SR501")
-            }
-            Kind::RgbLed => both("RGB LED, common cathode", "LED RGB, catodo comum"),
-            Kind::SevenSegment => both(
-                "7-segment display, 1 digit, common cathode",
-                "Display de 7 segmentos, 1 dígito, catodo comum",
-            ),
-            Kind::Servo => both("Servo motor SG90", "Servo motor SG90"),
-            Kind::Motor => both("Small DC motor, 5 V", "Motor DC pequeno de 5 V"),
-            Kind::Relay => both("Relay, 5 V coil", "Relé com bobina de 5 V"),
-            Kind::Lcd => both(
-                "LCD display 16 × 2, with I²C adapter",
-                "Display LCD 16 × 2, com adaptador I²C",
-            ),
-            Kind::ShiftRegister => both(
-                "Shift register 74HC595",
-                "Registrador de deslocamento 74HC595",
-            ),
-            Kind::Oled => both(
-                "OLED display 128 × 64, I²C (SSD1306)",
-                "Display OLED 128 × 64, I²C (SSD1306)",
-            ),
-            Kind::Dht11 { .. } => both(
-                "Temperature and humidity sensor DHT11",
-                "Sensor de temperatura e umidade DHT11",
-            ),
-            Kind::Dht22 { .. } => both(
-                "Temperature and humidity sensor DHT22",
-                "Sensor de temperatura e umidade DHT22",
-            ),
-            Kind::Encoder { .. } => both("Rotary encoder KY-040", "Encoder rotativo KY-040"),
-            Kind::Keypad => both("Membrane keypad 4 × 4", "Teclado de membrana 4 × 4"),
-            Kind::Ws2812 => both("Light stick, 8 × WS2812B", "Barra de 8 LEDs WS2812B"),
+        let shopping = &kind.package().shopping;
+        let by_color = || shopping.names.get(kind.color()?.word());
+        let own = shopping.name.as_ref().or_else(by_color);
+        let own = own.cloned().unwrap_or_default();
+        match kind.measured() {
+            Some((name, told)) => own.map(|own| own.replace(&format!("{{{name}}}"), &told)),
+            None => own,
         }
     }
 }
@@ -330,16 +252,18 @@ impl Kind {
     /// What a wire needs at its end to hold on to a leg of it that is not in
     /// a breadboard.
     fn tip(self) -> Tip {
-        match self {
-            Self::DistanceSensor { .. }
-            | Self::MotionSensor { .. }
-            | Self::Lcd
-            | Self::Oled
-            | Self::Encoder { .. } => Tip::Socket,
-            // Their own cable ends in sockets.
-            Self::Servo | Self::Keypad => Tip::Pin,
-            _ => Tip::Clip,
-        }
+        self.package().stands.wire_ends_in
+    }
+
+    /// The name of the setting it is picked with, such as its resistance, and
+    /// what that is at.
+    fn measured(self) -> Option<(&'static str, String)> {
+        let mut settings = self.package().settings.iter().zip(self.settings());
+        settings.find_map(|(range, (name, at))| match range.unit {
+            Some(Unit::Ohm) => Some((name, nominal(at, "Ω"))),
+            Some(Unit::Farad) => Some((name, capacitance(at))),
+            _ => None,
+        })
     }
 
     /// Whether each leg of it goes in a breadboard by a wire of its own, and not
@@ -367,25 +291,20 @@ impl Kind {
     /// What a leg is called, and how it is found by someone with the part in
     /// hand.
     pub fn leg_words(self, leg: usize) -> Both {
-        let name = self.legs().get(leg).copied().unwrap_or_default();
-        match (self, name) {
-            (Self::Diode, "+") => both("+ (end with no band)", "+ (ponta sem a faixa)"),
-            (Self::Diode, "-") => both("− (end with the band)", "− (ponta com a faixa)"),
-            (
-                Self::Led { .. } | Self::Buzzer | Self::PassiveBuzzer | Self::Electrolytic { .. },
-                "+",
-            ) => both("+ (long leg)", "+ (perna comprida)"),
-            (
-                Self::Led { .. } | Self::Buzzer | Self::PassiveBuzzer | Self::Electrolytic { .. },
-                "-",
-            ) => both("− (short leg)", "− (perna curta)"),
-            (Self::RgbLed, "-") => both("− (longest leg)", "− (perna mais comprida)"),
-            (Self::ShiftRegister, name) if !name.is_empty() => [
-                format!("{name} (pin {})", leg + 1),
-                format!("{name} (pino {})", leg + 1),
-            ],
-            _ => self.leg_short(leg),
-        }
+        let short = self.leg_short(leg);
+        let told = self
+            .package()
+            .legs
+            .get(leg)
+            .and_then(|leg| leg.told.as_ref());
+        let Some([english, portuguese]) = told else {
+            return short;
+        };
+        let [name, nome] = short;
+        [
+            format!("{name} ({english})"),
+            format!("{nome} ({portuguese})"),
+        ]
     }
 }
 

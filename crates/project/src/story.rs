@@ -7,7 +7,9 @@
 
 use std::mem::discriminant;
 
-use crate::{Kind, LedColor, License, Part, Pick, Project, Terminal, Wire};
+use protobench_library::Unit;
+
+use crate::{Kind, License, Part, Pick, Project, Terminal, Wire};
 
 /// How many edits of a program are counted one by one. One with more than
 /// that is another program.
@@ -93,21 +95,18 @@ pub struct Story {
 impl Kind {
     /// The value it was picked with, for one that has any.
     fn value(self, pick: Pick) -> Option<String> {
-        match self {
-            Self::Resistor { ohms } | Self::Potentiometer { ohms, .. } => Some(resistance(ohms)),
-            Self::Capacitor { farads } | Self::Electrolytic { farads } => Some(capacitance(farads)),
-            Self::Led { color } => {
-                let color = match color {
-                    LedColor::Red => pick("red", "vermelho"),
-                    LedColor::Yellow => pick("yellow", "amarelo"),
-                    LedColor::Green => pick("green", "verde"),
-                    LedColor::Blue => pick("blue", "azul"),
-                    LedColor::White => pick("white", "branco"),
-                };
-                Some(color.to_owned())
-            }
-            _ => None,
+        let package = self.package();
+        if let Some(color) = self.color() {
+            let mut all = package.choices.iter().flat_map(|choice| &choice.of);
+            let told = &all.find(|one| one.is == color.word())?.told;
+            return Some(pick(&told[0], &told[1]).to_owned());
         }
+        let mut settings = package.settings.iter().zip(self.settings());
+        settings.find_map(|(range, (_, at))| match range.unit {
+            Some(Unit::Ohm) => Some(resistance(at)),
+            Some(Unit::Farad) => Some(capacitance(at)),
+            _ => None,
+        })
     }
 }
 
@@ -705,6 +704,7 @@ impl Story {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LedColor;
 
     const ENGLISH: Pick = |english, _| english;
     const PORTUGUESE: Pick = |_, portuguese| portuguese;

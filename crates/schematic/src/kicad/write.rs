@@ -474,14 +474,14 @@ impl Sheet<'_> {
             let mut pins = Vec::new();
             for number in net.pins.iter().flat_map(|t| parts::board_pins(*t)) {
                 let role = role(&self.kit.board.0, number);
-                pins.push([look::BOARD[0].to_owned(), (*number).to_owned(), role]);
+                pins.push([look::BOARD[0].to_owned(), (*number).clone(), role]);
             }
             for (part, leg) in &net.legs {
                 let own = self.kit.parts.get(*part).zip(self.project.parts.get(*part));
                 let Some(((entry, drawing), own)) = own else {
                     continue;
                 };
-                for number in entry.pins.get(*leg).copied().unwrap_or(&[]) {
+                for number in entry.pins.get(*leg).into_iter().flatten() {
                     let role = role(drawing, number);
                     pins.push([own.id.clone(), (*number).to_owned(), role]);
                 }
