@@ -112,7 +112,8 @@ use.
 ## In another page
 
 `web/embed/` is the bench alone, for an `iframe`. "Embed", in the page of a
-project, gives the code and shows how it looks:
+project, gives the code and shows how it looks, and the panel of GitHub in the
+window copies it:
 
 ```html
 <iframe src="https://3dneweraai.github.io/protobench/embed/?owner/name&amp;inputs"

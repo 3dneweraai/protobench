@@ -69,14 +69,24 @@ const ACTIONS: &[Action] = &[
             }
         },
     )
-    .unless(|app| match standing(app) {
-        Standing::Kept(_) | Standing::Theirs(_) => None,
-        _ => Some(tr(
-            "What is on the bench is not on GitHub yet",
-            "O que está na bancada ainda não está no GitHub",
-        )),
-    })
+    .unless(is_nowhere)
     .at(60),
+    Action::new(
+        "embed",
+        Section::Project,
+        [
+            "Copy the code to embed it",
+            "Copiar o código para incorporar",
+        ],
+        "iframe site blog html page put pagina incorporar colocar",
+        Sign::Word("</>"),
+        |app, ctx| {
+            if let Standing::Kept(at) | Standing::Theirs(at) = standing(app) {
+                app.copy_embed(ctx, &at);
+            }
+        },
+    )
+    .unless(is_nowhere),
 ];
 
 /// Two links of a chain.
@@ -90,6 +100,17 @@ fn chain(painter: &Painter, middle: Pos2, ink: Color32) {
 
 fn standing(app: &App) -> Standing {
     app.github.standing(&app.sim.opened.project)
+}
+
+/// Why what is on the bench has no page to give anyone, when it has none.
+fn is_nowhere(app: &App) -> Option<&'static str> {
+    match standing(app) {
+        Standing::Kept(_) | Standing::Theirs(_) => None,
+        _ => Some(tr(
+            "What is on the bench is not on GitHub yet",
+            "O que está na bancada ainda não está no GitHub",
+        )),
+    }
 }
 
 /// By how many lines other projects are read: a list of thirty comes in the
@@ -321,6 +342,14 @@ pub(crate) fn one_line(
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, ink);
     job.wrap = egui::text::TextWrapping::truncate_at_width(wide);
     ui.painter().layout_job(job)
+}
+
+fn embed_button(ui: &mut Ui) -> egui::Response {
+    let embed = tr(
+        "Copy the code to embed it",
+        "Copiar o código para incorporar",
+    );
+    theme::button(ui, icon::EXAMPLE, embed, theme::of(ui).ink)
 }
 
 /// Words that open a page when clicked.
@@ -757,6 +786,17 @@ impl App {
                 self.github.send_now();
             }
         });
+        let (Standing::Kept(at) | Standing::Theirs(at)) = &standing else {
+            ui.add_enabled_ui(false, embed_button);
+            return;
+        };
+        let about = tr(
+            "The bench, to run in a page of yours: a site, a blog.",
+            "A bancada, para rodar numa página sua: um site, um blog.",
+        );
+        if embed_button(ui).on_hover_text(about).clicked() {
+            self.copy_embed(ui.ctx(), at);
+        }
     }
 
     /// What is said of a project that stands so.
@@ -821,8 +861,8 @@ impl App {
         tall.into_iter().fold(0.0, f32::max)
     }
 
-    /// A project that is on GitHub has a link that opens it in a browser,
-    /// for anyone, with nothing to install: this copies it.
+    /// A project that is on GitHub has a public page, for anyone, with nothing
+    /// to install: this copies its link.
     fn share(&mut self, ui: &mut Ui, at: Option<&Repository>) {
         let t = theme::of(ui);
         let copy = tr("Copy the link", "Copiar o link");
@@ -831,7 +871,7 @@ impl App {
         let Some(at) = at else {
             return;
         };
-        if button.on_hover_text(at.link()).clicked() {
+        if button.on_hover_text(at.shared()).clicked() {
             self.copy_link(ui.ctx(), at);
         }
     }
@@ -907,7 +947,11 @@ pub(crate) mod tests {
     #[test]
     fn publishing_is_found_by_its_words() {
         use crate::palette::tests::finds;
-        finds(&[("publicar", "github")]);
+        finds(&[
+            ("publicar", "github"),
+            ("iframe", "embed"),
+            ("incorporar", "embed"),
+        ]);
     }
 
     #[test]
@@ -1146,10 +1190,10 @@ pub(crate) mod tests {
                 .get_by_label(tr("Copy the link", "Copiar o link"))
                 .click();
             harness.step();
-            let copied = egui::OutputCommand::CopyText(link(&theirs).unwrap().link());
+            let copied = egui::OutputCommand::CopyText(link(&theirs).unwrap().shared());
             let commands = &harness.output().platform_output.commands;
             assert!(commands.contains(&copied), "{commands:?}");
-            assert!(harness.state().said.clone().unwrap().0.contains("?open="));
+            assert!(harness.state().said.clone().unwrap().0.contains("/p/?"));
 
             // Asked how, it tells how to connect, and can be put away again.
             harness.get_by_label(build_on_it).click();
@@ -1293,13 +1337,30 @@ pub(crate) mod tests {
             .get_by_label(tr("Copy the link", "Copiar o link"))
             .click();
         harness.step();
-        let link = format!("{}?open={at}", protobench_publish::PAGE);
+        let link = format!("{}p/?{at}", protobench_publish::PAGE);
         let copied = egui::OutputCommand::CopyText(link.clone());
         let commands = &harness.output().platform_output.commands;
         assert!(commands.contains(&copied), "{commands:?}");
         harness.run_steps(2);
         picture(&mut harness, "github-link-copied.png");
         assert!(harness.state().said.clone().unwrap().0.contains(&link));
+
+        // And so can what puts its bench in another page.
+        let embed = tr(
+            "Copy the code to embed it",
+            "Copiar o código para incorporar",
+        );
+        if !shows(&harness, embed) {
+            harness.get_by_label("GitHub").click();
+            harness.run_steps(3);
+        }
+        harness.get_by_label(embed).click();
+        harness.step();
+        let name = harness.state().sim.opened.project.name.clone();
+        let code = Repository::parse(&at).unwrap().embed(&name);
+        let copied = egui::OutputCommand::CopyText(code);
+        let commands = &harness.output().platform_output.commands;
+        assert!(commands.contains(&copied), "{commands:?}");
     }
 
     #[test]
@@ -1372,6 +1433,10 @@ pub(crate) mod tests {
                 "@ada",
                 tr("Disconnect", "Desconectar"),
                 tr("Copy the link", "Copiar o link"),
+                tr(
+                    "Copy the code to embed it",
+                    "Copiar o código para incorporar",
+                ),
                 tr("Unlink from Protobench", "Desvincular do Protobench"),
             ] {
                 let rect = harness.get_by_label(label).rect();

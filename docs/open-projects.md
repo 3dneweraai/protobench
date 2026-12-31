@@ -287,10 +287,12 @@ has a `project.json` that opens, not all that the search answers.
 ### A link
 
 `https://3dneweraai.github.io/protobench/?open=owner/name` opens that
-project in a browser, with nothing to install. The README of a published
-project carries it, as "Open in Protobench", and the panel of a project that
-is on GitHub copies it. The address of the page is `PAGE`, in
-`crates/publish/src/address.rs`, and nowhere else.
+project in a browser, with nothing to install. "Open in Protobench", in
+[the public page of the project](project-page.md) and in the README of a
+published one, is it. That page is what people give each other: the panel of a
+project that is on GitHub copies its link, and the code that puts the bench in
+another page. The address of the place is `PAGE`, in
+`crates/publish/src/address.rs`.
 
 - **It takes no account to look.** Whoever has the link sees the project,
   whose it is and its license, and it runs: paused, restarted, slower or

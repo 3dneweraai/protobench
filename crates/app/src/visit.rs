@@ -130,12 +130,21 @@ impl App {
         }
     }
 
-    /// Copies the link that opens a published project in a browser.
+    /// Copies the link of the public page of a project.
     pub(crate) fn copy_link(&mut self, ctx: &egui::Context, at: &Repository) {
-        let link = at.link();
+        let link = at.shared();
         ctx.copy_text(link.clone());
         let copied = tr("Link copied:", "Link copiado:");
         self.tell(&format!("{copied} {link}"));
+    }
+
+    /// Copies the HTML that puts the bench of a project in another page.
+    pub(crate) fn copy_embed(&mut self, ctx: &egui::Context, at: &Repository) {
+        ctx.copy_text(at.embed(&self.sim.opened.project.name));
+        self.tell(tr(
+            "Copied. Paste it where your site takes HTML.",
+            "Copiado. Cole onde o seu site aceita HTML.",
+        ));
     }
 
     /// The page says what is on the bench. It is called after the project,
