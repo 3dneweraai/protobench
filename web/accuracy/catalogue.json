@@ -449,6 +449,247 @@
       ]
     },
     {
+      "id": "atmega2560",
+      "title": [
+        "The ATmega2560, the chip of an Arduino Mega",
+        "O ATmega2560, o chip de um Arduino Mega"
+      ],
+      "about": [
+        "The engine runs this larger chip too, and it is held to simavr as the ATmega328P is. There is no Mega on the bench yet.",
+        "O motor também roda este chip maior, e ele é comparado com o simavr como o ATmega328P. Ainda não há um Mega na bancada."
+      ],
+      "measures": [
+        {
+          "id": "instructions-atmega2560",
+          "title": [
+            "Every instruction",
+            "Todas as instruções"
+          ],
+          "about": [
+            "Among them those only a chip with this much memory has: far calls, and reads past the first 64 KB.",
+            "Entre elas as que só um chip com esta memória tem: chamadas distantes e leituras depois dos primeiros 64 KB."
+          ]
+        },
+        {
+          "id": "simavr-pins-atmega2560",
+          "title": [
+            "Made-up programs, cycle by cycle",
+            "Programas sorteados, ciclo a ciclo"
+          ],
+          "about": [
+            "Programs drawn at random run side by side. Every pin is compared at every cycle.",
+            "Programas sorteados rodam lado a lado. Cada pino é comparado em cada ciclo."
+          ]
+        },
+        {
+          "id": "programs-atmega2560",
+          "title": [
+            "Sketches for a Mega",
+            "Sketches para um Mega"
+          ],
+          "about": [
+            "Each uses what an Uno has not: its other pins, four serial ports, eight more analog inputs, three more timers, and more than 128 KB of program.",
+            "Cada um usa o que um Uno não tem: os outros pinos, quatro portas seriais, mais oito entradas analógicas, mais três temporizadores e mais de 128 KB de programa."
+          ]
+        },
+        {
+          "id": "simavr-ports-atmega2560",
+          "title": [
+            "Its eleven ports",
+            "As onze portas"
+          ],
+          "about": [
+            "What a program writes to each port and reads from it.",
+            "O que um programa escreve em cada porta e lê dela."
+          ]
+        },
+        {
+          "id": "simavr-timers-atmega2560",
+          "title": [
+            "Timer interrupts",
+            "Interrupções dos temporizadores"
+          ],
+          "about": [
+            "The six timers in the modes simavr has right.",
+            "Os seis temporizadores nos modos que o simavr faz certo."
+          ],
+          "known": [
+            [
+              "simavr answers an interrupt in no time. This chip takes at least 5 cycles, and 5 more to wake up, as Protobench does.",
+              "O simavr atende uma interrupção sem gastar tempo. Este chip leva pelo menos 5 ciclos, e mais 5 para acordar, como o Protobench faz."
+            ]
+          ]
+        },
+        {
+          "id": "simavr-outputs-atmega2560",
+          "title": [
+            "Pins moved by a timer",
+            "Pinos movidos por um temporizador"
+          ],
+          "about": [
+            "The square waves the timers make on their sixteen outputs.",
+            "As ondas quadradas que os temporizadores fazem nas dezesseis saídas."
+          ]
+        },
+        {
+          "id": "simavr-edges-atmega2560",
+          "title": [
+            "Pin interrupts",
+            "Interrupções dos pinos"
+          ],
+          "about": [
+            "INT0 to INT7 and the first group of pins that change.",
+            "INT0 a INT7 e o primeiro grupo de pinos que mudam."
+          ],
+          "known": [
+            [
+              "simavr answers an interrupt in no time. This chip takes at least 5 cycles, and 5 more to wake up, as Protobench does.",
+              "O simavr atende uma interrupção sem gastar tempo. Este chip leva pelo menos 5 ciclos, e mais 5 para acordar, como o Protobench faz."
+            ],
+            [
+              "simavr has not the other two groups of this chip.",
+              "O simavr não tem os outros dois grupos deste chip."
+            ]
+          ]
+        },
+        {
+          "id": "simavr-counted-atmega2560",
+          "title": [
+            "A timer that counts a pin",
+            "Um temporizador que conta um pino"
+          ],
+          "about": [
+            "The interrupts of a timer fed by pulses from outside.",
+            "As interrupções de um temporizador alimentado por pulsos de fora."
+          ],
+          "untimed": true,
+          "known": [
+            [
+              "simavr gives timer 1 of this chip no pin to count, so it is not compared.",
+              "O simavr não dá ao temporizador 1 deste chip nenhum pino para contar, então ele não é comparado."
+            ]
+          ]
+        },
+        {
+          "id": "simavr-converter-atmega2560",
+          "title": [
+            "Numbers of the analog converter",
+            "Números do conversor analógico"
+          ],
+          "about": [
+            "The same voltages on both sides, on the sixteen inputs.",
+            "As mesmas tensões dos dois lados, nas dezesseis entradas."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-converter-free-atmega2560",
+          "title": [
+            "The converter without a pause",
+            "O conversor sem pausa"
+          ],
+          "about": [
+            "When each number is ready, one conversion after the other.",
+            "Quando cada número fica pronto, uma conversão atrás da outra."
+          ]
+        },
+        {
+          "id": "simavr-sent-atmega2560",
+          "title": [
+            "Serial ports, sending",
+            "Portas seriais, enviando"
+          ],
+          "about": [
+            "Every byte, in every format, on the four ports.",
+            "Cada byte, em todos os formatos, nas quatro portas."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-sent-time-atmega2560",
+          "title": [
+            "Serial ports, room for the next byte",
+            "Portas seriais, lugar para o próximo byte"
+          ],
+          "about": [
+            "When a port can take another byte, in the formats simavr times right.",
+            "Quando uma porta pode receber outro byte, nos formatos cujo tempo o simavr acerta."
+          ]
+        },
+        {
+          "id": "simavr-received-atmega2560",
+          "title": [
+            "Serial ports, receiving",
+            "Portas seriais, recebendo"
+          ],
+          "about": [
+            "What a program sees of each byte that comes.",
+            "O que um programa vê de cada byte que chega."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-spi-atmega2560",
+          "title": [
+            "SPI",
+            "SPI"
+          ],
+          "about": [
+            "The bytes that go and come.",
+            "Os bytes que vão e vêm."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-i2c-atmega2560",
+          "title": [
+            "I²C",
+            "I²C"
+          ],
+          "about": [
+            "The status and the byte at every step of a talk.",
+            "O estado e o byte em cada passo de uma conversa."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-eeprom-atmega2560",
+          "title": [
+            "EEPROM",
+            "EEPROM"
+          ],
+          "about": [
+            "What it keeps after writes of every kind.",
+            "O que ela guarda depois de escritas de todo tipo."
+          ],
+          "untimed": true
+        },
+        {
+          "id": "simavr-watchdog-atmega2560",
+          "title": [
+            "Watchdog",
+            "Watchdog"
+          ],
+          "about": [
+            "When it interrupts and when it starts the program again.",
+            "Quando ele interrompe e quando reinicia o programa."
+          ]
+        },
+        {
+          "id": "simavr-sleeps-atmega2560",
+          "title": [
+            "Sleep",
+            "Sono"
+          ],
+          "about": [
+            "What wakes the chip up from each kind of sleep.",
+            "O que acorda o chip de cada tipo de sono."
+          ],
+          "untimed": true
+        }
+      ]
+    },
+    {
       "id": "circuits",
       "title": [
         "Circuits",
