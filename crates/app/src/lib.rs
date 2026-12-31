@@ -34,6 +34,8 @@ mod gallery;
 mod github;
 mod guide;
 mod history;
+#[cfg(test)]
+mod hurts;
 mod inspect;
 mod kept;
 mod keys;
