@@ -131,6 +131,7 @@ export async function run(): Promise<void> {
     } catch (why) {
       failed++;
       console.error(`FAIL ${name}\n`, why);
+      console.error("What the board said, the last of it:\n", api.said().slice(-500));
     }
   }
   if (failed) throw new Error(`${failed} of ${tests.length} failed`);
