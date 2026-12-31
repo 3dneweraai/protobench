@@ -1982,6 +1982,8 @@ mod tests {
         });
         let name = tr("Send to the board", "Enviar para a placa");
         is_at(&harness, name, 1124.0, 253.0);
+        let test = tr("Test the wiring", "Testar a montagem");
+        is_at(&harness, test, 1040.0, 366.0);
         let is_there = |(at, place): &(Pos2, Rect)| place.contains(*at);
         assert!(places.iter().all(is_there), "{places:?}");
         // Another one, and that is what is picked, for all that an Uno is
