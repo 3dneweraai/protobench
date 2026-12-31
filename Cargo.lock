@@ -3057,6 +3057,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-air"
+version = "0.1.0"
+dependencies = [
+ "protobench-contracts",
+]
+
+[[package]]
 name = "protobench-arrange"
 version = "0.1.0"
 dependencies = [
