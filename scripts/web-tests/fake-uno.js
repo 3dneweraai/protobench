@@ -1,12 +1,14 @@
 // An Uno on a USB port of a browser that has none: what a page finds in
 // `navigator.serial`, as Chrome has it, with a bootloader behind it that
 // answers as optiboot does. `window.uno` tells the test what became of it.
+// It understands nothing but at the speed it `speaks`: a Nano may have come with
+// an older bootloader, at 57600.
 // It runs no program but one: with `uno.table`, what a board says to each line
 // of the test of the wiring, it says that once the test program is sent to it.
 {
   const FLASH = 0x8000;
   const uno = window.uno = {
-    flash: new Uint8Array(FLASH).fill(0xa5), resets: 0, opened: 0, asked: [], table: null, heard: [], isOpen: false, isRunning: true,
+    flash: new Uint8Array(FLASH).fill(0xa5), resets: 0, opened: 0, asked: [], table: null, heard: [], isOpen: false, isRunning: true, speaks: 115200,
   };
   const later = (time) => new Promise((done) => setTimeout(done, time));
 
@@ -41,7 +43,7 @@
     ({ 0x41: 3, 0x42: 22, 0x45: 7, 0x55: 4, 0x56: 6, 0x64: 5 + (low ?? 0), 0x74: 5 })[first] ?? 2;
   const take = (byte) => {
     if (isTester) hear(byte);
-    if (uno.isRunning) return;
+    if (uno.isRunning || uno.baud !== uno.speaks) return;
     command.push(byte);
     if (command.length < length(command)) return;
     const [first, second, third] = command;
