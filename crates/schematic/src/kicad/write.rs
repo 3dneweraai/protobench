@@ -616,7 +616,7 @@ impl Sheet<'_> {
         own.parts.truncate(self.kit.own);
         for buy in own.shopping() {
             let (references, value, entry) = match buy.good {
-                Good::Board => {
+                Good::Board(_) => {
                     let [reference, value] = look::BOARD.map(ToOwned::to_owned);
                     (reference, value, &parts::BOARD)
                 }

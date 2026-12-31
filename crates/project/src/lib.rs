@@ -69,6 +69,9 @@ pub use why::{Answer, Check, Proof, State, Step, Stray, Told, Wish, why};
 /// The version of the file format this crate writes. Version 2 added
 /// `repository` and `source`; a file of version 1 still opens.
 pub const FORMAT: u32 = 2;
+/// The one a project on another board than an Uno is written in: a program from
+/// before there were others would take it for an Uno, and refuses it instead.
+pub const FORMAT_OF_BOARDS: u32 = 3;
 
 /// The licenses a project may carry. All let anyone use, study, change and
 /// share it.
@@ -119,7 +122,7 @@ impl License {
 /// A project.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Project {
-    /// Version of the format, [`FORMAT`].
+    /// Version of the format: [`FORMAT`], or [`FORMAT_OF_BOARDS`].
     pub format: u32,
     /// Its name.
     pub name: String,
@@ -143,6 +146,9 @@ pub struct Project {
     /// until they ask for that again. A published project never says this.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub apart: bool,
+    /// The board it is on. Left out, an Uno.
+    #[serde(default, skip_serializing_if = "Board::is_usual")]
+    pub board: Board,
     /// Whether there is a breadboard on the desk. Without one, parts lie on the
     /// desk or go straight into the pins of the board.
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
@@ -399,17 +405,12 @@ impl fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 impl Project {
-    /// The board it is on.
-    pub fn board(&self) -> Board {
-        Board::default()
-    }
-
     /// Reads a project file, and refuses one that could not be on a table.
     pub fn read(text: &str) -> Result<Self, ReadError> {
         let value: serde_json::Value = serde_json::from_str(text).map_err(ReadError::Invalid)?;
         let format = value.get("format").and_then(serde_json::Value::as_u64);
         if let Some(format) = format.and_then(|f| u32::try_from(f).ok())
-            && format > FORMAT
+            && format > FORMAT_OF_BOARDS
         {
             return Err(ReadError::Newer(format));
         }

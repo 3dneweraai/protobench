@@ -17,7 +17,7 @@ macro_rules! boards {
 }
 
 // A board is added by its folder and by its line here.
-boards!["uno"];
+boards!["uno", "nano"];
 
 static BOARDS: LazyLock<Vec<Board>> = LazyLock::new(|| {
     let read = |(id, text): (&&str, &&str)| {
