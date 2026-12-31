@@ -994,7 +994,7 @@ mod tests {
         let mut harness = window(WIDE, Theme::Dark);
         harness.run_steps(4);
         put(&mut harness, |project| {
-            project.parts[0].kind = protobench_project::Kind::Resistor { ohms: 22.0 };
+            project.parts[0].kind = protobench_project::Kind::ours("resistor").with("ohms", 22.0);
         });
         let ctx = harness.ctx.clone();
         let burn = crate::feature::action("burn").unwrap();

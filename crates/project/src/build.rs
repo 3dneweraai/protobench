@@ -558,7 +558,7 @@ pub(crate) fn strip(terminal: Terminal) -> Terminal {
 
 /// The LED soldered to a board, which is like any other.
 fn soldered(color: LedColor) -> Option<DiodeModel> {
-    let led = Kind::Led { color };
+    let led = Kind::new("led")?.with_chosen("color", color.word());
     match &led.package().branches[0].is {
         Is::Junction(junction) => junction.of(|name| led.chosen(name)).map(modelled),
         _ => None,

@@ -191,9 +191,15 @@ mod tests {
     /// A resistor and an LED with a wire between them, and one to a pin.
     fn two() -> Project {
         let mut project = Project::empty("Two", "blink.hex");
-        project.add_part(Kind::Resistor { ohms: 220.0 }, legs(&["c1", "c5"]));
+        project.add_part(
+            Kind::ours("resistor").with("ohms", 220.0),
+            legs(&["c1", "c5"]),
+        );
         let color = LedColor::Red;
-        project.add_part(Kind::Led { color }, legs(&["c8", "c9"]));
+        project.add_part(
+            Kind::ours("led").with_chosen("color", color.word()),
+            legs(&["c8", "c9"]),
+        );
         project.add_wire(at("D8"), at("a1"));
         project.add_wire(at("a5"), at("b8"));
         project.add_wire(at("e9"), at("B-9"));
@@ -264,8 +270,11 @@ mod tests {
     fn along_a_rail_a_wire_keeps_its_distance() {
         let mut project = Project::empty("Rail", "blink.hex");
         let color = LedColor::Green;
-        project.add_part(Kind::Led { color }, legs(&["a4", "B-4"]));
-        project.add_part(Kind::Diode, legs(&["c10", "c13"]));
+        project.add_part(
+            Kind::ours("led").with_chosen("color", color.word()),
+            legs(&["a4", "B-4"]),
+        );
+        project.add_part(Kind::ours("diode"), legs(&["c10", "c13"]));
         project.add_wire(at("B-7"), at("a13"));
         project.add_wire(at("GND"), at("B-1"));
         let moves = [(0, legs(&["a6", "B-6"])), (1, legs(&["c12", "c15"]))];
@@ -278,7 +287,7 @@ mod tests {
     #[test]
     fn a_wire_clipped_to_a_loose_leg_stays_on_it() {
         let mut project = two();
-        let lying = project.add_part(Kind::Buzzer, project.loose(2));
+        let lying = project.add_part(Kind::ours("buzzer"), project.loose(2));
         let clipped = project.parts[lying].legs[0];
         project.add_wire(clipped, at("d9"));
         assert_eq!(project.wires_among(&[1, lying]), [3]);

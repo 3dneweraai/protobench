@@ -53,7 +53,10 @@ mod tests {
         let (one, other) = (Terminal::Digital(5), Terminal::Digital(6));
         assert_eq!(project.on_i2c(one, other), BTreeMap::new());
         // By the name a person gave it.
-        let display = project.parts.iter_mut().find(|p| p.kind == Kind::Oled);
+        let display = project
+            .parts
+            .iter_mut()
+            .find(|p| p.kind == Kind::ours("oled"));
         display.unwrap().name = Some("Screen".to_owned());
         assert_eq!(project.on_i2c(data, clock)[&0x3C], "Screen");
     }
