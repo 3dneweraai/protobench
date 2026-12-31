@@ -432,6 +432,43 @@ fn every_example_is_laid_again_from_what_is_joined() {
 }
 
 #[test]
+fn a_button_is_built_on_its_four_legs() {
+    let path = bench("four-legs");
+    let build = |legs: Value, wires: Value| {
+        let mut button = json!({"id": "S1", "kind": "button"});
+        if !legs.is_null() {
+            button["legs"] = legs;
+        }
+        let asked = json!({
+            "path": path,
+            "parts": [button],
+            "nets": [["D2", "S1.1"], ["S1.2", "GND"]],
+            "wires": wires,
+        });
+        call("build", &asked)
+    };
+    let (told, wrong) = build(Value::Null, json!([]));
+    assert!(!wrong && told.contains("its other two legs in"), "{told}");
+    let project = Project::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(project.parts[0].holes().len(), 4);
+
+    // A wire on a leg with no name is on the button.
+    let wires = json!([["D2", "j10"], ["a12", "GND"]]);
+    let (told, wrong) = build(json!(["e10", "f12"]), wires);
+    assert!(!wrong, "{told}");
+    let there = "S1 e10 f12, and its other two legs in f10, joined to e10, and e12, joined to f12";
+    assert!(told.contains(there), "{told}");
+    assert!(told.contains("2 wires"), "{told}");
+
+    // As in older projects, and it is told of.
+    let (told, wrong) = build(json!(["e10", "f10"]), json!([]));
+    assert!(
+        !wrong && told.contains("S1 e10 f10, a button with two legs"),
+        "{told}"
+    );
+}
+
+#[test]
 fn a_circuit_is_built_from_what_is_joined_and_run() {
     let path = bench("lamp");
     let asked = json!({
