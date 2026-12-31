@@ -43,7 +43,7 @@ fn with(size: Vec2, theme: Theme, project: Project) -> Window {
 }
 
 fn opens(harness: &mut Window) {
-    harness.key_press(Key::M);
+    harness.key_press(Key::D);
     harness.run_steps(60);
     assert!(harness.state().is_building());
 }
@@ -344,7 +344,7 @@ fn an_empty_bench_has_nothing_to_build_and_a_phone_has_the_button_too() {
     assert!((action.stop)(harness.state()).is_some());
 
     let mut harness = with(PHONE, Theme::Light, read(DIMMER));
-    press(&mut harness, &format!("{button} (M)"));
+    press(&mut harness, &format!("{button} (D)"));
     harness.run_steps(3);
     assert!(harness.state().is_building());
 }

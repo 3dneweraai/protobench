@@ -278,6 +278,9 @@ fn done(before: &Project, after: &Project) -> Vec<(&'static str, &'static str)> 
     if before.name != after.name {
         done.push(("gave the project a name", ""));
     }
+    if changes.noted {
+        done.push(("wrote on the bench", ""));
+    }
     if before.breadboard != after.breadboard {
         let what = if after.breadboard {
             "put the breadboard on the desk"
@@ -301,6 +304,8 @@ fn changed(was: &Part, is: &Part) -> &'static str {
         } else {
             "unlocked a part"
         }
+    } else if was.notes != is.notes {
+        "wrote on a part"
     } else {
         "gave a part a name"
     }
@@ -329,6 +334,7 @@ fn words_of(project: &Project) -> Vec<String> {
         words.extend(part.name.clone());
         words.extend(Some(part.id.clone()).filter(|id| is_a_name(id)));
     }
+    words.extend(project.all_notes().map(|(_, note)| note.text.clone()));
     words
 }
 
@@ -569,6 +575,16 @@ mod tests {
             told(&|project| "Mine".clone_into(&mut project.name)),
             [("gave the project a name", "")]
         );
+        let note = || protobench_project::Note {
+            text: "For Ada".to_owned(),
+            ..Default::default()
+        };
+        assert_eq!(
+            told(&|project| project.notes.push(note())),
+            [("wrote on the bench", "")]
+        );
+        let on_part = told(&|project| project.parts[0].notes.push(note()));
+        assert_eq!(on_part[0].0, "wrote on a part");
         let many = |project: &mut Project| (0..=MANY).for_each(|_| add(project));
         assert_eq!(told(&many), [("put another circuit on the bench", "")]);
     }
@@ -582,6 +598,10 @@ mod tests {
         project.repository = Some("ada-l/porch-light".to_owned());
         project.parts[0].name = Some("Left lamp".to_owned());
         "lamp_two".clone_into(&mut project.parts[1].id);
+        project.parts[1].notes = vec![protobench_project::Note {
+            text: "For Grace".to_owned(),
+            ..Default::default()
+        }];
         let words = words_of(&project);
         for word in [
             "Porch",
@@ -592,6 +612,7 @@ mod tests {
             "ada-l/porch-light",
             "Left lamp",
             "lamp_two",
+            "For Grace",
         ] {
             assert!(words.iter().any(|one| one == word), "{word}");
         }

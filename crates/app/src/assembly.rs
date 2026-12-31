@@ -43,7 +43,7 @@ const ACTIONS: &[Action] = &[
         Sign::Drawn(plugged),
         |app, _| app.open_assembly(),
     )
-    .key(Modifiers::NONE, Key::M)
+    .key(Modifiers::NONE, Key::D)
     .when(hands_free)
     .unless(|app| {
         let project = &app.sim.opened.project;

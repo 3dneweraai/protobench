@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use protobench_project::{
-    COLUMNS, Kind, License, Net, NetKind, Netlist, Part, Project, Refusal, Terminal, WIRE_COLORS,
-    Wire,
+    COLUMNS, Kind, License, Net, NetKind, Netlist, Note, Part, Project, Refusal, Terminal,
+    WIRE_COLORS, Wire,
 };
 use protobench_view::{Body, Camera, Ghost, Scene, fit, fit_across, legs, place};
 use serde_json::{Map, Value, json};
@@ -43,7 +43,9 @@ pub(crate) fn settings(kind: Kind) -> Map<String, Value> {
 }
 
 /// What a part is told that is no setting of its kind.
-const PLACED: [&str; 7] = ["id", "kind", "legs", "stand", "quarters", "name", "locked"];
+const PLACED: [&str; 8] = [
+    "id", "kind", "legs", "stand", "quarters", "name", "locked", "notes",
+];
 
 /// A kind from what was told of the part called `id`: what is left out is as
 /// it comes out of the box, and what its kind does not have is refused.
@@ -761,6 +763,12 @@ fn sign(project: &mut Project, told: &Value) -> Result<(), String> {
         let read: Result<License, _> = serde_json::from_value(license.clone());
         project.license = read.map_err(|e| format!("license: {e}"))?;
     }
+    if let Some(notes) = told.get("notes").filter(|notes| !notes.is_null()) {
+        let read: Result<Vec<Note>, _> = serde_json::from_value(notes.clone());
+        project.notes = read.map_err(|e| {
+            format!("`notes` is a list of {{\"text\": \"...\", \"to\": \"D9\"}}: {e}")
+        })?;
+    }
     Ok(())
 }
 
@@ -869,6 +877,8 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
             Some(Value::String(typed)) => Part::name_from(&typed).filter(|name| name != id),
             Some(other) => return Err(format!("{id}: `name` is a text, not {other}")),
         };
+        let notes = field("notes").map(serde_json::from_value::<Vec<Note>>);
+        let notes = notes.transpose().map_err(wrong)?;
         let locked = match field("locked") {
             None => false,
             Some(Value::Bool(locked)) => locked,
@@ -895,6 +905,7 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
             turn: turn.unwrap_or(0),
             name: own,
             locked,
+            notes: notes.unwrap_or_default(),
         });
     }
     let mut laying = Laying {
@@ -1042,11 +1053,15 @@ fn pin(project: &mut Project) {
 }
 
 /// What was told, with what goes without saying of the parts that are in the
-/// file, `was`: the name each one has, whether it is locked, and where a
-/// locked one is. `known` is the project as the assistant knew it: what is
-/// told as it was there is no change of it.
+/// file, `was`: the name each one has, what is written on it, whether it is
+/// locked, and where a locked one is. `known` is the project as the assistant
+/// knew it: what is told as it was there is no change of it.
 pub(super) fn held(told: &Value, was: &Project, known: Option<&Project>) -> Value {
     let mut told = told.clone();
+    // The notes of the bench as they were known: what was written since stays.
+    if known.is_some_and(|known| told["notes"] == json!(known.notes)) {
+        told["notes"] = json!(was.notes);
+    }
     for part in told["parts"].as_array_mut().into_iter().flatten() {
         let Some(there) = part["id"].as_str().and_then(|id| was.part(id)) else {
             continue;
@@ -1061,6 +1076,11 @@ pub(super) fn held(told: &Value, was: &Project, known: Option<&Project>) -> Valu
         });
         if part["name"].is_null() || as_known {
             part["name"] = json!(there.name);
+        }
+        // What the person wrote on it stays, as what they called it does.
+        let as_known = known.is_some_and(|known| part["notes"] == json!(known.notes));
+        if part["notes"].is_null() || as_known {
+            part["notes"] = json!(there.notes);
         }
         // That it is not locked is never told but to unlock it.
         let as_known = known.is_some_and(|known| known.locked && part["locked"] == true);
@@ -1137,6 +1157,9 @@ pub(crate) fn told(project: &Project) -> Value {
     });
     if let Some(author) = &project.author {
         all["author"] = json!(author);
+    }
+    if !project.notes.is_empty() {
+        all["notes"] = json!(project.notes);
     }
     all
 }

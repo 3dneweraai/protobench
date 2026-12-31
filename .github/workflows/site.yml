@@ -1,9 +1,19 @@
 name: Site
 
 # What reaches main is the site anyone opens, some minutes later:
-# https://3dneweraai.github.io/protobench/. It is built here and not in the CI,
-# so that it waits for no test and no test waits for it. What reaches main was
-# checked as a pull request, and the CI of main says whether joining broke it.
+# https://protobench.3dneweraai.com/, on Cloudflare Pages. It is built here and
+# not in the CI, so that it waits for no test and no test waits for it. What
+# reaches main was checked as a pull request, and the CI of main says whether
+# joining broke it.
+#
+# Needs two repository secrets:
+#   CLOUDFLARE_API_TOKEN   a token that may write Cloudflare Pages on the account
+#   CLOUDFLARE_ACCOUNT_ID  the account the project `protobench` is in
+#
+# `functions/` goes up with it: the address a page connects a GitHub account
+# through, `/login/…`. The address the site had before,
+# https://3dneweraai.github.io/protobench/, sends whoever comes to the new one:
+# scripts/moved.mjs.
 on:
   push:
     branches: [main]
@@ -63,12 +73,20 @@ jobs:
         run: |
           if [ -n "$LINKS" ]; then printf '%s' "$LINKS" | python3 -m json.tool > site/shop/links.json; fi
           if [ -n "$PRICES" ]; then printf '%s' "$PRICES" | python3 -m json.tool > site/shop/prices.json; fi
+      # A site goes up whole or not at all, and the one before stays until it
+      # did.
+      - uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=protobench --branch=main
+      - run: node scripts/moved.mjs moved
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: moved
 
-  publish:
-    name: Publish the site
+  moved:
+    name: Send the old address to the site
     needs: build
     runs-on: ubuntu-latest
     permissions:

@@ -11,6 +11,7 @@ use crate::{
 };
 
 pub(crate) mod errand;
+mod marks;
 mod panel;
 #[cfg(not(target_arch = "wasm32"))]
 mod tools;

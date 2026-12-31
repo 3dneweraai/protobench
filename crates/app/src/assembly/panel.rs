@@ -165,8 +165,8 @@ impl App {
         ui.add_space(5.0);
         let button = theme::button_as_tall(ui, FINGER, name, ink, plugged);
         let more = tr(
-            "Step by step, on a real breadboard (M)",
-            "Passo a passo, numa protoboard de verdade (M)",
+            "Step by step, on a real breadboard (D)",
+            "Passo a passo, numa protoboard de verdade (D)",
         );
         if button.on_hover_text(more).clicked() {
             self.open_assembly();
