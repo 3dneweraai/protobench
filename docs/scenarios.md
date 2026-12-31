@@ -205,7 +205,6 @@ source beside it, install a compiler in a step before, `sudo apt-get install -y
 gcc-avr avr-libc` for a program in C or `arduino-cli` with the core
 `arduino:avr` for a sketch, and add `build: always`.
 
-There is no release of Protobench to download yet, so the first run builds it,
-in some ten minutes, and keeps it in the cache of the repository: the next ones
-take seconds. When there is a release the action will download it, and nothing
-changes for who uses it.
+The first run builds Protobench from the source of the version of the action that
+was asked for, in some ten minutes, and keeps it in the cache of the repository:
+the next ones take seconds.

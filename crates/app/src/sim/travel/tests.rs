@@ -1,4 +1,4 @@
-use protobench_project::{Project, Trouble};
+use protobench_project::{Kind, Project, Trouble};
 
 use super::*;
 use crate::Opened;

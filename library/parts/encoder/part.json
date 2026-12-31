@@ -4,7 +4,7 @@
   "letter": "ENC",
   "shopping": {"name": ["Rotary encoder KY-040", "Encoder rotativo KY-040"]},
   "settings": [
-    {"name": "position", "from": -1000, "to": 1000, "rest": 0, "unit": "clicks"}
+    {"name": "position", "from": -1000, "to": 1000, "rest": 0, "unit": "clicks", "new": 0, "hand": {"name": ["Turn", "Girar"], "when": ["when I turn", "quando giro"]}}
   ],
   "presses": 5,
   "legs": [
@@ -19,8 +19,8 @@
     {"any": ["SW", "DT", "CLK"]}
   ],
   "branches": [
-    {"between": ["+", "CLK"], "how": "resists"},
-    {"between": ["+", "DT"], "how": "resists"},
+    {"between": ["+", "CLK"], "how": "resists", "ohms": 10000},
+    {"between": ["+", "DT"], "how": "resists", "ohms": 10000},
     {"between": ["CLK", "GND"], "how": "contact", "strong": true},
     {"between": ["DT", "GND"], "how": "contact", "strong": true},
     {"between": ["SW", "GND"], "how": "contact", "strong": true}

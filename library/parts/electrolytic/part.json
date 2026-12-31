@@ -4,14 +4,14 @@
   "letter": "C",
   "shopping": {"name": ["Electrolytic capacitor {farads}", "Capacitor eletrolítico {farads}"]},
   "settings": [
-    {"name": "farads", "above": 0, "unit": "farad"}
+    {"name": "farads", "above": 0, "unit": "farad", "new": 0.0001, "made": [9.99e-7, 0.1], "values": [1e-06, 1e-05, 4.7e-05, 0.0001, 0.00047, 0.001]}
   ],
   "legs": [
     {"name": "+", "told": ["long leg", "perna comprida"]},
     {"name": "-", "told": ["short leg", "perna curta"]}
   ],
   "branches": [
-    {"between": ["+", "-"], "how": "holds"}
+    {"between": ["+", "-"], "how": "holds", "farads": "farads"}
   ],
   "reversed": "bursts",
   "deeds": [

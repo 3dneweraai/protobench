@@ -18,6 +18,7 @@ mod heed;
 mod kind;
 mod lately;
 mod merge;
+mod named;
 mod needs;
 mod netlist;
 mod note;
@@ -55,7 +56,9 @@ pub use paths::{Along, Link, Paths, Route};
 pub use protobench_core::Tally;
 pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_instruments::Wave;
-pub use protobench_library::Reversed;
+pub use protobench_library::{
+    Choice, Hand, Note as Advice, Range, Reversed, Shows, Side as Pole, Unit, guide,
+};
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
 pub use record::{Facts, Record};
 pub use recording::Recording;

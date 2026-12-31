@@ -4,12 +4,12 @@
   "letter": "Q",
   "shopping": {"name": ["NPN transistor 2N2222", "Transistor NPN 2N2222"]},
   "legs": [
-    {"name": "C"},
+    {"name": "C", "wants": "+"},
     {"name": "B"},
-    {"name": "E"}
+    {"name": "E", "wants": "-"}
   ],
   "branches": [
-    {"between": ["C", "E"], "how": "channel", "strong": true},
+    {"between": ["C", "E"], "how": "channel", "transistor": {"saturation": 1e-14, "gain": 200, "reverse_gain": 3}, "strong": true},
     {"between": ["B", "E"], "how": "diode", "strong": true}
   ],
   "limits": {"amperes": 0.6},
