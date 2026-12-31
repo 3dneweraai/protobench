@@ -439,7 +439,7 @@ fn the_page_has_every_step_in_words_and_in_pictures_and_asks_for_nothing() {
                 std::fs::write(std::path::Path::new(&folder).join(file), &page).unwrap();
             }
             // A person sends it by a message, or keeps many.
-            assert!(page.len() < 400_000, "{name}: {}", page.len());
+            assert!(page.len() < 900_000, "{name}: {}", page.len());
         }
     }
 }

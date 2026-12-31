@@ -7,7 +7,7 @@ use eframe::egui::{Color32, Key, Modifiers, Painter, Pos2, Rect, Shape, Stroke, 
 use crate::{
     app::App,
     bars::{Bar, OnBar},
-    feature::{Action, Feature, Heard, Section, Sign},
+    feature::{Action, Feature, Heard, Section, Sign, on_desk},
     keys::hands_free,
     text::tr,
 };

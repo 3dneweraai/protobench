@@ -436,7 +436,13 @@ impl<'a> Table<'a> {
                 } else {
                     0.0
                 };
-                pen.words([x + to, y + inward], 1.75, "#ffffff", true, &name);
+                pen.words(
+                    [x + to, y + inward],
+                    if name.len() > 2 { 1.2 } else { 1.5 },
+                    "#ffffff",
+                    true,
+                    &name,
+                );
             }
         }
     }
@@ -503,9 +509,8 @@ impl<'a> Table<'a> {
         let Some(around) = Area::around(legs.iter().copied()) else {
             return;
         };
-        let [x, y] = around.middle();
         for leg in &legs {
-            pen.line(*leg, [x, y], "#9a9ca1", 0.7);
+            pen.line(*leg, around.middle(), "#9a9ca1", 0.7);
         }
         match (part.kind, &legs[..]) {
             (Kind::Resistor { ohms }, [a, b, ..]) => Self::resistor(pen, *a, *b, ohms),
@@ -824,6 +829,7 @@ impl<'a> Table<'a> {
         let is_wire = matches!(what, What::Wire(_));
         // What each label takes, not to go over another.
         let mut taken: Vec<Area> = Vec::new();
+        let mut labels: Vec<(Point, Area, String)> = Vec::new();
         for (at, name) in places {
             let is_up = if is_wire {
                 // Away from the middle of the boards, where there is less.
@@ -861,6 +867,10 @@ impl<'a> Table<'a> {
             pen.line(at, label, NOW, 0.4);
             pen.circle(at, 1.35, "none", "#ffffff", 1.1);
             pen.circle(at, 1.35, "none", NOW, 0.6);
+            labels.push((label, own, name));
+        }
+        // Over the lines of all of them.
+        for (label, own, name) in labels {
             pen.rect(own, 0.9, "#ffffff", NOW);
             pen.words(label, size, INK, true, &name);
         }
