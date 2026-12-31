@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use crate::{
     app::{App, Carry, EDGE, NARROW},
+    bars::{Bar, OnBar},
     card::{self, Page, Wish},
     feature::{Action, Feature, Section, Sign},
     files,
@@ -36,7 +37,24 @@ pub(crate) const FEATURE: Feature = Feature::new("shelf")
         ("part card", "the list of parts"),
         ("part guide", "the guide of a part"),
     ])
-    .shows(&[("the list of parts", |app| app.listed)]);
+    .shows(&[("the list of parts", |app| app.listed)])
+    .bar(&[
+        OnBar::new("list", Bar::Project, 20)
+            .when_wide()
+            .lit(|app| app.listed)
+            .does(|app, _| app.listed = !app.listed),
+        OnBar::new("list", Bar::Views, 90)
+            .when_narrow()
+            .signed(|_| Sign::Icon(icon::PLUS))
+            .lit(|app| app.listed)
+            .does(|app, _| {
+                app.listed = !app.listed;
+                app.asked = None;
+                if app.listed {
+                    app.clear_column();
+                }
+            }),
+    ]);
 
 const ACTIONS: &[Action] = &[
     Action::new(

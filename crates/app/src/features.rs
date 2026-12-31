@@ -4,8 +4,10 @@
 use crate::feature::Feature;
 
 pub(crate) static FEATURES: &[&Feature] = &[
+    &crate::analyzer::FEATURE,
     &crate::arrange::FEATURE,
     &crate::assistant::FEATURE,
+    &crate::bars::FEATURE,
     &crate::bench::FEATURE,
     &crate::board::FEATURE,
     &crate::carry::FEATURE,

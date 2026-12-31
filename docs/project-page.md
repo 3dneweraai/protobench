@@ -115,7 +115,7 @@ use.
 project, gives the code and shows how it looks:
 
 ```html
-<iframe src="https://paginas.leandroferreira.me/protobench/embed/?owner/name&amp;inputs"
+<iframe src="https://3dneweraai.github.io/protobench/embed/?owner/name&amp;inputs"
   title="The name of the project" loading="lazy" allow="fullscreen"
   style="width: 100%; aspect-ratio: 16 / 10; min-height: 340px; border: 0; border-radius: 12px"></iframe>
 ```

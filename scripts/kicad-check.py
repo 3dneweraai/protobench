@@ -13,6 +13,7 @@ import json
 import pathlib
 import re
 import sys
+import zipfile
 
 folder = pathlib.Path(sys.argv[1])
 version = (folder / "version").read_text().strip()
@@ -95,6 +96,14 @@ for sheet in sheets:
             footprint = their_parts.get(reference, ("", ""))[1]
             if pin not in pads.get(footprint, set()):
                 problems.append(f"{name}: {footprint} has no pad {pin}, of {reference}")
+    # What a browser gives in one file is what is in the folder.
+    with zipfile.ZipFile(sheet.parent / "all.zip") as inside:
+        for entry in inside.infolist():
+            file = sheet.parent / pathlib.PurePosixPath(entry.filename).name
+            if inside.read(entry) != file.read_bytes():
+                problems.append(f"{name}: {entry.filename} is not the same in the ZIP")
+        if len(inside.infolist()) < 4:
+            problems.append(f"{name}: the ZIP has only {inside.namelist()}")
     if sheet.parent.parent.name == "clean":
         report = json.loads(sheet.with_suffix(".erc.json").read_text())
         for page in report["sheets"]:

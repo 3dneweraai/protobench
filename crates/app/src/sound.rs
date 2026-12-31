@@ -6,14 +6,33 @@
 //! sound card; in a browser they are oscillators of its own.
 
 use crate::{
+    bars::{Bar, OnBar},
     feature::{Action, Feature, Section, Sign},
     panels::speaker,
+    text::tr,
 };
 
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("sound")
     .actions(ACTIONS)
-    .shows(&[("the sound", |app| !app.muted)]);
+    .shows(&[("the sound", |app| !app.muted)])
+    // What is heard of the bench, beside what is seen of it.
+    .bar(&[OnBar::new("sound", Bar::Views, 32)
+        .leaves(20)
+        .called(|app| {
+            if app.muted {
+                tr("Turn the sound on", "Ligar o som")
+            } else {
+                tr("Turn the sound off", "Desligar o som")
+            }
+        })
+        .signed(|app| {
+            if app.muted {
+                Sign::Drawn(|painter, at, ink| speaker(painter, at, ink, true))
+            } else {
+                Sign::Drawn(|painter, at, ink| speaker(painter, at, ink, false))
+            }
+        })]);
 
 const ACTIONS: &[Action] = &[Action::new(
     "sound",

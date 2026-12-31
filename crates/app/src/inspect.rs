@@ -12,10 +12,11 @@ use protobench_engine_avr::{Atmega328p, Counts, TimerLook, Wave};
 use crate::{
     FLASH,
     app::App,
+    bars::{Bar, OnBar},
+    column::Column,
     debug::{self, DATA, Held, Image, Reading, Unread, Variable, Why, chip},
     feature::{self, Action, Feature, Heard, Sign},
     monitor,
-    panels::Column,
     text::{quantity, tr},
     theme::{self, Glass, Tokens, icon},
 };
@@ -24,7 +25,12 @@ use crate::{
 pub(crate) const FEATURE: Feature = Feature::new("inspect")
     .actions(ACTIONS)
     .places(&[("inside", "the inside of the chip")])
-    .shows(&[("the inside of the chip", |app| app.inside.open)]);
+    .shows(&[("the inside of the chip", |app| app.is_in_column(&COLUMN))])
+    .column(&COLUMN)
+    .bar(&[OnBar::new("inside", Bar::Views, 80).lit(|app| app.is_in_column(&COLUMN))]);
+
+/// The chip, where the inspector is.
+pub(crate) const COLUMN: Column = Column::new("inside", App::inside).share(0.46);
 
 const ACTIONS: &[Action] = &[
     Action::new(
@@ -35,13 +41,13 @@ const ACTIONS: &[Action] = &[
          memoria variaveis portas atmega328p",
         Sign::Drawn(drawn_chip),
         |app, _| {
-            if app.comes_forward(|app| app.inside.open) {
+            if app.comes_forward(|app| app.is_in_column(&COLUMN)) {
                 app.look_inside();
             }
         },
     )
     .key(Modifiers::NONE, Key::I)
-    .on(|app| app.inside.open && !app.is_behind())
+    .on(|app| app.is_in_column(&COLUMN) && !app.is_behind())
     .at(70),
     Action::new(
         "step over",
@@ -152,7 +158,6 @@ enum Section {
 /// The inside of the chip in the window.
 #[derive(Debug)]
 pub(crate) struct Inside {
-    pub(crate) open: bool,
     /// Which sections a person opened or closed.
     sections: [Option<bool>; 9],
     /// The chip when the program last stopped, and the stop before.
@@ -171,7 +176,6 @@ pub(crate) struct Inside {
 impl Default for Inside {
     fn default() -> Self {
         Self {
-            open: false,
             sections: [None; 9],
             now: None,
             before: None,
@@ -338,10 +342,10 @@ impl Step {
 impl App {
     /// Shows the inside of the chip, or puts it away.
     pub(crate) fn look_inside(&mut self) {
-        if self.inside.open {
-            self.inside.open = false;
+        if self.is_in_column(&COLUMN) {
+            self.clear_column();
         } else {
-            self.open_in_column(Column::Inside);
+            self.open_in_column(&COLUMN);
         }
     }
 
@@ -435,7 +439,7 @@ impl App {
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if theme::icon_button(ui, icon::CLOSE, tr("Close", "Fechar"), false).clicked() {
-                        self.inside.open = false;
+                        self.clear_column();
                     }
                 });
             });
@@ -1508,7 +1512,7 @@ mod tests {
         let name = tr("Inside the chip (I)", "Dentro do chip (I)");
         harness.get_by_label(name).click();
         harness.run_steps(3);
-        assert!(harness.state().inside.open);
+        assert!(harness.state().is_in_column(&COLUMN));
     }
 
     /// Clicks on the first of that name: the steps are over the code and in
@@ -1581,80 +1585,6 @@ mod tests {
         stops(&mut harness);
         assert_eq!(harness.state().sim.debug.why, Some(Why::Breakpoint));
         assert_eq!(harness.state().sim.chip().unwrap().program_counter(), at);
-    }
-
-    #[test]
-    #[ignore = "needs a GPU, or lavapipe"]
-    fn the_tools_keep_clear_of_the_clock_and_fold_where_there_is_no_room() {
-        for wide in [
-            1_444.0, 1_443.0, 1_360.0, 1_332.0, 1_331.0, 1_300.0, 1_299.0, 1_240.0, 1_239.0,
-            1_050.0, 1_049.0, 1_000.0, 981.0,
-        ] {
-            let mut harness = window(vec2(wide, 760.0), egui::Theme::Light);
-            // The clock is at its widest while it says the pace it goes at.
-            harness.state_mut().sim.reached = Some(0.5);
-            harness.run_steps(4);
-            let panels = &harness.state().panels;
-            let (transport, tools) = (panels[1], panels[2]);
-            assert!(
-                transport.right() < tools.left(),
-                "{wide}: {transport:?} {tools:?}"
-            );
-            assert!(tools.right() <= wide, "{wide}: {tools:?}");
-            let search = tr("Search everything (Ctrl+K)", "Buscar tudo (Ctrl+K)");
-            let has_search = harness.query_by_label(search).is_some();
-            assert_eq!(has_search, wide >= 1_050.0, "{wide}");
-            let labels = tr("Labels (L)", "Legendas (L)");
-            if wide > 1_239.0 {
-                assert!(harness.query_by_label(labels).is_some());
-                continue;
-            }
-            assert!(harness.query_by_label(labels).is_none());
-            click(
-                &mut harness,
-                tr(
-                    "More: what shows and is heard",
-                    "Mais: o que aparece e se ouve",
-                ),
-            );
-            let shown = harness.state().shown.labels;
-            click(&mut harness, labels);
-            assert_ne!(harness.state().shown.labels, shown);
-            assert!(harness.query_by_label(search).is_some());
-            // It stays, for the next one.
-            assert!(harness.query_by_label(labels).is_some());
-            picture(&mut harness, &format!("tools-{wide}.png"));
-        }
-        // On a phone all of it is there.
-        let search = tr("Search everything (Ctrl+K)", "Buscar tudo (Ctrl+K)");
-        for wide in [396.0, 390.0] {
-            let mut harness = window(vec2(wide, 760.0), egui::Theme::Dark);
-            harness.run_steps(4);
-            let tools = harness.state().panels[2];
-            assert!(tools.left() >= 8.0 && tools.right() <= wide, "{tools:?}");
-            for name in [search, tr("Labels (L)", "Legendas (L)")] {
-                assert!(tools.contains_rect(harness.get_by_label(name).rect()));
-            }
-            picture(&mut harness, &format!("tools-{wide}.png"));
-        }
-        // On a small one some of it is behind a button.
-        let mut harness = window(vec2(360.0, 640.0), egui::Theme::Dark);
-        harness.run_steps(4);
-        let tools = harness.state().panels[2];
-        assert!(tools.left() >= 8.0 && tools.right() <= 360.0, "{tools:?}");
-        assert!(tools.contains_rect(harness.get_by_label(search).rect()));
-        picture(&mut harness, "tools-360.png");
-        let mut harness = window(vec2(320.0, 640.0), egui::Theme::Light);
-        harness.run_steps(4);
-        let tools = harness.state().panels[2];
-        assert!(tools.left() >= 8.0 && tools.right() <= 320.0, "{tools:?}");
-        assert!(tools.contains_rect(harness.get_by_label(search).rect()));
-        assert!(
-            harness
-                .query_by_label(tr("Labels (L)", "Legendas (L)"))
-                .is_none()
-        );
-        picture(&mut harness, "tools-320.png");
     }
 
     #[test]

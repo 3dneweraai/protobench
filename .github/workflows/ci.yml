@@ -184,6 +184,8 @@ jobs:
       - run: node scripts/web-test.mjs web-test.png
         env:
           SENDS_REPORTS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.PROTOBENCH_REPORTS_DSN != '' && 'yes' || '' }}
+      # What a person saves from the page comes down whole.
+      - run: node scripts/saves-test.mjs web-test-saves
       # What a page runs goes in a folder named after what is in it, and those of
       # the last day stay: see scripts/publish.mjs. From here on `web` is as it
       # goes to the site, and is tested so.

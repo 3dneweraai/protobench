@@ -237,7 +237,7 @@ fn file_name(project: &str) -> String {
 
 /// The folder what a person downloads goes in.
 #[cfg(not(target_arch = "wasm32"))]
-fn downloads() -> Option<std::path::PathBuf> {
+pub(super) fn downloads() -> Option<std::path::PathBuf> {
     let home = std::env::home_dir()?;
     let config = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from);
     let config = config.unwrap_or_else(|| home.join(".config"));
@@ -296,7 +296,7 @@ fn put_in(
 /// Gives a file to the browser, which puts it where it puts what is
 /// downloaded.
 #[cfg(target_arch = "wasm32")]
-fn hand_over(name: &str, bytes: &[u8]) -> Option<()> {
+pub(super) fn hand_over(name: &str, bytes: &[u8]) -> Option<()> {
     use eframe::wasm_bindgen::JsCast;
     let parts = web_sys::js_sys::Array::of1(&web_sys::js_sys::Uint8Array::from(bytes));
     let blob = web_sys::Blob::new_with_u8_array_sequence(&parts).ok()?;
@@ -311,14 +311,23 @@ fn hand_over(name: &str, bytes: &[u8]) -> Option<()> {
 }
 
 impl App {
-    /// The two files a schematic can be saved as, to pick from.
+    /// What a schematic can be saved as, to pick from: a picture of it, or
+    /// what makes a board.
     pub(super) fn schematic_files(&mut self, ui: &mut Ui) {
         let t = theme::of(ui);
         ui.set_width(250.0);
         ui.spacing_mut().item_spacing.y = 2.0;
         let svg = tr("Sharp at any size", "Nítido em qualquer tamanho");
         let png = tr("A picture, for a message", "Uma imagem, para uma mensagem");
-        for (kept, name, about) in [(Kept::Svg, "SVG", svg), (Kept::Png, "PNG", png)] {
+        let board = tr(
+            "To make a real board of it",
+            "Para fazer uma placa de verdade",
+        );
+        for (kept, name, about) in [
+            (Some(Kept::Svg), "SVG", svg),
+            (Some(Kept::Png), "PNG", png),
+            (None, "KiCad", board),
+        ] {
             let size = Vec2::new(ui.available_width(), 44.0);
             let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
             if response.hovered() || response.has_focus() {
@@ -331,10 +340,16 @@ impl App {
             };
             write(6.0, name, theme::medium(13.0), t.ink);
             write(24.0, about, theme::regular(11.0), t.ink_dim);
-            let label = format!("{} {name}", tr("Save as", "Salvar como"));
+            let label = match kept {
+                Some(_) => format!("{} {name}", tr("Save as", "Salvar como")),
+                None => tr("Export to KiCad", "Exportar para o KiCad").to_owned(),
+            };
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
             if response.clicked() {
-                self.save_schematic(kept);
+                match kept {
+                    Some(kept) => self.save_schematic(kept),
+                    None => self.save_for_kicad(),
+                }
                 ui.close();
             }
         }
@@ -344,14 +359,24 @@ impl App {
     pub(crate) fn save_schematic(&mut self, kept: Kept) {
         // It can be asked for with the drawing not in sight.
         self.draw_schematic();
-        let drawing = self.diagram.made.as_ref().map(|made| &made.drawing);
+        let drawing = self
+            .states
+            .get::<super::Diagram>()
+            .made
+            .as_ref()
+            .map(|made| &made.drawing);
         let Some(bytes) = drawing.and_then(|drawing| kept.write(drawing)) else {
             return;
         };
         let name = file_name(&self.sim.opened.project.name);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let folder = self.diagram.folder.clone().or_else(downloads);
+            let folder = self
+                .states
+                .get::<super::Diagram>()
+                .folder
+                .clone()
+                .or_else(downloads);
             let saved = folder.map(|folder| put_in(&folder, &name, kept.ending(), &bytes));
             let told = match saved {
                 Some(Ok(path)) => format!("{} {}", tr("Saved:", "Salvo:"), path.display()),

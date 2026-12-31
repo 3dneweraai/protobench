@@ -27,7 +27,8 @@ use self::draft::{Draft, QUIET, moved};
 pub(crate) const FEATURE: Feature = Feature::new("files")
     .actions(ACTIONS)
     .places(&[("files", "the files")])
-    .shows(&[("the files", |app| app.files.open)]);
+    .shows(&[("the files", |app| app.files.open)])
+    .bar(&[OnBar::new("files", Bar::Project, 10).called(|_| tr("Files (F)", "Arquivos (F)"))]);
 
 const ACTIONS: &[Action] = &[Action::new(
     "files",
@@ -45,6 +46,7 @@ const ACTIONS: &[Action] = &[Action::new(
 pub(crate) use self::view::{Language, Text, View, painted, text_view};
 use crate::{
     app::{App, BAR, EDGE, NARROW},
+    bars::{Bar, OnBar},
     feature::{Action, Feature, Section, Sign},
     github::Github,
     keys,
@@ -566,13 +568,6 @@ impl App {
         self.see_all();
     }
 
-    /// The switch between the bench and the files, for a bar.
-    pub(crate) fn files_switch(&mut self, ui: &mut Ui) {
-        if switch(ui, self.files.open).clicked() {
-            self.toggle_files();
-        }
-    }
-
     /// Keeps the project file and the bench together: what changed on the
     /// bench is written in the text, and what was typed goes on the bench
     /// once the typing stopped.
@@ -962,14 +957,16 @@ impl App {
         let was_open = self.files.open;
         let ctx = ui.ctx().clone();
         self.typing = ctx.egui_wants_keyboard_input();
-        if !self.typing && keys::is_pressed(&ctx, "files") {
+        if !self.typing && keys::is_pressed(self, &ctx, "files") {
             self.toggle_files();
         }
         egui::Area::new(Id::unique("files switch"))
             .anchor(Align2::LEFT_TOP, vec2(EDGE, EDGE))
             .show(&ctx, |ui| {
                 glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
-                    self.files_switch(ui);
+                    if switch(ui, self.files.open).clicked() {
+                        self.toggle_files();
+                    }
                 });
             });
         if self.files.open != was_open {
