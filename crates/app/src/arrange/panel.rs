@@ -429,7 +429,7 @@ impl App {
         self.play();
         let runs = self.sim.running && self.sim.error.is_none();
         let (glass, _) = self.look(ui);
-        if let Some(sim) = shown.as_deref_mut() {
+        if let Some(sim) = shown {
             std::mem::swap(&mut self.sim, sim);
             self.history.stand_in(false);
         }
