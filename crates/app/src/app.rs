@@ -68,6 +68,8 @@ pub struct App {
     pub(crate) camera: Option<Camera>,
     /// Where the camera is on its way to.
     pub(crate) flight: Option<Camera>,
+    /// The notes of the bench, as they are written and moved.
+    pub(crate) notes: crate::notes::Notes,
     /// Whether what is selected has the names of its pins around it.
     pub(crate) names_pins: bool,
     /// The angle to go back to from straight above.
@@ -217,6 +219,7 @@ impl App {
             portraits,
             camera: None,
             flight: None,
+            notes: crate::notes::Notes::default(),
             names_pins: false,
             before_above: crate::above::Before::default(),
             whole: None,
@@ -493,6 +496,8 @@ impl App {
         }
         if clicked && self.picked(self.pointed, tapped) {
             // It was for the scope.
+        } else if clicked && self.note_aimed(self.pointed) {
+            // It was for the arrow of a note.
         } else if clicked && adds {
             // One more, or one less. Nothing else is selected with others.
             if let Some(Thing::Part(part)) = self.pointed {
@@ -618,8 +623,10 @@ impl App {
         }
         self.mark_on_bench(ui);
         self.pin_names(ui);
-        let taken = self.names_around(ui);
+        let mut taken = self.names_around(ui);
+        taken.extend(self.notes_on_bench(ui, false));
         let taken = self.tags(ui, circuit.as_deref(), taken);
+        let taken = self.selftest_marks(ui, taken);
         self.problem_marks(ui, taken);
         self.probes(ui);
         #[cfg(not(target_arch = "wasm32"))]
@@ -1056,6 +1063,7 @@ impl eframe::App for App {
         } else {
             up
         };
+        self.note_editor(&ctx, glass);
         // Not among the panels: a part can be put down through it.
         egui::Area::new(Id::unique("status"))
             .anchor(up.0, up.1)
@@ -1523,9 +1531,10 @@ pub(crate) mod tests {
         harness.drop_at(to);
         harness.run_steps(2);
         assert_eq!(legs(&harness), ["e26", "f26"]);
-        // Onto the legs of the LED: it goes back, and says why.
+        // Onto the legs of the LED, held free: it goes back, and says why.
         let from = place(&harness, Thing::Part(0), size);
         let to = at(&harness, "d12", size).lerp(at(&harness, "d16", size), 0.5);
+        harness.event(egui::Event::ModifiersChanged(egui::Modifiers::ALT));
         drag(&mut harness, from, to);
         picture(&mut harness, "refused.png");
         harness.drop_at(to);
@@ -1534,6 +1543,15 @@ pub(crate) mod tests {
         assert_eq!(named(resistor), ["c8", "c12"]);
         assert!(harness.state().said.is_some());
         picture(&mut harness, "said.png");
+        // Without that key it goes in the nearest holes that are free.
+        harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        drag(&mut harness, from, to);
+        harness.drop_at(to);
+        harness.run_steps(2);
+        let project = &harness.state().sim.opened.project;
+        let landed = &project.parts[0].legs;
+        assert_ne!(named(landed), ["c8", "c12"]);
+        assert_eq!(project.check(), Ok(()));
     }
 
     #[test]

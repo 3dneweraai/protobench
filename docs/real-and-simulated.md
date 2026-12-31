@@ -7,8 +7,9 @@ knowing. The engine is `crates/selftest/src/compare.rs`; it opens no port.
 
 To ask for it, press **U** for the panel of the real board, pick the port, and
 press **Compare with the simulated one**: five seconds of the pins, or eight of
-what is printed. The board is left with the program of the project. An assistant
-has the tool `compare`.
+what is printed. The board is left with the program of the project. A pin
+that does something else is marked on the bench too, as in
+[the test of the wiring](wiring-test.md). An assistant has the tool `compare`.
 
 ## A program that talks
 

@@ -3,7 +3,7 @@
 //! decides is in `docs/arrange.md`.
 
 use eframe::egui::{Key, Modifiers};
-use protobench_arrange::Way;
+use protobench_arrange::{Measure, Way};
 use protobench_project::Project;
 
 use crate::{
@@ -57,5 +57,40 @@ fn is_laid(project: &Project, way: Way) -> bool {
             let mut parts = project.parts.iter();
             project.breadboard && parts.all(|part| part.locked || !part.is_loose())
         }
+    }
+}
+
+/// Whether what was found is worth changing the bench for. One that is laid that
+/// way already is only touched to gain by it, and it is no gain when wires cross
+/// more than they did.
+fn is_worth_it(project: &Project, way: Way, before: Measure, after: Measure) -> bool {
+    !is_laid(project, way) || after < before && !crosses_more(before, after)
+}
+
+fn crosses_more(before: Measure, after: Measure) -> bool {
+    after.crossings > before.crossings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fewer_wires_that_cross_more_are_no_gain() {
+        let takes = |wires, crossings| Measure {
+            wires,
+            crossings,
+            length: 500,
+        };
+        let mut project = Project::empty("one", "one.hex");
+        let is_worth =
+            |project: &Project, after| is_worth_it(project, Way::Breadboard, takes(20, 4), after);
+        project.breadboard = true;
+        assert!(is_worth(&project, takes(16, 4)));
+        assert!(!is_worth(&project, takes(16, 5)));
+        assert!(!is_worth(&project, takes(20, 4)));
+        // To go to the other way is for the person to say.
+        project.breadboard = false;
+        assert!(is_worth(&project, takes(16, 5)));
     }
 }

@@ -17,6 +17,7 @@ process are adapters, and swapping one does not touch the rest.
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
 | `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. |
 | `arrange` | Where each part of a circuit goes on the breadboard, and how the wires are laid, for it to be easy to follow. |
+| `assembly` | The steps that build a project on a real table, one part or one wire at a time, and what each says. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
 | `project` | The project file, and the bench it describes. |
 | `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |

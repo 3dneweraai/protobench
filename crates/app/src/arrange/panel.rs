@@ -11,17 +11,17 @@ use eframe::egui::{
     self, Align, Align2, Color32, Context, Id, Key, Layout, Modifiers, Painter, Pos2, Rect,
     RichText, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
 };
-use protobench_arrange::{Arranged, Measure, Way, Why, arrange, measure};
+use protobench_arrange::{Arranged, Arranging, Measure, Way, Why, measure};
 use protobench_project::{Project, Severity};
 use protobench_view::Camera;
 
-use super::is_laid;
+use super::{crosses_more, is_worth_it};
 use crate::{
     Opened,
     app::{App, EDGE, INSPECTOR, NARROW},
     problems,
     sim::Sim,
-    text::tr,
+    text::{Language, language, tr},
     theme::{self, FINGER, Glass, Tokens, icon},
 };
 
@@ -68,16 +68,18 @@ struct Preview {
     sim: Sim,
 }
 
-/// Work that takes about a second, away from the window where that can be.
+/// Work that takes from a moment to some seconds, away from the window where
+/// that can be.
 struct Job {
+    /// What each step of it answers: nothing, until the last one.
     #[cfg(not(target_arch = "wasm32"))]
-    answer: std::sync::mpsc::Receiver<Result<Arranged, Why>>,
-    /// A page has nobody else to do it. It is done some frames after, once it
-    /// was said that it is being done.
+    answer: std::sync::mpsc::Receiver<Option<Result<Arranged, Why>>>,
+    /// A page has nobody else to do it. It starts some frames after, once it
+    /// was said that it is being done, and does a step in each.
     #[cfg(target_arch = "wasm32")]
     waits: u8,
     #[cfg(target_arch = "wasm32")]
-    project: Project,
+    arranging: Arranging,
 }
 
 impl Job {
@@ -86,35 +88,51 @@ impl Job {
         let (told, answer) = std::sync::mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            // Nobody listens any more when the panel was closed.
-            let _ = told.send(arrange(&project, way));
+            let mut arranging = Arranging::new(project, way);
+            loop {
+                let step = arranging.step();
+                let is_done = step.is_some();
+                // Nobody listens any more when the panel was closed.
+                if told.send(step).is_err() || is_done {
+                    break;
+                }
+            }
             ctx.request_repaint();
         });
         Self { answer }
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn new(project: Project, _: Way, ctx: &Context) -> Self {
+    fn new(project: Project, way: Way, ctx: &Context) -> Self {
         ctx.request_repaint();
-        Self { waits: 3, project }
+        Self {
+            waits: 3,
+            arranging: Arranging::new(project, way),
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn poll(&mut self, _: Way, _: &Context) -> Option<Result<Arranged, Why>> {
+    fn poll(&mut self, _: &Context) -> Option<Result<Arranged, Why>> {
         use std::sync::mpsc::TryRecvError;
-        match self.answer.try_recv() {
-            Ok(answer) => Some(answer),
-            Err(TryRecvError::Empty) => None,
-            // It ended with nothing to say, which is a fault of ours.
-            Err(TryRecvError::Disconnected) => Some(Err(Why::NotTheSame)),
+        loop {
+            match self.answer.try_recv() {
+                Ok(Some(answer)) => return Some(answer),
+                Ok(None) => {}
+                Err(TryRecvError::Empty) => return None,
+                // It ended with nothing to say, which is a fault of ours.
+                Err(TryRecvError::Disconnected) => return Some(Err(Why::NotTheSame)),
+            }
         }
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn poll(&mut self, way: Way, ctx: &Context) -> Option<Result<Arranged, Why>> {
+    fn poll(&mut self, ctx: &Context) -> Option<Result<Arranged, Why>> {
         ctx.request_repaint();
         self.waits = self.waits.saturating_sub(1);
-        (self.waits == 0).then(|| arrange(&self.project, way))
+        if self.waits > 0 {
+            return None;
+        }
+        self.arranging.step()
     }
 }
 
@@ -172,7 +190,7 @@ impl Table {
             return;
         };
         let way = *way;
-        let Some(found) = job.poll(way, ctx) else {
+        let Some(found) = job.poll(ctx) else {
             return;
         };
         self.job = None;
@@ -191,8 +209,7 @@ impl Table {
         let sim = Sim::new(opened).map_err(Why::Broken)?;
         let after = measure(&project, &sim.scene);
         Ok(Preview {
-            // One that is laid this way already is only touched to gain by it.
-            is_better: !is_laid(&self.of.project, way) || after < self.before,
+            is_better: is_worth_it(&self.of.project, way, self.before, after),
             project,
             after,
             sim,
@@ -549,6 +566,15 @@ impl App {
             Some(Answer::No(why)) => line(ui, &say(why, way, project), t.ink),
             Some(Answer::Done(preview)) if preview.is_better => {
                 gains(ui, t, table.before, preview.after);
+                if crosses_more(table.before, preview.after) {
+                    let yours = tr(
+                        "Wires cross more here than in yours, and this is the least I found. \
+                         Yours is easier to follow.",
+                        "Aqui os fios se cruzam mais que no seu, e foi o mínimo que achei. O seu \
+                         é mais fácil de acompanhar.",
+                    );
+                    line(ui, yours, t.warn);
+                }
                 if preview.after.wires > table.before.wires && way == Way::Direct {
                     let more = tr(
                         "Without rows and rails to share, it takes more wires.",
@@ -559,6 +585,9 @@ impl App {
                 if self.keeps_a_problem(ui, t) {
                     asked = Some(Asked::Problems);
                 }
+            }
+            Some(Answer::Done(preview)) if preview.after.wires < table.before.wires => {
+                line(ui, &crossed(table.before, preview.after), t.ink);
             }
             Some(Answer::Done(_)) => {
                 let done = tr(
@@ -686,6 +715,23 @@ fn choice(ui: &mut Ui, t: Tokens, way: Way, is_picked: bool, is_short: bool) -> 
     response
 }
 
+/// Why one with fewer wires is not offered.
+fn crossed(before: Measure, after: Measure) -> String {
+    let (wires, had) = (after.wires, before.wires);
+    let (crossings, crossed) = (after.crossings, before.crossings);
+    match language() {
+        Language::English => format!(
+            "The best I found has fewer wires, {wires} and not {had}, but they cross more: \
+             {crossings} times, and yours {crossed}. Yours is easier to follow, so it stays."
+        ),
+        Language::Portuguese => format!(
+            "O melhor que achei tem menos fios, {wires} em vez de {had}, mas eles se cruzam \
+             mais: {crossings} vezes, e os seus {crossed}. O seu é mais fácil de acompanhar, \
+             então fica como está."
+        ),
+    }
+}
+
 /// What it takes, before and after.
 fn gains(ui: &mut Ui, t: Tokens, before: Measure, after: Measure) {
     let wires = tr("Wires", "Fios");
@@ -715,7 +761,13 @@ fn gain<T: Copy + PartialOrd + std::fmt::Display>(
     unit: &str,
 ) {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
-    let ink = if after < before { t.ok } else { t.ink };
+    let ink = if after < before {
+        t.ok
+    } else if after > before {
+        t.warn
+    } else {
+        t.ink
+    };
     let painter = ui.painter();
     let (left, right) = (rect.left_center(), rect.right_center());
     let font = theme::regular(12.5);
