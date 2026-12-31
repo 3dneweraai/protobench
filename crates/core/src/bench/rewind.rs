@@ -111,7 +111,9 @@ impl Bench {
             metered: _,
             events: _,
             watches,
+            // Of who looks.
             probes: _,
+            rewound: _,
         } = self;
         self.head().save(to);
         for (index, slot) in slots.iter().enumerate() {
@@ -161,6 +163,7 @@ impl Bench {
         }
         (self.all, self.now, self.metered, self.events) =
             (head.all, head.now, head.metered, head.events);
+        self.rewound = (self.rewound.0 + 1, head.now);
         self.touched.clear();
         self.live = places(self.pieces.iter().map(|piece| piece.is_live));
         self.waking = places(self.watches.iter().map(|watch| watch.is_waking));

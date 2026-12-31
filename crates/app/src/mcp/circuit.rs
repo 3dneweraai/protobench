@@ -821,6 +821,7 @@ pub(crate) fn keep(told: &Value, was: &Project, laid: &mut Project) -> Result<()
     laid.breadboard = circuit.breadboard;
     laid.parts = circuit.parts;
     laid.wires = circuit.wires;
+    laid.refit_generators(was);
     sign(laid, told)
 }
 

@@ -3129,8 +3129,12 @@ dependencies = [
 name = "protobench-instruments"
 version = "0.1.0"
 dependencies = [
+ "libm",
+ "protobench-conformance",
  "protobench-contracts",
  "protobench-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

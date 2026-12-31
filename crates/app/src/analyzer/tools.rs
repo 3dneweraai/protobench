@@ -96,7 +96,7 @@ const TOLD: usize = 200;
 const FILE: usize = 200_000;
 
 /// A time that was asked for, in milliseconds.
-fn ms(args: &Value, key: &str, usual: u64, least: u64) -> Result<u64, String> {
+pub(crate) fn ms(args: &Value, key: &str, usual: u64, least: u64) -> Result<u64, String> {
     let given = args[key].as_u64().unwrap_or(usual);
     if (least..=LONGEST).contains(&given) {
         Ok(given)
@@ -108,7 +108,7 @@ fn ms(args: &Value, key: &str, usual: u64, least: u64) -> Result<u64, String> {
 /// Lets a circuit run for so many milliseconds, or until `until` on the clock,
 /// a millisecond at a time. `each` looks after each of them, and says whether
 /// to go on. Answers whether time was left.
-fn run(
+pub(crate) fn run(
     sim: &mut Sim,
     ms: u64,
     until: Instant,
@@ -131,7 +131,7 @@ fn run(
 }
 
 /// What is said when simulating took longer than who asked waits.
-fn too_long(sim: &Sim) -> String {
+pub(crate) fn too_long(sim: &Sim) -> String {
     format!(
         "simulating took as long as a call may take, and it got to {:.3} s: ask for less time",
         sim.seconds()

@@ -106,6 +106,8 @@ pub(crate) struct Wiring<'a> {
     pub(crate) ways: Vec<Way>,
     /// The legs that push a voltage by themselves: net, part and leg.
     pub(crate) outputs: Vec<(usize, usize, usize)>,
+    /// The points the generators that are on drive: net, generator and where.
+    pub(crate) generators: Vec<(usize, usize, Terminal)>,
 }
 
 impl<'a> Wiring<'a> {
@@ -117,6 +119,11 @@ impl<'a> Wiring<'a> {
         let mut used: Vec<Terminal> = Vec::new();
         used.extend(project.wires.iter().flat_map(|wire| [wire.from, wire.to]));
         used.extend(project.parts.iter().flat_map(|p| p.legs.iter().copied()));
+        let on = project.generators.iter().enumerate();
+        let on = on.filter(|(_, generator)| generator.on);
+        let on = on.flat_map(|(n, one)| one.ends(project).into_iter().map(move |(_, at)| (n, at)));
+        let driven: Vec<(usize, Terminal)> = on.collect();
+        used.extend(driven.iter().map(|(_, at)| *at));
         used.sort_unstable();
         used.dedup();
 
@@ -131,6 +138,9 @@ impl<'a> Wiring<'a> {
             .iter()
             .map(|part| part.legs.iter().map(|leg| joined.of(*leg)).collect())
             .collect();
+
+        let driven = driven.into_iter().map(|(n, at)| (joined.of(at), n, at));
+        let generators = driven.collect();
 
         let (mut ways, mut pushed) = (Vec::new(), Vec::new());
         for (n, (part, legs)) in project.parts.iter().zip(&legs).enumerate() {
@@ -159,6 +169,7 @@ impl<'a> Wiring<'a> {
             rails,
             ways,
             outputs: pushed,
+            generators,
         }
     }
 
@@ -166,9 +177,14 @@ impl<'a> Wiring<'a> {
         net == self.five || net == self.ground
     }
 
-    /// Whether a part drives the net by itself.
+    /// Whether a part or a generator drives the net by itself.
     pub(crate) fn is_driven(&self, net: usize) -> bool {
-        self.outputs.iter().any(|(at, ..)| *at == net)
+        self.outputs.iter().any(|(at, ..)| *at == net) || self.has_generator(net)
+    }
+
+    /// Whether a generator that is on drives the net.
+    pub(crate) fn has_generator(&self, net: usize) -> bool {
+        self.generators.iter().any(|(at, ..)| *at == net)
     }
 
     /// Whether another part, a pin or the supply is on the net of a leg. A
@@ -177,6 +193,7 @@ impl<'a> Wiring<'a> {
         let mut others = self.legs.iter().enumerate();
         self.is_power(net)
             || self.pins_on(net).next().is_some()
+            || self.has_generator(net)
             || self.rails.iter().any(|(_, at)| *at == net)
             || others.any(|(other, legs)| other != part && legs.contains(&net))
     }

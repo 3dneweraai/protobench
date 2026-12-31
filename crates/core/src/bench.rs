@@ -201,6 +201,8 @@ pub struct Bench {
     watches: Vec<Watch>,
     /// The points being watched. One let go of leaves its place to the next.
     probes: Vec<Option<Probe>>,
+    /// How many times it went to another instant, and which was the last.
+    rewound: (u64, Time),
     /// Those to look again, and those with something to add up as time goes by.
     waking: Vec<usize>,
     adding: Vec<usize>,
@@ -249,6 +251,7 @@ impl Bench {
             events: 0,
             watches: Vec::new(),
             probes: Vec::new(),
+            rewound: (0, Time::ZERO),
             waking: Vec::new(),
             adding: Vec::new(),
         }
@@ -257,6 +260,13 @@ impl Bench {
     /// The bench's current instant.
     pub fn now(&self) -> Time {
         self.now
+    }
+
+    /// How many times it went to another instant with [`Bench::rewind`], and to
+    /// which the last time. Who writes down what it does tells by it that what
+    /// comes next does not follow what came before.
+    pub fn rewound(&self) -> (u64, Time) {
+        self.rewound
     }
 
     /// How many times something changed on the wires since the start, by an

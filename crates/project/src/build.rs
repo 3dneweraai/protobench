@@ -55,6 +55,8 @@ pub struct Built {
     supply: EngineId,
     /// What it remembers of its run, when it was asked to.
     tape: Option<Box<tape::Tape>>,
+    /// What is inside each generator of the project, in its order.
+    pub(crate) generators: Vec<EngineId>,
 }
 
 /// A part on the bench.
@@ -814,6 +816,11 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
     for leg in project.parts.iter().flat_map(|p| p.legs.iter().copied()) {
         joined.of(leg);
     }
+    let ends = project.generators.iter().map(|one| one.ends(project));
+    let ends: Vec<Vec<(u16, Terminal)>> = ends.collect();
+    for (_, to) in ends.iter().flatten() {
+        joined.of(*to);
+    }
 
     let mut made: HashMap<usize, NetId> = HashMap::new();
     let mut nets: HashMap<Terminal, NetId> = HashMap::new();
@@ -890,6 +897,15 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
         heeds.part(&mut bench, part.kind, &made.branches, made.engine);
         parts.push(made);
     }
+    // After all else, so that a bench with none is the one it always was.
+    let mut generators = Vec::new();
+    for (generator, ends) in project.generators.iter().zip(&ends) {
+        let player = bench.add(generator.player());
+        for (output, to) in ends {
+            bench.connect(on(*to), player, PinId(*output))?;
+        }
+        generators.push(player);
+    }
     let harms = Harms::new(project, pins.iter().map(|(terminal, _)| *terminal));
     Ok(Built {
         bench,
@@ -903,6 +919,7 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
         harms,
         supply,
         tape: None,
+        generators,
     })
 }
 

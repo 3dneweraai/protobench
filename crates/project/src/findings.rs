@@ -5,6 +5,7 @@
 //! with the pins, and some takes measuring: that is in the [`Facts`] of a run,
 //! and with none of them only the wiring is looked at.
 
+mod driven;
 pub(crate) mod wiring;
 pub(crate) mod words;
 
@@ -116,6 +117,13 @@ pub enum Trouble {
         /// Whether it is a red one.
         plus: bool,
     },
+    /// A generator on a point that something else drives.
+    GeneratorFights {
+        /// Which, by its index.
+        generator: usize,
+        /// Another one that is there too.
+        other: Option<usize>,
+    },
 }
 
 impl Trouble {
@@ -141,6 +149,7 @@ impl Trouble {
             Self::NothingOn => "nothing-on",
             Self::OffBus { .. } => "off-bus",
             Self::UnfedRail { .. } => "unfed-rail",
+            Self::GeneratorFights { .. } => "generator-fights",
         }
     }
 
@@ -227,6 +236,7 @@ pub fn findings(project: &Project, facts: Option<&Facts>) -> Vec<Finding> {
         search.part(part);
     }
     search.fights();
+    search.generators();
     search.rails();
     if let Some(facts) = facts {
         search.pins(facts);
@@ -615,7 +625,9 @@ impl Search<'_> {
             let others = net.map_or(Vec::new(), |net| self.wiring.parts_on(net));
             let is_tied = net.is_some_and(|net| self.wiring.is_power(net));
             if others.is_empty() && !is_tied {
-                let joins = net.is_some_and(|net| self.wiring.pins_on(net).count() > 1);
+                let joins = net.is_some_and(|net| {
+                    self.wiring.pins_on(net).count() > 1 || self.wiring.has_generator(net)
+                });
                 let uses = does.was_output || does.reads == Reads::Yes || does.is_measured;
                 // The board has an LED on pin 13. The SPI takes four pins and
                 // most of what is on it needs fewer.

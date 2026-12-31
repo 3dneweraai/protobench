@@ -149,6 +149,11 @@ impl Project {
         whole.repository = pick(&base.repository, &ours.repository, &theirs.repository, last);
         whole.apart = pick(&base.apart, &ours.apart, &theirs.apart, last);
         whole.breadboard = pick(&base.breadboard, &ours.breadboard, &theirs.breadboard, last);
+        whole.rest = pick(&base.rest, &ours.rest, &theirs.rest, last);
+        let three = [base, ours, theirs];
+        whole.generators = Self::merge_generators(three, |[base, ours, theirs]| {
+            pick(&base, &ours, &theirs, last).cloned()
+        });
         let circuit = |project: &Self| (project.parts.clone(), project.wires.clone());
         let mut lost = Vec::new();
         if circuit(ours) != circuit(base) {
