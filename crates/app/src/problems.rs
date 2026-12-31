@@ -425,7 +425,7 @@ impl App {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     if counted(&findings).0 == 0 {
-                        nothing_wrong(ui, t);
+                        nothing_wrong(ui, t, findings.is_empty());
                     }
                     let mut last = None;
                     for (n, (finding, words)) in findings.iter().zip(&words).enumerate() {
@@ -617,18 +617,28 @@ pub(crate) fn draw_mark(
     sign(painter, middle, paper);
 }
 
-/// What is told of a circuit in which nothing that matters is wrong.
-fn nothing_wrong(ui: &mut Ui, t: Tokens) {
+/// What is told of a circuit in which nothing that matters is wrong. What is
+/// worth knowing may be of something loose, and comes below.
+fn nothing_wrong(ui: &mut Ui, t: Tokens, is_all: bool) {
     ui.add_space(6.0);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
     checked(ui.painter(), rect.center(), 14.0, t.ok);
     let title = tr("This circuit looks right", "Este circuito parece certo");
-    let text = tr(
-        "Nothing found that would burn, and nothing left loose. It is looked at again with each \
-         change, and while it runs.",
-        "Nada que queimaria, nem nada solto. O circuito é conferido de novo a cada mudança, e \
-         enquanto roda.",
-    );
+    let text = if is_all {
+        tr(
+            "Nothing found that would burn, and nothing left loose. It is looked at again with \
+             each change, and while it runs.",
+            "Nada que queimaria, nem nada solto. O circuito é conferido de novo a cada mudança, e \
+             enquanto roda.",
+        )
+    } else {
+        tr(
+            "Nothing found that would burn. There is something below to have a look at. It is \
+             looked at again with each change, and while it runs.",
+            "Nada que queimaria. Tem algo aí embaixo pra você dar uma olhada. O circuito é \
+             conferido de novo a cada mudança, e enquanto roda.",
+        )
+    };
     ui.vertical_centered(|ui| {
         let title = egui::RichText::new(title).font(theme::bold(13.0));
         ui.add(egui::Label::new(title.color(t.ink)).wrap());
@@ -824,6 +834,51 @@ mod tests {
             assert_eq!(shows(&harness, what), 0);
             // It is kept, and the next window starts with it off.
             (burn.act)(harness.state_mut(), &ctx);
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_wire_left_by_a_part_that_is_gone_is_told_and_marked_at_both_ends() {
+        for (size, theme, name) in [
+            (WIDE, Theme::Light, "1360-day"),
+            (vec2(1000.0, 700.0), Theme::Dark, "1000-night"),
+            (PHONE, Theme::Dark, "390-night"),
+        ] {
+            let mut harness = window(size, theme);
+            harness.run_steps(4);
+            let mut opened = harness.state().sim.opened.clone();
+            for part in (0..opened.project.parts.len()).rev() {
+                opened.project.remove_part(part);
+            }
+            harness.state_mut().sim.open(opened).unwrap();
+            harness.state_mut().settle();
+            harness.state_mut().sim.run_for(Span::from_ms(100));
+            harness.run_steps(4);
+            let all = told(&harness);
+            let [(finding, what)] = &all[..] else {
+                panic!("{all:?}");
+            };
+            assert_eq!(finding.trouble, Trouble::WireToNothing);
+            let [pin, hole] = finding.at[..] else {
+                panic!("{finding:?}");
+            };
+            press_button(&mut harness);
+            // The list does not say that nothing is loose over what is.
+            let loose = tr("nothing left loose", "nem nada solto");
+            assert_eq!(harness.query_all_by_label_contains(loose).count(), 0);
+            harness.get_by_label(what).click();
+            harness.run_steps(90);
+            for at in [pin, hole] {
+                let thing = harness.state().thing_at(at).unwrap();
+                let mark = format!(
+                    "{} {}",
+                    tr("What is wrong with", "O que há de errado com"),
+                    explain::name(thing, &harness.state().sim)
+                );
+                assert_eq!(shows(&harness, &mark), 1, "{mark}");
+            }
+            picture(&mut harness, &format!("problems-wire-{name}.png"));
         }
     }
 

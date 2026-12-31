@@ -577,6 +577,106 @@ fn a_pin_the_program_uses_with_nothing_on_it_is_worth_knowing() {
     assert_eq!(found.at, [Terminal::Analog(4), Terminal::Analog(5)]);
 }
 
+/// A keypad in the breadboard, and the pin each of its legs goes to by a wire:
+/// as the showcase is, once it was put in order.
+const KEYS: [u16; 8] = [2, 3, 4, 5, 7, 8, 10, 11];
+
+fn keypad() -> Project {
+    let ends: Vec<[String; 2]> = (10..)
+        .zip(KEYS)
+        .map(|(at, pin)| [format!("D{pin}"), format!("j{at}")])
+        .collect();
+    let wires: Vec<[&str; 2]> = ends
+        .iter()
+        .map(|[pin, hole]| [&pin[..], &hole[..]])
+        .collect();
+    let mut project = table(&[("KP1", Kind::Keypad)], &wires);
+    project.move_part(
+        0,
+        (10..18)
+            .map(|column| Terminal::Hole { row: 7, column })
+            .collect(),
+    );
+    project.check().unwrap();
+    project
+}
+
+#[test]
+fn the_wires_of_a_part_that_is_gone_end_where_there_is_nothing() {
+    let looks = KEYS.map(pulled_up).into_iter().chain(KEYS.map(reads));
+    let looks: Vec<Vec<u16>> = looks.collect();
+    let mut project = keypad();
+    is_right(&project, Some(&ran(&project, &looks, 5)));
+    // Whatever it is called, and held where it is.
+    project.parts[0].name = Some("Play here".to_owned());
+    project.parts[0].locked = true;
+    is_right(&project, Some(&ran(&project, &looks, 5)));
+
+    project.remove_part(0);
+    assert_eq!(project.wires.len(), 8);
+    let found = only(&project, Some(&ran(&project, &looks, 5)));
+    assert_eq!(
+        (found.trouble, found.severity),
+        (Trouble::WireToNothing, Severity::Note)
+    );
+    // Each pin, and where its wire ends.
+    let at: Vec<String> = found.at.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        at.join(" "),
+        "D2 j10 D3 j11 D4 j12 D5 j13 D7 j14 D8 j15 D10 j16 D11 j17"
+    );
+    let words = found.words(&project, |_, portuguese| portuguese, |part| &part.id);
+    assert_eq!(
+        words.what,
+        "Os fios dos pinos D2, D3, D4, D5, D7, D8, D10 e D11 terminam onde não tem mais nada."
+    );
+    assert!(
+        words.why.contains("chega: D2 em j10, D3 em j11, "),
+        "{}",
+        words.why
+    );
+    assert!(words.why.contains(" e D11 em j17."), "{}", words.why);
+}
+
+#[test]
+fn a_wire_is_followed_to_its_last_hole_and_to_any_part_there() {
+    let told = |wires: &[[&str; 2]]| {
+        let project = table(&[], wires);
+        let found = findings(&project, Some(&ran(&project, &[high(9), high(13)], 5)));
+        let found = found.into_iter().map(|found| {
+            let at: Vec<String> = found.at.iter().map(ToString::to_string).collect();
+            format!("{} {}", found.trouble.tag(), at.join(" "))
+        });
+        found.collect::<Vec<String>>()
+    };
+    // From row to row, over a rail, and in a ring.
+    assert_eq!(
+        told(&[["D9", "a5"], ["e5", "f5"]]),
+        ["wire-to-nothing D9 f5"]
+    );
+    assert_eq!(
+        told(&[["D9", "T+3"], ["T+9", "j2"]]),
+        ["wire-to-nothing D9 j2"]
+    );
+    assert_eq!(told(&[["D9", "T+3"]]), ["wire-to-nothing D9 T+3"]);
+    let ring = [["D9", "a5"], ["b5", "a6"], ["b6", "c5"]];
+    assert_eq!(told(&ring), ["wire-to-nothing D9 a5 b5 a6 b6 c5"]);
+    // The light of the board is on pin 13, and a wire from it is for more.
+    assert_eq!(
+        told(&[["D13", "a5"]]),
+        ["nothing-on D9", "wire-to-nothing D13 a5"]
+    );
+
+    // A part across the gap, by a wire from half to half, and one on a rail.
+    let mut project = table(
+        &[("R1", ohms(1e3))],
+        &[["D9", "a5"], ["e5", "f5"], ["GND", "B-1"]],
+    );
+    let legs = ["j5", "B-9"].map(|at| Terminal::parse(at).unwrap());
+    project.move_part(0, legs.to_vec());
+    is_right(&project, Some(&ran(&project, &[high(9)], 5)));
+}
+
 #[test]
 fn a_display_goes_on_the_two_pins_of_its_bus() {
     let on = |kind: Kind, data: &str, clock: &str| {
