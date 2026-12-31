@@ -11,7 +11,8 @@ What it finds is
 marked on the bench with the sign of USB, and stays there with the panel put
 away: a click on the mark tells what the board said, a click on what it said
 goes to the place, and **Clear the marks** takes them off. They also go when the
-project changes. An assistant has the tool `selftest`.
+project changes. An assistant has the tool `selftest`. While a project is
+[built one step at a time](assembly.md), it is asked of what is built so far.
 
 ## How it works
 

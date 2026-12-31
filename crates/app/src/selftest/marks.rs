@@ -47,6 +47,25 @@ pub(super) fn spots(fault: &Fault) -> Vec<Spot> {
         .collect()
 }
 
+/// The same places in the `whole` of it: what is built only in part has fewer
+/// parts and wires before them.
+pub(super) fn among(spots: &[Spot], built: &Project, whole: &Project) -> Vec<Spot> {
+    let there = |spot: &Spot| match *spot {
+        Spot::Part(n) => {
+            let part = built.parts.get(n)?;
+            let there = whole.parts.iter().position(|one| one.id == part.id);
+            there.map(Spot::Part)
+        }
+        Spot::Wire(n) => {
+            let wire = built.wires.get(n)?;
+            let there = whole.wires.iter().position(|one| one == wire);
+            there.map(Spot::Wire)
+        }
+        Spot::At(at) => Some(Spot::At(at)),
+    };
+    spots.iter().filter_map(there).collect()
+}
+
 /// What the first of these is called.
 pub(super) fn named(spots: &[Spot], project: &Project) -> String {
     match spots.first() {
@@ -115,19 +134,26 @@ impl App {
 
     /// A sign over each place where the real board is not as the project says,
     /// clear of what is `taken`. A click tells what the board said. Answers
-    /// what is taken then.
-    pub(crate) fn selftest_marks(&mut self, ui: &Ui, mut taken: Vec<Rect>) -> Vec<Rect> {
+    /// what is taken then. With only a part of the project `built`, it is that
+    /// part that the board was asked about.
+    pub(crate) fn selftest_marks(
+        &mut self,
+        ui: &Ui,
+        mut taken: Vec<Rect>,
+        built: Option<&Project>,
+    ) -> Vec<Rect> {
         let state = self.states.get::<Selftest>();
         // What moved since is not where it was told to be.
         let project = &self.sim.opened.project;
         let came = state.came.as_ref().filter(|_| state.job.is_none());
-        let Some(came) = came.filter(|came| came.project == *project) else {
+        let Some(came) = came.filter(|came| came.project == *built.unwrap_or(project)) else {
             return taken;
         };
         // One sign over one thing, whatever is told of it.
         let mut told: Vec<(Thing, String, String)> = Vec::new();
         let t = theme::of(ui);
         for (spots, words) in came.places() {
+            let spots = among(&spots, &came.project, project);
             let things = self.selftest_things(&spots);
             for thing in &things {
                 self.outline(ui, *thing, Stroke::new(2.0, t.warn));
@@ -167,7 +193,9 @@ impl App {
             is_asked |= mark.on_hover_text(words).clicked();
         }
         if is_asked {
-            self.open_in_column(&board::COLUMN);
+            if built.is_none() {
+                self.open_in_column(&board::COLUMN);
+            }
             self.states.get_mut::<Selftest>().is_fresh = true;
         }
         taken
@@ -209,6 +237,20 @@ mod tests {
         ] {
             assert_eq!(spots(&fault), all);
         }
+    }
+
+    #[test]
+    fn what_is_built_in_part_is_told_at_its_place_in_the_whole() {
+        let blink = include_str!("../../../../examples/blink/blink.json");
+        let whole = Project::read(blink).unwrap();
+        let mut built = whole.clone();
+        built.parts.remove(0);
+        built.wires.remove(0);
+        let at = Spot::At(whole.wires[0].from);
+        let told = [Spot::Part(0), Spot::Wire(1), at, Spot::Wire(999)];
+        let there = [Spot::Part(1), Spot::Wire(2), at];
+        assert_eq!(among(&told, &built, &whole), there);
+        assert_eq!(among(&there, &whole, &whole), there);
     }
 
     #[test]

@@ -661,7 +661,7 @@ fn breadboard(c: &mut Canvas) {
             c.text(&letter, Vec2::new(x + way * 2.6, row(r)), 1.4, true, LETTER);
         }
     }
-    // A line along the outside of each rail, and its sign.
+    // A line beside each rail, and its sign.
     for (top, plus, color, sign) in [
         (true, true, RED, "+"),
         (true, false, BLUE, "−"),
@@ -669,8 +669,7 @@ fn breadboard(c: &mut Canvas) {
         (false, false, BLUE, "−"),
     ] {
         let y = rail(top, plus);
-        let outward = if plus == top { -1.0 } else { 1.0 };
-        let line = y + outward * PITCH * 0.62;
+        let line = rail_line(top, plus);
         c.line(
             Vec2::new(edges[0], line),
             Vec2::new(edges[1], line),
@@ -684,6 +683,13 @@ fn breadboard(c: &mut Canvas) {
     // The gap down the middle.
     let shade = [0xd2, 0xce, 0xc4];
     c.plate(size / 2.0, Vec2::new(size.x / 2.0 - 1.5, 1.3), 0.4, shade);
+}
+
+/// Where the line of a rail is, from the breadboard's top edge. The two of a
+/// side go around both, so each is beside its own holes, as on a real one.
+fn rail_line(top: bool, plus: bool) -> f32 {
+    let away = if plus { -0.62 } else { 0.62 };
+    rail(top, plus) + away * PITCH
 }
 
 /// The picture and its smaller versions, each half the size of the last.
@@ -709,4 +715,21 @@ pub(crate) fn halves(full: Vec<u8>) -> Vec<Vec<u8>> {
         side = half;
     }
     levels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_rail_has_its_own_line_beside_it() {
+        for top in [true, false] {
+            for plus in [true, false] {
+                let line = rail_line(top, plus);
+                let own = (line - rail(top, plus)).abs();
+                let other = (line - rail(top, !plus)).abs();
+                assert!(own < PITCH && other > PITCH, "{top} {plus}: {own} {other}");
+            }
+        }
+    }
 }

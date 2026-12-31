@@ -584,9 +584,14 @@ has beside it, and the one built in the window. The code shows among the
 files of the project, as what that place answers for the program running, and
 so follows undo, an example opened, and a file an assistant wrote again.
 
-The compiler is the server's, `firmware` in `app`, called on a thread of its
-own so the window goes on drawing. Nothing else compiles: a browser has no
-compiler, and there the code is read and the page takes a `.hex`.
+The compiler is `firmware` in `app`, and the window and the server have the
+same. On a computer, `firmware::here` runs avr-gcc or arduino-cli, on a thread
+of its own so the window goes on drawing. In a page, `firmware::page` asks the
+script in `web/compiler`, which runs avr-gcc built to WebAssembly in a worker:
+one module for the compiler, one for the assembler and one for the linker, each
+made anew for its step, because a program there cannot start another. Both
+answer with a HEX and what was said, and leave the way back to the lines.
+[Compiling in the page](compiling-in-the-page.md) has the rest.
 
 ## Two hands on one project
 
@@ -635,8 +640,9 @@ no place in the memory is named among those that have none.
 `firmware` keeps the way back of the last programs it built, in memory. It is
 believed only for the very program that is on the bench: a source beside a
 `.hex` that no longer makes it says so instead of showing wrong lines. A
-browser has no compiler and a project carries no debug information, so there
-the chip is looked into, and gone through by instructions.
+project carries no debug information, so the source is compiled again to have
+it. A page would fetch its compiler for that, so it waits for a line to be
+marked, and until then the chip is gone through by instructions.
 
 ## Features
 

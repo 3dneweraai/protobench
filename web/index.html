@@ -188,6 +188,9 @@
 </script>
 <script type="module">
   import init, { start } from "./pkg/protobench.js";
+  import { compile } from "./compiler/compiler.js";
+  // The bench builds with it: see crates/app/src/firmware/page.rs.
+  window.protobenchCompile = compile;
   const note = document.getElementById("note");
   try {
     await init();

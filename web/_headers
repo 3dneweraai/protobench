@@ -5,6 +5,10 @@
 /v/*
   Cache-Control: public, max-age=31536000, immutable
 
+# The compiler, by its version: another one has another number, never the same.
+/avr/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # Only this site draws its pages: the window of `/` keeps the access a person
 # gave to their GitHub, and in a frame of another site it could be put under
 # somebody else's buttons. A file is what its type says, and nothing guessed.

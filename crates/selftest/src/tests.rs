@@ -159,6 +159,12 @@ fn a_right_circuit_is_right() {
     else {
         panic!("{}", told(&verdict, &project));
     };
+    assert!(!verdict.is_blind(&project));
+    let none = Verdict::Right {
+        unfelt_parts: (0..project.parts.len()).collect(),
+        unfelt_wires: (0..project.wires.len()).collect(),
+    };
+    assert!(none.is_blind(&project));
     let ids: Vec<&str> = unfelt_parts
         .iter()
         .map(|part| project.parts[*part].id.as_str())
