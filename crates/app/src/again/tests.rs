@@ -22,6 +22,17 @@ fn said(harness: &Harness<'static, App>) -> String {
     said.map(|(said, _)| said.clone()).unwrap_or_default()
 }
 
+/// Opens an hour of a run, that no computer does in some pictures.
+pub(crate) fn open_an_hour(app: &mut App) {
+    let blink = crate::Opened::blink().unwrap();
+    let hour = serde_json::json!({
+        "version": 1, "acts": [{ "steps": [1_000_000_000, 3_600_000] }],
+    });
+    let hour = protobench_project::Replay::read(&hour, &blink.project).unwrap();
+    let text = Bundle::write_run(&blink.project, &blink.program, None, &hour).unwrap();
+    app.open_run("hour.json", &text);
+}
+
 /// Goes on until the run that is coming is on the bench.
 fn arrives(harness: &mut Harness<'static, App>) {
     for _ in 0..2_000 {
@@ -106,14 +117,7 @@ fn how_far_it_is_shows_while_it_is_done_again_and_it_can_be_left() {
         let mut harness = window(size, egui::Theme::Dark);
         harness.run_steps(4);
         let before = harness.state().sim.opened.clone();
-        // An hour of it, that no computer does in some pictures.
-        let blink = crate::Opened::blink().unwrap();
-        let hour = serde_json::json!({
-            "version": 1, "acts": [{ "steps": [1_000_000_000, 3_600_000] }],
-        });
-        let hour = protobench_project::Replay::read(&hour, &blink.project).unwrap();
-        let text = Bundle::write_run(&blink.project, &blink.program, None, &hour).unwrap();
-        harness.state_mut().open_run("hour.json", &text);
+        open_an_hour(harness.state_mut());
         harness.run_steps(4);
         assert!(is_coming(&harness));
         assert_eq!(harness.state().sim.opened, before);
