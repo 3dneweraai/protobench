@@ -228,25 +228,6 @@ impl Sim {
         }
     }
 
-    /// When the first of what is dangerous now was so for the first time, of
-    /// what is still known of the run.
-    pub(crate) fn first_danger(&self) -> Option<(Time, Finding)> {
-        let now = self.built.bench.now();
-        let mut left: Vec<&Finding> = self.dangers().collect();
-        let mut first = None;
-        // From now back: each until a time when it was not so.
-        let told = self.travel.told.iter().rev();
-        for (at, record) in told.skip_while(|(at, _)| *at > now) {
-            let then = findings(&self.opened.project, Some(&record.facts()));
-            left.retain(|danger| then.iter().any(|was| was.is_same(danger)));
-            let Some(danger) = left.first() else {
-                break;
-            };
-            first = Some((*at, (*danger).clone()));
-        }
-        first
-    }
-
     /// When each thing that was dangerous in the run began to be so, in order,
     /// of what there is still a way back to.
     pub(crate) fn marks(&self) -> impl Iterator<Item = (Time, &Finding)> {
