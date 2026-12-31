@@ -532,6 +532,10 @@ fn rare(cpu: &mut Cpu, op: Op, pc: u32, next: u32, now: u64, after: u64) -> Ende
         Kind::Ecall => (Fault::Call, 0),
         Kind::Ebreak => (Fault::Breakpoint, pc),
         Kind::Illegal => (Fault::Illegal, op.imm),
+        _ if matches!(op.imm, 0x803..=0x805) => {
+            let what = "the pins the processor drives by itself (dedicated GPIO)";
+            return Ended::Unsupported(what.into());
+        }
         _ => {
             if control(cpu, op, now) {
                 cpu.pc = next;
