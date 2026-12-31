@@ -3064,6 +3064,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-assembly"
+version = "0.1.0"
+dependencies = [
+ "protobench-arrange",
+ "protobench-project",
+]
+
+[[package]]
 name = "protobench-circuit-ngspice"
 version = "0.1.0"
 dependencies = [

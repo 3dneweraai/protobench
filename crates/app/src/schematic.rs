@@ -513,10 +513,6 @@ impl App {
         ui.horizontal(|ui| {
             ui.set_height(30.0);
             ui.spacing_mut().item_spacing.x = 4.0;
-            ui.add_space(6.0);
-            let title = tr("Schematic", "Esquemático");
-            let title = egui::RichText::new(title).font(theme::bold(14.0));
-            ui.label(title.color(t.ink));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let name = tr("Close the schematic", "Fechar o esquemático");
                 if theme::icon_button(ui, icon::CLOSE, name, false).clicked() {
@@ -550,6 +546,16 @@ impl App {
                     self.states.get_mut::<Diagram>().measures =
                         !self.states.get::<Diagram>().measures;
                 }
+                // The title has what the buttons leave, and on the smallest
+                // phones that is too little: the drawing says what it is.
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add_space(6.0);
+                    let title = tr("Schematic", "Esquemático").to_owned();
+                    let title = ui.painter().layout_no_wrap(title, theme::bold(14.0), t.ink);
+                    if title.size().x <= ui.available_width() {
+                        ui.label(title);
+                    }
+                });
             });
         });
         step
@@ -1499,6 +1505,24 @@ mod tests {
             harness.run_steps(4);
             crate::bars::tests::press(&mut harness, name);
             assert!(harness.state().states.get::<Diagram>().open, "{wide}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_title_of_the_schematic_is_whole_or_is_not_there() {
+        for (wide, has_title) in [(320.0, false), (390.0, true), (1000.0, true)] {
+            let harness = shown("blink", vec2(wide, 760.0), Theme::Light);
+            let meter = harness.get_by_label(tr("Voltages and currents", "Tensões e correntes"));
+            let title = harness.query_by_label(tr("Schematic", "Esquemático"));
+            assert_eq!(title.is_some(), has_title, "{wide}");
+            if let Some(title) = title {
+                let [title, meter] = [title.rect(), meter.rect()];
+                assert!(title.right() <= meter.left(), "{title:?} {meter:?}");
+            }
+            assert!(meter.rect().left() > EDGE, "{wide}");
+            let mut harness = harness;
+            picture(&mut harness, &format!("schematic-title-{wide}.png"));
         }
     }
 
