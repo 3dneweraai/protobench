@@ -1092,7 +1092,7 @@ pub(crate) mod tests {
 
         // Playing with it is still only looking.
         let sensor = visited.parts.iter().position(|part| part.id == "R6");
-        let dark = protobench_project::Kind::LightSensor { light: 0.1 };
+        let dark = protobench_project::Kind::ours("light_sensor").with("light", 0.1);
         harness.state_mut().set(sensor.unwrap(), dark);
         harness.run_steps(2);
         assert!(harness.state().visit.here);

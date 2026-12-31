@@ -178,7 +178,12 @@ mod tests {
         let mut table = Table::of("fan", "Servo");
         let servo = table.part("M2");
         for (turn, degrees) in [(0.35, 63.0), (0.0, 0.0), (1.0, 180.0), (0.5, 90.0)] {
-            table.set("R1", Kind::Potentiometer { ohms: 10e3, turn });
+            table.set(
+                "R1",
+                Kind::ours("potentiometer")
+                    .with("ohms", 10e3)
+                    .with("turn", turn),
+            );
             table.wait(700);
             let angle = table.built.moves(servo).angle;
             assert!((angle - degrees).abs() < 2.0, "{angle}°, not {degrees}°");
@@ -186,7 +191,7 @@ mod tests {
         // And the motor runs while it is warm.
         let running = table.milliamps("M1")[0];
         assert!((50.0..90.0).contains(&running), "{running} mA");
-        table.set("R2", Kind::TemperatureSensor { celsius: 22.0 });
+        table.set("R2", Kind::ours("temperature_sensor").with("celsius", 22.0));
         table.wait(200);
         assert!(table.milliamps("M1")[0].abs() < 0.1);
         table.is_safe();
@@ -205,7 +210,7 @@ mod tests {
             // Past the 200 cm it waits for, which it tells as nothing there.
             (350.0, 0x40, false, true),
         ] {
-            table.set("U1", Kind::DistanceSensor { cm });
+            table.set("U1", Kind::ours("distance_sensor").with("cm", cm));
             table.wait(250);
             table.is_safe();
             let segments = table.milliamps("D1").into_iter().take(7);
@@ -230,7 +235,7 @@ mod tests {
                     Serial.println(pulseIn(3, HIGH));\n  delay(60);\n}\n";
         let mut table = Table::with("parking", code);
         for cm in [10.0, 100.0, 300.0] {
-            table.set("U1", Kind::DistanceSensor { cm });
+            table.set("U1", Kind::ours("distance_sensor").with("cm", cm));
             table.wait(200);
             table.said();
             table.wait(400);
@@ -259,10 +264,9 @@ mod tests {
         assert_eq!(table.lit(1), [0_usize; 0]);
         table.set(
             "U1",
-            Kind::Dht11 {
-                celsius: 31.0,
-                humidity: 72.0,
-            },
+            Kind::ours("dht11")
+                .with("celsius", 31.0)
+                .with("humidity", 72.0),
         );
         table.wait(4_100);
         assert_eq!(table.said().last().unwrap(), "31.0 C, 72.0 %");
@@ -281,10 +285,9 @@ mod tests {
         let mut table = Table::new(&project, &sketch.code.replace("DHT11", "DHT22"));
         table.set(
             "U1",
-            Kind::Dht22 {
-                celsius: -7.4,
-                humidity: 61.3,
-            },
+            Kind::ours("dht22")
+                .with("celsius", -7.4)
+                .with("humidity", 61.3),
         );
         table.wait(4_300);
         assert_eq!(table.said().last().unwrap(), "-7.4 C, 61.3 %");
@@ -298,7 +301,10 @@ mod tests {
         table.wait(50);
         assert_eq!(table.said(), ["0"]);
         for (position, level) in [(3, 3), (2, 2), (12, 4), (11, 3), (-9, 0), (-8, 1)] {
-            table.set("ENC1", Kind::Encoder { position });
+            table.set(
+                "ENC1",
+                Kind::ours("encoder").with("position", f64::from(position)),
+            );
             table.wait(400);
             assert_eq!(table.lit(4).len(), level, "at {position}");
         }
@@ -423,10 +429,9 @@ mod tests {
         }
         table.set(
             "R1",
-            Kind::Potentiometer {
-                ohms: 10e3,
-                turn: 1.0,
-            },
+            Kind::ours("potentiometer")
+                .with("ohms", 10e3)
+                .with("turn", 1.0),
         );
         table.wait(600);
         for x in 120..128 {
@@ -501,10 +506,9 @@ mod tests {
         assert!(text(&panel) > 60, "{}", text(&panel));
         table.set(
             "R1",
-            Kind::Potentiometer {
-                ohms: 10e3,
-                turn: 0.0,
-            },
+            Kind::ours("potentiometer")
+                .with("ohms", 10e3)
+                .with("turn", 0.0),
         );
         table.wait(500);
         assert_eq!(bar(&panel), 0);
@@ -522,7 +526,7 @@ mod tests {
         let [first, second] = glass.lines();
         assert_eq!(first, "\u{fffd} 23.0°C        ");
         assert_eq!(second, format!("{}{}", "█".repeat(9), " ".repeat(7)));
-        table.set("R1", Kind::TemperatureSensor { celsius: -7.5 });
+        table.set("R1", Kind::ours("temperature_sensor").with("celsius", -7.5));
         table.wait(500);
         let [first, second] = glass.lines();
         assert!(first.starts_with("\u{fffd} -7."), "{first}");
@@ -630,7 +634,12 @@ mod tests {
         };
         table.wait(50);
         for turn in [0.3, 0.8] {
-            table.set("R1", Kind::Potentiometer { ohms: 10e3, turn });
+            table.set(
+                "R1",
+                Kind::ours("potentiometer")
+                    .with("ohms", 10e3)
+                    .with("turn", turn),
+            );
             table.wait(50);
             let share = shines(&mut table);
             assert!((share - turn).abs() < 0.03, "{share}, not {turn}");

@@ -6,8 +6,8 @@ mod table;
 use protobench_contracts::{Span, Time};
 use protobench_engine_avr::parse_hex;
 use protobench_project::{
-    Answer, Built, Check, Deed, Kind, LedColor, Project, Proof, Record, State, Step, Talk,
-    Terminal, Trouble, Wish, build, why,
+    Answer, Built, Check, Deed, Kind, Project, Proof, Record, State, Step, Talk, Terminal, Trouble,
+    Wish, build, why,
 };
 use table::{
     RED, follows, forever, high, measures, ohms, output, pause, pulled_up, reads, table, toggle,
@@ -127,7 +127,7 @@ const HALF: u16 = 20;
 
 /// An LED on pin 8 by a resistor, as it should be.
 fn lamp() -> Project {
-    let parts = [("R1", ohms(220.0)), ("D1", RED)];
+    let parts = [("R1", ohms(220.0)), ("D1", *RED)];
     table(&parts, &[["D8", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]])
 }
 
@@ -263,7 +263,7 @@ fn what_stopped_is_told_with_until_when_it_worked() {
     let (at, worked) = since(&mut run, Deed::Blinks).unwrap();
     assert!(is_half(at) && !worked, "{at} {worked}");
     // The other way around, it lights while the pin is low.
-    let parts = [("R1", ohms(220.0)), ("D1", RED)];
+    let parts = [("R1", ohms(220.0)), ("D1", *RED)];
     let sinks = table(&parts, &[["5V", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "D8"]]);
     let once = [output(8), wait(40), toggle(8)];
     let mut run = remembers(sinks, &once, 13_000);
@@ -286,7 +286,7 @@ fn what_stopped_is_told_with_until_when_it_worked() {
 
 #[test]
 fn a_wire_on_the_wrong_row_is_told_with_where_the_pin_goes() {
-    let parts = [("R1", ohms(220.0)), ("D1", RED)];
+    let parts = [("R1", ohms(220.0)), ("D1", *RED)];
     let wires = [
         ["D8", "a6"],
         ["R1.1", "a5"],
@@ -303,7 +303,7 @@ fn a_wire_on_the_wrong_row_is_told_with_where_the_pin_goes() {
 
 #[test]
 fn a_current_with_no_way_back_is_told() {
-    let parts = [("R1", ohms(220.0)), ("D1", RED)];
+    let parts = [("R1", ohms(220.0)), ("D1", *RED)];
     // A rail that nothing takes to ground.
     let wires = [["D8", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "T-4"]];
     let run = Run::new(table(&parts, &wires), &blinks()).after(100);
@@ -314,8 +314,8 @@ fn a_current_with_no_way_back_is_told() {
     // Two that share it are not told to be the wrong way around.
     let parts = [
         ("R1", ohms(220.0)),
-        ("D1", RED),
-        ("D2", RED),
+        ("D1", *RED),
+        ("D2", *RED),
         ("R2", ohms(220.0)),
     ];
     let wires = [
@@ -329,7 +329,7 @@ fn a_current_with_no_way_back_is_told() {
     let run = Run::once(table(&parts, &wires), &[high(8), high(9)]);
     assert_eq!(run.stops("D1", Deed::Lights).check, Check::Returns);
     // And a leg that is joined to nothing at all.
-    let parts = [("R1", ohms(220.0)), ("D1", RED)];
+    let parts = [("R1", ohms(220.0)), ("D1", *RED)];
     let bare = table(&parts, &[["D8", "R1.1"], ["R1.2", "D1.+"]]);
     let step = Run::once(bare, &[high(8)]).stops("D1", Deed::Lights);
     assert_eq!(step.check, Check::Joined);
@@ -337,7 +337,7 @@ fn a_current_with_no_way_back_is_told() {
 
 #[test]
 fn a_part_the_wrong_way_around_has_the_finding_that_turns_it() {
-    let parts = [("R1", ohms(220.0)), ("D1", RED)];
+    let parts = [("R1", ohms(220.0)), ("D1", *RED)];
     let wires = [["D8", "R1.1"], ["R1.2", "D1.-"], ["D1.+", "GND"]];
     let step = Run::once(table(&parts, &wires), &[high(8)]).stops("D1", Deed::Lights);
     assert_eq!(step.check, Check::Faces);
@@ -346,14 +346,14 @@ fn a_part_the_wrong_way_around_has_the_finding_that_turns_it() {
 
 #[test]
 fn a_light_with_no_resistor_or_too_much_of_one_is_told_by_its_current() {
-    let bare = table(&[("D1", RED)], &[["D8", "D1.+"], ["D1.-", "GND"]]);
+    let bare = table(&[("D1", *RED)], &[["D8", "D1.+"], ["D1.-", "GND"]]);
     let step = Run::once(bare, &[high(8)]).stops("D1", Deed::Lights);
     assert_eq!(step.check, Check::Within);
     assert!(matches!(step.proof, Some(Proof::Amps(amps)) if amps > 0.03));
     let trouble = step.finding.unwrap().trouble;
     assert!(matches!(trouble, Trouble::NoResistor { .. }));
 
-    let parts = [("R1", ohms(100e3)), ("D1", RED)];
+    let parts = [("R1", ohms(100e3)), ("D1", *RED)];
     let wires = [["D8", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]];
     let step = Run::once(table(&parts, &wires), &[high(8)]).stops("D1", Deed::Lights);
     assert!(matches!(step.check, Check::Carries { .. }));
@@ -362,7 +362,7 @@ fn a_light_with_no_resistor_or_too_much_of_one_is_told_by_its_current() {
 
 #[test]
 fn a_light_that_a_pin_takes_to_ground_is_followed_to_that_pin() {
-    let parts = [("R1", ohms(220.0)), ("D1", RED)];
+    let parts = [("R1", ohms(220.0)), ("D1", *RED)];
     let wires = [["5V", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "D8"]];
     let project = table(&parts, &wires);
     Run::once(project.clone(), &[output(8)]).works("D1", Deed::Lights);
@@ -376,8 +376,8 @@ fn a_light_that_a_pin_takes_to_ground_is_followed_to_that_pin() {
 /// A motor that a transistor on pin 3 turns on.
 fn fan(base: &'static str) -> Project {
     let parts = [
-        ("M1", Kind::Motor),
-        ("Q1", Kind::Transistor),
+        ("M1", Kind::ours("motor")),
+        ("Q1", Kind::ours("transistor")),
         ("R1", ohms(1_000.0)),
     ];
     let wires = [
@@ -410,14 +410,21 @@ fn a_motor_is_followed_through_the_transistor_to_the_pin() {
     assert_eq!((step.check, step.parts[0]), (Check::Fed, run.part("Q1")));
     assert_eq!(step.stray.unwrap().pin, Terminal::Digital(3));
 
-    let straight = table(&[("M1", Kind::Motor)], &[["D3", "M1.1"], ["M1.2", "GND"]]);
+    let straight = table(
+        &[("M1", Kind::ours("motor"))],
+        &[["D3", "M1.1"], ["M1.2", "GND"]],
+    );
     let step = Run::once(straight, &[high(3)]).stops("M1", Deed::Turns);
     assert_eq!(step.check, Check::Within);
 }
 
 #[test]
 fn a_button_in_line_with_a_light_has_to_be_pressed_first() {
-    let parts = [("S1", Kind::Button), ("R1", ohms(220.0)), ("D1", RED)];
+    let parts = [
+        ("S1", Kind::ours("button")),
+        ("R1", ohms(220.0)),
+        ("D1", *RED),
+    ];
     let wires = [
         ["5V", "S1.1"],
         ["S1.2", "R1.1"],
@@ -439,7 +446,7 @@ fn a_button_in_line_with_a_light_has_to_be_pressed_first() {
 /// A button on pin 2, its other side here.
 fn button(other: &'static str) -> Project {
     let wires = [["D2", "S1.1"], ["S1.2", other]];
-    table(&[("S1", Kind::Button)], &wires)
+    table(&[("S1", Kind::ours("button"))], &wires)
 }
 
 #[test]
@@ -482,14 +489,18 @@ fn a_button_is_followed_from_the_finger_to_the_program() {
     assert_eq!(run.stops("S1", Deed::IsHeard).check, Check::Changes);
 
     let wires = [["5V", "S1.1"], ["S1.2", "R1.1"], ["R1.2", "GND"]];
-    let parts = [("S1", Kind::Button), ("R1", ohms(1_000.0))];
+    let parts = [("S1", Kind::ours("button")), ("R1", ohms(1_000.0))];
     let step = Run::once(table(&parts, &wires), &heard).stops("S1", Deed::IsHeard);
     assert_eq!(step.check, Check::OnPin);
 }
 
 #[test]
 fn a_light_that_a_button_turns_on_has_to_follow_it() {
-    let parts = [("S1", Kind::Button), ("R1", ohms(220.0)), ("D1", RED)];
+    let parts = [
+        ("S1", Kind::ours("button")),
+        ("R1", ohms(220.0)),
+        ("D1", *RED),
+    ];
     let wires = [
         ["D2", "S1.1"],
         ["S1.2", "GND"],
@@ -518,7 +529,7 @@ fn a_light_that_a_button_turns_on_has_to_follow_it() {
 
 #[test]
 fn a_sensor_that_resists_needs_another_resistor_and_a_pin_that_measures() {
-    let ldr = Kind::LightSensor { light: 0.5 };
+    let ldr = Kind::ours("light_sensor").with("light", 0.5);
     let parts = [("R1", ldr), ("R2", ohms(10e3))];
     let on = |pin| {
         let wires = [
@@ -546,7 +557,7 @@ fn a_sensor_that_resists_needs_another_resistor_and_a_pin_that_measures() {
 #[test]
 fn a_servo_wants_pulses_and_power() {
     let wires = [["GND", "M1.GND"], ["5V", "M1.VCC"], ["D9", "M1.SIG"]];
-    let project = table(&[("M1", Kind::Servo)], &wires);
+    let project = table(&[("M1", Kind::ours("servo"))], &wires);
     // High for 1.5 ms: the middle.
     let pulses = [toggle(9), pause(31), toggle(9), wait(1)];
     let run = Run::new(project.clone(), &forever(&[output(9)], &pulses)).after(500);
@@ -558,14 +569,14 @@ fn a_servo_wants_pulses_and_power() {
     assert!(matches!(step.proof, Some(Proof::Volts(volts)) if volts > 4.0));
 
     let wires = [["GND", "M1.GND"], ["T+2", "M1.VCC"], ["D9", "M1.SIG"]];
-    let unfed = table(&[("M1", Kind::Servo)], &wires);
+    let unfed = table(&[("M1", Kind::ours("servo"))], &wires);
     let step = Run::once(unfed, &[high(9)]).stops("M1", Deed::Turns);
     assert_eq!(step.check, Check::Fed);
 }
 
 #[test]
 fn a_sensor_with_its_two_pins_swapped_is_told() {
-    let sensor = Kind::DistanceSensor { cm: 30.0 };
+    let sensor = Kind::ours("distance_sensor").with("cm", 30.0);
     let wires = [
         ["5V", "U1.VCC"],
         ["D3", "U1.TRIG"],
@@ -591,7 +602,7 @@ fn a_display_wants_the_bus_and_something_to_show() {
             [sda, "LCD1.SDA"],
             [scl, "LCD1.SCL"],
         ];
-        table(&[("LCD1", Kind::Lcd)], &wires)
+        table(&[("LCD1", Kind::ours("lcd"))], &wires)
     };
     let step = Run::once(on("A5", "A4"), &[]).stops("LCD1", Deed::Shows);
     assert_eq!(step.check, Check::OnBus);
@@ -612,7 +623,7 @@ fn a_shift_register_held_empty_is_told_by_the_leg_that_does_it() {
             ["D13", "U1.SHCP"],
             ["D10", "U1.STCP"],
         ];
-        table(&[("U1", Kind::ShiftRegister)], &wires)
+        table(&[("U1", Kind::ours("shift_register"))], &wires)
     };
     let step = Run::once(on("GND"), &[]).stops("U1", Deed::Outputs);
     assert_eq!((step.check, step.leg), (Check::High, Some(9)));
@@ -628,7 +639,7 @@ fn a_shift_register_held_empty_is_told_by_the_leg_that_does_it() {
 
 #[test]
 fn a_short_circuit_comes_before_anything_else() {
-    let parts = [("R1", ohms(220.0)), ("D1", RED)];
+    let parts = [("R1", ohms(220.0)), ("D1", *RED)];
     let wires = [
         ["D8", "R1.1"],
         ["R1.2", "D1.+"],
@@ -726,7 +737,7 @@ fn what_moves_and_sounds_in_the_examples_does_what_it_is_for() {
 
     let mut run = example!("nightlight").after(200);
     assert_eq!(run.stops("U1", Deed::IsHeard).state, State::Untried);
-    run.set("U1", Kind::MotionSensor { moving: true });
+    run.set("U1", Kind::ours("motion_sensor").with("moving", 1.0));
     run.run(500);
     run.works("U1", Deed::IsHeard);
     run.works("K1", Deed::Pulls);
@@ -769,7 +780,7 @@ fn what_measures_and_shows_in_the_examples_does_what_it_is_for() {
 
     let mut run = example!("volume").after(200);
     assert_eq!(run.stops("ENC1", Deed::IsHeard).state, State::Untried);
-    run.set("ENC1", Kind::Encoder { position: 2 });
+    run.set("ENC1", Kind::ours("encoder").with("position", 2.0));
     run.run(800);
     run.works("ENC1", Deed::IsHeard);
     run.works("D1", Deed::Lights);
@@ -786,9 +797,7 @@ fn what_measures_and_shows_in_the_examples_does_what_it_is_for() {
 #[test]
 fn two_blue_lights_in_line_are_too_much_for_five_volts() {
     // Each step is right, and still too little goes through.
-    let blue = Kind::Led {
-        color: LedColor::Blue,
-    };
+    let blue = Kind::ours("led").with_chosen("color", "blue");
     let parts = [("D1", blue), ("D2", blue), ("R1", ohms(220.0))];
     let wires = [
         ["5V", "D1.+"],

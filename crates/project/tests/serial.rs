@@ -81,7 +81,14 @@ fn it_says_where_the_knob_is_when_it_is_turned() {
     assert_eq!(said(&built), "Hello. Type on, off or knob.\n");
 
     let (ohms, turn) = (10_000.0, 0.75);
-    built.set(knob, Kind::Potentiometer { ohms, turn }).unwrap();
+    built
+        .set(
+            knob,
+            Kind::ours("potentiometer")
+                .with("ohms", ohms)
+                .with("turn", turn),
+        )
+        .unwrap();
     wait(&mut built, 300);
     let heard = said(&built);
     let number = heard.strip_prefix("The knob is at ").unwrap();
