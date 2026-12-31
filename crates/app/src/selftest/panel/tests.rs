@@ -357,7 +357,7 @@ fn what_the_board_did_is_reported_only_when_the_person_sends_it() {
         // It is there to be read before anything goes.
         assert!(shows(&harness, "D8 (driven)"));
         picture(&mut harness, &format!("report-board-{called}.png"));
-        assert!(line.sent().is_empty());
+        assert_eq!(reports::tests::sent(&line), [] as [&str; 0]);
         if !goes {
             harness.get_by_label(with).click();
             harness.run_steps(3);

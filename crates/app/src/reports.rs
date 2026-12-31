@@ -153,6 +153,14 @@ enum Answer {
     NotNow,
 }
 
+/// What a person asked to tell of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Telling {
+    Anything,
+    /// What the real board did.
+    Board,
+}
+
 /// What broke, and what is done with it.
 pub(crate) struct Offers {
     post: Post,
@@ -168,11 +176,9 @@ pub(crate) struct Offers {
     was_broken: bool,
     /// What whatever breaks was told is on the bench.
     held: Option<Opened>,
-    /// Whether the person asked to tell of a problem, and what they had
-    /// written the last time, if it did not go.
-    asked: bool,
-    /// Whether it is what the real board did that they asked to tell.
-    of_board: bool,
+    /// What the person asked to tell of, and what they had written the last
+    /// time, if it did not go.
+    asked: Option<Telling>,
     draft: String,
     /// The picture of the bench that is being drawn for it.
     snapshot: Option<Snapshot>,
@@ -206,8 +212,7 @@ impl Offers {
             sending: None,
             was_broken: false,
             held: None,
-            asked: false,
-            of_board: false,
+            asked: None,
             draft: String::new(),
             snapshot: None,
         }
@@ -236,7 +241,7 @@ impl Offers {
             tell = tell.on_hover_text("F1");
         }
         if tell.clicked() {
-            self.asked = true;
+            self.asked = Some(Telling::Anything);
             ui.close();
         }
         if !self.post.has_address() {
@@ -619,8 +624,10 @@ impl App {
         let elsewhere = elsewhere.map(|caught| (caught, When::Now));
         self.offers.waiting.extend(elsewhere);
 
-        if std::mem::take(&mut self.offers.asked) && !self.offers.is_asking() {
-            self.report_a_problem();
+        if let Some(telling) = self.offers.asked.take()
+            && !self.offers.is_asking()
+        {
+            self.report_a_problem(telling);
         }
         self.reports_picture(ctx);
         let is_busy = ctx.input(|i| i.pointer.any_down())
@@ -634,22 +641,22 @@ impl App {
 
     /// Asks for what [`tell`] is the name of, from anywhere in the window.
     pub(crate) fn ask_to_tell(&mut self) {
-        self.offers.asked = true;
+        self.offers.asked = Some(Telling::Anything);
     }
 
     /// The same, about what the real board did, which goes with it unless they
     /// say otherwise there.
     pub(crate) fn ask_to_tell_of_board(&mut self) {
-        (self.offers.asked, self.offers.of_board) = (true, true);
+        self.offers.asked = Some(Telling::Board);
     }
 
     /// Opens the report of something the person saw, for them to write in.
-    fn report_a_problem(&mut self) {
+    fn report_a_problem(&mut self, telling: Telling) {
         let recorder = &self.trail.recorder;
         let mut offer = Offer::new(self.offers.ready.told(recorder), When::Now);
         offer.saw = std::mem::take(&mut self.offers.draft);
         offer.board = self.selftest_letter();
-        offer.with_board = std::mem::take(&mut self.offers.of_board) && offer.board.is_some();
+        offer.with_board = telling == Telling::Board && offer.board.is_some();
         offer.tell(recorder);
         self.offers.showing = Some(offer);
         // It is drawn now, and goes only if they tick it.
