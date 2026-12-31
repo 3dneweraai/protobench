@@ -4,14 +4,40 @@ use std::fmt;
 
 use protobench_contracts::{
     Capability, Descriptor, Drive, Engine, EngineError, Input, Ohm, Output, PinId, Span, Stop,
-    Time, Unfit, Value, Volt,
+    Time, Unfit, Value, Volt, state,
 };
 
 use crate::modules::{describe, hear};
 
+/// What a device does with a pin of its own, beside the two wires.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Own {
+    /// Lets go of it.
+    Free,
+    /// Holds it at ground.
+    Low,
+    /// Holds it at its supply.
+    High,
+}
+state!(
+    enum Own {
+        Free,
+        Low,
+        High,
+    }
+);
+
 /// What a device does with the bytes that come to it. The wires, the bits
 /// and its address on them are [`I2c`]'s to mind.
 pub trait Device: fmt::Debug + Send {
+    /// The name of a pin of its own that it moves, if it has one: the one it
+    /// tells of an alarm with, or of something to read.
+    const OWN: Option<&'static str> = None;
+    /// The name of a pin that is wired high or low to say something to it,
+    /// such as which of two addresses is its own. It comes after
+    /// [`Device::OWN`], which one with this has too.
+    const STRAP: Option<&'static str> = None;
+
     /// Whether this address, of 7 bits, is its own.
     fn answers(&self, address: u8) -> bool;
 
@@ -29,7 +55,7 @@ pub trait Device: fmt::Debug + Send {
     fn released(&mut self, _at: Time) {}
 
     /// When it next does something by itself, if it ever does, and the
-    /// doing of it. Nothing of it shows on the bus.
+    /// doing of it. Nothing of it shows on the bus, but its own pin may move.
     fn next(&self) -> Option<Time> {
         None
     }
@@ -37,10 +63,35 @@ pub trait Device: fmt::Debug + Send {
     /// See [`Device::next`].
     fn wake(&mut self, _at: Time) {}
 
+    /// What it does with its own pin at `at`, while it is fed. It changes
+    /// with what the master says, or as it does something by itself.
+    fn own(&self, _at: Time) -> Own {
+        Own::Free
+    }
+
+    /// Whether [`Device::STRAP`] is high. With nothing on it, it is not.
+    fn strapped(&mut self, _is_high: bool) {}
+
+    /// The volts of its inputs and of its own pin, when that is not what it is
+    /// fed with.
+    fn logic(&self, supply: f64) -> f64 {
+        supply
+    }
+
+    /// The least supply it works with, in volts.
+    fn least(&self) -> f64 {
+        4.0
+    }
+
     /// Power came.
     fn powered(&mut self, _at: Time) {}
 
-    /// As it is with no power.
+    /// Power went. What has no battery forgets.
+    fn unpowered(&mut self, _at: Time) {
+        self.reset();
+    }
+
+    /// As it was made.
     fn reset(&mut self);
 
     /// Appends its state: see [`Engine::snapshot`].
@@ -103,8 +154,10 @@ impl Value for State {
 pub struct I2c<D> {
     descriptor: Descriptor,
     device: D,
-    volts: [f64; 4],
+    volts: [f64; 6],
     fed: bool,
+    /// What it does with the pin of its own.
+    own: Own,
     /// SDA and SCL, as it last read them.
     high: [bool; 2],
     state: State,
@@ -128,6 +181,10 @@ impl<D: Device> I2c<D> {
     pub const SDA: PinId = PinId(2);
     /// Clock.
     pub const SCL: PinId = PinId(3);
+    /// The pin of its own, if the device has one.
+    pub const OWN: PinId = PinId(4);
+    /// The one that is wired high or low, if it has one.
+    pub const STRAP: PinId = PinId(5);
 
     /// How long after SCL falls it moves SDA.
     pub const HOLD: Span = Span::from_ns(300);
@@ -136,13 +193,17 @@ impl<D: Device> I2c<D> {
 
     /// `device` on a bus, under `name`.
     pub fn new(name: &str, device: D) -> Self {
-        let mut descriptor = describe(name, &["GND", "VCC", "SDA", "SCL"]);
+        let mut pins = vec!["GND", "VCC", "SDA", "SCL"];
+        pins.extend(D::OWN);
+        pins.extend(D::STRAP);
+        let mut descriptor = describe(name, &pins);
         descriptor.capabilities.push(Capability::I2c);
         Self {
             descriptor,
             device,
-            volts: [0.0; 4],
+            volts: [0.0; 6],
             fed: false,
+            own: Own::Free,
             high: [false; 2],
             state: State::Idle,
             called: false,
@@ -157,6 +218,36 @@ impl<D: Device> I2c<D> {
     /// The device itself.
     pub fn device(&self) -> &D {
         &self.device
+    }
+
+    /// The same, for a hand to set: what the master sees of it is what it
+    /// says from then on.
+    pub fn device_mut(&mut self) -> &mut D {
+        &mut self.device
+    }
+
+    /// What it is to do now with the pin of its own, if it does not yet.
+    fn moves_own(&self) -> Option<Own> {
+        let own = if self.fed {
+            self.device.own(self.now)
+        } else {
+            Own::Free
+        };
+        (own != self.own).then_some(own)
+    }
+
+    fn hold(&self, pin: PinId, own: Own) -> Output {
+        let [ground, supply, ..] = self.volts;
+        let at = |volts| Drive::Source {
+            voltage: Volt(volts),
+            resistance: Self::LOW,
+        };
+        let drive = match own {
+            Own::Free => Drive::HighZ,
+            Own::Low => at(ground),
+            Own::High => at(ground + self.device.logic(supply - ground)),
+        };
+        Output::Drive { pin, drive }
     }
 
     /// The change of SDA it has yet to make, and when.
@@ -248,6 +339,9 @@ impl<D: Device + 'static> Engine for I2c<D> {
     }
 
     fn next_event(&self) -> Option<Time> {
+        if self.moves_own().is_some() {
+            return Some(self.now);
+        }
         let device = self.device.next().map(|at| at.max(self.now));
         match (self.moves(), device) {
             (Some(a), Some(b)) => Some(a.min(b)),
@@ -256,11 +350,17 @@ impl<D: Device + 'static> Engine for I2c<D> {
     }
 
     fn advance(&mut self, deadline: Time, out: &mut Vec<Output>) -> Result<Stop, EngineError> {
-        // What the device does by itself is not an output.
-        while let Some(at) = self.device.next().filter(|at| *at <= deadline) {
-            if self.moves().is_some_and(|moves| moves <= at) {
-                break;
+        loop {
+            if let Some(own) = self.moves_own() {
+                self.own = own;
+                out.push(self.hold(Self::OWN, own));
+                return Ok(Stop::Output);
             }
+            // What the device does by itself shows on no other.
+            let next = self.device.next().filter(|at| *at <= deadline);
+            let Some(at) = next.filter(|at| self.moves().is_none_or(|moves| moves > *at)) else {
+                break;
+            };
             self.now = self.now.max(at);
             self.device.wake(self.now);
         }
@@ -271,30 +371,20 @@ impl<D: Device + 'static> Engine for I2c<D> {
         self.now = at;
         self.pulls = !self.pulls;
         self.next = None;
-        let drive = if self.pulls {
-            Drive::Source {
-                voltage: Volt(self.volts[0]),
-                resistance: Self::LOW,
-            }
-        } else {
-            Drive::HighZ
-        };
-        out.push(Output::Drive {
-            pin: Self::SDA,
-            drive,
-        });
+        let sda = if self.pulls { Own::Low } else { Own::Free };
+        out.push(self.hold(Self::SDA, sda));
         Ok(Stop::Output)
     }
 
     fn apply(&mut self, at: Time, input: Input) -> Result<(), EngineError> {
         self.now = at;
-        hear(&mut self.volts, input)?;
-        let fed = self.volts[1] - self.volts[0] > 4.0;
+        hear(&mut self.volts[..self.descriptor.pins.len()], input)?;
+        let fed = self.volts[1] - self.volts[0] > self.device.least();
         if fed != std::mem::replace(&mut self.fed, fed) {
             if fed {
                 self.device.powered(at);
             } else {
-                self.device.reset();
+                self.device.unpowered(at);
             }
         }
         if !fed {
@@ -304,11 +394,13 @@ impl<D: Device + 'static> Engine for I2c<D> {
             return Ok(());
         }
         let [ground, supply, ..] = self.volts;
+        let logic = self.device.logic(supply - ground);
         let before = self.high;
-        for (high, volts) in self.high.iter_mut().zip(&self.volts[2..]) {
-            // Low under three tenths of the supply, high over seven, and as
+        self.device.strapped(self.volts[5] - ground > 0.7 * logic);
+        for (high, volts) in self.high.iter_mut().zip(&self.volts[2..4]) {
+            // Low under three tenths of what it goes by, high over seven, and as
             // it was between.
-            let part = (volts - ground) / (supply - ground);
+            let part = (volts - ground) / logic;
             *high = part > 0.7 || (*high && part >= 0.3);
         }
         let [sda, scl] = self.high;
@@ -335,8 +427,8 @@ impl<D: Device + 'static> Engine for I2c<D> {
 
     fn reset(&mut self) {
         self.device.reset();
-        self.volts = [0.0; 4];
-        (self.fed, self.high) = (false, [false; 2]);
+        self.volts = [0.0; 6];
+        (self.fed, self.own, self.high) = (false, Own::Free, [false; 2]);
         (self.state, self.called) = (State::Idle, false);
         (self.shift, self.bits) = (0, 0);
         (self.pulls, self.next) = (false, None);
@@ -349,6 +441,7 @@ impl<D: Device + 'static> Engine for I2c<D> {
             device,
             volts,
             fed,
+            own,
             high,
             state,
             called,
@@ -360,6 +453,7 @@ impl<D: Device + 'static> Engine for I2c<D> {
         } = self;
         volts.to_state(to);
         fed.to_state(to);
+        own.to_state(to);
         high.to_state(to);
         state.to_state(to);
         called.to_state(to);
@@ -377,6 +471,7 @@ impl<D: Device + 'static> Engine for I2c<D> {
             device,
             volts,
             fed,
+            own,
             high,
             state,
             called,
@@ -388,6 +483,7 @@ impl<D: Device + 'static> Engine for I2c<D> {
         } = self;
         *volts = Value::from_state(from)?;
         *fed = Value::from_state(from)?;
+        *own = Value::from_state(from)?;
         *high = Value::from_state(from)?;
         *state = Value::from_state(from)?;
         *called = Value::from_state(from)?;
