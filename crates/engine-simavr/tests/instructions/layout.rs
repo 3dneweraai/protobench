@@ -7,18 +7,20 @@
 //! the stack pointer and the bytes it asked to look at. So the time PB0 is up
 //! tells the cycles the instruction took, and what follows tells all it did.
 
+use std::ops::Range;
+
 use protobench_contracts::{Drive, Engine, Input, Output, PinId, Stop, Time, Volt};
-use protobench_engine_avr::PINS;
 
 use super::{
     Random,
     asm::{
         DDRB, DDRC, DDRD, PORTB, PORTD, cbi, inp, ldi, lds, out, rjmp, sbi, serial::mov, sts, words,
     },
+    rig::{B, C, D, PORTS, Rig},
 };
 
-/// Words of the flash.
-const FLASH: usize = 16 * 1024;
+/// Words the Z register reaches alone: 128 KB.
+const PAGE: usize = 0x1_0000;
 /// What erased flash reads as, which is no instruction.
 const ERASED: u16 = 0xffff;
 /// Cycles PB0 is up for besides those of the instruction: CBI takes it down
@@ -28,12 +30,16 @@ const JMP: u16 = 0x940c;
 const SPL: u16 = 0x3d;
 const SPH: u16 = 0x3e;
 const SREG: u16 = 0x3f;
+/// `EIND`, among the data.
+const EIND: u16 = 0x5c;
 /// Up on port B while the instruction runs, and once every case is over.
 const RUNNING: u8 = 1;
 const OVER: u8 = 2;
 
-/// The levels outside on the pins of ports B, C and D, all along.
-pub(crate) const LEVELS: [u8; 3] = [0xa6, 0x35, 0x5a];
+/// The levels outside on the pins of each port, all along.
+pub(crate) const LEVELS: [u8; PORTS] = [
+    0x6c, 0xa6, 0x35, 0x5a, 0xc3, 0x59, 0x26, 0x8d, 0x71, 0xe2, 0x1b,
+];
 
 /// Where the program goes on after the instruction.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,8 +52,10 @@ pub(crate) enum Goes {
     Not,
     /// Where its second word says.
     ToWord,
-    /// Where Z points.
+    /// Where Z points, whatever `EIND` holds.
     ToZ,
+    /// Where `EIND` and Z point.
+    ToFarZ,
     /// Where the top of the stack says.
     ToStack,
 }
@@ -87,6 +95,7 @@ pub(crate) const fn most(is_far: bool) -> usize {
 
 /// Room for things in the flash after the cases.
 struct Land {
+    rig: Rig,
     words: Vec<u16>,
     taken: Vec<bool>,
     from: usize,
@@ -94,7 +103,9 @@ struct Land {
 
 impl Land {
     fn is_free(&self, at: usize, size: usize) -> bool {
-        at >= self.from && at + size <= FLASH && self.taken[at..at + size].iter().all(|t| !t)
+        at >= self.from
+            && at + size <= self.rig.flash
+            && self.taken[at..at + size].iter().all(|t| !t)
     }
 
     fn take(&mut self, at: usize, size: usize) {
@@ -107,9 +118,14 @@ impl Land {
 
     /// Any place where so many words are free.
     fn any(&self, random: &mut Random, size: usize) -> usize {
+        self.any_of(random, size, 0..self.rig.flash)
+    }
+
+    /// The same, in a part of the flash.
+    fn any_of(&self, random: &mut Random, size: usize, part: Range<usize>) -> usize {
         for _ in 0..100_000 {
-            let at = self.from + usize::from(random.below(u16::try_from(FLASH).unwrap()));
-            if self.is_free(at, size) {
+            let at = self.from + random.far(self.rig.flash);
+            if part.contains(&at) && self.is_free(at, size) {
                 return at;
             }
         }
@@ -159,7 +175,9 @@ fn place(case: &mut Case, land: &mut Land, random: &mut Random) -> Option<Jump> 
                 };
             }
             land.take(lands, 1);
-            let near = (lands + 1..FLASH).find(|at| land.is_free(*at, 2)).unwrap();
+            let near = (lands + 1..land.rig.flash)
+                .find(|at| land.is_free(*at, 2))
+                .unwrap();
             land.take(near, 2);
             break Jump {
                 from,
@@ -167,10 +185,18 @@ fn place(case: &mut Case, land: &mut Land, random: &mut Random) -> Option<Jump> 
                 hop: Some(near),
             };
         },
-        Goes::ToWord | Goes::ToZ | Goes::ToStack => {
+        Goes::ToWord | Goes::ToZ | Goes::ToFarZ | Goes::ToStack => {
             let from = land.any(random, size);
             land.take(from, size);
-            let lands = land.any(random, 2);
+            // A jump of two words has the highest bit of where it goes in
+            // the first. Z alone stays in the first 128 KB.
+            let lands = match case.goes {
+                Goes::ToWord if case.words[0] & 1 == 1 => {
+                    land.any_of(random, 2, PAGE..land.rig.flash)
+                }
+                Goes::ToWord | Goes::ToZ => land.any_of(random, 2, 0..PAGE),
+                _ => land.any(random, 2),
+            };
             land.take(lands, 2);
             Jump {
                 from,
@@ -179,14 +205,24 @@ fn place(case: &mut Case, land: &mut Land, random: &mut Random) -> Option<Jump> 
             }
         }
     };
-    let to = u16::try_from(jump.lands).unwrap();
-    let [low, high] = to.to_le_bytes();
+    let [low, high, page, ..] = jump.lands.to_le_bytes();
     match case.goes {
-        Goes::ToWord => case.words[1] = to,
-        Goes::ToZ => (case.registers[30], case.registers[31]) = (low, high),
-        Goes::ToStack => case
-            .memory
-            .extend([(case.stack + 1, high), (case.stack + 2, low)]),
+        Goes::ToWord => case.words[1] = u16::from_le_bytes([low, high]),
+        Goes::ToZ | Goes::ToFarZ => {
+            (case.registers[30], case.registers[31]) = (low, high);
+            if case.goes == Goes::ToFarZ {
+                case.memory.push((EIND, page));
+            } else if land.rig.is_mega() {
+                let any = u8::try_from(random.below(2)).unwrap();
+                case.memory.push((EIND, any));
+            }
+        }
+        // The highest byte is the first to come off it.
+        Goes::ToStack => {
+            let bytes = &[low, high, page][..usize::from(land.rig.back)];
+            case.memory
+                .extend((case.stack + 1..).zip(bytes.iter().rev().copied()));
+        }
         _ => {}
     }
     Some(jump)
@@ -231,7 +267,7 @@ fn after(case: &Case) -> Vec<u16> {
 /// Lays the cases out, one after the other. What a case jumps to is decided
 /// here, and written in it.
 pub(crate) fn lay_out(cases: &mut [Case], random: &mut Random) -> Program {
-    // Every case, and the few words after the last. A jump may put two more
+    // Every case, and the few words after the last. A jump may put three more
     // bytes in the RAM, at three words each.
     let long = |case: &Case| {
         let there = if case.goes == Goes::On {
@@ -239,12 +275,14 @@ pub(crate) fn lay_out(cases: &mut [Case], random: &mut Random) -> Program {
         } else {
             2
         };
-        before(case, 0).len() + 2 * 3 + there + after(case).len()
+        before(case, 0).len() + 3 * 3 + there + after(case).len()
     };
     let from = cases.iter().map(long).sum::<usize>() + 8;
+    let rig = random.rig;
     let mut land = Land {
-        words: vec![ERASED; FLASH],
-        taken: vec![false; FLASH],
+        rig,
+        words: vec![ERASED; rig.flash],
+        taken: vec![false; rig.flash],
         from,
     };
     let mut at = 0;
@@ -256,7 +294,10 @@ pub(crate) fn lay_out(cases: &mut [Case], random: &mut Random) -> Program {
         at += start.len();
         let mut extra = MARK + case.after;
         if let Some(jump) = jump {
-            let to = |to: usize| [JMP, u16::try_from(to).unwrap()];
+            let to = |to: usize| {
+                let [a, b, page, ..] = to.to_le_bytes();
+                [JMP | u16::from(page), u16::from_le_bytes([a, b])]
+            };
             land.put(at, &to(jump.from));
             at += 2;
             land.put(jump.from, &case.words);
@@ -280,6 +321,13 @@ pub(crate) fn lay_out(cases: &mut [Case], random: &mut Random) -> Program {
     }
     land.put(at, &[sbi(PORTB, 1), rjmp(-1)]);
     assert!(at + 2 <= from, "the cases go past where they were to end");
+    // What nothing runs is there to be read by ELPM.
+    if rig.is_mega() {
+        let free = land.words.iter_mut().zip(&land.taken).skip(from);
+        for (word, _) in free.filter(|(_, taken)| !**taken) {
+            *word = random.below(u16::MAX);
+        }
+    }
     Program {
         words: land.words,
         extras,
@@ -287,28 +335,31 @@ pub(crate) fn lay_out(cases: &mut [Case], random: &mut Random) -> Program {
     }
 }
 
-/// What one case did: the ports after each change of any, B, C and D, with
-/// the cycles since PB0 went up.
-pub(crate) type Did = Vec<(u64, [u8; 3])>;
+/// What one case did: every port after each change of any, with the cycles
+/// since PB0 went up.
+pub(crate) type Did = Vec<(u64, [u8; PORTS])>;
 
 impl Program {
     /// The cycles the instruction of a case took, from what the case did.
     pub(crate) fn cycles(&self, number: usize, did: &Did) -> Option<u64> {
-        let (down, _) = did.iter().find(|(_, ports)| ports[0] & RUNNING == 0)?;
+        let (down, _) = did.iter().find(|(_, ports)| ports[B] & RUNNING == 0)?;
         down.checked_sub(self.extras[number])
     }
 
     /// Runs it on an engine: what each case did, as far as it got, and why it
     /// went no further.
-    pub(crate) fn run(&self, engine: &mut dyn Engine) -> (Vec<Option<Did>>, Option<String>) {
+    pub(crate) fn run(
+        &self,
+        rig: Rig,
+        engine: &mut dyn Engine,
+    ) -> (Vec<Option<Did>>, Option<String>) {
         let mut all = vec![None; self.extras.len()];
-        // PC6 is the reset of the chip, and no pin of a program.
-        for pin in (0..PINS).filter(|pin| *pin != 14) {
-            let (port, bit) = match pin {
-                0..8 => (0, pin),
-                8..15 => (1, pin - 8),
-                _ => (2, pin - 15),
-            };
+        let pins = rig.pins();
+        for (pin, (port, bit)) in (0..).zip(pins.iter().copied()) {
+            // PC6 is the reset of the smaller chip, and no pin of a program.
+            if !rig.is_mega() && (port, bit) == (C, 6) {
+                continue;
+            }
             let volts = f64::from(LEVELS[port] >> bit & 1) * 5.0;
             let input = Input::Pin {
                 pin: PinId(pin),
@@ -319,10 +370,10 @@ impl Program {
             }
         }
         let end = Time::from_ps(self.limit * super::CYCLE);
-        let mut ports = [0_u8; 3];
+        let mut ports = [0_u8; PORTS];
         let mut now: Option<(usize, u64)> = None;
         let mut out = Vec::new();
-        while ports[0] & OVER == 0 {
+        while ports[B] & OVER == 0 {
             out.clear();
             match engine.advance(end, &mut out) {
                 Ok(Stop::Output) => {}
@@ -330,21 +381,17 @@ impl Program {
                 Err(error) => return (all, Some(error.to_string())),
             }
             let cycle = engine.now().as_ps() / super::CYCLE;
-            let was_running = ports[0] & RUNNING != 0;
+            let was_running = ports[B] & RUNNING != 0;
             for output in &out {
                 let Output::Drive { pin, drive } = *output else {
                     continue;
                 };
                 let high = matches!(drive, Drive::Source { voltage, .. } if voltage.0 > 2.5);
-                let (port, bit) = match pin.0 {
-                    0..8 => (0, pin.0),
-                    8..15 => (1, pin.0 - 8),
-                    _ => (2, pin.0 - 15),
-                };
+                let (port, bit) = pins[usize::from(pin.0)];
                 ports[port] = ports[port] & !(1 << bit) | u8::from(high) << bit;
             }
-            if !was_running && ports[0] & RUNNING != 0 {
-                let number = usize::from(ports[2]);
+            if !was_running && ports[B] & RUNNING != 0 {
+                let number = usize::from(ports[D]);
                 now = (number < all.len()).then_some((number, cycle));
                 if now.is_some() {
                     all[number] = Some(Vec::new());

@@ -1,7 +1,7 @@
-//! Every instruction of the `ATmega328P` on the Rust engine and on simavr,
-//! written in every way the chip has a word for: all it does to the
-//! registers, the flags, the stack pointer and the RAM, and the cycles it
-//! takes, which are also those of the instruction set manual.
+//! Every instruction of the `ATmega328P`, and of the `ATmega2560`, on the Rust
+//! engine and on simavr, written in every way the chip has a word for: all it
+//! does to the registers, the flags, the stack pointer and the RAM, and the
+//! cycles it takes, which are also those of the instruction set manual.
 //!
 //! What comes out goes to the folder `PROTOBENCH_ACCURACY` names, as
 //! [`protobench_accuracy`] says. Needs the bridge:
@@ -14,6 +14,7 @@ mod asm;
 mod forms;
 #[path = "instructions/layout.rs"]
 mod layout;
+mod rig;
 
 use std::{
     collections::BTreeSet,
@@ -25,16 +26,14 @@ use std::{
     thread,
 };
 
-use forms::Form;
+use forms::{Form, RAMPZ};
 use layout::{Case as Trial, Did, Goes, Program, lay_out, most};
 use protobench_accuracy::{Case, Measure, Reference, Unit};
-use protobench_contracts::{Hertz, Volt};
-use protobench_engine_avr::{Atmega328p, disassemble};
-use protobench_engine_simavr::Simavr;
+use protobench_contracts::Hertz;
+use rig::{B, C, D, MEGA, Rig, UNO};
 
 /// A cycle of the clock, in picoseconds.
 const CYCLE: u64 = 62_500;
-const SUPPLY: Volt = Volt(5.0);
 /// The fewest times an instruction is tried, however few words it has.
 const LEAST: usize = 200;
 
@@ -46,22 +45,35 @@ fn clock() -> Hertz {
     Hertz::new(16_000_000).unwrap()
 }
 
-/// A small xorshift, so that a run is the same as the one before it.
-pub(crate) struct Random(u64);
+/// A small xorshift, so that a run is the same as the one before it, and the
+/// chip the cases are for.
+pub(crate) struct Random {
+    state: u64,
+    pub(crate) rig: Rig,
+}
 
 impl Random {
     pub(crate) fn below(&mut self, n: u16) -> u16 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        u16::try_from(self.0 >> 33 & 0xffff).unwrap() % n
+        self.state ^= self.state << 13;
+        self.state ^= self.state >> 7;
+        self.state ^= self.state << 17;
+        u16::try_from(self.state >> 33 & 0xffff).unwrap() % n
+    }
+
+    /// A word of the flash, or a byte of it.
+    pub(crate) fn far(&mut self, n: usize) -> usize {
+        if let Ok(n) = u16::try_from(n) {
+            return self.below(n).into();
+        }
+        let high = usize::from(self.below(0x8000)) << 15;
+        (high | usize::from(self.below(0x8000))) % n
     }
 }
 
 /// The trials of a form, a flash full at a time, always the same ones.
-fn trials(form: &Form, number: usize) -> Vec<(Vec<Trial>, Program)> {
+fn trials(rig: Rig, form: &Form, number: usize) -> Vec<(Vec<Trial>, Program)> {
     let seed = 0x9e37_79b9_7f4a_7c15 ^ (u64::try_from(number).unwrap() + 1) << 20;
-    let mut random = Random(seed);
+    let mut random = rig.random(seed);
     let words: Vec<u16> = form
         .words
         .iter()
@@ -82,20 +94,24 @@ fn trials(form: &Form, number: usize) -> Vec<(Vec<Trial>, Program)> {
         .collect()
 }
 
-fn on_ours(program: &Program) -> (Vec<Option<Did>>, Option<String>) {
-    let mut chip = Atmega328p::new(&program.words, clock(), SUPPLY).unwrap();
-    program.run(&mut chip)
+fn on_ours(rig: Rig, program: &Program) -> (Vec<Option<Did>>, Option<String>) {
+    program.run(rig, &mut *rig.ours(&program.words))
 }
 
-fn on_simavr(program: &Program) -> (Vec<Option<Did>>, Option<String>) {
-    let mut chip = Simavr::new(bridge(), &program.words, clock(), SUPPLY).unwrap();
-    program.run(&mut chip)
+fn on_simavr(rig: Rig, program: &Program) -> (Vec<Option<Did>>, Option<String>) {
+    program.run(rig, &mut *rig.simavr(&program.words))
 }
 
 /// What to say of a trial that did not come out the same.
-fn difference(trial: &Trial, ours: Option<&Did>, theirs: Option<&Did>, why: &str) -> String {
+fn difference(
+    rig: Rig,
+    trial: &Trial,
+    ours: Option<&Did>,
+    theirs: Option<&Did>,
+    why: &str,
+) -> String {
     let next = trial.words.get(1).copied().unwrap_or(0);
-    let text = disassemble(trial.words[0], next, 0).0;
+    let text = rig.text(trial.words[0], next);
     let (ours, theirs) = match (ours, theirs) {
         (Some(ours), Some(theirs)) => {
             let at = ours.iter().zip(theirs).take_while(|(a, b)| a == b).count();
@@ -116,13 +132,13 @@ fn difference(trial: &Trial, ours: Option<&Did>, theirs: Option<&Did>, why: &str
 }
 
 /// Tries a form on both engines.
-fn compare(form: &Form, number: usize) -> Case {
+fn compare(rig: Rig, form: &Form, number: usize) -> Case {
     let mut case = Case::new(form.name);
     let mut tried = BTreeSet::new();
     let mut took = BTreeSet::new();
-    for (trials, program) in trials(form, number) {
-        let (ours, our_end) = on_ours(&program);
-        let (theirs, their_end) = on_simavr(&program);
+    for (trials, program) in trials(rig, form, number) {
+        let (ours, our_end) = on_ours(rig, &program);
+        let (theirs, their_end) = on_simavr(rig, &program);
         let why: String = [("ours", our_end), ("simavr", their_end)]
             .into_iter()
             .filter_map(|(who, end)| end.map(|end| format!("; {who} stopped: {end}")))
@@ -140,7 +156,7 @@ fn compare(form: &Form, number: usize) -> Case {
                 _ => f64::NAN,
             };
             let same = ours == theirs && our_cycles == Some(form.cycles);
-            case.saw(same, apart, || difference(trial, ours, theirs, &why));
+            case.saw(same, apart, || difference(rig, trial, ours, theirs, &why));
         }
     }
     let count = |n: usize| u64::try_from(n).unwrap();
@@ -182,11 +198,24 @@ fn for_all<T: Send>(forms: &[Form], each: impl Fn(&Form, usize) -> T + Sync) -> 
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn every_instruction_does_what_it_does_in_simavr() {
+    on_both(UNO, "instructions");
+}
+
+/// The same on the larger chip: those it shares with the smaller one do the
+/// same with more memory around, and those that reach past 64 KB of flash and
+/// 128 are here too.
+#[test]
+#[ignore = "needs tools/simavr-bridge"]
+fn every_instruction_of_the_atmega2560_does_what_it_does_in_simavr() {
+    on_both(MEGA, "instructions-atmega2560");
+}
+
+fn on_both(rig: Rig, id: &str) {
     let measure = Measure {
-        id: "instructions".into(),
+        id: id.into(),
         against: Reference::Simavr,
         unit: Unit::Cycles,
-        cases: for_all(&forms::all(), compare),
+        cases: for_all(&forms::all(rig), |form, number| compare(rig, form, number)),
     };
     println!("{}", measure.told());
     measure.keep().unwrap();
@@ -199,10 +228,19 @@ fn every_instruction_does_what_it_does_in_simavr() {
 /// the cycles of the manual. This needs no simavr, so it runs everywhere.
 #[test]
 fn every_instruction_takes_the_cycles_of_the_manual() {
-    let wrong = for_all(&forms::all(), |form, number| {
+    takes_its_cycles(UNO);
+}
+
+#[test]
+fn every_instruction_of_the_atmega2560_takes_the_cycles_of_the_manual() {
+    takes_its_cycles(MEGA);
+}
+
+fn takes_its_cycles(rig: Rig) {
+    let wrong = for_all(&forms::all(rig), |form, number| {
         let mut wrong = Vec::new();
-        for (trials, program) in trials(form, number) {
-            let (all, end) = on_ours(&program);
+        for (trials, program) in trials(rig, form, number) {
+            let (all, end) = on_ours(rig, &program);
             for (n, (trial, did)) in trials.iter().zip(&all).enumerate() {
                 let cycles = did.as_ref().and_then(|did| program.cycles(n, did));
                 if cycles != Some(form.cycles) || end.is_some() {
@@ -234,10 +272,13 @@ fn every_instruction_takes_the_cycles_of_the_manual() {
 /// - A skip goes over one word when one word follows. simavr takes ADIW and
 ///   SBIW of a constant that ends in 0xC to 0xF for a CALL or a JMP, and goes
 ///   over two.
+/// - `RAMPZ` of the `ATmega2560` has the two bits that 256 KB of flash need,
+///   and those it has not read as zero. ELPM of the last byte with Z+ goes
+///   around to the first, and simavr leaves a third bit up.
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn where_simavr_is_wrong_the_datasheet_is_right() {
-    let mut random = Random(0x3c6e_f372_fe94_f82b);
+    let mut random = UNO.random(0x3c6e_f372_fe94_f82b);
     let plain = |words: Vec<u16>, random: &mut Random| Trial {
         words,
         after: 0,
@@ -271,35 +312,61 @@ fn where_simavr_is_wrong_the_datasheet_is_right() {
         }
     }
 
+    // ELPM of the last byte of the flash, to any register but those of Z.
+    let mut ends = Vec::new();
+    for d in 0..30 {
+        let mut trial = plain(vec![0x9007 | d << 4], &mut random);
+        trial.stack = 0x21ff;
+        (trial.registers[30], trial.registers[31]) = (0xff, 0xff);
+        trial.memory.push((RAMPZ, 3));
+        trial.looks.push(RAMPZ);
+        ends.push((trial, 0));
+    }
+
     let mut cases = Vec::new();
-    for (name, trials) in [
-        ("SBI on PINx turns over one pin", toggles),
-        ("a skip over ADIW or SBIW goes over one word", skips),
+    // The cycles each takes, and those from its end to what tells it: r16, the
+    // 17th thing put out on port D, or RAMPZ, after all the registers, the
+    // three that are read before they are put out, and an LDS. For the first
+    // it is what port C shows at once.
+    for (name, rig, trials, cycles, told) in [
+        ("SBI on PINx turns over one pin", UNO, toggles, 2, None),
+        (
+            "a skip over ADIW or SBIW goes over one word",
+            UNO,
+            skips,
+            2,
+            Some(17),
+        ),
+        (
+            "ELPM with Z+ goes from the last byte to the first",
+            MEGA,
+            ends,
+            3,
+            Some(32 + 3 * 2 + 3),
+        ),
     ] {
+        random.rig = rig;
         let (mut trials, right): (Vec<Trial>, Vec<u8>) = trials.into_iter().unzip();
         let program = lay_out(&mut trials, &mut random);
-        let is_toggle = trials[0].words.len() == 1;
-        // What port C shows right after SBI, or the 17th thing put out on
-        // port D, which is r16.
         let is_right = |did: Option<&Did>, n: usize| {
             let Some(did) = did else { return false };
-            let down = did.iter().position(|(_, ports)| ports[0] & 1 == 0);
+            let down = did.iter().position(|(_, ports)| ports[B] & 1 == 0);
             let Some(down) = down else { return false };
-            if program.cycles(n, did) != Some(2) {
+            if program.cycles(n, did) != Some(cycles) {
                 return false;
             }
-            if is_toggle {
-                return did[down].1[1] == right[n];
-            }
-            let at = did[down].0 + 17;
+            let Some(told) = told else {
+                return did[down].1[C] == right[n];
+            };
+            let at = did[down].0 + told;
             let shown = did.iter().take_while(|(cycle, _)| *cycle <= at).last();
-            shown.is_some_and(|(_, ports)| ports[2] == right[n])
+            shown.is_some_and(|(_, ports)| ports[D] == right[n])
         };
-        let (ours, theirs) = (on_ours(&program).0, on_simavr(&program).0);
+        let (ours, theirs) = (on_ours(rig, &program).0, on_simavr(rig, &program).0);
         let mut case = Case::new(name);
         for (n, trial) in trials.iter().enumerate() {
             case.saw(is_right(ours[n].as_ref(), n), 0.0, || {
-                difference(trial, ours[n].as_ref(), theirs[n].as_ref(), "")
+                difference(rig, trial, ours[n].as_ref(), theirs[n].as_ref(), "")
             });
         }
         let simavr = (0..trials.len()).filter(|n| is_right(theirs[*n].as_ref(), *n));
