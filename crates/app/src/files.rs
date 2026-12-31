@@ -846,7 +846,7 @@ impl App {
         let said = egui::RichText::new(note(entry, listing, may_type)).small();
         ui.add(egui::Label::new(said.color(t.ink_dim)).wrap());
         if entry.what == What::Program {
-            meter(ui, &entry.text);
+            meter(ui, self.sim.opened.project.board, &entry.text);
         }
         ui.add_space(2.0);
         if entry.what == What::Project {

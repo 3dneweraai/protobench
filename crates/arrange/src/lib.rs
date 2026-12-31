@@ -32,6 +32,7 @@ use measure::hidden;
 pub use measure::{Measure, measure};
 
 use board::{Board, Piece, Strand};
+use clips::Held;
 use desk::Table;
 use nets::{Joint, Stuck, is_plugged, joints};
 use place::{Area, HOLES, Point, rail, terminal};
@@ -117,13 +118,13 @@ const COVERS: usize = 4;
 /// Puts a circuit in order, or tells why not. The project is as good as it was
 /// in either case: what is new is a copy.
 pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
-    Arranging::new(project.clone(), way).to_the_end()
+    Arranging::new(project.clone(), way).finished()
 }
 
 /// The same circuit on another board, each net at the pin of that one with the
 /// same name.
 pub fn change_board(project: &Project, board: protobench_project::Board) -> Result<Arranged, Why> {
-    Arranging::onto(project.clone(), board).to_the_end()
+    Arranging::onto(project.clone(), board).finished()
 }
 
 /// Which way a circuit is laid when it goes on this board: on the breadboard if
@@ -201,7 +202,7 @@ impl Arranging {
         }
     }
 
-    fn to_the_end(mut self) -> Result<Arranged, Why> {
+    fn finished(mut self) -> Result<Arranged, Why> {
         loop {
             if let Some(done) = self.step() {
                 return done;
@@ -383,7 +384,7 @@ pub fn is_same_circuit(one: &Project, other: &Project) -> bool {
 }
 
 /// What each net joins, in an order that goes by nothing else.
-fn nets(project: &Project) -> Vec<(Vec<Terminal>, Vec<(usize, usize)>)> {
+fn nets(project: &Project) -> Vec<Held> {
     let netlist = Netlist::new(project);
     let nets = netlist.nets().iter();
     let joined = nets.filter(|net| !net.legs.is_empty() || net.pins.len() > 1);
@@ -392,7 +393,9 @@ fn nets(project: &Project) -> Vec<(Vec<Terminal>, Vec<(usize, usize)>)> {
         .collect();
     for (pins, legs) in &mut nets {
         // Two that are one inside the board are told as that one.
-        pins.iter_mut().for_each(|pin| *pin = pin.strip());
+        for pin in pins.iter_mut() {
+            *pin = pin.strip();
+        }
         pins.sort_unstable();
         pins.dedup();
         legs.sort_unstable();
