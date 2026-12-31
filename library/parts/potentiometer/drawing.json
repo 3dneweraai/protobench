@@ -9,7 +9,7 @@
   "shapes": [
     {"pins": 1.2},
     {"block": {"at": [0, 3.4, 0], "half": [4.75, 2.4, 4.75], "paint": "blue", "bevel": 0.35}},
-    {"turns": {"at": [0, 5.8, 0], "shapes": [
+    {"turns": {"at": [0, 5.8, 0], "by": "135 - turn * 270", "shapes": [
       {"post": {"at": [0, 0, 0], "radius": 3.7, "height": 1.3, "paint": "white", "bevel": 0.3}},
       {"still": {"at": [0, 0, 0], "shapes": [
         {"block": {"at": [0, 1.33, -1.3], "half": [0.38, 0.05, 2], "paint": "dark"}}
