@@ -8,9 +8,11 @@
 # Only this site draws its pages: the window of `/` keeps the access a person
 # gave to their GitHub, and in a frame of another site it could be put under
 # somebody else's buttons. A file is what its type says, and nothing guessed.
+# And a browser that came once comes by HTTPS from then on, without asking.
 /*
   Content-Security-Policy: frame-ancestors 'self'
   X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=31536000
 
 # `embed/` is the one made to be in other sites, and has no account in it.
 /embed/*
