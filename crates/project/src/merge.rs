@@ -185,6 +185,7 @@ impl Project {
             }
         }
         whole.breadboard |= whole.uses_breadboard();
+        whole.unclip();
         Merged {
             project: whole,
             lost,

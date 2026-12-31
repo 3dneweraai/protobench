@@ -70,13 +70,40 @@ impl Project {
     #[must_use]
     pub fn on(mut self, board: Board) -> Self {
         self.board = board;
-        self.format = if board.is_usual() {
-            self.format.min(FORMAT)
-        } else {
-            FORMAT_OF_BOARDS
-        };
+        if !board.is_usual() || self.format > FORMAT {
+            self.format = self.format_now();
+        }
         self.breadboard |= board.is_on_breadboard();
         self
+    }
+
+    /// Takes off the clips of generators and the arrows of notes that are where
+    /// the board leaves nothing, or on a pin it has not.
+    pub(crate) fn unclip(&mut self) {
+        let mut ends = Vec::new();
+        ends.extend(self.generators.iter().flat_map(|one| &one.to).flatten());
+        ends.extend(self.notes.iter().filter_map(|note| note.to.as_ref()));
+        let gone: Vec<Terminal> = ends.into_iter().copied().collect();
+        let gone: Vec<Terminal> = gone
+            .into_iter()
+            .filter(|at| self.check_clip(*at).is_err())
+            .collect();
+        let is_gone = |end: &mut Terminal| gone.contains(end);
+        for end in self.generators.iter_mut().flat_map(|one| &mut one.to) {
+            end.take_if(is_gone);
+        }
+        for note in &mut self.notes {
+            note.to.take_if(is_gone);
+        }
+    }
+
+    /// The version of the format it is written in when it is made today.
+    pub fn format_now(&self) -> u32 {
+        if self.board.is_usual() {
+            FORMAT
+        } else {
+            FORMAT_OF_BOARDS
+        }
     }
 
     /// The text of its file.

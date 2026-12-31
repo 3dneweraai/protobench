@@ -146,6 +146,12 @@ pub(crate) fn reason(refusal: Refusal) -> &'static str {
             "One of their wires finds no free hole there.",
             "Um dos fios deles não acha furo livre ali.",
         ),
+        Refusal::UnderBoard(_) => tr(
+            "The board is in the way there. The free holes of the same column are joined to its \
+             pin.",
+            "A placa está no caminho ali. Os furos livres da mesma coluna são ligados ao pino \
+             dela.",
+        ),
     }
 }
 

@@ -735,6 +735,9 @@ fn why(refusal: Refusal) -> String {
         Refusal::Taken(hole) => format!("{hole} is taken, and a hole takes one thing"),
         Refusal::AlreadyJoined => "both ends are on holes that are already joined".to_owned(),
         Refusal::NoHole(leg) => format!("no hole beside {leg} is free for its wire"),
+        Refusal::UnderBoard(at) => {
+            format!("the board is over {at}, or stands on it: use a free hole of the same column")
+        }
     }
 }
 
@@ -847,6 +850,7 @@ pub(crate) fn mistaken(told: &Value) -> String {
 pub(crate) fn keep(told: &Value, was: &Project, laid: &mut Project) -> Result<(), String> {
     let circuit = std::mem::replace(laid, was.clone());
     laid.format = circuit.format;
+    laid.board = circuit.board;
     laid.firmware = circuit.firmware;
     laid.breadboard = circuit.breadboard;
     laid.parts = circuit.parts;
