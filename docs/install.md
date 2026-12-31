@@ -19,7 +19,11 @@ curl -fsSL https://github.com/3dneweraai/protobench/releases/latest/download/ins
 irm https://github.com/3dneweraai/protobench/releases/latest/download/install.ps1 | iex
 ```
 
-Then `protobench` opens the window. The same line, run again, updates it.
+Then `protobench` opens the window. The first time, it asks for a GitHub
+account, free, before anything is built: each project is kept in
+[a public repository](open-projects.md#how-a-project-becomes-public) of yours.
+The commands ask for none, nor does an assistant by `protobench mcp`. The same
+line, run again, updates it.
 
 ## What the line does
 

@@ -19,7 +19,11 @@ curl -fsSL https://github.com/3dneweraai/protobench/releases/latest/download/ins
 irm https://github.com/3dneweraai/protobench/releases/latest/download/install.ps1 | iex
 ```
 
-Depois, `protobench` abre a janela. A mesma linha, rodada de novo, atualiza.
+Depois, `protobench` abre a janela. Na primeira vez, ela pede uma conta do
+GitHub, gratuita, antes de montar qualquer coisa: cada projeto é guardado em
+[um repositório público](open-projects.md#how-a-project-becomes-public) seu. Os
+comandos não pedem conta, nem um assistente pelo `protobench mcp`. A mesma linha,
+rodada de novo, atualiza.
 
 ## O que a linha faz
 
