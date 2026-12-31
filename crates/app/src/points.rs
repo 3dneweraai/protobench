@@ -27,7 +27,7 @@ pub(crate) fn leg_name(part: &Part, leg: usize) -> String {
 /// The leg that is right there, by the index of its part and its own.
 fn leg_at(at: Terminal, parts: &[Part]) -> Option<(usize, usize)> {
     let mut parts = parts.iter().enumerate();
-    parts.find_map(|(n, part)| Some((n, part.legs.iter().position(|leg| *leg == at)?)))
+    parts.find_map(|(n, part)| Some((n, part.feet().find(|(_, hole)| *hole == at)?.0)))
 }
 
 /// What a point is, by itself.
@@ -92,8 +92,7 @@ pub(crate) fn near(at: Terminal, project: &Project) -> String {
         return pin_name(at);
     }
     let legs = project.parts.iter().flat_map(|part| {
-        let legs = part.legs.iter().enumerate();
-        let there = legs.filter(|(_, leg)| leg.is_joined_to(at));
+        let there = part.feet().filter(|(_, hole)| hole.is_joined_to(at));
         there.map(|(n, _)| leg_name(part, n))
     });
     let legs: Vec<String> = legs.collect();
@@ -175,6 +174,12 @@ mod tests {
         let both = format!("R1 {leg} 2 {} D1 +", tr("and", "e"));
         assert_eq!(near(at("e12"), &project), both);
         assert_eq!(near(at("j8"), &project), "j8");
+        // The four legs of the button are two points.
+        for (holes, said) in [(["b20", "j20"], 1), (["b22", "j22"], 2)] {
+            for hole in holes {
+                assert_eq!(near(at(hole), &project), format!("S1 {leg} {said}"));
+            }
+        }
         assert_eq!(near(at("D13"), &project), "D13");
         assert_eq!(near(at("5V"), &project), "5V");
         assert_eq!(near(at("GND2"), &project), "GND");

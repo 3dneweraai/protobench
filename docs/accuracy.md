@@ -12,7 +12,7 @@ scripts/accuracy.sh
 
 | Measures | Against | Where |
 | --- | --- | --- |
-| Every instruction: registers, flags, stack, memory and cycles | simavr 1.6, and the datasheet where simavr is wrong | `crates/engine-simavr/tests/instructions.rs` |
+| Every instruction of the ATmega328P and of the ATmega2560: registers, flags, stack, memory and cycles | simavr 1.6, and the datasheet where simavr is wrong | `crates/engine-simavr/tests/instructions.rs` |
 | Timers, serial port, converter, SPI, I²C, EEPROM, watchdog and sleep | the datasheet | `crates/accuracy/tests/datasheet/` |
 | The same, by programs drawn at random from fixed seeds | simavr 1.6 | `crates/engine-simavr/tests/simavr.rs` |
 | Whole sketches and the examples, pin by pin and byte by byte | simavr 1.6 | `crates/engine-simavr/tests/simavr/programs.rs` |

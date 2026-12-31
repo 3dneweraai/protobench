@@ -52,6 +52,14 @@ impl Part {
         self.kind.holes(&self.legs)
     }
 
+    /// The same, each with the leg it is: one with no name is as good as the
+    /// one of the same metal.
+    pub fn feet(&self) -> impl Iterator<Item = (usize, Terminal)> {
+        let named = self.legs.len();
+        let holes = self.holes().into_iter().enumerate();
+        holes.map(move |(n, hole)| (n % named, hole))
+    }
+
     /// The legs of it that are always joined: each with a name, and the one
     /// with none that is the same metal.
     pub fn joints(&self) -> impl Iterator<Item = (Terminal, Terminal)> {

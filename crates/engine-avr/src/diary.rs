@@ -6,15 +6,16 @@
 use protobench_contracts::Time;
 
 use crate::{
-    chip::{Chip, Many},
+    chip::{Address, Chip, Many},
     cpu::{Cpu, IO, Unsupported},
     engine::Avr,
     op::{Mode, Op},
 };
 
-/// What of a run is looked for.
+/// What of a run is looked for. `A` is an address of the flash: 32 bits on a
+/// chip with more than 64 KB of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Trail {
+pub enum Trail<A = u16> {
     /// Any instruction, or the way into an interrupt.
     Step,
     /// Whatever writes to `count` bytes of the data from the address `from`
@@ -27,17 +28,17 @@ pub enum Trail {
         count: u16,
     },
     /// The instructions at these addresses, in bytes, of the flash.
-    At(Vec<u16>),
+    At(Vec<A>),
 }
 
-/// An instruction that was looked for.
+/// An instruction that was looked for, `A` as in [`Trail`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Mark {
+pub struct Mark<A = u16> {
     /// The instant it began at, with nothing of it done.
     pub at: Time,
     /// Its address in bytes. For the way into an interrupt, that of the one
     /// it came before.
-    pub address: u16,
+    pub address: A,
     /// The bytes looked for, as it found them and as it left them. None when
     /// no bytes were.
     pub before: Vec<u8>,
@@ -47,15 +48,15 @@ pub struct Mark {
 
 /// The last of what was looked for, and what is needed to know the next.
 #[derive(Debug)]
-pub(crate) struct Diary {
-    trail: Trail,
+pub(crate) struct Diary<A> {
+    trail: Trail<A>,
     /// The cycle it began in, the word it is at, and the bytes.
     last: Option<(u64, usize, Vec<u8>, Vec<u8>)>,
     /// The bytes looked for, as they were when last looked at.
     held: Vec<u8>,
 }
 
-impl Diary {
+impl<A> Diary<A> {
     /// Where the bytes looked for are, in a chip whose data ends at `end`.
     fn range(&self, end: u16) -> std::ops::Range<usize> {
         let Trail::Write { from, count } = self.trail else {
@@ -75,7 +76,7 @@ impl Diary {
 
 impl<C: Chip> Cpu<C> {
     /// Begins to look for something, or stops looking.
-    pub(crate) fn look_for(&mut self, trail: Option<Trail>) {
+    pub(crate) fn look_for(&mut self, trail: Option<Trail<C::Address>>) {
         self.diary = trail.map(|trail| {
             let mut diary = Diary {
                 trail,
@@ -108,7 +109,7 @@ impl<C: Chip> Cpu<C> {
         if done.is_ok() && self.cycles > began {
             let is_it = match &diary.trail {
                 Trail::Step => true,
-                Trail::At(all) => op.is_some() && all.iter().any(|to| usize::from(to / 2) == at),
+                Trail::At(all) => op.is_some() && all.iter().any(|to| to.byte() / 2 == at),
                 Trail::Write { .. } => writes || self.data.all()[range.clone()] != diary.held[..],
             };
             if is_it {
@@ -137,8 +138,8 @@ impl<C: Chip> Cpu<C> {
                 })
             }
             Op::Push { .. } => one(self.sp),
-            Op::Rcall { .. } | Op::Icall | Op::Call { .. } if self.sp >= C::RAM => {
-                Some((usize::from(self.sp) - 1, usize::from(self.sp)))
+            Op::Rcall { .. } | Op::Icall { .. } | Op::Call { .. } if self.sp >= C::RAM => {
+                Some((usize::from(self.sp + 1 - C::BACK), usize::from(self.sp)))
             }
             _ => None,
         }
@@ -146,16 +147,15 @@ impl<C: Chip> Cpu<C> {
 }
 
 impl<C: Chip> Avr<C> {
-    pub(crate) fn look_for(&mut self, trail: Option<Trail>) {
+    pub(crate) fn look_for(&mut self, trail: Option<Trail<C::Address>>) {
         self.cpu.look_for(trail);
     }
 
-    pub(crate) fn last_mark(&self) -> Option<Mark> {
+    pub(crate) fn last_mark(&self) -> Option<Mark<C::Address>> {
         let (began, at, before, after) = self.cpu.diary.as_ref()?.last.clone()?;
         Some(Mark {
             at: self.clock.time_of(began),
-            // The flash is 16 K words: it fits.
-            address: u16::try_from(at * 2).unwrap_or(0),
+            address: C::Address::of(at * 2),
             before,
             after,
         })

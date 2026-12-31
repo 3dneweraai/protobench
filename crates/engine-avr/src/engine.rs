@@ -11,10 +11,17 @@ use crate::{
     cpu::{Cpu, PULLED},
 };
 
+/// The most flash a chip of the family has, in bytes, and so the furthest a
+/// program can say it goes.
+const FURTHEST: usize = 256 * 1024;
+
 /// Reads a program in Intel HEX, what avr-gcc and the Arduino IDE write, into
-/// 16-bit words from address 0.
+/// 16-bit words from address 0. One larger than the chip it is for is read all
+/// the same, and refused when it is put in it.
 pub fn parse_hex(text: &str) -> Result<Vec<u16>, HexError> {
     let mut bytes: Vec<u8> = Vec::new();
+    // Where the addresses of the records count from.
+    let mut base = 0;
     for (index, line) in text.lines().map(str::trim).enumerate() {
         let error = HexError { line: index + 1 };
         if line.is_empty() {
@@ -38,17 +45,26 @@ pub fn parse_hex(text: &str) -> Result<Vec<u16>, HexError> {
         }
         match kind {
             0 => {
-                let at = usize::from(u16::from_be_bytes([*high, *low]));
+                let at = base + usize::from(u16::from_be_bytes([*high, *low]));
+                if at + data.len() > FURTHEST {
+                    return Err(error);
+                }
                 if bytes.len() < at + data.len() {
                     bytes.resize(at + data.len(), 0xff);
                 }
                 bytes[at..at + data.len()].copy_from_slice(data);
             }
             1 => break,
-            // Where to start, which is always the reset vector here, and a
-            // base address, which 32 KB of flash never needs unless it is 0.
-            2 | 4 if data.iter().any(|byte| *byte != 0) => return Err(error),
-            2..=5 => {}
+            // A base in paragraphs of 16 bytes, or in blocks of 64 KB.
+            2 | 4 => {
+                let [high, low] = data else {
+                    return Err(error);
+                };
+                let unit = if *kind == 2 { 4 } else { 16 };
+                base = usize::from(u16::from_be_bytes([*high, *low])) << unit;
+            }
+            // Where to start, which is always the reset vector here.
+            3 | 5 => {}
             _ => return Err(error),
         }
     }
