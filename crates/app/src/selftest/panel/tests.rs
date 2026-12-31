@@ -18,7 +18,7 @@ type Window = Harness<'static, App>;
 
 /// A board on a table, on the only port there is.
 #[derive(Debug, Clone)]
-struct Desk(Rc<RefCell<Inside>>);
+pub(crate) struct Desk(Rc<RefCell<Inside>>);
 
 #[derive(Debug)]
 struct Inside {
@@ -88,7 +88,7 @@ impl Inside {
 }
 
 impl Desk {
-    fn new(there: Project) -> Self {
+    pub(crate) fn new(there: Project) -> Self {
         Self(Rc::new(RefCell::new(Inside {
             board: Table::new(there, Fake::new()),
             trouble: None,

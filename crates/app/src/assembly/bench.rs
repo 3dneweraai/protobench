@@ -39,6 +39,22 @@ pub(super) fn not_yet(assembly: &Assembly, at: usize) -> Vec<Thing> {
     after.map(|step| thing(*step)).collect()
 }
 
+/// Whether something of what is built before the step of that number gets to a
+/// pin that a real board feels. Pins 0 and 1 carry the talk with it.
+pub(super) fn is_felt(assembly: &Assembly, at: usize) -> bool {
+    let is_felt = |end: Terminal| match end {
+        Terminal::Digital(n) => n > 1,
+        Terminal::Analog(_) => true,
+        _ => false,
+    };
+    let done = assembly.steps().iter().take(at);
+    let mut wires = done.filter_map(|step| match step.what {
+        What::Wire(n) => assembly.project().wires.get(n),
+        _ => None,
+    });
+    wires.any(|wire| is_felt(wire.from) || is_felt(wire.to))
+}
+
 /// Where a step puts something: which leg goes there, if it matters, and the
 /// place. The legs of a button that the project does not name are there too.
 pub(super) fn places(assembly: &Assembly, step: Step) -> Vec<(Option<String>, Terminal)> {

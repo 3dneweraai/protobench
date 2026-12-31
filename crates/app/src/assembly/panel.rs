@@ -61,6 +61,9 @@ pub(super) struct Table {
     from: Option<Camera>,
     /// Where the panel was drawn last.
     panel: Rect,
+    /// Whether what is built so far is being looked over with the real board,
+    /// in the place of the words of the step.
+    checks: bool,
 }
 
 /// What was asked of the panel.
@@ -69,6 +72,8 @@ enum Asked {
     Go(bool),
     First,
     Above,
+    /// To look it over with the real board, or back to the step.
+    Check(bool),
     Close,
 }
 
@@ -106,6 +111,7 @@ impl Table {
             to_see: true,
             from,
             panel: Rect::NOTHING,
+            checks: false,
         };
         // One that was built to the end is built again from the start.
         table.go_to(if at < table.count() { at } else { 0 });
@@ -125,6 +131,7 @@ impl Table {
         let was_done = self.step().is_none();
         self.at = at.min(self.count());
         self.to_see = true;
+        self.checks = false;
         let is_done = self.step().is_none();
         if is_done != was_done {
             // From when the power comes on, and with nothing lit before that.
@@ -152,6 +159,12 @@ impl App {
     /// Whether the project is being built, step by step.
     pub(super) fn is_building(&self) -> bool {
         self.states.get::<Guide>().open.is_some()
+    }
+
+    /// Whether what is built of it is being looked over with the real board.
+    pub(crate) fn is_checking(&self) -> bool {
+        let table = self.states.get::<Guide>().open.as_ref();
+        table.is_some_and(|table| table.checks)
     }
 
     /// The button that begins it, in the panel beside the bench.
@@ -297,6 +310,9 @@ impl App {
 
         let (clicked, panel) = self.assembly_panel(ui, glass, &table);
         table.panel = panel;
+        if let Some(Asked::Check(checks)) = clicked {
+            table.checks = checks;
+        }
         self.beside_the_panel(panel);
         asked = clicked.or(asked);
         if asked == Some(Asked::First) {
@@ -312,7 +328,7 @@ impl App {
         match asked {
             Some(Asked::Go(is_on)) => self.go_on_building(is_on),
             Some(Asked::Close) => self.close_assembly(),
-            Some(Asked::First | Asked::Above) | None => {}
+            Some(Asked::First | Asked::Above | Asked::Check(_)) | None => {}
         }
         if runs || asked.is_some() {
             ctx.request_repaint();
@@ -321,7 +337,7 @@ impl App {
     }
 
     /// Beside the bench, and from below on a phone.
-    fn assembly_panel(&self, ui: &Ui, glass: Glass, table: &Table) -> (Option<Asked>, Rect) {
+    fn assembly_panel(&mut self, ui: &Ui, glass: Glass, table: &Table) -> (Option<Asked>, Rect) {
         /// What it is called and how far it is, and the air under that.
         const HEAD: f32 = FINGER + 34.0 + 16.0;
         let whole = ui.max_rect();
@@ -343,11 +359,18 @@ impl App {
                 how_far(ui, table);
                 let tall = (size.y - 2.0 * MARGIN - HEAD - foot).max(60.0);
                 // Each step begins at its top.
-                let name = format!("assembly {}", table.at);
-                glass.scroll(ui, &name, tall, |ui| match table.step() {
-                    Some(step) => self.assembly_step(ui, &table.assembly, step),
-                    None => all_done(ui),
+                let name = format!("assembly {} {}", table.at, table.checks);
+                let check = glass.scroll(ui, &name, tall, |ui| {
+                    if table.checks {
+                        return self.look_it_over(ui, table);
+                    }
+                    match table.step() {
+                        Some(step) => self.assembly_step(ui, &table.assembly, step),
+                        None => all_done(ui),
+                    }
+                    can_be_asked(ui, table)
                 });
+                asked = check.or(asked);
                 ui.add_space(2.0);
                 asked = go_on(ui, table).or(asked);
                 asked
@@ -422,6 +445,50 @@ impl App {
                 line(ui, &text, t.ink_dim);
             }
         }
+    }
+
+    /// Whether what is on the table is right, asked of the real board.
+    fn look_it_over(&mut self, ui: &mut Ui, table: &Table) -> Option<Asked> {
+        let t = theme::of(ui);
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let title = RichText::new(so_far(table)).font(theme::bold(15.0));
+        ui.label(title.color(t.ink));
+        let is_done = table.step().is_none();
+        line(
+            ui,
+            if is_done {
+                tr(
+                    "Put the USB cable in. A small program feels what gets to the pins of the \
+                     board, for some seconds, and then the one of the project goes there.",
+                    "Ligue o cabo USB. Um programinha sente o que chega nos pinos da placa, por \
+                     alguns segundos, e depois o do projeto vai pra lá.",
+                )
+            } else {
+                tr(
+                    "Put the USB cable in only for this. A small program feels what gets to the \
+                     pins of the board, for some seconds. Take the cable out before you go on.",
+                    "Ligue o cabo USB só pra isto. Um programinha sente o que chega nos pinos da \
+                     placa, por alguns segundos. Tire o cabo antes de continuar.",
+                )
+            },
+            t.ink_dim,
+        );
+        if let Some(port) = self.board_pick(ui, t) {
+            let so_far = Opened {
+                project: table.assembly.built(table.at),
+                program: table.of.program.clone(),
+            };
+            ui.add_space(2.0);
+            self.selftest_so_far(ui, &so_far, &port.name);
+        }
+        ui.add_space(2.0);
+        let back = if is_done {
+            tr("Back to the end", "Voltar pro fim")
+        } else {
+            tr("Back to the step", "Voltar pro passo")
+        };
+        let button = theme::button_as_tall(ui, FINGER, back, t.ink, arrow);
+        button.clicked().then_some(Asked::Check(false))
     }
 
     /// Its picture, what it is, and what the project calls it.
@@ -661,6 +728,34 @@ fn cable(painter: &Painter, middle: Pos2, ink: Color32) {
     let grip = Rect::from_min_max(at(-7.0, -3.0), at(7.0, 7.0));
     painter.rect_filled(grip, 2.0, ink);
     painter.line_segment([at(0.0, 7.0), at(0.0, 13.0)], stroke);
+}
+
+/// What is asked of the real board, by how much is built.
+fn so_far(table: &Table) -> &'static str {
+    if table.step().is_some() {
+        tr("Is it right so far?", "Está certo até aqui?")
+    } else {
+        tr("Is it built right?", "Está montado certo?")
+    }
+}
+
+/// The button that asks it of the real board, once there is something on its
+/// pins for it to feel.
+fn can_be_asked(ui: &mut Ui, table: &Table) -> Option<Asked> {
+    if !bench::is_felt(&table.assembly, table.at) {
+        return None;
+    }
+    let t = theme::of(ui);
+    ui.add_space(2.0);
+    let button = theme::button_as_tall(ui, FINGER, so_far(table), t.ink, |painter, at, ink| {
+        sign(painter, at, icon::WIRE, ink);
+    });
+    let about = tr(
+        "The real board, on the cable, feels what is wired to it",
+        "A placa de verdade, no cabo, sente o que está ligado nela",
+    );
+    let button = button.on_hover_text(about);
+    button.clicked().then_some(Asked::Check(true))
 }
 
 /// With nothing left to do.

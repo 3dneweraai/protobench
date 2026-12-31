@@ -1,5 +1,11 @@
+use std::{
+    pin::pin,
+    task::{Context, Poll, Waker},
+};
+
 use protobench_arrange::{Way, arrange, is_same_circuit};
 use protobench_project::{Kind, LedColor, Project, Terminal, Wire};
+use protobench_selftest::{Judge, Plan, Simulated, Verdict, run};
 
 use crate::{Assembly, Stage, What};
 
@@ -23,6 +29,11 @@ fn examples() -> Vec<(String, Project)> {
     all.sort_by(|a, b| a.0.cmp(&b.0));
     assert!(all.len() >= 18, "{}", all.len());
     all
+}
+
+fn dimmer() -> Project {
+    let own = examples().into_iter().find(|(name, _)| name == "dimmer");
+    own.unwrap().1
 }
 
 /// The project somebody has who does only what the steps say: every leg and
@@ -302,4 +313,81 @@ fn each_kind_is_told_in_both_languages() {
             assert_ne!(note.text[0], note.text[1]);
         }
     }
+}
+
+/// What a real board says of a table wired as `there`, against `project`.
+fn judged(project: &Project, there: &Project) -> Verdict {
+    let plan = Plan::new(project).unwrap();
+    let mut board = Simulated::new(there).unwrap();
+    let mut heard = pin!(run(&mut board, &plan, |_, _| {}));
+    let heard = heard.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+    let Poll::Ready(Ok(heard)) = heard else {
+        panic!("a simulated board answers at once");
+    };
+    Judge::new(project, &plan, heard).unwrap().finish()
+}
+
+/// How many steps are done at the end of each stage.
+fn ends_of_stages(assembly: &Assembly) -> Vec<usize> {
+    let steps = assembly.steps();
+    let ends =
+        (1..=steps.len()).filter(|n| steps.get(*n).map(|s| s.stage) != Some(steps[n - 1].stage));
+    ends.collect()
+}
+
+#[test]
+fn a_real_board_finds_every_example_right_at_the_end_of_each_stage() {
+    let mut asked = 0;
+    for (name, project) in examples() {
+        let assembly = Assembly::new(&project);
+        if Plan::new(assembly.project()).is_err() {
+            // A circuit that is not tested whole is not tested in part either.
+            continue;
+        }
+        for done in ends_of_stages(&assembly) {
+            let so_far = assembly.built(done);
+            let verdict = judged(&so_far, &so_far);
+            let is_right = matches!(verdict, Verdict::Right { .. });
+            assert!(is_right, "{name}: {done}: {verdict:?}");
+            asked += 1;
+        }
+    }
+    assert!(asked > 50, "{asked}");
+}
+
+#[test]
+fn a_wire_one_hole_over_is_found_before_the_rest_is_built() {
+    let assembly = Assembly::new(&dimmer());
+    let steps = assembly.steps();
+    let done = steps
+        .iter()
+        .take_while(|step| step.stage <= Stage::Ground)
+        .count();
+    let so_far = assembly.built(done);
+    let led = so_far
+        .wires
+        .iter()
+        .position(|wire| wire.from == at("D9") || wire.to == at("D9"));
+    let led = led.unwrap();
+    let mut there = so_far.clone();
+    let wire = &mut there.wires[led];
+    let end = if wire.from == at("D9") {
+        &mut wire.to
+    } else {
+        &mut wire.from
+    };
+    let Terminal::Hole { row, column } = *end else {
+        panic!("it goes to a hole");
+    };
+    *end = Terminal::Hole {
+        row,
+        column: column - 1,
+    };
+    let Verdict::Wrong { found, .. } = judged(&so_far, &there) else {
+        panic!("nobody saw it");
+    };
+    let english = |one: &'static str, _: &'static str| one;
+    let told = found.iter().flat_map(|found| &found.may_be);
+    let mut told = told.map(|fault| fault.words(&so_far, english, |part| &part.id));
+    assert!(told.any(|words| words.contains("D9")), "{found:?}");
 }

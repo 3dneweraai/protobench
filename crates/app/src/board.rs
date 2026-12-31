@@ -393,6 +393,8 @@ pub(crate) struct Board {
     is_news: bool,
     /// Whether the panel shows: a part that is selected comes over it.
     shown: bool,
+    /// Whether what is plugged in is asked about elsewhere, in this frame.
+    is_wanted: bool,
 }
 
 impl Default for Board {
@@ -416,6 +418,7 @@ impl Default for Board {
             outcome: None,
             is_news: false,
             shown: false,
+            is_wanted: false,
         }
     }
 }
@@ -1011,7 +1014,8 @@ impl App {
     /// Takes in what the board had to say since the last frame, and looks at
     /// what is plugged in while its panel shows.
     pub(crate) fn board_frame(&mut self, ctx: &egui::Context) {
-        let shows = self.shows_board();
+        let is_wanted = std::mem::take(&mut self.states.get_mut::<Board>().is_wanted);
+        let shows = self.shows_board() || is_wanted;
         if shows && !self.states.get::<Board>().shown {
             // What was plugged in before is of before.
             self.states.get_mut::<Board>().next = 0.0;
@@ -1073,18 +1077,20 @@ impl App {
         });
     }
 
-    /// What is plugged in, the button that sends, and what came of it.
-    fn board_ports(&mut self, ui: &mut Ui, t: Tokens) {
+    /// What is plugged in, to pick the one that is meant, and how to get there
+    /// when nothing is. Answers the one that is picked.
+    pub(crate) fn board_pick(&mut self, ui: &mut Ui, t: Tokens) -> Option<Port> {
+        self.states.get_mut::<Board>().is_wanted = true;
         let Some(found) = self.states.get::<Board>().found.clone() else {
             let looking = tr("Looking for a board…", "Procurando uma placa…");
             ui.label(RichText::new(looking).color(t.ink_dim));
-            return;
+            return None;
         };
         let picked = self.states.get::<Board>().port().cloned();
         let Some(picked) = picked else {
             if found.hint == Hint::NoWay {
                 no_way(ui, t);
-                return;
+                return None;
             }
             no_board(ui, t, &found);
             if found.asks {
@@ -1095,12 +1101,7 @@ impl App {
                     self.board_ask(ui.ctx());
                 }
             }
-            // Of a board that is not there, only what went wrong matters.
-            if matches!(self.states.get::<Board>().outcome, Some(Err(_))) {
-                self.board_outcome(ui, t);
-            }
-            self.selftest_shown(ui, t);
-            return;
+            return None;
         };
         ui.add_enabled_ui(!self.states.get::<Board>().is_busy(), |ui| {
             for port in &found.ports {
@@ -1115,6 +1116,19 @@ impl App {
                 }
             }
         });
+        Some(picked)
+    }
+
+    /// What is plugged in, the button that sends, and what came of it.
+    fn board_ports(&mut self, ui: &mut Ui, t: Tokens) {
+        let Some(picked) = self.board_pick(ui, t) else {
+            // Of a board that is not there, only what went wrong matters.
+            if matches!(self.states.get::<Board>().outcome, Some(Err(_))) {
+                self.board_outcome(ui, t);
+            }
+            self.selftest_shown(ui, t);
+            return;
+        };
         theme::rule(ui);
         let opened = &self.sim.opened;
         let size = opened.program.len() * 2;

@@ -24,6 +24,7 @@ use super::{
     name, parting, waves,
 };
 use crate::{
+    Opened,
     app::App,
     board::{Board, Trouble, tick, title, told, trouble_said, usual, verdict, way},
     text::tr,
@@ -780,7 +781,7 @@ impl App {
             after: job.after,
             what,
         };
-        if !self.shows_board() {
+        if !self.shows_board() && !self.is_checking() {
             self.tell(&came.title());
         }
         let state = self.states.get_mut::<Selftest>();
@@ -789,7 +790,11 @@ impl App {
 
     /// Asks this of the board on a port.
     fn selftest_ask(&mut self, ctx: &egui::Context, asked: Asked, port: &str) {
-        let opened = &self.sim.opened;
+        let opened = self.sim.opened.clone();
+        self.selftest_begin(ctx, asked, &opened, port);
+    }
+
+    fn selftest_begin(&mut self, ctx: &egui::Context, asked: Asked, opened: &Opened, port: &str) {
         let begun = Job::new(asked, &opened.project, &opened.program, port);
         let state = self.states.get_mut::<Selftest>();
         state.is_fresh = true;
@@ -845,6 +850,31 @@ impl App {
         self.selftest_shown(ui, t);
     }
 
+    /// For a circuit that is only built up to here: whether that much of it is
+    /// right on the board of this port. The program is the one that is left
+    /// there. Answers whether it is being asked now.
+    pub(crate) fn selftest_so_far(&mut self, ui: &mut Ui, so_far: &Opened, port: &str) {
+        let t = theme::of(ui);
+        let state = self.states.get_mut::<Selftest>();
+        if state.job.is_none() {
+            let came = state.came.as_ref();
+            if came.is_some_and(|came| came.project != so_far.project) {
+                // It was of less of it, or of another.
+                state.came = None;
+            }
+            let name = if state.came.is_some() {
+                tr("Test again", "Testar de novo")
+            } else {
+                tr("Test the wiring", "Testar a montagem")
+            };
+            let wide = ui.available_width();
+            if theme::main_button_as_wide(ui, icon::WIRE, name, wide).clicked() {
+                self.selftest_begin(ui.ctx(), Asked::Wiring, so_far, port);
+            }
+        }
+        self.selftest_shown(ui, t);
+    }
+
     /// How far it is, or what came of it.
     pub(crate) fn selftest_shown(&mut self, ui: &mut Ui, t: Tokens) {
         let state = self.states.get_mut::<Selftest>();
@@ -862,7 +892,7 @@ impl App {
             way(ui, t, part, words);
         } else if let Some(came) = &state.came {
             came.draw(ui, t);
-            if came.project != self.sim.opened.project {
+            if came.project != self.sim.opened.project && !self.is_checking() {
                 let words = tr(
                     "The project changed after that.",
                     "O projeto mudou depois disso.",
@@ -875,4 +905,4 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
