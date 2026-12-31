@@ -479,7 +479,6 @@ impl App {
     pub(crate) fn problem_marks(&mut self, ui: &Ui, mut taken: Vec<Rect>) {
         let t = theme::of(ui);
         let rect = ui.max_rect();
-        let project = self.projection(rect);
         let with_notes = self.shows_problems();
         if let Some(picked) = self.picked_problem() {
             let around = Stroke::new(2.0, ink_of(t, Some(picked.severity)));
@@ -505,28 +504,19 @@ impl App {
                     continue;
                 }
                 marked.push(thing);
-                let top = self.sim.scene.top(thing);
-                let Some((at, _)) = top.and_then(|top| project(top + glam::Vec3::Y * 1.0)) else {
+                let Some((at, place)) = self.sign_place(ui, thing, radius, &mut taken) else {
                     continue;
                 };
-                if !rect.contains(at) {
-                    continue;
-                }
-                let mut place =
-                    Rect::from_center_size(at - vec2(0.0, radius + 9.0), Vec2::splat(2.0 * radius));
-                for _ in 0..6 {
-                    let covers = taken.iter().find(|it| it.expand(1.0).intersects(place));
-                    let Some(other) = covers else { break };
-                    place = place.translate(vec2(0.0, other.top() - 2.0 - place.bottom()));
-                }
-                let stem = Rect::from_two_pos(place.center(), at);
-                let under = |panel: &Rect| panel.intersects(stem);
-                if self.panels.iter().any(under) {
-                    // Whole, or not at all: the list still tells of it.
-                    continue;
-                }
-                taken.push(place);
-                draw_mark(ui, t, at, place, finding.severity);
+                let ink = ink_of(t, Some(finding.severity));
+                draw_mark(ui, t, at, place, ink, |painter, middle, paper| {
+                    let sign = if finding.severity == Severity::Note {
+                        "i"
+                    } else {
+                        "!"
+                    };
+                    let center = egui::Align2::CENTER_CENTER;
+                    painter.text(middle, center, sign, theme::bold(radius * 1.45), paper);
+                });
                 if self.carry.is_some() {
                     continue;
                 }
@@ -552,11 +542,50 @@ impl App {
             self.go_to_problem(finding);
         }
     }
+
+    /// Where a round sign goes over something of the bench, clear of what is
+    /// `taken`, and the point its stem ends at. That room is taken from then
+    /// on.
+    pub(crate) fn sign_place(
+        &self,
+        ui: &Ui,
+        thing: Thing,
+        radius: f32,
+        taken: &mut Vec<Rect>,
+    ) -> Option<(Pos2, Rect)> {
+        let rect = ui.max_rect();
+        let top = self.sim.scene.top(thing)?;
+        let (at, _) = self.projection(rect)(top + glam::Vec3::Y * 1.0)?;
+        if !rect.contains(at) {
+            return None;
+        }
+        let mut place =
+            Rect::from_center_size(at - vec2(0.0, radius + 9.0), Vec2::splat(2.0 * radius));
+        for _ in 0..6 {
+            let covers = taken.iter().find(|it| it.expand(1.0).intersects(place));
+            let Some(other) = covers else { break };
+            place = place.translate(vec2(0.0, other.top() - 2.0 - place.bottom()));
+        }
+        let stem = Rect::from_two_pos(place.center(), at);
+        if self.panels.iter().any(|panel| panel.intersects(stem)) {
+            // Whole, or not at all: the list still tells of it.
+            return None;
+        }
+        taken.push(place);
+        Some((at, place))
+    }
 }
 
-/// A round sign on a stem that ends at what it is about.
-fn draw_mark(ui: &Ui, t: Tokens, at: Pos2, place: Rect, severity: Severity) {
-    let ink = ink_of(t, Some(severity));
+/// A round sign on a stem that ends at what it is about, with what `sign`
+/// draws in it, around its middle and in the ink it is given.
+pub(crate) fn draw_mark(
+    ui: &Ui,
+    t: Tokens,
+    at: Pos2,
+    place: Rect,
+    ink: egui::Color32,
+    sign: impl FnOnce(&egui::Painter, Pos2, egui::Color32),
+) {
     let paper = if t.dark {
         egui::Color32::BLACK
     } else {
@@ -570,9 +599,7 @@ fn draw_mark(ui: &Ui, t: Tokens, at: Pos2, place: Rect, severity: Severity) {
     painter.line_segment(stem, Stroke::new(1.8, ink));
     painter.circle_filled(middle, radius + 1.5, t.surface);
     painter.circle_filled(middle, radius, ink);
-    let sign = if severity == Severity::Note { "i" } else { "!" };
-    let center = egui::Align2::CENTER_CENTER;
-    painter.text(middle, center, sign, theme::bold(radius * 1.45), paper);
+    sign(painter, middle, paper);
 }
 
 /// What is told of a circuit in which nothing that matters is wrong.
