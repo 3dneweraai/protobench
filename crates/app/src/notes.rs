@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, Galley, Id, Key, Modifiers, Painter, Pos2, Rect, Response,
-    Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
 };
 use protobench_project::{NOTE_LIMIT, Note, Paper, Part, Terminal};
 use protobench_view::Thing;
@@ -446,7 +446,7 @@ impl App {
         let scene = &self.sim.scene;
         let extent = scene.extent();
         let ([left, right], [_, front]) = DESK;
-        let middle = (extent.min.x + extent.max.x) / 2.0;
+        let middle = f32::midpoint(extent.min.x, extent.max.x);
         let mut x = to.map_or(middle, |to| scene.place(to).x + 16.0);
         let z = (extent.max.z + 14.0).min(front);
         let notes = &self.sim.opened.project.notes;
@@ -471,18 +471,19 @@ impl App {
             text,
             ..writing.note
         });
-        self.write_note(writing.was, now.map(|note| (writing.on, note)));
+        let now = now.map(|note| (writing.on, note));
+        self.write_note(writing.was.as_ref(), now.as_ref());
     }
 
     /// Puts a note in the place of another one, or of none.
-    fn write_note(&mut self, was: Option<(On, Note)>, now: Option<(On, Note)>) {
+    fn write_note(&mut self, was: Option<&(On, Note)>, now: Option<&(On, Note)>) {
         if was == now {
             return;
         }
         let mut fits = true;
         self.mark(|project| {
-            let was = was.as_ref().map(|(on, note)| (on.as_deref(), note));
-            let now = now.as_ref().map(|(on, note)| (on.as_deref(), note.clone()));
+            let was = was.map(|(on, note)| (on.as_deref(), note));
+            let now = now.map(|(on, note)| (on.as_deref(), note.clone()));
             fits = project.put_note(was, now);
         });
         if !fits {
@@ -573,7 +574,7 @@ impl App {
             Some(Ask::GiveUp) => self.notes.writing = None,
             Some(Ask::Remove) => {
                 let was = self.notes.writing.take().and_then(|writing| writing.was);
-                self.write_note(was, None);
+                self.write_note(was.as_ref(), None);
             }
             None => {}
         }
