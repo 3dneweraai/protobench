@@ -4,7 +4,6 @@ use eframe::egui::{Context, Key, Rect, Theme, Vec2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use pollster::block_on;
 use protobench_flash::fake::Fake;
-use protobench_project::Kind;
 use protobench_selftest::Table;
 
 use super::*;
@@ -382,10 +381,8 @@ fn what_the_two_print_is_compared_at_the_speed_of_the_program() {
         harness.state_mut().turn_to(Project::read(weather).unwrap());
         let (mut harness, desk) = on_table(harness, |there| {
             for part in &mut there.parts {
-                if let Kind::Dht11 { celsius, humidity } = &mut part.kind
-                    && !is_same
-                {
-                    (*celsius, *humidity) = (27.0, 60.0);
+                if part.kind.is("dht11") && !is_same {
+                    part.kind = part.kind.with("celsius", 27.0).with("humidity", 60.0);
                 }
             }
         });

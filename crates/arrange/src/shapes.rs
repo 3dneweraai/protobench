@@ -2,8 +2,6 @@
 //! columns, all rows, both ways around, along a row or from the front to the
 //! back. And how well each reads by itself, whatever is around it.
 
-use std::mem::discriminant;
-
 use glam::Vec3;
 use protobench_library::RealLegs;
 use protobench_project::{Kind, Terminal};
@@ -264,18 +262,17 @@ pub(crate) fn stays(kind: Kind, legs: &[Terminal], body: Area) -> Choice {
 
 /// Whether two parts are of the same kind, whatever their values.
 pub(crate) fn is_alike(a: Kind, b: Kind) -> bool {
-    discriminant(&a) == discriminant(&b)
+    a.is_like(b)
 }
 
 #[cfg(test)]
 mod tests {
-    use protobench_project::LedColor;
 
     use super::*;
 
     #[test]
     fn a_part_goes_where_a_hand_puts_it_and_nowhere_else() {
-        let resistor = choices(Kind::Resistor { ohms: 220.0 });
+        let resistor = choices(Kind::ours("resistor").with("ohms", 220.0));
         // Along ten rows, both ways around, in 26 columns; the rest is from
         // the front to the back.
         let is_along = |choice: &&Choice| choice.holes[0] / WIDE == choice.holes[1] / WIDE;
@@ -287,18 +284,16 @@ mod tests {
         }
         // From any column that has another two to its right, and only over
         // the gap.
-        assert_eq!(choices(Kind::Button).len(), 2 * 28);
-        assert_eq!(choices(Kind::ShiftRegister).len(), 2 * 23);
+        assert_eq!(choices(Kind::ours("button")).len(), 2 * 28);
+        assert_eq!(choices(Kind::ours("shift_register")).len(), 2 * 23);
     }
 
     #[test]
     fn choices_that_only_differ_by_the_column_come_in_order() {
         for kind in [
-            Kind::Led {
-                color: LedColor::Red,
-            },
-            Kind::Transistor,
-            Kind::Keypad,
+            Kind::ours("led").with_chosen("color", "red"),
+            Kind::ours("transistor"),
+            Kind::ours("keypad"),
         ] {
             let all = choices(kind);
             for (one, next) in all.iter().zip(&all[1..]) {
@@ -322,8 +317,8 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let front = |kind: Kind| best(kind)[0].to_string();
-        assert_eq!(front(Kind::ShiftRegister), "e2");
-        assert_eq!(front(Kind::Lcd), "b2");
-        assert_eq!(front(Kind::SevenSegment), "d2");
+        assert_eq!(front(Kind::ours("shift_register")), "e2");
+        assert_eq!(front(Kind::ours("lcd")), "b2");
+        assert_eq!(front(Kind::ours("seven_segment")), "d2");
     }
 }

@@ -73,7 +73,11 @@ fn a_pin_is_driven_with_no_program_for_it() {
 #[test]
 fn what_it_gives_goes_through_its_own_resistance() {
     let mut project = alone(steady(5.0), &["D2"]);
-    put(&mut project, Kind::Resistor { ohms: 50.0 }, &["D2", "GND"]);
+    put(
+        &mut project,
+        Kind::ours("resistor").with("ohms", 50.0),
+        &["D2", "GND"],
+    );
     let mut built = build(&project, &IDLE).unwrap();
     run(&mut built, 1);
     // Half of it is lost in the generator, as on a real table. The ground of
@@ -158,7 +162,7 @@ fn a_display_answers_a_generator_that_talks_to_it() {
     let points = [at("A4"), at("A5")];
     let ask = |address: u8, byte: u8| {
         let mut project = alone(talk(address, byte), &["A4", "A5"]);
-        put(&mut project, Kind::Lcd, &["GND", "5V", "A4", "A5"]);
+        put(&mut project, Kind::ours("lcd"), &["GND", "5V", "A4", "A5"]);
         assert_eq!(findings(&project, None), []);
         let mut built = build(&project, &IDLE).unwrap();
         let ms = Span::from_ms;
@@ -395,7 +399,11 @@ fn only_what_a_generator_plays_is_changed_with_the_bench_going_on() {
     assert_eq!(changed(|now| now.generators[0].to = vec![None]), None);
     assert_eq!(changed(|now| now.generators.clear()), None);
     assert_eq!(
-        changed(|now| put(now, Kind::Resistor { ohms: 220.0 }, &["D3", "D4"])),
+        changed(|now| put(
+            now,
+            Kind::ours("resistor").with("ohms", 220.0),
+            &["D3", "D4"]
+        )),
         None
     );
     assert_eq!(changed(|now| now.generators[0].volts = 9.0), None);
@@ -496,7 +504,10 @@ fn one_that_could_not_be_on_a_table_is_refused() {
 #[test]
 fn it_is_on_the_same_leg_when_all_is_laid_again() {
     let mut was = Project::empty("Test", "test.hex");
-    was.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("c3"), at("c7")]);
+    was.add_part(
+        Kind::ours("resistor").with("ohms", 220.0),
+        vec![at("c3"), at("c7")],
+    );
     // One in the column of a leg, one on a pin, and one on nothing.
     for on in ["a7", "D2", "a20"] {
         was.add_generator(square(50.0), vec![Some(at(on))]);
@@ -532,7 +543,7 @@ fn two_hands_put_generators_on_the_same_bench() {
 fn it_goes_along_with_the_leg_it_is_clipped_to() {
     let mut project = Project::empty("Test", "test.hex");
     let legs = project.loose(2);
-    let part = project.add_part(Kind::Resistor { ohms: 220.0 }, legs.clone());
+    let part = project.add_part(Kind::ours("resistor").with("ohms", 220.0), legs.clone());
     project.add_generator(square(50.0), vec![Some(legs[1])]);
     project.move_part(part, vec![at("c3"), at("c7")]);
     assert_eq!(project.generators[0].to, [Some(at("c7"))]);

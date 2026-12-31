@@ -1082,7 +1082,7 @@ mod tests {
         let hole = |text: &str| Terminal::parse(text).unwrap();
         work.project.parts.push(Part {
             id: "R9".to_owned(),
-            kind: Kind::Resistor { ohms: 330.0 },
+            kind: Kind::ours("resistor").with("ohms", 330.0),
             legs: vec![hole("a20"), hole("a24")],
             stand: None,
             turn: 0,
