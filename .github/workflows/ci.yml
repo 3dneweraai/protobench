@@ -1,23 +1,29 @@
 name: CI
 
-# Two speeds. A pull request that keeps to its own files is answered in a few
+# Three sizes. A pull request that keeps to its own files is answered in a few
 # minutes: the lint, the tests of the workspace, the page in a browser, and the
-# window tests of the modules it touches. Everything runs for what reaches
-# main, for what is asked by hand (`gh workflow run CI --ref <branch>`), and
-# for a pull request that touches what the rest stands on. `scripts/ci-scope.sh`
-# is where that is decided, and `docs/ci.md` tells it to a person.
+# window tests of the modules it touches. What reaches main has every window
+# test besides, since that is where pull requests meet. Everything (Windows,
+# the action, a real bootloader, KiCad, the oldest compiler, the licenses)
+# runs by the clock, when it is asked by hand (`gh workflow run CI --ref
+# <branch>`), and for a pull request that changes how things are built or
+# checked. `scripts/ci-scope.sh` is where that is decided, and `docs/ci.md`
+# tells it to a person. The site is not built here: see `site.yml`.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "23 1,7,13,19 * * *"
 
 # A pull request that is pushed again is checked anew, and what was running for
-# it is stopped. What reaches main is never stopped: it is what builds the
-# site, and one more thing reaching main waits for it, the newest one alone.
+# it is stopped. What reaches main is never stopped: one more thing reaching
+# main waits for it, the newest one alone. The run of the clock waits for none
+# of them.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -135,7 +141,6 @@ jobs:
           SHARD: ${{ matrix.shard }}
           OF: ${{ needs.scope.outputs.of }}
           FILTER: ${{ needs.scope.outputs.filter }}
-          FULL: ${{ needs.scope.outputs.full }}
         run: |
           mkdir -p pictures
           # With no filter every test is one of them.
@@ -145,8 +150,8 @@ jobs:
             | awk -v shard="$SHARD" -v of="$OF" 'NR % of == shard - 1' > mine
           echo "$(wc -l < mine) tests in this shard"
           if ! [ -s mine ]; then
-            # The whole has tests in every shard; a module may have none here.
-            [ "$FULL" = true ] && exit 1
+            # All of them have tests in every shard; a module may have none here.
+            [ -z "$FILTER" ] && exit 1
             exit 0
           fi
           PROTOBENCH_PICTURES=$PWD/pictures xargs -a mine cargo test -p protobench --lib --locked -- --ignored --test-threads 1 --exact
@@ -173,9 +178,9 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen-cli@0.2.131
-      # The site is what a push to main builds, and only it knows where the
-      # reports people agree to send go. Anywhere else this is empty, which is
-      # a build that sends nothing.
+      # What a push to main builds knows where the reports people agree to
+      # send go, as the site does. Anywhere else this is empty, which is a
+      # build that sends nothing.
       - run: scripts/web.sh
         env:
           PROTOBENCH_REPORTS_DSN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.PROTOBENCH_REPORTS_DSN || '' }}
@@ -192,18 +197,13 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           path: versions
-          key: site-versions-${{ github.run_id }}-${{ github.run_attempt }}
+          key: site-versions-none
           restore-keys: site-versions-
       - run: node --test scripts/publish.test.mjs
       - run: |
           node scripts/publish.mjs web published versions
           rm -r web
           mv published web
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v6
-        with:
-          path: versions
-          key: site-versions-${{ github.run_id }}-${{ github.run_attempt }}
       # The public page of a project, over a GitHub that is played here.
       - run: node scripts/page-test.mjs web-test-page
       # Its bench, in a page of another site.
@@ -230,38 +230,6 @@ jobs:
           path: |
             web
             web-test*.png
-      # What reaches main is the site anyone opens. The tables of links to the
-      # stores and of prices are kept out of the repository, as secrets, and go
-      # over the samples when they exist.
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          LINKS: ${{ secrets.PROTOBENCH_SHOP_LINKS }}
-          PRICES: ${{ secrets.PROTOBENCH_SHOP_PRICES }}
-        run: |
-          cp -r web site
-          if [ -n "$LINKS" ]; then printf '%s' "$LINKS" | python3 -m json.tool > site/shop/links.json; fi
-          if [ -n "$PRICES" ]; then printf '%s' "$PRICES" | python3 -m json.tool > site/shop/prices.json; fi
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: site
-
-  # The site, for anyone with no account: https://3dneweraai.github.io/protobench/
-  # is what the newest main built, published by GitHub Pages.
-  site:
-    name: Publish the site
-    needs: wasm
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.published.outputs.page_url }}
-    steps:
-      - id: published
-        uses: actions/deploy-pages@v5
 
   # What anyone puts in the CI of a project of theirs, used here as they would:
   # on a project that passes, and on one that is wrong on purpose.
