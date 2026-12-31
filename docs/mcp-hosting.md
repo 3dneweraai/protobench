@@ -52,7 +52,8 @@ With `--hosted` nobody is given a file of the computer it runs on:
   from power-on again.
 - `show` opens no window. It answers a **link** that opens the project in the
   page: see [the page](#what-the-page-does-with-a-link).
-- `history` and `restore` are not there: a session keeps no versions.
+- A tool that is not there says so in [its page](tools/): the ones that reach
+  what is on this computer, and the versions, which a session does not keep.
 - Firmware is compiled in a container that is made for that one compile and
   thrown away: see [compiling](#compiling-the-code-of-a-stranger).
 - A session that nobody called for an hour is forgotten with its folder, and
