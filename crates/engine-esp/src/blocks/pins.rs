@@ -78,9 +78,9 @@ state!(struct Pins {
 
 /// The strongest and the weakest of the four strengths a pin is set to: what
 /// is left of the supply when it gives the current it is for.
-const STRENGTHS: [f64; 4] = [132.0, 66.0, 33.0, 16.5];
+pub(crate) const STRENGTHS: [f64; 4] = [132.0, 66.0, 33.0, 16.5];
 /// The resistors inside a pin.
-const PULL: f64 = 45_000.0;
+pub(crate) const PULL: f64 = 45_000.0;
 
 const INPUT: u32 = 9;
 const UP: u32 = 8;
