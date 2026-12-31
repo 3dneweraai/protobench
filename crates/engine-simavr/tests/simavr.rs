@@ -588,10 +588,11 @@ fn pinned(random: &mut Random) -> (Vec<u16>, Scenario, String) {
 
 /// The interrupts a pin asks for, by an edge or by any change, against
 /// simavr: the same ones, from the same vectors, in the same order, each
-/// within ten cycles of the other's.
+/// within thirteen cycles of the other's.
 ///
 /// Ten cycles, because simavr 1.6 is not exact here either, as
-/// [`timers_interrupt_as_often_as_in_simavr`] says: the chip takes 4 cycles
+/// [`timers_interrupt_as_often_as_in_simavr`] says, and three that the chip
+/// takes to notice a pin that changed, and simavr does not: the chip takes 4 cycles
 /// to get to the vector, and 4 more to wake up, and of two interrupts that
 /// come together the second waits for one instruction, not for two.
 #[test]
@@ -604,7 +605,7 @@ fn pins_interrupt_as_in_simavr() {
         let what = format!("{what}, seed {seed}, program {program:04x?}");
         let (ours, theirs) = on_both(&program, &scenario, &what);
         assert_eq!(ours.len(), theirs.len(), "{what}");
-        let slack = Span::from_ps(10 * 62_500);
+        let slack = Span::from_ps(13 * 62_500);
         worst = worst.max(alike(&ours, &theirs, slack, &what));
         compared += ours.len();
     }
