@@ -823,7 +823,7 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
 pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Built, Problem> {
     project.check().map_err(Problem::Unsound)?;
     let mut joined = Joined::default();
-    let board = project.board();
+    let board = project.board;
     for terminal in [Terminal::Ground, Terminal::Five, board.light()] {
         joined.of(terminal);
     }
@@ -833,8 +833,8 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
     for leg in project.parts.iter().flat_map(|p| p.legs.iter().copied()) {
         joined.of(leg);
     }
-    for (leg, twin) in project.parts.iter().flat_map(Part::joints) {
-        joined.join(leg, twin);
+    for (one, other) in project.joints() {
+        joined.join(one, other);
     }
     let ends = project.generators.iter().map(|one| one.ends(project));
     let ends: Vec<Vec<(u16, Terminal)>> = ends.collect();
@@ -866,6 +866,11 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
     };
     rail(Terminal::Ground, Volt(0.0))?;
     let supply = rail(Terminal::Five, volts)?;
+    for (at, volts) in board.others() {
+        if nets.contains_key(at) {
+            rail(*at, *volts)?;
+        }
+    }
     let mut pins = Vec::new();
     for &terminal in &terminals {
         if let Some(pin) = board.chip_pin(terminal) {

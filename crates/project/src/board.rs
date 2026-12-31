@@ -4,9 +4,10 @@ use std::sync::LazyLock;
 
 use protobench_contracts::{Hertz, Ohm, PinId, Volt};
 use protobench_engine_avr::{pb, pc, pd};
-use protobench_library::{OUR_BOARDS, our_boards};
+use protobench_library::{Gives, OUR_BOARDS, OnDesk, our_boards};
+use serde::{Deserialize, Serialize, de};
 
-use crate::{LedColor, Terminal};
+use crate::{COLUMNS, LedColor, Terminal};
 
 /// A board a project can be on. The usual one is the Uno.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -20,7 +21,28 @@ struct Known {
     light: (Terminal, LedColor),
     hears: Terminal,
     tells: Terminal,
+    /// Every pin something can be joined to, in order.
+    takes: Vec<Terminal>,
+    /// Those that give a voltage that is not the supply's.
+    others: Vec<(Terminal, Volt)>,
+    /// Where it stands on the breadboard, if it does.
+    seat: Option<Seat>,
 }
+
+/// A board on the breadboard.
+#[derive(Debug)]
+struct Seat {
+    /// The hole each of its pins is in, but for those that do nothing on the
+    /// bench.
+    pins: Vec<(Terminal, Terminal)>,
+    /// The holes nothing can go in, a bit for each column, row by row: those it
+    /// is over, and those joined to a pin of it that does nothing here and
+    /// would do something on a table.
+    over: [u32; ROWS],
+}
+
+/// The rows of the breadboard, `a` to `j`.
+const ROWS: usize = 10;
 
 static KNOWN: LazyLock<Vec<Known>> = LazyLock::new(|| {
     let each = our_boards().iter().map(|board| {
@@ -36,9 +58,16 @@ fn known(board: &protobench_library::Board) -> Result<Known, String> {
     }
     let terminal =
         |name: &str| Terminal::parse(name).ok_or_else(|| format!("no terminal is called `{name}`"));
-    let mut pins = Vec::new();
+    let (mut pins, mut takes, mut others) = (Vec::new(), Vec::new(), Vec::new());
     for pin in board.pins.iter().filter(|pin| pin.is_used()) {
         let at = terminal(&pin.name)?;
+        if !at.is_on_board() {
+            return Err(format!("`{}` is a place of the breadboard", pin.name));
+        }
+        takes.push(at);
+        if let Some(Gives::Volts(volts)) = pin.gives {
+            others.push((at, Volt(volts)));
+        }
         if let Some(name) = &pin.chip {
             let of_chip =
                 chip_pin(name).ok_or_else(|| format!("the chip has no pin called `{name}`"))?;
@@ -46,6 +75,7 @@ fn known(board: &protobench_library::Board) -> Result<Known, String> {
         }
     }
     pins.sort_unstable();
+    takes.sort_unstable();
     let color = &board.light.color;
     let color = serde_json::from_value(color.as_str().into());
     let color: LedColor = color.map_err(|_| format!("no light is `{}`", board.light.color))?;
@@ -54,7 +84,72 @@ fn known(board: &protobench_library::Board) -> Result<Known, String> {
         light: (terminal(&board.light.pin)?, color),
         hears: terminal(&board.usb.hears)?,
         tells: terminal(&board.usb.tells)?,
+        takes,
+        others,
+        seat: match board.stands {
+            OnDesk::Beside => None,
+            OnDesk::Breadboard(row) => Some(seat(board, row)?),
+        },
     })
+}
+
+/// How far a row is from `a`, in tenths of an inch: the gap in the middle is as
+/// wide as three.
+fn height(row: u8) -> u16 {
+    u16::from(row) + if row < 5 { 0 } else { 2 }
+}
+
+/// Finds the holes a board is in, with the pins of its front in this row and
+/// the first of them in the first column.
+fn seat(board: &protobench_library::Board, front: char) -> Result<Seat, String> {
+    let front = Terminal::parse(&format!("{front}1"));
+    let Some(Terminal::Hole { row: front, .. }) = front else {
+        return Err("it stands on a row of the breadboard, from `a` to `j`".into());
+    };
+    let first = |side: usize| board.pins.iter().map(|pin| pin.at[side]).min().unwrap_or(0);
+    let (left, near) = (first(0), first(1));
+    let rows = 0..ROWS as u8;
+    let mut seat = Seat {
+        pins: Vec::new(),
+        over: [0; ROWS],
+    };
+    // Where each hole is on the board, which can be off its edges.
+    for row in rows.clone() {
+        let up = 100 * (i32::from(height(row)) - i32::from(height(front))) + i32::from(near);
+        for column in 1..=COLUMNS {
+            let across = 100 * i32::from(column - 1) + i32::from(left);
+            let is_on = |at: i32, side: usize| (0..=i32::from(board.size[side])).contains(&at);
+            if is_on(across, 0) && is_on(up, 1) {
+                seat.over[usize::from(row)] |= 1 << column;
+            }
+        }
+    }
+    for pin in &board.pins {
+        let nowhere = || format!("{} is in no hole of the breadboard", pin.name);
+        let (across, up) = (pin.at[0] - left, pin.at[1] - near);
+        let mut same = rows
+            .clone()
+            .filter(|row| height(*row) * 100 == up + height(front) * 100);
+        let row = same.next().ok_or_else(nowhere)?;
+        let column = u8::try_from(across / 100 + 1).map_err(|_| nowhere())?;
+        if across % 100 != 0 || column > COLUMNS {
+            return Err(nowhere());
+        }
+        let hole = Terminal::Hole { row, column };
+        if seat.pins.iter().any(|(_, other)| other.is_joined_to(hole)) {
+            return Err(format!("{} is joined to another pin", pin.name));
+        }
+        if pin.is_used() {
+            let at = Terminal::parse(&pin.name).ok_or_else(nowhere)?;
+            seat.pins.push((at, hole));
+        } else {
+            let first = usize::from(row / 5 * 5);
+            for row in &mut seat.over[first..first + 5] {
+                *row |= 1 << column;
+            }
+        }
+    }
+    Ok(seat)
 }
 
 /// A pin of the chip by its name, such as `PB5`.
@@ -90,6 +185,62 @@ impl Board {
     /// What it says of itself, in its folder of the library.
     pub fn package(self) -> &'static protobench_library::Board {
         &our_boards()[self.0]
+    }
+
+    /// Whether it is the one a project is on when it says none.
+    #[allow(clippy::trivially_copy_pass_by_ref)] // `serde` asks for it so.
+    pub fn is_usual(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Whether a project can join something to this pin of a board, being on
+    /// this one.
+    pub fn has(self, pin: Terminal) -> bool {
+        self.known().takes.binary_search(&pin).is_ok()
+    }
+
+    /// The pins that give a voltage that is not the supply's, and which.
+    pub(crate) fn others(self) -> &'static [(Terminal, Volt)] {
+        &self.known().others
+    }
+
+    /// Whether it stands on the breadboard, with its pins in the holes, and not
+    /// beside it.
+    pub fn is_on_breadboard(self) -> bool {
+        self.known().seat.is_some()
+    }
+
+    /// Each of its pins with the hole it is in: none of a board that is beside
+    /// the breadboard.
+    pub fn seats(self) -> &'static [(Terminal, Terminal)] {
+        self.known().seat.as_ref().map_or(&[], |seat| &seat.pins)
+    }
+
+    /// The hole a pin of it is in.
+    pub fn seat(self, pin: Terminal) -> Option<Terminal> {
+        let mut seats = self.seats().iter();
+        seats.find(|(at, _)| *at == pin).map(|(_, hole)| *hole)
+    }
+
+    /// The pin of it that the breadboard joins to this hole.
+    pub fn pin_by(self, hole: Terminal) -> Option<Terminal> {
+        let mut seats = self.seats().iter();
+        seats
+            .find(|(_, seat)| seat.is_joined_to(hole))
+            .map(|(pin, _)| *pin)
+    }
+
+    /// Whether nothing can go there because of the board: it is over the hole,
+    /// or it stands on that pin, or a pin of it that does nothing on the bench
+    /// is joined to the hole and would do something on a table.
+    pub fn is_over(self, at: Terminal) -> bool {
+        let Some(seat) = &self.known().seat else {
+            return false;
+        };
+        match at {
+            Terminal::Hole { row, column } => seat.over[usize::from(row)] & (1 << column) != 0,
+            _ => at.is_on_board(),
+        }
     }
 
     fn known(self) -> &'static Known {
@@ -143,9 +294,72 @@ impl Board {
     }
 }
 
+impl Serialize for Board {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.id())
+    }
+}
+
+impl<'de> Deserialize<'de> for Board {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let id = String::deserialize(deserializer)?;
+        Self::named(&id).ok_or_else(|| {
+            let all = OUR_BOARDS.join(", ");
+            de::Error::custom(format!("no board is called {id:?}: there are {all}"))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(name: &str) -> Terminal {
+        Terminal::parse(name).unwrap()
+    }
+
+    #[test]
+    fn a_nano_stands_across_the_gap_with_its_pins_in_the_holes() {
+        let nano = Board::named("nano").unwrap();
+        assert!(nano.is_on_breadboard());
+        for (pin, hole) in [
+            ("D13", "c1"),
+            ("3V3", "c2"),
+            ("A0", "c4"),
+            ("5V", "c12"),
+            ("GND", "c14"),
+            ("D12", "g1"),
+            ("D5", "g8"),
+            ("GND2", "g12"),
+            ("D1", "g15"),
+        ] {
+            assert_eq!(nano.seat(at(pin)), Some(at(hole)), "{pin}");
+            assert_eq!(nano.pin_by(at(hole)), Some(at(pin)));
+        }
+        assert_eq!(nano.pin_by(at("j8")), Some(at("D5")));
+        assert_eq!(nano.pin_by(at("a8")), Some(at("A4")));
+        for free in [
+            "a1", "b1", "h1", "j15", "a16", "j16", "c17", "g17", "T+1", "~1",
+        ] {
+            assert!(!nano.is_over(at(free)), "{free}");
+        }
+        // Under it, one of its pins, and what is joined to its reset, to its
+        // reference and to its input, which do nothing here.
+        for not in [
+            "c1", "e1", "f9", "g16", "D5", "GND", "a3", "a13", "b15", "h13",
+        ] {
+            assert!(nano.is_over(at(not)), "{not}");
+        }
+        assert!(nano.has(at("3V3")) && nano.has(at("GND2")) && !nano.has(at("GND3")));
+        assert!(!nano.has(at("A7")) && !nano.has(at("a1")));
+        assert_eq!(nano.others(), [(at("3V3"), Volt(3.3))]);
+
+        let uno = Board::default();
+        assert!(!uno.is_on_breadboard() && uno.seats().is_empty());
+        assert!(!uno.is_over(at("c1")) && !uno.is_over(at("D5")));
+        assert_eq!((uno.seat(at("D5")), uno.pin_by(at("g8"))), (None, None));
+        assert!(uno.has(at("GND3")) && !uno.has(at("D14")) && !uno.has(at("3V3")));
+    }
 
     #[test]
     fn every_board_of_ours_can_be_put_on_the_bench() {
@@ -193,6 +407,7 @@ mod tests {
         }
         let text = r#"{
             "format": 1, "is": "board", "id": "odd", "name": ["Odd", "Estranha"],
+            "shopping": ["Odd", "Estranha"],
             "chip": "atmega328p", "clock": 1, "supply": {"volts": 5, "ohms": 1},
             "light": {"pin": "D0", "color": "red", "ohms": 1},
             "usb": {"hears": "D0", "tells": "D1"},
@@ -213,6 +428,12 @@ mod tests {
             ("\"PD1\"", "\"PZ1\"", "no pin called `PZ1`"),
             ("\"5V\"", "\"12V\"", "no terminal is called `12V`"),
             ("\"red\"", "\"pink\"", "no light is `pink`"),
+            (
+                "\"D1\", \"chip\"",
+                "\"a1\", \"chip\"",
+                "a place of the breadboard",
+            ),
+            ("\"beside\"", "{\"breadboard\": \"k\"}", "from `a` to `j`"),
         ] {
             let wrong = read(from, to).unwrap_err();
             assert!(wrong.contains(told), "{wrong}");
