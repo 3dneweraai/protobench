@@ -20,6 +20,8 @@ const NEAR: f32 = 105.0;
 /// The room left around what goes in, in millimeters: the letters and the
 /// numbers of the breadboard have to be there to be read.
 const AROUND: f32 = 12.0;
+/// How thick the color of a wire is, in its glow: a little less than it.
+const WIRE: f32 = 1.1;
 
 /// What of the bench a step is about.
 pub(super) fn thing(step: Step) -> Thing {
@@ -174,7 +176,14 @@ impl App {
             let line: Vec<Pos2> = seen.into_iter().map(|(at, _)| at).collect();
             let wide = (scale * 4.2).clamp(9.0, 26.0);
             let glow = t.accent.gamma_multiply(0.26);
-            painter.add(Shape::line(line, Stroke::new(wide, glow)));
+            painter.add(Shape::line(line.clone(), Stroke::new(wide, glow)));
+            // And its color again over that, or a black one would look blue.
+            if let Some(wire) = assembly.project().wires.get(n)
+                && let Ok(own) = Color32::from_hex(&wire.color)
+            {
+                let wide = (scale * WIRE).clamp(2.0, 14.0);
+                painter.add(Shape::line(line, Stroke::new(wide, own.gamma_multiply(0.8))));
+            }
         }
         let places = places(assembly, step);
         // With a ring on each hole it goes in there is no need of more, and
