@@ -10,7 +10,7 @@ fn the_line_of_the_run_is_found_by_its_words() {
     finds(&[
         ("rewind", "timeline"),
         ("linha do tempo", "timeline"),
-        ("gravacao", "timeline"),
+        ("voltar no tempo", "timeline"),
     ]);
 }
 
