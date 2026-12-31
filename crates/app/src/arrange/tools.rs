@@ -6,7 +6,7 @@ use protobench_arrange::{Measure, Way, Why, measure};
 use protobench_project::{Project, Severity, findings};
 use protobench_view::Scene;
 
-use super::is_laid;
+use super::{crosses_more, is_worth_it};
 use crate::mcp::tool::{Call, Done, Effect, Given, PATH, Takes, Tool, say};
 
 /// What an assistant can ask of it.
@@ -52,10 +52,10 @@ fn arrange(call: &mut Call) -> Result<String, String> {
         let found = found.map_err(|why| refusal(&why, way, was))?.project;
         counts = [was, &found].map(|one| measure(one, &Scene::new(one)));
         let [before, after] = counts;
-        // One that is laid this way already is only touched to gain by it.
-        let is_better = !is_laid(was, way) || after < before;
+        let is_better = is_worth_it(was, way, before, after);
         Ok(if is_better { found } else { was.clone() })
     })?;
+    let is_crossed = crosses_more(counts[0], counts[1]);
     let [before, after] = counts.map(counted);
     let mut told = if done.was == done.now {
         format!(
@@ -69,6 +69,13 @@ fn arrange(call: &mut Call) -> Result<String, String> {
             done.said
         )
     };
+    if is_crossed {
+        let _ = writeln!(
+            told,
+            "Wires cross more in what was found than they did, and that is the least that was \
+             found: how it was is easier to follow."
+        );
+    }
     let found = findings(&done.now, None);
     if found.iter().any(|found| found.severity == Severity::Breaks) {
         let _ = writeln!(
