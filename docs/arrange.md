@@ -23,6 +23,8 @@ There are two ways:
   of the circuit, and putting things in order does not add it.
 
 A wire that joins nothing, such as one from a pin to an empty row, is left out.
+A note stays where it is, and its arrow goes along with the leg it points at. One
+that points at an empty hole loses its arrow.
 
 The same project always gets the same arrangement, on any computer and in the
 browser. There is no clock in it: it looks for a fixed number of tries, not for

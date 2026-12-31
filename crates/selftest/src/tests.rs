@@ -526,3 +526,81 @@ fn a_part_that_drives_a_pin_is_not_driven_against() {
         assert!(judge.is_right());
     }
 }
+
+/// What a table says to each line it is told, for one that is played
+/// elsewhere.
+struct Heeds {
+    board: Simulated,
+    asked: String,
+    said: std::collections::BTreeMap<String, String>,
+}
+
+impl Transport for Heeds {
+    async fn write(&mut self, bytes: &[u8]) -> Result<(), Lost> {
+        self.asked = String::from_utf8(bytes.to_vec()).unwrap();
+        self.said.insert(self.asked.clone(), String::new());
+        self.board.write(bytes).await
+    }
+
+    async fn read(&mut self, into: &mut [u8], wait: std::time::Duration) -> Result<usize, Lost> {
+        let count = self.board.read(into, wait).await?;
+        let said = String::from_utf8(into[..count].to_vec()).unwrap();
+        self.said.get_mut(&self.asked).unwrap().push_str(&said);
+        Ok(count)
+    }
+
+    async fn lines(&mut self, on: bool) -> Result<(), Lost> {
+        self.board.lines(on).await
+    }
+
+    fn clock(&self) -> std::time::Duration {
+        self.board.clock()
+    }
+
+    async fn pause(&mut self, time: std::time::Duration) {
+        self.board.pause(time).await;
+    }
+}
+
+/// The Uno of the test of the page, `scripts/web-tests/fake-uno.js`, cannot run
+/// the test program: it says what is written in this file. With
+/// `PROTOBENCH_WRITE` set the file is written anew.
+#[test]
+fn the_uno_of_the_page_says_what_this_table_does() {
+    const FILE: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scripts/web-tests/crossing-table.json"
+    );
+    let crossing = include_str!("../../../examples/crossing/crossing.json");
+    let project = Project::read(crossing).unwrap();
+    // The first of its LEDs is the wrong way round there.
+    let mut there = project.clone();
+    let mut parts = there.parts.iter_mut();
+    let led = parts.find(|part| matches!(part.kind, Kind::Led { .. }));
+    led.unwrap().legs.reverse();
+    let plan = Plan::new(&project).unwrap();
+    let mut board = Heeds {
+        board: Simulated::new(&there).unwrap(),
+        asked: String::new(),
+        said: std::collections::BTreeMap::new(),
+    };
+    let heard = done(run(&mut board, &plan, |_, _| {})).unwrap();
+    let verdict = Judge::new(&project, &plan, heard).unwrap().finish();
+    assert!(matches!(verdict, Verdict::Wrong { .. }), "{verdict:?}");
+    assert!(board.said.values().all(|said| said.ends_with('\n')));
+    let lines = board
+        .said
+        .iter()
+        .map(|(asked, said)| format!("  {asked:?}: {said:?}"));
+    let lines: Vec<String> = lines.collect();
+    let text = format!("{{\n{}\n}}\n", lines.join(",\n"));
+    if std::env::var_os("PROTOBENCH_WRITE").is_some() {
+        std::fs::write(FILE, &text).unwrap();
+    }
+    let kept = std::fs::read_to_string(FILE).unwrap_or_default();
+    assert_eq!(
+        kept.replace('\r', ""),
+        text,
+        "run this test with PROTOBENCH_WRITE=1"
+    );
+}
