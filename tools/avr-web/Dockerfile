@@ -97,7 +97,9 @@ RUN mkdir /build && cd /build \
     && make -j"$(nproc)" MAKEINFO=true all-build all-libiberty all-libcpp all-libdecnumber \
         all-libbacktrace all-libcody all-zlib \
     && make MAKEINFO=true configure-gcc
-RUN cd /build/gcc && make -k -j"$(nproc)" MAKEINFO=true LDFLAGS="$LINKED" cc1 cc1plus \
+# What writes a part of the sources runs on this side, and is compiled for it.
+RUN cd /build/gcc && make -k -j"$(nproc)" MAKEINFO=true LDFLAGS="$LINKED" \
+        CC_FOR_BUILD=gcc CXX_FOR_BUILD=g++ CFLAGS_FOR_BUILD=-O2 CXXFLAGS_FOR_BUILD=-O2 cc1 cc1plus \
     && mkdir /out && for tool in cc1 cc1plus; do \
         cp $tool /out/$tool.js && cp $tool.wasm /out/ || exit 1; \
     done && gzip -9n /out/*.wasm && ls -l /out
@@ -110,6 +112,7 @@ COPY --from=gcc-built /out /
 FROM protobench-avr-tools AS files-built
 RUN apt-get update && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=emsdk /emsdk/upstream/emscripten/LICENSE /licenses/emscripten
 COPY pack.py /pack.py
 RUN python3 -I /pack.py /out && ls -l /out
 
