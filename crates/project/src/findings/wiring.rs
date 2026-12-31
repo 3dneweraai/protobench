@@ -3,7 +3,7 @@
 
 use crate::{
     Facts, Kind, Part, Project, Terminal,
-    build::{Joined, chip_pin, strip},
+    build::{Joined, strip},
 };
 use protobench_engine_avr::Reads;
 pub(crate) use protobench_library::How;
@@ -77,7 +77,8 @@ impl<'a> Wiring<'a> {
             let found = used.iter().filter(|terminal| of(**terminal));
             found.map(|at| (*at, joined.of(*at))).collect()
         };
-        let pins = nets(&|at| chip_pin(at).is_some());
+        let board = project.board();
+        let pins = nets(&|at| board.chip_pin(at).is_some());
         let rails = nets(&|at| matches!(at, Terminal::Rail { .. }));
         let ends = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
         let ends = ends.filter(|at| matches!(at, Terminal::Hole { .. } | Terminal::Rail { .. }));
