@@ -1,0 +1,16 @@
+tests/blink.yaml
+  ok    The light blinks (1001 ms)
+  FALHA The button & the light (51 ms)
+       linha 10, em 51 ms: expect: {D1: lit}
+         D1 should be lit. It was dark, with 0 A through it.
+         It came true 20 ms later: `within: 30 ms` waits for it.
+       O último que a placa disse:
+         | T < 5
+         | �[31mred
+  FALHA It goes on (2 s)
+       Simulating it took too long.
+
+tests/other.yaml
+  linha 3: there is no part called `D9`: there is D1
+
+1 passaram, 2 falharam, 1 arquivo não pôde ser lido. 3.1 s de bancada em 0.50 s: 6.1 segundos simulados por segundo.

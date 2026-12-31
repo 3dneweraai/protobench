@@ -230,6 +230,50 @@ jobs:
       - id: published
         uses: actions/deploy-pages@v5
 
+  # What anyone puts in the CI of a project of theirs, used here as they would:
+  # on a project that passes, and on one that is wrong on purpose.
+  action:
+    name: Protobench test, as an action
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: passes
+        uses: ./
+        with:
+          project: examples/blink
+      - id: fails
+        uses: ./
+        continue-on-error: true
+        with:
+          project: .github/fixtures/failing
+          junit: failing/junit.xml
+          json: failing/report.json
+          # Nobody is to look for a fault here.
+          annotate: false
+      - name: The one that is wrong failed, and said why
+        env:
+          ENDED: ${{ steps.fails.outcome }}
+        run: |
+          test "$ENDED" = failure
+          jq -e '.files[0].scenarios[0] | .passed == false and .failure.line == 6
+            and .failure.missed[0].expected == "D1 should be dark"' failing/report.json
+          grep -F '<failure message="D1 should be dark.">' failing/junit.xml
+          jq -e .passed protobench-report/report.json
+          grep -F 'failures="0" errors="0"' protobench-report/junit.xml
+      # Every example, with no screen and no graphics card, and how fast.
+      - name: Every example passes
+        shell: bash
+        env:
+          PROTOBENCH: ${{ steps.passes.outputs.command }}
+        run: |
+          test -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}"
+          for tests in examples/*/tests; do
+            echo "$tests"
+            "$PROTOBENCH" test "$(dirname "$tests")" --no-build | tail -1
+          done
+
   # The bootloader of a real Uno, in the simulated chip, is sent a program. It is
   # GPL, so it is fetched here and not kept in the repository.
   bootloader:

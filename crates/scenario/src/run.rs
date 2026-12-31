@@ -146,6 +146,9 @@ pub struct Outcome {
     pub steps: Vec<(usize, String, Mark)>,
     /// The last lines the board said, the oldest first.
     pub said: Vec<String>,
+    /// What was done, and at which simulated millisecond: done again on the
+    /// same project, it leads to the same bench.
+    pub done: Vec<(u64, Act)>,
 }
 
 impl Outcome {
@@ -166,10 +169,11 @@ pub fn run(
     most: Option<Duration>,
 ) -> Outcome {
     let mut player = Player::new(Arc::clone(scenario), pick);
+    let mut done = Vec::new();
     match Table::new(project.clone(), program) {
         Ok(mut table) => {
             let until = most.and_then(|most| Instant::now().checked_add(most));
-            if let Err(why) = play(&mut table, &mut player, until, pick) {
+            if let Err(why) = play(&mut table, &mut player, &mut done, until, pick) {
                 player.stop(why);
             }
         }
@@ -191,12 +195,14 @@ pub fn run(
         // It goes until there is one.
         end: end.unwrap_or(End::Passed),
         said: player.said(),
+        done,
     }
 }
 
 fn play(
     table: &mut Table,
     player: &mut Player,
+    done: &mut Vec<(u64, Act)>,
     until: Option<Instant>,
     pick: Pick,
 ) -> Result<(), String> {
@@ -206,8 +212,9 @@ fn play(
         if player.end().is_some() {
             break;
         }
-        for act in &acts {
-            table.act(act).map_err(|error| error.to_string())?;
+        for act in acts {
+            table.act(&act).map_err(|error| error.to_string())?;
+            done.push((player.ms(), act));
         }
         pass(table, player)?;
         if is_late(player.ms()) {
