@@ -10,7 +10,7 @@ use protobench_project::Buy;
 /// `PROTOBENCH_SHOP`.
 pub const SHOP: &str = match option_env!("PROTOBENCH_SHOP") {
     Some(shop) => shop,
-    None => "https://3dneweraai.github.io/protobench/shop/",
+    None => "https://protobench.3dneweraai.com/shop/",
 };
 
 /// The most of one thing the page takes.
