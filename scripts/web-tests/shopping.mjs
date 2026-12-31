@@ -175,7 +175,7 @@ const costs = async ({ visit, told, press, look, evaluate, served, stores, over,
 
 export const order = 10;
 
-export const test = async ({ call, evaluate, page, picture, served }) => {
+export const test = async ({ call, evaluate, until, page, picture, served }) => {
   await sums();
   await checked();
   const table = "/shop/links.json";
@@ -184,7 +184,7 @@ export const test = async ({ call, evaluate, page, picture, served }) => {
   const visit = async (list) => {
     await call("Page.navigate", { url: `${page}shop/?visit=${++visits}#${list}` });
     for (let tries = 0; !(await evaluate(
-      `location.search === "?visit=${visits}" && document.documentElement.dataset.ready === "yes"`)); tries++) {
+      `location.search === "?visit=${visits}" && document.documentElement?.dataset.ready === "yes"`)); tries++) {
       if (tries > 50) throw new Error("the shop did not open");
       await new Promise((later) => setTimeout(later, 200));
     }
@@ -401,8 +401,7 @@ export const test = async ({ call, evaluate, page, picture, served }) => {
   await look("empty", 1280, 700, "dark");
   // Another list in the same tab.
   await evaluate("location.hash = 'uno=1'");
-  await new Promise((later) => setTimeout(later, 300));
-  same((await rows()).length, 1, "a list that came later");
+  await until("document.querySelectorAll('#list > li').length === 1", "a list that came later does not show");
 
   // Everything is left as it was for whoever comes next.
   await call("Emulation.clearDeviceMetricsOverride");

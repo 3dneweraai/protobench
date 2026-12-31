@@ -53,12 +53,15 @@ export const accuracy = async ({ call, evaluate, page, picture, served }) => {
   const text = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).innerText.replace(/\\s+/g, " ").trim()`);
   const lines = () => told(`[...document.querySelectorAll("#groups details")].map((one) => [one.id,
     one.querySelector("h3").textContent, one.querySelector(".found").innerText.replace(/\\s+/g, " ").trim()])`);
+  // As many frames, however long they take.
+  const drawn = (frames) => evaluate(`window.framesToGo = ${frames}; new Promise((done) => {
+    requestAnimationFrame(function next() { if (--framesToGo > 0) requestAnimationFrame(next); else done(true); }); })`);
   const hidden = (id) => evaluate(`document.getElementById("${id}").hidden`);
   const look = async (name, width, height, scheme) => {
     await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
     // The chart is drawn again at another width, with letters of one size.
-    await new Promise((later) => setTimeout(later, 100));
+    await drawn(5);
     const letters = await told(`[...document.querySelectorAll(".chart text")].map((one) => {
       const { left, right, height } = one.getBoundingClientRect();
       return height > 10 && height < 20 && left >= 0 && right <= innerWidth; })`);
@@ -80,7 +83,7 @@ export const accuracy = async ({ call, evaluate, page, picture, served }) => {
     await writeFile(picture.replace(/(\.png)?$/, `-accuracy-${name}.png`), Buffer.from(shot.data, "base64"));
   };
 
-  await call("Page.navigate", { url: `${page}accuracy/` });
+  await visit();
   await evaluate("localStorage.clear(); localStorage.setItem('protobench.language', 'en')");
 
   // Each measure by its words, in the order of the page, with its numbers and
@@ -121,7 +124,7 @@ export const accuracy = async ({ call, evaluate, page, picture, served }) => {
   // pointer, by the keys too. Its table says the same.
   same(await evaluate(`document.querySelector(".chart .end").textContent`), "12", "the end of the line");
   await call("Emulation.setDeviceMetricsOverride", { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
-  await new Promise((later) => setTimeout(later, 100));
+  await drawn(5);
   const point = async (share) => {
     await evaluate(`document.querySelector(".chart svg").scrollIntoView({ block: "center" })`);
     const [left, top, width, height] = await told(`(({ left, top, width, height }) => [left, top, width, height])(document.querySelector(".chart svg").getBoundingClientRect())`);

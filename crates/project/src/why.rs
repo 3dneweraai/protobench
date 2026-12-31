@@ -9,7 +9,9 @@
 mod trace;
 mod words;
 
-use crate::{Built, Deed, Finding, Kind, Project, Record, Talk, Terminal, findings};
+use protobench_contracts::Time;
+
+use crate::{Built, Deed, Finding, Found, Kind, Project, Record, Sought, Talk, Terminal, findings};
 use trace::Trace;
 
 pub use words::Told;
@@ -241,6 +243,40 @@ impl Answer {
     /// Whether the part does what was expected.
     pub fn works(&self) -> bool {
         self.stop().is_none()
+    }
+
+    /// What to look for in what the bench remembers, with
+    /// [`Built::search`], to know until when it worked: the last change of the
+    /// pin that is to blame. `None` when it is not a pin that stands still
+    /// where it should not, and so nothing that stopped.
+    pub fn sought(&self) -> Option<Sought> {
+        let stop = self.stop().filter(|step| step.state == State::Broken)?;
+        let is_still = match stop.check {
+            Check::High | Check::Low | Check::Told(_) => true,
+            // With how often it changes, it does.
+            Check::Visible => stop.proof.is_none(),
+            _ => false,
+        };
+        let mut at = self.steps.iter().rev().flat_map(|step| &step.at);
+        let is_pin = |at: &&Terminal| matches!(at, Terminal::Digital(_) | Terminal::Analog(_));
+        at.find(is_pin)
+            .filter(|_| is_still)
+            .map(|pin| Sought::Pins(vec![*pin]))
+    }
+
+    /// Until when the pin was as it has to be, by what was found. `None` when
+    /// it never was, or when one change does not tell: of what has to go on
+    /// and off, the last change is all that is known.
+    pub fn worked_until(&self, found: &Found) -> Option<Time> {
+        let Found::Pin { at, before, .. } = found else {
+            return None;
+        };
+        let needed = match self.stop()?.check {
+            Check::High => true,
+            Check::Low => false,
+            _ => return None,
+        };
+        (*before == Some(needed)).then_some(*at)
     }
 }
 

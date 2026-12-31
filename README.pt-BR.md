@@ -1,0 +1,159 @@
+# Protobench
+
+[English](README.md) · **Português**
+
+Prototipe eletrônica com IA: ela monta o circuito, escreve o firmware e testa
+tudo em um emulador, em 3D, antes que exista qualquer placa. Um app nativo em
+Rust, que roda na sua máquina, e
+[uma página no navegador](https://3dneweraai.github.io/protobench/).
+
+![Uma placa e uma protoboard sobre a mesa, com um LED vermelho aceso](docs/bench.png)
+
+> **Situação: no começo.** Você já monta um circuito à mão: arrasta peças da
+> lista para a protoboard, puxa fios de furo a furo e vê tudo funcionar, com
+> cada corrente medida. O que você monta fica guardado sozinho em um repositório
+> público no seu GitHub. A janela mostra o programa em C e, em um computador com
+> avr-gcc ou Docker, compila o que você muda nele; no navegador, ela roda um
+> `.hex` que você fornece. Tudo roda em um ATmega328P emulado. Um assistente
+> monta, programa e testa um projeto por meio do `protobench mcp`; ainda não há
+> assistente dentro da janela.
+
+## Qual é a precisão
+
+Ele é comparado, muitas e muitas vezes, com a folha de dados do chip, com o
+[simavr](https://github.com/buserror/simavr) e com o
+[ngspice](https://ngspice.sourceforge.io).
+[Uma página tem os números](https://3dneweraai.github.io/protobench/accuracy/):
+o que foi comparado, quanto saiu igual, o que difere e por quê, e o que não é
+simulado. Quem os escreve é uma execução, nunca uma pessoa, e um comando faz
+todos de novo no seu computador: [docs/accuracy.md](docs/accuracy.md).
+
+## Feito com ele
+
+[![Um Arduino Uno ligado a uma protoboard, um teclado, uma fita de luzes e um display que desenha uma melodia](docs/maestro-2kb.webp)](https://github.com/3dneweraai/maestro-2kb)
+
+O **[Maestro 2KB](https://github.com/3dneweraai/maestro-2kb)** é um Arduino Uno
+que compõe música com um transformer, nota por nota, dentro dos seus 2 KB de
+memória. [Rode no navegador](https://3dneweraai.github.io/protobench/?open=3dneweraai/maestro-2kb),
+sem conta e sem instalar nada. Os testes dele tocam aqui e comparam cada nota
+com uma referência em Python.
+
+## Instale
+
+Ainda não há uma versão pronta para baixar, então ele é compilado no seu
+computador, com o [Rust](https://rustup.rs), no Linux, no macOS ou no Windows:
+
+```sh
+cargo install --locked --git https://github.com/3dneweraai/protobench protobench
+```
+
+No Linux, ele precisa do que uma janela e o som usam para compilar:
+`sudo apt install libasound2-dev` no Debian e no Ubuntu. Depois,
+`protobench doctor --fix` busca um compilador de firmware quando o computador
+não tem nenhum, e `protobench doctor` diz o que há nele a qualquer momento.
+
+## Rode
+
+```sh
+protobench                       # a janela, com o exemplo do cruzamento
+protobench meu-projeto.json      # com um projeto seu
+protobench dono/nome             # com um guardado no GitHub
+protobench example:dimmer        # com um exemplo
+protobench shot bench.png        # uma imagem, sem janela
+protobench doctor                # o que há neste computador e o que falta
+```
+
+Em uma cópia deste repositório, `cargo run --release --` faz o papel de
+`protobench`.
+
+Um buzzer é ouvido, a não ser que o alto-falante no alto da janela esteja
+desligado.
+
+No navegador, com WebGPU ou WebGL 2: `scripts/web.sh` monta a pasta `web/`,
+pronta para ser servida como está.
+
+## Crie com IA
+
+`protobench mcp` é um servidor do
+[Model Context Protocol](https://modelcontextprotocol.io): um assistente que
+fala esse protocolo monta um circuito a partir do que está ligado a quê, procura
+o que há de errado nele e conserta, escreve o firmware como sketch de Arduino ou
+em C, roda e lê cada corrente de volta. Aponte um cliente para ele:
+
+```json
+{ "mcpServers": { "protobench": { "command": "protobench", "args": ["mcp"] } } }
+```
+
+Com o Claude Code: `claude mcp add protobench -- protobench mcp`.
+
+Depois, peça o que quiser: "uma luz noturna que acende no escuro". A janela
+acompanha o arquivo que o assistente escreve, então você vê o circuito ser
+montado e pode mexer nele a qualquer momento: os dois trabalham nele ao mesmo
+tempo. A estrela na barra de título da janela, **Criar com IA**, tem tudo isso
+pronto para copiar. [docs/mcp.md](docs/mcp.md) conta como vocês dois dividem um
+projeto e o que é preciso para compilar, [docs/tools](docs/tools/) tem uma página
+para cada coisa que um assistente pode pedir, e
+[docs/mcp-hosting.md](docs/mcp-hosting.md) oferece o mesmo por HTTP, também para
+quem ele não conhece.
+
+## Todo projeto é aberto
+
+Um projeto feito com o Protobench declara uma licença aberta, ou não abre. A
+janela pede uma conta do GitHub e guarda cada projeto seu em um repositório
+público de lá, onde qualquer pessoa o abre pelo endereço. Um link o abre no
+navegador de quem o tiver, para ver e rodar, sem conta e sem instalar nada:
+[docs/open-projects.md](docs/open-projects.md). Cada um tem também
+[uma página pública](docs/project-page.md), que conta o que é preciso para
+montá-lo.
+
+## O que ele faz
+
+Cada coisa que o Protobench faz tem uma página, em inglês, em [docs](docs/).
+Para começar:
+
+- [As peças](docs/parts.md) que existem, e todas funcionam.
+- [Os arquivos e o código](docs/code.md), em C ou como sketch de Arduino.
+- [O que há de errado em um circuito](docs/problems.md) e o que fazer.
+- [Instrumentos](docs/instruments.md): o osciloscópio e o monitor serial.
+- Um assistente tem mais deles: [um analisador lógico](docs/analyzer.md),
+  [geradores](docs/generator.md) e [um espectro](docs/spectrum.md).
+- [Por dentro do chip](docs/inside.md), linha por linha ou instrução por
+  instrução.
+- [Em uma mesa de verdade](docs/shopping-list.md): o que comprar e como ligar.
+- [Em um Uno de verdade](docs/real-board.md), pelo cabo USB dele.
+- [Uma placa sua](docs/kicad.md), a partir do KiCad.
+- [Testar um projeto sozinho](docs/scenarios.md), em um terminal ou no GitHub.
+- [Peça qualquer coisa](docs/palette.md): um campo só, com Ctrl+K, para todo o
+  resto.
+
+O Protobench não conta nada a quem o faz, a não ser que você diga sim:
+[docs/privacy.md](docs/privacy.md) diz o que há em um relato de falha e o que
+nunca há.
+
+## Trabalhe nele
+
+[docs/architecture.md](docs/architecture.md) explica as crates e como elas se
+encaixam, [docs/adding-a-feature.md](docs/adding-a-feature.md) como a janela
+ganha algo novo, [docs/testing.md](docs/testing.md) como testar, e
+[docs/ci.md](docs/ci.md) o que é verificado em uma mudança.
+
+## Licença
+
+[MIT](LICENSE-MIT) ou [Apache-2.0](LICENSE-APACHE), à sua escolha. A exceção é
+`tools/simavr-bridge`, um programa separado sob a GPL-3.0-or-later, porque se
+liga ao simavr.
+
+Um sketch de Arduino é compilado pelo arduino-cli (GPL-3.0), um programa
+separado, com o núcleo do Arduino para AVR (LGPL-2.1) e bibliotecas, cada uma com
+a sua licença. Nada disso está neste repositório: `tools/avr-tools/Dockerfile`
+diz quais são, com as licenças, e as busca quando a imagem é feita. Um firmware
+compilado de um sketch leva o código delas.
+
+As portas seriais de um computador são alcançadas pelo
+[serialport](https://github.com/serialport/serialport-rs), sob a MPL-2.0 e usado
+como é publicado.
+
+O optiboot, o bootloader de um Uno, está sob a GPL-2.0-or-later. Ele não está
+neste repositório nem em nada feito a partir dele:
+[os testes](docs/testing.md) o buscam, e `crates/flash` foi escrita a partir do
+que ele responde.

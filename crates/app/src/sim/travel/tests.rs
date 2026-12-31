@@ -1,4 +1,4 @@
-use protobench_project::Project;
+use protobench_project::{Project, Trouble};
 
 use super::*;
 use crate::Opened;
@@ -258,4 +258,30 @@ fn every_example_is_the_same_after_a_look_at_an_earlier_instant() {
         sim.go_to(end.at);
         assert_eq!(seen(&sim), end, "{}", example.firmware);
     }
+}
+
+#[test]
+fn a_part_that_burned_is_whole_before_it_did_and_burnt_again_after() {
+    let mut opened = Opened::blink().unwrap();
+    let mut parts = opened.project.parts.iter_mut();
+    let resistor = parts.find(|part| matches!(part.kind, Kind::Resistor { .. }));
+    resistor.unwrap().kind = Kind::Resistor { ohms: 1.0 };
+    let mut sim = Sim::new(opened).unwrap();
+    sim.let_burn(true);
+    sim.remember(MOST);
+    for _ in 0..80 {
+        sim.run_for(Span::from_ms(100));
+    }
+    let light = (0..sim.opened.project.parts.len()).find(|part| sim.built.is_burnt(*part));
+    let light = light.unwrap();
+    let says = |sim: &Sim| {
+        let mut all = sim.findings.iter();
+        all.any(|found| matches!(found.trouble, Trouble::Burnt { .. }))
+    };
+    assert!(says(&sim));
+    let end = sim.past().unwrap().to;
+    sim.go_to(Time::ZERO + Span::from_ms(500));
+    assert!(!sim.built.is_burnt(light) && !says(&sim));
+    sim.go_to(end);
+    assert!(sim.built.is_burnt(light) && says(&sim));
 }

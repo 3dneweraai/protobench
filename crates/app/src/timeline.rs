@@ -28,7 +28,14 @@ pub(crate) const FEATURE: Feature = Feature::new("timeline")
     .places(&[("timeline", "the line of the run")])
     .shows(&[("the line of the run", |app| app.sim.remembers().is_some())])
     .tools(on_desk!(crate::mcp::rewind::TOOLS))
-    .bar(&[OnBar::new("timeline", Bar::Run, 45).leaves(15)])
+    // Among the first to leave: in the window of a laptop the bar is full,
+    // and it is in the panel beside the bench.
+    .bar(&[
+        OnBar::new("timeline", Bar::Run, 45)
+            .when_wide()
+            .leaves_to_another(7),
+        OnBar::new("timeline", Bar::Run, 45).when_narrow().leaves(7),
+    ])
     .each_frame(App::timeline_frame);
 
 const ACTIONS: &[Action] = &[
@@ -149,6 +156,25 @@ impl App {
     fn go_to_the_end(&mut self) {
         if let Some(past) = self.sim.past() {
             self.go_to(past.to);
+        }
+    }
+
+    /// The button that records, in the panel beside the bench, when it has no
+    /// room on its bar. What stops it is with the line of the run.
+    pub(crate) fn record_button(&mut self, ui: &mut Ui) {
+        if !self.has_left("timeline") || self.sim.remembers().is_some() {
+            return;
+        }
+        let ink = theme::of(ui).ink;
+        let name = tr("Record the run", "Gravar a execução");
+        let hint = tr(
+            "To go back in it, and see what happened before",
+            "Para voltar nela, e ver o que aconteceu antes",
+        );
+        ui.add_space(5.0);
+        let button = theme::button_as_tall(ui, theme::FINGER, name, ink, record);
+        if button.on_hover_text(hint).clicked() {
+            self.toggle_recording();
         }
     }
 
