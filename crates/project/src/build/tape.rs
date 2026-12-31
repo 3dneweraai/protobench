@@ -441,6 +441,16 @@ impl Built {
         self.tape = Some(Box::new(tape));
     }
 
+    /// Remembers nothing any more, and forgets what it did.
+    pub fn forget(&mut self) {
+        self.tape = None;
+    }
+
+    /// Whether it went back, and what came after is still there.
+    pub fn is_behind(&self) -> bool {
+        self.tape.as_ref().is_some_and(|tape| tape.is_behind())
+    }
+
     /// What it remembers, once there is any.
     pub fn past(&self) -> Option<Past> {
         let tape = self.tape.as_ref()?;
@@ -458,7 +468,7 @@ impl Built {
     }
 
     /// [`Past::dropped`] alone, which costs nothing to ask at every step.
-    pub(crate) fn dropped(&self) -> Option<u32> {
+    pub fn dropped(&self) -> Option<u32> {
         self.tape.as_ref().map(|tape| tape.dropped)
     }
 

@@ -3,6 +3,7 @@
 //! shows as there or as missing, with what was measured there. The first that
 //! is missing has what to do about it, and does it where that is certain.
 
+mod since;
 #[cfg(not(target_arch = "wasm32"))]
 mod tools;
 
@@ -510,6 +511,8 @@ impl App {
                 ui.scroll_to_rect(Rect::from_min_max(top, end), None);
             }
         }
+        let is_recorded = self.sim.remembers().is_some();
+        let since = since::button(ui, t, answer, is_recorded).then(|| answer.clone());
         self.why_from(ui, t);
         let fix = fix.clone();
         self.states.get_mut::<Asking>().seen = Some(wish);
@@ -530,6 +533,9 @@ impl App {
                 self.frame_places(&places);
             }
             None => {}
+        }
+        if let Some(answer) = since {
+            self.go_to_since(&answer);
         }
     }
 

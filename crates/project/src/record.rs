@@ -171,6 +171,43 @@ impl Record {
             .extend((0..built.count_parts()).map(|part| built.burnt_by(part)));
     }
 
+    /// The same with nothing of how the last seconds went, which is most of
+    /// what it holds: to be kept, and gone back to with [`Record::again`].
+    #[must_use]
+    pub fn in_short(&self) -> Self {
+        Self {
+            now: self.now,
+            parts: self.parts.clone(),
+            reversed: self.reversed.clone(),
+            pins: self.pins.clone(),
+            chip: self.chip,
+            supply: self.supply,
+            heavy: self.heavy,
+            uses: self.uses,
+            burnt: self.burnt.clone(),
+            history: History::default(),
+        }
+    }
+
+    /// What it was at an instant before now, in simulated seconds: `short` is
+    /// how it was the last time it changed before that.
+    #[must_use]
+    pub fn again(&self, short: &Self, now: f64) -> Self {
+        let mut then = Self {
+            now,
+            history: self.history.up_to(now),
+            ..short.in_short()
+        };
+        // What was over its limit is not told of for ever.
+        let both = then.parts.iter_mut().chain(&mut then.reversed);
+        let pins = then.pins.iter_mut().map(|(_, worst)| worst);
+        let all = both.chain(pins).chain([&mut then.chip, &mut then.supply]);
+        for worst in all {
+            worst.hold(None, now);
+        }
+        then
+    }
+
     /// Whether a part took more than it takes, or than the board gives, in the
     /// last moments.
     pub fn burns(&self, part: usize) -> bool {

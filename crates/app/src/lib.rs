@@ -92,6 +92,7 @@ mod states;
 mod store;
 mod text;
 mod theme;
+mod timeline;
 mod together;
 #[cfg(not(target_arch = "wasm32"))]
 mod toolchain;

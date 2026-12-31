@@ -1,5 +1,7 @@
 //! The bench, running at the pace of the window.
 
+mod travel;
+
 use std::collections::VecDeque;
 use std::iter;
 
@@ -151,6 +153,8 @@ pub(crate) struct Sim {
     pub(crate) keeping: bool,
     /// Where the program stops, and the way back to its source.
     pub(crate) debug: Debugger,
+    /// What it takes to go back to an instant of the run.
+    travel: travel::Travel,
 }
 
 /// How fast current is shown moving, in millimeters a second. Real charge
@@ -225,6 +229,7 @@ impl Sim {
             channels: Vec::new(),
             keeping: true,
             debug: Debugger::default(),
+            travel: travel::Travel::default(),
             opened,
             built,
             scene,
@@ -260,6 +265,7 @@ impl Sim {
         // What was asked of a program is asked of it again, and of no other.
         let same = fresh.opened.program == self.opened.program;
         let debug = std::mem::take(&mut self.debug);
+        let remembers = self.remembers();
         *self = Self {
             running,
             speed,
@@ -269,6 +275,7 @@ impl Sim {
         };
         self.watch(&watched);
         self.arm();
+        self.remember(remembers);
         Ok(())
     }
 
@@ -420,8 +427,10 @@ impl Sim {
 
     /// Looks again for what is wrong, when the run told something new.
     fn check(&mut self) {
+        self.goes_on();
         let facts = self.record.facts();
         if facts != self.facts {
+            self.travel.told(&self.record, self.built.bench.now());
             self.findings = findings(&self.opened.project, Some(&facts));
             self.facts = facts;
         }
@@ -448,6 +457,10 @@ impl Sim {
 
     /// Holds down one part, or none: of a keypad, the key the finger is on.
     pub(crate) fn hold(&mut self, held: Option<usize>) {
+        if held.is_none() && !self.running && self.is_back() {
+            // What was held at that instant is held in it, by nobody now.
+            return;
+        }
         for part in 0..self.button_of.len() {
             let Some(first) = self.button_of[part] else {
                 continue;
@@ -611,7 +624,8 @@ impl Sim {
 
     /// Takes in what the board said on its serial port since the last look.
     fn listen(&mut self) {
-        self.heard.hear(&self.built.serial.take());
+        let now = self.built.bench.now().as_ps();
+        self.heard.hear_at(now, &self.built.serial.take());
     }
 
     /// Types a line to the board on its serial port, and ends it as a
@@ -620,7 +634,7 @@ impl Sim {
         self.unsent.extend_from_slice(line.as_bytes());
         self.unsent.push(b'\n');
         self.send_typed();
-        self.heard.typed(line);
+        self.heard.typed_at(self.built.bench.now().as_ps(), line);
     }
 
     /// Sends what was typed, once the board listens.
@@ -783,6 +797,7 @@ impl Sim {
     /// Takes note of a step that went by: for the scope, and of the most that
     /// went through each part and pin.
     fn note(&mut self) {
+        self.travel.step(self.built.bench.now());
         for (part, trace) in self.traces.iter_mut().enumerate() {
             #[allow(clippy::cast_possible_truncation)]
             trace.push_back((self.built.current(part) * 1e3) as f32);
