@@ -203,6 +203,7 @@ impl Step {
     fn passed(&self, kind: Option<Kind>, has_others: bool) -> Both {
         match self.check {
             Check::Supply => ("5V and GND are apart.", "O 5V e o GND estão separados."),
+            Check::Whole => ("{part} did not burn.", "{part} não queimou."),
             Check::Joined => (
                 "The legs of {part} are joined to something.",
                 "As pernas de {part} estão ligadas em alguma coisa.",
@@ -339,6 +340,10 @@ impl Step {
             Check::Supply => (
                 "5V is joined straight to GND.",
                 "O 5V está ligado direto no GND.",
+            ),
+            Check::Whole => (
+                "{part} burned, and lets nothing through any more.",
+                "{part} queimou, e não deixa passar mais nada.",
             ),
             Check::Joined => (
                 "A leg of {part} is joined to nothing.",
@@ -526,6 +531,10 @@ impl Step {
             Check::Supply => (
                 "Take away the wire that joins them.",
                 "Tire o fio que liga os dois.",
+            ),
+            Check::Whole => (
+                "Correct what burned it, and put another in its place.",
+                "Corrija o que fez queimar e coloque outra peça no lugar.",
             ),
             Check::Joined => (
                 "Take a wire from it to where it goes.",

@@ -38,6 +38,7 @@ impl State for Part {
             base,
             takes,
             usage,
+            is_open,
         } = self;
         // Of what it is, only this changes.
         if let Element::Resistor { resistance, .. } = element {
@@ -45,6 +46,7 @@ impl State for Part {
         }
         (*across, *current).save(to);
         (*base, *takes, *usage).save(to);
+        is_open.save(to);
     }
 
     fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
@@ -53,7 +55,7 @@ impl State for Part {
         }
         (self.across, self.current) = Value::from_state(from)?;
         (self.base, self.takes, self.usage) = Value::from_state(from)?;
-        Ok(())
+        self.is_open.restore(from)
     }
 }
 

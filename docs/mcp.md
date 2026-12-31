@@ -84,6 +84,7 @@ The tools are made to take few words and few turns.
 | `build` | Writes a project: the parts, what is joined, and the firmware, as an Arduino sketch or in plain C. With no `parts`, the circuit stays and only what is given changes. |
 | `duplicate` | Puts a copy of some parts beside them, with their values and the wires among them, and tells what each copy is called. All else stays as it is. |
 | `check` | Tells everything that is wrong with the circuit, as data: what, why, what to do, and where. Also of `example:<name>`. |
+| `why` | Tells why a part of a project, or of `example:<name>`, does not do what was expected of it: each thing it needs, what was measured there, and the first that is missing. |
 | `fix` | Cures one of those by its `id`, where a change is certain to: turns a part around, or puts in the resistor that is missing. |
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
 | `show` | Opens the project in the window, once: the window follows the file. |
@@ -346,6 +347,10 @@ pin, a pin, the chip or a part asked for more than it takes, an electrolytic
 capacitor the wrong way around, a short. `build` tells the ones that show in the
 wiring alone, before anything runs.
 
+A line of `HOT` goes with it for each thing that warmed for that in the stretch,
+at the hottest it was: `HOT: D1 glares, 38% of the way to a real one being lost`.
+A pin or a wire only says that it glows. The part goes on working here.
+
 ### Looking for problems
 
 `check` answers what the button for problems of the window lists, as data. It
@@ -389,6 +394,32 @@ certain, such as with no room on the breadboard or with a part that is locked,
 A `fix` writes only the project, and what the person did stays. If they change
 it while it is being looked at, nothing is written, and the answer asks to look
 again.
+
+### Why a part does not work
+
+`why` takes a `part`, and what is `expected` of it: `lights`, `blinks`,
+`sounds`, `turns`, `pulls`, `shows`, `is-heard`, `lets-through`, `charges` or
+`outputs`. With no `expected`, it is what such a part is for where it is. `when`
+names the button or the sensor that should make it happen.
+
+```json
+{ "path": "~/bench/lamp.json", "part": "D1", "expected": "blinks" }
+```
+
+The answer has `works`, and `steps`, in the order in which one leads to the next:
+
+- `state` is `passed`, `broken`, or `untried` when nobody pressed or changed what
+  would tell. The steps end at the first that did not pass.
+- `what` was looked at, in words, and `check`, the same in one that does not
+  change. `measured` is what proves it: a voltage, a current, a bit the program
+  wrote. `parts` and `at` are where.
+- `cure` is what to do, and `fix`, when a change is certain to cure it, has the
+  `id` that the tool `fix` takes.
+
+What it says of the program is what the chip did, and not what its text says.
+The circuit runs for some three seconds from power-on, and a button that matters
+is pressed twice meanwhile. `steps`, as in `run`, says what is done instead; the
+last ten seconds count.
 
 ### Finding out why
 

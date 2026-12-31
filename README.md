@@ -231,6 +231,14 @@ Linux account use the port, another program that holds it, a cable that only
 carries power, the driver of a clone, a board that is not an Uno. Only an Uno
 can be sent to.
 
+The same panel tests what you built. **Test the wiring** feels what is wired to
+each pin and tells what is not as in the project: an LED the wrong way round, a
+wire one row over, a part that is missing. **Compare with the simulated one** runs
+your program on both boards and tells where they part. Either takes the place of
+what is on the board for some seconds, and then the program of the project goes
+there. [How the test works](docs/wiring-test.md), and
+[how the two are compared](docs/real-and-simulated.md).
+
 The serial monitor hears it too: **Real board** in it opens the port, at the rate
 the program on the bench speaks at or another you pick, starts the program over,
 writes or draws what comes and sends what you type. What the simulated board said

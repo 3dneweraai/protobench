@@ -96,6 +96,7 @@ mod visit;
 #[cfg(target_arch = "wasm32")]
 mod webports;
 mod when;
+mod why;
 mod wiring;
 
 use protobench_engine_avr::parse_hex;
