@@ -112,8 +112,10 @@ pub enum Trouble {
     },
     /// Parts on pins the program does nothing with.
     Untouched,
-    /// Pins the program uses with nothing on them.
+    /// Pins the program uses with nothing on them, and no wire either.
     NothingOn,
+    /// Pins the program uses with a wire that ends where nothing else is.
+    WireToNothing,
     /// A part of the I²C bus that is not on its two pins.
     OffBus {
         /// Whether it is on them the other way around.
@@ -155,6 +157,7 @@ impl Trouble {
             Self::Floating { .. } => "floating",
             Self::Untouched => "untouched",
             Self::NothingOn => "nothing-on",
+            Self::WireToNothing => "wire-to-nothing",
             Self::OffBus { .. } => "off-bus",
             Self::UnfedRail { .. } => "unfed-rail",
             Self::GeneratorFights { .. } => "generator-fights",
@@ -650,7 +653,8 @@ impl Search<'_> {
 
     /// What the program does with the pins against what is on them.
     fn pins(&mut self, facts: &Facts) {
-        let (mut bare, mut untouched, mut parts_untouched) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut bare, mut led) = (Vec::new(), Vec::new());
+        let (mut untouched, mut parts_untouched) = (Vec::new(), Vec::new());
         for pin in PINS {
             let does = facts.pin(pin);
             let net = self.wiring.pins.iter().find(|(at, _)| *at == pin);
@@ -666,7 +670,15 @@ impl Search<'_> {
                 // most of what is on it needs fewer.
                 let is_own = pin == Terminal::Digital(13) || does.is_on_bus;
                 let is_wire = matches!(pin, Terminal::Analog(4 | 5)) && does.is_on_bus;
-                if uses && !is_own && !joins || is_wire {
+                let ends = net.filter(|_| !joins);
+                let ends = ends.map_or(Vec::new(), |net| self.wiring.dead_ends(net));
+                if !ends.is_empty() {
+                    // Somebody took a wire from it, whichever pin it is.
+                    if uses || does.is_on_bus {
+                        led.push(pin);
+                        led.extend(ends);
+                    }
+                } else if uses && !is_own && !joins || is_wire {
                     bare.push(pin);
                 }
                 continue;
@@ -697,6 +709,9 @@ impl Search<'_> {
         }
         if !bare.is_empty() {
             self.add(Severity::Note, Trouble::NothingOn, Vec::new(), bare);
+        }
+        if !led.is_empty() {
+            self.add(Severity::Note, Trouble::WireToNothing, Vec::new(), led);
         }
     }
 

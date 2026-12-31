@@ -2,7 +2,8 @@
 
 While you build, the button under the run controls counts what is wrong: an LED
 with no resistor, 5V joined to GND, a part the wrong way around, a leg left
-loose, a button with nothing that holds its pin. A click on it, or the key P,
+loose, a button with nothing that holds its pin, a wire that goes to a row with
+nothing else in it. A click on it, or the key P,
 lists all of it, the worst first, each with what to do about it. A click on one
 goes to its part on the bench and says why it matters. There is a mark over each
 of those parts too, and a click on the mark opens the list at it. What would
