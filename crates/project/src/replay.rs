@@ -182,7 +182,8 @@ impl Replay {
             Some(version) => return Err(format!("run {version} needs a newer Protobench")),
             None => return Err("the run says no version".to_owned()),
         }
-        let acts = Vec::<Told>::deserialize(&told["acts"]).map_err(|e| e.to_string())?;
+        let acts = project.within(|| Vec::<Told>::deserialize(&told["acts"]));
+        let acts = acts.map_err(|e| e.to_string())?;
         let (mut project, mut at) = (project.clone(), Time::ZERO);
         let mut read = Vec::with_capacity(acts.len());
         for (n, act) in acts.into_iter().enumerate() {

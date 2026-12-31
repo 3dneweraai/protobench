@@ -570,8 +570,9 @@ impl Device for Oled {
         address == Self::ADDRESS
     }
 
-    fn called(&mut self, _at: Time, _reads: bool) {
+    fn called(&mut self, _at: Time, _reads: bool) -> Result<(), EngineError> {
         self.next = Next::Control;
+        Ok(())
     }
 
     fn take(&mut self, at: Time, byte: u8) -> Result<bool, EngineError> {
@@ -607,11 +608,12 @@ impl Device for Oled {
         Ok(u8::from(!self.on) << 6)
     }
 
-    fn released(&mut self, _at: Time) {
+    fn released(&mut self, _at: Time) -> Result<(), EngineError> {
         // The glass is looked at between two talks, not in the middle of one.
         if self.stale {
             self.show();
         }
+        Ok(())
     }
 
     fn next(&self) -> Option<Time> {
@@ -664,12 +666,12 @@ mod tests {
 
     /// One talk: who is called, a control byte, and the bytes after it.
     fn talk(oled: &mut Oled, control: u8, bytes: &[u8]) -> Result<(), EngineError> {
-        oled.called(Time::ZERO, false);
+        oled.called(Time::ZERO, false).unwrap();
         assert!(oled.take(Time::ZERO, control)?);
         for byte in bytes {
             assert!(oled.take(Time::ZERO, *byte)?);
         }
-        oled.released(Time::ZERO);
+        oled.released(Time::ZERO).unwrap();
         Ok(())
     }
 
@@ -910,7 +912,7 @@ mod tests {
         assert!(refused(0x00, &[0xff]).contains("0xff"));
         // A byte that is no control byte, where one is waited for.
         let (mut oled, _) = fed();
-        oled.called(Time::ZERO, false);
+        oled.called(Time::ZERO, false).unwrap();
         assert!(matches!(
             oled.take(Time::ZERO, 0xae),
             Err(EngineError::Unsupported(_))

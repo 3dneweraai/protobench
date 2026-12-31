@@ -4,6 +4,7 @@ mod bus;
 mod button;
 mod buzzer;
 mod clock;
+pub mod code;
 mod dht;
 mod dial;
 mod encoder;

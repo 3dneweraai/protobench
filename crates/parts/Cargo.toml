@@ -12,10 +12,13 @@ publish.workspace = true
 [dependencies]
 libm.workspace = true
 protobench-contracts.workspace = true
+protobench-library.workspace = true
+wasmi.workspace = true
 
 [dev-dependencies]
 protobench-conformance.workspace = true
 protobench-core.workspace = true
+wat.workspace = true
 
 [lints]
 workspace = true

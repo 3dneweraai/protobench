@@ -1,0 +1,302 @@
+use protobench_contracts::{
+    Drive, Engine, EngineError, Input, Ohm, Output, PinId, Span, State, Time, Volt,
+};
+use protobench_library::{Code, Ear, Fed, Threshold};
+
+use super::{Coded, EACH, MODULE};
+use crate::works::Works;
+
+/// A part in the text of WebAssembly: `body` goes in the module, whose block
+/// is at 1024.
+fn code(body: &str, hears: Vec<Ear>, passes: bool) -> &'static Code {
+    let text = format!(
+        "(module (memory (export \"memory\") 1) \
+         (func (export \"protobench_1\") (result i32) (i32.const 1024)) {body})"
+    );
+    Box::leak(Box::new(Code {
+        wasm: wat::parse_str(text).unwrap(),
+        fed: Some(Fed {
+            by: 0,
+            against: 2,
+            volts: 4.0,
+        }),
+        hears,
+        passes,
+        after: 0.0,
+        told_as: None,
+        shows: None,
+    }))
+}
+
+const LEVEL: Ear = Ear::Level {
+    leg: 1,
+    at: Threshold::Volts([2.5, 2.5]),
+};
+
+/// Pulls leg 3 to the supply while leg 2 is high, and to ground while it is
+/// not.
+const FOLLOWS: &str = "
+    (func (export \"heard\") (param i64 i64)
+      (i64.store (i32.const 1464) (i64.const 8))
+      (f64.store (i32.const 1568) (f64.const 100))
+      (i32.store (i32.const 1552)
+        (select (i32.const 1) (i32.const 3)
+          (i32.eqz (i64.eqz (i64.load (i32.const 1424)))))))
+    (func (export \"wake\") (param i64) (i64.store (i32.const 1432) (i64.const -1)))";
+
+fn new(code: &'static Code) -> (Coded, Box<dyn Engine>) {
+    let coded = Coded::with("one", code, 4, &[], 0).unwrap();
+    let engine = coded.engine().unwrap();
+    (coded, engine)
+}
+
+fn volts(engine: &mut dyn Engine, at: u64, pin: u16, volts: f64) -> Result<(), EngineError> {
+    let voltage = Some(Volt(volts));
+    let pin = PinId(pin);
+    engine.apply(Time::from_ps(at), Input::Pin { pin, voltage })
+}
+
+fn runs(engine: &mut dyn Engine, until: u64) -> Result<Vec<Output>, EngineError> {
+    let mut out = Vec::new();
+    engine.advance(Time::from_ps(until), &mut out)?;
+    Ok(out)
+}
+
+#[test]
+fn a_part_hears_a_leg_and_pulls_another() {
+    let (_, mut engine) = new(code(FOLLOWS, vec![LEVEL], false));
+    let engine = &mut *engine;
+    assert_eq!(runs(engine, 5).unwrap(), []);
+    volts(engine, 10, 0, 5.0).unwrap();
+    volts(engine, 20, 1, 5.0).unwrap();
+    assert_eq!(engine.next_event(), Some(Time::from_ps(20)));
+    let pulled = |to| Output::Drive {
+        pin: PinId(3),
+        drive: Drive::Source {
+            voltage: Volt(to),
+            resistance: Ohm(100.0),
+        },
+    };
+    assert_eq!(runs(engine, 20).unwrap(), [pulled(5.0)]);
+    // Its leg goes where its supply goes, with nobody asking it.
+    volts(engine, 30, 0, 4.5).unwrap();
+    assert_eq!(runs(engine, 30).unwrap(), [pulled(4.5)]);
+    volts(engine, 40, 1, 0.0).unwrap();
+    assert_eq!(runs(engine, 40).unwrap(), [pulled(0.0)]);
+    // With nothing to feed it, it lets go.
+    volts(engine, 50, 0, 0.0).unwrap();
+    let gone = Output::Drive {
+        pin: PinId(3),
+        drive: Drive::HighZ,
+    };
+    assert_eq!(runs(engine, 50).unwrap(), [gone]);
+}
+
+#[test]
+fn what_it_keeps_goes_back_in_time_with_it() {
+    let (mut coded, mut engine) = new(code(FOLLOWS, vec![LEVEL], false));
+    let engine = &mut *engine;
+    volts(engine, 10, 0, 5.0).unwrap();
+    volts(engine, 20, 1, 5.0).unwrap();
+    runs(engine, 20).unwrap();
+    let kept = |coded: &Coded, engine: &dyn Engine| {
+        let mut kept = Vec::new();
+        coded.save(&mut kept);
+        engine.snapshot(&mut kept).unwrap();
+        kept
+    };
+    let then = kept(&coded, engine);
+    volts(engine, 30, 1, 0.0).unwrap();
+    runs(engine, 30).unwrap();
+    assert!(kept(&coded, engine) != then);
+    let mut from = &then[..];
+    coded.restore(&mut from).unwrap();
+    engine.rewind(&mut from).unwrap();
+    assert_eq!(from.len(), 0);
+    assert!(kept(&coded, engine) == then);
+}
+
+#[test]
+fn one_that_never_ends_is_stopped_at_the_same_place() {
+    let forever = "
+        (func (export \"heard\") (param i64 i64) (loop $l
+          (i32.store (i32.const 8) (i32.add (i32.load (i32.const 8)) (i32.const 1)))
+          (br $l)))
+        (func (export \"wake\") (param i64) (i64.store (i32.const 1432) (i64.const -1)))";
+    let count = || {
+        let (coded, mut engine) = new(code(forever, vec![LEVEL], false));
+        volts(&mut *engine, 10, 0, 5.0).unwrap();
+        let wrong = volts(&mut *engine, 20, 1, 5.0).unwrap_err();
+        assert!(wrong.to_string().contains(&EACH.to_string()), "{wrong}");
+        let guest = super::lock(&coded.guest);
+        super::number::<4>(guest.memory.data(&guest.store), 8)
+    };
+    let first = count();
+    assert!(first != [0; 4]);
+    assert_eq!(count(), first);
+}
+
+#[test]
+fn what_it_has_for_a_millisecond_is_for_all_its_calls() {
+    let some = "
+        (func (export \"heard\") (param i64 i64) (local i32)
+          (local.set 2 (i32.const 60000))
+          (loop $l
+            (local.set 2 (i32.sub (local.get 2) (i32.const 1)))
+            (br_if $l (local.get 2))))
+        (func (export \"wake\") (param i64) (i64.store (i32.const 1432) (i64.const -1)))";
+    let (_, mut engine) = new(code(some, vec![LEVEL], false));
+    let engine = &mut *engine;
+    volts(engine, 10, 0, 5.0).unwrap();
+    let (mut at, mut calls) = (20, 0);
+    let wrong = loop {
+        at += 1;
+        calls += 1;
+        let told = volts(engine, at, 1, if calls % 2 == 1 { 5.0 } else { 0.0 });
+        match told {
+            Ok(()) => assert!(calls < 100),
+            Err(wrong) => break wrong,
+        }
+    };
+    assert!(calls > 1, "{wrong}");
+    // And the next millisecond it has as much again.
+    let later = Span::from_ms(1).as_ps();
+    let level = if calls % 2 == 1 { 0.0 } else { 5.0 };
+    volts(engine, later, 1, level).unwrap();
+}
+
+#[test]
+fn it_goes_no_further_and_says_why() {
+    let why = "
+        (data (i32.const 64) \"no such thing\")
+        (func (export \"heard\") (param i64 i64)
+          (i32.store (i32.const 2960) (i32.const 64))
+          (i32.store (i32.const 2964) (i32.const 13)))";
+    let (_, mut engine) = new(code(why, vec![LEVEL], false));
+    volts(&mut *engine, 10, 0, 5.0).unwrap();
+    let wrong = volts(&mut *engine, 20, 1, 5.0).unwrap_err();
+    assert_eq!(wrong, EngineError::Unsupported("no such thing".into()));
+}
+
+#[test]
+fn what_it_must_not_do_is_refused_before_it_runs() {
+    let refused = |body: &str| {
+        let code = code(body, vec![LEVEL], false);
+        Coded::with("one", code, 4, &[], 0).unwrap_err()
+    };
+    let heard = "(func (export \"heard\") (param i64 i64))";
+    assert!(refused("").contains("`heard`"));
+    assert!(refused("(func (export \"heard\") (param i32))").contains("`heard`"));
+    // It starts by nothing but what the bench calls.
+    let starts = refused(&format!("{heard} (func $s) (start $s)"));
+    assert!(starts.contains("start function"), "{starts}");
+    let text = |text: &str| {
+        let code: &'static Code = Box::leak(Box::new(Code {
+            wasm: wat::parse_str(text).unwrap(),
+            fed: None,
+            hears: Vec::new(),
+            passes: true,
+            after: 0.0,
+            told_as: None,
+            shows: None,
+        }));
+        Coded::with("one", code, 2, &[], 0).unwrap_err()
+    };
+    let asks = text("(module (import \"env\" \"open\" (func)) (memory (export \"memory\") 1))");
+    assert!(asks.contains("`open`"), "{asks}");
+    assert!(text("(module)").contains("`memory`"));
+    let is_large = text("(module (memory (export \"memory\") 17))");
+    assert!(is_large.contains("does not start"), "{is_large}");
+    let outside = text(
+        "(module (memory (export \"memory\") 1) \
+         (func (export \"protobench_1\") (result i32) (i32.const 65528)))",
+    );
+    assert!(outside.contains("block"), "{outside}");
+    let never = text(
+        "(module (memory (export \"memory\") 1) \
+         (func (export \"protobench_1\") (result i32) (loop $l (br $l)) (unreachable)))",
+    );
+    assert!(never.contains("does not start"), "{never}");
+}
+
+#[test]
+fn a_module_that_is_none_or_is_too_large_is_refused() {
+    let code = |wasm: Vec<u8>| -> &'static Code {
+        Box::leak(Box::new(Code {
+            wasm,
+            fed: None,
+            hears: Vec::new(),
+            passes: true,
+            after: 0.0,
+            told_as: None,
+            shows: None,
+        }))
+    };
+    let none = super::check("one", code(b"not a module".to_vec())).unwrap_err();
+    assert!(none.contains("not read"), "{none}");
+    let large = super::check("one", code(vec![0; MODULE + 1])).unwrap_err();
+    assert!(large.contains("257 KB"), "{large}");
+}
+
+#[test]
+fn its_memory_grows_up_to_the_lid_and_goes_back() {
+    // Each time it passes it asks for a page, and writes at the end of it.
+    let grows = "
+        (func (export \"pass\") (param i64 f64) (local i32)
+          (local.set 2 (memory.grow (i32.const 1)))
+          (if (i32.ne (local.get 2) (i32.const -1)) (then
+            (i32.store (i32.mul (local.get 2) (i32.const 65536)) (i32.const 7)))))";
+    let code: &'static Code = Box::leak(Box::new(Code {
+        fed: None,
+        ..code(grows, Vec::new(), true).clone()
+    }));
+    let mut coded = Coded::with("one", code, 2, &[], 0).unwrap();
+    let pass = |coded: &mut Coded| coded.pass(Span::from_ms(1), 0.0, &mut Vec::new()).unwrap();
+    pass(&mut coded);
+    pass(&mut coded);
+    let mut then = Vec::new();
+    coded.save(&mut then);
+    (0..40).for_each(|_| pass(&mut coded));
+    let size = |coded: &Coded| {
+        let guest = super::lock(&coded.guest);
+        guest.memory.data_size(&guest.store)
+    };
+    assert_eq!(size(&coded), super::MEMORY);
+    coded.restore(&mut &then[..]).unwrap();
+    assert_eq!(size(&coded), 3 << 16);
+    let mut again = Vec::new();
+    coded.save(&mut again);
+    assert!(again == then);
+}
+
+#[test]
+fn it_is_told_its_numbers_and_then_its_choices() {
+    // It shows on a leg the sum of its second number and its first choice.
+    let sums = "
+        (func (export \"set\")
+          (i64.store (i32.const 1464) (i64.const 8))
+          (i32.store (i32.const 1552) (i32.const 3))
+          (f64.store (i32.const 1560) (f64.add
+            (f64.load (i32.const 1352))
+            (f64.convert_i32_s (i32.load (i32.const 1408))))))
+        (func (export \"heard\") (param i64 i64))
+        (func (export \"wake\") (param i64) (i64.store (i32.const 1432) (i64.const -1)))";
+    let set = |to: f64| [("one", 7.0), ("two", to), ("is", 1.0)];
+    let code = code(sums, vec![LEVEL], false);
+    let mut coded = Coded::with("one", code, 4, &set(1.5), 2).unwrap();
+    let mut engine = coded.engine().unwrap();
+    let engine = &mut *engine;
+    volts(engine, 10, 0, 5.0).unwrap();
+    let is_at = |out: &[Output], to: f64| match out {
+        [
+            Output::Drive {
+                drive: Drive::Source { voltage, .. },
+                ..
+            },
+        ] => *voltage == Volt(to),
+        _ => false,
+    };
+    assert!(is_at(&runs(engine, 10).unwrap(), 2.5));
+    coded.set(&set(2.0)).unwrap();
+    assert!(is_at(&runs(engine, 20).unwrap(), 3.0));
+}
