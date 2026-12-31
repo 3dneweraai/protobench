@@ -3,14 +3,13 @@
 // Each test takes what it needs of it.
 #![allow(dead_code)]
 
-use protobench_project::{Kind, LedColor, Part, Project, Terminal, Wire};
+use protobench_project::{Kind, Part, Project, Terminal, Wire};
 
-pub(crate) const RED: Kind = Kind::Led {
-    color: LedColor::Red,
-};
+pub(crate) static RED: std::sync::LazyLock<Kind> =
+    std::sync::LazyLock::new(|| Kind::ours("led").with_chosen("color", "red"));
 
 pub(crate) fn ohms(ohms: f64) -> Kind {
-    Kind::Resistor { ohms }
+    Kind::ours("resistor").with("ohms", ohms)
 }
 
 /// These parts, their legs loose on the desk, and wires between them and the

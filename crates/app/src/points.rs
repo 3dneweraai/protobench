@@ -192,7 +192,7 @@ mod tests {
         let mut opened = Opened::blink().unwrap();
         let legs = opened.project.loose(2);
         let n = opened.project.add_part(
-            protobench_project::Kind::Resistor { ohms: 330.0 },
+            protobench_project::Kind::ours("resistor").with("ohms", 330.0),
             legs.clone(),
         );
         opened.project.parts[n].name = Some("Pull-up of the button".to_owned());

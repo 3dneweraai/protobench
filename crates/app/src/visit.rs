@@ -800,10 +800,7 @@ mod tests {
         harness.run_steps(90);
         let app = harness.state();
         let turned = app.sim.opened.project.parts.iter().map(|part| part.kind);
-        let mut turned = turned.filter_map(|kind| match kind {
-            Kind::Potentiometer { turn, .. } => Some(turn),
-            _ => None,
-        });
+        let mut turned = turned.filter_map(|kind| kind.at("turn"));
         assert!(turned.next().unwrap() > 0.98);
         assert!(app.sim.heard.said().contains("The knob is at 10"));
         assert!(app.visit.here);
@@ -1016,7 +1013,7 @@ mod tests {
         let mut played = linked.clone();
         played.parts.push(protobench_project::Part {
             id: "S9".to_owned(),
-            kind: Kind::Switch { closed: false },
+            kind: Kind::ours("switch").with("closed", 0.0),
             legs: vec![
                 protobench_project::Terminal::parse("j1").unwrap(),
                 protobench_project::Terminal::parse("j2").unwrap(),
@@ -1028,7 +1025,7 @@ mod tests {
             notes: Vec::new(),
         });
         let with_switch = played.clone();
-        played.parts.last_mut().unwrap().kind = Kind::Switch { closed: true };
+        played.parts.last_mut().unwrap().kind = Kind::ours("switch").with("closed", 1.0);
         assert!(is_as_it_came(Some(&with_switch), &played));
 
         // Building is not: a part more, a part less, another name.
