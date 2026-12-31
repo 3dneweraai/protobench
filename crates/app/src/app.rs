@@ -1508,9 +1508,10 @@ pub(crate) mod tests {
         harness.drop_at(to);
         harness.run_steps(2);
         assert_eq!(legs(&harness), ["e26", "f26"]);
-        // Onto the legs of the LED: it goes back, and says why.
+        // Onto the legs of the LED, held free: it goes back, and says why.
         let from = place(&harness, Thing::Part(0), size);
         let to = at(&harness, "d12", size).lerp(at(&harness, "d16", size), 0.5);
+        harness.event(egui::Event::ModifiersChanged(egui::Modifiers::ALT));
         drag(&mut harness, from, to);
         picture(&mut harness, "refused.png");
         harness.drop_at(to);
@@ -1519,6 +1520,15 @@ pub(crate) mod tests {
         assert_eq!(named(resistor), ["c8", "c12"]);
         assert!(harness.state().said.is_some());
         picture(&mut harness, "said.png");
+        // Without that key it goes in the nearest holes that are free.
+        harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        drag(&mut harness, from, to);
+        harness.drop_at(to);
+        harness.run_steps(2);
+        let project = &harness.state().sim.opened.project;
+        let landed = &project.parts[0].legs;
+        assert_ne!(named(landed), ["c8", "c12"]);
+        assert_eq!(project.check(), Ok(()));
     }
 
     #[test]

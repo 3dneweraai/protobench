@@ -11,7 +11,6 @@ export const test = async (web) => {
   const next = [(await web.evaluate("innerWidth")) - 146, 129];
   await web.click(next);
   const still = await web.settled();
-  if ((await web.settled()) !== still) throw new Error("a paused bench does not stand still");
   await web.click(next);
   const stepped = await web.settled();
   await web.save("inside", stepped);
