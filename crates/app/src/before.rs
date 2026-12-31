@@ -54,7 +54,7 @@ const ACTIONS: &[Action] = &[
         })
     }),
     Action::new(
-        "step back",
+        "step one back",
         Section::Run,
         ["One instruction back", "Uma instrução para trás"],
         "debugger-step reverse previous undo passo anterior voltar desfazer",

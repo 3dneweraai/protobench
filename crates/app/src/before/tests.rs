@@ -13,8 +13,8 @@ fn the_question_and_the_step_back_are_found_by_their_words() {
     finds(&[
         ("logo antes", "before"),
         ("last change", "before"),
-        ("instrucao para tras", "step back"),
-        ("reverse", "step back"),
+        ("instrucao para tras", "step one back"),
+        ("reverse", "step one back"),
     ]);
 }
 
