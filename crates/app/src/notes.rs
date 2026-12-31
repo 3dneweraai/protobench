@@ -688,6 +688,26 @@ impl App {
         });
         ask
     }
+
+    /// The button of the inspector that writes one on the part that is
+    /// selected.
+    pub(crate) fn note_button(&mut self, ui: &mut Ui, side: f32) {
+        let name = tr("Write a note (M)", "Escrever uma nota (M)");
+        if theme::drawn_button_of(ui, side, name, false, paper).clicked() {
+            self.start_note();
+        }
+    }
+
+    /// The one that writes it on the bench, when nothing is selected.
+    pub(crate) fn new_note_button(&mut self, ui: &mut Ui) {
+        let is_touched = ui.input(egui::InputState::has_touch_screen);
+        let tall = if is_touched { theme::FINGER } else { 28.0 };
+        let name = tr("New note", "Nova nota");
+        let button = theme::button_as_tall(ui, tall, name, theme::of(ui).ink, paper);
+        if button.on_hover_text(tr("Key M", "Tecla M")).clicked() {
+            self.start_note();
+        }
+    }
 }
 
 /// What is asked for about the note being written.
