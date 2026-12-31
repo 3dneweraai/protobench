@@ -342,6 +342,11 @@ it gets. An error the page logs fails the test. All of it is in
 only says when it runs. With the page built,
 `node scripts/web-test.mjs ruler.png ruler` runs that one.
 
+A test that fails there is tried once more from the start. If it then passes, it
+waited for a moment and not for the thing it means, and the run says so (in a
+pull request, as a warning beside the check): mend the test, the run is not
+stopped by it. A test that fails twice fails the run.
+
 ## What the CI runs
 
 A pull request that adds a feature gets the unit tests, its own window tests
