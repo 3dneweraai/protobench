@@ -332,9 +332,19 @@ fn a_person_chooses_what_to_wait_for_and_finds_what_was_said() {
     assert_eq!(state(&harness).waits, is_waiting);
     picture(&mut harness, "analyzer-trigger-address.png");
     harness.key_press(Key::Escape);
-    harness.run_steps(40);
+    harness.run_steps(4);
     // The menu went, and the sheet did not go with it.
-    assert!(state(&harness).open && state(&harness).found.is_some());
+    assert!(state(&harness).open);
+    // It writes to the display again in a second of its time, which a slow
+    // computer takes longer to get to.
+    for _ in 0..1_000 {
+        if state(&harness).found.is_some() {
+            break;
+        }
+        harness.run_steps(1);
+    }
+    assert_ne!(state(&harness).found, None);
+    harness.run_steps(4);
     picture(&mut harness, "analyzer-caught.png");
 
     let field = tr("Search what was said", "Buscar no que foi dito");

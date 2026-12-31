@@ -322,27 +322,41 @@ impl Analyzer {
     }
 }
 
-/// The time, along the top: whole at the first line and where it is round, and
-/// in between how much past the round one before.
+/// The time, along the top.
 fn ruler(painter: &Painter, axis: Axis, plot: Rect, t: Tokens) {
     let step = step(axis);
     let font = FontId::monospace(10.0);
-    let first = unsigned(axis.start).div_ceil(step) * step;
-    let mut at = first;
-    while signed(at) < axis.end() {
+    for (at, text, is_whole) in instants(axis, step) {
         let x = axis.x(at);
         let is_round = at.is_multiple_of(step * 10);
         let ink = if is_round { t.rule_strong } else { t.rule };
         painter.vline(x, plot.y_range(), Stroke::new(1.0, ink));
-        let (text, ink) = if is_round || at == first {
-            (whole(at), t.ink_dim)
-        } else {
-            (format!("+{}", time(at % (step * 10))), t.ink_faint)
-        };
+        let ink = if is_whole { t.ink_dim } else { t.ink_faint };
         let place = pos2(x + 4.0, plot.top() + AXIS / 2.0);
         painter.text(place, Align2::LEFT_CENTER, text, font.clone(), ink);
+    }
+}
+
+/// What the axis says, and where: the whole instant at the first line and
+/// where it is round, and in between how long after the last one that is
+/// whole, which is there to be read.
+fn instants(axis: Axis, step: u64) -> Vec<(u64, String, bool)> {
+    let first = unsigned(axis.start).div_ceil(step) * step;
+    let mut last = first;
+    let mut told = Vec::new();
+    let mut at = first;
+    while signed(at) < axis.end() {
+        let is_whole = at == first || at.is_multiple_of(step * 10);
+        let text = if is_whole {
+            last = at;
+            whole(at)
+        } else {
+            format!("+{}", time(at - last))
+        };
+        told.push((at, text, is_whole));
         at += step;
     }
+    told
 }
 
 /// How long it is from one line of the axis to the next: 1, 2 or 5 of
@@ -522,6 +536,19 @@ mod tests {
             let count = span / step;
             assert!((4..=11).contains(&count), "{span}: {count} of {step}");
         }
+        // From 51.18 ms, which is not round: what comes after it is told from
+        // what is written there.
+        let axis = Axis {
+            left: 0.0,
+            wide: 1_000.0,
+            start: 51_180_000_000,
+            span: 400_000_000,
+        };
+        let told = instants(axis, 50_000_000);
+        let told: Vec<&str> = told.iter().map(|(_, text, _)| text.as_str()).collect();
+        let whole_ones = ["51.2 ms", "51.5 ms"];
+        assert_eq!([told[0], told[6]], whole_ones);
+        assert_eq!([told[1], told[2], told[7]], ["+50 µs", "+100 µs", "+50 µs"]);
         assert_eq!(whole(50_100_000_000), "50.1 ms");
         assert_eq!(whole(2_000_000_000_000), "2 s");
         assert_eq!(whole(1_000_000_000_007), "1.000000000007 s");
