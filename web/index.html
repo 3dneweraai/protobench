@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- What runs here is of this site: a script from any other place is refused,
+     whoever put it in the page. `_headers` says the rest, which a page cannot
+     say of itself. -->
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'">
 <title>Protobench</title>
 <meta name="description" content="Build a circuit, run its firmware and see it work, in 3D, in your browser.">
 <meta property="og:type" content="website">

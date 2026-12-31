@@ -53,12 +53,18 @@ or when GitHub does not answer, a project that was seen before shows as it was,
 and the page says from when. One that GitHub says is not there is forgotten: its
 author may have taken it away.
 
-`schematic.svg` is not read. The schematic, the list and the wiring are made
-again from `project.json`, by `crates/page`: the crates that read a project,
+`schematic.svg` is not read. The schematic, the list, the wiring and
+[the steps that build it](assembly.md) are made again from `project.json`, by `crates/page`: the crates that read a project,
 count what there is to buy and draw the circuit in the window, built into a
 WebAssembly of their own, `web/pkg/page.js`. So the page never shows a project
 the bench would refuse, and says the same things in the same words. It works
 away from the page, and is put away if it takes too long.
+
+The steps, with a picture of each, open as a page of their own, to be printed or
+kept beside the breadboard. That page is made in the browser, and is under the
+policy of this one: it can run nothing, and the one style it has is let in by
+its hash, in `web/p/index.html`. When that style changes, `scripts/page-test.mjs`
+fails and says the new one. A project with more than 250 steps has none.
 
 ## What the author says
 
@@ -191,13 +197,13 @@ Files, and nothing else is needed:
 - **Nobody may be asked to sign in** to get `p/`, `embed/`, `shop/` and `pkg/`:
   a frame of another site sends no cookie, and would show the sign-in page.
 
-Cloudflare Pages sends none of the headers above unless `web/_headers` says so,
-and the page, the embed and the app need none: there is no `X-Frame-Options`, so
-any site can have the embed in it, and what each page may do is said in the page
-itself. The one that is missed is `frame-ancestors 'self'` for all but `embed/`,
-which a page cannot say of itself: another site can put the window in a frame.
-It gets nothing by that, for a browser gives a page in a frame of another site a
-storage of its own, with no account connected in it.
+The site is on Cloudflare Pages, and `web/_headers` sends what a page cannot
+say of itself: `frame-ancestors 'self'` for all but `embed/`, so another site
+cannot put the window in a frame, and `no-transform` for each page, so the zone
+adds no script of its own to it (see `docs/ci.md`, "The site"). It sends no
+`X-Frame-Options`, and any site can have the embed in it. What each page may do
+is still said in the page itself, so a copy on a host of plain files (GitHub
+Pages had it before) loses only the frame rule.
 
 ## Where the link is shared
 

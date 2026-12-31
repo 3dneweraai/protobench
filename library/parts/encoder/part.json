@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "id": "encoder",
+  "letter": "ENC",
+  "legs": [
+    {"name": "GND"},
+    {"name": "+"},
+    {"name": "SW"},
+    {"name": "DT"},
+    {"name": "CLK"}
+  ],
+  "branches": [
+    {"between": ["+", "CLK"], "how": "resists"},
+    {"between": ["+", "DT"], "how": "resists"},
+    {"between": ["CLK", "GND"], "how": "contact", "strong": true},
+    {"between": ["DT", "GND"], "how": "contact", "strong": true},
+    {"between": ["SW", "GND"], "how": "contact", "strong": true}
+  ],
+  "takes_by": 2,
+  "stands": {"apart": true, "placed": 5}
+}

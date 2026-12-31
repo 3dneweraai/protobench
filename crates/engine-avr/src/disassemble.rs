@@ -1,7 +1,7 @@
 //! Instructions as text, the way avr-objdump writes them.
 
 use crate::{
-    names,
+    chip::{Chip, M328p},
     op::{Imm, Mode, One, Op, Two, decode, is_long},
 };
 
@@ -10,6 +10,11 @@ use crate::{
 /// register of the I/O is told by its name, and where a jump goes by its
 /// address.
 pub fn disassemble(word: u16, next: u16, at: u16) -> (String, u16) {
+    text::<M328p>(word, next, at)
+}
+
+/// The same, on any chip.
+pub(crate) fn text<C: Chip>(word: u16, next: u16, at: u16) -> (String, u16) {
     let Some(op) = decode(word, next) else {
         let text = if word == 0x9598 {
             "break".to_owned()
@@ -19,10 +24,10 @@ pub fn disassemble(word: u16, next: u16, at: u16) -> (String, u16) {
         return (text, 2);
     };
     let size = if is_long(word) { 4 } else { 2 };
-    (write(op, word, at), size)
+    (write::<C>(op, word, at), size)
 }
 
-fn write(op: Op, word: u16, at: u16) -> String {
+fn write<C: Chip>(op: Op, word: u16, at: u16) -> String {
     // The flash goes around: 32 KB of it.
     let to = |words: i16| {
         at.wrapping_add_signed(words.wrapping_mul(2))
@@ -96,13 +101,17 @@ fn write(op: Op, word: u16, at: u16) -> String {
             };
             format!("{name} r{d}, r{r}")
         }
-        Op::In { d, a } => format!("in r{d}, {}", io(a)),
-        Op::Out { a, r } => format!("out {}, r{r}", io(a)),
+        Op::In { d, a } => format!("in r{d}, {}", io::<C>(a)),
+        Op::Out { a, r } => format!("out {}, r{r}", io::<C>(a)),
         Op::Bit { a, bit, set } => {
-            format!("{} {}, {bit}", if set { "sbi" } else { "cbi" }, io(a))
+            format!("{} {}, {bit}", if set { "sbi" } else { "cbi" }, io::<C>(a))
         }
         Op::SkipBit { a, bit, set } => {
-            format!("{} {}, {bit}", if set { "sbis" } else { "sbic" }, io(a))
+            format!(
+                "{} {}, {bit}",
+                if set { "sbis" } else { "sbic" },
+                io::<C>(a)
+            )
         }
         Op::SkipReg { r, bit, set } => {
             format!("{} r{r}, {bit}", if set { "sbrs" } else { "sbrc" })
@@ -142,8 +151,8 @@ fn write(op: Op, word: u16, at: u16) -> String {
             (true, at) => format!("std {at}, r{r}"),
             (false, at) => format!("st {at}, r{r}"),
         },
-        Op::Lds { d, k } => format!("lds r{d}, {}", data(k)),
-        Op::Sts { r, k } => format!("sts {}, r{r}", data(k)),
+        Op::Lds { d, k } => format!("lds r{d}, {}", data::<C>(k)),
+        Op::Sts { r, k } => format!("sts {}, r{r}", data::<C>(k)),
         // The first of the three names no register: it is always r0.
         Op::Lpm { .. } if word == 0x95c8 => "lpm".into(),
         Op::Spm => "spm".into(),
@@ -152,15 +161,15 @@ fn write(op: Op, word: u16, at: u16) -> String {
 }
 
 /// A register of the I/O by the address IN and OUT give it.
-fn io(a: u8) -> String {
-    let name = names::register(0x20 + u16::from(a));
-    name.map_or_else(|| format!("{a:#04x}"), |(name, _)| name.to_owned())
+fn io<C: Chip>(a: u8) -> String {
+    let register = C::register(0x20 + u16::from(a));
+    register.map_or_else(|| format!("{a:#04x}"), |(_, name, ..)| name.to_owned())
 }
 
 /// What is at an address of the data: a register of the I/O by its name.
-fn data(at: u16) -> String {
-    let name = names::register(at);
-    name.map_or_else(|| format!("{at:#06x}"), |(name, _)| name.to_owned())
+fn data<C: Chip>(at: u16) -> String {
+    let register = C::register(at);
+    register.map_or_else(|| format!("{at:#06x}"), |(_, name, ..)| name.to_owned())
 }
 
 /// Where an access by a pointer goes, and whether it is at a distance from

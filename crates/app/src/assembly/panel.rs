@@ -6,15 +6,18 @@
 //! Until all of it is built nothing on it has power, as on the table, and then
 //! it runs: that is what the real one should do.
 
+use std::fmt::Write as _;
+
 use eframe::egui::{
-    self, Align, Align2, Color32, Context, Id, Key, Layout, Modifiers, Painter, Pos2, Rect,
-    RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, text::LayoutJob, vec2,
+    self, Align, Align2, Color32, Context, Id, Key, Layout, Modifiers, OpenUrl, Painter, Pos2,
+    Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, text::LayoutJob,
+    vec2,
 };
 use protobench_assembly::{Assembly, Stage, Step, What, Words};
 use protobench_project::{Kind, Terminal, bands};
 use protobench_view::{BAND_COLORS, Camera, Thing};
 
-use super::{BACK, NEXT, bench, plugged};
+use super::{BACK, NEXT, bench, plugged, printer};
 use crate::{
     Opened,
     app::{App, EDGE, INSPECTOR, NARROW},
@@ -22,7 +25,7 @@ use crate::{
     panels::portrait,
     sim::Sim,
     store,
-    text::{self, tr},
+    text::{self, Language, tr},
     theme::{self, FINGER, Glass, Tokens, icon},
 };
 
@@ -72,6 +75,8 @@ enum Asked {
     Go(bool),
     First,
     Above,
+    /// All of the steps, on paper.
+    Page,
     /// To look it over with the real board, or back to the step.
     Check(bool),
     Close,
@@ -335,12 +340,31 @@ impl App {
         match asked {
             Some(Asked::Go(is_on)) => self.go_on_building(is_on),
             Some(Asked::Close) => self.close_assembly(),
+            Some(Asked::Page) => self.page_to_print(&ctx),
             Some(Asked::First | Asked::Above | Asked::Check(_)) | None => {}
         }
         if runs || asked.is_some() {
             ctx.request_repaint();
         }
         true
+    }
+
+    /// Keeps all of the steps as a page, and opens it where it can be printed.
+    fn page_to_print(&mut self, ctx: &Context) {
+        let language = usize::from(text::language() == Language::Portuguese);
+        let project = &self.sim.opened.project;
+        let page = Assembly::new(project).page(project, language);
+        let word = tr("step-by-step", "passo-a-passo");
+        let name = format!("{}-{word}", protobench_publish::slug(&project.name));
+        let folder = self.folder_to_keep_in();
+        let kept = self.save_file(&name, "html", page.as_bytes(), folder.as_deref());
+        if let Some(path) = kept {
+            ctx.open_url(OpenUrl::new_tab(address_of(&path)));
+        }
+        // It is said in the panel, long enough to be read there.
+        if let Some((_, until)) = &mut self.said {
+            *until = self.now + 12.0;
+        }
     }
 
     /// Beside the bench, and from below on a phone.
@@ -376,9 +400,14 @@ impl App {
                         Some(step) => self.assembly_step(ui, &table.assembly, step),
                         None => all_done(ui),
                     }
-                    can_be_asked(ui, table)
+                    let check = can_be_asked(ui, table);
+                    let page = on_paper(ui, table);
+                    check.or(page)
                 });
                 asked = check.or(asked);
+                if let Some((text, _)) = &self.said {
+                    line(ui, text, theme::of(ui).ok);
+                }
                 ui.add_space(2.0);
                 asked = go_on(ui, table).or(asked);
                 asked
@@ -766,6 +795,23 @@ fn can_be_asked(ui: &mut Ui, table: &Table) -> Option<Asked> {
     button.clicked().then_some(Asked::Check(true))
 }
 
+/// The button that has the steps on paper: before the first of them, and once
+/// they are done.
+fn on_paper(ui: &mut Ui, table: &Table) -> Option<Asked> {
+    if table.at > 0 && table.step().is_some() {
+        return None;
+    }
+    let t = theme::of(ui);
+    let name = tr("Page to print", "Página para imprimir");
+    let button = theme::button_as_tall(ui, FINGER, name, t.ink, printer);
+    let about = tr(
+        "Every step with its picture, for paper or for a phone",
+        "Cada passo com a sua figura, para o papel ou para o celular",
+    );
+    let button = button.on_hover_text(about);
+    button.clicked().then_some(Asked::Page)
+}
+
 /// With nothing left to do.
 fn all_done(ui: &mut Ui) {
     let t = theme::of(ui);
@@ -829,6 +875,23 @@ fn go_on(ui: &mut Ui, table: &Table) -> Option<Asked> {
         }
     });
     asked
+}
+
+/// A file as a browser is told of it.
+fn address_of(path: &std::path::Path) -> String {
+    let mut address = String::from("file://");
+    let path = path.to_string_lossy().replace('\\', "/");
+    if !path.starts_with('/') {
+        address.push('/');
+    }
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~:".contains(&byte) {
+            address.push(char::from(byte));
+        } else {
+            let _ = write!(address, "%{byte:02X}");
+        }
+    }
+    address
 }
 
 /// To the left, as the sign of the next step is to the right.

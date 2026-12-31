@@ -237,10 +237,11 @@ state!(value Timer {
 });
 
 impl Timer {
-    pub(crate) fn new(number: u8) -> Self {
-        let wide = number == 1;
+    pub(crate) fn new(number: usize) -> Self {
+        // On every chip of the family, these two are the ones of 8 bits.
+        let wide = !matches!(number, 0 | 2);
         Self {
-            number,
+            number: u8::try_from(number).unwrap_or(0),
             wide,
             control: [0; 2],
             mode: 0,
@@ -267,12 +268,24 @@ impl Timer {
     }
 
     /// As after a reset at `cycle`.
-    pub(crate) fn starting(number: u8, cycle: u64) -> Self {
+    pub(crate) fn starting(number: usize, cycle: u64) -> Self {
         Self {
             at: cycle,
             since: cycle,
             ..Self::new(number)
         }
+    }
+
+    /// Whether it is of 16 bits.
+    #[inline]
+    pub(crate) fn is_wide(&self) -> bool {
+        self.wide
+    }
+
+    /// Whether it has a prescaler of its own, and not the one the others
+    /// share.
+    pub(crate) fn is_apart(&self) -> bool {
+        self.number == 2
     }
 
     fn max(&self) -> u16 {
@@ -309,6 +322,12 @@ impl Timer {
             (1, Shape::Fast | Shape::Phase) => x == 0 && self.flips(),
             _ => true,
         }
+    }
+
+    /// Whether it has taken any.
+    #[inline]
+    pub(crate) fn drives_any(&self) -> bool {
+        self.drives(0) || self.drives(1)
     }
 
     /// How it is at `cycle`, for who looks from outside, on a clock of
@@ -788,7 +807,7 @@ impl Timer {
     /// The cycle it next moves a pin it has taken, left as it is.
     pub(crate) fn moves(&self) -> Option<u64> {
         let out = self.out;
-        self.first(self.drives(0) || self.drives(1), |ahead| ahead.out != out)
+        self.first(self.drives_any(), |ahead| ahead.out != out)
     }
 
     /// The first cycle at which `is` holds, if it `may` at all.
@@ -1146,7 +1165,7 @@ mod tests {
     /// Any timer, in any mode it has.
     fn any(random: &mut Random) -> Timer {
         loop {
-            let mut timer = Timer::new(random.below(3).to_le_bytes()[0]);
+            let mut timer = Timer::new(usize::try_from(random.below(3)).unwrap());
             let b = random.byte() & 0x18 | 1;
             if timer.set_control(0, random.byte() & 0xf3).is_err()
                 || timer.set_control(1, b).is_err()

@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "id": "potentiometer",
+  "letter": "R",
+  "legs": [
+    {"name": "1"},
+    {"name": "OUT"},
+    {"name": "2"}
+  ],
+  "branches": [
+    {"between": ["1", "OUT"], "how": "resists", "strong": true},
+    {"between": ["OUT", "2"], "how": "resists", "strong": true}
+  ],
+  "stands": {"placed": 1}
+}

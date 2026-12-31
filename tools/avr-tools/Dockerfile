@@ -4,11 +4,15 @@
 #     docker build -t protobench-avr-tools tools/avr-tools
 #
 # `protobench mcp` compiles firmware in it when there is no avr-gcc, or no
-# arduino-cli, to run.
+# arduino-cli, to run. util-linux-extra has `enosys`, which a server that
+# compiles with no container gives the compiler no socket with.
+#
+# The image of tools/mcp-host has every line of this file after its FROM, to
+# be made by one `docker build`: change them there too, which a test asks for.
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc libc6-dev make libsimavr-dev libelf-dev zlib1g-dev libzstd-dev \
-    gcc-avr avr-libc binutils-avr \
+    gcc-avr avr-libc binutils-avr util-linux-extra \
     && rm -rf /var/lib/apt/lists/*
 
 # Sketches. arduino-cli (GPL-3.0) is a tool that is run, and it fetches the
@@ -95,11 +99,19 @@ RUN printf '%s\n' \
     && mv build/core /opt/arduino/built/core \
     && mv build/build.options.json /opt/arduino/build.options.json \
     && rm -rf /work/sketch /work/build \
-    # A compile finds that core already in the folder it builds in.
+    # A compile finds that core already in the folder it builds in. It was
+    # compiled in /work: in any other folder, what tells where each of its
+    # files is has to say that folder, or arduino-cli compiles it all again.
     && printf '%s\n' '#!/bin/sh' \
         'if [ "$1" = compile ]; then' \
         '    mkdir -p build && cp -rs /opt/arduino/built/. build/ \' \
-        '        && cp /opt/arduino/build.options.json build/' \
+        '        && cp /opt/arduino/build.options.json build/ || exit 1' \
+        '    if [ "$PWD" != /work ]; then' \
+        '        for told in build/build.options.json build/core/*.d; do' \
+        '            sed "s|/work/|$PWD/|g" "$told" > "$told.here" \' \
+        '                && mv -f "$told.here" "$told" || exit 1' \
+        '        done' \
+        '    fi' \
         'fi' \
         'exec /opt/arduino/arduino-cli "$@"' > /usr/local/bin/arduino-cli \
     && chmod 755 /usr/local/bin/arduino-cli \

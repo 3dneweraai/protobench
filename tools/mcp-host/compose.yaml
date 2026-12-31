@@ -1,11 +1,11 @@
 # The bench for strangers, on this computer only: docs/mcp-hosting.md.
 #
-#     docker build -t protobench-avr-tools ../avr-tools
-#     export PROTOBENCH_PAGE=https://example.org/protobench/
-#     export DOCKER_GID=$(stat -c %g /var/run/docker.sock)
+#     export PROTOBENCH_PAGE=https://protobench.3dneweraai.com/
 #     docker compose up --build
 #
-# The bench is then at http://127.0.0.1:8787/mcp.
+# The bench is then at http://127.0.0.1:8787/mcp. It compiles in processes of
+# its own, shut in by the kernel, and is given no Docker socket. How the
+# bench of the house is started is `deploy/compose.yml`, not this.
 services:
   bench:
     build:
@@ -16,6 +16,8 @@ services:
       - --http
       - 0.0.0.0:8787
       - --hosted
+      - --compiler
+      - here
       - --root
       - /sessions
       - --page
@@ -32,20 +34,16 @@ services:
     ports:
       # This computer only. Never "8787:8787", which is every network.
       - "127.0.0.1:8787:8787"
-    volumes:
-      # To start the containers that compile. Whoever takes over the server
-      # has this too: see what is not defended.
-      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
-    group_add:
-      - "${DOCKER_GID:?the group of the Docker socket}"
     tmpfs:
       # The sessions, in memory: they do not outlive the server anyway.
       - /sessions:rw,noexec,nosuid,nodev,size=192m,mode=0700,uid=10001,gid=10001
-      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      # Where each compile has a folder of its own for as long as it lasts.
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 256
+    # Both folders above are memory too, and count in this.
     mem_limit: 1g
     cpus: 2
     restart: unless-stopped

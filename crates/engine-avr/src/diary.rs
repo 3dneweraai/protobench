@@ -6,8 +6,9 @@
 use protobench_contracts::Time;
 
 use crate::{
-    Atmega328p,
-    cpu::{Cpu, DATA, IO, RAM, Unsupported},
+    chip::{Chip, Many},
+    cpu::{Cpu, IO, Unsupported},
+    engine::Avr,
     op::{Mode, Op},
 };
 
@@ -55,22 +56,24 @@ pub(crate) struct Diary {
 }
 
 impl Diary {
-    fn range(&self) -> std::ops::Range<usize> {
+    /// Where the bytes looked for are, in a chip whose data ends at `end`.
+    fn range(&self, end: u16) -> std::ops::Range<usize> {
         let Trail::Write { from, count } = self.trail else {
             return 0..0;
         };
-        let from = usize::from(from).min(DATA);
-        from..(from + usize::from(count)).min(DATA)
+        let end = usize::from(end);
+        let from = usize::from(from).min(end);
+        from..(from + usize::from(count)).min(end)
     }
 
-    fn hold(&mut self, cpu: &Cpu) {
-        let range = self.range();
+    fn hold<C: Chip>(&mut self, cpu: &Cpu<C>) {
+        let range = self.range(C::END);
         self.held.clear();
-        self.held.extend_from_slice(&cpu.data[range]);
+        self.held.extend_from_slice(&cpu.data.all()[range]);
     }
 }
 
-impl Cpu {
+impl<C: Chip> Cpu<C> {
     /// Begins to look for something, or stops looking.
     pub(crate) fn look_for(&mut self, trail: Option<Trail>) {
         self.diary = trail.map(|trail| {
@@ -93,7 +96,7 @@ impl Cpu {
         let (began, at) = (self.cycles, self.pc);
         // Asleep, it does no instruction: it wakes.
         let op = (!self.enters()).then(|| self.op_at(at)).flatten();
-        let range = diary.range();
+        let range = diary.range(C::END);
         let writes = match (&diary.trail, op) {
             (Trail::Write { .. }, Some(op)) => self
                 .written(op)
@@ -106,7 +109,7 @@ impl Cpu {
             let is_it = match &diary.trail {
                 Trail::Step => true,
                 Trail::At(all) => op.is_some() && all.iter().any(|to| usize::from(to / 2) == at),
-                Trail::Write { .. } => writes || self.data[range.clone()] != diary.held[..],
+                Trail::Write { .. } => writes || self.data.all()[range.clone()] != diary.held[..],
             };
             if is_it {
                 let before = diary.held.clone();
@@ -134,7 +137,7 @@ impl Cpu {
                 })
             }
             Op::Push { .. } => one(self.sp),
-            Op::Rcall { .. } | Op::Icall | Op::Call { .. } if self.sp >= RAM => {
+            Op::Rcall { .. } | Op::Icall | Op::Call { .. } if self.sp >= C::RAM => {
                 Some((usize::from(self.sp) - 1, usize::from(self.sp)))
             }
             _ => None,
@@ -142,16 +145,12 @@ impl Cpu {
     }
 }
 
-impl Atmega328p {
-    /// Looks for something in what the chip does from now on, or, with
-    /// `None`, for nothing any more. What it does is the same, only slower to
-    /// simulate.
-    pub fn look_for(&mut self, trail: Option<Trail>) {
+impl<C: Chip> Avr<C> {
+    pub(crate) fn look_for(&mut self, trail: Option<Trail>) {
         self.cpu.look_for(trail);
     }
 
-    /// The last of what it looks for that there was, since it began to look.
-    pub fn last_mark(&self) -> Option<Mark> {
+    pub(crate) fn last_mark(&self) -> Option<Mark> {
         let (began, at, before, after) = self.cpu.diary.as_ref()?.last.clone()?;
         Some(Mark {
             at: self.clock.time_of(began),

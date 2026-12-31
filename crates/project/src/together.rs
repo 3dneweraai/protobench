@@ -1,6 +1,6 @@
 //! Several parts moved at once, and the wires among them.
 
-use crate::{COLUMNS, Project, Refusal, Terminal, Wire};
+use crate::{COLUMNS, Kind, Part, Project, Refusal, Terminal, Wire};
 
 /// A project with some of its parts somewhere else.
 #[derive(Debug, Clone, PartialEq)]
@@ -20,6 +20,23 @@ fn held_by(legs: &[Terminal], end: Terminal) -> Option<usize> {
         return None;
     }
     legs.iter().position(|leg| leg.is_joined_to(end))
+}
+
+/// Adds to what wires are led from and to every hole of a part that goes from
+/// `was` to `is`: what is wired to a leg with no name goes along too.
+pub(crate) fn lead_from(
+    kind: Kind,
+    was: &[Terminal],
+    is: &[Terminal],
+    before: &mut Vec<Terminal>,
+    after: &mut Vec<Terminal>,
+) {
+    before.extend_from_slice(was);
+    after.extend_from_slice(is);
+    if let (Some(was), Some(is)) = (kind.twins(was), kind.twins(is)) {
+        before.extend(was);
+        after.extend(is);
+    }
 }
 
 /// The hole that is as far from `is` as `end` was from `was`, when it is still
@@ -102,7 +119,7 @@ impl Project {
     /// loose legs, or in holes the breadboard joins to their legs.
     pub fn wires_among(&self, parts: &[usize]) -> Vec<usize> {
         let parts = parts.iter().filter_map(|n| self.parts.get(*n));
-        let legs: Vec<Terminal> = parts.flat_map(|part| part.legs.iter().copied()).collect();
+        let legs: Vec<Terminal> = parts.flat_map(Part::holes).collect();
         let on = |end: Terminal| held_by(&legs, end).is_some();
         let wires = self.wires.iter().enumerate();
         let among = wires.filter(|(_, wire)| on(wire.from) && on(wire.to));
@@ -130,8 +147,7 @@ impl Project {
             if (0..legs.len()).any(joined) {
                 refused = Some(Refusal::AlreadyJoined);
             }
-            before.extend_from_slice(&part.legs);
-            after.extend_from_slice(legs);
+            lead_from(part.kind, &part.legs, legs, &mut before, &mut after);
             part.legs.clone_from(legs);
             parts.push(*n);
         }
@@ -142,7 +158,7 @@ impl Project {
         let (going, staying): (Vec<_>, Vec<_>) = wires.partition(|(n, _)| goes(*n));
         let stays = self.parts.iter().enumerate();
         let stays = stays.filter(|(n, _)| !parts.contains(n));
-        let stays = stays.flat_map(|(_, part)| part.legs.iter().copied());
+        let stays = stays.flat_map(|(_, part)| part.holes());
         let mut stays = stays.chain(staying.iter().flat_map(|(_, w)| [w.from, w.to]));
         let taken = stays.find(|end| !matches!(end, Terminal::Loose(_)) && after.contains(end));
         refused = refused.or(taken.map(Refusal::Taken));

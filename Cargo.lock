@@ -3075,6 +3075,7 @@ dependencies = [
 name = "protobench-assembly"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "protobench-arrange",
  "protobench-project",
  "protobench-selftest",
@@ -3168,9 +3169,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-library"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "protobench-page"
 version = "0.1.0"
 dependencies = [
+ "protobench-assembly",
  "protobench-project",
  "protobench-publish",
  "protobench-schematic",
@@ -3197,6 +3208,7 @@ dependencies = [
  "protobench-core",
  "protobench-engine-avr",
  "protobench-instruments",
+ "protobench-library",
  "protobench-parts",
  "serde",
  "serde_json",
@@ -3256,6 +3268,7 @@ dependencies = [
  "protobench-contracts",
  "protobench-engine-avr",
  "protobench-flash",
+ "protobench-library",
  "protobench-project",
 ]
 

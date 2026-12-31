@@ -1,5 +1,7 @@
 # From the bench to a real table
 
+How it works inside. [The guide](build-it.md) is for whoever builds.
+
 A project that works on the bench is led to a real breadboard, one step at a
 time. **Build it for real**, in the panel beside the bench, or the key **D**,
 begins it. On a phone it is on the bar, or in the menu at its end.
@@ -82,3 +84,16 @@ With no board, or none that can be reached, the steps are all the same.
 
 A test asks a simulated board at the end of each group of steps, for every
 example whose circuit can be tested, and it is found right each time.
+
+## On paper
+
+**Page to print**, in the panel at the first step and at the end, keeps all of the steps as one HTML file among
+what is downloaded, and opens it. Each step has its picture, seen from above:
+what was there before is faint, what goes in now is whole, and each hole it goes
+in is ringed and named. There is a box to tick on each, and the list of what it
+takes at the top. It asks for nothing from the network, and it is the same page
+at two steps a row on a sheet or on a wide window, and at one on a phone.
+
+`Assembly::page` makes it, and `Assembly::drawing` one picture of it by itself,
+as SVG. [The page of a project](project-page.md) has the same one, and an
+assistant has the steps as data by the tool [`assembly`](tools/assembly.md).

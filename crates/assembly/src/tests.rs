@@ -31,6 +31,11 @@ fn examples() -> Vec<(String, Project)> {
     all
 }
 
+fn dimmer() -> Project {
+    let own = examples().into_iter().find(|(name, _)| name == "dimmer");
+    own.unwrap().1
+}
+
 /// The project somebody has who does only what the steps say: every leg and
 /// every end where the words of the step put it, and nothing else.
 fn followed(assembly: &Assembly) -> Project {
@@ -93,7 +98,12 @@ fn holds(name: &str, project: &Project) -> Assembly {
         .flat_map(|part| assembly.spare(part).to_vec())
         .collect();
     assert_eq!(shared(&table, &spare), shared(project, &[]), "{name}");
-    // A leg with no name joins nothing: its strip has nothing else in it.
+    // The third leg of a switch joins nothing: its strip has nothing else in it.
+    // Those of a button are joined to the ones with a name.
+    let switches = (0..table.parts.len())
+        .filter(|part| matches!(table.parts[*part].kind, Kind::Switch { .. }))
+        .flat_map(|part| assembly.spare(part).to_vec());
+    let spare: Vec<Terminal> = switches.collect();
     let ends = table.wires.iter().flat_map(|wire| [wire.from, wire.to]);
     let legs = table.parts.iter().flat_map(|part| part.legs.clone());
     for end in ends.chain(legs) {
@@ -381,4 +391,79 @@ fn a_wire_one_hole_over_is_found_before_the_rest_is_built() {
     let told = found.iter().flat_map(|found| &found.may_be);
     let mut told = told.map(|fault| fault.words(&so_far, english, |part| &part.id));
     assert!(told.any(|words| words.contains('8')), "{found:?}");
+}
+
+/// How many pictures there are in it.
+fn drawn(text: &str) -> usize {
+    text.matches("viewBox=").count()
+}
+
+#[test]
+fn every_step_of_every_example_has_a_picture_with_the_places_it_names() {
+    for (name, project) in examples() {
+        let assembly = Assembly::new(&project);
+        for (at, step) in assembly.steps().iter().enumerate() {
+            let picture = assembly.drawing(at);
+            assert!(picture.ends_with("</svg>"), "{name}: {at}");
+            assert!(
+                !picture.contains("NaN") && !picture.contains("inf"),
+                "{name}: {at}"
+            );
+            // Each hole that is told is named on it.
+            for spot in assembly.words(*step).spots {
+                if let Terminal::Hole { .. } = spot.at {
+                    let label = format!(">{}</text>", spot.at);
+                    assert!(picture.contains(&label), "{name}: {at} {label}");
+                }
+            }
+        }
+        // And one more of all of it.
+        let done = assembly.drawing(assembly.steps().len());
+        assert_eq!(drawn(&done), 1, "{name}");
+    }
+}
+
+#[test]
+fn the_page_has_every_step_in_words_and_in_pictures_and_asks_for_nothing() {
+    for (name, project) in examples() {
+        let assembly = Assembly::new(&project);
+        for language in 0..2 {
+            let page = assembly.page(&project, language);
+            assert_eq!(drawn(&page), assembly.steps().len(), "{name}");
+            // Where it is shown lets in no style but the one at its top.
+            assert!(!page.contains(" style="), "{name}");
+            for step in assembly.steps() {
+                let words = assembly.words(*step);
+                assert!(page.contains(&words.title[language]), "{name}");
+                for note in &words.notes {
+                    assert!(page.contains(&note.text[language]), "{name}");
+                }
+            }
+            for asked in ["http://", "https://", "<script", "src="] {
+                let own = "http://www.w3.org/2000/svg";
+                assert!(!page.replace(own, "").contains(asked), "{name}: {asked}");
+            }
+            // To be looked at, as the pictures of the window are.
+            if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
+                let file = format!("steps-{name}-{language}.html");
+                std::fs::write(std::path::Path::new(&folder).join(file), &page).unwrap();
+            }
+            // A person sends it by a message, or keeps many.
+            assert!(page.len() < 900_000, "{name}: {}", page.len());
+        }
+    }
+}
+
+#[test]
+fn what_a_stranger_wrote_in_a_project_is_only_text_on_the_page() {
+    let mut project = dimmer();
+    project.name = "<script>alert(1)</script>\u{202e}".to_owned();
+    project.author = Some("\"><img onerror=x>".to_owned());
+    project.parts[0].name = Some("<b>bold</b>".to_owned());
+    project.wires[0].color = "red;}</style><script>".to_owned();
+    let assembly = Assembly::new(&project);
+    let page = assembly.page(&project, 0);
+    for bad in ["<script", "<img", "<b>", "\u{202e}"] {
+        assert!(!page.contains(bad), "{bad}");
+    }
 }

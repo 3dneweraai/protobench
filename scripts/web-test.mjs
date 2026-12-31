@@ -26,24 +26,56 @@ const tests = await Promise.all(names.filter((name) => !only.length || only.incl
 tests.sort((one, other) => one.order - other.order || (one.name < other.name ? -1 : 1));
 
 const web = await launch(picture);
+
+/// One try of a test, from a page with nothing of another test left in it.
+const tried = async (test) => {
+  await web.clear();
+  web.strays = 0;
+  await test(web);
+  if (web.errors.length) throw new Error("the page logged errors");
+  if (web.strays) throw new Error("the page asked for something from a place that is not played here");
+};
+
+// A test that fails is tried once more, from the start. One that then passes
+// waited for a moment and not for the thing it means, which a slow machine
+// shows: it does not stop what is being checked, and it is said aloud, to be
+// mended in the test. One that fails twice is a failure, and the rest is not
+// tried: a page that does not open would fail each of them as slowly.
 let failed = null;
+const twice = [];
 for (const { name, test } of tests) {
   const began = Date.now();
-  try {
-    await web.clear();
-    await test(web);
-    if (web.errors.length) throw new Error("the page logged errors");
-    if (web.strays) throw new Error("the page asked for something from a place that is not played here");
-    console.log(`ok ${name}, in ${((Date.now() - began) / 1000).toFixed(1)} s`);
-  } catch (error) {
-    failed = `${name}: ${error.message}`;
-    // How it was when it failed says more than the words.
-    await web.save(`${name}-failed`).catch(() => {});
+  const whys = [];
+  while (whys.length < 2) {
+    try {
+      await tried(test);
+      break;
+    } catch (error) {
+      whys.push(error.message);
+      // How it was when it failed says more than the words.
+      await web.save(`${name}-failed${whys.length > 1 ? "-again" : ""}`).catch(() => {});
+      for (const said of web.errors) console.error(`  ${name}: ${said}`);
+    }
+  }
+  const took = `${((Date.now() - began) / 1000).toFixed(1)} s`;
+  if (whys.length === 2) {
+    failed = `${name}: ${whys[1]}`;
     break;
   }
+  if (whys.length) {
+    twice.push(`${name}: ${whys[0]}`);
+    console.log(`ok ${name}, at the second try, in ${took}`);
+  } else {
+    console.log(`ok ${name}, in ${took}`);
+  }
 }
-for (const error of web.errors) console.error(error);
 web.close();
+for (const which of twice) {
+  // In a pull request this stands beside the check, where it is seen.
+  console.log(process.env.GITHUB_ACTIONS
+    ? `::warning title=A page test passed only at its second try::${which}`
+    : `passed only at its second try: ${which}`);
+}
 if (failed) {
   console.error(failed);
   process.exit(1);

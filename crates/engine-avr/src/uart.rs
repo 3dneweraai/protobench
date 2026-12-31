@@ -41,9 +41,6 @@ const UCSZ2: u8 = 1 << 2;
 const RXB8: u8 = 1 << 1;
 const TXB8: u8 = 1 << 0;
 
-/// The vectors, by the flag that asks.
-const VECTORS: [(u8, u8); 3] = [(RXC, 18), (UDRE, 19), (TXC, 20)];
-
 /// A clock that ticks every `period` cycles, from `first` on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Ticks {
@@ -464,11 +461,6 @@ impl Uart {
         }
     }
 
-    /// What `UCSR0A` holds at the cycle `when`, with nothing read.
-    pub(crate) fn status(&self, when: u64) -> u8 {
-        self.ahead(when).flags()
-    }
-
     /// Writes one of its registers, counted from `UCSR0A`, at the cycle
     /// `when`.
     pub(crate) fn write(&mut self, which: u16, value: u8, when: u64) -> Result<(), Unsupported> {
@@ -683,15 +675,9 @@ impl Uart {
         first
     }
 
-    /// The vector and the flag of what it asks an interrupt for at `cycle`.
-    pub(crate) fn asked(&self, cycle: u64) -> Option<(u8, u8)> {
-        let enabled = self.control & (RXC | TXC | UDRE);
-        if enabled == 0 {
-            return None;
-        }
-        let asked = self.ahead(cycle).flags() & enabled;
-        let found = VECTORS.into_iter().find(|(flag, _)| asked & flag != 0);
-        found.map(|(flag, vector)| (vector, flag))
+    /// Whether it asks for the interrupt of `flag` at `cycle`.
+    pub(crate) fn is_asked(&self, flag: u8, cycle: u64) -> bool {
+        self.control & flag != 0 && self.ahead(cycle).flags() & flag != 0
     }
 
     /// An interrupt it asked for with `flag` is served at `cycle`. Only the
@@ -976,8 +962,8 @@ mod tests {
         assert_eq!(uart.asks(), 1_540);
         assert_eq!(uart.ahead(1_539).flags(), UDRE);
         assert_eq!(uart.ahead(1_540).flags(), UDRE | RXC);
-        assert_eq!(uart.asked(1_539), None);
-        assert_eq!(uart.asked(1_540), Some((18, RXC)));
+        assert!(!uart.is_asked(RXC, 1_539));
+        assert!(uart.is_asked(RXC, 1_540));
         assert_eq!(read(&mut uart, 2_000), (UDRE | RXC, 0xfd));
         // Reading it is what takes the request back.
         assert_eq!(uart.asks(), u64::MAX);
