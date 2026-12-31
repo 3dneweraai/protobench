@@ -111,6 +111,22 @@ it is. The conformance checks hold every engine that gives its state to going
 back to it exactly, and tests do the same with every example and every kind of
 part. The state is of a bench in memory and is no format for a file.
 
+A project on the bench remembers its run once it is told how much memory that
+may take, `Built::remember`. What is done to it is written down: each run and
+where it ended, a button, a knob, a line typed. Ten times a second of simulated
+time the state is kept too, as what is not the same as in another a little
+before. `Built::seek` goes to the state before an instant and does the rest
+again, so the instant is what it was, to the last bit. What came after stays,
+to go forward again, until something is done to the bench. When there is no room
+left the oldest goes, and what is old is kept further apart: a second between
+two states when they are ten minutes old. A test says what each example takes,
+in bytes for each second.
+
+What was last done to something, a variable, a pin, the program itself, is not
+written down as it happens. `Built::find_back` does the run again from one kept
+state to the next, the last first, with the chip told what to look for. So it
+costs a run nothing, and anything can be asked about once it has happened.
+
 Where a run is cut is part of what it did: a capacitor ends a step there, and
 what moves is looked at every millisecond from there on. So to do a run again
 is to cut it at the same instants. A run that a debugger stopped is one that

@@ -7,6 +7,7 @@ use crate::{
     adc::{Analog, Converter, Source},
     burst::{Watch, countdowns},
     comparator::Comparator,
+    diary::Diary,
     eeprom::Eeprom,
     flash::{BOOT, Burner, PAGE, RESIDENT, Struck},
     names,
@@ -261,6 +262,8 @@ pub(crate) struct Cpu {
     /// The cycle it last stopped in, or was told not to stop in: going on
     /// from there, it does the instruction it stopped before.
     passed: u64,
+    /// What a debugger looks for in what it does, if anything.
+    pub(crate) diary: Option<Box<Diary>>,
     /// Whether it is such a stop that ended the run.
     pub(crate) paused: bool,
     /// The lowest the stack pointer was when something was put on the stack.
@@ -281,7 +284,7 @@ state!(struct Cpu {
     changed, rose, fell, caught, wake, bite, held, asleep, depth, roused, nap,
     stale, touched, ported, deepest, watch, uses,
 } leaves {
-    flash, ops, countdowns, given, first, stops, passed, paused,
+    flash, ops, countdowns, given, first, stops, passed, paused, diary,
     #[cfg(test)] is_slow,
 });
 
@@ -346,6 +349,7 @@ impl Cpu {
             ported: false,
             when: 0,
             stops: Vec::new(),
+            diary: None,
             passed: u64::MAX,
             paused: false,
             deepest: 0x8ff,
@@ -1511,7 +1515,22 @@ impl Cpu {
     /// error says what is not simulated.
     #[inline]
     pub(crate) fn step(&mut self, end: u64) -> Result<(), Unsupported> {
-        if self.asleep || self.interrupted() {
+        if self.diary.is_some() {
+            return self.go_noted(end);
+        }
+        self.go(end)
+    }
+
+    /// Whether what comes next is no instruction, but the way into an
+    /// interrupt or out of a sleep.
+    pub(crate) fn enters(&self) -> bool {
+        self.asleep || self.interrupted()
+    }
+
+    /// [`Cpu::step`], with nobody looking.
+    #[inline]
+    pub(crate) fn go(&mut self, end: u64) -> Result<(), Unsupported> {
+        if self.enters() {
             return self.enter(end);
         }
         let at = self.pc;
@@ -1624,6 +1643,11 @@ impl Cpu {
             return Some(uart.read(at - SERIAL, when));
         }
         self.peek(at, when).ok()
+    }
+
+    /// Where the program stops, in words.
+    pub(crate) fn stops(&self) -> impl Iterator<Item = usize> {
+        self.stops.iter().copied()
     }
 
     /// The program stops before the instructions at `stops`, in words, and

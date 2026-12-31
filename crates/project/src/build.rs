@@ -1,4 +1,7 @@
 mod rewind;
+mod tape;
+
+pub use tape::{Found, Look, Past, Search, Sought};
 
 use std::{collections::HashMap, fmt};
 
@@ -48,6 +51,8 @@ pub struct Built {
     pub(crate) heeds: Heeds,
     /// What feeds the 5 V of the board.
     supply: EngineId,
+    /// What it remembers of its run, when it was asked to.
+    tape: Option<Box<tape::Tape>>,
 }
 
 /// A part on the bench.
@@ -201,16 +206,15 @@ impl Built {
             if next > self.bench.now() {
                 self.run_until(next)?;
             } else {
-                self.bench.run_until(next)?;
+                self.run_until(self.bench.now())?;
             }
         }
         Ok(())
     }
 
-    /// Runs everything until `deadline`: the bench, and what moves on it. The
-    /// chip may stop before, where it was told to: then it ends there, with
-    /// [`BenchError::Paused`].
-    pub fn run_until(&mut self, deadline: Time) -> Result<(), BenchError> {
+    /// Runs until `deadline`, or until the chip stops. Answers too whether the
+    /// last it did was at the very instant it was at already.
+    fn advance(&mut self, deadline: Time) -> (bool, Result<(), BenchError>) {
         let moves = |made: &Made| {
             matches!(
                 made.kind,
@@ -226,26 +230,29 @@ impl Built {
         // At the instant it is at already nothing moves, and what there is to
         // do there is done all the same.
         if deadline <= self.bench.now() || !self.parts.iter().any(moves) {
-            return self.bench.run_until(deadline);
+            let from = self.bench.now();
+            let ran = self.bench.run_until(deadline);
+            return (self.bench.now() == from, ran);
         }
         while self.bench.now() < deadline {
             let from = self.bench.now();
             let to = (from + TICK).min(deadline);
             let ran = self.bench.run_until(to);
             if !matches!(ran, Ok(()) | Err(BenchError::Paused)) {
-                return ran;
+                return (false, ran);
             }
             // What moves went on for as long as there was.
             let to = self.bench.now();
             if to == from {
-                return ran;
+                return (true, ran);
             }
-            for part in 0..self.parts.len() {
-                self.tick(part, to - from)?;
+            let mut parts = 0..self.parts.len();
+            let ticked = parts.try_for_each(|part| self.tick(part, to - from));
+            if ticked.is_err() || ran.is_err() {
+                return (false, ticked.and(ran));
             }
-            ran?;
         }
-        Ok(())
+        (false, Ok(()))
     }
 
     fn tick(&mut self, part: usize, span: Span) -> Result<(), BenchError> {
@@ -497,8 +504,7 @@ impl Built {
         self.parts.get(part)?.keys
     }
 
-    /// Holds down a key of a keypad, or lets go of it.
-    pub fn press_key(&mut self, part: usize, key: usize, pressed: bool) -> Result<(), BenchError> {
+    fn push_key(&mut self, part: usize, key: usize, pressed: bool) -> Result<(), BenchError> {
         let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
         let (Some(keys), Some(branch)) = (&mut made.keys, made.branches.get(key).copied()) else {
             return Err(BenchError::UnknownPin);
@@ -542,8 +548,7 @@ impl Built {
         pins.max_by(|a, b| a.1.total_cmp(&b.1))
     }
 
-    /// Presses or lets go of a button, or of the knob of an encoder.
-    pub fn press(&mut self, button: usize, pressed: bool) -> Result<(), BenchError> {
+    fn push(&mut self, button: usize, pressed: bool) -> Result<(), BenchError> {
         let to = if pressed { CLOSED } else { OPEN };
         let button = self.parts.get_mut(button).ok_or(BenchError::UnknownPin)?;
         // The button of an encoder comes after its contacts.
@@ -554,9 +559,7 @@ impl Built {
         self.bench.set_resistance(branch, to)
     }
 
-    /// Sets what a person sets on a part, with everything running: a switch, a
-    /// knob, how warm or how far something is.
-    pub fn set(&mut self, part: usize, kind: Kind) -> Result<(), BenchError> {
+    fn turn(&mut self, part: usize, kind: Kind) -> Result<(), BenchError> {
         let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
         made.kind = kind;
         if let (Some(dial), Some(value)) = (&made.dial, dialed(kind)) {
@@ -869,6 +872,7 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
         pins,
         heeds,
         supply,
+        tape: None,
     })
 }
 
