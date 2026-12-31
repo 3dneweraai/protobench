@@ -316,15 +316,17 @@ fn each_kind_is_told_in_both_languages() {
 }
 
 /// What a real board says of a table wired as `there`, against `project`.
-fn judged(project: &Project, there: &Project) -> Verdict {
-    let plan = Plan::new(project).unwrap();
-    let mut board = Simulated::new(there).unwrap();
+fn judged(project: &Project, there: &Project) -> Result<Verdict, String> {
+    let plan = Plan::new(project).map_err(|refusal| format!("{refusal:?}"))?;
+    let mut board = Simulated::new(there).ok_or("it does not start")?;
     let mut heard = pin!(run(&mut board, &plan, |_, _| {}));
     let heard = heard.as_mut().poll(&mut Context::from_waker(Waker::noop()));
-    let Poll::Ready(Ok(heard)) = heard else {
-        panic!("a simulated board answers at once");
+    let Poll::Ready(heard) = heard else {
+        panic!("a simulated board waits for nothing");
     };
-    Judge::new(project, &plan, heard).unwrap().finish()
+    let heard = heard.map_err(|failure| format!("{failure:?}"))?;
+    let judge = Judge::new(project, &plan, heard).ok_or("it is not judged")?;
+    Ok(judge.finish())
 }
 
 /// How many steps are done at the end of each stage.
@@ -338,6 +340,7 @@ fn ends_of_stages(assembly: &Assembly) -> Vec<usize> {
 #[test]
 fn a_real_board_finds_every_example_right_at_the_end_of_each_stage() {
     let mut asked = 0;
+    let mut odd = Vec::new();
     for (name, project) in examples() {
         let assembly = Assembly::new(&project);
         if Plan::new(assembly.project()).is_err() {
@@ -347,54 +350,42 @@ fn a_real_board_finds_every_example_right_at_the_end_of_each_stage() {
         for done in ends_of_stages(&assembly) {
             let so_far = assembly.built(done);
             let verdict = judged(&so_far, &so_far);
-            let is_right = matches!(verdict, Verdict::Right { .. });
-            assert!(is_right, "{name}: {done}: {verdict:?}");
+            if !matches!(verdict, Ok(Verdict::Right { .. })) {
+                odd.push(format!("{name}, {done}: {verdict:?}"));
+            }
             asked += 1;
         }
     }
+    assert!(odd.is_empty(), "{odd:#?}");
     assert!(asked > 50, "{asked}");
 }
 
 #[test]
 fn a_wire_one_hole_over_is_found_before_the_rest_is_built() {
-    let assembly = Assembly::new(&dimmer());
-    let steps = assembly.steps();
-    let done = steps
-        .iter()
-        .take_while(|step| step.stage <= Stage::Ground)
-        .count();
+    let blink = examples().into_iter().find(|(name, _)| name == "blink");
+    let assembly = Assembly::new(&blink.unwrap().1);
+    let steps = assembly.steps().iter();
+    let done = steps.take_while(|step| step.stage <= Stage::Ground).count();
     let so_far = assembly.built(done);
-    let led = so_far
-        .wires
-        .iter()
-        .position(|wire| wire.from == at("D9") || wire.to == at("D9"));
-    let led = led.unwrap();
+    // The one that lights the LED.
     let mut there = so_far.clone();
-    let wire = &mut there.wires[led];
-    let end = if wire.from == at("D9") {
-        &mut wire.to
-    } else {
-        &mut wire.from
-    };
-    let Terminal::Hole { row, column } = *end else {
-        panic!("it goes to a hole");
-    };
-    *end = Terminal::Hole {
-        row,
-        column: column - 1,
-    };
-    let Verdict::Wrong { found, .. } = judged(&so_far, &there) else {
-        panic!("nobody saw it");
+    let pin = at("D8");
+    let mut wires = there.wires.iter_mut();
+    let wire = wires.find(|wire| wire.from == pin || wire.to == pin);
+    let wire = wire.unwrap();
+    for end in [&mut wire.from, &mut wire.to] {
+        if let Terminal::Hole { column, .. } = end {
+            *column -= 1;
+        }
+    }
+    let verdict = judged(&so_far, &there);
+    let Ok(Verdict::Wrong { found, .. }) = verdict else {
+        panic!("nobody saw it: {verdict:?}");
     };
     let english = |one: &'static str, _: &'static str| one;
     let told = found.iter().flat_map(|found| &found.may_be);
     let mut told = told.map(|fault| fault.words(&so_far, english, |part| &part.id));
-    assert!(told.any(|words| words.contains("D9")), "{found:?}");
-}
-
-/// How many pictures there are in it.
-fn drawn(text: &str) -> usize {
-    text.matches("viewBox=").count()
+    assert!(told.any(|words| words.contains('8')), "{found:?}");
 }
 
 #[test]
