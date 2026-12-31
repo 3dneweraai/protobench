@@ -1,12 +1,14 @@
 //! What there is to buy and how to wire it by hand, as data. No shop is named
-//! here and no link goes out: those are on a page a person opens.
+//! here and no link to one goes out: those are on a page of ours that a person
+//! opens, whose address is the only one there is.
 
-use protobench_project::{End, Project, WIRE_NAMES, wire_color};
+use protobench_project::{Buy, End, Project, WIRE_NAMES, wire_color};
+use protobench_publish::shop as page;
 use serde_json::{Map, Value, json};
 
 use super::{
     circuit::leg_name,
-    tool::{Call, Effect, PATH_TOO, Tool, say},
+    tool::{Call, Effect, Given, PATH_TOO, Takes, Tool, say},
 };
 
 /// What the shopping list adds to the server.
@@ -17,26 +19,60 @@ pub(crate) const TOOLS: &[Tool] = &[Tool::new(
                 buy (`buy`: the board, the breadboard, each kind of part with its value and how \
                 many, and the jumper wires by their ends and colors), and how it is wired \
                 (`wiring`: the hole each leg goes in and what that joins it to, and each wire \
-                from end to end). It names no shop: the person has `Where to buy` for that, in the \
-                shopping list of the window. Also takes `example:<name>`.",
+                from end to end). `kit` is the address of a page with the whole list, where the person \
+                picks a store and one click fills its cart, or opens what the store has: give \
+                them that link, and name no store and no price yourself. Say in `have` what they \
+                already have. Also takes `example:<name>`.",
     Effect::Reads,
     |call| say(shop(call)),
 )
 .at(90)
-.takes(&[PATH_TOO])
+.takes(&[
+    PATH_TOO,
+    Takes::new(
+        "have",
+        Given::Texts,
+        "What the person already has, and is not to be bought: each by its `kind` in `buy`, with \
+         its `value` after a colon where it has one, such as [\"uno\", \"resistor:220 Ω\"].",
+    )
+    .at_most(HAVE),
+])
 .for_strangers()];
+
+/// How many things a stranger may say they have.
+const HAVE: usize = 100;
 
 /// What to buy for a project, and how to wire it by hand.
 fn shop(call: &Call) -> Result<String, String> {
     let opened = call.opened()?;
-    serde_json::to_string(&tables(&opened.project)).map_err(|e| e.to_string())
+    let project = &opened.project;
+    let have = has(&project.shopping(), &call.args["have"])?;
+    serde_json::to_string(&tables(project, &have)).map_err(|e| e.to_string())
+}
+
+/// What the person has of a list. What is not in it is told, with what is.
+fn has(list: &[Buy], told: &Value) -> Result<Vec<String>, String> {
+    let there: Vec<String> = list.iter().map(|buy| buy.good.id()).collect();
+    let told = told.as_array().map(Vec::as_slice).unwrap_or_default();
+    let read = |one: &Value| match one.as_str() {
+        Some(id) if there.iter().any(|known| known == id) => Ok(id.to_owned()),
+        _ => {
+            let one: String = one.to_string().chars().take(80).collect();
+            let there = there.join(", ");
+            Err(format!("`have` says {one}, and the list has only: {there}"))
+        }
+    };
+    told.iter().map(read).collect()
 }
 
 /// The two tables of a project: what to buy, and where each leg and each wire
-/// goes.
-pub(super) fn tables(project: &Project) -> Value {
+/// goes. What the person has is out of the first.
+fn tables(project: &Project, have: &[String]) -> Value {
     let id = |part: &usize| project.parts.get(*part).map(|part| part.id.as_str());
-    let buy = project.shopping().into_iter().map(|buy| {
+    let mut list = project.shopping();
+    list.retain(|buy| !have.contains(&buy.good.id()));
+    let kit = (!list.is_empty()).then(|| page(&list));
+    let buy = list.into_iter().map(|buy| {
         let [name, _] = buy.good.name();
         let mut told = json!({"kind": buy.good.key(), "count": buy.count, "name": name});
         if let Some(value) = buy.good.value() {
@@ -79,6 +115,7 @@ pub(super) fn tables(project: &Project) -> Value {
     });
     json!({
         "buy": buy.collect::<Vec<_>>(),
+        "kit": kit,
         "wiring": {"legs": legs.collect::<Vec<_>>(), "wires": wires.collect::<Vec<_>>()},
     })
 }

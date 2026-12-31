@@ -3056,6 +3056,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-air"
+version = "0.1.0"
+dependencies = [
+ "protobench-contracts",
+]
+
+[[package]]
 name = "protobench-arrange"
 version = "0.1.0"
 dependencies = [
@@ -3117,6 +3124,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-engine-esp"
+version = "0.1.0"
+dependencies = [
+ "protobench-contracts",
+]
+
+[[package]]
 name = "protobench-engine-simavr"
 version = "0.1.0"
 dependencies = [
@@ -3175,6 +3189,7 @@ dependencies = [
 name = "protobench-parts"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "protobench-conformance",
  "protobench-contracts",
  "protobench-core",

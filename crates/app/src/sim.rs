@@ -1,6 +1,9 @@
 //! The bench, running at the pace of the window.
 
+mod again;
 mod travel;
+
+pub(crate) use again::{Again, Went};
 
 use std::collections::VecDeque;
 use std::iter;
@@ -191,7 +194,8 @@ fn pace(current: f64) -> f32 {
 
 impl Sim {
     pub(crate) fn new(opened: Opened) -> Result<Self, String> {
-        let built = opened.build()?;
+        let mut built = opened.build()?;
+        built.write_down(&opened.project);
         let scene = Scene::new(&opened.project);
         let mut buttons = 0;
         let button_of = opened.project.parts.iter().map(|part| {
@@ -474,6 +478,9 @@ impl Sim {
         self.travel.told(&self.record, self.built.bench.now());
         self.facts = self.record.facts();
         self.findings = findings(&self.opened.project, Some(&self.facts));
+        let dangers = self.findings.iter();
+        let dangers = dangers.filter(|finding| finding.severity == Severity::Breaks);
+        self.travel.mark(dangers, self.built.bench.now());
     }
 
     pub(crate) fn seconds(&self) -> f64 {

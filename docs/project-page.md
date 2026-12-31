@@ -116,7 +116,8 @@ node scripts/page-test.mjs web-test-page
 The stores, their links and what is said of the ones that pay are those of
 [the page where parts are bought](shopping-list.md#where-to-buy): the table is
 `shop/links.json`, and what reads it is `web/shop/stores.js`, which both pages
-use.
+use. So is what fills the cart of a store with all of it: [the kit in one
+click](buy-the-kit.md).
 
 ## In another page
 

@@ -4,6 +4,7 @@
 //! and one without it does not open. Who made it may be told or not.
 
 mod amount;
+mod board;
 mod build;
 mod bus;
 mod check;
@@ -23,6 +24,7 @@ mod note;
 mod paths;
 mod record;
 mod recording;
+mod replay;
 mod shopping;
 mod story;
 mod sweep;
@@ -36,7 +38,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use amount::{BANDS, bands, capacitance};
-pub use build::{Built, Found, Look, Moves, Past, Problem, Search, Sought, build, build_on};
+pub use board::Board;
+pub use build::{Act, Built, Found, Look, Moves, Past, Problem, Search, Sought, build, build_on};
 pub use copied::{Copied, Pasted};
 pub use cost::{Cost, Day, Estimate, Offer, Prices, Region, Span};
 pub use edit::{Refusal, WIRE_COLORS};
@@ -55,6 +58,7 @@ pub use protobench_instruments::Wave;
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
 pub use record::{Facts, Record};
 pub use recording::Recording;
+pub use replay::Replay;
 pub use shopping::{Both, Buy, End, Good, Jumper, Placed, WIRE_NAMES, wire_color, wires_words};
 pub use story::{Change, Edit, Lines, Side, Story, diff};
 pub use sweep::{Sweep, Sweeping};
@@ -395,6 +399,11 @@ impl fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 impl Project {
+    /// The board it is on.
+    pub fn board(&self) -> Board {
+        Board::default()
+    }
+
     /// Reads a project file, and refuses one that could not be on a table.
     pub fn read(text: &str) -> Result<Self, ReadError> {
         let value: serde_json::Value = serde_json::from_str(text).map_err(ReadError::Invalid)?;

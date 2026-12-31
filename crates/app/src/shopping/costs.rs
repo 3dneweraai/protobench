@@ -167,10 +167,11 @@ impl Costs {
         })
     }
 
-    /// What this list costs, when anything in it has a price somewhere.
-    pub(super) fn of(&self, list: &[Buy]) -> Option<Told> {
+    /// What each line of this list costs, and the sum of `left`, the ones that
+    /// are still to be bought, when anything in it has a price somewhere.
+    pub(super) fn of(&self, list: &[Buy], left: &[Buy]) -> Option<Told> {
         let (prices, today, region) = (self.prices.as_ref()?, today(), self.region());
-        let sums = Region::ALL.map(|region| prices.estimate(list, region, today));
+        let sums = Region::ALL.map(|region| prices.estimate(left, region, today));
         if sums.iter().all(Option::is_none) {
             return None;
         }
@@ -218,7 +219,8 @@ impl Told {
     }
 
     /// The rest there is to say of the sum: how old the prices are, what is
-    /// not in it, and the kit that makes it cheaper, each with its title.
+    /// not in it, and the kit that makes it cheaper, each with its title. The
+    /// list is of what is still to be bought.
     fn notes(&self, list: &[Buy]) -> Vec<(Option<String>, String)> {
         let Some(sum) = &self.sum else {
             return Vec::new();
