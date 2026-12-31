@@ -3,8 +3,7 @@
 
 use protobench_contracts::Span;
 use protobench_project::{
-    Did, Finding, Harm, Hurt, Keys, Kind, Knob, Netlist, Part, Project, Suffers, Tally, Terminal,
-    build,
+    Did, Finding, Harm, Hurt, Keys, Kind, Knob, Part, Project, Suffers, Tally, Terminal, build,
 };
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
@@ -972,7 +971,7 @@ pub(super) fn pulse(did: &Tally) -> String {
 /// The voltage at each pin of the board something is plugged into.
 fn pins(sim: &Sim) -> Vec<String> {
     let is_pin = |end: &Terminal| matches!(end, Terminal::Digital(_) | Terminal::Analog(_));
-    let netlist = Netlist::of(&sim.opened.project, &sim.paths);
+    let netlist = protobench_project::Netlist::of(&sim.opened.project, &sim.paths);
     let pins = netlist
         .nets()
         .iter()
