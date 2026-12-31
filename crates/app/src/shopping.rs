@@ -885,7 +885,10 @@ mod tests {
         shopping.turn("resistor:220 Ω".to_owned());
         let left = shopping.left(&list);
         assert_eq!(left.len(), list.len() - 2);
-        assert!(left.iter().all(|buy| buy.good != Good::Board));
+        assert!(
+            left.iter()
+                .all(|buy| buy.good != Good::Board(Board::default()))
+        );
         assert!(left.iter().any(|buy| buy.good.id() == "resistor:10 kΩ"));
         // As the page where parts are bought reads it.
         let kept = store::load_text(HAVE).unwrap();
