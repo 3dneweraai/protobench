@@ -8,7 +8,7 @@ use std::{
 use protobench_project::{Good, NetKind, Netlist, Project, Terminal};
 
 use super::{
-    File, Kit,
+    File, Kit, footprints,
     library::{self, Drawing, GRID, PROTOBENCH, nearest},
     parts::{self, Entry, OWN},
 };
@@ -41,6 +41,47 @@ const PAPERS: [(&str, f64, f64); 5] = [
 /// The frame of a sheet, at each side of it, and the words at its foot.
 const FRAME: f64 = 16.0;
 const FOOT: f64 = 36.0;
+
+/// A pin of a net.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Joined {
+    pub(super) reference: String,
+    pub(super) number: String,
+    /// What the symbol calls it, or nothing.
+    name: String,
+    role: String,
+    /// Whether that name is of no other pin of the symbol.
+    is_named: bool,
+}
+
+impl Joined {
+    pub(super) fn of(reference: &str, drawing: &Drawing, number: &str) -> Option<Self> {
+        let pin = drawing.pins.iter().find(|pin| pin.number == number)?;
+        let named = drawing.pins.iter().filter(|other| other.name == pin.name);
+        Some(Self {
+            reference: reference.to_owned(),
+            number: number.to_owned(),
+            name: pin.name.clone(),
+            role: pin.role.clone(),
+            is_named: !pin.name.is_empty() && pin.name != pin.number && named.count() == 1,
+        })
+    }
+
+    /// What KiCad calls a net by this pin: `Net` for one it joins to others,
+    /// `unconnected` for one with nothing on it.
+    pub(super) fn net_name(&self, kind: &str) -> String {
+        let own = &self.reference;
+        let number = &self.number;
+        let name = self.name.replace('/', "{slash}");
+        if name.is_empty() || self.name == self.number {
+            format!("{kind}-({own}-Pad{number})")
+        } else if self.is_named && kind == "Net" {
+            format!("{kind}-({own}-{name})")
+        } else {
+            format!("{kind}-({own}-{name}-Pad{number})")
+        }
+    }
+}
 
 /// A project about to be written.
 pub(crate) struct Sheet<'a> {
@@ -103,11 +144,31 @@ impl Sheet<'_> {
             file(format!("{own}-bom.csv"), self.bill()),
         ];
         if self.kit.parts.iter().any(|(entry, _)| entry.library == OWN) {
-            files.push(file("sym-lib-table".to_owned(), library_table()));
+            files.push(file(
+                "sym-lib-table".to_owned(),
+                table("sym", "protobench.kicad_sym", "Symbols of Protobench"),
+            ));
             files.push(file(
                 "protobench.kicad_sym".to_owned(),
                 PROTOBENCH.to_owned(),
             ));
+        }
+        files.push(file(
+            "fp-lib-table".to_owned(),
+            table("fp", "protobench.pretty", "Footprints of Protobench"),
+        ));
+        let used = self.kit.parts.iter().map(|(entry, _)| entry.footprint);
+        let used: BTreeSet<&str> = used.chain([parts::BOARD.footprint]).collect();
+        for footprint in used {
+            let own = footprint
+                .strip_prefix(OWN)
+                .and_then(|name| name.strip_prefix(':'));
+            if let Some(name) = own {
+                files.push(file(
+                    format!("protobench.pretty/{name}.kicad_mod"),
+                    footprints::find(footprint)?.to_owned(),
+                ));
+            }
         }
         Some(files)
     }
@@ -115,27 +176,7 @@ impl Sheet<'_> {
     /// A number of its own for something of this project, the same every time:
     /// a board made from one export still knows its parts after the next.
     fn id(&self, of: &str) -> String {
-        let mix = |seed: u64| {
-            let bytes = self.file.bytes().chain([0]).chain(of.bytes());
-            let hash = bytes.fold(seed, |hash, byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-            });
-            let hash = (hash ^ (hash >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            let hash = (hash ^ (hash >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            hash ^ (hash >> 31)
-        };
-        let [high, low] = [0xcbf2_9ce4_8422_2325, 0x9e37_79b9_7f4a_7c15].map(mix);
-        // As one that was thrown by dice says it is.
-        let high = (high & !0xf000) | 0x4000;
-        let low = (low & !0xc000_0000_0000_0000) | 0x8000_0000_0000_0000;
-        format!(
-            "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
-            high >> 32,
-            (high >> 16) & 0xffff,
-            high & 0xffff,
-            low >> 48,
-            low & 0xffff_ffff_ffff,
-        )
+        id(&self.file, of)
     }
 
     fn root(&self) -> String {
@@ -462,19 +503,32 @@ impl Sheet<'_> {
         );
     }
 
+    /// What KiCad calls a net: by its sign or its label, and one that is only
+    /// drawn by a pin on it, one with a name of its own before the others, and
+    /// then by the alphabet.
+    fn name_of(&self, net: usize, kind: NetKind, pins: &[Joined]) -> String {
+        let is_told = |flag: &crate::Flag| flag.net == net && flag.sign == Sign::Name;
+        match kind {
+            NetKind::Ground => GROUND.to_owned(),
+            NetKind::Supply => SUPPLY.to_owned(),
+            _ if self.drawing.flags.iter().any(is_told) => {
+                format!("/{}", plain(self.net_name(net)).replace('/', "{slash}"))
+            }
+            _ => {
+                let names = pins.iter().map(|pin| (!pin.is_named, pin.net_name("Net")));
+                names.min().map(|(_, name)| name).unwrap_or_default()
+            }
+        }
+    }
+
     /// Every net with more than one pin on it, as KiCad lists them: what each
-    /// is called there, and the reference, the number and the role of each pin.
-    fn joined(&self) -> Vec<(String, Vec<[String; 3]>)> {
-        let role = |drawing: &Drawing, number: &str| {
-            let pin = drawing.pins.iter().find(|pin| pin.number == number);
-            pin.map_or_else(String::new, |pin| pin.role.clone())
-        };
+    /// is called there, and its pins.
+    pub(super) fn joined(&self) -> Vec<(String, Vec<Joined>)> {
         let mut nets = Vec::new();
-        for net in self.netlist.nets() {
+        for (n, net) in self.netlist.nets().iter().enumerate() {
             let mut pins = Vec::new();
             for number in net.pins.iter().flat_map(|t| parts::board_pins(*t)) {
-                let role = role(&self.kit.board.0, number);
-                pins.push([look::BOARD[0].to_owned(), (*number).to_owned(), role]);
+                pins.extend(Joined::of(look::BOARD[0], &self.kit.board.0, number));
             }
             for (part, leg) in &net.legs {
                 let own = self.kit.parts.get(*part).zip(self.project.parts.get(*part));
@@ -482,19 +536,13 @@ impl Sheet<'_> {
                     continue;
                 };
                 for number in entry.pins.get(*leg).copied().unwrap_or(&[]) {
-                    let role = role(drawing, number);
-                    pins.push([own.id.clone(), (*number).to_owned(), role]);
+                    pins.extend(Joined::of(&own.id, drawing, number));
                 }
             }
-            let name = match net.kind {
-                NetKind::Ground => GROUND.to_owned(),
-                NetKind::Supply => SUPPLY.to_owned(),
-                NetKind::Signal | NetKind::Open => format!("/{}", net.name),
-            };
             // One with nothing inside the part joins nothing, whatever is at it.
-            pins.retain(|[.., role]| role != "no_connect");
+            pins.retain(|pin| pin.role != "no_connect");
             if pins.len() > 1 {
-                nets.push((name, pins));
+                nets.push((self.name_of(n, net.kind, &pins), pins));
             }
         }
         nets
@@ -534,15 +582,15 @@ impl Sheet<'_> {
                 out,
                 "\n    (net (code \"{}\") (name {})",
                 n + 1,
-                quoted(&name)
+                exactly(&name)
             );
-            for [reference, number, role] in &pins {
+            for pin in &pins {
                 let _ = write!(
                     out,
                     "\n      (node (ref {}) (pin {}) (pintype {}))",
-                    quoted(reference),
-                    quoted(number),
-                    quoted(role),
+                    quoted(&pin.reference),
+                    quoted(&pin.number),
+                    quoted(&pin.role),
                 );
             }
             out.push(')');
@@ -555,7 +603,18 @@ impl Sheet<'_> {
     /// what only a bench needs, each line with where it goes.
     fn bill(&self) -> String {
         let mut out = "Reference,Quantity,Value,Description,Symbol,Footprint\n".to_owned();
-        for buy in self.project.shopping() {
+        let mut line = |references: &str, count: usize, value: &str, what: &str, entry: &Entry| {
+            let symbol = format!("{}:{}", entry.library, entry.name);
+            let count = count.to_string();
+            let cells = [references, &count, value, what, &symbol, entry.footprint];
+            let cells = cells.map(|cell: &str| format!("\"{}\"", cell.replace('"', "\"\"")));
+            out.push_str(&cells.join(","));
+            out.push('\n');
+        };
+        // What only a board has is told after what the project has.
+        let mut own = self.project.clone();
+        own.parts.truncate(self.kit.own);
+        for buy in own.shopping() {
             let (references, value, entry) = match buy.good {
                 Good::Board => {
                     let [reference, value] = look::BOARD.map(ToOwned::to_owned);
@@ -573,22 +632,39 @@ impl Sheet<'_> {
                 Good::Breadboard | Good::Jumpers(_) => continue,
             };
             let [description, _] = buy.good.name();
-            let symbol = format!("{}:{}", entry.library, entry.name);
-            let count = buy.count.to_string();
-            let cells: [&str; 6] = [
-                &references,
-                &count,
-                &value,
-                &description,
-                &symbol,
-                entry.footprint,
-            ];
-            let cells = cells.map(|cell: &str| format!("\"{}\"", cell.replace('"', "\"\"")));
-            out.push_str(&cells.join(","));
-            out.push('\n');
+            line(&references, buy.count, &value, &description, entry);
+        }
+        let all = self.project.parts.iter().zip(&self.kit.parts);
+        for (part, (entry, drawing)) in all.skip(self.kit.own) {
+            line(&part.id, 1, entry.name, &drawing.description, entry);
         }
         out
     }
+}
+
+/// A number of its own for something of a project, the same every time.
+pub(crate) fn id(project: &str, of: &str) -> String {
+    let mix = |seed: u64| {
+        let bytes = project.bytes().chain([0]).chain(of.bytes());
+        let hash = bytes.fold(seed, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+        let hash = (hash ^ (hash >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let hash = (hash ^ (hash >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        hash ^ (hash >> 31)
+    };
+    let [high, low] = [0xcbf2_9ce4_8422_2325, 0x9e37_79b9_7f4a_7c15].map(mix);
+    // As one that was thrown by dice says it is.
+    let high = (high & !0xf000) | 0x4000;
+    let low = (low & !0xc000_0000_0000_0000) | 0x8000_0000_0000_0000;
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        high >> 32,
+        (high >> 16) & 0xffff,
+        high & 0xffff,
+        low >> 48,
+        low & 0xffff_ffff_ffff,
+    )
 }
 
 /// Which way a symbol is turned, and where its middle is, for its pins and its
@@ -649,27 +725,36 @@ fn place((x, y): Spot) -> String {
 
 /// A text as KiCad reads it, on one line. A `${` would be the start of the
 /// name of something else.
-fn quoted(text: &str) -> String {
-    let mut out = String::from("\"");
-    let mut last = ' ';
-    for letter in text.chars() {
-        match letter {
-            '"' | '\\' => out.extend(['\\', letter]),
-            '{' if matches!(last, '$' | '@' | '~' | '^' | '_') => out.push('('),
-            letter if letter.is_control() => out.push(' '),
-            letter => out.push(letter),
-        }
-        last = letter;
-    }
-    out.push('"');
-    out
+pub fn quoted(text: &str) -> String {
+    exactly(&plain(text))
 }
 
-/// Where KiCad finds the symbols it has none for: beside the project.
-fn library_table() -> String {
+/// A text of KiCad's own, such as the name of a net, where a `~{` is there to
+/// be read as one.
+pub fn exactly(text: &str) -> String {
+    let text = text.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{text}\"")
+}
+
+/// What a person wrote, with nothing in it that means something to KiCad.
+fn plain(text: &str) -> String {
+    let mut last = ' ';
+    let plain = |letter: char| {
+        let is_start = letter == '{' && matches!(last, '$' | '@' | '~' | '^' | '_');
+        last = letter;
+        match letter {
+            _ if is_start => '(',
+            letter if letter.is_control() => ' ',
+            letter => letter,
+        }
+    };
+    text.chars().map(plain).collect()
+}
+
+/// Where KiCad finds what it has none of: beside the project.
+fn table(kind: &str, file: &str, what: &str) -> String {
     format!(
-        "(sym_lib_table\n  (version 7)\n  (lib (name \"{OWN}\")(type \"KiCad\")\
-         (uri \"${{KIPRJMOD}}/protobench.kicad_sym\")(options \"\")\
-         (descr \"Modules of Protobench that KiCad has no symbol for\"))\n)\n"
+        "({kind}_lib_table\n  (version 7)\n  (lib (name \"{OWN}\")(type \"KiCad\")\
+         (uri \"${{KIPRJMOD}}/{file}\")(options \"\")(descr \"{what}\"))\n)\n"
     )
 }

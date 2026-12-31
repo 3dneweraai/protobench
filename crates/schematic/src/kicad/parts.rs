@@ -26,8 +26,28 @@ pub(crate) struct Entry {
 /// The library of the symbols KiCad has none for.
 pub(crate) const OWN: &str = "Protobench";
 
-/// The board.
-pub(crate) const BOARD: Entry = entry("MCU_Module", "Arduino_UNO_R3", "Module:Arduino_UNO_R3", &[]);
+/// The board, which the one that is made of the project stands on.
+pub(crate) const BOARD: Entry = entry(
+    "MCU_Module",
+    "Arduino_UNO_R3",
+    "Protobench:Arduino_UNO_R3_Shield",
+    &[],
+);
+
+/// Where a supply of their own comes in, for motors and all that takes much.
+pub(crate) const SUPPLY: Entry = entry(
+    OWN,
+    "Supply_5V",
+    "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2_1x02_P5.00mm_Horizontal",
+    IN_ORDER,
+);
+/// What feeds them from the board instead, while it is on.
+pub(crate) const JUMPER: Entry = entry(
+    "Jumper",
+    "Jumper_2_Open",
+    "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+    IN_ORDER,
+);
 
 const fn entry(
     library: &'static str,
@@ -161,19 +181,19 @@ pub(crate) fn of(kind: Kind, is_spare_free: bool) -> Entry {
         Kind::Transistor => entry(
             "Transistor_BJT",
             "PN2222A",
-            "Package_TO_SOT_THT:TO-92_Inline",
+            "Package_TO_SOT_THT:TO-92_Inline_Wide",
             &[&["3"], &["2"], &["1"]],
         ),
         Kind::DistanceSensor { .. } => entry(
             OWN,
             "HC-SR04",
-            "Connector_PinSocket_2.54mm:PinSocket_1x04_P2.54mm_Vertical",
+            "Protobench:HC-SR04_Upright",
             &[&["1"], &["2"], &["3"], &["4"]],
         ),
         Kind::MotionSensor { .. } => entry(
             OWN,
             "HC-SR501",
-            "Connector_PinSocket_2.54mm:PinSocket_1x03_P2.54mm_Vertical",
+            "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
             &[&["1"], &["2"], &["3"]],
         ),
         Kind::RgbLed => Entry {
@@ -223,7 +243,7 @@ pub(crate) fn of(kind: Kind, is_spare_free: bool) -> Entry {
         Kind::Lcd => entry(
             OWN,
             "LCD_16x2_I2C",
-            "Connector_PinSocket_2.54mm:PinSocket_1x04_P2.54mm_Vertical",
+            "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
             &[&["1"], &["2"], &["3"], &["4"]],
         ),
         Kind::ShiftRegister => entry(
@@ -252,7 +272,7 @@ pub(crate) fn of(kind: Kind, is_spare_free: bool) -> Entry {
         Kind::Oled => entry(
             OWN,
             "OLED_128x64_I2C",
-            "Connector_PinSocket_2.54mm:PinSocket_1x04_P2.54mm_Vertical",
+            "Protobench:OLED_0.96in_128x64_I2C",
             &[&["1"], &["2"], &["3"], &["4"]],
         ),
         Kind::Dht22 { .. } if is_spare_free => Entry {
@@ -276,7 +296,7 @@ pub(crate) fn of(kind: Kind, is_spare_free: bool) -> Entry {
         Kind::Encoder { .. } => entry(
             OWN,
             "KY-040",
-            "Connector_PinSocket_2.54mm:PinSocket_1x05_P2.54mm_Vertical",
+            "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical",
             &[&["1"], &["2"], &["3"], &["4"], &["5"]],
         ),
         Kind::Keypad => entry(

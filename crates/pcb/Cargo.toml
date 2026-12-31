@@ -1,0 +1,17 @@
+[package]
+name = "protobench-pcb"
+description = "The circuit of a project as a printed circuit board, placed and routed by itself, and the files a factory makes it from"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+protobench-project.workspace = true
+protobench-schematic.workspace = true
+
+[lints]
+workspace = true

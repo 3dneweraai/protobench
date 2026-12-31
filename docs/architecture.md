@@ -23,6 +23,7 @@ process are adapters, and swapping one does not touch the rest.
 | `library` | What each part says of itself, from its folder in [`library`](../library/): its legs, what is between them, how much it takes. See [parts as packages](part-packages.md). |
 | `project` | The project file, and the bench it describes. |
 | `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |
+| `pcb` | A circuit board of a project, placed and routed by itself, and the files a factory takes. |
 | `publish` | A project in a public repository on GitHub: putting it there, opening one, and its versions, there and on this computer. |
 | `page` | What the public page of a project shows of its file, read by what reads it everywhere else. |
 | `scenario` | What a person does on the bench and what must then be true, read from a file and tried. |
