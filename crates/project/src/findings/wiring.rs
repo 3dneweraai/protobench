@@ -3,7 +3,7 @@
 
 use crate::{
     Facts, Kind, Project, Terminal,
-    build::{Joined, chip_pin},
+    build::{Joined, chip_pin, strip},
 };
 use protobench_engine_avr::Reads;
 
@@ -103,6 +103,8 @@ pub(crate) struct Wiring<'a> {
     pub(crate) pins: Vec<(Terminal, usize)>,
     /// The holes in use of the rails of the breadboard, and the net of each.
     pub(crate) rails: Vec<(Terminal, usize)>,
+    /// The holes a wire is plugged into, once for each, and the net of each.
+    pub(crate) plugged: Vec<(Terminal, usize)>,
     pub(crate) ways: Vec<Way>,
     /// The legs that push a voltage by themselves: net, part and leg.
     pub(crate) outputs: Vec<(usize, usize, usize)>,
@@ -133,6 +135,9 @@ impl<'a> Wiring<'a> {
         };
         let pins = nets(&|at| chip_pin(at).is_some());
         let rails = nets(&|at| matches!(at, Terminal::Rail { .. }));
+        let ends = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
+        let ends = ends.filter(|at| matches!(at, Terminal::Hole { .. } | Terminal::Rail { .. }));
+        let plugged = ends.map(|at| (at, joined.of(at))).collect();
         let legs: Vec<Vec<usize>> = project
             .parts
             .iter()
@@ -167,6 +172,7 @@ impl<'a> Wiring<'a> {
             ground: joined.of(Terminal::Ground),
             pins,
             rails,
+            plugged,
             ways,
             outputs: pushed,
             generators,
@@ -258,5 +264,19 @@ impl<'a> Wiring<'a> {
         let parts = self.legs.iter().enumerate();
         let on = parts.filter(|(_, legs)| legs.contains(&net));
         on.map(|(part, _)| part).collect()
+    }
+
+    /// Where the wires of a net with no part on it end: the holes of rows with
+    /// no other wire to go on by.
+    pub(crate) fn dead_ends(&self, net: usize) -> Vec<Terminal> {
+        let on = self.plugged.iter().filter(|(_, at)| *at == net);
+        let on: Vec<Terminal> = on.map(|(hole, _)| *hole).collect();
+        let is_last = |hole: &Terminal| {
+            let same = on.iter().filter(|other| strip(**other) == strip(*hole));
+            same.count() == 1
+        };
+        let last: Vec<Terminal> = on.iter().copied().filter(is_last).collect();
+        // Wires that go around in a ring have no last hole.
+        if last.is_empty() { on } else { last }
     }
 }

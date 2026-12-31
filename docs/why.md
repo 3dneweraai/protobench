@@ -20,6 +20,16 @@ what was measured, in the last ten seconds of the run. How it is worked out, and
 the table of what each part needs, are in
 [architecture.md](architecture.md#why-a-part-does-not-work).
 
+## When it stopped
+
+Ten seconds do not tell when something stopped. With the run being
+[recorded](timeline.md), an answer that ends at a pin that stands still has
+**When did it stop?** under it. It looks back in the recording for the last change
+of that pin, takes the whole bench to that instant and says whether it worked until
+then. From there the run can be stepped, looked at or gone on from, as from any
+other place of the line. A long recording takes more than one click:
+the bench stays where it is, and each looks further back than the one before.
+
 ## For an assistant
 
 The tool `why` answers the same as data: see [mcp.md](mcp.md#why-a-part-does-not-work).

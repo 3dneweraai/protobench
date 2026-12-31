@@ -299,6 +299,28 @@ fn a_recording_shows_what_was_done_since_the_run_went_back_and_not_before() {
     assert_eq!((line.from(), line.edges().len()), (10_000_000_000, 0));
 }
 
+#[test]
+fn a_recording_takes_in_a_point_and_lets_go_of_one_as_it_goes() {
+    let project = alone(square(1_000.0), &["D2"]);
+    let mut built = build(&project, &IDLE).unwrap();
+    let points = [("D2".to_owned(), at("D2"))];
+    let mut recording = Recording::new(&mut built, &points).unwrap();
+    let ms = |ms: u64| Time::ZERO + Span::from_ms(ms);
+    built.run_until(ms(2)).unwrap();
+    assert!(recording.add(&mut built, "D3".to_owned(), at("D3")));
+    assert!(!recording.add(&mut built, "c9".to_owned(), at("c9")));
+    let lines = recording.capture().lines();
+    // The first is known up to there, and of the other nothing is before.
+    assert_eq!(lines[0].edges().len(), 4);
+    assert_eq!(lines[1].until(), ms(2).as_ps());
+    recording.remove(&mut built, 1);
+    built.run_until(ms(3)).unwrap();
+    recording.collect(&mut built);
+    let capture = recording.left();
+    assert_eq!(capture.names(), ["D2"]);
+    assert_eq!(capture.lines()[0].edges().len(), 6);
+}
+
 /// What went another way looks the same here: the recording is not to be
 /// fooled, for the bench says so.
 #[test]
@@ -353,6 +375,30 @@ fn a_recording_asks_the_bench_whether_the_run_went_another_way() {
     recording.collect(&mut built);
     let (from, until) = range(&recording);
     assert!(from > 60 && until == 250, "{from} to {until}");
+}
+
+#[test]
+fn only_what_a_generator_plays_is_changed_with_the_bench_going_on() {
+    let was = alone(square(50.0), &["D2"]);
+    let changed = |change: fn(&mut Project)| {
+        let mut now = was.clone();
+        change(&mut now);
+        now.tuned(&was)
+    };
+    assert_eq!(changed(|_| {}), Some(vec![]));
+    assert_eq!(
+        changed(|now| now.generators[0].wave = square(60.0)),
+        Some(vec![0])
+    );
+    assert_eq!(changed(|now| now.generators[0].on = false), Some(vec![0]));
+    // On another point, one more of them, another wire, or what none plays.
+    assert_eq!(changed(|now| now.generators[0].to = vec![None]), None);
+    assert_eq!(changed(|now| now.generators.clear()), None);
+    assert_eq!(
+        changed(|now| put(now, Kind::Resistor { ohms: 220.0 }, &["D3", "D4"])),
+        None
+    );
+    assert_eq!(changed(|now| now.generators[0].volts = 9.0), None);
 }
 
 #[test]

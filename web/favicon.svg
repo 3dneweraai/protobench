@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Protobench">
+  <title>Protobench</title>
+  <rect width="64" height="64" rx="14" fill="#161513"/>
+  <path fill="#c9c3b5" d="M8 45L32 57.0V60.0L8 48Z"/>
+  <path fill="#a39d90" d="M56 45L32 57.0V60.0L56 48Z"/>
+  <path fill="#f4f1ea" d="M32 33.0L56 45L32 57.0L8 45Z"/>
+  <path fill="#ff6a2b" fill-rule="evenodd" d="M16 50V19C16 16.79 17.79 14.1 20 13L32 7C40.01 3 46.5 6.24 46.5 14.25C46.5 22.26 40.01 32 32 36L24 40V46L16 50ZM24 19V32L32 28C35.59 26.21 38.5 21.84 38.5 18.25C38.5 14.66 35.59 13.21 32 15L24 19Z"/>
+</svg>

@@ -7,9 +7,9 @@
 <!-- The store links, as in web/shop/: see docs/shopping-list.md. -->
 <meta name="protobench-links" content="../shop/links.json">
 <!-- What a shared link goes through to have a picture and words where it is
-     shared: the address of services/project-preview, once it is deployed. With
-     nothing in it, the link is of this page. -->
-<meta name="protobench-share" content="">
+     shared: functions/s/, with the site. With nothing in it, the link is of
+     this page. -->
+<meta name="protobench-share" content="https://protobench.3dneweraai.com/s">
 <!-- The page stands alone, wherever it is put: a site that adds a bar of its
      own to its pages, as ours does, leaves this one without. The policy below
      would take the style from it. -->
@@ -19,6 +19,19 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Protobench</title>
 <meta name="description" content="A circuit made with Protobench: see it run, what it takes and how it is wired.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Protobench">
+<meta property="og:title" content="A project made with Protobench">
+<meta property="og:description" content="A circuit made with Protobench: see it run, what it takes and how it is wired.">
+<meta property="og:image" content="https://protobench.3dneweraai.com/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Build electronics with your AI, in 3D, before any board exists.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://protobench.3dneweraai.com/social.png">
+<link rel="icon" href="../favicon.ico" sizes="32x32">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <link rel="stylesheet" href="page.css">
 <link rel="modulepreload" href="github.js">
 <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>

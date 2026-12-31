@@ -23,6 +23,8 @@ There are two ways:
   of the circuit, and putting things in order does not add it.
 
 A wire that joins nothing, such as one from a pin to an empty row, is left out.
+A note stays where it is, and its arrow goes along with the leg it points at. One
+that points at an empty hole loses its arrow.
 
 The same project always gets the same arrangement, on any computer and in the
 browser. There is no clock in it: it looks for a fixed number of tries, not for
@@ -109,6 +111,7 @@ three dots. It opens a panel with the two ways, and picking
 one changes nothing yet. The bench shows how the circuit would be, running, and
 the panel tells how many wires, how many crossings and how much wire there were
 and there would be. The other way is one click from there, to compare them.
+Who looks at the bench from above goes on seeing it from there.
 
 **Use this** puts it on the bench, as one change: one undo brings back all that
 was there. **Keep it as it was**, or Escape, goes back to the bench with nothing
