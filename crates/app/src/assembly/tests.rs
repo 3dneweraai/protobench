@@ -26,6 +26,7 @@ const WIDE: Vec2 = vec2(1280.0, 800.0);
 const PHONE: Vec2 = vec2(390.0, 760.0);
 
 const DIMMER: &str = include_str!("../../../../examples/dimmer/dimmer.json");
+const BLINK: &str = include_str!("../../../../examples/blink/blink.json");
 /// The knob and the lights.
 const VOLUME: &str = include_str!("../../../../examples/volume/volume.json");
 const CHASER: &str = include_str!("../../../../examples/chaser/chaser.json");
@@ -353,8 +354,8 @@ fn an_empty_bench_has_nothing_to_build_and_a_phone_has_the_button_too() {
 
 /// With so many steps done, and a real board that is wired as `there` on the
 /// cable.
-fn on_a_desk(size: Vec2, theme: Theme, done: usize, there: Project) -> Window {
-    let mut harness = with(size, theme, read(DIMMER));
+fn on_a_desk(size: Vec2, theme: Theme, text: &str, done: usize, there: Project) -> Window {
+    let mut harness = with(size, theme, read(text));
     harness.state_mut().states.get_mut::<Board>().ports = Box::new(Desk::new(there));
     opens(&mut harness);
     for _ in 0..done {
@@ -396,7 +397,7 @@ fn a_real_board_says_whether_it_is_right_so_far() {
     let signals = steps.iter().take_while(|step| step.stage <= Stage::Signals);
     let done = signals.count();
     for (size, theme, called) in [(WIDE, Theme::Light, "wide"), (PHONE, Theme::Dark, "phone")] {
-        let mut harness = on_a_desk(size, theme, done, assembly.built(done));
+        let mut harness = on_a_desk(size, theme, DIMMER, done, assembly.built(done));
         picture(&mut harness, &format!("assembly-can-ask-{called}.png"));
         harness.get_by_label(so_far()).click();
         harness.run_steps(10);
@@ -419,12 +420,12 @@ fn a_real_board_says_whether_it_is_right_so_far() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
-    let assembly = Assembly::new(&read(DIMMER));
+    let assembly = Assembly::new(&read(BLINK));
     let done = assembly.steps().len();
     let mut there = assembly.project().clone();
     let wire = there.wires.iter_mut().find(|wire| {
-        let is_nine = |at| at == Terminal::Digital(9);
-        is_nine(wire.from) || is_nine(wire.to)
+        let is_it = |at| at == Terminal::Digital(8);
+        is_it(wire.from) || is_it(wire.to)
     });
     let wire = wire.unwrap();
     for end in [&mut wire.from, &mut wire.to] {
@@ -432,7 +433,7 @@ fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
             *column -= 1;
         }
     }
-    let mut harness = on_a_desk(WIDE, Theme::Dark, done, there);
+    let mut harness = on_a_desk(WIDE, Theme::Dark, BLINK, done, there);
     let ask = tr("Is it built right?", "Está montado certo?");
     harness.get_by_label(ask).click();
     harness.run_steps(10);
@@ -452,6 +453,6 @@ fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn with_no_wire_on_a_pin_there_is_nothing_to_ask() {
-    let harness = on_a_desk(WIDE, Theme::Light, 3, read(DIMMER));
+    let harness = on_a_desk(WIDE, Theme::Light, DIMMER, 3, read(DIMMER));
     assert!(harness.query_by_label(so_far()).is_none());
 }
