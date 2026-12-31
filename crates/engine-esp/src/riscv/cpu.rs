@@ -123,7 +123,7 @@ impl Cpu {
     }
 
     /// Waits up to a cycle, which its own counter does not count.
-    pub(crate) const fn wait(&mut self, until: u64) {
+    pub const fn wait(&mut self, until: u64) {
         self.idle += until - self.cycles;
         self.cycles = until;
     }
