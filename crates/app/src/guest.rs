@@ -234,6 +234,11 @@ mod tests {
             put(TALK[0], TALK[1], true).unwrap();
             assert!(go(&mut harness, 40).starts_with("Hello."), "{name}");
             assert!(harness.state().sim.seconds() < seconds, "{name}");
+
+            // Nor is there with the monitor in the place of what says so.
+            harness.state_mut().talk.open = true;
+            go(&mut harness, 2);
+            assert!(harness.query_by_label(connect).is_none(), "{name}");
         }
     }
 }

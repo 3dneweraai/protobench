@@ -39,6 +39,7 @@ mod generator;
 mod github;
 mod guest;
 mod guide;
+mod hands;
 mod history;
 mod hurts;
 mod inspect;
