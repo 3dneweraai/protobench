@@ -32,6 +32,7 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
         when none is named.
         A file is followed: written again, the window shows it as it is now,
         and what is changed in the window is written to it.
+        A run that was saved in a file is done again, to go back in it.
 
     protobench shot <out.png> [project.json | owner/name | example:NAME]
                     [--at MS] [--size WxH] [--day]
@@ -110,8 +111,12 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
                 {
                     no_option(arg)?;
                 }
-                let (opened, file) = open(path)?;
-                protobench::run(opened, file).map_err(|e| e.to_string())?;
+                if let Some(bundle) = path.and_then(saved) {
+                    protobench::run_saved(bundle).map_err(|e| e.to_string())?;
+                } else {
+                    let (opened, file) = open(path)?;
+                    protobench::run(opened, file).map_err(|e| e.to_string())?;
+                }
             }
         }
         Ok(ExitCode::SUCCESS)
@@ -124,6 +129,12 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
             return Err(format!("no option called {arg}: see protobench --help"));
         }
         Ok(())
+    }
+
+    /// A run that was saved, or a project with its program in one file.
+    fn saved(path: &str) -> Option<protobench::Bundle> {
+        let text = std::fs::read_to_string(path).ok()?;
+        protobench::Bundle::read(&text).ok()
     }
 
     /// A project by what was asked for, and the file it is in when it came

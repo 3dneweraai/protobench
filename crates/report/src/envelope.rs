@@ -88,6 +88,12 @@ impl Attachment {
         Self::of("code.txt", "text/plain", text.as_bytes())
     }
 
+    /// The run: the project, its program and all that was done to it, in a
+    /// file that Protobench opens.
+    pub fn run(text: &str) -> Option<Self> {
+        Self::of("run.json", "application/json", text.as_bytes())
+    }
+
     /// A picture of the bench, as a PNG. Sentry shows one by this name beside
     /// the report.
     pub fn picture(png: &[u8]) -> Option<Self> {

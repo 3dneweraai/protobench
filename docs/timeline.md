@@ -63,3 +63,35 @@ that is not known.
 
 The code is in `crates/app/src/before.rs`, and the search itself in
 `crates/project/src/build/tape/back.rs`.
+
+## A run in a file
+
+**Save the run in a file**, on the line of the run and in the palette, keeps all
+that was done since the bench was turned on: each button pressed, each knob
+turned, each line typed, and when. The project is in it as it was then, with its
+program and what that was made from. It works with nothing recorded too, for what
+is done to the bench is always written down.
+
+Dropping the file on the window opens it, and so does `protobench run.json` on a
+computer. The run is done again from the start, as fast as the computer goes, and
+the bench that was there stays until it is ready, or for good if one stops
+waiting. Then the line of the run has all of it to go back in, up to as much
+memory as a recording takes.
+
+- It is the same run to the last bit, on another system too. The file has a sum of
+  all there was on the bench at the end, and the window says so when it is not the
+  same: that is what a newer Protobench, with a part that behaves better, makes
+  of it.
+- It is small: the state of the bench is not in it. A run that nobody touches takes
+  some hundred bytes besides the project, for a minute or for an hour. What takes
+  room is dragging a knob, and running slower than real time.
+- Past fifty thousand things done it is let go of, and can no longer be saved. Some
+  fifteen minutes at a hundredth of the speed are that.
+- Anybody who opens the file sees what was typed to the board, as the project's
+  name and code. A report of a problem has a box for it, which nobody ticks but
+  the person. A crash that closes the window goes with no run.
+
+The file is a [`Bundle`](../crates/app/src/bundle.rs), the text of a project with
+its program, and its `run` has a version of its own. The code is in
+`crates/app/src/again.rs`, `crates/app/src/sim/again.rs`,
+`crates/project/src/replay.rs` and `crates/project/src/build/tape/log.rs`.

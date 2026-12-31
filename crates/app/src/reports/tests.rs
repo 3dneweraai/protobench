@@ -457,6 +457,19 @@ fn a_person_tells_of_a_problem_in_their_words_and_with_what_they_tick() {
         click(&mut harness, photo);
         fits(&harness, &[send, not_now, photo]);
         picture(&mut harness, &format!("{name}-photo.png"));
+        let (run, _) = with_run();
+        harness.get_by_label(run).scroll_to_me();
+        harness.run_steps(3);
+        // Not until it is ticked.
+        let goes = |harness: &Harness<'static, App>| {
+            let offer = harness.state().offers.showing.as_ref().unwrap();
+            offer.lines.join("\n").contains("run.json")
+        };
+        assert!(!goes(&harness));
+        click(&mut harness, run);
+        assert!(goes(&harness));
+        fits(&harness, &[send, not_now, run]);
+        picture(&mut harness, &format!("{name}-run.png"));
         // The next ones are asked about whatever is said here.
         assert!(!shows(&harness, without_asking().0));
 
@@ -466,6 +479,10 @@ fn a_person_tells_of_a_problem_in_their_words_and_with_what_they_tick() {
         let sent = String::from_utf8_lossy(&parcel.body);
         assert!(sent.contains("The LED o/ is dark") && sent.contains("screenshot.png"));
         assert!(!sent.contains("project.json"));
+        // Whoever gets it opens it, and it is the same run.
+        let run = sent.lines().find(|line| line.contains("\"run\":")).unwrap();
+        let run = crate::Bundle::read(run).unwrap().run.unwrap().unwrap();
+        assert!(run.sum().is_some());
         let png = parcel.body.windows(4).position(|four| four == b"\x89PNG");
         let shown = preview::decode(&parcel.body[png.unwrap()..]).unwrap();
         assert_eq!(shown.resolution(), [960, 600]);

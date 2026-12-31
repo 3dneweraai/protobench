@@ -6,6 +6,7 @@ use crate::feature::Feature;
 pub(crate) static FEATURES: &[&Feature] = &[
     &crate::above::FEATURE,
     &crate::accuracy::FEATURE,
+    &crate::again::FEATURE,
     &crate::analyzer::FEATURE,
     &crate::arrange::FEATURE,
     &crate::assistant::FEATURE,

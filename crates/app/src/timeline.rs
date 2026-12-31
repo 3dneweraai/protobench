@@ -77,7 +77,7 @@ const ACTIONS: &[Action] = &[
 
 /// What a recording may take, in bytes: past it, the oldest is let go. A page
 /// shares its memory with the rest of the browser.
-const MOST: usize = if cfg!(target_arch = "wasm32") {
+pub(crate) const MOST: usize = if cfg!(target_arch = "wasm32") {
     16_000_000
 } else {
     64_000_000
@@ -227,6 +227,10 @@ impl App {
                     );
                     if theme::icon_button(ui, icon::CLOSE, name, false).clicked() {
                         self.sim.remember(None);
+                    }
+                    let name = tr("Save the run in a file", "Salvar a execução em um arquivo");
+                    if theme::drawn_button(ui, name, false, crate::again::save).clicked() {
+                        self.save_run();
                     }
                     // Always there, for the rest to stay where it is.
                     ui.add_enabled_ui(is_back, |ui| {

@@ -135,7 +135,7 @@ pub(crate) struct Diagram {
     made: Option<Made>,
     /// The folder it is saved in, when it is not where downloads go.
     #[cfg(not(target_arch = "wasm32"))]
-    folder: Option<std::path::PathBuf>,
+    pub(crate) folder: Option<std::path::PathBuf>,
 }
 
 /// The drawing of a project, for as long as it is the same.

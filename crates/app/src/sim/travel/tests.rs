@@ -5,7 +5,7 @@ use crate::Opened;
 
 const MOST: Option<usize> = Some(16_000_000);
 
-fn example(name: &str) -> Sim {
+pub(in crate::sim) fn example(name: &str) -> Sim {
     let example = crate::EXAMPLES
         .iter()
         .find(|e| e.firmware == format!("{name}.hex"))
@@ -15,13 +15,13 @@ fn example(name: &str) -> Sim {
     Sim::new(Opened { project, program }).unwrap()
 }
 
-fn part(sim: &Sim, id: &str) -> usize {
+pub(in crate::sim) fn part(sim: &Sim, id: &str) -> usize {
     let parts = &sim.opened.project.parts;
     parts.iter().position(|part| part.id == id).unwrap()
 }
 
 /// Picture by picture, as the window goes.
-fn run(sim: &mut Sim, pictures: u32) {
+pub(in crate::sim) fn run(sim: &mut Sim, pictures: u32) {
     for _ in 0..pictures {
         sim.frame(1.0 / 60.0);
     }
@@ -31,7 +31,7 @@ fn run(sim: &mut Sim, pictures: u32) {
 /// All that a person sees of the bench, but for what is evened out over the
 /// last pictures.
 #[derive(Debug, PartialEq)]
-struct Seen {
+pub(in crate::sim) struct Seen {
     at: Time,
     state: Vec<u8>,
     said: Vec<(String, bool)>,
@@ -43,7 +43,7 @@ struct Seen {
     found: Vec<String>,
 }
 
-fn seen(sim: &Sim) -> Seen {
+pub(in crate::sim) fn seen(sim: &Sim) -> Seen {
     let mut state = Vec::new();
     sim.built.snapshot(&mut state).unwrap();
     Seen {

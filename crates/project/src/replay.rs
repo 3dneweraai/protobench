@@ -143,6 +143,13 @@ fn over(acts: &Acts, at: Time) -> Option<Time> {
     })
 }
 
+impl Default for Replay {
+    /// A bench that nothing was done to.
+    fn default() -> Self {
+        Self::new(Vec::new(), None)
+    }
+}
+
 impl Replay {
     pub(crate) fn new(acts: Vec<Acts>, sum: Option<u64>) -> Self {
         let to = acts
