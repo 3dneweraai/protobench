@@ -16,8 +16,9 @@ use crate::{Way, board::Board, place::WIDE};
 pub(crate) struct Dice(u32);
 
 impl Dice {
-    pub(crate) fn new() -> Self {
-        Self(7)
+    /// Others for each look.
+    pub(crate) fn new(look: u32) -> Self {
+        Self(7 + 92 * look)
     }
 
     /// One of the first so many numbers, from 0.
@@ -38,6 +39,8 @@ impl Dice {
 /// How long to look, in steps and never in time.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Effort {
+    /// How many times it was looked for before: the dice fall another way.
+    pub(crate) look: u32,
     /// How many times it starts again.
     pub(crate) rounds: usize,
     /// How many moves are tried each time.
@@ -50,10 +53,11 @@ impl Effort {
     /// About as long as it takes for the best that was found not to get much
     /// better, for so many parts. A step takes longer the more parts there are,
     /// so past some of them there are fewer.
-    pub(crate) fn whole(way: Way, parts: usize) -> Self {
+    pub(crate) fn whole(way: Way, parts: usize, look: u32) -> Self {
         let parts = parts.max(1);
         match way {
             Way::Breadboard => Self {
+                look,
                 rounds: 3,
                 tries: (150 * parts * parts)
                     .clamp(1_000, 20_000)
@@ -61,6 +65,7 @@ impl Effort {
                 most: 150_000,
             },
             Way::Direct => Self {
+                look,
                 rounds: 4,
                 tries: (300 * parts).max(1_000).min(100_000 / parts),
                 most: 40_000,
@@ -71,6 +76,7 @@ impl Effort {
     /// Just enough to tell whether there is room at all.
     pub(crate) fn short() -> Self {
         Self {
+            look: 0,
             rounds: 1,
             tries: 2_000,
             most: 20_000,
@@ -102,9 +108,12 @@ struct Search<'a> {
     steps: usize,
 }
 
-/// Gives every piece that moves the best place found, and answers how many
-/// steps it took.
-pub(crate) fn search(board: &mut Board, moving: &[usize], effort: Effort) -> usize {
+/// The choice of each piece, and what the whole of them costs.
+pub(crate) type Found = (i64, Vec<Option<usize>>);
+
+/// The best places found each time it starts again, from those that cost the
+/// least, and how many steps it took. The pieces are left in the first.
+pub(crate) fn search(board: &mut Board, moving: &[usize], effort: Effort) -> (Vec<Found>, usize) {
     let mates = (0..board.pieces.len())
         .map(|piece| mates(board, piece))
         .collect();
@@ -116,11 +125,11 @@ pub(crate) fn search(board: &mut Board, moving: &[usize], effort: Effort) -> usi
         moving,
         mates,
         on,
-        dice: Dice::new(),
+        dice: Dice::new(effort.look),
         steps: 0,
     };
-    search.run(effort);
-    search.steps
+    let found = search.run(effort);
+    (found, search.steps)
 }
 
 fn mates(board: &Board, piece: usize) -> Vec<Mate> {
@@ -152,12 +161,13 @@ fn on(board: &Board, piece: usize) -> Vec<Vec<usize>> {
 }
 
 impl Search<'_> {
-    fn run(&mut self, effort: Effort) {
+    fn run(&mut self, effort: Effort) -> Vec<Found> {
         self.greedy();
-        let start = self.board.at.clone();
-        let mut best = (self.board.total, start.clone());
+        let start = (self.board.total, self.board.at.clone());
+        let mut all = Vec::new();
         for _ in 0..effort.rounds {
-            self.board.set(&start, self.moving);
+            self.board.set(&start.1, self.moving);
+            let mut best = start.clone();
             let mut warmth = WARM;
             for n in 0..effort.tries {
                 if n % (effort.tries / COOLINGS).max(1) == 0 && n > 0 {
@@ -171,9 +181,20 @@ impl Search<'_> {
                     best = (self.board.total, self.board.at.clone());
                 }
             }
+            all.push(best);
         }
-        self.board.set(&best.1, self.moving);
-        self.descend(effort.most);
+        all.sort_unstable();
+        for one in &mut all {
+            self.board.set(&one.1, self.moving);
+            self.descend(effort.most);
+            *one = (self.board.total, self.board.at.clone());
+        }
+        all.sort_unstable();
+        all.dedup();
+        if let Some((_, best)) = all.first() {
+            self.board.set(best, self.moving);
+        }
+        all
     }
 
     /// One part after another, those with more legs and more to do with what
