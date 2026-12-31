@@ -13,6 +13,7 @@ process are adapters, and swapping one does not touch the rest.
 | `conformance` | The checks every engine has to pass. |
 | `accuracy` | How close to a reference something comes, as the numbers a run found. |
 | `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. The `ATmega2560` is made of the same parts, with its eleven ports, six timers, four serial ports and sixteen analog inputs. What a chip has and is not simulated stops the program and says so. |
+| `engine-esp` | The processor of the ESP32-C3 in Rust, every instruction. The rest of the chip comes next. |
 | `engine-simavr` | The same chips run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
 | `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. |
