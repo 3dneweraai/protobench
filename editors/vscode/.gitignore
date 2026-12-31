@@ -1,0 +1,6 @@
+node_modules/
+out/
+media/pkg/
+LICENSE-*
+*.vsix
+.vscode-test/

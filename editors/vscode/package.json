@@ -1,0 +1,70 @@
+{
+  "name": "protobench",
+  "displayName": "Protobench",
+  "description": "An Arduino Uno and the circuit around it, simulated in 3D beside the code: build and run on save, serial in a terminal, and scenarios in the Test Explorer",
+  "version": "0.1.0",
+  "publisher": "3dneweraai",
+  "license": "MIT OR Apache-2.0",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/3dneweraai/protobench",
+    "directory": "editors/vscode"
+  },
+  "bugs": "https://github.com/3dneweraai/protobench/issues",
+  "categories": ["Testing", "Visualization", "Other"],
+  "keywords": ["arduino", "avr", "simulator", "circuit", "electronics"],
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./out/extension.js",
+  "activationEvents": ["workspaceContains:**/tests/*.{yaml,yml}", "workspaceContains:**/project.json"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Protobench compiles and runs what is in the folder."
+    },
+    "virtualWorkspaces": { "supported": false, "description": "The protobench command reads files of this computer." }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "protobench.openBench", "title": "Open the Bench Beside", "category": "Protobench", "icon": "$(circuit-board)" },
+      { "command": "protobench.buildAndRun", "title": "Build and Run", "category": "Protobench", "icon": "$(debug-restart)" },
+      { "command": "protobench.showSerial", "title": "Show the Serial Terminal", "category": "Protobench" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "protobench.openBench", "group": "navigation", "when": "resourceExtname =~ /^\\.(ino|c)$/ && protobench.hasProject" }
+      ]
+    },
+    "configuration": {
+      "title": "Protobench",
+      "properties": {
+        "protobench.command": {
+          "type": "string",
+          "default": "protobench",
+          "scope": "machine-overridable",
+          "markdownDescription": "The `protobench` command: its name, when it is on the path, or where it is. The bench is shown without it. It compiles the program and tries the scenarios."
+        },
+        "protobench.runOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Compile the program when its source is saved, and turn the board on again with it."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "bundle": "node bundle.mjs",
+    "build": "tsc -p .",
+    "test:unit": "node --test out/test/words.test.js",
+    "test": "node out/test/run.js",
+    "package": "vsce package --no-dependencies --out protobench.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/vscode": "1.100.0",
+    "@vscode/test-electron": "4.0.0",
+    "@vscode/vsce": "4.1.1",
+    "typescript": "7.1.2"
+  },
+  "overrides": { "minimatch": "^11.0.31" }
+}
