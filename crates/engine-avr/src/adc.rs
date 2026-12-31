@@ -38,9 +38,9 @@ const WRITTEN: u64 = 2;
 /// The voltages the chip has to measure, and to compare.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Analog {
-    /// On the pins of port C.
+    /// On the inputs of the converter.
     pub(crate) volts: [f64; 8],
-    /// On `AIN0` and `AIN1`, which are PD6 and PD7.
+    /// On `AIN0` and `AIN1`.
     pub(crate) inputs: [f64; 2],
     pub(crate) supply: f64,
 }
