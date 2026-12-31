@@ -15,3 +15,36 @@ does not do yet, such as being a slave on a bus, stops the program and says so.
 
 [`examples`](../examples/) has a project for most of them, each with its firmware in C, and
 `examples/sketches` the same as Arduino sketches.
+
+## The push button
+
+It is the common one, of 6 or 12 mm, with four legs. They are two contacts of
+two legs each:
+
+```text
+        10    12
+   f    o      o
+   gap  |      |     each contact is one piece of metal across the gap
+   e    o      o
+        10    12
+```
+
+The legs that face each other across the gap, `e10` and `f10`, are always
+joined. A press joins `10` and `12`, which are two columns apart. That is how the
+Omron B3F and the E-Switch TL3300 are made, by their datasheets, and how KiCad
+draws both sizes.
+
+A project names one leg of each contact, at opposite corners: `"legs": ["e10",
+"f12"]`. The other two are where the part puts them. They take their holes, and a
+wire on their column is joined to the button, as on the table.
+
+**Older projects** have both legs in one column, `["e10", "f10"]`. That is read as
+a button with two legs, and it works as it always did: it opens, simulates and
+checks the same, and nobody's file is changed. Dragging it to another place, or
+arranging the circuit, puts it on four legs. The [guided assembly](assembly.md)
+does so by itself, in the steps and not on the bench. A button anywhere else that
+is not two opposite corners has two legs too. One that was written by hand at two
+opposite corners now has the other two legs.
+
+Buttons with two legs exist (Omron B3F-6000), and so may others with four that
+are joined another way. If yours is always pressed, turn it a quarter.

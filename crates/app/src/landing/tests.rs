@@ -109,6 +109,31 @@ fn a_part_held_over_another_shows_the_holes_beside_it_and_goes_there() {
 
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
+fn a_button_lights_the_holes_of_its_four_legs() {
+    let wide = vec2(1280.0, 800.0);
+    for (size, name) in [(wide, "land-button.png"), (PHONE, "land-button-phone.png")] {
+        let mut harness = start(size, Theme::Dark);
+        harness.state_mut().pick_up(Kind::Button, true);
+        let over = between(&harness, "e25", "f27", size);
+        harness.hover_at(over);
+        harness.run_steps(2);
+        assert_eq!(
+            held(&harness),
+            (vec!["e25".to_owned(), "f27".to_owned()], None)
+        );
+        picture(&mut harness, name);
+        harness.drag_at(over);
+        harness.run_steps(1);
+        harness.drop_at(over);
+        harness.run_steps(2);
+        let button = &harness.state().sim.opened.project.parts[3];
+        assert_eq!(button.holes().len(), 4);
+        picture(&mut harness, &name.replace("land", "landed"));
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
 fn the_end_of_a_wire_says_what_it_goes_to() {
     let mut harness = start(DESK, Theme::Light);
     let from = at(&harness, "a25", DESK);
