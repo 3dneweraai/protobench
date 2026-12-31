@@ -16,8 +16,10 @@ A pull request that keeps to its own files gets:
   WebAssembly, and has to be the same to the last bit (`scripts/same.sh`).
 - **Window (n of m)**: the window tests of the modules of `crates/app/src` it
   touches, and only those. A change to `shelf.rs` runs `shelf::`; one inside
-  `palette/` runs `palette::`. A change that touches no module of the window
-  runs none.
+  `palette/` runs `palette::`. A line added to the list of the features,
+  `features.rs`, also runs the tests of what holds for every feature, in
+  `bars::`, `feature::` and `keys::`. A change that touches no module of the
+  window runs none.
 
 When those are green it is merged. Nothing else is waited for.
 
@@ -28,8 +30,8 @@ The short one with every window test, in six shards. It runs:
 - for every push to `main`, which is where pull requests meet: each was
   checked alone, and this says whether they hold together;
 - for a pull request that touches one of the files every window is drawn
-  through (`app.rs`, `main.rs`, `panels.rs`, `theme.rs`, `text.rs`,
-  `trail.rs`);
+  through (`app.rs`, `main.rs`, `theme.rs`, `text.rs`) or every feature stands
+  on (`feature.rs`, `states.rs`, `bars.rs`, `column.rs`, `keys.rs`);
 - for a pull request whose modules hold more than sixty window tests, where
   all of them are as quick.
 
