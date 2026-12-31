@@ -44,6 +44,18 @@ fn opens(harness: &mut Window) {
     assert!(harness.state().is_arranging());
 }
 
+/// Opens the panel by its button, on the bar or beside the bench. Which of the
+/// two depends on what else is on the bar.
+fn press_its_button(harness: &mut Window) {
+    let name = feature::action("arrange").unwrap().called().0;
+    let beside = harness.query_by_label(name).map(|button| button.click());
+    if beside.is_none() {
+        press(harness, &format!("{name} (A)"));
+    }
+    harness.run_steps(3);
+    assert!(harness.state().is_arranging());
+}
+
 fn table(harness: &Window) -> &Table {
     let order = harness.state().states.get::<Order>();
     order.open.as_ref().unwrap()
@@ -90,8 +102,7 @@ fn each_way_is_shown_before_anything_changes_and_one_undo_brings_it_back() {
             let undos = harness.state().past.len();
             picture(&mut harness, &format!("{name}-1-before.png"));
 
-            let button = feature::action("arrange").unwrap().called().0;
-            press(&mut harness, &format!("{button} (A)"));
+            press_its_button(&mut harness);
             pick(&mut harness, way);
             assert_eq!(harness.state().sim.opened, was, "it is only shown");
             assert_eq!(harness.state().past.len(), undos);
@@ -136,7 +147,7 @@ fn its_button_takes_the_place_of_no_other_and_is_there_in_any_window() {
     assert!(harness.state().is_arranging());
 
     // With room for it, it is on the bar and nowhere else.
-    let mut harness = with(WIDE, Theme::Light, read(DIMMER));
+    let mut harness = with(vec2(1920.0, 1080.0), Theme::Light, read(DIMMER));
     harness.get_by_label(sound);
     assert!(harness.query_by_label(in_panel).is_none());
     harness.get_by_label(&on_bar).click();
