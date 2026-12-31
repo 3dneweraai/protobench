@@ -335,16 +335,12 @@ fn a_person_chooses_what_to_wait_for_and_finds_what_was_said() {
     harness.run_steps(4);
     // The menu went, and the sheet did not go with it.
     assert!(state(&harness).open);
-    // It writes to the display again in a second of its time, which a slow
-    // computer takes longer to get to.
-    for _ in 0..1_000 {
-        if state(&harness).found.is_some() {
-            break;
-        }
-        harness.run_steps(1);
-    }
+    // The temperature does not change, so that nothing else is written, until
+    // the bench starts again: then the display is set up.
+    assert_eq!(state(&harness).found, None);
+    harness.state_mut().sim.restart();
+    harness.run_steps(40);
     assert_ne!(state(&harness).found, None);
-    harness.run_steps(4);
     picture(&mut harness, "analyzer-caught.png");
 
     let field = tr("Search what was said", "Buscar no que foi dito");
