@@ -5,7 +5,7 @@ use protobench_core::BenchError;
 use protobench_engine_avr::parse_hex;
 
 use super::{AGES, Act, Acts, Built, EVERY, FURTHEST, Tape, pack, unpack};
-use crate::{Kind, Part, Project, build};
+use crate::{Kind, Part, Project, Terminal, Wave, build};
 
 // The same files as in the tests of the snapshots, which are a module of
 // their own.
@@ -269,6 +269,50 @@ fn a_part_burns_again_at_its_instant_and_is_whole_before_it() {
         run.sees(step);
         assert_eq!(run.built.is_burnt(led), is_burnt, "step {step}");
     }
+}
+
+#[test]
+fn a_generator_plays_again_what_it_was_told_at_its_instant() {
+    let (mut project, program) = example("blink");
+    let square = |hertz| Wave::Square { hertz, duty: 0.3 };
+    project.add_generator(square(700.0), vec![Terminal::parse("D7")]);
+    let mut run = Run::new(&project, &program, LEAST);
+    let mut now = project.generators[0].clone();
+    run.steps(140);
+    now.wave = square(1_300.0);
+    run.built.set_generator(0, &now);
+    run.steps(140);
+    now.on = false;
+    run.built.set_generator(0, &now);
+    run.steps(20);
+    let end = run.built.bench.now();
+    for step in [299, 279, 141, 139, 281, 150] {
+        run.sees(step);
+    }
+    // To change it is another run from there on.
+    run.built.set_generator(0, &now);
+    let past = run.built.past().unwrap();
+    assert!(!past.is_behind && past.dropped == 1 && past.to < end);
+}
+
+#[test]
+fn what_a_generator_is_told_counts_in_what_it_takes() {
+    let (mut project, program) = example("blink");
+    let steps = (0..2_000).map(|n| (f64::from(n) / 1e3, Some(1.0)));
+    let table = Wave::Table {
+        steps: steps.collect(),
+        every: None,
+    };
+    project.add_generator(table, vec![Terminal::parse("D7")]);
+    let most = 800_000;
+    let mut run = Run::new(&project, &program, most);
+    for _ in 0..60 {
+        run.built.set_generator(0, &project.generators[0]);
+        run.steps(20);
+    }
+    // Some 48 kB each time.
+    let past = run.built.past().unwrap();
+    assert!(past.bytes <= most && past.from > Time::ZERO, "{past:?}");
 }
 
 #[test]
