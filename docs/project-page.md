@@ -50,12 +50,18 @@ or when GitHub does not answer, a project that was seen before shows as it was,
 and the page says from when. One that GitHub says is not there is forgotten: its
 author may have taken it away.
 
-`schematic.svg` is not read. The schematic, the list and the wiring are made
-again from `project.json`, by `crates/page`: the crates that read a project,
+`schematic.svg` is not read. The schematic, the list, the wiring and
+[the steps that build it](assembly.md) are made again from `project.json`, by `crates/page`: the crates that read a project,
 count what there is to buy and draw the circuit in the window, built into a
 WebAssembly of their own, `web/pkg/page.js`. So the page never shows a project
 the bench would refuse, and says the same things in the same words. It works
 away from the page, and is put away if it takes too long.
+
+The steps, with a picture of each, open as a page of their own, to be printed or
+kept beside the breadboard. That page is made in the browser, and is under the
+policy of this one: it can run nothing, and the one style it has is let in by
+its hash, in `web/p/index.html`. When that style changes, `scripts/page-test.mjs`
+fails and says the new one. A project with more than 250 steps has none.
 
 ## What the author says
 
