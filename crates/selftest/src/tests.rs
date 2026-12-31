@@ -188,9 +188,15 @@ fn a_nano_is_right_and_what_is_wrong_on_it_is_found() {
     };
     // On pin 13 there is the light of the board, and it is tried on another.
     let mut on_its_light = Project::empty("light", "light.hex");
-    on_its_light.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("a5"), at("a9")]);
+    on_its_light.add_part(
+        Kind::ours("resistor").with("ohms", 220.0),
+        vec![at("a5"), at("a9")],
+    );
     let red = LedColor::Red;
-    on_its_light.add_part(Kind::Led { color: red }, vec![at("b9"), at("b10")]);
+    on_its_light.add_part(
+        Kind::ours("led").with_chosen("color", red.word()),
+        vec![at("b9"), at("b10")],
+    );
     for (from, to) in [("D13", "b5"), ("GND", "c10")] {
         on_its_light.add_wire(at(from), at(to));
     }
