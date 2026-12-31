@@ -1,0 +1,256 @@
+// Compiles a program for the Uno here, with no server: avr-gcc, its assembler
+// and its linker are WebAssembly, and each step is one of them made anew, with
+// the files it needs in memory. tools/avr-web makes them, from the versions of
+// the container a desktop compiles in: a program in C is the same to the last
+// byte. It runs in a worker of the page (worker.js), and in Node for its test.
+
+import { includes, source } from "./sketch.js";
+
+/// A compiler that cannot be reached, which is not what is wrong with the code.
+export class Unreachable extends Error {}
+
+const CHIP = ["-mn-flash=1", "-mno-skip-bug", "-quiet", "-mdouble=32", "-mlong-double=64", "-mmcu=avr5"];
+const DEFINED = ["-imultilib", "avr5", "-D__AVR_ATmega328P__", "-D__AVR_RODATA_IN_RAM__=1",
+  "-D__AVR_DEVICE_NAME__=atmega328p"];
+const HEADERS = ["-nostdinc", "-isystem", "/gcc/include", "-isystem", "/avr/include"];
+const ASSEMBLE = ["--gdwarf-5", "-mmcu=avr5", "-mgcc-isr", "-mno-skip-bug"];
+/// As `avr-gcc -Os -g -std=gnu11 -Wall` does.
+const C = [...DEFINED, "-D", "F_CPU=16000000UL", ...CHIP, "-g", "-Os", "-Wall", "-std=gnu11"];
+/// As the Arduino IDE compiles for an Uno, but for the optimization at link
+/// time, which is a program that starts others.
+const UNO = [...DEFINED, "-D", "F_CPU=16000000L", "-D", "ARDUINO=10607", "-D", "ARDUINO_AVR_UNO",
+  "-D", "ARDUINO_ARCH_AVR", ...CHIP, "-g", "-Os", "-ffunction-sections", "-fdata-sections",
+  "-I/core", "-I/variant"];
+const CPP = [...UNO, "-std=gnu++11", "-fpermissive", "-fno-exceptions", "-fno-threadsafe-statics",
+  "-fno-rtti", "-fno-enforce-eh-specs"];
+
+const text = new TextDecoder();
+
+const unpacked = (body, how = "gzip") => new Response(body).body.pipeThrough(new DecompressionStream(how));
+
+/// The files of a tar, by their names.
+const untar = (bytes) => {
+  const files = new Map();
+  const word = (from, length) => text.decode(bytes.subarray(from, from + length)).replace(/\0.*$/s, "");
+  for (let at = 0; at + 512 <= bytes.length && bytes[at];) {
+    const size = parseInt(word(at + 124, 12), 8);
+    const folder = word(at + 345, 155);
+    files.set(`/${folder ? `${folder}/` : ""}${word(at, 100)}`, bytes.subarray(at + 512, at + 512 + size));
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  return files;
+};
+
+/// The files of a zip, by their names.
+const unzip = async (bytes) => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = bytes.length - 22;
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error("not a zip");
+  const files = new Map();
+  let at = view.getUint32(end + 16, true);
+  for (let left = view.getUint16(end + 10, true); left > 0; left--) {
+    const [how, size] = [view.getUint16(at + 10, true), view.getUint32(at + 20, true)];
+    const [name, extra, comment] = [28, 30, 32].map((n) => view.getUint16(at + n, true));
+    const local = view.getUint32(at + 42, true);
+    const from = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    const body = bytes.subarray(from, from + size);
+    const named = text.decode(bytes.subarray(at + 46, at + 46 + name));
+    if (!named.endsWith("/")) {
+      files.set(named, how ? new Uint8Array(await new Response(unpacked(body, "deflate-raw")).arrayBuffer()) : body);
+    }
+    at += 46 + name + extra + comment;
+  }
+  return files;
+};
+
+/// Makes the compiler. `get(address)` answers a file as a `Response`, by its
+/// name beside the others or by its whole address; `script(name)` is the
+/// module of a tool. `tell(got, all)` hears of the bytes that come.
+export const compiler = ({ get, script, tell = () => {} }) => {
+  const kept = new Map();
+  /// What is asked for once and kept, unless it did not come.
+  const once = (name, make) => {
+    if (!kept.has(name)) {
+      kept.set(name, make().catch((error) => { kept.delete(name); throw error; }));
+    }
+    return kept.get(name);
+  };
+  const fetched = async (address) => {
+    let response;
+    try {
+      response = await get(address);
+    } catch (error) {
+      throw new Unreachable(`${address}: ${error.message}`);
+    }
+    if (!response.ok) throw new Unreachable(`${address}: ${response.status}`);
+    return response;
+  };
+  const index = () => once("files.json", async () => (await fetched("files.json")).json());
+  /// How much is coming, of how much, for who waits for it.
+  const coming = { got: 0, all: 0 };
+  const counted = (response, size) => {
+    coming.all += size;
+    return response.body.pipeThrough(new TransformStream({
+      transform(chunk, out) {
+        coming.got += chunk.length;
+        tell(coming.got, coming.all);
+        out.enqueue(chunk);
+      },
+    }));
+  };
+  const came = async (stream, what) => {
+    try {
+      return await stream;
+    } catch (error) {
+      // It stopped on the way, or what came is not what it should be.
+      throw Object.assign(new Unreachable(`${what}: ${error.message}`), { isBroken: true });
+    }
+  };
+
+  const pack = ({ file, size }) => once(file, async () => {
+    const body = unpacked(counted(await fetched(file), size));
+    return untar(new Uint8Array(await came(new Response(body).arrayBuffer(), file)));
+  });
+  const tool = (name) => once(name, async () => {
+    const { size } = (await index()).tools[name];
+    const [{ default: make }, response] = await Promise.all([
+      script(`${name}.js`).catch((error) => { throw new Unreachable(`${name}.js: ${error.message}`); }),
+      fetched(`${name}.wasm.gz`),
+    ]);
+    const body = unpacked(counted(response, size));
+    const compiled = WebAssembly.compileStreaming(new Response(body, { headers: { "content-type": "application/wasm" } }));
+    return { make, module: await came(compiled, name) };
+  });
+
+  /// Runs a tool on these files, and answers what it left and what it said.
+  const run = async (name, given, files, wanted) => {
+    const { make, module } = await tool(name);
+    const said = [];
+    const made = await make({
+      print: (line) => said.push(line),
+      printErr: (line) => said.push(line),
+      instantiateWasm: (imports, done) => {
+        WebAssembly.instantiate(module, imports).then((instance) => done(instance, module));
+        return {};
+      },
+    });
+    made.FS.mkdirTree("/work");
+    for (const [path, body] of files) {
+      made.FS.mkdirTree(path.slice(0, path.lastIndexOf("/")) || "/");
+      made.FS.writeFile(path, body);
+    }
+    made.FS.chdir("/work");
+    let ended;
+    try {
+      ended = made.callMain(given);
+    } catch (error) {
+      // The compiler itself broke, or took all the memory there is.
+      ended = 1;
+      said.push(`${name}: ${error.message ?? error}`);
+    }
+    const left = made.FS.analyzePath(wanted).exists ? made.FS.readFile(wanted) : null;
+    return { ok: ended === 0 && left !== null, said: said.join("\n").trim(), left };
+  };
+
+  /// One source to one object.
+  const object = async (name, given, file, files) => {
+    const compiled = await run(name, [...given, file, "-o", "out.s"], files, "/work/out.s");
+    if (!compiled.ok) return compiled;
+    const assembled = await run("as", [...ASSEMBLE, "-o", "out.o", "out.s"], [["/work/out.s", compiled.left]], "/work/out.o");
+    return { ...assembled, said: [compiled.said, assembled.said].filter(Boolean).join("\n") };
+  };
+
+  const link = async (given, files, libraries) => {
+    const c = await pack((await index()).packs.c);
+    const all = [...files, ...[...c].filter(([path]) => path.startsWith("/lib/"))];
+    return run("ld", ["-mavr5", "-T", "/lib/avr5.ld", "-Tdata", "0x800100", "-o", "out.elf", "/lib/crtatmega328p.o", "-L/lib",
+      "--print-memory-usage", ...given, "--start-group", ...libraries, "-lgcc", "-lm", "-lc", "-latmega328p", "--end-group"],
+    all, "/work/out.elf");
+  };
+  const headers = (files) => [...files].filter(([path]) => !path.startsWith("/lib/"));
+
+  const plain = async (code) => {
+    const { packs } = await index();
+    // What each step needs comes while the first one runs.
+    const [c] = await Promise.all([pack(packs.c), tool("cc1"), tool("as"), tool("ld")]);
+    const made = await object("cc1", [...C, ...HEADERS], "main.c", [...headers(c), ["/work/main.c", code]]);
+    if (!made.ok) return made;
+    const linked = await link(["main.o"], [["/work/main.o", made.left]], []);
+    return { ...linked, warned: made.said };
+  };
+
+  /// A library that is not ours to give: it comes from where the Arduino IDE
+  /// gets it, and is compiled here.
+  const elsewhere = ({ id, name, from }) => once(id, async () => {
+    let bytes;
+    try {
+      const response = await fetched(from.url);
+      bytes = new Uint8Array(await came(response.arrayBuffer(), from.url));
+    } catch (error) {
+      if (error instanceof Unreachable) error.library = name;
+      throw error;
+    }
+    const sum = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((n) => n.toString(16).padStart(2, "0")).join("");
+    if (sum !== from.sha256) throw Object.assign(new Unreachable(`${from.url} is not what it was`), { library: name });
+    const all = [...await unzip(bytes)].map(([path, body]) => [path.slice(path.indexOf("/") + 1), body]);
+    const inside = all.some(([path]) => path.startsWith("src/")) ? "src/" : "";
+    const own = all.filter(([path]) => path.startsWith(inside) && !/(^|\/)(examples|extras)\//.test(path))
+      .map(([path, body]) => [`/libraries/${id}/${path.slice(inside.length)}`, body]);
+    return new Map(own.filter(([path]) => /\.(h|hpp|c|cpp|S)$/.test(path)));
+  });
+
+  const sketch = async (code) => {
+    const { packs, libraries } = await index();
+    const asked = includes(code);
+    const used = new Map();
+    const use = (library) => {
+      if (used.has(library.id)) return;
+      used.set(library.id, library);
+      for (const id of library.needs) use(libraries.find((one) => one.id === id));
+    };
+    for (const header of asked) {
+      const library = libraries.find(({ headers: its }) => its.includes(header));
+      if (library) use(library);
+    }
+    const mine = [...used.values()];
+    const [c, core, ...theirs] = await Promise.all([pack(packs.c), pack(packs.arduino),
+      ...mine.map((library) => (library.from ? elsewhere(library) : pack(library.pack))),
+      tool("cc1plus"), tool("as"), tool("ld")]);
+    const files = [c, core, ...theirs.slice(0, mine.length)].flatMap(headers);
+    const where = [...mine.map(({ id }) => `-I/libraries/${id}`), ...HEADERS];
+    const made = await object("cc1plus", [...CPP, "-Wall", ...where], "sketch.ino.cpp",
+      [...files, ["/work/sketch.ino.cpp", source(code)]]);
+    if (!made.ok) return made;
+    const objects = [["/work/sketch.o", made.left]];
+    // What is compiled here is so once, however often the sketch changes.
+    for (const { id } of mine.filter(({ from }) => from)) {
+      const compiled = await once(`${id}.o`, async () => {
+        const sources = files.filter(([path]) => path.startsWith(`/libraries/${id}/`) && /\.cpp$/.test(path));
+        const done = [];
+        for (const [path] of sources) done.push([path, await object("cc1plus", [...CPP, "-w", ...where], path, files)]);
+        return done;
+      });
+      for (const [n, [, one]] of compiled.entries()) {
+        if (!one.ok) return one;
+        objects.push([`/work/${id}-${n}.o`, one.left]);
+      }
+    }
+    const archives = mine.filter(({ archive }) => archive);
+    const held = [core, ...theirs.slice(0, mine.length)].flatMap((all) => [...all].filter(([path]) => path.startsWith("/lib/")));
+    const linked = await link(["--gc-sections", ...objects.map(([path]) => path.slice("/work/".length))],
+      [...objects, ...held], [...archives.map(({ id }) => `-l${id}`), "-lcore"]);
+    return { ...linked, warned: made.said };
+  };
+
+  return {
+    /// Compiles plain C, or an Arduino sketch. Answers the program with all
+    /// that is known of it, an ELF, and what was said, or what is wrong.
+    async compile(code, isSketch) {
+      Object.assign(coming, { got: 0, all: 0 });
+      const { ok, left, said, warned } = await (isSketch ? sketch(code) : plain(code));
+      // How much of the chip it takes is told only of what does not fit.
+      return ok ? { elf: left, said: warned } : { elf: null, said };
+    },
+  };
+};
