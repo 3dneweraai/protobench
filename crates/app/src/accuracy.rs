@@ -17,7 +17,8 @@ const ACTIONS: &[Action] = &[Action::new(
      confianca",
     Sign::Drawn(target),
     |_, ctx| open(ctx),
-)];
+)
+.at(15)];
 
 /// The folder of that page, where Protobench itself is.
 const FOLDER: &str = "accuracy/";
