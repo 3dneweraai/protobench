@@ -4,10 +4,11 @@
 //! `SPMCSR` says what the next SPM does, within four cycles: put a word in a
 //! buffer as long as a page, erase a page, write the buffer to a page, or let
 //! the program back in the part of the flash it was writing to. Erasing and
-//! writing take 4.5 ms each, the most the datasheet gives. In the first 28 KB
-//! the program goes on meanwhile, from the other 4, and what is there can
-//! neither be run nor read until it is let in again. In those last 4 KB the
-//! processor stops until it is done.
+//! writing take 4.5 ms each, the most the datasheet gives. In most of the
+//! flash the program goes on meanwhile, from the last few KB, and what is
+//! there can neither be run nor read until it is let in again. In those last
+//! few, 4 on an `ATmega328P` and 8 on an `ATmega2560`, the processor stops until
+//! it is done.
 //!
 //! The datasheet does not say how many cycles SPM itself takes: here it is
 //! one. What it leaves undefined stops the run.
@@ -57,7 +58,7 @@ pub(crate) struct Burner<C: Chip> {
     armed: u64,
     /// The cycle the page under way is done in.
     busy: u64,
-    /// `RWWSB`: the first 28 KB can be neither run nor read.
+    /// `RWWSB`: what it is not run from can be neither run nor read.
     closed: bool,
     /// The words put in the buffer.
     buffer: C::Page<Option<u16>>,
@@ -133,11 +134,11 @@ impl<C: Chip> Burner<C> {
         Ok(())
     }
 
-    /// SPM, over at the cycle `when`, with the address in bytes that Z holds
-    /// and the word in r1 and r0.
+    /// SPM, over at the cycle `when`, with the address in bytes that Z holds,
+    /// after `RAMPZ` where there is one, and the word in r1 and r0.
     pub(crate) fn strike(
         &mut self,
-        z: u16,
+        z: usize,
         word: u16,
         when: u64,
     ) -> Result<Struck<C::Page<u16>>, Unsupported> {
@@ -146,10 +147,10 @@ impl<C: Chip> Burner<C> {
         }
         let asked = if when <= self.armed { self.asked } else { 0 };
         (self.asked, self.armed) = (0, 0);
-        let page = usize::from(z / 2) % C::FLASH / C::PAGE * C::PAGE;
+        let page = z / 2 % C::FLASH / C::PAGE * C::PAGE;
         match asked {
             FILL => {
-                let place = &mut self.buffer[usize::from(z / 2) % C::PAGE];
+                let place = &mut self.buffer[z / 2 % C::PAGE];
                 if place.is_some() {
                     return Err("a word put twice in the buffer of a page".into());
                 }
@@ -200,7 +201,7 @@ mod tests {
     /// Asks for something at the cycle `when` and strikes right after it.
     fn strike(burner: &mut Burner, asked: u8, z: u16, word: u16, when: u64) -> Struck<[u16; PAGE]> {
         burner.write(asked, when).unwrap();
-        burner.strike(z, word, when + 1).unwrap()
+        burner.strike(z.into(), word, when + 1).unwrap()
     }
 
     #[test]

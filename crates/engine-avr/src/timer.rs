@@ -13,6 +13,8 @@ use crate::cpu::Unsupported;
 pub(crate) const TOV: u8 = 1 << 0;
 /// The count was what `OCRnA` or `OCRnB` holds: `OCFnA` and `OCFnB`.
 pub(crate) const OCF: [u8; 2] = [1 << 1, 1 << 2];
+/// `OCFnC`, of a timer with a third output.
+pub(crate) const OCFC: u8 = 1 << 3;
 /// The count was caught in `ICR1`: `ICF1`.
 pub(crate) const ICF: u8 = 1 << 5;
 

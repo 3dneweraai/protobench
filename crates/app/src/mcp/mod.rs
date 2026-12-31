@@ -145,7 +145,9 @@ const NOTES: [(&str, &str); 28] = [
     ),
     (
         "button",
-        "joins its legs while pressed; read it with the pin's pull-up, other leg to GND",
+        "joins its legs while pressed; read it with the pin's pull-up, other leg to GND. It has \
+         four, across the gap: 1 and 2 are at opposite corners, such as e10 and f12, and the \
+         other two, f10 and e12, are the same metal as the one each faces",
     ),
     ("switch", "stays `closed` or open"),
     (

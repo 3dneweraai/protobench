@@ -9,19 +9,73 @@ use protobench_contracts::{
 };
 
 use crate::{
-    ConverterLook, FlashError, Mark, PinUse, Serial, TimerLook, Trail, chip::M328p, engine::Avr,
+    ConverterLook, FlashError, Mark, Pads, PinUse, Port, Serial, TimerLook, Trail,
+    chip::{Chip, M328p, M2560},
+    disassemble,
+    engine::Avr,
 };
 
 macro_rules! chip {
     (
         $(#[$about:meta])*
-        $name:ident is $chip:ty, with $eeprom:literal bytes of EEPROM and $timers:literal timers
+        $name:ident is $chip:ty, with $pins:literal pins on
+        $ports:literal ports, $eeprom:literal bytes of EEPROM and $timers:literal timers, whose flash
+        has addresses of $at:ty
     ) => {
         $(#[$about])*
         #[derive(Debug)]
         pub struct $name(Avr<$chip>);
 
         impl $name {
+            /// How many pins its ports have. They are numbered port by port, in
+            /// the order of their letters.
+            pub const PINS: u16 = $pins;
+
+            /// A pin, by the letter of its port and its bit there. `None` when
+            /// the chip has not that one.
+            pub fn pin(port: char, bit: u16) -> Option<PinId> {
+                <$chip>::pin(port, bit).map(PinId)
+            }
+
+            /// The name the datasheet gives a register of the I/O, by its
+            /// address among the data.
+            pub fn register_name(at: u16) -> Option<&'static str> {
+                <$chip>::register(at).map(|(_, name, ..)| name)
+            }
+
+            /// An instruction as text, as [`crate::disassemble`] writes it, with
+            /// the registers of this chip.
+            pub fn disassemble(word: u16, next: u16, at: $at) -> (String, u16) {
+                disassemble::text::<$chip>(word, next, at.into())
+            }
+
+            /// Describes an engine of this chip, whichever engine it is.
+            pub fn describe(name: &str) -> Descriptor {
+                Pads::described::<$chip>(name)
+            }
+
+            /// Appends what changes on its pins when the registers of its ports
+            /// go from `before` to `after`.
+            pub fn moves(
+                pads: Pads,
+                before: [Port; $ports],
+                after: [Port; $ports],
+                out: &mut Vec<Output>,
+            ) {
+                pads.changed::<$chip>(before, after, out);
+            }
+
+            /// Updates the levels on its ports once `pin` is at `voltage`, as
+            /// [`Pads::read`] does.
+            pub fn hears(
+                pads: Pads,
+                levels: &mut [u8; $ports],
+                pin: PinId,
+                voltage: Option<Volt>,
+            ) {
+                pads.heard::<$chip>(levels, pin, voltage);
+            }
+
             /// A chip with `program` in its flash, in 16-bit words from address
             /// 0.
             pub fn new(program: &[u16], clock: Hertz, supply: Volt) -> Result<Self, FlashError> {
@@ -55,7 +109,7 @@ macro_rules! chip {
 
             /// The address in bytes of the instruction it does next, as a
             /// listing of the program gives it.
-            pub fn program_counter(&self) -> u16 {
+            pub fn program_counter(&self) -> $at {
                 self.0.program_counter()
             }
 
@@ -95,7 +149,7 @@ macro_rules! chip {
             }
 
             /// A byte of the flash.
-            pub fn flash(&self, at: u16) -> u8 {
+            pub fn flash(&self, at: $at) -> u8 {
                 self.0.flash(at)
             }
 
@@ -116,7 +170,7 @@ macro_rules! chip {
 
             /// The instruction at an address in bytes, as avr-objdump writes it,
             /// and the bytes it takes.
-            pub fn instruction(&self, at: u16) -> (String, u16) {
+            pub fn instruction(&self, at: $at) -> (String, u16) {
                 self.0.instruction(at)
             }
 
@@ -124,12 +178,12 @@ macro_rules! chip {
             /// their addresses in bytes, and no longer where it did before. The
             /// run then ends with [`EngineError::Paused`], and the next one goes
             /// on from there. With none, it costs nothing.
-            pub fn stop_at(&mut self, addresses: &[u16]) {
+            pub fn stop_at(&mut self, addresses: &[$at]) {
                 self.0.stop_at(addresses);
             }
 
             /// Where it stops, as [`Self::stop_at`] was told.
-            pub fn stops(&self) -> Vec<u16> {
+            pub fn stops(&self) -> Vec<$at> {
                 self.0.stops()
             }
 
@@ -142,24 +196,19 @@ macro_rules! chip {
             /// Looks for something in what the chip does from now on, or, with
             /// `None`, for nothing any more. What it does is the same, only
             /// slower to simulate.
-            pub fn look_for(&mut self, trail: Option<Trail>) {
+            pub fn look_for(&mut self, trail: Option<Trail<$at>>) {
                 self.0.look_for(trail);
             }
 
             /// The last of what it looks for that there was, since it began to
             /// look.
-            pub fn last_mark(&self) -> Option<Mark> {
+            pub fn last_mark(&self) -> Option<Mark<$at>> {
                 self.0.last_mark()
             }
 
             /// What the program does with a pin, since power came on.
             pub fn pin_use(&self, pin: PinId) -> PinUse {
                 self.0.pin_use(pin)
-            }
-
-            #[cfg(test)]
-            pub(crate) fn cpu_mut(&mut self) -> &mut crate::cpu::Cpu<$chip> {
-                &mut self.0.cpu
             }
         }
 
@@ -205,5 +254,17 @@ macro_rules! chip {
 
 chip! {
     /// The `ATmega328P` of an Arduino Uno.
-    Atmega328p is M328p, with 1024 bytes of EEPROM and 3 timers
+    Atmega328p is M328p, with 23 pins on 3 ports, 1024 bytes of EEPROM and 3 timers, whose flash
+    has addresses of u16
+}
+
+chip! {
+    /// The `ATmega2560` of an Arduino Mega 2560.
+    ///
+    /// So far it has its processor, with 256 KB of flash, 8 KB of RAM and 4 KB
+    /// of EEPROM, its eleven ports, the watchdog, the comparator, SPI and I²C.
+    /// Its timers, its serial ports and its converter are not simulated yet: a
+    /// program that uses one stops, and is told which register it was.
+    Atmega2560 is M2560, with 86 pins on 11 ports, 4096 bytes of EEPROM and 6 timers, whose flash
+    has addresses of u32
 }

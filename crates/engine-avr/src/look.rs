@@ -5,7 +5,7 @@ use protobench_contracts::Time;
 
 use crate::{
     TimerLook,
-    chip::{Chip, M328p, Many},
+    chip::{Address, Chip, M328p, Many},
     disassemble,
     engine::Avr,
 };
@@ -29,7 +29,7 @@ pub struct ConverterLook {
 }
 
 impl<C: Chip> Avr<C> {
-    pub(crate) fn program_counter(&self) -> u16 {
+    pub(crate) fn program_counter(&self) -> C::Address {
         bytes::<C>(self.cpu.program_counter())
     }
 
@@ -59,9 +59,9 @@ impl<C: Chip> Avr<C> {
         self.cpu.look(at)
     }
 
-    pub(crate) fn flash(&self, at: u16) -> u8 {
-        let word = self.cpu.word(usize::from(at / 2));
-        word.to_le_bytes()[usize::from(at % 2)]
+    pub(crate) fn flash(&self, at: C::Address) -> u8 {
+        let word = self.cpu.word(at.byte() / 2);
+        word.to_le_bytes()[at.byte() % 2]
     }
 
     pub(crate) fn eeprom(&self) -> &C::Eeprom {
@@ -79,18 +79,19 @@ impl<C: Chip> Avr<C> {
         self.cpu.look_converter()
     }
 
-    pub(crate) fn instruction(&self, at: u16) -> (String, u16) {
-        let at = usize::from(at / 2);
+    pub(crate) fn instruction(&self, at: C::Address) -> (String, u16) {
+        let at = at.byte() / 2;
         let (word, next) = (self.cpu.word(at), self.cpu.word(at + 1));
-        disassemble::text::<C>(word, next, bytes::<C>(at))
+        let address = u32::try_from(at % C::FLASH * 2).unwrap_or(0);
+        disassemble::text::<C>(word, next, address)
     }
 
-    pub(crate) fn stop_at(&mut self, addresses: &[u16]) {
-        let words = addresses.iter().map(|at| usize::from(at / 2));
+    pub(crate) fn stop_at(&mut self, addresses: &[C::Address]) {
+        let words = addresses.iter().map(|at| at.byte() / 2);
         self.cpu.stop_at(words);
     }
 
-    pub(crate) fn stops(&self) -> Vec<u16> {
+    pub(crate) fn stops(&self) -> Vec<C::Address> {
         self.cpu.stops().map(bytes::<C>).collect()
     }
 
@@ -100,9 +101,8 @@ impl<C: Chip> Avr<C> {
 }
 
 /// The address in bytes of a word of the flash.
-fn bytes<C: Chip>(word: usize) -> u16 {
-    // The flash is 16 K words: it fits.
-    u16::try_from(word % C::FLASH * 2).unwrap_or(0)
+fn bytes<C: Chip>(word: usize) -> C::Address {
+    C::Address::of(word % C::FLASH * 2)
 }
 
 /// The name the datasheet gives a register of the I/O, by its address among
