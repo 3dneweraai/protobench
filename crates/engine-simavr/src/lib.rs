@@ -1,4 +1,4 @@
-//! `ATmega328P` engine backed by simavr.
+//! `ATmega328P` and `ATmega2560` engine backed by simavr.
 //!
 //! simavr is under the GPL, so it runs in a process of its own
 //! (`tools/simavr-bridge`), which this crate starts and exchanges numbers with.
@@ -9,11 +9,11 @@ mod process;
 
 use std::{collections::VecDeque, io, path::PathBuf};
 
-use process::{Bridge, State};
+use process::{Bridge, PORTS, State};
 use protobench_contracts::{
-    Clock, Descriptor, Engine, EngineError, Hertz, Input, Output, Stop, Time, Volt,
+    Clock, Descriptor, Engine, EngineError, Hertz, Input, Output, PinId, Stop, Time, Volt,
 };
-use protobench_engine_avr::{PINS, Pads, Port, pc, pd};
+use protobench_engine_avr::{Atmega328p, Atmega2560, Pads, Port};
 
 /// A voltage as the bridge takes it: whole millivolts, as many as fit.
 fn millivolts(volts: Volt) -> u16 {
@@ -24,23 +24,94 @@ fn millivolts(volts: Volt) -> u16 {
     whole
 }
 
-/// The number the bridge knows an analog input by: 1 to 6 for PC0 to PC5,
-/// where the converter measures, 9 and 10 for the `AIN0` and `AIN1` of the
-/// comparator, which are PD6 and PD7.
-fn analog(pin: u16) -> Option<u8> {
-    let first = pc(0).0;
-    let input = match pin {
-        _ if (first..first + 6).contains(&pin) => 1 + pin - first,
-        _ if pin == pd(6).0 => 9,
-        _ if pin == pd(7).0 => 10,
-        _ => return None,
-    };
-    u8::try_from(input).ok()
+/// The chip simavr runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Model {
+    /// That of an Arduino Uno.
+    Atmega328p,
+    /// That of an Arduino Mega 2560.
+    Atmega2560,
 }
 
-/// The `ATmega328P` of an Arduino Uno, run by simavr.
+impl Model {
+    /// As simavr calls it.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Atmega328p => "atmega328p",
+            Self::Atmega2560 => "atmega2560",
+        }
+    }
+
+    fn descriptor(self) -> Descriptor {
+        match self {
+            Self::Atmega328p => Atmega328p::describe("atmega328p (simavr)"),
+            Self::Atmega2560 => Atmega2560::describe("atmega2560 (simavr)"),
+        }
+    }
+
+    fn pins(self) -> u16 {
+        match self {
+            Self::Atmega328p => Atmega328p::PINS,
+            Self::Atmega2560 => Atmega2560::PINS,
+        }
+    }
+
+    /// Appends what changes on the pins when the ports go from `before` to
+    /// `after`.
+    fn moves(self, pads: Pads, before: [Port; PORTS], after: [Port; PORTS], out: &mut Vec<Output>) {
+        match self {
+            // It has B, C and D.
+            Self::Atmega328p => {
+                let its = |all: [Port; PORTS]| [all[1], all[2], all[3]];
+                Atmega328p::moves(pads, its(before), its(after), out);
+            }
+            Self::Atmega2560 => Atmega2560::moves(pads, before, after, out),
+        }
+    }
+
+    fn hears(self, pads: Pads, levels: &mut [u8; PORTS], pin: PinId, voltage: Option<Volt>) {
+        match self {
+            Self::Atmega328p => {
+                let mut its = [levels[1], levels[2], levels[3]];
+                Atmega328p::hears(pads, &mut its, pin, voltage);
+                levels[1..4].copy_from_slice(&its);
+            }
+            Self::Atmega2560 => Atmega2560::hears(pads, levels, pin, voltage),
+        }
+    }
+
+    /// The number the bridge knows an analog input by: from 1 for those of
+    /// the converter, 17 and 18 for the `AIN0` and `AIN1` of the comparator.
+    fn analog(self, pin: PinId) -> Option<u8> {
+        let on = |letter: char, count: u16, first: u8| {
+            let mut bits = (0..count).zip(first..);
+            bits.find(|(bit, _)| self.pin(letter, *bit) == Some(pin))
+                .map(|(_, input)| input)
+        };
+        let two = |first, second| {
+            let which = [first, second].iter().position(|one| *one == Some(pin));
+            which.map(|n| if n == 0 { 17 } else { 18 })
+        };
+        match self {
+            Self::Atmega328p => on('C', 6, 1).or_else(|| two(self.pin('D', 6), self.pin('D', 7))),
+            Self::Atmega2560 => on('F', 8, 1)
+                .or_else(|| on('K', 8, 9))
+                .or_else(|| two(self.pin('E', 2), self.pin('E', 3))),
+        }
+    }
+
+    fn pin(self, letter: char, bit: u16) -> Option<PinId> {
+        match self {
+            Self::Atmega328p => Atmega328p::pin(letter, bit),
+            Self::Atmega2560 => Atmega2560::pin(letter, bit),
+        }
+    }
+}
+
+/// A chip run by simavr.
 #[derive(Debug)]
 pub struct Simavr {
+    model: Model,
     descriptor: Descriptor,
     clock: Clock,
     pads: Pads,
@@ -51,20 +122,32 @@ pub struct Simavr {
     /// Where simavr is: often past `now`, inside an instruction.
     state: State,
     /// The ports as the pins outside have seen it.
-    shown: [Port; 3],
-    levels: [u8; 3],
+    shown: [Port; PORTS],
+    levels: [u8; PORTS],
     now: Time,
-    /// Bytes for the serial port, not yet given to simavr.
-    coming: VecDeque<u8>,
-    /// What the serial port was given to send, and the cycle each
+    /// Bytes for the serial ports, each with its port, not yet given to
+    /// simavr.
+    coming: VecDeque<(u8, u8)>,
+    /// What each serial port was given to send, and the cycle each
     /// instruction that did it ended at.
-    sent: Vec<(u64, u8)>,
+    sent: [Vec<(u64, u8)>; 4],
 }
 
 impl Simavr {
     /// Starts the bridge at `path` with `program`, in 16-bit words from
-    /// address 0.
+    /// address 0, on an `ATmega328P`.
     pub fn new(
+        path: impl Into<PathBuf>,
+        program: &[u16],
+        clock: Hertz,
+        supply: Volt,
+    ) -> io::Result<Self> {
+        Self::of(Model::Atmega328p, path, program, clock, supply)
+    }
+
+    /// The same, on the chip that `model` says.
+    pub fn of(
+        model: Model,
         path: impl Into<PathBuf>,
         program: &[u16],
         clock: Hertz,
@@ -73,19 +156,26 @@ impl Simavr {
         let path = path.into();
         let program: Vec<u8> = program.iter().flat_map(|w| w.to_le_bytes()).collect();
         Ok(Self {
-            descriptor: Pads::descriptor("atmega328p (simavr)"),
+            model,
+            descriptor: model.descriptor(),
             clock: Clock::new(clock),
             pads: Pads::new(supply),
-            bridge: Ok(Bridge::start(&path, &program, clock, millivolts(supply))?),
+            bridge: Ok(Bridge::start(
+                &path,
+                model,
+                &program,
+                clock,
+                millivolts(supply),
+            )?),
             program,
             path,
             supply: millivolts(supply),
             state: State::default(),
-            shown: [Port::default(); 3],
-            levels: [0; 3],
+            shown: [Port::default(); PORTS],
+            levels: [0; PORTS],
             now: Time::ZERO,
             coming: VecDeque::new(),
-            sent: Vec::new(),
+            sent: Default::default(),
         })
     }
 
@@ -94,7 +184,12 @@ impl Simavr {
     /// simavr reads no wave: it takes the byte whole, and says it is there
     /// the time of a frame later.
     pub fn receive(&mut self, byte: u8) {
-        self.coming.push_back(byte);
+        self.receive_on(0, byte);
+    }
+
+    /// The same, on the serial port of this number.
+    pub fn receive_on(&mut self, port: u8, byte: u8) {
+        self.coming.push_back((port, byte));
     }
 
     /// The bytes written to UDR0 so far, each with the cycle the instruction
@@ -103,7 +198,14 @@ impl Simavr {
     /// simavr puts no wave on TXD: this is all it tells of what it sends.
     #[must_use]
     pub fn sent(&self) -> &[(u64, u8)] {
-        &self.sent
+        self.sent_on(0)
+    }
+
+    /// The same, of the serial port of this number: none when the chip has
+    /// not that many.
+    #[must_use]
+    pub fn sent_on(&self, port: usize) -> &[(u64, u8)] {
+        self.sent.get(port).map_or(&[], Vec::as_slice)
     }
 
     /// Lets simavr run until it reaches `cycle` or changes the port.
@@ -120,10 +222,12 @@ impl Simavr {
                 return Err(EngineError::Unsupported(what));
             }
             // It stops to tell of a byte, and has to be sent on its way.
-            let Some(byte) = self.state.sent else {
+            let Some((port, byte)) = self.state.sent else {
                 return Ok(());
             };
-            self.sent.push((self.state.cycle, byte));
+            if let Some(sent) = self.sent.get_mut(port) {
+                sent.push((self.state.cycle, byte));
+            }
             if self.state.cycle >= cycle {
                 return Ok(());
             }
@@ -153,7 +257,8 @@ impl Engine for Simavr {
                 if self.state.cycle > last {
                     break;
                 }
-                self.pads.changes(self.shown, self.state.ports, out);
+                self.model
+                    .moves(self.pads, self.shown, self.state.ports, out);
                 self.shown = self.state.ports;
                 if !out.is_empty() {
                     self.now = self.clock.time_of(self.state.cycle);
@@ -178,10 +283,10 @@ impl Engine for Simavr {
         }
         self.now = at;
         match input {
-            Input::Pin { pin, voltage } if pin.0 < PINS => {
-                self.pads.read(&mut self.levels, pin, voltage);
+            Input::Pin { pin, voltage } if pin.0 < self.model.pins() => {
+                self.model.hears(self.pads, &mut self.levels, pin, voltage);
                 // A pin nothing holds keeps what was on it.
-                if let (Some(input), Some(volts)) = (analog(pin.0), voltage) {
+                if let (Some(input), Some(volts)) = (self.model.analog(pin), voltage) {
                     let failed = |e: &io::Error| EngineError::Failed(format!("simavr: {e}"));
                     let bridge = self.bridge.as_mut().map_err(|e| failed(e))?;
                     // It runs nowhere: simavr is at this cycle, or past it.
@@ -198,12 +303,12 @@ impl Engine for Simavr {
 
     fn reset(&mut self) {
         let clock = self.clock.frequency();
-        self.bridge = Bridge::start(&self.path, &self.program, clock, self.supply);
+        self.bridge = Bridge::start(&self.path, self.model, &self.program, clock, self.supply);
         self.state = State::default();
-        self.shown = [Port::default(); 3];
-        self.levels = [0; 3];
+        self.shown = [Port::default(); PORTS];
+        self.levels = [0; PORTS];
         self.now = Time::ZERO;
         self.coming.clear();
-        self.sent.clear();
+        self.sent = Default::default();
     }
 }

@@ -9,15 +9,21 @@ use std::{
 use protobench_contracts::Hertz;
 use protobench_engine_avr::Port;
 
+use crate::Model;
+
+/// The ports the bridge tells of: those of an `ATmega2560`, A to H and J to L.
+pub(crate) const PORTS: usize = 11;
+
 /// Where simavr stopped.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct State {
     pub(crate) cycle: u64,
-    pub(crate) ports: [Port; 3],
+    pub(crate) ports: [Port; PORTS],
     /// It crashed or finished, and will not go on.
     pub(crate) stopped: bool,
-    /// The byte the serial port was given to send, by the last instruction.
-    pub(crate) sent: Option<u8>,
+    /// The byte a serial port was given to send, by the last instruction, and
+    /// which port.
+    pub(crate) sent: Option<(usize, u8)>,
 }
 
 #[derive(Debug)]
@@ -30,6 +36,7 @@ pub(crate) struct Bridge {
 impl Bridge {
     pub(crate) fn start(
         path: &Path,
+        model: Model,
         program: &[u8],
         clock: Hertz,
         millivolts: u16,
@@ -50,7 +57,12 @@ impl Bridge {
             input,
             output,
         };
-        let mut hello = b"PBS3".to_vec();
+        let mut hello = b"PBS4".to_vec();
+        let mut name = [0; 16];
+        for (into, letter) in name.iter_mut().zip(model.name().bytes()) {
+            *into = letter;
+        }
+        hello.extend(name);
         hello.extend(hertz.to_le_bytes());
         hello.extend(u32::from(millivolts).to_le_bytes());
         hello.extend(size.to_le_bytes());
@@ -60,38 +72,41 @@ impl Bridge {
     }
 
     /// Runs to the cycle `until`, with these levels on the pins, after
-    /// giving the serial port the byte that `comes`, if any, and the analog
+    /// giving a serial port the byte that `comes`, if any, and the analog
     /// input `volts.0` its millivolts.
     pub(crate) fn run(
         &mut self,
         until: u64,
-        levels: [u8; 3],
-        comes: Option<u8>,
+        levels: [u8; PORTS],
+        comes: Option<(u8, u8)>,
         volts: Option<(u8, u16)>,
     ) -> io::Result<State> {
-        let mut request = [0; 16];
+        let mut request = [0; 24];
         request[..8].copy_from_slice(&until.to_le_bytes());
-        request[8..11].copy_from_slice(&levels);
-        request[11] = u8::from(comes.is_some());
-        request[12] = comes.unwrap_or(0);
+        request[8..19].copy_from_slice(&levels);
+        if let Some((port, byte)) = comes {
+            (request[19], request[20]) = (port + 1, byte);
+        }
         if let Some((input, millivolts)) = volts {
-            request[13] = input;
-            request[14..].copy_from_slice(&millivolts.to_le_bytes());
+            request[21] = input;
+            request[22..].copy_from_slice(&millivolts.to_le_bytes());
         }
         self.input.write_all(&request)?;
 
         let mut cycle = [0; 8];
-        let mut rest = [0; 8];
+        let mut rest = [0; 24];
         self.output.read_exact(&mut cycle)?;
         self.output.read_exact(&mut rest)?;
         Ok(State {
             cycle: u64::from_le_bytes(cycle),
-            ports: [0, 1, 2].map(|n| Port {
+            ports: std::array::from_fn(|n| Port {
                 ddr: rest[n],
-                port: rest[3 + n],
+                port: rest[PORTS + n],
             }),
-            stopped: rest[6] & 1 != 0,
-            sent: (rest[6] & 2 != 0).then_some(rest[7]),
+            stopped: rest[22] & 1 != 0,
+            sent: usize::from(rest[22] >> 1)
+                .checked_sub(1)
+                .map(|port| (port, rest[23])),
         })
     }
 }

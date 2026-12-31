@@ -1,30 +1,35 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Runs an ATmega328P in simavr for a client on stdin and stdout.
+ * Runs an ATmega328P or an ATmega2560 in simavr for a client on stdin and
+ * stdout.
  *
  * A program of its own, under the GPL because simavr is: Protobench starts it
  * and exchanges plain numbers with it, and links nothing from here.
  *
  * Little endian throughout. Once, at the start:
- *   "PBS3", u32 clock in Hz, u32 supply in mV, u32 program size in bytes,
- *   the program
+ *   "PBS4", the chip in 16 characters, zeros after its name, u32 clock in
+ *   Hz, u32 supply in mV, u32 program size in bytes, the program
  * Then, any number of times:
- *   request: u64 cycle to run to, u8 levels on ports B, C and D,
- *            u8 whether a byte comes in on the serial port, u8 that byte,
- *            u8 the analog input a voltage comes to, or zero: 1 to 6 for
- *            ADC0 to ADC5, 9 for AIN0, 10 for AIN1; u16 that voltage in mV
- *   reply:   u64 cycle reached, u8 DDRB, DDRC, DDRD, PORTB, PORTC, PORTD,
- *            u8 status, u8 the byte the serial port sent, or zero
+ *   request: u64 cycle to run to, u8 levels on each of the ports,
+ *            u8 the serial port a byte comes in on, from 1, or zero, u8 that
+ *            byte, u8 the analog input a voltage comes to, or zero: 1 to 16
+ *            for ADC0 to ADC15, 17 for AIN0, 18 for AIN1; u16 that voltage in
+ *            mV
+ *   reply:   u64 cycle reached, u8 the DDR of each of the ports, u8 the PORT
+ *            of each, u8 status, u8 the byte a serial port sent, or zero
  *
- * Bit 0 of the status says simavr crashed or finished, bit 1 that the serial
- * port sent a byte.
+ * The ports are always the eleven of an ATmega2560, A to H and J to L. Those
+ * a chip has not are zero.
+ *
+ * Bit 0 of the status says simavr crashed or finished, and the three bits after
+ * it which serial port sent a byte, from 1, or zero.
  *
  * It stops after the first instruction that changes a DDR or a PORT, that
- * gives the serial port a byte to send, or that ends at or after the cycle
+ * gives a serial port a byte to send, or that ends at or after the cycle
  * asked for. That last one may end past it.
  *
  * simavr has no wave on TXD and reads none on RXD: it tells of a byte when
- * UDR0 is written, and takes one whole.
+ * UDRn is written, and takes one whole.
  *
  * On the chip's I2C bus there is a memory of four bytes at address 0x52, for
  * the tests of the two-wire interface. A START points it at its first byte.
@@ -55,8 +60,14 @@
 #include <simavr/avr_spi.h>
 #include <simavr/sim_avr.h>
 
-/* PINB, DDRB, PORTB, then the same for C and D. */
-enum { PORTS_AT = 0x23 };
+/* The ports, by their letters, where PINx is, with DDRx and PORTx after it,
+ * and the pins there are. The same for both chips, but that one has only
+ * three of them, and there port C has a pin less. */
+enum { PORTS = 11, SERIALS = 4 };
+static const char letters[PORTS] = "ABCDEFGHJKL";
+static const uint16_t places[PORTS] = {0x20,  0x23,  0x26,  0x29,  0x2c, 0x2f,
+                                       0x32, 0x100, 0x103, 0x106, 0x109};
+static uint8_t has[PORTS] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x3f, 0xff, 0xff, 0xff, 0xff};
 
 /* stdout belongs to the protocol. */
 static void log_to_stderr(avr_t *avr, const int level, const char *format, va_list args) {
@@ -68,11 +79,11 @@ static int take(void *into, size_t size) { return fread(into, 1, size, stdin) ==
 
 /* The levels outside, as the client last gave them. simavr would read an output
  * back as it was written, even if something stronger holds the pin. */
-static uint8_t pins[3];
+static uint8_t pins[PORTS];
 
 static uint8_t read_pins(avr_t *avr, avr_io_addr_t address, void *param) {
-    (void)avr, (void)param;
-    return pins[(address - PORTS_AT) / 3];
+    (void)avr, (void)address;
+    return *(uint8_t *)param;
 }
 
 /* Asleep, simavr would wait for the clock on the wall to catch up. */
@@ -111,12 +122,13 @@ static void reset(avr_t *avr) {
     if (reset_of_the_chip) reset_of_the_chip(avr);
 }
 
-/* The byte the serial port was given to send, or -1. */
-static int sent = -1;
+/* The byte a serial port was given to send, or -1, and which port. */
+static int sent = -1, sender;
 
 static void serial_sent(struct avr_irq_t *irq, uint32_t value, void *param) {
-    (void)irq, (void)param;
+    (void)irq;
     sent = value & 0xff;
+    sender = (int)(intptr_t)param;
 }
 
 /* The memory on the I2C bus. simavr tells of a bus in messages, not in levels
@@ -159,14 +171,19 @@ static void spi_sent(struct avr_irq_t *irq, uint32_t value, void *param) {
 }
 
 int main(void) {
-    char magic[4];
+    char magic[4], name[17] = "";
     uint32_t hertz, supply, size;
-    if (!take(magic, 4) || memcmp(magic, "PBS3", 4) || !take(&hertz, 4) || !take(&supply, 4) || !take(&size, 4))
+    if (!take(magic, 4) || memcmp(magic, "PBS4", 4) || !take(name, 16) || !take(&hertz, 4) || !take(&supply, 4) || !take(&size, 4))
         return 2;
 
     avr_global_logger_set(log_to_stderr);
-    avr_t *avr = avr_make_mcu_by_name("atmega328p");
+    avr_t *avr = avr_make_mcu_by_name(name);
     if (!avr) return 3;
+    if (!strcmp(name, "atmega328p")) {
+        memset(has, 0, sizeof has);
+        has[1] = has[3] = 0xff;
+        has[2] = 0x7f;
+    }
     avr_init(avr);
     avr->frequency = hertz;
     avr->vcc = avr->avcc = supply;
@@ -180,19 +197,28 @@ int main(void) {
     avr_loadcode(avr, program, size, 0);
     avr->codeend = avr->flashend;
     avr->pc = 0;
-    for (int n = 0; n < 3; n++) avr->io[AVR_DATA_TO_IO(PORTS_AT + 3 * n)].r.c = read_pins;
+    for (int n = 0; n < PORTS; n++) {
+        if (!has[n]) continue;
+        avr->io[AVR_DATA_TO_IO(places[n])].r.c = read_pins;
+        avr->io[AVR_DATA_TO_IO(places[n])].r.param = &pins[n];
+    }
     avr->sleep = sleep_at_once;
     /* What tells the interrupts of a pin that it moved. */
-    avr_irq_t *lines[3];
-    for (int n = 0; n < 3; n++) lines[n] = avr_io_getirq(avr, AVR_IOCTL_IOPORT_GETIRQ('B' + n), 0);
-    /* simavr would print what the serial port sends, and wait on the clock on
+    avr_irq_t *lines[PORTS];
+    for (int n = 0; n < PORTS; n++)
+        lines[n] = has[n] ? avr_io_getirq(avr, AVR_IOCTL_IOPORT_GETIRQ(letters[n]), 0) : NULL;
+    /* simavr would print what a serial port sends, and wait on the clock on
      * the wall when a program looks for a byte that has not come. */
-    uint32_t flags = 0;
-    avr_ioctl(avr, AVR_IOCTL_UART_GET_FLAGS('0'), &flags);
-    flags &= ~(uint32_t)(AVR_UART_FLAG_STDIO | AVR_UART_FLAG_POLL_SLEEP);
-    avr_ioctl(avr, AVR_IOCTL_UART_SET_FLAGS('0'), &flags);
-    avr_irq_t *serial = avr_io_getirq(avr, AVR_IOCTL_UART_GETIRQ('0'), 0);
-    avr_irq_register_notify(serial + UART_IRQ_OUTPUT, serial_sent, NULL);
+    avr_irq_t *serial[SERIALS];
+    for (int n = 0; n < SERIALS; n++) {
+        serial[n] = avr_io_getirq(avr, AVR_IOCTL_UART_GETIRQ('0' + n), 0);
+        if (!serial[n]) continue;
+        uint32_t flags = 0;
+        avr_ioctl(avr, AVR_IOCTL_UART_GET_FLAGS('0' + n), &flags);
+        flags &= ~(uint32_t)(AVR_UART_FLAG_STDIO | AVR_UART_FLAG_POLL_SLEEP);
+        avr_ioctl(avr, AVR_IOCTL_UART_SET_FLAGS('0' + n), &flags);
+        avr_irq_register_notify(serial[n] + UART_IRQ_OUTPUT, serial_sent, (void *)(intptr_t)n);
+    }
     memory.back = avr_io_getirq(avr, AVR_IOCTL_TWI_GETIRQ(0), TWI_IRQ_INPUT);
     avr_irq_register_notify(avr_io_getirq(avr, AVR_IOCTL_TWI_GETIRQ(0), TWI_IRQ_OUTPUT), memory_hears, NULL);
     avr_irq_t *spi = avr_io_getirq(avr, AVR_IOCTL_SPI_GETIRQ(0), 0);
@@ -201,47 +227,51 @@ int main(void) {
 
     avr_irq_t *converter = avr_io_getirq(avr, AVR_IOCTL_ADC_GETIRQ, 0);
     avr_irq_t *comparator = avr_io_getirq(avr, AVR_IOCTL_ACOMP_GETIRQ, 0);
-    if (!converter || !comparator) return 3;
+    /* simavr 1.6 has no comparator on an ATmega2560. */
+    if (!converter) return 3;
 
-    struct { uint64_t until; uint8_t pins[3], comes, byte, analog, volts[2]; } request;
-    struct { uint64_t cycle; uint8_t registers[6], status, sent; } reply;
-    uint8_t *ports = avr->data + PORTS_AT;
+    struct { uint64_t until; uint8_t pins[PORTS], comes, byte, analog, volts[2]; } request;
+    struct { uint64_t cycle; uint8_t registers[2][PORTS], status, sent; } reply;
+    uint8_t *data = avr->data;
     while (take(&request, sizeof request)) {
-        for (int n = 0; n < 3; n++)
-            for (int bit = 0; bit < 8; bit++)
+        for (int n = 0; n < PORTS; n++)
+            for (int bit = 0; bit < 8 && has[n]; bit++)
                 if ((pins[n] ^ request.pins[n]) >> bit & 1) avr_raise_irq(lines[n] + bit, request.pins[n] >> bit & 1);
         memcpy(pins, request.pins, sizeof pins);
-        if (request.comes) avr_raise_irq(serial + UART_IRQ_INPUT, request.byte);
+        if (request.comes && request.comes <= SERIALS && serial[request.comes - 1])
+            avr_raise_irq(serial[request.comes - 1] + UART_IRQ_INPUT, request.byte);
         const uint32_t volts = request.volts[0] | (uint32_t)request.volts[1] << 8;
-        if (request.analog >= 1 && request.analog <= 8) {
+        if (request.analog >= 1 && request.analog <= 16) {
             /* The comparator can be told to look at an input of the converter. */
             avr_raise_irq(converter + ADC_IRQ_ADC0 + request.analog - 1, volts);
-            avr_raise_irq(comparator + ACOMP_IRQ_ADC0 + request.analog - 1, volts);
+            if (comparator) avr_raise_irq(comparator + ACOMP_IRQ_ADC0 + request.analog - 1, volts);
         }
-        if (request.analog == 9) avr_raise_irq(comparator + ACOMP_IRQ_AIN0, volts);
-        if (request.analog == 10) avr_raise_irq(comparator + ACOMP_IRQ_AIN1, volts);
+        if (comparator && request.analog == 17) avr_raise_irq(comparator + ACOMP_IRQ_AIN0, volts);
+        if (comparator && request.analog == 18) avr_raise_irq(comparator + ACOMP_IRQ_AIN1, volts);
         sent = -1;
         memset(&reply, 0, sizeof reply);
-        for (int n = 0; n < 6; n++) reply.registers[n] = ports[3 * (n % 3) + 1 + n / 3];
+        for (int n = 0; n < PORTS; n++)
+            for (int m = 0; m < 2 && has[n]; m++) reply.registers[m][n] = data[places[n] + 1 + m];
         int state = avr->state, changed = 0;
         forgot = 1;
         while (avr->cycle < request.until && !changed && sent < 0 && state != cpu_Done && state != cpu_Crashed) {
             if (forgot || avr->state == cpu_Sleeping) stop_before(avr, request.until);
             forgot = 0;
             /* IN asks read_pins; SBIC and SBIS look at the register itself. */
-            for (int n = 0; n < 3; n++) ports[3 * n] = pins[n];
+            for (int n = 0; n < PORTS; n++)
+                if (has[n]) data[places[n]] = pins[n];
             state = avr_run(avr);
-            /* The chip has no PC7: its bits read as zero, whatever is written. */
-            ports[4] &= 0x7f;
-            ports[5] &= 0x7f;
-            for (int n = 0; n < 6; n++) {
-                uint8_t now = ports[3 * (n % 3) + 1 + n / 3];
-                changed |= now != reply.registers[n];
-                reply.registers[n] = now;
-            }
+            for (int n = 0; n < PORTS; n++)
+                for (int m = 0; m < 2 && has[n]; m++) {
+                    /* The bits of a pin the chip has not read as zero, whatever
+                     * is written. */
+                    const uint8_t now = data[places[n] + 1 + m] &= has[n];
+                    changed |= now != reply.registers[m][n];
+                    reply.registers[m][n] = now;
+                }
         }
         reply.cycle = avr->cycle;
-        reply.status = (state == cpu_Done || state == cpu_Crashed) | (sent >= 0) << 1;
+        reply.status = (state == cpu_Done || state == cpu_Crashed) | (sent < 0 ? 0 : sender + 1) << 1;
         reply.sent = sent < 0 ? 0 : sent;
         if (fwrite(&reply, sizeof reply, 1, stdout) != 1 || fflush(stdout)) return 4;
     }

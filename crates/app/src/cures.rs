@@ -637,8 +637,8 @@ mod tests {
         let program = vec![0x9b4a, 0xcffe, 0xcffd];
         for (power, cure) in [("GND", Cure::PullUp), ("5V", Cure::PullDown)] {
             let project = bench(
-                &[(Kind::Button, &["e10", "f10"])],
-                &[["D2", "a10"], [power, "j10"]],
+                &[(Kind::Button, &["e10", "f12"])],
+                &[["D2", "a10"], [power, "j12"]],
             );
             let program = program.clone();
             let mut sim = Sim::new(Opened { project, program }).unwrap();
