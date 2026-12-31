@@ -1,7 +1,9 @@
 //! A project as it is on a table, where a few parts are not what the bench
 //! makes of them.
 
-use protobench_project::{COLUMNS, Kind, NetKind, Netlist, Project, Terminal, WIRE_COLORS, Wire};
+use protobench_project::{
+    COLUMNS, Kind, NetKind, Netlist, Part, Project, Terminal, WIRE_COLORS, Wire,
+};
 
 /// The colors of ground and of the 5 V, which the bench shows them in whatever
 /// their wires say.
@@ -17,11 +19,14 @@ pub(crate) fn as_built(project: &Project) -> (Project, Vec<Vec<Terminal>>) {
     let mut spare = vec![Vec::new(); table.parts.len()];
     for (part, spare) in spare.iter_mut().enumerate() {
         *spare = match table.parts[part].kind {
-            Kind::Button => four_legs(&mut table, part),
-            Kind::Switch { .. } => three_legs(&mut table, part),
-            _ => None,
-        }
-        .unwrap_or_default();
+            Kind::Button => {
+                four_legs(&mut table, part);
+                let twins = table.parts[part].joints().map(|(_, twin)| twin);
+                twins.collect()
+            }
+            Kind::Switch { .. } => three_legs(&mut table, part).unwrap_or_default(),
+            _ => Vec::new(),
+        };
     }
     lay_beside(&mut table);
     paint(&mut table);
@@ -31,8 +36,9 @@ pub(crate) fn as_built(project: &Project) -> (Project, Vec<Vec<Terminal>>) {
 /// Every hole something is in.
 fn taken(project: &Project) -> Vec<Terminal> {
     let wires = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
-    let legs = project.parts.iter().flat_map(|part| part.legs.iter());
-    wires.chain(legs.copied()).collect()
+    wires
+        .chain(project.parts.iter().flat_map(Part::holes))
+        .collect()
 }
 
 fn hole(row: u8, column: i16) -> Option<Terminal> {
@@ -52,7 +58,7 @@ fn is_free(taken: &[Terminal], hole: Terminal) -> bool {
 /// part is there: it cannot go along.
 fn take_along(project: &mut Project, own: usize, from: Terminal, to: Terminal) -> bool {
     let mut others = project.parts.iter().enumerate();
-    if others.any(|(n, part)| n != own && part.legs.iter().any(|leg| leg.is_joined_to(from))) {
+    if others.any(|(n, part)| n != own && part.holes().iter().any(|leg| leg.is_joined_to(from))) {
         return false;
     }
     let Terminal::Hole { column, .. } = to else {
@@ -70,27 +76,25 @@ fn take_along(project: &mut Project, own: usize, from: Terminal, to: Terminal) -
     true
 }
 
-/// Gives a button the room of its four legs.
+/// Gives a button of an older project the room of its four legs.
 ///
-/// On the bench it is one leg on each side of the gap, in one column. A real
-/// one has two contacts of two legs each, and which two are together cannot be
-/// seen: legs in one column can be the same contact, pressed or not. Those
-/// that are across from each other, corner to corner, never are. So it goes in
-/// two columns, and one of its sides moves to the other column with its wires.
-/// The two columns have nothing else in them, whichever way the contacts go.
-///
-/// Answers where the other two legs are, or `None` when there is no room.
-fn four_legs(project: &mut Project, part: usize) -> Option<Vec<Terminal>> {
+/// Those stand on two, one on each side of the gap in one column, and on a real
+/// button these are the same contact: it would be always pressed. So one of its
+/// sides goes to another column with its wires, and it is a button as the bench
+/// has them now. Both columns have nothing else in them, so that it works too
+/// with a button whose contacts go the other way. With no room for that it
+/// stays as it is.
+fn four_legs(project: &mut Project, part: usize) {
     const APART: i16 = 2;
     let [one, other] = project.parts[part].legs[..] else {
-        return None;
+        return;
     };
     let (Terminal::Hole { row: a, column }, Terminal::Hole { row: b, column: c }) = (one, other)
     else {
-        return None;
+        return;
     };
     if column != c || a.min(b) != 4 || a.max(b) != 5 {
-        return None;
+        return;
     }
     let taken = taken(project);
     for by in [APART, -APART] {
@@ -105,14 +109,13 @@ fn four_legs(project: &mut Project, part: usize) -> Option<Vec<Terminal>> {
             continue;
         }
         // The second leg moves, or the first when that one is held.
-        for (moves, from, to, corner) in [(1, other, far, near), (0, one, near, far)] {
+        for (moves, from, to) in [(1, other, far), (0, one, near)] {
             if take_along(project, part, from, to) {
                 project.parts[part].legs[moves] = to;
-                return Some(vec![from, corner]);
+                return;
             }
         }
     }
-    None
 }
 
 /// Gives a slide switch its three legs, side by side: the one in the middle

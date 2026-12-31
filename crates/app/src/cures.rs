@@ -8,7 +8,7 @@
 //! advice.
 
 use protobench_project::{
-    COLUMNS, Facts, Finding, Kind, Pick, Project, Severity, Terminal, Trouble, Wire, findings,
+    COLUMNS, Facts, Finding, Kind, Part, Pick, Project, Severity, Terminal, Trouble, Wire, findings,
 };
 use protobench_view::{Body, Ghost, Scene};
 
@@ -222,7 +222,7 @@ const RESISTOR: Kind = Kind::Resistor { ohms: SERIES };
 fn in_line(project: &Project, bodies: &[Body], leg: Terminal) -> Option<(Project, usize)> {
     let strip = leg.strip();
     let is_on = |at: &Terminal| at.strip() == strip;
-    let legs = project.parts.iter().flat_map(|part| &part.legs);
+    let legs = project.parts.iter().flat_map(Part::holes);
     if legs.filter(|at| is_on(at)).count() != 1 {
         // What else is there would be behind the resistor too.
         return None;
@@ -385,7 +385,7 @@ fn spans(kind: Kind, hole: Terminal) -> Vec<(Terminal, Terminal)> {
 /// Whether nothing at all is on the column of a hole.
 fn is_free(project: &Project, hole: Terminal) -> bool {
     let wires = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
-    let legs = project.parts.iter().flat_map(|part| part.legs.clone());
+    let legs = project.parts.iter().flat_map(Part::holes);
     let strip = hole.strip();
     !wires.chain(legs).any(|at| at.strip() == strip)
 }

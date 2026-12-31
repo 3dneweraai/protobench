@@ -534,7 +534,7 @@ impl App {
         legs: &[Terminal],
         moving: Option<usize>,
     ) -> Option<&'static str> {
-        if let Err(refusal) = self.sim.opened.project.allows(legs, moving) {
+        if let Err(refusal) = self.sim.opened.project.takes(kind, legs, moving) {
             return Some(reason(refusal));
         }
         if kind.stands_apart() {

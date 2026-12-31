@@ -6,14 +6,15 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::{Project, Terminal, build::strip};
+use crate::{Part, Project, Terminal, build::strip};
 
 /// Something current goes along, between two terminals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Along {
     /// A wire of the project, by index.
     Wire(usize),
-    /// The metal under the breadboard, from one used hole to the next.
+    /// The metal under the breadboard, from one used hole to the next, or that
+    /// of a button, from a leg to the one across the gap from it.
     Strip,
     /// A way through a part of the project, by index.
     Part(usize),
@@ -70,7 +71,7 @@ impl Paths {
     pub fn new(project: &Project) -> Self {
         let mut used: Vec<Terminal> = Vec::new();
         used.extend(project.wires.iter().flat_map(|w| [w.from, w.to]));
-        used.extend(project.parts.iter().flat_map(|p| p.legs.iter().copied()));
+        used.extend(project.parts.iter().flat_map(Part::holes));
         used.sort_unstable();
         used.dedup();
 
@@ -95,6 +96,14 @@ impl Paths {
                     branch: 0,
                 });
             }
+        }
+        for (from, to) in project.parts.iter().flat_map(Part::joints) {
+            links.push(Link {
+                from,
+                to,
+                along: Along::Strip,
+                branch: 0,
+            });
         }
         let joints = links.len();
         for (n, part) in project.parts.iter().enumerate() {

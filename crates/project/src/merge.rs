@@ -286,7 +286,7 @@ fn join(
     whole.parts = firm.into_iter().map(|laid| laid.part).collect();
     whole.wires = firm_wires;
     for Laid { part, or } in loose {
-        let fits = |part: &Part| whole.allows(&part.legs, None).is_ok();
+        let fits = |part: &Part| whole.takes(part.kind, &part.legs, None).is_ok();
         let place = Some(&part).into_iter().chain(&or).find(|part| fits(part));
         match place.cloned() {
             Some(part) => whole.parts.push(part),
