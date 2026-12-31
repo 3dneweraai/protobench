@@ -1396,11 +1396,11 @@ mod tests {
 
     #[test]
     fn a_hex_file_is_a_program_that_fits_the_chip() {
-        assert_eq!(program(crate::IDLE).unwrap(), [0xCFFF]);
-        assert!(program("this is not hex").is_err());
-        assert!(program(":00000001FF\n").is_err());
-        let big = protobench_publish::write_hex(&vec![0; Board::default().flash() / 2 + 1]);
         let uno = Board::default();
+        assert_eq!(program(uno, crate::IDLE).unwrap(), [0xCFFF]);
+        assert!(program(uno, "this is not hex").is_err());
+        assert!(program(uno, ":00000001FF\n").is_err());
+        let big = protobench_publish::write_hex(&vec![0; uno.flash() / 2 + 1]);
         assert!(program(uno, &big).unwrap_err().contains("32256"));
         let whole = protobench_publish::write_hex(&vec![0; uno.flash() / 2]);
         assert!(program(uno, &whole).is_ok());
