@@ -10,6 +10,7 @@ use eframe::egui::{
     epaint::{RectShape, Shadow},
     pos2, vec2,
 };
+use protobench_project::Paper;
 
 /// The colors of a theme, named by the job they do.
 #[derive(Debug, Clone, Copy)]
@@ -88,6 +89,22 @@ fn day() -> Tokens {
         ok: Color32::from_rgb(28, 138, 52),
         warn: Color32::from_rgb(178, 96, 0),
         danger: Color32::from_rgb(200, 40, 34),
+    }
+}
+
+/// The paper of a note, and what is written on it.
+pub(crate) fn paper(dark: bool, paper: Paper) -> (Color32, Color32) {
+    let rgb = Color32::from_rgb;
+    match (dark, paper) {
+        (false, Paper::Yellow) => (rgb(255, 236, 153), rgb(66, 50, 0)),
+        (false, Paper::Blue) => (rgb(190, 222, 255), rgb(0, 44, 92)),
+        (false, Paper::Green) => (rgb(196, 238, 190), rgb(8, 58, 20)),
+        (false, Paper::Pink) => (rgb(255, 205, 220), rgb(92, 10, 42)),
+        // Dimmer at night, not to shine in the eyes.
+        (true, Paper::Yellow) => (rgb(214, 186, 92), rgb(38, 28, 0)),
+        (true, Paper::Blue) => (rgb(128, 172, 216), rgb(0, 24, 54)),
+        (true, Paper::Green) => (rgb(134, 188, 130), rgb(2, 36, 12)),
+        (true, Paper::Pink) => (rgb(216, 142, 166), rgb(56, 2, 24)),
     }
 }
 
@@ -750,4 +767,26 @@ pub(crate) fn segmented_as_tall<T: Copy + PartialEq>(
         }
     }
     clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How bright a color is to the eye, from 0 to 1.
+    fn light(color: Color32) -> f32 {
+        let [r, g, b, _] = egui::Rgba::from(color).to_array();
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    #[test]
+    fn what_is_written_on_every_paper_can_be_read() {
+        for dark in [false, true] {
+            for color in Paper::ALL {
+                let (fill, ink) = paper(dark, color);
+                let contrast = (light(fill) + 0.05) / (light(ink) + 0.05);
+                assert!(contrast > 6.0, "{color:?}, {dark}: {contrast}");
+            }
+        }
+    }
 }

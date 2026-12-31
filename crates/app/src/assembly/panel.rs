@@ -188,8 +188,8 @@ impl App {
         ui.add_space(5.0);
         let button = theme::button_as_tall(ui, FINGER, name, ink, plugged);
         let more = tr(
-            "Step by step, on a real breadboard (M)",
-            "Passo a passo, numa protoboard de verdade (M)",
+            "Step by step, on a real breadboard (D)",
+            "Passo a passo, numa protoboard de verdade (D)",
         );
         if button.on_hover_text(more).clicked() {
             self.open_assembly();
@@ -255,13 +255,12 @@ impl App {
         if table.of != self.sim.opened {
             // An assistant or a file changed the bench under it. The same
             // circuit, with a knob turned, goes on where it was.
-            match Table::new(&self.sim.opened, table.from) {
-                Ok(new) => table = new,
-                Err(_) => {
-                    self.states.get_mut::<Guide>().open = Some(table);
-                    self.close_assembly();
-                    return false;
-                }
+            if let Ok(new) = Table::new(&self.sim.opened, table.from) {
+                table = new;
+            } else {
+                self.states.get_mut::<Guide>().open = Some(table);
+                self.close_assembly();
+                return false;
             }
         }
         let mut asked = None;
@@ -314,6 +313,9 @@ impl App {
         } else {
             self.look(ui).0
         };
+        // What the board said of it is told on the bench too.
+        let so_far = table.assembly.built(table.with_this());
+        self.selftest_marks(ui, Vec::new(), Some(&so_far));
         std::mem::swap(&mut self.sim, &mut table.sim);
         self.history.stand_in(false);
         self.states.get_mut::<Guide>().hidden.clear();
@@ -563,6 +565,8 @@ impl App {
 /// What is being done, and which step it is of how many: a bar in as many
 /// pieces as there are stages.
 fn how_far(ui: &mut Ui, table: &Table) {
+    /// Between two stages.
+    const GAP: f32 = 3.0;
     let t = theme::of(ui);
     let (at, count) = (table.at, table.count());
     let steps = table.assembly.steps();
@@ -592,8 +596,6 @@ fn how_far(ui: &mut Ui, table: &Table) {
             _ => stages.push((step.stage, 1)),
         }
     }
-    /// Between two stages.
-    const GAP: f32 = 3.0;
     let many = |n: usize| u16::try_from(n).map_or(1.0, f32::from);
     let gaps = GAP * many(stages.len().saturating_sub(1));
     let one = (rect.width() - gaps) / many(count.max(1));
@@ -700,6 +702,8 @@ fn spot(ui: &mut Ui, t: Tokens, place: &str, leg: Option<&str>, wide: f32) -> Po
 
 /// A resistor with the bands of its value, to be told from the others.
 fn resistor(ui: &mut Ui, t: Tokens, ohms: f64) {
+    /// The color of the last band, among all of them.
+    const GOLD: usize = 10;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
     let painter = ui.painter();
     let middle = rect.center();
@@ -713,7 +717,6 @@ fn resistor(ui: &mut Ui, t: Tokens, ohms: f64) {
     painter.rect_filled(body, 12.0, clay);
     let ([a, b], times) = bands::<2>(ohms);
     // The last one says how exact it is, and is apart from the others.
-    const GOLD: usize = 10;
     for (at, band) in [(-38.0, a), (-20.0, b), (-2.0, times), (36.0, GOLD)] {
         let [_, red, green, blue] = BAND_COLORS[band].to_be_bytes();
         let color = Color32::from_rgb(red, green, blue);

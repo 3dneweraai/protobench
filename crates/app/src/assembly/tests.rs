@@ -47,7 +47,7 @@ fn with(size: Vec2, theme: Theme, project: Project) -> Window {
 }
 
 fn opens(harness: &mut Window) {
-    harness.key_press(Key::M);
+    harness.key_press(Key::D);
     harness.run_steps(60);
     assert!(harness.state().is_building());
 }
@@ -84,7 +84,7 @@ fn it_is_found_by_what_a_person_would_call_it() {
         ("build it for real", "assembly"),
         ("assemble", "assembly"),
         ("montar", "assembly"),
-        ("passo a passo", "assembly"),
+        ("montagem guiada", "assembly"),
     ]);
 }
 
@@ -348,7 +348,7 @@ fn an_empty_bench_has_nothing_to_build_and_a_phone_has_the_button_too() {
     assert!((action.stop)(harness.state()).is_some());
 
     let mut harness = with(PHONE, Theme::Light, read(DIMMER));
-    press(&mut harness, &format!("{button} (M)"));
+    press(&mut harness, &format!("{button} (D)"));
     harness.run_steps(3);
     assert!(harness.state().is_building());
 }
@@ -426,8 +426,9 @@ fn a_real_board_says_whether_it_is_right_so_far() {
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
     let assembly = Assembly::new(&read(BLINK));
-    let done = assembly.steps().len();
-    let mut there = assembly.project().clone();
+    let steps = assembly.steps().iter();
+    let done = steps.take_while(|step| step.stage <= Stage::Ground).count();
+    let mut there = assembly.built(done);
     let wire = there.wires.iter_mut().find(|wire| {
         let is_it = |at| at == Terminal::Digital(8);
         is_it(wire.from) || is_it(wire.to)
@@ -438,19 +439,31 @@ fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
             *column -= 1;
         }
     }
-    let mut harness = on_a_desk(WIDE, Theme::Dark, BLINK, done, there);
-    let ask = tr("Is it built right?", "Está montado certo?");
-    harness.get_by_label(ask).click();
+    let mut harness = on_a_desk(WIDE, Theme::Dark, BLINK, done - 1, there);
+    harness.get_by_label(so_far()).click();
     harness.run_steps(10);
     asks(&mut harness);
     harness.get_by_label(tr(
         "The board is not wired as the project says.",
         "A placa não está montada como no projeto.",
     ));
+    // It is on the bench too, and a click there takes the bench to it.
+    let marked = tr(
+        "What the real board says of",
+        "O que a placa de verdade diz de",
+    );
+    assert!(harness.query_all_by_label_contains(marked).next().is_some());
     picture(&mut harness, "assembly-wrong.png");
+    let was = harness.state().camera;
+    let see = tr("on the bench", "na bancada");
+    let all = harness.query_all_by_label_contains(see);
+    all.last().unwrap().click();
+    harness.run_steps(60);
+    assert!(harness.state().camera != was);
+    picture(&mut harness, "assembly-wrong-there.png");
     harness.get_by_label(tr("Back", "Voltar")).click();
     harness.run_steps(3);
-    harness.get_by_label(tr("It is all built", "Está tudo montado"));
+    harness.get_by_label(so_far());
 }
 
 #[test]

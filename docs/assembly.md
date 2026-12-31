@@ -3,7 +3,7 @@
 How it works inside. [The guide](build-it.md) is for whoever builds.
 
 A project that works on the bench is led to a real breadboard, one step at a
-time. **Build it for real**, in the panel beside the bench, or the key **M**,
+time. **Build it for real**, in the panel beside the bench, or the key **D**,
 begins it. On a phone it is on the bar, or in the menu at its end.
 
 The bench then has only what is built so far, and what goes in now is marked:
