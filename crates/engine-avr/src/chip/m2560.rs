@@ -244,6 +244,7 @@ impl Chip for M2560 {
         (E, 6),
         (E, 7),
     ];
+    const UNCLOCKED: u8 = 0x0f;
     /// The second mask is of a pin of port E and of the first seven of port J.
     const CHANGES: &'static [Group] = &[
         Group {
