@@ -45,17 +45,23 @@ every note with a reference in Python.
 
 ## Install it
 
-There is no release to download yet, so it is built on your computer, with
-[Rust](https://rustup.rs), on Linux, macOS or Windows:
+On Linux and macOS, in a terminal:
 
 ```sh
-cargo install --locked --git https://github.com/3dneweraai/protobench protobench
+curl -fsSL https://github.com/3dneweraai/protobench/releases/latest/download/install.sh | sh
 ```
 
-On Linux it needs what a window and sound are built against:
-`sudo apt install libasound2-dev` on Debian and Ubuntu. Then
-`protobench doctor --fix` gets a compiler for firmware when the computer has
-none, and `protobench doctor` tells what is there at any time.
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/3dneweraai/protobench/releases/latest/download/install.ps1 | iex
+```
+
+It asks for no password, checks what it fetched, and gets a compiler for firmware
+when the computer has none. The same line updates it, and `protobench doctor`
+tells what is there at any time. Nobody signed it yet, and the systems say so:
+[docs/install.md](docs/install.md) tells what you may meet, what it runs on, how
+to do it by hand, how to take it away and how to build it from here.
 
 ## Run it
 
@@ -107,7 +113,9 @@ window asks for a GitHub account, and keeps each project of yours in a public
 repository there, where anyone can open it by its address. A link opens it in
 a browser for whoever has it, to look at and run, with no account and nothing
 to install: [docs/open-projects.md](docs/open-projects.md). Each has
-[a public page](docs/project-page.md) too, that tells what it takes.
+[a public page](docs/project-page.md) too, that tells what it takes. And
+[the gallery](https://protobench.3dneweraai.com/gallery/) shows the ones whose
+authors said yes to it: [docs/gallery.md](docs/gallery.md).
 
 ## What it does
 

@@ -139,6 +139,7 @@ fn alone(kind: Kind) -> Project {
         source: None,
         repository: None,
         apart: false,
+        board: crate::Board::default(),
         breadboard: true,
         parts: vec![Part {
             id: "X1".into(),
