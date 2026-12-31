@@ -8,7 +8,7 @@ use protobench_contracts::{Element, Engine, Hertz, NodeId, Ohm, PinId, Span, Vol
 use protobench_core::{Bench, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, parse_hex, pb, pc, pd};
 use protobench_parts::{
-    Clock, ClockChip, Framing, GearedStepper, I2c, Line, Load, Moment, UsbSerial,
+    Card, Clock, ClockChip, Disk, Framing, GearedStepper, I2c, Line, Load, Moment, Spi, UsbSerial,
 };
 
 use crate::firmware;
@@ -291,4 +291,56 @@ fn rtclib_is_woken_by_the_alarm_of_a_ds3231() {
     assert_eq!(printed(&line), "");
     table.wait(200);
     assert_eq!(printed(&line), "12\r\n25.00\r\n");
+}
+
+/// A slot on the pins of the SPI, its select on pin 10, and what the sketch
+/// prints.
+fn slotted(disk: &Disk, code: &str) -> (Table, Line) {
+    type Bus = Spi<Card>;
+    let mut table = Table::new(code);
+    let wires = [
+        (Bus::CS, pb(2)),
+        (Bus::MOSI, pb(3)),
+        (Bus::MISO, pb(4)),
+        (Bus::SCK, pb(5)),
+    ];
+    let slot = Bus::new("card", Card::new(disk.clone()));
+    table.put(slot, [Bus::GND, Bus::VCC], &wires);
+    let line = table.cable();
+    (table, line)
+}
+
+/// The library knows nothing of how the card here is made: what it reads was
+/// put there by a hand, and what it writes is read by one.
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn the_sd_library_reads_a_file_and_writes_another() {
+    let code = "#include <SPI.h>\n#include <SD.h>\nvoid setup() {\n  Serial.begin(9600);\n  if \
+                (!SD.begin(10)) {\n    Serial.println(\"no card\");\n    return;\n  }\n  File in = \
+                SD.open(\"data/hello.txt\");\n  while (in.available()) Serial.write(in.read());\n  \
+                in.close();\n  SD.mkdir(\"logs\");\n  File log = SD.open(\"logs/day.csv\", \
+                FILE_WRITE);\n  for (int n = 0; n < 300; n++) {\n    log.print(n);\n    \
+                log.println(\",reading\");\n  }\n  log.close();\n  SD.remove(\"old.txt\");\n  \
+                Serial.println(SD.exists(\"old.txt\") ? \"there\" : \"gone\");\n}\nvoid loop() \
+                {}\n";
+    let files = [
+        ("DATA/HELLO.TXT", &b"from a hand\r\n"[..]),
+        ("old.txt", b"x"),
+    ];
+    let disk = Disk::new(files).unwrap();
+    let (mut table, line) = slotted(&disk, code);
+    table.wait(1_000);
+    assert_eq!(printed(&line), "from a hand\r\ngone\r\n");
+    let rows: String = (0..300).map(|n| format!("{n},reading\r\n")).collect();
+    let log = disk.read("LOGS/DAY.CSV").unwrap();
+    assert_eq!(String::from_utf8(log).unwrap(), rows);
+    let names = disk.entries().unwrap().into_iter().map(|one| one.path);
+    let names: Vec<String> = names.collect();
+    assert_eq!(names, ["DATA", "DATA/HELLO.TXT", "LOGS", "LOGS/DAY.CSV"]);
+
+    // Out of its slot, there is none.
+    disk.set_in(false);
+    let (mut table, line) = slotted(&disk, code);
+    table.wait(3_000);
+    assert_eq!(printed(&line), "no card\r\n");
 }
