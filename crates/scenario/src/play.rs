@@ -57,21 +57,17 @@ impl Play {
     }
 
     fn step(&mut self, stage: &mut impl Stage) -> Result<(), String> {
-        let ended = match self.ended {
-            Some(ended) => ended,
-            None => {
-                // What is done last is done too, though no time goes by after
-                // it.
-                for act in self.player.turn(&stage.view()) {
-                    stage.act(&act)?;
-                    self.done.push((self.player.ms(), act));
-                }
-                if self.player.end().is_none() {
-                    return self.pass(stage);
-                }
-                *self.ended.insert(self.player.ms())
+        if self.ended.is_none() {
+            // What is done last is done too, though no time goes by after it.
+            for act in self.player.turn(&stage.view()) {
+                stage.act(&act)?;
+                self.done.push((self.player.ms(), act));
             }
-        };
+            if self.player.end().is_none() {
+                return self.pass(stage);
+            }
+        }
+        let ended = *self.ended.get_or_insert(self.player.ms());
         let late = self.player.ms() - ended;
         if late >= LATE {
             self.is_over = true;
