@@ -1,18 +1,16 @@
-use std::f32::consts::PI;
+use std::{f32::consts::PI, sync::LazyLock};
 
 use eframe::egui::{Key, Modifiers, Theme, pos2};
 use egui_kittest::{Harness, kittest::Queryable};
-use protobench_project::{Kind, LedColor};
+use protobench_project::Kind;
 use protobench_view::Camera;
 
 use super::*;
 use crate::app::tests::{drag, picture, place, window};
 
 const SIZE: Vec2 = vec2(1360.0, 860.0);
-const LED: Kind = Kind::Led {
-    color: LedColor::Red,
-};
-const RESISTOR: Kind = Kind::Resistor { ohms: 220.0 };
+static LED: LazyLock<Kind> = LazyLock::new(|| Kind::ours("led").with_chosen("color", "red"));
+static RESISTOR: LazyLock<Kind> = LazyLock::new(|| Kind::ours("resistor").with("ohms", 220.0));
 
 pub(crate) type Window = Harness<'static, App>;
 
@@ -21,11 +19,13 @@ type Placed<'a> = (Kind, &'a [&'a str]);
 
 /// Two resistors with a light between them, one wire among them and one out
 /// of each end.
-pub(crate) const CHAIN: [(Kind, &[&str]); 3] = [
-    (RESISTOR, &["c8", "c12"]),
-    (LED, &["d12", "d13"]),
-    (RESISTOR, &["d16", "d20"]),
-];
+pub(crate) static CHAIN: LazyLock<[Placed<'static>; 3]> = LazyLock::new(|| {
+    [
+        (*RESISTOR, &["c8", "c12"]),
+        (*LED, &["d12", "d13"]),
+        (*RESISTOR, &["d16", "d20"]),
+    ]
+});
 pub(crate) const WIRES: [(&str, &str); 3] = [("D8", "a8"), ("a13", "a16"), ("a20", "B-20")];
 
 /// A window with these parts and wires on its bench, and the first ones
@@ -126,7 +126,7 @@ fn moving_by_a_hole_is_found_by_its_words() {
 #[ignore = "needs a GPU, or lavapipe"]
 fn one_of_them_is_dragged_and_all_of_them_move_with_the_wires_among_them() {
     for (theme, name) in [(Theme::Dark, "night"), (Theme::Light, "day")] {
-        let mut harness = with(theme, &CHAIN, &WIRES, 3);
+        let mut harness = with(theme, &*CHAIN, &WIRES, 3);
         let (before, view) = (project(&harness).clone(), harness.state().camera);
         let steps = harness.state().past.len();
         picture(&mut harness, &format!("group-selected-{name}.png"));
@@ -170,7 +170,7 @@ fn one_of_them_is_dragged_and_all_of_them_move_with_the_wires_among_them() {
 #[ignore = "needs a GPU, or lavapipe"]
 fn when_one_of_them_does_not_fit_none_moves_and_it_says_why() {
     // One would go in a hole that is taken, or stand inside a sensor.
-    let ranger = Kind::DistanceSensor { cm: 30.0 };
+    let ranger = Kind::ours("distance_sensor").with("cm", 30.0);
     let taken = reason(protobench_project::Refusal::Taken(Terminal::Ground));
     let in_the_way = tr(
         "There is another part in the way.",
@@ -179,7 +179,7 @@ fn when_one_of_them_does_not_fit_none_moves_and_it_says_why() {
     let cases: [(Theme, Placed, f32, &str, &str); 2] = [
         (
             Theme::Dark,
-            (RESISTOR, &["c22", "c26"]),
+            (*RESISTOR, &["c22", "c26"]),
             10.0,
             taken,
             "night",
@@ -193,7 +193,7 @@ fn when_one_of_them_does_not_fit_none_moves_and_it_says_why() {
         ),
     ];
     for (theme, other, columns, why, name) in cases {
-        let two: [(Kind, &[&str]); 2] = [(RESISTOR, &["a8", "a12"]), (LED, &["b12", "b13"])];
+        let two: [(Kind, &[&str]); 2] = [(*RESISTOR, &["a8", "a12"]), (*LED, &["b12", "b13"])];
         // The first ends in the hole of the other one, or in front of it.
         let two = if why == taken {
             [CHAIN[0], CHAIN[1]]
@@ -218,7 +218,7 @@ fn when_one_of_them_does_not_fit_none_moves_and_it_says_why() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn off_the_breadboard_they_are_not_taken_apart() {
-    let mut harness = with(Theme::Dark, &CHAIN, &WIRES, 3);
+    let mut harness = with(Theme::Dark, &*CHAIN, &WIRES, 3);
     let before = project(&harness).clone();
     let to = hold(&mut harness, 0, holes(0.0, -14.0));
     assert_eq!(load(&harness).refused(), Some(only_one_at_a_time()));
@@ -230,7 +230,7 @@ fn off_the_breadboard_they_are_not_taken_apart() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn what_is_locked_stays_and_the_others_move() {
-    let mut harness = with(Theme::Light, &CHAIN, &WIRES[1..2], 3);
+    let mut harness = with(Theme::Light, &*CHAIN, &WIRES[1..2], 3);
     harness.state_mut().lock(&[1], true);
     harness.run_steps(2);
     let to = hold(&mut harness, 0, holes(-2.0, 0.0));
@@ -253,7 +253,7 @@ fn what_is_locked_stays_and_the_others_move() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn escape_leaves_them_where_they_were() {
-    let mut harness = with(Theme::Dark, &CHAIN, &WIRES, 3);
+    let mut harness = with(Theme::Dark, &*CHAIN, &WIRES, 3);
     let before = project(&harness).clone();
     let to = hold(&mut harness, 2, holes(-4.0, 1.0));
     assert_eq!(load(&harness).refused(), None);
@@ -398,7 +398,7 @@ fn the_arrows_move_them_by_a_hole_and_with_shift_by_five() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn what_lies_on_the_desk_moves_together_too() {
-    let parts: [(Kind, &[&str]); 2] = [(LED, &["~1", "~2"]), (RESISTOR, &["~3", "~4"])];
+    let parts: [(Kind, &[&str]); 2] = [(*LED, &["~1", "~2"]), (*RESISTOR, &["~3", "~4"])];
     let mut harness = with(Theme::Light, &parts, &[("D8", "~1"), ("~2", "~3")], 2);
     let stands = [[125.0, 88.0], [95.0, 95.0]];
     harness.state_mut().change(|project| {

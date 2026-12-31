@@ -382,32 +382,28 @@ mod tests {
 
     #[test]
     fn nothing_that_was_built_is_changed() {
-        let resistor = Kind::Resistor { ohms: 220.0 };
+        let resistor = Kind::ours("resistor").with("ohms", 220.0);
         assert_eq!(ways(resistor), [] as [Way; 0]);
         assert_eq!(changed(resistor, 0, 1.0), None);
         // A button is held, and not turned.
-        assert_eq!(changed(Kind::Button, 0, 1.0), None);
-        assert_eq!(changed(Kind::Button, 7, 1.0), None);
-        let knob = Kind::Potentiometer {
-            ohms: 10_000.0,
-            turn: 0.0,
-        };
-        let half = Kind::Potentiometer {
-            ohms: 10_000.0,
-            turn: 0.5,
-        };
+        assert_eq!(changed(Kind::ours("button"), 0, 1.0), None);
+        assert_eq!(changed(Kind::ours("button"), 7, 1.0), None);
+        let knob = Kind::ours("potentiometer")
+            .with("ohms", 10_000.0)
+            .with("turn", 0.0);
+        let half = Kind::ours("potentiometer")
+            .with("ohms", 10_000.0)
+            .with("turn", 0.5);
         assert_eq!(changed(knob, 0, 50.0), Some(half));
-        let weather = Kind::Dht11 {
-            celsius: 20.0,
-            humidity: 50.0,
-        };
-        let damp = Kind::Dht11 {
-            celsius: 20.0,
-            humidity: 90.0,
-        };
+        let weather = Kind::ours("dht11")
+            .with("celsius", 20.0)
+            .with("humidity", 50.0);
+        let damp = Kind::ours("dht11")
+            .with("celsius", 20.0)
+            .with("humidity", 90.0);
         assert_eq!(changed(weather, 1, 100.0), Some(damp));
-        let clicked = changed(Kind::Encoder { position: 3 }, 0, 4.0);
-        assert_eq!(clicked, Some(Kind::Encoder { position: 4 }));
+        let clicked = changed(Kind::ours("encoder").with("position", 3.0), 0, 4.0);
+        assert_eq!(clicked, Some(Kind::ours("encoder").with("position", 4.0)));
     }
 
     #[test]
