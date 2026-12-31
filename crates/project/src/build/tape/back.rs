@@ -21,8 +21,9 @@ const HIGH: f64 = 3.0;
 pub enum Sought {
     /// Something the chip did.
     Chip(Trail),
-    /// A pin, or any other point, that went high, went low, or was let go of.
-    Pin(Terminal),
+    /// Any of these pins, or of any other points, that went high, went low, or
+    /// was let go of.
+    Pins(Vec<Terminal>),
 }
 
 /// What was found.
@@ -32,6 +33,8 @@ pub enum Found {
     Chip(Mark),
     /// The change of a point. It is found as it is done.
     Pin {
+        /// Which.
+        pin: Terminal,
         /// When.
         at: Time,
         /// Whether it was high; `None` for one that nothing held.
@@ -145,15 +148,28 @@ impl Built {
                 played?;
                 mark.map(Found::Chip)
             }
-            Sought::Pin(terminal) => {
-                let Some(probe) = self.watch(*terminal) else {
-                    return Ok(None);
-                };
+            Sought::Pins(pins) => {
+                let watched = pins.iter().map(|pin| (*pin, self.watch(*pin)));
+                let watched: Vec<_> = watched
+                    .filter_map(|(pin, probe)| Some((pin, probe?)))
+                    .collect();
                 let played = self.play_on(tape, search.until);
-                let seen = self.bench.seen(probe);
-                self.bench.unwatch(probe);
+                let mut last: Option<Found> = None;
+                for (pin, probe) in watched {
+                    let seen = self.bench.seen(probe);
+                    self.bench.unwatch(probe);
+                    let found = last_change(pin, &seen, search.from);
+                    // Of two at once, the first that was asked for.
+                    let is_later = |found: &Found| {
+                        let last = last.as_ref();
+                        last.is_none_or(|last| found.at() > last.at())
+                    };
+                    if let Some(found) = found.filter(is_later) {
+                        last = Some(found);
+                    }
+                }
                 played?;
-                last_change(&seen, search.from)
+                last
             }
         };
         // Whoever goes on from here does so from a state that was kept.
@@ -169,7 +185,7 @@ impl Built {
 }
 
 /// The last time a point went from one level to another, before `now`.
-fn last_change(seen: &[Moment], now: Time) -> Option<Found> {
+fn last_change(pin: Terminal, seen: &[Moment], now: Time) -> Option<Found> {
     // What it was before the first of them is not known, nor asked.
     let mut is = None;
     let mut last = None;
@@ -187,6 +203,7 @@ fn last_change(seen: &[Moment], now: Time) -> Option<Found> {
             };
             if let Some(before) = is.filter(|was| *was != level) {
                 last = Some(Found::Pin {
+                    pin,
                     at: moment.at,
                     before,
                     after: level,

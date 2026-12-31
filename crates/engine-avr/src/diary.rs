@@ -7,7 +7,7 @@ use protobench_contracts::Time;
 
 use crate::{
     Atmega328p,
-    cpu::{Cpu, DATA, IO, RAM, Unsupported},
+    cpu::{Cpu, DATA, IO, PORTS, PORTS_END, RAM, Unsupported},
     op::{Mode, Op},
 };
 
@@ -20,6 +20,14 @@ pub enum Trail {
     /// on: a variable, a register of the I/O or one of the 32 of the
     /// processor. Of these 32, only what changes them.
     Write {
+        /// The first address.
+        from: u16,
+        /// How many bytes.
+        count: u16,
+    },
+    /// The same, but only what left them with another value: a program that
+    /// goes round a loop writes the same thing over and over.
+    Change {
         /// The first address.
         from: u16,
         /// How many bytes.
@@ -56,17 +64,39 @@ pub(crate) struct Diary {
 
 impl Diary {
     fn range(&self) -> std::ops::Range<usize> {
-        let Trail::Write { from, count } = self.trail else {
+        let (Trail::Write { from, count } | Trail::Change { from, count }) = self.trail else {
             return 0..0;
         };
         let from = usize::from(from).min(DATA);
         from..(from + usize::from(count)).min(DATA)
     }
 
+    /// The bytes looked for, as they are now. Those of the registers of the
+    /// I/O are not with the others: each device has its own.
+    fn bytes(&self, cpu: &Cpu) -> impl Iterator<Item = u8> {
+        self.range().map(|at| {
+            let of_io = usize::from(IO)..usize::from(RAM);
+            let kept = cpu.data[at];
+            if of_io.contains(&at) {
+                let at = u16::try_from(at).ok();
+                at.and_then(|at| cpu.look(at)).unwrap_or(0)
+            } else {
+                kept
+            }
+        })
+    }
+
     fn hold(&mut self, cpu: &Cpu) {
+        self.held = self.bytes(cpu).collect();
+    }
+
+    fn is_other(&self, cpu: &Cpu) -> bool {
         let range = self.range();
-        self.held.clear();
-        self.held.extend_from_slice(&cpu.data[range]);
+        if range.start >= usize::from(RAM) || range.end <= usize::from(IO) {
+            // This is asked after each instruction.
+            return cpu.data[range] != self.held[..];
+        }
+        !self.bytes(cpu).eq(self.held.iter().copied())
     }
 }
 
@@ -94,19 +124,24 @@ impl Cpu {
         // Asleep, it does no instruction: it wakes.
         let op = (!self.enters()).then(|| self.op_at(at)).flatten();
         let range = diary.range();
-        let writes = match (&diary.trail, op) {
-            (Trail::Write { .. }, Some(op)) => self
-                .written(op)
-                .is_some_and(|(low, high)| low < range.end && high >= range.start),
-            _ => false,
+        let written = match (&diary.trail, op) {
+            (Trail::Write { .. }, Some(op)) => self.written(op),
+            _ => None,
         };
+        let writes = written.is_some_and(|(low, high)| low < range.end && high >= range.start);
+        // One in a pin's register turns the port over. What else changes in
+        // the I/O does so by itself.
+        let ports = usize::from(PORTS)..usize::from(PORTS_END);
+        let by_pin = written.is_some_and(|(low, _)| ports.contains(&low));
+        let of_io = range.start < usize::from(RAM) && range.end > usize::from(IO);
         let done = self.do_next(end);
         // What takes no time is on the way to something that does.
         if done.is_ok() && self.cycles > began {
             let is_it = match &diary.trail {
                 Trail::Step => true,
                 Trail::At(all) => op.is_some() && all.iter().any(|to| usize::from(to / 2) == at),
-                Trail::Write { .. } => writes || self.data[range.clone()] != diary.held[..],
+                Trail::Change { .. } => diary.is_other(self),
+                Trail::Write { .. } => writes || (!of_io || by_pin) && diary.is_other(self),
             };
             if is_it {
                 let before = diary.held.clone();

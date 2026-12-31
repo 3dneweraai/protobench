@@ -321,6 +321,7 @@ impl App {
             ui.add_space(10.0);
             self.scope(ui, 84.0);
         }
+        self.before_button(ui, thing);
         theme::rule(ui);
         if let Thing::Part(part) = thing
             && let Some(part) = self.sim.opened.project.parts.get(part)

@@ -36,6 +36,8 @@ fn a_place_of_the_line_is_a_whole_millisecond_or_the_end() {
 
 #[test]
 fn memory_is_said_as_people_read_it() {
+    assert_eq!(megabytes(0), "0 kB");
+    assert_eq!(megabytes(12_345), "13 kB");
     assert_eq!(megabytes(1_440_000), "1.4 MB");
     assert_eq!(megabytes(MOST), "64.0 MB");
 }

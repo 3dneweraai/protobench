@@ -8,8 +8,10 @@ use std::collections::VecDeque;
 
 use protobench_contracts::{Span, Time};
 use protobench_core::BenchError;
-use protobench_project::{Did, Keys, Kind, Past, Record, findings};
+use protobench_engine_avr::{Mark, Trail};
+use protobench_project::{Did, Found, Keys, Kind, Look, Past, Record, Search, Sought, findings};
 use protobench_view::Scene;
+use web_time::Instant;
 
 use super::{MEMORY, Sim, Terminal, Trace};
 
@@ -157,6 +159,45 @@ impl Sim {
         self.findings = findings(&self.opened.project, Some(&self.facts));
         self.travel.ahead = self.built.is_behind().then_some(ahead);
         is_other
+    }
+
+    /// Goes on with a search for something that happened before now, for so
+    /// many seconds of this computer. The bench is where it was after it, or
+    /// where that happened, when it was found: [`Self::go_to`] shows it then.
+    pub(crate) fn look_back(&mut self, search: &mut Search, budget: f64) -> Option<Look> {
+        let started = Instant::now();
+        let looked = loop {
+            match self.built.look(search) {
+                Ok(Look::Further(_)) if started.elapsed().as_secs_f64() < budget => {}
+                Ok(Look::Further(at)) => {
+                    let back = self.built.seek(search.from());
+                    break back.map(|()| Look::Further(at));
+                }
+                looked => break looked,
+            }
+        };
+        // What the points that are watched did meanwhile is of the past.
+        for probe in self.channels.iter().filter_map(|channel| channel.probe) {
+            self.built.bench.seen(probe);
+        }
+        match looked {
+            Ok(look) => Some(look),
+            Err(error) => {
+                self.error = Some(error.to_string());
+                None
+            }
+        }
+    }
+
+    /// The instruction the program was at just before now. The bench is there
+    /// after it.
+    pub(crate) fn instruction_before(&mut self) -> Option<Mark> {
+        let mut search = self.built.search(Sought::Chip(Trail::Step));
+        // One that sleeps for long was at none.
+        match self.look_back(&mut search, 0.1)? {
+            Look::Found(Found::Chip(mark)) => Some(mark),
+            _ => None,
+        }
     }
 
     /// Goes there by way of a little before: the eye and the meters take that

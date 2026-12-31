@@ -7,6 +7,7 @@ mod app;
 mod arrange;
 mod assistant;
 mod bars;
+mod before;
 mod bench;
 mod board;
 mod bundle;

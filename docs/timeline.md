@@ -37,3 +37,29 @@ What the window makes of the run is less exact:
 The code is in `crates/app/src/timeline.rs` for the line, in
 `crates/app/src/sim/travel.rs` for what the window knows of the run, and in
 `crates/project/src/build/tape.rs` for the bench.
+
+## What happened just before this?
+
+With a run recorded, that question is in the inspector of a pin, a hole, a leg or
+a part. It takes the bench back to the last time one of its points went high, went
+low or was let go of, and says which, when, and where the program was. Asked again
+there, it is the time before that one. For a part that burned it is the moment
+before it did.
+
+Inside the chip, the arrow beside each thing that is watched does the same for the
+last instruction that changed it, with what it held and what it was given. The
+bench stands right before that instruction. One that wrote the same value again
+is passed over. **One instruction back** (Shift+F9 on
+a computer) is beside the other steps.
+
+Where nothing is recorded yet, asking turns the recording on: what happened before
+that is not known.
+
+- What the program writes with a function of the core, as `digitalWrite`, is told
+  by the line of that function's call only when the program came with its source.
+- A search does the run again backwards, a piece at a time. What happened long ago
+  takes some seconds to be found, and the window goes on meanwhile.
+- A level is read as the chip reads it: under 1.5 V is low and over 3 V is high.
+
+The code is in `crates/app/src/before.rs`, and the search itself in
+`crates/project/src/build/tape/back.rs`.

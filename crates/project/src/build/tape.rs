@@ -450,6 +450,15 @@ impl Built {
         self.tape.as_ref().is_some_and(|tape| tape.is_behind())
     }
 
+    /// When a part burned last, by now, if it remembers that.
+    pub fn burned(&self, part: usize) -> Option<Time> {
+        let tape = self.tape.as_ref()?;
+        let done = tape.acts.iter().rev();
+        let mut done = done.filter(|acts| acts.place < tape.place);
+        let burned = done.find(|acts| matches!(acts.acts, Acts::One(Act::Burn(n)) if n == part));
+        burned.map(|acts| acts.from)
+    }
+
     /// What it remembers, once there is any.
     pub fn past(&self) -> Option<Past> {
         let tape = self.tape.as_ref()?;

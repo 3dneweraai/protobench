@@ -13,6 +13,7 @@ use crate::{
     FLASH,
     app::App,
     bars::{Bar, OnBar},
+    before::{About, draw_before, draw_step_back},
     column::Column,
     debug::{self, DATA, Held, Image, Reading, Unread, Variable, Why, chip},
     feature::{self, Action, Feature, Heard, Sign},
@@ -412,6 +413,22 @@ impl App {
                 self.sim.run_or_pause();
             }
         });
+        // The way back is there with a recording to go back in.
+        if self.sim.past().is_some() {
+            ui.add_enabled_ui(still, |ui| {
+                let name = if cfg!(target_arch = "wasm32") {
+                    tr("One instruction back", "Uma instrução para trás")
+                } else {
+                    tr(
+                        "One instruction back (Shift+F9)",
+                        "Uma instrução para trás (Shift+F9)",
+                    )
+                };
+                if theme::drawn_button(ui, name, false, draw_step_back).clicked() {
+                    self.step_back();
+                }
+            });
+        }
         for step in Step::ALL {
             let can = still && is_well && (step != Step::Out || self.sim.can_step_out());
             ui.add_enabled_ui(can, |ui| {
@@ -834,7 +851,8 @@ impl App {
             return;
         }
         let before = self.inside.before.as_ref().filter(|_| still);
-        let mut gone = None;
+        let (mut gone, mut asked) = (None, None);
+        let is_recorded = self.sim.past().is_some();
         for (n, name) in self.sim.debug.watched.iter().enumerate() {
             let map = self.sim.debug.map.as_deref();
             let Some(avr) = self.sim.chip() else {
@@ -861,6 +879,21 @@ impl App {
                 if close.on_hover_text(&label).clicked() {
                     gone = Some(n);
                 }
+                if is_recorded {
+                    let (at, last) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+                    let ink = if last.hovered() { t.ink } else { t.ink_dim };
+                    draw_before(ui.painter(), at.center(), ink);
+                    let label = format!(
+                        "{} {name}",
+                        tr("What last changed", "O que mudou por último")
+                    );
+                    last.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, &label)
+                    });
+                    if last.on_hover_text(&label).clicked() {
+                        asked = Some(About::Name(name.clone()));
+                    }
+                }
                 // A listing of bytes takes the lines it has.
                 if value.contains('\n') {
                     ui.vertical(|ui| {
@@ -873,6 +906,10 @@ impl App {
                     pair(ui, name, &value, changed);
                 }
             });
+            self.said_before(ui, &About::Name(name.clone()));
+        }
+        if let Some(about) = asked {
+            self.ask_before(about);
         }
         if let Some(n) = gone {
             self.sim.debug.watched.remove(n);

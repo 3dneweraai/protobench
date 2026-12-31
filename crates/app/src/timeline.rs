@@ -109,6 +109,9 @@ fn seconds(at: Time) -> f64 {
 
 /// Bytes as people read them.
 fn megabytes(bytes: usize) -> String {
+    if bytes < 1_000_000 {
+        return format!("{} kB", bytes.div_ceil(1_000));
+    }
     #[allow(clippy::cast_precision_loss)]
     let millions = bytes as f64 / 1e6;
     format!("{millions:.1} MB")
@@ -128,8 +131,18 @@ fn instant(value: f64, past: &Past) -> Time {
 impl App {
     /// Records the run from now on, or no longer.
     fn toggle_recording(&mut self) {
-        let most = self.sim.remembers().is_none().then_some(MOST);
-        self.sim.remember(most);
+        if self.sim.remembers().is_some() {
+            self.sim.remember(None);
+        } else {
+            self.record();
+        }
+    }
+
+    /// Records the run from now on.
+    pub(crate) fn record(&mut self) {
+        if self.sim.remembers().is_none() {
+            self.sim.remember(Some(MOST));
+        }
     }
 
     fn go_to_the_end(&mut self) {
