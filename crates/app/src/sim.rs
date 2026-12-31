@@ -81,6 +81,8 @@ impl Channel {
     }
 }
 
+// Each is so or not by itself, and none says anything of another.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Sim {
     pub(crate) opened: Opened,
     pub(crate) built: Built,

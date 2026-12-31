@@ -108,9 +108,8 @@ impl<T> Looked<T> {
 
 /// The part that is pointed at, by itself or by one of its legs.
 fn pointed(app: &App) -> Option<usize> {
-    let part = match app.asked? {
-        Thing::Part(part) | Thing::Leg { part, .. } => part,
-        _ => return None,
+    let (Thing::Part(part) | Thing::Leg { part, .. }) = app.asked? else {
+        return None;
     };
     Wish::usual(&app.sim.opened.project, part).map(|wish| wish.part)
 }
@@ -860,7 +859,7 @@ mod tests {
                 harness.run_steps(4);
                 let legs = &harness.state().sim.opened.project.parts[LIGHT].legs;
                 let was = Opened::blink().unwrap().project;
-                assert!(*legs != was.parts[LIGHT].legs);
+                assert_ne!(*legs, was.parts[LIGHT].legs);
             }
         }
     }
