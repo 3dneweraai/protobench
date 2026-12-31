@@ -73,6 +73,32 @@ impl Area {
         )
     }
 
+    /// How much of it is behind another, in thousandths, from where a bench is
+    /// first seen: from in front, as high as it is far, and a little to the
+    /// left. From there what is in front covers as much of the desk behind it
+    /// as it is tall.
+    pub(crate) fn hidden_by(&self, front: &Self) -> i64 {
+        let middle = |area: &Self| area.low.z.midpoint(area.high.z);
+        // What is nearer shows farther to the right.
+        let aside = (middle(front) - middle(self)) / 3;
+        if front.high.z <= self.high.z {
+            return 0;
+        }
+        let shown = |area: &Self, aside: i32| Self {
+            low: area.low.plus(aside, -area.tall),
+            high: area.high.plus(aside, 0),
+            tall: 0,
+        };
+        let (own, front) = (shown(self, 0), shown(front, aside));
+        let (x, z) = own.overlap(&front);
+        if x <= 0 || z <= 0 {
+            return 0;
+        }
+        let of = |x: i32, z: i32| i64::from(x) * i64::from(z);
+        let whole = of(own.high.x - own.low.x, own.high.z - own.low.z);
+        of(x, z) * 1_000 / whole.max(1)
+    }
+
     pub(crate) fn has(&self, at: Point) -> bool {
         (self.low.x + 1..self.high.x).contains(&at.x)
             && (self.low.z + 1..self.high.z).contains(&at.z)
@@ -312,6 +338,28 @@ mod tests {
         let next =
             |line: usize| point(terminal(line * WIDE + 1)).x - point(terminal(line * WIDE)).x;
         assert_eq!([next(0), next(9), next(13)], [PITCH; 3]);
+    }
+
+    #[test]
+    fn what_is_tall_hides_what_is_low_behind_it_and_not_beside_it() {
+        let part = |x: i32, z: i32, tall: i32| Area {
+            low: Point { x, z },
+            high: Point {
+                x: x + 600,
+                z: z + 600,
+            },
+            tall,
+        };
+        let (knob, button) = (part(0, 0, 1_000), part(300, -900, 300));
+        assert!(button.hidden_by(&knob) > 600);
+        assert_eq!(knob.hidden_by(&button), 0, "it is in front");
+        assert_eq!(part(0, -2_200, 300).hidden_by(&knob), 0, "far behind");
+        assert_eq!(part(700, 0, 300).hidden_by(&knob), 0, "beside it");
+        // It is seen from the left, so it hides more of what is to the right.
+        let (left, right) = (part(-400, -900, 300), part(400, -900, 300));
+        assert!(left.hidden_by(&knob) < right.hidden_by(&knob));
+        // Nothing hides behind what is flat.
+        assert_eq!(button.hidden_by(&part(0, 0, 100)), 0);
     }
 
     #[test]

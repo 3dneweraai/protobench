@@ -261,6 +261,24 @@ fn wires_cross_no_more_than_they_did_but_where_it_is_known() {
     }
 }
 
+/// How much of its most covered part is behind another, in thousandths.
+fn most_hidden(project: &Project) -> i64 {
+    let hidden = hidden(project, &without_wires(project));
+    hidden.into_iter().max().unwrap_or(0)
+}
+
+#[test]
+fn no_part_hides_behind_another() {
+    for (name, way, before, arranged, _) in all_examples() {
+        let (was, is) = (most_hidden(before), most_hidden(&arranged.project));
+        say(&format!("arrange: {name} {way:?} hides {is} and hid {was}"));
+        // A full breadboard, with a sensor as tall as four rows: one part was
+        // behind another before as well.
+        let is_known = (*name, *way) == ("parking", Way::Breadboard);
+        assert!(is <= COVERED || is_known, "{name} {way:?}: {is}");
+    }
+}
+
 #[test]
 fn it_looks_again_only_while_wires_cross_more_than_they_did() {
     let looks = |name: &str, way| {
