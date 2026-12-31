@@ -535,7 +535,7 @@ impl Sheet<'_> {
                 let Some(((entry, drawing), own)) = own else {
                     continue;
                 };
-                for number in entry.pins.get(*leg).copied().unwrap_or(&[]) {
+                for number in entry.pins.get(*leg).into_iter().flatten() {
                     pins.extend(Joined::of(&own.id, drawing, number));
                 }
             }

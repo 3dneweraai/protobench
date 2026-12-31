@@ -89,12 +89,14 @@ jobs:
           version=$(sed -n 's/.*version: "\([^"]*\)".*/\1/p' web/compiler/kept.js)
           mkdir -p "web/avr/$version" && tar -xf browser-compiler.tar -C "web/avr/$version"
       - run: |
-          cargo test -p protobench --lib --locked sketches:: -- --ignored
+          cargo test -p protobench --lib --locked -- --ignored sketches:: newcomers::
         env:
           PROTOBENCH_ARDUINO_CLI: ${{ github.workspace }}/scripts/page-compiler.mjs
 
   # What scripts/web-compiler.sh fetches. One that is there is never replaced:
-  # a change asks for a new version in web/compiler/kept.js.
+  # a change asks for a new number in tools/avr-web/version, and
+  # web/compiler/kept.js, which is what a page asks for, goes to it once it is
+  # there.
   keep:
     name: Keep it
     if: github.ref == 'refs/heads/main'
@@ -110,7 +112,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=browser-compiler-$(sed -n 's/.*version: "\([^"]*\)".*/\1/p' web/compiler/kept.js)
+          tag=browser-compiler-$(cat tools/avr-web/version)
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "$tag is there already: a change needs a new version" >&2
             exit 1

@@ -192,10 +192,7 @@ fn pieces(sheet: &write::Sheet<'_>) -> Vec<Piece> {
                 .iter()
                 .find(|(_, pins)| pins.iter().any(|own| is_it(&own)));
             let alone = write::Joined::of(reference, drawing, &pin.number);
-            let leg = entry
-                .pins
-                .iter()
-                .position(|own| own.contains(&&pin.number[..]));
+            let leg = entry.pins.iter().position(|own| own.contains(&pin.number));
             Pad {
                 number: pin.number.clone(),
                 net: net.map_or_else(
@@ -276,9 +273,9 @@ impl Kit {
         };
         for (n, part) in project.parts.iter().enumerate() {
             let entry = match n.checked_sub(own) {
-                None => parts::of(part.kind, is_spare_free(netlist, n)),
-                Some(0) => parts::JUMPER,
-                Some(_) => parts::SUPPLY,
+                None => parts::of(part.kind, |legs| is_spare(netlist, n, legs))?,
+                Some(0) => parts::jumper(),
+                Some(_) => parts::supply(),
             };
             let drawing = library::find(entry.library, entry.name)?;
             let is_open = |leg| {
@@ -292,11 +289,12 @@ impl Kit {
     }
 }
 
-/// Whether the third leg of a sensor is joined to nothing, or to the fourth.
-fn is_spare_free(netlist: &Netlist, part: usize) -> bool {
-    let net = netlist.of_leg(part, 2);
+/// Whether the first of two legs is joined to nothing, or to the second: the
+/// third of a DHT22, which nothing is on inside, is a second ground in KiCad.
+fn is_spare(netlist: &Netlist, part: usize, [leg, other]: [usize; 2]) -> bool {
+    let net = netlist.of_leg(part, leg);
     let kind = net.and_then(|net| netlist.nets().get(net)).map(|n| n.kind);
-    kind == Some(NetKind::Open) || net == netlist.of_leg(part, 3)
+    kind == Some(NetKind::Open) || net == netlist.of_leg(part, other)
 }
 
 /// The pin of a symbol with a number.
@@ -336,7 +334,7 @@ fn board_tips(pins: &[LibraryPin]) -> Vec<Tip> {
 fn outlined(entry: &Entry, drawing: &Drawing, is_open: &dyn Fn(usize) -> bool) -> Option<Outline> {
     let mut tips: Vec<Tip> = Vec::new();
     for (leg, numbers) in entry.pins.iter().enumerate() {
-        for number in *numbers {
+        for number in numbers {
             let pin = numbered(&drawing.pins, number)?;
             if pin.role == "no_connect" && is_open(leg) {
                 continue;

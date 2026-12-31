@@ -10,3 +10,5 @@
 /tools/simavr-bridge/simavr-bridge
 /web/pkg
 /web/avr
+/web/gallery/gallery.json
+/gallery-kept

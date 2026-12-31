@@ -7,11 +7,7 @@ use crate::{Kind, Netlist, Project, Terminal};
 impl Kind {
     /// The address it answers at on I²C. `None` for what is not on one.
     pub fn i2c_address(self) -> Option<u8> {
-        match self {
-            Self::Lcd => Some(0x27),
-            Self::Oled => Some(0x3C),
-            _ => None,
-        }
+        self.package().i2c.map(|bus| bus.address)
     }
 }
 
@@ -20,21 +16,19 @@ impl Project {
     /// person calls each.
     pub fn on_i2c(&self, sda: Terminal, scl: Terminal) -> BTreeMap<u8, String> {
         let netlist = Netlist::new(self);
-        let nets = [("SDA", sda), ("SCL", scl)];
-        let nets = nets.map(|(name, at)| (name, netlist.of_terminal(at)));
+        let (sda, scl) = (netlist.of_terminal(sda), netlist.of_terminal(scl));
         let mut all = BTreeMap::new();
         for (n, part) in self.parts.iter().enumerate() {
-            let Some(address) = part.kind.i2c_address() else {
+            let Some(bus) = part.kind.package().i2c else {
                 continue;
             };
-            let is_there = |(name, net): &(&str, Option<usize>)| {
-                let leg = part.kind.legs().iter().position(|leg| leg == name);
-                let own = leg.and_then(|leg| netlist.of_leg(n, leg));
+            let is_there = |(leg, net): &(usize, Option<usize>)| {
+                let own = netlist.of_leg(n, *leg);
                 own.is_some() && own == *net
             };
-            if nets.iter().all(is_there) {
+            if [(bus.sda, sda), (bus.scl, scl)].iter().all(is_there) {
                 let called = part.called().to_owned();
-                all.entry(address)
+                all.entry(bus.address)
                     .and_modify(|all: &mut String| *all = format!("{all}, {called}"))
                     .or_insert(called);
             }

@@ -2,6 +2,7 @@
 //! regulator of an Uno does not hold for long: a terminal for it, and a jumper
 //! that while it is on feeds them from the board, as on the bench.
 
+use protobench_library::How;
 use protobench_project::{Kind, NetKind, Netlist, Project, Terminal};
 
 /// What stands where the jumper and the terminal go in a project, each with
@@ -10,18 +11,27 @@ use protobench_project::{Kind, NetKind, Netlist, Project, Terminal};
 const JUMPER: Kind = Kind::Motor;
 const TERMINAL: Kind = Kind::Motor;
 
-/// Whether a part takes from its supply what is better not taken from the
-/// board, and by which of its legs.
-///
-/// It is a fact of a part, and goes to its package with the others: see
-/// `docs/part-packages.md`.
-fn feeds(kind: Kind) -> &'static [usize] {
-    match kind {
-        Kind::Motor | Kind::Relay => &[0, 1],
-        Kind::Servo => &[1],
-        Kind::Ws2812 => &[0],
-        _ => &[],
+/// The legs by which a part takes from its supply what is better not taken
+/// from the board: those that are too much for a pin of it, and what feeds a
+/// module that takes much for itself.
+fn feeds(kind: Kind) -> Vec<usize> {
+    let package = kind.package();
+    let settings = kind.settings();
+    let mut legs = package.heavy.clone();
+    for (branch, (from, _)) in package.branches.iter().zip(&package.ends) {
+        let is_much = branch.how == How::Supply && branch.strong.holds(&settings);
+        if is_much && !legs.contains(from) {
+            legs.push(*from);
+        }
     }
+    legs
+}
+
+/// What is between the two legs of a part that has no more than two.
+fn between(kind: Kind) -> Option<How> {
+    let package = kind.package();
+    let first = package.branches.first()?;
+    (package.legs.len() == 2).then_some(first.how)
 }
 
 /// The project with that jumper and that terminal as the last two of its
@@ -54,9 +64,9 @@ pub(super) fn apart(project: &Project) -> Option<Project> {
     for (n, part) in project.parts.iter().enumerate() {
         // The diode across a coil goes with it, and so does what holds its
         // supply up.
-        let is_with = |leg: usize| match part.kind {
-            Kind::Diode => net(n, 1 - leg).is_some_and(|net| behind.contains(&net)),
-            Kind::Electrolytic { .. } => is_of(n, 1 - leg, NetKind::Ground),
+        let is_with = |leg: usize| match between(part.kind) {
+            Some(How::Diode) => net(n, 1 - leg).is_some_and(|net| behind.contains(&net)),
+            Some(How::Holds) => is_of(n, 1 - leg, NetKind::Ground),
             _ => false,
         };
         legs.extend(

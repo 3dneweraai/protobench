@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use protobench_library::Unit;
 use protobench_parts::Keys;
 use protobench_project::{Kind, Project};
 
@@ -132,19 +133,20 @@ fn wait(text: &mut String, now: &mut u64, until: u64) {
 fn settings(was: Kind, now: Kind) -> Vec<(&'static str, String)> {
     let share = |value: f64| format!("{}%", tenths(value * 100.0));
     let yes = |is: bool| if is { "yes" } else { "no" }.to_owned();
-    let of = |kind: Kind| match kind {
-        Kind::Potentiometer { turn, .. } => vec![("turn", share(turn))],
-        Kind::LightSensor { light } => vec![("light", share(light))],
-        Kind::TemperatureSensor { celsius } => vec![("celsius", tenths(celsius))],
-        Kind::DistanceSensor { cm } => vec![("cm", tenths(cm))],
-        Kind::MotionSensor { moving } => vec![("moving", yes(moving))],
-        Kind::Switch { closed } => vec![("closed", yes(closed))],
-        Kind::Encoder { position } => vec![("position", position.to_string())],
-        Kind::Dht11 { celsius, humidity } | Kind::Dht22 { celsius, humidity } => vec![
-            ("celsius", tenths(celsius)),
-            ("humidity", format!("{}%", tenths(humidity))),
-        ],
-        _ => Vec::new(),
+    let of = |kind: Kind| {
+        let set = kind.package().settings.iter().zip(kind.settings());
+        let set = set.filter(|(range, _)| range.rest.is_some());
+        let told = set.map(|(range, (name, at))| {
+            let told = match range.unit {
+                Some(Unit::Share) => share(at),
+                Some(Unit::Percent) => format!("{}%", tenths(at)),
+                Some(Unit::YesOrNo) => yes(at != 0.0),
+                Some(Unit::Clicks) => at.to_string(),
+                _ => tenths(at),
+            };
+            (name, told)
+        });
+        told.collect::<Vec<_>>()
     };
     let was = of(was);
     let mut now = of(now);

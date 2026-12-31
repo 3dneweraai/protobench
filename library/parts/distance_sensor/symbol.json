@@ -1,0 +1,6 @@
+{
+  "value": "HC-SR04",
+  "kicad": [
+    {"library": "Protobench", "name": "HC-SR04", "footprint": "Protobench:HC-SR04_Upright"}
+  ]
+}

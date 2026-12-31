@@ -1,9 +1,8 @@
 //! A project as it is on a table, where a few parts are not what the bench
 //! makes of them.
 
-use protobench_project::{
-    COLUMNS, Kind, NetKind, Netlist, Part, Project, Terminal, WIRE_COLORS, Wire,
-};
+use protobench_library::RealLegs;
+use protobench_project::{COLUMNS, NetKind, Netlist, Part, Project, Terminal, WIRE_COLORS, Wire};
 
 /// The colors of ground and of the 5 V, which the bench shows them in whatever
 /// their wires say.
@@ -18,14 +17,14 @@ pub(crate) fn as_built(project: &Project) -> (Project, Vec<Vec<Terminal>>) {
     table.generators.clear();
     let mut spare = vec![Vec::new(); table.parts.len()];
     for (part, spare) in spare.iter_mut().enumerate() {
-        *spare = match table.parts[part].kind {
-            Kind::Button => {
+        *spare = match table.parts[part].kind.package().stands.real_legs {
+            Some(RealLegs::FourAcross) => {
                 four_legs(&mut table, part);
                 let twins = table.parts[part].joints().map(|(_, twin)| twin);
                 twins.collect()
             }
-            Kind::Switch { .. } => three_legs(&mut table, part).unwrap_or_default(),
-            _ => Vec::new(),
+            Some(RealLegs::ThreeInLine) => three_legs(&mut table, part).unwrap_or_default(),
+            None => Vec::new(),
         };
     }
     lay_beside(&mut table);
