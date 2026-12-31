@@ -101,8 +101,9 @@ that join the net and cross the least.
 ## In the window
 
 The button that arranges is beside undo and redo, and its key is A. Where the
-bar has no room for it, it is in the panel of the measurements, or in the menu
-of the three dots on a phone. It opens a panel with the two ways, and picking
+bar has no room for it, it is in the panel of the measurements, and alone under
+the bar while that panel does not show. On a phone it can be in the menu of the
+three dots. It opens a panel with the two ways, and picking
 one changes nothing yet. The bench shows how the circuit would be, running, and
 the panel tells how many wires, how many crossings and how much wire there were
 and there would be. The other way is one click from there, to compare them.

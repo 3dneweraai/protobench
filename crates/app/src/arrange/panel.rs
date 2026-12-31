@@ -19,6 +19,7 @@ use super::{crosses_more, is_worth_it};
 use crate::{
     Opened,
     app::{App, EDGE, INSPECTOR, NARROW},
+    bars::TALL,
     problems,
     sim::Sim,
     text::{Language, language, tr},
@@ -333,6 +334,24 @@ impl App {
         if button.on_hover_text(tr("Key A", "Tecla A")).clicked() {
             self.open_arrange();
         }
+    }
+
+    /// Whether the button stands alone under the bar: it has no room on it, and
+    /// the measurements, where it goes then, do not show. `is_beside` tells
+    /// whether anything does in their place.
+    pub(crate) fn arranges_alone(&self, is_beside: bool) -> bool {
+        let measures = is_beside && self.asked.is_none() && self.column_shown().is_none();
+        self.has_left("arrange") && !measures && self.carry.is_none()
+    }
+
+    /// The button alone, with its sign as on the bar.
+    pub(crate) fn arrange_alone(&mut self, ui: &mut Ui, glass: Glass) {
+        let name = tr("Arrange the circuit (A)", "Organizar o circuito (A)");
+        glass.panel(ui, 12, 4, |ui| {
+            if theme::bar_button(ui, Vec2::splat(TALL), name, false, in_order).clicked() {
+                self.open_arrange();
+            }
+        });
     }
 
     /// Opens it, with nothing in hand.

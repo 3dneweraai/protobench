@@ -960,6 +960,13 @@ impl eframe::App for App {
                     },
                 );
             }
+            if self.arranges_alone(is_beside) {
+                let (_, right) = self.between_panels(whole, is_beside);
+                let place = vec2(right - whole.right(), below);
+                panel("arranges", Align2::RIGHT_TOP, place, &mut |ui| {
+                    self.arrange_alone(ui, glass);
+                });
+            }
             let (free, aside) = self.instrument(whole);
             let place = vec2(aside, -EDGE);
             if self.scope.open {
