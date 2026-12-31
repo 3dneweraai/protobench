@@ -88,6 +88,11 @@ impl Attachment {
         Self::of("code.txt", "text/plain", text.as_bytes())
     }
 
+    /// What a real board did, beside the simulated one, in words.
+    pub fn board(text: &str) -> Option<Self> {
+        Self::of("real-board.txt", "text/plain", text.as_bytes())
+    }
+
     /// A picture of the bench, as a PNG. Sentry shows one by this name beside
     /// the report.
     pub fn picture(png: &[u8]) -> Option<Self> {
@@ -260,6 +265,7 @@ mod tests {
         let with = [
             Attachment::project("{\n}"),
             Attachment::code("void loop() {}\n"),
+            Attachment::board("D8 stays low\n"),
             Attachment::picture(b"\x89PNG\n\xff"),
         ];
         let with = with.into_iter().flatten().collect();

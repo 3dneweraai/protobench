@@ -78,10 +78,13 @@ struct Offer {
     saw: String,
     /// What the bench looks like, once it was drawn.
     picture: Option<Picture>,
-    /// What they ticked: that the project goes with it, the picture too, and
-    /// that the next ones go without asking.
+    /// What the real board did, when it was asked something.
+    board: Option<String>,
+    /// What they ticked: that the project goes with it, the picture too, what
+    /// the real board did, and that the next ones go without asking.
     with_project: bool,
     with_picture: bool,
+    with_board: bool,
     always: bool,
     /// Whether the report itself shows, and what it says.
     is_open: bool,
@@ -99,8 +102,10 @@ impl Offer {
             when,
             saw: String::new(),
             picture: None,
+            board: None,
             with_project: false,
             with_picture: false,
+            with_board: false,
             always: false,
             is_open: false,
             lines: Vec::new(),
@@ -121,8 +126,10 @@ impl Offer {
         let project = self.with_project.then(|| self.caught.with());
         let picture = self.picture.as_ref().filter(|_| self.with_picture);
         let picture = picture.and_then(|picture| Attachment::picture(&picture.png));
+        let board = self.board.as_deref().filter(|_| self.with_board);
+        let board = board.and_then(Attachment::board);
         let project = project.into_iter().flatten();
-        project.chain(picture).collect()
+        project.chain(board).chain(picture).collect()
     }
 
     /// Reads again what would go, to the letter.
@@ -164,6 +171,8 @@ pub(crate) struct Offers {
     /// Whether the person asked to tell of a problem, and what they had
     /// written the last time, if it did not go.
     asked: bool,
+    /// Whether it is what the real board did that they asked to tell.
+    of_board: bool,
     draft: String,
     /// The picture of the bench that is being drawn for it.
     snapshot: Option<Snapshot>,
@@ -198,6 +207,7 @@ impl Offers {
             was_broken: false,
             held: None,
             asked: false,
+            of_board: false,
             draft: String::new(),
             snapshot: None,
         }
@@ -477,6 +487,19 @@ fn with_picture() -> (&'static str, &'static str) {
     )
 }
 
+fn with_board() -> (&'static str, &'static str) {
+    (
+        tr(
+            "With what the real board did",
+            "Com o que a placa de verdade fez",
+        ),
+        tr(
+            "This. It names the parts and pins of the project, and has what the program printed.",
+            "Isto. Cita os componentes e pinos do projeto, e tem o que o programa imprimiu.",
+        ),
+    )
+}
+
 /// What there is to write in the report.
 fn what_you_saw() -> &'static str {
     tr(
@@ -614,11 +637,19 @@ impl App {
         self.offers.asked = true;
     }
 
+    /// The same, about what the real board did, which goes with it unless they
+    /// say otherwise there.
+    pub(crate) fn ask_to_tell_of_board(&mut self) {
+        (self.offers.asked, self.offers.of_board) = (true, true);
+    }
+
     /// Opens the report of something the person saw, for them to write in.
     fn report_a_problem(&mut self) {
         let recorder = &self.trail.recorder;
         let mut offer = Offer::new(self.offers.ready.told(recorder), When::Now);
         offer.saw = std::mem::take(&mut self.offers.draft);
+        offer.board = self.selftest_letter();
+        offer.with_board = std::mem::take(&mut self.offers.of_board) && offer.board.is_some();
         offer.tell(recorder);
         self.offers.showing = Some(offer);
         // It is drawn now, and goes only if they tick it.
@@ -771,6 +802,16 @@ impl Offer {
                 self.read();
             }
         }
+        if let Some(board) = self.board.clone() {
+            let (name, what) = with_board();
+            if tick(ui, &mut self.with_board, name, what) {
+                self.read();
+            }
+            ui.horizontal(|ui| {
+                ui.add_space(26.0);
+                board_said(ui, t, &board);
+            });
+        }
         if let Some(shown) = self.picture.as_ref().map(|picture| picture.shown.clone()) {
             let (name, what) = with_picture();
             if tick(ui, &mut self.with_picture, name, what) {
@@ -832,9 +873,9 @@ impl Offer {
     }
 
     /// Whether the person is to write something first: a report with neither
-    /// a fault nor a word of theirs says nothing.
+    /// a fault, nor a word of theirs, nor what a board did says nothing.
     fn is_empty(&self) -> bool {
-        self.is_told() && self.caught.report.saw.is_empty()
+        self.is_told() && self.caught.report.saw.is_empty() && !self.with_board
     }
 
     /// What would go, to the letter.
@@ -913,6 +954,25 @@ impl Offer {
         })
         .inner
     }
+}
+
+/// What a real board did, as it would go.
+fn board_said(ui: &mut Ui, t: Tokens, text: &str) {
+    egui::Frame::new()
+        .fill(t.inset)
+        .corner_radius(8)
+        .inner_margin(10)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ScrollArea::vertical()
+                .id_salt("what a real board did")
+                .max_height(110.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    let text = RichText::new(text).font(FontId::monospace(11.0));
+                    ui.add(egui::Label::new(text.color(t.ink_dim)).wrap());
+                });
+        });
 }
 
 /// Something to tick, and what it means under it. Whether it was changed.
@@ -1071,4 +1131,4 @@ mod web {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
