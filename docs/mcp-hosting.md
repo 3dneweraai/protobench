@@ -184,26 +184,70 @@ Origin` set to the origin of `--page`, so the page may read it:
   left out when there is none.
 
 `protobench::Bundle::read` reads that text into a project and its program, in
-a browser too. What is left for the page to do:
+a browser too. What the page does with the link is in
+`crates/app/src/sent.rs`:
 
-1. At start, when the query has `from`, and its value starts with `https://`,
-   or with `http://` and names this computer: `fetch` it, with no
-   credentials, and `cache: "no-cache"`.
-2. Read the answer with `Bundle::read`, build it, and put it on the bench in
-   place of what was there, as a project opened from GitHub is. Keep `code`
-   as its source.
-3. When it does not answer, or answers 404 (the session ended), say so, and
-   open what the page would have opened without the link.
-4. Keep it as the page keeps any project: the link stops working when the
-   session ends, and what the person has must not go with it.
-5. If the page should follow later builds as the window follows a file: ask
-   again every few seconds while the page is seen. The answer has an `ETag`,
-   and with `cache: "no-cache"` the browser sends it back by itself: 304 means
-   nothing changed. This is not needed for a link to work.
+1. **It asks.** At start, when the query has `from`, the page fetches that
+   address with no credentials and `cache: "no-cache"`. The address may be
+   written as it is or as a query writes it (`https%3A%2F%2F…`).
+2. **It shows the project.** The answer is read with `Bundle::read`, built,
+   and put on the bench in place of what was there, with all of it in the
+   window and running. `code` is kept as its source. It is a visit, as a
+   project opened by `?open=owner/name` is: with nobody connected it is still
+   seen and played with, and nothing asks for an account before the person
+   asks to build.
+3. **It says when nothing comes.** An address that does not answer, answers
+   404 (the session ended), or answers what is no project that builds: the
+   window says which, and the bench is what the page would have opened
+   without the link.
+4. **It takes nothing from the person.** What the page kept from last time
+   stays kept while the project is only looked at, and undo brings it back.
+   Once something is built on it, it is the person's: it is kept as any
+   project is, it goes to their GitHub when they have one connected, and it
+   no longer depends on the session.
+5. **It follows.** While the page is seen and the project is only looked at,
+   the address is asked again every 3 seconds. The browser sends the `ETag`
+   back by itself and is answered 304, and the page takes a text that is the
+   same as the last for nothing new. Another text is what `build` made next:
+   it takes the place of the one before, so a person watches the circuit
+   change as the assistant works. It stops for good when something is built
+   on the project, when something else is put on the bench, when the session
+   ends (that is said once, and what was built last stays), and after eight
+   times in a row with no answer, each wait twice the one before up to 24 s.
 
-The address stays in the bar of the browser. A page that publishes or shares
-should take `from` out of it once the project is open, with
-`history.replaceState`.
+Once the project is open, `from` is taken out of the address of the page with
+`history.replaceState`: the link is a key to the session, and an address is
+what people copy to send on. So loading the page again shows what the page
+keeps, not the link: the link itself opens the project again for as long as
+the session lives. A link that opened nothing stays in the address.
+
+### Which addresses the page asks
+
+Anyone writes a link, so `from` is read strictly, and what does not fit is
+said in the window and asked for nothing:
+
+- `https://` and a host that is a name or numbers with dots, with a port or
+  none: any host. The page is not kept to the house's own server, because
+  anyone may host a bench (`--public`), and because the file is only data: it
+  is read, built as any project is, and shown as a visit.
+- `http://` only for this computer, `localhost`, `127.0.0.1` or `[::1]`, where
+  a server run by hand is. Any other `http` is refused: nothing says it is who
+  it says.
+- No other scheme, no name and password, no `#`, nothing that does not show,
+  and at most 2048 bytes.
+
+What this leaves a link able to do, and what it cannot:
+
+- **It makes the browser of who opens it send one `GET`** to a host the link
+  names, with no cookie and no header of the page's: what any picture in any
+  page does. The page reads the answer only if that host allows it (CORS).
+- **It shows what a stranger wrote**: a name, an author, a circuit, the text
+  of a program. They are drawn as text and built by the same code as any
+  project file, and a text of more than 4 MB is not taken.
+- **It writes nothing of the person's.** The project is in no repository,
+  whatever it says of itself, so no change to it is written to one the person
+  has. Only looked at, it does not go to GitHub and does not replace what the
+  page keeps.
 
 A page served over `https` may read `http://127.0.0.1` in Chrome and Firefox,
 which trust this computer; Safari does not. A server for others is behind
@@ -313,8 +357,8 @@ person with a link somebody gave them.
   run busy, and the others are refused until that person stops. Limiting how
   fast an address asks belongs to the proxy; a token keeps strangers out.
 - **A link is a key.** Who has it reads those projects until the session
-  ends. It is in the address bar of whoever opens it, and in the history of
-  their browser.
+  ends. It is in the address bar of whoever opens it until the project is
+  open, and may stay in the history of their browser.
 - **The kernel.** A container is not a machine of its own. A fault in the
   kernel or in Docker lets a compiler that was taken over out. Keeping both
   up to date is the defense, or a machine that holds nothing else.
