@@ -105,7 +105,7 @@ impl Again {
             sim.collect();
         }
         if is_of_fire {
-            sim.record.note_burnt(&sim.built);
+            sim.record.note_now(&sim.built);
         }
         Ok(())
     }
