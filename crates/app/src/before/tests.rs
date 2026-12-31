@@ -141,10 +141,10 @@ fn a_part_that_burned_is_shown_a_moment_before() {
     harness.run_steps(4);
     let mut opened = harness.state().sim.opened.clone();
     let parts = &mut opened.project.parts;
-    let is_resistor = |part: &Part| matches!(part.kind, Kind::Resistor { .. });
+    let is_resistor = |part: &Part| part.kind.is("resistor");
     let resistor = parts.iter().position(is_resistor).unwrap();
-    parts[resistor].kind = Kind::Resistor { ohms: 1.0 };
-    let is_light = |part: &Part| matches!(part.kind, Kind::Led { .. });
+    parts[resistor].kind = Kind::ours("resistor").with("ohms", 1.0);
+    let is_light = |part: &Part| part.kind.is("led");
     let light = parts.iter().position(is_light).unwrap();
     harness.state_mut().exchange(opened);
     let ctx = harness.ctx.clone();

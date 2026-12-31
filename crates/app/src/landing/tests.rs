@@ -1,6 +1,6 @@
 use eframe::egui::{Event, Modifiers, Theme};
 use egui_kittest::Harness;
-use protobench_project::{Kind, LedColor, Refusal};
+use protobench_project::{Kind, Refusal};
 
 use super::*;
 use crate::{
@@ -12,9 +12,8 @@ use crate::{
 type Window = Harness<'static, App>;
 
 const DESK: Vec2 = vec2(1360.0, 860.0);
-const LED: Kind = Kind::Led {
-    color: LedColor::Red,
-};
+static LED: std::sync::LazyLock<Kind> =
+    std::sync::LazyLock::new(|| Kind::ours("led").with_chosen("color", "red"));
 
 fn hole(name: &str) -> Terminal {
     Terminal::parse(name).unwrap()
@@ -72,7 +71,7 @@ fn what_is_said_is_whole_in_the_window_and_over_a_finger() {
 fn a_part_held_over_another_shows_the_holes_beside_it_and_goes_there() {
     for (theme, light) in [(Theme::Dark, "night"), (Theme::Light, "day")] {
         let mut harness = start(DESK, theme);
-        harness.state_mut().pick_up(LED, true);
+        harness.state_mut().pick_up(*LED, true);
         // Over the end of the resistor, and the light beside it.
         let over = between(&harness, "c12", "c13", DESK);
         harness.hover_at(over);
@@ -113,7 +112,7 @@ fn a_button_lights_the_holes_of_its_four_legs() {
     let wide = vec2(1280.0, 800.0);
     for (size, name) in [(wide, "land-button.png"), (PHONE, "land-button-phone.png")] {
         let mut harness = start(size, Theme::Dark);
-        harness.state_mut().pick_up(Kind::Button, true);
+        harness.state_mut().pick_up(Kind::ours("button"), true);
         let over = between(&harness, "e25", "f27", size);
         harness.hover_at(over);
         harness.run_steps(2);

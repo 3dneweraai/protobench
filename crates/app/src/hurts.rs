@@ -265,7 +265,7 @@ mod tests {
         let mut project = Project::read(text).unwrap();
         project.parts.push(Part {
             id: "C1".to_owned(),
-            kind: Kind::Electrolytic { farads: 1e-4 },
+            kind: Kind::ours("electrolytic").with("farads", 1e-4),
             legs: ["c16", "c17"].map(|at| Terminal::parse(at).unwrap()).into(),
             stand: None,
             turn: 0,
@@ -422,7 +422,7 @@ mod tests {
     /// blinks with some 60 mA.
     fn too_much() -> Opened {
         let mut opened = Opened::blink().unwrap();
-        opened.project.parts[RESISTOR].kind = Kind::Resistor { ohms: 22.0 };
+        opened.project.parts[RESISTOR].kind = Kind::ours("resistor").with("ohms", 22.0);
         opened
     }
 
@@ -478,7 +478,7 @@ mod tests {
         assert!(sim.built.is_burnt(LIGHT) && is_burnt(&sim));
         assert_eq!(told(&sim), is);
         let mut mended = sim.opened.clone();
-        mended.project.parts[RESISTOR].kind = Kind::Resistor { ohms: 220.0 };
+        mended.project.parts[RESISTOR].kind = Kind::ours("resistor").with("ohms", 220.0);
         sim.open(mended).unwrap();
         assert!(sim.built.is_burnt(LIGHT));
         sim.run_for(Span::from_ms(600));

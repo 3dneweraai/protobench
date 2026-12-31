@@ -215,7 +215,6 @@ impl Draft {
 
 #[cfg(test)]
 mod tests {
-    use protobench_project::Kind;
 
     use super::*;
     use crate::EXAMPLES;
@@ -242,10 +241,7 @@ mod tests {
     }
 
     fn ohms(project: &Project) -> f64 {
-        match project.parts[0].kind {
-            Kind::Resistor { ohms } => ohms,
-            other => panic!("{other:?}"),
-        }
+        project.parts[0].kind.at("ohms").unwrap()
     }
 
     #[test]

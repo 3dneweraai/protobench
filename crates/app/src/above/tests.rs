@@ -1,6 +1,6 @@
 use eframe::egui::{Key, Pos2, Theme, Vec2, pos2, vec2};
 use egui_kittest::kittest::Queryable;
-use protobench_project::{Kind, LedColor, Project};
+use protobench_project::{Kind, Project};
 use protobench_view::Thing;
 
 use crate::{
@@ -61,9 +61,7 @@ fn from_above_the_bench_reads_like_a_drawing() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_circuit_is_built_from_above_as_it_is_in_3d() {
-    let light = Kind::Led {
-        color: LedColor::Red,
-    };
+    let light = Kind::ours("led").with_chosen("color", "red");
     let mut project = Project::empty("Above", "blink.hex");
     let hole = |name: &str| protobench_project::Terminal::parse(name).unwrap();
     project.add_part(light, vec![hole("c12"), hole("c13")]);
@@ -172,9 +170,7 @@ fn a_hand_that_stops_it_halfway_up_leaves_it_above() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_full_bench_draws_no_more_for_what_is_not_asked_for() {
-    let light = Kind::Led {
-        color: LedColor::Red,
-    };
+    let light = Kind::ours("led").with_chosen("color", "red");
     let mut project = Project::empty("Full", "blink.hex");
     for column in 1..=20_u8 {
         let legs = [0, 1].map(|row| protobench_project::Terminal::Hole { row, column });

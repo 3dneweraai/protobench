@@ -168,11 +168,11 @@ fn every_kind_of_part_goes_back_to_any_instant_and_on_again_to_the_last_bit() {
 
 #[test]
 fn what_is_not_a_state_of_this_bench_is_refused() {
-    let button = alone(Kind::Button);
+    let button = alone(Kind::ours("button"));
     let mut run = Run::new(&button, &RESTLESS);
     run.step(0);
     let state = run.state();
-    let other = Run::new(&alone(Kind::Keypad), &RESTLESS).state();
+    let other = Run::new(&alone(Kind::ours("keypad")), &RESTLESS).state();
     assert_eq!(run.built.rewind(&other), Err(BenchError::Unfit));
     assert_eq!(run.built.rewind(&[]), Err(BenchError::Unfit));
     let mut longer = state.clone();
