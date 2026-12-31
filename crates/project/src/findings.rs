@@ -75,6 +75,13 @@ pub enum Trouble {
         /// short circuit.
         limit: Option<f64>,
     },
+    /// A part that burned, and nothing goes through any more.
+    Burnt {
+        /// The most that went through it, where that is what burned it.
+        most: Option<f64>,
+        /// The volts it was held at the wrong way around, where that is.
+        reversed: Option<f64>,
+    },
     /// Everything on 5 V takes more than the board gives.
     Sags {
         /// How much.
@@ -139,6 +146,7 @@ impl Trouble {
             Self::PinOver { .. } => "pin-over",
             Self::ChipOver { .. } => "chip-over",
             Self::PartOver { .. } => "part-over",
+            Self::Burnt { .. } => "burnt",
             Self::Sags { .. } => "sags",
             Self::LooseLegs { .. } => "loose-legs",
             Self::Unjoined => "unjoined",
@@ -158,7 +166,8 @@ impl Trouble {
         match self {
             Self::ShortsWhenClosed { most }
             | Self::NoResistor { most }
-            | Self::DrivenStraight { most, .. } => most,
+            | Self::DrivenStraight { most, .. }
+            | Self::Burnt { most, .. } => most,
             Self::PinOver { most, .. }
             | Self::ChipOver { most }
             | Self::PartOver { most, .. }
@@ -199,6 +208,7 @@ impl Finding {
             | Trouble::DrivenStraight { .. }
             | Trouble::Backwards
             | Trouble::PartOver { .. }
+            | Trouble::Burnt { .. }
             | Trouble::LooseLegs { .. }
             | Trouble::Unjoined
             | Trouble::Bypassed
@@ -232,6 +242,9 @@ pub fn findings(project: &Project, facts: Option<&Facts>) -> Vec<Finding> {
         found: Vec::new(),
     };
     search.short();
+    if let Some(facts) = facts {
+        search.burnt(facts);
+    }
     for part in 0..project.parts.len() {
         search.part(part);
     }
@@ -287,6 +300,26 @@ impl Search<'_> {
             wires,
             at,
         });
+    }
+
+    /// The parts that burned, wherever they are.
+    fn burnt(&mut self, facts: &Facts) {
+        for (n, part) in self.wiring.project.parts.iter().enumerate() {
+            let Some(by) = facts.burnt(n) else { continue };
+            let by = (by > 0.0).then_some(by);
+            let trouble = if matches!(part.kind, Kind::Electrolytic { .. }) {
+                Trouble::Burnt {
+                    most: None,
+                    reversed: by,
+                }
+            } else {
+                Trouble::Burnt {
+                    most: by,
+                    reversed: None,
+                }
+            };
+            self.add(Severity::Breaks, trouble, vec![n], part.legs.clone());
+        }
     }
 
     /// What is wrong with a part where it is.
@@ -724,7 +757,9 @@ impl Search<'_> {
             let is_told = |f: &Finding| {
                 let takes_it = matches!(
                     f.trouble,
-                    Trouble::NoResistor { .. } | Trouble::ShortsWhenClosed { .. }
+                    Trouble::NoResistor { .. }
+                        | Trouble::ShortsWhenClosed { .. }
+                        | Trouble::Burnt { .. }
                 );
                 takes_it && f.parts.contains(&n)
             };

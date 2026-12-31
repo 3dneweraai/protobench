@@ -196,7 +196,7 @@ impl App {
                         .fill(t.surface)
                         .corner_radius(9)
                         .inner_margin(2);
-                    let name = tr("Replace it", "Trocar a peça");
+                    let name = replace_it();
                     let sign = |painter: &Painter, middle: Pos2, ink| {
                         let center = Align2::CENTER_CENTER;
                         painter.text(middle, center, icon::RESTART, theme::icons(15.0), ink);
@@ -232,6 +232,11 @@ impl App {
     }
 }
 
+/// What the button that puts another in the place of a part says.
+pub(crate) fn replace_it() -> &'static str {
+    tr("Replace it", "Trocar a peça")
+}
+
 /// How far from the edge of the window a button is whole.
 const EDGE: f32 = 24.0;
 
@@ -240,7 +245,7 @@ mod tests {
     use eframe::egui::{Theme, Vec2};
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_contracts::Span;
-    use protobench_project::{Harm, Hurt, Kind, Part, Project, Suffers, Terminal};
+    use protobench_project::{Harm, Hurt, Kind, Part, Project, Suffers, Terminal, Trouble};
     use protobench_view::{
         Camera, Frame, Look, Scene, Suffering, headless_suffering, place as place_of,
     };
@@ -455,20 +460,35 @@ mod tests {
         let is_burnt = |sim: &Sim| sim.harms().iter().any(|harm| harm.is_burnt);
         assert!(sim.built.is_burnt(LIGHT) && is_burnt(&sim));
         assert!(!sim.built.is_burnt(RESISTOR));
+        let told = |sim: &Sim| {
+            let all = sim.findings().iter();
+            let burnt = all.filter(|it| matches!(it.trouble, Trouble::Burnt { .. }));
+            let burnt: Vec<_> = burnt
+                .map(|it| (it.parts.clone(), it.trouble.most()))
+                .collect();
+            burnt
+        };
+        let is = told(&sim);
+        assert!(is.len() == 1 && is[0].0 == [LIGHT], "{is:?}");
+        assert!(is[0].1.is_some_and(|most| most > 0.05), "{is:?}");
 
         // Starting over does not mend it, and neither does what was missing.
         sim.restart();
         assert!(sim.built.is_burnt(LIGHT) && is_burnt(&sim));
+        assert_eq!(told(&sim), is);
         let mut mended = sim.opened.clone();
         mended.project.parts[RESISTOR].kind = Kind::Resistor { ohms: 220.0 };
         sim.open(mended).unwrap();
         assert!(sim.built.is_burnt(LIGHT));
         sim.run_for(Span::from_ms(600));
         assert!(sim.built.is_burnt(LIGHT) && sim.built.current(LIGHT).abs() < 1e-6);
+        // Nor is what burned it forgotten, for what it is with now.
+        assert_eq!(told(&sim), is);
 
         // Another one works, and lasts.
         sim.replace(LIGHT);
         assert!(!is_burnt(&sim));
+        assert_eq!(told(&sim), []);
         sim.run_for(Span::from_ms(4_000));
         let mut shines = (0..50).map(|_| {
             sim.run_for(Span::from_ms(10));

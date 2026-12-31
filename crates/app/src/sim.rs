@@ -251,9 +251,10 @@ impl Sim {
         }
         let mut fresh = Self::new(opened)?;
         fresh.lets_burn = self.lets_burn;
-        for part in self.burnt_in(&fresh.opened) {
-            fresh.burn(part);
+        for (part, by) in self.burnt_in(&fresh.opened) {
+            fresh.burn(part, Some(by));
         }
+        fresh.check();
         let (running, speed, budget) = (self.running, self.speed, self.budget);
         let watched: Vec<Terminal> = self.channels.iter().map(|c| c.at).collect();
         // What was asked of a program is asked of it again, and of no other.
@@ -271,20 +272,22 @@ impl Sim {
         Ok(())
     }
 
-    /// The parts that burned and are in that project too, by their place in it.
-    /// Starting over mends nothing, nor does moving a wire. Where the circuit
-    /// and the program are both others, so are the parts.
-    fn burnt_in(&self, opened: &Opened) -> Vec<usize> {
+    /// The parts that burned and are in that project too, by their place in it,
+    /// and what burned them. Starting over mends nothing, nor does moving a
+    /// wire. Where the circuit and the program are both others, so are the
+    /// parts.
+    fn burnt_in(&self, opened: &Opened) -> Vec<(usize, f64)> {
         let was = &self.opened;
         if opened.program != was.program && opened.project != was.project {
             return Vec::new();
         }
         let parts = was.project.parts.iter().enumerate();
-        let burnt = parts.filter(|(part, _)| self.built.is_burnt(*part));
+        let burnt = parts.filter_map(|(part, was)| Some((was, self.built.burnt_by(part)?)));
         burnt
-            .filter_map(|(_, was)| {
+            .filter_map(|(was, by)| {
                 let mut now = opened.project.parts.iter();
-                now.position(|now| now.id == was.id && now.kind == was.kind)
+                let now = now.position(|now| now.id == was.id && now.kind == was.kind)?;
+                Some((now, by))
             })
             .collect()
     }
@@ -386,11 +389,17 @@ impl Sim {
         self.lets_burn = lets;
     }
 
-    /// Burns a part: nothing goes through it until it is replaced.
-    fn burn(&mut self, part: usize) {
-        if let Err(error) = self.built.burn(part) {
+    /// Burns a part: nothing goes through it until it is replaced. It is for
+    /// what went through it, or for what burned it before.
+    fn burn(&mut self, part: usize, before: Option<f64>) {
+        let burned = match before {
+            Some(by) => self.built.burn_by(part, by),
+            None => self.built.burn(part),
+        };
+        if let Err(error) = burned {
             self.error = Some(error.to_string());
         }
+        self.record.note_burnt(&self.built);
     }
 
     /// Puts another in the place of a part that burned.
@@ -398,6 +407,9 @@ impl Sim {
         if let Err(error) = self.built.replace(part) {
             self.error = Some(error.to_string());
         }
+        // It is told at once, and not when it runs again.
+        self.record.note_burnt(&self.built);
+        self.check();
     }
 
     /// Why a part does not do what was expected of it, from what the run told
@@ -777,7 +789,7 @@ impl Sim {
         self.record.note(&self.opened.project, &self.built, &did);
         if self.lets_burn {
             for part in self.built.lost() {
-                self.burn(part);
+                self.burn(part, None);
             }
         }
         self.did.add(&did);
