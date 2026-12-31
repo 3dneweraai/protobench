@@ -564,6 +564,8 @@ mod tests {
                 harness.run_steps(3);
                 assert!(!harness.state().sim.built.is_burnt(LIGHT));
                 assert_eq!(harness.query_all_by_label(replace).count(), 0);
+                // It is kept, and the next window starts with it off.
+                act(&mut harness, "burn");
             }
         }
     }
