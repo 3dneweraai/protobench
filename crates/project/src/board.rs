@@ -410,7 +410,7 @@ mod tests {
             "shopping": ["Odd", "Estranha"],
             "chip": "atmega328p", "clock": 1, "supply": {"volts": 5, "ohms": 1},
             "light": {"pin": "D0", "color": "red", "ohms": 1},
-            "usb": {"hears": "D0", "tells": "D1"},
+            "usb": {"hears": "D0", "tells": "D0"},
             "size": [900, 100], "stands": "beside",
             "headers": [{"at": [0, 0], "pins": [
                 {"name": "D0", "chip": "PD0"}, {"name": "D1", "chip": "PD1"},

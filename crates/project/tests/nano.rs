@@ -79,7 +79,8 @@ fn a_pin_with_nothing_in_its_column_is_in_no_net() {
         .map(ToString::to_string)
         .collect();
     pins.sort_unstable();
-    assert_eq!(pins, ["D2", "D8", "GND2"]);
+    // All the grounds are one pin inside the board.
+    assert_eq!(pins, ["D2", "D8", "GND"]);
     let in_use: Vec<_> = project.seats_in_use().map(|(pin, _)| pin).collect();
     assert_eq!(in_use, [at("D8"), at("D2"), at("GND2")]);
     assert_eq!(netlist.of_terminal(at("h5")), netlist.of_terminal(at("D8")));
