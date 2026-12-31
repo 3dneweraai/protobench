@@ -750,7 +750,9 @@ impl<C: Chip> Timer<C> {
                 } else {
                     was + 1
                 };
-                if self.down && self.count == 0 {
+                // On the way down, or around from the end when the top is
+                // under the count.
+                if self.count == 0 {
                     self.flags |= TOV;
                     if self.taken == Taken::AtBottom {
                         self.compare = self.written;
