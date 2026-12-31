@@ -563,7 +563,7 @@ impl Analyzer {
             Want::Broken => 3,
         };
         if let Some(chosen) = theme::segmented(ui, &choices, is) {
-            self.typed = if chosen == 1 { "0x27" } else { "0x41" }.to_owned();
+            if chosen == 1 { "0x27" } else { "0x41" }.clone_into(&mut self.typed);
             *want = match chosen {
                 1 => Want::Address(0x27),
                 2 => Want::Value(0x41),

@@ -213,13 +213,10 @@ impl Analyzer {
         if edges == 0 {
             return;
         }
-        let mut told = format!("{edges}×");
-        if let Some(pace) = measure.hertz() {
-            told += &format!(" · {}", hertz(pace));
-        }
-        if let Some(duty) = measure.duty() {
-            told += &format!(" · {:.1}%", duty * 100.0);
-        }
+        let pace = measure.hertz().map(hertz);
+        let duty = measure.duty().map(|duty| format!("{:.1}%", duty * 100.0));
+        let told = [Some(format!("{edges}×")), pace, duty];
+        let told = told.into_iter().flatten().collect::<Vec<_>>().join(" · ");
         let text = traces.layout_no_wrap(told, FontId::monospace(10.5), t.ink);
         let size = text.size() + vec2(10.0, 4.0);
         let place = Rect::from_min_size(drawn.right_top() + vec2(-size.x - 5.0, 3.0), size);

@@ -64,7 +64,7 @@ fn it_records_the_pins_in_use_and_reads_the_bus_that_has_parts_on_it() {
     assert_eq!(analyzer.buses[0].kind, Kind::I2c);
     run(&mut analyzer, &mut sim, 12);
     let heard = &analyzer.heard[0];
-    assert!(!heard.rows.is_empty());
+    assert_ne!(heard.rows.first(), None);
     assert!(heard.names.contains_key(&0x27), "{:?}", heard.names);
     let text = analyzer.as_text();
     assert!(text.contains("\tI²C\t") && text.contains("0x27"), "{text}");
@@ -142,11 +142,8 @@ fn two_cursors_take_hold_of_the_edges_and_measure_between_them() {
     let edges = analyzer.tape.capture().unwrap().lines()[line].edges();
     let [one, other] = [4, 6].map(|n| edges[n].at);
     // Near an edge it is on the edge, and far from all it is where it is put.
-    assert_eq!(analyzer.snapped(one + 5_000_000, 10_000_000), one);
-    assert_eq!(
-        analyzer.snapped(one + 5_000_000, 1_000_000),
-        one + 5_000_000
-    );
+    assert_eq!(analyzer.snapped(one + 100_000, 200_000), one);
+    assert_eq!(analyzer.snapped(one + 100_000, 50_000), one + 100_000);
     analyzer.follows = false;
     analyzer.show(one, other);
     analyzer.toggle_cursors();
@@ -358,7 +355,7 @@ fn the_menus_change_the_lines_and_how_they_are_read() {
     click(&mut harness, "PWM");
     assert_eq!(state(&harness).buses[0].kind, Kind::Pwm);
     harness.run_steps(20);
-    assert!(!state(&harness).heard[0].rows.is_empty());
+    assert_ne!(state(&harness).heard[0].rows.first(), None);
     picture(&mut harness, "analyzer-read-as.png");
     harness.key_press(Key::Escape);
     harness.run_steps(4);

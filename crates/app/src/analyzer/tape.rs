@@ -599,16 +599,11 @@ impl Analyzer {
 
     /// Puts the two cursors on the screen, or takes them away.
     pub(super) fn toggle_cursors(&mut self) {
-        self.cursors = match self.cursors {
-            Some(_) => None,
-            None => {
-                let at = |third: u64| {
-                    let at = self.start + signed(self.span / 3 * third);
-                    self.snapped(unsigned(at), self.span / 20)
-                };
-                Some([at(1), at(2)])
-            }
+        let at = |third: u64| {
+            let at = self.start + signed(self.span / 3 * third);
+            self.snapped(unsigned(at), self.span / 20)
         };
+        self.cursors = self.cursors.is_none().then(|| [at(1), at(2)]);
     }
 
     /// The nearest edge, when there is one that near; or the same instant.
