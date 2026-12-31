@@ -45,7 +45,7 @@ pub use oled::{Oled, Panel};
 pub use serial::{Framing, Line, UsbSerial};
 pub use shift::ShiftRegister;
 pub use spi::{Slave, Spi};
-pub use stepper::{GearedStepper, Shaft};
+pub use stepper::{GearedStepper, Shaft, Steps};
 pub use tft::{Glass, Tft, TftChip};
 pub use works::{Moves, Setting, Works, works};
 pub use ws2812::{Pixels, Strip};

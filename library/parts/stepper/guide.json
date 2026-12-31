@@ -1,6 +1,6 @@
 {
   "name": {"name": ["Stepper motor", "Motor de passo"]},
-  "short": ["Stepper", "Motor de passo"],
+  "short": ["Stepper", "Passo"],
   "tag": ["stepper", "motor de passo"],
   "search": "stepper motor passo 28byj-48 28byj48 uln2003 driver steps passos accelstepper",
   "shelf": "power",
@@ -9,8 +9,8 @@
     "Gira em passos pequenos e iguais"
   ],
   "what": [
-    "A motor that turns a little at a time, by steps the program counts, as far as you ask and either way. Use it to move something to an exact place: a hand of a clock, a curtain, a turntable.",
-    "Um motor que gira um pouquinho por vez, em passos que o programa conta, o quanto você pedir e pros dois lados. Use pra levar algo a um lugar exato: um ponteiro, uma cortina, uma mesa giratória."
+    "Turns a little at a time, by steps the program counts, as far as you ask and either way. Use it to move something to an exact place: a hand of a clock, a curtain, a turntable.",
+    "Gira um pouquinho por vez, em passos que o programa conta, o quanto você pedir e pros dois lados. Use pra levar algo a um lugar exato: um ponteiro, uma cortina, uma mesa giratória."
   ],
   "how": [
     "Four coils pull a magnet around, one after the other, and gears slow it 64 times: some 2,048 steps make a turn. The green board switches the coils, one for each of IN1 to IN4. It takes about 160 mA from 5 V, also while it stands still with a coil on. It does not tell where it is: past 15 turns a minute it hums and loses steps.",

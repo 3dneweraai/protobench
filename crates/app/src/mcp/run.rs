@@ -3,7 +3,7 @@
 
 use protobench_contracts::Span;
 use protobench_project::{
-    Did, Finding, Harm, Hurt, Keys, Kind, Knob, Moves, Part, Project, Suffers, Tally, Terminal,
+    Did, Finding, Harm, Hurt, Keys, Kind, Knob, Part, Project, Steps, Suffers, Tally, Terminal,
     build, guide::Now,
 };
 use serde_json::{Map, Value, json};
@@ -743,7 +743,7 @@ fn did(sim: &Sim, part: usize, read: &Now, all: f64, counted: &Counted) -> Strin
         Now::Pressed => ", not held".to_owned(),
         Now::Clicks => turned(sim, part),
         Now::Keys => keyed(sim, part),
-        Now::Angle => pointed(&moves),
+        Now::Angle => pointed(moves.angle, sim.built.steps(part).unwrap_or_default()),
         Now::Speed => format!(", turning at {:.0}% of its speed", moves.speed() * 100.0),
         Now::Pull { brief, .. } => format!(", {}", brief[usize::from(moves.is_pulled)]),
         Now::Lit if counted.volts < -1.0 && all.abs() < 1e-5 => {
@@ -773,16 +773,16 @@ fn did(sim: &Sim, part: usize, read: &Now, all: f64, counted: &Counted) -> Strin
 }
 
 /// Where it points, and what kept it from going where it was told.
-fn pointed(moves: &Moves) -> String {
-    let mut told = format!(", at {:.0}°", moves.angle);
-    if moves.lost.abs() >= 1.0 {
+fn pointed(angle: f64, steps: Steps) -> String {
+    let mut told = format!(", at {angle:.0}°");
+    if steps.lost.abs() >= 1.0 {
         let _ = write!(
             told,
             ", {:.0} steps behind what it was told: it was stepped faster than it can go",
-            moves.lost.abs()
+            steps.lost.abs()
         );
     }
-    if moves.is_clashing {
+    if steps.is_clashing {
         told += "; coils that undo each other are on together, so its pins are not in the order \
                  the library wants: IN1, IN3, IN2, IN4";
     }

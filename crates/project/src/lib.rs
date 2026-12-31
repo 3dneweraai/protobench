@@ -60,7 +60,7 @@ pub use protobench_instruments::Wave;
 pub use protobench_library::{
     Choice, Hand, Note as Advice, Range, Reversed, Shows, Side as Pole, Unit, guide,
 };
-pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
+pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Steps, Tone};
 pub use record::{Facts, Record};
 pub use recording::Recording;
 pub use replay::Replay;

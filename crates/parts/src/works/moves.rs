@@ -3,7 +3,7 @@
 use protobench_contracts::{Engine, Span, State, Unfit, state};
 
 use super::{Moves, Setting, Works, at, contact};
-use crate::{Dial, GearedStepper, Knob, ServoEar, Shaft};
+use crate::{Dial, GearedStepper, Knob, ServoEar, Shaft, Steps};
 
 /// What a servo takes holding still, and moving, in ohms.
 const HOLDING: f64 = 500.0;
@@ -94,10 +94,12 @@ impl Works for Stepper {
     fn moves(&self) -> Moves {
         Moves {
             angle: self.shaft.degrees(),
-            lost: self.shaft.lost(),
-            is_clashing: self.shaft.is_clashing(),
             ..Moves::default()
         }
+    }
+
+    fn steps(&self) -> Option<Steps> {
+        Some(self.shaft.steps())
     }
 }
 

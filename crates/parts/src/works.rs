@@ -11,7 +11,7 @@ use std::fmt;
 
 use protobench_contracts::{Engine, Span, State};
 
-use crate::{Asked, Knob, Panel, Pixels, Screen, Tone};
+use crate::{Asked, Knob, Panel, Pixels, Screen, Steps, Tone};
 
 /// A setting of a part and what it is at. One that is on or off is 1 or 0.
 pub type Setting = (&'static str, f64);
@@ -72,6 +72,11 @@ pub trait Works: State + fmt::Debug + Send {
         None
     }
 
+    /// How its steps go, where it goes by steps.
+    fn steps(&self) -> Option<Steps> {
+        None
+    }
+
     /// The knob a hand turns.
     fn knob(&self) -> Option<&Knob> {
         None
@@ -85,11 +90,6 @@ pub struct Moves {
     /// A propeller goes around, and so does the knob, clockwise.
     pub angle: f64,
     speed: f64,
-    /// How many steps a motor was told to take and did not, less than none
-    /// when it was to go backwards.
-    pub lost: f64,
-    /// Whether coils of it that undo each other are on together.
-    pub is_clashing: bool,
     /// Whether a relay is pulled.
     pub is_pulled: bool,
 }

@@ -215,7 +215,8 @@ mod tests {
             table.wait(1_700);
             let moves = table.built.moves(motor);
             assert!((moves.angle - degrees).abs() < 0.5, "{}°", moves.angle);
-            assert!(moves.lost.abs() < 0.1 && !moves.is_clashing);
+            let steps = table.built.steps(motor).unwrap();
+            assert!(steps.lost.abs() < 0.1 && !steps.is_clashing);
         }
         table.is_safe();
     }
@@ -234,12 +235,9 @@ mod tests {
         let mut table = Table::with("turntable", &stepped("8, 9, 10, 11", 10));
         let motor = table.part("M1");
         table.wait(1_000);
-        let moves = table.built.moves(motor);
-        assert!(
-            moves.is_clashing && moves.angle.abs() < 5.0,
-            "{}°",
-            moves.angle
-        );
+        let angle = table.built.moves(motor).angle;
+        assert!(table.built.steps(motor).unwrap().is_clashing);
+        assert!(angle.abs() < 5.0, "{angle}°");
     }
 
     #[test]
@@ -249,8 +247,8 @@ mod tests {
         let mut table = Table::with("turntable", &stepped("8, 10, 9, 11", 20));
         let motor = table.part("M1");
         table.wait(1_000);
-        let moves = table.built.moves(motor);
-        assert!(moves.lost > 100.0 && !moves.is_clashing, "{}", moves.lost);
+        let steps = table.built.steps(motor).unwrap();
+        assert!(steps.lost > 100.0 && !steps.is_clashing, "{}", steps.lost);
     }
 
     #[test]
@@ -269,9 +267,9 @@ mod tests {
         let speed = (table.built.moves(motor).angle - before) / 360.0 * 20_380.0;
         assert!((800.0..900.0).contains(&speed), "{speed} steps a second");
         table.wait(1_500);
-        let moves = table.built.moves(motor);
-        assert!((moves.angle - 270.1).abs() < 0.5, "{}°", moves.angle);
-        assert!(moves.lost.abs() < 0.1);
+        let angle = table.built.moves(motor).angle;
+        assert!((angle - 270.1).abs() < 0.5, "{angle}°");
+        assert!(table.built.steps(motor).unwrap().lost.abs() < 0.1);
     }
 
     #[test]

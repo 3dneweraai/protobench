@@ -150,6 +150,17 @@ impl Rotor {
     }
 }
 
+/// How the steps of a motor go, for whoever tells of them.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Steps {
+    /// How many it was told to take and did not, less than none when it was to
+    /// go backwards.
+    pub lost: f64,
+    /// Whether coils of it that undo each other are on together.
+    pub is_clashing: bool,
+}
+state!(struct Steps { lost, is_clashing });
+
 /// What is seen of a geared motor by whoever draws it, or asks how it goes.
 /// Cloned, it is the same one.
 #[derive(Debug, Clone, Default)]
@@ -181,6 +192,14 @@ impl Shaft {
     /// longer than a program takes from one pin to the next.
     pub fn is_clashing(&self) -> bool {
         self.clash.get() != 0.0
+    }
+
+    /// How its steps go.
+    pub fn steps(&self) -> Steps {
+        Steps {
+            lost: self.lost(),
+            is_clashing: self.is_clashing(),
+        }
     }
 }
 

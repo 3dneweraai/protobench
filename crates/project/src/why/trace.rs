@@ -1166,9 +1166,10 @@ impl<'a> Trace<'a> {
                 (true, (speed > 0.01).then_some(Proof::Share(speed)))
             }
             Some(Shows::Angle) => {
-                let moves = self.built.moves(part);
-                let is_there = moves.lost.abs() < 1.0 && !moves.is_clashing;
-                (is_there, Some(Proof::Degrees(moves.angle)))
+                let steps = self.built.steps(part).unwrap_or_default();
+                let is_there = steps.lost.abs() < 1.0 && !steps.is_clashing;
+                let angle = self.built.moves(part).angle;
+                (is_there, Some(Proof::Degrees(angle)))
             }
             Some(Shows::Pull) => {
                 let is_pulled = self.record.history.was_closed(part, true);
