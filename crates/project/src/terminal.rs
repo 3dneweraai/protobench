@@ -8,16 +8,19 @@ pub const COLUMNS: u8 = 30;
 /// Somewhere a leg or a wire can go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Terminal {
-    /// `D0` to `D13` on the board.
+    /// `D0` and on, on the board: `D13` is the last of an Uno. Which of them
+    /// there are is for the [`Board`](crate::Board) to say.
     Digital(u8),
-    /// `A0` to `A5` on the board.
+    /// `A0` and on, on the board: `A5` is the last of an Uno.
     Analog(u8),
     /// `GND` on the board.
     Ground,
-    /// `GND2` and `GND3`: the board has more of the same.
+    /// `GND2` and on: the board has more of the same.
     GroundAlso(u8),
     /// `5V` on the board.
     Five,
+    /// `3V3` on the board.
+    Three,
     /// `a1` to `j30` on the breadboard.
     Hole {
         /// 0 for `a` to 9 for `j`.
@@ -40,6 +43,11 @@ pub enum Terminal {
     Loose(u16),
 }
 
+/// The last pins any board has.
+const LAST_DIGITAL: u8 = 53;
+const LAST_ANALOG: u8 = 15;
+const LAST_GROUND: u8 = 9;
+
 impl Terminal {
     /// Reads the name of a terminal.
     pub fn parse(text: &str) -> Option<Self> {
@@ -50,10 +58,13 @@ impl Terminal {
         let column = |digits| number(digits, COLUMNS).filter(|n| *n > 0);
         match text {
             "GND" => return Some(Self::Ground),
-            "GND2" => return Some(Self::GroundAlso(2)),
-            "GND3" => return Some(Self::GroundAlso(3)),
             "5V" => return Some(Self::Five),
+            "3V3" => return Some(Self::Three),
             _ => {}
+        }
+        if let Some(rest) = text.strip_prefix("GND") {
+            let more = number(rest, LAST_GROUND).filter(|n| *n > 1);
+            return more.map(Self::GroundAlso);
         }
         if let Some(rest) = text.strip_prefix('~') {
             let plain = !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit());
@@ -73,8 +84,8 @@ impl Terminal {
         let first = *text.as_bytes().first()?;
         let rest = text.get(1..)?;
         match first {
-            b'D' => number(rest, 13).map(Self::Digital),
-            b'A' => number(rest, 5).map(Self::Analog),
+            b'D' => number(rest, LAST_DIGITAL).map(Self::Digital),
+            b'A' => number(rest, LAST_ANALOG).map(Self::Analog),
             b'a'..=b'j' => column(rest).map(|column| Self::Hole {
                 row: first - b'a',
                 column,
@@ -93,6 +104,7 @@ impl fmt::Display for Terminal {
             Self::GroundAlso(n) => write!(f, "GND{n}"),
             Self::Loose(n) => write!(f, "~{n}"),
             Self::Five => f.write_str("5V"),
+            Self::Three => f.write_str("3V3"),
             Self::Hole { row, column } => write!(f, "{}{column}", char::from(b'a' + row)),
             Self::Rail { top, plus, column } => {
                 let side = if top { 'T' } else { 'B' };

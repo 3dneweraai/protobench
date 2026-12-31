@@ -22,6 +22,7 @@ mod shift;
 mod spi;
 mod stepper;
 mod tft;
+mod works;
 mod ws2812;
 
 pub use bipolar::{BipolarStepper, StepDriver};
@@ -46,4 +47,5 @@ pub use shift::ShiftRegister;
 pub use spi::{Slave, Spi};
 pub use stepper::GearedStepper;
 pub use tft::{Glass, Tft, TftChip};
+pub use works::{Moves, Setting, Works, works};
 pub use ws2812::{Pixels, Strip};

@@ -1,7 +1,7 @@
 //! Building by hand: picking parts up, putting them down, and taking it back.
 
 use eframe::egui::{self, CursorIcon, Key, Modifiers, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
-use protobench_project::{Kind, Part, Project, Refusal, Terminal};
+use protobench_project::{Kind, Part, Project, Range, Refusal, Terminal};
 use protobench_view::{Ghost, Ray, Scene, Thing, legs, pins};
 
 use crate::{
@@ -146,6 +146,12 @@ pub(crate) fn reason(refusal: Refusal) -> &'static str {
             "One of their wires finds no free hole there.",
             "Um dos fios deles não acha furo livre ali.",
         ),
+        Refusal::UnderBoard(_) => tr(
+            "The board is in the way there. The free holes of the same column are joined to its \
+             pin.",
+            "A placa está no caminho ali. Os furos livres da mesma coluna são ligados ao pino \
+             dela.",
+        ),
     }
 }
 
@@ -239,15 +245,22 @@ impl App {
     /// changed: an example, an empty bench, one that came from GitHub. It
     /// runs its own program, whatever the one that leaves was called.
     pub(crate) fn turn_to(&mut self, project: Project) {
-        self.leave_version();
-        self.versions_turn();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.leave_file(&project);
-        self.group.choosing = false;
+        self.leave_for(&project);
         match self.program_of(&project) {
             Ok(program) => self.exchange(Opened { project, program }),
             Err(error) => self.tell(&error),
         }
+    }
+
+    /// What there is to do before a project that is another one comes.
+    pub(crate) fn leave_for(&mut self, coming: &Project) {
+        self.leave_version();
+        self.versions_turn();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.leave_file(coming);
+        #[cfg(target_arch = "wasm32")]
+        let _ = coming;
+        self.group.choosing = false;
     }
 
     /// Keeps what was on the bench, to be taken back.
@@ -403,8 +416,7 @@ impl App {
     /// Sets a switch or a light sensor. Nothing restarts, and there is nothing
     /// to take back.
     pub(crate) fn set(&mut self, part: usize, kind: Kind) {
-        self.sim.set(part, kind);
-        if matches!(kind, Kind::Switch { .. }) {
+        if self.sim.set(part, kind) {
             self.renderer.set_scene(&self.gpu.device, &self.sim.scene);
             self.history.was_drawn();
         }
@@ -885,10 +897,12 @@ pub(crate) fn flips(sim: &Sim, thing: Thing) -> Option<(usize, Kind)> {
     let Thing::Part(n) = thing else {
         return None;
     };
-    match sim.opened.project.parts.get(n)?.kind {
-        Kind::Switch { closed } => Some((n, Kind::Switch { closed: !closed })),
-        _ => None,
-    }
+    let kind = sim.opened.project.parts.get(n)?.kind;
+    let mut settings = kind.package().settings.iter().zip(kind.settings());
+    let is_flipped = |range: &Range| range.hand.as_ref().is_some_and(|hand| hand.by_click);
+    let (range, (_, at)) = settings.find(|(range, _)| is_flipped(range))?;
+    let to = f64::from(u8::from(at == 0.0));
+    Some((n, kind.with(&range.name, to)))
 }
 
 #[cfg(test)]

@@ -37,9 +37,10 @@ for what Protobench does not notice by itself: a part that does not behave as
 the real one, something that looks wrong. What you write goes as you wrote it,
 but for the keys of an account and the folders of your computer, which are
 taken out.
-With it goes what is listed below, and three things only when you tick them,
-each time: your project, a picture of the bench, and what a real board did, if
-you tested or compared one. The last two are shown there before they go. What you wrote and did not send is there if you open it again,
+With it goes what is listed below, and four things only when you tick them,
+each time: your project, a picture of the bench, what a real board did, if you
+tested or compared one, and the run. The picture and what the board did are shown
+there before they go. What you wrote and did not send is there if you open it again,
 until Protobench is closed.
 
 **Report this**, under what a test of the wiring or a comparison found, opens
@@ -77,9 +78,17 @@ text and a link to an issue, to show you, and it sends nothing.
   any computer is left, such as `crates/app/src/app.rs`.
 - What you see on the screen.
 
-The circuit and the code, the picture of the bench, and what a real board did,
-with what your program printed on it, go only when they are ticked, for that one
-report.
+The circuit and the code, the picture of the bench, the run, and what a real
+board did, with what your program printed on it, go only when they are ticked, for
+that one report.
+
+**With the run too** is off each time as well. Ticked, `run.json` goes: the
+circuit, its program and its code, and all that was done to the bench since it was
+turned on, which is each button and knob, when, and every line typed to the board.
+Where the project is published is taken out of it.
+With it whoever gets the report sees the very same run. It is offered when you
+tell of a problem and when the simulation stopped, and never after a crash that
+closed the window.
 
 ## How that is held to
 
@@ -98,6 +107,21 @@ It is not perfect: a fault could say something of yours in words nobody
 thought of. That is why the report is shown to you, word for word as it would
 go, before it does.
 
+## Asking whether there is a newer one
+
+The Protobench that is downloaded as a release asks GitHub, as its window
+opens and once a day at most, which release is the newest:
+`https://api.github.com/repos/3dneweraai/protobench/releases/latest`, the
+address anyone can open. It sends nothing with the question: no account, no
+version, nothing of the computer. GitHub sees your internet address, as any
+site you open does. The makers of Protobench are told nothing of it.
+
+When there is a newer one, the window says so, and the menu of the language has
+a button that opens its page. Nothing is downloaded and nothing changes by
+itself. To never be asked for, take the mark off **Tell me of new versions**, in
+the same menu. What is built from the source, `protobench mcp` and the other
+commands with no window never ask, and neither does the page.
+
 ## What compiling asks for
 
 Code you build in the page is compiled in your browser and sent nowhere. The
@@ -105,6 +129,19 @@ compiler comes from the site of the page. A sketch that includes NewPing or
 LiquidCrystal I2C makes your browser fetch that library from
 `downloads.arduino.cc`, since their licenses let nobody else give them, and
 Arduino then sees your internet address, as any site does, and not your code.
+
+## What being in the gallery shows
+
+[The public gallery](gallery.md) has nothing of yours unless you say yes, for
+each project. Then anyone sees the name of your account on GitHub and, of that
+project, its address, its name, the description of its repository, its picture,
+its board and parts, its stars and the day its repository was made. All of that
+is public on GitHub already. Whoever is written as `author` in the file is not
+shown. When you take the yes back it is gone in about two hours, and we keep no
+copy.
+
+Looking at the gallery tells us nothing. The pictures come from GitHub, which
+sees the internet address of whoever asks for them, as any site does.
 
 ## Where it goes
 

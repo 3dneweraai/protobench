@@ -5,7 +5,7 @@ use eframe::egui::{
     Color32, Key, Modifiers, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo,
     epaint::TextShape, pos2, vec2,
 };
-use protobench_project::{Along, Kind, Link, Part, Terminal};
+use protobench_project::{Along, Link, Part, Shows, Terminal};
 use protobench_view::{Camera, Thing};
 
 use crate::{
@@ -167,7 +167,7 @@ impl App {
                 continue;
             };
             let kind = self.sim.opened.project.parts[part].kind;
-            let stores = matches!(kind, Kind::Capacitor { .. } | Kind::Electrolytic { .. });
+            let stores = kind.package().is_store();
             let is_away = away.contains(&Thing::Part(part));
             if !stores || is_away || circuit.is_some_and(|c| !c[n]) {
                 continue;
@@ -238,10 +238,12 @@ impl App {
             };
             // One that beeps by itself sounds while enough goes through it;
             // a passive one, while it is given a note.
-            let sounds = match self.sim.opened.project.parts[part].kind {
-                Kind::Buzzer => self.sim.flow[n].abs() >= explain::LOUD,
-                Kind::PassiveBuzzer => self.sim.voice(part).is_some(),
-                _ => false,
+            let package = self.sim.opened.project.parts[part].kind.package();
+            let sounds = if package.shows.contains(&Shows::Note) {
+                self.sim.voice(part).is_some()
+            } else {
+                let least = package.sounds_from();
+                least.is_some_and(|least| self.sim.flow[n].abs() >= least)
             };
             if !sounds || away.contains(&Thing::Part(part)) {
                 continue;

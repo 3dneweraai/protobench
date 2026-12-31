@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "is": "board",
+  "id": "nano",
+  "name": ["Arduino Nano", "Arduino Nano"],
+  "shopping": ["Arduino Nano with its pins soldered, and its USB cable", "Arduino Nano com os pinos soldados e o cabo USB"],
+  "chip": "atmega328p",
+  "clock": 16000000,
+  "supply": {"volts": 5, "ohms": 0.05},
+  "light": {"pin": "D13", "color": "yellow", "ohms": 1000},
+  "usb": {"hears": "D1", "tells": "D0"},
+  "size": [1700, 700],
+  "stands": {"breadboard": "c"},
+  "headers": [
+    {"at": [150, 50], "pins": [
+      {"name": "D13", "chip": "PB5"},
+      {"name": "3V3", "gives": {"volts": 3.3}},
+      {"name": "AREF", "print": "REF"},
+      {"name": "A0", "chip": "PC0"},
+      {"name": "A1", "chip": "PC1"},
+      {"name": "A2", "chip": "PC2"},
+      {"name": "A3", "chip": "PC3"},
+      {"name": "A4", "chip": "PC4"},
+      {"name": "A5", "chip": "PC5"},
+      {"name": "A6"},
+      {"name": "A7"},
+      {"name": "5V", "gives": "supply"},
+      {"name": "RST"},
+      {"name": "GND", "gives": "ground"},
+      {"name": "VIN"}
+    ]},
+    {"at": [150, 650], "pins": [
+      {"name": "D12", "chip": "PB4"},
+      {"name": "D11", "chip": "PB3"},
+      {"name": "D10", "chip": "PB2"},
+      {"name": "D9", "chip": "PB1"},
+      {"name": "D8", "chip": "PB0"},
+      {"name": "D7", "chip": "PD7"},
+      {"name": "D6", "chip": "PD6"},
+      {"name": "D5", "chip": "PD5"},
+      {"name": "D4", "chip": "PD4"},
+      {"name": "D3", "chip": "PD3"},
+      {"name": "D2", "chip": "PD2"},
+      {"name": "GND2", "gives": "ground", "print": "GND"},
+      {"name": "RST2", "print": "RST"},
+      {"name": "D0", "chip": "PD0", "print": "RX0"},
+      {"name": "D1", "chip": "PD1", "print": "TX1"}
+    ]}
+  ]
+}

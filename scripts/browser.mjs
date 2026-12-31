@@ -12,7 +12,7 @@ import { extname, join, normalize } from "node:path";
 import { goesToo } from "./chrome.mjs";
 
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm",
-  ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png" };
+  ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp" };
 
 export const wait = (ms) => new Promise((later) => setTimeout(later, ms));
 

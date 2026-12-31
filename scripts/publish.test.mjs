@@ -11,7 +11,7 @@ import { SITE } from "./moved.mjs";
 import { publish } from "./publish.mjs";
 
 const web = fileURLToPath(new URL("../web/", import.meta.url));
-const PAGES = ["index.html", "embed/index.html", "p/index.html", "shop/index.html"];
+const PAGES = ["index.html", "embed/index.html", "gallery/index.html", "p/index.html", "shop/index.html"];
 
 // What is built stands in for itself, and is as small as it can be.
 const made = async () => {

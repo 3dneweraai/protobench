@@ -128,8 +128,8 @@ pub(crate) struct Side {
 /// Where a timer meets the pins.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Reach {
-    /// `OCnA` and `OCnB`.
-    pub(crate) outputs: [Spot; 2],
+    /// `OCnA`, `OCnB` and `OCnC`, as many as it has.
+    pub(crate) outputs: &'static [Spot],
     /// `Tn`, the pin it counts the edges of, if it can.
     pub(crate) clock: Option<Spot>,
     /// `ICPn`, the pin that catches its count.
@@ -248,8 +248,9 @@ pub(crate) enum Reg {
     Cause,
     Control,
     Page,
-    /// `PRR`.
+    /// `PRR`, and the one after it.
     Savings,
+    MoreSavings,
     StackLow,
     StackHigh,
     Flags,
@@ -352,6 +353,13 @@ pub(crate) trait Chip: Item {
     const PORTS: Self::Ports<Side>;
     type Timers<T: Item>: Many<T>;
     const TIMERS: Self::Timers<Reach>;
+    /// One of something for each output of a timer of 16 bits. One of 8 has
+    /// two on every chip.
+    type Outputs<T: Item>: Many<T>;
+    const OUTPUTS: usize;
+    /// The pin that timer 0 and timer 1 both have an output on, `OC0A` and
+    /// `OC1C`. With both there, `PORTx` says how the two become one.
+    const MODULATED: Option<Spot>;
 
     /// `INT0` and those after it.
     const OUTSIDE: &'static [Spot];

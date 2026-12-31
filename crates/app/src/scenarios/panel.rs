@@ -426,9 +426,12 @@ impl App {
     fn levers(&self) -> Vec<Kind> {
         let parts = self.sim.opened.project.parts.iter();
         let kinds = parts.map(|part| part.kind);
-        kinds
-            .filter(|kind| matches!(kind, Kind::Switch { .. }))
-            .collect()
+        let has_lever = |kind: &Kind| {
+            let package = kind.package();
+            let mut settings = package.settings.iter();
+            settings.any(|range| range.hand.is_some() && package.is_drawn_by(&range.name))
+        };
+        kinds.filter(has_lever).collect()
     }
 
     fn do_with_scenarios(&mut self, ctx: &Context, asked: Asked) {
