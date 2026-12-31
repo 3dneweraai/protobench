@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "rgb_led",
+  "letter": "D",
+  "legs": [
+    {"name": "R"},
+    {"name": "-"},
+    {"name": "G"},
+    {"name": "B"}
+  ],
+  "branches": [
+    {"between": ["R", "-"], "how": "light", "strong": true},
+    {"between": ["G", "-"], "how": "light", "strong": true},
+    {"between": ["B", "-"], "how": "light", "strong": true}
+  ],
+  "limits": {"amperes": 0.03},
+  "stands": {"placed": 3}
+}

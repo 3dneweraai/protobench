@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "id": "dht11",
+  "letter": "U",
+  "legs": [
+    {"name": "VCC"},
+    {"name": "DATA"},
+    {"name": "NC"},
+    {"name": "GND"}
+  ],
+  "branches": [
+    {"between": ["VCC", "GND"], "how": "supply"}
+  ],
+  "stands": {"placed": 4}
+}

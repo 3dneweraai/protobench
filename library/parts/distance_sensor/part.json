@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "id": "distance_sensor",
+  "letter": "U",
+  "legs": [
+    {"name": "VCC"},
+    {"name": "TRIG"},
+    {"name": "ECHO", "pushes": true},
+    {"name": "GND"}
+  ],
+  "branches": [
+    {"between": ["VCC", "GND"], "how": "supply"}
+  ],
+  "stands": {"placed": 4}
+}

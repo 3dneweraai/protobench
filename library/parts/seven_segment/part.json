@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "id": "seven_segment",
+  "letter": "D",
+  "legs": [
+    {"name": "E"},
+    {"name": "D"},
+    {"name": "-"},
+    {"name": "C"},
+    {"name": "DP"},
+    {"name": "G"},
+    {"name": "F"},
+    {"name": "-"},
+    {"name": "A"},
+    {"name": "B"}
+  ],
+  "branches": [
+    {"between": ["A", 3], "how": "light", "strong": true},
+    {"between": ["B", 3], "how": "light", "strong": true},
+    {"between": ["C", 3], "how": "light", "strong": true},
+    {"between": ["D", 3], "how": "light", "strong": true},
+    {"between": ["E", 3], "how": "light", "strong": true},
+    {"between": ["F", 3], "how": "light", "strong": true},
+    {"between": ["G", 3], "how": "light", "strong": true},
+    {"between": ["DP", 3], "how": "light", "strong": true},
+    {"between": [8, 3], "how": "metal", "strong": true}
+  ],
+  "limits": {"amperes": 0.03},
+  "stands": {"placed": 0}
+}

@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "switch",
+  "letter": "S",
+  "alike": true,
+  "legs": [
+    {},
+    {}
+  ],
+  "branches": [
+    {"between": [1, 2], "how": "contact", "closed": "closed", "strong": true}
+  ],
+  "stands": {"placed": 1}
+}
