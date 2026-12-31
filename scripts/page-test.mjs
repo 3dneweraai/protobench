@@ -217,7 +217,17 @@ try {
   await press('[data-language="pt"]');
   await press('[data-region="br"]');
   same(await texts("h2"), ["Esquemático", "Código", "O que comprar", "Como montar"], "the headings in Portuguese");
-  same(await evaluate("document.querySelectorAll('#list > li:first-child a').length"), 3, "the stores of Brazil");
+  same(await evaluate("document.querySelectorAll('#list > li:first-child a').length"), 4, "the stores of Brazil");
+  // The kit in one click, from the page of the project itself: with what
+  // the table of the site has, and without what the person has at home.
+  const kit = () => evaluate("(() => { const it = document.querySelector('#buy-kit'); return [it.textContent, it.href, it.target]; })()");
+  const cart = (things) => `https://institutodigital.com.br/checkout-link/?products=${things}&utm_source=protobench`;
+  const rest = "862:1,2075:5,2636:1,2638:1,2637:1,1037:1,2177:1,944:1,1817:1,1104:1";
+  same(await kit(), ["Encher o carrinho · Instituto Digital", cart(`1511:1,${rest}`), "_blank"], "the kit in one click");
+  same([await text("#to-kit"), await text("#kit .sum")], ["Comprar o kit", "11 itens"], "what leads to the kit");
+  await press('[data-id="uno"] input');
+  same((await kit())[1], cart(rest), "the kit without what is at home");
+  await press('[data-id="uno"] input');
   await look("day", 1280, 900, "light");
   await look("phone-night", 390, 844, "dark");
 

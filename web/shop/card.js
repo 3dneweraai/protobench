@@ -53,11 +53,12 @@ const paying = (link, { url, paid }, region, say) => {
 };
 
 /// Draws the kit of a list inside `box`, or hides it when there is nothing to
-/// buy. `money` is what it all costs, in words, when that is known. `drawn` is
-/// called each time, for what has to be said of the links.
-export const card = (box, { table, list, region, language, money = "", drawn = () => {} }) => {
+/// buy. `money` is what it all costs, in words, when that is known, and
+/// `heading` the tag of its title. `drawn` is called each time, for what has to
+/// be said of the links.
+export const card = (box, { table, list, region, language, money = "", heading = "h2", drawn = () => {} }) => {
   const say = (english, inPortuguese) => (language === 1 ? inPortuguese : english);
-  const again = () => card(box, { table, list, region, language, money, drawn });
+  const again = () => card(box, { table, list, region, language, money, heading, drawn });
   const { stores, store } = table && list.length > 0 ? picked(table, list, region, language) : { stores: [], store: undefined };
   box.hidden = store === undefined;
   if (box.hidden) { box.replaceChildren(); drawn(); return; }
@@ -86,10 +87,10 @@ export const card = (box, { table, list, region, language, money = "", drawn = (
     main.textContent = say(`Fill the cart · ${its}`, `Encher o carrinho · ${its}`);
     paying(main, cart, region, say);
     notes.push(inside.length === all
-      ? say("The store opens with all of it in the cart. You look it over, and pay there.",
-        "A loja abre com tudo no carrinho. Você confere e paga lá.")
-      : say(`The store opens with ${inside.length} of the ${all} items in the cart. The others are below.`,
-        `A loja abre com ${inside.length} dos ${all} itens no carrinho. Os outros estão logo abaixo.`));
+      ? say("The store opens with all of it in the cart, but for what it ran out of. You look it over, and pay there.",
+        "A loja abre com tudo no carrinho, menos o que estiver em falta. Você confere e paga lá.")
+      : say(`The store opens with ${inside.length} of the ${all} items in the cart, but for what it ran out of. The others are below.`,
+        `A loja abre com ${inside.length} dos ${all} itens no carrinho, menos o que estiver em falta. Os outros estão logo abaixo.`));
     if (pages.length > 0) {
       const missing = pages.map(({ item, to }) => {
         const name = `${item.count} × ${called(item, language)}`;
@@ -125,7 +126,7 @@ export const card = (box, { table, list, region, language, money = "", drawn = (
 
   const count = `${all} ${all === 1 ? "item" : say("items", "itens")}`;
   box.replaceChildren(
-    element("div", { className: "what" }, element("h2", { textContent: say("The whole kit", "O kit inteiro") }),
+    element("div", { className: "what" }, element(heading, { textContent: say("The whole kit", "O kit inteiro") }),
       element("p", { className: "sum", textContent: money ? `${count} · ${money}` : count })),
     ...(stores.length > 1 ? [pick] : []), main,
     element("p", { className: "note", textContent: notes.join(" ") }), ...more);

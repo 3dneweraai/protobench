@@ -266,7 +266,7 @@ const showKit = () => {
   const left = wanted(parts, sheet.list).filter(({ id }) => !have.has(id));
   const cost = estimate(prices, left, region, today());
   const money = cost ? of(range(cost.total, region)) : "";
-  card(at("kit"), { table, list: left, region, language: language(), money, drawn: showStores });
+  card(at("kit"), { table, list: left, region, language: language(), money, heading: "h3", drawn: showStores });
   at("to-kit").hidden = at("kit").hidden;
   at("to-kit").textContent = say("Buy the kit", "Comprar o kit");
 };

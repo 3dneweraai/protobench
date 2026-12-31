@@ -110,6 +110,12 @@ const checked = async () => {
   const parts = await beside("../../web/shop/parts.json");
   const sample = check(await beside("../../web/shop/links.json"), parts);
   same([sample.wrong, sample.odd], [[], []], "what is wrong in the sample");
+  // With it an example goes whole to a store, and nobody is paid.
+  const crossing = wanted(parts, "uno=1&breadboard=1&resistor:220%20%CE%A9=5&led:red=2&led:yellow=1&led:green=2&buzzer=1&button=1&light_sensor=1"
+    + "&resistor:10%20k%CE%A9=1&jumper:male-male=21");
+  const { cart, pages } = kit(read(await beside("../../web/shop/links.json")), crossing, "instituto-digital", 0);
+  same([cart, pages], [{ url: "https://institutodigital.com.br/checkout-link/?products=1511:1,862:1,2075:5,2636:1,2638:1,2637:1,1037:1,2177:1,944:1,1817:1,1104:1"
+    + "&utm_source=protobench", paid: false }, []], "the cart of the crossing");
   for (const guide of ["buy-the-kit.md", "buy-the-kit.pt-BR.md"]) {
     const text = await readFile(new URL(`../../docs/${guide}`, import.meta.url), "utf8");
     const examples = [...text.matchAll(/```json\n(\{\n  "stores"[^`]*)```/g)].map(([, json]) => JSON.parse(json));
@@ -173,7 +179,7 @@ export const test = async ({ call, evaluate, until, page, picture, served }) => 
   same(await button(), ["Fill the cart · Hyphens", "https://hyphens.example/cart/add?sku=11&qty=1&seller=1&sku=12&qty=2&seller=1&sku=20&qty=2&seller=1"
     + "&sku=31&qty=2&seller=1&sku=30&qty=2&seller=1&sku=40&qty=2&seller=1&sc=1", "noopener"], "the button of a store with a cart");
   same(await words("#kit .sum"), ["8 items"], "how much there is in it");
-  same(await words("#kit .note"), ["The store opens with 7 of the 8 items in the cart. The others are below."], "what it says it does");
+  same(await words("#kit .note"), ["The store opens with 7 of the 8 items in the cart, but for what it ran out of. The others are below."], "what it says it does");
   same(await words("#kit .missing li"), ["1 × LCD display 16 × 2, with I²C adapter"], "what it says is missing");
   same((await words("#kit details li")).slice(2, 5), ["2 × pack of 10: Resistor 220 Ω", "1 × pack of 10: Resistor 10 kΩ", "2 × Red LED, 5 mm"], "what goes in the cart");
   same(await over(), null, "what is said over a cart that pays nobody");
