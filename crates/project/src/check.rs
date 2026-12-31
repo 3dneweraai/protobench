@@ -123,6 +123,7 @@ impl Project {
                 ));
             }
         }
-        self.check_generators()
+        self.check_generators()?;
+        self.check_notes()
     }
 }

@@ -1,0 +1,305 @@
+use protobench_arrange::{Way, arrange, is_same_circuit};
+use protobench_project::{Kind, LedColor, Project, Terminal, Wire};
+
+use crate::{Assembly, Stage, What};
+
+fn at(name: &str) -> Terminal {
+    Terminal::parse(name).unwrap()
+}
+
+/// Every example there is, by the name of its folder.
+fn examples() -> Vec<(String, Project)> {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
+    let mut all = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let entry = entry.unwrap().path();
+        let name = entry.file_name().unwrap().to_str().unwrap().to_owned();
+        let file = entry.join(format!("{name}.json"));
+        // One folder has only sketches.
+        if let Ok(text) = std::fs::read_to_string(file) {
+            all.push((name, Project::read(&text).unwrap()));
+        }
+    }
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    assert!(all.len() >= 18, "{}", all.len());
+    all
+}
+
+/// The project somebody has who does only what the steps say: every leg and
+/// every end where the words of the step put it, and nothing else.
+fn followed(assembly: &Assembly) -> Project {
+    let made = assembly.project();
+    let mut table = Project {
+        parts: Vec::new(),
+        wires: Vec::new(),
+        ..made.clone()
+    };
+    let mut parts = vec![None; made.parts.len()];
+    for step in assembly.steps() {
+        let words = assembly.words(*step);
+        match step.what {
+            What::Part(n) => {
+                let mut part = made.parts[n].clone();
+                if !part.is_loose() {
+                    part.legs = words.spots.iter().map(|spot| spot.at).collect();
+                }
+                assert!(parts[n].replace(part).is_none(), "{n} is placed twice");
+            }
+            What::Wire(n) => {
+                let [from, to] = &words.spots[..] else {
+                    panic!("a wire has two ends: {words:?}");
+                };
+                table.wires.push(Wire {
+                    from: from.at,
+                    to: to.at,
+                    color: made.wires[n].color.clone(),
+                });
+            }
+            _ => assert_eq!(words.spots, []),
+        }
+    }
+    table.parts = parts.into_iter().map(Option::unwrap).collect();
+    table
+}
+
+/// Whether the steps of a project end in the same circuit, and in one that
+/// can be on a table.
+fn holds(name: &str, project: &Project) -> Assembly {
+    let assembly = Assembly::new(project);
+    let table = followed(&assembly);
+    table.check().unwrap_or_else(|why| panic!("{name}: {why}"));
+    let mut bare = project.clone();
+    bare.generators.clear();
+    assert!(is_same_circuit(&bare, &table), "{name} is another circuit");
+    assert_eq!(assembly.built(assembly.steps().len()), *assembly.project());
+    // No hole has two things in it, but where the project had.
+    let shared = |project: &Project, spare: &[Terminal]| {
+        let wires = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
+        let legs = project.parts.iter().flat_map(|part| part.legs.clone());
+        let mut all: Vec<Terminal> = wires.chain(legs).chain(spare.iter().copied()).collect();
+        all.retain(|at| !matches!(at, Terminal::Loose(_)));
+        let count = all.len();
+        all.sort_unstable();
+        all.dedup();
+        count - all.len()
+    };
+    let spare: Vec<Terminal> = (0..table.parts.len())
+        .flat_map(|part| assembly.spare(part).to_vec())
+        .collect();
+    assert_eq!(shared(&table, &spare), shared(project, &[]), "{name}");
+    // A leg with no name joins nothing: its strip has nothing else in it.
+    let ends = table.wires.iter().flat_map(|wire| [wire.from, wire.to]);
+    let legs = table.parts.iter().flat_map(|part| part.legs.clone());
+    for end in ends.chain(legs) {
+        let touches = |spare: &&Terminal| spare.is_joined_to(end);
+        assert_eq!(spare.iter().find(touches), None, "{name}: {end}");
+    }
+    assembly
+}
+
+#[test]
+fn the_steps_of_every_example_end_in_its_circuit() {
+    for (name, project) in examples() {
+        let assembly = holds(&name, &project);
+        let (parts, wires) = (assembly.project().parts.len(), &assembly.project().wires);
+        let boards = if project.uses_breadboard() { 2 } else { 1 };
+        // One thing a step, and each of them once.
+        assert_eq!(assembly.steps().len(), boards + parts + wires.len() + 1);
+    }
+}
+
+#[test]
+fn an_example_put_in_order_is_built_as_well() {
+    for (name, project) in examples() {
+        for way in [Way::Breadboard, Way::Direct] {
+            if let Ok(arranged) = arrange(&project, way) {
+                holds(&format!("{name} {way:?}"), &arranged.project);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_boards_come_first_and_the_power_last() {
+    for (name, project) in examples() {
+        let assembly = Assembly::new(&project);
+        let steps = assembly.steps();
+        assert!(steps.is_sorted_by_key(|step| step.stage), "{name}");
+        assert_eq!(steps[0].what, What::Board, "{name}");
+        assert_eq!(steps.last().unwrap().what, What::Cable, "{name}");
+        // Nothing has 5 V until the last wire is in.
+        let five = |step: &What| match step {
+            What::Wire(n) => {
+                let wire = &assembly.project().wires[*n];
+                wire.from == Terminal::Five || wire.to == Terminal::Five
+            }
+            _ => false,
+        };
+        let fives = steps.iter().filter(|step| five(&step.what)).count();
+        let last = steps.iter().rev().skip(1).take(fives);
+        assert_eq!(
+            last.filter(|step| five(&step.what)).count(),
+            fives,
+            "{name}"
+        );
+        // What is on the table after any step is a project of its own.
+        for done in 0..=steps.len() {
+            let built = assembly.built(done);
+            built
+                .check()
+                .unwrap_or_else(|why| panic!("{name}, {done}: {why}"));
+        }
+    }
+}
+
+/// What the steps of a project say, in English.
+fn told(project: &Project) -> Vec<String> {
+    let assembly = Assembly::new(project);
+    let steps = assembly.steps().iter();
+    steps.map(|step| assembly.words(*step).text(0)).collect()
+}
+
+#[test]
+fn the_dimmer_is_told_as_it_is_built() {
+    let (_, dimmer) = examples().remove(3);
+    assert_eq!(dimmer.name, "Dimmer");
+    let told = told(&dimmer);
+    let expected = [
+        "Arduino Uno. Keep the USB cable out until the last step.",
+        "Breadboard. To the right of the Arduino",
+        "Potentiometer 10 kΩ, R1. 1: hole c3; OUT: hole c4; 2: hole c5.",
+        "Push button, S1. hole e22; hole f24. It goes across the gap, with its four legs in e22, \
+         e24, f22 and f24.",
+        "Resistor 220 Ω, R2. hole c10; hole c14. Bands: red, red, brown, and gold. With five \
+         bands: red, red, black, black, and the last one. Either way round.",
+        "White LED, 5 mm, D1. + (long leg): hole d14; − (short leg): hole d15. The wrong way",
+        "Yellow wire. pin A0; hole a4.",
+        "Orange wire. pin 9; hole a10.",
+        "Blue wire. pin 2; hole a22.",
+        "Black wire. hole a3; − rail beside row a, near column 3. Any hole of that rail will do",
+        "Black wire. hole a15; − rail beside row a, near column 15.",
+        "Black wire. hole j24; − rail beside row j, near column 22.",
+        "Black wire. − rail beside row j, near column 30; − rail beside row a, near column 30.",
+        "Black wire. GND, beside 5V; − rail beside row a, near column 1.",
+        "Red wire. hole a5; + rail beside row a, near column 5.",
+        "Red wire. 5V; + rail beside row a, near column 2.",
+        "USB cable. First look it over",
+    ];
+    assert_eq!(told.len(), expected.len(), "{told:#?}");
+    for (told, expected) in told.iter().zip(expected) {
+        assert!(told.starts_with(expected), "{told}\nis not\n{expected}");
+    }
+}
+
+#[test]
+fn what_is_on_a_cable_takes_a_wire_for_each_leg() {
+    let mut project = Project::empty("Display", "a.hex");
+    let legs = ["a1", "a2", "a3", "a4"].map(at).to_vec();
+    project.add_part(Kind::Lcd, legs);
+    for (from, to) in [("GND", "b1"), ("5V", "b2"), ("A4", "b3"), ("A5", "b4")] {
+        project.add_wire(at(from), at(to));
+    }
+    project.wires[2].color = "#3aa861".to_owned();
+    let assembly = holds("display", &project);
+    let told = told(&project);
+    assert_eq!(assembly.project().wires.len(), 8);
+    // A wire to it has the color of the net it goes on with.
+    let expected = [
+        "LCD display 16 × 2, with I²C adapter, LCD1. Go by the names printed on it",
+        "Green wire. hole a3; SDA of LCD1. A male to female wire.",
+    ];
+    for (told, expected) in told[2..].iter().zip(expected) {
+        assert!(told.starts_with(expected), "{told}\nis not\n{expected}");
+    }
+    // What to buy is the same, told by the bench or by the table.
+    let wires = |project: &Project| {
+        let list = project.shopping();
+        let of = |of: &str| {
+            let good = list.iter().filter(|buy| buy.good.key() == "jumper");
+            let mut good = good.filter(|buy| buy.good.value().as_deref() == Some(of));
+            good.next().map(|buy| buy.count)
+        };
+        [of("male-male"), of("male-female")]
+    };
+    assert_eq!(wires(&project), wires(assembly.project()));
+}
+
+#[test]
+fn a_button_with_no_room_for_four_legs_says_so() {
+    let build = |others: &[&str]| {
+        let mut project = Project::empty("Button", "a.hex");
+        project.add_part(Kind::Button, vec![at("e10"), at("f10")]);
+        project.add_wire(at("D2"), at("a10"));
+        project.add_wire(at("j10"), at("GND"));
+        for (n, hole) in (3..).zip(others) {
+            project.add_wire(Terminal::Digital(n), at(hole));
+        }
+        project
+    };
+    let legs = |others: &[&str]| {
+        let assembly = holds("button", &build(others));
+        let part = &assembly.project().parts[0];
+        let legs: Vec<String> = part.legs.iter().map(ToString::to_string).collect();
+        (legs.join(" "), assembly.spare(0).len())
+    };
+    assert_eq!(legs(&[]), ("e10 f12".to_owned(), 2));
+    assert_eq!(legs(&["j12"]), ("e10 f8".to_owned(), 2));
+    // Under it.
+    assert_eq!(legs(&["f11"]), ("e10 f8".to_owned(), 2));
+    assert_eq!(legs(&["b12", "g8"]), ("e10 f10".to_owned(), 0));
+    let told = told(&build(&["b12", "g8"]));
+    assert!(
+        told[2].contains("takes a button with two legs"),
+        "{}",
+        told[2]
+    );
+
+    // With a leg of something else on that side, the other side moves.
+    let mut project = build(&[]);
+    project.add_part(Kind::Resistor { ohms: 1e3 }, vec![at("h10"), at("h14")]);
+    let assembly = holds("held on one side", &project);
+    assert_eq!(assembly.project().parts[0].legs, ["e12", "f10"].map(at));
+}
+
+#[test]
+fn a_switch_has_its_third_leg_where_nothing_is() {
+    let mut project = Project::empty("Switch", "a.hex");
+    project.add_part(Kind::Switch { closed: false }, vec![at("c10"), at("c12")]);
+    project.add_wire(at("D2"), at("a10"));
+    project.add_wire(at("a12"), at("GND"));
+    let assembly = holds("switch", &project);
+    assert_eq!(assembly.project().parts[0].legs, ["c10", "c11"].map(at));
+    assert_eq!(assembly.spare(0), [at("c9")]);
+    assert_eq!(assembly.project().wires[1].from, at("a11"));
+}
+
+#[test]
+fn each_kind_is_told_in_both_languages() {
+    let kinds = [
+        Kind::Led {
+            color: LedColor::Red,
+        },
+        Kind::Diode,
+        Kind::Electrolytic { farads: 100e-6 },
+        Kind::Buzzer,
+        Kind::ShiftRegister,
+        Kind::SevenSegment,
+        Kind::Transistor,
+    ];
+    for kind in kinds {
+        let mut project = Project::empty("One", "a.hex");
+        let legs = project.loose(kind.legs().len());
+        project.add_part(kind, legs);
+        let assembly = Assembly::new(&project);
+        // A board, the part and the cable: there is no breadboard to lay.
+        let [_, part, _] = assembly.steps() else {
+            panic!("{:?}", assembly.steps());
+        };
+        assert_eq!(part.stage, Stage::Parts);
+        let words = assembly.words(*part);
+        assert!(words.notes[0].is_care, "{kind:?} has a side to mind");
+        for note in &words.notes {
+            assert_ne!(note.text[0], note.text[1]);
+        }
+    }
+}

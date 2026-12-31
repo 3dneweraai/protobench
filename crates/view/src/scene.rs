@@ -1123,8 +1123,15 @@ impl Scene {
 
     fn button(&mut self, a: Vec3, b: Vec3) -> Body {
         let center = (a + b) / 2.0;
-        let along = (b - a).normalize_or(Vec3::Z);
-        let across = along.cross(Vec3::Y);
+        // On a real table it has four legs, and the two that are named are
+        // across from each other: it is as straight as with one column.
+        let apart = b - a;
+        let has_four = apart.x.abs() > 1.0 && apart.z.abs() > 1.0;
+        let along = if has_four {
+            Vec3::Z * apart.z.signum()
+        } else {
+            apart.normalize_or(Vec3::Z)
+        };
         let black = Paint::new(BLACK, 0.5);
         let steel = Paint::metal(0xd0_d2_d4, 0.3);
         let turn = Quat::from_rotation_arc(Vec3::Z, along);
@@ -1134,16 +1141,15 @@ impl Scene {
         let half = Vec3::new(2.95, 0.15, 2.95);
         self.mesh
             .block_at(center + Vec3::Y * 3.5, half, 0.1, turn, &steel);
-        for (end, way) in [(a, 1.0), (b, -1.0)] {
-            // Two legs a side, though only one hole is named.
-            for side in [0.0, 2.0] {
-                let foot = end + across * 2.54 * side;
-                let shoulder = foot + along * way * 0.7 + Vec3::Y * 1.6;
-                let path = [foot - Vec3::Y * 2.0, foot + Vec3::Y * 0.9, shoulder];
-                if side == 0.0 {
-                    self.mesh.tube(&path, 0.33, 8, &steel);
-                }
-            }
+        let mut feet = vec![(a, 1.0), (b, -1.0)];
+        if has_four {
+            feet.push((Vec3::new(b.x, a.y, a.z), 1.0));
+            feet.push((Vec3::new(a.x, b.y, b.z), -1.0));
+        }
+        for (foot, way) in feet {
+            let shoulder = foot + along * way * 0.7 + Vec3::Y * 1.6;
+            let path = [foot - Vec3::Y * 2.0, foot + Vec3::Y * 0.9, shoulder];
+            self.mesh.tube(&path, 0.33, 8, &steel);
         }
         let mut cap = Paint::new(0x2c_2e_33, 0.35);
         cap.button = Some(self.buttons);
@@ -1317,34 +1323,12 @@ pub(crate) fn light(color: LedColor) -> Vec3 {
 
 /// The first three color bands of a resistor: two digits and a power of ten.
 fn bands(ohms: f64) -> [u32; 3] {
-    const COLORS: [u32; 10] = [
+    const COLORS: [u32; 12] = [
         0x1a_1a_1a, 0x6b_3f_22, 0xc2_33_2b, 0xe0_7b_24, 0xe6_c6_2e, 0x3c_8d_40, 0x33_59_b5,
-        0x7a_4a_a5, 0x85_87_8a, 0xef_ee_ea,
+        0x7a_4a_a5, 0x85_87_8a, 0xef_ee_ea, 0xc9_9a_3c, 0xb9_bc_c0,
     ];
-    const SILVER: u32 = 0xb9_bc_c0;
-    const GOLD: u32 = 0xc9_9a_3c;
-    let mut power = 0_usize;
-    let mut value = ohms;
-    while value >= 99.5 && power < 9 {
-        value /= 10.0;
-        power += 1;
-    }
-    let mut times = COLORS[power];
-    if value < 9.95 {
-        value *= 10.0;
-        times = if power == 0 { GOLD } else { COLORS[power - 1] };
-        if power == 0 && value < 9.95 {
-            value *= 10.0;
-            times = SILVER;
-        }
-    }
-    let digits = value.round().clamp(0.0, 99.0);
-    let digit = |wanted: f64| {
-        (0..10_u8)
-            .find(|n| (f64::from(*n) - wanted).abs() < 0.5)
-            .map_or(COLORS[0], |n| COLORS[usize::from(n)])
-    };
-    [digit((digits / 10.0).floor()), digit(digits % 10.0), times]
+    let ([first, second], times) = protobench_project::bands::<2>(ohms);
+    [first, second, times].map(|band| COLORS[band])
 }
 
 #[cfg(test)]

@@ -94,14 +94,26 @@ window tests to run.
 ## The site
 
 What reaches `main` is published some minutes later at
-<https://3dneweraai.github.io/protobench/>, by GitHub Pages, for anyone with
-no account. It has a workflow of its own, `.github/workflows/site.yml`, which
-builds the page and publishes it and runs no test: it waits for nothing, and
-the newest `main` is what is there. To publish again by hand:
+<https://protobench.3dneweraai.com/>, by Cloudflare Pages (the project
+`protobench`), for anyone with no account. It has a workflow of its own,
+`.github/workflows/site.yml`, which builds the page and publishes it and runs
+no test: it waits for nothing, and the newest `main` is what is there. A site
+goes up whole or not at all. To publish again by hand:
 
 ```sh
 gh workflow run Site --ref main
 ```
+
+The workflow publishes with two more secrets, `CLOUDFLARE_API_TOKEN` (a token
+that may write Cloudflare Pages, and nothing else) and `CLOUDFLARE_ACCOUNT_ID`.
+`functions/` goes up with the site: `/login/…`, through which a page connects
+a GitHub account, and `web/_routes.json` keeps every other address a plain
+file. `web/_headers` lets a browser keep the folders named after what is in
+them, `v/<hash>/`, for good.
+
+The site was at <https://3dneweraai.github.io/protobench/> before. That
+address stays, on GitHub Pages, with pages that send whoever comes to the same
+place in the new one: `scripts/moved.mjs`.
 
 The real tables of links to the stores and of prices are not in the
 repository: they are the secrets `PROTOBENCH_SHOP_LINKS` and
