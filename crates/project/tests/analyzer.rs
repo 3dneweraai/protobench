@@ -3,7 +3,7 @@
 use protobench_contracts::{Span, Time};
 use protobench_engine_avr::parse_hex;
 use protobench_instruments::{Capture, Level, Limit, Line, Look, Trigger, Way, csv, vcd};
-use protobench_project::{Built, Project, Terminal, build};
+use protobench_project::{Built, Project, Recording, Terminal, build};
 
 mod recorded;
 use recorded::record_by;
@@ -126,4 +126,24 @@ fn what_was_recorded_is_written_to_files() {
             .skip(1)
             .all(|line| line.split(',').count() == 4)
     );
+}
+
+#[test]
+fn a_recording_begins_when_it_is_asked_for_and_not_where_nothing_is() {
+    let mut built = chaser();
+    let nowhere = Terminal::parse("j1").unwrap();
+    let points = [("D13".to_owned(), LINES[0]), ("j1".to_owned(), nowhere)];
+    assert_eq!(Recording::new(&mut built, &points).err(), Some(nowhere));
+
+    let begins = Time::ZERO + Span::from_ms(50);
+    built.run_until(begins).unwrap();
+    let mut recording = Recording::new(&mut built, &points[..1]).unwrap();
+    assert_eq!(recording.capture().names(), ["D13"]);
+    built.run_until(begins + Span::from_ms(50)).unwrap();
+    recording.collect(&mut built);
+    // The byte of the start went by before, and the next comes at 80 ms.
+    let capture = recording.stop(&mut built);
+    assert_eq!(capture.range(), (50_000_000_000, 100_000_000_000));
+    let edges = capture.lines()[0].edges().iter();
+    assert_eq!(edges.filter(|edge| edge.to == Level::High).count(), 8);
 }

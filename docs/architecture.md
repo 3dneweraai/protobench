@@ -469,6 +469,14 @@ what they say, line against line, or, when the program says nothing, the levels
 of the pins, which a few instructions put behind the program send as it runs.
 `docs/real-and-simulated.md` has how, and what it cannot see.
 
+Both are in the panel of the real board, in `selftest/panel.rs` of `app`, and an
+assistant asks for them in `selftest/tools.rs`. What is done on the port is an
+`Errand`, the same for a desktop and a page, and each of the two only opens the
+port for it: `Ports::visit`. `Board` keeps the port to one use at a time here too.
+What the board said is worked out in the window, one step in each frame, and the
+simulated board runs a little ahead of the real one meanwhile, so nothing waits
+on a thread that a page does not have.
+
 ## The oscilloscope
 
 Samples would be a compromise: at one a microsecond a bit of a WS2812 is lost,

@@ -23,9 +23,10 @@ A pull request that keeps to its own files gets:
 
 All of the above with every window test, in six shards, and also the tests on
 Windows, where every example has to run the same as on Linux to the last bit,
-the oldest Rust that is supported, the licenses and advisories of what
-it is built from, a program sent through a real bootloader, and what is
-exported to KiCad opened by KiCad 9. It runs:
+the oldest Rust that is supported, the licenses and advisories of what it is
+built from, a program sent through a real bootloader, what is exported to
+KiCad opened by KiCad 9, and the action other repositories use, on a project
+that passes and on one that has to fail. It runs:
 
 - for every push to `main`, which is also what builds the site;
 - for a pull request that touches what the rest stands on: the workflows, the
@@ -73,3 +74,18 @@ licenses and advisories, which are what a new dependency can break. The line a
 new module adds to `crates/app/src/lib.rs` asks for nothing by itself: the
 files of the module come in the same pull request, and they say which window
 tests to run.
+
+## The site
+
+What a push to `main` builds is published by the job "Publish the site" at
+<https://3dneweraai.github.io/protobench/>, by GitHub Pages, for anyone with
+no account. The real tables of links to the stores and of prices are not in
+the repository: they are the secrets `PROTOBENCH_SHOP_LINKS` and
+`PROTOBENCH_SHOP_PRICES`, each the JSON of its file, and go over the samples
+of `web/shop/` when they are set:
+
+```sh
+gh secret set PROTOBENCH_SHOP_LINKS -R 3dneweraai/protobench < links.json
+gh secret set PROTOBENCH_SHOP_PRICES -R 3dneweraai/protobench < prices.json
+```
+

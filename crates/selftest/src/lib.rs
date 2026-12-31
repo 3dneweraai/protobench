@@ -22,8 +22,11 @@ mod protocol;
 mod run;
 mod shape;
 mod simulated;
+#[cfg(any(test, feature = "fake"))]
+mod table;
 #[cfg(test)]
 mod tests;
+pub mod visit;
 mod ways;
 mod words;
 
@@ -33,6 +36,8 @@ pub use plan::{Left, Plan, Refusal};
 pub use protocol::{Answer, PINS, Seen, Step, pin_of};
 pub use run::{Failure, Heard, run};
 pub use simulated::Simulated;
+#[cfg(any(test, feature = "fake"))]
+pub use table::Table;
 
 /// The program that goes to the board, `firmware/selftest.c` compiled.
 pub const FIRMWARE: &str = include_str!("../firmware/selftest.hex");

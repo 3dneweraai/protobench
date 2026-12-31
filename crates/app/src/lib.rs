@@ -1,9 +1,11 @@
 //! Protobench: the window, on a desktop or in a browser.
 
 mod above;
+mod analyzer;
 mod app;
 mod arrange;
 mod assistant;
+mod bars;
 mod bench;
 mod board;
 mod bundle;
@@ -11,6 +13,7 @@ mod card;
 mod carry;
 mod choose;
 mod code;
+mod column;
 #[cfg(not(target_arch = "wasm32"))]
 mod company;
 mod copies;
@@ -33,6 +36,8 @@ mod gallery;
 mod github;
 mod guide;
 mod history;
+#[cfg(test)]
+mod hurts;
 mod inspect;
 mod kept;
 mod keys;
@@ -64,6 +69,7 @@ mod saves;
 mod schematic;
 mod scope;
 mod select;
+mod selftest;
 mod sharing;
 mod shelf;
 mod shopping;
@@ -73,6 +79,7 @@ mod sim;
 #[cfg(not(target_arch = "wasm32"))]
 mod sketches;
 mod sound;
+mod states;
 mod store;
 mod text;
 mod theme;
@@ -80,6 +87,8 @@ mod together;
 #[cfg(not(target_arch = "wasm32"))]
 mod toolchain;
 mod trail;
+#[cfg(not(target_arch = "wasm32"))]
+mod trials;
 mod versions;
 mod visit;
 #[cfg(target_arch = "wasm32")]
@@ -96,6 +105,8 @@ pub use bundle::Bundle;
 pub use doctor::doctor;
 #[cfg(not(target_arch = "wasm32"))]
 pub use mcp::serve;
+#[cfg(not(target_arch = "wasm32"))]
+pub use trials::trial;
 
 /// A project that comes with Protobench.
 #[derive(Debug)]
@@ -591,5 +602,15 @@ mod web {
     #[allow(unreachable_pub)]
     pub fn break_for_a_test() {
         panic!("broken on purpose, for a test");
+    }
+
+    /// Where a button of the bars is, across and down, for
+    /// `scripts/web-test.mjs` to press it: by the name it has in the source.
+    /// Nothing when it does not show.
+    #[wasm_bindgen]
+    #[allow(unreachable_pub)]
+    pub fn place_of_a_button(name: &str) -> Vec<f32> {
+        let place = crate::bars::place_of(name);
+        place.map_or(Vec::new(), |at| vec![at.x, at.y])
     }
 }

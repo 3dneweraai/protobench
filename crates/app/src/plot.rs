@@ -192,7 +192,7 @@ impl App {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 8.0, t.inset);
         let plot = if self.talk.real {
-            &self.board.heard.plot
+            &self.states.get::<crate::board::Board>().heard.plot
         } else {
             &self.sim.heard.plot
         };
@@ -306,7 +306,7 @@ impl App {
     /// The name of each curve, with its line and its value.
     fn legend(&self, painter: &Painter, place: Rect, read: &[f32; CURVES], step: f32, t: Tokens) {
         let plot = if self.talk.real {
-            &self.board.heard.plot
+            &self.states.get::<crate::board::Board>().heard.plot
         } else {
             &self.sim.heard.plot
         };

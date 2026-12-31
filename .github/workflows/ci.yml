@@ -184,6 +184,8 @@ jobs:
       - run: node scripts/web-test.mjs web-test.png
         env:
           SENDS_REPORTS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.PROTOBENCH_REPORTS_DSN != '' && 'yes' || '' }}
+      # What a person saves from the page comes down whole.
+      - run: node scripts/saves-test.mjs web-test-saves
       # The public page of a project, over a GitHub that is played here.
       - run: node scripts/page-test.mjs web-test-page
       # What lets a page connect a GitHub account with a code.
@@ -202,6 +204,82 @@ jobs:
           path: |
             web
             web-test*.png
+      # What reaches main is the site anyone opens. The tables of links to the
+      # stores and of prices are kept out of the repository, as secrets, and go
+      # over the samples when they exist.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          LINKS: ${{ secrets.PROTOBENCH_SHOP_LINKS }}
+          PRICES: ${{ secrets.PROTOBENCH_SHOP_PRICES }}
+        run: |
+          cp -r web site
+          if [ -n "$LINKS" ]; then printf '%s' "$LINKS" | python3 -m json.tool > site/shop/links.json; fi
+          if [ -n "$PRICES" ]; then printf '%s' "$PRICES" | python3 -m json.tool > site/shop/prices.json; fi
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  # The site, for anyone with no account: https://3dneweraai.github.io/protobench/
+  # is what the newest main built, published by GitHub Pages.
+  site:
+    name: Publish the site
+    needs: wasm
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.published.outputs.page_url }}
+    steps:
+      - id: published
+        uses: actions/deploy-pages@v5
+
+  # What anyone puts in the CI of a project of theirs, used here as they would:
+  # on a project that passes, and on one that is wrong on purpose.
+  action:
+    name: Protobench test, as an action
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: passes
+        uses: ./
+        with:
+          project: examples/blink
+      - id: fails
+        uses: ./
+        continue-on-error: true
+        with:
+          project: .github/fixtures/failing
+          junit: failing/junit.xml
+          json: failing/report.json
+          # Nobody is to look for a fault here.
+          annotate: false
+      - name: The one that is wrong failed, and said why
+        env:
+          ENDED: ${{ steps.fails.outcome }}
+        run: |
+          test "$ENDED" = failure
+          jq -e '.files[0].scenarios[0] | .passed == false and .failure.line == 6
+            and .failure.missed[0].expected == "D1 should be dark"' failing/report.json
+          grep -F '<failure message="D1 should be dark.">' failing/junit.xml
+          jq -e .passed protobench-report/report.json
+          grep -F 'failures="0" errors="0"' protobench-report/junit.xml
+      # Every example, with no screen and no graphics card, and how fast.
+      - name: Every example passes
+        shell: bash
+        env:
+          PROTOBENCH: ${{ steps.passes.outputs.command }}
+        run: |
+          test -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}"
+          for tests in examples/*/tests; do
+            echo "$tests"
+            "$PROTOBENCH" test "$(dirname "$tests")" --no-build | tail -1
+          done
 
   same:
     name: The same run on Windows
