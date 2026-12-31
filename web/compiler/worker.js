@@ -3,6 +3,9 @@
 import { Unreachable, compiler } from "./compile.js";
 
 let made = null;
+// Which compile is answered: what comes late of one that failed is not of the
+// next.
+let asked = 0;
 
 /// What came of this version of the compiler, kept by the browser for the next
 /// visit: a host of files has a page ask for each again after some minutes. A
@@ -26,21 +29,22 @@ const forget = async (base) => {
   await Promise.all(old.map((name) => caches.delete(name)));
 };
 
-onmessage = async ({ data: { code, isSketch, base } }) => {
+onmessage = async ({ data: { number, code, isSketch, base } }) => {
+  asked = number;
   made ??= compiler({
     get: (address) => fetched(new URL(address, base), base),
     script: (name) => import(new URL(name, base)),
-    tell: (got, all) => postMessage({ got, all }),
+    tell: (got, all) => postMessage({ number: asked, got, all }),
   });
   try {
-    postMessage({ done: await made.compile(code, isSketch) });
+    postMessage({ number, done: await made.compile(code, isSketch) });
     forget(base).catch(() => {});
   } catch (error) {
     const isAway = error instanceof Unreachable;
     // What was kept may be what is wrong, unless something only did not come.
     if (!isAway || error.isBroken) await forget().catch(() => {});
     postMessage(isAway
-      ? { unreachable: error.message, library: error.library ?? null }
-      : { broke: String(error?.stack ?? error) });
+      ? { number, unreachable: error.message, library: error.library ?? null }
+      : { number, broke: String(error?.stack ?? error) });
   }
 };

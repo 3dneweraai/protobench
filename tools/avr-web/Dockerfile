@@ -67,7 +67,7 @@ RUN cd /build && rm gas/as-new ld/ld-new \
 FROM scratch AS binutils
 COPY --from=binutils-built /out /
 
-FROM base AS gcc-built
+FROM base AS gcc-source
 RUN fetch https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz \
         a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898 \
     && fetch https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.1.tar.xz \
@@ -76,6 +76,8 @@ RUN fetch https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz \
         ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8 \
     && fetch https://ftp.gnu.org/gnu/gcc/gcc-14.2.0/gcc-14.2.0.tar.xz \
         a7b39bc69cbf9e25826c5a60ab26477001f7c08d85cec04bc0e29cabed6f3cc9
+
+FROM gcc-source AS gcc-built
 RUN cd gmp-6.3.0 && emconfigure ./configure --host=none --disable-assembly --disable-shared \
         --prefix=/opt/host CFLAGS=-O2 && make -j"$(nproc)" && make install \
     && cd ../mpfr-4.2.1 && emconfigure ./configure --host=none --disable-shared --with-gmp=/opt/host \
@@ -106,6 +108,26 @@ RUN cd /build/gcc && make -k -j"$(nproc)" MAKEINFO=true LDFLAGS="$LINKED" \
 
 FROM scratch AS gcc
 COPY --from=gcc-built /out /
+
+# The same sources compiled for this side, which nobody is given: what the
+# compiler of the page writes is held to what this one writes. The avr-gcc of a
+# distribution has fixes of after the release, and chooses otherwise at times.
+FROM gcc-source AS native-built
+RUN apt-get update && apt-get install -y --no-install-recommends libgmp-dev libmpfr-dev libmpc-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN mkdir /build && cd /build \
+    && /src/gcc-14.2.0/configure --build=x86_64-linux-gnu --target=avr --enable-languages=c,c++ \
+        --without-isl --without-zstd --disable-nls --disable-lto --disable-plugin --disable-libssp \
+        --disable-libcc1 --disable-shared --disable-bootstrap --with-dwarf2 \
+        MAKEINFO=true CFLAGS=-O2 CXXFLAGS=-O2 \
+    && make -j"$(nproc)" MAKEINFO=true all-build all-libiberty all-libcpp all-libdecnumber \
+        all-libbacktrace all-libcody all-zlib \
+    && make MAKEINFO=true configure-gcc \
+    && make -C gcc -j"$(nproc)" MAKEINFO=true LDFLAGS=-static cc1 \
+    && mkdir /out && strip -o /out/cc1 gcc/cc1
+
+FROM scratch AS native
+COPY --from=native-built /out /
 
 # The headers, the C library, the Arduino core and the libraries, compiled by
 # the same avr-gcc on this side, where it is quick.
