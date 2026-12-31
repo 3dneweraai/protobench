@@ -3,6 +3,7 @@
 //! put back, and only what that touches is looked at again.
 
 use protobench_project::{NetKind, Terminal};
+use protobench_view::standing;
 
 use crate::{
     nets::{Joint, Port},
@@ -140,11 +141,19 @@ pub(crate) struct Board {
     crossings: Vec<Vec<i64>>,
     over: Vec<Vec<i64>>,
     pub(crate) total: i64,
+    /// The room of a board that stands on the breadboard.
+    standing: Option<Area>,
     undo: Undo,
 }
 
 impl Board {
-    pub(crate) fn new(pieces: Vec<Piece>, joints: Vec<Joint>) -> Self {
+    /// With nothing on it but that board, where it stands there: its pins are
+    /// in holes, and what is under it or beside a pin is not free.
+    pub(crate) fn new(
+        pieces: Vec<Piece>,
+        joints: Vec<Joint>,
+        on: protobench_project::Board,
+    ) -> Self {
         let (parts, nets) = (pieces.len(), joints.len());
         let mut board = Self {
             pieces,
@@ -159,8 +168,21 @@ impl Board {
             crossings: vec![vec![0; nets]; nets],
             over: vec![vec![0; parts]; nets],
             total: 0,
+            standing: standing(on).map(|body| Area::of(&body, 0.0)),
             undo: Undo::default(),
         };
+        for (hole, is_taken) in board.is_taken.iter_mut().enumerate() {
+            *is_taken = on.is_over(terminal(hole));
+        }
+        for seat in on.seats().iter().filter_map(|(_, seat)| hole(*seat)) {
+            // One more than any leg: it is never free.
+            board.legs_on[strip(seat)] += 1;
+        }
+        for (n, joint) in board.joints.iter().enumerate() {
+            for strip in &joint.own {
+                board.strip_of[*strip] = Some(n);
+            }
+        }
         board.all();
         board
     }
@@ -206,12 +228,18 @@ impl Board {
         if choice.twins.iter().any(is_held) {
             return false;
         }
+        let is_deep = |(x, z): (i32, i32)| x > TOUCH && z > TOUCH;
+        if let Some(board) = &self.standing
+            && !choice.is_cable
+            && is_deep(choice.area.overlap(board))
+        {
+            return false;
+        }
         choice.is_cable
             || !(0..self.at.len()).any(|other| {
                 other != piece
                     && self.choice(other).is_some_and(|other| {
-                        let (x, z) = choice.area.overlap(&other.area);
-                        !other.is_cable && x > TOUCH && z > TOUCH
+                        !other.is_cable && is_deep(choice.area.overlap(&other.area))
                     })
             })
     }
@@ -314,8 +342,15 @@ impl Board {
         ends.clear();
         match node {
             Node::Pins(pins) => {
-                let free = pins.iter().filter(|(pin, _)| !used.contains(pin));
-                ends.extend(free.map(|port| (*port, 0)));
+                for port in pins.iter().filter(|(pin, _)| !used.contains(pin)) {
+                    // One of a board that stands there is any hole beside it.
+                    let covered = match hole(port.0) {
+                        Some(hole) if self.is_taken[hole] => continue,
+                        Some(hole) if self.cover[hole] > 0 => COVERED,
+                        _ => 0,
+                    };
+                    ends.push((*port, covered));
+                }
             }
             Node::Loose(port) => ends.push((port, 0)),
             Node::Strip(strip) if rail(strip).is_none() => {
@@ -417,7 +452,7 @@ impl Board {
             let strip = choice.strips[*leg];
             if rail(strip).is_some() {
                 rails.push(strip);
-            } else {
+            } else if !joint.own.contains(&strip) {
                 strips.push(strip);
             }
         }
@@ -468,10 +503,13 @@ impl Board {
             nodes.extend(loose);
             self.lay_tree(&mut laid, nodes, pins.collect());
         }
+        let courses: Vec<Course> = laid.strands.iter().map(Strand::course).collect();
+        let over = |board: &Area| courses.iter().filter(|one| one.is_over(board)).count();
+        let over = self.standing.as_ref().map_or(0, over);
         Laid {
-            courses: laid.strands.iter().map(Strand::course).collect(),
+            courses,
             strands: laid.strands,
-            cost: laid.cost,
+            cost: laid.cost + i64::try_from(over).unwrap_or(0) * OVER,
             is_wide: is_by_rail && rails.len() > 1,
         }
     }
