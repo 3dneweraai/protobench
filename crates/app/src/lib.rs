@@ -60,6 +60,7 @@ mod menu;
 mod monitor;
 mod motion;
 mod net;
+mod notes;
 mod overlay;
 mod palette;
 mod panels;

@@ -28,6 +28,7 @@ use protobench_project::{
 };
 use protobench_view::Scene;
 
+use measure::hidden;
 pub use measure::{Measure, measure};
 
 use board::{Board, Piece, Strand};
@@ -100,6 +101,11 @@ const LOOKS: u32 = 3;
 /// Of what is found, only what costs up to so much more than the best is drawn:
 /// less than a wire does.
 const SLACK: i64 = 40_000;
+/// More than this of a part behind another, in thousandths, and it is looked for
+/// again.
+const COVERED: i64 = 250;
+/// As hard to follow as so many crossings.
+const COVERS: usize = 4;
 
 /// Puts a circuit in order, or tells why not. The project is as good as it was
 /// in either case: what is new is a copy.
@@ -132,8 +138,21 @@ pub struct Arranging {
     waiting: Vec<(i64, Project)>,
     /// How many crossings there were, once it matters.
     before: Option<usize>,
-    /// The best one drawn, and whether it crosses more than there were.
-    best: Option<(bool, Measure, Project)>,
+    /// The best one drawn, and what makes it so.
+    best: Option<(Seen, Project)>,
+}
+
+/// What tells which of those drawn is the best, from what matters most.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Seen {
+    /// Whether wires cross more than they did.
+    is_more: bool,
+    /// How many times a wire crosses another, or a part is behind another,
+    /// which is worth some of those.
+    hard: usize,
+    measure: Measure,
+    /// Whether a part is behind another.
+    is_covered: bool,
 }
 
 impl Arranging {
@@ -162,10 +181,10 @@ impl Arranging {
         }
         let is_done = match &self.best {
             None => self.looks > 0,
-            Some((is_more, ..)) => !is_more || self.looks >= LOOKS,
+            Some((seen, _)) => !seen.is_more && !seen.is_covered || self.looks >= LOOKS,
         };
         if is_done {
-            let (.., project) = self.best.take()?;
+            let (_, project) = self.best.take()?;
             return Some(self.finish(project));
         }
         match self.look() {
@@ -179,7 +198,7 @@ impl Arranging {
             }
             // What was found once is there however another look goes.
             Err(why) => Some(match self.best.take() {
-                Some((.., project)) => self.finish(project),
+                Some((_, project)) => self.finish(project),
                 None => Err(why),
             }),
         }
@@ -216,21 +235,28 @@ impl Arranging {
 
     /// Finds the way of the wires of one, and keeps it if it is the best.
     fn draw(&mut self, project: Project) {
-        let drawn = measure(&project, &Scene::new(&project));
-        let is_more = drawn.crossings > 0 && {
-            let count = || measure(&self.project, &Scene::new(&self.project)).crossings;
-            drawn.crossings > *self.before.get_or_insert_with(count)
+        let scene = Scene::new(&project);
+        let measure = measure(&project, &scene);
+        let is_more = measure.crossings > 0 && {
+            let count = || crate::measure(&self.project, &Scene::new(&self.project)).crossings;
+            measure.crossings > *self.before.get_or_insert_with(count)
         };
-        if let Some((was_more, measure, _)) = &self.best
-            && (*was_more, *measure) <= (is_more, drawn)
-        {
+        let hidden = hidden(&project, &scene).into_iter();
+        let covered = hidden.filter(|part| *part > COVERED).count();
+        let seen = Seen {
+            is_more,
+            hard: measure.crossings + COVERS * covered,
+            measure,
+            is_covered: covered > 0,
+        };
+        if self.best.as_ref().is_some_and(|(best, _)| *best <= seen) {
             return;
         }
-        if drawn.crossings == 0 {
-            // The rest costs more, and cannot cross less.
+        if seen.hard == 0 {
+            // The rest costs more, and cannot be easier to follow.
             self.waiting.clear();
         }
-        self.best = Some((is_more, drawn, project));
+        self.best = Some((seen, project));
     }
 
     /// Nobody gets one that is another circuit.
