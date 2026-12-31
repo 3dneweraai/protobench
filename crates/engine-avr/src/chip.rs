@@ -16,10 +16,12 @@ use std::{
     ops::{Index, IndexMut},
 };
 
+mod m2560;
 mod m328p;
 mod registers;
 
 pub(crate) use m328p::M328p;
+pub(crate) use m2560::M2560;
 
 /// What a chip may have several of.
 pub(crate) trait Item: Copy + Debug + Send + 'static {}
@@ -48,6 +50,33 @@ impl<T: Item, const N: usize> Many<T> for [T; N] {
     #[inline]
     fn all_mut(&mut self) -> &mut [T] {
         self
+    }
+}
+
+/// An address of the flash, in bytes, as who looks from outside the chip
+/// gives and gets it.
+pub(crate) trait Address: Item {
+    fn of(byte: usize) -> Self;
+    fn byte(self) -> usize;
+}
+
+impl Address for u16 {
+    fn of(byte: usize) -> Self {
+        byte.try_into().unwrap_or(0)
+    }
+
+    fn byte(self) -> usize {
+        self.into()
+    }
+}
+
+impl Address for u32 {
+    fn of(byte: usize) -> Self {
+        byte.try_into().unwrap_or(0)
+    }
+
+    fn byte(self) -> usize {
+        self.try_into().unwrap_or(0)
     }
 }
 
@@ -167,8 +196,8 @@ pub(crate) enum Vector {
     Change(u8),
     /// A timer, and its flag.
     Timer(u8, u8),
-    /// The serial port, and its flag.
-    Serial(u8),
+    /// A serial port, and its flag.
+    Serial(u8, u8),
     Spi,
     Converter,
     /// The two-wire interface, which goes on asking until its flag is
@@ -276,11 +305,20 @@ const fn table(registers: &[&[Register]]) -> [Reg; ADDRESSES] {
 
 /// A chip.
 pub(crate) trait Chip: Item {
-    /// As avr-gcc calls it.
+    /// As avr-gcc calls it, and the board it comes on.
     const NAME: &'static str;
+    const BOARD: &'static str;
 
     /// Words of flash: a power of two, which the program counter goes around.
     const FLASH: usize;
+    /// What an address of it in bytes fits in.
+    type Address: Address;
+    /// Whether it has more than 16 bits reach: then the program counter takes
+    /// another byte of the stack, and what goes past them has instructions of
+    /// its own.
+    const IS_FAR: bool = Self::FLASH > 0x1_0000;
+    /// Bytes of the stack the program counter takes.
+    const BACK: u16 = if Self::IS_FAR { 3 } else { 2 };
     /// Words in a page, which are written at once.
     const PAGE: usize;
     type Page<T: Item>: Many<T>;
@@ -355,6 +393,13 @@ pub(crate) trait Chip: Item {
             .sum()
     }
 
+    /// The number of a pin, by the letter of its port and its bit there.
+    fn pin(letter: char, bit: u16) -> Option<u16> {
+        let ports = Self::PORTS;
+        let port = ports.all().iter().position(|port| port.letter == letter)?;
+        (bit < count(ports[port].pins)).then(|| Self::first(port) + bit)
+    }
+
     /// Where the pin of a number is.
     #[inline]
     fn place(pin: u16) -> Spot {
@@ -386,6 +431,9 @@ mod tests {
     fn holds_together<C: Chip>() {
         assert!(C::FLASH.is_power_of_two() && C::BOOT < C::FLASH);
         assert_eq!(C::RESIDENT % C::PAGE, 0);
+        // An address of the flash goes there and back.
+        let last = C::FLASH * 2 - 1;
+        assert_eq!(C::Address::of(last).byte(), last);
         assert_eq!(C::Page::each(|n| n).all().len(), C::PAGE);
         assert_eq!(C::Data::each(|_| 0).all().len(), usize::from(C::END));
         assert_eq!(
@@ -423,6 +471,37 @@ mod tests {
     #[test]
     fn each_chip_is_what_the_engine_takes_a_chip_to_be() {
         holds_together::<M328p>();
+        holds_together::<M2560>();
+    }
+
+    #[test]
+    fn what_the_atmega2560_asks_with_is_at_the_vectors_of_its_datasheet() {
+        let place = |vector| M2560::VECTORS.iter().position(|one| *one == vector);
+        assert_eq!(M2560::VECTORS.len(), 57);
+        for (vector, at) in [
+            (Vector::Outside(7), 8),
+            (Vector::Change(2), 11),
+            (Vector::Watchdog, 12),
+            (Vector::Timer(2, crate::timer::TOV), 15),
+            (Vector::Timer(1, crate::timer::ICF), 16),
+            (Vector::Timer(1, crate::timer::TOV), 20),
+            (Vector::Timer(0, crate::timer::TOV), 23),
+            (Vector::Spi, 24),
+            (Vector::Serial(0, crate::uart::TXC), 27),
+            (Vector::Comparator, 28),
+            (Vector::Converter, 29),
+            (Vector::Eeprom, 30),
+            (Vector::Timer(3, crate::timer::TOV), 35),
+            (Vector::Serial(1, crate::uart::RXC), 36),
+            (Vector::Bus, 39),
+            (Vector::Page, 40),
+            (Vector::Timer(4, crate::timer::TOV), 45),
+            (Vector::Timer(5, crate::timer::TOV), 50),
+            (Vector::Serial(2, crate::uart::RXC), 51),
+            (Vector::Serial(3, crate::uart::TXC), 56),
+        ] {
+            assert_eq!(place(vector), Some(at), "{vector:?}");
+        }
     }
 
     #[test]

@@ -78,9 +78,9 @@ outro.
 
 ## O que não é como na tela
 
-- **Um botão tem quatro pernas.** Na bancada ele aparece com duas. Nos passos
-  ele atravessa o vão, com os fios nos cantos que funcionam de qualquer jeito
-  que você encaixar.
+- **Um botão num projeto antigo** pode aparecer com duas pernas, uma de cada lado
+  do vão. Quase todo botão de verdade tem quatro, e essas duas estariam sempre
+  juntas. Nos passos ele fica nas quatro pernas, com os fios em cantos opostos.
 - **Um display, um servo ou um teclado fica na mesa**, com um fio pra cada pino.
 - **Um transistor** tem as pernas numa ordem que muda com o fabricante. Procure
   a folha de dados do seu.
