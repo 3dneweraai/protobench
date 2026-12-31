@@ -2,6 +2,8 @@
   "format": 1,
   "id": "oled",
   "letter": "OLED",
+  "shopping": {"name": ["OLED display 128 × 64, I²C (SSD1306)", "Display OLED 128 × 64, I²C (SSD1306)"]},
+  "shows": ["dots"],
   "legs": [
     {"name": "GND"},
     {"name": "VCC"},
@@ -13,5 +15,15 @@
     {"between": ["VCC", "SDA"], "how": "resists"},
     {"between": ["VCC", "SCL"], "how": "resists"}
   ],
-  "stands": {"apart": true, "placed": 5}
+  "i2c": {"address": "0x3C", "sda": "SDA", "scl": "SCL"},
+  "deeds": [
+    {"does": "shows", "needs": ["joined", {"power": 3}, {"bus": ["SDA", "SCL"]}, "does"]}
+  ],
+  "words": {
+    "write_it": ["Its address is 0x3C: see that the program uses it, and sends what it drew with display().", "O endereço dele é 0x3C: veja se o programa usa esse, e manda o desenho com display()."]
+  },
+  "stands": {"holes": "row", "apart": true, "placed": 5, "wire_ends_in": "socket", "read": true},
+  "assembly": [
+    {"care": ["Go by the names printed on it: the order changes from one to another.", "Vá pelos nomes impressos nele: a ordem muda de um pra outro."]}
+  ]
 }

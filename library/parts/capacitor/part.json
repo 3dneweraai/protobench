@@ -2,7 +2,11 @@
   "format": 1,
   "id": "capacitor",
   "letter": "C",
+  "shopping": {"name": ["Ceramic capacitor {farads}", "Capacitor cerâmico {farads}"]},
   "alike": true,
+  "settings": [
+    {"name": "farads", "above": 0, "unit": "farad"}
+  ],
   "legs": [
     {},
     {}
@@ -10,5 +14,11 @@
   "branches": [
     {"between": [1, 2], "how": "holds"}
   ],
-  "stands": {"placed": 3}
+  "deeds": [
+    {"does": "charges", "needs": ["joined", "does"]}
+  ],
+  "stands": {"holes": {"pair": 2}, "placed": 3},
+  "assembly": [
+    {"note": ["Either way round.", "De qualquer lado."]}
+  ]
 }

@@ -3,6 +3,7 @@
 
 use std::fmt::Write as _;
 
+use protobench_library::{Note as Told, RealLegs};
 use protobench_project::{
     BANDS, Both, Good, Jumper, Kind, Part, Terminal, WIRE_NAMES, bands, wire_color,
 };
@@ -243,84 +244,30 @@ impl Assembly {
                 )
             });
         }
-        match part.kind {
-            Kind::Resistor { ohms } => {
-                notes.push(band_note(ohms));
-                notes.push(either_way());
-            }
-            Kind::LightSensor { .. } | Kind::TemperatureSensor { .. } | Kind::Capacitor { .. } => {
-                notes.push(either_way());
-            }
-            Kind::Motor => notes.push(note(
-                "Its two wires go in the holes. Swapped, it turns the other way.",
-                "Os dois fios dele vão nos furos. Trocados, ele gira pro outro lado.",
-            )),
-            Kind::Led { .. } => notes.push(care(
-                "The wrong way round it does not light. The flat side of its rim is the −.",
-                "Ao contrário, ele não acende. O lado chato da borda é o −.",
-            )),
-            Kind::RgbLed => notes.push(care(
-                "Find the longest leg first: it is the −, the second one.",
-                "Ache primeiro a perna mais comprida: é o −, a segunda.",
-            )),
-            Kind::Electrolytic { .. } => notes.push(care(
-                "The stripe on its side marks the −. The wrong way round it can burst.",
-                "A faixa na lateral marca o −. Ao contrário, ele pode estourar.",
-            )),
-            Kind::Diode => notes.push(care(
-                "The band is at the − end. The wrong way round the circuit does not work.",
-                "A faixa fica na ponta do −. Ao contrário, o circuito não funciona.",
-            )),
-            Kind::Buzzer | Kind::PassiveBuzzer => notes.push(care(
-                "Most have a + on top, over the leg that is the +.",
-                "A maioria tem um + em cima, sobre a perna do +.",
-            )),
-            Kind::Button => notes.push(self.button_note(n, part)),
-            Kind::Switch { .. } => notes.push(self.switch_note(n, part)),
-            Kind::Potentiometer { .. } => notes.push(note(
-                "With legs 1 and 2 swapped, it only turns the other way.",
-                "Com as pernas 1 e 2 trocadas, ele só gira ao contrário.",
-            )),
-            Kind::Transistor => notes.push(care(
-                "Which leg is which changes with the maker: find C, B and E in the data sheet of \
-                 yours.",
-                "A ordem das pernas muda com o fabricante: ache C, B e E na folha de dados do seu.",
-            )),
-            Kind::Relay => notes.push(care(
-                "S1 and S2 are the coil. Go by the drawing on its case.",
-                "S1 e S2 são a bobina. Vá pelo desenho na caixa dele.",
-            )),
-            Kind::ShiftRegister => notes.push(notch_note(part)),
-            Kind::SevenSegment => notes.push(digit_note(part)),
-            Kind::Dht11 { .. } | Kind::Dht22 { .. } => {
-                notes.extend(facing_note(part, ["The grid", "A grade"]));
-                notes.push(care(
-                    "On a small board with three pins, go by the names printed on it.",
-                    "Se for uma plaquinha de três pinos, vá pelos nomes impressos nela.",
-                ));
-            }
-            Kind::DistanceSensor { .. } => {
-                notes.extend(facing_note(part, ["Its two eyes", "Os dois olhos"]));
-            }
-            Kind::Ws2812 => notes.push(care(
-                "Use the end marked DIN, and not DOUT. Its pads may need a wire soldered to each.",
-                "Use a ponta marcada DIN, e não DOUT. Pode ser preciso soldar um fio em cada \
-                 contato.",
-            )),
-            Kind::Keypad => notes.push(note(
-                "With the keys facing you, its wires are R1 to R4 and then C1 to C4, from the left.",
-                "Com as teclas viradas pra você, os fios são R1 a R4 e depois C1 a C4, da esquerda.",
-            )),
-            Kind::Servo => notes.push(care(
-                "GND is the brown or black wire, VCC the red one, and SIG the orange or yellow one.",
-                "GND é o fio marrom ou preto, VCC o vermelho, e SIG o laranja ou amarelo.",
-            )),
-            Kind::Lcd | Kind::Oled | Kind::MotionSensor { .. } | Kind::Encoder { .. } => {
-                notes.push(care(
-                    "Go by the names printed on it: the order changes from one to another.",
-                    "Vá pelos nomes impressos nele: a ordem muda de um pra outro.",
-                ));
-            }
+        let package = part.kind.package();
+        for told in &package.assembly {
+            notes.extend(match told {
+                Told::Note(text) => Some(Note {
+                    is_care: false,
+                    text: text.clone(),
+                }),
+                Told::Care(text) => Some(Note {
+                    is_care: true,
+                    text: text.clone(),
+                }),
+                Told::Bands(setting) => {
+                    let mut settings = part.kind.settings().into_iter();
+                    let ohms = settings.find(|(name, _)| name == setting);
+                    ohms.map(|(_, ohms)| band_note(ohms))
+                }
+                Told::Front(what) => facing_note(part, what),
+                Told::Notch => Some(notch_note(part)),
+                Told::Point => Some(digit_note(part)),
+                Told::Legs => package.stands.real_legs.map(|legs| match legs {
+                    RealLegs::FourAcross => self.button_note(n, part),
+                    RealLegs::ThreeInLine => self.switch_note(n, part),
+                }),
+            });
         }
         // What can go wrong is read first.
         notes.sort_by_key(|note| !note.is_care);
@@ -476,7 +423,7 @@ fn is_facing(part: &Part) -> Option<bool> {
     }
 }
 
-fn facing_note(part: &Part, [english, portuguese]: [&str; 2]) -> Option<Note> {
+fn facing_note(part: &Part, [english, portuguese]: &Both) -> Option<Note> {
     Some(if is_facing(part)? {
         note(
             &format!("{english} toward you."),
