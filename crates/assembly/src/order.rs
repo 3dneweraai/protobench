@@ -53,7 +53,7 @@ pub(crate) fn steps(project: &Project) -> Vec<Step> {
         let of_part = project.parts.iter().position(|part| {
             part.legs
                 .iter()
-                .any(|leg| is_loose(leg) && ends.contains(leg))
+                .any(|leg| is_loose(*leg) && ends.contains(leg))
         });
         (
             *stage,
@@ -74,7 +74,7 @@ pub(crate) fn steps(project: &Project) -> Vec<Step> {
     steps
 }
 
-fn is_loose(leg: &Terminal) -> bool {
+fn is_loose(leg: Terminal) -> bool {
     matches!(leg, Terminal::Loose(_))
 }
 

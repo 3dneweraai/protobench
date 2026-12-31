@@ -1,6 +1,8 @@
 //! What each step says, in English and in Portuguese, to somebody with the
 //! part in hand.
 
+use std::fmt::Write as _;
+
 use protobench_project::{
     BANDS, Both, Good, Jumper, Kind, Part, Terminal, WIRE_NAMES, bands, wire_color,
 };
@@ -75,11 +77,12 @@ impl Stage {
 impl Words {
     /// All of it as plain text, in one of the two languages: 0 for English and
     /// 1 for Portuguese.
+    // Writing to a string never fails.
     pub fn text(&self, language: usize) -> String {
         let language = language.min(1);
         let mut text = self.title[language].clone();
         if let Some(name) = &self.name {
-            text += &format!(", {name}");
+            let _ = write!(text, ", {name}");
         }
         text += ".";
         let spots = self.spots.iter().map(|spot| match &spot.leg {
@@ -88,7 +91,7 @@ impl Words {
         });
         let spots: Vec<String> = spots.collect();
         if !spots.is_empty() {
-            text += &format!(" {}.", spots.join("; "));
+            let _ = write!(text, " {}.", spots.join("; "));
         }
         for note in &self.notes {
             text += " ";
@@ -445,13 +448,14 @@ fn capital(text: &str) -> String {
 
 /// The bands that tell it from the others in the drawer.
 fn band_note(ohms: f64) -> Note {
-    let ([a, b], times) = bands::<2>(ohms);
-    let ([c, d, e], more) = bands::<3>(ohms);
+    let ([first, second], times) = bands::<2>(ohms);
+    let (digits, more) = bands::<3>(ohms);
     let told = |all: &[usize], language: usize| {
         let names = all.iter().map(|band| BANDS[*band][language]);
         names.collect::<Vec<_>>().join(", ")
     };
-    let (four, five) = ([a, b, times], [c, d, e, more]);
+    let four = [first, second, times];
+    let five = [digits[0], digits[1], digits[2], more];
     Note {
         is_care: false,
         text: [

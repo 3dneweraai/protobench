@@ -55,7 +55,7 @@ fn followed(assembly: &Assembly) -> Project {
                     color: made.wires[n].color.clone(),
                 });
             }
-            _ => assert!(words.spots.is_empty()),
+            _ => assert_eq!(words.spots, []),
         }
     }
     table.parts = parts.into_iter().map(Option::unwrap).collect();
