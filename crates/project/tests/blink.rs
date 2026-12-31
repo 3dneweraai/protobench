@@ -87,7 +87,7 @@ fn terminals_read_back_as_written() {
         assert_eq!(Terminal::parse(name).unwrap().to_string(), name);
     }
     for name in [
-        "D14", "A6", "k1", "a0", "a31", "T+0", "a+1", "", "é1", "GND1",
+        "D54", "A16", "k1", "a0", "a31", "T+0", "a+1", "", "é1", "GND1",
     ] {
         assert_eq!(Terminal::parse(name), None, "{name}");
     }

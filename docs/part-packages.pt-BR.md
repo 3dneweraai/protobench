@@ -7,7 +7,7 @@ dessas pastas. O Protobench vem com uma, `3dneweraai/protobench-parts`, e abre
 qualquer outra pelo nome do repositório. Aqui está como isso foi desenhado, e por
 quê.
 
-**É um desenho, e pouco dele está no programa ainda.** [A ordem](#a-ordem) diz o
+**Está sendo construído, e nem tudo está no programa ainda.** [A ordem](#a-ordem) diz o
 que vem primeiro, e [em que pé está](#em-que-pé-está), o que já está no lugar.
 
 ## O que um pacote tem de dizer
@@ -17,24 +17,24 @@ consegue dizer é defeito do formato, e é o formato que muda.
 
 | Fato | Onde é dito |
 | --- | --- |
-| Nome, nome curto, nome num fio, em inglês e português; com valor ou cor no meio | `part.json`, `names` |
-| O que é, como funciona, seus números, o que a mão pode fazer; do que precisa, com o que combina ou o que substitui | `part.json`, `guide` |
-| Palavras que a encontram, grupo e lugar na lista, valores usuais, imagem | `part.json`, `shelf` |
+| Nome, nome curto, nome num fio, em inglês e português; com valor ou cor no meio | `guide.json`, `name`, `short` e `tag` |
+| O que é, como funciona, seus números, o que a mão pode fazer; do que precisa, com o que combina ou o que substitui | `guide.json` |
+| Palavras que a encontram, e o grupo em que fica | `guide.json`, `search` e `shelf` |
 | Como se chama numa loja, por valor; pacotes; em que termina o cabo dela; como se reconhece cada perna | `part.json`, `shopping` |
-| Ajustes: faixa, valor em repouso, unidade, como se escreve; se a mão mexe nele com tudo andando, por qual controle e até onde; quanto varia entre duas peças reais | `part.json`, `settings` |
+| Ajustes: faixa, valor de fábrica e em repouso, unidade, como se escreve; se a mão mexe nele com tudo andando, até onde e com que palavras, ou os valores entre os quais se escolhe | `part.json`, `settings` |
 | Pernas: nome, para que serve cada uma, seu lugar no símbolo e na pegada do KiCad, quais têm de estar ligadas | `part.json`, `legs` |
 | O que há entre as pernas: resistência, capacitor, diodo, transistor, contato, por fórmulas dos ajustes | `part.json`, `branches` |
 | O máximo que aguenta, como se tira a média disso, e o que acontece com ela além disso | `part.json`, `limits` |
 | O que precisam o verificador, o "por que não funciona" e o teste de ligação: por onde conduz, que perna empurra, escuta, responde ou é de um barramento, e o que ela está ali para fazer | `part.json`, `legs`, `branches` e `deeds` |
 | O que faz no tempo | `behaviour.wasm`, e o que ela ouve em `part.json`, `hears` |
-| O que mostra: luz, cores, pontos, letras, ângulo, velocidade, nota, contadores, estado | `part.json`, `shows` |
-| O que se diz dela com tudo andando, na janela, a um assistente e num cenário | `part.json`, `says` |
+| O que um cenário enxerga dela: luz, cor, texto, pontos, ângulo, velocidade, nota, saídas | `part.json`, `shows` |
+| O que se lê dela com tudo andando, na janela e por um assistente | `guide.json`, `now` e `reading` |
 | Como ela é, o que se move, brilha ou se aperta | `drawing.json` |
 | O símbolo, o tamanho dele, para que lado se lê | `symbol.json` |
 | Como fica: atravessando o vão, no próprio cabo, qual lado é a frente, em que ordem se coloca | `part.json`, `stands` |
 | O que o guia de montagem avisa, conforme ela foi posta | `part.json`, `assembly` |
-| O primeiro circuito a tentar, e o sketch dele | `part.json`, `wiring`, e `practice.ino` |
-| O que se conta dela a um assistente | `part.json`, `note` |
+| O primeiro circuito a tentar, e o sketch dele | `guide.json`, `wiring`, e `practice.ino` |
+| O que se conta dela a um assistente | `guide.json`, `note` |
 | A prova de que funciona | `tests/`, projetos com [cenários](scenarios.md) |
 
 O que não é de peça nenhuma fica no programa: as regras do verificador, o
@@ -45,7 +45,7 @@ ali ao contrário", as pernas 1 e 2 de um motor são "uma bobina".
 
 ## Dados, e só então código
 
-`part.json`, `drawing.json` e `symbol.json` são dados. Um número neles pode ser
+`part.json`, `guide.json`, `drawing.json` e `symbol.json` são dados. Um número neles pode ser
 uma fórmula dos ajustes, como `"1e5 * pow(10, -2 * light)"`, com um conjunto
 pequeno e fixo de funções, as mesmas e na mesma ordem em todo computador. Não há
 repetição numa fórmula, nem nada que possa não terminar. Resistores, LEDs,
@@ -91,6 +91,29 @@ chama o módulo com algo inteiro:
 Um protocolo novo é um ouvido novo, no programa. Enquanto não houver um, a peça
 pode acompanhar o fio borda a borda.
 
+### O número da interface, e o que ele promete
+
+Um módulo diz, pelo nome de uma exportação, `protobench_1`, para qual interface
+foi escrito, e um arquivo diz o `format` dele. **Todo número publicado continua
+funcionando para sempre.** Uma biblioteca em que ninguém mexe há anos roda como
+rodava.
+
+- **O que é novo se soma ao número que existe**: um ouvido, uma exportação, algo a
+  mostrar, espaço depois do fim do bloco. Um módulo que não usa não muda, e nada
+  muda para ele. Um que pede algo que o programa ainda não tem é recusado antes de
+  rodar, com o nome do que falta e o conselho de atualizar.
+- **Um número novo é só para o que não dá para somar**, quando algo que já existe
+  tem de passar a significar outra coisa. O número antigo fica ao lado, com o
+  próprio caminho até a bancada.
+- Quanto custa uma instrução faz parte da promessa, porque o limite é contado
+  nelas: um interpretador mais novo só entra se contar igual.
+
+Os testes garantem isso. Eles guardam uma biblioteca empacotada de cada número,
+nos bytes em que foi publicada e nunca mais construída, com uma peça que usa tudo o
+que há e uma que para numa instrução exata, e comparam o que cada execução dá com o
+que foi anotado quando ela foi guardada. Uma soma traz mais uma. Um pull request
+que mude um desses arquivos é o que se recusa.
+
 ### Por que assim, em números
 
 O mesmo Rust, chamado diretamente como hoje, e como WebAssembly no wasmi. O
@@ -113,6 +136,10 @@ máquina com outros trabalhos em andamento, a melhor das rodadas, 31/12/2026:
   49 ms direto e 51 ms com os ouvidos.
 - Contar o que cada chamada gasta não custou nada que se conseguisse medir, então
   fica sempre ligado.
+- **Num computador mais lento ainda falta medir**: a página com o processador
+  segurado 4 e 6 vezes, no showcase e no display sozinho, na CI. Se não chegar ao
+  tempo real ali, o que cede é quantas imagens por segundo se desenham, e depois a
+  velocidade da execução, que a janela mostra. O resultado nunca cede.
 - O interpretador põe 1,7 MB na página, 350 KB na viagem.
 - Dois dos nossos próprios motores faziam trabalho que ninguém notava enquanto
   era compilado: o display desenhava os 8.192 pontos um a um a cada 16 bytes, e o
@@ -130,6 +157,34 @@ O que ficou de lado:
   e uma peça que nunca volta congelaria a janela.
 - **Uma linguagem de script**: mais lenta que o wasmi, e mais uma linguagem, quando
   as peças que temos são em Rust e mudam de lugar quase como estão.
+
+### Quando uma peça sai cara
+
+O ouvido cru é uma saída, e é lento: acompanhar toda borda levou o showcase de 5,2
+vezes o tempo real para 1,8 no V8, na tabela acima. Então quem usa é avisado, por
+uma contagem e não por um palpite. Quantas vezes uma peça é chamada e quantas
+instruções gasta são iguais em todo computador, e `protobench part check` diz as
+duas coisas, por ouvido, a cada milissegundo dos testes dela. Ele chama de cara uma
+peça chamada mais de 100 vezes num milissegundo, ou que gasta mais de um décimo do
+limite, e diz qual ouvido faz isso. Enquanto um projeto roda mais devagar que o
+real, a janela diz qual peça gasta mais.
+
+Um ouvido novo chega depois como uma soma: o programa aprende a ouvir o protocolo,
+e quem escreveu uma peça com o ouvido cru passa para ele numa versão nova, ou não:
+a antiga continua como era.
+
+### Lugar para o que vem depois
+
+Nada disto está feito. Está aqui para que a interface 1 tenha onde pôr, e cada um é
+uma soma.
+
+| O quê | Como entra |
+| --- | --- |
+| SPI | Um ouvido, `spi`: a peça é escolhida, chegou um byte com o nível da perna que separa comando de dado, e o byte que volta; ela é solta. Bytes que não pedem resposta chegam muitos de uma vez, como os pulsos. |
+| Uma tela colorida, de 240 por 320, desenhada depressa | Uma imagem na memória da própria peça, 150 KiB do 1 MiB, dois bytes por ponto. O bloco diz onde ela está e quantas vezes mudou, e a janela a lê uma vez por imagem que desenha, nunca a cada byte. |
+| O que dura sem energia, como a hora de um relógio | Um pedaço de memória que a peça aponta, e que não se apaga quando a energia vai embora. Faz parte da execução e volta no tempo com ela. |
+| A data | Um ajuste da peça, guardado no projeto. O relógio do computador nunca entra, ou a execução não seria a mesma duas vezes. |
+| Um cartão de memória | A imagem dele é um arquivo do projeto. A peça pede ao bloco um setor pelo número e é chamada quando ele está lá; o que ela grava fica com a execução, e só vira arquivo quando alguém pede. |
 
 ### A mesma execução toda vez
 
@@ -228,7 +283,7 @@ dentro dos limites, ou dizer algo falso. Por isso:
 
 Ele aceita bibliotecas públicas que um projeto cite por commit e hash, na mesma
 caixa fechada, com um limite também para a sessão inteira: 16 peças com código e 4
-bibliotecas. Ele pede a `api.github.com` e a nenhum outro endereço, por um nome
+bibliotecas. Ele pede ao GitHub, a `api.github.com` e a onde ele serve os arquivos, e a nenhum outro endereço, por um nome
 que tem de ter a forma `dono/nome`, com limite de tamanho e de tempo. A escolha é
 uma chave, `--libraries`, que fica desligada até passarem os testes que a atacam.
 Só as nossas seria mais simples, mas aí um projeto que funciona na janela não
@@ -241,28 +296,74 @@ O programa busca o arquivo com o login do GitHub da própria pessoa e passa adia
 só os bytes. A chave nunca entra num projeto, no código de uma biblioteca nem no
 servidor hospedado, que recusa uma biblioteca privada e diz por quê.
 
-O login do GitHub não separa ler de escrever em repositórios privados, e o
-Protobench hoje pede só `public_repo`. Vai continuar assim. Quem adiciona uma
-biblioteca privada escolhe na hora: entrar de novo permitindo repositórios
-privados, ou colar uma chave que só lê aquele repositório, que é o que
-recomendamos. O `protobench` na linha de comando e a Action do GitHub pegam essa
-chave de `PROTOBENCH_LIBRARY_TOKEN`.
+Quem adiciona uma biblioteca privada tem dois caminhos, nesta ordem, com o que cada
+um deixa o programa fazer dito antes da escolha:
 
-## Placas, depois
+1. **Uma chave só para esta biblioteca.** Ela deixa o Protobench ler aquele
+   repositório. Não consegue escrever nele, nem ver nenhum outro. A janela abre a
+   página do GitHub onde ela é feita e diz o que marcar ali: só este repositório, e
+   *Contents: read-only*.
+2. **Entrar de novo, permitindo repositórios privados.** É mais rápido, e dá mais:
+   o GitHub não separa ler de escrever aqui, então o Protobench poderia ler e mudar
+   todos os repositórios privados da pessoa. Ele só leria bibliotecas, mas a
+   permissão tem esse tamanho.
 
-Um pacote diz `"is": "part"`. Um que diga `"is": "board"` vai ter o que uma placa
-acrescenta: os nomes dos pinos e onde ficam, o que já vem soldado neles, os
-limites, e qual chip ela leva, por um nome de uma lista que o programa tem. O chip
-em si fica no programa: a 16 milhões de instruções por segundo, não dá para
-interpretá-lo duas vezes. Nada disso está feito, e nada acima atrapalha.
+O login que todo mundo tem continua pedindo só `public_repo`.
+
+A chave fica onde está a do login, naquele computador ou naquele navegador, pelo
+nome da biblioteca, e não vai a lugar nenhum além de `api.github.com`. Sair do
+GitHub esquece todas, e na próxima vez que a biblioteca for precisa ela é pedida de
+novo; o que já foi carregado fica, pelo hash, até ser removido. O `protobench` na
+linha de comando e a Action do GitHub pegam a chave de `PROTOBENCH_LIBRARY_TOKEN` e
+não a guardam.
+
+## Placas
+
+Uma pasta em `library/boards` é uma placa, e o `board.json` dela diz `"is":
+"board"`. O Uno é uma, e é carregado dali. Uma placa não tem código: o chip fica no
+programa, porque a 16 milhões de instruções por segundo não dá para interpretá-lo
+duas vezes.
+
+| O que uma placa diz | Onde |
+| --- | --- |
+| Qual chip ela leva, por um nome de uma lista que o programa tem, e a velocidade do cristal | `chip`, `clock` |
+| Os pinos, barra por barra: o nome de cada um num projeto, o que está impresso ao lado, o pino do chip por trás dele, ou o que ele alimenta, e onde fica | `headers` |
+| Como é alimentado o que se liga nela: a tensão e o que há entre ela e um pino | `supply` |
+| A luz soldada nela: qual pino, qual cor, qual resistor | `light` |
+| Como se grava e se ouve: os pinos em que está o chip do USB | `usb` |
+| O tamanho, e se fica ao lado da protoboard ou sobre o vão dela | `size`, `stands` |
+
+**Quais pinos fazem PWM, serial, I²C, SPI ou analógico não é a placa que diz**: isso
+vem do pino do chip por trás de cada um, e o programa conhece o chip. Dito duas
+vezes, um dia seria dito diferente.
+
+Ainda no programa e a caminho da pasta: como a placa é desenhada, como o programa
+dela é compilado e enviado (o nome que o `arduino-cli` dá a ela e a velocidade do
+bootloader), e de que outro jeito ela pode ser alimentada. Uma placa de uma
+biblioteca que não é nossa se carrega como uma peça, com os chips que o programa
+tem.
 
 ## Em que pé está
 
-As pastas das nossas peças estão em [`library/parts`](../library/parts/), dentro do
-repositório principal, e a crate `library` as lê. Um `part.json` tem as pernas de
-uma peça e quais delas empurram, o que há entre elas, a corrente que ela aguenta,
-e como ela fica na mesa. Todo o resto continua onde estava, nas crates, e vem para
-cá um tipo de fato por vez.
+As pastas das nossas peças estão em [`library/parts`](../library/parts/), dentro
+do repositório principal, e quem as lê é a crate `library`:
+
+- `part.json`: os ajustes e como a mão alcança cada um, as pernas, o que há entre
+  elas e quanto isso aguenta, como a peça fica na mesa, o que ela precisa ter para
+  fazer o que faz, o que o guia de montagem avisa, e como se chama na lista de
+  compras.
+- `guide.json` e `practice.ino`: tudo o que se conta dela a quem monta, como se
+  liga para o primeiro sketch, esse sketch, o que se lê dela com tudo andando, e
+  com que peças ela combina.
+- `symbol.json`: como ela é desenhada num esquema, e o que ela é no KiCad.
+- `drawing.json`: como ela é na bancada, com o que está impresso nela e o que
+  gira, brilha ou se aperta, e como é vista de cima nas páginas do guia.
+
+O verificador, o teste de ligação, a montagem, o esquema, a bancada e a janela
+perguntam à peça o que ela tem, nunca qual ela é. O que uma peça faz no tempo
+ainda é Rust, na crate `parts`, atrás de um trait só, `Works`, igual para todas e
+atrás do qual o interpretador vai ficar. O que resta citando as nossas peças é o
+tipo em que um projeto guarda cada uma, `Kind`.
 
 ## A ordem
 

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<!-- A site that adds a bar of its own to its pages leaves this one without:
+     the policy below would take the style from it. -->
+<meta name="paginas-barra" content="nao">
+<!-- What strangers wrote is shown as text, and their pictures come from the one
+     place GitHub serves them. See docs/gallery.md. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<title>Gallery · Protobench</title>
+<meta name="description" content="What people build with Protobench: open one, see it run in the page, and make a copy of your own.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Protobench">
+<meta property="og:title" content="Gallery · Protobench">
+<meta property="og:description" content="What people build with Protobench: open one, see it run in the page, and make a copy of your own.">
+<meta property="og:image" content="https://protobench.3dneweraai.com/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Build electronics with your AI, in 3D, before any board exists.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://protobench.3dneweraai.com/social.png">
+<link rel="icon" href="../favicon.ico" sizes="32x32">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="stylesheet" href="gallery.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="../">Protobench</a>
+  <div class="segments" id="languages" role="group">
+    <button type="button" data-value="en" lang="en" aria-label="English">EN</button>
+    <button type="button" data-value="pt" lang="pt" aria-label="Português">PT</button>
+  </div>
+</header>
+<main>
+  <div class="top">
+    <h1 id="title"></h1>
+    <p id="lead"></p>
+  </div>
+  <div class="tools" id="tools" hidden>
+    <label><span id="part-name"></span><select id="part"></select></label>
+    <label><span id="board-name"></span><select id="board"></select></label>
+    <div class="segments" id="order" role="group">
+      <button type="button" data-value="new"></button>
+      <button type="button" data-value="stars"></button>
+    </div>
+    <p id="count" role="status"></p>
+  </div>
+  <ul id="cards"></ul>
+  <div id="rest" hidden><button type="button" class="button" id="more"></button></div>
+  <div id="nothing" hidden><p></p><button type="button" class="button main"></button></div>
+  <footer id="foot"></footer>
+</main>
+<noscript><p class="nothing">This page needs JavaScript. Esta página precisa de JavaScript.</p></noscript>
+<script type="module" src="gallery.js"></script>
+</body>
+</html>

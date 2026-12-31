@@ -43,19 +43,11 @@ pub(super) fn examples() -> &'static [Example] {
     &EXAMPLES
 }
 
-/// What a part is called with no value and no color, for its guide is of all
-/// of them.
-fn title(kind: Kind) -> String {
-    match kind {
-        Kind::Led { .. } => "LED".to_owned(),
-        kind => library::title(kind),
-    }
-}
-
 /// What a guide is called: what comes first is the name of its part.
 pub(super) fn guide_name(kind: Kind) -> String {
     let how = tr("how to wire it", "como ligar");
-    format!("{}: {how}", title(kind))
+    // With no value and no color, for it is of all of them.
+    format!("{}: {how}", library::whole(kind))
 }
 
 /// What a part on the bench is called here. An `id` alone does not tell what
@@ -174,7 +166,7 @@ pub(super) fn guides_found(query: &str) -> Vec<(i32, Item)> {
 /// The line of a guide, with the letters of the part that were typed.
 pub(super) fn guide_of(kind: Kind, wanted: &Wanted) -> Item {
     let near = wanted.near(Called {
-        name: &title(kind),
+        name: &library::whole(kind),
         other: "",
         more: "",
         hint: "",
