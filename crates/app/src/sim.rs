@@ -86,6 +86,9 @@ impl Channel {
 pub(crate) struct Sim {
     pub(crate) opened: Opened,
     pub(crate) built: Built,
+    /// How often another bench took the place of the first one: a probe on one
+    /// is on no other.
+    pub(crate) epoch: u64,
     pub(crate) scene: Scene,
     pub(crate) running: bool,
     /// Simulated seconds in a real one: what was asked for.
@@ -227,6 +230,7 @@ impl Sim {
             debug: Debugger::default(),
             opened,
             built,
+            epoch: 0,
             scene,
         };
         sim.counted.push_back(sim.count());
@@ -264,6 +268,7 @@ impl Sim {
             speed,
             budget,
             debug: debug.kept(same),
+            epoch: self.epoch + 1,
             ..fresh
         };
         self.watch(&watched);

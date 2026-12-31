@@ -223,6 +223,11 @@ When it needs more:
 - `OnBar::own(..)` for what is not a button: it says how wide it is and draws
   itself.
 
+What measures goes beside the oscilloscope and not on a bar: `Bar::Instruments`
+puts its button in the head of that panel, with its name where there is room for
+words. It is always its action that is done there: the rest of an `OnBar` but
+`.lit(..)` is not for it.
+
 ## A side panel
 
 It shows where the inspector is, and comes from below on a phone:

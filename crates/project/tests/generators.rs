@@ -299,6 +299,28 @@ fn a_recording_shows_what_was_done_since_the_run_went_back_and_not_before() {
     assert_eq!((line.from(), line.edges().len()), (10_000_000_000, 0));
 }
 
+#[test]
+fn a_recording_takes_in_a_point_and_lets_go_of_one_as_it_goes() {
+    let project = alone(square(1_000.0), &["D2"]);
+    let mut built = build(&project, &IDLE).unwrap();
+    let points = [("D2".to_owned(), at("D2"))];
+    let mut recording = Recording::new(&mut built, &points).unwrap();
+    let ms = |ms: u64| Time::ZERO + Span::from_ms(ms);
+    built.run_until(ms(2)).unwrap();
+    assert!(recording.add(&mut built, "D3".to_owned(), at("D3")));
+    assert!(!recording.add(&mut built, "c9".to_owned(), at("c9")));
+    let lines = recording.capture().lines();
+    // The first is known up to there, and of the other nothing is before.
+    assert_eq!(lines[0].edges().len(), 4);
+    assert_eq!(lines[1].until(), ms(2).as_ps());
+    recording.remove(&mut built, 1);
+    built.run_until(ms(3)).unwrap();
+    recording.collect(&mut built);
+    let capture = recording.left();
+    assert_eq!(capture.names(), ["D2"]);
+    assert_eq!(capture.lines()[0].edges().len(), 6);
+}
+
 /// What went another way looks the same here: the recording is not to be
 /// fooled, for the bench says so.
 #[test]

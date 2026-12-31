@@ -58,6 +58,9 @@ pub(crate) enum Bar {
     Run,
     /// What shows over the bench, and what stands around it. At the right.
     Views,
+    /// What measures, beside the oscilloscope. It is no bar of the window but
+    /// a row in the head of that panel.
+    Instruments,
 }
 
 /// The windows something is on a bar of.
@@ -373,7 +376,7 @@ impl Bar {
     fn airs(self, is_narrow: bool) -> &'static [Air] {
         let all: &[Air] = match self {
             Self::Run => &AIRS_OF_THE_RUN,
-            Self::Project | Self::Views => &AIRS,
+            Self::Project | Self::Views | Self::Instruments => &AIRS,
         };
         &all[..all.len() - usize::from(!is_narrow)]
     }
@@ -623,6 +626,32 @@ impl App {
                 }
             });
         });
+    }
+
+    /// What measures, from the right, in words where there is room for them.
+    pub(crate) fn instruments(&mut self, ui: &mut Ui, in_words: bool) {
+        let t = theme::of(ui);
+        let entries = feature::entries().iter().rev();
+        for entry in entries.filter(|entry| entry.bar == Bar::Instruments) {
+            let Some(action) = feature::action(entry.name) else {
+                continue;
+            };
+            let on = entry.lit.unwrap_or(action.on)(self);
+            let sign =
+                |painter: &egui::Painter, middle, ink| action.sign.paint(painter, middle, ink);
+            let button = if in_words {
+                let ink = if on { t.accent } else { t.ink };
+                theme::button_with(ui, action.called().0, ink, sign)
+            } else {
+                theme::drawn_button(ui, action.called().0, on, sign)
+            };
+            let button = button.on_hover_text(entry.name(self));
+            #[cfg(target_arch = "wasm32")]
+            SEEN.with_borrow_mut(|seen| seen.push((entry.name, button.rect.center())));
+            if button.clicked() {
+                (action.act)(self, ui.ctx());
+            }
+        }
     }
 
     /// The menu of what has no room on the bars.
