@@ -983,7 +983,7 @@ fn board_said(ui: &mut Ui, t: Tokens, text: &str) {
 }
 
 /// Something to tick, and what it means under it. Whether it was changed.
-fn tick(ui: &mut Ui, on: &mut bool, name: &str, what: &str) -> bool {
+pub(crate) fn tick(ui: &mut Ui, on: &mut bool, name: &str, what: &str) -> bool {
     let t = theme::of(ui);
     let wide = ui.available_width();
     let write = |text: &str, font, ink| {
