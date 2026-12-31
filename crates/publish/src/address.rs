@@ -4,7 +4,7 @@ use crate::Problem;
 
 /// Where Protobench runs in a browser. A link to a project is this, with
 /// `?open=owner/name` after it.
-pub const PAGE: &str = "https://3dneweraai.github.io/protobench/";
+pub const PAGE: &str = "https://protobench.3dneweraai.com/";
 
 /// Where it ran before: what was written then has links that go there.
 pub(crate) const PAGES_BEFORE: [&str; 2] = [
@@ -242,7 +242,7 @@ mod tests {
         let link = at.link();
         assert_eq!(
             link,
-            "https://3dneweraai.github.io/protobench/?open=ada/luz-com-dimmer"
+            "https://protobench.3dneweraai.com/?open=ada/luz-com-dimmer"
         );
         // What a browser gives the page is all that comes after the address.
         let query = link.strip_prefix(PAGE).unwrap();

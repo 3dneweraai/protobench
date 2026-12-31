@@ -13,7 +13,7 @@ simulated. With `about`, a word or the name of a measure, it tells the cases of
 what has that word, the first differences of each, and why they are there. What
 was never measured has no number, and the answer says so.
 
-The numbers are the ones of [the page](https://3dneweraai.github.io/protobench/accuracy/),
+The numbers are the ones of [the page](https://protobench.3dneweraai.com/accuracy/),
 as they were when this version of Protobench was made: the answer says the day
 and the commit they were measured at. [How they are measured](../accuracy.md)
 has the rest.
