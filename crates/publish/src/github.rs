@@ -1172,7 +1172,8 @@ mod tests {
         // What was published before there were lists still opens, and gains
         // them the next time it changes.
         let (before, _) = now.split_once("\n## What to buy").unwrap();
-        github.push("ada/blink", "README.md", before);
+        let before = before.replace("p/?ada/blink", "?open=ada/blink");
+        github.push("ada/blink", "README.md", &before);
         let fetched = fetch(&mut github, "ada/blink", None).unwrap();
         assert_eq!(fetched.project, work.project);
         work.project.parts.pop();
@@ -1332,7 +1333,7 @@ mod tests {
         let readme = &files["README.md"];
         assert!(readme.starts_with("# Night light\n"), "{readme}");
         assert!(readme.contains("open `ada/night-light`"), "{readme}");
-        assert!(readme.contains("?open=ada/night-light)"), "{readme}");
+        assert!(readme.contains("/p/?ada/night-light)"), "{readme}");
         assert!(readme.contains("| `blink.c` |"), "{readme}");
         assert!(!readme.contains("ada/blink"), "{readme}");
 

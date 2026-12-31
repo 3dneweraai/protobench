@@ -6,6 +6,10 @@ use crate::Problem;
 /// `?open=owner/name` after it.
 pub const PAGE: &str = "https://3dneweraai.github.io/protobench/";
 
+/// Where it ran before, and where nothing answers a stranger now: what was
+/// written then has links that go there.
+pub(crate) const PAGE_BEFORE: &str = "https://paginas.leandroferreira.me/protobench/";
+
 /// A repository on GitHub: whose it is, and its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repository {
