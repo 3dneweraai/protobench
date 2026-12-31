@@ -6,8 +6,10 @@
 
 use protobench_contracts::{Element, Engine, Hertz, NodeId, Ohm, PinId, Span, Volt};
 use protobench_core::{Bench, EngineId, NetId, PartId};
-use protobench_engine_avr::{Atmega328p, parse_hex, pb};
-use protobench_parts::{GearedStepper, Load};
+use protobench_engine_avr::{Atmega328p, parse_hex, pb, pc, pd};
+use protobench_parts::{
+    Clock, ClockChip, Framing, GearedStepper, I2c, Line, Load, Moment, UsbSerial,
+};
 
 use crate::firmware;
 
@@ -17,6 +19,8 @@ struct Table {
     chip: EngineId,
     ground: NetId,
     supply: NetId,
+    /// The wires of the last part put on it, in the order they were told.
+    wires: Vec<NetId>,
 }
 
 impl Table {
@@ -40,6 +44,7 @@ impl Table {
             chip,
             ground,
             supply,
+            wires: Vec::new(),
         }
     }
 
@@ -54,10 +59,12 @@ impl Table {
         let part = self.bench.add(part);
         self.bench.connect(self.ground, part, ground).unwrap();
         self.bench.connect(self.supply, part, supply).unwrap();
+        self.wires.clear();
         for (n, (pin, to)) in wires.iter().enumerate() {
             let net = self.bench.net(format!("wire {n}"));
             self.bench.connect(net, self.chip, *to).unwrap();
             self.bench.connect(net, part, *pin).unwrap();
+            self.wires.push(net);
         }
         part
     }
@@ -70,6 +77,31 @@ impl Table {
             resistance: Ohm(1e6),
         };
         self.bench.part(element, self.supply, self.ground).unwrap()
+    }
+
+    /// What the sketch prints, at 9600 baud.
+    fn cable(&mut self) -> Line {
+        let line = Line::new(|| Framing {
+            bit: Span::from_us(104),
+            bits: 8,
+            odd: None,
+            stops: 1,
+            sends: true,
+            listens: true,
+        });
+        let usb = self.bench.add(UsbSerial::new(line.clone(), Volt(5.0)));
+        for (name, pin, to) in [("TX", pd(1), UsbSerial::RX), ("RX", pd(0), UsbSerial::TX)] {
+            let net = self.bench.net(name);
+            self.bench.connect(net, self.chip, pin).unwrap();
+            self.bench.connect(net, usb, to).unwrap();
+        }
+        line
+    }
+
+    /// A resistor from a wire to so many volts.
+    fn pull_up(&mut self, wire: usize, volts: f64) {
+        let up = self.bench.add(Load::new(Volt(volts), Ohm(4_700.0)));
+        self.bench.connect(self.wires[wire], up, Load::PIN).unwrap();
     }
 
     fn wait(&mut self, ms: u64) {
@@ -174,4 +206,89 @@ fn accel_stepper_takes_it_past_the_speed_it_starts_at() {
     let turned = table.motor().degrees();
     assert!((turned - 360.0).abs() < 0.5, "{turned}°");
     assert!(table.motor().lost().abs() < 0.1);
+}
+
+/// A clock on the pins of the bus, A4 and A5, and its SQW on pin 2, with the
+/// pull-ups its board has; and what the sketch prints.
+fn ticking(chip: ClockChip, start: Option<Moment>, code: &str) -> (Table, EngineId, Line) {
+    type Bus = I2c<Clock>;
+    let mut table = Table::new(code);
+    let wires = [(Bus::SDA, pc(4)), (Bus::SCL, pc(5)), (Bus::OWN, pd(2))];
+    let clock = Bus::new("clock", Clock::new(chip, start));
+    let clock = table.put(clock, [Bus::GND, Bus::VCC], &wires);
+    for wire in 0..wires.len() {
+        table.pull_up(wire, 5.0);
+    }
+    let line = table.cable();
+    (table, clock, line)
+}
+
+fn printed(line: &Line) -> String {
+    String::from_utf8(line.take()).unwrap()
+}
+
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn rtclib_sets_a_clock_that_lost_its_power_and_reads_it() {
+    let code = |chip: &str, lost: &str| {
+        format!(
+            "#include <RTClib.h>\nRTC_{chip} rtc;\nvoid setup() {{\n  Serial.begin(9600);\n  if \
+             (!rtc.begin()) Serial.println(\"no clock\");\n  if ({lost}) {{\n    \
+             Serial.println(\"set\");\n    rtc.adjust(DateTime(2026, 12, 31, 23, 59, 58));\n  \
+             }}\n}}\nvoid loop() {{\n  char text[] = \"DDD YYYY-MM-DD hh:mm:ss\";\n  \
+             Serial.println(rtc.now().toString(text));\n  delay(1000);\n}}\n"
+        )
+    };
+    let start = Moment {
+        year: 2028,
+        month: 2,
+        day: 28,
+        hour: 23,
+        minute: 59,
+        second: 59,
+    };
+    for (chip, code) in [
+        (ClockChip::Ds3231, code("DS3231", "rtc.lostPower()")),
+        (ClockChip::Ds1307, code("DS1307", "!rtc.isrunning()")),
+    ] {
+        let (mut table, _, line) = ticking(chip, None, &code);
+        table.wait(3_300);
+        let told = "set\r\nThu 2026-12-31 23:59:58\r\nThu 2026-12-31 23:59:59\r\nFri 2027-01-01 \
+                    00:00:00\r\nFri 2027-01-01 00:00:01\r\n";
+        assert_eq!(printed(&line), told, "{chip:?}");
+        // One that somebody set is let be.
+        let (mut table, clock, line) = ticking(chip, Some(start), &code);
+        table.wait(1_500);
+        let told = "Mon 2028-02-28 23:59:59\r\nTue 2028-02-29 00:00:00\r\n";
+        assert_eq!(printed(&line), told, "{chip:?}");
+        let now = table.bench.now();
+        let clock = table.bench.engine::<I2c<Clock>>(clock).unwrap();
+        assert_eq!(clock.device().shows(now).day, 29);
+    }
+}
+
+/// The alarm wakes a program by a pin, and it tells how warm it is.
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn rtclib_is_woken_by_the_alarm_of_a_ds3231() {
+    let code = "#include <RTClib.h>\nRTC_DS3231 rtc;\nvolatile bool rang = false;\nvoid ring() { \
+                rang = true; }\nvoid setup() {\n  Serial.begin(9600);\n  rtc.begin();\n  \
+                rtc.writeSqwPinMode(DS3231_OFF);\n  rtc.disableAlarm(2);\n  rtc.clearAlarm(1);\n  \
+                attachInterrupt(digitalPinToInterrupt(2), ring, FALLING);\n  \
+                rtc.setAlarm1(rtc.now() + TimeSpan(2), DS3231_A1_Second);\n}\nvoid loop() {\n  if \
+                (!rang) return;\n  rang = false;\n  Serial.println(rtc.now().second());\n  \
+                Serial.println(rtc.getTemperature());\n  rtc.clearAlarm(1);\n}\n";
+    let start = Moment {
+        year: 2026,
+        month: 12,
+        day: 31,
+        hour: 12,
+        minute: 0,
+        second: 10,
+    };
+    let (mut table, _, line) = ticking(ClockChip::Ds3231, Some(start), code);
+    table.wait(1_900);
+    assert_eq!(printed(&line), "");
+    table.wait(200);
+    assert_eq!(printed(&line), "12\r\n25.00\r\n");
 }
