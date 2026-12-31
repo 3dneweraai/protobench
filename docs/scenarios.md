@@ -156,7 +156,7 @@ wrong with its circuit.
 
 ## From an assistant
 
-The tool `test` of [the MCP server](mcp.md) tries the scenarios beside a
+The tool [`test`](tools/test.md) tries the scenarios beside a
 project, or one that the assistant has just written and gives as `scenario`,
 which goes in no file. `only` names which to try. The answer is what the
 terminal shows. A scenario that fails is an answer, and one that cannot be read
