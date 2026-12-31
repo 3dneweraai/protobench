@@ -907,7 +907,7 @@ impl App {
         let Some(at) = at else {
             return;
         };
-        if button.on_hover_text(at.shared()).clicked() {
+        if button.on_hover_text(at.to_share()).clicked() {
             self.copy_link(ui.ctx(), at);
         }
     }
@@ -1233,10 +1233,10 @@ pub(crate) mod tests {
                 .get_by_label(tr("Copy the link", "Copiar o link"))
                 .click();
             harness.step();
-            let copied = egui::OutputCommand::CopyText(link(&theirs).unwrap().shared());
+            let copied = egui::OutputCommand::CopyText(link(&theirs).unwrap().to_share());
             let commands = &harness.output().platform_output.commands;
             assert!(commands.contains(&copied), "{commands:?}");
-            assert!(harness.state().said.clone().unwrap().0.contains("/p/?"));
+            assert!(harness.state().said.clone().unwrap().0.contains("/s/"));
 
             // Asked how, it tells how to connect, and can be put away again.
             harness.get_by_label(build_on_it).click();
@@ -1380,7 +1380,7 @@ pub(crate) mod tests {
             .get_by_label(tr("Copy the link", "Copiar o link"))
             .click();
         harness.step();
-        let link = format!("{}p/?{at}", protobench_publish::PAGE);
+        let link = format!("{}s/{at}", protobench_publish::PAGE);
         let copied = egui::OutputCommand::CopyText(link.clone());
         let commands = &harness.output().platform_output.commands;
         assert!(commands.contains(&copied), "{commands:?}");

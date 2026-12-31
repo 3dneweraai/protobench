@@ -46,6 +46,21 @@ pub enum Verdict {
     },
 }
 
+impl Verdict {
+    /// Whether nothing is wrong only because the board feels nothing of this
+    /// project: not one of its parts and wires would be missed.
+    pub fn is_blind(&self, project: &Project) -> bool {
+        let Self::Right {
+            unfelt_parts,
+            unfelt_wires,
+        } = self
+        else {
+            return false;
+        };
+        unfelt_parts.len() == project.parts.len() && unfelt_wires.len() == project.wires.len()
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Doing {
     /// Trying each fault on a typical board.

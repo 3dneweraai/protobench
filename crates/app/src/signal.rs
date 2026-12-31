@@ -75,6 +75,36 @@ impl Default for Trace {
 }
 
 impl Trace {
+    /// The voltage a move left, in volts.
+    pub(crate) fn after(moment: &Moment) -> f32 {
+        Point::from(moment).after
+    }
+
+    /// It as it was at an instant, to go on from there: `now` is what it is at,
+    /// when that is known. Of an instant that is not remembered nothing is.
+    pub(crate) fn up_to(&self, at: Time, now: Option<f32>) -> Self {
+        let clock = at.as_ps();
+        let end = self.points.partition_point(|point| point.at <= clock);
+        let mut cut = Self {
+            clock,
+            until: clock,
+            now: now.unwrap_or(f32::NAN),
+            lapsed: true,
+            ..Self::default()
+        };
+        if end == 0 || clock > self.until {
+            return cut;
+        }
+        cut.points = self.points.range(..end).copied().collect();
+        cut.first = self.first;
+        let count = (clock / COARSE + 1).saturating_sub(self.first);
+        let count = usize::try_from(count).unwrap_or(usize::MAX);
+        cut.coarse = self.coarse.iter().take(count).copied().collect();
+        cut.now = now.unwrap_or_else(|| cut.at(clock));
+        cut.lapsed = self.lapsed;
+        cut
+    }
+
     /// Takes in what a probe saw up to `until`, or only goes by it.
     pub(crate) fn take(&mut self, seen: &[Moment], until: Time, keep: bool) {
         let from = std::mem::replace(&mut self.clock, until.as_ps());
@@ -376,6 +406,11 @@ impl Count {
             line: keeps.then(Wire::default),
             is_full: false,
         }
+    }
+
+    /// One that keeps the same, and counted nothing yet.
+    pub(crate) fn afresh(&self) -> Self {
+        Self::new(self.line.is_some())
     }
 
     pub(crate) fn take(&mut self, seen: &[Moment], until: Time) {

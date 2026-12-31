@@ -6,7 +6,7 @@
 
 use std::sync::LazyLock;
 
-use eframe::egui::{Align2, Color32, Context, Id, Key, Modifiers, Painter, Pos2};
+use eframe::egui::{Align2, Color32, Context, Id, Key, Modifiers, Painter, Pos2, Ui};
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::mcp::tool::Tool;
@@ -88,6 +88,7 @@ pub(crate) struct Feature {
     column: Option<&'static Column>,
     sheet: Option<Sheet>,
     each_frame: Option<fn(&mut App, &Context)>,
+    stands_in: Option<fn(&mut App, &mut Ui) -> bool>,
     /// A browser serves no assistant.
     #[cfg(not(target_arch = "wasm32"))]
     tools: &'static [Tool],
@@ -105,6 +106,7 @@ impl Feature {
             column: None,
             sheet: None,
             each_frame: None,
+            stands_in: None,
             #[cfg(not(target_arch = "wasm32"))]
             tools: &[],
         }
@@ -150,6 +152,14 @@ impl Feature {
     /// What it does in every frame, before the bench is drawn.
     pub(crate) const fn each_frame(mut self, does: fn(&mut App, &Context)) -> Self {
         self.each_frame = Some(does);
+        self
+    }
+
+    /// What it draws in the place of the bench and of the bars, with a bench
+    /// that is only shown. It answers whether it did: when it has nothing to
+    /// show, the window is as always.
+    pub(crate) const fn stands_in(mut self, draws: fn(&mut App, &mut Ui) -> bool) -> Self {
+        self.stands_in = Some(draws);
         self
     }
 
@@ -506,6 +516,12 @@ pub(crate) fn each_frame(app: &mut App, ctx: &Context) {
     for does in FEATURES.iter().filter_map(|feature| feature.each_frame) {
         does(app, ctx);
     }
+}
+
+/// Draws what stands in the place of the bench now, if anything does.
+pub(crate) fn stands_in(app: &mut App, ui: &mut Ui) -> bool {
+    let mut all = FEATURES.iter().filter_map(|feature| feature.stands_in);
+    all.any(|draws| draws(app, ui))
 }
 
 /// The keys that do something in the window, on this computer or on another.

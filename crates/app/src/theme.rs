@@ -652,7 +652,7 @@ pub(crate) fn main_button_with(
     main_button_drawn(ui, name, text.size().x + 52.0, draw)
 }
 
-fn main_button_drawn(
+pub(crate) fn main_button_drawn(
     ui: &mut Ui,
     name: &str,
     wide: f32,
@@ -686,6 +686,35 @@ fn main_button_drawn(
     let at = pos2(left + 22.0, rect.center().y - text.size().y / 2.0);
     ui.painter().galley(at, text, ink);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    response
+}
+
+/// A word that is on or off, with a dot of a color before it.
+pub(crate) fn chip(ui: &mut Ui, name: &str, on: bool, dot: Option<Color32>) -> Response {
+    let t = of(ui);
+    let font = medium(12.0);
+    let text = ui.painter().layout_no_wrap(name.to_owned(), font, t.ink);
+    let before = if dot.is_some() { 19.0 } else { 9.0 };
+    let size = vec2(text.size().x + before + 9.0, 26.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let fill = match (on, response.hovered()) {
+        (true, _) => t.accent_soft,
+        (false, true) => t.rule_strong,
+        (false, false) => t.raised,
+    };
+    ui.painter().rect_filled(rect, 7.0, fill);
+    if response.has_focus() {
+        let ring = Stroke::new(2.0, t.accent);
+        ui.painter()
+            .rect_stroke(rect, 7.0, ring, StrokeKind::Inside);
+    }
+    if let Some(dot) = dot {
+        ui.painter()
+            .circle_filled(rect.left_center() + vec2(10.5, 0.0), 3.5, dot);
+    }
+    let at = pos2(rect.left() + before, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, t.ink);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
     response
 }
 

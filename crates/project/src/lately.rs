@@ -3,12 +3,13 @@
 
 use std::collections::VecDeque;
 
+use protobench_contracts::Span;
 use protobench_core::Tally;
 
 use crate::{Built, Did, Terminal};
 
-/// How much is kept, in simulated seconds, and how long a piece of it is.
-const BACK: f64 = 10.0;
+/// How much is kept, and how long a piece of it is, in simulated seconds.
+pub(crate) const BACK: Span = Span::from_ms(10_000);
 const PIECE: f64 = 0.2;
 /// A piece ends when something is pressed or let go. No more than this many
 /// are kept, however fast that goes.
@@ -102,6 +103,14 @@ pub(crate) struct History {
 }
 
 impl History {
+    /// One that begins at an instant, in simulated seconds.
+    pub(crate) fn since(from: f64) -> Self {
+        Self {
+            until: from,
+            pieces: VecDeque::new(),
+        }
+    }
+
     /// Takes note of a step that ended `now`, with what was counted in it.
     pub(crate) fn note(&mut self, built: &Built, did: &Did, now: f64) {
         let seconds = now - self.until;
@@ -127,10 +136,23 @@ impl History {
         }
     }
 
+    /// What there was of it up to an instant, in simulated seconds. Of a piece
+    /// that went past it nothing is known.
+    pub(crate) fn up_to(&self, now: f64) -> Self {
+        let mut cut = self.clone();
+        while cut.until > now + 1e-9
+            && let Some(gone) = cut.pieces.pop_back()
+        {
+            cut.until -= gone.seconds;
+        }
+        cut.until = now;
+        cut
+    }
+
     /// Lets go of what is too old.
     fn trim(&mut self) {
         let mut kept: f64 = self.pieces.iter().map(|piece| piece.seconds).sum();
-        while kept > BACK || self.pieces.len() > PIECES {
+        while kept > BACK.as_secs_f64() || self.pieces.len() > PIECES {
             let Some(gone) = self.pieces.pop_front() else {
                 return;
             };
@@ -328,7 +350,7 @@ mod tests {
     fn no_more_than_the_last_seconds_is_kept() {
         let mut kept = history(&[(200, false, 0, 0); 60]);
         kept.trim();
-        assert!(kept.lately().seconds < BACK + 1e-6 && kept.pieces.len() >= 49);
+        assert!(kept.lately().seconds < BACK.as_secs_f64() + 1e-6 && kept.pieces.len() >= 49);
         // Nor more pieces than so many, when something is pressed very fast.
         let mut kept = history(&[(1, false, 0, 0); PIECES + 9]);
         kept.trim();

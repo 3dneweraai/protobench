@@ -1,5 +1,28 @@
 # From the bench to a real table
 
+A project that works on the bench is led to a real breadboard, one step at a
+time. **Build it for real**, in the panel beside the bench, or the key **D**,
+begins it. On a phone it is on the bar, or in the menu at its end.
+
+The bench then has only what is built so far, and what goes in now is marked:
+the part, or the wire, and a ring on each hole and pin it goes to, with its
+name. The panel says the same in words, with how far it is.
+
+| | |
+| --- | --- |
+| **Next**, or **→** | it is in: what comes after |
+| **Back**, or **←** | the one before |
+| **From above**, or **T** | the bench as a drawing, with the letters and the numbers of the holes |
+| **Close**, or **Esc** | leaves it, with the bench as it was |
+
+The bench can be turned and brought nearer meanwhile. Nothing on it has power
+until all of it is built, as on the table, and then it runs: that is what the
+real one should do. How far a project is built is kept on the computer or in the
+browser, and it goes on from there the next time. Turning a knob in the project
+changes nothing of that. Changing its circuit begins it again.
+
+## What the steps are
+
 `crates/assembly` takes a project and gives the steps that build it by hand: one
 part or one wire at a time, each with the holes it goes in. Followed to the end
 they are the circuit of the project, and a test does that for every example.
@@ -42,3 +65,20 @@ printed on the breadboard; the side it goes on, where it has one; the bands of a
 resistor; and the color of a wire, as the bench shows it. The rails are told by
 the row they are beside and about where along it: a real one has fewer holes
 than there are columns, and any of them will do.
+
+## Is it right so far?
+
+In the desktop app, and in a browser that reaches a USB port, the panel has **Is
+it right so far?** from the first wire to a pin of the board on. It is
+[the wiring test](wiring-test.md) of the panel of the real board, asked of what
+is built and not of the whole project, with the step that shows as done:
+`Assembly::built` gives the circuit after so many steps, and the test plans, runs
+and judges with that. What is not there
+yet is not missed, and what is there and wrong is told before the rest is built
+over it. With all of it built it is **Is it built right?**.
+
+It takes the cable in, and out again before the next step: the panel says so.
+With no board, or none that can be reached, the steps are all the same.
+
+A test asks a simulated board at the end of each group of steps, for every
+example whose circuit can be tested, and it is found right each time.

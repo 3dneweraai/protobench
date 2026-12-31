@@ -60,6 +60,33 @@ impl Capture {
         self.keep_to_the_limit();
     }
 
+    /// One more line from now on. Of before nothing is known.
+    pub fn add(&mut self, name: String) {
+        for lines in [&mut self.lines, &mut self.later] {
+            if let Some((from, until)) = lines.first().map(|line| (line.from, line.until)) {
+                lines.push(Line {
+                    from,
+                    until,
+                    ..Line::default()
+                });
+            }
+        }
+        self.readers.push(Reader::default());
+        self.names.push(name);
+    }
+
+    /// Lets go of a line, and of what it did.
+    pub fn remove(&mut self, line: usize) {
+        if line < self.lines.len() {
+            self.lines.remove(line);
+            self.readers.remove(line);
+            self.names.remove(line);
+        }
+        if line < self.later.len() {
+            self.later.remove(line);
+        }
+    }
+
     /// What it is called, in the order of the lines.
     pub fn names(&self) -> &[String] {
         &self.names
@@ -173,6 +200,22 @@ mod tests {
         assert_eq!((one.first(), one.edges().len()), (Level::High, 1));
         assert_eq!((other.first(), other.edges().len()), (Level::Open, 0));
         assert_eq!(capture.range(), (0, 100));
+    }
+
+    #[test]
+    fn a_line_joins_and_leaves_also_what_is_set_aside() {
+        let mut capture = two();
+        capture.take(&[clock(0, 8, 10), Vec::new()], Time::from_ps(100));
+        capture.go_to(Time::from_ps(55));
+        capture.add("A0".to_owned());
+        capture.remove(1);
+        assert_eq!(capture.names(), ["D13", "A0"]);
+        capture.go_to(Time::from_ps(100));
+        let [clock, new] = capture.lines() else {
+            panic!("two lines")
+        };
+        assert_eq!((clock.edges().len(), clock.until()), (8, 100));
+        assert_eq!((new.level(80), new.until()), (Level::Open, 100));
     }
 
     #[test]

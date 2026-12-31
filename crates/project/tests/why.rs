@@ -204,6 +204,29 @@ fn only_the_last_seconds_count() {
     assert!((9.0..10.5).contains(&answer.seconds), "{}", answer.seconds);
 }
 
+#[test]
+fn an_earlier_instant_has_the_answer_it_had() {
+    let mut run = Run::new(lamp(), &blinks());
+    run.built.remember(1 << 24);
+    run.run(700);
+    let early = (run.built.bench.now(), run.why("D1", Deed::Blinks));
+    run.run(4_000);
+    let later = (run.built.bench.now(), run.why("D1", Deed::Blinks));
+    run.run(12_000);
+    let end = (run.built.bench.now(), run.why("D1", Deed::Blinks));
+    for (at, was) in [&early, &later, &end, &early] {
+        run.built.seek(*at).unwrap();
+        run.record = Record::default();
+        run.record.recall(&run.project, &mut run.built).unwrap();
+        run.record.note_now(&run.built);
+        assert_eq!(run.built.bench.now(), *at);
+        let is = run.why("D1", Deed::Blinks);
+        assert_eq!(tags(&is), tags(was), "{at:?}");
+        assert!((is.seconds - was.seconds).abs() < 0.5, "{at:?} {is:?}");
+        assert!(is.works() && was.works());
+    }
+}
+
 /// When the pin to blame last changed, by what the bench remembers, and
 /// whether the part worked until then. In milliseconds.
 fn since(run: &mut Run, deed: Deed) -> Option<(u64, bool)> {
