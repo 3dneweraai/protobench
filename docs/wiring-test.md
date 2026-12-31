@@ -7,7 +7,8 @@ opens a port, and it runs in the desktop app and in a browser alike.
 
 To ask for it, press **U** for the panel of the real board, pick the port, and
 press **Test the wiring**. The board gets the program of the project at the end.
-An assistant has the tool `selftest`.
+An assistant has the tool `selftest`. While a project is
+[built one step at a time](assembly.md), it is asked of what is built so far.
 
 ## How it works
 
