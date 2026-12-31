@@ -153,6 +153,13 @@ pulse is several bits long, and the rate is the usual one that breaks the fewest
 frames. Who answers at an address of I²C comes from the project, by the parts
 that are on those two wires.
 
+When a run goes back in time, the recording goes with it: it is shown up to that
+instant, and what came after is set aside. Going forward to an instant that is
+known, without doing again what is in between, brings it back. What is done again
+and comes out another way drops what was set aside, and at an instant of which
+nothing is known the recording begins again: no line is drawn over a time nobody
+saw.
+
 A generator is an engine like any other, a `Player`, that drives up to three
 points by a `Wave`: a square wave, a train of pulses, a sine, a ramp, a table of
 instants and voltages, or a message as a serial port, a master of I²C or one of

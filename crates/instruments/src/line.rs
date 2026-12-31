@@ -198,6 +198,11 @@ pub(crate) struct Reader {
 }
 
 impl Reader {
+    /// One that goes on from a level.
+    pub(crate) fn at(level: Level) -> Self {
+        Self { level, last: None }
+    }
+
     /// The changes a move of the voltage brings: on the way there, and at its
     /// instant.
     pub(crate) fn take(&mut self, moment: &Moment, mut put: impl FnMut(Edge)) {

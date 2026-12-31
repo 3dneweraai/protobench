@@ -15,7 +15,7 @@ mod words;
 use wire::Wire;
 pub use words::{Names, Row, Said, hertz, rows, time};
 
-use crate::Line;
+use crate::{Capture, Line};
 
 /// How to read some lines. Each is told by its place in the recording.
 #[derive(Debug, Clone, PartialEq)]
@@ -410,7 +410,11 @@ impl Decoder {
 /// What a decoder read of a recording that grows.
 #[derive(Debug, Clone)]
 pub struct Decoded {
+    /// As it was asked for.
+    asked: Decoder,
     decoder: Decoder,
+    /// How many times the run had gone elsewhere in time by the last reading.
+    turns: u64,
     items: Vec<Item>,
     done: usize,
     next: u64,
@@ -420,7 +424,9 @@ impl Decoded {
     /// Nothing read yet.
     pub fn new(decoder: Decoder) -> Self {
         Self {
+            asked: decoder.clone(),
             decoder,
+            turns: 0,
             items: Vec::new(),
             done: 0,
             next: 0,
@@ -438,8 +444,13 @@ impl Decoded {
     }
 
     /// Reads on, up to where the lines are known, and forgets what was said
-    /// before they are.
-    pub fn take(&mut self, lines: &[Line]) {
+    /// before they are. After the run went back in time all is read again.
+    pub fn take(&mut self, capture: &Capture) {
+        let lines = capture.lines();
+        if self.turns != capture.turns() {
+            *self = Self::new(self.asked.clone());
+            self.turns = capture.turns();
+        }
         if matches!(self.decoder, Decoder::Uart { baud: None, .. }) {
             // What was read by a rate that was a guess is read again.
             (self.done, self.next) = (0, 0);

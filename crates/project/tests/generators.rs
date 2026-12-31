@@ -5,8 +5,8 @@ use protobench_contracts::Span;
 use protobench_engine_avr::parse_hex;
 use protobench_instruments::{Decoder, Level, What};
 use protobench_project::{
-    Built, Generator, Kind, Last, Project, Record, Severity, Terminal, Trouble, Wave, build,
-    findings,
+    Built, Generator, Kind, Last, Project, Record, Recording, Severity, Terminal, Trouble, Wave,
+    build, findings,
 };
 
 mod recorded;
@@ -260,6 +260,43 @@ fn a_bench_goes_back_to_the_middle_of_what_a_generator_was_saying() {
         built.snapshot(&mut state).unwrap();
         assert!(state == end, "it ends in another state");
     }
+}
+
+#[test]
+fn a_recording_shows_what_was_done_since_the_run_went_back_and_not_before() {
+    let project = alone(square(1_000.0), &["D2"]);
+    let mut built = build(&project, &IDLE).unwrap();
+    let points = [("D2".to_owned(), at("D2"))];
+    let mut recording = Recording::new(&mut built, &points).unwrap();
+    run(&mut built, 5);
+    let mut kept = Vec::new();
+    built.snapshot(&mut kept).unwrap();
+    run(&mut built, 5);
+    let mut later = Vec::new();
+    built.snapshot(&mut later).unwrap();
+    recording.collect(&mut built);
+    let first = recording.capture().lines()[0].clone();
+
+    built.rewind(&kept).unwrap();
+    let mut off = project.generators[0].clone();
+    off.on = false;
+    built.set_generator(0, &off);
+    run(&mut built, 3);
+    recording.collect(&mut built);
+    let line = &recording.capture().lines()[0];
+    assert_eq!((line.from(), line.until()), (0, 8_000_000_000));
+    // The same up to there, and open since.
+    let until = 5_000_000_000;
+    assert_eq!(line.between(0, until - 1), first.between(0, until - 1));
+    assert!(line.edges().len() > 8);
+    assert_eq!(line.level(until), Level::Open);
+    assert_eq!(line.between(until + 1, u64::MAX), []);
+    // What was after is of a run that is no more, and nothing is known of the
+    // two milliseconds before.
+    built.rewind(&later).unwrap();
+    recording.collect(&mut built);
+    let line = &recording.capture().lines()[0];
+    assert_eq!((line.from(), line.edges().len()), (10_000_000_000, 0));
 }
 
 #[test]
