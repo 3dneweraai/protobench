@@ -8,6 +8,8 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 
+import { goesToo } from "./chrome.mjs";
+
 const root = new URL("../web/", import.meta.url).pathname;
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm",
   ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png" };
@@ -55,13 +57,13 @@ export const launch = async (picture) => {
   await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
   const page = `http://127.0.0.1:${server.address().port}/`;
 
-  const chrome = spawn(process.env.CHROME ?? "google-chrome", [
+  const chrome = goesToo(spawn(process.env.CHROME ?? "google-chrome", [
     "--headless=new", "--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader",
     "--window-size=1280,800", "--remote-debugging-port=0",
     // No name but this machine is found, whatever the page asks for.
     "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
     `--user-data-dir=${await mkdtemp(join(tmpdir(), "protobench-"))}`, "about:blank",
-  ]);
+  ]));
   const address = await new Promise((found, failed) => {
     let text = "";
     chrome.stderr.on("data", (chunk) => {
@@ -233,7 +235,7 @@ export const launch = async (picture) => {
     (await call("Page.captureScreenshot", { format: "png", ...clip && { clip: { scale: 1, ...clip } } })).data;
 
   /// The same, or only this much of it, once it is done moving, which a
-  /// bench that runs never is.
+  /// bench that runs never is, nor a field with the caret in it.
   web.settled = async (clip) => {
     await web.drawn(5);
     let shot = await web.shoot(clip);

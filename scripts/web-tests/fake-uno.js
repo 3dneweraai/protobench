@@ -1,18 +1,35 @@
 // An Uno on a USB port of a browser that has none: what a page finds in
 // `navigator.serial`, as Chrome has it, with a bootloader behind it that
 // answers as optiboot does. `window.uno` tells the test what became of it.
+// It runs no program but one: with `uno.table`, what a board says to each line
+// of the test of the wiring, it says that once the test program is sent to it.
 {
   const FLASH = 0x8000;
   const uno = window.uno = {
-    flash: new Uint8Array(FLASH).fill(0xa5), resets: 0, opened: 0, asked: [], isOpen: false, isRunning: true,
+    flash: new Uint8Array(FLASH).fill(0xa5), resets: 0, opened: 0, asked: [], table: null, heard: [], isOpen: false, isRunning: true,
   };
   const later = (time) => new Promise((done) => setTimeout(done, time));
 
   // Optiboot, from a reset until it leaves.
   let boot = 0, command = [], address = 0;
   const say = (...bytes) => uno.out?.enqueue(new Uint8Array(bytes));
+  // The program that is on it, from when the bootloader leaves.
+  let isTester = false, line = "";
+  const start = () => {
+    uno.isRunning = true;
+    isTester = !!uno.table && new TextDecoder("latin1").decode(uno.flash).includes("protobench 1");
+    line = "";
+  };
+  const hear = (byte) => {
+    line += String.fromCharCode(byte);
+    if (byte !== 10) return;
+    uno.heard.push(line);
+    say(...new TextEncoder().encode(uno.table[line] ?? ""));
+    line = "";
+  };
   const reset = async () => {
     const mine = ++boot;
+    isTester = false;
     uno.resets += 1;
     uno.isRunning = true;
     command = [];
@@ -23,6 +40,7 @@
   const length = ([first, , low]) =>
     ({ 0x41: 3, 0x42: 22, 0x45: 7, 0x55: 4, 0x56: 6, 0x64: 5 + (low ?? 0), 0x74: 5 })[first] ?? 2;
   const take = (byte) => {
+    if (isTester) hear(byte);
     if (uno.isRunning) return;
     command.push(byte);
     if (command.length < length(command)) return;
@@ -31,12 +49,12 @@
     const ends = command.at(-1) === 0x20;
     command = [];
     if (!ends) {
-      uno.isRunning = true;
+      start();
       return;
     }
     let answer = [];
     if (first === 0x41) answer = [{ 0x81: 4, 0x82: 4 }[second] ?? 3];
-    if (first === 0x51) uno.isRunning = true;
+    if (first === 0x51) start();
     if (first === 0x55) address = (second | (third << 8)) * 2;
     if (first === 0x56) answer = [0];
     if (first === 0x75) answer = [0x1e, 0x95, 0x0f];
