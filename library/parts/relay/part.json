@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "relay",
+  "letter": "K",
+  "legs": [
+    {"name": "S1"},
+    {"name": "S2"},
+    {"name": "NC"},
+    {"name": "COM"},
+    {"name": "NO"}
+  ],
+  "branches": [
+    {"between": ["S1", "S2"], "how": "resists", "strong": true},
+    {"between": ["COM", "NC"], "how": "contact", "closed": 1, "strong": true},
+    {"between": ["COM", "NO"], "how": "contact", "strong": true}
+  ],
+  "stands": {"placed": 0}
+}

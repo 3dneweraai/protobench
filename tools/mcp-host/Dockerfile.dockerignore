@@ -3,3 +3,7 @@
 .claude
 target
 web/pkg
+**/node_modules
+# The image of Rust is the stable one already: without this file it does not
+# fetch another, with tools a build does not use.
+rust-toolchain.toml

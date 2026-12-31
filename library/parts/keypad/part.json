@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "id": "keypad",
+  "letter": "KP",
+  "legs": [
+    {"name": "R1"},
+    {"name": "R2"},
+    {"name": "R3"},
+    {"name": "R4"},
+    {"name": "C1"},
+    {"name": "C2"},
+    {"name": "C3"},
+    {"name": "C4"}
+  ],
+  "branches": [
+    {"between": ["R1", "C1"], "how": "contact", "strong": true},
+    {"between": ["R1", "C2"], "how": "contact", "strong": true},
+    {"between": ["R1", "C3"], "how": "contact", "strong": true},
+    {"between": ["R1", "C4"], "how": "contact", "strong": true},
+    {"between": ["R2", "C1"], "how": "contact", "strong": true},
+    {"between": ["R2", "C2"], "how": "contact", "strong": true},
+    {"between": ["R2", "C3"], "how": "contact", "strong": true},
+    {"between": ["R2", "C4"], "how": "contact", "strong": true},
+    {"between": ["R3", "C1"], "how": "contact", "strong": true},
+    {"between": ["R3", "C2"], "how": "contact", "strong": true},
+    {"between": ["R3", "C3"], "how": "contact", "strong": true},
+    {"between": ["R3", "C4"], "how": "contact", "strong": true},
+    {"between": ["R4", "C1"], "how": "contact", "strong": true},
+    {"between": ["R4", "C2"], "how": "contact", "strong": true},
+    {"between": ["R4", "C3"], "how": "contact", "strong": true},
+    {"between": ["R4", "C4"], "how": "contact", "strong": true}
+  ],
+  "takes_by": 16,
+  "stands": {"apart": true, "placed": 5}
+}

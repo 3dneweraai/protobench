@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "motion_sensor",
+  "letter": "U",
+  "legs": [
+    {"name": "VCC"},
+    {"name": "OUT", "pushes": true},
+    {"name": "GND"}
+  ],
+  "branches": [
+    {"between": ["VCC", "GND"], "how": "supply"}
+  ],
+  "stands": {"apart": true, "placed": 5}
+}

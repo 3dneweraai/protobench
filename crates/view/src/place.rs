@@ -89,7 +89,8 @@ pub(crate) fn hole_at(point: Vec3) -> Option<Terminal> {
 enum Layout {
     /// Two, so many holes apart, any way around.
     Pair(u8),
-    /// Two, on both sides of the gap.
+    /// Two, on both sides of the gap and two columns apart: opposite corners
+    /// of a part of four legs.
     Gap,
     /// So many, side by side.
     Row(u8),
@@ -152,8 +153,8 @@ pub fn legs(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
         Layout::Pair(span) => pair(span, at, turn)?.to_vec(),
         Layout::Gap => {
             // Its legs only reach across the gap.
-            let column = near_column(at.x, COLUMNS - 1).max(2);
-            vec![hole(4, column), hole(5, column)]
+            let first = near_column(at.x - PITCH, COLUMNS - 2);
+            vec![hole(4, first), hole(5, first + 2)]
         }
         Layout::Row(count) => {
             let wide = f32::from(count - 1) * PITCH;
@@ -211,13 +212,11 @@ pub fn fit(kind: Kind, row: u8, column: u8) -> Option<Vec<Terminal>> {
     match layout(kind) {
         Layout::Pair(span) => along(row, &[0, span]),
         // Its legs only reach across the gap.
-        Layout::Gap if (2..COLUMNS).contains(&column) => {
-            along(4, &[0]).zip(along(5, &[0])).map(|(mut front, back)| {
-                front.extend(back);
-                front
-            })
+        Layout::Gap => {
+            let mut holes = along(4, &[0])?;
+            holes.extend(along(5, &[2])?);
+            Some(holes)
         }
-        Layout::Gap => None,
         Layout::Row(count) => along(row, &(0..count).collect::<Vec<_>>()),
         Layout::Across(front, back) => {
             let mut holes = along(3, front)?;
@@ -394,7 +393,11 @@ mod tests {
         };
         assert_eq!(snapped(led, over("d12", "d13"), 0), ["d12", "d13"]);
         assert_eq!(snapped(led, over("a12", "B+12"), 1), ["B+12", "a12"]);
-        assert_eq!(snapped(Kind::Button, over("e20", "f20"), 0), ["e20", "f20"]);
+        assert_eq!(snapped(Kind::Button, over("e20", "f22"), 0), ["e20", "f22"]);
+        assert_eq!(snapped(Kind::Button, over("a20", "a22"), 2), ["f22", "e20"]);
+        // Its four legs are always in the breadboard.
+        assert_eq!(snapped(Kind::Button, over("e1", "f1"), 0), ["e1", "f3"]);
+        assert_eq!(snapped(Kind::Button, over("e30", "f30"), 0), ["e28", "f30"]);
         assert_eq!(
             snapped(Kind::Transistor, over("c8", "c10"), 0),
             ["c8", "c9", "c10"]

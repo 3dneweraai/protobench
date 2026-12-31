@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "electrolytic",
+  "letter": "C",
+  "legs": [
+    {"name": "+"},
+    {"name": "-"}
+  ],
+  "branches": [
+    {"between": ["+", "-"], "how": "holds"}
+  ],
+  "stands": {"placed": 4}
+}
