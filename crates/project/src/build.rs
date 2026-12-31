@@ -1,7 +1,8 @@
 mod rewind;
 mod tape;
 
-pub use tape::{Found, Look, Past, Search, Sought};
+pub(crate) use tape::Acts;
+pub use tape::{Act, Found, Look, Past, Search, Sought};
 
 use std::{collections::HashMap, fmt};
 
@@ -55,6 +56,8 @@ pub struct Built {
     supply: EngineId,
     /// What it remembers of its run, when it was asked to.
     tape: Option<Box<tape::Tape>>,
+    /// All that was done to it since the power came, when it was asked to.
+    log: Option<Box<tape::Log>>,
     /// What is inside each generator of the project, in its order.
     pub(crate) generators: Vec<EngineId>,
 }
@@ -946,6 +949,7 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
         harms,
         supply,
         tape: None,
+        log: None,
         generators,
     })
 }
