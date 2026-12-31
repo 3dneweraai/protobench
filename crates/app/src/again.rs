@@ -198,9 +198,14 @@ impl App {
         self.leave_for(&project);
         let source = run.code.map(|code| {
             let name = crate::code::source_name(&project.firmware);
-            let ending = crate::firmware::Written::of(&code).ending();
-            let name = std::path::Path::new(&name).with_extension(ending);
-            (name.to_string_lossy().into_owned(), code)
+            // A page compiles nothing, and calls them all the same.
+            #[cfg(not(target_arch = "wasm32"))]
+            let name = {
+                let ending = crate::firmware::Written::of(&code).ending();
+                let name = std::path::Path::new(&name).with_extension(ending);
+                name.to_string_lossy().into_owned()
+            };
+            (name, code)
         });
         self.github.came_with(&sim.opened.program, source);
         self.trail_change(&project);
