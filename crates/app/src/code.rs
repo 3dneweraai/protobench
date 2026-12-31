@@ -801,14 +801,18 @@ impl App {
     /// A file that was given to the window: a program is loaded, and of
     /// anything else it is said what can be given.
     fn give(&mut self, name: &str, bytes: Result<Vec<u8>, String>) {
-        let is_hex = std::path::Path::new(name)
-            .extension()
-            .is_some_and(|kind| kind.eq_ignore_ascii_case("hex"));
+        let ends = |ending| {
+            let kind = std::path::Path::new(name).extension();
+            kind.is_some_and(|kind| kind.eq_ignore_ascii_case(ending))
+        };
         match bytes {
-            Ok(bytes) if is_hex => self.load_hex(name, &String::from_utf8_lossy(&bytes)),
+            Ok(bytes) if ends("hex") => self.load_hex(name, &String::from_utf8_lossy(&bytes)),
+            Ok(bytes) if ends("json") => self.open_run(name, &String::from_utf8_lossy(&bytes)),
             Ok(_) => self.tell(tr(
-                "Drop a .hex file here: a program that was already built.",
-                "Solte aqui um arquivo .hex: um programa já compilado.",
+                "Drop a .hex file here, a program that was already built, or the .json of a run \
+                 that was saved.",
+                "Solte aqui um arquivo .hex, um programa já compilado, ou o .json de uma \
+                 execução que foi salva.",
             )),
             Err(error) => self.tell(&format!("{name}: {error}")),
         }
@@ -854,7 +858,7 @@ impl App {
             return;
         };
         input.set_type("file");
-        input.set_accept(".hex");
+        input.set_accept(".hex,.json");
         let (given, ctx, chosen) = (self.code.given.clone(), ctx.clone(), input.clone());
         let read = Closure::once_into_js(move || {
             let Some(file) = chosen.files().and_then(|files| files.get(0)) else {
