@@ -125,6 +125,78 @@ pub(crate) fn crosses(a: (Point, Point), b: (Point, Point)) -> bool {
     side(a.0, a.1, b.0) * side(a.0, a.1, b.1) < 0 && side(b.0, b.1, a.0) * side(b.0, b.1, a.1) < 0
 }
 
+/// About the way a wire takes, in straight stretches from above.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Course {
+    points: [Point; 4],
+    count: usize,
+}
+
+/// Right of the board, where the wires that leave it are all out.
+const OUTSIDE: i32 = 7_000;
+/// The back row of pins and the front one are on each side of this.
+const MIDDLE: i32 = 2_700;
+/// What is behind this is reached from behind.
+const BEHIND: i32 = 3_150;
+
+impl Course {
+    /// Between two ends, and whether each is a pin of the board.
+    ///
+    /// A wire is drawn with right angles, and lanes. From the pins at the back
+    /// it goes out behind the board or over it, and from those in front, out
+    /// in front. The pin that is farthest from that side takes the lane that is
+    /// farthest out, and so those from pins side by side only cross when what
+    /// they go to is the other way around.
+    pub(crate) fn new(from: Point, to: Point, is_pin: [bool; 2]) -> Self {
+        let (pin, end) = match is_pin {
+            [true, false] => (from, to),
+            [false, true] => (to, from),
+            _ => return Self::through(&[from, to]),
+        };
+        if end.x < OUTSIDE {
+            return Self::through(&[pin, end]);
+        }
+        let far = OUTSIDE - pin.x;
+        let at = |x, z| Point { x, z };
+        if pin.z > MIDDLE {
+            let lane = 5_600 + far / 4;
+            Self::through(&[pin, at(pin.x, lane), at(OUTSIDE, lane), end])
+        } else if end.z < BEHIND {
+            let lane = -300 - far / 4;
+            Self::through(&[pin, at(pin.x, lane), at(end.x, lane), end])
+        } else {
+            let lane = 600 + far * 3 / 5;
+            Self::through(&[pin, at(pin.x, lane), at(OUTSIDE, lane), end])
+        }
+    }
+
+    fn through(all: &[Point]) -> Self {
+        let mut points = [Point::default(); 4];
+        points[..all.len()].copy_from_slice(all);
+        Self {
+            points,
+            count: all.len(),
+        }
+    }
+
+    fn lines(&self) -> impl Iterator<Item = (Point, Point)> + '_ {
+        self.points[..self.count]
+            .windows(2)
+            .map(|two| (two[0], two[1]))
+    }
+
+    /// How many times it crosses another.
+    pub(crate) fn crossings(&self, other: &Self) -> i64 {
+        let met = |one| other.lines().filter(move |its| crosses(one, *its)).count();
+        i64::try_from(self.lines().map(met).sum::<usize>()).unwrap_or(0)
+    }
+
+    /// Whether it goes over something.
+    pub(crate) fn is_over(&self, area: &Area) -> bool {
+        self.lines().any(|(from, to)| area.is_under(from, to))
+    }
+}
+
 /// Millimeters, as they are counted here.
 pub(crate) fn hundredths(millimeters: f32) -> i32 {
     // All of the desk is a few hundred millimeters.

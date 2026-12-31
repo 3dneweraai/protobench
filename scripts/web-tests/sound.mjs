@@ -1,7 +1,7 @@
 // A buzzer plays a tune. A page starts muted, as browsers want: nothing is
 // asked of the browser's sound until the loudspeaker is clicked.
 
-import { read, wait } from "../web-page.mjs";
+import { read } from "../web-page.mjs";
 
 export const order = 80;
 
@@ -27,7 +27,7 @@ export const test = async (web) => {
     }
   `);
   await web.open({ project: JSON.parse(await read("examples/melody/melody.json")) });
-  await wait(1500);
+  await web.drawn(10);
   if (await evaluate("sound.contexts.length")) throw new Error("the page sounds before a click");
   await web.press("sound");
   const isOfTheTune = `${JSON.stringify(TUNE)}.some((one) => Math.abs(note - one) < 1)`;

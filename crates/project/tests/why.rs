@@ -3,7 +3,7 @@
 
 mod table;
 
-use protobench_contracts::Span;
+use protobench_contracts::{Span, Time};
 use protobench_engine_avr::parse_hex;
 use protobench_project::{
     Answer, Built, Check, Deed, Kind, LedColor, Project, Proof, Record, State, Step, Talk,
@@ -202,6 +202,63 @@ fn only_the_last_seconds_count() {
     let answer = run.why("D1", Deed::Lights);
     assert_eq!(answer.stop().unwrap().check, Check::High);
     assert!((9.0..10.5).contains(&answer.seconds), "{}", answer.seconds);
+}
+
+/// When the pin to blame last changed, by what the bench remembers, and
+/// whether the part worked until then. In milliseconds.
+fn since(run: &mut Run, deed: Deed) -> Option<(u64, bool)> {
+    let answer = run.why("D1", deed);
+    let now = run.built.bench.now();
+    let found = run.built.find_back(answer.sought()?).unwrap()?;
+    let until = answer.worked_until(&found);
+    assert!(until.is_none_or(|until| until == found.at()));
+    // The bench is there, where it can be seen, and goes back to now.
+    assert_eq!(run.built.bench.now(), found.at());
+    run.built.seek(now).unwrap();
+    assert_eq!(run.built.bench.now(), now);
+    let at = (found.at() - Time::ZERO).as_ps() / 1_000_000_000;
+    Some((at, until.is_some()))
+}
+
+#[test]
+fn what_stopped_is_told_with_until_when_it_worked() {
+    let remembers = |project: Project, once: &[Vec<u16>], ms: u64| {
+        let mut run = Run::new(project, &forever(once, &[]));
+        run.built.remember(1 << 24);
+        run.after(ms)
+    };
+    let is_half = |at: u64| (450..550).contains(&at);
+    // On for half a second, off for good: it is looked for past what is kept of
+    // the last seconds.
+    let once = [high(8), wait(40), toggle(8)];
+    let mut run = remembers(lamp(), &once, 13_000);
+    let (at, worked) = since(&mut run, Deed::Lights).unwrap();
+    assert!(is_half(at) && worked, "{at} {worked}");
+    // It blinked, and stayed on.
+    let once = [high(8), wait(HALF), toggle(8), wait(HALF), toggle(8)];
+    let mut run = remembers(lamp(), &once, 13_000);
+    let (at, worked) = since(&mut run, Deed::Blinks).unwrap();
+    assert!(is_half(at) && !worked, "{at} {worked}");
+    // The other way around, it lights while the pin is low.
+    let parts = [("R1", ohms(220.0)), ("D1", RED)];
+    let sinks = table(&parts, &[["5V", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "D8"]]);
+    let once = [output(8), wait(40), toggle(8)];
+    let mut run = remembers(sinks, &once, 13_000);
+    let (at, worked) = since(&mut run, Deed::Lights).unwrap();
+    assert!(is_half(at) && worked, "{at} {worked}");
+    // One that never worked did not stop, though the pin was let go of.
+    let mut run = remembers(lamp(), &[output(8)], 1_000);
+    let never = since(&mut run, Deed::Lights);
+    assert!(never.is_none_or(|(_, worked)| !worked), "{never:?}");
+    // Nor is there anything to look for when it works, or where the wrong is
+    // not in a pin.
+    let mut run = remembers(lamp(), &[high(8)], 1_000);
+    assert_eq!(run.works("D1", Deed::Lights).sought(), None);
+    run = Run::once(
+        table(&parts, &[["D8", "R1.1"], ["D1.-", "GND"]]),
+        &[high(8)],
+    );
+    assert_eq!(run.why("D1", Deed::Lights).sought(), None);
 }
 
 #[test]

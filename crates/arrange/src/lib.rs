@@ -94,41 +94,163 @@ const BLACK: &str = "#2b2d31";
 /// How many locked parts are tried one by one, to tell which is in the way.
 const SUSPECTS: usize = 6;
 
+/// How many times it is looked for again, for wires to cross no more than they
+/// did.
+const LOOKS: u32 = 3;
+/// Of what is found, only what costs up to so much more than the best is drawn:
+/// less than a wire does.
+const SLACK: i64 = 40_000;
+
 /// Puts a circuit in order, or tells why not. The project is as good as it was
 /// in either case: what is new is a copy.
 pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
-    if project.parts.is_empty() {
-        return Err(Why::Empty);
+    let mut arranging = Arranging::new(project.clone(), way);
+    loop {
+        if let Some(done) = arranging.step() {
+            return done;
+        }
     }
-    project.check().map_err(Why::Broken)?;
-    if let Some(part) = one_too_many(project, way) {
-        return Err(Why::NoRoom { part: Some(part) });
-    }
-    let scene = without_wires(project);
-    let job = Job {
-        project,
-        scene: &scene,
-        netlist: Netlist::new(project),
-        way,
-        steps: Cell::new(0),
-    };
-    let mut after = job.run()?;
-    clips::follow(project, &job.netlist, &mut after);
+}
 
-    if !is_same_circuit(project, &after) {
-        return Err(Why::NotTheSame);
+/// A circuit that is being put in order, a little at a time: for a window that
+/// has to be drawn meanwhile.
+///
+/// Where the best places are is told by a sum that takes wires to go about
+/// where they do. Their true way is only known by drawing them, which is slow.
+/// So the few best are drawn, and the one that is easiest to follow is taken.
+#[derive(Debug)]
+pub struct Arranging {
+    project: Project,
+    way: Way,
+    /// How many times it was looked for.
+    looks: u32,
+    /// How many places and plans were looked at.
+    steps: usize,
+    /// The least that one costs.
+    least: i64,
+    /// Found and not drawn yet, the best one last.
+    waiting: Vec<(i64, Project)>,
+    /// How many crossings there were, once it matters.
+    before: Option<usize>,
+    /// The best one drawn, and whether it crosses more than there were.
+    best: Option<(bool, Measure, Project)>,
+}
+
+impl Arranging {
+    /// Starts, and does nothing yet.
+    pub fn new(project: Project, way: Way) -> Self {
+        Self {
+            project,
+            way,
+            looks: 0,
+            steps: 0,
+            least: i64::MAX,
+            waiting: Vec::new(),
+            before: None,
+            best: None,
+        }
     }
-    let seen = without_wires(&after);
-    if let Some(part) = moved(project, &after, &scene, &seen) {
-        return Err(Why::Held { part });
+
+    /// Does a part of it, which takes about half a second at most. Answers when
+    /// it is done.
+    pub fn step(&mut self) -> Option<Result<Arranged, Why>> {
+        if let Some((cost, project)) = self.waiting.pop() {
+            if cost <= self.least.saturating_add(SLACK) {
+                self.draw(project);
+            }
+            return None;
+        }
+        let is_done = match &self.best {
+            None => self.looks > 0,
+            Some((is_more, ..)) => !is_more || self.looks >= LOOKS,
+        };
+        if is_done {
+            let (.., project) = self.best.take()?;
+            return Some(self.finish(project));
+        }
+        match self.look() {
+            Ok(mut found) => {
+                self.looks += 1;
+                found.reverse();
+                let least = found.last().map_or(i64::MAX, |(cost, _)| *cost);
+                self.least = self.least.min(least);
+                self.waiting = found;
+                None
+            }
+            // What was found once is there however another look goes.
+            Err(why) => Some(match self.best.take() {
+                Some((.., project)) => self.finish(project),
+                None => Err(why),
+            }),
+        }
     }
-    if is_worse(project, &after) {
-        return Err(Why::Worse);
+
+    /// What is found by looking once more, from what costs the least.
+    fn look(&mut self) -> Result<Vec<(i64, Project)>, Why> {
+        let project = &self.project;
+        if self.looks == 0 {
+            if project.parts.is_empty() {
+                return Err(Why::Empty);
+            }
+            project.check().map_err(Why::Broken)?;
+            if let Some(part) = one_too_many(project, self.way) {
+                return Err(Why::NoRoom { part: Some(part) });
+            }
+        }
+        let scene = without_wires(project);
+        let job = Job {
+            project,
+            scene: &scene,
+            netlist: Netlist::new(project),
+            way: self.way,
+            look: self.looks,
+            steps: Cell::new(0),
+        };
+        let mut found = job.run()?;
+        for (_, after) in &mut found {
+            clips::follow(project, &job.netlist, after);
+        }
+        self.steps += job.steps.get();
+        Ok(found)
     }
-    Ok(Arranged {
-        project: after,
-        steps: job.steps.get(),
-    })
+
+    /// Finds the way of the wires of one, and keeps it if it is the best.
+    fn draw(&mut self, project: Project) {
+        let drawn = measure(&project, &Scene::new(&project));
+        let is_more = drawn.crossings > 0 && {
+            let count = || measure(&self.project, &Scene::new(&self.project)).crossings;
+            drawn.crossings > *self.before.get_or_insert_with(count)
+        };
+        if let Some((was_more, measure, _)) = &self.best
+            && (*was_more, *measure) <= (is_more, drawn)
+        {
+            return;
+        }
+        if drawn.crossings == 0 {
+            // The rest costs more, and cannot cross less.
+            self.waiting.clear();
+        }
+        self.best = Some((is_more, drawn, project));
+    }
+
+    /// Nobody gets one that is another circuit.
+    fn finish(&self, after: Project) -> Result<Arranged, Why> {
+        let project = &self.project;
+        if !is_same_circuit(project, &after) {
+            return Err(Why::NotTheSame);
+        }
+        let (scene, seen) = (without_wires(project), without_wires(&after));
+        if let Some(part) = moved(project, &after, &scene, &seen) {
+            return Err(Why::Held { part });
+        }
+        if is_worse(project, &after) {
+            return Err(Why::Worse);
+        }
+        Ok(Arranged {
+            project: after,
+            steps: self.steps,
+        })
+    }
 }
 
 /// The bench with its parts and no wires, which are what takes long to draw.
@@ -227,14 +349,16 @@ struct Job<'a> {
     scene: &'a Scene,
     netlist: Netlist,
     way: Way,
+    /// How many times it was looked for before.
+    look: u32,
     /// How many it took so far.
     steps: Cell<usize>,
 }
 
 impl Job<'_> {
-    fn run(&self) -> Result<Project, Why> {
+    fn run(&self) -> Result<Vec<(i64, Project)>, Why> {
         let parts = &self.project.parts;
-        let effort = Effort::whole(self.way, parts.len());
+        let effort = Effort::whole(self.way, parts.len(), self.look);
         let is_in_hole = |end: &Terminal| !end.is_on_board() && !matches!(end, Terminal::Loose(_));
         if self.way == Way::Direct {
             // There will be no breadboard to stay in.
@@ -248,7 +372,7 @@ impl Job<'_> {
             .collect();
         loop {
             match self.lay(&stays, effort) {
-                Ok(project) => return Ok(project),
+                Ok(found) => return Ok(found),
                 Err(Stopped::Stuck(Stuck::Pins(pins))) => return Err(Why::Pins { pins }),
                 Err(Stopped::Stuck(Stuck::Part(part))) if parts[part].locked => {
                     return Err(Why::Held { part });
@@ -285,8 +409,9 @@ impl Job<'_> {
         })
     }
 
-    /// The project with every part that does not stay somewhere better.
-    fn lay(&self, stays: &[bool], effort: Effort) -> Result<Project, Stopped> {
+    /// The project with every part that does not stay somewhere better, a few
+    /// times, with what each costs.
+    fn lay(&self, stays: &[bool], effort: Effort) -> Result<Vec<(i64, Project)>, Stopped> {
         let joints = joints(self.project, &self.netlist, self.scene, stays);
         let joints = joints.map_err(Stopped::Stuck)?;
         let mut project = self.project.clone();
@@ -313,28 +438,38 @@ impl Job<'_> {
         joints: Vec<Joint>,
         stays: &[bool],
         effort: Effort,
-    ) -> Result<Project, Stopped> {
+    ) -> Result<Vec<(i64, Project)>, Stopped> {
         project.breadboard = true;
         let mut board = Board::new(self.pieces(&joints, stays), joints);
         for piece in (0..stays.len()).filter(|n| stays[*n]) {
             board.hold(piece);
         }
         let moving: Vec<usize> = (0..stays.len()).filter(|n| !stays[*n]).collect();
-        let steps = search(&mut board, &moving, effort);
+        let (found, steps) = search(&mut board, &moving, effort);
         self.steps.set(self.steps.get() + steps);
         if !board.is_whole() {
             return Err(Stopped::NoRoom(board.left_out()));
         }
-        for piece in moving {
-            if let (Some(part), Some(choice)) = (project.parts.get_mut(piece), board.choice(piece))
-            {
-                part.legs = choice.holes.iter().map(|hole| terminal(*hole)).collect();
+        let mut all = Vec::new();
+        for (cost, at) in found {
+            board.set(&at, &moving);
+            if !board.is_whole() {
+                continue;
             }
+            let mut project = project.clone();
+            for piece in &moving {
+                if let (Some(part), Some(choice)) =
+                    (project.parts.get_mut(*piece), board.choice(*piece))
+                {
+                    part.legs = choice.holes.iter().map(|hole| terminal(*hole)).collect();
+                }
+            }
+            let strands = (0..board.joints.len())
+                .flat_map(|joint| board.strands(joint).iter().map(move |one| (joint, *one)));
+            wire(&mut project, &board.joints, strands);
+            all.push((cost, project));
         }
-        let strands = (0..board.joints.len())
-            .flat_map(|joint| board.strands(joint).iter().map(move |one| (joint, *one)));
-        wire(&mut project, &board.joints, strands);
-        Ok(project)
+        Ok(all)
     }
 
     /// Each part with every place it can have.
@@ -406,23 +541,29 @@ impl Job<'_> {
         joints: Vec<Joint>,
         stays: &[bool],
         effort: Effort,
-    ) -> Result<Project, Stopped> {
+    ) -> Result<Vec<(i64, Project)>, Stopped> {
         project.breadboard = false;
         name_legs(&mut project, stays);
         let table = Table::new(&project, self.scene, stays, joints);
-        let (laid, steps) = table.search(effort);
+        let (found, steps) = table.search(effort);
         self.steps.set(self.steps.get() + steps);
-        if laid.out.is_some() {
-            return Err(Stopped::NoRoom(laid.out));
+        let out = found.first().and_then(|laid| laid.out);
+        if out.is_some() {
+            return Err(Stopped::NoRoom(out));
         }
-        for (part, Point { x, z }, turn) in &laid.stands {
-            if let Some(part) = project.parts.get_mut(*part) {
-                part.stand = Some([f64::from(*x) / 100.0, f64::from(*z) / 100.0]);
-                part.turn = *turn;
+        let mut all = Vec::new();
+        for laid in found.into_iter().filter(|laid| laid.out.is_none()) {
+            let mut project = project.clone();
+            for (part, Point { x, z }, turn) in &laid.stands {
+                if let Some(part) = project.parts.get_mut(*part) {
+                    part.stand = Some([f64::from(*x) / 100.0, f64::from(*z) / 100.0]);
+                    part.turn = *turn;
+                }
             }
+            wire(&mut project, table.joints(), laid.strands.into_iter());
+            all.push((laid.cost, project));
         }
-        wire(&mut project, table.joints(), laid.strands.into_iter());
-        Ok(project)
+        Ok(all)
     }
 }
 

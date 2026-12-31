@@ -7,7 +7,7 @@ use protobench_project::{NetKind, Terminal};
 use crate::{
     nets::{Joint, Port},
     place::{
-        HOLES, PITCH, Point, STRIPS, WIDE, crosses, hole, holes_of, is_far, points, rail,
+        Course, HOLES, PITCH, Point, STRIPS, WIDE, hole, holes_of, is_far, points, rail,
         rail_strip, strip, terminal,
     },
     shapes::{Choice, NOWHERE},
@@ -63,8 +63,10 @@ impl Strand {
         Self { from, to, cost }
     }
 
-    pub(crate) fn line(&self) -> (Point, Point) {
-        (self.from.1, self.to.1)
+    /// About the way it takes.
+    pub(crate) fn course(&self) -> Course {
+        let is_pin = [self.from.0, self.to.0].map(Terminal::is_on_board);
+        Course::new(self.from.1, self.to.1, is_pin)
     }
 }
 
@@ -101,6 +103,7 @@ struct Undo {
 #[derive(Debug, Clone, Default)]
 struct Laid {
     strands: Vec<Strand>,
+    courses: Vec<Course>,
     cost: i64,
     /// It is on more than one rail, and how they are joined depends on every
     /// part between them.
@@ -439,6 +442,7 @@ impl Board {
             self.lay_tree(&mut laid, nodes, pins.collect());
         }
         Laid {
+            courses: laid.strands.iter().map(Strand::course).collect(),
             strands: laid.strands,
             cost: laid.cost,
             is_wide: is_by_rail && rails.len() > 1,
@@ -536,9 +540,9 @@ impl Board {
 
     fn crossings_of(&self, a: usize, b: usize) -> i64 {
         let mut count = 0;
-        for one in &self.laid[a].strands {
-            for other in &self.laid[b].strands {
-                count += i64::from(crosses(one.line(), other.line()));
+        for one in &self.laid[a].courses {
+            for other in &self.laid[b].courses {
+                count += one.crossings(other);
             }
         }
         count
@@ -549,9 +553,8 @@ impl Board {
             return 0;
         };
         let mut count = 0;
-        for strand in &self.laid[net].strands {
-            let (from, to) = strand.line();
-            count += i64::from(choice.area.is_under(from, to));
+        for course in &self.laid[net].courses {
+            count += i64::from(course.is_over(&choice.area));
         }
         count
     }

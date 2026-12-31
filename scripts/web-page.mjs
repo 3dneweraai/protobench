@@ -83,8 +83,14 @@ export const launch = async (picture) => {
     waiting.set(++last, done);
     socket.send(JSON.stringify({ id: last, method, params }));
   });
-  const evaluate = async (expression) =>
-    (await call("Runtime.evaluate", { expression, awaitPromise: true })).result.value;
+  const evaluate = async (expression) => {
+    const { result, exceptionDetails } = await call("Runtime.evaluate", { expression, awaitPromise: true });
+    if (exceptionDetails) {
+      const why = exceptionDetails.exception?.description ?? exceptionDetails.text;
+      throw new Error(`${why}, in ${expression.slice(0, 120)}`);
+    }
+    return result.value;
+  };
 
   const web = {
     call, evaluate, page, picture, served, account,
@@ -162,11 +168,19 @@ export const launch = async (picture) => {
     await call("Emulation.setEmulatedMedia", { features: [] });
   };
 
-  /// Asks the page until this is so.
+  /// Asks the page until this is so. What throws, as in a page that is only
+  /// beginning to be there, is not so yet.
   web.until = async (what, why, { tries = 60, every = 250, tell } = {}) => {
-    for (let n = 0; !(await evaluate(what)); n++) {
+    for (let n = 0; !(await evaluate(what).catch(() => false)); n++) {
       if (n > tries) throw new Error(tell ? `${why}: ${await evaluate(tell)}` : why);
       await wait(every);
+    }
+  };
+
+  /// Asks here until this is so, of what the page asked for or said.
+  web.comes = async (is, why) => {
+    for (const end = Date.now() + 20_000; !is(); await wait(100)) {
+      if (Date.now() > end) throw new Error(why);
     }
   };
 
@@ -182,10 +196,11 @@ export const launch = async (picture) => {
   web.started = async () => {
     const isThere = `location.pathname === "/" && !!document.getElementById("bench") && !document.getElementById("note")`;
     for (let tries = 0; ; tries++) {
-      await wait(1000);
-      if (await evaluate(isThere)) break;
-      if (web.errors.length || tries > 90) throw new Error("the bench did not start");
+      await wait(250);
+      if (await evaluate(isThere).catch(() => false)) break;
+      if (web.errors.length || tries > 360) throw new Error("the bench did not start");
     }
+    await web.drawn(5);
   };
 
   /// Opens the bench as a visit that finds only this kept from another: an
@@ -206,7 +221,10 @@ export const launch = async (picture) => {
 
   /// The same visit again.
   web.reload = async () => {
+    // The page that is there looks like the one that comes.
+    await evaluate("window.isOld = true");
     await call("Page.reload");
+    await web.until("!window.isOld", "the page did not open again");
     await web.started();
   };
 
@@ -214,10 +232,19 @@ export const launch = async (picture) => {
   web.shoot = async (clip) =>
     (await call("Page.captureScreenshot", { format: "png", ...clip && { clip: { scale: 1, ...clip } } })).data;
 
-  /// The same, once it is done moving.
-  web.settled = async () => {
-    await wait(1500);
-    return web.shoot();
+  /// The same, or only this much of it, once it is done moving, which a
+  /// bench that runs never is.
+  web.settled = async (clip) => {
+    await web.drawn(5);
+    let shot = await web.shoot(clip);
+    for (let same = 0, tries = 0; same < 2; tries++) {
+      if (tries > 40) throw new Error("what the window shows does not stand still");
+      await web.drawn(5);
+      const next = await web.shoot(clip);
+      same = next === shot ? same + 1 : 0;
+      shot = next;
+    }
+    return shot;
   };
 
   /// Keeps a picture beside the others, with this at the end of its name: the
