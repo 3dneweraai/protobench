@@ -188,11 +188,39 @@ fn an_instant_it_does_not_remember_is_the_nearest_it_does() {
     assert_eq!(built.bench.now(), at(9));
 }
 
+/// All there is to see on the bench: what the chip has in it, as the program
+/// would read it, and what goes through every part and went since the start.
+fn seen(built: &Built, parts: usize) -> (Vec<Option<u8>>, Vec<u64>, String) {
+    let chip = built.avr().unwrap();
+    let data = (0..0x900).map(|at| chip.data(at)).collect();
+    let mut volts = Vec::new();
+    for part in 0..parts {
+        volts.extend([built.voltage(part), built.volt_seconds(part)]);
+        volts.extend(built.currents(part));
+        volts.extend(built.charges(part));
+    }
+    let chip = format!(
+        "{:?} {} {} {} {} {} {:?} {:?}",
+        built.bench.now(),
+        chip.program_counter(),
+        chip.stack_pointer(),
+        chip.deepest_stack(),
+        chip.cycles(),
+        chip.is_asleep(),
+        chip.timers(),
+        chip.converter(),
+    );
+    (data, volts.into_iter().map(f64::to_bits).collect(), chip)
+}
+
+/// What is seen, and not the whole state: a stop cuts what the chip does at
+/// once, and what it remembers of a loop, only to be fast, is then another.
 #[test]
 fn a_debugger_does_not_stop_it_on_the_way_and_what_it_stopped_goes_the_same() {
     let (project, program) = example("crossing");
     let mut run = Run::new(&project, &program, LEAST);
     run.steps(60);
+    let parts = project.parts.len();
     let here = run.built.avr().unwrap().program_counter();
     run.built.avr_mut().unwrap().stop_at(&[here]);
     let from = run.built.bench.now();
@@ -205,7 +233,7 @@ fn a_debugger_does_not_stop_it_on_the_way_and_what_it_stopped_goes_the_same() {
             let stepped = run.built.step(MS);
             assert!(matches!(stepped, Ok(()) | Err(BenchError::Paused)));
         }
-        stops.push((run.built.bench.now(), state(&run.built)));
+        stops.push((run.built.bench.now(), seen(&run.built, parts)));
     }
     assert!(stops.len() > 20, "it stopped {} times", stops.len());
     // Of what stopped twice at an instant, that is what it was after both.
@@ -213,7 +241,9 @@ fn a_debugger_does_not_stop_it_on_the_way_and_what_it_stopped_goes_the_same() {
     stops.dedup_by_key(|(at, _)| *at);
     for (at, was) in stops.iter().step_by(3).chain(stops.iter().rev().step_by(4)) {
         run.built.seek(*at).unwrap();
-        assert!(state(&run.built) == *was, "{at:?} is not what it was");
+        let now = seen(&run.built, parts);
+        assert_eq!(now.2, was.2);
+        assert!(now == *was, "{at:?} is not what it was");
     }
     assert_eq!(run.built.avr().unwrap().stops(), [here]);
 }

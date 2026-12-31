@@ -116,7 +116,9 @@ may take, `Built::remember`. What is done to it is written down: each run and
 where it ended, a button, a knob, a line typed. Ten times a second of simulated
 time the state is kept too, as what is not the same as in another a little
 before. `Built::seek` goes to the state before an instant and does the rest
-again, so the instant is what it was, to the last bit. What came after stays,
+again, so the instant is what it was, to the last bit. Only where a debugger
+stopped the chip is there a difference, and none that can be seen: what it
+remembers of a loop, to go through it fast, is another. What came after stays,
 to go forward again, until something is done to the bench. When there is no room
 left the oldest goes, and what is old is kept further apart: a second between
 two states when they are ten minutes old. A test says what each example takes,
