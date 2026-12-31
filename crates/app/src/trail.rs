@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(told(&|_| {}), []);
         let add = |project: &mut Project| {
             let legs = project.loose(2);
-            project.add_part(Kind::Buzzer, legs);
+            project.add_part(Kind::ours("buzzer"), legs);
         };
         assert_eq!(told(&add), [("placed a part", "buzzer")]);
         let last = before.parts.len() - 1;

@@ -2,7 +2,7 @@ use std::f32::consts::PI;
 
 use eframe::egui::{Key, Theme, Vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use protobench_project::{LedColor, Project};
+use protobench_project::Project;
 use protobench_view::{Camera, Thing};
 
 use super::*;
@@ -15,10 +15,10 @@ use crate::{
 };
 
 const SIZE: Vec2 = vec2(1360.0, 860.0);
-const LED: Kind = Kind::Led {
-    color: LedColor::Red,
-};
-const RANGER: Kind = Kind::DistanceSensor { cm: 30.0 };
+static LED: std::sync::LazyLock<Kind> =
+    std::sync::LazyLock::new(|| Kind::ours("led").with_chosen("color", "red"));
+static RANGER: std::sync::LazyLock<Kind> =
+    std::sync::LazyLock::new(|| Kind::ours("distance_sensor").with("cm", 30.0));
 
 /// A window with these parts and wires on its bench, the first one, if any,
 /// selected.
@@ -85,7 +85,7 @@ fn turning_a_part_is_found_by_its_words() {
 fn a_part_turns_and_flips_from_the_keys_and_from_the_inspector() {
     let straight = ["c12", "c13", "c14", "c15"];
     let back = ["c15", "c14", "c13", "c12"];
-    let mut harness = with(SIZE, Theme::Dark, &[(RANGER, &straight)], &[]);
+    let mut harness = with(SIZE, Theme::Dark, &[(*RANGER, &straight)], &[]);
     press(&mut harness, Key::V);
     assert_eq!(legs(&harness, 0), back);
     assert_eq!(harness.state().asked, Some(Thing::Part(0)));
@@ -105,7 +105,7 @@ fn a_part_turns_and_flips_from_the_keys_and_from_the_inspector() {
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_display_turns_on_the_desk_and_its_cable_in_the_holes() {
     let straight = ["a12", "a13", "a14", "a15"];
-    let mut harness = with(SIZE, Theme::Light, &[(Kind::Lcd, &straight)], &[]);
+    let mut harness = with(SIZE, Theme::Light, &[(Kind::ours("lcd"), &straight)], &[]);
     let wide = |harness: &Harness<'static, App>| {
         let body = harness.state().sim.scene.bodies[0];
         body.max.x - body.min.x > body.max.z - body.min.z
@@ -128,9 +128,9 @@ fn a_display_turns_on_the_desk_and_its_cable_in_the_holes() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_flip_that_does_not_fit_says_why_and_moves_nothing() {
-    // It is deeper in front: turned, it would be inside the LED behind it.
+    // It is deeper in front: turned, it would be inside the *LED behind it.
     let own = ["c20", "c21", "c22", "c23"];
-    let parts: [(Kind, &[&str]); 2] = [(RANGER, &own), (LED, &["e21", "e22"])];
+    let parts: [(Kind, &[&str]); 2] = [(*RANGER, &own), (*LED, &["e21", "e22"])];
     let mut harness = with(SIZE, Theme::Dark, &parts, &[]);
     let changes = harness.state().past.len();
     press(&mut harness, Key::V);
@@ -151,7 +151,7 @@ fn a_flip_that_does_not_fit_says_why_and_moves_nothing() {
 #[ignore = "needs a GPU, or lavapipe"]
 fn a_button_has_no_other_side_and_says_so() {
     let own = ["e20", "f22"];
-    let mut harness = with(SIZE, Theme::Dark, &[(Kind::Button, &own)], &[]);
+    let mut harness = with(SIZE, Theme::Dark, &[(Kind::ours("button"), &own)], &[]);
     let part = harness.state().sim.opened.project.parts[0].clone();
     click(&mut harness, flip_name());
     assert_eq!(legs(&harness, 0), own);
@@ -164,11 +164,11 @@ fn a_button_has_no_other_side_and_says_so() {
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn the_best_side_turns_a_backwards_led_around_and_a_display_to_the_front() {
-    let resistor = Kind::Resistor { ohms: 220.0 };
+    let resistor = Kind::ours("resistor").with("ohms", 220.0);
     let parts: [(Kind, &[&str]); 3] = [
-        (LED, &["d13", "d12"]),
+        (*LED, &["d13", "d12"]),
         (resistor, &["c8", "c12"]),
-        (Kind::Lcd, &["a20", "a21", "a22", "a23"]),
+        (Kind::ours("lcd"), &["a20", "a21", "a22", "a23"]),
     ];
     let wires = [("D9", "a8"), ("a13", "B-13"), ("GND", "B-5")];
     let mut harness = with(SIZE, Theme::Dark, &parts, &wires);
@@ -203,7 +203,7 @@ fn the_best_side_turns_a_backwards_led_around_and_a_display_to_the_front() {
 
 /// Takes a display from the list to over its holes, and holds it there.
 fn hold_a_display(harness: &mut Harness<'static, App>) {
-    let name = library::title(Kind::Lcd);
+    let name = library::title(Kind::ours("lcd"));
     harness.state_mut().query.clone_from(&name);
     harness.run_steps(3);
     let from = harness.get_by_label(&name).rect().center();
@@ -280,7 +280,7 @@ fn turned_in_the_hand_it_stays_as_the_person_turned_it() {
 fn the_sides_fit_a_phone() {
     let size = vec2(390.0, 760.0);
     let own = ["a12", "a13", "a14", "a15"];
-    let mut harness = with(size, Theme::Dark, &[(Kind::Lcd, &own)], &[]);
+    let mut harness = with(size, Theme::Dark, &[(Kind::ours("lcd"), &own)], &[]);
     harness.get_by_label(best_name()).scroll_to_me();
     harness.run_steps(6);
     for name in [turn_name(), flip_name(), best_name()] {

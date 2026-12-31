@@ -414,7 +414,10 @@ fn what_is_added_leaves_the_rest_where_it_was() {
     let before = pins(&drawn(&project), many);
     // A light on the right, and a button on the left.
     let color = LedColor::Blue;
-    for (kind, pin) in [(Kind::Led { color }, "D12"), (Kind::Button, "A2")] {
+    for (kind, pin) in [
+        (Kind::ours("led").with_chosen("color", color.word()), "D12"),
+        (Kind::ours("button"), "A2"),
+    ] {
         let legs = project.loose(2);
         project.add_wire(at(pin), legs[0]);
         project.add_wire(legs[1], at("GND"));
@@ -432,45 +435,40 @@ fn what_is_added_leaves_the_rest_where_it_was() {
 /// One of each kind.
 pub(crate) fn kinds() -> Vec<Kind> {
     vec![
-        Kind::Resistor { ohms: 4_700.0 },
-        Kind::Led {
-            color: LedColor::White,
-        },
-        Kind::Button,
-        Kind::Diode,
-        Kind::Switch { closed: true },
-        Kind::LightSensor { light: 0.5 },
-        Kind::Buzzer,
-        Kind::Potentiometer {
-            ohms: 10e3,
-            turn: 0.5,
-        },
-        Kind::Capacitor { farads: 100e-9 },
-        Kind::Electrolytic { farads: 100e-6 },
-        Kind::Transistor,
-        Kind::TemperatureSensor { celsius: 25.0 },
-        Kind::DistanceSensor { cm: 20.0 },
-        Kind::MotionSensor { moving: false },
-        Kind::RgbLed,
-        Kind::SevenSegment,
-        Kind::Servo,
-        Kind::Motor,
-        Kind::Relay,
-        Kind::Lcd,
-        Kind::ShiftRegister,
-        Kind::Oled,
-        Kind::Dht11 {
-            celsius: 24.0,
-            humidity: 40.0,
-        },
-        Kind::Dht22 {
-            celsius: 24.0,
-            humidity: 40.0,
-        },
-        Kind::Encoder { position: 0 },
-        Kind::Keypad,
-        Kind::Ws2812,
-        Kind::PassiveBuzzer,
+        Kind::ours("resistor").with("ohms", 4_700.0),
+        Kind::ours("led").with_chosen("color", "white"),
+        Kind::ours("button"),
+        Kind::ours("diode"),
+        Kind::ours("switch").with("closed", 1.0),
+        Kind::ours("light_sensor").with("light", 0.5),
+        Kind::ours("buzzer"),
+        Kind::ours("potentiometer")
+            .with("ohms", 10e3)
+            .with("turn", 0.5),
+        Kind::ours("capacitor").with("farads", 100e-9),
+        Kind::ours("electrolytic").with("farads", 100e-6),
+        Kind::ours("transistor"),
+        Kind::ours("temperature_sensor").with("celsius", 25.0),
+        Kind::ours("distance_sensor").with("cm", 20.0),
+        Kind::ours("motion_sensor").with("moving", 0.0),
+        Kind::ours("rgb_led"),
+        Kind::ours("seven_segment"),
+        Kind::ours("servo"),
+        Kind::ours("motor"),
+        Kind::ours("relay"),
+        Kind::ours("lcd"),
+        Kind::ours("shift_register"),
+        Kind::ours("oled"),
+        Kind::ours("dht11")
+            .with("celsius", 24.0)
+            .with("humidity", 40.0),
+        Kind::ours("dht22")
+            .with("celsius", 24.0)
+            .with("humidity", 40.0),
+        Kind::ours("encoder").with("position", 0.0),
+        Kind::ours("keypad"),
+        Kind::ours("ws2812"),
+        Kind::ours("passive_buzzer"),
     ]
 }
 
@@ -613,7 +611,7 @@ fn any_circuit_at_all_is_drawn_as_it_is_joined() {
 fn a_netlist_of_something_else_gives_an_empty_drawing() {
     let mut project = example("blink");
     let netlist = Netlist::new(&project);
-    project.parts[1].kind = Kind::Relay;
+    project.parts[1].kind = Kind::ours("relay");
     let drawing = Schematic::new(&project, &netlist, &value);
     assert_eq!(drawing, Schematic::default());
     // With nothing on the desk there is still the board.

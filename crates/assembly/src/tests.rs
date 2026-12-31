@@ -4,7 +4,7 @@ use std::{
 };
 
 use protobench_arrange::{Way, arrange, change_board, is_same_circuit};
-use protobench_project::{Board, Kind, LedColor, Project, Terminal, Wire};
+use protobench_project::{Board, Kind, Project, Terminal, Wire};
 use protobench_selftest::{Judge, Plan, Simulated, Verdict, run};
 
 use crate::{Assembly, Stage, What};
@@ -119,7 +119,7 @@ fn holds(name: &str, project: &Project) -> Assembly {
     // The third leg of a switch joins nothing: its strip has nothing else in it.
     // Those of a button are joined to the ones with a name.
     let switches = (0..table.parts.len())
-        .filter(|part| matches!(table.parts[*part].kind, Kind::Switch { .. }))
+        .filter(|part| table.parts[*part].kind.is("switch"))
         .flat_map(|part| assembly.spare(part).to_vec());
     let spare: Vec<Terminal> = switches.collect();
     let ends = table.wires.iter().flat_map(|wire| [wire.from, wire.to]);
@@ -224,7 +224,10 @@ fn what_is_on_a_nano_is_built_around_it() {
 fn a_hole_beside_a_pin_of_a_nano_is_told_with_the_pin() {
     let nano = Board::named("nano").unwrap();
     let mut project = Project::empty("Light", "a.hex").on(nano);
-    project.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("h4"), at("h8")]);
+    project.add_part(
+        Kind::ours("resistor").with("ohms", 220.0),
+        vec![at("h4"), at("h8")],
+    );
     project.add_wire(at("b14"), at("a20"));
     let told = told(&project);
     assert!(
@@ -249,7 +252,7 @@ fn a_real_button_is_not_given_the_holes_under_a_nano() {
     let nano = Board::named("nano").unwrap();
     let mut project = Project::empty("Button", "a.hex").on(nano);
     // Two legs in one column: a real one with four needs another beside it.
-    project.add_part(Kind::Button, vec![at("e18"), at("f18")]);
+    project.add_part(Kind::ours("button"), vec![at("e18"), at("f18")]);
     project.add_wire(at("h8"), at("a18"));
     project.add_wire(at("j18"), at("b14"));
     let assembly = holds("button beside a Nano", &project);
@@ -303,7 +306,7 @@ fn the_dimmer_is_told_as_it_is_built() {
 fn what_is_on_a_cable_takes_a_wire_for_each_leg() {
     let mut project = Project::empty("Display", "a.hex");
     let legs = ["a1", "a2", "a3", "a4"].map(at).to_vec();
-    project.add_part(Kind::Lcd, legs);
+    project.add_part(Kind::ours("lcd"), legs);
     for (from, to) in [("GND", "b1"), ("5V", "b2"), ("A4", "b3"), ("A5", "b4")] {
         project.add_wire(at(from), at(to));
     }
@@ -336,7 +339,7 @@ fn what_is_on_a_cable_takes_a_wire_for_each_leg() {
 fn a_button_with_no_room_for_four_legs_says_so() {
     let build = |others: &[&str]| {
         let mut project = Project::empty("Button", "a.hex");
-        project.add_part(Kind::Button, vec![at("e10"), at("f10")]);
+        project.add_part(Kind::ours("button"), vec![at("e10"), at("f10")]);
         project.add_wire(at("D2"), at("a10"));
         project.add_wire(at("j10"), at("GND"));
         for (n, hole) in (3..).zip(others) {
@@ -379,7 +382,10 @@ fn a_button_with_no_room_for_four_legs_says_so() {
 
     // With a leg of something else on that side, the other side moves.
     let mut project = build(&[]);
-    project.add_part(Kind::Resistor { ohms: 1e3 }, vec![at("h10"), at("h14")]);
+    project.add_part(
+        Kind::ours("resistor").with("ohms", 1e3),
+        vec![at("h10"), at("h14")],
+    );
     let assembly = holds("held on one side", &project);
     assert_eq!(assembly.project().parts[0].legs, ["e12", "f10"].map(at));
 }
@@ -387,7 +393,10 @@ fn a_button_with_no_room_for_four_legs_says_so() {
 #[test]
 fn a_switch_has_its_third_leg_where_nothing_is() {
     let mut project = Project::empty("Switch", "a.hex");
-    project.add_part(Kind::Switch { closed: false }, vec![at("c10"), at("c12")]);
+    project.add_part(
+        Kind::ours("switch").with("closed", 0.0),
+        vec![at("c10"), at("c12")],
+    );
     project.add_wire(at("D2"), at("a10"));
     project.add_wire(at("a12"), at("GND"));
     let assembly = holds("switch", &project);
@@ -399,15 +408,13 @@ fn a_switch_has_its_third_leg_where_nothing_is() {
 #[test]
 fn each_kind_is_told_in_both_languages() {
     let kinds = [
-        Kind::Led {
-            color: LedColor::Red,
-        },
-        Kind::Diode,
-        Kind::Electrolytic { farads: 100e-6 },
-        Kind::Buzzer,
-        Kind::ShiftRegister,
-        Kind::SevenSegment,
-        Kind::Transistor,
+        Kind::ours("led").with_chosen("color", "red"),
+        Kind::ours("diode"),
+        Kind::ours("electrolytic").with("farads", 100e-6),
+        Kind::ours("buzzer"),
+        Kind::ours("shift_register"),
+        Kind::ours("seven_segment"),
+        Kind::ours("transistor"),
     ];
     for kind in kinds {
         let mut project = Project::empty("One", "a.hex");

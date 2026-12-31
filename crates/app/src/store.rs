@@ -855,7 +855,10 @@ mod tests {
         assert_eq!(parts_in(r#"{"parts":7}"#), shelf::Kept::default());
         let kept = shelf::Kept {
             grid: true,
-            used: vec![Kind::Resistor { ohms: 10e3 }, Kind::Servo],
+            used: vec![
+                Kind::ours("resistor").with("ohms", 10e3),
+                Kind::ours("servo"),
+            ],
         };
         let settings = with_setting(r#"{"language":"pt"}"#, PARTS, kept.write());
         assert_eq!(parts_in(&settings), kept);
@@ -863,7 +866,7 @@ mod tests {
         // A part this version does not know, or that cannot be, is passed over.
         let odd = r#"{"parts":{"grid":true,"used":[{"kind":"warp"},{"kind":"resistor","ohms":-1},
             {"kind":"servo"}]}}"#;
-        assert_eq!(parts_in(odd).used, [Kind::Servo]);
+        assert_eq!(parts_in(odd).used, [Kind::ours("servo")]);
     }
 
     #[test]

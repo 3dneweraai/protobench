@@ -58,7 +58,10 @@ fn what_is_wrong_is_told_as_data_and_cured_by_its_name() {
     assert!(told.contains("not measured again"), "{told}");
     let project = on_file(&path);
     assert_eq!(project.parts.len(), 2);
-    assert_eq!(project.parts[1].kind, Kind::Resistor { ohms: 220.0 });
+    assert_eq!(
+        project.parts[1].kind,
+        Kind::ours("resistor").with("ohms", 220.0)
+    );
     assert_eq!(problems(&path), Vec::<Value>::new());
     let (told, _) = call("run", &json!({"path": path, "steps": [{"ms": 20}]}));
     assert!(!told.contains("DANGER"), "{told}");
@@ -117,7 +120,7 @@ fn a_fix_keeps_what_the_person_did_meanwhile_and_says_it() {
     built(&bare(&path));
     let mut theirs = on_file(&path);
     let legs = ["h20", "h24"].map(|hole| Terminal::parse(hole).unwrap());
-    let kind = Kind::Resistor { ohms: 470.0 };
+    let kind = Kind::ours("resistor").with("ohms", 470.0);
     let added = theirs.add_part(kind, legs.to_vec());
     let added = theirs.parts[added].clone();
     std::fs::write(&path, theirs.write().unwrap()).unwrap();

@@ -431,7 +431,7 @@ mod tests {
         let file = std::fs::read_to_string(&path).unwrap();
         let mut project = protobench_project::Project::read(&file).unwrap();
         project.name = "Lamp of Ada".to_owned();
-        project.parts[0].kind = protobench_project::Kind::Resistor { ohms: 470.0 };
+        project.parts[0].kind = protobench_project::Kind::ours("resistor").with("ohms", 470.0);
         std::fs::write(&path, project.write().unwrap()).unwrap();
         let told = does("restore", &json!({"path": path, "version": "0"}));
         assert!(told.contains("R1 from 470 Ω to 220 Ω"), "{told}");
@@ -440,7 +440,7 @@ mod tests {
             protobench_project::Project::read(&file).unwrap()
         };
         let back = read(&path);
-        let ohms = |ohms| protobench_project::Kind::Resistor { ohms };
+        let ohms = |ohms| protobench_project::Kind::ours("resistor").with("ohms", ohms);
         assert_eq!(back.parts[0].kind, ohms(220.0));
         // It is still the project it was.
         assert_eq!(back.name, "Lamp of Ada");

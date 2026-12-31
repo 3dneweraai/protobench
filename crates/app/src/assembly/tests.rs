@@ -2,7 +2,7 @@ use eframe::egui::{Key, OutputCommand, Pos2, Rect, Theme, Vec2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use protobench_arrange::{change_board, is_same_circuit};
 use protobench_assembly::{Assembly, Stage, What};
-use protobench_project::{Kind, Project, Terminal};
+use protobench_project::{Project, Terminal};
 use protobench_view::Thing;
 
 use super::panel::Guide;
@@ -238,9 +238,7 @@ fn how_far_it_is_is_there_the_next_time() {
     // The window was closed, and a knob is not where it was.
     let mut project = read(DIMMER);
     for part in &mut project.parts {
-        if let Kind::Potentiometer { turn, .. } = &mut part.kind {
-            *turn = 0.9;
-        }
+        part.kind = part.kind.with("turn", 0.9);
     }
     let mut harness = with(WIDE, Theme::Light, project);
     opens(&mut harness);
@@ -298,12 +296,12 @@ fn it_fits_any_window_in_either_language() {
                 ("knob", |of: &Assembly, what| {
                     let project = of.project();
                     matches!(what, What::Part(n)
-                        if matches!(project.parts[n].kind, Kind::Potentiometer { .. }))
+                        if project.parts[n].kind.is("potentiometer"))
                 }),
                 ("resistor", |of: &Assembly, what| {
                     let project = of.project();
                     matches!(what, What::Part(n)
-                        if matches!(project.parts[n].kind, Kind::Resistor { .. }))
+                        if project.parts[n].kind.is("resistor"))
                 }),
                 ("wire", |_, what| matches!(what, What::Wire(_))),
             ] {
@@ -334,7 +332,7 @@ fn a_chip_a_button_and_a_display_are_led_too() {
         opens(&mut harness);
         on_to(
             &mut harness,
-            |of, what| matches!(what, What::Part(n) if of.project().parts[n].kind == Kind::ShiftRegister),
+            |of, what| matches!(what, What::Part(n) if of.project().parts[n].kind.is("shift_register")),
         );
         picture(&mut harness, &format!("assembly-chip-{tag}.png"));
 
@@ -343,7 +341,7 @@ fn a_chip_a_button_and_a_display_are_led_too() {
         opens(&mut harness);
         on_to(
             &mut harness,
-            |of, what| matches!(what, What::Part(n) if of.project().parts[n].kind == Kind::Button),
+            |of, what| matches!(what, What::Part(n) if of.project().parts[n].kind.is("button")),
         );
         picture(&mut harness, &format!("assembly-button-{tag}.png"));
 

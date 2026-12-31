@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn what_goes_on_and_off_warms_by_its_average() {
-        let kind = Kind::Resistor { ohms: 50.0 };
+        let kind = Kind::ours("resistor").with("ohms", 50.0);
         // 100 mA, for so many of eight milliseconds: half a watt while on.
         let pulsed = |on: u32| Tally {
             span: Span::from_ms(8),
@@ -342,12 +342,10 @@ mod tests {
         assert!((excess(kind, &pulsed(8)) - 1.0).abs() < 1e-9);
         assert!(excess(kind, &pulsed(3)).abs() < 1e-9);
         // An LED does not stand as much, not even for a while.
-        let red = Kind::Led {
-            color: crate::LedColor::Red,
-        };
+        let red = Kind::ours("led").with_chosen("color", "red");
         assert!(excess(red, &pulsed(1)) > 1.0);
         assert!(excess(red, &Tally::default()).abs() < 1e-9);
-        assert!(excess(Kind::Motor, &pulsed(8)).abs() < 1e-9);
+        assert!(excess(Kind::ours("motor"), &pulsed(8)).abs() < 1e-9);
     }
 
     #[test]
