@@ -675,7 +675,7 @@ mod tests {
         let nano = protobench_project::Board::named("nano").unwrap();
         let mut project = Project::empty("Test", "test.hex").on(nano);
         // A button from pin 2, in `g11`, to 5 V.
-        project.add_part(Kind::Button, vec![at("e25"), at("f27")]);
+        project.add_part(Kind::ours("button"), vec![at("e25"), at("f27")]);
         project.add_wire(at("h11"), at("a25"));
         project.add_wire(at("j27"), at("a12"));
         project.check().unwrap();
