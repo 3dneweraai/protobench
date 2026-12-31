@@ -57,12 +57,12 @@ fn texts(rows: &[Row]) -> Vec<&str> {
 fn talker() -> (Project, Built) {
     let mut project = Project::empty("talker", "talker.hex");
     let legs = project.loose(4);
-    project.add_part(Kind::Lcd, legs.clone());
+    project.add_part(Kind::ours("lcd"), legs.clone());
     for (leg, to) in legs.into_iter().zip(["GND", "5V", "A4", "A5"]) {
         project.add_wire(leg, at(to));
     }
     let legs = project.loose(2);
-    project.add_part(Kind::Resistor { ohms: 4_700.0 }, legs.clone());
+    project.add_part(Kind::ours("resistor").with("ohms", 4_700.0), legs.clone());
     for (leg, to) in legs.into_iter().zip(["5V", "D2"]) {
         project.add_wire(leg, at(to));
     }
@@ -235,14 +235,10 @@ fn one_wire_says_that_nobody_is_there() {
 #[test]
 fn a_sensor_says_how_warm_and_how_damp_it_is() {
     let (mut project, program) = example!("weather");
-    let sensor = project
-        .parts
-        .iter_mut()
-        .find(|p| matches!(p.kind, Kind::Dht11 { .. }));
-    sensor.unwrap().kind = Kind::Dht11 {
-        celsius: 31.0,
-        humidity: 47.0,
-    };
+    let sensor = project.parts.iter_mut().find(|p| p.kind.is("dht11"));
+    sensor.unwrap().kind = Kind::ours("dht11")
+        .with("celsius", 31.0)
+        .with("humidity", 47.0);
     let decoder = Decoder::Dht { line: 0 };
     let span = Span::from_ms(2_500);
     let mut built = started(&project, &program, Span::from_ms(1_500));
@@ -258,10 +254,7 @@ fn a_sensor_says_how_warm_and_how_damp_it_is() {
     assert!(text.ends_with("47% 31°C"), "{text}");
 
     // With the sensor gone, it is asked and nothing answers.
-    let sensor = project
-        .parts
-        .iter()
-        .position(|p| matches!(p.kind, Kind::Dht11 { .. }));
+    let sensor = project.parts.iter().position(|p| p.kind.is("dht11"));
     project.remove_part(sensor.unwrap());
     let mut built = started(&project, &program, Span::from_ms(1_500));
     let items = read(&mut built, &[at("D2")], &decoder, span);
@@ -283,7 +276,10 @@ fn a_strip_of_lights_is_read_as_the_colors_it_shows() {
     );
     assert!(items.iter().all(|item| item.fault.is_none()), "{items:?}");
     // The last eight are what the strip itself says it shows.
-    let strip = project.parts.iter().position(|p| p.kind == Kind::Ws2812);
+    let strip = project
+        .parts
+        .iter()
+        .position(|p| p.kind == Kind::ours("ws2812"));
     let shown = built.pixels(strip.unwrap()).unwrap().colors();
     let sent: Vec<What> = items[items.len() - 8..].iter().map(|i| i.what).collect();
     assert_eq!(sent, shown.map(What::Color));

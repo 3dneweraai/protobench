@@ -172,8 +172,8 @@ fn a_mark_takes_the_bench_to_where_the_problem_began() {
         harness.run_steps(4);
         let mut opened = harness.state().sim.opened.clone();
         for part in &mut opened.project.parts {
-            if matches!(part.kind, Kind::Resistor { .. }) {
-                part.kind = Kind::Resistor { ohms: 10.0 };
+            if part.kind.is("resistor") {
+                part.kind = Kind::ours("resistor").with("ohms", 10.0);
             }
         }
         harness.state_mut().exchange(opened);

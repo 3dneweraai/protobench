@@ -204,7 +204,10 @@ mod tests {
         let mut project = Project::empty("odd", "odd.hex");
         let legs = project.loose(2);
         let color = LedColor::Red;
-        project.add_part(Kind::Led { color }, legs.clone());
+        project.add_part(
+            Kind::ours("led").with_chosen("color", color.word()),
+            legs.clone(),
+        );
         // A wire to nowhere, two pins joined, and the supply shorted.
         project.add_wire(at("D4"), at("a9"));
         project.add_wire(at("D6"), at("D5"));
@@ -237,7 +240,7 @@ mod tests {
             let mut project = Project::read(text).unwrap();
             let before = told(&project);
             let legs = project.loose(2);
-            project.add_part(Kind::Button, legs);
+            project.add_part(Kind::ours("button"), legs);
             let after = told(&project);
             assert_eq!(after[..before.len()], before);
         }

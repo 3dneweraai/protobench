@@ -233,8 +233,8 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
                 "{name}: {}",
                 part.id
             );
-            assert!(part.kind != Kind::Lcd || part.turn == 0, "{name}");
-            if *way == Way::Breadboard && part.kind == Kind::SevenSegment {
+            assert!(part.kind != Kind::ours("lcd") || part.turn == 0, "{name}");
+            if *way == Way::Breadboard && part.kind == Kind::ours("seven_segment") {
                 let is_up = matches!(part.legs[0], Terminal::Hole { row: 3, .. });
                 assert!(is_up, "{name}: {}", part.id);
             }
@@ -328,39 +328,40 @@ fn a_second_time_and_a_second_thread_give_the_same() {
 fn kinds() -> Vec<Kind> {
     let (celsius, humidity) = (24.0, 40.0);
     vec![
-        Kind::Resistor { ohms: 4_700.0 },
-        Kind::Led {
-            color: LedColor::White,
-        },
-        Kind::Button,
-        Kind::Diode,
-        Kind::Switch { closed: true },
-        Kind::LightSensor { light: 0.5 },
-        Kind::Buzzer,
-        Kind::Potentiometer {
-            ohms: 10e3,
-            turn: 0.5,
-        },
-        Kind::Capacitor { farads: 100e-9 },
-        Kind::Electrolytic { farads: 100e-6 },
-        Kind::Transistor,
-        Kind::TemperatureSensor { celsius: 25.0 },
-        Kind::DistanceSensor { cm: 20.0 },
-        Kind::MotionSensor { moving: false },
-        Kind::RgbLed,
-        Kind::SevenSegment,
-        Kind::Servo,
-        Kind::Motor,
-        Kind::Relay,
-        Kind::Lcd,
-        Kind::ShiftRegister,
-        Kind::Oled,
-        Kind::Dht11 { celsius, humidity },
-        Kind::Dht22 { celsius, humidity },
-        Kind::Encoder { position: 0 },
-        Kind::Keypad,
-        Kind::Ws2812,
-        Kind::PassiveBuzzer,
+        Kind::ours("resistor").with("ohms", 4_700.0),
+        Kind::ours("led").with_chosen("color", "white"),
+        Kind::ours("button"),
+        Kind::ours("diode"),
+        Kind::ours("switch").with("closed", 1.0),
+        Kind::ours("light_sensor").with("light", 0.5),
+        Kind::ours("buzzer"),
+        Kind::ours("potentiometer")
+            .with("ohms", 10e3)
+            .with("turn", 0.5),
+        Kind::ours("capacitor").with("farads", 100e-9),
+        Kind::ours("electrolytic").with("farads", 100e-6),
+        Kind::ours("transistor"),
+        Kind::ours("temperature_sensor").with("celsius", 25.0),
+        Kind::ours("distance_sensor").with("cm", 20.0),
+        Kind::ours("motion_sensor").with("moving", 0.0),
+        Kind::ours("rgb_led"),
+        Kind::ours("seven_segment"),
+        Kind::ours("servo"),
+        Kind::ours("motor"),
+        Kind::ours("relay"),
+        Kind::ours("lcd"),
+        Kind::ours("shift_register"),
+        Kind::ours("oled"),
+        Kind::ours("dht11")
+            .with("celsius", celsius)
+            .with("humidity", humidity),
+        Kind::ours("dht22")
+            .with("celsius", celsius)
+            .with("humidity", humidity),
+        Kind::ours("encoder").with("position", 0.0),
+        Kind::ours("keypad"),
+        Kind::ours("ws2812"),
+        Kind::ours("passive_buzzer"),
     ]
 }
 
@@ -508,9 +509,15 @@ fn a_button_stands_on_its_four_legs_and_has_their_rows_to_itself() {
     // One of an older project, with both legs in one column, and enough
     // around it for something to be tempted by the rows it takes.
     let mut project = Project::empty("button", "button.hex");
-    project.add_part(Kind::Button, vec![at("e20"), at("f20")]);
-    project.add_part(Kind::Resistor { ohms: 1e4 }, vec![at("b20"), at("b24")]);
-    project.add_part(Kind::Resistor { ohms: 1e3 }, vec![at("h20"), at("h24")]);
+    project.add_part(Kind::ours("button"), vec![at("e20"), at("f20")]);
+    project.add_part(
+        Kind::ours("resistor").with("ohms", 1e4),
+        vec![at("b20"), at("b24")],
+    );
+    project.add_part(
+        Kind::ours("resistor").with("ohms", 1e3),
+        vec![at("h20"), at("h24")],
+    );
     for (from, to) in [("D2", "a20"), ("5V", "a24"), ("GND", "j24"), ("D3", "j20")] {
         project.add_wire(at(from), at(to));
     }
@@ -538,9 +545,9 @@ fn a_part_locked_in_the_way_is_named() {
     let mut project = Project::empty("full", "full.hex");
     for _ in 0..3 {
         let legs = project.loose(16);
-        project.add_part(Kind::ShiftRegister, legs);
+        project.add_part(Kind::ours("shift_register"), legs);
     }
-    let button = project.add_part(Kind::Button, vec![at("e15"), at("f15")]);
+    let button = project.add_part(Kind::ours("button"), vec![at("e15"), at("f15")]);
     project.parts[button].locked = true;
     let why = arrange(&project, Way::Breadboard);
     assert_eq!(why, Err(Why::Held { part: button }));
@@ -551,7 +558,7 @@ fn what_does_not_fit_is_refused_and_a_part_is_named() {
     let mut project = Project::empty("full", "full.hex");
     for _ in 0..4 {
         let legs = project.loose(16);
-        project.add_part(Kind::ShiftRegister, legs);
+        project.add_part(Kind::ours("shift_register"), legs);
     }
     let why = arrange(&project, Way::Breadboard).unwrap_err();
     assert!(matches!(why, Why::NoRoom { part: Some(_) }), "{why:?}");
@@ -559,7 +566,7 @@ fn what_does_not_fit_is_refused_and_a_part_is_named() {
     let mut project = Project::empty("full", "full.hex");
     for _ in 0..12 {
         let legs = project.loose(8);
-        project.add_part(Kind::Keypad, legs);
+        project.add_part(Kind::ours("keypad"), legs);
     }
     let why = arrange(&project, Way::Direct).unwrap_err();
     assert!(matches!(why, Why::NoRoom { part: Some(_) }), "{why:?}");
@@ -570,7 +577,7 @@ fn far_too_many_parts_are_refused_before_looking() {
     let mut project = Project::empty("full", "full.hex");
     for _ in 0..1_000 {
         let legs = project.loose(2);
-        project.add_part(Kind::Resistor { ohms: 220.0 }, legs);
+        project.add_part(Kind::ours("resistor").with("ohms", 220.0), legs);
     }
     let refused = |way, part| {
         let part = Some(part);
@@ -587,7 +594,7 @@ fn an_empty_bench_and_a_broken_project_are_told() {
     for way in WAYS {
         assert_eq!(arrange(&project, way), Err(Why::Empty));
     }
-    project.add_part(Kind::Button, vec![at("e4")]);
+    project.add_part(Kind::ours("button"), vec![at("e4")]);
     for way in WAYS {
         let why = arrange(&project, way).unwrap_err();
         assert!(matches!(&why, Why::Broken(what) if what.contains("legs")));
@@ -597,7 +604,7 @@ fn an_empty_bench_and_a_broken_project_are_told() {
 #[test]
 fn pins_that_only_a_row_of_holes_joins_are_told() {
     let mut project = Project::empty("pins", "pins.hex");
-    project.add_part(Kind::Button, vec![at("e20"), at("f20")]);
+    project.add_part(Kind::ours("button"), vec![at("e20"), at("f20")]);
     for (pin, hole) in [("D3", "a4"), ("D5", "b4"), ("D7", "c4")] {
         project.add_wire(at(pin), at(hole));
     }
@@ -619,8 +626,11 @@ fn pins_that_only_a_row_of_holes_joins_are_told() {
 fn what_is_in_the_pins_of_the_board_stays_there() {
     let mut project = Project::empty("pins", "pins.hex");
     let color = LedColor::Green;
-    project.add_part(Kind::Led { color }, vec![at("D13"), at("GND3")]);
-    project.add_part(Kind::Button, vec![at("e20"), at("f20")]);
+    project.add_part(
+        Kind::ours("led").with_chosen("color", color.word()),
+        vec![at("D13"), at("GND3")],
+    );
+    project.add_part(Kind::ours("button"), vec![at("e20"), at("f20")]);
     project.add_wire(at("D2"), at("a20"));
     project.add_wire(at("j20"), at("GND"));
     for way in WAYS {
@@ -682,7 +692,7 @@ fn another_circuit_is_not_taken_for_the_same() {
     is_other(&|other| other.wires[0].from = at("D9"));
     is_other(&|other| drop(other.wires.pop()));
     is_other(&|other| other.parts[1].legs.reverse());
-    is_other(&|other| other.parts[0].kind = Kind::Resistor { ohms: 330.0 });
+    is_other(&|other| other.parts[0].kind = Kind::ours("resistor").with("ohms", 330.0));
     is_other(&|other| other.parts[0].name = Some("Mine".to_owned()));
     is_other(&|other| other.firmware = "other.hex".to_owned());
     is_other(&|other| other.parts.swap(0, 1));

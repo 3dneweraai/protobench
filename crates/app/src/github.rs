@@ -1341,7 +1341,7 @@ mod tests {
             let hole = |column: usize| Terminal::parse(&format!("{row}{column}")).unwrap();
             self.bench.project.parts.push(Part {
                 id: format!("R{}", n + 10),
-                kind: Kind::Resistor { ohms: 1e3 },
+                kind: Kind::ours("resistor").with("ohms", 1e3),
                 legs: vec![hole(2 * (n % 10) + 1), hole(2 * (n % 10) + 2)],
                 stand: None,
                 turn: 0,
@@ -1474,7 +1474,7 @@ mod tests {
         world.bench.project.name = "Pisca com botão".to_owned();
         world.bench.project.parts.push(Part {
             id: "S1".to_owned(),
-            kind: Kind::Switch { closed: false },
+            kind: Kind::ours("switch").with("closed", 0.0),
             legs: vec![
                 Terminal::parse("j1").unwrap(),
                 Terminal::parse("j2").unwrap(),
@@ -1487,7 +1487,7 @@ mod tests {
         });
         world.pass(600.0);
         let n = world.bench.project.parts.len() - 1;
-        world.bench.project.parts[n].kind = Kind::Switch { closed: true };
+        world.bench.project.parts[n].kind = Kind::ours("switch").with("closed", 1.0);
         world.pass(600.0);
         // The switch was built, so that went. Flipping it sent nothing more.
         assert_eq!(world.repositories(), ["ada/pisca-com-botao"]);
@@ -2355,10 +2355,9 @@ mod tests {
             (1, Some(png(1)))
         );
         // Nor is a knob that was turned: that is not even sent.
-        let knob = Kind::Potentiometer {
-            ohms: 10e3,
-            turn: 0.2,
-        };
+        let knob = Kind::ours("potentiometer")
+            .with("ohms", 10e3)
+            .with("turn", 0.2);
         let hole = |text: &str| Terminal::parse(text).unwrap();
         world.bench.project.parts.push(Part {
             id: "RV1".to_owned(),
@@ -2377,10 +2376,9 @@ mod tests {
         );
         world.camera = Camera::Takes(png(3));
         let last = world.bench.project.parts.len() - 1;
-        world.bench.project.parts[last].kind = Kind::Potentiometer {
-            ohms: 10e3,
-            turn: 0.9,
-        };
+        world.bench.project.parts[last].kind = Kind::ours("potentiometer")
+            .with("ohms", 10e3)
+            .with("turn", 0.9);
         world.pass(3_600.0);
         assert_eq!(
             (world.shots, world.picture("ada/dimmer")),
