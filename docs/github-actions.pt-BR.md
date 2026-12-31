@@ -65,9 +65,10 @@ linhas no lugar da que começa com `run`:
 
 ## 3. Faça o push
 
-A execução aparece na aba Actions do repositório. A primeira leva uns dez
-minutos, porque compila o Protobench a partir do código; ele fica no cache do
-seu repositório, e as próximas pulam essa parte.
+A execução aparece na aba Actions do repositório. A primeira leva de cinco
+a dez minutos, porque compila o Protobench a partir do código; ele fica no cache
+do seu repositório, e as próximas levam cerca de um. O que um pull request
+guarda é só dele: o ramo principal também compila uma vez.
 
 ## Veja falhar uma vez
 
@@ -105,6 +106,9 @@ Volte para `lit`.
   [`tests/maestro.yaml`](https://github.com/3dneweraai/maestro-2kb/blob/ba2bf43ecb7f8a9ad64037973372d89aa8320ecf/tests/maestro.yaml),
   com o buzzer, o display, o teclado e o potenciômetro, executados por esta
   action.
+- **O próprio comando**, para os passos seguintes: dê um `id` ao passo, e
+  `steps.<id>.outputs.command` diz onde ele está. O Maestro desenha as imagens
+  dele assim.
 - **No seu computador** é `protobench test`, na pasta do projeto.
 
 As 40 letras depois do `@` são um commit do Protobench. Elas apontam sempre para

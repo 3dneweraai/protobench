@@ -66,9 +66,10 @@ place of the one that begins with `run`:
 
 ## 3. Push
 
-The run is in the tab Actions of the repository. The first one takes some ten
-minutes, for it builds Protobench from its source; it is kept in the cache of
-your repository, and the next ones skip that.
+The run is in the tab Actions of the repository. The first one takes five to
+ten minutes, for it builds Protobench from its source; it is kept in the cache
+of your repository, and the next ones take about one. What a pull request keeps
+is only its own: the main branch builds it once too.
 
 ## See it fail once
 
@@ -104,6 +105,9 @@ In a pull request the same words are on line 4 of `tests/button.yaml`. Put
   composer in 2 KB of memory, has four scenarios in
   [`tests/maestro.yaml`](https://github.com/3dneweraai/maestro-2kb/blob/ba2bf43ecb7f8a9ad64037973372d89aa8320ecf/tests/maestro.yaml),
   with its buzzer, its display, its keypad and its knob, run by this action.
+- **The command itself**, for steps that come after: give the step an `id`,
+  and `steps.<id>.outputs.command` is where it is. Maestro draws its pictures
+  with it.
 - **On your own computer** it is `protobench test`, in the folder of the
   project.
 
