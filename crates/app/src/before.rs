@@ -319,7 +319,7 @@ impl App {
             return;
         };
         let t = theme::of(ui);
-        ui.add_space(8.0);
+        ui.add_space(4.0);
         let name = tr(
             "What happened just before this?",
             "O que aconteceu logo antes disto?",
