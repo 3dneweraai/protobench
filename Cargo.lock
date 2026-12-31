@@ -3124,6 +3124,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-engine-esp"
+version = "0.1.0"
+dependencies = [
+ "protobench-contracts",
+]
+
+[[package]]
 name = "protobench-engine-simavr"
 version = "0.1.0"
 dependencies = [
