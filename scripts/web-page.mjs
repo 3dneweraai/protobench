@@ -245,7 +245,9 @@ export const launch = async (picture) => {
       const more = await place("more");
       if (more.length) {
         await web.click(more);
-        await wait(1000);
+        // A menu measures itself in its first frame, and only then goes to
+        // its place, and what is in it with it.
+        await web.drawn(5);
         at = await place(name);
       }
     }
