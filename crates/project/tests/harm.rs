@@ -244,7 +244,7 @@ fn what_burned_is_a_problem_with_what_burned_it_until_another_takes_its_place() 
     other.run(100);
     assert_eq!(told(&other), all);
     other.built.replace(0).unwrap();
-    other.record.note_burnt(&other.built);
+    other.record.note_now(&other.built);
     assert_eq!((told(&other), other.built.burnt_by(0)), (Vec::new(), None));
 
     // A capacitor bursts by its voltage, and not by a current.

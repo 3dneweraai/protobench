@@ -8,7 +8,7 @@ use std::{
     thread,
 };
 
-use protobench_project::{LedColor, Wave, Wire};
+use protobench_project::{LedColor, Note, Wave, Wire};
 
 use super::*;
 use crate::shapes::has_front;
@@ -736,5 +736,40 @@ fn a_generator_goes_along_with_what_it_is_clipped_to() {
         let mut other = after.clone();
         other.generators[0].to[0] = Some(leg(&after, last));
         assert!(!is_same_circuit(&project, &other), "{way:?}");
+    }
+}
+
+#[test]
+fn a_note_goes_on_pointing_at_the_same_leg() {
+    let mut project = example("dimmer");
+    let leg = |project: &Project, part: usize| project.parts[part].legs[0];
+    let nothing = Terminal::Loose(u16::MAX);
+    let last = project.parts.len() - 1;
+    for to in [
+        Some(leg(&project, last)),
+        Some(at("D2")),
+        Some(nothing),
+        None,
+    ] {
+        project.notes.push(Note {
+            text: "Look here".to_owned(),
+            at: Some([10.0, 20.0]),
+            to,
+            ..Note::default()
+        });
+    }
+    for way in WAYS {
+        let after = arrange(&project, way).unwrap().project;
+        assert_ne!(leg(&after, last), leg(&project, last), "{way:?}");
+        let to: Vec<Option<Terminal>> = after.notes.iter().map(|note| note.to).collect();
+        assert_eq!(to, [Some(leg(&after, last)), Some(at("D2")), None, None]);
+        // Nothing else of a note changes.
+        let told = |project: &Project| {
+            let notes = project.notes.iter();
+            notes
+                .map(|note| (note.text.clone(), note.at))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(told(&after), told(&project), "{way:?}");
     }
 }

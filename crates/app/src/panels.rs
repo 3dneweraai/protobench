@@ -267,6 +267,7 @@ impl App {
                         self.new_note_button(ui);
                     });
                     self.arrange_button(ui);
+                    self.record_button(ui);
                 }
             });
         });

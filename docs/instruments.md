@@ -16,3 +16,20 @@ The serial monitor writes what the board says, or draws it: lines of numbers,
 such as `512` or `asked:4000,there:2722`, become curves, as in the Arduino
 IDE. The example *Filter* shows both: a fast PWM that a capacitor makes into a
 steady voltage.
+
+## The logic analyzer
+
+For more than four points, or more than an oscilloscope waits for, there is a
+[logic analyzer](analyzer.md): the key C, or its button in the head of the
+oscilloscope.
+
+## The generators
+
+To put a wave or a message on a pin with no program for it, there are
+[generators](generator.md): the key G, or their button beside the one of the
+analyzer.
+
+## The spectrum and the Bode plot
+
+What a signal is made of, and what a filter does to each frequency, are in one
+[sheet](spectrum.md): the key Q, or its button beside the others.
