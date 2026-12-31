@@ -180,9 +180,9 @@ mod tests {
         let last = legs(&[&["c26", "c30"]]);
         assert_eq!(shift_along(&last, Vec3::X, PITCH, true), None);
         // What stands over the gap only goes along it.
-        let over = legs(&[&["e20", "f20"], &["b22", "b23"]]);
+        let over = legs(&[&["e20", "f22"], &["b22", "b23"]]);
         assert_eq!(shift_along(&over, back, PITCH, true), None);
-        assert_eq!(step(&over, Vec3::X, 1.0), [["e21", "f21"], ["b23", "b24"]]);
+        assert_eq!(step(&over, Vec3::X, 1.0), [["e21", "f23"], ["b23", "b24"]]);
     }
 
     #[test]

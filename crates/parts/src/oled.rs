@@ -338,7 +338,35 @@ impl Oled {
         let mut lit = [0_u32; Panel::WORDS];
         let shines = self.fed && self.on && self.pumps;
         if shines {
-            for y in 0..Panel::DOWN {
+            // A row of the glass at a time: eight bytes side by side, turned
+            // over, are a byte of each of eight rows.
+            let mut rows = [[0_u32; Panel::ACROSS / 32]; Panel::DOWN];
+            for (page, bytes) in self
+                .memory
+                .as_chunks::<{ Panel::ACROSS }>()
+                .0
+                .iter()
+                .enumerate()
+            {
+                for (group, eight) in bytes.as_rchunks().1.iter().rev().enumerate() {
+                    let mut x = u64::from_be_bytes(*eight);
+                    let t = (x ^ (x >> 7)) & 0x00aa_00aa_00aa_00aa;
+                    x ^= t ^ (t << 7);
+                    let t = (x ^ (x >> 14)) & 0x0000_cccc_0000_cccc;
+                    x ^= t ^ (t << 14);
+                    let t = (x ^ (x >> 28)) & 0x0000_0000_f0f0_f0f0;
+                    x ^= t ^ (t << 28);
+                    for (row, byte) in x.to_le_bytes().into_iter().enumerate() {
+                        rows[page * 8 + row][group / 4] |= u32::from(byte) << (group % 4 * 8);
+                    }
+                }
+            }
+            for (y, shown) in lit
+                .as_chunks_mut::<{ Panel::ACROSS / 32 }>()
+                .0
+                .iter_mut()
+                .enumerate()
+            {
                 // The module is read with the last row of the chip at the top.
                 let line = if self.backwards {
                     y
@@ -352,12 +380,14 @@ impl Oled {
                     line
                 };
                 let row = (line + usize::from(self.first)) % Panel::DOWN;
-                for x in 0..Panel::ACROSS {
-                    let segment = Panel::ACROSS - 1 - x;
-                    let byte = self.memory[row / 8 * Panel::ACROSS + segment];
-                    let dot = self.all_lit || (byte >> (row % 8) & 1 == 1) != self.inverse;
-                    let bit = x + Panel::ACROSS * y;
-                    lit[bit / 32] |= u32::from(dot) << (bit % 32);
+                for (shown, word) in shown.iter_mut().zip(rows[row]) {
+                    *shown = if self.all_lit {
+                        u32::MAX
+                    } else if self.inverse {
+                        !word
+                    } else {
+                        word
+                    };
                 }
             }
         }
@@ -885,5 +915,46 @@ mod tests {
             oled.take(Time::ZERO, 0xae),
             Err(EngineError::Unsupported(_))
         ));
+    }
+
+    /// The glass worked out a dot at a time, as the data sheet tells it.
+    fn dot_by_dot(oled: &Oled) -> [u32; Panel::WORDS] {
+        let mut lit = [0_u32; Panel::WORDS];
+        for y in 0..Panel::DOWN {
+            let mut line = if oled.backwards {
+                y
+            } else {
+                Panel::DOWN - 1 - y
+            };
+            let (still, goes) = (usize::from(oled.area.0), usize::from(oled.area.1));
+            if (still..still + goes).contains(&line) {
+                line = still + (line - still + usize::from(oled.risen)) % goes;
+            }
+            let row = (line + usize::from(oled.first)) % Panel::DOWN;
+            for x in 0..Panel::ACROSS {
+                let byte = oled.memory[row / 8 * Panel::ACROSS + Panel::ACROSS - 1 - x];
+                let dot = oled.all_lit || (byte >> (row % 8) & 1 == 1) != oled.inverse;
+                let bit = x + Panel::ACROSS * y;
+                lit[bit / 32] |= u32::from(dot) << (bit % 32);
+            }
+        }
+        lit
+    }
+
+    #[test]
+    fn a_row_at_a_time_shows_what_a_dot_at_a_time_does() {
+        let (mut oled, panel) = fed();
+        (oled.on, oled.pumps) = (true, true);
+        // The memory is noise, so every place in it tells itself from the rest.
+        for setting in 0..64_u8 {
+            oled.backwards = setting & 1 == 1;
+            oled.inverse = setting & 2 == 2;
+            oled.all_lit = setting % 16 == 15;
+            oled.first = setting % 13 * 5;
+            oled.area = [(0, 64), (16, 32), (0, 1), (8, 0)][usize::from(setting >> 2 & 3)];
+            oled.risen = setting % oled.area.1.max(1);
+            oled.show();
+            assert_eq!(panel.dots(), dot_by_dot(&oled), "{setting}: {oled:?}");
+        }
     }
 }

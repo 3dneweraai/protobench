@@ -124,7 +124,11 @@ impl Snap<'_> {
                 }
                 // Of two as far, the one the pointer is nearer to.
                 let aside = (at - over).with_y(0.0).length() / PITCH;
-                let joined = if self.is_joined(&legs) { APART } else { 0.0 };
+                let joined = if self.is_joined(kind, &legs) {
+                    APART
+                } else {
+                    0.0
+                };
                 near.push((far + joined + aside * 0.01, legs));
             }
             near.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -144,9 +148,14 @@ impl Snap<'_> {
         })
     }
 
-    /// Whether a wire joins two of these.
-    fn is_joined(&self, legs: &[Terminal]) -> bool {
-        let on = |end: Terminal| legs.iter().position(|leg| leg.is_joined_to(end));
+    /// Whether a wire joins two of these legs.
+    fn is_joined(&self, kind: Kind, legs: &[Terminal]) -> bool {
+        let holes = kind.holes(legs);
+        // One with no name is as good as the one of the same metal.
+        let on = |end: Terminal| {
+            let foot = holes.iter().position(|hole| hole.is_joined_to(end));
+            foot.map(|foot| foot % legs.len())
+        };
         let mut wires = self.project.wires.iter();
         wires.any(|wire| on(wire.from).zip(on(wire.to)).is_some_and(|(a, b)| a != b))
     }
@@ -314,6 +323,24 @@ mod tests {
             at: at(name),
             blocked: None,
         }
+    }
+
+    #[test]
+    fn a_button_lands_where_its_four_legs_fit() {
+        let mut project = Project::empty("Button", "blink.hex");
+        let held = over(&["e10", "f12"]);
+        let land = |project: &Project| landing(project, false, Kind::Button, &held, None);
+        let (landed, blocked) = land(&project);
+        assert_eq!(landed, ["e10", "f12"]);
+        assert_eq!(blocked, None);
+        // Something in the hole of a leg with no name is in the way too.
+        project.add_wire(at("D3"), at("f10"));
+        let (landed, blocked) = land(&project);
+        assert_eq!(landed, ["e9", "f11"]);
+        assert_eq!(blocked, None);
+        // And a wire from one contact to the other leaves it doing nothing.
+        (project.wires[0].from, project.wires[0].to) = (at("j10"), at("a12"));
+        assert_ne!(land(&project).0, ["e10", "f12"]);
     }
 
     #[test]
