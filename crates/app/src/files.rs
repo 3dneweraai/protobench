@@ -19,7 +19,7 @@ use eframe::egui::{
     text::{CCursor, CCursorRange},
     vec2,
 };
-use protobench_project::Project;
+use protobench_project::{Board, Project};
 use protobench_publish::{PROJECT, Repository, slug, write_hex};
 
 use self::{
@@ -58,9 +58,6 @@ use crate::{
     theme::{self, Glass, Tokens, icon},
 };
 
-/// How many bytes of program an Uno takes: its 32 KB of flash, less the 512
-/// of the bootloader.
-const FLASH: usize = 32_256;
 /// How wide the tree is, beside the text.
 const TREE: f32 = 184.0;
 /// With less room than this, the tree and the text show one at a time.
@@ -565,21 +562,24 @@ fn note(entry: &Entry, listing: &Listing, may_type: bool) -> String {
     }
 }
 
-/// How much of what an Uno takes a program fills: in words, and as a part
-/// of one.
-fn filled(text: &str) -> (String, f32) {
+/// How much of what a board takes a program fills: in words, and as a part of
+/// one.
+fn filled(board: Board, text: &str) -> (String, f32) {
     // Each record says how many bytes it has, in its first two digits.
     let bytes: usize = text
         .lines()
         .filter(|line| line.get(7..9) == Some("00"))
         .filter_map(|line| usize::from_str_radix(line.get(1..3)?, 16).ok())
         .sum();
+    let most = board.flash();
     // A program is a few thousand bytes.
     #[allow(clippy::cast_precision_loss)]
-    let part = bytes as f32 / FLASH as f32;
+    let part = bytes as f32 / most as f32;
     let of = tr("of", "de");
-    let takes = tr("bytes of an Uno", "bytes de um Uno");
-    let said = format!("{bytes} {of} {FLASH} {takes} ({:.1} %)", part * 100.0);
+    let takes = tr("bytes of the", "bytes do");
+    let [name, nome] = board.called();
+    let name = tr(name, nome);
+    let said = format!("{bytes} {of} {most} {takes} {name} ({:.1} %)", part * 100.0);
     (said, part)
 }
 
@@ -1036,10 +1036,10 @@ fn read(ui: &mut Ui, view: &mut View, entry: &Entry, size: Vec2) {
     });
 }
 
-/// How much of what an Uno takes a program fills.
-fn meter(ui: &mut Ui, text: &str) {
+/// How much of what the board takes a program fills.
+fn meter(ui: &mut Ui, board: Board, text: &str) {
     let t = theme::of(ui);
-    let (said, part) = filled(text);
+    let (said, part) = filled(board, text);
     let fits = part <= 1.0;
     let ink = if fits { t.ink } else { t.danger };
     ui.add(egui::Label::new(theme::figure(said, 11.5, ink)).truncate());
@@ -1253,7 +1253,7 @@ mod tests {
     fn a_program_says_how_much_of_the_chip_it_fills() {
         let opened = Opened::blink().unwrap();
         let hex = write_hex(&opened.program);
-        let (said, part) = filled(&hex);
+        let (said, part) = filled(Board::default(), &hex);
         let bytes = opened.program.len() * 2;
         assert!(said.starts_with(&format!("{bytes} ")), "{said}");
         assert!(said.contains("32256"), "{said}");
@@ -1261,8 +1261,9 @@ mod tests {
         let expected = bytes as f32 / 32_256.0;
         assert!((part - expected).abs() < 1e-6);
         // One too large is more than the whole of it.
-        let (_, part) = filled(&write_hex(&vec![0x0000; 16_200]));
-        assert!(part > 1.0);
+        let more = write_hex(&vec![0x0000; 16_000]);
+        assert!(filled(Board::default(), &more).1 < 1.0);
+        assert!(filled(Board::named("nano").unwrap(), &more).1 > 1.0);
     }
 
     #[test]

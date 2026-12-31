@@ -92,11 +92,12 @@ pub(super) fn source(
             None,
         );
     };
-    let mut way = firmware::way_back(&text);
+    let board = opened.project.board;
+    let mut way = firmware::way_back(board, &text);
     let mut why = None;
     if way.is_none() {
-        why = place.compile(&text).err();
-        way = firmware::way_back(&text);
+        why = place.compile(board, &text).err();
+        way = firmware::way_back(board, &text);
     }
     match way {
         Some((program, map)) if program == opened.program => {

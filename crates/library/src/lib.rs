@@ -12,7 +12,7 @@ mod formula;
 mod ours;
 mod package;
 
-pub use board::{Board, BoardPin, Gives, Light, OnDesk, Supply, Usb};
+pub use board::{Board, BoardPin, Gives, Light, OnDesk, Program, Supply, Usb};
 pub use boards::{OUR_BOARDS, our_boards};
 pub use formula::{Formula, Setting};
 pub use ours::{OURS, ours};

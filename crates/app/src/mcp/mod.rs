@@ -40,7 +40,7 @@ use protobench_project::{Project, Severity, findings};
 use serde_json::{Value, json};
 
 use crate::{
-    EXAMPLES, Example, FLASH, IDLE, Opened, SOURCES, firmware, follow, libraries, library,
+    EXAMPLES, Example, IDLE, Opened, SOURCES, firmware, follow, libraries, library,
     live::{self, Act},
     sim::Sim,
     sketches,
@@ -864,7 +864,8 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     let firmware = place.beside(&files.project, &named)?;
     // What is wrong with the circuit is said before anything is compiled.
     let mut made = make(place, args, &files, &named, was.as_ref())?;
-    let compiled = code.map(|code| place.compile(code)).transpose()?;
+    let board = made.project.board;
+    let compiled = code.map(|code| place.compile(board, code)).transpose()?;
     // That took a while, and the person may have changed the project since:
     // from here to the last file written, nobody else writes them.
     let _alone = place.is_here().then(|| live::hold(&files.project));
@@ -872,6 +873,13 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     let was = there(&files.project)?;
     if was != before {
         made = make(place, args, &files, &named, was.as_ref())?;
+        if code.is_some() && made.project.board != board {
+            return Err(
+                "the person put the circuit on another board meanwhile: `read` it, and `build` \
+                 again"
+                    .to_owned(),
+            );
+        }
     }
     let Made {
         mut project,
@@ -900,9 +908,11 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     let hex = hex.unwrap_or_else(|| IDLE.to_owned());
     let program = parse_hex(&hex).map_err(|e| format!("the firmware, {named}: {e}"))?;
     let bytes = program.len() * 2;
-    if bytes > FLASH {
+    let most = project.board.flash();
+    if bytes > most {
+        let [name, _] = project.board.called();
         return Err(format!(
-            "the firmware takes {bytes} bytes, and an Uno has {FLASH}"
+            "the firmware takes {bytes} bytes, and the {name} has {most}"
         ));
     }
     protobench_project::build(&project, &program).map_err(|e| e.to_string())?;
@@ -948,10 +958,10 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     }
     let more = match code.map(firmware::Written::of) {
         Some(firmware::Written::Sketch) => {
-            format!("Firmware compiled, as an Arduino sketch: {bytes} bytes of {FLASH}.\n")
+            format!("Firmware compiled, as an Arduino sketch: {bytes} bytes of {most}.\n")
         }
         Some(firmware::Written::C) => {
-            format!("Firmware compiled, as plain C: {bytes} bytes of {FLASH}.\n")
+            format!("Firmware compiled, as plain C: {bytes} bytes of {most}.\n")
         }
         None if is_filled && was.is_some() => format!(
             "{named}, the firmware the project names, was not there: one that does nothing is in \

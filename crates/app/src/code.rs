@@ -12,9 +12,10 @@ use eframe::egui::{
 };
 use eframe::egui::{Key, Modifiers};
 use protobench_engine_avr::parse_hex;
+use protobench_project::Board;
 
 use crate::{
-    FLASH, Opened,
+    Opened,
     app::App,
     debug::Why,
     feature::{Action, Feature, Heard, Section, Sign},
@@ -99,13 +100,14 @@ const DOT: f32 = 14.0;
 
 /// What compiles a source.
 #[cfg(not(target_arch = "wasm32"))]
-type Compiler = fn(&str) -> Answer;
+type Compiler = fn(Board, &str) -> Answer;
 
 /// What a compiler answers: a HEX and what was warned, or why there is none.
 type Answer = Result<(String, String), String>;
 
-/// A source that is being compiled, and where the answer comes.
-type Job = (String, std::sync::mpsc::Receiver<Answer>);
+/// A source that is being compiled, for which board, and where the answer
+/// comes.
+type Job = (Board, String, std::sync::mpsc::Receiver<Answer>);
 
 /// The way back from the program on the bench to the lines of its source.
 #[derive(Debug, Default)]
@@ -428,13 +430,14 @@ impl Code {
     #[cfg(not(target_arch = "wasm32"))]
     fn ask(
         &self,
+        board: Board,
         text: String,
         wake: impl FnOnce() + Send + 'static,
     ) -> std::sync::mpsc::Receiver<Answer> {
         let (answer, job) = std::sync::mpsc::channel();
         let compiler = self.compiler;
         std::thread::spawn(move || {
-            let _ = answer.send(compiler(&text));
+            let _ = answer.send(compiler(board, &text));
             wake();
         });
         job
@@ -442,17 +445,24 @@ impl Code {
 
     /// Gives a text to the compiler of the page, which is a worker of its own.
     #[cfg(target_arch = "wasm32")]
-    fn ask(&self, text: String, wake: impl Fn() + 'static) -> std::sync::mpsc::Receiver<Answer> {
+    fn ask(
+        &self,
+        board: Board,
+        text: String,
+        wake: impl Fn() + 'static,
+    ) -> std::sync::mpsc::Receiver<Answer> {
         let (answer, job) = std::sync::mpsc::channel();
         if let Some(compiler) = &self.compiler {
-            compiler.compile(text, answer, wake);
+            compiler.compile(board, text, answer, wake);
         }
         job
     }
 
-    /// Compiles what is written, unless something is being compiled.
+    /// Compiles what is written for this board, unless something is being
+    /// compiled.
     fn start(
         &mut self,
+        board: Board,
         #[cfg(not(target_arch = "wasm32"))] wake: impl FnOnce() + Send + 'static,
         #[cfg(target_arch = "wasm32")] wake: impl Fn() + 'static,
     ) {
@@ -460,7 +470,7 @@ impl Code {
             return;
         }
         let text = self.text.clone();
-        self.job = Some((text.clone(), self.ask(text, wake)));
+        self.job = Some((board, text.clone(), self.ask(board, text, wake)));
         self.built = Built::Building;
         self.notes.clear();
     }
@@ -468,28 +478,30 @@ impl Code {
     /// The text that was compiled and what came of it, once it is done.
     fn take(&mut self) -> Option<(String, Answer)> {
         use std::sync::mpsc::TryRecvError;
-        let (_, job) = self.job.as_ref()?;
+        let (.., job) = self.job.as_ref()?;
         let answer = match job.try_recv() {
             Ok(answer) => answer,
             Err(TryRecvError::Empty) => return None,
             Err(TryRecvError::Disconnected) => Err("the compiler stopped".to_owned()),
         };
-        let (text, _) = self.job.take()?;
+        let (_, text, _) = self.job.take()?;
         Some((text, answer))
     }
 }
 
-/// A HEX file as a program that fits the chip.
-fn program(hex: &str) -> Result<Vec<u16>, String> {
+/// A HEX file as a program that fits the board.
+fn program(board: Board, hex: &str) -> Result<Vec<u16>, String> {
     let program = parse_hex(hex).map_err(|e| e.to_string())?;
     let bytes = program.len() * 2;
     if program.is_empty() {
         return Err(tr("there is no program in it", "não há programa nele").to_owned());
     }
-    if bytes > FLASH {
+    let most = board.flash();
+    if bytes > most {
         let takes = tr("the program takes", "o programa ocupa");
-        let has = tr("bytes, and an Uno has", "bytes, e um Uno tem");
-        return Err(format!("{takes} {bytes} {has} {FLASH}"));
+        let [name, nome] = board.called();
+        let has = format!("{} {}", tr("bytes, and the", "bytes, e o"), tr(name, nome));
+        return Err(format!("{takes} {bytes} {has} {} {most}", tr("has", "tem")));
     }
     Ok(program)
 }
@@ -638,6 +650,12 @@ impl App {
             self.code.show(&opened.program, source, name);
             self.keep();
         }
+        let board = self.sim.opened.project.board;
+        if self.code.job.as_ref().is_some_and(|job| job.0 != board) {
+            // The board was changed meanwhile: what was asked is of no use.
+            self.code.job = None;
+            self.build(ctx);
+        }
         if let Some((text, answer)) = self.code.take() {
             self.built(text, answer);
             #[cfg(target_arch = "wasm32")]
@@ -673,7 +691,8 @@ impl App {
         if !was_asked && !is_wanted {
             return;
         }
-        match firmware::way_back(&self.code.clean) {
+        let board = self.sim.opened.project.board;
+        match firmware::way_back(board, &self.code.clean) {
             Some((program, map)) if program == self.sim.opened.program => {
                 self.sim.debug.map = Some(map);
                 self.code.way = Way::Unasked;
@@ -684,7 +703,7 @@ impl App {
                 let ctx = ctx.clone();
                 let text = self.code.clean.clone();
                 // What it is for is remembered where it is compiled.
-                let done = self.code.ask(text, move || ctx.request_repaint());
+                let done = self.code.ask(board, text, move || ctx.request_repaint());
                 self.code.way = Way::Asked(done);
             }
         }
@@ -709,13 +728,15 @@ impl App {
     /// Compiles what is written, unless it is being compiled already.
     pub(crate) fn build(&mut self, ctx: &egui::Context) {
         let ctx = ctx.clone();
-        self.code.start(move || ctx.request_repaint());
+        let board = self.sim.opened.project.board;
+        self.code.start(board, move || ctx.request_repaint());
     }
 
     /// The compiler is done with a text. A program goes on the bench in the
     /// place of the one that is there, and can be taken back like any change.
     fn built(&mut self, text: String, answer: Answer) {
-        let made = answer.and_then(|(hex, said)| Ok((program(&hex)?, said)));
+        let board = self.sim.opened.project.board;
+        let made = answer.and_then(|(hex, said)| Ok((program(board, &hex)?, said)));
         let (program, said) = match made {
             Ok(made) => made,
             Err(said) => return self.code.fail(said),
@@ -779,7 +800,7 @@ impl App {
             ));
             return;
         }
-        let program = match program(hex) {
+        let program = match program(self.sim.opened.project.board, hex) {
             Ok(program) => program,
             Err(error) => return self.tell(&format!("{name}: {error}.")),
         };
@@ -1250,7 +1271,8 @@ impl App {
             Built::Done { bytes, said } => {
                 let on = tr("On the bench:", "Na bancada:");
                 let of = tr("bytes of", "bytes de");
-                let text = format!("{on} {bytes} {of} {FLASH}.");
+                let most = self.sim.opened.project.board.flash();
+                let text = format!("{on} {bytes} {of} {most}.");
                 ui.label(small(&text, t.ok));
                 self.code_notes(ui, t);
                 if !said.is_empty() {
@@ -1377,9 +1399,14 @@ mod tests {
         assert_eq!(program(crate::IDLE).unwrap(), [0xCFFF]);
         assert!(program("this is not hex").is_err());
         assert!(program(":00000001FF\n").is_err());
-        let big = protobench_publish::write_hex(&vec![0; FLASH / 2 + 1]);
-        assert!(program(&big).unwrap_err().contains("32256"));
-        assert!(program(&protobench_publish::write_hex(&vec![0; FLASH / 2])).is_ok());
+        let big = protobench_publish::write_hex(&vec![0; Board::default().flash() / 2 + 1]);
+        let uno = Board::default();
+        assert!(program(uno, &big).unwrap_err().contains("32256"));
+        let whole = protobench_publish::write_hex(&vec![0; uno.flash() / 2]);
+        assert!(program(uno, &whole).is_ok());
+        // It is more than a Nano has room for beside its bootloader.
+        let nano = Board::named("nano").unwrap();
+        assert!(program(nano, &whole).unwrap_err().contains("30720"));
     }
 
     #[test]
@@ -1436,7 +1463,7 @@ mod tests {
 
     /// A compiler that makes a program of two words out of any text, and
     /// finds an error where the text says there is one.
-    fn pretend(code: &str) -> Answer {
+    fn pretend(_: Board, code: &str) -> Answer {
         if code.contains("nothing") {
             return Err(
                 "the firmware does not compile:\nmain.c:2:12: error: 'nothing' \
@@ -1475,10 +1502,10 @@ mod tests {
 
         // What does not compile stays where it is, with its lines named.
         code.text = "int main(void) {\n    return nothing;\n}\n".to_owned();
-        code.start(|| {});
+        code.start(Board::default(), || {});
         assert_eq!(code.built, Built::Building);
         // A second press while it compiles asks for nothing more.
-        code.start(|| panic!("it was already compiling"));
+        code.start(Board::default(), || panic!("it was already compiling"));
         let (text, answer) = wait(&mut code);
         assert_eq!(text, code.text);
         code.fail(answer.unwrap_err());
@@ -1490,11 +1517,11 @@ mod tests {
 
         // What compiles is the text of the program it became, warnings and all.
         code.text = "int unused;\nint main(void) {}\n".to_owned();
-        code.start(|| {});
+        code.start(Board::default(), || {});
         assert_eq!((code.notes.len(), &code.built), (0, &Built::Building));
         let (text, answer) = wait(&mut code);
         let (hex, said) = answer.unwrap();
-        let made = program(&hex).unwrap();
+        let made = program(Board::default(), &hex).unwrap();
         code.done(&made, ("blink.c".to_owned(), text), said);
         assert!(!code.is_edited() && code.known && code.is_of(&made));
         assert!(matches!(&code.built, Built::Done { bytes: 4, said } if said.contains("unused")));
@@ -1505,7 +1532,7 @@ mod tests {
         assert_eq!((code.text.as_str(), &code.built), (BLINK, &Built::Not));
         assert_eq!(code.notes, []);
         // And a build that another program overtook is not waited for.
-        code.start(|| {});
+        code.start(Board::default(), || {});
         code.show(
             &made,
             Some(source("int main(void) {}")),
@@ -1773,7 +1800,7 @@ mod tests {
         assert!(said.contains(".hex"), "{said}");
         let said = drop_file(&mut harness, "broken.HEX", ":10000000");
         assert!(said.starts_with("broken.HEX: "), "{said}");
-        let big = protobench_publish::write_hex(&vec![0; FLASH / 2 + 1]);
+        let big = protobench_publish::write_hex(&vec![0; Board::default().flash() / 2 + 1]);
         let said = drop_file(&mut harness, "big.hex", &big);
         assert!(said.contains("32256"), "{said}");
         assert_eq!(harness.state().sim.opened, blink);
@@ -1950,8 +1977,11 @@ mod tests {
             include_str!("../assets/start.c"),
             include_str!("../assets/start.pt.c"),
         ] {
-            let (hex, said) = crate::firmware::compile(text).unwrap();
-            assert_eq!((program(&hex).unwrap(), said.as_str()), (start.clone(), ""));
+            let (hex, said) = crate::firmware::compile(Board::default(), text).unwrap();
+            assert_eq!(
+                (program(Board::default(), &hex).unwrap(), said.as_str()),
+                (start.clone(), "")
+            );
         }
     }
 }

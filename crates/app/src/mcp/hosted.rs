@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use protobench_project::Project;
+use protobench_project::{Board, Project};
 use serde_json::{Value, json};
 
 use super::{Files, firmware, kept::Runs, sandbox};
@@ -719,12 +719,12 @@ impl Place<'_> {
 
     /// Compiles firmware: here with the compiler there is, and for a stranger
     /// shut in, in a container or in a process, when it is its turn.
-    pub(super) fn compile(&self, code: &str) -> Result<(String, String), String> {
+    pub(super) fn compile(&self, board: Board, code: &str) -> Result<(String, String), String> {
         match self {
-            Self::Local => firmware::compile(code),
+            Self::Local => firmware::compile(board, code),
             Self::Hosted(host, session) => {
                 let _turn = host.turn(session)?;
-                sandbox::compile(host.shut, code)
+                sandbox::compile(host.shut, board, code)
             }
         }
     }

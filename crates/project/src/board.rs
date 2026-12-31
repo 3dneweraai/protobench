@@ -187,6 +187,16 @@ impl Board {
         &our_boards()[self.0]
     }
 
+    /// What it is called, in English and in Portuguese.
+    pub fn called(self) -> [&'static str; 2] {
+        self.package().name.each_ref().map(String::as_str)
+    }
+
+    /// How many bytes of program it takes, beside its bootloader.
+    pub fn flash(self) -> usize {
+        self.package().program.flash
+    }
+
     /// Whether it is the one a project is on when it says none.
     #[allow(clippy::trivially_copy_pass_by_ref)] // `serde` asks for it so.
     pub fn is_usual(&self) -> bool {

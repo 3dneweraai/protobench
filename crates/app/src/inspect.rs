@@ -10,7 +10,6 @@ use eframe::egui::{
 use protobench_engine_avr::{Atmega328p, Counts, TimerLook, Wave};
 
 use crate::{
-    FLASH,
     app::App,
     bars::{Bar, OnBar},
     column::Column,
@@ -975,14 +974,15 @@ impl App {
         #[allow(clippy::cast_precision_loss)]
         let size = |bytes: usize| bytes as f32;
         let flash = self.sim.opened.program.len() * 2;
-        let value = format!("{flash} bytes · {:.0}%", share(size(flash), size(FLASH)));
+        let board = self.sim.opened.project.board;
+        let whole = size(board.flash());
+        let value = format!("{flash} bytes · {:.0}%", share(size(flash), whole));
         pair(
             ui,
             tr("Flash of the program", "Flash do programa"),
             &value,
             false,
         );
-        let whole = size(FLASH);
         bar(ui, t, &[(0.0, size(flash) / whole, t.accent)]);
 
         let (now, most) = (
@@ -1498,7 +1498,8 @@ mod tests {
         let mut harness = window(size, theme);
         harness.run_steps(4);
         let app = harness.state_mut();
-        let (hex, _) = crate::firmware::compile(code).unwrap();
+        let (hex, _) =
+            crate::firmware::compile(protobench_project::Board::default(), code).unwrap();
         let program = parse_hex(&hex).unwrap();
         let source = ("main.c".to_owned(), code.to_owned());
         app.github.came_with(&program, Some(source));

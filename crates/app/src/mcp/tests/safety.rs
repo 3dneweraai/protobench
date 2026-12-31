@@ -463,14 +463,15 @@ fn what_a_compiler_says_is_told_by_its_cause() {
                Serial.println(big[5]); }\nvoid loop() {}\n";
     let told = broken(&folder, big);
     assert!(
-        told.contains("bytes of RAM, and an Uno has 2048") && told.contains("take 3188 bytes"),
+        told.contains("bytes of RAM, and the Arduino Uno has 2048")
+            && told.contains("take 3188 bytes"),
         "{told}"
     );
     let big = "#include <avr/io.h>\nchar big[3000];\nint main(void) { big[PINB] = 1; for (;;) PORTB \
                = big[PINC]; }\n";
     let told = broken(&folder, big);
     assert!(
-        told.contains("take 3000 bytes of RAM, and an Uno has 2048"),
+        told.contains("take 3000 bytes of RAM, and the Arduino Uno has 2048"),
         "{told}"
     );
     let two = "const char a[20000] PROGMEM = {1};\nconst char b[20000] PROGMEM = {1};\n";
@@ -485,7 +486,7 @@ fn what_a_compiler_says_is_told_by_its_cause() {
     for code in [sketch, c] {
         let told = broken(&folder, &code);
         assert!(
-            told.contains("bytes of flash, and an Uno has 32256"),
+            told.contains("bytes of flash, and the Arduino Uno has 32256"),
             "{told}"
         );
         assert!(told.contains("takes 4"), "{told}");
