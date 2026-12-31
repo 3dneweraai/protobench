@@ -52,6 +52,8 @@ fn a_chip_by_its_name_does_what_that_chip_does() {
     assert_eq!(run(&mut both[1], 100), run(&mut large, 100));
     assert_eq!(both[0].cycles(), small.cycles());
     assert_eq!(both[1].cycles(), large.cycles());
+    assert_eq!(both[0].time(), small.time());
+    assert_eq!(both[1].time(), large.time());
     assert!(AnyAvr::new("atmega32u4", &program, hertz(), Volt(5.0)).is_none());
 }
 

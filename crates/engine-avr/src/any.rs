@@ -173,6 +173,11 @@ impl AnyAvr {
         either!(self, chip => chip.cycles())
     }
 
+    /// As [`Atmega328p::time`].
+    pub fn time(&self) -> Time {
+        either!(self, chip => chip.time())
+    }
+
     /// Whether it is asleep, waiting for something to wake it.
     pub fn is_asleep(&self) -> bool {
         either!(self, chip => chip.is_asleep())
@@ -241,6 +246,7 @@ impl AnyAvr {
             Self::Atmega328p(chip) => chip.look_for(trail.map(|trail| match trail {
                 Trail::Step => Trail::Step,
                 Trail::Write { from, count } => Trail::Write { from, count },
+                Trail::Change { from, count } => Trail::Change { from, count },
                 Trail::At(addresses) => Trail::At(all_small(&addresses)),
             })),
             Self::Atmega2560(chip) => chip.look_for(trail),
