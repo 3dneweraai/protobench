@@ -54,8 +54,10 @@ With `--hosted` nobody is given a file of the computer it runs on:
   page: see [the page](#what-the-page-does-with-a-link).
 - A tool that is not there says so in [its page](tools/): the ones that reach
   what is on this computer, and the versions, which a session does not keep.
-- Firmware is compiled in a container that is made for that one compile and
-  thrown away: see [compiling](#compiling-the-code-of-a-stranger).
+- Firmware is compiled shut in: in a container that is made for that one
+  compile and thrown away, or, with `--compiler here`, in a process of the
+  server that the kernel shuts in, for where there is no Docker to ask: see
+  [compiling](#compiling-the-code-of-a-stranger).
 - A session that nobody called for an hour is forgotten with its folder, and
   one that never built a project after 5 minutes. So is every session when the
   server stops: what a stopped server left under `--root` is removed by the
@@ -78,6 +80,7 @@ With `--hosted` nobody is given a file of the computer it runs on:
 | `--projects N` | Projects a session keeps. | 16 |
 | `--at-once N` | Runs and compiles at once, of all sessions. | 2 |
 | `--rate N` | Runs and compiles a session may ask for in a minute. | 12 |
+| `--compiler container` or `here` | Where the code of a stranger is compiled: in a container Docker is asked for, or `here`, in a process of the server that the kernel shuts in. | `container` |
 
 A token is 16 letters or more, with no space: `openssl rand -hex 32` makes
 one. A client sends it as `Authorization: Bearer <token>`, and without it is
@@ -125,7 +128,7 @@ The Streamable HTTP transport of the Model Context Protocol, as its revision
 | `GET /mcp` | 405: the server never tells anything by itself, so there is no stream to listen to. |
 | `DELETE /mcp` with `Mcp-Session-Id` | 204, and the session is gone. 405 when not hosted. |
 | `GET /shared/<key>/<name>` | Hosted: a project of a session, for the page. |
-| `GET /health` | 200 and `ok`. |
+| `GET /health` | 200 and `ok`, by whatever name the server is asked. |
 
 - **Sessions.** Hosted, the reply to `initialize` comes with `Mcp-Session-Id`,
   256 random bits. Every request after it sends it back. Without it the answer
@@ -138,9 +141,10 @@ The Streamable HTTP transport of the Model Context Protocol, as its revision
   named with `--origin`. Any other is answered 403. A request with no
   `Origin` does not come from a page.
 - **`Host`** has to name this computer (`localhost`, `127.0.0.1`, `[::1]`) or
-  the host of `--public`. Any other is answered 403. Together with `Origin`
-  this is what stops a page from reaching a server on your own computer by
-  making the browser take it for its own site (DNS rebinding).
+  the host of `--public`. Any other is answered 403, but for `/health`.
+  Together with `Origin` this is what stops a page from reaching a server on
+  your own computer by making the browser take it for its own site (DNS
+  rebinding).
 - **`Content-Type`** has to be `application/json`, which a page cannot send
   across sites without asking first.
 
@@ -213,7 +217,13 @@ which trust this computer; Safari does not. A server for others is behind
 
 Compiling runs nothing of the program, but the compiler reads any file its
 source names (`#include "/etc/passwd"`, `.incbin`), and can be made to take
-all the memory and time there is. So, hosted, each compile is one
+all the memory and time there is. So, hosted, a compile is shut in, in one of
+two ways. The compiler of the computer is never used with nothing around it.
+
+### In a container for each compile
+
+This is `--compiler container`, and what there is when the option is left
+out. Each compile is one
 
 ```
 docker run --rm --interactive --pull never --network none --ipc none
@@ -231,8 +241,9 @@ docker run --rm --interactive --pull never --network none --ipc none
   and it runs as nobody, with no capability and no way to get one.
 - 384 MB, one processor, 64 processes, 20 seconds. The server waits 25, then
   stops the container itself. The most a library asks for is 235 MB, U8g2.
-- 64 kB of source at most go in. 256 kB of program and 64 kB of what the
-  compiler says are listened to; past that the container is stopped.
+- 64 kB of source at most go in. 4 MB of program, with what is known of its
+  lines, and 64 kB of what the compiler says are listened to; past that the
+  container is stopped.
 - The image is never fetched: `--pull never`. One that is not on the computer
   is not looked for under that name anywhere else.
 - A sketch is shut in the same way, with the same limits: only what runs
@@ -241,8 +252,106 @@ docker run --rm --interactive --pull never --network none --ipc none
   largest libraries are compiled once, when the image is made, and are part of
   it, which is only read: what one person compiles is never found by another.
 
-The compiler of the computer itself is never used when hosted, even when
-there is one. `PROTOBENCH_AVR_IMAGE` names another image.
+`PROTOBENCH_AVR_IMAGE` names another image. The server has to be able to
+ask Docker for containers, and whoever can ask that of Docker has the whole
+computer: that is the first thing [not defended](#what-is-not-defended), and
+why there is the other way.
+
+### In a process of the server
+
+A server that is given no Docker socket has nobody to ask for a container.
+With `--compiler here` it compiles in a process of its own, with the avr-gcc
+and the arduino-cli of the computer it runs on, which the image of
+`tools/mcp-host` has. Each compile is
+
+```
+sh -c '…' /tmp/protobench-compile-… env -i PATH=… HOME=… TMPDIR=…
+    prlimit --data=402653184 --cpu=30 --fsize=8388608 --nofile=256 --core=0
+    setpriv --no-new-privs --pdeathsig KILL --landlock-access fs
+        --landlock-rule path-beneath:execute,read-file,read-dir:/usr
+        --landlock-rule path-beneath:execute,read-file,read-dir:/opt/arduino
+        --landlock-rule path-beneath:read-file:/etc/ld.so.cache
+        --landlock-rule path-beneath:read-file,write-file:/dev/null
+        --landlock-rule path-beneath::/tmp/protobench-compile-…
+    enosys -s socket -s socketpair -s io_uring_setup --
+    timeout -s KILL 20 sh -c '…'
+```
+
+`setpriv`, `prlimit` and `enosys` are of util-linux, 2.39 or newer, and
+`timeout` of coreutils. None of them asks the system for what a plain user
+may not ask: it works as nobody, with no capability, under
+`no-new-privileges`, in a container whose root is only read.
+
+- The compiler runs as the same user as the server, so who it is keeps it
+  from nothing. What does is **Landlock**: of all the files of the computer
+  the kernel lets it open the compilers, to read and to run, and one folder
+  to write in. `/etc`, `/proc`, `/dev` and the folders of the sessions are
+  not in that list. `#include "/etc/passwd"`, `#include "/proc/1/environ"`,
+  `#include "/dev/zero"`, and an `#include` or an `.incbin` of the file of
+  another session by its whole name, are all answered `Permission denied`.
+- That one folder is made for the compile, for the user of the server alone,
+  and removed when the compile is over, however it ended.
+- It is given **no socket**: asking the kernel for one is answered as if
+  there were no such thing. And it is told nothing the server was started
+  with, so not its token.
+- Each of its processes may write to 384 MB of memory, take 30 s of a
+  processor and write files of 8 MB. The clock gives all of them 20 s, and
+  at 25 the server stops the whole group. A sketch is compiled by two
+  compilers at once, and arduino-cli works on two processors, on a computer
+  with any number of them.
+- 64 kB of source go in, and 4 MB of program and 64 kB of what the compiler
+  says are listened to, as with a container.
+- Before it is shut in, a compile says of itself that it is the first to be
+  stopped when memory runs out. When the container of the server has less
+  memory than a compile asks for, it is the compile that goes, and the
+  server answers that it asked for too much.
+- **When it starts, the server tries it.** A process shut in the same way
+  has to be refused a file beside its folder, and has to find avr-gcc. Where
+  that does not hold (a kernel with no Landlock, an older util-linux, no
+  compiler) the server does not start, and says which. It never goes on to
+  compile with nothing around the compiler.
+
+It is tried with sources made to get out: by the tests of
+`crates/app/src/mcp/sandbox/shut.rs`, and by `tools/mcp-host/check.mjs`
+against the image itself, run as a server runs it, each time the image is
+made.
+
+**What this way does not do, and a container does:**
+
+- **It is the same user, in the same container, as the server.** No source
+  can run a program: the compiler reads it. But a source made for a fault in
+  the compiler itself would run as the user of the server. Landlock and the
+  filter still hold for it: no file but the compilers, no socket, and not
+  the memory of the server, which the kernel does not let a process that is
+  shut in look into. It can send the server a signal, and stop it. With a
+  container for each compile it could not do that either.
+- **Memory is counted for each process, and not for a compile.** There is no
+  limit for the whole of one without asking the system for more than a plain
+  user may. The lid on the whole is the memory of the container the server
+  is in: give it one. A source does not choose how many processes there are,
+  so two compiles at once of two compilers each are 1.5 GB at the very most,
+  and the kernel stops a compile before that when the container has less.
+- **Processes are not counted.** A limit on the processes of a user counts
+  all of that user's on the whole computer, in every container, so it would
+  refuse a compile for what another container does: none is set. The limit
+  of the container (`pids_limit`) is the lid. Two compiles at once and the
+  server were seen to have 38, threads counted.
+- **Every compile writes under the same temporary folder.** No file is
+  longer than 8 MB, but one compile can fill what the folder holds (64 MB in
+  the recipe below), and the compile beside it then fails, and is told so.
+  Nothing else is kept there but what Mesa keeps of the pictures it drew.
+- **A file is kept from being opened, not from being known of.** Whether a
+  name is there, and how long the file is, the compiler can still tell.
+  Finding the folder of a session takes guessing 128 random bits.
+- **The filter is on what the compiler asks, not a network of its own.** The
+  container still reaches the network, as the server has to be called. The
+  filter refuses a socket asked for in the way programs of this computer
+  ask, and stops a program that asks in the way of a 32-bit one. On x86-64,
+  a kernel that still answers the x32 calls would give a socket to a compiler
+  that was taken over and asked that way. No source can.
+- **It needs the kernel to have Landlock** (Linux 5.13 or newer, and on by
+  default in Debian and Ubuntu). It was tried on Linux 7.0 with util-linux
+  2.41.
 
 ## Limits
 
@@ -284,9 +393,9 @@ person with a link somebody gave them.
 | Get out through the firmware a project names. | A project is read only with the `.hex` of its own name. |
 | Read the project of someone else. | A session only sees its folder, and is found only by its id: 256 random bits from the system. A link has a key of its own, which reads and nothing more. |
 | Learn where things are on the computer. | The folder of a session is taken out of every answer. What goes wrong with Docker is written to the log of the server, not to the caller. |
-| Read files of the computer by compiling (`#include`, `.incbin`). | The compiler runs in a container that is given no folder: see above. |
-| Reach the network, or the computer, from the compiler. | No network, no capabilities, nobody, a root that is only read. A compiler that was taken over is still in that container. |
-| Take all the processor, memory or disk by compiling. | Limits on each, and a container that is stopped when it is late or loud. |
+| Read files of the computer by compiling (`#include`, `.incbin`). | The compiler runs in a container that is given no folder, or in a process the kernel lets open only the compilers and a folder of its own: see above. |
+| Reach the network, or the computer, from the compiler. | In a container: no network, no capabilities, nobody, a root that is only read, and a compiler that was taken over is still in that container. In a process: no socket, and no file but the compilers; [what that leaves](#in-a-process-of-the-server) is told above. |
+| Take all the processor, memory or disk by compiling. | Limits on each, and a compile that is stopped, with all it started, when it is late or loud. |
 | Take all the processor by running. | 40 s a run, 2 at once, 12 a minute a session, and a limit on what a call may name. |
 | Fill the disk. | 16 projects and 2 MB a session, 64 sessions: 128 MB at the very most. |
 | Take every session. | 8 at once an address, and 5 minutes for one that built nothing. |
@@ -299,13 +408,18 @@ person with a link somebody gave them.
 
 ### What is not defended
 
-- **Whoever takes over the server takes Docker with it.** The server starts
-  containers, so it talks to Docker, and on most computers that is as good as
-  being root. Nothing a caller sends goes into the command it gives Docker:
-  the source goes by standard input. But a mistake in the server would be
-  that serious. Running it against a Docker that has no root (rootless), or
-  on a machine that does nothing else, takes this down to that user or that
-  machine. This was not tried here.
+- **With a container for each compile, whoever takes over the server takes
+  Docker with it.** The server starts containers, so it talks to Docker, and
+  on most computers that is as good as being root. Nothing a caller sends
+  goes into the command it gives Docker: the source goes by standard input.
+  But a mistake in the server would be that serious. On a computer that holds
+  anything else, compile with `--compiler here` and give the server no
+  socket: a mistake in the server is then worth the container it is in.
+  Running it against a Docker that has no root (rootless) was not tried.
+- **With `--compiler here`, the compiler is not in a container of its own.**
+  It is shut in by the kernel, as [told above](#in-a-process-of-the-server)
+  with what that does not do: a compiler taken over by a fault of its own can
+  stop the server, and the limit on memory is the container's.
 - **It does not encrypt.** Without a proxy that does, a session id, a token
   and every project cross the network for anyone on the way to read.
 - **An address is not a person.** Whoever has many addresses can still take
@@ -315,9 +429,10 @@ person with a link somebody gave them.
 - **A link is a key.** Who has it reads those projects until the session
   ends. It is in the address bar of whoever opens it, and in the history of
   their browser.
-- **The kernel.** A container is not a machine of its own. A fault in the
-  kernel or in Docker lets a compiler that was taken over out. Keeping both
-  up to date is the defense, or a machine that holds nothing else.
+- **The kernel.** A container is not a machine of its own, and a process
+  shut in by Landlock still less. A fault in the kernel or in Docker lets a
+  compiler that was taken over out. Keeping both up to date is the defense,
+  or a machine that holds nothing else.
 - **What a project says.** A name, an author, the text of a program: they are
   kept and given back as they came. The page that shows them must treat them
   as text from a stranger.
@@ -332,17 +447,19 @@ person with a link somebody gave them.
 
 ## In a container
 
-`tools/mcp-host` has a `Dockerfile` for the server and a `compose.yaml` that
-runs it for this computer only: the port is published on `127.0.0.1` and
-nowhere else.
+`tools/mcp-host` has a `Dockerfile` for the server, with the compilers
+inside, and a `compose.yaml` that runs it for this computer only: the port is
+published on `127.0.0.1` and nowhere else, and the server is given **no
+Docker socket**.
 
 ```sh
-docker build -t protobench-avr-tools tools/avr-tools
 cd tools/mcp-host
-export PROTOBENCH_PAGE=https://example.org/protobench/
-export DOCKER_GID=$(stat -c %g /var/run/docker.sock)
+export PROTOBENCH_PAGE=https://protobench.3dneweraai.com/
 docker compose up --build
 ```
+
+The image is made by one build, from the top of the repository, and has the
+compilers inside: `docker build -f tools/mcp-host/Dockerfile -t protobench-mcp .`
 
 ```yaml
 services:
@@ -355,6 +472,8 @@ services:
       - --http
       - 0.0.0.0:8787
       - --hosted
+      - --compiler
+      - ${PROTOBENCH_COMPILER:-here}
       - --root
       - /sessions
       - --page
@@ -368,13 +487,9 @@ services:
     ports:
       # This computer only. Never "8787:8787", which is every network.
       - "127.0.0.1:8787:8787"
-    volumes:
-      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
-    group_add:
-      - "${DOCKER_GID:?the group of the Docker socket}"
     tmpfs:
       - /sessions:rw,noexec,nosuid,nodev,size=192m,mode=0700,uid=10001,gid=10001
-      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -387,19 +502,82 @@ services:
 - Inside the container it listens on every address, as a container has to;
   it is `ports` that keeps it on this computer. `--public` is what a page is
   told to fetch, and has to be an address the browser of the person reaches.
+- The server runs as a user of its own (10001), on a root that is only read,
+  with no capability and no way to get one. It compiles in processes of its
+  own, [shut in by the kernel](#in-a-process-of-the-server), and holds
+  nothing of Docker.
 - The sessions are kept in memory, 192 MB of it at most: they do not outlive
-  the server anyway.
-- The server runs as a user of its own, on a root that is only read, with no
-  capability. **But it holds the Docker socket**, to start the containers that
-  compile, which run beside it and not inside it. That is the first thing
-  [not defended](#what-is-not-defended).
+  the server anyway. Each compile has its folder under `/tmp`, in memory too.
+  **Both count in `mem_limit`.** Nothing is run from either, so both are
+  `noexec`.
+- Measured in a container with these limits: the server takes about 10 MB
+  when nobody calls, and 440 MB at the most while two sessions compile the
+  sketch that takes the most (U8g2) at once, files of the compilers that the
+  kernel keeps in memory counted. It was seen to do the same with 256 MB,
+  the kernel giving those files back. Those two compiles had 10 MB of `/tmp`
+  between them, and the whole had 38 processes, threads counted, of the 256.
+- `GET /health` answers 200 by any name. The image checks itself with it
+  (`HEALTHCHECK`), with the shell: there is no `curl` inside.
 - From inside the container every client comes from Docker's own address, so
   with no `PROTOBENCH_ADDRESS_HEADER` all of them share the 8 sessions of one.
 - With `PROTOBENCH_MCP_TOKEN` set, every caller is asked for it.
 - Pictures (`"picture": true` of `run`) are drawn by the processor, with
   Mesa's lavapipe, which the image has.
 
-To have it reached from elsewhere, put a proxy that encrypts in front of
-`127.0.0.1:8787`, give its address as `PROTOBENCH_PUBLIC` and the header it
-tells the client's address in as `PROTOBENCH_ADDRESS_HEADER`, and read the
-threat model again first.
+`node tools/mcp-host/check.mjs <image> <memory> <size of /tmp>` starts the
+image with the limits of `deploy/compose.yml` and is a stranger to it: it
+compiles plain C and sketches, sends the sources that try to get out, and
+says how much memory, how many processes and how much of `/tmp` it all took.
+`.github/workflows/mcp-host-check.yml` does that when a pull request changes
+how the image is made or how a compile is shut in, and pushes nothing.
+
+### With a container for each compile
+
+`compose.container.yaml`, beside it, gives the server the Docker socket, and
+`PROTOBENCH_COMPILER=container` has it ask for a container for each compile:
+
+```sh
+export PROTOBENCH_COMPILER=container
+export DOCKER_GID=$(stat -c %g /var/run/docker.sock)
+docker compose -f compose.yaml -f compose.container.yaml up --build
+```
+
+The containers that compile run beside the server, not inside it, each with
+its own limit on memory and on processes. **But the server holds the Docker
+socket**, which is the first thing [not defended](#what-is-not-defended).
+
+### On a server, behind a tunnel
+
+The bench at `https://protobench-mcp.3dneweraai.com/mcp` is this image,
+started as `deploy/compose.yml` says: no Docker socket, `--compiler here`, a
+root that is only read, the sessions and `/tmp` in memory, 256 processes. A
+tag `mcp-v…` puts a commit there, as [ci.md](ci.md#the-hosted-bench) tells.
+
+To have one of your own reached from elsewhere, put what encrypts in front of
+`127.0.0.1:8787`, a proxy or a tunnel, and tell the server the address it is
+reached at, the page that opens its links, and the header the one in front
+tells the client's address in. Behind a tunnel of Cloudflare:
+
+```
+mcp --http 0.0.0.0:8787 --hosted --compiler here --root /sessions
+    --page https://protobench.3dneweraai.com/
+    --public https://protobench-mcp.3dneweraai.com
+    --address-header CF-Connecting-IP
+```
+
+- The tunnel has to send `Host` as the name of `--public`, which is what a
+  tunnel of Cloudflare does unless it is told otherwise. A request by another
+  name is answered 403, but for `/health`.
+- Nobody may reach the port but through the tunnel: a caller that reaches it
+  directly writes what it likes in `CF-Connecting-IP`.
+- With no `--origin`, no page of a browser may call `/mcp`. An assistant does
+  not call from a page. The page of `--page` fetches what a link names, at
+  `/shared/`, without being named again.
+- An assistant that calls from the servers of its maker brings all its
+  people from a few addresses: 8 sessions of one address is then little, and
+  `--per-address` is to be raised.
+- It says one line when it starts, to standard error, and one when a compiler
+  does not start. It never writes a token, the id of a session or the key of
+  a link.
+
+Read the threat model again first.

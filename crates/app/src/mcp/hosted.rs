@@ -108,6 +108,8 @@ pub(crate) struct Hosted {
     /// The address this server is reached at, by the page.
     public: String,
     limits: Limits,
+    /// Where the code of a session is compiled.
+    shut: sandbox::Shut,
     sessions: Mutex<Sessions>,
     /// How the last runs ended, each by the id of its session.
     runs: Runs,
@@ -343,11 +345,18 @@ impl Hosted {
                 .trim_end_matches('/')
                 .to_owned(),
             limits,
+            shut: sandbox::Shut::default(),
             sessions: Mutex::default(),
             runs: Runs::new(RUNS),
             working: Mutex::new(0),
             freed: Condvar::new(),
         })
+    }
+
+    /// The same server, compiling where it is told to.
+    pub(super) fn compiling(mut self, shut: sandbox::Shut) -> Self {
+        self.shut = shut;
+        self
     }
 
     /// Starts a session for somebody at an address, when there is room for one
@@ -709,13 +718,13 @@ impl Place<'_> {
     }
 
     /// Compiles firmware: here with the compiler there is, and for a stranger
-    /// shut in a container, when it is its turn.
+    /// shut in, in a container or in a process, when it is its turn.
     pub(super) fn compile(&self, code: &str) -> Result<(String, String), String> {
         match self {
             Self::Local => firmware::compile(code),
             Self::Hosted(host, session) => {
                 let _turn = host.turn(session)?;
-                sandbox::compile(code)
+                sandbox::compile(host.shut, code)
             }
         }
     }

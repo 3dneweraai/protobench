@@ -1,0 +1,49 @@
+name: Hosted bench, tried
+
+# Makes the image of the bench for strangers, `tools/mcp-host/Dockerfile`, and
+# is a stranger to it, with the limits `deploy/compose.yml` gives it and no
+# Docker socket: `tools/mcp-host/check.mjs`. It writes in its summary how long
+# the image took to make, how large it is, and how much memory compiling took.
+#
+# It pushes nothing and puts nothing to run: `mcp-host.yml` does that, on a
+# tag. This one runs when a pull request changes how the image is made or how
+# a compile is shut in, and by hand.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tools/mcp-host/**
+      - tools/avr-tools/**
+      - deploy/**
+      - .github/workflows/mcp-host-check.yml
+      - crates/app/src/mcp/sandbox.rs
+      - crates/app/src/mcp/sandbox/**
+
+concurrency:
+  group: mcp-host-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Make the image and try it
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      # As the release makes it: one build, from the top of the repository,
+      # with nothing kept from a build before.
+      - name: Make it
+        run: |
+          began=$(date +%s)
+          docker build -f tools/mcp-host/Dockerfile -t protobench-mcp:tried .
+          took=$(( $(date +%s) - began ))
+          echo "Making the image took $(( took / 60 )) min $(( took % 60 )) s, with nothing kept from a build before." >> "$GITHUB_STEP_SUMMARY"
+      - name: A stranger tries it, with 1 GB
+        run: node tools/mcp-host/check.mjs protobench-mcp:tried 1g
+      # What it takes is not what it needs: with half of that it still has to
+      # compile, the kernel giving back the files it keeps in memory.
+      - name: And with 512 MB
+        run: node tools/mcp-host/check.mjs protobench-mcp:tried 512m

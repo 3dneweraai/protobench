@@ -6,10 +6,15 @@
 //! is only read, with nothing it may ask the kernel for, and with a limit on
 //! its memory, its processor, its processes, its files, its time and on how
 //! much it says.
+//!
+//! A server that may not ask Docker for anything compiles in a process of its
+//! own instead, shut in by the kernel: see `shut`.
+
+mod shut;
 
 use std::{
     io::{Read, Write},
-    path::Path,
+    path::PathBuf,
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicU32, Ordering},
@@ -46,19 +51,59 @@ const TOO_MUCH: &str = "the firmware took more than 20 s or 384 MB to compile, t
 /// The folder a compile works in, in the container.
 const WORK: &str = "/work";
 
-/// What is asked of Docker for one compile, of plain C or of a sketch.
-fn asked(name: &str, image: &str, written: Written) -> Vec<String> {
-    // The source comes by standard input, and only the hex and what is known
-    // of its lines go to standard output, one after the other: what the tools
-    // say goes with their errors.
+/// Where the code of a stranger is compiled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Shut {
+    /// In a container made for one compile, which this server asks Docker
+    /// for.
+    #[default]
+    Container,
+    /// In a process of this server, shut in by the kernel: for where there
+    /// is no Docker to ask.
+    Here,
+}
+
+impl Shut {
+    /// The one `--compiler` names.
+    pub(super) fn named(name: &str) -> Result<Self, String> {
+        match name {
+            "container" => Ok(Self::Container),
+            "here" => Ok(Self::Here),
+            _ => Err(format!(
+                "--compiler takes `container`, a container of Docker for each compile, or \
+                 `here`, a process of this server shut in by the kernel, not {name:?}"
+            )),
+        }
+    }
+
+    /// Sees that a compile is shut in this way on this computer, before
+    /// anybody asks for one. A container is only known when it is asked for.
+    pub(super) fn ready(self) -> Result<(), String> {
+        match self {
+            Self::Container => Ok(()),
+            Self::Here => shut::ready(),
+        }
+    }
+}
+
+/// What a shell runs for one compile, in a folder of its own. The source
+/// comes by standard input, and only the hex and what is known of its lines go
+/// to standard output, one after the other: what the tools say goes with their
+/// errors.
+fn script(written: Written) -> String {
     let source = written.file();
     let folder = source.rsplit_once('/').map_or(".", |(folder, _)| folder);
-    let script = format!(
+    format!(
         "mkdir -p {folder} && cat > {source} && {{ {}; }} 1>&2 && cat {} {}",
         written.steps().join(" && "),
         written.hex(),
         written.elf()
-    );
+    )
+}
+
+/// What is asked of Docker for one compile, of plain C or of a sketch.
+fn asked(name: &str, image: &str, written: Written) -> Vec<String> {
+    let script = script(written);
     let asked = [
         "run",
         "--rm",
@@ -120,29 +165,57 @@ fn asked(name: &str, image: &str, written: Written) -> Vec<String> {
     asked.into_iter().map(str::to_owned).collect()
 }
 
+/// What a compiler says when it was refused the memory it asked for, or a
+/// file as long as it would write, or when a part of it was stopped.
+fn is_too_much(said: &str) -> bool {
+    const TOLD: [&str; 4] = [
+        "Killed signal terminated",
+        "out of memory allocating",
+        "virtual memory exhausted",
+        "File size limit exceeded",
+    ];
+    TOLD.iter().any(|told| said.contains(told))
+}
+
+/// The name of one more compile, on this computer.
+fn next() -> String {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    format!(
+        "protobench-compile-{}-{}",
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// How a compile ended, what it wrote and what it said.
+type Told = (Ended, Vec<u8>, Vec<u8>);
+
+/// One compile in a container of its own.
+fn container(code: &str, written: Written) -> Result<Told, String> {
+    let name = next();
+    let image =
+        std::env::var("PROTOBENCH_AVR_IMAGE").unwrap_or_else(|_| firmware::IMAGE.to_owned());
+    let mut docker = Command::new("docker");
+    docker.args(asked(&name, &image, written));
+    within(docker, code, Rest::Container(&name), PATIENCE)
+}
+
 /// Compiles a program, in C or as a sketch, and answers its Intel HEX, and
 /// what the compiler had to say that was not an error.
-pub(super) fn compile(code: &str) -> Result<(String, String), String> {
-    static COUNT: AtomicU32 = AtomicU32::new(0);
+pub(super) fn compile(how: Shut, code: &str) -> Result<(String, String), String> {
     if code.len() > SOURCE {
         return Err(format!(
             "the firmware is {} bytes of source, and {SOURCE} is the most that is compiled here",
             code.len()
         ));
     }
-    let name = format!(
-        "protobench-compile-{}-{}",
-        std::process::id(),
-        COUNT.fetch_add(1, Ordering::Relaxed)
-    );
-    let image =
-        std::env::var("PROTOBENCH_AVR_IMAGE").unwrap_or_else(|_| firmware::IMAGE.to_owned());
-    let mut docker = Command::new("docker");
     let written = Written::of(code);
-    docker.args(asked(&name, &image, written));
-    let (ended, hex, said) = within(docker, code, &name, PATIENCE)?;
+    let (work, (ended, hex, said)) = match how {
+        Shut::Container => (PathBuf::from(WORK), container(code, written)?),
+        Shut::Here => shut::compile(code, written)?,
+    };
     let said = String::from_utf8_lossy(&said);
-    let work = Path::new(WORK);
+    let work = work.as_path();
     match ended {
         Ended::Well => {
             let (hex, elf) = parted(&hex);
@@ -154,10 +227,11 @@ pub(super) fn compile(code: &str) -> Result<(String, String), String> {
         // What `timeout` and the kernel answer for one they stopped, and what
         // the compiler says when it was a part of it that they stopped.
         Ended::Late | Ended::With(137) => Err(TOO_MUCH.to_owned()),
-        Ended::With(_) if said.contains("Killed signal terminated") => Err(TOO_MUCH.to_owned()),
+        Ended::With(_) if is_too_much(&said) => Err(TOO_MUCH.to_owned()),
         Ended::Loud => Err("the compiler said more than is listened to here".to_owned()),
-        // Docker itself, or a tool that is not in the image: nothing a
-        // stranger can mend, and nothing of this computer is told to one.
+        // Docker itself, what shuts a process in, or a tool that is not
+        // there: nothing a stranger can mend, and nothing of this computer is
+        // told to one.
         Ended::With(code @ 125..=127) => {
             eprintln!("protobench: the compiler did not start ({code}): {said}");
             Err(NO_CONTAINER.to_owned())
@@ -193,15 +267,24 @@ enum Ended {
     Loud,
 }
 
+/// What a command started that ending the command alone leaves running.
+#[derive(Debug, Clone, Copy)]
+enum Rest<'a> {
+    /// The container of this name.
+    Container(&'a str),
+    /// The processes of its group, which it is the first of.
+    Group,
+}
+
 /// Runs a command with `input`, for `patience` at most, and answers how it
 /// ended with what it wrote and what it said. One that goes on for too long,
-/// or says too much, is stopped, and so is the container called `name`.
+/// or says too much, is stopped, with the `rest` of what it started.
 fn within(
     mut command: Command,
     input: &str,
-    name: &str,
+    rest: Rest<'_>,
     patience: Duration,
-) -> Result<(Ended, Vec<u8>, Vec<u8>), String> {
+) -> Result<Told, String> {
     let until = Instant::now() + patience;
     let mut child = command
         .stdin(Stdio::piped())
@@ -209,7 +292,7 @@ fn within(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| {
-            eprintln!("protobench: docker did not start: {error}");
+            eprintln!("protobench: the compiler did not start: {error}");
             NO_CONTAINER.to_owned()
         })?;
     let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
@@ -260,18 +343,33 @@ fn within(
     }
     let ended = ended.unwrap_or(Ended::Late);
     if matches!(ended, Ended::Late | Ended::Loud) {
-        stop(name);
+        // The command is still there, so its number is nobody else's.
+        stop(rest, child.id());
         let _ = child.kill();
         let _ = child.wait();
     }
     Ok((ended, hex.unwrap_or_default(), said.unwrap_or_default()))
 }
 
-/// Stops a container: ending the command that started it leaves it running.
-fn stop(name: &str) {
+/// Stops what a command started: ending the command alone leaves a container
+/// running, and the processes a process started.
+fn stop(rest: Rest<'_>, command: u32) {
     let quiet = Stdio::null;
-    let _ = Command::new("docker")
-        .args(["kill", name])
+    let mut stops = match rest {
+        Rest::Container(name) => {
+            let mut docker = Command::new("docker");
+            docker.args(["kill", name]);
+            docker
+        }
+        // A group is stopped by its number with a dash before it, and a shell
+        // is what has the command for that everywhere.
+        Rest::Group => {
+            let mut shell = Command::new("sh");
+            shell.args(["-c", &format!("kill -KILL -{command}")]);
+            shell
+        }
+    };
+    let _ = stops
         .stdin(quiet())
         .stdout(quiet())
         .stderr(quiet())
@@ -330,6 +428,7 @@ mod tests {
     #[ignore = "needs Docker, and the container of tools/avr-tools"]
     fn a_stranger_has_plain_c_and_a_sketch_compiled() {
         let c = "#include <avr/io.h>\nint main(void) { DDRB = 1 << PB5; for (;;) {} }\n";
+        let compile = |code: &str| compile(Shut::Container, code);
         let (hex, _) = compile(c).unwrap();
         assert!(hex.trim_end().ends_with(":00000001FF"), "{hex}");
         let sketch = "#include <Servo.h>\nServo arm;\nvoid setup() { arm.attach(9); \
@@ -369,7 +468,9 @@ mod tests {
     #[test]
     fn source_that_is_too_long_is_not_sent_to_the_compiler() {
         let long = "/".repeat(SOURCE + 1);
-        assert!(compile(&long).unwrap_err().contains("the most"));
+        for shut in [Shut::Container, Shut::Here] {
+            assert!(compile(shut, &long).unwrap_err().contains("the most"));
+        }
     }
 
     #[test]
@@ -381,28 +482,90 @@ mod tests {
         docker.args(["--pull", "never", "--network", "none"]);
         docker.args([firmware::IMAGE, "sleep", "60"]);
         let began = Instant::now();
-        let (ended, ..) = within(docker, "", &name, Duration::from_secs(3)).unwrap();
+        let rest = Rest::Container(&name);
+        let (ended, ..) = within(docker, "", rest, Duration::from_secs(3)).unwrap();
         assert_eq!(ended, Ended::Late);
         assert!(began.elapsed() < Duration::from_secs(20));
-        // Not only the command that started it: the container itself is gone.
-        let left = Command::new("docker")
-            .args([
-                "ps",
-                "--all",
-                "--quiet",
-                "--filter",
-                &format!("name={name}"),
-            ])
-            .output()
-            .unwrap();
-        assert_eq!(String::from_utf8_lossy(&left.stdout).trim(), "");
+        // Not only the command that started it: the container itself is gone,
+        // as soon as Docker has cleared what was left of it.
+        let left = || {
+            let listed = Command::new("docker")
+                .args(["ps", "--all", "--quiet", "--filter"])
+                .arg(format!("name={name}"))
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&listed.stdout).trim().to_owned()
+        };
+        let until = Instant::now() + Duration::from_secs(10);
+        while !left().is_empty() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert_eq!(left(), "");
+    }
+
+    #[test]
+    fn what_a_compiler_says_when_it_is_refused_more_is_known() {
+        for said in [
+            "avr-gcc: fatal error: Killed signal terminated program cc1",
+            "cc1: out of memory allocating 346666672 bytes after a total of 9150464 bytes",
+            "virtual memory exhausted: Cannot allocate memory",
+            "avr-gcc: internal compiler error: File size limit exceeded signal terminated \
+             program as",
+        ] {
+            assert!(is_too_much(said), "{said}");
+        }
+        assert!(!is_too_much(
+            "main.c:1:1: error: unknown type name 'nothing'"
+        ));
+    }
+
+    #[test]
+    fn the_way_to_compile_is_named() {
+        assert_eq!(Shut::named("container"), Ok(Shut::Container));
+        assert_eq!(Shut::named("here"), Ok(Shut::Here));
+        assert!(
+            Shut::named("docker")
+                .unwrap_err()
+                .contains("not \"docker\"")
+        );
+        // A container is not asked for until there is code to compile.
+        assert_eq!(Shut::Container.ready(), Ok(()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn all_that_a_late_command_started_is_stopped_with_it() {
+        use std::os::unix::process::CommandExt;
+        let kept = std::env::temp_dir().join(format!("{}-started", next()));
+        // It starts another, tells its number, and waits for it.
+        let mut shell = Command::new("sh");
+        shell.args(["-c", "sleep 30 & echo $! > \"$0\"; wait"]);
+        shell.arg(&kept).process_group(0);
+        let short = Duration::from_millis(500);
+        let (ended, ..) = within(shell, "", Rest::Group, short).unwrap();
+        assert_eq!(ended, Ended::Late);
+        let started = std::fs::read_to_string(&kept).unwrap();
+        let _ = std::fs::remove_file(&kept);
+        let state = format!("/proc/{}/stat", started.trim());
+        // Gone, or ended and waiting for whoever takes it away.
+        let is_over = || match std::fs::read_to_string(&state) {
+            Ok(state) => state
+                .rsplit_once(") ")
+                .is_some_and(|(_, is)| is.starts_with('Z')),
+            Err(_) => true,
+        };
+        let until = Instant::now() + Duration::from_secs(5);
+        while !is_over() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(is_over(), "the process {} goes on", started.trim());
     }
 
     #[cfg(unix)]
     #[test]
     fn what_takes_too_long_or_says_too_much_is_stopped() {
         // No container is called this: there is none to stop.
-        const NOBODY: &str = "protobench-no-such-container";
+        const NOBODY: Rest<'static> = Rest::Container("protobench-no-such-container");
         let shell = |script: &str| {
             let mut command = Command::new("sh");
             command.args(["-c", script]);
