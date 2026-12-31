@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "is": "board",
+  "id": "uno",
+  "name": ["Arduino Uno", "Arduino Uno"],
+  "chip": "atmega328p",
+  "clock": 16000000,
+  "supply": {"volts": 5, "ohms": 0.05},
+  "light": {"pin": "D13", "color": "yellow", "ohms": 1000},
+  "usb": {"hears": "D1", "tells": "D0"},
+  "size": [2700, 2100],
+  "stands": "beside",
+  "headers": [
+    {"at": [740, 2000], "pins": [
+      {"name": "SCL"},
+      {"name": "SDA"},
+      {"name": "AREF"},
+      {"name": "GND3", "gives": "ground", "print": "GND"},
+      {"name": "D13", "chip": "PB5", "print": "13"},
+      {"name": "D12", "chip": "PB4", "print": "12"},
+      {"name": "D11", "chip": "PB3", "print": "~11"},
+      {"name": "D10", "chip": "PB2", "print": "~10"},
+      {"name": "D9", "chip": "PB1", "print": "~9"},
+      {"name": "D8", "chip": "PB0", "print": "8"}
+    ]},
+    {"at": [1800, 2000], "pins": [
+      {"name": "D7", "chip": "PD7", "print": "7"},
+      {"name": "D6", "chip": "PD6", "print": "~6"},
+      {"name": "D5", "chip": "PD5", "print": "~5"},
+      {"name": "D4", "chip": "PD4", "print": "4"},
+      {"name": "D3", "chip": "PD3", "print": "~3"},
+      {"name": "D2", "chip": "PD2", "print": "2"},
+      {"name": "D1", "chip": "PD1", "print": "1"},
+      {"name": "D0", "chip": "PD0", "print": "0"}
+    ]},
+    {"at": [1100, 100], "pins": [
+      {"name": "NC", "print": ""},
+      {"name": "IOREF"},
+      {"name": "RST", "print": "RESET"},
+      {"name": "3V3", "print": "3.3V"},
+      {"name": "5V", "gives": "supply"},
+      {"name": "GND", "gives": "ground"},
+      {"name": "GND2", "gives": "ground", "print": "GND"},
+      {"name": "VIN"}
+    ]},
+    {"at": [2000, 100], "pins": [
+      {"name": "A0", "chip": "PC0"},
+      {"name": "A1", "chip": "PC1"},
+      {"name": "A2", "chip": "PC2"},
+      {"name": "A3", "chip": "PC3"},
+      {"name": "A4", "chip": "PC4"},
+      {"name": "A5", "chip": "PC5"}
+    ]}
+  ]
+}
