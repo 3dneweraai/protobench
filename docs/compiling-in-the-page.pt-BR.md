@@ -67,7 +67,7 @@ passo, então o programa fica um pouco maior. Os testes que rodam os sketches na
 bancada passam com os dois.
 
 O que não há aqui: biblioteca que não vem com o Protobench, mais de um arquivo,
-e outro chip que não o ATmega328P do Uno.
+e outro chip que não o ATmega328P do Uno e do Nano.
 
 ## Quanto custa
 
