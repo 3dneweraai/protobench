@@ -97,7 +97,8 @@ to install: [docs/open-projects.md](docs/open-projects.md). Each has
 Each thing Protobench does has a page in [docs](docs/). To begin with:
 
 - [The parts](docs/parts.md) that are there, and all of them work.
-- [The files and the code](docs/code.md), in C or as an Arduino sketch.
+- [The files and the code](docs/code.md), in C or as an Arduino sketch, written
+  and built in the page too, [with nothing installed](docs/compiling-in-the-page.md).
 - [What is wrong with a circuit](docs/problems.md), and what to do about it.
 - [Instruments](docs/instruments.md): the oscilloscope and the serial monitor.
 - An assistant has more of them: [a logic analyzer](docs/analyzer.md),
@@ -130,7 +131,9 @@ An Arduino sketch is compiled by arduino-cli (GPL-3.0), a separate program,
 with the Arduino core for AVR (LGPL-2.1) and libraries, each with a license of
 its own. None of them is in this repository: `tools/avr-tools/Dockerfile`
 names them with their licenses, and fetches them when its image is made. A
-firmware compiled from a sketch has their code in it.
+firmware compiled from a sketch has their code in it. In a browser, both are
+compiled by avr-gcc and binutils (GPL-3.0-or-later) built to WebAssembly, which
+`tools/avr-web/Dockerfile` makes from their sources and names.
 
 The serial ports of a computer are reached by
 [serialport](https://github.com/serialport/serialport-rs), under the MPL-2.0 and

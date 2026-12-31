@@ -1,0 +1,95 @@
+# Compiling in the page
+
+[Em português](compiling-in-the-page.pt-BR.md)
+
+In the page, with nothing installed, you change the code of a project, press
+**Build** or Ctrl+Enter, and what you wrote runs on the bench. It works for a
+program in C and for an Arduino sketch, with the libraries that come with
+Protobench. As for anything else you build in the page, a GitHub account is
+connected first.
+
+## Where it is compiled
+
+In your browser. The compiler is avr-gcc itself, with its assembler and its
+linker, built to WebAssembly. It runs apart from the bench, which goes on
+running the old program until the new one is ready. Your code is sent
+nowhere: there is no server that compiles, and so none to pay for, to fill up
+or to break into.
+
+The first time, the page fetches the compiler from the same site: @C@ for
+a program in C, @INO@ for a sketch, and what each library weighs. The
+panel says how much came. The browser keeps it, and what is fetched is not
+fetched again while the page is open. After that a small program takes @FAST@
+on a common computer, and a sketch @SLOW@.
+
+Two libraries come from somewhere else. The licenses of NewPing and of
+LiquidCrystal I2C do not let others give them, so your browser gets them from
+`downloads.arduino.cc`, where the Arduino IDE gets them, checks that they are
+what they should be, and compiles them. Only a sketch that includes one of
+them asks for it, and Arduino then sees the request as any site does.
+
+## What it says
+
+What avr-gcc refuses is shown at its lines, in the words of the compiler, with
+what to do about it in the language of the page when it is something common.
+The program that was running goes on.
+
+If the compiler cannot be reached, the page says so, says that nothing was
+built, and leaves the code as you wrote it. Build again once there is a
+connection. A compile that takes more than a minute is stopped, and said: some
+code gives a compiler work that never ends.
+
+## The same as on a computer?
+
+A program in C is the same, to the last byte: it is the same version of
+avr-gcc, 14.2.0, with the same options and the same C library, 2.2.1. A test
+builds every example of the repository this way and compares.
+
+A sketch does the same and has other bytes. On a computer, arduino-cli builds
+it with the avr-gcc that Arduino gives, 7.3.0, and lets the linker optimize the
+whole program once more. The page has the same Arduino core, 1.8.8, and the
+same versions of the libraries, compiled with 14.2.0 and with no such second
+step, so the program is a little larger. The tests that run the sketches on the
+bench pass with both.
+
+What is not here: a library that does not come with Protobench, more than one
+file, and a chip other than the ATmega328P of the Uno.
+
+## What it costs
+
+Nothing by the month. The files are part of the site: @SITE@ on GitHub Pages,
+which is free for a public repository, and a visit that builds nothing fetches
+none of them. In the browser it takes some @MEMORY@ of memory while it compiles.
+
+A service that compiles would work too, and this is why there is none. It would
+need a machine that is always there, and compiling what strangers send means
+running it closed in, with limits of time, memory and how often each may ask. It
+would cost every month, stop when it stopped, and read everybody's code. What
+it would save is the first download.
+
+## Where the compiler comes from
+
+`tools/avr-web/Dockerfile` makes it from the sources of GCC 14.2.0, binutils
+2.43.1, GMP, MPFR and MPC at `ftp.gnu.org`, each by its checksum, with no
+change to them, and takes the headers, the C library, the Arduino core and the
+libraries from the container of `tools/avr-tools`. The workflow
+`browser-compiler.yml` runs it when something there changes, tries what came
+out, and keeps it as a prerelease of this repository called
+`browser-compiler-` and a number. `scripts/web.sh` fetches the one that
+`web/compiler/kept.js` names, by its checksum, into `web/avr/`.
+
+GCC and binutils are under the GPL, version 3 or later, and are programs
+apart from Protobench, which only runs them, as it does on a computer. Their
+sources are at the addresses in that Dockerfile. What each library is under is
+in `files.json`, beside the compiler.
+
+To change it: change what is in `tools/avr-web`, give `kept.js` the next
+number, and merge. Once the prerelease is there, put its checksum, which is in
+its notes, in `kept.js` too.
+
+```bash
+scripts/web.sh                            # the page, with its compiler
+PROTOBENCH_NO_COMPILER=1 scripts/web.sh   # the page alone: it says it has none
+node --test scripts/compiler.test.mjs     # every example and every sketch
+node scripts/web-test.mjs web-test.png compiler   # changing the blink in Chrome
+```

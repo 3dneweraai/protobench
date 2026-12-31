@@ -3,9 +3,13 @@
 
 use std::fmt::Write as _;
 
+#[cfg(not(target_arch = "wasm32"))]
 use serde_json::Value;
 
-use crate::toolchain::DOCKERFILE;
+use crate::text::Language;
+
+/// What makes the container that has a compiler, and the libraries with it.
+pub(crate) const DOCKERFILE: &str = include_str!("../../../tools/avr-tools/Dockerfile");
 
 /// What comes with the Arduino core for AVR, at the version of the core.
 pub(crate) const WITH_THE_CORE: [&str; 4] = ["Wire", "SPI", "EEPROM", "SoftwareSerial"];
@@ -50,6 +54,7 @@ pub(crate) fn kept() -> impl Iterator<Item = Library> {
 }
 
 /// How an arduino-cli gets these.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn how_to_get(these: &[Library]) -> String {
     let asked: Vec<String> = these
         .iter()
@@ -79,6 +84,7 @@ pub(crate) fn in_the_container() -> Vec<There> {
 }
 
 /// The ones an arduino-cli says it has, asked with `lib list --all --json`.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn listed(said: &str) -> Option<Vec<There>> {
     let said: Value = serde_json::from_str(said).ok()?;
     // With none at all, there is no list.
@@ -111,6 +117,7 @@ pub(crate) fn headers(there: &[There]) -> Vec<&str> {
 }
 
 /// The ones the container is made with that are not among these.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn lacking(there: &[There]) -> Vec<Library> {
     kept()
         .filter(|kept| !there.iter().any(|one| one.name == kept.name()))
@@ -128,25 +135,43 @@ pub(crate) fn missing(said: &str) -> Option<&str> {
 }
 
 /// What to say of a header that was not found, with the libraries there are.
-pub(crate) fn no_library(header: &str, there: &[There]) -> String {
-    let mut told = format!("There is no library with {header} here, and none is fetched.");
+pub(crate) fn no_library(header: &str, there: &[There], language: Language) -> String {
+    let mut told = match language {
+        Language::English => {
+            format!("There is no library with {header} here, and none is fetched.")
+        }
+        Language::Portuguese => {
+            format!("Não há aqui uma biblioteca com {header}, e nenhuma é buscada.")
+        }
+    };
     // One that is known, and is not where this was compiled.
     if let Some(library) = kept().find(|library| library.header == header) {
-        let _ = write!(
-            told,
-            " It is of the library \"{}\", which the container of Protobench has: `protobench \
-             doctor --fix --docker` makes it again. An arduino-cli gets it with `arduino-cli lib \
-             install \"{}\"`.",
-            library.name(),
-            library.asked
-        );
+        let (name, asked) = (library.name(), library.asked);
+        let _ = match language {
+            Language::English => write!(
+                told,
+                " It is of the library \"{name}\", which the container of Protobench has: \
+                 `protobench doctor --fix --docker` makes it again. An arduino-cli gets it with \
+                 `arduino-cli lib install \"{asked}\"`."
+            ),
+            Language::Portuguese => write!(
+                told,
+                " Ela é da biblioteca \"{name}\", que o contêiner do Protobench tem: `protobench \
+                 doctor --fix --docker` o faz de novo. Um arduino-cli a obtém com `arduino-cli \
+                 lib install \"{asked}\"`."
+            ),
+        };
     }
     let mut headers = headers(there);
     headers.retain(|one| *one != header);
     if headers.is_empty() {
-        told += " The arduino-cli of this computer has none.\n";
+        told += language.pick(
+            " The arduino-cli of this computer has none.\n",
+            " O arduino-cli deste computador não tem nenhuma.\n",
+        );
     } else {
-        let _ = writeln!(told, " The ones there are: {}.", headers.join(", "));
+        let are = language.pick("The ones there are", "As que há");
+        let _ = writeln!(told, " {are}: {}.", headers.join(", "));
     }
     told
 }
@@ -198,7 +223,7 @@ mod tests {
         let said = "sketch.ino:1:10: fatal error: IRremote.h: No such file or directory\n \
                     #include <IRremote.h>\n          ^~~~~~~\ncompilation terminated.";
         assert_eq!(missing(said), Some("IRremote.h"));
-        let told = no_library("IRremote.h", &in_the_container());
+        let told = no_library("IRremote.h", &in_the_container(), Language::English);
         assert!(told.starts_with("There is no library with IRremote.h here"));
         for header in ["DHT.h", "Servo.h", "Wire.h", "LiquidCrystal_I2C.h"] {
             assert!(told.contains(header), "{told}");
@@ -211,7 +236,7 @@ mod tests {
 
     #[test]
     fn a_known_library_that_is_not_there_is_told_with_how_to_get_it() {
-        let told = no_library("DHT.h", &[]);
+        let told = no_library("DHT.h", &[], Language::English);
         assert!(told.contains("\"DHT sensor library\""), "{told}");
         assert!(
             told.contains("arduino-cli lib install \"DHT sensor library@1.4.7\""),
@@ -219,7 +244,7 @@ mod tests {
         );
         assert!(told.ends_with("has none.\n"), "{told}");
         // Whatever else is thought to be there, it is not.
-        let told = no_library("DHT.h", &in_the_container());
+        let told = no_library("DHT.h", &in_the_container(), Language::English);
         assert!(!told.contains(" DHT.h,"), "{told}");
     }
 
