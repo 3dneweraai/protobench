@@ -3130,7 +3130,12 @@ dependencies = [
 name = "protobench-engine-esp"
 version = "0.1.0"
 dependencies = [
+ "protobench-air",
+ "protobench-conformance",
  "protobench-contracts",
+ "protobench-core",
+ "protobench-parts",
+ "web-sys",
 ]
 
 [[package]]
