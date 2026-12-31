@@ -1,6 +1,6 @@
 use eframe::egui::{Key, OutputCommand, Pos2, Rect, Theme, Vec2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use protobench_arrange::is_same_circuit;
+use protobench_arrange::{change_board, is_same_circuit};
 use protobench_assembly::{Assembly, Stage, What};
 use protobench_project::{Kind, Project, Terminal};
 use protobench_view::Thing;
@@ -154,16 +154,35 @@ fn a_person_is_led_from_the_empty_table_to_the_circuit() {
 
 #[test]
 fn only_what_is_built_shows_and_what_goes_in_now() {
-    let assembly = Assembly::new(&read(DIMMER));
-    let steps = assembly.steps();
-    for at in 0..=steps.len() {
-        let hidden = super::bench::not_yet(&assembly, at);
-        for (n, step) in steps.iter().enumerate() {
-            let thing = super::bench::thing(*step);
-            let always = matches!(thing, Thing::Board | Thing::Usb);
-            assert_eq!(hidden.contains(&thing), n > at && !always, "{at}: {n}");
+    let uno = read(DIMMER);
+    for project in [on_a_nano(&uno), uno] {
+        let assembly = Assembly::new(&project);
+        let steps = assembly.steps();
+        for at in 0..=steps.len() {
+            let hidden = super::bench::not_yet(&assembly, at);
+            for (n, step) in steps.iter().enumerate() {
+                let thing = super::bench::thing(*step);
+                let stands = project.board.is_on_breadboard();
+                let always = thing == Thing::Usb || (thing == Thing::Board && !stands);
+                assert_eq!(hidden.contains(&thing), n > at && !always, "{at}: {n}");
+            }
         }
     }
+}
+
+/// The same circuit on an Arduino Nano.
+fn on_a_nano(project: &Project) -> Project {
+    let nano = protobench_project::Board::named("nano").unwrap();
+    change_board(project, nano).unwrap().project
+}
+
+#[test]
+fn a_real_nano_feels_what_is_in_the_columns_of_its_pins() {
+    let assembly = Assembly::new(&on_a_nano(&read(BLINK)));
+    let steps = assembly.steps();
+    // The breadboard and the board, and nothing is felt yet.
+    assert!(!super::bench::is_felt(&assembly, 2));
+    assert!(super::bench::is_felt(&assembly, steps.len()));
 }
 
 #[test]

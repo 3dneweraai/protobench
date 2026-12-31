@@ -3,8 +3,8 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use protobench_arrange::{Way, arrange, is_same_circuit};
-use protobench_project::{Kind, LedColor, Project, Terminal, Wire};
+use protobench_arrange::{Way, arrange, change_board, is_same_circuit};
+use protobench_project::{Board, Kind, LedColor, Project, Terminal, Wire};
 use protobench_selftest::{Judge, Plan, Simulated, Verdict, run};
 
 use crate::{Assembly, Stage, What};
@@ -29,6 +29,19 @@ fn examples() -> Vec<(String, Project)> {
     all.sort_by(|a, b| a.0.cmp(&b.0));
     assert!(all.len() >= 18, "{}", all.len());
     all
+}
+
+/// The examples that fit on a Nano, on one.
+fn on_a_nano() -> Vec<(String, Project)> {
+    let nano = Board::named("nano").unwrap();
+    let all = examples().into_iter();
+    let fit = all.filter_map(|(name, project)| {
+        let there = change_board(&project, nano).ok()?;
+        Some((format!("{name} on a Nano"), there.project))
+    });
+    let fit: Vec<_> = fit.collect();
+    assert!(fit.len() >= 15, "{}", fit.len());
+    fit
 }
 
 fn dimmer() -> Project {
@@ -65,6 +78,11 @@ fn followed(assembly: &Assembly) -> Project {
                     to: to.at,
                     color: made.wires[n].color.clone(),
                 });
+            }
+            // Its corners, for who puts it in to count the holes from.
+            What::Board if made.board.is_on_breadboard() => {
+                let holes: Vec<String> = words.spots.iter().map(|s| s.at.to_string()).collect();
+                assert_eq!(holes, ["c1", "c15", "g1", "g15"]);
             }
             _ => assert_eq!(words.spots, []),
         }
@@ -166,6 +184,80 @@ fn the_boards_come_first_and_the_power_last() {
                 .unwrap_or_else(|why| panic!("{name}, {done}: {why}"));
         }
     }
+}
+
+#[test]
+fn what_is_on_a_nano_is_built_around_it() {
+    for (name, project) in on_a_nano() {
+        let assembly = holds(&name, &project);
+        let steps = assembly.steps();
+        assert!(steps.is_sorted_by_key(|step| step.stage), "{name}");
+        // It goes in the breadboard, so that one is there before.
+        assert_eq!(steps[0].what, What::Breadboard, "{name}");
+        assert_eq!(steps[1].what, What::Board, "{name}");
+        for done in 0..=steps.len() {
+            let built = assembly.built(done);
+            built
+                .check()
+                .unwrap_or_else(|why| panic!("{name}, {done}: {why}"));
+        }
+        for (at, step) in steps.iter().enumerate() {
+            let picture = assembly.drawing(at);
+            assert!(!picture.contains(">UNO<"), "{name}: {at}");
+            assert!(!picture.contains("NaN"), "{name}: {at}");
+            for spot in assembly.words(*step).spots {
+                if let Terminal::Hole { .. } = spot.at {
+                    let label = format!(">{}</text>", spot.at);
+                    assert!(picture.contains(&label), "{name}: {at} {label}");
+                }
+            }
+        }
+        if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
+            let file = format!("steps-{}-0.html", name.replace(' ', "-"));
+            let page = assembly.page(&project, 0);
+            std::fs::write(std::path::Path::new(&folder).join(file), page).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_hole_beside_a_pin_of_a_nano_is_told_with_the_pin() {
+    let nano = Board::named("nano").unwrap();
+    let mut project = Project::empty("Light", "a.hex").on(nano);
+    project.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("h4"), at("h8")]);
+    project.add_wire(at("b14"), at("a20"));
+    let told = told(&project);
+    assert!(
+        told[1].starts_with("Arduino Nano. pin D13: hole c1; "),
+        "{}",
+        told[1]
+    );
+    assert!(
+        told[2].contains("hole h4, in line with pin D9"),
+        "{}",
+        told[2]
+    );
+    assert!(
+        told[3].contains("hole b14, in line with pin GND; hole a20"),
+        "{}",
+        told[3]
+    );
+}
+
+#[test]
+fn a_real_button_is_not_given_the_holes_under_a_nano() {
+    let nano = Board::named("nano").unwrap();
+    let mut project = Project::empty("Button", "a.hex").on(nano);
+    // Two legs in one column: a real one with four needs another beside it.
+    project.add_part(Kind::Button, vec![at("e18"), at("f18")]);
+    project.add_wire(at("h8"), at("a18"));
+    project.add_wire(at("j18"), at("b14"));
+    let assembly = holds("button beside a Nano", &project);
+    assert_eq!(assembly.project().parts[0].legs, ["e18", "f20"].map(at));
+    // With that taken, the other side is under the board.
+    project.add_wire(at("j20"), at("h9"));
+    let assembly = holds("button with no room beside a Nano", &project);
+    assert_eq!(assembly.project().parts[0].legs, ["e18", "f18"].map(at));
 }
 
 /// What the steps of a project say, in English.
