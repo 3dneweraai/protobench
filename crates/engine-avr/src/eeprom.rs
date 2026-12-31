@@ -1,4 +1,4 @@
-//! The EEPROM: a kilobyte the program reads at once and writes slowly.
+//! The EEPROM, which the program reads at once and writes slowly.
 //!
 //! A write is armed with `EEMPE` and started with `EEPE` within four cycles.
 //! It takes 3.4 ms, or 1.8 ms to only erase or only write, timed by an
@@ -6,12 +6,10 @@
 //! until it is over, and from then on `EE_READY` asks for as long as `EERIE`
 //! lets it.
 
-use protobench_contracts::state;
-
-use crate::cpu::Unsupported;
-
-/// Bytes it holds.
-pub(crate) const SIZE: usize = 1_024;
+use crate::{
+    chip::{Chip, Many, kept},
+    cpu::Unsupported,
+};
 
 const EERE: u8 = 1 << 0;
 const EEPE: u8 = 1 << 1;
@@ -30,8 +28,8 @@ const BOTH: u64 = 3_400;
 const ONE: u64 = 1_800;
 
 #[derive(Debug, Clone)]
-pub(crate) struct Eeprom {
-    bytes: Box<[u8; SIZE]>,
+pub(crate) struct Eeprom<C: Chip> {
+    bytes: Box<C::Eeprom>,
     /// `EEAR` and `EEDR`.
     address: u16,
     data: u8,
@@ -44,13 +42,15 @@ pub(crate) struct Eeprom {
     /// Cycles of the clock in a second.
     hertz: u64,
 }
-state!(value Eeprom { bytes, address, data, control, armed, busy, hertz });
+kept!(struct Eeprom {
+    address, data, control, armed, busy, hertz,
+} many { bytes } leaves {});
 
-impl Eeprom {
+impl<C: Chip> Eeprom<C> {
     /// Erased, as it leaves the factory.
     pub(crate) fn new(hertz: u64) -> Self {
         Self {
-            bytes: Box::new([0xff; SIZE]),
+            bytes: Box::new(C::Eeprom::each(|_| 0xff)),
             address: 0,
             data: 0,
             control: 0,
@@ -61,13 +61,13 @@ impl Eeprom {
     }
 
     /// All it holds.
-    pub(crate) fn bytes(&self) -> &[u8; SIZE] {
+    pub(crate) fn bytes(&self) -> &C::Eeprom {
         &self.bytes
     }
 
     /// As it leaves the factory again.
     pub(crate) fn erase(&mut self) {
-        self.bytes.fill(0xff);
+        self.bytes.all_mut().fill(0xff);
     }
 
     /// A reset: its registers start over, and what is written stays.
@@ -102,7 +102,7 @@ impl Eeprom {
             // The address cannot change under a write.
             _ if busy => {}
             2 => self.address = u16::from_le_bytes([value, high]),
-            _ => self.address = u16::from_le_bytes([low, value & 0x03]),
+            _ => self.address = u16::from_le_bytes([low, value]) & C::EEPROM,
         }
         Ok(0)
     }
@@ -161,6 +161,9 @@ impl Eeprom {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chip::M328p;
+
+    type Eeprom = super::Eeprom<M328p>;
 
     const EECR: u16 = 0;
     const EEDR: u16 = 1;

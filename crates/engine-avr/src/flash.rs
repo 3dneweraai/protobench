@@ -12,18 +12,10 @@
 //! The datasheet does not say how many cycles SPM itself takes: here it is
 //! one. What it leaves undefined stops the run.
 
-use protobench_contracts::state;
-
-use crate::cpu::Unsupported;
-
-/// Words in a page.
-pub(crate) const PAGE: usize = 64;
-/// The first word of the part the program can be run from while the rest is
-/// written.
-pub(crate) const RESIDENT: usize = 0x3800;
-/// Where the boot section of an Uno starts, as its fuses say: the last 512
-/// bytes. SPM only works from there.
-pub(crate) const BOOT: usize = 0x3f00;
+use crate::{
+    chip::{Chip, Many, kept},
+    cpu::Unsupported,
+};
 
 const SPMIE: u8 = 1 << 7;
 const RWWSB: u8 = 1 << 6;
@@ -46,19 +38,19 @@ const TIME: u64 = 4_500;
 
 /// What an SPM does to the flash, for who holds it to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Struck {
+pub(crate) enum Struck<W> {
     /// Nothing to the flash itself.
     Nothing,
     /// The page that starts at this word is erased.
     Erased(usize),
     /// And written, which only takes bits down.
-    Written(usize, [u16; PAGE]),
+    Written(usize, W),
     /// The program is let back in what it was writing to.
     Opened,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct Burner {
+pub(crate) struct Burner<C: Chip> {
     /// What the next SPM does, and the cycle it has to be over by; zero when
     /// nothing was asked for.
     asked: u8,
@@ -68,20 +60,20 @@ pub(crate) struct Burner {
     /// `RWWSB`: the first 28 KB can be neither run nor read.
     closed: bool,
     /// The words put in the buffer.
-    buffer: [Option<u16>; PAGE],
+    buffer: C::Page<Option<u16>>,
     /// Cycles a page takes.
     time: u64,
 }
-state!(value Burner { asked, armed, busy, closed, buffer, time });
+kept!(struct Burner { asked, armed, busy, closed, time } many { buffer } leaves {});
 
-impl Burner {
+impl<C: Chip> Burner<C> {
     pub(crate) fn new(hertz: u64) -> Self {
         Self {
             asked: 0,
             armed: 0,
             busy: 0,
             closed: false,
-            buffer: [None; PAGE],
+            buffer: C::Page::each(|_| None),
             time: TIME * hertz / 1_000_000,
         }
     }
@@ -89,7 +81,7 @@ impl Burner {
     /// Any reset.
     pub(crate) fn restart(&mut self) {
         (self.asked, self.armed, self.busy) = (0, 0, 0);
-        (self.closed, self.buffer) = (false, [None; PAGE]);
+        (self.closed, self.buffer) = (false, C::Page::each(|_| None));
     }
 
     pub(crate) fn is_closed(&self) -> bool {
@@ -143,16 +135,21 @@ impl Burner {
 
     /// SPM, over at the cycle `when`, with the address in bytes that Z holds
     /// and the word in r1 and r0.
-    pub(crate) fn strike(&mut self, z: u16, word: u16, when: u64) -> Result<Struck, Unsupported> {
+    pub(crate) fn strike(
+        &mut self,
+        z: u16,
+        word: u16,
+        when: u64,
+    ) -> Result<Struck<C::Page<u16>>, Unsupported> {
         if self.is_busy(when) {
             return Err("SPM with the last page still under way".into());
         }
         let asked = if when <= self.armed { self.asked } else { 0 };
         (self.asked, self.armed) = (0, 0);
-        let page = usize::from(z & 0x7fff) / 2 / PAGE * PAGE;
+        let page = usize::from(z / 2) % C::FLASH / C::PAGE * C::PAGE;
         match asked {
             FILL => {
-                let place = &mut self.buffer[usize::from(z / 2) % PAGE];
+                let place = &mut self.buffer[usize::from(z / 2) % C::PAGE];
                 if place.is_some() {
                     return Err("a word put twice in the buffer of a page".into());
                 }
@@ -165,14 +162,14 @@ impl Burner {
             }
             WRITE => {
                 self.begin(asked, page, when);
-                let words = std::mem::replace(&mut self.buffer, [None; PAGE]);
+                let words = std::mem::replace(&mut self.buffer, C::Page::each(|_| None));
                 Ok(Struck::Written(
                     page,
-                    words.map(|word| word.unwrap_or(0xffff)),
+                    C::Page::each(|n| words[n].unwrap_or(0xffff)),
                 ))
             }
             OPEN => {
-                (self.closed, self.buffer) = (false, [None; PAGE]);
+                (self.closed, self.buffer) = (false, C::Page::each(|_| None));
                 Ok(Struck::Opened)
             }
             _ => Ok(Struck::Nothing),
@@ -181,13 +178,17 @@ impl Burner {
 
     fn begin(&mut self, asked: u8, page: usize, when: u64) {
         (self.asked, self.busy) = (asked, when + self.time);
-        self.closed |= page < RESIDENT;
+        self.closed |= page < C::RESIDENT;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chip::M328p;
+
+    type Burner = super::Burner<M328p>;
+    const PAGE: usize = 64;
 
     /// 4.5 ms at 16 MHz.
     const LONG: u64 = 72_000;
@@ -197,7 +198,7 @@ mod tests {
     }
 
     /// Asks for something at the cycle `when` and strikes right after it.
-    fn strike(burner: &mut Burner, asked: u8, z: u16, word: u16, when: u64) -> Struck {
+    fn strike(burner: &mut Burner, asked: u8, z: u16, word: u16, when: u64) -> Struck<[u16; PAGE]> {
         burner.write(asked, when).unwrap();
         burner.strike(z, word, when + 1).unwrap()
     }
