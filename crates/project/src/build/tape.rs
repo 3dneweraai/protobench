@@ -46,7 +46,7 @@ pub enum Act {
     /// The same, of a key of a keypad.
     Key(usize, usize, bool),
     /// What a hand sets on a part was set.
-    Set(usize, Kind),
+    Set(usize, Box<Kind>),
     /// A part burned, for having taken this much.
     Burn(usize, f64),
     /// Another was put in the place of a part.
@@ -381,6 +381,7 @@ impl Tape {
 fn typed(act: &Act) -> usize {
     match act {
         Act::Type(bytes) => bytes.len(),
+        Act::Set(_, kind) => size_of_val(&**kind),
         Act::Generate(_, now) => size_of::<Generator>() + now.id.len() + now.wave.size(),
         _ => 0,
     }
@@ -637,7 +638,7 @@ impl Built {
             }
             Act::Press(part, pressed) => self.push(part, pressed),
             Act::Key(part, key, pressed) => self.push_key(part, key, pressed),
-            Act::Set(part, kind) => self.turn(part, kind),
+            Act::Set(part, kind) => self.turn(part, *kind),
             Act::Burn(part, by) => self.char(part, by).map(drop),
             Act::Replace(part) => self.mend(part),
             Act::Type(bytes) => {
@@ -766,7 +767,7 @@ impl Built {
     pub fn set(&mut self, part: usize, kind: Kind) -> Result<(), BenchError> {
         self.go_on();
         self.turn(part, kind)?;
-        self.wrote(Act::Set(part, kind));
+        self.wrote(Act::Set(part, Box::new(kind)));
         Ok(())
     }
 

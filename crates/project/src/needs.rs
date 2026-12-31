@@ -68,7 +68,7 @@ mod tests {
                 assert!(kind.needs(Deed::Blinks).is_some(), "{kind:?}");
             }
         }
-        assert_eq!(Kind::Motor.needs(Deed::Lights), None);
+        assert_eq!(Kind::ours("motor").needs(Deed::Lights), None);
     }
 
     #[test]
