@@ -268,7 +268,9 @@ mod tests {
 
     #[test]
     fn a_light_that_works_is_told_so_with_a_measure_for_each_step() {
-        let answer = ask(&json!({"path": "example:blink", "part": "D1", "expected": "blinks"}));
+        let answer = ask(
+            &json!({"path": "example:blink-with-a-button", "part": "D1", "expected": "blinks"}),
+        );
         assert_eq!(answer["works"], true, "{answer:#}");
         assert_eq!(answer["part"], "D1");
         assert!(states(&answer).iter().all(|state| *state == "passed"));
@@ -280,11 +282,12 @@ mod tests {
 
     #[test]
     fn a_button_is_pressed_by_itself_to_know_whether_the_program_hears_it() {
-        let heard = ask(&json!({"path": "example:blink", "part": "S1"}));
+        let heard = ask(&json!({"path": "example:blink-with-a-button", "part": "S1"}));
         assert_eq!(heard["expected"], "is-heard");
         assert_eq!(heard["works"], true, "{heard:#}");
         // With nobody at it there is nothing to tell by.
-        let alone = json!({"path": "example:blink", "part": "S1", "steps": [{"ms": 1000}]});
+        let alone =
+            json!({"path": "example:blink-with-a-button", "part": "S1", "steps": [{"ms": 1000}]});
         let alone = ask(&alone);
         assert_eq!(alone["works"], false);
         assert_eq!(states(&alone).last(), Some(&"untried"));
@@ -309,7 +312,7 @@ mod tests {
             ),
         ] {
             let mut args = args;
-            args["path"] = json!("example:blink");
+            args["path"] = json!("example:blink-with-a-button");
             let (text, is_wrong) = call("why", &args);
             assert!(is_wrong && text.contains(says), "{args}: {text}");
         }
