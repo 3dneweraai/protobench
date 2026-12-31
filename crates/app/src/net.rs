@@ -16,14 +16,15 @@ pub(crate) use line::Line;
 
 /// Where a page in a browser asks to connect with a code. GitHub does not
 /// answer a page that asks for one, so the page asks a relay, which asks
-/// GitHub for it: `services/github-relay`, where it runs for Protobench. A
-/// build that is not ours names its own, `PROTOBENCH_GITHUB_RELAY=…`, or none
-/// by leaving that empty, and then a page connects with a token.
+/// GitHub for it: `services/github-relay`, which for Protobench runs at the
+/// site's own address, `/login/…` (`functions/login`). A build that is not
+/// ours names its own, `PROTOBENCH_GITHUB_RELAY=…`, or none by leaving that
+/// empty, and then a page connects with a token.
 #[cfg(not(test))]
 pub(crate) const RELAY: Option<&str> = match option_env!("PROTOBENCH_GITHUB_RELAY") {
     Some(other) if other.is_empty() => None,
     Some(other) => Some(other),
-    None => Some("https://protobench-github-relay.leandro-daf4.workers.dev"),
+    None => Some("https://protobench.3dneweraai.com"),
 };
 
 /// Where a request from a page really goes: connecting with a code goes by

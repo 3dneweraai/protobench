@@ -22,7 +22,7 @@ const README = `# Crossing of Grace
 
 A circuit made with [Protobench](https://github.com/3dneweraai/protobench), which runs it with its firmware on an emulated Arduino Uno.
 
-- **To see it run:** [Open in Protobench](https://3dneweraai.github.io/protobench/?open=grace/crossing), in a browser, with nothing to install.
+- **To see it run:** [Open in Protobench](https://protobench.3dneweraai.com/?open=grace/crossing), in a browser, with nothing to install.
 - **To open it:** in Protobench, open \`grace/crossing\`.
 - **License:** [CERN-OHL-P-2.0](https://spdx.org/licenses/CERN-OHL-P-2.0.html). Anyone may use, study, change and share it.
 - **Made by:** Grace
@@ -37,7 +37,7 @@ A circuit made with [Protobench](https://github.com/3dneweraai/protobench), whic
 | ---: | --- | --- |
 | 1 | Arduino Uno R3, with its USB cable |  |
 
-[Where to buy](https://3dneweraai.github.io/protobench/shop/#uno=1): a page with this list, and the stores that have each thing.
+[Where to buy](https://protobench.3dneweraai.com/shop/#uno=1): a page with this list, and the stores that have each thing.
 `;
 const HERS = `
 ## Why a night mode
@@ -193,6 +193,7 @@ try {
   same(await evaluate("document.querySelectorAll('#source .comment').length > 5 && document.querySelectorAll('#source .type').length > 5"),
     true, "whether the code has its colors");
   same(await evaluate("document.querySelector('#open').getAttribute('href')"), "../?open=grace/crossing", "where it opens");
+  same(await evaluate("document.querySelector('#remix').getAttribute('href')"), "../?open=grace/crossing&remix", "where a copy is made");
   same(asked.filter(({ url }) => url.includes("api.github.com")).length, 1, "how many times the API was asked");
   if (asked.some(({ headers }) => Object.keys(headers).some((name) => /^(authorization|cookie|referer)$/i.test(name)))) {
     throw new Error("GitHub was told who asks, or from where");

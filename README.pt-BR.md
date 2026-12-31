@@ -5,7 +5,7 @@
 Prototipe eletrônica com IA: ela monta o circuito, escreve o firmware e testa
 tudo em um emulador, em 3D, antes que exista qualquer placa. Um app nativo em
 Rust, que roda na sua máquina, e
-[uma página no navegador](https://3dneweraai.github.io/protobench/).
+[uma página no navegador](https://protobench.3dneweraai.com/).
 
 ![Uma placa e uma protoboard sobre a mesa, com um LED vermelho aceso](docs/bench.png)
 
@@ -23,7 +23,7 @@ Rust, que roda na sua máquina, e
 Ele é comparado, muitas e muitas vezes, com a folha de dados do chip, com o
 [simavr](https://github.com/buserror/simavr) e com o
 [ngspice](https://ngspice.sourceforge.io).
-[Uma página tem os números](https://3dneweraai.github.io/protobench/accuracy/):
+[Uma página tem os números](https://protobench.3dneweraai.com/accuracy/):
 o que foi comparado, quanto saiu igual, o que difere e por quê, e o que não é
 simulado. Quem os escreve é uma execução, nunca uma pessoa, e um comando faz
 todos de novo no seu computador: [docs/accuracy.md](docs/accuracy.md).
@@ -34,7 +34,7 @@ todos de novo no seu computador: [docs/accuracy.md](docs/accuracy.md).
 
 O **[Maestro 2KB](https://github.com/3dneweraai/maestro-2kb)** é um Arduino Uno
 que compõe música com um transformer, nota por nota, dentro dos seus 2 KB de
-memória. [Rode no navegador](https://3dneweraai.github.io/protobench/?open=3dneweraai/maestro-2kb),
+memória. [Rode no navegador](https://protobench.3dneweraai.com/?open=3dneweraai/maestro-2kb),
 sem conta e sem instalar nada. Os testes dele tocam aqui e comparam cada nota
 com uma referência em Python.
 

@@ -785,11 +785,9 @@ impl eframe::App for App {
         let seconds = ui.input(|i| i.stable_dt);
         if self.github.account.is_none() {
             self.leave_version();
-            // Nothing is built before an account is connected. A button of a
-            // project that is being visited can still be pressed.
-            self.sim.hold(self.held);
-            self.sim.frame(f64::from(seconds));
-            self.speaker.play(&[]);
+            // Nothing is built before an account is connected. A project that
+            // is being visited can still be played with, and heard.
+            self.time_of_a_visit(f64::from(seconds));
             self.gate(ui);
             if self.sim.running {
                 ui.ctx().request_repaint();
@@ -797,9 +795,10 @@ impl eframe::App for App {
             return;
         }
         self.versions_frame(ui.ctx());
-        if self.arrange_frame(ui) || self.look_back(ui) {
+        if self.arrange_frame(ui) || self.scenarios_frame(ui) || self.look_back(ui) {
             // Another bench stands where this one does, only to be seen: the
-            // circuit in order, or an older version.
+            // circuit in order, one that a scenario goes through, or an older
+            // version.
             self.forget_what_was_said(ui.ctx());
             return;
         }

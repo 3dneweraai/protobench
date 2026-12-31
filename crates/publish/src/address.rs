@@ -1,10 +1,16 @@
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use crate::Problem;
 
 /// Where Protobench runs in a browser. A link to a project is this, with
 /// `?open=owner/name` after it.
-pub const PAGE: &str = "https://3dneweraai.github.io/protobench/";
+pub const PAGE: &str = "https://protobench.3dneweraai.com/";
+
+/// Where it ran before: what was written then has links that go there.
+pub(crate) const PAGES_BEFORE: [&str; 2] = [
+    "https://paginas.leandroferreira.me/protobench/",
+    "https://3dneweraai.github.io/protobench/",
+];
 
 /// A repository on GitHub: whose it is, and its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +55,33 @@ impl Repository {
     /// The link that opens it in a browser, with nothing to install.
     pub fn link(&self) -> String {
         format!("{PAGE}?open={self}")
+    }
+
+    /// Its public page, for anyone: what it is, what it takes, how it is
+    /// wired, and the bench to run it. It is `web/p/`.
+    pub fn shared(&self) -> String {
+        format!("{PAGE}p/?{self}")
+    }
+
+    /// What puts its bench in another page: the same HTML that its public
+    /// page gives. `name` is what the project is called, by whoever made it,
+    /// and stays a name there.
+    pub fn embed(&self, name: &str) -> String {
+        let mut title = String::new();
+        for letter in name.chars() {
+            match letter {
+                '&' | '<' | '>' | '"' | '\'' | '`' => {
+                    let _ = write!(title, "&#{};", u32::from(letter));
+                }
+                _ if letter.is_control() => title.push(' '),
+                _ => title.push(letter),
+            }
+        }
+        format!(
+            "<iframe src=\"{PAGE}embed/?{self}&amp;inputs\" title=\"{title}\" loading=\"lazy\" \
+             allow=\"fullscreen\" style=\"width: 100%; aspect-ratio: 16 / 10; min-height: 340px; \
+             border: 0; border-radius: 12px\"></iframe>"
+        )
     }
 
     /// The project a link names, read from the query of its address:
@@ -179,12 +212,29 @@ mod tests {
     }
 
     #[test]
+    fn a_project_has_a_public_page_and_goes_in_another_one() {
+        let at = Repository::parse("ada/luz-com-dimmer").unwrap();
+        assert_eq!(at.shared(), format!("{PAGE}p/?ada/luz-com-dimmer"));
+        let code = at.embed("Luz com dimmer");
+        let start = format!(
+            "<iframe src=\"{PAGE}embed/?ada/luz-com-dimmer&amp;inputs\" title=\"Luz com dimmer\" "
+        );
+        assert!(code.starts_with(&start), "{code}");
+        assert!(code.ends_with("\"></iframe>"), "{code}");
+        // A name is only a name, whatever is in it.
+        let code = at.embed("\"><script>alert('1')</script>\n&amp;");
+        assert_eq!(code.matches('<').count(), 2, "{code}");
+        assert_eq!(code.matches('"').count(), at.embed("").matches('"').count());
+        assert!(code.contains("&#38;amp;") && !code.contains('\n'), "{code}");
+    }
+
+    #[test]
     fn a_link_names_the_project_it_opens() {
         let at = Repository::parse("ada/luz-com-dimmer").unwrap();
         let link = at.link();
         assert_eq!(
             link,
-            "https://3dneweraai.github.io/protobench/?open=ada/luz-com-dimmer"
+            "https://protobench.3dneweraai.com/?open=ada/luz-com-dimmer"
         );
         // What a browser gives the page is all that comes after the address.
         let query = link.strip_prefix(PAGE).unwrap();

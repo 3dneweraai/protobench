@@ -5,7 +5,12 @@ use std::fmt::Write as _;
 use protobench_project::{Good, Project, WIRE_NAMES, wire_color};
 use protobench_schematic::Schematic;
 
-use crate::{Problem, Repository, address::is_plain, hex::write_hex, shop};
+use crate::{
+    PAGE, Problem, Repository,
+    address::{PAGES_BEFORE, is_plain},
+    hex::write_hex,
+    shop,
+};
 
 /// The file every published project has, by which it is found and opened.
 pub const PROJECT: &str = "project.json";
@@ -97,7 +102,7 @@ impl Work {
             };
             files.push(File {
                 path: "README.md".to_owned(),
-                text: readme(&project, repository, shows, true),
+                text: readme(&project, repository, shows, Age::Now),
             });
         }
         if let Some(drawing) = drawing {
@@ -247,14 +252,31 @@ pub(crate) struct Shows {
     pub(crate) schematic: bool,
 }
 
+/// When a README was written, by what Protobench put in one then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Age {
+    /// Before there was a shopping list: it has none of [`lists`].
+    NoLists,
+    /// Before a project had a public page: its link opens the window.
+    NoPage,
+    Now,
+}
+
+impl Age {
+    const ALL: [Self; 3] = [Self::Now, Self::NoPage, Self::NoLists];
+}
+
 /// The README of a project, as it is written when its repository is made.
 /// The picture of the bench is at the top of it when there is one, and the
-/// schematic under what it says. Before there was a shopping list, it was
-/// written without [`lists`].
-fn readme(project: &Project, repository: &Repository, shows: Shows, listed: bool) -> String {
+/// schematic under what it says.
+fn readme(project: &Project, repository: &Repository, shows: Shows, age: Age) -> String {
     let name = line(&project.name);
     let license = project.license.spdx();
-    let link = repository.link();
+    let link = if age == Age::Now {
+        repository.shared()
+    } else {
+        repository.link()
+    };
     let picture = if shows.bench {
         format!("![The bench of {name}]({PREVIEW})\n\n")
     } else {
@@ -286,7 +308,7 @@ fn readme(project: &Project, repository: &Repository, shows: Shows, listed: bool
     if let Some(source) = &project.source {
         let _ = writeln!(text, "| `{source}` | What the program was made from |");
     }
-    if listed {
+    if age != Age::NoLists {
         text.push_str(&lists(project));
     }
     text
@@ -310,6 +332,8 @@ pub(crate) fn readme_after(
     shows: Shows,
     cost: Option<&str>,
 ) -> Option<String> {
+    let mended = |text: String, before: &&str| text.replace(before, PAGE);
+    let text = &PAGES_BEFORE.iter().fold(text.to_owned(), mended);
     let (bare, told) = without_cost(text);
     let after = bare_after(&bare, there, was, now, shows)?;
     if after == bare {
@@ -344,9 +368,8 @@ fn bare_after(
             ]
         })
         .find(|(project, had)| {
-            // Without the lists, it is from before there were any.
-            let mut ever = [true, false].into_iter();
-            ever.any(|listed| readme(project, was, *had, listed) == text)
+            let mut ever = Age::ALL.into_iter();
+            ever.any(|age| readme(project, was, *had, age) == text)
         });
     let Some((of, had)) = written else {
         let (old, new) = (lists(there), lists(now.0));
@@ -361,7 +384,7 @@ fn bare_after(
         bench: had.bench || shows.bench,
         schematic: had.schematic || shows.schematic,
     };
-    Some(readme(&project, now.1, shows, true))
+    Some(readme(&project, now.1, shows, Age::Now))
 }
 
 #[cfg(test)]
@@ -407,8 +430,8 @@ mod tests {
         assert_eq!(text("blink.c"), work.source.as_ref().unwrap());
         let readme = text("README.md");
         assert!(readme.contains("open `ada/blink`"), "{readme}");
-        // And the link that opens it in a browser, at the page of Protobench.
-        let link = format!("[Open in Protobench]({}?open=ada/blink)", crate::PAGE);
+        // And the link to its public page, which runs it in a browser.
+        let link = format!("[Open in Protobench]({}p/?ada/blink)", crate::PAGE);
         assert!(readme.contains(&link), "{readme}");
         assert!(readme.contains("CERN-OHL-P-2.0"), "{readme}");
         // The circuit shows in it, with every part by its name.
@@ -521,12 +544,12 @@ mod tests {
         let (there, _) = blink().files(&at(), true).unwrap();
         for bench in [false, true] {
             let schematic = false;
-            let first = readme(&there, &at(), Shows { bench, schematic }, true);
+            let first = readme(&there, &at(), Shows { bench, schematic }, Age::Now);
             assert!(!first.contains(SCHEMATIC), "{first}");
             let schematic = true;
             let shows = Shows { bench, schematic };
             let after = readme_after(&first, &there, &at(), (&there, &at()), shows, None);
-            assert_eq!(after, Some(readme(&there, &at(), shows, true)));
+            assert_eq!(after, Some(readme(&there, &at(), shows, Age::Now)));
             assert!(after.unwrap().contains("(schematic.svg)"));
         }
     }
@@ -545,7 +568,7 @@ mod tests {
             renamed.name = "Lamp".to_owned();
             let after = readme_after(&written, &there, &old, (&renamed, &new), NONE, None).unwrap();
             assert!(after.starts_with("# Lamp\n"), "{after}");
-            assert!(after.contains("open `ada/lamp`") && after.contains("?open=ada/lamp)"));
+            assert!(after.contains("open `ada/lamp`") && after.contains("/p/?ada/lamp)"));
             assert!(!after.contains("blink-with") && !after.contains("Blink with"));
             assert_eq!(after.contains("(preview.png)"), pictured);
             assert!(after.contains("`blink.c`"));
@@ -646,7 +669,7 @@ mod tests {
         );
         // Written on after it was published, they are in it with the rest.
         let (there, _) = blink().files(&at(), true).unwrap();
-        let old = readme(&there, &at(), NONE, true);
+        let old = readme(&there, &at(), NONE, Age::Now);
         let after = readme_after(&old, &there, &at(), (&project, &at()), NONE, None);
         assert!(after.unwrap().contains("- Built on a Sunday\n"));
     }
@@ -654,14 +677,15 @@ mod tests {
     #[test]
     fn a_readme_from_before_the_lists_gains_them() {
         let (there, _) = blink().files(&at(), true).unwrap();
-        let old = readme(&there, &at(), NONE, false);
+        let old = readme(&there, &at(), NONE, Age::NoLists);
         assert!(!old.contains("What to buy"), "{old}");
         // Word by word what was published before there were lists.
         let end = "| `project.json` | The parts and the wires |\n\
                    | `blink.hex` | The program, compiled |\n";
         assert!(old.ends_with(end), "{old}");
         let after = readme_after(&old, &there, &at(), (&there, &at()), NONE, None).unwrap();
-        assert_eq!(after, format!("{old}{}", lists(&there)));
+        let new = old.replace(&at().link(), &at().shared());
+        assert_eq!(after, format!("{new}{}", lists(&there)));
         // One that somebody wrote in, before there were lists, gets none.
         let theirs = format!("{old}\nMine now.\n");
         assert_eq!(
@@ -686,7 +710,7 @@ mod tests {
         };
         // With the same to buy, it is not written again for the price alone.
         let same = readme_after(
-            &with_cost(&readme(&there, &at(), NONE, true), Some(THEN)),
+            &with_cost(&readme(&there, &at(), NONE, Age::Now), Some(THEN)),
             &there,
             &at(),
             (&there, &at()),
@@ -715,6 +739,23 @@ mod tests {
         assert!(new.contains(NOW) && new.ends_with("\nMine.\n"), "{new}");
         let theirs = text.replace(THEN, "nothing, I had it all");
         assert_eq!(after(&theirs, &now, Some(NOW)), None);
+    }
+
+    #[test]
+    fn a_readme_from_before_the_public_page_goes_there_from_now_on() {
+        let (there, _) = blink().files(&at(), true).unwrap();
+        let old = readme(&there, &at(), NONE, Age::NoPage);
+        assert!(old.contains("/?open=ada/blink)"), "{old}");
+        let after = readme_after(&old, &there, &at(), (&there, &at()), NONE, None).unwrap();
+        assert_eq!(after, old.replace("?open=ada/blink", "p/?ada/blink"));
+        assert_ne!(after, old);
+        // Nor does it lead any more to where Protobench ran before.
+        for before in PAGES_BEFORE {
+            let older = old.replace(PAGE, before);
+            assert!(older.contains(before), "{older}");
+            let mended = readme_after(&older, &there, &at(), (&there, &at()), NONE, None);
+            assert_eq!(mended, Some(after.clone()));
+        }
     }
 
     #[test]
