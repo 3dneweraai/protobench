@@ -109,7 +109,14 @@ that may write Cloudflare Pages, and nothing else) and `CLOUDFLARE_ACCOUNT_ID`.
 `functions/` goes up with the site: `/login/…`, through which a page connects
 a GitHub account, and `web/_routes.json` keeps every other address a plain
 file. `web/_headers` lets a browser keep the folders named after what is in
-them, `v/<hash>/`, for good.
+them, `v/<hash>/`, for good, and says what a page cannot say of itself: that no
+other site may put it in a frame (`embed/` apart, which is made for that), and
+that Cloudflare passes each page on as it was written (`no-transform`). Without
+that the zone adds its Web Analytics script to every page, the window that holds
+a GitHub sign-in included; turning it off for one address of a zone takes a paid
+plan, so the pages refuse it themselves. The main page and `404.html` also take
+scripts from this site alone, in a `Content-Security-Policy` of their own, as
+`p/`, `embed/`, `shop/` and `accuracy/` already did.
 
 The site was at <https://3dneweraai.github.io/protobench/> before. That
 address stays, on GitHub Pages, with pages that send whoever comes to the same
