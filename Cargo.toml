@@ -13,6 +13,7 @@ publish = false
 
 [workspace.dependencies]
 protobench-accuracy = { path = "crates/accuracy" }
+protobench-air = { path = "crates/air" }
 protobench-arrange = { path = "crates/arrange" }
 protobench-assembly = { path = "crates/assembly" }
 protobench-contracts = { path = "crates/contracts" }

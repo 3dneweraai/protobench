@@ -18,6 +18,7 @@ process are adapters, and swapping one does not touch the rest.
 | `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. |
 | `arrange` | Where each part of a circuit goes on the breadboard, and how the wires are laid, for it to be easy to follow. |
 | `assembly` | The steps that build a project on a real table, one part or one wire at a time, and what each says. |
+| `air` | What is around an antenna: an access point, and behind it a network with addresses, names, the time, a web server and an MQTT broker, all inside the simulation. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
 | `project` | The project file, and the bench it describes. |
 | `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |

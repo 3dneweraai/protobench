@@ -45,6 +45,7 @@ mod tests {
     fn what_differs_from_one_system_to_another_is_forbidden_where_it_matters() {
         let all = [
             include_str!("../clippy.toml"),
+            include_str!("../../air/clippy.toml"),
             include_str!("../../engine-avr/clippy.toml"),
             include_str!("../../instruments/clippy.toml"),
             include_str!("../../parts/clippy.toml"),
