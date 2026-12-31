@@ -28,6 +28,12 @@ pub(crate) const BANDGAP: f64 = 1.1;
 const FIRST: (u64, u64) = (50, 27);
 const NORMAL: (u64, u64) = (26, 3);
 const TRIGGERED: (u64, u64) = (27, 4);
+/// Cycles of the chip from the flag of a timer to the conversion it starts:
+/// "three additional CPU clock cycles are used for synchronization logic"
+/// (23.4).
+const NOTICED: u64 = 3;
+/// Cycles of an instruction that writes `ADCSRA`: the write is over with it.
+const WRITTEN: u64 = 2;
 
 /// The voltages the chip has to measure, and to compare.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -81,6 +87,10 @@ pub(crate) struct Converter {
     flagged: Option<u64>,
     /// The first one after it is turned on takes longer.
     warm: bool,
+    /// A cycle its clock has an edge in, from which all the others are
+    /// counted: that of when it was turned on, or of a flag that started it,
+    /// which starts its clock over.
+    since: u64,
     /// The cycle a timer's flag starts the next one in; `u64::MAX` when none
     /// is known to. And the cycle the last one ended in: a flag that went up
     /// before that was not heard.
@@ -91,7 +101,7 @@ pub(crate) struct Converter {
 }
 state!(value Converter {
     mux, control, source, data, locked, busy, using, samples, taken, ends,
-    flagged, warm, trigger, free, stopped,
+    flagged, warm, since, trigger, free, stopped,
 });
 
 impl Converter {
@@ -109,6 +119,7 @@ impl Converter {
             ends: 0,
             flagged: None,
             warm: false,
+            since: 0,
             trigger: u64::MAX,
             free: 0,
             stopped: None,
@@ -206,6 +217,19 @@ impl Converter {
         number
     }
 
+    /// The first edge of its clock from `cycle` on. A conversion that is not
+    /// started by a flag waits for one (23.4).
+    fn edge(&self, cycle: u64) -> u64 {
+        let divided = self.divided();
+        self.since + cycle.saturating_sub(self.since).div_ceil(divided) * divided
+    }
+
+    /// The flag of a timer went up at `cycle`, and starts a conversion.
+    fn trip(&mut self, cycle: u64) {
+        self.since = cycle + NOTICED;
+        self.begin(self.since, TRIGGERED);
+    }
+
     /// A conversion begins at `cycle`: `times` are its length and when it
     /// takes the voltage, in half clocks.
     fn begin(&mut self, cycle: u64, times: (u64, u64)) {
@@ -229,7 +253,7 @@ impl Converter {
                     return;
                 }
                 let at = self.trigger;
-                self.begin(at, TRIGGERED);
+                self.trip(at);
             }
             if self.taken.is_none() && self.samples <= cycle {
                 self.taken = Some(Self::measure(self.using, analog));
@@ -296,8 +320,8 @@ impl Converter {
     }
 
     /// Writes `ADCSRA`, `ADCSRB` or `ADMUX`, counted from the first, having
-    /// caught up to then. A conversion the program starts counts from
-    /// `from`.
+    /// caught up to then, by an instruction that began at `from`. The clock of
+    /// the converter runs from there when this turns it on.
     pub(crate) fn write(&mut self, which: u16, value: u8, from: u64) -> Result<(), Unsupported> {
         match which {
             1 => self.source = value & (ACME | 0x07),
@@ -306,6 +330,7 @@ impl Converter {
                 if value & ADIF != 0 {
                     self.flagged = None;
                 }
+                let was_on = self.is_on();
                 self.control = value & (ADEN | ADATE | ADIE | 0x07);
                 if value & ADEN == 0 {
                     // Off, what was under way is lost.
@@ -313,9 +338,17 @@ impl Converter {
                     self.trigger = u64::MAX;
                     return Ok(());
                 }
+                if !was_on {
+                    self.since = from;
+                }
                 if value & ADSC != 0 && !self.busy {
                     self.check()?;
-                    self.begin(from, NORMAL);
+                    let at = if was_on {
+                        self.edge(from + WRITTEN)
+                    } else {
+                        from
+                    };
+                    self.begin(at, NORMAL);
                 }
             }
         }
@@ -329,7 +362,7 @@ impl Converter {
     /// to be started that way, and has none under way.
     pub(crate) fn start(&mut self, cycle: u64) {
         if !self.busy && matches!(self.source(), Some(Source::Timer(..))) {
-            self.begin(cycle, TRIGGERED);
+            self.trip(cycle);
         }
     }
 
@@ -343,7 +376,7 @@ impl Converter {
     /// Going to sleep to measure in quiet starts a conversion.
     pub(crate) fn quiet(&mut self, cycle: u64) {
         if self.is_on() && !self.busy && self.check().is_ok() {
-            self.begin(cycle, NORMAL);
+            self.begin(self.edge(cycle), NORMAL);
         }
     }
 
@@ -358,7 +391,7 @@ impl Converter {
             self.ends
         } else if self.trigger != u64::MAX {
             let (length, _) = if self.warm { TRIGGERED } else { FIRST };
-            self.trigger + length * self.divided() / 2
+            self.trigger + NOTICED + length * self.divided() / 2
         } else {
             u64::MAX
         }
@@ -382,6 +415,7 @@ impl Converter {
             let gap = cycle.saturating_sub(from);
             self.samples += gap;
             self.ends += gap;
+            self.since += gap;
             self.free = self.free.max(cycle);
         }
     }
@@ -425,9 +459,10 @@ mod tests {
         assert_eq!(adc.look(2), ADEN | ADIF | 2);
         assert_eq!(number(&adc), 512);
         adc.write(ADCSRA, ADEN | ADSC | ADIF | 2, 1_000).unwrap();
-        adc.run_to(1_051, &analog);
+        // Written by 1 002, and the next edge of its clock is at 1 004.
+        adc.run_to(1_055, &analog);
         assert_eq!(adc.look(2), ADEN | ADSC | 2);
-        adc.run_to(1_052, &analog);
+        adc.run_to(1_056, &analog);
         assert_eq!(adc.look(2), ADEN | ADIF | 2);
         // Turned off and on again, the next is a first one.
         adc.write(ADCSRA, 2, 2_000).unwrap();
@@ -438,16 +473,17 @@ mod tests {
 
     #[test]
     fn the_voltage_is_taken_a_clock_and_a_half_into_the_conversion() {
-        // On the clock over 16: 24 cycles in, once it is warm.
+        // On the clock over 16: 24 cycles in, once it is warm, from the
+        // edge at 1 008.
         let mut adc = converter(ADEN | ADSC | 4);
         adc.run_to(1_000, &analog(0.0));
         adc.write(ADCSRA, ADEN | ADSC | 4, 1_000).unwrap();
-        // What changes at 1 023 is not seen, what changes at 1 024 is.
-        adc.run_to(1_023, &analog(1.0));
+        // The voltage from 1 031 on is the one it takes at 1 032.
+        adc.run_to(1_031, &analog(1.0));
         adc.run_to(2_000, &analog(4.0));
         assert_eq!(number(&adc), 819);
         adc.write(ADCSRA, ADEN | ADSC | 4, 3_000).unwrap();
-        adc.run_to(3_024, &analog(1.0));
+        adc.run_to(3_032, &analog(1.0));
         adc.run_to(4_000, &analog(4.0));
         assert_eq!(number(&adc), 204);
     }
@@ -563,7 +599,7 @@ mod tests {
         assert_eq!(adc.source(), Some(Source::Timer(0, crate::timer::TOV)));
         assert_eq!(adc.asks(), u64::MAX);
         adc.expect(256);
-        assert_eq!(adc.asks(), 256 + 27);
+        assert_eq!(adc.asks(), 256 + 3 + 27);
         adc.run_to(255, &analog);
         assert_eq!(adc.look(2) & ADSC, 0);
         adc.run_to(256, &analog);
@@ -572,13 +608,39 @@ mod tests {
         adc.expect(270);
         adc.run_to(300, &analog);
         assert_eq!(adc.look(2) & (ADSC | ADIF), ADIF);
-        assert_eq!(adc.asks(), 283);
+        assert_eq!(adc.asks(), 286);
         // Nor is one from before the last ended.
         adc.served();
-        adc.expect(282);
+        adc.expect(285);
         assert_eq!(adc.asks(), u64::MAX);
-        adc.expect(283);
-        assert_eq!(adc.asks(), 283 + 27);
+        adc.expect(286);
+        assert_eq!(adc.asks(), 286 + 3 + 27);
+    }
+
+    #[test]
+    fn a_conversion_waits_for_an_edge_of_the_clock_that_runs_since_it_was_on() {
+        // On the clock over 128, turned on at 1 000 with nothing started.
+        let mut adc = Converter::new();
+        adc.write(ADMUX, 0x40, 0).unwrap();
+        adc.write(ADCSRA, ADEN | 7, 1_000).unwrap();
+        let begins = |adc: &Converter, from: u64| {
+            let mut adc = *adc;
+            adc.write(ADCSRA, ADEN | ADSC | 7, from).unwrap();
+            adc.ends - 25 * 128
+        };
+        // The writes are over two cycles after they begin.
+        assert_eq!(begins(&adc, 1_126), 1_128);
+        assert_eq!(begins(&adc, 1_127), 1_256);
+        assert_eq!(begins(&adc, 5_000), 1_000 + 32 * 128);
+        // A flag starts the clock over.
+        adc.write(ADCSRB, 4, 2_000).unwrap();
+        adc.write(ADCSRA, ADEN | ADATE | 7, 2_000).unwrap();
+        adc.expect(3_333);
+        let analog = analog(1.0);
+        adc.run_to(3_333 + 3 + 25 * 128, &analog);
+        assert_eq!(adc.look(2) & (ADSC | ADIF), ADIF);
+        adc.write(ADCSRA, ADEN | ADSC | 7, 10_000).unwrap();
+        assert_eq!((adc.ends - 13 * 128 - 3_336) % 128, 0);
     }
 
     #[test]

@@ -11,7 +11,8 @@ use protobench_project::Framing;
 
 use crate::{
     app::App,
-    board::RATES,
+    bars::{Bar, OnBar},
+    board::{Board, RATES},
     feature::{Action, Feature, Section, Sign},
     plot::{self, Plot},
     text::tr,
@@ -22,7 +23,16 @@ use crate::{
 pub(crate) const FEATURE: Feature = Feature::new("monitor")
     .actions(ACTIONS)
     .places(&[("monitor", "the serial monitor")])
-    .shows(&[("the serial monitor", |app| app.talk.open)]);
+    .shows(&[("the serial monitor", |app| app.talk.open)])
+    .bar(&[OnBar::new("monitor", Bar::Views, 50)
+        .after_a_line()
+        .lit(|app| app.talk.open)
+        .does(|app, _| app.press_monitor(app.is_narrow()))
+        .mark(|app, t| {
+            // The board said something nobody has read.
+            let is_fresh = app.sim.heard.fresh || app.states.get::<Board>().heard.fresh;
+            (is_fresh && !app.talk.open).then_some(t.accent)
+        })]);
 
 const ACTIONS: &[Action] = &[
     Action::new(
@@ -333,12 +343,12 @@ impl App {
             let above = if folded { 30.0 + FOLD } else { 30.0 };
             let tall = (size.y - 24.0 - above - 4.0 - 6.0 - 30.0 - 16.0).max(40.0);
             let listens = if real {
-                self.board.listens()
+                self.states.get::<Board>().listens()
             } else {
                 framing.listens
             };
             // With no curve to show, why there is none.
-            let is_silent = real && !listens && self.board.heard.plot.lines.is_empty();
+            let is_silent = real && !listens && self.states.get::<Board>().heard.plot.lines.is_empty();
             if self.talk.plots && !is_silent {
                 self.plotter(ui, vec2(size.x - 24.0, tall + 16.0));
                 ui.add_space(6.0);
@@ -370,7 +380,7 @@ impl App {
     /// What the board that is shown said.
     fn heard_mut(&mut self) -> &mut Heard {
         if self.talk.real {
-            &mut self.board.heard
+            &mut self.states.get_mut::<Board>().heard
         } else {
             &mut self.sim.heard
         }
@@ -378,7 +388,7 @@ impl App {
 
     fn heard(&self) -> &Heard {
         if self.talk.real {
-            &self.board.heard
+            &self.states.get::<Board>().heard
         } else {
             &self.sim.heard
         }
@@ -541,7 +551,7 @@ impl App {
         if listens && (entered || send.clicked()) {
             let line = std::mem::take(&mut self.talk.line);
             if self.talk.real {
-                self.board.type_line(&line);
+                self.states.get_mut::<Board>().type_line(&line);
             } else {
                 self.sim.type_line(&line);
             }

@@ -5,14 +5,27 @@ use eframe::egui::{self, Color32, Pos2, RichText, Sense, Shape, Stroke, Ui, vec2
 
 use crate::{
     app::App,
+    bars::{Bar, Menu, OnBar},
     feature::{Action, Feature, Section, Sign},
-    palette::Door,
     text::tr,
     theme::{self, icon},
 };
 
 /// What it adds to the window.
-pub(crate) const FEATURE: Feature = Feature::new("assistant").actions(ACTIONS);
+pub(crate) const FEATURE: Feature =
+    Feature::new("assistant")
+        .actions(ACTIONS)
+        .bar(&[OnBar::new("assistant", Bar::Project, 90)
+            // A phone has no assistant to give the bench to.
+            .when_wide()
+            .signed(|app| {
+                if is_with_one(app) {
+                    Sign::Drawn(star_with_a_light)
+                } else {
+                    Sign::Drawn(stars)
+                }
+            })
+            .menu(Menu::new(12, |app, ui, _, _| app.assistant(ui)).stays())]);
 
 const ACTIONS: &[Action] = &[Action::new(
     "assistant",
@@ -20,7 +33,7 @@ const ACTIONS: &[Action] = &[Action::new(
     ["Build with AI", "Criar com IA"],
     "assistant claude mcp agent assistente agente inteligencia artificial",
     Sign::Drawn(stars),
-    |app, _| app.palette.open_door(Door::Assistant),
+    |app, _| app.open_menu("assistant"),
 )
 .unless(|app| {
     let elsewhere = || {
@@ -56,18 +69,23 @@ pub(crate) fn stars(painter: &egui::Painter, middle: Pos2, ink: Color32) {
     star(painter, middle + vec2(5.0, -5.0), 3.0, ink);
 }
 
-/// The button that tells how to build with an assistant, with a light on it
-/// while there is one connected.
-pub(crate) fn button(ui: &mut Ui, name: &str, connected: bool) -> egui::Response {
-    let light = theme::of(ui).ok;
-    theme::drawn_button(ui, name, false, |painter, middle, ink| {
-        if connected {
-            star(painter, middle + vec2(-1.5, 1.5), 6.5, ink);
-            painter.circle_filled(middle + vec2(6.5, -6.5), 3.5, light);
-        } else {
-            stars(painter, middle, ink);
-        }
-    })
+/// The same while there is one connected: with a light on it.
+fn star_with_a_light(painter: &egui::Painter, middle: Pos2, ink: Color32) {
+    star(painter, middle + vec2(-1.5, 1.5), 6.5, ink);
+    let is_dark = painter.ctx().global_style().visuals.dark_mode;
+    let light = theme::tokens(is_dark).ok;
+    painter.circle_filled(middle + vec2(6.5, -6.5), 3.5, light);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_with_one(app: &App) -> bool {
+    app.has_company()
+}
+
+/// A page has none.
+#[cfg(target_arch = "wasm32")]
+fn is_with_one(_: &App) -> bool {
+    false
 }
 
 /// The program an assistant starts to have the bench: this one, where it is

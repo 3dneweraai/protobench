@@ -1,0 +1,100 @@
+{
+  "files": [
+    {
+      "file": "tests/blink.yaml",
+      "flaws": [],
+      "scenarios": [
+        {
+          "line": 1,
+          "name": "The light blinks",
+          "passed": true,
+          "serial": [
+            "hello"
+          ],
+          "simulated_ms": 1001,
+          "steps": [
+            {
+              "at_ms": 1001,
+              "line": 3,
+              "state": "passed",
+              "text": "expect: {D1: blinking}"
+            }
+          ]
+        },
+        {
+          "failure": {
+            "at_ms": 51,
+            "hint": "It came true 20 ms later: `within: 30 ms` waits for it.",
+            "line": 10,
+            "missed": [
+              {
+                "expected": "D1 should be lit",
+                "line": 10,
+                "seen": "it was dark, with 0 A through it"
+              }
+            ],
+            "step": "expect: {D1: lit}"
+          },
+          "line": 6,
+          "name": "The button & the light",
+          "passed": false,
+          "serial": [
+            "T < 5",
+            "\u001b[31mred"
+          ],
+          "simulated_ms": 51,
+          "steps": [
+            {
+              "at_ms": 0,
+              "line": 8,
+              "state": "passed",
+              "text": "press: S1"
+            },
+            {
+              "at_ms": 51,
+              "line": 9,
+              "state": "failed",
+              "text": "expect: {D1: lit}"
+            },
+            {
+              "at_ms": null,
+              "line": 12,
+              "state": "not reached",
+              "text": "wait: 1 s"
+            }
+          ]
+        },
+        {
+          "error": "simulating it took too long",
+          "line": 14,
+          "name": "It goes on",
+          "passed": false,
+          "serial": [],
+          "simulated_ms": 2000,
+          "steps": [
+            {
+              "at_ms": 2000,
+              "line": 15,
+              "state": "failed",
+              "text": "wait: 60 min"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "file": "tests/other.yaml",
+      "flaws": [
+        {
+          "line": 3,
+          "said": "there is no part called `D9`: there is D1"
+        }
+      ],
+      "scenarios": []
+    }
+  ],
+  "passed": false,
+  "project": "Blink with a button",
+  "real_seconds": 0.5,
+  "simulated_ms": 3052
+}

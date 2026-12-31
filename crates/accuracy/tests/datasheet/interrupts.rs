@@ -154,12 +154,7 @@ fn an_interrupt_is_answered_in_the_cycles_the_datasheet_says() {
     }
     cases.push(outside());
     cases.push(changed());
-    // The pin goes through a latch, a synchronizer and two more flip-flops
-    // before PCIF, three edges of the clock (figure 12-1). Ours has none of
-    // them, so it is three cycles early, or as much more or less as the
-    // instruction under way hides.
-    let early = [("a pin that changes", 6.0)];
-    keep("interrupts", Unit::Cycles, cases, &early);
+    keep("interrupts", Unit::Cycles, cases, &[]);
 }
 
 /// An edge on `INT0` or `INT1`. The datasheet draws no way in for it, so it is
@@ -198,7 +193,8 @@ fn outside() -> Case {
 }
 
 /// A pin that changes, on every pin but PB5, which tells, those of the
-/// crystal and the reset.
+/// crystal and the reset. It goes through a latch, a synchronizer and two more
+/// flip-flops before `PCIF`, three edges of the clock (figure 12-1).
 fn changed() -> Case {
     let mut case = Case::new("a pin that changes");
     let pins = (0..5)

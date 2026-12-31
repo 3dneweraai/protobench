@@ -5,6 +5,10 @@ program of ours feels what is wired to each pin, and Protobench tells where it
 is not what the project says. The engine is `crates/selftest`; nothing in it
 opens a port, and it runs in the desktop app and in a browser alike.
 
+To ask for it, press **U** for the panel of the real board, pick the port, and
+press **Test the wiring**. The board gets the program of the project at the end.
+An assistant has the tool `selftest`.
+
 ## How it works
 
 1. **What may be done.** `Plan` works out from the project which pins may be
@@ -26,6 +30,10 @@ opens a port, and it runs in the desktop app and in a browser alike.
    the real one said is what the person is told to look at. Several often do,
    and then all are told, the likeliest first. Up to three things are found,
    one after the other.
+
+The test program takes the place of the person's on the board for some three
+seconds. Then theirs goes back, also when the test broke off half way; if that
+fails, they are told, and sending it again is all it takes.
 
 ## What is safe
 

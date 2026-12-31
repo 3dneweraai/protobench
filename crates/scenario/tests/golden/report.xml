@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="Blink with a button" tests="4" failures="1" errors="2" time="3.052">
+  <testsuite name="tests/blink.yaml" tests="3" failures="1" errors="1" time="3.052">
+    <testcase name="The light blinks" classname="tests/blink.yaml" file="tests/blink.yaml" line="1" time="1.001"/>
+    <testcase name="The button &amp; the light" classname="tests/blink.yaml" file="tests/blink.yaml" line="6" time="0.051">
+      <failure message="D1 should be lit.">line 10, at 51 ms: expect: {D1: lit}
+D1 should be lit. It was dark, with 0 A through it.
+It came true 20 ms later: `within: 30 ms` waits for it.</failure>
+      <system-out>T &lt; 5
+�[31mred</system-out>
+    </testcase>
+    <testcase name="It goes on" classname="tests/blink.yaml" file="tests/blink.yaml" line="14" time="2.000">
+      <error message="simulating it took too long">simulating it took too long</error>
+    </testcase>
+  </testsuite>
+  <testsuite name="tests/other.yaml" tests="1" failures="0" errors="1" time="0.000">
+    <testcase name="tests/other.yaml" classname="tests/other.yaml" file="tests/other.yaml" line="3" time="0.000">
+      <error message="there is no part called `D9`: there is D1">line 3: there is no part called `D9`: there is D1</error>
+    </testcase>
+  </testsuite>
+</testsuites>
