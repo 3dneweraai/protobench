@@ -1,10 +1,12 @@
 use eframe::egui::{Key, Pos2, Theme, Vec2, pos2, vec2};
+use egui_kittest::kittest::Queryable;
 use protobench_project::{Kind, LedColor, Project};
 use protobench_view::Thing;
 
 use crate::{
     app::tests::{at, drag, picture, window},
     choose::tests::{PHONE, down, rest, slide, up},
+    text::tr,
     together::tests::{Window, ends, legs},
 };
 
@@ -222,4 +224,22 @@ fn rows_too_close_to_be_named_keep_the_letters_of_their_edges() {
     use super::lettered;
     assert_eq!(lettered(9.3).len(), 10);
     assert_eq!(lettered(5.0), [0, 4, 5, 9]);
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn the_button_of_the_panel_looks_from_above_and_goes_back() {
+    let mut harness = window(WIDE, Theme::Light);
+    harness.run_steps(6);
+    for is_above in [true, false] {
+        harness
+            .get_by_label(tr("From above", "Vista de cima"))
+            .click();
+        harness.run_steps(80);
+        assert_eq!(harness.state().is_above(), is_above);
+    }
+    // On a phone the panel is away, and it is in the menu of the bar.
+    let mut harness = window(PHONE, Theme::Dark);
+    harness.run_steps(6);
+    assert!(harness.state().has_left("from above"));
 }

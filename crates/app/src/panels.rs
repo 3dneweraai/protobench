@@ -261,7 +261,10 @@ impl App {
                     self.measurements(ui);
                     self.paste_button(ui);
                     ui.add_space(5.0);
-                    self.note_button(ui);
+                    ui.horizontal_wrapped(|ui| {
+                        self.above_button(ui);
+                        self.note_button(ui);
+                    });
                 }
             });
         });

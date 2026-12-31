@@ -198,7 +198,7 @@ the bars have no room, the lowest step first. Those there are now:
 
 | Step | What leaves |
 | --- | --- |
-| 3 | the view from above |
+| 3 | the view from above, on a phone |
 | 5 | the words of the count of problems: the number stays |
 | 10 | the shopping list, and the button of a new project |
 | 20 | the labels, the current, the sound and the schematic |
