@@ -266,6 +266,7 @@ mod tests {
             turn: 0,
             name: None,
             locked: false,
+            notes: Vec::new(),
         });
         project.check().unwrap();
         Scene::new(&project)

@@ -769,6 +769,7 @@ mod tests {
                 turn: 0,
                 name: None,
                 locked: false,
+                notes: Vec::new(),
             }];
             for trouble in troubles {
                 let finding = Finding {
