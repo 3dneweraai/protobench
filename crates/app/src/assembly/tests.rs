@@ -80,7 +80,7 @@ fn it_is_found_by_what_a_person_would_call_it() {
         ("build it for real", "assembly"),
         ("assemble", "assembly"),
         ("montar", "assembly"),
-        ("passo a passo", "assembly"),
+        ("montagem guiada", "assembly"),
     ]);
 }
 
