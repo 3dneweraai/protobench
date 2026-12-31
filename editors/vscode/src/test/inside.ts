@@ -61,6 +61,8 @@ const tests: [string, (api: Api, folder: vscode.Uri) => Promise<void>][] = [
     await vscode.commands.executeCommand("protobench.openBench");
     assert.equal(api.bench.shows?.file.path.endsWith("talk/talk.json"), true);
     await until("the board says hello", () => api.said().includes("Hello. Type on, off or knob."), 180);
+    // The person goes on writing where they were, with the bench in sight.
+    assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), source.uri.toString());
     api.bench.type("on");
     await until("the board answers", () => api.said().includes("The light is on."));
     assert.ok(vscode.window.terminals.some(({ name }) => name === "Protobench serial"));

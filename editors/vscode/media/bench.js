@@ -19,9 +19,14 @@ addEventListener("message", ({ data }) => {
   }
 });
 
+// What draws the bench takes the keyboard as it starts. Here that is of the
+// code, until the person clicks on the bench.
+const { focus } = HTMLElement.prototype;
+
 try {
   await init();
-  await start("bench");
+  HTMLElement.prototype.focus = () => {};
+  await start("bench").finally(() => { HTMLElement.prototype.focus = focus; });
   note.remove();
   tell({ ready: true });
 } catch (why) {
