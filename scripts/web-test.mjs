@@ -214,8 +214,14 @@ try {
     let at = await place(name);
     if (!at.length) {
       await clickAt(await place("more"));
-      await new Promise((later) => setTimeout(later, 1000));
-      at = await place(name);
+      // Drawing takes as long as it takes: the menu is there to be pressed
+      // once it was drawn twice in the same place.
+      for (let tries = 0, before = ""; tries < 20 && (!at.length || `${at}` !== before); tries++) {
+        before = `${at}`;
+        await new Promise((later) => setTimeout(later, 500));
+        await shoot();
+        at = await place(name);
+      }
     }
     if (!at.length) throw new Error(`there is no button ${name}`);
     await clickAt(at);
