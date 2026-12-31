@@ -190,6 +190,13 @@ jobs:
       - run: node scripts/page-test.mjs web-test-page
       # What lets a page connect a GitHub account with a code.
       - run: node --test services/github-relay/worker.test.mjs
+      # A run is the same everywhere, to the last bit: here and in a browser,
+      # and what it was here is left for the job `same` to hold Windows to.
+      - run: scripts/same.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest
+          path: target/digest.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -273,6 +280,27 @@ jobs:
             echo "$tests"
             "$PROTOBENCH" test "$(dirname "$tests")" --no-build | tail -1
           done
+
+  same:
+    name: The same run on Windows
+    needs: [scope, wasm]
+    if: needs.scope.outputs.full == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: digest
+          path: linux
+      - run: cargo run -p protobench-project --example digest --locked > windows.txt
+      - run: diff --strip-trailing-cr linux/digest.txt windows.txt
 
   # The bootloader of a real Uno, in the simulated chip, is sent a program. It is
   # GPL, so it is fetched here and not kept in the repository.

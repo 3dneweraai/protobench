@@ -54,7 +54,8 @@
 //!
 //! A debugger looks inside it where it is on the bench, with nothing moved by
 //! the looking, and tells it where to stop the program:
-//! [`Atmega328p::stop_at`].
+//! [`Atmega328p::stop_at`]. In a run that is done again it finds what was
+//! last done to a variable: [`Atmega328p::look_for`].
 //!
 //! It also tells what the program does with each pin, for who says what is
 //! wired where the program does not expect it: [`Atmega328p::pin_use`].
@@ -65,6 +66,7 @@ mod adc;
 mod burst;
 mod comparator;
 mod cpu;
+mod diary;
 mod disassemble;
 mod eeprom;
 mod engine;
@@ -81,6 +83,7 @@ mod uart;
 mod uses;
 mod watchdog;
 
+pub use diary::{Mark, Trail};
 pub use disassemble::disassemble;
 pub use engine::{Atmega328p, FlashError, HexError, parse_hex};
 pub use look::{ConverterLook, register_name};
