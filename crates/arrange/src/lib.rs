@@ -318,6 +318,10 @@ pub fn is_same_circuit(one: &Project, other: &Project) -> bool {
         for generator in &mut bare.generators {
             generator.to.clear();
         }
+        // An arrow is no part of the circuit.
+        for note in &mut bare.notes {
+            note.to = None;
+        }
         bare
     };
     let nets = |project: &Project| {

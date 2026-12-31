@@ -297,7 +297,7 @@ impl App {
     }
 
     /// Opens them, with nothing in hand.
-    pub(super) fn open_scenarios(&mut self) {
+    pub(crate) fn open_scenarios(&mut self) {
         self.stop_choosing();
         self.clear_the_bench();
         (self.carry, self.grabbed, self.held) = (None, None, None);

@@ -8,6 +8,7 @@
 //! read: the program, what it was made from, and what publishing adds.
 
 mod draft;
+mod scenario;
 mod view;
 
 use std::rc::Rc;
@@ -21,7 +22,10 @@ use eframe::egui::{
 use protobench_project::Project;
 use protobench_publish::{PROJECT, Repository, slug, write_hex};
 
-use self::draft::{Draft, QUIET, moved};
+use self::{
+    draft::{Draft, QUIET, moved},
+    scenario::Writing,
+};
 
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("files")
@@ -89,6 +93,8 @@ pub(crate) enum What {
     Source,
     /// The program, compiled.
     Program,
+    /// What is done on the bench and what must then be true.
+    Scenario,
     /// The README a new repository gets.
     Readme,
     /// The license, which GitHub writes.
@@ -285,6 +291,8 @@ pub(crate) struct Files {
     closed: [bool; 2],
     /// The project file, as text.
     pub(crate) draft: Draft,
+    /// The scenario that is typed in.
+    writing: Writing,
     view: View,
     /// The field the project file is typed in.
     field: Option<Id>,
@@ -508,6 +516,27 @@ fn note(entry: &Entry, listing: &Listing, may_type: bool) -> String {
             )
             .to_owned(),
         },
+        What::Scenario => {
+            let said = tr(
+                "What is done on the bench, and what must then be true.",
+                "O que é feito na bancada, e o que tem de ser verdade depois.",
+            );
+            let more = match entry.mark {
+                Mark::Edited if may_type => tr(
+                    "What is typed here goes in the file.",
+                    "O que é digitado aqui vai para o arquivo.",
+                ),
+                Mark::Edited => tr(
+                    "Only read until a GitHub account is connected.",
+                    "Só leitura até uma conta do GitHub ser conectada.",
+                ),
+                _ => tr(
+                    "Only read: it is typed in when the project is a file of this computer.",
+                    "Só leitura: dá pra digitar quando o projeto é um arquivo deste computador.",
+                ),
+            };
+            format!("{said} {more}")
+        }
         What::Readme => format!(
             "{} {}. {}",
             tr(
@@ -572,6 +601,7 @@ impl App {
     /// bench is written in the text, and what was typed goes on the bench
     /// once the typing stopped.
     pub(crate) fn files_frame(&mut self, ctx: &egui::Context) {
+        self.keep_scenario(ctx);
         if !self.files.open && !self.files.draft.is_typed() {
             // Nobody reads it: it is brought up to the bench when it shows.
             return;
@@ -649,7 +679,9 @@ impl App {
         {
             return listed.listing.clone();
         }
-        let listing = Rc::new(list(project, program, &self.github, file.clone()));
+        let mut listing = list(project, program, &self.github, file.clone());
+        listing.own.extend(self.scenario_files());
+        let listing = Rc::new(listing);
         self.files.listed = Some(Listed {
             project: project.clone(),
             program: program.clone(),
@@ -799,6 +831,13 @@ impl App {
                 if theme::icon_button(ui, icon::SEARCH, name, on).clicked() {
                     self.files.view.look_for();
                 }
+                let play = tr("Play the scenarios", "Tocar os cenários");
+                if entry.what == What::Scenario
+                    && may_type
+                    && theme::icon_button(ui, icon::PLAY, play, false).clicked()
+                {
+                    self.play_scenarios();
+                }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.add_space(4.0);
                     let name = egui::RichText::new(&entry.name).font(theme::bold(13.0));
@@ -817,6 +856,8 @@ impl App {
         ui.add_space(2.0);
         if entry.what == What::Project {
             self.project_file(ui, entry, wide);
+        } else if entry.what == What::Scenario {
+            self.scenario_page(ui, entry, wide);
         } else {
             let size = vec2(wide, ui.available_height());
             read(ui, &mut self.files.view, entry, size);
