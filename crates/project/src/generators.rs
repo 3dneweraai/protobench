@@ -167,6 +167,25 @@ impl Project {
         self.generators = all;
     }
 
+    /// The generators that play something else in this project than in the
+    /// other, when there is no other difference that a bench which runs would
+    /// have to be built again for: they are told by [`Built::set_generator`].
+    pub fn tuned(&self, was: &Self) -> Option<Vec<usize>> {
+        let ends = |project: &Self| -> Vec<(String, Vec<Option<Terminal>>)> {
+            let all = project.generators.iter();
+            all.map(|one| (one.id.clone(), one.to.clone())).collect()
+        };
+        if ends(self) != ends(was) || self.check().is_err() {
+            return None;
+        }
+        let mut other = was.clone();
+        other.generators.clone_from(&self.generators);
+        let both = self.generators.iter().zip(&was.generators).enumerate();
+        let changed = both.filter(|(_, (now, was))| now != was);
+        let changed = changed.map(|(n, _)| n).collect();
+        self.runs_as(&other).then_some(changed)
+    }
+
     /// The generators of two hands put together, by their names: `pick` says
     /// whose stays of one both have.
     pub(crate) fn merge_generators<'a>(
