@@ -4,6 +4,7 @@
 // GitHub asks to wait and when there is no network.
 // Usage: node scripts/page-test.mjs pictures-begin-with-this
 
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import { browser, same, serve, wait } from "./browser.mjs";
@@ -200,6 +201,7 @@ try {
   if (asked.some(({ headers }) => Object.keys(headers).some((name) => /^(authorization|cookie|referer)$/i.test(name)))) {
     throw new Error("GitHub was told who asks, or from where");
   }
+  same(await text("#steps"), "Step by step, with pictures", "the link to the steps");
   await isSafe("a good project");
   await look("night", 1280, 900, "dark");
   await look("phone-day", 390, 844, "light");
@@ -218,6 +220,28 @@ try {
   same(await evaluate("document.querySelectorAll('#list > li:first-child a').length"), 3, "the stores of Brazil");
   await look("day", 1280, 900, "light");
   await look("phone-night", 390, 844, "dark");
+
+  // The steps are a page of their own, in the language of the page and under
+  // the same policy: with its style, and with nothing that runs.
+  const steps = async (what) => {
+    await evaluate("location.href = document.querySelector('#steps').href");
+    await until("location.protocol === 'blob:' && document.readyState === 'complete'", `the steps of ${what} did not open`, 20);
+    if (await evaluate("getComputedStyle(document.body).maxWidth") !== "1000px") {
+      const hash = createHash("sha256").update(await evaluate("document.querySelector('style').textContent")).digest("base64");
+      throw new Error(`the policy of web/p/index.html does not let in the style of the steps, which is 'sha256-${hash}'`);
+    }
+    const [each, drawn] = await evaluate("[document.querySelectorAll('.step').length, document.querySelectorAll('.step > svg').length]");
+    same([each > project.parts.length + project.wires.length, drawn], [true, each], "the steps, and their pictures");
+    await isSafe(`the steps of ${what}`);
+  };
+  await steps("a good project");
+  same(await evaluate("document.documentElement.lang"), "pt-BR", "the language of the steps");
+  await look("steps-day", 1280, 900, "light");
+  await look("steps-phone", 390, 844, "light");
+  await evaluate("document.querySelectorAll('.step')[20].scrollIntoView()");
+  await look("steps-phone-later", 390, 844, "light");
+  await tab.size(1280, 900, "light");
+  await visit("?grace/crossing");
   await press('[data-language="en"]');
 
   // A README written by hand: what is of its author shows as words, with
@@ -333,6 +357,8 @@ try {
   await tab.drawn(10);
   await isSafe("a hostile project");
   await look("hostile", 390, 844, "dark");
+  await steps("a hostile project");
+  await look("steps-hostile", 390, 844, "light");
 
   same(tab.errors, [], "what the page logged");
   console.log(`the page of a project shows one whole, and a hostile one as text: ${picture}-*.png`);

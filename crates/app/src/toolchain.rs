@@ -9,14 +9,13 @@ use std::{
     process::{Command, Stdio},
 };
 
+use crate::libraries::DOCKERFILE;
+
 /// Where Arduino keeps the tools it builds.
 pub(crate) const FROM: &str = "https://downloads.arduino.cc/tools";
 
 /// The avr-gcc that is fetched, by what it calls itself.
 pub(crate) const VERSION: &str = "7.3.0";
-
-/// What makes the container that has a compiler.
-pub(crate) const DOCKERFILE: &str = include_str!("../../../tools/avr-tools/Dockerfile");
 
 /// A compiler as Arduino packs it for one kind of computer. It comes with
 /// avr-libc and with the tools named after it, such as avr-objcopy.

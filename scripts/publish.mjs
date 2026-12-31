@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /// Where what a page runs is, and what of it that is.
-const FOLDERS = ["embed", "p", "pkg", "shop"];
+const FOLDERS = ["compiler", "embed", "p", "pkg", "shop"];
 const RUNS = /\.(css|js|wasm)$/;
 /// For how long after another took its place a folder stays, and how many do. A
 /// page that is left open asks for the bench when somebody presses play.

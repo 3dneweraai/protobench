@@ -1,57 +1,33 @@
-//! Firmware from its source: plain C with the avr-gcc of this computer, an
-//! Arduino sketch with its arduino-cli, or either with the one in a
-//! container.
+//! Firmware from its source. On a computer plain C is compiled with its
+//! avr-gcc and an Arduino sketch with its arduino-cli, or either with the one
+//! in a container; a page in a browser compiles by itself. What is told of a
+//! source and of what a compiler said is the same.
 
 use std::{
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::{
-        Arc, Mutex, PoisonError,
-        atomic::{AtomicU32, Ordering},
-    },
+    path::Path,
+    sync::{Arc, Mutex, PoisonError},
 };
 
 use protobench_engine_avr::parse_hex;
 
 use crate::{
     debug::Map,
-    libraries::{self, There, listed, no_library},
+    libraries::{self, There, no_library},
+    text::Language,
 };
 
-/// For an Uno: its chip and its crystal. `-g` tells which line each
-/// instruction came from, beside the program, and changes none of it.
-const COMPILE: &str = "avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL -Os -g -std=gnu11 -Wall \
-                       -Wl,--print-memory-usage -o main.elf main.c";
-const COPY: &str = "avr-objcopy -O ihex -R .eeprom main.elf main.hex";
-/// A sketch, for an Uno, as the Arduino IDE compiles it: the Arduino core and
-/// the libraries the sketch includes come with arduino-cli.
-const SKETCH: &str = "arduino-cli compile --fqbn arduino:avr:uno --warnings more \
-                      --no-color --build-path build --output-dir out sketch";
+#[cfg(not(target_arch = "wasm32"))]
+mod here;
+#[cfg(target_arch = "wasm32")]
+mod page;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use here::*;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use page::*;
+
 /// Bytes of RAM of an Uno.
 const RAM: usize = 2_048;
-/// The image `tools/avr-tools/Dockerfile` makes.
-pub(super) const IMAGE: &str = "protobench-avr-tools";
-
-const NO_COMPILER: &str = "there is no avr-gcc on this computer to compile the firmware. \
-    `protobench doctor --fix` gets one, with nothing else to install. Or install it (Debian and \
-    Ubuntu: `sudo apt install gcc-avr avr-libc`; macOS: `brew install osx-cross/avr/avr-gcc`), \
-    or make the container that has it: `protobench doctor --fix --docker`. PROTOBENCH_AVR_GCC \
-    names another compiler.";
-
-const NO_ARDUINO: &str = "there is no arduino-cli on this computer to compile a sketch. Make the \
-    container that has it, with the libraries most sketches use: `protobench doctor --fix \
-    --docker`, or from a checkout `docker build -t protobench-avr-tools tools/avr-tools`. Or \
-    install arduino-cli with what a sketch for the Uno needs: `arduino-cli core install \
-    arduino:avr`, and the libraries it includes. PROTOBENCH_ARDUINO_CLI names another one. \
-    Firmware in plain C, with main(), needs none of it.";
-
-/// What a container made before sketches were accepted says of arduino-cli.
-const NOT_IN_IMAGE: &str = "executable file not found";
-
-const OLD_IMAGE: &str = "the container protobench-avr-tools was made before sketches were \
-    accepted, and has no arduino-cli. Make it again: `docker build -t protobench-avr-tools \
-    tools/avr-tools`. Firmware in plain C, with main(), compiles in it as it is.";
-
 /// What only a sketch for the Arduino IDE has.
 const ARDUINO: [&str; 9] = [
     "Arduino.h",
@@ -65,20 +41,41 @@ const ARDUINO: [&str; 9] = [
     "Serial.",
 ];
 
-const NOT_A_SKETCH: &str = "This was compiled as plain C, and it looks like an Arduino sketch. A \
+const NOT_A_SKETCH: [&str; 2] = [
+    "This was compiled as plain C, and it looks like an Arduino sketch. A \
     sketch has setup() and loop() and no main(), or includes <Arduino.h>: then it is compiled \
     as one, with pinMode(), digitalWrite(), Serial and the rest. Plain C has int main(void) \
-    with its own loop, and the registers of the chip.\n";
+    with its own loop, and the registers of the chip.\n",
+    "Isto foi compilado como C puro, e parece um sketch do Arduino. Um sketch tem setup() e \
+    loop() e não tem main(), ou inclui <Arduino.h>: aí é compilado como um, com pinMode(), \
+    digitalWrite(), Serial e o resto. C puro tem int main(void) com o seu próprio laço, e os \
+    registradores do chip.\n",
+];
 
-const NO_MAIN: &str = "In plain C there is no main(): the program starts at int main(void), and has \
-    its own loop in it. A sketch has setup() and loop(), and no main().\n";
-const NO_SETUP: &str = "In the sketch there is no setup(): it runs once, at the start, and may be \
-    empty, void setup() {}.\n";
-const NO_LOOP: &str = "In the sketch there is no loop(): it runs over and over after setup(), and \
-    may be empty, void loop() {}.\n";
+const NO_MAIN: [&str; 2] = [
+    "In plain C there is no main(): the program starts at int main(void), and has \
+    its own loop in it. A sketch has setup() and loop(), and no main().\n",
+    "Em C puro falta main(): o programa começa em int main(void), e tem nela o seu próprio laço. \
+    Um sketch tem setup() e loop(), e não tem main().\n",
+];
+const NO_SETUP: [&str; 2] = [
+    "In the sketch there is no setup(): it runs once, at the start, and may be \
+    empty, void setup() {}.\n",
+    "Falta setup() no sketch: ela roda uma vez, no começo, e pode ser vazia, void setup() {}.\n",
+];
+const NO_LOOP: [&str; 2] = [
+    "In the sketch there is no loop(): it runs over and over after setup(), and \
+    may be empty, void loop() {}.\n",
+    "Falta loop() no sketch: ela roda sem parar depois de setup(), e pode ser vazia, \
+    void loop() {}.\n",
+];
 
-const NO_CORE: &str = "The arduino-cli of this computer has no core for the Uno: `arduino-cli \
-    core install arduino:avr`.\n";
+const NO_CORE: [&str; 2] = [
+    "The arduino-cli of this computer has no core for the Uno: `arduino-cli \
+    core install arduino:avr`.\n",
+    "O arduino-cli deste computador não tem o núcleo do Uno: `arduino-cli core install \
+    arduino:avr`.\n",
+];
 
 /// How firmware is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,31 +121,6 @@ impl Written {
         match self {
             Self::C => "main.c",
             Self::Sketch => "sketch/sketch.ino",
-        }
-    }
-
-    /// What is run in that folder, in order.
-    pub(super) fn steps(self) -> &'static [&'static str] {
-        match self {
-            Self::C => &[COMPILE, COPY],
-            Self::Sketch => &[SKETCH],
-        }
-    }
-
-    /// What the steps leave with the program and all that is known of it. The
-    /// Arduino core asks for that by itself.
-    pub(super) fn elf(self) -> &'static str {
-        match self {
-            Self::C => "main.elf",
-            Self::Sketch => "out/sketch.ino.elf",
-        }
-    }
-
-    /// The Intel HEX the steps leave.
-    pub(super) fn hex(self) -> &'static str {
-        match self {
-            Self::C => "main.hex",
-            Self::Sketch => "out/sketch.ino.hex",
         }
     }
 }
@@ -264,6 +236,7 @@ pub(super) fn hint(
     written: Written,
     code: &str,
     said: &str,
+    language: Language,
     there: impl FnOnce() -> Vec<There>,
 ) -> String {
     let hint = match written {
@@ -274,27 +247,12 @@ pub(super) fn hint(
         Written::Sketch if said.contains("not installed") => NO_CORE,
         Written::Sketch => {
             let missing = libraries::missing(said);
-            return missing.map_or_else(String::new, |header| no_library(header, &there()));
+            return missing
+                .map_or_else(String::new, |header| no_library(header, &there(), language));
         }
-        Written::C => "",
+        Written::C => ["", ""],
     };
-    hint.to_owned()
-}
-
-/// The libraries the arduino-cli that compiles sketches here has.
-pub(crate) fn libraries() -> Result<Vec<There>, String> {
-    const LIST: [&str; 4] = ["lib", "list", "--all", "--json"];
-    let tool = "arduino-cli";
-    let output = with_folder(|folder| {
-        let mut asked = command(&compiler(tool)?, tool, folder)?;
-        let output = asked.args(LIST).stdin(Stdio::null()).output();
-        output.map_err(|e| format!("{tool}: {e}"))
-    })?;
-    let said = String::from_utf8_lossy(&output.stdout);
-    listed(&said).ok_or_else(|| {
-        let error = String::from_utf8_lossy(&output.stderr);
-        brief(error.trim())
-    })
+    language.pick(hint[0], hint[1]).to_owned()
 }
 
 /// What to say of code that did not compile, from what the tools said: its
@@ -305,17 +263,19 @@ pub(super) fn refused(
     code: &str,
     said: &str,
     folder: &Path,
+    language: Language,
     there: impl FnOnce() -> Vec<There>,
 ) -> String {
-    let too_large = too_large(said);
+    let too_large = too_large(said, language);
     let plain = plain(said, folder);
     match too_large {
         // There is nothing in the code to point at.
         Some(told) if plain.is_empty() || written == Written::C => told,
         told => format!(
-            "{}{}the firmware does not compile:\n{}",
-            hint(written, code, &plain, there),
+            "{}{}{}\n{}",
+            hint(written, code, &plain, language, there),
             told.unwrap_or_default(),
+            language.pick("the firmware does not compile:", "o programa não compila:"),
             brief(&plain)
         ),
     }
@@ -323,7 +283,7 @@ pub(super) fn refused(
 
 /// What a program takes of the chip and what the chip has, when it does not
 /// fit: arduino-cli and the linker of avr-gcc each tell it in their own way.
-fn too_large(said: &str) -> Option<String> {
+fn too_large(said: &str, language: Language) -> Option<String> {
     let is_full = [
         "exceeds available space in board",
         "is not within region `data'",
@@ -344,186 +304,36 @@ fn too_large(said: &str) -> Option<String> {
     };
     let flash = taken("Sketch uses ", "text:").filter(|bytes| *bytes > crate::FLASH);
     let ram = taken("Global variables use ", "data:").filter(|bytes| *bytes > RAM);
-    let flash = flash.map(|bytes| {
-        format!(
+    let flash = flash.map(|bytes| match language {
+        Language::English => format!(
             "The program does not fit: it takes {bytes} bytes of flash, and an Uno has {}. What \
              takes the most is a large library, its fonts and pictures, float in print() and \
              String. A smaller font, or U8g2 in place of Adafruit_SSD1306 with Adafruit_GFX, \
              saves several thousand.\n",
             crate::FLASH
-        )
+        ),
+        Language::Portuguese => format!(
+            "O programa não cabe: ele ocupa {bytes} bytes de flash, e um Uno tem {}. O que mais \
+             ocupa é uma biblioteca grande, suas fontes e imagens, float em print() e String. \
+             Uma fonte menor, ou U8g2 no lugar de Adafruit_SSD1306 com Adafruit_GFX, poupa \
+             alguns milhares.\n",
+            crate::FLASH
+        ),
     });
-    let ram = ram.map(|bytes| {
-        format!(
+    let ram = ram.map(|bytes| match language {
+        Language::English => format!(
             "The program does not fit: its variables take {bytes} bytes of RAM, and an Uno has \
              {RAM}, for the stack too. What does not change can stay in flash: texts as \
              F(\"text\"), tables with PROGMEM.\n"
-        )
+        ),
+        Language::Portuguese => format!(
+            "O programa não cabe: suas variáveis ocupam {bytes} bytes de RAM, e um Uno tem \
+             {RAM}, também para a pilha. O que não muda pode ficar na flash: textos como \
+             F(\"texto\"), tabelas com PROGMEM.\n"
+        ),
     });
     let told: String = flash.into_iter().chain(ram).collect();
     Some(told).filter(|told| !told.is_empty())
-}
-
-/// Compiles a program, in C or as a sketch, and answers its Intel HEX, and
-/// what the compiler had to say that was not an error.
-pub(crate) fn compile(code: &str) -> Result<(String, String), String> {
-    with_folder(|folder| within(folder, code))
-}
-
-/// Does something with a folder of its own, of which nothing is kept.
-fn with_folder<T>(does: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
-    static COUNT: AtomicU32 = AtomicU32::new(0);
-    let name = format!(
-        "protobench-{}-{}",
-        std::process::id(),
-        COUNT.fetch_add(1, Ordering::Relaxed)
-    );
-    let folder = std::env::temp_dir().join(name);
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let done = does(&folder);
-    let _ = std::fs::remove_dir_all(&folder);
-    done
-}
-
-fn within(folder: &Path, code: &str) -> Result<(String, String), String> {
-    let written = Written::of(code);
-    let source = folder.join(written.file());
-    if let Some(inside) = source.parent() {
-        std::fs::create_dir_all(inside).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&source, code).map_err(|e| e.to_string())?;
-    let mut said = String::new();
-    for step in written.steps() {
-        let mut words = step.split_whitespace().map(str::to_owned);
-        let tool = words.next().unwrap_or_default();
-        let output = command(&compiler(&tool)?, &tool, folder)?
-            .args(words)
-            .current_dir(folder)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| format!("{tool}: {e}"))?;
-        said += String::from_utf8_lossy(&output.stderr).trim();
-        if !output.status.success() {
-            if written == Written::Sketch && said.contains(NOT_IN_IMAGE) {
-                return Err(OLD_IMAGE.to_owned());
-            }
-            // How much a program takes is no error, and is told apart.
-            said = said + "\n" + &String::from_utf8_lossy(&output.stdout);
-            return Err(refused(written, code, &said, folder, || {
-                libraries().unwrap_or_default()
-            }));
-        }
-    }
-    let hex = std::fs::read_to_string(folder.join(written.hex())).map_err(|e| e.to_string())?;
-    if let Ok(elf) = std::fs::read(folder.join(written.elf())) {
-        remember(code, &hex, &elf);
-    }
-    Ok((hex, brief(&plain(&said, folder))))
-}
-
-/// Where a compiler is on this computer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Compiler {
-    /// The program `PROTOBENCH_AVR_GCC` names, or `PROTOBENCH_ARDUINO_CLI`
-    /// for a sketch.
-    Named(String),
-    /// `avr-gcc` or `arduino-cli`, on the path.
-    OnPath,
-    /// The avr-gcc `protobench doctor --fix` got, by the folder of its
-    /// programs.
-    Own(PathBuf),
-    /// A container of this image.
-    Docker(String),
-}
-
-/// Whether a program runs here and ends well.
-pub(crate) fn works(program: &str, args: &[&str]) -> bool {
-    let mut asked = Command::new(program);
-    let quiet = asked.args(args).stdin(Stdio::null()).stdout(Stdio::null());
-    quiet
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
-/// The image a container of the compilers is made from.
-pub(crate) fn image() -> String {
-    std::env::var("PROTOBENCH_AVR_IMAGE").unwrap_or_else(|_| IMAGE.to_owned())
-}
-
-/// Whether a tool is the one that compiles sketches, and not one of avr-gcc.
-fn is_arduino(tool: &str) -> bool {
-    tool == "arduino-cli"
-}
-
-/// Finds the compiler a tool is of: the one that was named, the one on the
-/// path, the avr-gcc of Protobench's own, and then a container.
-pub(crate) fn compiler(tool: &str) -> Result<Compiler, String> {
-    let (variable, own) = if is_arduino(tool) {
-        ("PROTOBENCH_ARDUINO_CLI", None)
-    } else {
-        ("PROTOBENCH_AVR_GCC", crate::toolchain::kept())
-    };
-    find(tool, std::env::var(variable).ok(), own, image(), works)
-}
-
-fn find(
-    tool: &str,
-    named: Option<String>,
-    own: Option<PathBuf>,
-    image: String,
-    works: impl Fn(&str, &[&str]) -> bool,
-) -> Result<Compiler, String> {
-    if let Some(named) = named.filter(|named| !named.is_empty()) {
-        return Ok(Compiler::Named(named));
-    }
-    // Each says which it is in its own way.
-    let (program, version, none) = if is_arduino(tool) {
-        ("arduino-cli", "version", NO_ARDUINO)
-    } else {
-        ("avr-gcc", "--version", NO_COMPILER)
-    };
-    if works(program, &[version]) {
-        return Ok(Compiler::OnPath);
-    }
-    if let Some(own) = own {
-        return Ok(Compiler::Own(own));
-    }
-    if works("docker", &["image", "inspect", &image]) {
-        return Ok(Compiler::Docker(image));
-    }
-    Err(none.to_owned())
-}
-
-/// How a tool of a compiler is run from where the compiler is, on a folder.
-fn command(compiler: &Compiler, tool: &str, folder: &Path) -> Result<Command, String> {
-    let image = match compiler {
-        Compiler::Named(cli) if is_arduino(tool) => return Ok(Command::new(cli)),
-        // Its other tools are beside it, named alike.
-        Compiler::Named(gcc) => {
-            return Ok(Command::new(
-                gcc.replace("gcc", tool.trim_start_matches("avr-")),
-            ));
-        }
-        Compiler::OnPath => return Ok(Command::new(tool)),
-        Compiler::Own(programs) => {
-            let program = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
-            return Ok(Command::new(programs.join(program)));
-        }
-        Compiler::Docker(image) => image,
-    };
-    let mut docker = Command::new("docker");
-    docker.args(["run", "--rm", "--network", "none", "-w", "/work", "-v"]);
-    docker.arg(format!("{}:/work", folder.display()));
-    #[cfg(unix)]
-    {
-        // As whoever owns the folder, so what it writes can be read and removed.
-        use std::os::unix::fs::MetadataExt;
-        let owner = std::fs::metadata(folder).map_err(|e| e.to_string())?;
-        docker.args(["-u", &format!("{}:{}", owner.uid(), owner.gid())]);
-    }
-    docker.args([image, tool]);
-    Ok(docker)
 }
 
 /// What a compiler said, with the file as who wrote it knows it: not the
@@ -635,45 +445,7 @@ pub(super) fn brief(said: &str) -> String {
 mod tests {
     use super::*;
 
-    /// A computer where only these programs run.
-    fn with(there: &'static [&'static str]) -> impl Fn(&str, &[&str]) -> bool {
-        move |program, _| there.contains(&program)
-    }
-
-    fn found(
-        named: Option<&str>,
-        own: Option<&str>,
-        there: &'static [&'static str],
-    ) -> Result<Compiler, String> {
-        let image = "protobench-avr-tools".to_owned();
-        let (named, own) = (named.map(str::to_owned), own.map(PathBuf::from));
-        find("avr-gcc", named, own, image, with(there))
-    }
-
-    #[test]
-    fn the_compiler_is_looked_for_in_order() {
-        let all = &["avr-gcc", "docker"];
-        assert_eq!(
-            found(Some("/opt/avr/bin/avr-gcc"), Some("/own/bin"), all),
-            Ok(Compiler::Named("/opt/avr/bin/avr-gcc".to_owned()))
-        );
-        // A name with nothing in it names nothing.
-        assert_eq!(found(Some(""), Some("/own/bin"), all), Ok(Compiler::OnPath));
-        assert_eq!(
-            found(None, Some("/own/bin"), &["docker"]),
-            Ok(Compiler::Own(PathBuf::from("/own/bin")))
-        );
-        assert_eq!(
-            found(None, None, &["docker"]),
-            Ok(Compiler::Docker("protobench-avr-tools".to_owned()))
-        );
-    }
-
-    #[test]
-    fn with_no_compiler_it_says_how_to_get_one() {
-        let error = found(None, None, &[]).unwrap_err();
-        assert!(error.contains("protobench doctor --fix"), "{error}");
-    }
+    const ENGLISH: Language = Language::English;
 
     #[test]
     fn a_sketch_is_told_from_plain_c() {
@@ -711,96 +483,6 @@ mod tests {
             (Written::C.ending(), Written::Sketch.ending()),
             ("c", "ino")
         );
-    }
-
-    /// What is run, as its words.
-    fn words(command: &Command) -> Vec<String> {
-        let all = std::iter::once(command.get_program()).chain(command.get_args());
-        all.map(|word| word.to_string_lossy().into_owned())
-            .collect()
-    }
-
-    #[test]
-    fn each_is_compiled_by_its_own_compiler() {
-        let folder = std::env::temp_dir();
-        // Plain C, as ever: avr-gcc for the chip of the Uno, then its HEX.
-        let steps = Written::C.steps();
-        assert_eq!(steps.len(), 2);
-        assert!(steps[0].starts_with("avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL "));
-        assert!(steps[0].ends_with(Written::C.file()));
-        assert!(steps[1].starts_with("avr-objcopy -O ihex ") && steps[1].ends_with("main.hex"));
-        assert_eq!(Written::C.hex(), "main.hex");
-        // A sketch: arduino-cli, for the Uno, on a folder with the name of its file.
-        let steps = Written::Sketch.steps();
-        assert_eq!(steps.len(), 1);
-        assert!(steps[0].starts_with("arduino-cli compile --fqbn arduino:avr:uno "));
-        let sketch = steps[0].split_whitespace().next_back().unwrap();
-        assert_eq!(Written::Sketch.file(), format!("{sketch}/{sketch}.ino"));
-        let mut after = steps[0]
-            .split_whitespace()
-            .skip_while(|w| *w != "--output-dir");
-        let out = after.nth(1).unwrap();
-        assert_eq!(Written::Sketch.hex(), format!("{out}/{sketch}.ino.hex"));
-
-        // The one of this computer is run by its name.
-        let here = command(&Compiler::OnPath, "arduino-cli", &folder).unwrap();
-        assert_eq!(words(&here), ["arduino-cli"]);
-        // One that was named is run as named, and the tools of a compiler are beside it.
-        let named = Compiler::Named("/opt/avr/bin/avr-gcc-14".to_owned());
-        let copy = command(&named, "avr-objcopy", &folder).unwrap();
-        assert_eq!(words(&copy), ["/opt/avr/bin/avr-objcopy-14"]);
-        let named = Compiler::Named("/opt/arduino-cli".to_owned());
-        let cli = command(&named, "arduino-cli", &folder).unwrap();
-        assert_eq!(words(&cli), ["/opt/arduino-cli"]);
-        // In the container: with no network, on the folder, the tool last.
-        let image = Compiler::Docker("some-image".to_owned());
-        let inside = words(&command(&image, "arduino-cli", &folder).unwrap());
-        assert_eq!(
-            inside[..7],
-            ["docker", "run", "--rm", "--network", "none", "-w", "/work"]
-        );
-        assert!(inside.contains(&format!("{}:/work", folder.display())));
-        assert_eq!(inside[inside.len() - 2..], ["some-image", "arduino-cli"]);
-    }
-
-    #[test]
-    fn the_compiler_of_a_sketch_is_looked_for_in_order() {
-        let image = || "protobench-avr-tools".to_owned();
-        let found = |named: Option<&str>, there| {
-            find(
-                "arduino-cli",
-                named.map(str::to_owned),
-                None,
-                image(),
-                with(there),
-            )
-        };
-        let all = &["arduino-cli", "avr-gcc", "docker"];
-        assert_eq!(
-            found(Some("/opt/arduino-cli"), all),
-            Ok(Compiler::Named("/opt/arduino-cli".to_owned()))
-        );
-        // A name with nothing in it names nothing.
-        assert_eq!(found(Some(""), all), Ok(Compiler::OnPath));
-        // An avr-gcc on the path compiles no sketch: the container does.
-        assert_eq!(
-            found(None, &["avr-gcc", "docker"]),
-            Ok(Compiler::Docker(image()))
-        );
-        let none = found(None, &["avr-gcc"]).unwrap_err();
-        assert!(
-            none.contains("no arduino-cli") && none.contains("docker build"),
-            "{none}"
-        );
-        // And plain C is not held up by an arduino-cli.
-        let gcc = |there| find("avr-objcopy", None, None, image(), with(there));
-        assert_eq!(gcc(&["avr-gcc"]), Ok(Compiler::OnPath));
-        assert_eq!(
-            gcc(&["arduino-cli", "docker"]),
-            Ok(Compiler::Docker(image()))
-        );
-        let none = gcc(&["arduino-cli"]).unwrap_err();
-        assert!(none.contains("no avr-gcc"), "{none}");
     }
 
     #[test]
@@ -858,7 +540,14 @@ mod tests {
                       build: data section exceeds available space in board\nSketch uses 1582 bytes \
                       (4%) of program storage space. Maximum is 32256 bytes.\nGlobal variables use \
                       3188 bytes (155%) of dynamic memory, leaving -1140 bytes.\n";
-        let told = refused(Written::Sketch, "", sketch, Path::new("/work"), Vec::new);
+        let told = refused(
+            Written::Sketch,
+            "",
+            sketch,
+            Path::new("/work"),
+            ENGLISH,
+            Vec::new,
+        );
         assert!(
             told.contains("take 3188 bytes of RAM, and an Uno has 2048"),
             "{told}"
@@ -870,19 +559,29 @@ mod tests {
         let c = "/usr/bin/ld: main.elf section `.text' will not fit in region `text'\nMemory region  \
                  Used Size  Region Size  %age Used\n   text:          40 KB        32 KB    \
                  125.00%\n   data:         0 B         2 KB      0.00%\n";
-        let told = refused(Written::C, "", c, Path::new("/work"), Vec::new);
+        let told = refused(Written::C, "", c, Path::new("/work"), ENGLISH, Vec::new);
         assert!(
             told.contains("takes 40960 bytes of flash, and an Uno has 32256"),
             "{told}"
         );
         assert!(!told.contains("RAM") && !told.contains('%'), "{told}");
-        assert_eq!(too_large("main.c:1:5: error: expected ';'"), None);
+        assert_eq!(too_large("main.c:1:5: error: expected ';'", ENGLISH), None);
+        let told = refused(
+            Written::C,
+            "",
+            c,
+            Path::new("/work"),
+            Language::Portuguese,
+            Vec::new,
+        );
+        assert!(told.contains("ocupa 40960 bytes de flash"), "{told}");
     }
 
     #[test]
     fn code_that_does_not_compile_is_told_what_it_was_taken_for() {
         let sketch = "void setup() { pinMode(13, OUTPUT); }\n";
-        let hint = |written, code, said| hint(written, code, said, libraries::in_the_container);
+        let hint =
+            |written, code, said| hint(written, code, said, ENGLISH, libraries::in_the_container);
         assert!(hint(Written::C, sketch, "").contains("compiled as plain C"));
         assert_eq!(hint(Written::C, "int main(void) { return x; }", ""), "");
         let missing = "sketch.ino:1:10: fatal error: IRremote.h: No such file or directory";

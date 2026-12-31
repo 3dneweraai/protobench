@@ -7,11 +7,9 @@
 //! was put inside it from others counted as the line that calls them: the
 //! person sees the lines of the file they wrote, whatever was made of them.
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::collections::HashMap;
 
 use super::kinds::Kind;
-#[cfg(not(target_arch = "wasm32"))]
 use super::{
     dwarf::{self, Dwarf, Entry, tag},
     elf::Elf,
@@ -106,7 +104,6 @@ pub(crate) struct Place {
 impl Map {
     /// Reads what the toolchain left with the program, for the source named
     /// `mine`.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn read(file: &[u8], mine: &str) -> Option<Self> {
         let elf = Elf::read(file)?;
         let dwarf = dwarf::read(&elf, mine);
@@ -123,7 +120,6 @@ impl Map {
 
     /// The functions, and for each the line that calls it, when it was put
     /// inside another.
-    #[cfg(not(target_arch = "wasm32"))]
     fn take_scopes(&mut self, dwarf: &Dwarf<'_>) -> Vec<Option<u32>> {
         let index = index(dwarf);
         let mut called = Vec::new();
@@ -164,7 +160,6 @@ impl Map {
     }
 
     /// Which line each stretch of each function of the person came from.
-    #[cfg(not(target_arch = "wasm32"))]
     fn take_runs(&mut self, dwarf: &Dwarf<'_>, called: &[Option<u32>]) {
         let mut edges: Vec<u16> = dwarf
             .rows
@@ -229,7 +224,6 @@ impl Map {
         self.runs.sort_by_key(|run| (run.at, run.scope));
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn take_frames(&mut self, dwarf: &Dwarf<'_>) {
         let frames = dwarf.frames.iter().filter_map(|frame| {
             Some(Frame {
@@ -243,7 +237,6 @@ impl Map {
         self.frames.extend(frames);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn take_variables(&mut self, dwarf: &Dwarf<'_>) {
         let index = index(dwarf);
         let mut kinds = Kinds::new(dwarf, &index);
@@ -305,7 +298,6 @@ impl Map {
 
     /// The names of the places of the program, and of what no debug
     /// information tells: a library that came without it.
-    #[cfg(not(target_arch = "wasm32"))]
     fn take_symbols(&mut self, elf: &Elf<'_>) {
         for symbol in elf.symbols() {
             let Ok(low) = u16::try_from(symbol.address & 0xffff) else {
@@ -397,6 +389,7 @@ impl Map {
     }
 
     /// Where a function begins, in each place it is.
+    #[cfg(not(target_arch = "wasm32"))] // An assistant asks for one by its name.
     pub(crate) fn stops_of_function(&self, name: &str) -> Vec<u16> {
         let named = |scope: &&Scope| scope.name == name;
         let first = |scope: &Scope| {
@@ -474,6 +467,7 @@ impl Map {
 
     /// The names of the functions of the person's file, in the order of the
     /// lines they are at.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn functions(&self) -> Vec<&str> {
         let mut named: Vec<(u32, &str)> = Vec::new();
         for run in &self.runs {
@@ -500,7 +494,6 @@ impl Scope {
 /// Of a line that is in many places of a function, takes away as places to
 /// stop those that were only done ahead of their time: after them the program
 /// goes back to lines before this one, on its way to the rest of it.
-#[cfg(not(target_arch = "wasm32"))]
 fn ahead_of_their_time(runs: &mut [Run]) {
     for n in 0..runs.len() {
         let line = runs[n].line;
@@ -517,7 +510,6 @@ fn ahead_of_their_time(runs: &mut [Run]) {
 
 /// The line an address came from, when it is one of the person's file, and
 /// whether a line begins there.
-#[cfg(not(target_arch = "wasm32"))]
 fn row_at(dwarf: &Dwarf<'_>, at: u16) -> Option<(Option<u32>, bool)> {
     let after = dwarf.rows.partition_point(|row| row.at <= u32::from(at));
     let row = dwarf.rows.get(after.checked_sub(1)?)?;
@@ -534,21 +526,18 @@ fn row_at(dwarf: &Dwarf<'_>, at: u16) -> Option<(Option<u32>, bool)> {
     Some((row.line, begins && row.at == u32::from(at)))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn index(dwarf: &Dwarf<'_>) -> HashMap<usize, usize> {
     let entries = dwarf.entries.iter().enumerate();
     entries.map(|(n, entry)| (entry.offset, n)).collect()
 }
 
 /// What an entry says, with what it leaves for others to say.
-#[cfg(not(target_arch = "wasm32"))]
 struct Said<'a> {
     name: Option<&'a str>,
     kind: Option<usize>,
     mine: bool,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn said_in_full<'a>(
     entry: &Entry<'a>,
     dwarf: &Dwarf<'a>,
@@ -574,7 +563,6 @@ fn said_in_full<'a>(
 }
 
 /// The address a variable is always at, if that is what is said of it.
-#[cfg(not(target_arch = "wasm32"))]
 fn place(location: &[u8]) -> Option<Space> {
     let [0x03, a, b, c, d] = *location else {
         return None;

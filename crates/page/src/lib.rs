@@ -1,5 +1,6 @@
 //! What the public page of a project, `web/p/`, shows of its `project.json`:
-//! what it is, what there is to buy, how it is wired and its schematic.
+//! what it is, what there is to buy, how it is wired, its schematic and the steps
+//! that build it.
 //!
 //! The page is plain HTML and JavaScript, and opens long before the bench
 //! would. This is the little of the bench it cannot do without: the file is
@@ -8,6 +9,7 @@
 //! words. It goes to the page as JSON, with every text in English and in
 //! Portuguese, and the page writes it as text.
 
+use protobench_assembly::Assembly;
 use protobench_project::{Both, Good, Project, ReadError, WIRE_NAMES, wire_color};
 use protobench_publish::shop;
 use protobench_schematic::Schematic;
@@ -107,6 +109,32 @@ pub fn schematic(text: &str) -> Option<String> {
     Some(Schematic::of(&project)?.svg())
 }
 
+/// The most steps there is a page of. A project a person builds by hand has
+/// fewer, and each has a picture with all that is before it.
+const MOST: usize = 250;
+
+/// How the project is built on a real table, one step at a time: a page in
+/// English and one in Portuguese, each a whole HTML file. `None` when there is
+/// nothing to build, or too much.
+///
+/// A project of a stranger is only text in it. It has no script, and its style
+/// is the one that the policy of `web/p/index.html` lets in, by its hash.
+pub fn steps(text: &str) -> Option<Vec<String>> {
+    let project = Project::read(text).ok()?;
+    if project.parts.is_empty() && project.wires.is_empty() {
+        return None;
+    }
+    if project.parts.len() + project.wires.len() > MOST {
+        return None;
+    }
+    let assembly = Assembly::new(&project);
+    if assembly.steps().len() > MOST {
+        return None;
+    }
+    let pages = (0..2).map(|language| assembly.page(&project, language));
+    Some(pages.collect())
+}
+
 impl Sheet {
     fn of(project: &Project) -> Self {
         let list = project.shopping();
@@ -196,6 +224,13 @@ mod web {
     pub fn schematic(text: &str) -> Option<String> {
         crate::schematic(text)
     }
+
+    /// See [`crate::steps`].
+    #[wasm_bindgen]
+    #[allow(unreachable_pub)]
+    pub fn steps(text: &str) -> Option<Vec<String>> {
+        crate::steps(text)
+    }
 }
 
 #[cfg(test)]
@@ -282,6 +317,7 @@ mod tests {
             assert_eq!(page["wrong"], wrong, "{text}");
             assert!(page["why"].as_str().unwrap().chars().count() <= TOLD);
             assert_eq!(schematic(text), None, "{text}");
+            assert_eq!(steps(text), None, "{text}");
         }
     }
 
@@ -293,5 +329,18 @@ mod tests {
         let mut file: Value = serde_json::from_str(BLINK).unwrap();
         (file["parts"], file["wires"]) = (json!([]), json!([]));
         assert_eq!(schematic(&file.to_string()), None);
+        assert_eq!(steps(&file.to_string()), None);
+    }
+
+    #[test]
+    fn the_steps_are_a_page_in_each_language_and_none_of_what_nobody_builds() {
+        let pages = steps(BLINK).unwrap();
+        assert_eq!(pages.len(), 2);
+        assert!(pages[0].contains("Yellow wire"), "{}", pages[0]);
+        assert!(pages[1].contains("Fio amarelo"), "{}", pages[1]);
+        let mut file: Value = serde_json::from_str(BLINK).unwrap();
+        let wire = file["wires"][0].clone();
+        file["wires"] = json!(vec![wire; 2_000]);
+        assert_eq!(steps(&file.to_string()), None);
     }
 }

@@ -98,6 +98,14 @@ It is not perfect: a fault could say something of yours in words nobody
 thought of. That is why the report is shown to you, word for word as it would
 go, before it does.
 
+## What compiling asks for
+
+Code you build in the page is compiled in your browser and sent nowhere. The
+compiler comes from the site of the page. A sketch that includes NewPing or
+LiquidCrystal I2C makes your browser fetch that library from
+`downloads.arduino.cc`, since their licenses let nobody else give them, and
+Arduino then sees your internet address, as any site does, and not your code.
+
 ## Where it goes
 
 To [Sentry](https://sentry.io), a service that keeps faults for whoever makes a

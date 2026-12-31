@@ -4,3 +4,7 @@
 # keeps it for good, and asks for nothing of it twice.
 /v/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The compiler, by its version: another one has another number, never the same.
+/avr/*
+  Cache-Control: public, max-age=31536000, immutable

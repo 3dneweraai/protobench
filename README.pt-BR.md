@@ -17,9 +17,9 @@ Rust, que roda na sua máquina, e
 > **Situação: no começo.** Você já monta um circuito à mão: arrasta peças da
 > lista para a protoboard, puxa fios de furo a furo e vê tudo funcionar, com
 > cada corrente medida. O que você monta fica guardado sozinho em um repositório
-> público no seu GitHub. A janela mostra o programa em C e, em um computador com
-> avr-gcc ou Docker, compila o que você muda nele; no navegador, ela roda um
-> `.hex` que você fornece. Tudo roda em um ATmega328P emulado. Um assistente
+> público no seu GitHub. A janela mostra o programa em C ou como sketch e
+> compila o que você muda nele: em um computador com avr-gcc ou Docker, e no
+> navegador sem nada instalado. Tudo roda em um ATmega328P emulado. Um assistente
 > monta, programa e testa um projeto por meio do `protobench mcp`; ainda não há
 > assistente dentro da janela.
 
@@ -117,7 +117,9 @@ Cada coisa que o Protobench faz tem uma página, em inglês, em [docs](docs/).
 Para começar:
 
 - [As peças](docs/parts.md) que existem, e todas funcionam.
-- [Os arquivos e o código](docs/code.md), em C ou como sketch de Arduino.
+- [Os arquivos e o código](docs/code.md), em C ou como sketch de Arduino,
+  escritos e compilados também na página,
+  [sem nada instalado](docs/compiling-in-the-page.pt-BR.md).
 - [O que há de errado em um circuito](docs/problems.md) e o que fazer.
 - [Instrumentos](docs/instruments.md): o osciloscópio, o monitor serial,
   [um analisador lógico](docs/analyzer.pt-BR.md) que lê oito protocolos,
@@ -125,7 +127,8 @@ Para começar:
   [um espectro e um diagrama de Bode](docs/spectrum.pt-BR.md).
 - [Por dentro do chip](docs/inside.md), linha por linha ou instrução por
   instrução.
-- [Em uma mesa de verdade](docs/shopping-list.md): o que comprar e como ligar.
+- [Em uma mesa de verdade](docs/build-it.pt-BR.md): um passo de cada vez, cada
+  componente e cada fio no seu furo, a partir [do que comprar](docs/shopping-list.md).
 - [Em um Uno de verdade](docs/real-board.md), pelo cabo USB dele.
 - [Uma placa sua](docs/kicad.md), a partir do KiCad.
 - [Testar um projeto sozinho](docs/scenarios.md), em um terminal ou no GitHub.
@@ -153,7 +156,9 @@ Um sketch de Arduino é compilado pelo arduino-cli (GPL-3.0), um programa
 separado, com o núcleo do Arduino para AVR (LGPL-2.1) e bibliotecas, cada uma com
 a sua licença. Nada disso está neste repositório: `tools/avr-tools/Dockerfile`
 diz quais são, com as licenças, e as busca quando a imagem é feita. Um firmware
-compilado de um sketch leva o código delas.
+compilado de um sketch leva o código delas. No navegador, os dois são compilados
+pelo avr-gcc e pelos binutils (GPL-3.0-or-later) feitos para WebAssembly, que
+`tools/avr-web/Dockerfile` faz a partir do código-fonte deles e lista.
 
 As portas seriais de um computador são alcançadas pelo
 [serialport](https://github.com/serialport/serialport-rs), sob a MPL-2.0 e usado
