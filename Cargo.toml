@@ -81,6 +81,8 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.protobench-engine-avr]
 opt-level = 2
+[profile.dev.package.protobench-engine-esp]
+opt-level = 2
 [profile.dev.package.protobench-schematic]
 opt-level = 2
 [profile.dev.package.protobench-view]

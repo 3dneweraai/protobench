@@ -1,0 +1,96 @@
+# The ESP32-C3
+
+`crates/engine-esp` runs programs for the ESP32-C3 as `arduino-cli` leaves them:
+the whole flash, with the second bootloader, the table of partitions and the
+program, and nothing in it changed. What it starts is the ROM of the chip, as
+Espressif publishes it, and the ROM starts the rest.
+
+Only the ESP32-C3 is here. The ESP32 itself has another processor, two of them,
+and is not simulated: nothing in the window offers either yet.
+
+## Running a program by hand
+
+```sh
+cargo run --release -p protobench-engine-esp --bin esp32c3 -- blink.ino.merged.bin --for 3000 --pins
+```
+
+It prints what the program says on its serial port, and with `--pins` each change
+of a pin. `--type`, `--down` and `--up` do what a person does; `--network`,
+`--password`, `--name` and `--page` put a Wi-Fi network around the board. With no
+argument it says them all. It ends with an error at the first thing a program
+does that is not simulated, and names it.
+
+## How it is made
+
+The processor, in `riscv`, knows nothing of what is around it but a bus. It
+takes a program to pieces that run with no question in between, up to the next
+jump, and keeps them until the memory they came from changes.
+
+Time is a count of ticks of 960 MHz, of which every clock of the chip is a whole
+number. Each block says when it next does something by itself, and the processor
+runs until then in one go. When it waits for an interrupt, time jumps to it, so
+`delay()` costs nothing. What happens at one instant happens in the order of the
+list `Who`, and never in the order in which it was asked for: where a run is cut
+changes nothing in it, and tests cut one in several ways to hold it to that.
+
+The radio is not a model of radio waves. The library of Espressif that runs it is
+in every program, closed, and runs as it is: what is simulated are the registers
+it talks to. The frames it sends go to `crates/air`, which is an access point
+with a network behind it: addresses, names, the time of day, a web server and an
+MQTT broker, all inside the simulation. Nothing leaves the computer, and nothing
+comes from outside, so a run with a network is the same every time too.
+
+Random numbers come from a fixed seed, and the address of the chip is fixed.
+
+## What it is compared with
+
+| What | With | Where |
+| --- | --- | --- |
+| How each instruction reads | the disassembler of GCC, over the 341,044 instructions of a program with Wi-Fi | `riscv/named.rs`, by hand |
+| What each instruction does | the QEMU of Espressif: every short one there is, and long ones drawn at random | `riscv/against.rs`, by hand |
+| The start and the text on the serial port | the same QEMU, with the same image | by hand |
+| Pins, PWM, I²C, SPI, a strip of lights, the converter | the parts of the bench, which are the ones the Uno is on | `tests/bench.rs`, in the CI |
+| Wi-Fi, HTTP and MQTT | the library of Espressif in the program on one side, and what the server and the broker were told on the other | `tests/bench.rs`, in the CI |
+| The same run on Linux and in WebAssembly | each other, by all of the state | `scripts/same.sh`, in the CI |
+
+The QEMU of Espressif has no pins, PWM, I²C, SPI, converter or radio. For those
+there is the manual and what the driver of Espressif expects, and no real board
+yet. That is weaker than what the Uno has.
+
+Its fidelity is `Instruction`: what a program does is right, and when, to about
+what a delay asks for. How many cycles each instruction takes is the usual
+number, and not one that was measured. What waits for the flash is not counted
+as the chip has it.
+
+## What stops a run
+
+- The converter putting its measurements in memory, the DMA of SPI, AES and SHA,
+  the I²S and CAN ports, RSA and what else has no block of its own.
+- Sleep: `esp_deep_sleep_start()` and `esp_light_sleep_start()`.
+- A flash that is written by more than one wire at a time, and one with a
+  command that is not of the usual ones.
+- I²C as a slave, the remote control (RMT) receiving or with a carrier, a serial
+  port in infrared or RS-485.
+- Bluetooth.
+
+## What is not as in the chip, and says nothing
+
+- A block works before its clock is on, and memory is read while the cache is
+  off, where the chip would stop.
+- The protection of the memory, the watch on the stack and what is told apart
+  as safe and unsafe keep what they are told and do nothing.
+- The converter is a straight line with no noise. The real one bends near its
+  ends.
+- The slow clock is 136 kHz, and erasing and writing the flash take their usual
+  times. Both change from one chip to the next.
+- In the air nothing is lost unless the network is told to lose it, and what is
+  sent takes the time of 24 Mb/s.
+- Two registers of a set that is only kept give back what was written, where the
+  chip may give something else.
+
+## At the start of the serial port
+
+`Serial.begin()` of the core 4.0.0 leaves GPIO21 low for some 9 µs before it
+gives it to the port. A computer at 115200 baud takes that for the start of a
+byte, and may read the first bytes wrong. It is the program that does it, and
+the bench shows it.

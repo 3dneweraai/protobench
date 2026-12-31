@@ -47,6 +47,7 @@ mod tests {
             include_str!("../clippy.toml"),
             include_str!("../../air/clippy.toml"),
             include_str!("../../engine-avr/clippy.toml"),
+            include_str!("../../engine-esp/clippy.toml"),
             include_str!("../../instruments/clippy.toml"),
             include_str!("../../parts/clippy.toml"),
             include_str!("../../project/clippy.toml"),
