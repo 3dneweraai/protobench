@@ -1,5 +1,5 @@
-//! One of the chip's three timers: what it counts, what it compares the count
-//! with, and what that does to its flags and to its two pins.
+//! One of the chip's timers: what it counts, what it compares the count with,
+//! and what that does to its flags and to its pins.
 //!
 //! It knows cycles and its own clock, not time. Nothing calls it per clock: it
 //! is told a cycle and catches up, from one clock that does something to the
@@ -7,27 +7,28 @@
 
 use protobench_contracts::{Unfit, Value, state};
 
+use crate::chip::{Chip, Many, kept};
+
 use crate::cpu::Unsupported;
 
 /// The count went around: `TOVn`.
 pub(crate) const TOV: u8 = 1 << 0;
-/// The count was what `OCRnA` or `OCRnB` holds: `OCFnA` and `OCFnB`.
-pub(crate) const OCF: [u8; 2] = [1 << 1, 1 << 2];
-/// `OCFnC`, of a timer with a third output.
-pub(crate) const OCFC: u8 = 1 << 3;
-/// The count was caught in `ICR1`: `ICF1`.
+/// The count was what `OCRnA`, `OCRnB` or `OCRnC` holds: `OCFnA`, `OCFnB` and,
+/// of a timer with a third output, `OCFnC`.
+pub(crate) const OCF: [u8; 3] = [1 << 1, 1 << 2, 1 << 3];
+/// The count was caught in `ICRn`: `ICFn`.
 pub(crate) const ICF: u8 = 1 << 5;
 
-/// `ICNC1`, which waits for four equal samples of the pin.
+/// `ICNCn`, which waits for four equal samples of the pin.
 const NOISE_CANCELER: u8 = 1 << 7;
-/// `ICES1`: the edge that catches the count is the rising one.
+/// `ICESn`: the edge that catches the count is the rising one.
 const RISING: u8 = 1 << 6;
 
 /// Clocks that do something before every flag and pin has had its turn, with
 /// room to spare.
 const ROUNDS: usize = 40;
 
-/// Cycles from an edge on `T0` or `T1` to the count it makes: the pin is
+/// Cycles from an edge on `Tn` to the count it makes: the pin is
 /// sampled, and the edge found, on the chip's own clock.
 const SYNCHRONIZER: u64 = 3;
 /// And the fewest cycles from one edge it counts to the next.
@@ -150,7 +151,7 @@ pub enum Counts {
     },
 }
 
-/// One of the two outputs of a timer.
+/// One of the outputs of a timer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OutputLook {
     /// `OCRnx`, as the program wrote it.
@@ -164,8 +165,8 @@ pub struct OutputLook {
 
 /// A timer, for who looks from outside.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Look {
-    /// Its number on the chip: 0, 1 or 2.
+pub struct Look<Outputs = [OutputLook; 2]> {
+    /// Its number on the chip, from 0.
     pub number: u8,
     /// How its count goes.
     pub wave: Wave,
@@ -178,20 +179,21 @@ pub struct Look {
     /// How many times a second the count comes back to where it was; `None`
     /// when nothing tells.
     pub rounds: Option<f64>,
-    /// `OCnA` and `OCnB`.
-    pub outputs: [OutputLook; 2],
-    /// `TIMSKn`: bit 0 for the overflow, 1 and 2 for the matches, 5 for the
+    /// `OCnA` and `OCnB`; and `OCnC`, where the chip has timers with three.
+    /// A timer of 8 bits never has it.
+    pub outputs: Outputs,
+    /// `TIMSKn`: bit 0 for the overflow, 1 to 3 for the matches, 5 for the
     /// capture.
     pub interrupts: u8,
 }
 
-/// A timer of the `ATmega328P`.
+/// A timer.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Timer {
-    /// Its number on the chip: 0, 1 or 2.
+pub(crate) struct Timer<C: Chip> {
+    /// Its number on the chip.
     number: u8,
-    /// Timer 1 counts to 65 535, has modes of its own and catches the count
-    /// when a pin moves.
+    /// It counts to 65 535, has modes of its own and catches the count when a
+    /// pin moves. All but timers 0 and 2 do.
     wide: bool,
     /// `TCCRnA` and `TCCRnB`, without the bits that only strike once.
     control: [u8; 2],
@@ -202,7 +204,7 @@ pub(crate) struct Timer {
     /// The clock divided by two this many times; `None` while it is stopped,
     /// or counts what comes in on its pin.
     shift: Option<u8>,
-    /// It counts the edges on `T0` or `T1`: the rising ones, or the falling.
+    /// It counts the edges on `Tn`: the rising ones, or the falling.
     outside: Option<bool>,
     /// The cycles of the counts those edges still have to make, the first
     /// first, and the cycle of the last edge taken.
@@ -216,15 +218,15 @@ pub(crate) struct Timer {
     down: bool,
     /// What the count is compared with, and what the program wrote, which a
     /// PWM mode only takes at the top or at the bottom.
-    compare: [u16; 2],
-    written: [u16; 2],
-    /// `ICR1`.
+    compare: C::Outputs<u16>,
+    written: C::Outputs<u16>,
+    /// `ICRn`.
     capture: u16,
     /// `TIFRn` and `TIMSKn`.
     pub(crate) flags: u8,
     pub(crate) mask: u8,
-    /// The level it wants on `OCnA` and `OCnB`.
-    pub(crate) out: [bool; 2],
+    /// The level it wants on `OCnA` and the others.
+    pub(crate) out: C::Outputs<bool>,
     /// A write to the count hides the match of the clock after it.
     blocked: bool,
     /// The cycle it has counted up to.
@@ -232,16 +234,20 @@ pub(crate) struct Timer {
     /// The cycle its prescaler started from zero.
     since: u64,
 }
-state!(value Timer {
+kept!(struct Timer {
     number, wide, control, mode, shape, top, taken, shift, outside, due,
-    last, parked, count, down, compare, written, capture, flags, mask, out,
-    blocked, at, since,
-});
+    last, parked, count, down, capture, flags, mask, blocked, at, since,
+} many {
+    compare, written, out,
+} leaves {});
 
-impl Timer {
+impl<C: Chip> Timer<C> {
     pub(crate) fn new(number: usize) -> Self {
         // On every chip of the family, these two are the ones of 8 bits.
         let wide = !matches!(number, 0 | 2);
+        // One it has not is out of the way at the end of the count, where it
+        // stops anyway.
+        let compare = C::Outputs::each(|x| if wide || x < 2 { 0 } else { 0xff });
         Self {
             number: u8::try_from(number).unwrap_or(0),
             wide,
@@ -257,12 +263,12 @@ impl Timer {
             parked: None,
             count: 0,
             down: false,
-            compare: [0; 2],
-            written: [0; 2],
+            compare,
+            written: compare,
             capture: 0,
             flags: 0,
             mask: 0,
-            out: [false; 2],
+            out: C::Outputs::each(|_| false),
             blocked: false,
             at: 0,
             since: 0,
@@ -288,6 +294,12 @@ impl Timer {
     /// share.
     pub(crate) fn is_apart(&self) -> bool {
         self.number == 2
+    }
+
+    /// How many outputs it has.
+    #[inline]
+    fn outputs(&self) -> usize {
+        if self.wide { C::OUTPUTS } else { 2 }
     }
 
     fn max(&self) -> u16 {
@@ -317,7 +329,7 @@ impl Timer {
         }
     }
 
-    /// Whether it has taken `OCnA` or `OCnB` from the port.
+    /// Whether it has taken an output from the port.
     pub(crate) fn drives(&self, x: usize) -> bool {
         match (self.com(x), self.shape) {
             (0, _) => false,
@@ -329,12 +341,12 @@ impl Timer {
     /// Whether it has taken any.
     #[inline]
     pub(crate) fn drives_any(&self) -> bool {
-        self.drives(0) || self.drives(1)
+        (0..self.outputs()).any(|x| self.drives(x))
     }
 
     /// How it is at `cycle`, for who looks from outside, on a clock of
     /// `hertz`.
-    pub(crate) fn look(&self, cycle: u64, hertz: u64) -> Look {
+    pub(crate) fn look(&self, cycle: u64, hertz: u64) -> Look<C::Outputs<OutputLook>> {
         let now = self.ahead(cycle);
         let counts = match (now.shift, now.outside) {
             (Some(shift), _) => Counts::Cycles(1 << shift),
@@ -358,7 +370,7 @@ impl Timer {
             count: now.count,
             top: now.top(),
             rounds,
-            outputs: [0, 1].map(|x| OutputLook {
+            outputs: C::Outputs::each(|x| OutputLook {
                 compare: now.compare(x),
                 drives: now.drives(x),
                 pulses: rounds.and_then(|rounds| now.pulses(x, rounds)),
@@ -402,26 +414,21 @@ impl Timer {
         let high = control[1] >> 3 & if self.wide { 3 } else { 1 };
         let mode = high << 2 | control[0] & 3;
         let mut outside = None;
-        let shift = match (n, control[1] & 7) {
-            (_, 0) => None,
-            (_, 1) => Some(0),
-            (_, 2) => Some(3),
-            (0 | 1, 3) => Some(6),
-            (0 | 1, 4) => Some(8),
-            (0 | 1, 5) => Some(10),
-            // The edges on T0 or T1: the falling ones, or the rising.
-            (0 | 1, edge) => {
-                outside = Some(edge == 7);
-                None
-            }
-            (_, 3) => Some(5),
-            (_, 4) => Some(6),
-            (_, 5) => Some(7),
-            (_, 6) => Some(8),
-            (_, _) => Some(10),
+        // What the clock is divided by, as a power of two.
+        let divided: &[u8] = if n == 2 {
+            &[0, 3, 5, 6, 7, 8, 10]
+        } else {
+            &[0, 3, 6, 8, 10]
         };
+        let select = control[1] & 7;
+        let shift = usize::from(select).checked_sub(1);
+        let shift = shift.and_then(|one| divided.get(one)).copied();
+        if select != 0 && shift.is_none() {
+            // The edges on Tn: the falling ones, or the rising.
+            outside = Some(select == 7);
+        }
         if self.wide && control[1] & NOISE_CANCELER != 0 {
-            return Err("the noise canceler of timer 1".into());
+            return Err(format!("the noise canceler of timer {n}"));
         }
         let wave = match wave(self.wide, mode) {
             Some(wave) => wave,
@@ -473,7 +480,7 @@ impl Timer {
         self.capture
     }
 
-    /// Writes `ICR1`, which only takes it in the modes where it is the top.
+    /// Writes `ICRn`, which only takes it in the modes where it is the top.
     pub(crate) fn set_capture(&mut self, value: u16) {
         if self.top == Top::Capture {
             self.capture = value;
@@ -488,8 +495,8 @@ impl Timer {
         }
     }
 
-    /// The count an edge on `ICP1` at `cycle` catches, when this is the edge
-    /// chosen and `ICR1` is not busy being the top.
+    /// The count an edge on `ICPn` at `cycle` catches, when this is the edge
+    /// chosen and `ICRn` is not busy being the top.
     pub(crate) fn caught(&self, rising: bool, cycle: u64) -> Option<u16> {
         let chosen = (self.control[1] & RISING != 0) == rising;
         (self.wide && chosen && self.top != Top::Capture).then(|| self.ahead(cycle).count)
@@ -522,7 +529,7 @@ impl Timer {
         ((cycle - self.since) >> shift) - ((self.at - self.since) >> shift)
     }
 
-    /// `T0` or `T1` went up or down at `cycle`. Answers whether that is an
+    /// `Tn` went up or down at `cycle`. Answers whether that is an
     /// edge it counts.
     pub(crate) fn pin(&mut self, rising: bool, cycle: u64) -> bool {
         if self.outside != Some(rising) || self.parked.is_some() {
@@ -626,10 +633,10 @@ impl Timer {
             let before = *self;
             self.walk(round);
             clocks -= 2 * round;
-            let place = |timer: &Self| (timer.count, timer.down, timer.compare);
-            if place(self) == place(&before) {
+            let place = |timer: &Self| (timer.count, timer.down);
+            if place(self) == place(&before) && self.compare.all() == before.compare.all() {
                 let rounds = clocks / round;
-                for x in 0..2 {
+                for x in 0..self.outputs() {
                     // A pin that matches flip, and a round left flipped, is
                     // flipped by every one. Any other is where it will stay.
                     let flipped = self.com(x) == 1 && self.out[x] != before.out[x];
@@ -672,23 +679,23 @@ impl Timer {
         } else {
             (max, max, max)
         };
-        let marks = [
-            self.compare[0],
-            self.compare[1],
-            top,
-            max,
-            before_top,
-            after_bottom,
-            bottom,
-        ];
-        let far = |mark: u16| {
-            if self.down {
+        let mut least = None;
+        let mut mark = |mark: u16| {
+            let far = if self.down {
                 count.checked_sub(mark)
             } else {
                 mark.checked_sub(count)
-            }
+            };
+            least = match (least, far) {
+                (Some(least), Some(far)) => Some(u16::min(least, far)),
+                (least, far) => least.or(far),
+            };
         };
-        marks.into_iter().filter_map(far).min().map_or(0, u64::from)
+        self.compare.all().iter().copied().for_each(&mut mark);
+        for one in [top, max, before_top, after_bottom, bottom] {
+            mark(one);
+        }
+        least.map_or(0, u64::from)
     }
 
     /// One clock, with everything it may do.
@@ -707,7 +714,7 @@ impl Timer {
             }
         }
         // A match shows on the clock after the count was equal.
-        for (x, flag) in OCF.into_iter().enumerate() {
+        for (x, flag) in OCF.into_iter().enumerate().take(self.outputs()) {
             if was == self.compare[x] && !blocked {
                 self.flags |= flag;
                 self.matched(x);
@@ -772,7 +779,7 @@ impl Timer {
 
     /// What fast PWM does to the pins when the count is back at zero.
     fn at_bottom(&mut self) {
-        for x in 0..2 {
+        for x in 0..self.outputs() {
             match self.com(x) {
                 2 => self.out[x] = true,
                 3 => self.out[x] = false,
@@ -809,7 +816,7 @@ impl Timer {
     /// The cycle it next moves a pin it has taken, left as it is.
     pub(crate) fn moves(&self) -> Option<u64> {
         let out = self.out;
-        self.first(self.drives_any(), |ahead| ahead.out != out)
+        self.first(self.drives_any(), |ahead| ahead.out.all() != out.all())
     }
 
     /// The first cycle at which `is` holds, if it `may` at all.
@@ -832,6 +839,9 @@ impl Timer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chip::M328p;
+
+    type Timer = super::Timer<M328p>;
 
     /// A small xorshift, so a failure repeats from its seed.
     struct Random(u64);
