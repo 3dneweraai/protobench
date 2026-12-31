@@ -608,10 +608,10 @@ mod tests {
             |written, code, said| hint(written, code, said, ENGLISH, libraries::in_the_container);
         assert!(hint(Written::C, sketch, "").contains("compiled as plain C"));
         assert_eq!(hint(Written::C, "int main(void) { return x; }", ""), "");
-        let missing = "sketch.ino:1:10: fatal error: IRremote.h: No such file or directory";
+        let missing = "sketch.ino:1:10: fatal error: PubSubClient.h: No such file or directory";
         let told = hint(Written::Sketch, sketch, missing);
         assert!(
-            told.contains("no library with IRremote.h") && told.contains("LiquidCrystal_I2C.h"),
+            told.contains("no library with PubSubClient.h") && told.contains("LiquidCrystal_I2C.h"),
             "{told}"
         );
         let no_core =

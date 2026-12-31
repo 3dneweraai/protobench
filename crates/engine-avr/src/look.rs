@@ -4,7 +4,7 @@
 use protobench_contracts::Time;
 
 use crate::{
-    TimerLook,
+    OutputLook, TimerLook,
     chip::{Address, Chip, M328p, Many},
     disassemble,
     engine::Avr,
@@ -68,7 +68,7 @@ impl<C: Chip> Avr<C> {
         self.cpu.eeprom()
     }
 
-    pub(crate) fn timers(&self) -> C::Timers<TimerLook> {
+    pub(crate) fn timers(&self) -> C::Timers<TimerLook<C::Outputs<OutputLook>>> {
         let hertz = self.clock.frequency().0.get();
         let cycle = self.cpu.cycles;
         let timers = self.cpu.timers();

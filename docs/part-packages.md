@@ -260,8 +260,15 @@ its way.
 The folders of our parts are in [`library/parts`](../library/parts/), inside the
 main repository, and the crate `library` reads them. A `part.json` has the legs of
 a part and which of them push, what is between them, the current it takes, and
-how it stands on the table. Everything else is still where it was, in the crates,
-and moves here a kind of fact at a time.
+how it stands on the table; what it has to have to do its job, what is said of it
+where that is its own, what the guide of assembly warns of, and how it is called
+in the shopping list. A `symbol.json` is how it is drawn in a schematic and what
+it is in KiCad. A `drawing.json` is what it looks like on the bench, with what is
+printed on it and what turns, shines or is pressed, and what it is from above on
+the pages of the guide.
+
+What a part does, which is its circuit and its code, is still in the crates
+`project` and `parts`, and so is what the window has of its own for each part.
 
 ## The order
 

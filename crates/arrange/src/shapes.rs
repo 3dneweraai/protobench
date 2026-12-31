@@ -5,6 +5,7 @@
 use std::mem::discriminant;
 
 use glam::Vec3;
+use protobench_library::RealLegs;
 use protobench_project::{Kind, Terminal};
 use protobench_view::{Ghost, fit_across, legs, place};
 
@@ -58,33 +59,6 @@ const CABLE_FAR: i64 = 3_000;
 const CABLE_SIDE: i32 = 140;
 const FRONT_EDGE: i32 = 5_390;
 const CABLE_TALL: i32 = 700;
-
-/// Whether one side of it is the one to look at.
-pub(crate) fn has_front(kind: Kind) -> bool {
-    kind.stands_apart()
-        || matches!(
-            kind,
-            Kind::DistanceSensor { .. }
-                | Kind::Dht11 { .. }
-                | Kind::Dht22 { .. }
-                | Kind::SevenSegment
-                | Kind::Transistor
-                | Kind::Relay
-                | Kind::ShiftRegister
-        )
-}
-
-/// Whether it has a + and a −.
-fn is_polar(kind: Kind) -> bool {
-    matches!(
-        kind,
-        Kind::Led { .. }
-            | Kind::Diode
-            | Kind::Electrolytic { .. }
-            | Kind::Buzzer
-            | Kind::PassiveBuzzer
-    )
-}
 
 /// Every choice of a kind of part.
 pub(crate) fn choices(kind: Kind) -> Vec<Choice> {
@@ -227,11 +201,15 @@ fn style(kind: Kind, holes: &[usize], points: &[Point], turn: u8) -> i64 {
     let line = holes[0] / WIDE;
     let is_along = holes.iter().all(|hole| hole / WIDE == line);
     let is_turned = turn >= 2;
+    let package = kind.package();
     let mut style = 0;
     if is_along {
         style += ROWS.get(line).copied().unwrap_or(0);
-        style += i64::from(is_turned && is_polar(kind)) * REVERSED;
-    } else if let ([a, b], false) = (points, kind == Kind::Button) {
+        style += i64::from(is_turned && package.is_polar()) * REVERSED;
+    } else if let ([a, b], false) = (
+        points,
+        package.stands.real_legs == Some(RealLegs::FourAcross),
+    ) {
         // How far apart its legs are when it lies along a row.
         let span = legs(kind, place(terminal(holes[0])), 0)
             .and_then(|legs| Some(point(*legs.first()?).far(point(*legs.last()?))))
@@ -243,8 +221,8 @@ fn style(kind: Kind, holes: &[usize], points: &[Point], turn: u8) -> i64 {
         style += i64::from(is_turned) * CABLE_REVERSED;
         style += CABLE_ROW * i64::from(steps(0, line));
         style += i64::from(line >= 5) * CABLE_FAR;
-    } else if is_turned && has_front(kind) {
-        style += if kind == Kind::SevenSegment {
+    } else if is_turned && package.has_front() {
+        style += if package.stands.read {
             UPSIDE_DOWN
         } else {
             BACK

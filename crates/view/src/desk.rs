@@ -24,17 +24,10 @@ const BEFORE_BOARD: f32 = 74.0;
 /// Half the room something takes on the desk, with what turns on it, and how
 /// tall it is. `None` for what goes in the breadboard.
 fn room(kind: Kind) -> Option<Vec3> {
-    Some(match kind {
-        Kind::MotionSensor { .. } => Vec3::new(16.0, 17.0, 12.0),
-        Kind::Servo => Vec3::new(20.0, 30.0, 12.0),
-        Kind::Motor => Vec3::new(17.5, 31.0, 17.5),
-        Kind::Lcd => Vec3::new(40.0, 13.7, 22.5),
-        Kind::Oled => Vec3::new(13.7, 7.0, 16.5),
-        Kind::Encoder { .. } => Vec3::new(9.5, 26.0, 20.5),
-        Kind::Keypad => Vec3::new(34.5, 2.1, 46.0),
-        Kind::Ws2812 => Vec3::new(25.5, 3.2, 12.6),
-        _ => return None,
-    })
+    let cable = kind.package().drawing.cable.as_ref()?;
+    #[allow(clippy::cast_possible_truncation)]
+    let room = cable.room.map(|side| side as f32);
+    Some(room.into())
 }
 
 /// A step on the desk, as it is after so many quarters of a turn: one to the

@@ -481,9 +481,9 @@ impl Sheet<'_> {
                 let Some(((entry, drawing), own)) = own else {
                     continue;
                 };
-                for number in entry.pins.get(*leg).copied().unwrap_or(&[]) {
+                for number in entry.pins.get(*leg).into_iter().flatten() {
                     let role = role(drawing, number);
-                    pins.push([own.id.clone(), (*number).to_owned(), role]);
+                    pins.push([own.id.clone(), (*number).clone(), role]);
                 }
             }
             let name = match net.kind {
