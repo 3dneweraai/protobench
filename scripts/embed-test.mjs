@@ -199,6 +199,9 @@ try {
   const stops = [];
   for (let n = 0; n < 24; n += 1) {
     await key("Tab", 9);
+    // No reader is faster than what is drawn, and the bench may move the focus
+    // when it is.
+    await tab.drawn(3);
     if (await evaluate("document.activeElement.id === 'after'")) { stops.push("after"); break; }
     stops.push(await evaluate("document.activeElement.localName + '#' + document.activeElement.id", TALK));
   }
