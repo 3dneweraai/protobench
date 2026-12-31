@@ -21,13 +21,15 @@ A pull request that keeps to its own files gets:
   `bars::`, `feature::` and `keys::`. A change that touches no module of the
   window runs none.
 
-When those are green it is merged. Nothing else is waited for.
+When those are green it is merged. Nothing else is waited for. What reaches
+`main` is checked the same way once more, without the window: the lint, the
+tests and the page say whether it still builds and passes joined to the rest.
 
 ## Every window
 
 The short one with every window test, in six shards. It runs:
 
-- for every push to `main`, which is where pull requests meet: each was
+- once an hour on `main`, which is where pull requests meet: each was
   checked alone, and this says whether they hold together;
 - for a pull request that touches one of the files every window is drawn
   through (`app.rs`, `main.rs`, `theme.rs`, `text.rs`) or every feature stands
@@ -68,10 +70,10 @@ git diff --name-only origin/main... | scripts/ci-scope.sh pull_request
 ## What follows from it
 
 A pull request that passed the short one can break a window test of another
-module, and the run of `main` is what finds it. A break on Windows, in the
-oldest Rust or in a license is found by the next run of the clock, some hours
-later at most. Either is mended by the next pull request: `main` is not held
-back for it, and neither is the site.
+module, and the run of the hour on `main` is what finds it. A break on Windows,
+in the oldest Rust or in a license is found by the next run of the clock, some
+hours later at most. Either is mended by the next pull request: `main` is not
+held back for it, and neither is the site.
 
 A run on `main` is never stopped by the next thing that reaches it: that one
 waits, and when several are waiting only the newest runs.
@@ -82,12 +84,12 @@ or a machine that is not always free: simavr, ngspice and macOS.
 
 ## What it is built from
 
-A pull request that changes a `Cargo.toml` or `Cargo.lock` does not get everything:
-it gets the short CI, and with it the oldest Rust that is supported and the
-licenses and advisories, which are what a new dependency can break. The line a
-new module adds to `crates/app/src/lib.rs` asks for nothing by itself: the
-files of the module come in the same pull request, and they say which window
-tests to run.
+A pull request that changes a `Cargo.toml` or `Cargo.lock` does not get
+everything: it gets the short CI, and with it the oldest Rust that is supported
+and the licenses and advisories, which are what a new dependency can break. The
+line a new module adds to `crates/app/src/lib.rs` asks for nothing by itself:
+the files of the module come in the same pull request, and they say which
+window tests to run.
 
 ## The site
 

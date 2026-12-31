@@ -179,6 +179,11 @@ fn a_part_that_burns_opens_the_circuit_until_another_takes_its_place() {
     let answer = why(&run.project, &run.built, &run.record, wish).unwrap();
     let stop = answer.stop().unwrap();
     assert_eq!((stop.check, stop.state), (Check::Whole, State::Broken));
+    let cause = stop.finding.as_ref().map(|finding| finding.trouble);
+    assert!(
+        matches!(cause, Some(Trouble::Burnt { most: Some(_), .. })),
+        "{cause:?}"
+    );
     // And so when it is another that it is in line with.
     let line = [("D1", RED), ("R1", ohms(220.0)), ("D2", RED)];
     let wires = [
@@ -201,6 +206,63 @@ fn a_part_that_burns_opens_the_circuit_until_another_takes_its_place() {
 }
 
 #[test]
+fn what_burned_is_a_problem_with_what_burned_it_until_another_takes_its_place() {
+    let idle = forever(&[], &[]);
+    let told = |run: &Run| {
+        let all = findings(&run.project, Some(&run.record.facts()));
+        all.into_iter()
+            .map(|it| (it.trouble, it.severity, it.parts))
+            .collect::<Vec<_>>()
+    };
+    let mut run = Run::new(lamp(47.0), &idle).after(5_000);
+    let through = run.built.current(0);
+    run.built.burn(0).unwrap();
+    // Long after nothing goes through it any more.
+    run.run(4_000);
+    let all = told(&run);
+    let [
+        (
+            Trouble::Burnt {
+                most: Some(most),
+                reversed: None,
+            },
+            Severity::Breaks,
+            parts,
+        ),
+    ] = &all[..]
+    else {
+        panic!("{all:?}");
+    };
+    assert!((most - through).abs() < 1e-3 && *most > 0.03, "{most}");
+    assert_eq!(parts, &[0]);
+    assert_eq!(run.built.burnt_by(0), Some(*most));
+
+    // On the bench that takes the place of this one it is told the same, and
+    // what is replaced is told as such with nothing having run.
+    let mut other = Run::new(lamp(220.0), &idle);
+    other.built.burn_by(0, *most).unwrap();
+    other.run(100);
+    assert_eq!(told(&other), all);
+    other.built.replace(0).unwrap();
+    other.record.note_burnt(&other.built);
+    assert_eq!((told(&other), other.built.burnt_by(0)), (Vec::new(), None));
+
+    // A capacitor bursts by its voltage, and not by a current.
+    let kind = Kind::Electrolytic { farads: 1e-4 };
+    let wires = [["GND", "C1.+"], ["5V", "C1.-"]];
+    let mut run = Run::new(table(&[("C1", kind)], &wires), &idle).after(4_000);
+    assert_eq!(run.built.lost(), [0]);
+    run.built.burn(0).unwrap();
+    run.run(100);
+    let found = told(&run).into_iter().find_map(|(it, ..)| match it {
+        Trouble::Burnt { most, reversed } => Some((most, reversed)),
+        _ => None,
+    });
+    let (most, reversed) = found.unwrap();
+    assert!(most.is_none() && reversed.is_some_and(|volts| (4.5..5.5).contains(&volts)));
+}
+
+#[test]
 fn what_has_a_chip_inside_does_not_burn() {
     let parts = [("U1", Kind::ShiftRegister)];
     let wires = [["5V", "U1.VCC"], ["U1.GND", "GND"]];
@@ -215,16 +277,19 @@ fn what_burnt_is_whole_again_before_the_instant_it_burnt() {
         run.built.snapshot(&mut state).unwrap();
         state
     };
-    let told = |run: &Run| (run.all(), run.built.is_burnt(0), run.built.current(0));
+    let told = |run: &Run| (run.all(), run.built.burnt_by(0), run.built.current(0));
     let idle = forever(&[], &[]);
     let mut run = Run::new(lamp(47.0), &idle).after(400);
     let (warm, was) = (state(&run), told(&run));
-    assert!(!was.1 && was.0.len() == 1 && was.2 > 0.001, "{was:?}");
+    assert!(
+        was.1.is_none() && was.0.len() == 1 && was.2 > 0.001,
+        "{was:?}"
+    );
     run.run(2_000);
     assert!(run.built.burn(0).unwrap());
     run.run(500);
     let (burnt, is) = (state(&run), told(&run));
-    assert!(is.1 && is.2 < 1e-6, "{is:?}");
+    assert!(is.1.is_some_and(|by| by > 0.03) && is.2 < 1e-6, "{is:?}");
 
     // In the same bench, and in one where nothing ran.
     for mut other in [run, Run::new(lamp(47.0), &idle)] {

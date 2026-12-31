@@ -880,6 +880,12 @@ button held can be told from what it does without. When what is missing is only
 that nobody pressed the button, the step says that, and not that something is
 wrong.
 
+Ten seconds do not say when something stopped. Where the step that broke is a pin
+that stands still, `Answer::sought` is what to look for with `Built::search`, in a
+bench that remembers its run: the last change of that pin.
+`Answer::worked_until` says of what was found whether the pin was until then as it
+has to be, or never was.
+
 ## The scenarios
 
 `scenario` reads what a person does on the bench and what must then be true,
@@ -907,6 +913,13 @@ are `lost` and calls `Built::burn`, which opens the branches of a part in the
 solver (`Change::Open`); `Built::replace` closes them again. The heat and what
 burnt are part of the state of the bench: gone back to before it burnt, a part is
 whole, and as warm as it was.
+
+`Built::burnt_by` says what burned a part: the most it took while it warmed. A
+current is over its limit only while it flows, and nothing flows through what is
+burnt, so by the currents alone the circuit would look right again. `Record` takes
+note of it with each step, and it is a finding of its own, `burnt`, until the part
+is replaced. An edit makes another bench, and `Built::burn_by` takes to it both
+what burned and by how much.
 
 `view::Suffering` is how the bench is told of it. What it adds to a picture are a
 color for each thing that is hot, and one draw of at most 256 instances that face

@@ -42,7 +42,8 @@ enum Act {
     Press(usize, bool),
     Key(usize, usize, bool),
     Set(usize, Kind),
-    Burn(usize),
+    /// A part burned, for having taken this much.
+    Burn(usize, f64),
     Replace(usize),
     /// Bytes sent to the serial port.
     Type(Box<[u8]>),
@@ -537,7 +538,7 @@ impl Built {
             Act::Press(part, pressed) => self.push(part, pressed),
             Act::Key(part, key, pressed) => self.push_key(part, key, pressed),
             Act::Set(part, kind) => self.turn(part, kind),
-            Act::Burn(part) => self.open(part, true).map(drop),
+            Act::Burn(part, by) => self.char(part, by).map(drop),
             Act::Replace(part) => self.mend(part),
             Act::Type(bytes) => {
                 self.serial.send(self.bench.now(), &bytes);
@@ -670,9 +671,15 @@ impl Built {
     /// inside it is not known what is left, and it stays as it is. Whether it
     /// burned is the answer.
     pub fn burn(&mut self, part: usize) -> Result<bool, BenchError> {
+        self.burn_by(part, self.harms.took(part))
+    }
+
+    /// The same of a part that burned already, on a bench that this one takes
+    /// the place of: it is told what burned it there.
+    pub fn burn_by(&mut self, part: usize, by: f64) -> Result<bool, BenchError> {
         self.go_on();
-        let burned = self.open(part, true)?;
-        self.wrote(Act::Burn(part));
+        let burned = self.char(part, by)?;
+        self.wrote(Act::Burn(part, by));
         Ok(burned)
     }
 
