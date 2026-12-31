@@ -198,8 +198,8 @@ the bars have no room, the lowest step first. Those there are now:
 
 | Step | What leaves |
 | --- | --- |
-| 1 | what puts the circuit in order: to the panel at the right, and to the menu on a phone |
 | 5 | the words of the count of problems: the number stays |
+| 6 | what puts the circuit in order: to the panel at the right, and to the menu on a phone |
 | 10 | the shopping list, and the button of a new project |
 | 20 | the labels, the current, the sound and the schematic |
 | 30 | the real board |
