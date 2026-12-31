@@ -297,6 +297,17 @@ fn tell(text: &mut String, outcome: &Outcome, pick: Pick) {
     }
 }
 
+impl Outcome {
+    /// Why it is not as it should be, in lines. Empty when it is.
+    pub fn why(&self) -> String {
+        match &self.end {
+            End::Passed => String::new(),
+            End::Broke(why) => sentence(why),
+            End::Failed(failure) => all_of(failure),
+        }
+    }
+}
+
 /// All that a failure says, in lines.
 fn all_of(failure: &Failure) -> String {
     let missed = failure.missed.iter();

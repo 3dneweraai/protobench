@@ -14,6 +14,7 @@ use crate::{
 };
 
 mod panel;
+pub(crate) use self::panel::{line, quiet_button, room, sign};
 #[cfg(not(target_arch = "wasm32"))]
 mod tools;
 
