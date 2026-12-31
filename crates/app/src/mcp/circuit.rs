@@ -475,7 +475,7 @@ impl Laying {
     fn port(&self, of: Terminal, toward: u8) -> Option<Terminal> {
         let free = |end: &Terminal| self.project.allows(&[*end], None).is_ok();
         // A pin that stands in a hole is any other one of its column.
-        let mut seats = self.project.board.seats().iter();
+        let seats = self.project.board.seats().iter();
         if self.project.board.seat(of).is_some() {
             return seats
                 .filter(|(pin, _)| pin.is_joined_to(of))
