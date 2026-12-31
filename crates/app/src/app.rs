@@ -626,7 +626,7 @@ impl App {
         let mut taken = self.names_around(ui);
         taken.extend(self.notes_on_bench(ui, false));
         let taken = self.tags(ui, circuit.as_deref(), taken);
-        let taken = self.selftest_marks(ui, taken);
+        let taken = self.selftest_marks(ui, taken, None);
         self.problem_marks(ui, taken);
         self.probes(ui);
         #[cfg(not(target_arch = "wasm32"))]

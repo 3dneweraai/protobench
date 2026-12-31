@@ -1,8 +1,8 @@
 use eframe::egui::{Key, Pos2, Rect, Theme, Vec2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use protobench_arrange::is_same_circuit;
-use protobench_assembly::{Assembly, What};
-use protobench_project::{Kind, Project};
+use protobench_assembly::{Assembly, Stage, What};
+use protobench_project::{Kind, Project, Terminal};
 use protobench_view::Thing;
 
 use super::panel::Guide;
@@ -12,8 +12,10 @@ use crate::{
         tests::{picture, window},
     },
     bars::tests::press,
+    board::Board,
     feature,
     palette::tests::finds,
+    selftest::Desk,
     store,
     text::{self, Language, tr},
 };
@@ -24,6 +26,7 @@ const WIDE: Vec2 = vec2(1280.0, 800.0);
 const PHONE: Vec2 = vec2(390.0, 760.0);
 
 const DIMMER: &str = include_str!("../../../../examples/dimmer/dimmer.json");
+const BLINK: &str = include_str!("../../../../examples/blink/blink.json");
 /// The knob and the lights.
 const VOLUME: &str = include_str!("../../../../examples/volume/volume.json");
 const CHASER: &str = include_str!("../../../../examples/chaser/chaser.json");
@@ -324,7 +327,7 @@ fn a_chip_and_a_display_are_led_too() {
         picture(&mut harness, &format!("assembly-display-{tag}.png"));
         // A wire of its own to each of its legs.
         on_to(&mut harness, |of, what| {
-            let is_loose = |at| matches!(at, protobench_project::Terminal::Loose(_));
+            let is_loose = |at| matches!(at, Terminal::Loose(_));
             matches!(what, What::Wire(n) if {
                 let wire = &of.project().wires[n];
                 is_loose(wire.from) || is_loose(wire.to)
@@ -347,4 +350,145 @@ fn an_empty_bench_has_nothing_to_build_and_a_phone_has_the_button_too() {
     press(&mut harness, &format!("{button} (D)"));
     harness.run_steps(3);
     assert!(harness.state().is_building());
+}
+
+/// With so many steps done, and a real board that is wired as `there` on the
+/// cable.
+fn on_a_desk(size: Vec2, theme: Theme, text: &str, done: usize, there: Project) -> Window {
+    let mut harness = with(size, theme, read(text));
+    harness.state_mut().states.get_mut::<Board>().ports = Box::new(Desk::new(there));
+    opens(&mut harness);
+    // It opens where the last window left it.
+    let table = harness.state_mut().states.get_mut::<Guide>().open.as_mut();
+    table.unwrap().go_to(done);
+    harness.run_steps(60);
+    assert_eq!(step(&harness).0, done);
+    harness
+}
+
+/// Asks the board, and waits for what it says.
+fn asks(harness: &mut Window) {
+    harness
+        .get_by_label(tr("Test the wiring", "Testar a montagem"))
+        .click();
+    for _ in 0..4_000 {
+        harness.run_steps(1);
+        if harness
+            .query_by_label(tr("Test again", "Testar de novo"))
+            .is_some()
+        {
+            harness.run_steps(20);
+            return;
+        }
+    }
+    panic!("it never ends");
+}
+
+fn so_far() -> &'static str {
+    tr("Is it right so far?", "Está certo até aqui?")
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_real_board_says_whether_it_is_right_so_far() {
+    let assembly = Assembly::new(&read(BLINK));
+    let steps = assembly.steps().iter();
+    let done = steps.take_while(|step| step.stage <= Stage::Ground).count() - 1;
+    for (size, theme, called) in [(WIDE, Theme::Light, "wide"), (PHONE, Theme::Dark, "phone")] {
+        let mut harness = on_a_desk(size, theme, BLINK, done, assembly.built(done + 1));
+        picture(&mut harness, &format!("assembly-can-ask-{called}.png"));
+        harness.get_by_label(so_far()).click();
+        harness.run_steps(10);
+        picture(&mut harness, &format!("assembly-ask-{called}.png"));
+        asks(&mut harness);
+        harness.get_by_label(tr(
+            "All that the board can feel is wired as the project says.",
+            "Tudo o que a placa consegue sentir está montado como no projeto.",
+        ));
+        let changed = tr(
+            "The project changed after that.",
+            "O projeto mudou depois disso.",
+        );
+        assert!(harness.query_by_label(changed).is_none());
+        picture(&mut harness, &format!("assembly-right-{called}.png"));
+
+        // The next step puts it away, and it is asked again of what is there.
+        harness.key_press(Key::ArrowRight);
+        harness.run_steps(3);
+        assert!(!harness.state().is_checking());
+        assert_eq!(step(&harness).0, done + 1);
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_board_that_feels_nothing_yet_does_not_say_that_all_is_right() {
+    let assembly = Assembly::new(&read(DIMMER));
+    let steps = assembly.steps().iter();
+    // The wires of the signals, and none to ground.
+    let done = steps
+        .take_while(|step| step.stage <= Stage::Signals)
+        .count()
+        - 1;
+    let there = assembly.built(done + 1);
+    let mut harness = on_a_desk(WIDE, Theme::Light, DIMMER, done, there);
+    harness.get_by_label(so_far()).click();
+    harness.run_steps(10);
+    asks(&mut harness);
+    harness.get_by_label(tr(
+        "The board feels nothing of this yet.",
+        "A placa ainda não sente nada disto.",
+    ));
+    picture(&mut harness, "assembly-blind.png");
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
+    let assembly = Assembly::new(&read(BLINK));
+    let steps = assembly.steps().iter();
+    let done = steps.take_while(|step| step.stage <= Stage::Ground).count();
+    let mut there = assembly.built(done);
+    let wire = there.wires.iter_mut().find(|wire| {
+        let is_it = |at| at == Terminal::Digital(8);
+        is_it(wire.from) || is_it(wire.to)
+    });
+    let wire = wire.unwrap();
+    for end in [&mut wire.from, &mut wire.to] {
+        if let Terminal::Hole { column, .. } = end {
+            *column -= 1;
+        }
+    }
+    let mut harness = on_a_desk(WIDE, Theme::Dark, BLINK, done - 1, there);
+    harness.get_by_label(so_far()).click();
+    harness.run_steps(10);
+    asks(&mut harness);
+    harness.get_by_label(tr(
+        "The board is not wired as the project says.",
+        "A placa não está montada como no projeto.",
+    ));
+    // It is on the bench too, and a click there takes the bench to it.
+    let marked = tr(
+        "What the real board says of",
+        "O que a placa de verdade diz de",
+    );
+    assert!(harness.query_all_by_label_contains(marked).next().is_some());
+    picture(&mut harness, "assembly-wrong.png");
+    let was = harness.state().camera;
+    let see = tr("on the bench", "na bancada");
+    let all = harness.query_all_by_label_contains(see);
+    all.last().unwrap().click();
+    harness.run_steps(60);
+    assert_ne!(harness.state().camera, was);
+    picture(&mut harness, "assembly-wrong-there.png");
+    harness.get_by_label(tr("Back", "Voltar")).click();
+    harness.run_steps(3);
+    harness.get_by_label(so_far());
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn with_no_wire_on_a_pin_there_is_nothing_to_ask() {
+    let harness = on_a_desk(WIDE, Theme::Light, DIMMER, 3, read(DIMMER));
+    assert!(harness.query_by_label(so_far()).is_none());
 }

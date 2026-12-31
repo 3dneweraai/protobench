@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use eframe::egui::{self, Align, Align2, Label, RichText, Ui};
+use eframe::egui::{self, Align, Align2, Label, RichText, Stroke, Ui, vec2};
 use protobench_flash::{Failure as Unsent, Image, Problem};
 use protobench_project::{Project, Terminal};
 use protobench_selftest::{
@@ -22,10 +22,11 @@ use protobench_selftest::{
 use super::{
     errand::{At, Brought, Errand, HANDFUL, STARTS, Word},
     letter,
-    marks::{Spot, named, row, spots},
+    marks::{Spot, among, named, row, spots},
     name, parting, waves,
 };
 use crate::{
+    Opened,
     app::App,
     board::{Board, Trouble, tick, title, told, trouble_said, usual, verdict, way},
     text::tr,
@@ -546,7 +547,12 @@ impl Came {
     fn title(&self) -> String {
         let title = match &self.what {
             Ok(Told::Wiring { verdict, .. }) => {
-                if matches!(verdict, Verdict::Right { .. }) {
+                if verdict.is_blind(&self.project) {
+                    tr(
+                        "The board feels nothing of this yet.",
+                        "A placa ainda não sente nada disto.",
+                    )
+                } else if matches!(verdict, Verdict::Right { .. }) {
                     tr(
                         "All that the board can feel is wired as the project says.",
                         "Tudo o que a placa consegue sentir está montado como no projeto.",
@@ -576,6 +582,14 @@ impl Came {
             Err(Halt::Trouble(trouble)) => return format!("{}.", title(trouble)),
         };
         title.to_owned()
+    }
+
+    /// Whether it says nothing, right or wrong, of what is on the table.
+    fn is_blind(&self) -> bool {
+        match &self.what {
+            Ok(Told::Wiring { verdict, .. }) => verdict.is_blind(&self.project),
+            _ => false,
+        }
     }
 
     /// Whether the real board is as it should be.
@@ -646,7 +660,10 @@ impl Came {
             trouble_said(ui, t, trouble);
         } else {
             verdict(ui, &self.title(), t.ink, |painter, at| {
-                if self.is_right() {
+                if self.is_blind() {
+                    let dash = [at - vec2(5.0, 0.0), at + vec2(5.0, 0.0)];
+                    painter.line_segment(dash, Stroke::new(2.0, t.ink_dim));
+                } else if self.is_right() {
                     tick(painter, at, t.ok);
                 } else {
                     let ink = if self.what.is_ok() { t.warn } else { t.danger };
@@ -729,6 +746,16 @@ impl Came {
         let project = &self.project;
         let mut asked = None;
         match verdict {
+            _ if verdict.is_blind(project) => aside(
+                ui,
+                t,
+                tr(
+                    "What is wired does not change what gets to its pins. With more of it built, \
+                     ask again.",
+                    "O que está ligado não muda o que chega nos pinos dela. Com mais coisas \
+                     montadas, pergunte de novo.",
+                ),
+            ),
             Verdict::Right {
                 unfelt_parts,
                 unfelt_wires,
@@ -907,7 +934,7 @@ impl App {
             after: job.after,
             what,
         };
-        if !self.shows_board() {
+        if !self.shows_board() && !self.is_checking() {
             self.tell(&came.title());
         }
         let state = self.states.get_mut::<Selftest>();
@@ -916,7 +943,11 @@ impl App {
 
     /// Asks this of the board on a port.
     fn selftest_ask(&mut self, ctx: &egui::Context, asked: Asked, port: &str) {
-        let opened = &self.sim.opened;
+        let opened = self.sim.opened.clone();
+        self.selftest_begin(ctx, asked, &opened, port);
+    }
+
+    fn selftest_begin(&mut self, ctx: &egui::Context, asked: Asked, opened: &Opened, port: &str) {
         let begun = Job::new(asked, &opened.project, &opened.program, port);
         let state = self.states.get_mut::<Selftest>();
         state.is_fresh = true;
@@ -969,7 +1000,7 @@ impl App {
                 self.selftest_ask(ui.ctx(), Asked::Twin, port);
             }
         }
-        self.selftest_shown(ui, t);
+        self.selftest_shown(ui, t, None);
     }
 
     /// What the real board did the last time it was asked something, for a
@@ -979,8 +1010,34 @@ impl App {
         came.and_then(Came::letter)
     }
 
-    /// How far it is, or what came of it.
-    pub(crate) fn selftest_shown(&mut self, ui: &mut Ui, t: Tokens) {
+    /// For a circuit that is only built up to here: whether that much of it is
+    /// right on the board of this port. The program is the one that is left
+    /// there. Answers whether it is being asked now.
+    pub(crate) fn selftest_so_far(&mut self, ui: &mut Ui, so_far: &Opened, port: &str) {
+        let t = theme::of(ui);
+        let state = self.states.get_mut::<Selftest>();
+        if state.job.is_none() {
+            let came = state.came.as_ref();
+            if came.is_some_and(|came| came.project != so_far.project) {
+                // It was of less of it, or of another.
+                state.came = None;
+            }
+            let name = if state.came.is_some() {
+                tr("Test again", "Testar de novo")
+            } else {
+                tr("Test the wiring", "Testar a montagem")
+            };
+            let wide = ui.available_width();
+            if theme::main_button_as_wide(ui, icon::WIRE, name, wide).clicked() {
+                self.selftest_begin(ui.ctx(), Asked::Wiring, so_far, port);
+            }
+        }
+        self.selftest_shown(ui, t, Some(&so_far.project));
+    }
+
+    /// How far it is, or what came of it. It is about `project`, or else about
+    /// what is on the bench.
+    pub(crate) fn selftest_shown(&mut self, ui: &mut Ui, t: Tokens, project: Option<&Project>) {
         let state = self.states.get_mut::<Selftest>();
         if state.job.is_none() && state.came.is_none() {
             return;
@@ -1001,9 +1058,10 @@ impl App {
                 self.ask_to_tell_of_board();
                 return;
             }
-            if came.project == self.sim.opened.project {
+            let whole = &self.sim.opened.project;
+            if came.project == *project.unwrap_or(whole) {
                 let is_marked = !came.places().is_empty();
-                if let Some(at) = asked {
+                if let Some(at) = asked.map(|at| among(&at, &came.project, whole)) {
                     self.selftest_go_to(&at);
                 }
                 if is_marked && forget(ui, t) {
@@ -1022,4 +1080,4 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
