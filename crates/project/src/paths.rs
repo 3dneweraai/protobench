@@ -63,7 +63,10 @@ fn on_board(terminal: Terminal) -> bool {
 }
 
 fn is_power(terminal: Terminal) -> bool {
-    matches!(strip(terminal), Terminal::Ground | Terminal::Five)
+    matches!(
+        strip(terminal),
+        Terminal::Ground | Terminal::Five | Terminal::Three
+    )
 }
 
 impl Paths {
@@ -72,6 +75,8 @@ impl Paths {
         let mut used: Vec<Terminal> = Vec::new();
         used.extend(project.wires.iter().flat_map(|w| [w.from, w.to]));
         used.extend(project.parts.iter().flat_map(Part::holes));
+        let seats: Vec<(Terminal, Terminal)> = project.seats_in_use().collect();
+        used.extend(seats.iter().flat_map(|(pin, hole)| [*pin, *hole]));
         used.sort_unstable();
         used.dedup();
 
@@ -97,7 +102,9 @@ impl Paths {
                 });
             }
         }
-        for (from, to) in project.parts.iter().flat_map(Part::joints) {
+        // From the pin, so that it is told as what the board joins inside.
+        let joints = project.parts.iter().flat_map(Part::joints);
+        for (from, to) in joints.chain(seats) {
             links.push(Link {
                 from,
                 to,
