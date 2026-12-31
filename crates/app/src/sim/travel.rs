@@ -32,6 +32,9 @@ pub(super) struct Travel {
     /// What there was at the end of the run, while an earlier instant is
     /// looked at.
     ahead: Option<Box<Ahead>>,
+    /// Whether the seconds before the instant that is looked at are known, and
+    /// not only what is left of them from the end of the run.
+    recalled: bool,
 }
 
 struct Ahead {
@@ -159,6 +162,25 @@ impl Sim {
         is_other
     }
 
+    /// Makes sure that the last seconds are known, of an earlier instant that
+    /// is looked at too. They are done again for it, so it is for who asks
+    /// about them, and not for every place the hand goes by.
+    pub(crate) fn recall_the_last_seconds(&mut self) {
+        if !self.is_back() || std::mem::replace(&mut self.travel.recalled, true) {
+            return;
+        }
+        let project = &self.opened.project;
+        if let Err(error) = self.record.recall(project, &mut self.built) {
+            self.error = Some(error.to_string());
+        }
+        for channel in &self.channels {
+            // What it did meanwhile was seen when it was so.
+            if let Some(probe) = channel.probe {
+                self.built.bench.seen(probe);
+            }
+        }
+    }
+
     /// Goes there by way of a little before: the eye and the meters take that
     /// long to read what there is.
     fn come_to(&mut self, to: Time) -> Result<(), BenchError> {
@@ -215,8 +237,10 @@ impl Sim {
         let short = told.checked_sub(1).map(|last| &self.travel.told[last].1);
         let short = short.unwrap_or(&none);
         self.record = ahead.record.again(short, self.seconds());
-        // Which parts are burnt is of the bench, that is there already.
-        self.record.note_burnt(&self.built);
+        // Which parts are burnt, and what the program did with each pin, is of
+        // the bench, that is there already.
+        self.record.note_now(&self.built);
+        self.travel.recalled = false;
         self.did = Did::default();
         self.heard.go_to(now.as_ps());
         self.unsent = if self.built.is_behind() {

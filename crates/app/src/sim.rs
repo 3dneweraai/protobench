@@ -406,7 +406,7 @@ impl Sim {
         if let Err(error) = burned {
             self.error = Some(error.to_string());
         }
-        self.record.note_burnt(&self.built);
+        self.record.note_now(&self.built);
     }
 
     /// Puts another in the place of a part that burned.
@@ -415,7 +415,7 @@ impl Sim {
             self.error = Some(error.to_string());
         }
         // It is told at once, and not when it runs again.
-        self.record.note_burnt(&self.built);
+        self.record.note_now(&self.built);
         self.check();
     }
 

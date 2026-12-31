@@ -36,6 +36,7 @@ fn wish(deed: Deed) -> Wish {
 }
 
 fn find(sim: &mut Sim, deed: Deed, at_once: Duration) -> Since {
+    sim.recall_the_last_seconds();
     let answer = sim.why(wish(deed)).unwrap();
     let sought = answer.sought().unwrap();
     Since::find(&mut sim.built, &answer, sought, at_once).unwrap()
@@ -59,6 +60,11 @@ fn when_a_light_went_off_is_found_however_long_ago() {
     assert!((450..550).contains(&ms(at)), "{at:?}");
     sim.go_to(at);
     assert!(sim.is_back() && sim.built.bench.now() == at);
+    // There it works, though nothing was left of the seconds before it.
+    sim.recall_the_last_seconds();
+    assert!(sim.is_back() && sim.built.bench.now() == at);
+    let answer = sim.why(wish(Deed::Lights)).unwrap();
+    assert!(answer.works(), "{:?}", answer.stop());
 
     // In no time at all it gets a piece back, and from there the next.
     sim.go_to(end);
