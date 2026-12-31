@@ -842,6 +842,12 @@ button held can be told from what it does without. When what is missing is only
 that nobody pressed the button, the step says that, and not that something is
 wrong.
 
+Ten seconds do not say when something stopped. Where the step that broke is a pin
+that stands still, `Answer::sought` is what to look for with `Built::search`, in a
+bench that remembers its run: the last change of that pin.
+`Answer::worked_until` says of what was found whether the pin was until then as it
+has to be, or never was.
+
 ## The scenarios
 
 `scenario` reads what a person does on the bench and what must then be true,
