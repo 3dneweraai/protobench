@@ -22,8 +22,9 @@ macro_rules! sketch {
     };
 }
 
-pub(crate) const SKETCHES: [Sketch; 13] = [
+pub(crate) const SKETCHES: [Sketch; 14] = [
     sketch!("fan", "fan", "Servo"),
+    sketch!("turntable", "turntable", "Stepper"),
     sketch!("parking", "parking", "NewPing"),
     sketch!("weather", "weather", "DHT sensor library"),
     sketch!("volume", "volume", "Encoder"),
@@ -194,6 +195,28 @@ mod tests {
         table.set("R2", Kind::ours("temperature_sensor").with("celsius", 22.0));
         table.wait(200);
         assert!(table.milliamps("M1")[0].abs() < 0.1);
+        table.is_safe();
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn stepper_takes_the_turntable_a_quarter_of_a_turn_for_each_press() {
+        let mut table = Table::of("turntable", "Stepper");
+        let [motor, button] = ["M1", "S1"].map(|id| table.part(id));
+        table.wait(100);
+        for degrees in [90.0, 180.0] {
+            table.built.press(button, true).unwrap();
+            table.wait(100);
+            table.built.press(button, false).unwrap();
+            // While it turns its coils take what the data sheet says.
+            let taken = table.milliamps("M1")[0];
+            assert!((140.0..190.0).contains(&taken), "{taken} mA");
+            // 510 steps at 340 a second.
+            table.wait(1_700);
+            let moves = table.built.moves(motor);
+            assert!((moves.angle - degrees).abs() < 0.5, "{}°", moves.angle);
+            assert!(moves.lost.abs() < 0.1 && !moves.is_clashing);
+        }
         table.is_safe();
     }
 

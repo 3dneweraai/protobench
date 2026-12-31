@@ -160,7 +160,7 @@ impl Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 18] = [
+pub(crate) const EXAMPLES: [Example; 19] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -190,6 +190,16 @@ pub(crate) const EXAMPLES: [Example; 18] = [
         project: include_str!("../../../examples/fan/fan.json"),
         firmware: "fan.hex",
         hex: include_str!("../../../examples/fan/fan.hex"),
+    },
+    Example {
+        name: ["Turntable", "Mesa giratória"],
+        about: [
+            "Each press of a button takes a stepper motor a quarter of a turn on",
+            "Cada toque num botão leva um motor de passo um quarto de volta adiante",
+        ],
+        project: include_str!("../../../examples/turntable/turntable.json"),
+        firmware: "turntable.hex",
+        hex: include_str!("../../../examples/turntable/turntable.hex"),
     },
     Example {
         name: ["Automatic light", "Luz automática"],
@@ -360,6 +370,10 @@ pub(crate) const SOURCES: [(&str, &str); 16] = [
         include_str!("../../../examples/filter/filter.c"),
     ),
     ("fan.hex", include_str!("../../../examples/fan/fan.c")),
+    (
+        "turntable.hex",
+        include_str!("../../../examples/turntable/turntable.c"),
+    ),
     (
         "nightlight.hex",
         include_str!("../../../examples/nightlight/nightlight.c"),

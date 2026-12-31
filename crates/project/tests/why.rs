@@ -575,6 +575,37 @@ fn a_servo_wants_pulses_and_power() {
 }
 
 #[test]
+fn a_stepper_wants_power_and_coils_that_do_not_fight() {
+    let pins = [8, 9, 10, 11];
+    let outputs = pins.map(output);
+    let wires = |fed| {
+        [
+            ["GND", "M1.GND"],
+            [fed, "M1.VCC"],
+            ["D8", "M1.IN1"],
+            ["D9", "M1.IN2"],
+            ["D10", "M1.IN3"],
+            ["D11", "M1.IN4"],
+        ]
+    };
+    let on = |fed, coils: [u16; 2]| {
+        let project = table(&[("M1", Kind::ours("stepper"))], &wires(fed));
+        let coils = coils.map(high);
+        Run::once(project, &[&outputs[..], &coils].concat())
+    };
+    // Two side by side pull it half way between them.
+    let answer = on("5V", [8, 9]).works("M1", Deed::Turns);
+    let angle = answer.steps.last().unwrap().proof.clone();
+    assert!(matches!(angle, Some(Proof::Degrees(angle)) if angle.abs() < 1.0));
+    // Two that face each other are what comes of the pins in the order they
+    // are printed.
+    let step = on("5V", [8, 10]).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::Does(Deed::Turns));
+    let step = on("T+2", [8, 9]).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::Fed);
+}
+
+#[test]
 fn a_sensor_with_its_two_pins_swapped_is_told() {
     let sensor = Kind::ours("distance_sensor").with("cm", 30.0);
     let wires = [

@@ -221,12 +221,13 @@ with the part it drives:
 | Keypad | `Keypad.h` | `keypad` | |
 | LiquidCrystal | `LiquidCrystal.h` | | the display with no I²C on its back, which is not on the bench |
 | SPI | `SPI.h` | `shift_register` | |
+| Stepper | `Stepper.h` | `stepper` | `Stepper(2048, IN1, IN3, IN2, IN4)`: the two in the middle swapped, and `setSpeed(15)` at most |
+| AccelStepper | `AccelStepper.h` | `stepper` | `AccelStepper(AccelStepper::FULL4WIRE, IN1, IN3, IN2, IN4)` |
 | Wire, EEPROM, SoftwareSerial | `Wire.h`, `EEPROM.h`, `SoftwareSerial.h` | | |
 
 These are there too, and a sketch with them builds, but what they talk to is not
-on the bench yet: Stepper (`Stepper.h`) and AccelStepper (`AccelStepper.h`),
-RTClib (`RTClib.h`), SD (`SD.h`), Adafruit ST7735 (`Adafruit_ST7735.h`),
-Adafruit ILI9341 (`Adafruit_ILI9341.h`), Adafruit MPU6050
+on the bench yet: RTClib (`RTClib.h`), SD (`SD.h`), Adafruit ST7735
+(`Adafruit_ST7735.h`), Adafruit ILI9341 (`Adafruit_ILI9341.h`), Adafruit MPU6050
 (`Adafruit_MPU6050.h`), MPU6050 (`MPU6050.h`) and IRremote (`IRremote.hpp`).
 
 `examples/sketches` has one for each part, on the circuit of an example, and

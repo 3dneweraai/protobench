@@ -323,6 +323,11 @@ fn programs() -> Vec<Program> {
             (0, pd(4), 5.0),
             (0, pd(5), 5.0),
         ]),
+        example!("turntable", 1_000, 100).with(&[
+            (0, pd(2), 5.0),
+            (50_000, pd(2), 0.0),
+            (150_000, pd(2), 5.0),
+        ]),
         example!("volume", 500, 2).with(&clicks).saying(SLOW),
     ]
 }

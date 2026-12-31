@@ -343,8 +343,17 @@ fn read_now(read: &'static Now, n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
             state(say(words_of(if is_pulled { pulled } else { rest })))
         }
         Now::Angle => {
-            let angle = sim.built.moves(n).angle;
-            vec![(tr("Angle", "Ângulo"), format!("{angle:.0}°"))]
+            let moves = sim.built.moves(n);
+            let mut now = vec![(tr("Angle", "Ângulo"), format!("{:.0}°", moves.angle))];
+            if moves.lost.abs() >= 1.0 {
+                let lost = format!("{:.0}", moves.lost.abs());
+                now.push((tr("Steps lost", "Passos perdidos"), lost));
+            }
+            if moves.is_clashing {
+                let told = tr("against each other", "uma contra a outra");
+                now.push((tr("Coils", "Bobinas"), told.to_owned()));
+            }
+            now
         }
         Now::Lines => lines_now(n, sim),
         Now::Keys => keys_now(n, sim),

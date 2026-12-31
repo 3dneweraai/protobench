@@ -3,7 +3,7 @@
 use protobench_contracts::{Engine, Span, State, Unfit, state};
 
 use super::{Moves, Setting, Works, at, contact};
-use crate::{Dial, Knob, ServoEar};
+use crate::{Dial, GearedStepper, Knob, ServoEar, Shaft};
 
 /// What a servo takes holding still, and moving, in ohms.
 const HOLDING: f64 = 500.0;
@@ -54,6 +54,48 @@ impl Works for Servo {
     fn moves(&self) -> Moves {
         Moves {
             angle: self.angle,
+            ..Moves::default()
+        }
+    }
+}
+
+/// What the board of a stepper takes with no coil on, in ohms.
+const IDLE: f64 = 1e5;
+
+/// A 28BYJ-48 on its ULN2003.
+#[derive(Debug, Default)]
+pub(super) struct Stepper {
+    /// What its motor shows, which is kept with what drives its legs.
+    shaft: Shaft,
+    /// What it was last said to take, in ohms.
+    ohms: f64,
+}
+state!(struct Stepper { ohms } leaves { shaft });
+
+impl Works for Stepper {
+    fn engine(&self) -> Option<Box<dyn Engine>> {
+        Some(Box::new(GearedStepper::turning(self.shaft.clone())))
+    }
+
+    fn is_restless(&self) -> bool {
+        true
+    }
+
+    fn pass(&mut self, _: Span, volts: f64, now: &mut Vec<(usize, f64)>) {
+        let takes = self.shaft.amperes();
+        let ohms = if takes > 0.0 { volts / takes } else { IDLE };
+        // Not for a hair of a change: each one solves the circuit.
+        if ohms > 0.0 && (ohms - self.ohms).abs() > 0.02 * self.ohms {
+            self.ohms = ohms;
+            now.push((0, ohms));
+        }
+    }
+
+    fn moves(&self) -> Moves {
+        Moves {
+            angle: self.shaft.degrees(),
+            lost: self.shaft.lost(),
+            is_clashing: self.shaft.is_clashing(),
             ..Moves::default()
         }
     }

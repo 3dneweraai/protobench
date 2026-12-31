@@ -1,0 +1,15 @@
+name: Each press is a quarter of a turn
+steps:
+  - expect:
+      M1: { angle: 0° ± 1 }
+    within: 100 ms
+  - press: S1
+    for: 100 ms
+  - expect:
+      M1: { angle: 90° ± 1 }
+    within: 2 s
+  - press: S1
+    for: 100 ms
+  - expect:
+      M1: { angle: 180° ± 1 }
+    within: 2 s

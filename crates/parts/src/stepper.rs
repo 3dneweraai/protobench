@@ -16,7 +16,10 @@ use protobench_contracts::{
     Descriptor, Engine, EngineError, Input, Output, PinId, Span, Stop, Time, snapshots, state,
 };
 
-use crate::modules::{describe, hear};
+use crate::{
+    Dial,
+    modules::{describe, hear},
+};
 
 /// How a rotor answers its field, in steps of the motor and seconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -147,6 +150,40 @@ impl Rotor {
     }
 }
 
+/// What is seen of a geared motor by whoever draws it, or asks how it goes.
+/// Cloned, it is the same one.
+#[derive(Debug, Clone, Default)]
+pub struct Shaft {
+    degrees: Dial,
+    lost: Dial,
+    amperes: Dial,
+    clash: Dial,
+}
+state!(struct Shaft { degrees, lost, amperes, clash });
+
+impl Shaft {
+    /// How far it turned, as [`GearedStepper::degrees`].
+    pub fn degrees(&self) -> f64 {
+        self.degrees.get()
+    }
+
+    /// How many steps it did not take, as [`GearedStepper::lost`].
+    pub fn lost(&self) -> f64 {
+        self.lost.get()
+    }
+
+    /// What the motor takes, as [`GearedStepper::amperes`].
+    pub fn amperes(&self) -> f64 {
+        self.amperes.get()
+    }
+
+    /// Whether two coils that undo each other were on together of late, for
+    /// longer than a program takes from one pin to the next.
+    pub fn is_clashing(&self) -> bool {
+        self.clash.get() != 0.0
+    }
+}
+
 /// The little geared motor of every kit, a 28BYJ-48 of 5 V, with the board it
 /// is sold with: a ULN2003, whose four switches each pull a coil to ground
 /// while its input is high.
@@ -172,10 +209,13 @@ pub struct GearedStepper {
     /// before.
     fights: Option<Time>,
     fought: Span,
+    /// Until when that is still told.
+    clashes: Option<Time>,
+    shaft: Shaft,
     now: Time,
 }
 state!(struct GearedStepper {
-    volts, rotor, coils, fed, look, fights, fought, now,
+    volts, rotor, coils, fed, look, fights, fought, clashes, shaft, now,
 } leaves { descriptor });
 
 impl GearedStepper {
@@ -210,9 +250,17 @@ impl GearedStepper {
     /// How often it is looked at while it moves.
     const LOOK: Span = Span::from_ms(1);
 
+    /// For how long after it that two coils fought is told.
+    const TOLD: Span = Span::from_ms(1_000);
+
     /// A motor on its board.
     pub fn new() -> Self {
-        Self {
+        Self::turning(Shaft::default())
+    }
+
+    /// The same, seen by whoever holds `shaft`.
+    pub fn turning(shaft: Shaft) -> Self {
+        let motor = Self {
             descriptor: describe("28byj-48", &["IN1", "IN2", "IN3", "IN4", "GND", "VCC"]),
             volts: [0.0; 6],
             rotor: Rotor::new(Self::MAKE),
@@ -221,8 +269,20 @@ impl GearedStepper {
             look: None,
             fights: None,
             fought: Span::default(),
+            clashes: None,
+            shaft,
             now: Time::ZERO,
-        }
+        };
+        motor.show();
+        motor
+    }
+
+    fn show(&self) {
+        self.shaft.degrees.set(self.degrees());
+        self.shaft.lost.set(self.lost());
+        self.shaft.amperes.set(self.amperes());
+        let is_clash = self.clashes.is_some_and(|until| self.now < until);
+        self.shaft.clash.set(f64::from(u8::from(is_clash)));
     }
 
     /// How far the shaft turned since it was made, in degrees. More is
@@ -295,6 +355,14 @@ impl GearedStepper {
             self.fights.get_or_insert(at);
         } else if let Some(since) = self.fights.take() {
             self.fought = self.fought_until(since, at);
+            self.clash(since, at);
+        }
+    }
+
+    /// Two coils fought from `since` to `at`.
+    fn clash(&mut self, since: Time, at: Time) {
+        if at - since >= Rotor::SETTLES {
+            self.clashes = Some(at + Self::TOLD);
         }
     }
 }
@@ -324,6 +392,10 @@ impl Engine for GearedStepper {
             self.look = (!self.rotor.is_still).then(|| at + Self::LOOK);
         }
         self.now = deadline;
+        if let Some(since) = self.fights {
+            self.clash(since, deadline);
+        }
+        self.show();
         Ok(Stop::Deadline)
     }
 
@@ -331,11 +403,12 @@ impl Engine for GearedStepper {
         self.now = at;
         hear(&mut self.volts, input)?;
         self.read(at);
+        self.show();
         Ok(())
     }
 
     fn reset(&mut self) {
-        *self = Self::new();
+        *self = Self::turning(self.shaft.clone());
     }
 
     snapshots!();

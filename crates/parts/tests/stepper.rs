@@ -1,7 +1,7 @@
 //! The geared stepper motor and its board, by what is put on their pins.
 
 use protobench_contracts::{Engine, Input, PinId, Span, Time, Volt};
-use protobench_parts::GearedStepper;
+use protobench_parts::{GearedStepper, Shaft};
 
 /// The coils on in each step, IN1 in bit 0: two at a time, and in half steps.
 const WHOLE: [u8; 4] = [0b0011, 0b0110, 0b1100, 0b1001];
@@ -265,4 +265,37 @@ fn the_same_run_ends_the_same_however_it_is_cut() {
     let kept = state(&half);
     motor.rewind(&mut &kept[..]).unwrap();
     assert_eq!(run(&mut motor, 11, whole), ends);
+}
+
+/// What is seen of it by whoever holds its shaft is what it does, and that its
+/// coils fought is told for a second after.
+#[test]
+fn its_shaft_shows_what_it_does() {
+    let shaft = Shaft::default();
+    let mut table = Table::fed(5.0, &WHOLE);
+    table.motor = GearedStepper::turning(shaft.clone());
+    table.set(GearedStepper::VCC, 5.0);
+    table.coils(WHOLE[0]);
+    table.walk(&WHOLE, 200, |_| 1.0 / 300.0);
+    assert!(shaft.degrees() > 30.0 && !shaft.is_clashing());
+    assert!((shaft.degrees() - table.motor.degrees()).abs() < 1e-9);
+    assert!((shaft.amperes() - table.motor.amperes()).abs() < 1e-9);
+    // As long as a program takes from a pin to the next is no fight.
+    table.coils(0b0101);
+    table.wait(Span::from_us(20));
+    table.coils(WHOLE[0]);
+    table.wait(Span::from_ms(1));
+    assert!(!shaft.is_clashing());
+    table.coils(0b0101);
+    table.wait(Span::from_ms(3));
+    assert!(shaft.is_clashing());
+    table.coils(WHOLE[0]);
+    table.wait(Span::from_ms(900));
+    assert!(shaft.is_clashing());
+    table.wait(Span::from_ms(200));
+    assert!(!shaft.is_clashing());
+    // Stepped much too fast, what it did not take is there too.
+    table.walk(&WHOLE, 400, |_| 1.0 / 3_000.0);
+    assert!((shaft.lost() - table.motor.lost()).abs() < 1e-9);
+    assert!(shaft.lost() > 100.0, "{}", shaft.lost());
 }

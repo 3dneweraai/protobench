@@ -18,7 +18,7 @@ macro_rules! examples {
     };
 }
 
-const EXAMPLES: [(&str, &str); 18] = examples!(
+const EXAMPLES: [(&str, &str); 19] = examples!(
     "blink",
     "chaser",
     "crossing",
@@ -35,6 +35,7 @@ const EXAMPLES: [(&str, &str); 18] = examples!(
     "stored",
     "talk",
     "thermometer",
+    "turntable",
     "volume",
     "weather"
 );

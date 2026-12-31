@@ -85,6 +85,11 @@ pub struct Moves {
     /// A propeller goes around, and so does the knob, clockwise.
     pub angle: f64,
     speed: f64,
+    /// How many steps a motor was told to take and did not, less than none
+    /// when it was to go backwards.
+    pub lost: f64,
+    /// Whether coils of it that undo each other are on together.
+    pub is_clashing: bool,
     /// Whether a relay is pulled.
     pub is_pulled: bool,
 }
@@ -118,6 +123,7 @@ pub fn works(id: &str, settings: &[Setting]) -> Option<Box<dyn Works>> {
         "dht22" => Box::new(answers::Air::new(crate::Sort::Dht22, settings)),
         "shift_register" => Box::new(answers::Shifts),
         "servo" => Box::new(moves::Servo::default()),
+        "stepper" => Box::new(moves::Stepper::default()),
         "motor" => Box::new(moves::Motor::default()),
         "relay" => Box::new(moves::Relay::default()),
         "encoder" => Box::new(moves::Encoder::new(settings)),

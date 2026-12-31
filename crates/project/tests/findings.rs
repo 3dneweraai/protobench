@@ -797,6 +797,7 @@ fn nothing_serious_is_wrong_with_any_example() {
         "stored" "blink",
         "talk" "talk",
         "thermometer" "thermometer",
+        "turntable" "turntable",
         "volume" "volume",
         "weather" "weather",
     ];
