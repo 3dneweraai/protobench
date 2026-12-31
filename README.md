@@ -118,7 +118,8 @@ Each thing Protobench does has a page in [docs](docs/). To begin with:
 - [On a real table](docs/shopping-list.md): what to buy, and how to wire it.
 - [On a real Uno](docs/real-board.md), by its USB cable.
 - [A board of your own](docs/kicad.md), from KiCad.
-- [Try a project by itself](docs/scenarios.md), from a terminal or on GitHub.
+- [Try a project by itself](docs/scenarios.md), in the window, from a terminal
+  or on GitHub.
 - [Ask for anything](docs/palette.md): one field, with Ctrl+K, for all the rest.
 
 Protobench tells its makers nothing unless you say yes:
