@@ -68,6 +68,8 @@ pub struct App {
     pub(crate) camera: Option<Camera>,
     /// Where the camera is on its way to.
     pub(crate) flight: Option<Camera>,
+    /// The notes of the bench, as they are written and moved.
+    pub(crate) notes: crate::notes::Notes,
     /// Whether what is selected has the names of its pins around it.
     pub(crate) names_pins: bool,
     /// The angle to go back to from straight above.
@@ -217,6 +219,7 @@ impl App {
             portraits,
             camera: None,
             flight: None,
+            notes: crate::notes::Notes::default(),
             names_pins: false,
             before_above: crate::above::Before::default(),
             whole: None,
@@ -493,6 +496,8 @@ impl App {
         }
         if clicked && self.picked(self.pointed, tapped) {
             // It was for the scope.
+        } else if clicked && self.note_aimed(self.pointed) {
+            // It was for the arrow of a note.
         } else if clicked && adds {
             // One more, or one less. Nothing else is selected with others.
             if let Some(Thing::Part(part)) = self.pointed {
@@ -618,7 +623,8 @@ impl App {
         }
         self.mark_on_bench(ui);
         self.pin_names(ui);
-        let taken = self.names_around(ui);
+        let mut taken = self.names_around(ui);
+        taken.extend(self.notes_on_bench(ui, false));
         let taken = self.tags(ui, circuit.as_deref(), taken);
         let taken = self.selftest_marks(ui, taken);
         self.problem_marks(ui, taken);
@@ -791,9 +797,10 @@ impl eframe::App for App {
             return;
         }
         self.versions_frame(ui.ctx());
-        if self.arrange_frame(ui) || self.look_back(ui) {
+        if self.arrange_frame(ui) || self.scenarios_frame(ui) || self.look_back(ui) {
             // Another bench stands where this one does, only to be seen: the
-            // circuit in order, or an older version.
+            // circuit in order, one that a scenario goes through, or an older
+            // version.
             self.forget_what_was_said(ui.ctx());
             return;
         }
@@ -1057,6 +1064,7 @@ impl eframe::App for App {
         } else {
             up
         };
+        self.note_editor(&ctx, glass);
         // Not among the panels: a part can be put down through it.
         egui::Area::new(Id::unique("status"))
             .anchor(up.0, up.1)

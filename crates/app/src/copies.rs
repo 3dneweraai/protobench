@@ -606,11 +606,11 @@ impl App {
         let (tall, side) = if is_touched {
             (theme::FINGER, theme::FINGER)
         } else {
-            (28.0, 30.0)
+            (28.0, 28.0)
         };
         ui.add_space(5.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 5.0;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
             let name = tr("Duplicate", "Duplicar");
             let key = tr("Keys Ctrl+D", "Teclas Ctrl+D");
             let button = theme::button_as_tall(ui, tall, name, t.ink, one_more);
@@ -639,6 +639,12 @@ impl App {
                     self.paste_parts();
                 }
             });
+            // Of one part, and in this row: under it they would be out of
+            // sight on a phone.
+            if self.several().is_empty() {
+                self.names_button(ui, side);
+                self.note_button(ui, side);
+            }
         });
     }
 
