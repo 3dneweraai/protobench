@@ -7,7 +7,7 @@ use protobench_project::{NetKind, Terminal};
 use crate::{
     nets::{Joint, Port},
     place::{
-        Course, HOLES, PITCH, Point, STRIPS, WIDE, hole, holes_of, is_far, points, rail,
+        Area, Course, HOLES, PITCH, Point, STRIPS, WIDE, hole, holes_of, is_far, points, rail,
         rail_strip, strip, terminal,
     },
     shapes::{Choice, NOWHERE},
@@ -33,10 +33,23 @@ const UNDER_CABLE: i64 = 8_000;
 const CABLES: i64 = 3_000;
 /// Closer than this two parts are hard to tell apart, and labels do not fit.
 const CLOSE: i32 = 200;
-/// The most it costs to be behind something tall.
-const HIDDEN: i64 = 1_500;
 /// How deep two bodies can be in each other: legs and skirts may touch.
 const TOUCH: i32 = 150;
+
+/// What it costs that one of two parts covers the other, seen from where a bench
+/// is first seen. Any of it costs half a crossing, and all of it three of them. Less
+/// than a corner is only that they are near.
+pub(crate) fn covering(one: &Area, other: &Area) -> i64 {
+    const ANY: i64 = 3_000;
+    const ALL: i64 = 15_000;
+    const CORNER: i64 = 150;
+    let hidden = one.hidden_by(other).max(other.hidden_by(one));
+    if hidden > CORNER {
+        ANY + hidden * ALL / 1_000
+    } else {
+        0
+    }
+}
 
 /// A part, as the search sees it.
 #[derive(Debug)]
@@ -584,19 +597,7 @@ impl Board {
         if gap < CLOSE {
             cost += i64::from(CLOSE - gap) * 4;
         }
-        if x > 0 {
-            let (front, back) = if one.area.low.z > other.area.low.z {
-                (one.area, other.area)
-            } else {
-                (other.area, one.area)
-            };
-            // What is in front hides about as much behind it as it is tall.
-            let hidden = front.tall - back.tall / 2 - (front.low.z - back.high.z);
-            let wide = i64::from(back.high.x - back.low.x).max(1);
-            let hidden = i64::from(hidden).clamp(0, HIDDEN);
-            cost += hidden * i64::from(x).min(wide) / wide;
-        }
-        cost
+        cost + covering(&one.area, &other.area)
     }
 
     fn style(&self, piece: usize) -> i64 {

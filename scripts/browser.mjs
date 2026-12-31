@@ -9,6 +9,8 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 
+import { goesToo } from "./chrome.mjs";
+
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm",
   ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png" };
 
@@ -42,12 +44,12 @@ export const serve = async (folder, stands = new Map(), headers = {}) => {
 /// is given a request and says `{ code, body, headers }`, `"offline"`, or
 /// nothing, and then the request is a stray one.
 export const browser = async (answer) => {
-  const chrome = spawn(process.env.CHROME ?? "google-chrome", [
+  const chrome = goesToo(spawn(process.env.CHROME ?? "google-chrome", [
     "--headless=new", "--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader",
     "--window-size=1280,800", "--remote-debugging-port=0", "--hide-scrollbars", "--accept-lang=en-US",
     "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
     `--user-data-dir=${await mkdtemp(join(tmpdir(), "protobench-"))}`, "about:blank",
-  ]);
+  ]));
   const address = await new Promise((found, failed) => {
     let text = "";
     chrome.stderr.on("data", (chunk) => {
