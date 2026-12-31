@@ -4,15 +4,16 @@
   "letter": "R",
   "shopping": {"name": ["Resistor {ohms}", "Resistor {ohms}"]},
   "alike": true,
+  "unsigned": true,
   "settings": [
-    {"name": "ohms", "above": 0, "unit": "ohm"}
+    {"name": "ohms", "above": 0, "unit": "ohm", "new": 220, "made": [0.1, 100000000], "values": [100, 220, 330, 470, 1000, 4700, 10000, 100000], "typed": true}
   ],
   "legs": [
     {},
     {}
   ],
   "branches": [
-    {"between": [1, 2], "how": "resists", "strong": "ohms < 200"}
+    {"between": [1, 2], "how": "resists", "ohms": "ohms", "strong": "ohms < 200"}
   ],
   "limits": {"amperes": "sqrt(0.25 / ohms)", "by_heat": true},
   "deeds": [

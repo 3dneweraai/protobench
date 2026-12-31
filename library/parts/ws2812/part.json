@@ -10,7 +10,7 @@
     {"name": "GND"}
   ],
   "branches": [
-    {"between": ["VCC", "GND"], "how": "supply", "strong": true}
+    {"between": ["VCC", "GND"], "how": "supply", "ohms": "5 / (8 * 1e-3)", "strong": true}
   ],
   "deeds": [
     {"does": "lights", "needs": ["joined", {"power": 3.5}, {"told": ["DIN", "bits"]}, "does"]}
