@@ -23,7 +23,7 @@ fn send(harness: &mut Window, event: Event) {
 }
 
 /// Copies what is selected, and answers what goes on the clipboard.
-fn copied(harness: &mut Window) -> String {
+pub(crate) fn copied(harness: &mut Window) -> String {
     send(harness, Event::Copy);
     let commands = &harness.output().platform_output.commands;
     let text = commands.iter().find_map(|command| match command {

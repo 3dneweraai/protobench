@@ -18,7 +18,7 @@ use protobench_view::Snapshot;
 use crate::{
     App, Opened,
     faults::{Caught, Ready},
-    feature::{Action, Feature, Heard, Section, Sign, on_desk},
+    feature::{Action, Feature, Heard, Section, Sheet, Sign, on_desk},
     preview, store,
     text::tr,
     theme::{self, Tokens, icon},
@@ -27,7 +27,8 @@ use crate::{
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("reports")
     .actions(ACTIONS)
-    .tools(on_desk!(crate::mcp::report::TOOLS));
+    .tools(on_desk!(crate::mcp::report::TOOLS))
+    .sheet(Sheet::to_answer(|app| app.offers.is_asking()));
 
 const ACTIONS: &[Action] = &[Action::new(
     "report",
