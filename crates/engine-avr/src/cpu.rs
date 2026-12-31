@@ -150,7 +150,7 @@ pub(crate) struct Cpu<C: Chip> {
     watchdog: Watchdog,
     /// `MCUSR`: why it last started.
     cause: u8,
-    pub(crate) timers: C::Timers<Timer>,
+    pub(crate) timers: C::Timers<Timer<C>>,
     pub(crate) uart: Uart,
     twi: Twi,
     spi: Spi,
@@ -163,7 +163,7 @@ pub(crate) struct Cpu<C: Chip> {
     /// count timer 1 had when its pin did.
     rose: C::Ports<u8>,
     fell: C::Ports<u8>,
-    caught: Option<u16>,
+    caught: C::Timers<Option<u16>>,
     /// From which cycle something enabled asks for an interrupt, or the
     /// watchdog resets the chip; `u64::MAX` when nothing will.
     pub(crate) wake: u64,
@@ -211,11 +211,11 @@ pub(crate) struct Cpu<C: Chip> {
 // no part of what the chip is at.
 kept!(struct Cpu {
     burner, sreg, sp, pc, cycles, when, analog, converter, comparator, eeprom,
-    watchdog, cause, uart, twi, spi, temp, outside, changed, caught, wake,
+    watchdog, cause, uart, twi, spi, temp, outside, changed, wake,
     bite, held, asleep, depth, roused, nap, stale, touched, ported, deepest,
     watch, uses,
 } many {
-    data, ports, pins, timers, rose, fell,
+    data, ports, pins, timers, caught, rose, fell,
 } leaves {
     flash, ops, countdowns, given, first, stops, passed, paused, diary,
     #[cfg(test)] is_slow,
@@ -306,7 +306,7 @@ impl<C: Chip> Cpu<C> {
             changed: [Changed::NOT; GROUPS],
             rose: C::Ports::each(|_| 0),
             fell: C::Ports::each(|_| 0),
-            caught: None,
+            caught: C::Timers::each(|_| None),
             wake: u64::MAX,
             bite: u64::MAX,
             held: false,
@@ -434,7 +434,7 @@ impl<C: Chip> Cpu<C> {
         self.timers = C::Timers::each(|n| Timer::starting(n, cycle));
         self.eeprom.restart();
         (self.temp, self.outside, self.changed) = (0, 0, [Changed::NOT; GROUPS]);
-        self.caught = None;
+        self.caught = C::Timers::each(|_| None);
         (self.wake, self.bite, self.when) = (u64::MAX, u64::MAX, cycle);
         (self.held, self.asleep) = (false, false);
         (self.depth, self.roused, self.nap) = (IDLE, None, 0);
@@ -590,13 +590,14 @@ impl<C: Chip> Cpu<C> {
             }
             Reg::Bus(which) => self.twi.read(which.into()),
             // Their bits strike once and read as zero.
-            Reg::Prescalers | Reg::Crystal => 0,
+            // And none of the others may be up.
+            Reg::Prescalers | Reg::Crystal | Reg::MoreSavings => 0,
             Reg::Nothing | Reg::Unknown => return Err(names::unknown::<C>("read of", at)),
         })
     }
 
     /// A register of a timer of 8 bits.
-    fn peek_timer(timer: &Timer, which: u8, when: u64) -> u8 {
+    fn peek_timer(timer: &Timer<C>, which: u8, when: u64) -> u8 {
         let [low, _] = match which {
             0 => return timer.control(0),
             1 => return timer.control(1),
@@ -609,7 +610,7 @@ impl<C: Chip> Cpu<C> {
     }
 
     /// A register of a timer of 16.
-    fn peek_wide(&self, timer: &Timer, which: u8, when: u64) -> u8 {
+    fn peek_wide(&self, timer: &Timer<C>, which: u8, when: u64) -> u8 {
         let [low, high] = match which {
             0 => return timer.control(0),
             1 => return timer.control(1),
@@ -619,7 +620,8 @@ impl<C: Chip> Cpu<C> {
             // The count and the capture come out in two halves of one instant.
             5 | 7 => return self.temp,
             8 | 9 => timer.compare(0),
-            _ => timer.compare(1),
+            10 | 11 => timer.compare(1),
+            _ => timer.compare(2),
         }
         .to_le_bytes();
         if which.is_multiple_of(2) { low } else { high }
@@ -714,8 +716,12 @@ impl<C: Chip> Cpu<C> {
             Reg::TimerFlags(n) => self.timer(n.into()).flags &= !value,
             Reg::TimerMask(n) => {
                 let timer = &mut self.timers[usize::from(n)];
-                let captures = if timer.is_wide() { ICF } else { 0 };
-                timer.mask = value & (captures | OCF[0] | OCF[1] | TOV);
+                let has = match (timer.is_wide(), C::OUTPUTS) {
+                    (false, _) => 0,
+                    (true, 3) => ICF | OCF[2],
+                    (true, _) => ICF,
+                };
+                timer.mask = value & (has | OCF[0] | OCF[1] | TOV);
             }
             Reg::OutsideFlags => self.outside &= !value,
             Reg::ChangeFlags => {
@@ -763,6 +769,14 @@ impl<C: Chip> Cpu<C> {
                 let off = self.data[usize::from(PRR)] & TWI_OFF != 0;
                 let written = self.twi.write(which.into(), value, self.when, off);
                 written.map_err(told)?;
+            }
+            Reg::MoreSavings => {
+                let what = match value {
+                    0 => return Ok(()),
+                    1..8 => "a serial port",
+                    _ => "a timer",
+                };
+                return Err(told(format!("{what} turned off to save power")));
             }
             Reg::Savings => {
                 self.save_power(value).map_err(told)?;
@@ -874,7 +888,7 @@ impl<C: Chip> Cpu<C> {
     }
 
     /// A timer, counted up to the write under way.
-    fn timer(&mut self, n: usize) -> &mut Timer {
+    fn timer(&mut self, n: usize) -> &mut Timer<C> {
         let timer = &mut self.timers[n];
         timer.run_to(self.when);
         timer
@@ -906,10 +920,12 @@ impl<C: Chip> Cpu<C> {
         let whole = u16::from_le_bytes([value, self.temp]);
         let timer = self.timer(n);
         match which {
+            // The third output has the two bits below those of the others.
+            0 if C::OUTPUTS == 3 => timer.set_control(0, value)?,
             0 => timer.set_control(0, value & 0xf3)?,
             1 => timer.set_control(1, value & 0xdf)?,
             2 => {
-                for (x, strike) in [(0, 0x80), (1, 0x40)] {
+                for (x, strike) in [0x80, 0x40, 0x20].into_iter().enumerate().take(C::OUTPUTS) {
                     if value & strike != 0 {
                         timer.force(x);
                     }
@@ -919,6 +935,7 @@ impl<C: Chip> Cpu<C> {
             6 => timer.set_capture(whole),
             8 => timer.set_compare(0, whole),
             10 => timer.set_compare(1, whole),
+            12 => timer.set_compare(2, whole),
             _ => self.temp = value,
         }
         Ok(())
@@ -1227,13 +1244,13 @@ impl<C: Chip> Cpu<C> {
         }
         for (n, reach) in C::TIMERS.all().iter().enumerate() {
             // A timer catches its count here, unless the comparator took
-            // that place.
+            // that place, as it may of timer 1.
             if reach.capture == Some((port, bit))
                 && !deep
-                && !self.comparator.captures()
+                && !(n == 1 && self.comparator.captures())
                 && let Some(count) = self.timers[n].caught(rising, cycle)
             {
-                self.caught = Some(count);
+                self.caught[n] = Some(count);
             }
             // Or counts the edges, when told to.
             if reach.clock == Some((port, bit)) && self.timers[n].pin(rising, cycle) {
@@ -1334,14 +1351,17 @@ impl<C: Chip> Cpu<C> {
             }
         }
         self.forget_edges();
-        let caught = self.caught.take();
-        if let Some(count) = caught {
-            self.timers[1].catch(count);
+        let mut caught = false;
+        for (timer, count) in self.timers.all_mut().iter_mut().zip(self.caught.all_mut()) {
+            if let Some(count) = count.take() {
+                timer.catch(count);
+                caught = true;
+            }
         }
         // An edge nothing listens to changes nothing. An external interrupt
         // may listen to the level.
         if self.stale
-            || caught.is_some()
+            || caught
             || self.outside != before
             || self.data[usize::from(EIMSK)] != 0
             || self.converter.source().is_some()
@@ -1407,11 +1427,23 @@ impl<C: Chip> Cpu<C> {
                 continue;
             }
             let timer = timer.ahead(when);
-            for (x, (port, bit)) in reach.outputs.into_iter().enumerate() {
-                let port = &mut ports[port];
-                if timer.drives(x) && port.ddr >> bit & 1 == 1 {
-                    port.port = port.port & !(1 << bit) | u8::from(timer.out[x]) << bit;
+            for (x, spot @ &(port, bit)) in reach.outputs.iter().enumerate() {
+                if !timer.drives(x) || ports[port].ddr >> bit & 1 == 0 {
+                    continue;
                 }
+                let mut high = timer.out[x];
+                // Timer 1 comes after timer 0 here, whose level is there now.
+                if x == 2 && C::MODULATED == Some(*spot) && self.timers[0].drives(0) {
+                    let other = ports[port].port >> bit & 1 == 1;
+                    let is_either = self.ports[port].port >> bit & 1 == 1;
+                    high = if is_either {
+                        high | other
+                    } else {
+                        high & other
+                    };
+                }
+                let port = &mut ports[port];
+                port.port = port.port & !(1 << bit) | u8::from(high) << bit;
             }
         }
         let shared = C::SPI.shared.is_some_and(|(n, x)| self.timers[n].drives(x));
@@ -1440,7 +1472,7 @@ impl<C: Chip> Cpu<C> {
     /// SPI moves a pin, or the two-wire interface has something to do;
     /// `u64::MAX` when none will.
     pub(crate) fn next_edge(&self, after: u64) -> u64 {
-        let moves = |timer: &Timer| timer.ahead(after).moves();
+        let moves = |timer: &Timer<C>| timer.ahead(after).moves();
         let timers = self.timers.all().iter();
         timers
             .filter_map(moves)
@@ -1680,7 +1712,7 @@ impl<C: Chip> Cpu<C> {
         self.eeprom.bytes()
     }
 
-    pub(crate) fn timers(&self) -> &C::Timers<Timer> {
+    pub(crate) fn timers(&self) -> &C::Timers<Timer<C>> {
         &self.timers
     }
 

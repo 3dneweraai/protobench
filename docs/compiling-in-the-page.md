@@ -109,9 +109,11 @@ they are built with are all in `tools/avr-web`.
 
 ## Changing it
 
-Change what is in `tools/avr-web`, give `kept.js` the next
-number, and merge. Once the prerelease is there, put its checksum, which is in
-its notes, in `kept.js` too.
+Change what is in `tools/avr-web`, put the next number in its `version`, and
+merge. A new library is a line in `tools/avr-tools/Dockerfile`, and asks for a
+new number too. The page goes on with the compiler it had until, once the
+prerelease is there, `kept.js` is given its number and its checksum, which is in
+its notes.
 
 ```bash
 scripts/web.sh                            # the page, with its compiler
