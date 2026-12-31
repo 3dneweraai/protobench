@@ -18,6 +18,11 @@ services:
       - --http
       - 0.0.0.0:8787
       - --hosted
+      # There is no Docker to ask for a container: a compile is a process of
+      # the server, shut in by the kernel. Where that does not hold, the
+      # server does not start, and says why.
+      - --compiler
+      - here
       - --root
       - /sessions
       - --page
@@ -34,7 +39,9 @@ services:
     # Docker, is given to it.
     tmpfs:
       - /sessions:rw,noexec,nosuid,nodev,size=192m,mode=0700,uid=10001,gid=10001
-      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      # Each compile has a folder of its own here for as long as it lasts.
+      # Two at once of the sketch that takes the most were seen to fill 10 MB.
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
