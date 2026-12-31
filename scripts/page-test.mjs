@@ -22,7 +22,7 @@ const README = `# Crossing of Grace
 
 A circuit made with [Protobench](https://github.com/3dneweraai/protobench), which runs it with its firmware on an emulated Arduino Uno.
 
-- **To see it run:** [Open in Protobench](https://paginas.leandroferreira.me/protobench/?open=grace/crossing), in a browser, with nothing to install.
+- **To see it run:** [Open in Protobench](https://3dneweraai.github.io/protobench/?open=grace/crossing), in a browser, with nothing to install.
 - **To open it:** in Protobench, open \`grace/crossing\`.
 - **License:** [CERN-OHL-P-2.0](https://spdx.org/licenses/CERN-OHL-P-2.0.html). Anyone may use, study, change and share it.
 - **Made by:** Grace
@@ -37,7 +37,7 @@ A circuit made with [Protobench](https://github.com/3dneweraai/protobench), whic
 | ---: | --- | --- |
 | 1 | Arduino Uno R3, with its USB cable |  |
 
-[Where to buy](https://paginas.leandroferreira.me/protobench/shop/#uno=1): a page with this list, and the stores that have each thing.
+[Where to buy](https://3dneweraai.github.io/protobench/shop/#uno=1): a page with this list, and the stores that have each thing.
 `;
 const HERS = `
 ## Why a night mode
