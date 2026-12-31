@@ -501,10 +501,14 @@ impl Sim {
     /// goes, it goes as far as it gets, and the pace it reached is told.
     pub(crate) fn frame(&mut self, seconds: f64) {
         if !self.running || self.error.is_some() {
+            // Stopped, it owes nothing: it goes on from here.
+            self.owed = 0.0;
             return;
         }
+        // The most it makes up for, at the speed it goes at now.
+        let most = LONGEST * self.speed;
         // After a hiccup it goes on from here, rather than rushing to catch up.
-        self.owed += seconds.min(LONGEST) * self.speed;
+        self.owed = self.owed.min(most) + seconds.min(LONGEST) * self.speed;
         let wanted = self.owed;
         let started = Instant::now();
         let before = self.charges();
@@ -536,11 +540,12 @@ impl Sim {
                 self.note();
             }
         }
-        let mut behind = self.owed >= STEP.as_secs_f64();
-        if behind {
-            // What was not done is not owed: it goes on from here.
-            self.owed = 0.0;
-        }
+        // A program works in bursts: a frame with a whole picture for a display
+        // in it can take longer than it has, and the ones after it have time
+        // to spare. So what was not done is done in those, and only what is
+        // more than they make up for is lost.
+        let mut behind = self.owed > most;
+        self.owed = self.owed.min(most);
         // Of a frame that took longer than it makes up for, the rest is lost.
         behind |= seconds > LONGEST;
         let paused = std::mem::replace(&mut self.paused, seconds > PAUSE);
@@ -985,10 +990,12 @@ mod tests {
         assert!((sim.seconds() - 0.060).abs() < 1e-9, "{}", sim.seconds());
         let reached = sim.reached.unwrap();
         assert!((0.055..0.08).contains(&reached), "{reached}");
-        // It does not run to catch up with what it could not do.
+        // It does not run to catch up with all it could not do: a tenth of a
+        // second of the clock, and no more.
         sim.budget = f64::INFINITY;
         sim.frame(1.0 / 60.0);
-        assert!(sim.seconds() < 0.061 + 4.0 / 60.0, "{}", sim.seconds());
+        let most = 0.061 + 4.0 * (LONGEST + 1.0 / 60.0);
+        assert!(sim.seconds() < most, "{}", sim.seconds());
 
         // With time again, it stops saying so; and asked for another speed,
         // what was true of the last one is not said of it.
@@ -1005,6 +1012,31 @@ mod tests {
         sim.budget = f64::INFINITY;
         sim.frame(1.0 / 60.0);
         assert_eq!(sim.reached, None);
+    }
+
+    #[test]
+    fn a_burst_of_work_costs_no_time_when_the_frames_after_it_have_some_to_spare() {
+        let mut sim = sim();
+        // Two frames in twelve have time for one step and no more, as around
+        // each note of a tune that is drawn on a display too.
+        let mut real = 0.0;
+        for n in 0..600 {
+            sim.budget = if n % 12 < 2 { 0.0 } else { f64::INFINITY };
+            sim.frame(1.0 / 60.0);
+            real += 1.0 / 60.0;
+            assert_eq!(sim.reached, None, "it says it is behind at frame {n}");
+        }
+        assert!((sim.seconds() - real).abs() < 0.002, "{}", sim.seconds());
+        // Stopped with some of it still to do, it goes on from where it was.
+        sim.budget = 0.0;
+        frames(&mut sim, &[1.0 / 60.0], 3);
+        sim.running = false;
+        sim.frame(1.0 / 60.0);
+        sim.running = true;
+        sim.budget = f64::INFINITY;
+        let from = sim.seconds();
+        sim.frame(1.0 / 60.0);
+        assert!(sim.seconds() - from < 0.018, "{}", sim.seconds() - from);
     }
 
     /// Frames of these lengths, one after the other, and the pace that a clock

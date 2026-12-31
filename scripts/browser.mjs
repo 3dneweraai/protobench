@@ -140,6 +140,12 @@ export const browser = async (answer) => {
       await wait(100);
     }
   };
+  /// Waits for the page to have drawn as many frames as these. A slow machine
+  /// takes seconds for what others do at once, so no test counts on a time.
+  it.drawn = (frames) => it.evaluate(`new Promise((done) => {
+    let left = ${frames};
+    requestAnimationFrame(function next() { if (--left > 0) requestAnimationFrame(next); else done(true); });
+  })`);
   /// `null` for the colors leaves each page and each frame with its own.
   it.size = (width, height, scheme = "dark") => Promise.all([
     it.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }),
