@@ -21,8 +21,8 @@ use crate::{
 pub(crate) const FEATURE: Feature = Feature::new("bars").bar(&[OnBar::new(MORE, Bar::Views, 35)
     .called(|_| {
         tr(
-            "More: what shows and the language",
-            "Mais: o que aparece e o idioma",
+            "More: what else there is to see",
+            "Mais: o que mais há para ver",
         )
     })
     .signed(|_| {
@@ -739,8 +739,8 @@ pub(crate) mod tests {
 
     fn more() -> &'static str {
         tr(
-            "More: what shows and the language",
-            "Mais: o que aparece e o idioma",
+            "More: what else there is to see",
+            "Mais: o que mais há para ver",
         )
     }
 
@@ -917,6 +917,15 @@ pub(crate) mod tests {
                 assert!(entry.leaves.is_none(), "{name} can leave");
                 assert_eq!(entry.windows, Windows::All, "{name}");
             }
+        }
+    }
+
+    #[test]
+    fn nothing_with_a_menu_of_its_own_goes_in_the_menu_of_what_left() {
+        for entry in feature::entries() {
+            let is_in_more = entry.leaves.is_some_and(|leaves| leaves.is_in_more);
+            let has_menu = entry.menu.is_some();
+            assert!(!(is_in_more && has_menu), "{} would not open", entry.name);
         }
     }
 

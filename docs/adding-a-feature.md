@@ -205,14 +205,15 @@ the bars have no room, the lowest step first. To choose one by, and not to be ad
 | 5 | the words of the count of problems: the number stays |
 | 6 | what puts the circuit in order: to the panel at the right, and to the menu on a phone |
 | 10 | the shopping list, and the button of a new project |
-| 20 | the labels, the current, the language and the schematic |
+| 20 | the labels, the current, the inside of the chip and the schematic |
 | 30 | the real board |
 | 40 | what searches everything |
 | 50 | the speeds: the one it goes at stays, and opens the others |
 
 One that says nothing never leaves, and takes its room from all the others: a new
 button says a step. The sound and what runs and stops the bench never leave, and a
-test holds them to it. A feature does not measure the window. The bars are
+test holds them to it. Nor does one that has a menu: it would not open from inside
+another. A feature does not measure the window. The bars are
 measured in every frame, in `bars.rs`, and a step is taken only when that makes
 room.
 
