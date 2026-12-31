@@ -2,17 +2,17 @@
 
 use std::collections::BTreeMap;
 
-use protobench_project::{Kind, Terminal};
+use protobench_project::{Deed, Kind, Terminal};
 
 use crate::{
     Anchor, Area, Fill, Flag, Pin, PinOf, Point, Schematic, Sign, Symbol, Text, Tone, What, Wire,
-    cluster::{Block, BoardPin, Cluster, Form, GAP, Hung, RELAY_LABEL, Reach},
+    cluster::{Block, BoardPin, Cluster, Form, GAP, Hung, Reach},
     draft::{Draft, Line},
     look::{self, Look, Outline},
     notes::{NOTE, VOLTS},
     route::Routed,
     size::{LABEL, LINE, PIN, Spot, count, down, point, up, width},
-    symbols::{self, Pen},
+    symbols::{self, Pen, Written},
 };
 
 /// Everything that has a place, before there are wires.
@@ -372,12 +372,13 @@ impl Sheet {
         let legs = [0, 1].map(|leg| draft.ends(part)[leg]);
         let [one, other] = ends.map(point);
         let is_lying = ends[0].1 == ends[1].1;
+        let mut inside = Vec::new();
         let (over, under) = if let Some(outline) = draft.outline(part) {
             maker.room.push(outline.between(ends));
             // Between its body and its legs there is only their line.
             (0.0, 0.0)
         } else {
-            symbols::plain(kind, ends, legs.map(|end| end.net), &mut maker.pen);
+            inside = symbols::plain(kind, ends, legs.map(|end| end.net), &mut maker.pen);
             draft.girth(part, is_lying)
         };
         let area = Area::between(one, other);
@@ -393,10 +394,7 @@ impl Sheet {
             }
         };
         maker.room.push(area);
-        if kind == Kind::Motor && draft.outline(part).is_none() {
-            let at = Point::new(f64::midpoint(one.x, other.x), f64::midpoint(one.y, other.y));
-            maker.write(at, Anchor::Middle, TITLE, Tone::Strong, "M");
-        }
+        maker.inside(kind, inside);
         for (leg, end) in legs.into_iter().enumerate() {
             maker.point_at(PinOf::Leg(leg), end.net, ends[leg]);
             if is_lying {
@@ -434,44 +432,20 @@ impl Sheet {
         // What is written reads to the right, on whichever side it is.
         let words = |x: f64| side(x) - if place.way > 0 { 0.0 } else { wide };
         let y = f64::from(at.1);
-        match (draft.kinds[part], &nets[..]) {
-            (Kind::Relay, &[high, low, common, first, second]) => {
-                let is_down = legs[2].face.1 > 0;
-                // The third leg of a relay is the one it rests on.
-                let rests = if legs[3].leg == 2 { -1.0 } else { 1.0 };
-                let nets = [high, low, common, first, second];
-                maker.pen.strokes = symbols::relay(at, along, nets, is_down, rests);
-                let body = [
-                    Point::new(side(0.0), y - 3.0),
-                    Point::new(side(8.0), y + 3.0),
-                ];
-                maker.room.push(Area::between(body[0], body[1]));
-                for (reach, y) in [(legs[3], y - 1.2), (legs[4], y + 1.2)] {
-                    let name = draft.kinds[part].legs()[reach.leg];
-                    let at = Point::new(side(7.3), y);
-                    maker.write(at, Anchor::Middle, 0.8, Tone::Plain, name);
-                }
-                let half = LINE / 2.0 * f64::from(count(draft.label(part).len()));
-                let label = draft.label(part);
-                maker.beside(draft, label, words(RELAY_LABEL), y - lift - half);
-            }
-            (kind, &[near, high, low]) => {
-                let nets = [near, high, low];
-                let is_transistor = kind == Kind::Transistor;
-                maker.pen.strokes = if is_transistor {
-                    symbols::transistor(at, along, nets)
-                } else {
-                    symbols::potentiometer(at, along, nets)
-                };
-                let body = [
-                    Point::new(side(1.0), y - 2.0),
-                    Point::new(side(4.0), y + 2.0),
-                ];
-                maker.room.push(Area::between(body[0], body[1]));
-                let far = if is_transistor { 4.6 } else { 4.4 };
-                maker.beside(draft, draft.label(part), words(far), y);
-            }
-            _ => {}
+        let kind = draft.kinds[part];
+        if let Some(fixed) = symbols::fixed(kind) {
+            let (strokes, inside) = symbols::placed(kind, fixed, at, along, legs, &nets);
+            maker.pen.strokes = strokes;
+            let corners = fixed.room.map(|[x, down]| Point::new(side(x), y + down));
+            maker.room.push(Area::between(corners[0], corners[1]));
+            maker.inside(kind, inside);
+            let label = draft.label(part);
+            let y = if fixed.is_over {
+                y - lift - LINE / 2.0 * f64::from(count(label.len()))
+            } else {
+                y
+            };
+            maker.beside(draft, label, words(fixed.label), y);
         }
         for reach in legs {
             let (net, at) = (ends[reach.leg].net, place.at(reach.at.0, reach.at.1));
@@ -609,6 +583,21 @@ struct SymbolMaker {
 }
 
 impl SymbolMaker {
+    /// Writes what is inside a symbol.
+    fn inside(&mut self, kind: Kind, all: Vec<Written>) {
+        for written in all {
+            match written {
+                Written::Letter(is, at) => {
+                    self.write(at, Anchor::Middle, TITLE, Tone::Strong, &is);
+                }
+                Written::Name(leg, at) => {
+                    let name = kind.legs()[leg];
+                    self.write(at, Anchor::Middle, 0.8, Tone::Plain, name);
+                }
+            }
+        }
+    }
+
     fn new(what: What) -> Self {
         Self {
             what,
@@ -794,32 +783,9 @@ fn gather(draft: &Draft) -> (Vec<Held>, Vec<Held>, Vec<Vec<usize>>) {
 /// other way around: that goes on its left.
 fn goes_left(draft: &Draft, parts: &[usize], pins: &[BoardPin]) -> bool {
     let kinds = || parts.iter().map(|part| draft.kinds[*part]);
-    let tells = |kind: Kind| {
-        matches!(
-            kind,
-            Kind::Button
-                | Kind::Switch { .. }
-                | Kind::LightSensor { .. }
-                | Kind::Potentiometer { .. }
-                | Kind::TemperatureSensor { .. }
-                | Kind::DistanceSensor { .. }
-                | Kind::MotionSensor { .. }
-                | Kind::Dht11 { .. }
-                | Kind::Dht22 { .. }
-                | Kind::Encoder { .. }
-                | Kind::Keypad
-        )
-    };
-    let is_between = |kind: Kind| {
-        matches!(
-            kind,
-            Kind::Resistor { .. }
-                | Kind::Capacitor { .. }
-                | Kind::Electrolytic { .. }
-                | Kind::Diode
-                | Kind::Transistor
-        )
-    };
+    let does = |kind: Kind| kind.deeds().first().map(|(deed, _)| *deed);
+    let tells = |kind: Kind| does(kind) == Some(Deed::IsHeard);
+    let is_between = |kind: Kind| matches!(does(kind), Some(Deed::LetsThrough | Deed::Charges));
     if kinds().all(is_between) {
         return pins
             .iter()

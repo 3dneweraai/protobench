@@ -1,10 +1,16 @@
 //! How each part looks: the symbols of the IEC, which are the ones of the
 //! Brazilian standard too.
 
+use protobench_library::{
+    Setting,
+    symbol::{At, Fixed, Form, Lies, Paint, Stroke as Drawn, When},
+};
 use protobench_project::Kind;
 
 use crate::{
     Anchor, Area, Fill, Flag, PEN, Point, Shape, Sign, Stroke, Text, Tone,
+    cluster::Reach,
+    draft::End,
     size::{PIN, Spot, point, width},
 };
 
@@ -114,140 +120,185 @@ impl Pen {
     }
 }
 
-/// Draws a part of two legs from its first to its second, six apart. Its other
-/// side, where light comes in and goes out, is up when it lies and on the left
-/// when it stands.
-pub(crate) fn plain(kind: Kind, [first, second]: [Spot; 2], nets: [usize; 2], pen: &mut Pen) {
-    let step = |from: i32, to: i32| f64::from((to - from).signum());
-    let along = (step(first.0, second.0), step(first.1, second.1));
-    let is_lying = first.1 == second.1;
-    let across = if is_lying { (0.0, -1.0) } else { (-1.0, 0.0) };
-    *pen = Pen::new(point(first), along, across);
-    // How far the legs go in, on each side.
-    let (start, end) = match kind {
-        Kind::Led { .. } | Kind::Diode => (2.1, 3.8),
-        Kind::Capacitor { .. } | Kind::Electrolytic { .. } => (2.65, 3.35),
-        Kind::Button | Kind::Switch { .. } | Kind::Motor | Kind::Buzzer | Kind::PassiveBuzzer => {
-            (1.6, 4.4)
+/// Something written inside a symbol.
+#[derive(Debug)]
+pub(crate) enum Written {
+    /// A big letter.
+    Letter(String, Point),
+    /// The name of a leg.
+    Name(usize, Point),
+}
+
+/// What draws the symbol of a part, as its folder tells it.
+struct Hand<'a> {
+    pen: Pen,
+    settings: Vec<Setting>,
+    light: Fill,
+    legs: &'a [Reach],
+    nets: &'a [usize],
+    /// Whether the leg at each place is not its own.
+    swapped: Vec<bool>,
+    written: Vec<Written>,
+}
+
+impl Hand<'_> {
+    fn at(&self, at: &At) -> (f64, f64) {
+        (at[0].with(&self.settings), at[1].with(&self.settings))
+    }
+
+    fn by(&self, by: &[At]) -> Vec<(f64, f64)> {
+        by.iter().map(|at| self.at(at)).collect()
+    }
+
+    fn fill(&self, paint: Paint) -> Fill {
+        match paint {
+            Paint::Empty => Fill::Empty,
+            Paint::Page => Fill::Page,
+            Paint::Body => Fill::Body,
+            Paint::Ink => Fill::Ink,
+            Paint::Light => self.light,
         }
-        _ => (1.3, 4.7),
-    };
-    pen.lead(nets[0], &[(0.0, 0.0), (start, 0.0)]);
-    pen.lead(nets[1], &[(end, 0.0), (6.0, 0.0)]);
-    match kind {
-        Kind::Led { .. } | Kind::Diode => {
-            let fill = match kind {
-                Kind::Led { color } => Fill::Light(color),
-                _ => Fill::Body,
-            };
-            pen.body(&[(2.1, 1.0), (2.1, -1.0), (3.8, 0.0)], fill);
-            pen.wide(&[(3.8, 1.0), (3.8, -1.0)]);
-            if matches!(kind, Kind::Led { .. }) {
-                pen.ray((2.9, 1.2), (3.75, 2.05));
-                pen.ray((3.9, 1.2), (4.75, 2.05));
-            }
+    }
+
+    /// Draws with the pen upside down from its own row, when `is_over`.
+    fn turned(&mut self, is_over: bool, draw: impl FnOnce(&mut Self)) {
+        let across = self.pen.across;
+        if is_over {
+            self.pen.across = (-across.0, -across.1);
         }
-        Kind::Capacitor { .. } => {
-            pen.wide(&[(2.65, 1.0), (2.65, -1.0)]);
-            pen.wide(&[(3.35, 1.0), (3.35, -1.0)]);
-        }
-        Kind::Electrolytic { .. } => {
-            pen.wide(&[(2.65, 1.0), (2.65, -1.0)]);
-            let bent = [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0];
-            pen.wide(&bent.map(|across: f64| (3.35 + 0.45 * across * across, across)));
-            pen.plus((1.9, 0.7));
-        }
-        Kind::Button => {
-            pen.circle((1.8, 0.0), 0.2, Fill::Page);
-            pen.circle((4.2, 0.0), 0.2, Fill::Page);
-            pen.line(&[(1.5, 0.65), (4.5, 0.65)]);
-            pen.line(&[(3.0, 0.65), (3.0, 1.4)]);
-            pen.line(&[(2.4, 1.4), (3.6, 1.4)]);
-        }
-        Kind::Switch { closed } => {
-            pen.circle((1.8, 0.0), 0.2, Fill::Page);
-            pen.circle((4.2, 0.0), 0.2, Fill::Page);
-            pen.line(&[(1.98, 0.08), (4.1, if closed { 0.2 } else { 1.3 })]);
-        }
-        Kind::Motor => pen.circle((3.0, 0.0), 1.4, Fill::Body),
-        Kind::Buzzer | Kind::PassiveBuzzer => {
-            pen.circle((3.0, 0.0), 1.4, Fill::Body);
-            // A loudspeaker, upright whichever way the part is.
-            let mut sound = Pen::new(pen.point((3.0, 0.0)), (1.0, 0.0), (0.0, 1.0));
-            let horn = [
-                (-0.8, -0.35),
-                (-0.3, -0.35),
-                (0.3, -0.85),
-                (0.3, 0.85),
-                (-0.3, 0.35),
-                (-0.8, 0.35),
-            ];
-            sound.body(&horn, Fill::Empty);
-            sound.line(&[(0.7, -0.45), (0.85, 0.0), (0.7, 0.45)]);
-            pen.strokes.append(&mut sound.strokes);
-            pen.plus((1.0, 0.8));
-        }
-        _ => {
-            pen.rectangle((1.3, 0.75), (4.7, -0.75), Fill::Body);
-            if matches!(kind, Kind::LightSensor { .. }) {
-                pen.ray((1.4, 1.95), (2.25, 1.05));
-                pen.ray((2.6, 1.95), (3.45, 1.05));
-            }
-            if matches!(kind, Kind::TemperatureSensor { .. }) {
-                pen.line(&[(1.5, -1.2), (2.1, -1.2), (4.1, 1.2)]);
+        draw(self);
+        self.pen.across = across;
+    }
+
+    fn draw(&mut self, strokes: &[Drawn], fixed: Option<&Fixed>) {
+        for stroke in strokes {
+            match stroke {
+                Drawn::Line(by) => self.pen.line(&self.by(by)),
+                Drawn::Wide(by) => self.pen.wide(&self.by(by)),
+                Drawn::Lead(place, by) => {
+                    let (by, net) = (self.by(by), self.nets[*place]);
+                    let is_over = fixed
+                        .is_some_and(|fixed| fixed.legs[*place].at[1] != self.legs[*place].at.1);
+                    self.turned(is_over, |hand| hand.pen.lead(net, &by));
+                }
+                Drawn::Shape(by, fill) => self.pen.body(&self.by(by), self.fill(*fill)),
+                Drawn::Box([one, other], fill) => {
+                    let (one, other) = (self.at(one), self.at(other));
+                    self.pen.rectangle(one, other, self.fill(*fill));
+                }
+                Drawn::Circle(at, radius, fill) => {
+                    self.pen.circle(self.at(at), *radius, self.fill(*fill));
+                }
+                Drawn::Ray([tail, head]) => self.pen.ray(self.at(tail), self.at(head)),
+                Drawn::Plus(at) => self.pen.plus(self.at(at)),
+                Drawn::Letter(is, at) => {
+                    let at = self.pen.point(self.at(at));
+                    self.written.push(Written::Letter(is.clone(), at));
+                }
+                Drawn::Name(place, at) => {
+                    let at = self.pen.point(self.at(at));
+                    let leg = self.legs[*place].leg;
+                    self.written.push(Written::Name(leg, at));
+                }
+                Drawn::Upright(at, strokes) => {
+                    let at = self.pen.point(self.at(at));
+                    let (along, across) = (self.pen.along, self.pen.across);
+                    let own = self.pen.at;
+                    (self.pen.at, self.pen.along, self.pen.across) = (at, (1.0, 0.0), (0.0, 1.0));
+                    self.draw(strokes, fixed);
+                    (self.pen.at, self.pen.along, self.pen.across) = (own, along, across);
+                }
+                Drawn::Follows(place, strokes) => {
+                    let is_over = self.swapped[*place];
+                    self.turned(is_over, |hand| hand.draw(strokes, fixed));
+                }
             }
         }
     }
 }
 
-/// Draws a potentiometer from the end of its slider. The slider comes in from
-/// the side of the board, and `along` is 1 when that is the left.
-pub(crate) fn potentiometer(at: Spot, along: f64, nets: [usize; 3]) -> Vec<Stroke> {
-    let mut pen = Pen::new(point(at), (along, 0.0), (0.0, 1.0));
-    let [slider, high, low] = nets;
-    pen.lead(high, &[(3.0, -3.0), (3.0, -1.7)]);
-    pen.lead(low, &[(3.0, 3.0), (3.0, 1.7)]);
-    pen.rectangle((2.25, -1.7), (3.75, 1.7), Fill::Body);
-    pen.lead(slider, &[(0.0, 0.0), (1.7, 0.0)]);
-    pen.body(&[(1.55, -0.4), (2.2, 0.0), (1.55, 0.4)], Fill::Ink);
-    pen.strokes
+fn hand<'a>(kind: Kind, pen: Pen, legs: &'a [Reach], nets: &'a [usize]) -> Hand<'a> {
+    Hand {
+        pen,
+        settings: kind.settings(),
+        light: kind.color().map_or(Fill::Body, Fill::Light),
+        legs,
+        nets,
+        swapped: vec![false; legs.len()],
+        written: Vec::new(),
+    }
 }
 
-/// Draws a transistor from the end of its base, in the same way.
-pub(crate) fn transistor(at: Spot, along: f64, nets: [usize; 3]) -> Vec<Stroke> {
-    let mut pen = Pen::new(point(at), (along, 0.0), (0.0, 1.0));
-    let [base, collector, emitter] = nets;
-    pen.circle((2.4, 0.0), 1.75, Fill::Body);
-    pen.lead(base, &[(0.0, 0.0), (1.7, 0.0)]);
-    pen.lead(collector, &[(1.7, -0.45), (3.0, -1.4), (3.0, -3.0)]);
-    pen.lead(emitter, &[(1.7, 0.45), (3.0, 1.4), (3.0, 3.0)]);
-    pen.wide(&[(1.7, -1.0), (1.7, 1.0)]);
-    // The way the current goes: out of its emitter.
-    pen.body(&[(2.95, 1.36), (2.25, 1.28), (2.63, 0.74)], Fill::Ink);
-    pen.strokes
+/// How a part of two legs is drawn along a line.
+pub(crate) fn lies(kind: Kind) -> Option<&'static Lies> {
+    match &kind.package().symbol.form {
+        Form::Lies(lies) => Some(lies),
+        _ => None,
+    }
 }
 
-/// Draws a relay from its left when `along` is 1: its coil, and the contact
-/// it pulls. `down` says whether the leg in the middle goes down, and `rests`
-/// is -1 when the contact rests on the one at the top, or 1.
-pub(crate) fn relay(at: Spot, along: f64, nets: [usize; 5], down: bool, rests: f64) -> Vec<Stroke> {
-    let mut pen = Pen::new(point(at), (along, 0.0), (0.0, 1.0));
-    let [high, low, common, first, second] = nets;
-    pen.rectangle((0.0, -3.0), (8.0, 3.0), Fill::Body);
-    pen.lead(high, &[(2.0, -4.0), (2.0, -1.4)]);
-    pen.lead(low, &[(2.0, 4.0), (2.0, 1.4)]);
-    pen.rectangle((1.0, -1.4), (3.0, 1.4), Fill::Page);
-    pen.line(&[(1.0, 0.7), (3.0, -0.7)]);
-    let side = if down { 1.0 } else { -1.0 };
-    pen.lead(common, &[(5.0, 4.0 * side), (5.0, 0.0)]);
-    pen.lead(first, &[(9.0, -2.0), (6.3, -2.0), (6.3, -1.5)]);
-    pen.lead(second, &[(9.0, 2.0), (6.3, 2.0), (6.3, 1.5)]);
-    pen.line(&[(5.0, 0.0), (6.5, 1.55 * rests)]);
-    pen.circle((5.0, 0.0), 0.16, Fill::Ink);
-    // What the coil pulls.
-    pen.line(&[(3.3, 0.0), (3.7, 0.0)]);
-    pen.line(&[(4.1, 0.0), (4.5, 0.0)]);
-    pen.strokes
+/// How a part whose legs are always at the same places is drawn.
+pub(crate) fn fixed(kind: Kind) -> Option<&'static Fixed> {
+    match &kind.package().symbol.form {
+        Form::Fixed(fixed) => Some(fixed),
+        _ => None,
+    }
+}
+
+/// Whether what these say of the legs of a part holds, by what they are on.
+pub(crate) fn holds(when: &[When], ends: &[End]) -> bool {
+    let is = |leg: usize, sign| ends.get(leg).is_some_and(|end| end.is(sign));
+    when.iter()
+        .any(|when| when.holds(|leg| is(leg, Sign::Ground), |leg| is(leg, Sign::Supply)))
+}
+
+/// Draws a part of two legs from its first to its second, six apart. Its other
+/// side, where light comes in and goes out, is up when it lies and on the left
+/// when it stands.
+pub(crate) fn plain(
+    kind: Kind,
+    [first, second]: [Spot; 2],
+    nets: [usize; 2],
+    pen: &mut Pen,
+) -> Vec<Written> {
+    let step = |from: i32, to: i32| f64::from((to - from).signum());
+    let along = (step(first.0, second.0), step(first.1, second.1));
+    let is_lying = first.1 == second.1;
+    let across = if is_lying { (0.0, -1.0) } else { (-1.0, 0.0) };
+    let Some(lies) = lies(kind) else {
+        return Vec::new();
+    };
+    let mut hand = hand(kind, Pen::new(point(first), along, across), &[], &nets);
+    // How far the legs go in, on each side.
+    let [start, end] = lies.leads;
+    hand.pen.lead(nets[0], &[(0.0, 0.0), (start, 0.0)]);
+    hand.pen.lead(nets[1], &[(end, 0.0), (6.0, 0.0)]);
+    hand.draw(&lies.strokes, None);
+    *pen = hand.pen;
+    hand.written
+}
+
+/// Draws a part whose legs are always at the same places, from where its row
+/// starts. `along` is 1 when the board is on its left, and `legs` has the one
+/// at each place.
+pub(crate) fn placed(
+    kind: Kind,
+    fixed: &Fixed,
+    at: Spot,
+    along: f64,
+    legs: &[Reach],
+    nets: &[usize],
+) -> (Vec<Stroke>, Vec<Written>) {
+    let mut hand = hand(
+        kind,
+        Pen::new(point(at), (along, 0.0), (0.0, 1.0)),
+        legs,
+        nets,
+    );
+    let own = fixed.legs.iter().zip(legs);
+    hand.swapped = own.map(|(slot, reach)| slot.leg != reach.leg).collect();
+    hand.draw(&fixed.strokes, Some(fixed));
+    (hand.pen.strokes, hand.written)
 }
 
 /// Draws a sign at the end of a pin that faces `face`.
