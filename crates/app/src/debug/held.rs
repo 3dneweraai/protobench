@@ -67,6 +67,17 @@ impl Image {
     }
 }
 
+impl Image {
+    /// The same with these bytes in the data, from an address on.
+    pub(crate) fn with(mut self, from: u16, bytes: &[u8]) -> Self {
+        let places = self.data.iter_mut().skip(usize::from(from));
+        for (place, byte) in places.zip(bytes) {
+            *place = Some(*byte);
+        }
+        self
+    }
+}
+
 impl Held for Image {
     fn data(&self, at: u16) -> Option<u8> {
         self.data.get(usize::from(at)).copied().flatten()
