@@ -102,10 +102,16 @@ macro_rules! chip {
                 self.0.pull_reset();
             }
 
-            /// The chip's serial port, to follow from outside the bench: how
-            /// fast it is, how it makes its frames, whether it is on.
+            /// The chip's first serial port, which on its board is that of the
+            /// cable, to follow from outside the bench: how fast it is, how it
+            /// makes its frames, whether it is on.
             pub fn serial(&self) -> Serial {
-                self.0.serial()
+                self.0.serials()[0].clone()
+            }
+
+            /// All of its serial ports, by their number.
+            pub fn serials(&self) -> &[Serial] {
+                self.0.serials()
             }
 
             /// The address in bytes of the instruction it does next, as a
@@ -256,10 +262,9 @@ chip! {
     /// The `ATmega2560` of an Arduino Mega 2560.
     ///
     /// So far it has its processor, with 256 KB of flash, 8 KB of RAM and 4 KB
-    /// of EEPROM, its eleven ports, its six timers, the watchdog, the
-    /// comparator, SPI and I²C. Its serial ports and its converter are not
-    /// simulated yet: a program that uses one stops, and is told which register
-    /// it was.
+    /// of EEPROM, its eleven ports, its six timers, its four serial ports, the
+    /// watchdog, the comparator, SPI and I²C. Its converter is not simulated
+    /// yet: a program that uses it stops, and is told which register it was.
     Atmega2560 is M2560, with 86 pins on 11 ports, 4096 bytes of EEPROM and 6 timers of 3
     outputs, whose flash has addresses of u32
 }
