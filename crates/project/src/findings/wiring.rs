@@ -2,7 +2,7 @@
 //! leads from one point to another.
 
 use crate::{
-    Facts, Kind, Project, Terminal,
+    Facts, Kind, Part, Project, Terminal,
     build::{Joined, chip_pin, strip},
 };
 use protobench_engine_avr::Reads;
@@ -117,6 +117,9 @@ impl<'a> Wiring<'a> {
         let mut joined = Joined::default();
         for wire in &project.wires {
             joined.join(wire.from, wire.to);
+        }
+        for (leg, twin) in project.parts.iter().flat_map(Part::joints) {
+            joined.join(leg, twin);
         }
         let mut used: Vec<Terminal> = Vec::new();
         used.extend(project.wires.iter().flat_map(|wire| [wire.from, wire.to]));

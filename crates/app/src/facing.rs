@@ -90,7 +90,7 @@ pub(crate) fn best(
     for way in ways(kind, over) {
         let mut score = FRONT * front(kind, way.turn, bench.yaw);
         if !way.legs.is_empty() {
-            if bench.project.allows(&way.legs, bench.moving).is_err() {
+            if bench.project.takes(kind, &way.legs, bench.moving).is_err() {
                 continue;
             }
             if !kind.stands_apart() {

@@ -4,7 +4,7 @@
 //! an [`OnBar`]; here they are put in their places and drawn, and what a
 //! window has no room for leaves, by one rule: [`fit`].
 
-use std::borrow::Cow;
+use std::{borrow::Cow, ops::Range};
 
 use eframe::egui::{
     self, Color32, Context, Margin, Popup, PopupCloseBehavior, SetOpenCommand, Ui, pos2, vec2,
@@ -33,11 +33,13 @@ pub(crate) const FEATURE: Feature = Feature::new("bars").bar(&[OnBar::new(MORE, 
         })
     })
     .after_a_line()
-    .menu(Menu::new(8, |app, ui, glass, _| app.what_left(ui, glass)).stays())]);
+    .menu(Menu::new(SIDE, |app, ui, glass, _| app.what_left(ui, glass)).stays())]);
 
 /// The button of what has no room on its bar. It is there when something
 /// left.
 const MORE: &str = "more";
+/// The air around what is in its menu.
+const SIDE: i8 = 8;
 /// What a button takes of a bar, and a line between two groups of them.
 const BUTTON: f32 = 30.0;
 const LINE: f32 = 9.0;
@@ -446,6 +448,35 @@ fn across(pieces: &[Piece], bar: Bar, taken: &[u16], air: Air) -> f32 {
     wide
 }
 
+/// Puts buttons in rows no wider than this, each row from where the last one
+/// ended. The ones between two lines stay in one row while it has room for
+/// them. What is told of each is whether a line comes before it.
+fn rows(lines: &[bool], whole: f32, between: f32) -> Vec<Range<usize>> {
+    let mut rows: Vec<Range<usize>> = Vec::new();
+    // Where the row that is being filled ends.
+    let mut end = 0.0;
+    for (n, line) in lines.iter().enumerate() {
+        let next = lines[n + 1..].iter().take_while(|line| !**line);
+        let alone = next.fold(BUTTON, |wide, _| wide + between + BUTTON);
+        let (gap, needs) = if *line {
+            (between + LINE + between, alone)
+        } else {
+            (between, BUTTON)
+        };
+        match rows.last_mut() {
+            Some(row) if end + gap + needs <= whole => {
+                row.end = n + 1;
+                end += gap + BUTTON;
+            }
+            _ => {
+                rows.push(n..n + 1);
+                end = BUTTON;
+            }
+        }
+    }
+    rows
+}
+
 /// Puts the bars in a window this wide. The one of the run is in its middle,
 /// and the others have what that leaves at each side; in a narrow window each
 /// goes across. Side by side, what is told in words is told in a sign before
@@ -656,22 +687,26 @@ impl App {
 
     /// The menu of what has no room on the bars.
     fn what_left(&mut self, ui: &mut Ui, glass: Glass) {
-        let left: Vec<&OnBar> = self.left().collect();
-        ui.horizontal(|ui| {
-            for (n, entry) in left.into_iter().enumerate() {
-                if n > 0 && entry.line {
-                    theme::divider(ui);
+        let left: Vec<&'static OnBar> = self.left().collect();
+        let lines: Vec<bool> = left.iter().map(|entry| entry.line).collect();
+        let whole = self.whole_rect.width() - 2.0 * (EDGE + f32::from(SIDE));
+        for row in rows(&lines, whole, ui.spacing().item_spacing.x) {
+            ui.horizontal(|ui| {
+                for (n, entry) in left[row].iter().enumerate() {
+                    if n > 0 && entry.line {
+                        theme::divider(ui);
+                    }
+                    let pressed = ui.push_id(entry.name, |ui| self.entry(ui, glass, entry, 0.0));
+                    // What is only turned on and off leaves it open for the
+                    // next. Anything else opens where it is, or over it.
+                    let action = feature::action(entry.name);
+                    let stays = action.is_some_and(|action| action.section == Section::Bench);
+                    if pressed.inner && !stays && entry.menu.is_none() {
+                        ui.close();
+                    }
                 }
-                let pressed = ui.push_id(entry.name, |ui| self.entry(ui, glass, entry, 0.0));
-                // What is only turned on and off leaves it open for the next.
-                // Anything else opens where it is, or over it.
-                let action = feature::action(entry.name);
-                let stays = action.is_some_and(|action| action.section == Section::Bench);
-                if pressed.inner && !stays && entry.menu.is_none() {
-                    ui.close();
-                }
-            }
-        });
+            });
+        }
     }
 
     /// Draws one of them, and answers whether it was pressed.
@@ -807,6 +842,25 @@ pub(crate) mod tests {
             leaves: Some(Leaves { step, is_in_more }),
             ..piece(name, bar, BUTTON)
         }
+    }
+
+    #[test]
+    fn what_left_goes_in_as_many_rows_as_the_window_asks_for() {
+        // Three, a line, and five more, 8 apart.
+        let lines = [false, false, false, true, false, false, false, false];
+        let ends = |lines: &[bool], whole: f32| -> Vec<usize> {
+            let rows = rows(lines, whole, 8.0);
+            rows.into_iter().map(|row| row.end).collect()
+        };
+        let set = |whole: f32| ends(&lines, whole);
+        assert_eq!(set(313.0), [8]);
+        // Each group whole in a row of its own, and only then in pieces.
+        assert_eq!(set(312.0), [3, 8]);
+        assert_eq!(set(182.0), [3, 8]);
+        assert_eq!(set(181.0), [3, 7, 8]);
+        assert_eq!(ends(&[], 300.0), [0; 0]);
+        // The first of all has no line to be drawn.
+        assert_eq!(ends(&[true, false], 68.0), [2]);
     }
 
     #[test]
@@ -1064,6 +1118,13 @@ pub(crate) mod tests {
             assert!(harness.query_by_label(labels).is_some());
             assert!(harness.query_by_label(search).is_some());
             picture(&mut harness, &format!("bars-more-{name}.png"));
+            // All of it is in the window, to be pressed.
+            let app = harness.state();
+            for entry in app.left() {
+                let at = harness.get_by_label(&entry.name(app)).rect();
+                let is_in = at.left() >= EDGE && at.right() <= size.x - EDGE;
+                assert!(is_in, "{name}: {} is at {at:?}", entry.name);
+            }
             // A panel is not opened under it.
             press(&mut harness, tr("Schematic (S)", "Esquemático (S)"));
             assert!(harness.query_by_label(labels).is_none(), "{name}");

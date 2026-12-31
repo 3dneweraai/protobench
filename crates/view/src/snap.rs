@@ -153,7 +153,7 @@ impl Snap<'_> {
 
     /// Why a part cannot have its legs there.
     fn blocked(&self, kind: Kind, legs: &[Terminal], moving: Option<usize>) -> Option<Blocked> {
-        if let Err(refusal) = self.project.allows(legs, moving) {
+        if let Err(refusal) = self.project.takes(kind, legs, moving) {
             return Some(Blocked::Refused(refusal));
         }
         if kind.stands_apart() {
