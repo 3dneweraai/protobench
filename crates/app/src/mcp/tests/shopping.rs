@@ -41,16 +41,59 @@ fn an_assistant_is_told_what_to_buy_and_how_to_wire_it() {
     assert_eq!(told["wiring"]["wires"][0], wire);
 }
 
+/// The only address there is in what it is told is the one of our page, with
+/// what is to be bought and nothing else.
 #[test]
-fn an_assistant_is_given_no_shop() {
+fn an_assistant_is_given_the_kit_with_no_shop_in_it() {
+    let page = protobench_publish::SHOP;
     for example in &crate::EXAMPLES {
-        let told = tables(&format!("example:{}", slug(example))).to_string();
+        let mut told = tables(&format!("example:{}", slug(example)));
+        let kit = told["kit"].take();
+        let project = Project::read(example.project).unwrap();
+        assert_eq!(kit, protobench_publish::shop(&project.shopping()));
+        assert!(kit.as_str().unwrap().starts_with(page), "{kit}");
+        let told = told.to_string();
         for shop in ["http", "www", "amazon", "mercado", "shopee", "aliexpress"] {
             assert!(!told.to_lowercase().contains(shop), "{told}");
         }
     }
     let (told, wrong) = call("shopping", &json!({"path": "/nowhere/at-all.json"}));
     assert!(wrong && told.contains("`build` makes one"), "{told}");
+}
+
+#[test]
+fn what_the_person_has_is_not_bought() {
+    let ask = |have: Value| {
+        call(
+            "shopping",
+            &json!({"path": "example:crossing", "have": have}),
+        )
+    };
+    let (told, wrong) = ask(json!(["uno", "resistor:220 Ω"]));
+    assert!(!wrong, "{told}");
+    let told: Value = serde_json::from_str(&told).unwrap();
+    let kit = told["kit"].as_str().unwrap();
+    assert!(!kit.contains("uno=") && !kit.contains("220"), "{kit}");
+    assert!(kit.contains("resistor:10%20k%CE%A9=1"), "{kit}");
+    let buy = told["buy"].as_array().unwrap();
+    assert!(buy.iter().all(|line| line["kind"] != "uno"), "{told}");
+    // The wiring is of all of it.
+    let whole = tables("example:crossing");
+    assert_eq!(told["wiring"], whole["wiring"]);
+    // With all of it at home there is nothing to open.
+    let all = whole["buy"].as_array().unwrap().iter();
+    let all = all.map(|line| match line["value"].as_str() {
+        Some(value) => format!("{}:{value}", line["kind"].as_str().unwrap()),
+        None => line["kind"].as_str().unwrap().to_owned(),
+    });
+    let (told, wrong) = ask(json!(all.collect::<Vec<_>>()));
+    assert!(!wrong, "{told}");
+    let told: Value = serde_json::from_str(&told).unwrap();
+    assert_eq!((&told["kit"], &told["buy"]), (&Value::Null, &json!([])));
+    for strange in [json!(["laser"]), json!(["resistor"]), json!([7])] {
+        let (told, wrong) = ask(strange);
+        assert!(wrong && told.contains("resistor:220 Ω"), "{told}");
+    }
 }
 
 #[test]
