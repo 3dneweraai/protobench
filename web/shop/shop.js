@@ -5,6 +5,7 @@
 // out in prices.js from another such table, and is not told when there is
 // none. See docs/shopping-list.md.
 
+import { card, had, haveBox } from "./card.js";
 import { cost, estimate, looked, range, read as priced, today } from "./prices.js";
 import { REGIONS, buttons, called, element, keep, kept, load, notices, read, regionOf, wanted } from "./stores.js";
 
@@ -17,16 +18,6 @@ const language = () => (portuguese ? 1 : 0);
 const of = (pair) => pair[language()];
 
 const at = (id) => document.getElementById(id);
-
-const HAVE = "protobench.shop.have";
-const had = () => {
-  try {
-    const list = JSON.parse(kept(HAVE) ?? "[]");
-    return new Set(Array.isArray(list) ? list.filter((id) => typeof id === "string") : []);
-  } catch {
-    return new Set();
-  }
-};
 
 let region = regionOf(spoken);
 
@@ -58,15 +49,7 @@ const row = (item, have) => {
   } else if (item.part.note) {
     what.append(element("p", { className: "note", textContent: of(item.part.note) }));
   }
-  const box = element("input", { type: "checkbox", checked: have.has(item.id) });
-  box.addEventListener("change", () => {
-    const now = had();
-    if (box.checked) now.add(item.id); else now.delete(item.id);
-    keep(HAVE, JSON.stringify([...now]));
-    line.classList.toggle("had", box.checked);
-    sum();
-  });
-  what.append(element("label", { className: "have" }, box, say("I already have this", "Já tenho")));
+  what.append(haveBox(item.id, language(), (isHere) => { line.classList.toggle("had", isHere); sum(); }));
   const line = element("li", { className: have.has(item.id) ? "had" : "" }, picture, what, buy(item));
   line.dataset.id = item.id;
   return line;
@@ -115,8 +98,9 @@ const missing = () => [...document.querySelectorAll("#list > li:not(.had)")].map
 
 const sum = () => {
   const ids = new Set(missing());
-  const money = total(wanted(parts, location.hash.slice(1)).filter(({ id }) => ids.has(id)));
-  tell();
+  const list = wanted(parts, location.hash.slice(1)).filter(({ id }) => ids.has(id));
+  const money = total(list);
+  card(at("kit"), { table, list, region, language: language(), money: money.replace(" · ", ""), drawn: tell });
   const all = at("list").children.length;
   const left = missing().length;
   at("sum").textContent = left === 0
