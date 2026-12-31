@@ -13,6 +13,12 @@ buttons, knobs and switches as the hand had them. It stands still there.
   nobody had looked.
 - **Stop recording** forgets all of it.
 
+A red mark on the line is where something that breaks a part began: an LED that
+takes too much, a pin asked for more than it gives, a part that burned. It says
+what and when under the pointer, and pressing it takes the bench there. In the
+palette, **Go to where the problem began** goes to the first of them. What was
+wrong already when the recording began has no mark, for when it began is not known.
+
 Beside the instant is the memory the recording takes. It may take 64 MB on a
 computer and 16 MB in a page; past that the oldest is let go, and the line starts
 later. Changing the circuit or starting over begins another recording.

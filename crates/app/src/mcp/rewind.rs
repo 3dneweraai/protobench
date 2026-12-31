@@ -300,9 +300,10 @@ fn what_was(sim: &mut Sim, what: &Wanted, found: &Found) -> String {
     }
 }
 
-/// Goes to right before the first of what is wrong now was so.
+/// Goes to right before the first of what is dangerous, by now, was so.
 fn danger(sim: &mut Sim) -> Result<String, String> {
-    let Some((at, finding)) = sim.first_danger() else {
+    let now = sim.built.bench.now();
+    let Some((at, finding)) = sim.marks().find(|(at, _)| *at <= now) else {
         return Err("nothing took more than it takes by now in this run".to_owned());
     };
     let project = &sim.opened.project;

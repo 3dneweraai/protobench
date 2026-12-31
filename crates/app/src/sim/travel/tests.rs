@@ -315,3 +315,50 @@ fn what_a_scenario_took_note_of_is_left_when_the_run_goes_another_way() {
     sim.set(knob, turned(0.1));
     assert!(sim.recorder.is_none());
 }
+
+/// Blink, with next to nothing that holds the current of its light back.
+fn hungry() -> Sim {
+    let mut opened = Opened::blink().unwrap();
+    let parts = &mut opened.project.parts;
+    let is_resistor =
+        |part: &&mut protobench_project::Part| matches!(part.kind, Kind::Resistor { .. });
+    parts.iter_mut().find(is_resistor).unwrap().kind = Kind::Resistor { ohms: 10.0 };
+    Sim::new(opened).unwrap()
+}
+
+#[test]
+fn where_each_problem_began_is_marked_until_the_run_goes_another_way() {
+    let mut sim = hungry();
+    run(&mut sim, 1);
+    assert!(sim.marks().next().is_none(), "nothing is recorded");
+    let mut sim = hungry();
+    sim.remember(MOST);
+    run(&mut sim, 150);
+    let marks: Vec<(Time, Finding)> = sim.marks().map(|(at, it)| (at, it.clone())).collect();
+    assert!(marks.is_sorted_by_key(|(at, _)| *at));
+    // Each is there once, and is there when one goes to it, and not before.
+    let (at, danger) = marks.last().unwrap().clone();
+    assert!(at > Time::ZERO);
+    assert_eq!(
+        marks.iter().filter(|(_, it)| it.is_same(&danger)).count(),
+        1
+    );
+    sim.go_to(at);
+    assert!(sim.dangers().any(|it| it.is_same(&danger)));
+    let before = Time::from_ps(at.as_ps() - Span::from_ms(40).as_ps().min(at.as_ps()));
+    sim.go_to(before);
+    assert!(!sim.dangers().any(|it| it.is_same(&danger)));
+    // To look changes none of them.
+    assert_eq!(sim.marks().count(), marks.len());
+    // Going on from before it, it did not happen yet, and then it does again.
+    sim.built.go_on();
+    sim.goes_on();
+    assert!(!sim.marks().any(|(_, it)| it.is_same(&danger)));
+    sim.run_or_pause();
+    run(&mut sim, 150);
+    assert!(sim.marks().any(|(_, it)| it.is_same(&danger)));
+    // Of what was so before the recording nobody knows when it began.
+    sim.remember(MOST);
+    run(&mut sim, 60);
+    assert!(!sim.marks().any(|(_, it)| it.is_same(&danger)));
+}
