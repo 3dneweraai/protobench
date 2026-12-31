@@ -213,7 +213,11 @@ impl About {
             Trouble::Backwards => self.backwards(),
             Trouble::Fight => self.fight(),
             Trouble::GeneratorFights { .. } => {
-                let all = [&self.generators[..], &self.fighting[..]].concat();
+                let mut all = self.generators.clone();
+                // Where two of them meet is not one more that drives it.
+                if all.len() == 1 {
+                    all.extend_from_slice(&self.fighting);
+                }
                 self.with(
                     "{all} drive the same point, and push against each other.",
                     "{all} mandam no mesmo ponto, e um empurra contra o outro.",
