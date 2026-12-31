@@ -22,7 +22,7 @@ const WIDE = 5;
 const has = (of, key) => of !== null && typeof of === "object" && Object.hasOwn(of, key);
 
 // Whether something of the bench goes by this name, and if not, why.
-const unknown = (id, parts, isExact) => {
+export const unknown = (id, parts, isExact) => {
   const [, kind, value] = id.match(/^([^:]*)(?::(.*))?$/s);
   if (!has(parts, kind)) return `there is no part called ${kind}`;
   const part = parts[kind];
