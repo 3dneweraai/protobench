@@ -647,7 +647,7 @@ mod tests {
         // Written on after it was published, they are in it with the rest.
         let (there, _) = blink().files(&at(), true).unwrap();
         let old = readme(&there, &at(), NONE, true);
-        let after = readme_after(&old, &there, &at(), (&project, &at()), NONE);
+        let after = readme_after(&old, &there, &at(), (&project, &at()), NONE, None);
         assert!(after.unwrap().contains("- Built on a Sunday\n"));
     }
 
