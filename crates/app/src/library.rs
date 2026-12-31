@@ -424,27 +424,28 @@ mod tests {
         for entry in all {
             assert_eq!(kinds()[entry.picture], entry.kind);
         }
-        assert_eq!(kinds()[Group::Power.picture()], Kind::Motor);
+        assert_eq!(kinds()[Group::Power.picture()], Kind::ours("motor"));
     }
 
     #[test]
     fn parts_are_found_by_name_with_or_without_accents() {
-        assert_eq!(found("botão")[0], Kind::Button);
-        assert_eq!(found("BOTAO")[0], Kind::Button);
-        assert_eq!(found("ldr"), [Kind::LightSensor { light: 0.5 }]);
+        assert_eq!(found("botão")[0], Kind::ours("button"));
+        assert_eq!(found("BOTAO")[0], Kind::ours("button"));
+        assert_eq!(
+            found("ldr"),
+            [Kind::ours("light_sensor").with("light", 0.5)]
+        );
         // The two LEDs, the display that has one in its name, and the strip
         // of them.
         assert_eq!(found("led").len(), 4);
-        assert!(matches!(found("led")[0], Kind::Led { .. }));
-        assert_eq!(found("neopixel"), [Kind::Ws2812]);
-        assert_eq!(found("ssd1306"), [Kind::Oled]);
+        assert!(found("led")[0].is("led"));
+        assert_eq!(found("neopixel"), [Kind::ours("ws2812")]);
+        assert_eq!(found("ssd1306"), [Kind::ours("oled")]);
         assert_eq!(found("capacitor").len(), 2);
         assert_eq!(found("hc-sr04").len(), 1);
-        assert_eq!(found("registrador"), [Kind::ShiftRegister]);
+        assert_eq!(found("registrador"), [Kind::ours("shift_register")]);
         assert_eq!(found("motor").len(), 2);
-        let blue = Kind::Led {
-            color: LedColor::Blue,
-        };
+        let blue = Kind::ours("led").with_chosen("color", "blue");
         assert_eq!(found(&plain(&describe(blue)))[0], blue);
         assert_eq!(found("xyz"), []);
     }
@@ -452,25 +453,30 @@ mod tests {
     #[test]
     fn a_part_is_found_in_either_language_whatever_the_window_speaks() {
         for (query, kind) in [
-            ("button", Kind::Button),
-            ("interruptor", Kind::Switch { closed: false }),
-            ("relay", Kind::Relay),
-            ("relé", Kind::Relay),
-            ("keypad", Kind::Keypad),
-            ("teclado", Kind::Keypad),
-            ("fita", Kind::Ws2812),
-            ("strip", Kind::Ws2812),
-            ("diodo", Kind::Diode),
+            ("button", Kind::ours("button")),
+            ("interruptor", Kind::ours("switch").with("closed", 0.0)),
+            ("relay", Kind::ours("relay")),
+            ("relé", Kind::ours("relay")),
+            ("keypad", Kind::ours("keypad")),
+            ("teclado", Kind::ours("keypad")),
+            ("fita", Kind::ours("ws2812")),
+            ("strip", Kind::ours("ws2812")),
+            ("diodo", Kind::ours("diode")),
         ] {
             assert_eq!(found(query)[0], kind, "{query}");
         }
         for query in ["blue led", "led azul", "azul led"] {
             let blue = LedColor::Blue;
-            assert!(found(query).contains(&Kind::Led { color: blue }), "{query}");
+            assert!(
+                found(query).contains(&Kind::ours("led").with_chosen("color", blue.word())),
+                "{query}"
+            );
         }
         // And by what it is for.
-        assert_eq!(found("propeller"), [Kind::Motor]);
-        assert!(found("i2c").contains(&Kind::Lcd) && found("i2c").contains(&Kind::Oled));
+        assert_eq!(found("propeller"), [Kind::ours("motor")]);
+        assert!(
+            found("i2c").contains(&Kind::ours("lcd")) && found("i2c").contains(&Kind::ours("oled"))
+        );
     }
 
     #[test]
@@ -481,7 +487,11 @@ mod tests {
             ("10 kΩ", 10e3),
             ("1M", 1e6),
         ] {
-            assert_eq!(found(query)[0], Kind::Resistor { ohms }, "{query}");
+            assert_eq!(
+                found(query)[0],
+                Kind::ours("resistor").with("ohms", ohms),
+                "{query}"
+            );
         }
         assert_eq!(ohms("4,7k"), Some(4_700.0));
         for bad in ["", "k", "led", "0", "1e9", "-5", "4k7k"] {
@@ -491,21 +501,23 @@ mod tests {
         assert_eq!(found("10k").len(), 3);
         assert_eq!(found("4k7").len(), 1);
         // A number that is a name is looked for as one first.
-        assert_eq!(found("595")[0], Kind::ShiftRegister);
-        assert_eq!(found("74hc595"), [Kind::ShiftRegister]);
+        assert_eq!(found("595")[0], Kind::ours("shift_register"));
+        assert_eq!(found("74hc595"), [Kind::ours("shift_register")]);
     }
 
     #[test]
     fn a_value_finds_that_capacitor() {
         for (query, value) in [("100n", 100e-9), ("4n7", 4.7e-9), ("22 pF", 22e-12)] {
-            let [Kind::Capacitor { farads }] = found(query)[..] else {
-                panic!("{query} is a ceramic one");
+            let farads = match found(query)[..] {
+                [one] if one.is("capacitor") => one.at("farads").unwrap(),
+                _ => panic!("{query} is a ceramic one"),
             };
             assert!((farads / value - 1.0).abs() < 1e-9, "{query}: {farads}");
         }
         for query in ["470uF", "470 µF", "470 μF"] {
-            let [Kind::Electrolytic { farads }] = found(query)[..] else {
-                panic!("{query} is an electrolytic one");
+            let farads = match found(query)[..] {
+                [one] if one.is("electrolytic") => one.at("farads").unwrap(),
+                _ => panic!("{query} is an electrolytic one"),
             };
             assert!((farads / 470e-6 - 1.0).abs() < 1e-9, "{query}: {farads}");
         }
@@ -522,10 +534,10 @@ mod tests {
             assert_eq!(found(query), [], "{query}");
             nearest(query).into_iter().map(|e| e.kind).collect()
         };
-        assert_eq!(near("servvo")[0], Kind::Servo);
+        assert_eq!(near("servvo")[0], Kind::ours("servo"));
         assert_eq!(near("potensiometro").len(), 1);
-        assert_eq!(near("bottom")[0], Kind::Button);
-        assert!(matches!(near("rezistor")[0], Kind::Resistor { .. }));
+        assert_eq!(near("bottom")[0], Kind::ours("button"));
+        assert!(near("rezistor")[0].is("resistor"));
         assert_eq!(near("zzzzzz"), []);
     }
 

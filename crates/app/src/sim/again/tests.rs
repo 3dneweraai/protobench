@@ -1,4 +1,4 @@
-use protobench_project::{Kind, Terminal};
+use protobench_project::Terminal;
 
 use super::super::travel::tests::{example, part, run, seen};
 use super::*;
@@ -30,15 +30,13 @@ fn all_a_person_sees_of_a_run_is_there_when_it_is_done_again() {
     let watched = [Terminal::Digital(13), Terminal::Analog(0)];
     sim.watch(&watched);
     let knob = part(&sim, "R1");
-    let Kind::Potentiometer { ohms, .. } = sim.opened.project.parts[knob].kind else {
-        panic!("a knob");
-    };
+    let at_first = sim.opened.project.parts[knob].kind;
     run(&mut sim, 20);
     sim.type_line("on");
     run(&mut sim, 5);
     for turn in 1_u8..9 {
         let turn = f64::from(turn) / 9.0;
-        sim.set(knob, Kind::Potentiometer { ohms, turn });
+        sim.set(knob, at_first.with("turn", turn));
         run(&mut sim, 1);
     }
     sim.type_line("knob");

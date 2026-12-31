@@ -364,29 +364,39 @@ mod tests {
             let at = |n| terminal(Terminal::parse(n).unwrap());
             (at(a) + at(b)) / 2.0 + Vec3::new(0.4, 0.0, -0.5)
         };
-        let resistor = Kind::Resistor { ohms: 220.0 };
+        let resistor = Kind::ours("resistor").with("ohms", 220.0);
         let snapped = |kind, at, turn| {
             let all = legs(kind, at, turn).unwrap();
             all.into_iter().map(name).collect::<Vec<_>>()
         };
         assert_eq!(snapped(resistor, over("c8", "c12"), 0), ["c8", "c12"]);
         assert_eq!(snapped(resistor, over("c8", "c12"), 2), ["c12", "c8"]);
-        let led = Kind::Led {
-            color: protobench_project::LedColor::Red,
-        };
+        let led = Kind::ours("led").with_chosen("color", "red");
         assert_eq!(snapped(led, over("d12", "d13"), 0), ["d12", "d13"]);
         assert_eq!(snapped(led, over("a12", "B+12"), 1), ["B+12", "a12"]);
-        assert_eq!(snapped(Kind::Button, over("e20", "f22"), 0), ["e20", "f22"]);
-        assert_eq!(snapped(Kind::Button, over("a20", "a22"), 2), ["f22", "e20"]);
-        // Its four legs are always in the breadboard.
-        assert_eq!(snapped(Kind::Button, over("e1", "f1"), 0), ["e1", "f3"]);
-        assert_eq!(snapped(Kind::Button, over("e30", "f30"), 0), ["e28", "f30"]);
         assert_eq!(
-            snapped(Kind::Transistor, over("c8", "c10"), 0),
+            snapped(Kind::ours("button"), over("e20", "f22"), 0),
+            ["e20", "f22"]
+        );
+        assert_eq!(
+            snapped(Kind::ours("button"), over("a20", "a22"), 2),
+            ["f22", "e20"]
+        );
+        // Its four legs are always in the breadboard.
+        assert_eq!(
+            snapped(Kind::ours("button"), over("e1", "f1"), 0),
+            ["e1", "f3"]
+        );
+        assert_eq!(
+            snapped(Kind::ours("button"), over("e30", "f30"), 0),
+            ["e28", "f30"]
+        );
+        assert_eq!(
+            snapped(Kind::ours("transistor"), over("c8", "c10"), 0),
             ["c8", "c9", "c10"]
         );
         assert_eq!(
-            snapped(Kind::Relay, over("d14", "h20"), 2),
+            snapped(Kind::ours("relay"), over("d14", "h20"), 2),
             ["h20", "h14", "d20", "d17", "d14"]
         );
         // A chip sits over the gap wherever it is held, pin 1 in front on
@@ -395,11 +405,14 @@ mod tests {
             "e10", "e11", "e12", "e13", "e14", "e15", "e16", "e17", "f17", "f16", "f15", "f14",
             "f13", "f12", "f11", "f10",
         ];
-        assert_eq!(snapped(Kind::ShiftRegister, over("b13", "b14"), 0), chip);
-        let turned = snapped(Kind::ShiftRegister, over("h13", "h14"), 2);
+        assert_eq!(
+            snapped(Kind::ours("shift_register"), over("b13", "b14"), 0),
+            chip
+        );
+        let turned = snapped(Kind::ours("shift_register"), over("h13", "h14"), 2);
         assert_eq!(turned[..8], chip[8..]);
         assert_eq!(turned[8..], chip[..8]);
-        let at_the_end = snapped(Kind::ShiftRegister, over("e29", "e30"), 0);
+        let at_the_end = snapped(Kind::ours("shift_register"), over("e29", "e30"), 0);
         assert_eq!(
             (at_the_end[0].as_str(), at_the_end[8].as_str()),
             ("e23", "f30")
@@ -411,19 +424,17 @@ mod tests {
     fn a_part_fits_where_a_hand_would_put_it() {
         // One of each way legs go in.
         let kinds = [
-            Kind::Resistor { ohms: 1.0 },
-            Kind::Led {
-                color: protobench_project::LedColor::Red,
-            },
-            Kind::Diode,
-            Kind::Switch { closed: false },
-            Kind::Button,
-            Kind::Motor,
-            Kind::Transistor,
-            Kind::RgbLed,
-            Kind::SevenSegment,
-            Kind::Relay,
-            Kind::ShiftRegister,
+            Kind::ours("resistor").with("ohms", 1.0),
+            Kind::ours("led").with_chosen("color", "red"),
+            Kind::ours("diode"),
+            Kind::ours("switch").with("closed", 0.0),
+            Kind::ours("button"),
+            Kind::ours("motor"),
+            Kind::ours("transistor"),
+            Kind::ours("rgb_led"),
+            Kind::ours("seven_segment"),
+            Kind::ours("relay"),
+            Kind::ours("shift_register"),
         ];
         for kind in kinds {
             let mut fitted = 0;
@@ -447,9 +458,7 @@ mod tests {
 
     #[test]
     fn an_led_fits_in_the_pins_of_the_board() {
-        let led = Kind::Led {
-            color: protobench_project::LedColor::Red,
-        };
+        let led = Kind::ours("led").with_chosen("color", "red");
         let at = |name| terminal(Terminal::parse(name).unwrap());
         let over = (at("D13") + at("GND3")) / 2.0 + Vec3::new(0.5, -3.0, 1.0);
         let names = |turn| {
@@ -459,23 +468,23 @@ mod tests {
         assert_eq!(names(0), ["GND3", "D13"]);
         assert_eq!(names(2), ["D13", "GND3"]);
         assert_eq!(pins(led, Vec3::new(30.0, 0.0, 25.0), 0), None);
-        assert_eq!(pins(Kind::Relay, over, 0), None);
+        assert_eq!(pins(Kind::ours("relay"), over, 0), None);
     }
 
     #[test]
     fn wherever_a_part_is_held_its_legs_are_not_joined() {
         let kinds = [
-            Kind::Resistor { ohms: 1.0 },
-            Kind::Diode,
-            Kind::Button,
-            Kind::Switch { closed: false },
-            Kind::LightSensor { light: 0.5 },
-            Kind::Buzzer,
-            Kind::PassiveBuzzer,
-            Kind::RgbLed,
-            Kind::SevenSegment,
-            Kind::Relay,
-            Kind::ShiftRegister,
+            Kind::ours("resistor").with("ohms", 1.0),
+            Kind::ours("diode"),
+            Kind::ours("button"),
+            Kind::ours("switch").with("closed", 0.0),
+            Kind::ours("light_sensor").with("light", 0.5),
+            Kind::ours("buzzer"),
+            Kind::ours("passive_buzzer"),
+            Kind::ours("rgb_led"),
+            Kind::ours("seven_segment"),
+            Kind::ours("relay"),
+            Kind::ours("shift_register"),
         ];
         for kind in kinds {
             for turn in 0..4 {

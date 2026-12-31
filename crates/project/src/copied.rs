@@ -209,9 +209,12 @@ mod tests {
     fn two() -> Project {
         let mut project = Project::empty("Two", "blink.hex");
         let ends = legs(&[&["c1", "c5"], &["c8", "c9"]]);
-        project.add_part(Kind::Resistor { ohms: 330.0 }, ends[0].clone());
+        project.add_part(Kind::ours("resistor").with("ohms", 330.0), ends[0].clone());
         let color = LedColor::Blue;
-        let led = project.add_part(Kind::Led { color }, ends[1].clone());
+        let led = project.add_part(
+            Kind::ours("led").with_chosen("color", color.word()),
+            ends[1].clone(),
+        );
         project.parts[led].name = Some("Porch light".to_owned());
         project.parts[led].locked = true;
         project.add_wire(at("D8"), at("a1"));
@@ -282,8 +285,11 @@ mod tests {
     fn what_lies_on_the_desk_has_legs_of_its_own() {
         let mut project = Project::empty("Loose", "blink.hex");
         let color = LedColor::Red;
-        project.add_part(Kind::Led { color }, project.loose(2));
-        project.add_part(Kind::Buzzer, project.loose(2));
+        project.add_part(
+            Kind::ours("led").with_chosen("color", color.word()),
+            project.loose(2),
+        );
+        project.add_part(Kind::ours("buzzer"), project.loose(2));
         project.add_wire(at("~2"), at("~3"));
         project.add_wire(at("GND"), at("~4"));
         let stand = |n: usize| (n == 1).then_some([90.0, 70.0]);

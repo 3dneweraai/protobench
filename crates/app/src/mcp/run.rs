@@ -1015,7 +1015,7 @@ mod tests {
     /// What the first project says of a run with that for its resistor.
     fn with(ohms: f64, ms: u64) -> String {
         let mut opened = Opened::blink().unwrap();
-        opened.project.parts[0].kind = Kind::Resistor { ohms };
+        opened.project.parts[0].kind = Kind::ours("resistor").with("ohms", ohms);
         let mut sim = Sim::new(opened).unwrap();
         let steps = [json!({"ms": ms})];
         let source = Source::default();
