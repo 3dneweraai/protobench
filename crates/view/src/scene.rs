@@ -1,5 +1,7 @@
 //! From a project to things on a desk.
 
+use std::borrow::Borrow;
+
 use glam::{Quat, Vec2, Vec3};
 use protobench_library::PieceKind;
 use protobench_project::{Board, Kind, LedColor, Part, Paths, Project, Terminal, Wire};
@@ -361,9 +363,10 @@ impl Ghost {
     }
 
     /// Whether it would be inside one of these. Legs and skirts may touch.
-    pub fn is_inside<'a>(&self, others: impl IntoIterator<Item = &'a Body>) -> bool {
+    pub fn is_inside(&self, others: impl IntoIterator<Item = impl Borrow<Body>>) -> bool {
         let own = self.body;
         others.into_iter().any(|other| {
+            let other: &Body = other.borrow();
             let deep = own.max.min(other.max) - own.min.max(other.min);
             deep.x > 2.0 && deep.z > 2.0
         })
