@@ -58,7 +58,6 @@ const ACTIONS: &[Action] = &[Action::new(
     |app, _| app.toggle_analyzer(),
 )
 .key(Modifiers::NONE, Key::C)
-.on(|app| app.states.get::<Analyzer>().open)
 .at(45)];
 
 /// Narrower than this, the sheet is all of the window.

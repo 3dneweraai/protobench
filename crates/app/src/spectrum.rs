@@ -51,7 +51,6 @@ const ACTIONS: &[Action] = &[
         |app, _| app.open_spectrum(View::Signal),
     )
     .key(Modifiers::NONE, Key::Q)
-    .on(|app| app.states.get::<Looks>().open)
     .at(48),
     Action::new(
         "bode",
