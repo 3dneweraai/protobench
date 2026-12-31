@@ -1123,8 +1123,8 @@ impl Scene {
 
     fn button(&mut self, a: Vec3, b: Vec3) -> Body {
         let center = (a + b) / 2.0;
-        // On a real table it has four legs, and the two that are named are
-        // across from each other: it is as straight as with one column.
+        // The two legs that are named are opposite corners of the four, and it
+        // stands as straight as one with two legs, in one column.
         let apart = b - a;
         let has_four = apart.x.abs() > 1.0 && apart.z.abs() > 1.0;
         let along = if has_four {

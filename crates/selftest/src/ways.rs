@@ -2,72 +2,34 @@
 //! of the circuit to another. The solver cannot tell a pin that floats from one
 //! that is held by the ten gigaohms of an open button; this can.
 
+use protobench_library::How;
 use protobench_project::{Kind, Netlist, Project, Terminal};
 
 use crate::protocol::{PINS, pin_of};
 
 /// The legs of a part that push: what they are at is up to the part.
 pub(crate) fn outputs(kind: Kind) -> &'static [usize] {
-    match kind {
-        // Q1 to Q7, Q7S and Q0.
-        Kind::ShiftRegister => &[0, 1, 2, 3, 4, 5, 6, 8, 14],
-        Kind::DistanceSensor { .. } => &[2],
-        Kind::MotionSensor { .. } => &[1],
-        _ => &[],
-    }
+    &kind.package().outputs
 }
 
-/// The ways through a part, as it lies there with nobody's hand on it.
+/// The ways through a part, as it lies there with nobody's hand on it: not
+/// from the collector of a transistor, which is shut, nor through a contact
+/// that is open.
 fn conducts(kind: Kind) -> Vec<(usize, usize)> {
-    let all = kind.branches();
-    let some = |which: &[usize]| which.iter().filter_map(|n| all.get(*n).copied()).collect();
-    match kind {
-        Kind::Button
-        | Kind::Switch { closed: false }
-        | Kind::Keypad
-        | Kind::Capacitor { .. }
-        | Kind::Electrolytic { .. } => Vec::new(),
-        // The two resistors of the one, and not its contacts; the coil of the
-        // other, and the contact that rests closed.
-        Kind::Encoder { .. } | Kind::Relay => some(&[0, 1]),
-        // From the base to the emitter: the rest is shut.
-        Kind::Transistor => some(&[1]),
-        // What it takes, and not what each output gives.
-        Kind::ShiftRegister => some(&[0]),
-        _ => all.to_vec(),
-    }
+    let settings = kind.settings();
+    kind.package().ways(|way| match way.how {
+        How::Contact => way.closed.holds(&settings),
+        How::Metal | How::Diode | How::Light | How::Resists | How::Supply => true,
+        How::Channel | How::Holds | How::Pushes => false,
+    })
 }
-
-/// The least that keeps a pin well under the 40 mA it takes, in ohms.
-const LIMITS: f64 = 200.0;
 
 /// The ways through a part that let by more than a pin should take, now or
-/// once a hand or its coil closes them.
+/// once a hand or its coil closes them: under 200 Ω, which keep a pin well
+/// under its 40 mA.
 fn opens(kind: Kind) -> Vec<(usize, usize)> {
-    let all = kind.branches();
-    let some = |which: &[usize]| which.iter().filter_map(|n| all.get(*n).copied()).collect();
-    match kind {
-        Kind::Resistor { ohms } if ohms >= LIMITS => Vec::new(),
-        Kind::Resistor { .. }
-        | Kind::Button
-        | Kind::Switch { .. }
-        | Kind::Keypad
-        | Kind::Relay
-        // The end of a knob that is turned all the way.
-        | Kind::Potentiometer { .. }
-        | Kind::Led { .. }
-        | Kind::RgbLed
-        | Kind::SevenSegment
-        | Kind::Diode
-        | Kind::Transistor
-        | Kind::Buzzer
-        | Kind::PassiveBuzzer
-        | Kind::Motor
-        | Kind::Servo
-        | Kind::Ws2812 => all.to_vec(),
-        Kind::Encoder { .. } => some(&[2, 3, 4]),
-        _ => Vec::new(),
-    }
+    let settings = kind.settings();
+    kind.package().ways(|way| way.strong.holds(&settings))
 }
 
 /// Points of the circuit, and what is joined to what.

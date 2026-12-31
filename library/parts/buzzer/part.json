@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "buzzer",
+  "letter": "B",
+  "legs": [
+    {"name": "+"},
+    {"name": "-"}
+  ],
+  "branches": [
+    {"between": ["+", "-"], "how": "resists", "strong": true}
+  ],
+  "stands": {"placed": 4}
+}

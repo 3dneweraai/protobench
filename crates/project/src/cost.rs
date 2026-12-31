@@ -538,14 +538,9 @@ struct Line {
 
 impl From<&Buy> for Line {
     fn from(buy: &Buy) -> Self {
-        let kind = buy.good.key();
-        let id = match buy.good.value() {
-            Some(value) => format!("{kind}:{value}"),
-            None => kind.clone(),
-        };
         Self {
-            id,
-            kind,
+            id: buy.good.id(),
+            kind: buy.good.key(),
             count: buy.count as u64,
         }
     }
