@@ -4,7 +4,7 @@
 
 import { readFile } from "node:fs/promises";
 
-import { read, wait } from "../web-page.mjs";
+import { read } from "../web-page.mjs";
 
 export const order = 40;
 
@@ -18,17 +18,17 @@ export const test = async (web) => {
   await web.open();
   const until = (what, why) => web.until(what, why, { tell: "JSON.stringify({ ...uno, flash: 0, out: 0 })" });
   await web.press("board");
-  await wait(1500);
+  await web.drawn(10);
   await web.save("board");
   if (await web.evaluate("uno.asked.length + uno.opened")) throw new Error("a port was asked for before a click");
   await web.click(CHOOSE);
   await until("uno.asked.length === 1", "the browser was not asked for a port");
-  await wait(2000);
+  await web.drawn(10);
   await web.save("board-chosen");
   if (await web.evaluate("uno.opened")) throw new Error("the port was opened before anything was to be sent");
   await web.click(SEND);
   await until("uno.opened === 1 && !uno.isOpen", "nothing was sent, or the port was kept");
-  await wait(1000);
+  await web.drawn(10);
   await web.save("board-sent");
   const crossing = await read("examples/crossing/crossing.hex");
   const code = crossing.split(/\r?\n/).filter((line) => /^:.{6}00/.test(line)).flatMap((line) => {
