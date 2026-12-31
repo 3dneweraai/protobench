@@ -88,6 +88,11 @@ impl Attachment {
         Self::of("code.txt", "text/plain", text.as_bytes())
     }
 
+    /// What a real board did, beside the simulated one, in words.
+    pub fn board(text: &str) -> Option<Self> {
+        Self::of("real-board.txt", "text/plain", text.as_bytes())
+    }
+
     /// A picture of the bench, as a PNG. Sentry shows one by this name beside
     /// the report.
     pub fn picture(png: &[u8]) -> Option<Self> {
@@ -260,6 +265,7 @@ mod tests {
         let with = [
             Attachment::project("{\n}"),
             Attachment::code("void loop() {}\n"),
+            Attachment::board("D8 stays low\n"),
             Attachment::picture(b"\x89PNG\n\xff"),
         ];
         let with = with.into_iter().flatten().collect();
@@ -271,11 +277,13 @@ mod tests {
                 &Value::Null,
                 &json!("project.json"),
                 &json!("code.txt"),
+                &json!("real-board.txt"),
                 &json!("screenshot.png")
             ]
         );
         assert_eq!(things[1].1, b"{\n}");
         assert_eq!(things[2].1, b"void loop() {}\n");
-        assert_eq!(things[3].1, b"\x89PNG\n\xff");
+        assert_eq!(things[3].1, b"D8 stays low\n");
+        assert_eq!(things[4].1, b"\x89PNG\n\xff");
     }
 }

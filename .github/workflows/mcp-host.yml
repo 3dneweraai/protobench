@@ -1,0 +1,142 @@
+name: Hosted bench
+
+# A tag `mcp-vX.Y.Z` puts that commit to run as the bench anyone reaches at
+# https://protobench-mcp.3dneweraai.com/mcp: docs/mcp-hosting.md. The tags
+# `v*` are the releases of the program for a computer, and are not this.
+#
+# The image is built here and kept at ghcr.io/3dneweraai/protobench-mcp with
+# the tag `vX.Y.Z`. The server is then told that tag and nothing else: which
+# image it fetches, and how it starts it, are written on the server and inside
+# the image (`deploy/`), so what a key from here can do is put up a release
+# that was already published.
+#
+# Needs six repository secrets, all of the way in and none of the bench:
+#   CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET   to pass the Cloudflare
+#                                                  Access in front of the SSH
+#   DEPLOY_SSH_HOST, DEPLOY_SSH_USER               where, and as whom
+#   DEPLOY_SSH_KNOWN_HOSTS                         the key of the server
+#   DEPLOY_SSH_KEY                                 a key that can only say
+#                                                  `deploy vX.Y.Z` and `status`
+on:
+  push:
+    tags:
+      - 'mcp-v[0-9]+.[0-9]+.[0-9]+'
+
+# One at a time, and never stopped half way: a release that was stopped while
+# the server changed version leaves nobody knowing which one runs.
+concurrency:
+  group: mcp-host
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/3dneweraai/protobench-mcp
+
+jobs:
+  image:
+    name: Build and publish the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      # `mcp-v1.2.3` is the tag here, `v1.2.3` the one of the image.
+      - id: version
+        run: echo "version=${GITHUB_REF_NAME#mcp-}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: tools/mcp-host/Dockerfile
+          # The server is x86_64.
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true
+
+  deploy:
+    name: Put it to run
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # The server fetches the image with the token of this run, which is
+      # worth this run alone and is never written there.
+      packages: read
+    env:
+      TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+    steps:
+      # A fixed version, and the file is the one that was looked at.
+      - name: Install cloudflared
+        env:
+          VERSION: "2026.12.2"
+          SHA256: "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2"
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/cloudflared \
+            "https://github.com/cloudflare/cloudflared/releases/download/${VERSION}/cloudflared-linux-amd64"
+          echo "${SHA256}  /tmp/cloudflared" | sha256sum -c -
+          sudo install -m 0755 /tmp/cloudflared /usr/local/bin/cloudflared
+      - name: Set up SSH through the tunnel
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
+          cat >> ~/.ssh/config <<EOF
+          Host bench
+            HostName $SSH_HOST
+            User $SSH_USER
+            IdentityFile ~/.ssh/id_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+            ProxyCommand /usr/local/bin/cloudflared access ssh --hostname %h
+          EOF
+          chmod 600 ~/.ssh/config
+      - name: Deploy
+        env:
+          VERSION: ${{ needs.image.outputs.version }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ssh -o ConnectTimeout=30 bench "deploy ${VERSION}" <<< "$GHCR_TOKEN"
+      - name: What runs after it
+        if: always()
+        run: ssh -o ConnectTimeout=30 bench status < /dev/null || true
+      # From here, as anyone would: the tunnel, the address and the answer.
+      - name: Ask it from outside
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 https://protobench-mcp.3dneweraai.com/health || echo 000)
+            [ "$code" = 200 ] && exit 0
+            sleep 5
+          done
+          echo "the bench answered $code at /health" >&2
+          exit 1
