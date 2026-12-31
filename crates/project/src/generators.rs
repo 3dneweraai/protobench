@@ -144,6 +144,29 @@ impl Project {
         }
     }
 
+    /// Puts the generators back on what they were on in a project whose parts
+    /// were laid anew: those on a pin of the board stay, and those on a leg go
+    /// to the same leg of the same part. What they were on may not be there any
+    /// more, and then they are on nothing.
+    pub fn refit_generators(&mut self, was: &Self) {
+        let refit = |at: Terminal, now: &Self| {
+            if at.is_on_board() {
+                return Some(at);
+            }
+            let mut legs = was.parts.iter().flat_map(|part| {
+                let legs = part.legs.iter().enumerate();
+                legs.map(move |(leg, own)| (part, leg, *own))
+            });
+            let (part, leg, _) = legs.find(|(.., own)| own.strip() == at.strip())?;
+            now.part(&part.id)?.legs.get(leg).copied()
+        };
+        let mut all = std::mem::take(&mut self.generators);
+        for to in all.iter_mut().flat_map(|one| &mut one.to) {
+            *to = to.and_then(|at| refit(at, self));
+        }
+        self.generators = all;
+    }
+
     /// The generators of two hands put together, by their names: `pick` says
     /// whose stays of one both have.
     pub(crate) fn merge_generators<'a>(

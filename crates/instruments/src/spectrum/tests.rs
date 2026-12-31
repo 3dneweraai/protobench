@@ -89,6 +89,15 @@ fn what_repeats_is_found_when_there_is_none_of_it() {
 }
 
 #[test]
+fn the_largest_tones_are_told_first() {
+    let spectrum = seen(|at| libm::sin(TAU * 2_000.0 * at) + 3.0 * libm::sin(TAU * 7_100.0 * at));
+    let tones = spectrum.strongest();
+    assert!(near(tones[0].hertz, 7_100.0, 0.001), "{tones:?}");
+    assert!(near(tones[1].hertz, 2_000.0, 0.001), "{tones:?}");
+    assert_eq!(seen(|_| 3.3).strongest(), []);
+}
+
+#[test]
 fn a_glitch_too_short_for_a_sample_still_counts() {
     // A pulse of 10 ns, each millisecond: a sample is 1.5 µs.
     let mut moments = Vec::new();

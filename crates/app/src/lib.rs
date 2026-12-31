@@ -31,6 +31,7 @@ mod firmware;
 #[cfg(not(target_arch = "wasm32"))]
 mod follow;
 mod gallery;
+mod generator;
 mod github;
 mod guide;
 mod history;
@@ -77,6 +78,7 @@ mod sim;
 #[cfg(not(target_arch = "wasm32"))]
 mod sketches;
 mod sound;
+mod spectrum;
 mod store;
 mod text;
 mod theme;

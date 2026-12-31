@@ -392,6 +392,21 @@ fn one_that_could_not_be_on_a_table_is_refused() {
 }
 
 #[test]
+fn it_is_on_the_same_leg_when_all_is_laid_again() {
+    let mut was = Project::empty("Test", "test.hex");
+    was.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("c3"), at("c7")]);
+    // One in the column of a leg, one on a pin, and one on nothing.
+    for on in ["a7", "D2", "a20"] {
+        was.add_generator(square(50.0), vec![Some(at(on))]);
+    }
+    let mut now = was.clone();
+    now.parts[0].legs = vec![at("d10"), at("d14")];
+    now.refit_generators(&was);
+    let to: Vec<_> = now.generators.iter().map(|one| one.to[0]).collect();
+    assert_eq!(to, [Some(at("d14")), Some(at("D2")), None]);
+}
+
+#[test]
 fn two_hands_put_generators_on_the_same_bench() {
     let base = alone(square(50.0), &["D2"]);
     let (mut ours, mut theirs) = (base.clone(), base.clone());

@@ -114,6 +114,18 @@ impl Spectrum {
         self.mean
     }
 
+    /// The tones that stand out, the largest first: what there is to tell of a
+    /// signal that does not repeat.
+    pub fn strongest(&self) -> Vec<Tone> {
+        let tones = self.peaks().into_iter().map(|(place, volts)| Tone {
+            hertz: place * self.step,
+            volts,
+        });
+        let mut tones: Vec<Tone> = tones.collect();
+        tones.sort_by(|a, b| b.volts.total_cmp(&a.volts));
+        tones
+    }
+
     /// Everything that stands out, from the lowest: where, among the
     /// frequencies, and how high.
     fn peaks(&self) -> Vec<(f64, f64)> {

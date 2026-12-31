@@ -109,7 +109,9 @@ it and its repository stay as they are. The versions a project has on GitHub are
 seen in the window only.
 
 [The logic analyzer](analyzer.md#capture) tells of the one that records the lines and
-reads what is said on them.
+reads what is said on them, [the generators](generator.md#drive) of the one that
+puts a signal on a point, and [the spectrum](spectrum.md#spectrum) of the two that
+tell what a signal is made of and what a filter does to it.
 
 The window that `show` opens follows the project file. Each time `build`
 writes it again, the bench changes within about a second to what it holds now,

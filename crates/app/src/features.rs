@@ -15,6 +15,7 @@ pub(crate) static FEATURES: &[&Feature] = &[
     &crate::company::FEATURE,
     &crate::copies::FEATURE,
     &crate::files::FEATURE,
+    &crate::generator::FEATURE,
     &crate::inspect::FEATURE,
     &crate::language::FEATURE,
     #[cfg(not(target_arch = "wasm32"))]
@@ -37,6 +38,7 @@ pub(crate) static FEATURES: &[&Feature] = &[
     &crate::shopping::FEATURE,
     &crate::sides::FEATURE,
     &crate::sound::FEATURE,
+    &crate::spectrum::FEATURE,
     &crate::together::FEATURE,
     &crate::versions::FEATURE,
     &crate::visit::FEATURE,
