@@ -37,9 +37,10 @@ for what Protobench does not notice by itself: a part that does not behave as
 the real one, something that looks wrong. What you write goes as you wrote it,
 but for the keys of an account and the folders of your computer, which are
 taken out.
-With it goes what is listed below, and three things only when you tick them,
-each time: your project, a picture of the bench, and what a real board did, if
-you tested or compared one. The last two are shown there before they go. What you wrote and did not send is there if you open it again,
+With it goes what is listed below, and four things only when you tick them,
+each time: your project, a picture of the bench, what a real board did, if you
+tested or compared one, and the run. The picture and what the board did are shown
+there before they go. What you wrote and did not send is there if you open it again,
 until Protobench is closed.
 
 **Report this**, under what a test of the wiring or a comparison found, opens
@@ -77,9 +78,17 @@ text and a link to an issue, to show you, and it sends nothing.
   any computer is left, such as `crates/app/src/app.rs`.
 - What you see on the screen.
 
-The circuit and the code, the picture of the bench, and what a real board did,
-with what your program printed on it, go only when they are ticked, for that one
-report.
+The circuit and the code, the picture of the bench, the run, and what a real
+board did, with what your program printed on it, go only when they are ticked, for
+that one report.
+
+**With the run too** is off each time as well. Ticked, `run.json` goes: the
+circuit, its program and its code, and all that was done to the bench since it was
+turned on, which is each button and knob, when, and every line typed to the board.
+Where the project is published is taken out of it.
+With it whoever gets the report sees the very same run. It is offered when you
+tell of a problem and when the simulation stopped, and never after a crash that
+closed the window.
 
 ## How that is held to
 

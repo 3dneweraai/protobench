@@ -2,12 +2,14 @@
 
 mod above;
 mod accuracy;
+mod again;
 mod analyzer;
 mod app;
 mod arrange;
 mod assembly;
 mod assistant;
 mod bars;
+mod before;
 mod bench;
 mod board;
 mod bundle;
@@ -499,6 +501,25 @@ impl Opened {
 /// by hand, the window shows what it holds now.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run(opened: Opened, file: Option<std::path::PathBuf>) -> eframe::Result {
+    window(opened, |app| {
+        if let Some(file) = file {
+            app.follow(file);
+        }
+    })
+}
+
+/// The same for a run that was saved: it is done again, and the window shows
+/// where it got to.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_saved(bundle: Bundle) -> eframe::Result {
+    let opened = bundle.opened.clone();
+    let name = opened.project.name.clone();
+    window(opened, move |app| app.open_bundle(&name, bundle))
+}
+
+/// Opens the window with this on the bench, and does the rest as it opens.
+#[cfg(not(target_arch = "wasm32"))]
+fn window(opened: Opened, then: impl FnOnce(&mut App) + 'static) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Protobench")
@@ -514,9 +535,7 @@ pub fn run(opened: Opened, file: Option<std::path::PathBuf>) -> eframe::Result {
             let mut app = App::new(cc, opened)?;
             let (recorder, ready) = (app.trail.recorder.clone(), app.offers.ready.clone());
             faults::watch(recorder, ready, faults::file());
-            if let Some(file) = file {
-                app.follow(file);
-            }
+            then(&mut app);
             Ok(Box::new(app))
         }),
     )

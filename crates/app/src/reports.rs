@@ -78,12 +78,16 @@ struct Offer {
     saw: String,
     /// What the bench looks like, once it was drawn.
     picture: Option<Picture>,
+    /// The run that led to it, when it is of the bench there is.
+    run: Option<Attachment>,
     /// What the real board did, when it was asked something.
     board: Option<String>,
-    /// What they ticked: that the project goes with it, the picture too, what
-    /// the real board did, and that the next ones go without asking.
+    /// What they ticked: that the project goes with it, the picture and the
+    /// run too, what the real board did, and that the next ones go without
+    /// asking.
     with_project: bool,
     with_picture: bool,
+    with_run: bool,
     with_board: bool,
     always: bool,
     /// Whether the report itself shows, and what it says.
@@ -102,9 +106,11 @@ impl Offer {
             when,
             saw: String::new(),
             picture: None,
+            run: None,
             board: None,
             with_project: false,
             with_picture: false,
+            with_run: false,
             with_board: false,
             always: false,
             is_open: false,
@@ -129,7 +135,8 @@ impl Offer {
         let board = self.board.as_deref().filter(|_| self.with_board);
         let board = board.and_then(Attachment::board);
         let project = project.into_iter().flatten();
-        project.chain(board).chain(picture).collect()
+        let run = self.run.clone().filter(|_| self.with_run);
+        project.chain(board).chain(picture).chain(run).collect()
     }
 
     /// Reads again what would go, to the letter.
@@ -492,6 +499,18 @@ fn with_picture() -> (&'static str, &'static str) {
     )
 }
 
+fn with_run() -> (&'static str, &'static str) {
+    (
+        tr("With the run too", "Com a execução também"),
+        tr(
+            "The circuit, its program and all that was done since it was turned on, with what was \
+             typed to the board. With it the very same run is seen again.",
+            "O circuito, o programa e tudo o que foi feito desde que ligou, com o que foi \
+             digitado para a placa. Com ela, a mesma execução é vista de novo.",
+        ),
+    )
+}
+
 fn with_board() -> (&'static str, &'static str) {
     (
         tr(
@@ -636,6 +655,7 @@ impl App {
             || self.projects.is_asking()
             || self.history.sheet.is_asking();
         self.offers.next(!is_busy);
+        self.reports_run();
         self.ask_about_a_report(ctx);
     }
 
@@ -655,6 +675,7 @@ impl App {
         let recorder = &self.trail.recorder;
         let mut offer = Offer::new(self.offers.ready.told(recorder), When::Now);
         offer.saw = std::mem::take(&mut self.offers.draft);
+        offer.run = self.run_of_a_report();
         offer.board = self.selftest_letter();
         offer.with_board = telling == Telling::Board && offer.board.is_some();
         offer.tell(recorder);
@@ -665,6 +686,25 @@ impl App {
             .post
             .has_address()
             .then(|| self.shoot_bench(PICTURE));
+    }
+
+    /// Of what stopped the simulation, the run that did is still there.
+    fn reports_run(&mut self) {
+        let offer = self.offers.showing.as_ref();
+        let is_of_it = offer.is_some_and(|offer| {
+            offer.is_new && offer.caught.report.fault.what == What::Simulation
+        });
+        if is_of_it && self.sim.error.is_some() {
+            let run = self.run_of_a_report();
+            if let Some(offer) = &mut self.offers.showing {
+                offer.run = run;
+            }
+        }
+    }
+
+    /// The run so far, for whoever gets the report to see it again.
+    fn run_of_a_report(&self) -> Option<Attachment> {
+        Attachment::run(&self.run_in_text(true)?)
     }
 
     /// Takes the picture of the bench, once it was drawn, to the report that
@@ -830,6 +870,12 @@ impl Offer {
                 let image = egui::Image::new(&shown).max_width(wide).corner_radius(8);
                 ui.add(image.alt_text(tr("The picture of the bench", "A foto da bancada")));
             });
+        }
+        if self.run.is_some() {
+            let (name, what) = with_run();
+            if tick(ui, &mut self.with_run, name, what) {
+                self.read();
+            }
         }
         if sends && !self.is_told() {
             let (name, what) = without_asking();
