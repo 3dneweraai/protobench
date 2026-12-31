@@ -1003,6 +1003,7 @@ mod tests {
     fn what_is_held_by_a_leak_alone_is_still_when_only_rounding_moves_it() {
         // A digit with no ground, some of its segments pulled up: nothing goes
         // through the joint of its two middle legs, and it moves with them.
+        let mut most = 0;
         for volts in [3.3, 4.5, 5.0] {
             for (up, floating) in (1..5).flat_map(|up| (0..5).map(move |more| (up, more))) {
                 let (middle, other) = (up + floating, up + floating + 1);
@@ -1013,14 +1014,15 @@ mod tests {
                 drives.push((other + 1, source(0.0, 25.0)));
                 let before = crate::math::ROUNDS.get();
                 let circuit = solved(other + 2, elements, &drives);
-                let rounds = crate::math::ROUNDS.get() - before;
-                assert!(rounds < 40, "{volts} V, {up} and {floating}: {rounds}");
+                most = most.max(crate::math::ROUNDS.get() - before);
                 let at = |node| circuit.voltage(NodeId(node)).unwrap().0;
                 // It takes a leak to hold it: far less than lights a segment.
                 assert!((volts - 1.5..volts - 0.2).contains(&at(middle)));
                 assert!((at(middle) - at(other)).abs() < 1e-9);
             }
         }
+        // Rounding alone would go on for all of the 200 there may be.
+        assert!(most < 40, "{most}");
     }
 
     #[test]
