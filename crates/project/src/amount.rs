@@ -38,9 +38,8 @@ pub const BANDS: [[&str; 2]; 12] = [
 pub fn bands<const DIGITS: usize>(ohms: f64) -> ([usize; DIGITS], usize) {
     const GOLD: usize = 10;
     const SILVER: usize = 11;
-    let count = i32::try_from(DIGITS).unwrap_or(2);
     // The digits as one number, `limit` or more of it being one digit too many.
-    let limit = 10_f64.powi(count);
+    let limit = (0..DIGITS).fold(1.0, |limit, _| limit * 10.0);
     let (mut value, mut power) = (ohms, 0_i32);
     while value >= limit - 0.5 && power < 9 {
         value /= 10.0;

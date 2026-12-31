@@ -173,9 +173,9 @@ fn the_dimmer_is_told_as_it_is_built() {
         "Resistor 220 Ω, R2. hole c10; hole c14. Bands: red, red, brown, and gold. With five \
          bands: red, red, black, black, and the last one. Either way round.",
         "White LED, 5 mm, D1. + (long leg): hole d14; − (short leg): hole d15. The wrong way",
-        "Blue wire. pin 2; hole a22.",
-        "Orange wire. pin 9; hole a10.",
         "Yellow wire. pin A0; hole a4.",
+        "Orange wire. pin 9; hole a10.",
+        "Blue wire. pin 2; hole a22.",
         "Black wire. hole a3; − rail beside row a, near column 3. Any hole of that rail will do",
         "Black wire. hole a15; − rail beside row a, near column 15.",
         "Black wire. hole j24; − rail beside row j, near column 22.",
