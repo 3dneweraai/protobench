@@ -14,6 +14,7 @@ pub(crate) const FEATURE: Feature =
     Feature::new("language")
         .actions(ACTIONS)
         .bar(&[OnBar::new("language", Bar::Views, 40)
+            .leaves(20)
             .called(|_| tr("Language", "Idioma"))
             .signed(|_| Sign::Word(code()))
             .menu(Menu::new(8, |app, ui, _, _| {
@@ -88,6 +89,7 @@ mod tests {
     use crate::{
         App,
         app::tests::{picture, window},
+        bars::tests::press,
         store,
     };
 
@@ -98,8 +100,7 @@ mod tests {
     /// Picks a language in the window, from the button that names the one
     /// being spoken.
     fn pick(harness: &mut Harness<'static, App>, language: Language) {
-        harness.get_by_label(tr("Language", "Idioma")).click();
-        harness.run_steps(3);
+        press(harness, tr("Language", "Idioma"));
         harness.get_by_label(language.name()).click();
         harness.run_steps(3);
     }
@@ -117,7 +118,9 @@ mod tests {
             assert_eq!(text::language(), Language::Portuguese);
             assert_eq!(store::kept::language(), Some(Language::Portuguese));
             assert!(shows(&harness, "Pausar") && !shows(&harness, "Pause"));
-            assert!(shows(&harness, "Idioma") && !shows(&harness, "Language"));
+            // On a phone its button is in the menu of what left.
+            assert!(shows(&harness, "Idioma") || size.x < 820.0);
+            assert!(!shows(&harness, "Language"));
             // The choice is put away once made.
             assert!(!shows(&harness, "English"));
 
