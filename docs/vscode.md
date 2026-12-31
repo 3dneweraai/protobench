@@ -51,5 +51,5 @@ Nothing publishes it, and this is what it takes, once, by the owner:
    [Open VSX](https://open-vsx.org): `npx ovsx publish protobench.vsix`, with an
    account of its own.
 
-It is of little use to who has no `protobench` command, and there is no release
-of it yet: that comes first.
+It is of little use to who has no `protobench` command:
+[install.md](install.md) tells how to get it.
