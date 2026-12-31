@@ -2,7 +2,7 @@
 //! with only what is built so far, and what goes in now. The steps and their
 //! order are of `protobench-assembly`, and written down in `docs/assembly.md`.
 
-use eframe::egui::{Color32, Key, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, vec2};
+use eframe::egui::{Color32, Key, Modifiers, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, vec2};
 
 use crate::{
     app::App,
@@ -16,6 +16,8 @@ mod bench;
 mod panel;
 #[cfg(test)]
 mod tests;
+#[cfg(not(target_arch = "wasm32"))]
+mod tools;
 
 /// What it adds. In a wide window its button is in the panel beside the bench,
 /// in words: on the bar it would take the room of another.
@@ -25,6 +27,7 @@ pub(crate) const FEATURE: Feature = Feature::new("assembly")
     .shows(&[("building it for real", App::is_building)])
     .each_frame(App::assembly_watch)
     .stands_in(App::assembly_frame)
+    .tools(on_desk!(tools::TOOLS))
     .bar(&[OnBar::new("assembly", Bar::Views, 23)
         .when_narrow()
         .leaves(7)]);
@@ -84,6 +87,27 @@ const ACTIONS: &[Action] = &[
     .untold()
     .unlisted(),
 ];
+
+/// A sheet of paper coming out of a printer.
+fn printer(painter: &Painter, middle: Pos2, ink: Color32) {
+    let at = |x: f32, y: f32| middle + vec2(x, y);
+    let stroke = Stroke::new(1.5, ink);
+    let feed = [(-4.0, -3.0), (-4.0, -7.0), (4.0, -7.0), (4.0, -3.0)];
+    let feed = feed.map(|(x, y)| at(x, y)).to_vec();
+    painter.add(Shape::line(feed, stroke));
+    let sides = [
+        (-4.0, 3.5),
+        (-7.0, 3.5),
+        (-7.0, -3.0),
+        (7.0, -3.0),
+        (7.0, 3.5),
+        (4.0, 3.5),
+    ];
+    let sides = sides.map(|(x, y)| at(x, y)).to_vec();
+    painter.add(Shape::line(sides, stroke));
+    let sheet = Rect::from_min_max(at(-4.0, 1.0), at(4.0, 7.0));
+    painter.rect_stroke(sheet, 0.5, stroke, StrokeKind::Middle);
+}
 
 /// A part on its way into two holes.
 fn plugged(painter: &Painter, middle: Pos2, ink: Color32) {

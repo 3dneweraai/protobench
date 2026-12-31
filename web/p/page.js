@@ -265,6 +265,9 @@ const showWiring = () => {
   at("wiring").hidden = !sheet || sheet.legs.length + sheet.wires.length === 0;
   if (!sheet) return;
   inside("wiring", "h2").textContent = say("How to wire it", "Como montar");
+  at("steps").hidden = !known.steps;
+  at("steps").textContent = say("Step by step, with pictures", "Passo a passo, com figuras");
+  if (known.steps) at("steps").href = of(known.steps);
   const cell = (words) => element("td", { textContent: line(words, 200), dir: "auto" });
   const head = (...names) => element("thead", {}, element("tr", {},
     ...names.map((name) => element("th", { scope: "col", textContent: name }))));
@@ -369,7 +372,7 @@ const study = (told, hear) => new Promise((done) => {
     clearTimeout(late);
     late = setTimeout(end, PATIENCE);
     hear(data);
-    if ("schematic" in data) end();
+    if ("steps" in data) end();
   };
   reader.onerror = (event) => { event.preventDefault(); end(); };
   reader.postMessage(told);
@@ -420,6 +423,10 @@ const open = async () => {
         show();
       } else if (heard.schematic !== undefined && known.sheet) {
         known.drawing = heard.schematic && URL.createObjectURL(new Blob([heard.schematic], { type: "image/svg+xml" }));
+        show();
+      } else if (heard.steps && known.sheet) {
+        // One in each language, opened under the policy of this page.
+        known.steps = heard.steps.map((page) => URL.createObjectURL(new Blob([page], { type: "text/html;charset=utf-8" })));
         show();
       }
     }).then(() => {

@@ -15,8 +15,9 @@
      would take the style from it. -->
 <meta name="paginas-barra" content="nao">
 <!-- Nothing of a project is of this site: it is read from GitHub, shown as
-     text, and can run nothing. See docs/project-page.md. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; frame-src 'self'; base-uri 'none'; form-action 'none'">
+     text, and can run nothing. The page of its steps opens under this same
+     policy, and the hash is of its style. See docs/project-page.md. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'sha256-vpAutSky9gCJRBbSmfApBApAqL0tNw4DxNzjncZe4eE='; img-src 'self' blob:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Protobench</title>
 <meta name="description" content="A circuit made with Protobench: see it run, what it takes and how it is wired.">
 <link rel="stylesheet" href="page.css">
@@ -60,7 +61,9 @@
       <ul id="list"></ul>
       <div id="foot"></div>
     </section>
-    <section id="wiring" hidden><h2></h2><div class="sheet"><table id="legs"></table></div>
+    <section id="wiring" hidden>
+      <div class="head"><h2></h2><a class="button small" id="steps" target="_blank" hidden></a></div>
+      <div class="sheet"><table id="legs"></table></div>
       <div class="sheet"><table id="wires"></table></div></section>
   </div>
   <dialog id="embed" aria-labelledby="embed-title">

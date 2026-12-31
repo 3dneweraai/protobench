@@ -13,6 +13,7 @@ publish.workspace = true
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
+protobench-assembly.workspace = true
 protobench-project.workspace = true
 protobench-publish.workspace = true
 protobench-schematic.workspace = true

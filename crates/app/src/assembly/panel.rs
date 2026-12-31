@@ -6,15 +6,18 @@
 //! Until all of it is built nothing on it has power, as on the table, and then
 //! it runs: that is what the real one should do.
 
+use std::fmt::Write as _;
+
 use eframe::egui::{
-    self, Align, Align2, Color32, Context, Id, Key, Layout, Modifiers, Painter, Pos2, Rect,
-    RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, text::LayoutJob, vec2,
+    self, Align, Align2, Color32, Context, Id, Key, Layout, Modifiers, OpenUrl, Painter, Pos2,
+    Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, text::LayoutJob,
+    vec2,
 };
 use protobench_assembly::{Assembly, Stage, Step, What, Words};
-use protobench_project::{Kind, bands};
+use protobench_project::{Kind, Terminal, bands};
 use protobench_view::{BAND_COLORS, Camera, Thing};
 
-use super::{BACK, NEXT, bench, plugged};
+use super::{BACK, NEXT, bench, plugged, printer};
 use crate::{
     Opened,
     app::{App, EDGE, INSPECTOR, NARROW},
@@ -22,7 +25,7 @@ use crate::{
     panels::portrait,
     sim::Sim,
     store,
-    text::{self, tr},
+    text::{self, Language, tr},
     theme::{self, FINGER, Glass, Tokens, icon},
 };
 
@@ -72,6 +75,8 @@ enum Asked {
     Go(bool),
     First,
     Above,
+    /// All of the steps, on paper.
+    Page,
     /// To look it over with the real board, or back to the step.
     Check(bool),
     Close,
@@ -328,12 +333,29 @@ impl App {
         match asked {
             Some(Asked::Go(is_on)) => self.go_on_building(is_on),
             Some(Asked::Close) => self.close_assembly(),
+            Some(Asked::Page) => self.page_to_print(&ctx),
             Some(Asked::First | Asked::Above | Asked::Check(_)) | None => {}
         }
         if runs || asked.is_some() {
             ctx.request_repaint();
         }
         true
+    }
+
+    /// Keeps all of the steps as a page, and opens it where it can be printed.
+    fn page_to_print(&mut self, ctx: &Context) {
+        let language = usize::from(text::language() == Language::Portuguese);
+        let project = &self.sim.opened.project;
+        let page = Assembly::new(project).page(project, language);
+        let word = tr("step-by-step", "passo-a-passo");
+        let name = format!("{}-{word}", protobench_publish::slug(&project.name));
+        if let Some(path) = self.keep_file(&name, "html", page.as_bytes()) {
+            ctx.open_url(OpenUrl::new_tab(address_of(&path)));
+        }
+        // It is said in the panel, long enough to be read there.
+        if let Some((_, until)) = &mut self.said {
+            *until = self.now + 12.0;
+        }
     }
 
     /// Beside the bench, and from below on a phone.
@@ -371,6 +393,9 @@ impl App {
                     can_be_asked(ui, table)
                 });
                 asked = check.or(asked);
+                if let Some((text, _)) = &self.said {
+                    line(ui, text, theme::of(ui).ok);
+                }
                 ui.add_space(2.0);
                 asked = go_on(ui, table).or(asked);
                 asked
@@ -404,6 +429,10 @@ impl App {
                     if theme::drawn_button_of(ui, FINGER, name, is_on, draw).clicked() {
                         asked = Some(Asked::Above);
                     }
+                }
+                let page = tr("Page to print", "Página para imprimir");
+                if theme::drawn_button_of(ui, FINGER, page, false, printer).clicked() {
+                    asked = Some(Asked::Page);
                 }
                 if table.at > 0 {
                     let first = tr("Back to the first step", "Voltar pro primeiro passo");
@@ -602,8 +631,14 @@ fn where_it_goes(ui: &mut Ui, t: Tokens, assembly: &Assembly, step: Step, wire: 
         return;
     }
     let spots = assembly.words(step).spots;
+    // A chip has many legs, all in holes: the letter and the number do.
+    let is_many = places.len() > 4;
     let mut lines = Vec::new();
     for (leg, at) in &places {
+        if is_many && matches!(at, Terminal::Hole { .. }) {
+            lines.push((at.to_string(), leg.clone()));
+            continue;
+        }
         // Those of a button that are not in the words are holes too.
         let words = spots.iter().find(|spot| spot.at == *at);
         let words = words.map_or_else(
@@ -612,8 +647,7 @@ fn where_it_goes(ui: &mut Ui, t: Tokens, assembly: &Assembly, step: Step, wire: 
         );
         lines.push((words, leg.clone()));
     }
-    // A chip has many legs, and they are short.
-    let columns: u8 = if lines.len() > 4 { 2 } else { 1 };
+    let columns: u8 = if is_many { 2 } else { 1 };
     let wide = ui.available_width() / f32::from(columns);
     let mut dots: Vec<Pos2> = Vec::new();
     let rows = lines.chunks(usize::from(columns));
@@ -811,6 +845,23 @@ fn go_on(ui: &mut Ui, table: &Table) -> Option<Asked> {
         }
     });
     asked
+}
+
+/// A file as a browser is told of it.
+fn address_of(path: &std::path::Path) -> String {
+    let mut address = String::from("file://");
+    let path = path.to_string_lossy().replace('\\', "/");
+    if !path.starts_with('/') {
+        address.push('/');
+    }
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~:".contains(&byte) {
+            address.push(char::from(byte));
+        } else {
+            let _ = write!(address, "%{byte:02X}");
+        }
+    }
+    address
 }
 
 /// To the left, as the sign of the next step is to the right.

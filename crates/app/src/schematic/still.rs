@@ -369,6 +369,17 @@ impl App {
             return;
         };
         let name = file_name(&self.sim.opened.project.name);
+        self.keep_file(&name, kept.ending(), &bytes);
+    }
+
+    /// Puts a file among what the person downloads, and says where. Answers
+    /// where it is, when it is in a folder.
+    pub(crate) fn keep_file(
+        &mut self,
+        name: &str,
+        ending: &str,
+        bytes: &[u8],
+    ) -> Option<std::path::PathBuf> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let folder = self
@@ -377,8 +388,8 @@ impl App {
                 .folder
                 .clone()
                 .or_else(downloads);
-            let saved = folder.map(|folder| put_in(&folder, &name, kept.ending(), &bytes));
-            let told = match saved {
+            let saved = folder.map(|folder| put_in(&folder, name, ending, bytes));
+            let told = match &saved {
                 Some(Ok(path)) => format!("{} {}", tr("Saved:", "Salvo:"), path.display()),
                 Some(Err(error)) => format!("{} {error}", tr("Not saved:", "Não salvo:")),
                 None => tr(
@@ -388,16 +399,18 @@ impl App {
                 .into(),
             };
             self.tell(&told);
+            saved.and_then(Result::ok)
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let name = format!("{name}.{}", kept.ending());
-            if hand_over(&name, &bytes).is_none() {
+            let name = format!("{name}.{ending}");
+            if hand_over(&name, bytes).is_none() {
                 self.tell(tr(
                     "The browser did not take the file",
                     "O navegador não aceitou o arquivo",
                 ));
             }
+            None
         }
     }
 }
