@@ -12,6 +12,10 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      built:
+        description: The number of a run whose packages are tried again, with nothing built. A new trial of the same files, when only what tries them changed.
+        default: ""
 
 concurrency:
   group: release-${{ github.ref }}
@@ -27,6 +31,7 @@ env:
 jobs:
   build:
     name: Build (${{ matrix.target }})
+    if: ${{ !inputs.built }}
     strategy:
       # Each system says what is wrong with it, whatever the others say.
       fail-fast: false
@@ -125,7 +130,12 @@ jobs:
   whole:
     name: Put it together
     needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.built) }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To read what another run built.
+      actions: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -133,6 +143,8 @@ jobs:
           path: dist
           pattern: protobench-*
           merge-multiple: true
+          run-id: ${{ inputs.built || github.run_id }}
+          github-token: ${{ github.token }}
       - run: scripts/release.sh dist release | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
@@ -144,6 +156,7 @@ jobs:
   try:
     name: Install it (${{ matrix.on }})
     needs: whole
+    if: ${{ !cancelled() && needs.whole.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -197,6 +210,7 @@ jobs:
   bare:
     name: Install it (${{ matrix.image }}, bare)
     needs: whole
+    if: ${{ !cancelled() && needs.whole.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
