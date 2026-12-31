@@ -278,10 +278,15 @@ impl Bench {
     /// Puts an engine on the bench. Order matters only to settle ties: at the
     /// same instant, the engine added first goes first.
     pub fn add(&mut self, engine: impl Engine + 'static) -> EngineId {
+        self.add_boxed(Box::new(engine))
+    }
+
+    /// The same, for one whose kind is not known here.
+    pub fn add_boxed(&mut self, engine: Box<dyn Engine>) -> EngineId {
         let (first, count) = (self.pins.len(), engine.descriptor().pins.len());
         self.pins.resize(first + count, Pin::of(self.slots.len()));
         self.slots.push(Slot {
-            engine: Box::new(engine),
+            engine,
             first,
             count,
             next: None,

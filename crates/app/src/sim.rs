@@ -11,8 +11,8 @@ use std::iter;
 use protobench_contracts::{Span, Time};
 use protobench_core::{BenchError, ProbeId};
 use protobench_project::{
-    Along, Answer, Built, Did, Facts, Finding, Harm, Keys, Kind, Paths, Record, Severity, Terminal,
-    Wish, findings, why,
+    Along, Answer, Built, Did, Facts, Finding, Harm, Keys, Kind, Paths, Record, Severity, Shows,
+    Terminal, Wish, findings, why,
 };
 use protobench_scenario::{Act, Play, Recorder, Stage, View};
 use protobench_view::{Dots, Glow, Scene};
@@ -20,7 +20,7 @@ use web_time::Instant;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::signal::Count;
-use crate::{Opened, debug::Debugger, explain::LOUD, monitor::Heard, signal::Trace, sound::Voice};
+use crate::{Opened, debug::Debugger, monitor::Heard, signal::Trace, sound::Voice};
 
 /// How much of a frame the simulator may take, in seconds.
 const BUDGET: f64 = 0.011;
@@ -199,10 +199,11 @@ impl Sim {
         let scene = Scene::new(&opened.project);
         let mut buttons = 0;
         let button_of = opened.project.parts.iter().map(|part| {
-            let count = match part.kind {
-                Kind::Button | Kind::Encoder { .. } => 1,
-                Kind::Keypad => Keys::COUNT,
-                _ => 0,
+            let package = part.kind.package();
+            let count = if package.keys.is_empty() {
+                usize::from(package.presses.is_some())
+            } else {
+                Keys::COUNT
             };
             (count > 0).then(|| {
                 buttons += count;
@@ -376,18 +377,21 @@ impl Sim {
         }
     }
 
-    /// Sets a switch or a light sensor with everything running.
-    pub(crate) fn set(&mut self, part: usize, kind: Kind) {
+    /// Sets a switch or a light sensor with everything running. Answers whether
+    /// it looks another way now.
+    pub(crate) fn set(&mut self, part: usize, kind: Kind) -> bool {
         if let Err(error) = self.built.set(part, kind) {
             self.error = Some(error.to_string());
-            return;
+            return false;
         }
-        self.opened.project.parts[part].kind = kind;
+        let was = std::mem::replace(&mut self.opened.project.parts[part].kind, kind);
         self.did_by_hand(|| Act::Set { part, kind });
-        if matches!(kind, Kind::Switch { .. }) {
-            // Its lever moves.
+        // The lever of a switch moves.
+        let is_other = !kind.looks_like(was);
+        if is_other {
             self.scene = Scene::new(&self.opened.project);
         }
+        is_other
     }
 
     /// What is wrong with the circuit, the worst first.
@@ -501,7 +505,9 @@ impl Sim {
     /// Whether it has keys, each held by itself.
     pub(crate) fn is_keypad(&self, part: usize) -> bool {
         let parts = &self.opened.project.parts;
-        parts.get(part).is_some_and(|p| p.kind == Kind::Keypad)
+        parts
+            .get(part)
+            .is_some_and(|p| !p.kind.package().keys.is_empty())
     }
 
     /// Holds down one part, or none: of a keypad, the key the finger is on.
@@ -806,23 +812,23 @@ impl Sim {
     /// while enough goes through it, a passive one while what it is given
     /// goes up and down often enough to be a note.
     pub(crate) fn voice(&self, part: usize) -> Option<Voice> {
-        match self.opened.project.parts.get(part)?.kind {
-            Kind::Buzzer if self.current(part).abs() > LOUD => Some(Voice {
-                hertz: Voice::BEEP,
-                level: 1.0,
-            }),
-            Kind::PassiveBuzzer => {
-                let tone = self.built.tone(part)?;
-                let hertz = tone.hertz(self.built.bench.now())?;
-                #[allow(clippy::cast_possible_truncation)]
-                Some(Voice {
-                    hertz: hertz as f32,
-                    // The coil straight on a pin swings by about 2 V.
-                    level: (tone.swing() / 2.0).sqrt().min(1.0) as f32,
-                })
-            }
-            _ => None,
+        let package = self.opened.project.parts.get(part)?.kind.package();
+        if package.shows.contains(&Shows::Note) {
+            let tone = self.built.tone(part)?;
+            let hertz = tone.hertz(self.built.bench.now())?;
+            #[allow(clippy::cast_possible_truncation)]
+            return Some(Voice {
+                hertz: hertz as f32,
+                // The coil straight on a pin swings by about 2 V.
+                level: (tone.swing() / 2.0).sqrt().min(1.0) as f32,
+            });
         }
+        let is_loud = package.shows.contains(&Shows::Sound)
+            && self.current(part).abs() > package.sounds_from()?;
+        is_loud.then_some(Voice {
+            hertz: Voice::BEEP,
+            level: 1.0,
+        })
     }
 
     /// Every buzzer that sounds now: none while time stands still.
@@ -939,12 +945,13 @@ impl Sim {
         let mut all = Vec::new();
         for (part, spinner) in self.scene.spin_of.iter().enumerate() {
             let Some(spinner) = *spinner else { continue };
-            let degrees = match self.opened.project.parts[part].kind {
-                // Three quarters of a turn from end to end, clockwise.
-                Kind::Potentiometer { turn, .. } => 135.0 - turn * 270.0,
-                Kind::Servo => self.built.moves(part).angle,
-                _ => -self.built.moves(part).angle,
+            let kind = self.opened.project.parts[part].kind;
+            let Some(by) = kind.package().drawing.turns() else {
+                continue;
             };
+            let mut settings = kind.settings();
+            settings.push(("angle", self.built.moves(part).angle));
+            let degrees = by.with(&settings);
             all.resize(all.len().max(spinner + 1), 0.0);
             #[allow(clippy::cast_possible_truncation)]
             let degrees = degrees as f32;
@@ -1471,10 +1478,9 @@ mod tests {
         // Turned up, the line goes up where it is drawn next.
         sim.set(
             knob,
-            Kind::Potentiometer {
-                ohms: 10e3,
-                turn: 1.0,
-            },
+            Kind::ours("potentiometer")
+                .with("ohms", 10e3)
+                .with("turn", 1.0),
         );
         sim.run_for(Span::from_ms(300));
         assert_eq!(sim.error, None);
@@ -1684,20 +1690,20 @@ mod tests {
         assert_eq!(said(&sim), "0");
 
         // Three clicks clockwise: 16 ms each, and a light for each.
-        sim.set(knob, Kind::Encoder { position: 3 });
+        sim.set(knob, Kind::ours("encoder").with("position", 3.0));
         sim.run_for(Span::from_ms(20));
         assert_eq!(said(&sim), "0 1");
         sim.run_for(Span::from_ms(40));
         assert_eq!(said(&sim), "0 1 2 3");
         assert_eq!(lit(&mut sim), 3);
         // One back.
-        sim.set(knob, Kind::Encoder { position: 2 });
+        sim.set(knob, Kind::ours("encoder").with("position", 2.0));
         assert_eq!(lit(&mut sim), 2);
         // Far on: the level stops at its end, and comes back from there.
-        sim.set(knob, Kind::Encoder { position: 12 });
+        sim.set(knob, Kind::ours("encoder").with("position", 12.0));
         sim.run_for(Span::from_ms(200));
         assert_eq!(lit(&mut sim), 4);
-        sim.set(knob, Kind::Encoder { position: 11 });
+        sim.set(knob, Kind::ours("encoder").with("position", 11.0));
         assert_eq!(lit(&mut sim), 3);
         assert_eq!(said(&sim), "0 1 2 3 2 3 4 3");
 
@@ -1743,10 +1749,9 @@ mod tests {
         // and the light comes on.
         sim.set(
             sensor,
-            Kind::Dht11 {
-                celsius: 31.4,
-                humidity: 97.0,
-            },
+            Kind::ours("dht11")
+                .with("celsius", 31.4)
+                .with("humidity", 97.0),
         );
         sim.run_for(Span::from_ms(2_100));
         assert_eq!(sim.error, None);
@@ -1799,7 +1804,10 @@ mod tests {
         assert!((30..35).all(|x| dot(x, 7) == 0));
 
         // Warmer, and it follows.
-        sim.set(sensor, Kind::TemperatureSensor { celsius: 31.0 });
+        sim.set(
+            sensor,
+            Kind::ours("temperature_sensor").with("celsius", 31.0),
+        );
         sim.run_for(Span::from_ms(300));
         assert_eq!(sim.error, None);
         let lines = sim.built.screen(lcd).unwrap().lines();
@@ -1881,10 +1889,16 @@ mod tests {
         // A fifth of a second, for the eye to get used to it.
         let settled = |sim: &mut Sim| (0..4).map(|_| shines(sim)).last().unwrap();
         let dim = settled(&mut sim);
-        let Kind::Potentiometer { ohms, .. } = sim.opened.project.parts[knob].kind else {
-            panic!("R1 is the knob");
-        };
-        sim.set(knob, Kind::Potentiometer { ohms, turn: 0.9 });
+        let ohms = sim.opened.project.parts[knob]
+            .kind
+            .at("ohms")
+            .expect("a knob");
+        sim.set(
+            knob,
+            Kind::ours("potentiometer")
+                .with("ohms", ohms)
+                .with("turn", 0.9),
+        );
         let bright = settled(&mut sim);
         assert!(dim > 0.2 && bright > dim * 1.5, "{dim} and then {bright}");
         // It stays as it is: PWM does not show as a flicker.
@@ -2078,7 +2092,12 @@ mod tests {
         };
         assert!(number(last(&sim)).abs_diff(307) < 16);
         let (ohms, turn) = (10_000.0, 0.8);
-        sim.set(knob, Kind::Potentiometer { ohms, turn });
+        sim.set(
+            knob,
+            Kind::ours("potentiometer")
+                .with("ohms", ohms)
+                .with("turn", turn),
+        );
         run(&mut sim, 12);
         assert!(number(last(&sim)).abs_diff(818) < 16);
 

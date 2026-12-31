@@ -55,7 +55,7 @@ impl Run {
 
 /// A light on 5 V with this much in line with it.
 fn lamp(value: f64) -> Project {
-    let parts = [("D1", RED), ("R1", ohms(value))];
+    let parts = [("D1", *RED), ("R1", ohms(value))];
     table(&parts, &[["5V", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]])
 }
 
@@ -100,7 +100,7 @@ fn a_resistor_is_warmed_by_what_goes_through_it_on_average() {
 
 #[test]
 fn a_capacitor_the_wrong_way_around_swells_and_one_that_is_right_does_not() {
-    let kind = Kind::Electrolytic { farads: 1e-4 };
+    let kind = Kind::ours("electrolytic").with("farads", 1e-4);
     let on = |plus, minus| table(&[("C1", kind)], &[[plus, "C1.+"], [minus, "C1.-"]]);
     let idle = forever(&[], &[]);
     let run = Run::new(on("GND", "5V"), &idle).after(1_500);
@@ -141,7 +141,7 @@ fn a_short_circuit_heats_the_wires_that_carry_it_and_no_other() {
 
     // By a button, only while it is held.
     let wires = [["5V", "S1.1"], ["S1.2", "GND"], ["D8", "a9"]];
-    let mut run = Run::new(table(&[("S1", Kind::Button)], &wires), &idle).after(100);
+    let mut run = Run::new(table(&[("S1", Kind::ours("button"))], &wires), &idle).after(100);
     assert_eq!(run.all(), []);
     run.built.press(0, true).unwrap();
     run.run(600);
@@ -185,7 +185,7 @@ fn a_part_that_burns_opens_the_circuit_until_another_takes_its_place() {
         "{cause:?}"
     );
     // And so when it is another that it is in line with.
-    let line = [("D1", RED), ("R1", ohms(220.0)), ("D2", RED)];
+    let line = [("D1", *RED), ("R1", ohms(220.0)), ("D2", *RED)];
     let wires = [
         ["5V", "R1.1"],
         ["R1.2", "D1.+"],
@@ -248,7 +248,7 @@ fn what_burned_is_a_problem_with_what_burned_it_until_another_takes_its_place() 
     assert_eq!((told(&other), other.built.burnt_by(0)), (Vec::new(), None));
 
     // A capacitor bursts by its voltage, and not by a current.
-    let kind = Kind::Electrolytic { farads: 1e-4 };
+    let kind = Kind::ours("electrolytic").with("farads", 1e-4);
     let wires = [["GND", "C1.+"], ["5V", "C1.-"]];
     let mut run = Run::new(table(&[("C1", kind)], &wires), &idle).after(4_000);
     assert_eq!(run.built.lost(), [0]);
@@ -264,7 +264,7 @@ fn what_burned_is_a_problem_with_what_burned_it_until_another_takes_its_place() 
 
 #[test]
 fn what_has_a_chip_inside_does_not_burn() {
-    let parts = [("U1", Kind::ShiftRegister)];
+    let parts = [("U1", Kind::ours("shift_register"))];
     let wires = [["5V", "U1.VCC"], ["U1.GND", "GND"]];
     let mut run = Run::new(table(&parts, &wires), &forever(&[], &[]));
     assert!(!run.built.burn(0).unwrap() && !run.built.is_burnt(0));
@@ -315,12 +315,12 @@ fn what_burnt_is_whole_again_before_the_instant_it_burnt() {
 fn whatever_burns_goes_back_to_it_and_on_again_to_the_last_bit() {
     let parts = [
         ("R1", ohms(220.0)),
-        ("D1", RED),
-        ("C1", Kind::Electrolytic { farads: 1e-4 }),
+        ("D1", *RED),
+        ("C1", Kind::ours("electrolytic").with("farads", 1e-4)),
         ("R2", ohms(1_000.0)),
-        ("Q1", Kind::Transistor),
+        ("Q1", Kind::ours("transistor")),
         ("R3", ohms(100.0)),
-        ("S1", Kind::Button),
+        ("S1", Kind::ours("button")),
     ];
     let wires = [
         ["D8", "R1.1"],

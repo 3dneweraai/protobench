@@ -143,8 +143,8 @@ fn failure_ms(outcome: &Outcome) -> u64 {
 fn a_circuit_that_would_burn_fails_by_itself_unless_it_is_meant_to() {
     let mut project = Project::read(BLINK[0]).unwrap();
     for part in &mut project.parts {
-        if let protobench_project::Kind::Resistor { ohms } = &mut part.kind {
-            *ohms = 1.0;
+        if part.kind.is("resistor") {
+            part.kind = part.kind.with("ohms", 1.0);
         }
     }
     let outcome = go(&project, BLINK[1], "steps:\n  - wait: 1 s\n", ENGLISH);

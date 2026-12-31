@@ -11,9 +11,9 @@
     {"name": "SDA"}
   ],
   "branches": [
-    {"between": ["VCC", "GND"], "how": "supply"},
-    {"between": ["VCC", "SDA"], "how": "resists"},
-    {"between": ["VCC", "SCL"], "how": "resists"}
+    {"between": ["VCC", "GND"], "how": "supply", "ohms": "5 / 100e-6"},
+    {"between": ["VCC", "SDA"], "how": "resists", "ohms": 4700},
+    {"between": ["VCC", "SCL"], "how": "resists", "ohms": 4700}
   ],
   "i2c": {"address": "0x3C", "sda": "SDA", "scl": "SCL"},
   "deeds": [

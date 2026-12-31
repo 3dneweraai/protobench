@@ -389,11 +389,11 @@ fn every_kind_of_part_is_written_joined_or_not() {
 #[test]
 fn a_keypad_wired_backwards_has_every_name_straight_out_of_its_pin() {
     let mut project = Project::empty("one", "one.hex");
-    let legs = project.loose(Kind::Keypad.legs().len());
+    let legs = project.loose(Kind::ours("keypad").legs().len());
     for (pin, leg) in (2..10).rev().zip(&legs) {
         project.add_wire(Terminal::Digital(pin), *leg);
     }
-    project.add_part(Kind::Keypad, legs);
+    project.add_part(Kind::ours("keypad"), legs);
     let export = is_sound("a keypad", &project);
     let sheet = Sx::read(file(&export, ".kicad_sch")).unwrap();
     let rows = |wire: &Sx| -> BTreeSet<i32> {
@@ -441,13 +441,13 @@ fn parts_are_called_as_they_are_here_where_kicad_can() {
 fn values_are_written_as_people_do_in_kicad() {
     let color = LedColor::Red;
     for (kind, text) in [
-        (Kind::Resistor { ohms: 220.0 }, "220"),
-        (Kind::Resistor { ohms: 4_700.0 }, "4.7k"),
-        (Kind::Resistor { ohms: 1e6 }, "1M"),
-        (Kind::Capacitor { farads: 100e-9 }, "100nF"),
-        (Kind::Electrolytic { farads: 470e-6 }, "470uF"),
-        (Kind::Led { color }, "red"),
-        (Kind::Button, ""),
+        (Kind::ours("resistor").with("ohms", 220.0), "220"),
+        (Kind::ours("resistor").with("ohms", 4_700.0), "4.7k"),
+        (Kind::ours("resistor").with("ohms", 1e6), "1M"),
+        (Kind::ours("capacitor").with("farads", 100e-9), "100nF"),
+        (Kind::ours("electrolytic").with("farads", 470e-6), "470uF"),
+        (Kind::ours("led").with_chosen("color", color.word()), "red"),
+        (Kind::ours("button"), ""),
     ] {
         assert_eq!(parts::value(kind), text);
     }
@@ -473,7 +473,7 @@ fn a_board_made_before_still_knows_its_parts() {
     let before = id(&project);
     let legs = project.loose(2);
     project.add_wire(Terminal::Digital(9), legs[0]);
-    project.add_part(Kind::Motor, legs);
+    project.add_part(Kind::ours("motor"), legs);
     assert_eq!(id(&project), before);
 }
 
@@ -517,7 +517,10 @@ fn its_own_symbols_go_with_the_projects_that_use_them() {
 fn every_part_on_the_shelf_has_its_footprint_here() {
     let mut project = loose();
     // One with a motor that is fed has the jumper and the terminal too.
-    let motor = project.parts.iter().find(|part| part.kind == Kind::Motor);
+    let motor = project
+        .parts
+        .iter()
+        .find(|part| part.kind == Kind::ours("motor"));
     let leg = motor.unwrap().legs[0];
     project.add_wire(leg, Terminal::Five);
     let circuit = circuit(&project).unwrap();

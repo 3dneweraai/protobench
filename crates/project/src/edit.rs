@@ -327,9 +327,9 @@ mod tests {
         let mut project = Project::empty("Test", "test.hex");
         let ends = |all: &[u16]| all.iter().copied().map(Terminal::Loose).collect::<Vec<_>>();
         assert_eq!(project.loose(2), ends(&[1, 2]));
-        project.add_part(Kind::Button, ends(&[3, 4]));
+        project.add_part(Kind::ours("button"), ends(&[3, 4]));
         assert_eq!(project.loose(2), ends(&[5, 6]));
-        project.add_part(Kind::Button, ends(&[1, u16::MAX - 1]));
+        project.add_part(Kind::ours("button"), ends(&[1, u16::MAX - 1]));
         assert_eq!(project.loose(3), ends(&[u16::MAX, 2, 5]));
     }
 
@@ -352,9 +352,12 @@ mod tests {
         let mut project = blink();
         project.parts.remove(0);
         let ohms = 1_000.0;
-        let n = project.add_part(Kind::Resistor { ohms }, vec![at("b1"), at("b5")]);
+        let n = project.add_part(
+            Kind::ours("resistor").with("ohms", ohms),
+            vec![at("b1"), at("b5")],
+        );
         assert_eq!(project.parts[n].id, "R1");
-        let n = project.add_part(Kind::Diode, vec![at("c1"), at("c5")]);
+        let n = project.add_part(Kind::ours("diode"), vec![at("c1"), at("c5")]);
         assert_eq!(project.parts[n].id, "D2");
     }
 
@@ -417,9 +420,13 @@ mod tests {
     fn a_circuit_works_with_no_breadboard() {
         let mut project = Project::empty("Test", "blink.hex");
         project.breadboard = false;
-        let resistor = project.add_part(Kind::Resistor { ohms: 220.0 }, project.loose(2));
+        let resistor =
+            project.add_part(Kind::ours("resistor").with("ohms", 220.0), project.loose(2));
         let color = LedColor::Red;
-        let led = project.add_part(Kind::Led { color }, project.loose(2));
+        let led = project.add_part(
+            Kind::ours("led").with_chosen("color", color.word()),
+            project.loose(2),
+        );
         assert_eq!(project.parts[led].legs, [at("~3"), at("~4")]);
         project.add_wire(at("5V"), at("~1"));
         project.add_wire(at("~2"), at("~3"));

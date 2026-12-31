@@ -9,8 +9,9 @@
     {"heavy": true},
     {"heavy": true}
   ],
+  "coil": [1, 2],
   "branches": [
-    {"between": [1, 2], "how": "resists", "strong": true}
+    {"between": [1, 2], "how": "resists", "ohms": 20, "strong": true}
   ],
   "deeds": [
     {"does": "turns", "needs": ["joined", {"current": {"least": 0.02}}, "does"]}

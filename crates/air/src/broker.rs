@@ -16,6 +16,10 @@ use crate::{
 const LONGEST: usize = 256 * 1024;
 /// How many messages wait for a client that is away.
 const HELD: usize = 100;
+/// The most clients that are away it remembers, topics it keeps a message of,
+/// and topics a client hears: a program that makes up new ones for ever does
+/// not fill the computer. The first there was makes room.
+const MANY: usize = 1000;
 
 /// A message on a topic.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -364,8 +368,12 @@ impl Broker {
                         answer.push(0x80);
                         continue;
                     }
-                    answer.push(quality);
                     client.filters.retain(|(one, _)| *one != filter);
+                    if client.filters.len() >= MANY {
+                        answer.push(0x80);
+                        continue;
+                    }
+                    answer.push(quality);
                     client.filters.push((filter.clone(), quality));
                     wanted.push((filter, quality));
                 }
@@ -461,6 +469,11 @@ impl Broker {
         let place = self.clients.iter().position(|one| one.name == name);
         let known = place.is_some();
         let place = place.unwrap_or_else(|| {
+            if self.clients.len() >= MANY
+                && let Some(away) = self.clients.iter().position(|one| one.connection.is_none())
+            {
+                self.clients.remove(away);
+            }
             self.clients.push(Client {
                 name: name.clone(),
                 brief,
@@ -502,6 +515,9 @@ impl Broker {
             self.kept.retain(|one| one.topic != message.topic);
             // One that says nothing only takes away the one there was.
             if !message.content.is_empty() {
+                if self.kept.len() >= MANY {
+                    self.kept.remove(0);
+                }
                 self.kept.push(message.clone());
             }
         }

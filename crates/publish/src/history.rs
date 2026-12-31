@@ -310,7 +310,7 @@ mod tests {
     }
 
     fn ohms(ohms: u32) -> Kind {
-        Kind::Resistor { ohms: ohms.into() }
+        Kind::ours("resistor").with("ohms", ohms.into())
     }
 
     fn kept(github: &GitHub) -> Project {

@@ -500,9 +500,11 @@ impl App {
     pub(crate) fn used(&mut self, kind: Kind) {
         let used = &mut self.shelf.kept.used;
         // An LED of another color is the same LED.
-        used.retain(|other| match (other, kind) {
-            (Kind::Led { .. }, Kind::Led { .. }) => false,
-            (other, kind) => *other != kind,
+        let package = kind.package();
+        let is_chosen = !package.choices.is_empty();
+        used.retain(|other| {
+            let is_same = is_chosen && std::ptr::eq(other.package(), package);
+            !is_same && *other != kind
         });
         used.insert(0, kind);
         used.truncate(USED);
@@ -1408,7 +1410,6 @@ fn under<R>(
 mod tests {
     use eframe::egui::Event;
     use egui_kittest::{Harness, kittest::Queryable};
-    use protobench_project::LedColor;
 
     use super::*;
     use crate::{
@@ -1467,7 +1468,11 @@ mod tests {
             text::speak(language);
             let mut harness = window(LARGE, egui::Theme::Light);
             harness.run_steps(3);
-            let used = [Kind::Keypad, Kind::SevenSegment, Kind::Servo];
+            let used = [
+                Kind::ours("keypad"),
+                Kind::ours("seven_segment"),
+                Kind::ours("servo"),
+            ];
             harness.state_mut().shelf.kept.used = used.into();
             for grid in [false, true] {
                 harness.state_mut().shelf.kept.grid = grid;
@@ -1522,7 +1527,7 @@ mod tests {
             Some(Carry::Part { kind, follows, .. }) => Some((kind, follows)),
             _ => None,
         };
-        let ten = Kind::Resistor { ohms: 10e3 };
+        let ten = Kind::ours("resistor").with("ohms", 10e3);
         assert_eq!(carried(&harness), Some((ten, true)));
 
         // Put down with a click, it is the first of those used last.
@@ -1547,7 +1552,7 @@ mod tests {
         write(&mut harness, "interruptor");
         assert_eq!(
             names(&harness)[0],
-            library::title(Kind::Switch { closed: false })
+            library::title(Kind::ours("switch").with("closed", 0.0))
         );
         harness.key_press(Key::Escape);
         harness.run_steps(2);
@@ -1589,13 +1594,11 @@ mod tests {
             let mut harness = window(LARGE, theme);
             harness.run_steps(3);
             let used = [
-                Kind::Resistor { ohms: 10e3 },
-                Kind::Led {
-                    color: LedColor::Blue,
-                },
-                Kind::Servo,
-                Kind::Oled,
-                Kind::Button,
+                Kind::ours("resistor").with("ohms", 10e3),
+                Kind::ours("led").with_chosen("color", "blue"),
+                Kind::ours("servo"),
+                Kind::ours("oled"),
+                Kind::ours("button"),
             ];
             harness.state_mut().shelf.kept.used = used.into();
             harness.run_steps(2);
@@ -1626,7 +1629,12 @@ mod tests {
 
             harness.get_by_label(Group::Power.title()).click();
             harness.run_steps(3);
-            let power = [Kind::Servo, Kind::Motor, Kind::Relay].map(library::title);
+            let power = [
+                Kind::ours("servo"),
+                Kind::ours("motor"),
+                Kind::ours("relay"),
+            ]
+            .map(library::title);
             assert_eq!(names(&harness), power);
             picture(&mut harness, &format!("parts-group-{night}.png"));
             // Something looked for is looked for everywhere.
@@ -1652,9 +1660,7 @@ mod tests {
             assert!(harness.state().shelf.card.is_none());
             harness.run_steps(34);
             assert!(harness.state().shelf.card.is_some());
-            let need = library::needs(Kind::Led {
-                color: LedColor::Red,
-            })[0];
+            let need = library::needs(Kind::ours("led").with_chosen("color", "red"))[0];
             assert!(shows(&harness, need));
             picture(&mut harness, &format!("parts-card-{}.png", size.x));
             // Asked for, it stays when the pointer goes away.
@@ -1719,7 +1725,10 @@ mod tests {
             picture(&mut harness, &format!("parts-phone-card-{night}.png"));
             harness.get_by_label(Page::Wiring.title()).click();
             harness.run_steps(3);
-            assert!(shows(&harness, &held(library::needs(Kind::Servo)[0])));
+            assert!(shows(
+                &harness,
+                &held(library::needs(Kind::ours("servo"))[0])
+            ));
             picture(&mut harness, &format!("guide-phone-{night}.png"));
             harness.get_by_label(tr("Close", "Fechar")).click();
             harness.run_steps(3);
@@ -1728,10 +1737,10 @@ mod tests {
             assert!(matches!(
                 harness.state().carry,
                 Some(Carry::Part {
-                    kind: Kind::Servo,
+                    kind,
                     follows: true,
                     ..
-                })
+                }) if kind.is("servo")
             ));
         }
     }
@@ -1740,27 +1749,21 @@ mod tests {
     #[ignore = "needs a GPU, or lavapipe"]
     fn the_guide_of_a_part_shows_how_it_is_wired() {
         let parts = [
-            (
-                "led",
-                Kind::Led {
-                    color: LedColor::Red,
-                },
-            ),
+            ("led", Kind::ours("led").with_chosen("color", "red")),
             (
                 "dht22",
-                Kind::Dht22 {
-                    celsius: 24.0,
-                    humidity: 50.0,
-                },
+                Kind::ours("dht22")
+                    .with("celsius", 24.0)
+                    .with("humidity", 50.0),
             ),
-            ("servo", Kind::Servo),
-            ("oled", Kind::Oled),
-            ("keypad", Kind::Keypad),
-            ("transistor", Kind::Transistor),
-            ("ws2812", Kind::Ws2812),
-            ("motor", Kind::Motor),
-            ("relay", Kind::Relay),
-            ("shift", Kind::ShiftRegister),
+            ("servo", Kind::ours("servo")),
+            ("oled", Kind::ours("oled")),
+            ("keypad", Kind::ours("keypad")),
+            ("transistor", Kind::ours("transistor")),
+            ("ws2812", Kind::ours("ws2812")),
+            ("motor", Kind::ours("motor")),
+            ("relay", Kind::ours("relay")),
+            ("shift", Kind::ours("shift_register")),
         ];
         for (theme, night) in [(egui::Theme::Dark, "night"), (egui::Theme::Light, "day")] {
             let mut harness = window(LARGE, theme);
@@ -1793,10 +1796,9 @@ mod tests {
         // The search offers what goes with what it found, and does not count
         // it as found.
         assert_eq!(names(&harness).len(), 1);
-        let dht22 = Kind::Dht22 {
-            celsius: 24.0,
-            humidity: 50.0,
-        };
+        let dht22 = Kind::ours("dht22")
+            .with("celsius", 24.0)
+            .with("humidity", 50.0);
         let name = library::called(dht22);
         let label = format!("{} {name}", tr("Goes with it:", "Vai junto:"));
         picture(&mut harness, "guide-related.png");
@@ -1805,14 +1807,14 @@ mod tests {
         let told = |harness: &Harness<'static, App>| harness.state().shelf.card.map(|c| c.kind);
         assert!(guide::alike(told(&harness).unwrap(), dht22));
         // From its card to another, and back.
-        let oled = library::called(Kind::Oled);
+        let oled = library::called(Kind::ours("oled"));
         let label = format!("{} {oled}", tr("Related:", "Relacionado:"));
         harness.get_by_label(Page::Related.title()).click();
         harness.run_steps(3);
         picture(&mut harness, "guide-related-card.png");
         harness.get_by_label(&label).click();
         harness.run_steps(3);
-        assert_eq!(told(&harness), Some(Kind::Oled));
+        assert_eq!(told(&harness), Some(Kind::ours("oled")));
         let back = format!("{} {name}", tr("Back to", "Voltar pra"));
         harness.get_by_label(&back).click();
         harness.run_steps(3);
@@ -1829,10 +1831,10 @@ mod tests {
         for size in [LARGE, PHONE] {
             let mut harness = window(size, egui::Theme::Dark);
             harness.run_steps(3);
-            harness.state_mut().tell_of(Kind::Ws2812);
+            harness.state_mut().tell_of(Kind::ours("ws2812"));
             harness.state_mut().shelf.page = Page::Example;
             harness.run_steps(3);
-            let example = guide::practice(Kind::Ws2812).example().unwrap();
+            let example = guide::practice(Kind::ours("ws2812")).example().unwrap();
             let name = tr(example.name[0], example.name[1]);
             let open = format!("{} {name}", tr("Open the example", "Abrir o exemplo"));
             let button = harness.get_by_label(&open);
@@ -1851,20 +1853,16 @@ mod tests {
         let mut harness = window(LARGE, egui::Theme::Light);
         harness.run_steps(3);
         let parts = &harness.state().sim.opened.project.parts;
-        let led = parts
-            .iter()
-            .position(|p| matches!(p.kind, Kind::Led { .. }));
+        let led = parts.iter().position(|p| p.kind.is("led"));
         harness.state_mut().asked = Some(protobench_view::Thing::Part(led.unwrap()));
         harness.state_mut().shelf.placed = Page::Wiring;
         harness.run_steps(4);
         picture(&mut harness, "guide-inspector.png");
-        let red = Kind::Led {
-            color: LedColor::Red,
-        };
+        let red = Kind::ours("led").with_chosen("color", "red");
         assert!(shows(&harness, &crate::wiring::told(red)));
         // With the list away, the guide of another part shows by itself.
         harness.state_mut().listed = false;
-        harness.state_mut().tell_of(Kind::RgbLed);
+        harness.state_mut().tell_of(Kind::ours("rgb_led"));
         harness.run_steps(4);
         assert!(shows(&harness, tr("Put it on the bench", "Pôr na bancada")));
         picture(&mut harness, "guide-alone.png");

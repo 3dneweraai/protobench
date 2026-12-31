@@ -5,12 +5,6 @@
 use protobench_library::How;
 use protobench_project::{Kind, NetKind, Netlist, Project, Terminal};
 
-/// What stands where the jumper and the terminal go in a project, each with
-/// two legs: only how many they are counts, as both have a symbol of their
-/// own.
-const JUMPER: Kind = Kind::Motor;
-const TERMINAL: Kind = Kind::Motor;
-
 /// The legs by which a part takes from its supply what is better not taken
 /// from the board: those that are too much for a pin of it, and what feeds a
 /// module that takes much for itself.
@@ -77,9 +71,12 @@ pub(super) fn apart(project: &Project) -> Option<Project> {
     }
 
     let mut project = project.clone();
-    let mut put = |kind: Kind, letters: &str| {
+    // Both have a symbol of their own. What stands for them in the project is
+    // only something with two legs.
+    let stand_in = Kind::ours("motor");
+    let mut put = |letters: &str| {
         let loose = project.loose(2);
-        let part = project.add_part(kind, loose.clone());
+        let part = project.add_part(stand_in, loose.clone());
         let names = (1..).map(|n| format!("{letters}{n}"));
         let mut names = names.filter(|name| project.parts.iter().all(|part| part.id != *name));
         let name = names.next();
@@ -88,8 +85,8 @@ pub(super) fn apart(project: &Project) -> Option<Project> {
         }
         loose
     };
-    let jumper = put(JUMPER, "JP");
-    let terminal = put(TERMINAL, "J");
+    let jumper = put("JP");
+    let terminal = put("J");
     let ([five, fed], [own, ground]) = (jumper.as_slice(), terminal.as_slice()) else {
         return None;
     };

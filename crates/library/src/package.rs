@@ -5,8 +5,10 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::{
-    Deed, Formula, Need, Setting,
-    drawing::{Drawing, Known},
+    Deed, Element, Formula, Need, Setting,
+    circuit::{Junction, Npn, Told},
+    drawing::{Drawing, Known, Rgb, maybe_color},
+    guide::{self, Guide, check_filled},
     needs::WrittenDeed,
     symbol::Symbol,
 };
@@ -16,8 +18,17 @@ pub const FORMAT: u32 = 1;
 
 /// The most legs a part has.
 const LEGS: usize = 40;
+
+/// The most settings that are numbers a part has.
+pub const MOST_SETTINGS: usize = 8;
+
+/// The most settings that are one of a few a part has.
+pub const MOST_CHOICES: usize = 4;
 /// The longest a name in it is, in letters.
 const NAME: usize = 40;
+
+/// A contact that is open, in ohms.
+pub const OPEN: f64 = 1e10;
 
 /// What a way through a part does to a current.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -67,6 +78,17 @@ pub struct Package {
     /// Whether its legs are all the same to it, so that it goes either way
     /// around.
     pub is_alike: bool,
+    /// Whether a meter across it shows no sign, for it has no side that is the
+    /// positive one.
+    pub is_unsigned: bool,
+    /// The legs of its coil, which gives back what it took when it is let go.
+    pub coil: Option<[usize; 2]>,
+    /// The leg that a pulse on asks it by, for one that answers when it is
+    /// done.
+    pub asked_by: Option<usize>,
+    /// Whether what its outputs are at goes by what came before, so that no
+    /// look at the circuit tells it.
+    pub remembers: bool,
     /// Its legs, in the order a project lists them.
     pub legs: Vec<Leg>,
     /// The name of each leg, in the same order. Empty where it needs none.
@@ -110,7 +132,9 @@ pub struct Package {
     /// What is told to whoever puts it in its place.
     pub assembly: Vec<Note>,
     /// What it is called in a shop.
-    pub shopping: Shopping,
+    pub shopping: Named,
+    /// What is told of it to whoever builds with it.
+    pub guide: Guide,
     /// How it is drawn in a schematic.
     pub symbol: Symbol,
     /// What it looks like on the bench.
@@ -133,6 +157,20 @@ pub struct Leg {
     pub heavy: bool,
     /// How it is told from the others by someone with the part in hand.
     pub told: Option<Both>,
+    /// Which side of the supply it wants, where its name does not say so: a
+    /// `+` and a `VCC` want the positive one, and a `-` and a `GND` the other.
+    pub wants: Option<Side>,
+}
+
+/// A side of the supply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum Side {
+    /// The positive one.
+    #[serde(rename = "+")]
+    Plus,
+    /// The ground.
+    #[serde(rename = "-")]
+    Minus,
 }
 
 /// Who a part is on an I²C bus, and the legs it is on it by.
@@ -184,6 +222,10 @@ pub struct Files<'a> {
     pub symbol: &'a str,
     /// Its `drawing.json`.
     pub drawing: &'a str,
+    /// Its `guide.json`.
+    pub guide: &'a str,
+    /// Its `practice.ino`.
+    pub practice: &'a str,
 }
 
 /// What a setting is measured in, by which it is written.
@@ -246,10 +288,10 @@ pub enum Shows {
 /// A text in English and in Portuguese.
 pub type Both = [String; 2];
 
-/// What a part is called in a shop.
+/// What a part is called, by what it is set to.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct Shopping {
+pub struct Named {
     /// Its name. What is between braces is what a setting is at: `{ohms}`.
     pub name: Option<Both>,
     /// Its name by what its only choice is, such as its color.
@@ -287,6 +329,12 @@ pub struct Chosen {
     pub is: String,
     /// What a person calls it.
     pub told: Both,
+    /// Words someone may look for it by, in both languages.
+    #[serde(default)]
+    pub search: String,
+    /// The color it is chosen by, as in `1c58a8`, where that shows it.
+    #[serde(default, deserialize_with = "maybe_color")]
+    pub swatch: Option<Rgb>,
 }
 
 /// What a setting that is a number can be.
@@ -308,6 +356,12 @@ pub struct Range {
     /// asked for are opened as they are.
     #[serde(default)]
     pub only_told: bool,
+    /// The least and the most it is made with, where someone who looks for a
+    /// value is to find it.
+    #[serde(default)]
+    pub made: Option<[f64; 2]>,
+    /// What it is at when the part comes out of the box.
+    pub new: f64,
     /// What it is at when nobody touches it, where a hand sets it while it
     /// runs. That is not part of what was built.
     #[serde(default)]
@@ -315,10 +369,58 @@ pub struct Range {
     /// What it is measured in, by which it is written and read.
     #[serde(default)]
     pub unit: Option<Unit>,
+    /// How many digits after the point it is written with.
+    #[serde(default)]
+    pub decimals: u8,
+    /// How a hand, or the weather, sets it while it runs.
+    #[serde(default)]
+    pub hand: Option<Hand>,
+    /// The values that are offered to whoever chooses it, where it is chosen
+    /// from a few.
+    #[serde(default)]
+    pub values: Vec<f64>,
+    /// Whether any other can be written beside them.
+    #[serde(default)]
+    pub typed: bool,
 }
 
-impl Shopping {
-    fn check(&self, choices: &[Choice], is_written: &dyn Fn(&str) -> bool) -> Result<(), String> {
+/// How a setting is reached while it runs.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hand {
+    /// What a visitor of the bench reads beside it.
+    pub name: Both,
+    /// From where to where it goes, where that is not all it can be.
+    #[serde(default)]
+    pub reach: Option<[f64; 2]>,
+    /// How much it goes at a time, in what it is written in.
+    #[serde(default = "one")]
+    pub step: f64,
+    /// What it is at one end and at the other, in words: `Dark` and `Bright`,
+    /// `Off` and `On`.
+    #[serde(default)]
+    pub ends: Option<[Both; 2]>,
+    /// What a person says of doing it: `when I turn`.
+    #[serde(default)]
+    pub when: Option<Both>,
+    /// Whether a click on the part itself changes it to the other.
+    #[serde(default)]
+    pub by_click: bool,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+impl Named {
+    /// Whether it says a name for all the part can be. `what` is what it is in
+    /// the file.
+    pub(crate) fn check(
+        &self,
+        what: &str,
+        choices: &[Choice],
+        is_written: &dyn Fn(&str) -> bool,
+    ) -> Result<(), String> {
         let Some(names) = &self.name else {
             let told = self.names.keys().map(String::as_str);
             let mut chosen: Vec<&str> = match choices {
@@ -329,22 +431,13 @@ impl Shopping {
             return if !chosen.is_empty() && told.eq(chosen) {
                 Ok(())
             } else {
-                Err(
-                    "`shopping` has its `name`, or its `names` by all its only choice can be"
-                        .into(),
-                )
+                Err(format!(
+                    "`{what}` has its `name`, or its `names` by all its only choice can be"
+                ))
             };
         };
-        let mut pieces = names.iter().flat_map(|name| name.split('{').skip(1));
-        let is_known = |piece: &str| {
-            piece
-                .split_once('}')
-                .is_some_and(|(name, _)| is_written(name))
-        };
-        match pieces.find(|piece| !is_known(piece)) {
-            Some(piece) => Err(format!("`{{{piece}` in its name is not a setting")),
-            None => Ok(()),
-        }
+        let mut names = names.iter();
+        names.try_for_each(|name| check_filled(name, is_written))
     }
 }
 
@@ -352,6 +445,49 @@ impl Range {
     /// Whether it is a value the part is picked with, such as its resistance.
     pub fn is_measured(&self) -> bool {
         matches!(self.unit, Some(Unit::Ohm | Unit::Farad))
+    }
+
+    /// From where to where a hand takes it, where it goes little by little.
+    pub fn reach(&self) -> Option<[f64; 2]> {
+        let all = || Some([self.from?, self.to?]);
+        self.hand.as_ref()?.reach.or_else(all)
+    }
+
+    /// The two things it can be, in words, where that is what a hand sets.
+    pub fn ends(&self) -> Option<&[Both; 2]> {
+        let hand = self.hand.as_ref()?;
+        hand.ends
+            .as_ref()
+            .filter(|_| self.unit == Some(Unit::YesOrNo))
+    }
+
+    /// Whether what is said of how it is set goes together.
+    fn check_hand(&self) -> Result<(), String> {
+        let wrong = |what: &str| Err(format!("`{}`: {what}", self.name));
+        if self.values.iter().any(|value| self.check(*value).is_err()) {
+            return wrong("one of its `values` is more or less than it can be");
+        }
+        let Some(hand) = &self.hand else {
+            return Ok(());
+        };
+        if self.rest.is_none() {
+            return wrong("what a hand sets has a `rest`: what it is at when nobody touches it");
+        }
+        match self.unit {
+            Some(Unit::YesOrNo) if hand.ends.is_none() => {
+                return wrong("a yes or no has its two `ends`, such as off and on");
+            }
+            Some(Unit::YesOrNo | Unit::Clicks) => {}
+            _ if hand.by_click => return wrong("only a yes or no changes `by_click`"),
+            _ => match self.reach() {
+                Some([from, to]) if from < to => {}
+                _ => return wrong("it has to be known from where to where a hand takes it"),
+            },
+        }
+        if hand.step.is_nan() || hand.step <= 0.0 {
+            return wrong("a `step` is above 0");
+        }
+        Ok(())
     }
 
     /// What it takes, in words: `from 0 to 1`, `above 0`. `None` where it takes
@@ -388,6 +524,8 @@ impl Range {
 pub struct Branch {
     /// What it does to a current.
     pub how: How,
+    /// What it is in the circuit.
+    pub is: Element,
     /// Whether it is closed with nobody's hand on it, where it is a contact.
     pub closed: Formula,
     /// Whether it lets by more than a pin should take, now or once a hand or a
@@ -499,6 +637,12 @@ pub enum RealLegs {
 pub struct Words {
     /// That it is the wrong way around.
     pub backwards: Option<Both>,
+    /// The same, for who has it on a table: `{part}` is what it is called, and
+    /// `{1}` and `{2}` where its first two legs go.
+    pub turned: Option<Both>,
+    /// What each of its legs is called there, where that is not the name that
+    /// is printed by it.
+    pub legs: Vec<Both>,
     /// Why that is wrong.
     pub why_backwards: Option<Both>,
     /// How to put it right.
@@ -549,6 +693,12 @@ struct Written {
     letter: String,
     #[serde(default)]
     alike: bool,
+    #[serde(default)]
+    unsigned: bool,
+    coil: Option<[Which; 2]>,
+    asked_by: Option<Which>,
+    #[serde(default)]
+    remembers: bool,
     legs: Vec<Leg>,
     branches: Vec<WrittenBranch>,
     takes_by: Option<usize>,
@@ -570,7 +720,7 @@ struct Written {
     bits: Vec<Which>,
     #[serde(default)]
     words: Words,
-    shopping: Shopping,
+    shopping: Named,
     #[serde(default)]
     limits: Limits,
     stands: Stands,
@@ -583,6 +733,14 @@ struct Written {
 struct WrittenBranch {
     between: [Which; 2],
     how: How,
+    #[serde(default)]
+    ohms: Option<Formula>,
+    #[serde(default)]
+    farads: Option<Formula>,
+    #[serde(default)]
+    junction: Option<Junction>,
+    #[serde(default)]
+    transistor: Option<Npn>,
     #[serde(default)]
     closed: Formula,
     #[serde(default)]
@@ -701,6 +859,13 @@ impl Package {
         if is_long(&written.letter) || legs.iter().any(|leg| is_long(&leg.name)) {
             return Err(format!("a name is up to {NAME} letters"));
         }
+        let (settings, choices) = (written.settings.len(), written.choices.len());
+        if settings > MOST_SETTINGS || choices > MOST_CHOICES {
+            return Err(format!(
+                "a part has up to {MOST_SETTINGS} `settings` and {MOST_CHOICES} `choices`, not \
+                 {settings} and {choices}"
+            ));
+        }
         if written.branches.is_empty() {
             return Err("nothing is between its legs: `branches` is empty".into());
         }
@@ -747,6 +912,7 @@ impl Package {
             groups.collect::<Result<_, _>>()?
         };
         let (settings, choices) = (written.settings, written.choices);
+        settings.iter().try_for_each(Range::check_hand)?;
         let is_written = |name: &str| {
             let mut measured = settings.iter().filter(|range| range.is_measured());
             measured.any(|range| range.name == name)
@@ -764,6 +930,7 @@ impl Package {
             is_apart: written.stands.apart,
             is_number: &|name| settings.iter().any(|range| range.name == name),
             choice: &choice,
+            seen: std::cell::RefCell::default(),
         };
         let drawing = Drawing::read(files.drawing, &known)
             .map_err(|wrong| format!("drawing.json: {wrong}"))?;
@@ -785,19 +952,63 @@ impl Package {
         if !written.assembly.iter().all(is_banded) {
             return Err("`assembly` has `bands` of a setting, and `legs` with `real_legs`".into());
         }
-        written.shopping.check(&choices, &is_written)?;
+        written.shopping.check("shopping", &choices, &is_written)?;
+        let guide = guide::Known {
+            legs: &legs,
+            branches: ends.len(),
+            has_bits: !written.bits.is_empty(),
+            has_ends: settings.iter().any(|range| range.ends().is_some()),
+            choices: &choices,
+            is_setting: &|name| settings.iter().any(|range| range.name == name),
+        };
+        let guide = Guide::read(files.guide, files.practice, &guide)
+            .map_err(|wrong| format!("guide.json: {wrong}"))?;
+        let coil = written.coil.as_ref();
+        let coil = coil.map(|[from, to]| Ok::<_, String>([from.among(&legs)?, to.among(&legs)?]));
+        let coil = coil.transpose()?;
         let bits = written.bits.iter().map(|leg| leg.among(&legs));
         let bits = bits.collect::<Result<_, _>>()?;
         let i2c = written.i2c.map(|bus| bus.read(&legs)).transpose()?;
-        let read = |branch: WrittenBranch| Branch {
-            how: branch.how,
-            closed: branch.closed,
-            strong: branch.strong,
-        };
+        let mut branches: Vec<Branch> = Vec::new();
+        for branch in written.branches {
+            let before = branches.last().map(|branch| &branch.is);
+            let is_after = matches!(before, Some(Element::Transistor(_)));
+            let is_number = |name: &str| settings.iter().any(|range| range.name == name);
+            let told = Told {
+                ohms: branch.ohms,
+                farads: branch.farads,
+                junction: branch.junction,
+                transistor: branch.transistor,
+            };
+            let is = told.read(branch.how, is_after, &is_number, &choice);
+            let is = is.map_err(|what| format!("branch {}: {what}", branches.len() + 1))?;
+            branches.push(Branch {
+                how: branch.how,
+                is,
+                closed: branch.closed,
+                strong: branch.strong,
+            });
+        }
+        // The two branches of a transistor share its emitter.
+        for (n, branch) in branches.iter().enumerate() {
+            let is_base = |n: usize| branches.get(n).is_some_and(|b| b.is == Element::Base);
+            if matches!(branch.is, Element::Transistor(_))
+                && !(is_base(n + 1) && ends[n + 1].1 == ends[n].1)
+            {
+                return Err(format!(
+                    "branch {}: after a transistor comes its base, to the same emitter",
+                    n + 1
+                ));
+            }
+        }
         Ok(Self {
             id: written.id,
             letter: written.letter,
             is_alike: written.alike,
+            is_unsigned: written.unsigned,
+            coil,
+            asked_by: written.asked_by.map(|leg| leg.among(&legs)).transpose()?,
+            remembers: written.remembers,
             names: legs.iter().map(|leg| kept(&leg.name)).collect(),
             outputs: (0..legs.len()).filter(|n| legs[*n].pushes).collect(),
             heavy: (0..legs.len()).filter(|n| legs[*n].heavy).collect(),
@@ -815,14 +1026,59 @@ impl Package {
             bits,
             words: written.words,
             shopping: written.shopping,
+            guide,
             assembly: written.assembly,
             legs,
-            branches: written.branches.into_iter().map(read).collect(),
+            branches,
             ends,
             lights,
             taking,
             limits: written.limits,
             stands: written.stands,
+        })
+    }
+
+    /// What each way that a hand changes comes to, in ohms, with these
+    /// settings: a light sensor by the light, a switch by how it is left.
+    /// Nothing where they make no sense.
+    pub fn moved(&self, settings: &[Setting]) -> Vec<(usize, f64)> {
+        let mut all = Vec::new();
+        for (n, branch) in self.branches.iter().enumerate() {
+            let is_moved = self.is_moved(n);
+            let Some(ohms) = branch.is.ohms(settings).filter(|_| is_moved) else {
+                continue;
+            };
+            let is_open = branch.how == How::Contact && !branch.closed.holds(settings);
+            all.push((n, if is_open { OPEN } else { ohms }));
+        }
+        let is_there = |range: &Range| {
+            let at = settings.iter().find(|(name, _)| *name == range.name);
+            range.rest.is_none() || at.is_some_and(|(_, at)| range.check(*at).is_ok())
+        };
+        let is_some = |(_, ohms): &(usize, f64)| ohms.is_finite() && *ohms > 0.0;
+        if self.settings.iter().all(is_there) && all.iter().all(is_some) {
+            all
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Whether what a way through it is goes by this setting.
+    pub fn is_felt(&self, setting: &str) -> bool {
+        self.branches.iter().any(|branch| {
+            branch.is.goes_by(|name| name == setting)
+                || branch.closed.names().any(|name| name == setting)
+        })
+    }
+
+    /// Whether a hand changes what this way of it is.
+    pub fn is_moved(&self, branch: usize) -> bool {
+        let is_by_hand = |name: &str| {
+            let mut all = self.settings.iter();
+            all.any(|range| range.name == name && range.rest.is_some())
+        };
+        self.branches.get(branch).is_some_and(|branch| {
+            branch.is.goes_by(is_by_hand) || branch.closed.names().any(is_by_hand)
         })
     }
 
@@ -867,6 +1123,64 @@ impl Package {
         self.branches.iter().all(|way| way.how == How::Holds)
     }
 
+    /// Whether it looks and works the same from both ends where it is plugged:
+    /// there is no side to choose.
+    pub fn is_the_same_around(&self) -> bool {
+        self.is_alike && self.stands.holes == Holes::Gap
+    }
+
+    /// Whether its legs are on both sides of the gap, some here and some there.
+    pub fn is_two_sided(&self) -> bool {
+        matches!(self.stands.holes, Holes::Across(..) | Holes::Chip)
+    }
+
+    /// Whether it has two legs and nothing but a resistance between them that is
+    /// the same all the time.
+    pub fn is_plain_resistor(&self) -> bool {
+        let resists = |branch: &Branch| matches!(branch.how, How::Resists);
+        self.is_seen_through()
+            && self.branches.iter().all(resists)
+            && self.settings.iter().all(|range| range.rest.is_none())
+    }
+
+    /// Whether current goes through it one way only, and it goes in the
+    /// breadboard either way.
+    pub fn has_sides(&self) -> bool {
+        let is_one_way =
+            |branch: &Branch| matches!(branch.is, Element::Junction(_) | Element::Transistor(_));
+        !self.is_two_sided() && self.branches.iter().any(is_one_way)
+    }
+
+    /// Whether what it looks like changes with this setting.
+    pub fn is_drawn_by(&self, setting: &str) -> bool {
+        self.drawing.follows.iter().any(|known| known == setting)
+    }
+
+    /// The least current it sounds with, for what sounds by itself.
+    pub fn sounds_from(&self) -> Option<f64> {
+        let mut deeds = self.deeds.iter();
+        let (_, needs) = deeds.find(|(deed, _)| *deed == Deed::Sounds)?;
+        needs.iter().find_map(|need| match need {
+            Need::Current { least, .. } => Some(*least),
+            _ => None,
+        })
+    }
+
+    /// Whether it is one light, on two legs.
+    pub fn is_one_light(&self) -> bool {
+        self.lights == 1 && self.legs.len() == 2
+    }
+
+    /// Whether current goes through it as easily both ways and it is two legs
+    /// alone, so that what is past it tells what is on this side.
+    pub fn is_seen_through(&self) -> bool {
+        let lets_by = |branch: &Branch| matches!(branch.how, How::Resists | How::Contact);
+        self.is_alike
+            && self.legs.len() == 2
+            && self.coil.is_none()
+            && self.branches.iter().all(lets_by)
+    }
+
     /// The most current a branch of it takes, with these settings. `None`
     /// where that is not what goes wrong, or for settings no part has.
     pub fn amperes(&self, settings: &[Setting]) -> Option<f64> {
@@ -892,7 +1206,7 @@ mod tests {
             "format": 1, "id": "lamp", "letter": "D",
             "legs": [{"name": "+"}, {"name": "-"}, {"name": "-"}],
             "branches": [
-                {"between": ["+", 2], "how": "light"},
+                {"between": ["+", 2], "how": "light", "junction": {"volts": 2, "ohms": 5}},
                 {"between": [2, 3], "how": "metal"}
             ],
             "deeds": [{"does": "lights", "needs": ["joined", {"current": {"least": 0.001}}]}],
@@ -906,11 +1220,20 @@ mod tests {
     const DRAWING: &str =
         r#"{"body": {"half": [1, 1], "tall": [0, 1]}, "paints": {}, "shapes": []}"#;
 
+    const GUIDE: &str = r#"{
+        "name": {"name": ["Lamp", "Lâmpada"]}, "short": "Lamp", "search": "lamp", "shelf": "shows",
+        "hint": ["Lights up", "Acende"], "what": ["A lamp.", "Uma lâmpada."],
+        "how": ["It lights.", "Ela acende."], "note": "a lamp", "facts": [], "needs": [],
+        "practice": ["It blinks.", "Ela pisca."], "wiring": {"rows": []}
+    }"#;
+
     fn read(part: &str) -> Result<Package, String> {
         Package::read(&Files {
             part,
             symbol: SYMBOL,
             drawing: DRAWING,
+            guide: GUIDE,
+            practice: "void setup() {}",
         })
     }
 
