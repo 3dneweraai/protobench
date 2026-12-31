@@ -87,6 +87,7 @@ The tools are made to take few words and few turns.
 | `why` | Tells why a part of a project, or of `example:<name>`, does not do what was expected of it: each thing it needs, what was measured there, and the first that is missing. |
 | `fix` | Cures one of those by its `id`, where a change is certain to: turns a part around, or puts in the resistor that is missing. |
 | `run` | Runs it, or `example:<name>`, from power-on, or from where the last run ended, for a time, pressing buttons, turning knobs and typing to the serial port on the way, and tells what every part did. Can watch points and buses as a scope does, and return a picture. |
+| `test` | Tries the [scenarios](scenarios.md) beside a project, or one that is given, on `example:<name>` too, and tells which passed and why the others did not. |
 | `show` | Opens the project in the window, once: the window follows the file. |
 | `shopping` | Tells what to buy to make the project, or `example:<name>`, on a real table, and how to wire it by hand: the two tables of [the shopping list](shopping-list.md), as data. |
 | `schematic` | Tells the netlist of a project, or `example:<name>`, as JSON, and draws its schematic as an SVG. With `"svg": false`, the netlist alone. With `"format": "kicad"`, the files of [a project of KiCad](kicad.md) as text, in place of the SVG. |
@@ -193,7 +194,7 @@ and keeps what was done since; undo brings it again. When a file is changed by
 anything that is not an assistant connected by MCP, such as an editor, undo
 brings back what was on the bench before.
 
-`parts`, `read`, `check` and `run` change nothing and say so (`readOnlyHint`), so a
+`parts`, `read`, `check`, `run` and `test` change nothing and say so (`readOnlyHint`), so a
 client can let them go without asking each time.
 
 `build` asks only what a person would say: which parts, and which legs and
