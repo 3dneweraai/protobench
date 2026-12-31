@@ -204,6 +204,7 @@ the bars have no room, the lowest step first. To choose one by, and not to be ad
 | --- | --- |
 | 5 | the words of the count of problems: the number stays |
 | 6 | what puts the circuit in order: to the panel at the right, and to the menu on a phone |
+| 7 | what records the run: to the panel at the right, and to the menu on a phone |
 | 10 | the shopping list, and the button of a new project |
 | 20 | the labels, the current, the inside of the chip and the schematic |
 | 30 | the real board |

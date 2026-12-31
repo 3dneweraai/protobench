@@ -1,5 +1,7 @@
 //! The bench, running at the pace of the window.
 
+mod travel;
+
 use std::collections::VecDeque;
 use std::iter;
 
@@ -158,6 +160,8 @@ pub(crate) struct Sim {
     pub(crate) keeping: bool,
     /// Where the program stops, and the way back to its source.
     pub(crate) debug: Debugger,
+    /// What it takes to go back to an instant of the run.
+    travel: travel::Travel,
     /// The scenario it goes through, if one was put on it as it was turned on.
     /// It does what a person would, and stands still where that ends.
     pub(crate) play: Option<Play>,
@@ -238,6 +242,7 @@ impl Sim {
             channels: Vec::new(),
             keeping: true,
             debug: Debugger::default(),
+            travel: travel::Travel::default(),
             play: None,
             recorder: None,
             opened,
@@ -288,6 +293,7 @@ impl Sim {
         // What was asked of a program is asked of it again, and of no other.
         let same = fresh.opened.program == self.opened.program;
         let debug = std::mem::take(&mut self.debug);
+        let remembers = self.remembers();
         *self = Self {
             running,
             speed,
@@ -298,6 +304,7 @@ impl Sim {
         };
         self.watch(&watched);
         self.arm();
+        self.remember(remembers);
         Ok(())
     }
 
@@ -451,6 +458,7 @@ impl Sim {
     /// Looks again for what is wrong, when the run told something new. A
     /// scenario looks by the time of the bench, and not by the frames.
     fn check(&mut self) {
+        self.goes_on();
         if self.play.is_none() && self.record.facts() != self.facts {
             self.find();
         }
@@ -458,6 +466,7 @@ impl Sim {
 
     /// Looks again for what is wrong.
     fn find(&mut self) {
+        self.travel.told(&self.record, self.built.bench.now());
         self.facts = self.record.facts();
         self.findings = findings(&self.opened.project, Some(&self.facts));
     }
@@ -485,6 +494,10 @@ impl Sim {
 
     /// Holds down one part, or none: of a keypad, the key the finger is on.
     pub(crate) fn hold(&mut self, held: Option<usize>) {
+        if held.is_none() && !self.running && self.is_back() {
+            // What was held at that instant is held in it, by nobody now.
+            return;
+        }
         for part in 0..self.button_of.len() {
             let Some(first) = self.button_of[part] else {
                 continue;
@@ -513,6 +526,8 @@ impl Sim {
 
     /// Takes note of something a person did, while that is wanted.
     fn did_by_hand(&mut self, act: impl FnOnce() -> Act) {
+        // From an earlier instant it is another run, that nobody took note of.
+        self.goes_on();
         let ms = self.steps();
         if let Some(recorder) = &mut self.recorder {
             recorder.note(ms, act());
@@ -662,7 +677,8 @@ impl Sim {
 
     /// Takes in what the board said on its serial port since the last look.
     fn listen(&mut self) {
-        self.heard.hear(&self.built.serial.take());
+        let now = self.built.bench.now().as_ps();
+        self.heard.hear_at(now, &self.built.serial.take());
     }
 
     /// Types a line to the board on its serial port, and ends it as a
@@ -671,7 +687,7 @@ impl Sim {
         self.unsent.extend_from_slice(line.as_bytes());
         self.unsent.push(b'\n');
         self.send_typed();
-        self.heard.typed(line);
+        self.heard.typed_at(self.built.bench.now().as_ps(), line);
         self.did_by_hand(|| Act::Type(line.to_owned()));
     }
 
@@ -842,6 +858,7 @@ impl Sim {
     /// Takes note of a step that went by: for the scope, and of the most that
     /// went through each part and pin. Answers what went on in it.
     fn note(&mut self) -> Did {
+        self.travel.step(self.built.bench.now());
         for (part, trace) in self.traces.iter_mut().enumerate() {
             #[allow(clippy::cast_possible_truncation)]
             trace.push_back((self.built.current(part) * 1e3) as f32);
@@ -1031,7 +1048,8 @@ impl Stage for Sim {
             self.find();
         }
         let said = self.built.serial.take();
-        self.heard.hear(&said);
+        let now = self.built.bench.now().as_ps();
+        self.heard.hear_at(now, &said);
         Ok((did, said))
     }
 }

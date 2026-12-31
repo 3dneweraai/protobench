@@ -127,6 +127,19 @@ impl History {
         }
     }
 
+    /// What there was of it up to an instant, in simulated seconds. Of a piece
+    /// that went past it nothing is known.
+    pub(crate) fn up_to(&self, now: f64) -> Self {
+        let mut cut = self.clone();
+        while cut.until > now + 1e-9
+            && let Some(gone) = cut.pieces.pop_back()
+        {
+            cut.until -= gone.seconds;
+        }
+        cut.until = now;
+        cut
+    }
+
     /// Lets go of what is too old.
     fn trim(&mut self) {
         let mut kept: f64 = self.pieces.iter().map(|piece| piece.seconds).sum();
