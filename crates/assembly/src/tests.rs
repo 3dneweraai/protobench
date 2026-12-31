@@ -224,7 +224,10 @@ fn what_is_on_a_nano_is_built_around_it() {
 fn a_hole_beside_a_pin_of_a_nano_is_told_with_the_pin() {
     let nano = Board::named("nano").unwrap();
     let mut project = Project::empty("Light", "a.hex").on(nano);
-    project.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("h4"), at("h8")]);
+    project.add_part(
+        Kind::ours("resistor").with("ohms", 220.0),
+        vec![at("h4"), at("h8")],
+    );
     project.add_wire(at("b14"), at("a20"));
     let told = told(&project);
     assert!(
@@ -249,7 +252,7 @@ fn a_real_button_is_not_given_the_holes_under_a_nano() {
     let nano = Board::named("nano").unwrap();
     let mut project = Project::empty("Button", "a.hex").on(nano);
     // Two legs in one column: a real one with four needs another beside it.
-    project.add_part(Kind::Button, vec![at("e18"), at("f18")]);
+    project.add_part(Kind::ours("button"), vec![at("e18"), at("f18")]);
     project.add_wire(at("h8"), at("a18"));
     project.add_wire(at("j18"), at("b14"));
     let assembly = holds("button beside a Nano", &project);
