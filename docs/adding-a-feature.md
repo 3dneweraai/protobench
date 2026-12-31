@@ -273,6 +273,14 @@ app.states.get_mut::<Ruler>()
 What has to be done in every frame, with nothing of it showing, goes in
 `.each_frame(App::ruler_frame)`.
 
+## In the place of the bench
+
+What takes the window for a while, with another bench in the place of the
+person's and no bars, says `.stands_in(App::ruler_frame)`: it draws, and answers
+whether it did. The circuit put in order, the one that is being built and an
+older version are such. `app.look_around(..)` draws the bench that is only
+shown, and `app.history.stand_in(..)` keeps it from being saved as theirs.
+
 ## Tests
 
 They go in the file of the feature. What every feature has to be is tested over

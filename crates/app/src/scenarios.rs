@@ -26,6 +26,7 @@ pub(crate) const FEATURE: Feature = Feature::new("scenarios")
         ("the recording of a scenario", App::is_recording),
     ])
     .each_frame(App::scenarios_watch)
+    .stands_in(App::scenarios_frame)
     .tools(on_desk!(crate::mcp::scenarios::TOOLS));
 
 const ACTIONS: &[Action] = &[

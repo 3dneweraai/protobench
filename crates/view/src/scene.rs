@@ -1321,14 +1321,17 @@ pub(crate) fn light(color: LedColor) -> Vec3 {
     }
 }
 
+/// What the bands of a resistor are painted in, in the order
+/// [`protobench_project::BANDS`] has their names.
+pub const BAND_COLORS: [u32; 12] = [
+    0x1a_1a_1a, 0x6b_3f_22, 0xc2_33_2b, 0xe0_7b_24, 0xe6_c6_2e, 0x3c_8d_40, 0x33_59_b5, 0x7a_4a_a5,
+    0x85_87_8a, 0xef_ee_ea, 0xc9_9a_3c, 0xb9_bc_c0,
+];
+
 /// The first three color bands of a resistor: two digits and a power of ten.
 fn bands(ohms: f64) -> [u32; 3] {
-    const COLORS: [u32; 12] = [
-        0x1a_1a_1a, 0x6b_3f_22, 0xc2_33_2b, 0xe0_7b_24, 0xe6_c6_2e, 0x3c_8d_40, 0x33_59_b5,
-        0x7a_4a_a5, 0x85_87_8a, 0xef_ee_ea, 0xc9_9a_3c, 0xb9_bc_c0,
-    ];
     let ([first, second], times) = protobench_project::bands::<2>(ohms);
-    [first, second, times].map(|band| COLORS[band])
+    [first, second, times].map(|band| BAND_COLORS[band])
 }
 
 #[cfg(test)]

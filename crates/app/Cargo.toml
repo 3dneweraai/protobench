@@ -17,6 +17,7 @@ eframe.workspace = true
 glam.workspace = true
 png.workspace = true
 protobench-arrange.workspace = true
+protobench-assembly.workspace = true
 protobench-contracts.workspace = true
 protobench-core.workspace = true
 protobench-engine-avr.workspace = true

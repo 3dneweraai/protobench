@@ -245,7 +245,7 @@ impl App {
                 let parts = load.parts.iter().copied().map(Thing::Part);
                 parts.chain(wires.into_iter().map(Thing::Wire)).collect()
             }
-            _ => Vec::new(),
+            _ => self.not_built_yet().to_vec(),
         }
     }
 
