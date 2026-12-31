@@ -201,6 +201,15 @@ mod tests {
             "Keypad",
             "Encoder",
             "NewPing",
+            "Stepper",
+            "AccelStepper",
+            "RTClib",
+            "SD",
+            "Adafruit ST7735 and ST7789 Library",
+            "Adafruit ILI9341",
+            "Adafruit MPU6050",
+            "MPU6050",
+            "IRremote",
         ] {
             assert!(kept.iter().any(|one| one.name() == name), "{name}");
         }
@@ -209,22 +218,24 @@ mod tests {
             let (_, version) = library.asked.split_once('@').unwrap();
             let is_exact = version.split('.').all(|part| part.parse::<u32>().is_ok());
             assert!(is_exact && version.contains('.'), "{library:?}");
-            assert!(library.header.strip_suffix(".h").is_some(), "{library:?}");
+            let ending = library.header.rsplit_once('.').unwrap().1;
+            assert!(["h", "hpp"].contains(&ending), "{library:?}");
             assert!(!library.license.is_empty(), "{library:?}");
         }
         // And every line that looks like one is one.
-        let lines = DOCKERFILE.lines().filter(|line| line.contains(".h|"));
+        let lines = DOCKERFILE.lines();
+        let lines = lines.filter(|line| line.contains(".h|") || line.contains(".hpp|"));
         assert_eq!(lines.count(), kept.len());
         assert!(how_to_get(&kept).contains(" \"LiquidCrystal I2C@1.1.2\" "));
     }
 
     #[test]
     fn a_header_that_is_not_there_is_told_with_the_ones_that_are() {
-        let said = "sketch.ino:1:10: fatal error: IRremote.h: No such file or directory\n \
-                    #include <IRremote.h>\n          ^~~~~~~\ncompilation terminated.";
-        assert_eq!(missing(said), Some("IRremote.h"));
-        let told = no_library("IRremote.h", &in_the_container(), Language::English);
-        assert!(told.starts_with("There is no library with IRremote.h here"));
+        let said = "sketch.ino:1:10: fatal error: PubSubClient.h: No such file or directory\n \
+                    #include <PubSubClient.h>\n          ^~~~~~~\ncompilation terminated.";
+        assert_eq!(missing(said), Some("PubSubClient.h"));
+        let told = no_library("PubSubClient.h", &in_the_container(), Language::English);
+        assert!(told.starts_with("There is no library with PubSubClient.h here"));
         for header in ["DHT.h", "Servo.h", "Wire.h", "LiquidCrystal_I2C.h"] {
             assert!(told.contains(header), "{told}");
         }
@@ -253,14 +264,14 @@ mod tests {
         let said = r#"{"installed_libraries": [
             {"library": {"name": "Adafruit GFX Library", "version": "2.0.1",
                 "provides_includes": ["Adafruit_GrayOLED.h", "Adafruit_GFX.h"]}},
-            {"library": {"name": "IRremote", "version": "4.4.1",
-                "provides_includes": ["IRremote.hpp"]}},
+            {"library": {"name": "PubSubClient", "version": "2.8.0",
+                "provides_includes": ["PubSubClient.h"]}},
             {"library": {"name": "HID", "version": "1.0", "provides_includes": ["HID.h"]}},
             {"library": {"name": "Broken"}}
         ]}"#;
         let there = listed(said).unwrap();
         assert_eq!(there.len(), 3);
-        assert_eq!(headers(&there), ["Adafruit_GFX.h", "IRremote.hpp"]);
+        assert_eq!(headers(&there), ["Adafruit_GFX.h", "PubSubClient.h"]);
         let lacking = lacking(&listed(said).unwrap());
         assert_eq!(lacking.len(), kept().count() - 1);
         assert_eq!(listed("{}"), Some(Vec::new()));

@@ -14,9 +14,14 @@ name: Site
 # through, `/login/…`. The address the site had before,
 # https://3dneweraai.github.io/protobench/, sends whoever comes to the new one:
 # scripts/moved.mjs.
+#
+# Every two hours too, for the public gallery: who said yes is in it by then,
+# and who took it back is not. See docs/gallery.md.
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 */2 * * *"
   workflow_dispatch:
 
 # One at a time, never stopped half way; of those that wait, the newest alone
@@ -52,6 +57,22 @@ jobs:
       - run: scripts/web.sh
         env:
           PROTOBENCH_REPORTS_DSN: ${{ secrets.PROTOBENCH_REPORTS_DSN }}
+      # The public gallery is a list made here, out of what GitHub's search
+      # tells: see scripts/gallery.mjs. The last one stands in for a day when
+      # GitHub does not answer, and nothing about it stops the site.
+      - uses: actions/cache/restore@v6
+        with:
+          path: gallery-kept
+          key: site-gallery-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: site-gallery-
+      - run: node scripts/gallery.mjs web gallery-kept
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/cache/save@v6
+        if: hashFiles('gallery-kept/gallery.json') != ''
+        with:
+          path: gallery-kept
+          key: site-gallery-${{ github.run_id }}-${{ github.run_attempt }}
       # What a page runs goes in a folder named after what is in it, and those
       # of the last day stay, so that a page opened before this still finds
       # its files: see scripts/publish.mjs.
