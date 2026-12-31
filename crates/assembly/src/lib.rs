@@ -9,7 +9,9 @@
 //!
 //! The order is written down in `docs/assembly.md`.
 
+mod drawing;
 mod order;
+mod paper;
 mod table;
 #[cfg(test)]
 mod tests;
