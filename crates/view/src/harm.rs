@@ -13,7 +13,6 @@ use wgpu::util::DeviceExt;
 use crate::{
     Scene, Thing,
     mesh::{Mesh, Paint},
-    place::terminal,
     render::{Solids, item},
 };
 
