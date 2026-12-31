@@ -1,0 +1,46 @@
+# The bench anyone reaches at https://protobench-mcp.3dneweraai.com/mcp:
+# `protobench mcp --http --hosted`, as docs/mcp-hosting.md tells it.
+#
+# This folder goes inside the image (tools/mcp-host/Dockerfile copies it to
+# /deploy), and the server it runs on takes it from there on every release:
+# the program and the way it is started come from the same thing. The server
+# gives APP (the name), APP_IMAGE (the image and its tag) and APP_PORT (the
+# port of the computer, reached only from itself: a Cloudflare Tunnel is what
+# anyone else comes through).
+name: ${APP:?}
+
+services:
+  app:
+    image: ${APP_IMAGE:?}
+    restart: unless-stopped
+    command:
+      - mcp
+      - --http
+      - 0.0.0.0:8787
+      - --hosted
+      - --root
+      - /sessions
+      - --page
+      - https://protobench.3dneweraai.com/
+      - --public
+      - https://protobench-mcp.3dneweraai.com
+      # The tunnel is the only way in, and it is the one that writes this.
+      - --address-header
+      - CF-Connecting-IP
+    ports:
+      - "127.0.0.1:${APP_PORT:?}:8787"
+    # Nothing is kept: a session lives in memory and in this folder, and both
+    # go with the container. No file of the computer, and no socket of its
+    # Docker, is given to it.
+    tmpfs:
+      - /sessions:rw,noexec,nosuid,nodev,size=192m,mode=0700,uid=10001,gid=10001
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: ${APP_MEM:-1g}
+    cpus: 1.5
+    logging:
+      driver: journald
+      options: { tag: "${APP}-app" }

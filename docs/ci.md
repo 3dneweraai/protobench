@@ -125,3 +125,31 @@ gh secret set PROTOBENCH_SHOP_LINKS -R 3dneweraai/protobench < links.json
 gh secret set PROTOBENCH_SHOP_PRICES -R 3dneweraai/protobench < prices.json
 ```
 
+## The hosted bench
+
+The bench an AI reaches with no install, `https://protobench-mcp.3dneweraai.com/mcp`,
+is `protobench mcp --http --hosted` ([mcp-hosting.md](mcp-hosting.md)) in a
+container on a server of the house, behind a Cloudflare Tunnel. The site stays
+on Cloudflare Pages: the two share nothing but the name.
+
+A tag puts a commit there, and nothing else does:
+
+```sh
+git tag mcp-v0.1.0 <commit> && git push origin mcp-v0.1.0
+```
+
+`.github/workflows/mcp-host.yml` builds `tools/mcp-host/Dockerfile`, publishes
+`ghcr.io/3dneweraai/protobench-mcp:v0.1.0`, and tells the server that version.
+The server fetches the image, takes the folder `deploy/` out of it, and runs
+`deploy/deploy.sh`: the new one is put up, asked at `/health`, and the one
+before comes back when it does not answer. The workflow then asks `/health`
+from outside, through the tunnel. The tags `v*` are the releases of the
+program for a computer and do not start this.
+
+What the key of the CI may do on the server is say `deploy vX.Y.Z` and
+`status`. Which image is fetched is written on the server, so a leaked key
+can at most put up a release that was already published. The six secrets it
+needs are named at the top of the workflow.
+
+`deploy/compose.yml` is how it is started: no file and no Docker socket of the
+server, a root that is only read, sessions in memory, 1.5 processors and 1 GB.
