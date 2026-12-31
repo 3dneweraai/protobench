@@ -486,6 +486,11 @@ impl Built {
         }
     }
 
+    /// Whether a button, or the one of an encoder, is held down.
+    pub fn is_held(&self, part: usize) -> bool {
+        self.parts.get(part).is_some_and(|made| made.is_held)
+    }
+
     /// What moves in a part.
     pub fn moves(&self, part: usize) -> Moves {
         self.parts

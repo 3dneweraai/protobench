@@ -141,9 +141,99 @@ pub(crate) struct Heard {
     pub(crate) plot: Plot,
     /// Whether something came that nobody has looked at.
     pub(crate) fresh: bool,
+    /// All of it with when it was said, to be able to go back.
+    log: Log,
+}
+
+/// What was said and typed, by when.
+#[derive(Debug, Default)]
+struct Log {
+    /// The oldest first, each at an instant, in picoseconds.
+    words: VecDeque<(u64, Word)>,
+    /// How many bytes they are.
+    bytes: usize,
+    /// How many of them were said by the instant that is looked at, when that
+    /// is before the last.
+    shown: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+enum Word {
+    Heard(Box<[u8]>),
+    Typed(Box<str>),
+}
+
+impl Word {
+    fn len(&self) -> usize {
+        match self {
+            Self::Heard(bytes) => bytes.len(),
+            Self::Typed(line) => line.len(),
+        }
+    }
+}
+
+/// How much is kept to go back to: more than what shows.
+const LOGGED: usize = 1 << 17;
+
+impl Log {
+    fn add(&mut self, at: u64, word: Word) {
+        self.go_on();
+        self.bytes += word.len() + size_of::<(u64, Word)>();
+        self.words.push_back((at, word));
+        while self.bytes > LOGGED
+            && let Some((_, gone)) = self.words.pop_front()
+        {
+            self.bytes -= gone.len() + size_of::<(u64, Word)>();
+        }
+    }
+
+    /// What was said after the instant that is looked at never was.
+    fn go_on(&mut self) {
+        if let Some(shown) = self.shown.take() {
+            let gone = self.words.drain(shown..);
+            let gone = gone.map(|(_, word)| word.len() + size_of::<(u64, Word)>());
+            self.bytes -= gone.sum::<usize>();
+        }
+    }
 }
 
 impl Heard {
+    /// Takes in bytes the bench said by an instant, to be able to go back.
+    pub(crate) fn hear_at(&mut self, at: u64, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.log.add(at, Word::Heard(bytes.into()));
+            self.hear(bytes);
+        }
+    }
+
+    /// The same for a line typed to it.
+    pub(crate) fn typed_at(&mut self, at: u64, line: &str) {
+        self.log.add(at, Word::Typed(line.into()));
+        self.typed(line);
+    }
+
+    /// Shows what had been said by an instant, before now or after.
+    pub(crate) fn go_to(&mut self, at: u64) {
+        let mut log = std::mem::take(&mut self.log);
+        *self = Self::default();
+        let said = log.words.partition_point(|(when, _)| *when <= at);
+        for (_, word) in log.words.range(..said) {
+            match word {
+                Word::Heard(bytes) => self.hear(bytes),
+                Word::Typed(line) => self.typed(line),
+            }
+        }
+        // It was read already.
+        self.fresh = false;
+        log.shown = (said < log.words.len()).then_some(said);
+        self.log = log;
+    }
+
+    /// The run goes on from the instant that is looked at.
+    pub(crate) fn go_on(&mut self) {
+        self.log.go_on();
+    }
+
     /// Takes in bytes the board sent, as UTF-8. What is not text shows as �.
     pub(crate) fn hear(&mut self, bytes: &[u8]) {
         if bytes.is_empty() {

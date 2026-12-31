@@ -432,6 +432,21 @@ impl Built {
         self.tape = Some(Box::new(Tape::new(most, self.bench.now())));
     }
 
+    /// Remembers nothing any more, and forgets what it did.
+    pub fn forget(&mut self) {
+        self.tape = None;
+    }
+
+    /// Whether it went back, and what came after is still there.
+    pub fn is_behind(&self) -> bool {
+        self.tape.as_ref().is_some_and(|tape| tape.is_behind())
+    }
+
+    /// How many times what came after was dropped: see [`Past::dropped`].
+    pub fn dropped(&self) -> Option<u32> {
+        self.tape.as_ref().map(|tape| tape.dropped)
+    }
+
     /// What it remembers, once there is any.
     pub fn past(&self) -> Option<Past> {
         let tape = self.tape.as_ref()?;
