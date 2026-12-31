@@ -512,7 +512,9 @@ listing and sending go on a thread each, and the listing opens nothing: opening
 the port of an Uno resets it. A page is told of no port until the person picks
 it, and has to ask for that in the click itself. `scripts/web-test.mjs` gives the
 page a `navigator.serial` with a bootloader behind it, `scripts/web-tests/fake-uno.js`, and
-compares its flash with the program.
+compares its flash with the program. It runs no program, so for the test of the
+wiring it says what `scripts/web-tests/crossing-table.json` has: what the simulated
+table of `crates/selftest` answered, with an LED the wrong way round.
 
 The serial monitor listens to the real board through the same trait. A port has
 one use at a time, so `Board::attend` owns it: it opens the port when the monitor

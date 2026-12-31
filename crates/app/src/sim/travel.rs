@@ -290,6 +290,8 @@ impl Sim {
             self.travel.ahead = None;
             self.travel.told.retain(|(told, _)| *told <= at);
             self.heard.go_on();
+            // What it took note of was done to a run that is no more.
+            self.recorder = None;
         }
     }
 }
