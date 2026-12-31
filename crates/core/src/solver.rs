@@ -31,8 +31,9 @@ const AIR: f64 = 1e-9;
 /// A capacitor at an instant is a source: this is how stiff, in siemens.
 const STIFF: f64 = 1e4;
 /// Newton stops when no voltage moves more than this, or none that moves takes
-/// more current with it than this: behind an open contact a voltage is held by
-/// so little that rounding alone moves it.
+/// more current through anything than this: behind an open contact a voltage is
+/// held by so little that rounding alone moves it, and with it all that is
+/// joined to it, however well.
 const TOLERANCE: f64 = 1e-7;
 const TOLERANCE_AMPERES: f64 = 1e-12;
 const MAX_ITERATIONS: usize = 200;
@@ -81,7 +82,8 @@ struct Work {
     sources: Vec<(usize, f64, f64)>,
     /// Row after row, each with its right side at the end.
     matrix: Vec<f64>,
-    holds: Vec<f64>,
+    /// The rows each element joins, and the conductance between them.
+    ties: Vec<(usize, usize, f64)>,
     last: Vec<f64>,
     solution: Vec<f64>,
 }
@@ -306,6 +308,8 @@ impl Resistive {
                     rows.matrix[at * width + at] += AIR;
                 }
             }
+            work.ties.clear();
+            let row = |node: NodeId| self.row_of[node.0 as usize];
             for &element in &piece.elements {
                 let (a, b) = self.netlist.elements[element].nodes();
                 if let Element::Transistor {
@@ -320,18 +324,21 @@ impl Resistive {
                     let near = Bent::new(model, self.junctions[element]);
                     rows.current(c, e, &[(near.c[0], b, e), (near.c[1], b, c)], near.c[2]);
                     rows.current(b, e, &[(near.b[0], b, e), (near.b[1], b, c)], near.b[2]);
+                    let forward = near.c[0] + near.b[0];
+                    let backward = near.c[1].abs() + near.b[1];
+                    work.ties.push((row(b), row(e), forward));
+                    work.ties.push((row(b), row(c), backward));
                 } else {
                     let (slope, offset) = self.line(element, capacitors);
                     rows.current(a, b, &[(slope, a, b)], offset);
+                    work.ties.push((row(a), row(b), slope));
                     // The third leg of an open transistor is not left alone.
                     if let Some(base) = self.netlist.elements[element].base() {
                         rows.current(base, b, &[(slope, base, b)], offset);
+                        work.ties.push((row(base), row(b), slope));
                     }
                 }
             }
-            work.holds.clear();
-            let diagonal = (0..size).map(|at| work.matrix[at * width + at]);
-            work.holds.extend(diagonal);
             if !eliminate(&mut work.matrix, size, &mut work.solution) {
                 return Err(EngineError::Failed("the circuit has no solution".into()));
             }
@@ -380,10 +387,16 @@ impl Resistive {
                 });
                 self.junctions[element] = next;
             }
-            let is_still = (0..size).all(|at| {
-                let step = (solution[at] - work.last[at]).abs();
-                step <= TOLERANCE || step * work.holds[at] <= TOLERANCE_AMPERES
-            });
+            // What moves as one takes nothing through what joins it.
+            let is_little = |step: f64, conductance: f64| {
+                step.abs() <= TOLERANCE || step.abs() * conductance <= TOLERANCE_AMPERES
+            };
+            let step = |at: usize| solution[at] - work.last[at];
+            let mut ties = work.ties.iter();
+            let mut sources = work.sources.iter();
+            let is_still = ties.all(|&(a, b, slope)| is_little(step(a) - step(b), slope))
+                && sources.all(|&(at, _, conductance)| is_little(step(at), conductance))
+                && (!has_memory || (0..size).all(|at| is_little(step(at), AIR)));
             if is_still && !moved {
                 return Ok(true);
             }
@@ -984,6 +997,32 @@ mod tests {
         let junction = across.0 - current * RED.series.0;
         let shockley = RED.saturation.0 * (exp(junction / (RED.emission * THERMAL)) - 1.0);
         assert!((shockley / current - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn what_is_held_by_a_leak_alone_is_still_when_only_rounding_moves_it() {
+        // A digit with no ground, some of its segments pulled up: nothing goes
+        // through the joint of its two middle legs, and it moves with them.
+        let mut most = 0;
+        for volts in [3.3, 4.5, 5.0] {
+            for (up, floating) in (1..5).flat_map(|up| (0..5).map(move |more| (up, more))) {
+                let (middle, other) = (up + floating, up + floating + 1);
+                let mut elements: Vec<_> = (0..middle).map(|leg| led(leg, middle)).collect();
+                elements.push(resistor(middle, other, 0.01));
+                elements.push(led(other + 1, other));
+                let mut drives: Vec<_> = (0..up).map(|leg| (leg, source(volts, 35e3))).collect();
+                drives.push((other + 1, source(0.0, 25.0)));
+                let before = crate::math::ROUNDS.get();
+                let circuit = solved(other + 2, elements, &drives);
+                most = most.max(crate::math::ROUNDS.get() - before);
+                let at = |node| circuit.voltage(NodeId(node)).unwrap().0;
+                // It takes a leak to hold it: far less than lights a segment.
+                assert!((volts - 1.5..volts - 0.2).contains(&at(middle)));
+                assert!((at(middle) - at(other)).abs() < 1e-9);
+            }
+        }
+        // Rounding alone would go on for all of the 200 there may be.
+        assert!(most < 40, "{most}");
     }
 
     #[test]
