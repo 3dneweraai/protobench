@@ -99,9 +99,16 @@ const clickAt = async (at) => {
 // quite a millionth of a second.
 const HEARD = `sound.contexts.length === 1 && sound.contexts[0].state === "running" && sound.loud.some((loud) => loud > 0)
   && sound.notes.some((note) => [261.6, 293.7, 329.6, 349.2, 392.0].some((one) => Math.abs(note - one) < 1))`;
-const wheel = async (at) => {
-  await mouse("mouseWheel", at, { deltaX: 0, deltaY: 120 });
-  await wait(400);
+// How far the page went with the wheel. Where it is to go, a machine that
+// draws the bench in software is given the time to get there, and the wheel
+// is turned again each second it has not; where it is to stay, there is
+// nothing to wait for but a while.
+const wheel = async (at, goes = false) => {
+  for (let waited = 0; waited < (goes ? 8000 : 400); waited += 100) {
+    if (waited % 1000 === 0) await mouse("mouseWheel", at, { deltaX: 0, deltaY: 120 });
+    await wait(100);
+    if (goes && await evaluate("scrollY") > 50) break;
+  }
   return evaluate("scrollY");
 };
 const swipe = async ([x, y], far) => {
@@ -155,7 +162,7 @@ try {
   const [left, top] = await middle("iframe");
   const bench = [left - 150, top - 40];
   await mouse("mouseMoved", bench);
-  same(await wheel(bench) > 50, true, "whether the page scrolls with the wheel over a bench that runs");
+  same(await wheel(bench, true) > 50, true, "whether the page scrolls with the wheel over a bench that runs");
   await evaluate("scrollTo(0, 0)");
   // Clicked, the wheel is of the bench; and of the page again, when the
   // pointer went away and came back.
@@ -164,7 +171,7 @@ try {
   same(await wheel(bench), 0, "how far the page went with the wheel in a bench that was clicked");
   await mouse("mouseMoved", [5, 5]);
   await mouse("mouseMoved", bench);
-  same(await wheel(bench) > 50, true, "whether the page scrolls again after the pointer left");
+  same(await wheel(bench, true) > 50, true, "whether the page scrolls again after the pointer left");
   await evaluate("scrollTo(0, 0)");
 
   // A reader goes through it with Tab, and comes out at the other side.
