@@ -884,7 +884,7 @@ pub(crate) fn in_the_way(
         .filter(|(n, part)| !moving.contains(n) && !part.kind.stands_apart() && !part.is_loose())
         .filter_map(|(n, _)| scene.bodies.get(n));
     let ghost = Ghost::new(kind, legs, true, &[]);
-    if ghost.is_inside(&protobench_view::standing(project.board)) {
+    if ghost.is_inside(protobench_view::standing(project.board)) {
         return Some(tr("The board is in the way.", "A placa está no caminho."));
     }
     ghost.is_inside(others).then(|| {
