@@ -18,7 +18,7 @@ in. It is for somebody who has never done it.
 ## Begin
 
 Click on the empty bench, and then on **Build it for real** in the panel beside
-it. Or press **M**. On a phone it is on the bar, or in the menu at its end.
+it. Or press **D**. On a phone it is on the bar, or in the menu at its end.
 
 The bench is now empty but for the Arduino, and the panel says what to do with
 it. When it is done, press **Next**, or the key **→**.
@@ -47,8 +47,9 @@ fingers. Then the wires of the signals, then ground, and the 5V the last.
 
 With the board on the USB cable of this computer, Protobench can feel what is
 wired to its pins. From the first wire on, the panel has **Is it right so
-far?**. Put the cable in, test, and it says what is right, or which wire to look
-at. Take the cable out before you go on.
+far?**. Do the step that shows, put the cable in and test. It says what is
+right, or which wire to look at, and marks the place on the bench. Take the
+cable out before you go on.
 
 It feels only what gets to a pin of the board, and says what it could not tell.
 [How it does that](wiring-test.md) has the rest. In a browser it takes Chrome or
@@ -56,8 +57,8 @@ Edge on a computer. With no board there, the steps are all the same.
 
 ## On paper, or on a phone
 
-**Page to print**, in the panel at the first step and at the end, makes one file with every step and its
-picture. Print it, or send it to your phone and lay it by the breadboard. It
+**Page to print**, in the panel at the first step and at the end, makes one file
+with every step and its picture. Print it, or send it to your phone and lay it by the breadboard. It
 needs no network, and you can tick each step.
 
 The public page of a published project has the same steps, for whoever finds it.

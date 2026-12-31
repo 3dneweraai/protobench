@@ -18,7 +18,7 @@ nunca fez isso.
 ## Comece
 
 Clique na bancada vazia e depois em **Montar de verdade**, no painel ao lado.
-Ou aperte **M**. No celular, fica na barra ou no menu no fim dela.
+Ou aperte **D**. No celular, fica na barra ou no menu no fim dela.
 
 A bancada fica só com o Arduino, e o painel diz o que fazer com ele. Quando
 terminar, aperte **Próximo**, ou a tecla **→**.
@@ -47,8 +47,9 @@ dedos. Depois os fios de sinal, depois o GND, e por último o 5V.
 
 Com a placa no cabo USB deste computador, o Protobench consegue sentir o que
 está ligado nos pinos dela. A partir do primeiro fio, o painel tem **Está certo
-até aqui?**. Ligue o cabo, teste, e ele diz o que está certo ou qual fio olhar.
-Tire o cabo antes de continuar.
+até aqui?**. Faça o passo que está na tela, ligue o cabo e teste. Ele diz o que
+está certo ou qual fio olhar, e marca o lugar na bancada. Tire o cabo antes de
+continuar.
 
 Ele só sente o que chega num pino da placa, e diz o que não conseguiu saber. O
 resto está em [como ele faz isso](wiring-test.md), em inglês. No navegador,
