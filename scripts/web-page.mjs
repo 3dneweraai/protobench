@@ -233,7 +233,7 @@ export const launch = async (picture) => {
     (await call("Page.captureScreenshot", { format: "png", ...clip && { clip: { scale: 1, ...clip } } })).data;
 
   /// The same, or only this much of it, once it is done moving, which a
-  /// bench that runs never is.
+  /// bench that runs never is, nor a field with the caret in it.
   web.settled = async (clip) => {
     await web.drawn(5);
     let shot = await web.shoot(clip);
