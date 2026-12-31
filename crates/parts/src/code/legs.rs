@@ -88,7 +88,7 @@ struct Burst {
     is_high: bool,
     since: Time,
     /// Those not told yet, in picoseconds, and whether some were.
-    pulses: Vec<u32>,
+    pulses: Vec<u64>,
     is_open: bool,
 }
 
@@ -348,7 +348,7 @@ impl Legs {
         if high == burst.is_high {
             return Ok(());
         }
-        let long = u32::try_from((at - burst.since).as_ps()).unwrap_or(u32::MAX);
+        let long = (at - burst.since).as_ps();
         if let Some(burst) = &mut self.burst {
             (burst.is_high, burst.since) = (high, at);
             if high {

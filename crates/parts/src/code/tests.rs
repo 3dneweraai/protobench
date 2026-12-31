@@ -92,6 +92,81 @@ fn a_part_hears_a_leg_and_pulls_another() {
     assert_eq!(runs(engine, 50).unwrap(), [gone]);
 }
 
+/// Hears the pulses of leg 1, which go to `at`, with room for four. It goes no
+/// further once the first at 4096 was high for 250.3 ms.
+fn pulses(at: i32) -> &'static Code {
+    let hears = Ear::Pulses {
+        leg: 1,
+        at: Threshold::Volts([1.0, 3.0]),
+        rests: 50e-6,
+    };
+    let body = format!(
+        "(data (i32.const 2968) \"\\{:02x}\\{:02x}\\{:02x}\\{:02x}\\04\")
+         (data (i32.const 3000) \"just so\")
+         (func (export \"burst\") (param i64 i32 i32)
+           (if (i32.eqz (local.get 1)) (then (return)))
+           (if (i64.eq (i64.load (i32.const 4096)) (i64.const 250300000000)) (then
+             (i32.store (i32.const 2960) (i32.const 3000))
+             (i32.store (i32.const 2964) (i32.const 7)))))",
+        at.to_le_bytes()[0],
+        at.to_le_bytes()[1],
+        at.to_le_bytes()[2],
+        at.to_le_bytes()[3],
+    );
+    code(&body, vec![hears], false)
+}
+
+/// Its wire goes high for 250.3 ms, and low.
+fn blinks(code: &'static Code) -> Result<Vec<Output>, EngineError> {
+    let (_, mut engine) = new(code);
+    let engine = &mut *engine;
+    volts(engine, 10, 0, 5.0)?;
+    volts(engine, 20, 1, 5.0)?;
+    volts(engine, 250_300_000_020, 1, 0.0)?;
+    runs(engine, 251_000_000_000)
+}
+
+#[test]
+fn a_pulse_is_told_whole_however_long_it_is() {
+    let told = blinks(pulses(4096)).unwrap_err().to_string();
+    assert!(told.contains("just so"), "{told}");
+}
+
+#[test]
+fn pulses_that_would_go_outside_its_memory_go_nowhere() {
+    for at in [65_533, 65_536, 70_000, i32::MAX, -1] {
+        assert_eq!(blinks(pulses(at)).unwrap(), [], "{at}");
+    }
+}
+
+#[test]
+fn what_is_no_resistance_stops_the_run() {
+    let does = |branch: bool, ohms: &str, plus: &str| {
+        let (mask, at) = if branch { (1472, 2440) } else { (1464, 1568) };
+        let body = format!(
+            "(func (export \"heard\") (param i64 i64)
+               (i64.store (i32.const {mask}) (i64.const 8))
+               (i32.store (i32.const 1552) (i32.const 1))
+               (f64.store (i32.const 1560) (f64.const {plus}))
+               (f64.store (i32.const {}) (f64.const {ohms})))",
+            if branch { at + 24 } else { at }
+        );
+        let (_, mut engine) = new(code(&body, vec![LEVEL], false));
+        volts(&mut *engine, 10, 0, 5.0)?;
+        volts(&mut *engine, 20, 1, 5.0)
+    };
+    for branch in [false, true] {
+        assert_eq!(does(branch, "100", "0"), Ok(()));
+        for ohms in ["nan", "0", "-5", "-inf"] {
+            let told = does(branch, ohms, "0").unwrap_err().to_string();
+            assert!(told.contains("no resistance"), "{ohms}: {told}");
+        }
+    }
+    for plus in ["nan", "inf"] {
+        assert!(does(false, "100", plus).is_err(), "{plus}");
+    }
+}
+
 #[test]
 fn what_it_keeps_goes_back_in_time_with_it() {
     let (mut coded, mut engine) = new(code(FOLLOWS, vec![LEVEL], false));
@@ -276,6 +351,7 @@ fn it_is_told_its_numbers_and_then_its_choices() {
         (func (export \"set\")
           (i64.store (i32.const 1464) (i64.const 8))
           (i32.store (i32.const 1552) (i32.const 3))
+          (f64.store (i32.const 1568) (f64.const 100))
           (f64.store (i32.const 1560) (f64.add
             (f64.load (i32.const 1352))
             (f64.convert_i32_s (i32.load (i32.const 1408))))))

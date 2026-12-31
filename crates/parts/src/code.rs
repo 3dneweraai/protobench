@@ -379,7 +379,8 @@ impl Guest {
         let wakes = i64::from_le_bytes(number(memory, block + block::WAKES));
         self.wakes = u64::try_from(wakes).ok().map(Time::from_ps);
         let [angle, speed, pulled] = std::array::from_fn(|n| {
-            f64::from_le_bytes(number(memory, block + block::MOVES + n * 8))
+            let told = f64::from_le_bytes(number(memory, block + block::MOVES + n * 8));
+            if told.is_finite() { told } else { 0.0 }
         });
         self.moves = Moves::new(angle, speed, pulled != 0.0);
         let mut driven = u64::from_le_bytes(number(memory, block + block::DRIVEN));
@@ -391,6 +392,12 @@ impl Guest {
             driven &= driven - 1;
             if let Some(pull) = self.pulls.get_mut(leg) {
                 *pull = pull_of(memory, block, leg);
+                // What is no number goes over none of these.
+                let can_be = pull.ohms > 0.0 && pull.plus.is_finite();
+                if pull.to.is_some() && !can_be {
+                    let wrong = "it pulls a leg by what is no resistance or no voltage";
+                    return Err(EngineError::Failed(wrong.into()));
+                }
                 self.is_driving |= pull.to.is_some();
             }
         }
@@ -402,6 +409,10 @@ impl Guest {
             let branch = resists.trailing_zeros() as usize;
             resists &= resists - 1;
             let ohms = f64::from_le_bytes(number(memory, block + block::OHMS + branch * 8));
+            if ohms.is_nan() || ohms <= 0.0 {
+                let wrong = "a branch of it resists by what is no resistance";
+                return Err(EngineError::Failed(wrong.into()));
+            }
             self.resists.push((branch, ohms));
         }
         if u32::from_le_bytes(number(memory, block + block::SHOWN + 4)) != self.shows {
@@ -475,17 +486,19 @@ impl Guest {
             let told = i32::from_le_bytes(number(memory, self.block + block::PULSES + n));
             usize::try_from(told).unwrap_or(0)
         });
-        let room = memory.len().saturating_sub(at) / 4;
+        // Outside its memory there is room for none.
+        let at = at.min(memory.len());
+        let room = (memory.len() - at) / 8;
         (at, most.min(room))
     }
 
     /// Writes the pulses of a burst, and tells of them.
-    fn burst(&mut self, at: Time, pulses: &[u32], rests: bool) -> Result<(), EngineError> {
+    fn burst(&mut self, at: Time, pulses: &[u64], rests: bool) -> Result<(), EngineError> {
         self.at(at)?;
         let (to, room) = self.pulses();
         let memory = self.memory.data_mut(&mut self.store);
         let count = pulses.len().min(room);
-        let (words, _) = memory[to..].as_chunks_mut::<4>();
+        let (words, _) = memory[to..].as_chunks_mut::<8>();
         for (word, pulse) in words.iter_mut().zip(&pulses[..count]) {
             *word = pulse.to_le_bytes();
         }

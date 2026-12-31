@@ -97,10 +97,11 @@ Numbers are little endian. A leg and a branch are told by their place in
 | 1416 | 64 `f64`: what each branch resists, in ohms | the part |
 | 1928 | `i32`, where what it shows is; `u32`, one more each time it shows something new | the part |
 | 1936 | `i32` and `i32`: where a text is and how long, for why it goes no further. With any length the run stops and says it. | the part |
-| 1944 | `i32` and `i32`: where the pulses of a burst go, and room for how many. Each is a `u32`, in picoseconds. | the part |
+| 1944 | `i32` and `i32`: where the pulses of a burst go, and room for how many. Each is a `u64`, in picoseconds. | the part |
 
 A leg is pulled to another leg, and not to a voltage: where the supply goes, it
-goes, with nobody asking the part.
+goes, with nobody asking the part. Ohms are above 0: with anything else the run
+stops.
 
 ## What it shows
 

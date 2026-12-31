@@ -98,10 +98,11 @@ máscara tem o bit de cada um, o primeiro no mais baixo.
 | 1416 | 64 `f64`: quanto cada ramo resiste, em ohms | a peça |
 | 1928 | `i32`, onde está o que ela mostra; `u32`, um a mais cada vez que mostra algo novo | a peça |
 | 1936 | `i32` e `i32`: onde está um texto e o comprimento dele, para dizer por que não vai adiante. Com qualquer comprimento a simulação para e diz. | a peça |
-| 1944 | `i32` e `i32`: onde vão os pulsos de uma rajada, e lugar para quantos. Cada um é um `u32`, em picossegundos. | a peça |
+| 1944 | `i32` e `i32`: onde vão os pulsos de uma rajada, e lugar para quantos. Cada um é um `u64`, em picossegundos. | a peça |
 
 Uma perna é puxada para outra perna, e não para uma tensão: aonde a alimentação
-vai, ela vai, sem ninguém perguntar à peça.
+vai, ela vai, sem ninguém perguntar à peça. Os ohms ficam acima de 0: com
+qualquer outra coisa a simulação para.
 
 ## O que ela mostra
 

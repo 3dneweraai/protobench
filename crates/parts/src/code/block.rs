@@ -45,7 +45,7 @@ pub(super) const SHOWN: usize = OHMS + BRANCHES * 8;
 /// each. With no length, it goes on.
 pub(super) const REFUSES: usize = SHOWN + 8;
 /// Where the pulses of a burst are to be written, and room for how many, an
-/// `i32` each. Each is a `u32`, for how many picoseconds the wire was high.
+/// `i32` each. Each is a `u64`, for how many picoseconds the wire was high.
 pub(super) const PULSES: usize = REFUSES + 8;
 /// How long the block is.
 pub(super) const SIZE: usize = PULSES + 8;
