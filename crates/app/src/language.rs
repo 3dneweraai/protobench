@@ -1,15 +1,24 @@
 //! The switch between the languages the window speaks.
 
-use eframe::egui::{self, Align2, Ui};
+use eframe::egui::{self, Ui};
 
 use crate::{
+    bars::{Bar, Menu, OnBar},
     feature::{Action, Feature, Section, Sign},
     text::{self, Language, tr},
     theme::{self, Glass},
 };
 
 /// What it adds to the window.
-pub(crate) const FEATURE: Feature = Feature::new("language").actions(ACTIONS);
+pub(crate) const FEATURE: Feature =
+    Feature::new("language")
+        .actions(ACTIONS)
+        .bar(&[OnBar::new("language", Bar::Views, 40)
+            .called(|_| tr("Language", "Idioma"))
+            .signed(|_| Sign::Word(code()))
+            .menu(Menu::new(8, |app, ui, _, _| {
+                choices(ui, |ui| app.offers.choice(ui));
+            }))]);
 
 const ACTIONS: &[Action] = &[
     Action::new(
@@ -36,30 +45,36 @@ const ACTIONS: &[Action] = &[
 
 const LANGUAGE: &str = "language idioma lingua translate traduzir";
 
-/// A button that says the language being spoken, and offers the other. What
-/// is picked is spoken at once, and the next time too. What `more` adds is
-/// under them.
+/// The language being spoken, as its button says it.
+fn code() -> &'static str {
+    match text::language() {
+        Language::English => "EN",
+        Language::Portuguese => "PT",
+    }
+}
+
+/// The languages, to pick from. What is picked is spoken at once, and the
+/// next time too. What `more` adds is under them.
+fn choices(ui: &mut Ui, more: impl FnOnce(&mut Ui)) {
+    let choices = Language::ALL.map(|language| (language, language.name()));
+    if let Some(language) = theme::segmented(ui, &choices, text::language()) {
+        text::speak(language);
+        ui.close();
+    }
+    more(ui);
+}
+
+/// A button that says the language being spoken, and offers the other, where
+/// there are no bars.
 pub(crate) fn button(ui: &mut Ui, glass: Glass, more: impl FnOnce(&mut Ui)) {
-    let spoken = text::language();
     let name = tr("Language", "Idioma");
-    let code = spoken.code().to_uppercase();
     let open = theme::drawn_button(ui, name, false, |painter, middle, ink| {
-        let center = Align2::CENTER_CENTER;
-        painter.text(middle, center, &code, theme::bold(11.5), ink);
+        Sign::Word(code()).paint(painter, middle, ink);
     });
     egui::Popup::menu(&open)
         .gap(14.0)
         .frame(egui::Frame::NONE)
-        .show(|ui| {
-            glass.panel(ui, 14, 8, |ui| {
-                let choices = Language::ALL.map(|language| (language, language.name()));
-                if let Some(language) = theme::segmented(ui, &choices, spoken) {
-                    text::speak(language);
-                    ui.close();
-                }
-                more(ui);
-            });
-        });
+        .show(|ui| glass.panel(ui, 14, 8, |ui| choices(ui, more)));
 }
 
 // A test runner on a pull request may have no GPU, so this waits to be asked

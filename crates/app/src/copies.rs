@@ -723,4 +723,4 @@ pub(crate) fn clipboard(painter: &Painter, middle: Pos2, ink: Color32) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
