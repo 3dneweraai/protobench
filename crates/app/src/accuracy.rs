@@ -1,13 +1,19 @@
 //! How accurate the simulation is, which is told on a page of ours, in the
-//! numbers that the last run left there: this opens it.
+//! numbers that the last run left there: this opens it, and tells them to an
+//! assistant.
 
 use eframe::egui::{Color32, Context, OpenUrl, Painter, Pos2, Stroke};
 use protobench_publish::PAGE;
 
-use crate::feature::{Action, Feature, Section, Sign};
+use crate::feature::{Action, Feature, Section, Sign, on_desk};
+
+#[cfg(not(target_arch = "wasm32"))]
+mod tools;
 
 /// What it adds to the window.
-pub(crate) const FEATURE: Feature = Feature::new("accuracy").actions(ACTIONS);
+pub(crate) const FEATURE: Feature = Feature::new("accuracy")
+    .actions(ACTIONS)
+    .tools(on_desk!(tools::TOOLS));
 
 const ACTIONS: &[Action] = &[Action::new(
     "accuracy",

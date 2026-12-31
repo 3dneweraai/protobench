@@ -6,16 +6,17 @@ use eframe::egui::{
     self, Align, Key, Layout, Modifiers, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui,
     Vec2, WidgetInfo, pos2, vec2,
 };
-use protobench_project::{Finding, Part, Project, Severity, Terminal, Words};
+use protobench_project::{Finding, Part, Project, Severity, Terminal, Trouble, Words};
 use protobench_view::{Body, Camera, Thing};
 
 use crate::{
     app::{App, BAR, EDGE, NARROW},
     bars::{Bar, IN_A_SIGN, OnBar, Own, Place, TALL},
     column::Column,
-    cures::{self, Cure, Fix},
+    cures::{self, Fix},
     explain,
     feature::{self, Action, Feature, Section, Sign, on_desk},
+    hurts,
     text::tr,
     theme::{self, Glass, Tokens, icon},
     why,
@@ -88,6 +89,12 @@ fn counted(findings: &[Finding]) -> (usize, usize) {
     let notes = findings.iter().filter(|f| f.severity == Severity::Note);
     let notes = notes.count();
     (findings.len() - notes, notes)
+}
+
+/// The part that burned, when that is what is wrong.
+fn burnt(finding: &Finding) -> Option<usize> {
+    let is_burnt = matches!(finding.trouble, Trouble::Burnt { .. });
+    finding.parts.first().copied().filter(|_| is_burnt)
 }
 
 /// The count in words: of what matters, and of the rest when nothing does.
@@ -379,10 +386,14 @@ impl App {
     pub(crate) fn problems_list(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
         let t = theme::of(ui);
         self.find_fixes();
-        let cures = self.states.get::<Problems>().fixes.iter();
-        let cures: Vec<Option<Cure>> = cures.map(|fix| Some(fix.as_ref()?.cure)).collect();
-        let project = &self.sim.opened.project;
         let findings = self.sim.findings().to_vec();
+        let fixes = self.states.get::<Problems>().fixes.iter();
+        let cures = findings.iter().zip(fixes).map(|(finding, fix)| match fix {
+            Some(fix) => Some(fix.cure.name(tr)),
+            None => burnt(finding).map(|_| hurts::replace_it()),
+        });
+        let cures: Vec<Option<&str>> = cures.collect();
+        let project = &self.sim.opened.project;
         let words = findings.iter();
         let words: Vec<Words> = words
             .map(|finding| finding.words(project, tr, Part::called))
@@ -447,6 +458,10 @@ impl App {
         });
         if let Some(why) = feature::action("why").filter(|_| asks_why) {
             (why.act)(self, ui.ctx());
+            return;
+        }
+        if let Some(part) = fixed.and_then(|n| burnt(findings.get(n)?)) {
+            self.replace_part(part);
             return;
         }
         let fix = fixed.and_then(|n| {
@@ -645,7 +660,7 @@ fn problem_row(
     t: Tokens,
     severity: Severity,
     words: &Words,
-    cure: Option<Cure>,
+    cure: Option<&str>,
     is_picked: bool,
 ) -> (egui::Response, bool) {
     let wide = ui.available_width();
@@ -691,14 +706,9 @@ fn problem_row(
     let place = Rect::from_min_size(at + vec2(0.0, 4.0), vec2(inner, 28.0));
     // On the row, which has its room already: the list goes on below it.
     let mut on_it = ui.new_child(egui::UiBuilder::new().max_rect(place));
-    let button = theme::button_with(
-        &mut on_it,
-        cure.name(tr),
-        t.accent,
-        |painter, middle, ink| {
-            checked(painter, middle, 6.5, ink);
-        },
-    );
+    let button = theme::button_with(&mut on_it, cure, t.accent, |painter, middle, ink| {
+        checked(painter, middle, 6.5, ink);
+    });
     (response, button.clicked())
 }
 
@@ -706,10 +716,14 @@ fn problem_row(
 mod tests {
     use eframe::egui::Theme;
     use egui_kittest::{Harness, kittest::Queryable};
-    use protobench_project::{Kind, LedColor, Trouble};
+    use protobench_contracts::Span;
+    use protobench_project::{Kind, LedColor};
 
     use super::*;
-    use crate::app::tests::{picture, place, window};
+    use crate::{
+        app::tests::{picture, place, window},
+        cures::Cure,
+    };
 
     type Window = Harness<'static, App>;
 
@@ -762,6 +776,55 @@ mod tests {
         let name = button_name(harness.state().sim.findings());
         harness.get_by_label(&name).click();
         harness.run_steps(4);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_part_that_burned_is_a_problem_until_another_is_put_there_from_the_list() {
+        for (size, theme, name) in [
+            (WIDE, Theme::Light, "1360-day"),
+            (vec2(1000.0, 700.0), Theme::Dark, "1000-night"),
+            (PHONE, Theme::Dark, "390-night"),
+        ] {
+            let mut harness = window(size, theme);
+            harness.run_steps(4);
+            let mut opened = harness.state().sim.opened.clone();
+            opened.project.parts[RESISTOR].kind = Kind::Resistor { ohms: 22.0 };
+            harness.state_mut().sim.open(opened).unwrap();
+            harness.state_mut().settle();
+            let burn = feature::action("burn").unwrap();
+            let ctx = harness.ctx.clone();
+            (burn.act)(harness.state_mut(), &ctx);
+            harness.run_steps(2);
+            // What it took goes out of sight a second after it burned.
+            harness.state_mut().sim.run_for(Span::from_ms(12_000));
+            harness.state_mut().sim.running = false;
+            harness.run_steps(4);
+            let all = told(&harness);
+            let [(finding, what)] = &all[..] else {
+                panic!("{all:?}");
+            };
+            assert_eq!(burnt(finding), Some(LIGHT));
+            assert!(what.contains("mA"), "{what}");
+            picture(&mut harness, &format!("problems-burnt-closed-{name}.png"));
+
+            press_button(&mut harness);
+            assert_eq!(shows(&harness, what), 1);
+            picture(&mut harness, &format!("problems-burnt-{name}.png"));
+            // One is beside it on the bench, and the other is in its row.
+            let row = harness.get_by_label(what).rect();
+            let replace = harness.query_all_by_label(hurts::replace_it());
+            let inside: Vec<_> = replace.filter(|it| row.contains_rect(it.rect())).collect();
+            assert_eq!(inside.len(), 1);
+            inside[0].click();
+            harness.run_steps(4);
+            // With the bench still: nothing ran since.
+            assert!(!harness.state().sim.running);
+            assert_eq!(told(&harness), []);
+            assert_eq!(shows(&harness, what), 0);
+            // It is kept, and the next window starts with it off.
+            (burn.act)(harness.state_mut(), &ctx);
+        }
     }
 
     #[test]
