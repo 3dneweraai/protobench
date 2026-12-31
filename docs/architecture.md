@@ -19,6 +19,7 @@ process are adapters, and swapping one does not touch the rest.
 | `arrange` | Where each part of a circuit goes on the breadboard, and how the wires are laid, for it to be easy to follow. |
 | `assembly` | The steps that build a project on a real table, one part or one wire at a time, and what each says. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
+| `library` | What each part says of itself, from its folder in [`library`](../library/): its legs, what is between them, how much it takes. See [parts as packages](part-packages.md). |
 | `project` | The project file, and the bench it describes. |
 | `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |
 | `publish` | A project in a public repository on GitHub: putting it there, opening one, and its versions, there and on this computer. |

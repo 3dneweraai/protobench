@@ -424,16 +424,7 @@ fn nothing() -> Words {
 
 /// Whether its legs are all the same to it.
 fn has_no_sides(kind: Kind) -> bool {
-    matches!(
-        kind,
-        Kind::Resistor { .. }
-            | Kind::Capacitor { .. }
-            | Kind::LightSensor { .. }
-            | Kind::TemperatureSensor { .. }
-            | Kind::Button
-            | Kind::Switch { .. }
-            | Kind::Motor
-    )
+    kind.package().is_alike
 }
 
 fn either_way() -> Note {
