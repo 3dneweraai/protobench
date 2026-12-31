@@ -7,6 +7,7 @@ import { dirname, join, relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { SITE } from "./moved.mjs";
 import { publish } from "./publish.mjs";
 
 const web = fileURLToPath(new URL("../web/", import.meta.url));
@@ -94,6 +95,29 @@ test("a page that asks for what is not there does not go up", async () => {
   const { from, site, versions } = await made();
   await appendFile(join(from, "shop/index.html"), '<script src="gone.js"></script>');
   await assert.rejects(publish(from, site, versions), /shop\/index\.html asks for gone\.js/);
+});
+
+test("every page has its icons and its card, where it says they are", async () => {
+  const { from, site, versions } = await made();
+  await publish(from, site, versions);
+  for (const page of [...PAGES, "accuracy/index.html", "404.html"]) {
+    const text = await readFile(join(site, page), "utf8");
+    const all = [...text.matchAll(/<link rel="(icon|apple-touch-icon|manifest)" href="([^"]+)"/g)];
+    assert.deepEqual(all.map(([, rel]) => rel).filter((rel) => rel !== "manifest"), ["icon", "icon", "apple-touch-icon"], page);
+    // What is not there is answered with 404.html at any depth: its own
+    // addresses are from the root.
+    for (const [, , address] of all) {
+      assert.equal(address.startsWith("/"), page === "404.html", `${page} asks for ${address}`);
+      await access(address.startsWith("/") ? join(site, address) : join(site, dirname(page), address));
+    }
+    const cards = [...text.matchAll(/<meta (?:property="og|name="twitter):image" content="([^"]+)"/g)];
+    assert.equal(cards.length, /name="description"/.test(text) ? 2 : 0, page);
+    for (const [, address] of cards) {
+      assert.ok(address.startsWith(`${SITE}/`), `${page} shows ${address}`);
+      await access(join(site, address.slice(SITE.length)));
+    }
+  }
+  for (const { src } of JSON.parse(await readFile(join(site, "site.webmanifest"), "utf8")).icons) await access(join(site, src));
 });
 
 test("the rest of the site is as it was", async () => {

@@ -1,4 +1,9 @@
-# Protobench
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/protobench-logo-dark.svg">
+    <img src="assets/brand/protobench-logo.svg" alt="Protobench" width="360">
+  </picture>
+</h1>
 
 **English** · [Português](README.pt-BR.md)
 
