@@ -141,6 +141,7 @@ all.
 | `--junit FILE` | What came of it, as `JUnit` writes it, for a CI. |
 | `--json FILE` | The same with each step, for a program. |
 | `--pictures FOLDER` | The bench as it was when each one failed. This does need something to draw with. |
+| `--vcd FOLDER` | What every pin did in each one that failed, from when the board was turned on to that moment, to the cycle. `GTKWave` and `PulseView` open it. |
 | `--list` | Tells which scenarios there are, as JSON, and tries none. |
 | `--build` | Compiles the program first, always. |
 | `--no-build` | Never. |
@@ -152,6 +153,14 @@ With neither of the last two the program is compiled when its source, the
 `protobench build` only compiles. `protobench run --for 5s --serial` runs a
 project and writes what the board says, and `protobench check` tells what is
 wrong with its circuit.
+
+## From an assistant
+
+The tool [`test`](tools/test.md) tries the scenarios beside a
+project, or one that the assistant has just written and gives as `scenario`,
+which goes in no file. `only` names which to try. The answer is what the
+terminal shows. A scenario that fails is an answer, and one that cannot be read
+is an error, with the line and what may go there.
 
 ## In GitHub Actions
 

@@ -12,8 +12,7 @@ A pull request that keeps to its own files gets:
   documentation.
 - **Test (ubuntu-latest)**: the tests of the whole workspace.
 - **Build for WebAssembly**: Clippy for the browser, the page built, and the
-  page opened in Chrome and used, by the tests of `scripts/web-tests/`, one
-  file for each feature.
+  page opened in Chrome and used.
 - **Window (n of m)**: the window tests of the modules of `crates/app/src` it
   touches, and only those. A change to `shelf.rs` runs `shelf::`; one inside
   `palette/` runs `palette::`. A line added to the list of the features,

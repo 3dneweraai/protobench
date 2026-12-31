@@ -659,6 +659,20 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
 }
 
 #[test]
+fn a_stranger_tries_a_scenario_and_is_told_of_no_file() {
+    let server = start(|_| {});
+    let session = server.begin();
+    let ask = |args: Value| server.call(&session, "test", &args);
+    let text = "steps:\n  - press: S1\n  - wait: 30 ms\n  - expect: { D1: lit }\n";
+    let (told, wrong) = ask(json!({"path": "example:blink-with-a-button", "scenario": text}));
+    assert!(!wrong && told.contains("1 passed, 0 failed."), "{told}");
+    // There is no folder of them for it to look in.
+    server.call(&session, "build", &lamp("lamp"));
+    let (told, wrong) = ask(json!({"path": "lamp"}));
+    assert!(wrong && told.contains("`scenario` is the text"), "{told}");
+}
+
+#[test]
 fn nothing_leads_out_of_the_folder_of_a_session() {
     let server = start(|_| {});
     let session = server.begin();

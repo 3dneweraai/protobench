@@ -3198,6 +3198,7 @@ dependencies = [
  "protobench-contracts",
  "protobench-core",
  "protobench-engine-avr",
+ "protobench-instruments",
  "protobench-parts",
  "protobench-project",
  "saphyr-parser",
