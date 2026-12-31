@@ -628,6 +628,9 @@ fn a_stranger_builds_runs_and_is_given_a_link() {
         !link.contains(&session),
         "the link proves nothing of the session"
     );
+    // The page asks again by itself: nobody is told to open the link twice.
+    assert!(told.contains("The page follows by itself"), "{told}");
+    assert!(!told.contains("open it again"), "{told}");
 
     let page = "https://page.example";
     let found = server.ask("GET", path, &[("Origin", page)], "");

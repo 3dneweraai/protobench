@@ -38,11 +38,11 @@ struct Seat {
     /// The holes nothing can go in, a bit for each column, row by row: those it
     /// is over, and those joined to a pin of it that does nothing here and
     /// would do something on a table.
-    over: [u32; ROWS],
+    over: [u32; ROWS as usize],
 }
 
 /// The rows of the breadboard, `a` to `j`.
-const ROWS: usize = 10;
+const ROWS: u8 = 10;
 
 static KNOWN: LazyLock<Vec<Known>> = LazyLock::new(|| {
     let each = our_boards().iter().map(|board| {
@@ -108,10 +108,10 @@ fn seat(board: &protobench_library::Board, front: char) -> Result<Seat, String> 
     };
     let first = |side: usize| board.pins.iter().map(|pin| pin.at[side]).min().unwrap_or(0);
     let (left, near) = (first(0), first(1));
-    let rows = 0..ROWS as u8;
+    let rows = 0..ROWS;
     let mut seat = Seat {
         pins: Vec::new(),
-        over: [0; ROWS],
+        over: [0; ROWS as usize],
     };
     // Where each hole is on the board, which can be off its edges.
     for row in rows.clone() {

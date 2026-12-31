@@ -1016,13 +1016,16 @@ impl<C: Chip> Cpu<C> {
     }
 
     /// The same in a sleep deeper than idle, where only a few things are
-    /// heard: an external interrupt by its level and not by an edge, a pin
+    /// heard: an external interrupt by its level, and by an edge only where
+    /// the chip finds one with no clock, a pin
     /// that changed, the watchdog; the converter and the EEPROM in the sleep
     /// that is for measuring in quiet; and timer 2 where it is left running.
     fn rouses(&self) -> u64 {
         let asks = self.watchdog.asks();
         let mut asks = (0..GROUPS).fold(asks, |asks, n| asks.min(self.asks_changed(n)));
-        if (0..C::OUTSIDE.len()).any(|n| self.is_let(n) && self.is_low(n)) {
+        let edges = self.outside & C::UNCLOCKED;
+        let is_heard = |n| self.is_low(n) || edges >> n & 1 == 1;
+        if (0..C::OUTSIDE.len()).any(|n| self.is_let(n) && is_heard(n)) {
             asks = 0;
         }
         if self.depth == QUIET {
@@ -1309,10 +1312,14 @@ impl<C: Chip> Cpu<C> {
 
     fn edges(&mut self) {
         let before = self.outside;
-        // An edge of an external interrupt needs the clock of the I/O to be
+        // Most edges of an external interrupt need the clock of the I/O to be
         // found, which a sleep deeper than idle stops.
-        if self.depth == IDLE {
+        let is_awake = self.depth == IDLE;
+        if is_awake || C::UNCLOCKED != 0 {
             for (n, (port, bit)) in C::OUTSIDE.iter().copied().enumerate() {
+                if !is_awake && C::UNCLOCKED >> n & 1 == 0 {
+                    continue;
+                }
                 let moved = |pins: &C::Ports<u8>| pins[port] >> bit & 1 == 1;
                 let (rose, fell) = (moved(&self.rose), moved(&self.fell));
                 let asks = match self.sense(n) {

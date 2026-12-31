@@ -355,6 +355,9 @@ pub(crate) trait Chip: Item {
 
     /// `INT0` and those after it.
     const OUTSIDE: &'static [Spot];
+    /// Those of them, a bit each, whose edges are found with no clock, and so
+    /// in any sleep. A level always is.
+    const UNCLOCKED: u8;
     const CHANGES: &'static [Group];
     const MEASURED: &'static [Measured];
     /// `AIN0` and `AIN1`.

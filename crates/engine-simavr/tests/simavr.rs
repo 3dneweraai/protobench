@@ -7,8 +7,11 @@
 mod asm;
 #[path = "simavr/chip.rs"]
 mod chip;
+#[path = "simavr/ports.rs"]
+mod ports;
 #[path = "simavr/programs.rs"]
 mod programs;
+mod rig;
 #[path = "simavr/serial.rs"]
 mod serial;
 #[path = "../../engine-avr/tests/slave/mod.rs"]
@@ -18,15 +21,15 @@ use std::path::{Path, PathBuf};
 
 use asm::{
     CLI, DDRB, DDRC, DDRD, EICRA, EIMSK, NOP, PCICR, PCMSK2, PORTB, PORTC, PORTD, RETI, SEI, SLEEP,
-    SMCR, TWBR, TWCR, TWDR, TWI, TWSR, inc, inp, ldi, lds, out, rjmp, sbrc, sbrs, sts, words,
+    SMCR, TWBR, TWCR, TWDR, TWSR, inc, inp, ldi, lds, out, rjmp, sbrc, sbrs, sts, words,
 };
 use protobench_accuracy::{Case, Measure, Reference, Unit};
 use protobench_conformance::{Scenario, Trace, check, trace};
-use protobench_contracts::{Engine, EngineError, Hertz, Input, Ohm, PinId, Span, Time, Volt};
-use protobench_core::{Bench, NetId};
-use protobench_engine_avr::{Atmega328p, PINS, pc};
+use protobench_contracts::{EngineError, Hertz, Input, Ohm, PinId, Span, Time, Volt};
+use protobench_core::{Bench, EngineId, NetId};
 use protobench_engine_simavr::Simavr;
 use protobench_parts::{Button, Device, I2c, Load};
+use rig::{B, C, D, MEGA, Rig, UNO};
 
 const SUPPLY: Volt = Volt(5.0);
 
@@ -42,17 +45,26 @@ fn simavr(program: &[u16]) -> Simavr {
     Simavr::new(bridge(), program, clock(), SUPPLY).unwrap()
 }
 
+/// Runs a comparison on both chips.
+fn on_each(compare: fn(Rig)) {
+    [UNO, MEGA].into_iter().for_each(compare);
+}
+
 /// Keeps what a comparison found, all of it having held: over how many
 /// programs, how many things were compared, and the most cycles two of them
 /// were apart. The tests run side by side, so each keeps a measure of its own.
-fn agreed(id: &str, name: &str, programs: u64, compared: usize, worst: u64) {
+fn agreed(rig: Rig, id: &str, name: &str, programs: u64, compared: usize, worst: u64) {
     let compared = u64::try_from(compared).unwrap();
     let mut case = Case::new(name);
     (case.compared, case.matched) = (compared, compared);
     case.worst = f64::from(u32::try_from(worst).unwrap());
     case.facts.insert("programs".into(), programs);
     let measure = Measure {
-        id: format!("simavr-{id}"),
+        id: if rig.is_mega() {
+            format!("simavr-{id}-atmega2560")
+        } else {
+            format!("simavr-{id}")
+        },
         against: Reference::Simavr,
         unit: Unit::Cycles,
         cases: vec![case],
@@ -83,15 +95,19 @@ fn simavr_conforms() {
     }
 }
 
-/// A small xorshift, so a failure repeats from its seed.
-struct Random(u64);
+/// A small xorshift, so a failure repeats from its seed, and the chip the
+/// programs are for.
+struct Random {
+    state: u64,
+    rig: Rig,
+}
 
 impl Random {
     fn below(&mut self, n: u16) -> u16 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        u16::try_from(self.0 >> 33 & 0xffff).unwrap() % n
+        self.state ^= self.state << 13;
+        self.state ^= self.state >> 7;
+        self.state ^= self.state << 17;
+        u16::try_from(self.state >> 33 & 0xffff).unwrap() % n
     }
 }
 
@@ -119,7 +135,9 @@ fn program(random: &mut Random) -> Vec<u16> {
         words.push(0x2c00 | r << 4 | (random.below(16) + 16) & 0x0f | 0x0200);
     }
     for high in [27, 29, 31] {
-        words.push(0xe002 | (high - 16) << 4 | random.below(4)); // ldi r27, 2 or 3
+        // ldi r27, 2 or 3. The larger chip has no RAM yet just below 2.
+        let page = if random.rig.is_mega() { 4 } else { 2 };
+        words.push(0xe000 | page | (high - 16) << 4 | random.below(4));
     }
     let top = u16::try_from(words.len()).unwrap();
     while words.len() < usize::from(top + LENGTH) {
@@ -199,35 +217,48 @@ fn instruction(random: &mut Random, left: u16, words: &mut Vec<u16>) {
     words.push(word);
 }
 
-fn wire(chip: impl Engine + 'static, toggles: Vec<Time>) -> (Bench, Vec<NetId>) {
+/// A chip with a net for each of its pins, by their numbers, and a button on
+/// PB0.
+fn wire(
+    rig: Rig,
+    chip: impl FnOnce(&mut Bench) -> EngineId,
+    toggles: Vec<Time>,
+) -> (Bench, Vec<NetId>) {
     let mut bench = Bench::new();
-    let chip = bench.add(chip);
+    let chip = chip(&mut bench);
     let button = bench.add(Button::new(toggles));
-    let nets = (0..PINS)
-        .map(|pin| {
-            let net = bench.net(format!("PB{pin}"));
+    let nets = (0..)
+        .zip(rig.pins())
+        .map(|(pin, at)| {
+            let net = bench.net(format!("{at:?}"));
             bench.connect(net, chip, PinId(pin)).unwrap();
             net
         })
         .collect::<Vec<_>>();
-    bench.connect(nets[0], button, Button::PIN).unwrap();
+    let first = nets[rig.first(B)];
+    bench.connect(first, button, Button::PIN).unwrap();
     (bench, nets)
 }
 
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_rust_engine_agrees_with_simavr() {
+    on_each(pins_agree);
+}
+
+fn pins_agree(rig: Rig) {
     let mut compared = 0;
     for seed in 1..=1_000 {
-        let mut random = Random(0x9e37_79b9_7f4a_7c15 ^ seed);
+        let mut random = rig.random(0x9e37_79b9_7f4a_7c15 ^ seed);
         let program = program(&mut random);
         // Any picosecond, not only on the edges of the clock.
         let toggles: Vec<_> = (0..12)
             .map(|_| Time::from_ps(u64::from(random.below(60_000)) * 1_009))
             .collect();
-        let rust = Atmega328p::new(&program, clock(), SUPPLY).unwrap();
-        let (mut ours, nets) = wire(rust, toggles.clone());
-        let (mut theirs, _) = wire(simavr(&program), toggles);
+        let ours = |bench: &mut Bench| rig.put(bench, &program);
+        let theirs = |bench: &mut Bench| bench.add(rig.simavr(&program));
+        let (mut ours, nets) = wire(rig, ours, toggles.clone());
+        let (mut theirs, _) = wire(rig, theirs, toggles);
         for cycle in 0..1_500 {
             let at = Time::from_ps(cycle * 62_500);
             ours.run_until(at)
@@ -246,7 +277,7 @@ fn the_rust_engine_agrees_with_simavr() {
             }
         }
     }
-    agreed("pins", "every pin, at every cycle", 1_000, compared, 0);
+    agreed(rig, "pins", "every pin, at every cycle", 1_000, compared, 0);
 }
 
 /// A register nothing else here touches: the handlers count in it.
@@ -257,23 +288,29 @@ const SPH: u16 = 0x3e;
 /// A program whose every vector leads to the same handler, after showing on
 /// port C which vector it was. The handler counts on `shows`, runs `body`,
 /// and goes back.
-fn handled(mut main: Vec<u16>, shows: u16, body: &[u16]) -> Vec<u16> {
+fn handled(rig: Rig, mut main: Vec<u16>, shows: u16, body: &[u16]) -> Vec<u16> {
     // The stack at the end of the RAM, far from where the pointers go.
-    let mut start = words![ldi(16, 0x08), out(SPH, 16), ldi(16, 0xff), out(SPL, 16)];
+    let mut start = words![
+        ldi(16, rig.end() >> 8),
+        out(SPH, 16),
+        ldi(16, 0xff),
+        out(SPL, 16)
+    ];
     start.append(&mut main);
-    let common = 52 + start.len() + 25 * 4;
+    let common = rig.main() + start.len() + (rig.vectors - 1) * 4;
     let jump = |to: usize| [0x940c, u16::try_from(to).unwrap()];
-    let mut program: Vec<u16> = (0..26)
+    let mut program: Vec<u16> = (0..rig.vectors)
         .flat_map(|vector| {
             jump(if vector == 0 {
-                52
+                rig.main()
             } else {
-                48 + start.len() + 4 * vector
+                rig.main() - 4 + start.len() + 4 * vector
             })
         })
         .collect();
     program.append(&mut start);
-    for vector in 1..26 {
+    for vector in 1..rig.vectors {
+        let vector = u16::try_from(vector).unwrap();
         program.extend(words![ldi(16, vector), out(PORTC, 16), jump(common)]);
     }
     program.extend(words![
@@ -428,7 +465,11 @@ fn timed(random: &mut Random) -> (Vec<u16>, u64, String) {
             "timer {timer} in mode {mode} on the clock over {divide}, top {top}, compared with \
              {compare:?}, interrupts {enable:#04x}"
         );
-        return (handled(main, PORTD, &body), 2_000 + 8 * round, what);
+        return (
+            handled(random.rig, main, PORTD, &body),
+            2_000 + 8 * round,
+            what,
+        );
     }
 }
 
@@ -445,12 +486,11 @@ fn from_the_first_interrupt(mut trace: Trace, setup: usize) -> (Trace, Trace) {
 }
 
 /// What a program does to the pins, on the Rust engine and on simavr.
-fn on_both(program: &[u16], scenario: &Scenario, what: &str) -> (Trace, Trace) {
+fn on_both(rig: Rig, program: &[u16], scenario: &Scenario, what: &str) -> (Trace, Trace) {
     let whole = scenario.length;
-    let mut rust = Atmega328p::new(program, clock(), SUPPLY).unwrap();
-    let ours = trace(&mut rust, scenario, whole)
+    let ours = trace(&mut *rig.ours(program), scenario, whole)
         .unwrap_or_else(|e| panic!("{e}, {what}, program {program:04x?}"));
-    let theirs = trace(&mut simavr(program), scenario, whole)
+    let theirs = trace(&mut rig.simavr(program), scenario, whole)
         .unwrap_or_else(|e| panic!("simavr: {e}, {what}, program {program:04x?}"));
     (ours, theirs)
 }
@@ -484,16 +524,17 @@ fn alike(ours: &Trace, theirs: &Trace, slack: Span, what: &str) -> u64 {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn timers_interrupt_as_often_as_in_simavr() {
+    let rig = UNO;
     let (mut compared, mut worst) = (0, 0);
     for seed in 1..=600 {
-        let mut random = Random(0x2545_f491_4f6c_dd1d ^ seed);
+        let mut random = rig.random(0x2545_f491_4f6c_dd1d ^ seed);
         let (program, cycles, what) = timed(&mut random);
         let scenario = Scenario {
             length: Span::from_ps(cycles * 62_500),
             inputs: Vec::new(),
         };
         let what = format!("{what}, seed {seed}, program {program:04x?}");
-        let (ours, theirs) = on_both(&program, &scenario, &what);
+        let (ours, theirs) = on_both(rig, &program, &scenario, &what);
         // The three ports made outputs come before any interrupt.
         let (ours, ours_after) = from_the_first_interrupt(ours, 3);
         let (theirs, theirs_after) = from_the_first_interrupt(theirs, 3);
@@ -513,15 +554,15 @@ fn timers_interrupt_as_often_as_in_simavr() {
     }
     assert!(compared > 600 * 10, "only {compared} changes compared");
     let name = "the interrupts of the three timers, in any mode";
-    agreed("timers", name, 600, compared, worst);
+    agreed(rig, "timers", name, 600, compared, worst);
 }
 
 const EIFR: u16 = 0x1c;
 const PCIFR: u16 = 0x1b;
 
-/// The pins of port D moving now and then, and a program that lets some of
-/// them interrupt it: INT0 and INT1, at the edges each is told to mind, and
-/// any change of the pins PCMSK2 picks.
+/// The pins of port D of the smaller chip moving now and then, and a program
+/// that lets some of them interrupt it: INT0 and INT1, at the edges each is
+/// told to mind, and any change of the pins PCMSK2 picks.
 ///
 /// Never INT0 or INT1 for as long as the pin is low: there the chip asks
 /// again and again, as fast as the handler goes back, and how fast that is
@@ -583,7 +624,7 @@ fn pinned(random: &mut Random) -> (Vec<u16>, Scenario, String) {
          watched for a change, {}",
         if asleep { "asleep" } else { "awake" }
     );
-    (handled(main, PORTB, &[]), scenario, what)
+    (handled(random.rig, main, PORTB, &[]), scenario, what)
 }
 
 /// The interrupts a pin asks for, by an edge or by any change, against
@@ -592,25 +633,43 @@ fn pinned(random: &mut Random) -> (Vec<u16>, Scenario, String) {
 ///
 /// Ten cycles, because simavr 1.6 is not exact here either, as
 /// [`timers_interrupt_as_often_as_in_simavr`] says, and three that the chip
-/// takes to notice a pin that changed, and simavr does not: the chip takes 4 cycles
-/// to get to the vector, and 4 more to wake up, and of two interrupts that
-/// come together the second waits for one instruction, not for two.
+/// takes to notice a pin that changed, and simavr does not: the chip takes 4
+/// cycles to get to the vector, and 4 more to wake up, and of two interrupts
+/// that come together the second waits for one instruction, not for two.
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn pins_interrupt_as_in_simavr() {
+    on_each(pins_interrupt);
+}
+
+fn pins_interrupt(rig: Rig) {
     let (mut compared, mut worst) = (0, 0);
     for seed in 1..=300 {
-        let mut random = Random(0x9e37_79b9_7f4a_7c15 ^ seed);
-        let (program, scenario, what) = pinned(&mut random);
+        let mut random = rig.random(0x9e37_79b9_7f4a_7c15 ^ seed);
+        let (program, scenario, what) = if rig.is_mega() {
+            ports::pinned(&mut random)
+        } else {
+            pinned(&mut random)
+        };
         let what = format!("{what}, seed {seed}, program {program:04x?}");
-        let (ours, theirs) = on_both(&program, &scenario, &what);
+        let (ours, theirs) = on_both(rig, &program, &scenario, &what);
         assert_eq!(ours.len(), theirs.len(), "{what}");
-        let slack = Span::from_ps(13 * 62_500);
+        // The larger chip has nine of them to serve one after the other, when
+        // they all come together, and each begins five cycles after simavr's.
+        let slack = if rig.is_mega() { 13 + 9 * 5 } else { 13 };
+        let slack = Span::from_ps(slack * 62_500);
         worst = worst.max(alike(&ours, &theirs, slack, &what));
         compared += ours.len();
     }
     assert!(compared > 300 * 10, "only {compared} changes compared");
-    agreed("edges", "the interrupts of the pins", 300, compared, worst);
+    agreed(
+        rig,
+        "edges",
+        "the interrupts of the pins",
+        300,
+        compared,
+        worst,
+    );
 }
 
 /// A timer going back to zero at a match with A, and turning its pins over
@@ -624,9 +683,10 @@ fn pins_interrupt_as_in_simavr() {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn a_timer_turns_its_pins_over_as_in_simavr() {
+    let rig = UNO;
     let (mut compared, mut worst) = (0, 0);
     for seed in 1..=200 {
-        let mut random = Random(0x6a09_e667_f3bc_c908 ^ seed);
+        let mut random = rig.random(0x6a09_e667_f3bc_c908 ^ seed);
         let timer = random.below(3);
         let wide = timer == 1;
         let clocks: &[u64] = if timer == 2 {
@@ -655,7 +715,7 @@ fn a_timer_turns_its_pins_over_as_in_simavr() {
         main.extend(set(a, if wide { turns } else { turns | 2 }));
         main.extend(set(b, if wide { 0x08 | select } else { select }));
         main.push(rjmp(-1));
-        let program = handled(main, PORTC, &[]);
+        let program = handled(random.rig, main, PORTC, &[]);
         let round = clocks[usize::from(select - 1)] * (u64::from(top) + 1);
         let scenario = Scenario {
             length: Span::from_ps((200 + 12 * round) * 62_500),
@@ -666,7 +726,7 @@ fn a_timer_turns_its_pins_over_as_in_simavr() {
              seed {seed}, program {program:04x?}",
             clocks[usize::from(select - 1)]
         );
-        let (ours, theirs) = on_both(&program, &scenario, &what);
+        let (ours, theirs) = on_both(rig, &program, &scenario, &what);
         // The two ports made outputs come before any edge.
         let (ours, ours_after) = from_the_first_interrupt(ours, 2);
         let (theirs, theirs_after) = from_the_first_interrupt(theirs, 2);
@@ -679,7 +739,7 @@ fn a_timer_turns_its_pins_over_as_in_simavr() {
     }
     assert!(compared > 200 * 10, "only {compared} edges compared");
     let name = "the pins a timer turns over";
-    agreed("outputs", name, 200, compared, worst);
+    agreed(rig, "outputs", name, 200, compared, worst);
 }
 
 /// The memory the bridge has on simavr's I²C bus, for the Rust engine: the
@@ -800,17 +860,27 @@ fn talked(random: &mut Random) -> (Vec<u16>, Vec<Shows>, String) {
             ldi(22, 0)
         ],
     };
-    let show = |register: u16| words![lds(18, register), out(PORTD, 18), inc(21), out(PORTB, 21)];
+    let rig = random.rig;
+    let (wires, [sda, scl]) = rig.wires;
+    let shows = Rig::ddr(rig.free);
+    let show = |register: u16| {
+        words![
+            lds(18, register),
+            out(shows + 1, 18),
+            inc(21),
+            out(PORTB, 21)
+        ]
+    };
 
     let mut main = words![
-        ldi(16, 0x08),
+        ldi(16, rig.end() >> 8),
         out(0x3e, 16),
         ldi(16, 0xff),
         out(0x3d, 16),
         out(DDRB, 16),
-        out(DDRD, 16),
-        ldi(16, 0x30), // the pull-ups of the two wires
-        out(PORTC, 16),
+        out(shows, 16),
+        ldi(16, 1 << sda | 1 << scl), // the pull-ups of the two wires
+        out(Rig::ddr(wires) + 1, 16),
         ldi(16, rate),
         sts(TWBR, 16),
         ldi(16, prescaler),
@@ -880,12 +950,19 @@ fn talked(random: &mut Random) -> (Vec<u16>, Vec<Shows>, String) {
         "{waits:?}, TWBR {rate}, prescaler {prescaler}: {}",
         told.join(", ")
     );
-    (asm::program(&main, TWI, &handler), shown, what)
+    (rig.program(&main, rig.twi, &handler), shown, what)
 }
 
-/// What a chip shows on port D each time it counts on port B, until it has
-/// shown `count` or `cycles` have gone by.
-fn shown(bench: &mut Bench, nets: &[NetId], count: usize, cycles: u64, what: &str) -> Vec<u8> {
+/// What a chip shows each time it counts on port B, until it has shown
+/// `count` or `cycles` have gone by.
+fn shown(
+    rig: Rig,
+    bench: &mut Bench,
+    nets: &[NetId],
+    count: usize,
+    cycles: u64,
+    what: &str,
+) -> Vec<u8> {
     let port = |bench: &Bench, first: usize| -> u8 {
         (0..8)
             .map(|bit| u8::from(bench.voltage(nets[first + bit]).is_some_and(|v| v.0 > 2.5)) << bit)
@@ -897,10 +974,10 @@ fn shown(bench: &mut Bench, nets: &[NetId], count: usize, cycles: u64, what: &st
         bench
             .run_until(Time::from_ps(cycle * 62_500))
             .unwrap_or_else(|e| panic!("{e}, at cycle {cycle}, {what}"));
-        let now = port(bench, 0);
+        let now = port(bench, rig.first(B));
         if now != counted {
             counted = now;
-            seen.push(port(bench, 15));
+            seen.push(port(bench, rig.first(rig.free)));
             if seen.len() == count {
                 break;
             }
@@ -924,30 +1001,42 @@ fn shown(bench: &mut Bench, nets: &[NetId], count: usize, cycles: u64, what: &st
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_two_wire_interface_tells_what_simavr_tells() {
+    on_each(two_wire_tells);
+}
+
+fn two_wire_tells(rig: Rig) {
     let mut compared = 0;
     let mut statuses = std::collections::BTreeSet::new();
     for seed in 1..=300 {
-        let mut random = Random(0xbb67_ae85_84ca_a73b ^ seed);
+        let mut random = rig.random(0xbb67_ae85_84ca_a73b ^ seed);
         let (program, shows, what) = talked(&mut random);
         let count = shows.len();
         let what = format!("{what}, seed {seed}, program {program:04x?}");
 
         // Ours with the memory on its two wires, fed from 5 V.
-        let rust = Atmega328p::new(&program, clock(), SUPPLY).unwrap();
-        let (mut ours, nets) = wire(rust, Vec::new());
+        let rust = |bench: &mut Bench| rig.put(bench, &program);
+        let (mut ours, nets) = wire(rig, rust, Vec::new());
         let memory = ours.add(I2c::new("memory", Memory::new()));
         let supply = ours.add(Load::new(SUPPLY, Ohm(0.1)));
         let fed = ours.net("5 V");
         ours.connect(fed, supply, Load::PIN).unwrap();
         ours.connect(fed, memory, I2c::<Memory>::VCC).unwrap();
-        for (pin, of_memory) in [(pc(4), I2c::<Memory>::SDA), (pc(5), I2c::<Memory>::SCL)] {
-            ours.connect(nets[usize::from(pin.0)], memory, of_memory)
-                .unwrap();
+        let (port, wires) = rig.wires;
+        for (bit, of_memory) in wires
+            .into_iter()
+            .zip([I2c::<Memory>::SDA, I2c::<Memory>::SCL])
+        {
+            let net = nets[rig.first(port) + usize::from(bit)];
+            ours.connect(net, memory, of_memory).unwrap();
         }
-        let ours = shown(&mut ours, &nets, count, 40_000, &what);
+        let ours = shown(rig, &mut ours, &nets, count, 40_000, &what);
 
-        let (mut theirs, nets) = wire(simavr(&program), Vec::new());
-        let theirs = shown(&mut theirs, &nets, count, 40_000, &what);
+        let (mut theirs, nets) = wire(
+            rig,
+            |bench: &mut Bench| bench.add(rig.simavr(&program)),
+            Vec::new(),
+        );
+        let theirs = shown(rig, &mut theirs, &nets, count, 40_000, &what);
         assert_eq!(ours.len(), count, "{what}");
         let as_simavr: Vec<u8> = ours
             .iter()
@@ -965,7 +1054,7 @@ fn the_two_wire_interface_tells_what_simavr_tells() {
     let all = [0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x40, 0x48, 0x50, 0x58];
     assert_eq!(statuses.into_iter().collect::<Vec<_>>(), all);
     let name = "I2C, the status and the byte at every step, not the time";
-    agreed("i2c", name, 300, compared, 0);
+    agreed(rig, "i2c", name, 300, compared, 0);
 }
 
 /// A master on the SPI in any mode, order and rate, sending a few bytes to
@@ -986,20 +1075,21 @@ fn spoken(random: &mut Random) -> (Vec<u16>, u16, u64, String) {
     let driven = random.below(3);
     let control = 0x50 | order | mode | rate;
     let count = 3 + random.below(5);
+    let [sck, mosi, _, ss] = random.rig.spi;
     let mut main = words![
         ldi(16, 0xff),
         out(DDRC, 16),
         out(DDRD, 16),
         // SS high before it is an output, and low once the clock rests.
-        ldi(16, 0x04),
+        ldi(16, 1 << ss),
         out(PORTB, 16),
-        ldi(16, 0x2c),
+        ldi(16, 1 << ss | 1 << mosi | 1 << sck),
         out(DDRB, 16),
         ldi(16, double),
         out(SPSR, 16),
         ldi(16, control | if driven == 0 { 0 } else { 0x80 }),
         out(SPCR, 16),
-        cbi(PORTB, 2),
+        cbi(PORTB, ss),
     ];
     let how = if driven == 0 {
         for _ in 0..count {
@@ -1043,7 +1133,12 @@ fn spoken(random: &mut Random) -> (Vec<u16>, u16, u64, String) {
         ldi(17, 1 + random.below(255)) & 0x0fff | 0x5000,
         out(SPDR, 17),
     ];
-    let program = handled(main, PORTC, if driven == 0 { &[] } else { &body });
+    let program = handled(
+        random.rig,
+        main,
+        PORTC,
+        if driven == 0 { &[] } else { &body },
+    );
     let divided = [4, 16, 64, 128][usize::from(rate)] >> double;
     let what = format!("{count} bytes {how}, SPCR {control:#04x}, the clock over {divided}");
     // simavr takes 1600 cycles a byte, whatever the rate.
@@ -1051,18 +1146,19 @@ fn spoken(random: &mut Random) -> (Vec<u16>, u16, u64, String) {
 }
 
 /// Ports C and D after each change of either, without the times.
-fn ports_of(trace: &Trace) -> Vec<(u8, u8)> {
+fn ports_of(rig: Rig, trace: &Trace) -> Vec<(u8, u8)> {
     let (mut c, mut d) = (0_u8, 0_u8);
     let mut all = vec![(c, d)];
+    let pins = rig.pins();
     for (_, outputs) in trace {
         for output in outputs {
             let protobench_contracts::Output::Drive { pin, drive } = *output else {
                 continue;
             };
             let high = matches!(drive, protobench_contracts::Drive::Source { voltage, .. } if voltage.0 > 2.5);
-            let (port, bit) = match pin.0 {
-                8..15 => (&mut c, pin.0 - 8),
-                15.. => (&mut d, pin.0 - 15),
+            let (port, bit) = match pins[usize::from(pin.0)] {
+                (C, bit) => (&mut c, bit),
+                (D, bit) => (&mut d, bit),
                 _ => continue,
             };
             *port = *port & !(1 << bit) | u8::from(high) << bit;
@@ -1095,34 +1191,31 @@ fn ports_of(trace: &Trace) -> Vec<(u8, u8)> {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_spi_talks_as_in_simavr() {
+    on_each(spi_talks);
+}
+
+fn spi_talks(rig: Rig) {
     let mut compared = 0;
     for seed in 1..=300 {
-        let mut random = Random(0xbb67_ae85_84ca_a73b ^ seed);
+        let mut random = rig.random(0xbb67_ae85_84ca_a73b ^ seed);
         let (program, control, cycles, what) = spoken(&mut random);
         let what = format!("{what}, seed {seed}, program {program:04x?}");
         let scenario = Scenario {
             length: Span::from_ps(cycles * 62_500),
             inputs: Vec::new(),
         };
-        let theirs = trace(&mut simavr(&program), &scenario, scenario.length)
+        let theirs = trace(&mut rig.simavr(&program), &scenario, scenario.length)
             .unwrap_or_else(|e| panic!("simavr: {e}, {what}"));
-        let theirs = ports_of(&theirs);
+        let theirs = ports_of(rig, &theirs);
 
-        let mut bench = Bench::new();
-        let chip = bench.add(Atmega328p::new(&program, clock(), SUPPLY).unwrap());
+        let rust = |bench: &mut Bench| rig.put(bench, &program);
+        let (mut bench, nets) = wire(rig, rust, Vec::new());
         let (slave, _) = slave::Slave::talking(control);
         let slave = bench.add(slave);
-        let nets: Vec<_> = (0..PINS)
-            .map(|pin| {
-                let net = bench.net(format!("pin {pin}"));
-                bench.connect(net, chip, PinId(pin)).unwrap();
-                net
-            })
-            .collect();
-        // SCK, MOSI, MISO and SS: PB5, PB3, PB4 and PB2.
-        for (pin, of_chip) in [5, 3, 4, 2].into_iter().enumerate() {
-            let pin = PinId(u16::try_from(pin).unwrap());
-            bench.connect(nets[of_chip], slave, pin).unwrap();
+        // SCK, MOSI, MISO and SS.
+        for (pin, of_chip) in (0..).zip(rig.spi) {
+            let net = nets[rig.first(B) + usize::from(of_chip)];
+            bench.connect(net, slave, PinId(pin)).unwrap();
         }
         let port = |bench: &Bench, first: usize, pins: usize| {
             (0..pins).fold(0, |all, n| {
@@ -1135,7 +1228,10 @@ fn the_spi_talks_as_in_simavr() {
             bench
                 .run_until(Time::from_ps(cycle * 62_500))
                 .unwrap_or_else(|e| panic!("{e}, {what}"));
-            let now = (port(&bench, 8, 7), port(&bench, 15, 8));
+            let now = (
+                port(&bench, rig.first(C), rig.first(D) - rig.first(C)),
+                port(&bench, rig.first(D), 8),
+            );
             if ours.last() != Some(&now) {
                 ours.push(now);
             }
@@ -1145,5 +1241,5 @@ fn the_spi_talks_as_in_simavr() {
     }
     assert!(compared > 300 * 8, "only {compared} changes compared");
     let name = "the SPI, what comes and goes, not the time";
-    agreed("spi", name, 300, compared, 0);
+    agreed(rig, "spi", name, 300, compared, 0);
 }
