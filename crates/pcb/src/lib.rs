@@ -22,7 +22,7 @@ mod svg;
 #[cfg(test)]
 mod tests;
 
-pub use board::{Board, Making, Note, Open, Placed, make};
+pub use board::{Board, Making, Note, Open, Placed, make, stands_on};
 pub use check::{RULES, Rules, open, problems};
 pub use footprint::Form;
 pub use ink::{LAYERS, Layer};

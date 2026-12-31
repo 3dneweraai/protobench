@@ -211,3 +211,16 @@ fn copper_that_is_too_near_or_out_of_the_board_is_a_problem() {
         "{found:?}"
     );
 }
+
+/// Its headers would be over nothing on a Nano.
+#[test]
+fn no_board_is_made_for_what_is_not_on_an_uno() {
+    let mut project = Project::read(EXAMPLES[0].1).unwrap();
+    // The button alone, which is beside a Nano and not under it.
+    project.parts.drain(..2);
+    project.wires.clear();
+    assert!(make(&project).is_some());
+    project.board = protobench_project::Board::named("nano").unwrap();
+    assert_eq!(project.check(), Ok(()));
+    assert!(make(&project).is_none());
+}

@@ -163,10 +163,19 @@ pub fn make(project: &Project) -> Option<Board> {
     }
 }
 
+/// Whether a project on this board can be made one that stands on it: the
+/// headers of an Uno are where they are laid for, and no other has them there.
+pub fn stands_on(board: protobench_project::Board) -> bool {
+    board.is_usual()
+}
+
 impl Making {
-    /// Starts one. `None` for a project with nothing on the bench, or that is
-    /// not sound.
+    /// Starts one. `None` for a project with nothing on the bench, that is not
+    /// sound, or that is on a board it could not stand on.
     pub fn new(project: &Project) -> Option<Self> {
+        if !stands_on(project.board) {
+            return None;
+        }
         let circuit = kicad::circuit(project)?;
         let read = |piece: &Piece| Footprint::read(kicad::footprint(piece.footprint)?);
         let footprints: Option<Vec<Footprint>> = circuit.pieces.iter().map(read).collect();
