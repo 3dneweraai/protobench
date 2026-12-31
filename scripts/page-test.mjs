@@ -1,6 +1,6 @@
 // Opens the public page of a project, `web/p/`, in a headless Chrome, over a
 // GitHub that is played here, and fails unless it shows a good project whole,
-// shows a hostile one as text, and says what is wrong when there is none, when
+// reads a README written by hand in the language of who opens it, shows a hostile one as text, and says what is wrong when there is none, when
 // GitHub asks to wait and when there is no network.
 // Usage: node scripts/page-test.mjs pictures-begin-with-this
 
@@ -66,10 +66,31 @@ const hostileReadme = `<script>alert(5)</script>
 Text <b onclick=alert(9)>in the middle</b> stays text.
 
 [a site](https://example.org/a"onclick="alert(10))
+
+[**one**](//evil.example/a) [two](../../../../evil/repository) [three](\\\\evil.example) [four](docs/x.md) **[five](vbscript:alert(13))**
+
+<details><summary>Fold <img src=x onerror=alert(14)></summary>
+
+<script>
+
+alert(15)
+
+</script>
+
+In the fold.
+
+</details>
+
 ${"[".repeat(30_000)}
 `;
 
+const maestro = async (name) => (await bytes(`scripts/fixtures/maestro-2kb/${name}`)).toString();
 const repositories = {
+  "grace/maestro": { "project.json": JSON.stringify({ ...project, repository: "grace/maestro" }), "crossing.c": source,
+    "README.md": await maestro("README.md"), "README.pt-BR.md": await maestro("README.pt-BR.md"), about: about("grace/maestro") },
+  // It says there is one in Portuguese, and there is none.
+  "grace/half": { "project.json": JSON.stringify({ ...project, repository: "grace/half" }), "crossing.c": source,
+    "README.md": "# Half\n\n**English** | [Português](./README.pt-BR.md)\n\nOnly in English.\n", about: about("grace/half") },
   "grace/crossing": { "project.json": JSON.stringify(project), "README.md": README + HERS, "crossing.c": source,
     "preview.png": still, about: about("grace/crossing") },
   "mallory/evil": { "project.json": JSON.stringify(hostile), "README.md": hostileReadme,
@@ -192,6 +213,42 @@ try {
   await look("phone-night", 390, 844, "dark");
   await press('[data-language="en"]');
 
+  // A README written by hand: what is of its author shows as words, with
+  // nothing of how it was written, and each link goes where it says.
+  await visit("?grace/maestro");
+  const words = await texts("#words > *");
+  same(words.slice(0, 3), ["An Arduino Uno that composes music with a transformer, note by note, and plays it while it thinks.",
+    "▶ Run it in your browser, with no hardware, no account and nothing to install.",
+    "The chip has 2,048 bytes of memory and multiplies one byte by another. In it runs what is behind the large language models, "
+      + "small: embeddings, two layers of self-attention with a cache of keys and values, neurons, a softmax and a roll of the die. "
+      + "It learned from the melodies of Bach chorales and old hymn tunes, and no tune is stored in it."], "how it begins");
+  same(words.at(-1), "See it on GitHub, with its pictures", "how it ends");
+  const raw = (all) => all.filter((one) => /\*\*|!\[|\]\(|<\/?[a-z!]|-->|srcset|\.svg/i.test(one));
+  same(raw(words), [], "what shows of how it was written");
+  const goes = (label) => evaluate(`[...document.querySelectorAll("#words a")].find((one) => one.textContent === ${JSON.stringify(label)})?.href ?? null`);
+  same([await goes("▶ Run it in your browser"), await goes("maestro.c"), await goes("Apache-2.0")],
+    ["https://paginas.leandroferreira.me/protobench/?open=3dneweraai/maestro-2kb",
+      "https://github.com/grace/maestro/blob/HEAD/maestro.c", "https://github.com/grace/maestro/blob/HEAD/LICENSE-APACHE"], "where its links go");
+  same(await evaluate("document.querySelector('#words a strong').textContent"), "▶ Run it in your browser", "what is bold in a link");
+  same((await texts("#words table:first-of-type tr:first-child"))[0], "Weights, of 8 bits, in flash14,147", "a table with no heads");
+  same(await texts("#words summary"), ["How to wire it, leg by leg"], "what folds");
+  same(await evaluate("document.querySelector('#words details').open"), false, "whether it is open");
+  same(asked.filter(({ url }) => url.includes("README")).length, 1, "how many of them were asked for");
+  await isSafe("a README written by hand");
+  await look("readme", 1280, 900, "light");
+  // Whoever reads Portuguese gets the one in Portuguese, which is asked for then.
+  await press('[data-language="pt"]');
+  await until("document.querySelector('#words p')?.textContent.startsWith('Um Arduino Uno que')", "the README in Portuguese did not come");
+  same(raw(await texts("#words > *")), [], "what shows of how the one in Portuguese was written");
+  same((await texts("#words > *")).at(-1), "Ver no GitHub, com as imagens", "how it ends in Portuguese");
+  await look("readme-phone", 390, 844, "dark");
+  await visit("?grace/maestro");
+  same((await texts("#words > *"))[0].startsWith("Um Arduino Uno que"), true, "whether it opens in Portuguese");
+  await visit("?grace/half");
+  same(await texts("#words > *"), ["Only in English."], "one whose other language is not there");
+  await press('[data-language="en"]');
+  same(await texts("#words > *"), ["Only in English."], "the same in English");
+
   // The API is not asked again for what it said a moment ago.
   await visit("?grace%2Fcrossing=&fbclid=made-up");
   same(await state(), "there", "an address with something put behind it");
@@ -244,7 +301,12 @@ try {
   same((await text("#author")).length < 200, true, "whether its author is cut");
   same(await evaluate("document.querySelector('#picture').checkVisibility()"), false, "whether a picture too large shows");
   const said = await texts("#words > *");
-  same(said.slice(0, 2), ["press me and me and ", "Text <b onclick=alert(9)>in the middle</b> stays text."], "its README");
+  same(said.slice(0, 2), ["press me and me and ", "Text in the middle stays text."], "its README");
+  // A link goes to a site or to a file of the same repository.
+  same(await evaluate("[...document.querySelectorAll('#words a')].map((one) => one.href)"),
+    ["https://example.org/a%22onclick=%22alert(10)", "https://github.com/mallory/evil/blob/HEAD/docs/x.md", "https://github.com/mallory/evil"],
+    "where the links of a hostile README go");
+  same(said[4], "Fold In the fold.", "what folds in it");
   same(said.every((words) => words.length < 3_100), true, "whether a paragraph with no end is cut");
   same(said.at(-1), "Read the rest on GitHub", "the end of a README that goes on");
   same((await texts("#source .line")).length, 1500, "how much of an enormous program shows");

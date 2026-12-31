@@ -30,7 +30,7 @@ const inside = (id, tag) => at(id).querySelector(tag);
 // written again when the language changes.
 const known = {
   at: null, state: "loading", why: "", since: null, project: null, sheet: null, drawing: undefined,
-  repository: null, readme: null, source: null, table: null, parts: null,
+  repository: null, readme: null, translated: undefined, source: null, table: null, parts: null,
 };
 let region = regionOf(spoken);
 
@@ -166,13 +166,27 @@ const showTop = () => {
     element("dt", { textContent: what }), element("dd", {}, value)]));
 };
 
+/// The README in the language of the page, when its author wrote one: it is
+/// asked for only by who reads it, and only when the first one links to it.
+const translate = async () => {
+  const name = known.readme?.others[portuguese ? "pt" : "en"];
+  if (!name || known.translated !== undefined) return;
+  known.translated = null;
+  const its = await ask(file(known.at, name), 64 * 1024);
+  known.translated = its.state === "there" ? prose(text(its), known.at) : false;
+  show();
+};
+
 const showWords = () => {
-  const { readme } = known;
+  const isOther = known.readme?.others[portuguese ? "pt" : "en"] !== undefined;
+  // Until the other comes there is none, rather than one in the wrong language.
+  const readme = isOther && known.translated !== false ? known.translated : known.readme;
   at("words").hidden = !readme?.shown.length;
   if (!readme?.shown.length) return;
-  const more = element("p", {}, out(element("a", {
-    textContent: say("Read the rest on GitHub", "Ler o resto no GitHub") }), repository(known.at)));
-  at("words").replaceChildren(...readme.shown, ...(readme.more ? [more] : []));
+  const rest = readme.more ? say("Read the rest on GitHub", "Ler o resto no GitHub")
+    : say("See it on GitHub, with its pictures", "Ver no GitHub, com as imagens");
+  const more = element("p", {}, out(element("a", { textContent: rest }), repository(known.at)));
+  at("words").replaceChildren(...readme.shown, ...(readme.more || readme.hasPictures ? [more] : []));
 };
 
 const showSchematic = () => {
@@ -295,6 +309,7 @@ const show = () => {
   at("languages").setAttribute("aria-label", say("Language", "Idioma"));
   segments(at("languages"), portuguese ? "pt" : "en", (picked) => {
     portuguese = picked === "pt";
+    translate();
     keep("protobench.language", picked);
     show();
   });
@@ -415,7 +430,10 @@ const open = async () => {
     }),
     about(address).then((its) => { if (its.state === "there") { known.repository = its; show(); } }),
     ask(file(address, "README.md"), 64 * 1024).then((its) => {
-      if (its.state === "there") { known.readme = prose(text(its)); show(); }
+      if (its.state !== "there") return null;
+      known.readme = prose(text(its), address);
+      show();
+      return translate();
     }),
   ];
   await Promise.all(all);

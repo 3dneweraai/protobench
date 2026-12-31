@@ -51,7 +51,8 @@ const bar = `addEventListener("DOMContentLoaded", () => {
 });`;
 const withBar = async (path) => String(await bytes(path)).replace("<head>", '<head><script src="/bar.js"></script>');
 const site = await serve(new URL("web/", root).pathname, new Map([["/bar.js", bar],
-  ["/embed/", await withBar("web/embed/index.html")], ["/p/", await withBar("web/p/index.html")]]));
+  ["/embed/", await withBar("web/embed/index.html")], ["/p/", await withBar("web/p/index.html")],
+  ["/shop/", await withBar("web/shop/index.html")]]));
 // The page of somebody else, at another address: three of them, and room to
 // scroll past.
 const stands = new Map();
@@ -297,6 +298,9 @@ try {
   same(await evaluate("document.querySelector('#inputs').checkVisibility()", "/embed/"), true, "whether what there is to touch shows");
   await tab.shoot(`${picture}-page.png`, false);
   same(await evaluate("document.querySelectorAll('site-bar').length"), 0, "how many bars of the site the page has");
+  await open(`${site.url}shop/`, "light", 1280, 900);
+  same(await evaluate("[document.querySelectorAll('site-bar').length, document.querySelectorAll('header').length]"), [0, 1],
+    "how many bars of the site, and of its own, the list of what to buy has");
   // The click that runs it there is the one that lets it be heard.
   await open(`${site.url}p/?grace/melody`, "light", 1280, 900);
   await ready(null);

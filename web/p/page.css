@@ -80,7 +80,9 @@ section { margin: 0 0 44px; }
 #words ul { margin: 0 0 12px; padding-left: 22px; }
 #words code { padding: 1px 5px; border-radius: 5px; background: var(--raised); font-size: .92em; }
 #words pre { overflow: auto; max-height: 360px; padding: 14px 16px; border-radius: 12px; background: var(--inset); font-size: 13px; }
-#words div { overflow: auto; }
+#words div { overflow: auto; margin: 0 0 14px; }
+#words details { margin: 0 0 12px; }
+#words summary { margin-bottom: 8px; cursor: pointer; }
 #words table { width: auto; }
 
 /* The drawing is on white paper, by night too. */

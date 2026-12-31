@@ -62,9 +62,19 @@ away from the page, and is put away if it takes too long.
 The description of the repository, unless it is the one Protobench gave it, and
 what the author wrote in the README: what Protobench writes there by itself is
 left out, for the page tells it in its own way. With neither, the first words of
-the comment at the top of the program. Of Markdown it knows headings,
-paragraphs, lists, tables, code, bold, slanted and links to a site. HTML in a
-README is left out, and no picture of it is asked for.
+the comment at the top of the program.
+
+- **Of Markdown** it knows headings, paragraphs, lists, tables, code, bold,
+  slanted, and links, one inside another as they come. A link goes to a site, or
+  to a file of the same repository, on GitHub.
+- **Of HTML**, `<details>` folds. A tag that only says how words look goes and
+  its words stay. Any other block is left out whole, and so are comments.
+- **No picture of it is asked for**: a drawing is a program too, and the page of
+  a stranger is no place to run it. Badges are left out with them. When the
+  author put pictures of their own in it, the page says where to see them.
+- **In the language of who reads.** When the README begins with a line that links
+  to itself in the other language, as `**English** · [Português](README.pt-BR.md)`
+  does, the page takes the line out, and shows the one in the language it is in.
 
 ## None of it is to be trusted
 
@@ -159,10 +169,12 @@ Files, and nothing else is needed:
 - **No `Cross-Origin-Resource-Policy: same-origin`, nor
   `Cross-Origin-Embedder-Policy`.** The bench runs in one thread and needs
   neither.
-- **What the site adds to its pages stays out of these two.** Ours puts a bar
-  over each; `p/` and `embed/` ask to go without it
-  (`<meta name="paginas-barra" content="nao">`): their policy would take the
-  style from it, and in another site it would be the bar of a stranger.
+- **What the site adds to its pages stays out of these.** A host that puts
+  something of its own into every page has to be told not to: the policy of
+  these takes the style from it, and leaves a grey box over the page; and in
+  another site it would be the bar of a stranger. Ours puts a bar over each, and
+  `p/`, `embed/` and `shop/` ask to go without it, as it lets a page do:
+  `<meta name="paginas-barra" content="nao">`.
 - **`.wasm` as `application/wasm`**, compressed, as for the app.
 - **Nobody may be asked to sign in** to get `p/`, `embed/`, `shop/` and `pkg/`:
   a frame of another site sends no cookie, and would show the sign-in page.
