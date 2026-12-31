@@ -65,6 +65,8 @@ struct Tests {
     until: f64,
     /// From where the bench was seen before.
     from: Option<Camera>,
+    /// What is to be known of one that was just recorded.
+    news: Option<String>,
 }
 
 /// A file of scenarios.
@@ -102,6 +104,8 @@ enum Asked {
     Pause,
     Speed(f64),
     All,
+    /// To make one, by using the bench.
+    Record,
     /// To have the person's bench again.
     Back,
     How,
@@ -139,6 +143,7 @@ impl Tests {
             speed: 1.0,
             until: 0.0,
             from: None,
+            news: None,
         }
     }
 
@@ -305,6 +310,14 @@ impl App {
         self.flight = Some(self.view_to_arrange());
     }
 
+    /// Opens them, with something to say of one that was just recorded.
+    pub(super) fn open_scenarios_with(&mut self, news: String) {
+        self.open_scenarios();
+        if let Some(tests) = &mut self.states.get_mut::<Shelf>().open {
+            tests.news = Some(news);
+        }
+    }
+
     /// Closes them, with the bench as it was.
     fn close_scenarios(&mut self) {
         if let Some(tests) = self.states.get_mut::<Shelf>().open.take() {
@@ -323,10 +336,11 @@ impl App {
     }
 
     /// With no account there is no bench of one's own to try anything on.
-    pub(super) fn scenarios_watch(&mut self, _: &Context) {
+    pub(super) fn scenarios_watch(&mut self, ctx: &Context) {
         if self.has_scenarios_open() && self.github.account.is_none() {
             self.close_scenarios();
         }
+        self.recording_frame(ctx);
     }
 
     /// Reads the files again, when it is time to or when what is on the bench
@@ -344,6 +358,7 @@ impl App {
                 speed: tests.speed,
                 until: tests.until,
                 from: tests.from,
+                news: tests.news.take(),
                 ..Tests::new(&self.sim.opened, texts)
             };
         }
@@ -421,6 +436,11 @@ impl App {
             self.close_scenarios();
             return;
         }
+        if asked == Asked::Record {
+            self.close_scenarios();
+            self.record_scenario();
+            return;
+        }
         let Some(mut tests) = self.states.get_mut::<Shelf>().open.take() else {
             return;
         };
@@ -456,7 +476,7 @@ impl App {
                 tests.attempt(first);
             }
             Asked::How => ctx.open_url(OpenUrl::new_tab(HOW)),
-            Asked::Close => {}
+            Asked::Record | Asked::Close => {}
         }
         self.states.get_mut::<Shelf>().open = Some(tests);
     }
@@ -500,15 +520,11 @@ fn scenarios_panel(ui: &Ui, glass: Glass, tests: &Tests) -> Option<Asked> {
             ui.set_width(size.x - 2.0 * MARGIN);
             ui.spacing_mut().item_spacing.y = 8.0;
             let mut asked = heading(ui, tests);
-            let is_empty = tests.places().is_empty();
-            let foot = if is_empty { 0.0 } else { FINGER + 8.0 };
+            let foot = FINGER + 8.0;
             let tall = (size.y - 2.0 * MARGIN - HEAD - foot).max(60.0);
             let inner = glass.scroll(ui, "scenarios", tall, |ui| list(ui, tests));
             asked = inner.or(asked);
-            if !is_empty {
-                asked = foot_of(ui, tests).or(asked);
-            }
-            asked
+            foot_of(ui, tests).or(asked)
         })
     });
     shown.inner
@@ -554,6 +570,9 @@ fn list(ui: &mut Ui, tests: &Tests) -> Option<Asked> {
     let t = theme::of(ui);
     ui.spacing_mut().item_spacing.y = 4.0;
     let mut asked = None;
+    if let Some(news) = &tests.news {
+        line(ui, news, t.ink);
+    }
     if let Some(trouble) = &tests.trouble {
         line(ui, trouble, t.warn);
     } else if tests.files.is_empty() {
@@ -695,8 +714,16 @@ fn foot_of(ui: &mut Ui, tests: &Tests) -> Option<Asked> {
                 ui.add(egui::Spinner::new().size(16.0).color(theme::of(ui).accent));
                 let trying = tr("Trying them all…", "Testando todos…");
                 line(ui, trying, theme::of(ui).ink_dim);
-            } else if theme::main_word(ui, tr("Try them all", "Testar todos")).clicked() {
+                return;
+            }
+            let all = tr("Try them all", "Testar todos");
+            if !tests.places().is_empty() && theme::main_word(ui, all).clicked() {
                 asked = Some(Asked::All);
+            }
+            let ink = theme::of(ui).ink;
+            let record = tr("Record", "Gravar");
+            if theme::button_as_tall(ui, FINGER, record, ink, super::record::dot).clicked() {
+                asked = Some(Asked::Record);
             }
             return;
         };

@@ -33,6 +33,12 @@ nothing to be seen, as `protobench test` does.
 What a scenario does stays there: your bench is as you left it. The files are
 read again as they are written, so they can be edited beside the window.
 
+"Record" turns the board on again and takes note of what you press, turn, flip
+and type, with its times, until "Stop". It becomes `tests/recorded.yaml` beside
+the project, or, where the project is not a file of this computer, a text that
+is copied for you to paste. What must be true after each thing is yours to say:
+with no `expect`, a scenario only plays.
+
 ## Time
 
 Time is that of the simulation, a millisecond at a time from when the board is

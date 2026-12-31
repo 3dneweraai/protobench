@@ -12,25 +12,47 @@ use crate::{
 };
 
 mod panel;
+mod record;
 
 /// What they add to the window.
 pub(crate) const FEATURE: Feature = Feature::new("scenarios")
     .actions(ACTIONS)
-    .places(&[("scenarios", "the scenarios")])
-    .shows(&[("the scenarios", App::has_scenarios_open)])
+    .places(&[
+        ("scenarios", "the scenarios"),
+        ("recording", "the recording of a scenario"),
+    ])
+    .shows(&[
+        ("the scenarios", App::has_scenarios_open),
+        ("the recording of a scenario", App::is_recording),
+    ])
     .each_frame(App::scenarios_watch)
     .tools(on_desk!(crate::mcp::scenarios::TOOLS));
 
-const ACTIONS: &[Action] = &[Action::new(
-    "scenarios",
-    Section::Panels,
-    ["Scenarios", "Cenários"],
-    "test tests try expect check automatic script yaml ci teste testes testar provar \
-     automatico roteiro cenario",
-    Sign::Drawn(panel::checked),
-    |app, _| app.open_scenarios(),
-)
-.at(86)];
+const ACTIONS: &[Action] = &[
+    Action::new(
+        "scenarios",
+        Section::Panels,
+        ["Scenarios", "Cenários"],
+        "test tests try expect check automatic script yaml ci teste testes testar provar \
+         automatico roteiro cenario",
+        Sign::Drawn(panel::checked),
+        |app, _| app.open_scenarios(),
+    )
+    .at(86),
+    Action::new(
+        "record-scenario",
+        Section::Panels,
+        ["Record a scenario", "Gravar um cenário"],
+        "test recording script macro inputs teste gravacao roteiro entradas",
+        Sign::Drawn(record::dot),
+        |app, _| app.record_scenario(),
+    )
+    .unless(|app| {
+        app.is_recording()
+            .then(|| tr("One is being recorded already", "Já tem um sendo gravado"))
+    })
+    .at(87),
+];
 
 /// Files of scenarios: what each is called and its text, in order.
 type Texts = Vec<(String, String)>;
@@ -69,6 +91,15 @@ fn own_of(project: &Project) -> Texts {
         .collect()
 }
 
+/// What the file of one that was recorded is called, the first and after.
+pub(crate) fn recorded(count: usize) -> String {
+    if count == 1 {
+        "tests/recorded.yaml".to_owned()
+    } else {
+        format!("tests/recorded-{count}.yaml")
+    }
+}
+
 impl App {
     /// The scenarios of what is on the bench: those beside the file that is
     /// followed, or those that came with an example.
@@ -77,6 +108,11 @@ impl App {
         if let Some(path) = self.file.as_ref().and_then(crate::follow::File::path) {
             return crate::trials::beside(path);
         }
-        Ok(own_of(&self.sim.opened.project))
+        let project = &self.sim.opened.project;
+        let mut all = own_of(project);
+        let made = self.states.get::<record::Tape>().made.iter();
+        let made = made.filter(|(file, text)| read(text, stem(file), project, tr).is_ok());
+        all.extend(made.cloned());
+        Ok(all)
     }
 }

@@ -9,7 +9,7 @@ use protobench_project::{
     Along, Answer, Built, Did, Facts, Finding, Harm, Keys, Kind, Paths, Record, Severity, Terminal,
     Wish, findings, why,
 };
-use protobench_scenario::{Act, Play, Stage, View};
+use protobench_scenario::{Act, Play, Recorder, Stage, View};
 use protobench_view::{Dots, Glow, Scene};
 use web_time::Instant;
 
@@ -158,6 +158,9 @@ pub(crate) struct Sim {
     /// The scenario it goes through, if one was put on it as it was turned on.
     /// It does what a person would, and stands still where that ends.
     pub(crate) play: Option<Play>,
+    /// Takes note of what a person does on it, when that was asked for as it
+    /// was turned on.
+    pub(crate) recorder: Option<Recorder>,
 }
 
 /// How fast current is shown moving, in millimeters a second. Real charge
@@ -233,6 +236,7 @@ impl Sim {
             keeping: true,
             debug: Debugger::default(),
             play: None,
+            recorder: None,
             opened,
             built,
             scene,
@@ -343,6 +347,7 @@ impl Sim {
             return;
         }
         self.opened.project.parts[part].kind = kind;
+        self.did_by_hand(|| Act::Set { part, kind });
         if matches!(kind, Kind::Switch { .. }) {
             // Its lever moves.
             self.scene = Scene::new(&self.opened.project);
@@ -469,8 +474,23 @@ impl Sim {
                 if let Err(error) = done {
                     self.error = Some(error.to_string());
                 }
+                let key = is_keypad.then_some(key);
+                self.did_by_hand(|| Act::Hold { part, key, down });
             }
         }
+    }
+
+    /// Takes note of something a person did, while that is wanted.
+    fn did_by_hand(&mut self, act: impl FnOnce() -> Act) {
+        let ms = self.steps();
+        if let Some(recorder) = &mut self.recorder {
+            recorder.note(ms, act());
+        }
+    }
+
+    /// How many whole steps went by since it was turned on.
+    pub(crate) fn steps(&self) -> u64 {
+        (self.built.bench.now() - Time::ZERO).as_ps() / STEP.as_ps()
     }
 
     /// Presses or lets go of one key of a keypad, whatever the others do.
@@ -616,6 +636,7 @@ impl Sim {
         self.unsent.push(b'\n');
         self.send_typed();
         self.heard.typed(line);
+        self.did_by_hand(|| Act::Type(line.to_owned()));
     }
 
     /// Sends what was typed, once the board listens.
@@ -970,8 +991,7 @@ impl Stage for Sim {
         }
         self.send_typed();
         let did = self.note();
-        let steps = (self.built.bench.now() - Time::ZERO).as_ps() / STEP.as_ps();
-        if steps.is_multiple_of(LOOK) && self.record.facts() != self.facts {
+        if self.steps().is_multiple_of(LOOK) && self.record.facts() != self.facts {
             self.find();
         }
         let said = self.built.serial.take();

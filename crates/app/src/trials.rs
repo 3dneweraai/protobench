@@ -263,6 +263,27 @@ pub(crate) fn beside(project: &Path) -> Result<Vec<(String, String)>, String> {
     Ok(all)
 }
 
+/// Keeps a scenario that was recorded beside its project, in a file of its own
+/// that was not there. Answers what it is called.
+pub(crate) fn keep(project: &Path, text: &str) -> Result<String, String> {
+    let folder = project.with_file_name(FOLDER);
+    let said = |e: std::io::Error| format!("{}: {e}", folder.display());
+    fs::create_dir_all(&folder).map_err(said)?;
+    for count in 1.. {
+        let name = crate::scenarios::recorded(count);
+        let there = project.with_file_name(&name);
+        match fs::File::options().write(true).create_new(true).open(there) {
+            Ok(mut file) => {
+                file.write_all(text.as_bytes()).map_err(said)?;
+                return Ok(name);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(said(e)),
+        }
+    }
+    Err(format!("{}: it is full", folder.display()))
+}
+
 /// Whether a source was written after the program made from it.
 fn is_newer(source: &Path, program: &Path) -> bool {
     let written = |path: &Path| fs::metadata(path).and_then(|file| file.modified()).ok();
