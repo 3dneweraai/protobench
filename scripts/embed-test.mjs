@@ -86,7 +86,7 @@ const open = async (url, scheme = "dark", width = 1000, height = 800) => {
 const state = (inside, nth) => evaluate("document.documentElement.dataset.state", inside, nth);
 const ready = (inside, nth) => until("document.documentElement.dataset.ready === 'yes'", `${inside} is not ready`, 20, inside, nth);
 const runs = (inside, nth) => until("document.documentElement.dataset.state === 'there'", `${inside} does not run`, 60, inside, nth);
-const clock = (inside, nth) => evaluate("parseFloat(document.querySelector('#clock').textContent.replace(',', '.'))", inside, nth);
+const CLOCK = "parseFloat(document.querySelector('#clock').textContent.replace(',', '.'))";
 const click = (selector, inside) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`, inside);
 // The middle of something of the page itself, on the screen.
 const middle = (selector) => evaluate(`(() => { const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
@@ -99,17 +99,41 @@ const clickAt = async (at) => {
 // quite a millionth of a second.
 const HEARD = `sound.contexts.length === 1 && sound.contexts[0].state === "running" && sound.loud.some((loud) => loud > 0)
   && sound.notes.some((note) => [261.6, 293.7, 329.6, 349.2, 392.0].some((one) => Math.abs(note - one) < 1))`;
-const wheel = async (at) => {
+// What it says once it says the same for this long. The clock of a bench is
+// written some times a second, and only once a second out of sight.
+const standsStill = async (what, milliseconds, why, inside) => {
+  let [there, since] = [await evaluate(what, inside), Date.now()];
+  for (const end = Date.now() + 20_000 + milliseconds; Date.now() - since < milliseconds;) {
+    if (Date.now() > end) throw new Error(why);
+    await wait(100);
+    const now = await evaluate(what, inside);
+    if (now !== there) [there, since] = [now, Date.now()];
+  }
+  return there;
+};
+// The wheel turned over the bench: it is the page's, which goes on, or the
+// bench's, which hears it while the page stays. How long either takes is of
+// the machine.
+const wheel = async (at, isOfThePage, why) => {
+  await evaluate(`{ window.wheels = 0; addEventListener("wheel", () => { window.wheels += 1; }, { capture: true, passive: true, once: true }); }`, TALK);
   await mouse("mouseWheel", at, { deltaX: 0, deltaY: 120 });
-  await wait(400);
-  return evaluate("scrollY");
+  await until("window.wheels === 1", "the wheel did not get to the bench", 20, TALK);
+  if (isOfThePage) await until("scrollY > 50", why);
+  // What goes on moving after this would be counted by the next one.
+  let there = await evaluate("scrollY");
+  for (let same = 0; same < 3;) {
+    await tab.drawn(3);
+    const now = await evaluate("scrollY");
+    same = now === there ? same + 1 : 0;
+    there = now;
+  }
+  if (!isOfThePage && there !== 0) throw new Error(`${why}: ${there}`);
 };
 const swipe = async ([x, y], far) => {
   const touch = (type, ...touchPoints) => tab.call("Input.dispatchTouchEvent", { type, touchPoints });
   await touch("touchStart", { x, y });
   for (let n = 1; n <= 15; n += 1) { await touch("touchMove", { x, y: y + far * n / 15 }); await wait(16); }
   await touch("touchEnd");
-  await wait(300);
 };
 const key = async (name, code) => {
   for (const type of ["keyDown", "keyUp"]) await tab.call("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code });
@@ -155,20 +179,23 @@ try {
   const [left, top] = await middle("iframe");
   const bench = [left - 150, top - 40];
   await mouse("mouseMoved", bench);
-  same(await wheel(bench) > 50, true, "whether the page scrolls with the wheel over a bench that runs");
+  await wheel(bench, true, "the page does not scroll with the wheel over a bench that runs");
   await evaluate("scrollTo(0, 0)");
   // Clicked, the wheel is of the bench; and of the page again, when the
   // pointer went away and came back.
   await mouse("mousePressed", bench, { button: "left", clickCount: 1 });
   await mouse("mouseReleased", bench, { button: "left", clickCount: 1 });
-  same(await wheel(bench), 0, "how far the page went with the wheel in a bench that was clicked");
+  await wheel(bench, false, "the page went with the wheel in a bench that was clicked");
   await mouse("mouseMoved", [5, 5]);
   await mouse("mouseMoved", bench);
-  same(await wheel(bench) > 50, true, "whether the page scrolls again after the pointer left");
+  await wheel(bench, true, "the page does not scroll again after the pointer left");
   await evaluate("scrollTo(0, 0)");
 
   // A reader goes through it with Tab, and comes out at the other side.
   await evaluate("document.querySelector('#before').focus()");
+  await until("document.hasFocus() && document.activeElement.id === 'before'", "the page has no focus");
+  await until("!document.hasFocus()", "the bench keeps the focus", 20, TALK);
+  await tab.drawn(5);
   const stops = [];
   for (let n = 0; n < 24; n += 1) {
     await key("Tab", 9);
@@ -180,21 +207,13 @@ try {
 
   // It pauses, goes on, starts over, and stands still when nobody sees it.
   await click("#run", TALK);
-  await wait(300);
-  const paused = await clock(TALK);
-  await wait(500);
-  same(await clock(TALK), paused, "the clock of one that is paused");
+  const paused = await standsStill(CLOCK, 1000, "the clock of one that is paused goes on", TALK);
   await click("#run", TALK);
   await until(`parseFloat(document.querySelector('#clock').textContent) > ${paused}`, "it does not go on", 20, TALK);
   await click("#again", TALK);
   await until(`parseFloat(document.querySelector('#clock').textContent) < ${paused}`, "it does not start over", 20, TALK);
   await evaluate("scrollTo(0, 2400)");
-  // A browser gives a frame that is out of sight one timer a second, and the
-  // clock is written by one: the last it wrote may be of before it stood still.
-  await wait(2500);
-  const away = await clock(TALK);
-  await wait(2000);
-  same(await clock(TALK), away, "the clock of one that is out of sight");
+  await standsStill(CLOCK, 3000, "the clock of one that is out of sight goes on", TALK);
   await evaluate("scrollTo(0, 0)");
 
   // What the visitor does reaches the program, and what it says comes back.
@@ -221,11 +240,11 @@ try {
   same(await evaluate("document.querySelector('#inputs h2').textContent", "grace/crossing"), "Controles", "its language");
   await tab.shoot(`${picture}-phone-inputs.png`, false);
   await click('[data-panel="inputs"]', "grace/crossing");
-  await wait(400);
+  await tab.drawn(10);
   await tab.shoot(`${picture}-phone.png`, false);
   const [x, y] = await middle("iframe");
   await swipe([x, y], -300);
-  same(await evaluate("scrollY") > 150, true, "whether a finger over the bench scrolls the page");
+  await until("scrollY > 150", "a finger over the bench does not scroll the page");
   await tab.call("Emulation.setTouchEmulationEnabled", { enabled: false });
 
   // A keypad, by itself in a window, from the keyboard.
@@ -235,7 +254,7 @@ try {
   await evaluate("document.querySelector('.keys button').focus()");
   await tab.call("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
   same(await evaluate("document.querySelectorAll('.held').length"), 1, "how many keys are held");
-  await wait(300);
+  await tab.drawn(10);
   await tab.shoot(`${picture}-keys.png`, false);
   await tab.call("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
   same(await evaluate("document.querySelectorAll('.held').length"), 0, "how many keys are held after");
@@ -267,9 +286,9 @@ try {
   same(await evaluate("document.querySelector('#sound').getAttribute('aria-pressed')"), "true", "whether it is on after the click");
   await clickAt(await middle("#sound"));
   same(await evaluate("document.querySelector('#sound').getAttribute('aria-pressed')"), "false", "whether it is on after another");
-  await wait(500);
+  await tab.drawn(10);
   await evaluate("sound.loud.length = 0");
-  await wait(1000);
+  await tab.drawn(20);
   same(await evaluate("sound.loud.some((loud) => loud > 0)"), false, "whether it sounds when it is muted");
   same(await evaluate("document.querySelectorAll('site-bar').length"), 0, "how many bars of the site it has");
 
@@ -318,7 +337,7 @@ try {
   const code = await evaluate("document.querySelector('#embed-code').value");
   same(code.includes("&amp;inputs&amp;serial"), true, `whether the code has what was ticked: ${code}`);
   await ready("&serial");
-  await wait(300);
+  await tab.drawn(10);
   await tab.shoot(`${picture}-dialog.png`, false);
   await isSafe("the code to embed a hostile project");
   await evaluate("document.querySelector('#embed').close()");

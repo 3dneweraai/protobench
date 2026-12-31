@@ -52,10 +52,11 @@ await tab.call("Page.addScriptToEvaluateOnNewDocument", { source: `
   }` });
 const click = async (x, y) => {
   await tab.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await tab.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
-    await wait(150);
-  }
+  await tab.drawn(2);
+  // One held for long is no click, and a slow machine draws little meanwhile.
+  await Promise.all(["mousePressed", "mouseReleased"].map((type) =>
+    tab.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 })));
+  await tab.drawn(4);
 };
 // The notes of the tune, a little under their names: a beat of the chip is not
 // quite a millionth of a second.
@@ -80,7 +81,8 @@ try {
     // It is drawn for the room it has, and not made smaller or larger.
     const drawn = `(() => { const { width, height } = document.querySelector("canvas"); return [width, height]; })()`;
     await until(`${drawn}.join() === "${width},${height - BAR}"`, "it is drawn for another room");
-    await wait(1500);
+    // Until it says that a click is what it waits for.
+    await tab.drawn(45);
     // Nobody clicked, and the browser lets nothing be heard: it says so.
     same(await evaluate("sound.contexts.some(({ state }) => state === 'running')"), false, "whether it is heard before a click");
     await tab.shoot(`${picture}-${width}.png`, false);
@@ -90,7 +92,7 @@ try {
     // The loudspeaker is the last of the tools: 23 from their edges, which are
     // 10 from those of the bench and, in a narrow window, under two bars.
     const loudspeaker = [width - 33, BAR + 33 + (width < 980 ? 2 * 54 : 0)];
-    await wait(500);
+    await tab.drawn(10);
     await tab.shoot(`${picture}-${width}-heard.png`, false);
     await click(...loudspeaker);
     same(await sounds(), false, "whether it is heard when it is muted");

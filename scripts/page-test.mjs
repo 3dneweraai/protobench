@@ -142,7 +142,7 @@ const press = (selector) => evaluate(`document.querySelector(${JSON.stringify(se
 // As a person sees it, with nothing cut or going out of the window.
 const look = async (name, width, height, scheme) => {
   await tab.size(width, height, scheme);
-  await wait(250);
+  await tab.drawn(5);
   const [wide, there] = await evaluate("[document.documentElement.scrollWidth, innerWidth]");
   if (wide > there) throw new Error(`${name}: the page is ${wide} wide in a window of ${there}`);
   await evaluate("Promise.all([...document.images].map((one) => { one.loading = 'eager'; return one.decode().catch(() => {}); }))");
@@ -318,7 +318,7 @@ try {
   same((await text("#source .line")).includes("⟨U+202E⟩"), true, "whether what cannot be seen in it is told");
   same((await text("#code .note")).startsWith("The rest is on GitHub"), true, "whether it says there is more");
   await evaluate("document.querySelectorAll('#words *, #name, #author *').forEach((one) => one.click?.())");
-  await wait(300);
+  await tab.drawn(10);
   await isSafe("a hostile project");
   await look("hostile", 390, 844, "dark");
 

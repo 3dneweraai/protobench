@@ -5,7 +5,7 @@
 // `WEB` is the folder of another build of the page, to try it on that one.
 
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, readdir } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -36,16 +36,17 @@ const press = async (key, code, windowsVirtualKeyCode, modifiers = 0) => {
 /// Asks the palette for something, and waits for the file that comes of it.
 const saves = async (words, name) => {
   await press("k", "KeyK", 75, 2);
-  await wait(1000);
+  await page.drawn(5);
   await page.call("Input.insertText", { text: words });
-  await wait(1000);
+  await page.drawn(5);
   await page.shoot(`${picture}-${name.split(".").pop()}.png`);
   await press("Enter", "Enter", 13);
-  for (let tries = 0; !(await readdir(place)).includes(name); tries++) {
+  // Chrome holds the name with an empty file until all of it is there.
+  const isThere = async () => (await readdir(place)).includes(name) && (await stat(join(place, name))).size > 0;
+  for (let tries = 0; !(await isThere()); tries++) {
     if (tries > 60) throw new Error(`${name} did not come: there is ${JSON.stringify(await readdir(place))}`);
     await wait(250);
   }
-  await wait(500);
   return readFile(join(place, name));
 };
 
@@ -58,10 +59,10 @@ try {
   for (const [key, value] of Object.entries(kept)) {
     await page.evaluate(`localStorage.setItem("protobench.${key}", ${JSON.stringify(value)})`);
   }
+  await page.evaluate("window.isOld = true");
   await page.call("Page.reload");
-  await wait(1000);
-  await page.until("!document.getElementById('note')", "the bench did not start", 90);
-  await wait(1500);
+  await page.until("!window.isOld && document.getElementById('bench') && !document.getElementById('note')", "the bench did not start", 90);
+  await page.drawn(5);
 
   const svg = (await saves("save the schematic as svg", "dimmer-schematic.svg")).toString();
   same(svg.startsWith("<svg ") && svg.trimEnd().endsWith("</svg>"), true, "whether the SVG is whole");

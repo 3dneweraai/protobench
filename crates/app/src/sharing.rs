@@ -537,6 +537,8 @@ impl App {
             return;
         }
         let rect = ui.max_rect();
+        // What comes by a link is seen whole in the window as it is.
+        self.whole_rect = rect;
         let camera = self.camera.unwrap_or_else(|| self.view_of_all(rect));
         let glass = self.draw(ui, &camera);
         ui.painter()
@@ -1131,6 +1133,8 @@ pub(crate) mod tests {
             let mut harness = window(size, egui::Theme::Dark);
             harness.run_steps(4);
             harness.state_mut().github.disconnect();
+            // In a browser there was no other picture before this one.
+            harness.state_mut().whole_rect = egui::Rect::NOTHING;
             harness.run_steps(4);
             assert!(shows(&harness, title));
             let kept = crate::store::kept::project();
@@ -1155,6 +1159,10 @@ pub(crate) mod tests {
             harness.run_steps(10);
             picture(&mut harness, &format!("{name}.png"));
             let app = harness.state();
+            // All of it shows, in a window of this size.
+            let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            let goes = app.flight.or(app.camera).unwrap();
+            assert!(goes.is_at(&app.view_of_all(window)), "{name}: {goes:?}");
             assert_eq!(app.sim.opened.project.name, "Crossing of Grace");
             assert_eq!(app.github.account, None);
             assert!(app.visit.here);

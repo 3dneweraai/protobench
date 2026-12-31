@@ -267,6 +267,23 @@ impl About {
                 most,
                 SUPPLY_LIMIT,
             ),
+            Trouble::Burnt {
+                most: Some(most), ..
+            } => self.over(
+                "{part} burned: {most} went through it, and it stands {limit}.",
+                "{part} queimou: passaram {most}, e o limite é {limit}.",
+                most,
+                self.kind.and_then(Kind::limit).unwrap_or_default(),
+            ),
+            Trouble::Burnt {
+                reversed: Some(volts),
+                ..
+            } => self.with(
+                "{part} burst: it was held at {volts} the wrong way around.",
+                "{part} estourou: ficou com {volts} ao contrário.",
+                &[("volts", &quantity(volts, "V"))],
+            ),
+            Trouble::Burnt { .. } => self.say("{part} burned.", "{part} queimou."),
             Trouble::Sags { most } => self.over(
                 "What is on 5V takes {most} in all, and the USB port gives {limit} at most.",
                 "O que está no 5V puxa {most} no total, e a porta USB dá no máximo {limit}.",
@@ -460,6 +477,12 @@ impl About {
                 "Ela segura muito pouco da corrente. Na mesa de verdade a porta USB desliga, ou \
                  alguma coisa queima.",
             ),
+            Trouble::Burnt { .. } => (
+                "Nothing goes through it any more, and what is in line with it stops too. Another \
+                 one burns the same way, until what burned it is corrected.",
+                "Não passa mais nada por essa peça, e o que está no mesmo caminho para junto. \
+                 Outra no lugar queima do mesmo jeito, até você corrigir o que fez queimar.",
+            ),
             Trouble::Sags { .. } => (
                 "The voltage drops for everything at once: lights go dim, and the board starts \
                  over by itself.",
@@ -616,6 +639,23 @@ impl About {
                 "Put a resistor on its way, or a larger one.",
                 "Ponha um resistor no caminho, ou um maior.",
             ),
+            Trouble::Burnt { .. } => match self.kind {
+                Some(Kind::Electrolytic { .. }) => self.say(
+                    "Turn it around, with its + on the higher voltage, and put another in its \
+                     place.",
+                    "Vire a peça, com o + na tensão mais alta, e coloque outra no lugar.",
+                ),
+                Some(Kind::Resistor { .. }) => self.say(
+                    "Let less go through it, with more ohms, and put another in its place.",
+                    "Deixe passar menos corrente, com mais ohms, e coloque outra peça no lugar.",
+                ),
+                _ => self.say(
+                    "Put a resistor on its way, or a larger one, and then another part in its \
+                     place.",
+                    "Ponha um resistor no caminho, ou um maior, e depois coloque outra peça no \
+                     lugar.",
+                ),
+            },
             Trouble::Sags { .. } => self.say(
                 "Give the motors and the strips of lights a supply of their own, with its GND \
                  joined to the one of the board.",
@@ -731,6 +771,18 @@ mod tests {
             Trouble::PartOver {
                 most: 0.7,
                 limit: None,
+            },
+            Trouble::Burnt {
+                most,
+                reversed: None,
+            },
+            Trouble::Burnt {
+                most: None,
+                reversed: Some(5.0),
+            },
+            Trouble::Burnt {
+                most: None,
+                reversed: None,
             },
             Trouble::Sags { most: 0.7 },
             Trouble::LooseLegs { legs: 0b11 },

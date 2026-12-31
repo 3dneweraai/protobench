@@ -678,12 +678,21 @@ mod tests {
         );
         let hear = tr("Click to hear it", "Clique para ouvir");
         let mut harness = visit("melody.hex", vec2(1000.0, 648.0), Theme::Dark);
-        let heard = |harness: &Window| harness.state().speaker.playing().len();
-        assert_eq!(heard(&harness), 1);
+        // There is a silence between two notes, and it is not to be taken for
+        // one of the whole.
+        let heard = |harness: &mut Window| {
+            let mut most = 0;
+            for _ in 0..40 {
+                harness.run_steps(1);
+                most = most.max(harness.state().speaker.playing().len());
+            }
+            most
+        };
+        assert_eq!(heard(&mut harness), 1);
         press(&mut harness, off);
-        assert_eq!(heard(&harness), 0);
+        assert_eq!(heard(&mut harness), 0);
         press(&mut harness, on);
-        assert_eq!(heard(&harness), 1);
+        assert_eq!(heard(&mut harness), 1);
 
         // Where the browser holds it back it says so, and the click that lets
         // it be heard does not mute it.
@@ -699,12 +708,12 @@ mod tests {
         harness.drop_at(at);
         harness.run_steps(2);
         assert!(!shows(&harness, hear) && shows(&harness, off));
-        assert_eq!(heard(&harness), 1);
+        assert_eq!(heard(&mut harness), 1);
 
         // With no project being visited, what is behind the gate is silent.
         harness.state_mut().visit.here = false;
         harness.run_steps(2);
-        assert_eq!(heard(&harness), 0);
+        assert_eq!(heard(&mut harness), 0);
     }
 
     #[test]
@@ -782,6 +791,11 @@ mod tests {
                     let is_over = panel.shrink(0.5).intersects(other.shrink(0.5));
                     assert!(!is_over, "{when}: {n} {panel:?} and {m} {other:?}");
                 }
+            }
+            for slider in harness.query_all_by_role(egui::Role::Slider) {
+                let at = slider.rect();
+                let is_whole = app.panels.iter().any(|panel| panel.contains_rect(at));
+                assert!(is_whole, "{when}: a control at {at:?} is cut");
             }
         };
         for (size, theme) in [

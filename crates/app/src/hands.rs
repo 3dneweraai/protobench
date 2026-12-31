@@ -250,8 +250,11 @@ impl App {
                     }
                 });
             });
+            let tall = (size.y - 24.0 - 34.0).max(60.0);
             egui::ScrollArea::vertical()
-                .max_height((size.y - 24.0 - 34.0).max(60.0))
+                .max_height(tall)
+                // And not the little that the first picture took it for.
+                .min_scrolled_height(tall)
                 .show(ui, |ui| {
                     for (n, (part, kind, title)) in parts.iter().enumerate() {
                         if n > 0 {
