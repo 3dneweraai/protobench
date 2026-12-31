@@ -219,12 +219,13 @@ fn play(
     let is_late = |ms: u64| ms.is_multiple_of(CLOCK) && until.is_some_and(|at| Instant::now() > at);
     loop {
         let acts = player.turn(&table.view());
-        if player.end().is_some() {
-            break;
-        }
+        // What is done last is done too, though no time goes by after it.
         for act in acts {
             table.act(&act).map_err(|error| error.to_string())?;
             done.push((player.ms(), act));
+        }
+        if player.end().is_some() {
+            break;
         }
         pass(table, player)?;
         if is_late(player.ms()) {
