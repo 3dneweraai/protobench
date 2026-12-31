@@ -12,9 +12,9 @@ Rust, running on your machine, and
 > **Status: early.** You can build a circuit by hand: drag parts from the list
 > onto the breadboard, pull wires from hole to hole, and watch it run with every
 > current measured. What you build is kept in a public repository on your
-> GitHub, by itself. The window shows the program in C and, on a desktop with
-> avr-gcc or Docker, builds what you change in it; in a browser it runs a
-> `.hex` you give it. All of it runs on an emulated ATmega328P. An assistant
+> GitHub, by itself. The window shows the program in C or as a sketch and
+> builds what you change in it: on a desktop with avr-gcc or Docker, and in a
+> browser with nothing installed. All of it runs on an emulated ATmega328P. An assistant
 > builds, programs and tests a project through `protobench mcp`; there is no
 > assistant inside the window yet.
 
