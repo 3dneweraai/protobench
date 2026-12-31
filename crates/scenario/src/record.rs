@@ -293,11 +293,8 @@ steps:
         let is_keypad = |part: &protobench_project::Part| part.kind == Kind::Keypad;
         let pad = project.parts.iter().position(is_keypad).unwrap();
         let mut recorder = Recorder::default();
-        assert!(
-            played(&project, &recorder.write("Nothing", &project, 0))
-                .0
-                .is_empty()
-        );
+        let (done, _) = played(&project, &recorder.write("Nothing", &project, 0));
+        assert_eq!(done, [] as [(u64, Act); 0]);
         let star = Keys::NAMES.iter().position(|name| *name == '*');
         let done = [(10, hold(pad, star, true)), (60, hold(pad, star, false))];
         for (ms, act) in done.clone() {
