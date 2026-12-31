@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Vec2, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
-use protobench_project::{Changes, Kind, LedColor, Part, Project, Terminal};
+use protobench_project::{Changes, Kind, Part, Project, Terminal};
 use protobench_view::Thing;
 use serde_json::{Value, json};
 
@@ -17,9 +17,8 @@ use crate::{
 };
 
 const WIDE: Vec2 = vec2(1360.0, 860.0);
-const GREEN: Kind = Kind::Led {
-    color: LedColor::Green,
-};
+static GREEN: std::sync::LazyLock<Kind> =
+    std::sync::LazyLock::new(|| Kind::ours("led").with_chosen("color", "green"));
 
 /// A folder of its own for a test, empty, and a project file to be in it.
 fn file(name: &str) -> PathBuf {
@@ -214,7 +213,7 @@ fn both_change_different_things_at_once_and_both_stay() {
     // The person puts an LED, and before the window wrote it the assistant
     // builds what it knows, with a button more.
     harness.state_mut().change(|project| {
-        project.add_part(GREEN, legs(["c25", "c26"]));
+        project.add_part(*GREEN, legs(["c25", "c26"]));
     });
     harness.run_steps(2);
     assert!(on_file(&path).part("D2").is_none());
@@ -238,19 +237,19 @@ fn both_change_different_things_at_once_and_both_stay() {
     let resistor = index(&harness, "R1");
     let ohms = |harness: &Harness<'static, App>| part(harness, "R1").unwrap().kind;
     harness.state_mut().change(|project| {
-        project.parts[resistor].kind = Kind::Resistor { ohms: 470.0 };
+        project.parts[resistor].kind = Kind::ours("resistor").with("ohms", 470.0);
     });
     harness.run_steps(2 * SECOND);
-    assert_eq!(ohms(&harness), Kind::Resistor { ohms: 470.0 });
+    assert_eq!(ohms(&harness), Kind::ours("resistor").with("ohms", 470.0));
     assert_eq!(
         on_file(&path).part("R1").unwrap().kind,
-        Kind::Resistor { ohms: 470.0 }
+        Kind::ours("resistor").with("ohms", 470.0)
     );
     call("read", &json!({"path": path}));
     more["parts"][0]["ohms"] = json!(1_000);
     built(&more);
     harness.run_steps(SECOND);
-    assert_eq!(ohms(&harness), Kind::Resistor { ohms: 1_000.0 });
+    assert_eq!(ohms(&harness), Kind::ours("resistor").with("ohms", 1_000.0));
     assert_eq!(harness.state().sim.error, None);
     live::leave();
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
@@ -264,7 +263,7 @@ fn undo_takes_back_what_the_person_did_and_not_what_the_assistant_did() {
     built(&lamp(&path));
     let mut harness = window(&path, WIDE, egui::Theme::Dark);
     harness.state_mut().change(|project| {
-        project.add_part(GREEN, legs(["c25", "c26"]));
+        project.add_part(*GREEN, legs(["c25", "c26"]));
     });
     harness.run_steps(SECOND);
     assert!(on_file(&path).part("D2").is_some());

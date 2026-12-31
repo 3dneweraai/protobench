@@ -251,7 +251,7 @@ fn a_debugger_does_not_stop_it_on_the_way_and_what_it_stopped_goes_the_same() {
 #[test]
 fn a_part_burns_again_at_its_instant_and_is_whole_before_it() {
     let (project, program) = example("blink");
-    let is_led = |part: &Part| matches!(part.kind, Kind::Led { .. });
+    let is_led = |part: &Part| part.kind.is("led");
     let led = project.parts.iter().position(is_led).unwrap();
     let mut run = Run::new(&project, &program, LEAST);
     run.steps(140);

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use protobench_project::{Kind, LedColor, Project, Terminal};
+use protobench_project::{Kind, Project, Terminal};
 use serde_json::{Value, json};
 
 use super::{ask, bench, call};
@@ -58,17 +58,16 @@ fn is_joined(project: &Project, one: &str, other: &str) -> bool {
         .any(|names| has(names, one) && has(names, other))
 }
 
-const GREEN: Kind = Kind::Led {
-    color: LedColor::Green,
-};
+static GREEN: std::sync::LazyLock<Kind> =
+    std::sync::LazyLock::new(|| Kind::ours("led").with_chosen("color", "green"));
 
 #[test]
 fn what_the_person_added_and_set_stays_when_the_assistant_builds_what_it_knew() {
     let path = file("together-added");
     built(&lamp(&path));
     let theirs = by_hand(&path, |project| {
-        project.parts[0].kind = Kind::Resistor { ohms: 470.0 };
-        project.add_part(GREEN, legs(["c25", "c26"]));
+        project.parts[0].kind = Kind::ours("resistor").with("ohms", 470.0);
+        project.add_part(*GREEN, legs(["c25", "c26"]));
         project.add_wire(
             Terminal::parse("D3").unwrap(),
             Terminal::parse("a25").unwrap(),
@@ -88,7 +87,7 @@ fn what_the_person_added_and_set_stays_when_the_assistant_builds_what_it_knew() 
     assert_eq!(whole.part("D2"), theirs.part("D2"));
     assert_eq!(
         whole.part("R1").unwrap().kind,
-        Kind::Resistor { ohms: 470.0 }
+        Kind::ours("resistor").with("ohms", 470.0)
     );
     assert!(is_joined(&whole, "D3", "D2.+"), "{whole:?}");
     for (one, other) in [("D8", "R1.1"), ("R1.2", "D1.+"), ("D2", "S1.1")] {
@@ -139,9 +138,9 @@ fn of_what_both_changed_the_one_who_builds_is_the_last() {
     built(&lamp(&path));
     by_hand(&path, |project| {
         project.name = "Mine".to_owned();
-        project.parts[0].kind = Kind::Resistor { ohms: 470.0 };
+        project.parts[0].kind = Kind::ours("resistor").with("ohms", 470.0);
         // Called as the assistant will call a part of its own.
-        project.add_part(GREEN, legs(["c25", "c26"]));
+        project.add_part(*GREEN, legs(["c25", "c26"]));
     });
     let mut more = lamp(&path);
     more["parts"][0]["ohms"] = json!(330);
@@ -151,11 +150,11 @@ fn of_what_both_changed_the_one_who_builds_is_the_last() {
     let whole = on_file(&path);
     assert_eq!(
         whole.part("R1").unwrap().kind,
-        Kind::Resistor { ohms: 330.0 }
+        Kind::ours("resistor").with("ohms", 330.0)
     );
-    assert_eq!(whole.part("D2").unwrap().kind, Kind::Diode);
+    assert_eq!(whole.part("D2").unwrap().kind, Kind::ours("diode"));
     // The person's is there still, under a name of its own.
-    assert_eq!(whole.part("D3").unwrap().kind, GREEN);
+    assert_eq!(whole.part("D3").unwrap().kind, *GREEN);
     assert!(told.contains("now called D3"), "{told}");
     assert_eq!(whole.name, "Mine");
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
@@ -166,8 +165,8 @@ fn a_hole_both_want_is_of_the_one_who_builds_and_that_is_said() {
     let path = file("together-hole");
     built(&lamp(&path));
     by_hand(&path, |project| {
-        project.add_part(GREEN, legs(["c25", "c26"]));
-        project.add_part(Kind::Button, legs(["c20", "c22"]));
+        project.add_part(*GREEN, legs(["c25", "c26"]));
+        project.add_part(Kind::ours("button"), legs(["c20", "c22"]));
     });
     let mut more = lamp(&path);
     let parts = more["parts"].as_array_mut().unwrap();
@@ -192,7 +191,7 @@ fn a_run_tells_that_the_person_changed_the_circuit() {
     };
     assert_eq!(news(&args), Value::Null);
     by_hand(&path, |project| {
-        project.add_part(GREEN, legs(["c25", "c26"]));
+        project.add_part(*GREEN, legs(["c25", "c26"]));
     });
     let told = news(&args);
     assert!(told.as_str().unwrap().contains("added D2"), "{told}");
@@ -258,7 +257,7 @@ fn a_name_and_a_lock_are_told_read_and_kept_when_they_are_not_told() {
     let now = on_file(&path);
     assert_eq!(now.part("R1"), was.part("R1"));
     assert_eq!(now.part("D1").unwrap().called(), "Red light");
-    assert_eq!(now.part("D1").unwrap().kind, GREEN);
+    assert_eq!(now.part("D1").unwrap().kind, *GREEN);
     // A name of nothing is none.
     again["parts"][1]["name"] = json!("");
     built(&again);
@@ -314,7 +313,7 @@ fn a_part_the_person_locked_is_not_moved_or_taken_away_until_it_is_unlocked() {
     let whole = on_file(&path);
     let resistor = whole.part("R1").unwrap();
     assert!(resistor.locked && resistor.is_placed_as(&theirs.parts[0]));
-    assert_eq!(resistor.kind, Kind::Resistor { ohms: 330.0 });
+    assert_eq!(resistor.kind, Kind::ours("resistor").with("ohms", 330.0));
     assert_eq!(whole.part("D1").unwrap().called(), "Porch");
 
     // Unlocked, it goes where it is told, and can be taken away after.
