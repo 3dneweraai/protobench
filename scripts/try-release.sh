@@ -144,7 +144,7 @@ ends 0 "$command" run "$project" --for 1s
 
 step "Installed again, over an older one that is running"
 # It waits for what an assistant says, and nothing is said.
-sleep 300 | "$command" mcp > /dev/null 2>&1 &
+sleep 120 2> /dev/null | "$command" mcp > /dev/null 2>&1 &
 waits=$!
 sleep 1
 kill -0 "$waits" || fail "the server did not stay"
@@ -154,7 +154,11 @@ says "There is a compiler here already: nothing to get."
 says "Firmware: ready."
 kill -0 "$waits" || fail "the one that was running stopped"
 kill "$waits"
-wait "$waits" 2> /dev/null || true
+# Until it is gone, and not until what it was listening to is too.
+for _ in $(seq 50); do
+  if ! kill -0 "$waits" 2> /dev/null; then break; fi
+  sleep 0.1
+done
 waits=
 # An older one, by what is in it.
 printf 'older' >> "$command"
