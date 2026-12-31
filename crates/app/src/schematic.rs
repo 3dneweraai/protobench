@@ -1450,7 +1450,8 @@ mod tests {
             (PHONE, Theme::Dark),
         ] {
             let mut harness = shown("dimmer", size, theme);
-            harness.state_mut().diagram.folder = Some(folder.clone());
+            let diagram = harness.state_mut().states.get_mut::<Diagram>();
+            diagram.folder = Some(folder.clone());
             let name = tr("Save the schematic", "Salvar o esquemático");
             harness.get_by_label(name).click();
             harness.run_steps(4);
