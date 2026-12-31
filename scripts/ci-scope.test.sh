@@ -18,8 +18,10 @@ says() {
     fi
 }
 
-says "what reaches main has every window test" push "shards=[1,2,3,4,5,6]" crates/app/src/shelf.rs
+says "what reaches main was checked for its window as a pull request" push "shards=[]" crates/app/src/shelf.rs
 says "what reaches main is not everything" push "full=false" crates/app/src/shelf.rs
+says "main has every window test once an hour" hourly "shards=[1,2,3,4,5,6]"
+says "the hour is not everything" hourly "full=false"
 says "what reaches main was checked for what it is built from as a pull request" push "deps=false" Cargo.lock
 says "the clock asks for everything" schedule "full=true"
 says "what is asked by hand is everything" workflow_dispatch "full=true" README.md
