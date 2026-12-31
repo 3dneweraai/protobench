@@ -1,4 +1,4 @@
-use eframe::egui::{Event, Theme};
+use eframe::egui::{Event, Theme, pos2};
 use egui_kittest::{Harness, kittest::Queryable};
 use protobench_project::Project;
 
