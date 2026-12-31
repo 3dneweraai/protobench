@@ -7,7 +7,7 @@ import { test } from "node:test";
 import worker from "./worker.js";
 
 const RAW = "https://raw.githubusercontent.com/";
-const PAGE = "https://paginas.leandroferreira.me/protobench/p/";
+const PAGE = "https://3dneweraai.github.io/protobench/p/";
 
 // GitHub, as far as this goes: it remembers what it was asked.
 const github = (files) => {
@@ -71,7 +71,7 @@ test("nothing leads anywhere else", async () => {
   const asked = github(lamp());
   for (const path of ["/", "/ada", "//evil.example/x", "/ada/lamp/../../x/y/z", "/%0d%0aSet-Cookie:x/y", "/a%22b/c", "/https://evil.example"]) {
     const person = await ask(path, { "Sec-Fetch-Mode": "navigate" });
-    assert.ok(["https://paginas.leandroferreira.me/protobench/", `${PAGE}?x/y`].includes(person.headers.get("location"))
+    assert.ok(["https://3dneweraai.github.io/protobench/", `${PAGE}?x/y`].includes(person.headers.get("location"))
       || person.headers.get("location").startsWith(`${PAGE}?`), path);
     assert.ok(!person.headers.get("location").includes("evil.example/"), path);
   }
