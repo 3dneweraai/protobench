@@ -24,8 +24,8 @@ void loop() {
 `;
 const PROGRAM = "JSON.parse(localStorage.getItem('protobench.program') ?? '{}')";
 
-/// Somewhere in the text of the code, in the panel of the files.
-const TEXT = [300, 400];
+/// Somewhere in the first lines of the code, in the panel of the files.
+const TEXT = [300, 200];
 
 export const test = async (web) => {
   const seen = async (part = "D1") => JSON.parse(await web.evaluate(SEEN(part)));
@@ -85,13 +85,19 @@ export const test = async (web) => {
     throw new Error("it is building still");
   };
   /// How long the light takes from one time it comes on to the next, in the
-  /// seconds of the bench.
+  /// seconds of the bench. A slow machine sees it ten times in one of those:
+  /// it is counted over as much as makes that little.
   const period = async (part = "D1") => {
-    const light = [];
+    let light = [];
     for (let tries = 0; tries < 240; tries++) {
-      light.push(...(await seen(part)).light);
-      const on = light.filter(([, now], n) => n && now > 3e-3 && light[n - 1][1] <= 3e-3).map(([at]) => at);
-      if (on.length > 2) return on[2] - on[1];
+      for (const [at, shines] of (await seen(part)).light) {
+        // It was turned on again.
+        if (light.length && at < light.at(-1)[0]) light = [];
+        light.push([at, shines]);
+      }
+      const on = light.filter(([, now], n) => n && now > 0.5 && light[n - 1][1] <= 0.5).map(([at]) => at);
+      const all = on.at(-1) - on[0];
+      if (all >= 1.5) return all / (on.length - 1);
       await wait(250);
     }
     throw new Error("the light does not come on and off");
@@ -100,6 +106,9 @@ export const test = async (web) => {
     if (Math.abs(is - wanted) > 0.15 * wanted) throw new Error(`${why}: ${is.toFixed(2)} s and not ${wanted} s`);
   };
 
+  // A project that changes goes to GitHub by itself. Here it is away, and the
+  // person goes on being who they are.
+  web.answer = () => ({ code: 503, body: {} });
   await open("blink");
   near(await period(), 0.5, "the blink of the example");
   await web.save("code");

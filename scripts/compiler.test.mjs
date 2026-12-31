@@ -1,9 +1,15 @@
 // The compiler of the page, tried with Node: every example in C has to be the
-// same to the last byte as the one that was built with avr-gcc on a computer.
-// `node --test scripts/compiler.test.mjs`; it needs `web/avr/`.
+// same to the last byte as the same GCC makes it on a computer. An avr-gcc of a
+// distribution is not that one: Debian's has fixes of after the release.
+// `node --test scripts/compiler.test.mjs`; it needs `web/avr/`. To compare, it
+// needs the image of tools/avr-tools too, and `PROTOBENCH_NATIVE`, the folder
+// of what `docker build --target native --output <folder> tools/avr-web` makes.
 
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { copyFile, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 
 import { functions, includes, source } from "../web/compiler/sketch.js";
@@ -11,7 +17,11 @@ import { here, hex } from "./page-compiler.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const examples = (await readdir(new URL("../examples/", import.meta.url), { recursive: true }));
-const words = (text) => text.trim().split(/\s+/);
+/// What is in the flash, whatever lines the file has it in.
+const bytes = (text) => text.trim().split(/\s+/).filter((line) => line.slice(7, 9) === "00").flatMap((line) => {
+  const at = parseInt(line.slice(3, 7), 16);
+  return [...Buffer.from(line.slice(9, -2), "hex")].map((byte, n) => `${(at + n).toString(16)}: ${byte.toString(16)}`);
+});
 
 test("what a sketch declares ahead is what the Arduino IDE does", () => {
   const code = `// void no() { }
@@ -44,17 +54,32 @@ void blink() { digitalWrite(LED, '}'); /* } */ }
 });
 
 const all = here();
-test("every example in C is the same as on a computer", async (t) => {
+const native = process.env.PROTOBENCH_NATIVE;
+// On GitHub nothing is left out.
+const skip = !native && !process.env.CI && "PROTOBENCH_NATIVE does not say where the GCC to compare with is";
+test("every example in C is the same as on a computer", { skip }, async (t) => {
   const written = examples.filter((path) => /^(\w+)\/\1\.c$/.test(path));
   assert.ok(written.length > 10);
+  const folder = await mkdtemp(join(tmpdir(), "protobench-c-"));
+  for (const path of written) await copyFile(new URL(`../examples/${path}`, import.meta.url), join(folder, basename(path)));
+  // As crates/app/src/firmware/here.rs does, with `cc1` from that folder,
+  // which does not know where Debian keeps the headers.
+  execFileSync("docker", ["run", "--rm", "--network", "none", "-v", `${folder}:/work`, "-v", `${native}:/native:ro`, "-w", "/work",
+    "-u", `${process.getuid()}:${process.getgid()}`, "protobench-avr-tools", "sh", "-ec", `for source in *.c; do
+      avr-gcc -B/native/ -mmcu=atmega328p -DF_CPU=16000000UL -Os -g -std=gnu11 -Wall \\
+        -isystem /usr/lib/gcc/avr/14.2.0/include -isystem /usr/lib/avr/include -o one.elf $source
+      avr-objcopy -O ihex -R .eeprom one.elf \${source%.c}.hex
+    done`]);
   for (const path of written) {
     await t.test(path, async () => {
       const { elf, said } = await all.compile(await read(`examples/${path}`), false);
       assert.ok(elf, said);
       assert.equal(said, "");
-      assert.deepEqual(words(hex(elf)), words(await read(`examples/${path.replace(/c$/, "hex")}`)));
+      const theirs = await readFile(join(folder, basename(path).replace(/c$/, "hex")), "utf8");
+      assert.deepEqual(bytes(hex(elf)), bytes(theirs));
     });
   }
+  await rm(folder, { recursive: true });
 });
 
 test("every sketch compiles, with nothing to warn of, and fits", async (t) => {
@@ -63,8 +88,8 @@ test("every sketch compiles, with nothing to warn of, and fits", async (t) => {
       const { elf, said } = await all.compile(await read(`examples/${path}`), true);
       assert.ok(elf, said);
       assert.equal(said, "");
-      const bytes = (words(hex(elf)).length - 1) * 16;
-      assert.ok(bytes < 32_256, `${bytes} bytes`);
+      const { length } = bytes(hex(elf));
+      assert.ok(length > 400 && length <= 32_256, `${length} bytes`);
     });
   }
 });

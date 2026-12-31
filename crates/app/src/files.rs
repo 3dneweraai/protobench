@@ -197,19 +197,14 @@ pub(crate) fn list(
         text: String::new(),
     }];
     let is_made = source.is_some();
-    // What the program is made from is written here, on a desktop: there is
-    // a file for it even before anything is known of it. A browser has no
-    // compiler, and reads it.
+    // What the program is made from is written here: there is a file for it
+    // even before anything is known of it.
     let (name, text) =
         source.unwrap_or_else(|| (crate::code::source_name(&project.firmware), String::new()));
     own.push(Entry {
         name,
         what: What::Source,
-        mark: if cfg!(target_arch = "wasm32") {
-            Mark::Read
-        } else {
-            Mark::Edited
-        },
+        mark: Mark::Edited,
         text,
     });
     own.push(Entry {

@@ -9,9 +9,11 @@ const PATIENCE = 60_000;
 const base = new URL(`avr/${KEPT.version}/`, document.baseURI).href;
 let worker = null;
 let last = Promise.resolve();
+let asked = 0;
 
 const one = (code, isSketch, tell) => new Promise((done) => {
   worker ??= new Worker(new URL("worker.js", import.meta.url), { type: "module" });
+  const number = ++asked;
   let late;
   const wait = () => {
     clearTimeout(late);
@@ -19,6 +21,7 @@ const one = (code, isSketch, tell) => new Promise((done) => {
   };
   const end = (made, isOver = false) => {
     clearTimeout(late);
+    if (worker) worker.onmessage = null;
     // One that is stuck, or broken, is not asked again.
     if (isOver) {
       worker?.terminate();
@@ -27,6 +30,8 @@ const one = (code, isSketch, tell) => new Promise((done) => {
     done(made);
   };
   worker.onmessage = ({ data }) => {
+    // What was coming for one that failed goes on coming.
+    if (data.number !== number) return;
     // While something comes, it is the line that is slow and not the code.
     if (data.all) { wait(); tell(data.got, data.all); return; }
     if (data.done) end(data.done);
@@ -38,7 +43,7 @@ const one = (code, isSketch, tell) => new Promise((done) => {
     end({ unreachable: event.message || "worker.js" }, true);
   };
   wait();
-  worker.postMessage({ code, isSketch, base });
+  worker.postMessage({ number, code, isSketch, base });
 });
 
 /// Compiles plain C, or an Arduino sketch: `{ elf, said }`, with no `elf` when

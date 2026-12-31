@@ -16,8 +16,9 @@ const MOST: usize = 2_000;
 struct Seen {
     /// The part that is looked at, by its name in the project.
     part: String,
-    /// The seconds of the bench and the amperes, at each picture.
-    light: Vec<(f64, f64)>,
+    /// The seconds of the bench and how much it shines, of one, at each
+    /// picture.
+    light: Vec<(f64, f32)>,
     text: String,
     said: String,
     is_building: bool,
@@ -58,12 +59,13 @@ impl App {
                 return;
             }
             let parts = &self.sim.opened.project.parts;
-            if let Some(part) = parts.iter().position(|part| part.id == seen.part) {
+            let part = parts.iter().position(|part| part.id == seen.part);
+            let lamp = part.and_then(|part| self.sim.scene.lamp_of.get(part)?.first().copied());
+            if let Some(shines) = lamp.and_then(|lamp| self.sim.lamps.get(lamp)) {
                 if seen.light.len() == MOST {
                     seen.light.clear();
                 }
-                let now = (self.sim.seconds(), self.sim.current(part));
-                seen.light.push(now);
+                seen.light.push((self.sim.seconds(), *shines));
             }
             (seen.text, seen.said, seen.is_building) = self.code.told();
         });

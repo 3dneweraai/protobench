@@ -18,10 +18,24 @@ import { KEPT } from "../web/compiler/kept.js";
 const folder = new URL(`../web/avr/${KEPT.version}/`, import.meta.url);
 
 /// The compiler with its files on this disk. What is not of it is fetched.
-export const here = () => compiler({
-  get: async (address) => (address.startsWith("https:") ? fetch(address) : new Response(await readFile(new URL(address, folder)))),
-  script: (name) => import(new URL(name, folder)),
-});
+export const here = () => {
+  const all = compiler({
+    get: async (address) => (address.startsWith("https:") ? fetch(address) : new Response(await readFile(new URL(address, folder)))),
+    script: (name) => import(new URL(name, folder)),
+  });
+  return {
+    ...all,
+    compile: async (...what) => {
+      const was = process.exitCode;
+      try {
+        return await all.compile(...what);
+      } finally {
+        // A tool that finds an error in the code leaves it as if Node failed.
+        process.exitCode = was;
+      }
+    },
+  };
+};
 
 /// What of an ELF goes in the flash, as Intel HEX.
 export const hex = (elf) => {
