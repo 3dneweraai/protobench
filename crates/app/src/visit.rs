@@ -184,18 +184,36 @@ impl App {
     /// Nothing is picked up, put down or asked about. Answers the room the
     /// labels take as well.
     pub(crate) fn look(&mut self, ui: &mut Ui) -> (Glass, Vec<Rect>) {
+        let whole = self.view_of_all(ui.max_rect());
+        let glass = self.look_around(ui, whole);
+        self.current(ui, None);
+        self.stores(ui, None);
+        self.sound(ui);
+        self.pin_names(ui);
+        let taken = self.tags(ui, None, Vec::new());
+        (glass, taken)
+    }
+
+    /// The same with nothing written over it: what is on the bench, and a hand
+    /// that turns it and presses what can be pressed. `whole` is what a double
+    /// click goes back to.
+    pub(crate) fn look_around(&mut self, ui: &mut Ui, whole: Camera) -> Glass {
         let rect = ui.max_rect();
         let response = ui.interact(rect, Id::unique("looked at"), Sense::click_and_drag());
         let aspect = rect.width() / rect.height().max(1.0);
-        let whole = self.view_of_all(rect);
         let mut camera = *self.camera.get_or_insert(whole);
         self.whole_rect = rect;
+        // What is not shown is not there for a hand either.
+        let away = self.away();
         let ray = move |camera: &Camera, at: Pos2| {
             let at = (at - rect.min) / rect.size();
             camera.ray(glam::Vec2::new(at.x, at.y), aspect)
         };
         let slack = Camera::spread(11.0, rect.height());
-        let under = |at: Pos2| self.sim.scene.point(&ray(&camera, at), slack);
+        let under = |at: Pos2| {
+            let thing = self.sim.scene.point(&ray(&camera, at), slack);
+            thing.filter(|thing| !away.contains(thing))
+        };
         // A finger that lifts is nowhere any more, and what it tapped still
         // has a place.
         let tapped = response
@@ -274,16 +292,10 @@ impl App {
             ui.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
 
-        let glass = self.draw(ui, &camera);
-        self.current(ui, None);
-        self.stores(ui, None);
-        self.sound(ui);
-        self.pin_names(ui);
-        let taken = self.tags(ui, None, Vec::new());
         if self.held.is_some() || response.dragged() {
             ui.ctx().request_repaint();
         }
-        (glass, taken)
+        self.draw(ui, &camera)
     }
 
     /// With no account, a project that came by a link is shown and runs: its

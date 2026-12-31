@@ -635,7 +635,7 @@ pub(crate) fn main_button_with(
     main_button_drawn(ui, name, text.size().x + 52.0, draw)
 }
 
-fn main_button_drawn(
+pub(crate) fn main_button_drawn(
     ui: &mut Ui,
     name: &str,
     wide: f32,

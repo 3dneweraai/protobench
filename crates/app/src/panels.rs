@@ -260,6 +260,7 @@ impl App {
                 None => {
                     self.measurements(ui);
                     self.paste_button(ui);
+                    self.assembly_button(ui);
                     self.arrange_button(ui);
                 }
             });

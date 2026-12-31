@@ -12,7 +12,7 @@ use eframe::egui::{
     Color32, Galley, Key, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use protobench_project::Terminal;
-use protobench_view::Thing;
+use protobench_view::{Body, Thing};
 
 use crate::{
     app::{App, NARROW},
@@ -196,6 +196,10 @@ fn named_legs(painter: &Painter, middle: Pos2, ink: Color32) {
     }
 }
 
+/// Something to be named on the bench: its name, what is told of it after
+/// that in smaller letters, and its point.
+pub(crate) type Named = (String, Option<String>, glam::Vec3);
+
 /// The text of a name, and of where that pin goes.
 type Texts = (Arc<Galley>, Option<Arc<Galley>>);
 
@@ -297,6 +301,21 @@ impl App {
         let Some(body) = self.sim.scene.body(thing).filter(|_| !pins.is_empty()) else {
             return Vec::new();
         };
+        // Where it goes, where there is room for it.
+        let is_narrow = ui.max_rect().width() < NARROW;
+        let pins = pins.into_iter().map(|(name, goes, at)| {
+            let goes = goes.filter(|_| !is_narrow).map(pin_name);
+            (name, goes, at)
+        });
+        self.names_beside(ui, pins.collect(), body)
+    }
+
+    /// Draws names around `body`, each tied to its point, where none covers
+    /// another. Answers the room they take.
+    pub(crate) fn names_beside(&self, ui: &Ui, pins: Vec<Named>, body: Body) -> Vec<Rect> {
+        if pins.is_empty() {
+            return Vec::new();
+        }
         let t = theme::of(ui);
         let whole = ui.max_rect();
         let is_narrow = whole.width() < NARROW;
@@ -326,9 +345,7 @@ impl App {
             };
             let line = |text, font, ink| ui.painter().layout_no_wrap(text, font, ink);
             let name = line(name, theme::bold(large), t.ink);
-            // Where it goes, where there is room for it.
-            let goes = goes.filter(|_| !is_narrow);
-            let goes = goes.map(|goes| line(pin_name(goes), theme::medium(large - 1.5), t.ink_dim));
+            let goes = goes.map(|goes| line(goes, theme::medium(large - 1.5), t.ink_dim));
             let more = goes.as_ref().map_or(0.0, |goes| goes.size().x + 4.0);
             points.push(Point {
                 at,

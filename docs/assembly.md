@@ -1,5 +1,28 @@
 # From the bench to a real table
 
+A project that works on the bench is led to a real breadboard, one step at a
+time. **Build it for real**, in the panel beside the bench, or the key **M**,
+begins it. On a phone it is on the bar, or in the menu at its end.
+
+The bench then has only what is built so far, and what goes in now is marked:
+the part, or the wire, and a ring on each hole and pin it goes to, with its
+name. The panel says the same in words, with how far it is.
+
+| | |
+| --- | --- |
+| **Next**, or **→** | it is in: what comes after |
+| **Back**, or **←** | the one before |
+| **From above**, or **T** | the bench as a drawing, with the letters and the numbers of the holes |
+| **Close**, or **Esc** | leaves it, with the bench as it was |
+
+The bench can be turned and brought nearer meanwhile. Nothing on it has power
+until all of it is built, as on the table, and then it runs: that is what the
+real one should do. How far a project is built is kept on the computer or in the
+browser, and it goes on from there the next time. Turning a knob in the project
+changes nothing of that. Changing its circuit begins it again.
+
+## What the steps are
+
 `crates/assembly` takes a project and gives the steps that build it by hand: one
 part or one wire at a time, each with the holes it goes in. Followed to the end
 they are the circuit of the project, and a test does that for every example.
