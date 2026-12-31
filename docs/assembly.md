@@ -1,0 +1,44 @@
+# From the bench to a real table
+
+`crates/assembly` takes a project and gives the steps that build it by hand: one
+part or one wire at a time, each with the holes it goes in. Followed to the end
+they are the circuit of the project, and a test does that for every example.
+
+## The order
+
+1. **The boards.** The Arduino with its USB cable out, and the breadboard beside
+   it. All else is placed from them.
+2. **The parts.** First what only fits across the gap, such as a chip or a
+   digit; then buttons and knobs; then from the lowest to the tallest, for a hand
+   to reach the holes; and last what stands beside the breadboard. Those of a
+   kind go from left to right.
+3. **The signal wires**, the ones to the pins of the board after the others.
+4. **The ground wires.**
+5. **The 5V wires.** The one to the 5V pin is the last of all: until then
+   nothing on the breadboard can have power, whatever is still to be placed.
+6. **The cable**, after looking it over.
+
+## What a table has that the bench does not
+
+The steps are of the project *as it is built*, `Assembly::project`. It is the
+same circuit, net by net, with three things that a hand finds different:
+
+- **A display, a servo or a keypad** goes to its holes by a cable on the bench.
+  On a table it takes a wire for each leg, so each one is a step. They are the
+  wires the [shopping list](shopping-list.md) counts.
+- **A button has four legs**, and on the bench it is told by two, in one column
+  with the gap between them. On a real one those two may be the same contact: it
+  would be pressed all the time. Legs that are across from each other, corner to
+  corner, never are. So it takes two columns, and what was wired to one of its
+  sides goes to the other column. When there is no room for that the step says
+  that the place is for a button with two legs.
+- **A slide switch has three legs**, side by side. It gets the one in the middle
+  and one at an end, and the third is in a column with nothing in it.
+
+## What a step says
+
+What to take in hand; for each leg, the hole, by the letter and the number
+printed on the breadboard; the side it goes on, where it has one; the bands of a
+resistor; and the color of a wire, as the bench shows it. The rails are told by
+the row they are beside and about where along it: a real one has fewer holes
+than there are columns, and any of them will do.

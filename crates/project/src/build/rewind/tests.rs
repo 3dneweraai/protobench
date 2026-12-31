@@ -148,9 +148,11 @@ fn alone(kind: Kind) -> Project {
             turn: 0,
             name: None,
             locked: false,
+            notes: Vec::new(),
         }],
         wires,
         generators: Vec::new(),
+        notes: Vec::new(),
         rest: serde_json::Map::new(),
     }
 }
