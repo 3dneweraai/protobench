@@ -473,7 +473,7 @@ services:
       - 0.0.0.0:8787
       - --hosted
       - --compiler
-      - ${PROTOBENCH_COMPILER:-here}
+      - here
       - --root
       - /sessions
       - --page
@@ -531,20 +531,9 @@ says how much memory, how many processes and how much of `/tmp` it all took.
 `.github/workflows/mcp-host-check.yml` does that when a pull request changes
 how the image is made or how a compile is shut in, and pushes nothing.
 
-### With a container for each compile
-
-`compose.container.yaml`, beside it, gives the server the Docker socket, and
-`PROTOBENCH_COMPILER=container` has it ask for a container for each compile:
-
-```sh
-export PROTOBENCH_COMPILER=container
-export DOCKER_GID=$(stat -c %g /var/run/docker.sock)
-docker compose -f compose.yaml -f compose.container.yaml up --build
-```
-
-The containers that compile run beside the server, not inside it, each with
-its own limit on memory and on processes. **But the server holds the Docker
-socket**, which is the first thing [not defended](#what-is-not-defended).
+The image has no command that talks to Docker, and is given no socket: a
+[container for each compile](#in-a-container-for-each-compile) is for the
+command run on a computer itself, where there is a Docker for it to ask.
 
 ### On a server, behind a tunnel
 

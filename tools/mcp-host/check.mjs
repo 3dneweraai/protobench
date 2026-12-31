@@ -13,7 +13,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 
 const image = process.argv[2] ?? "protobench-mcp";
 const memory = process.argv[3] ?? "1g";
-const temporary = process.argv[4] ?? "16m";
+const temporary = process.argv[4] ?? "64m";
 const name = `protobench-mcp-check-${process.pid}`;
 const PAGE = "https://protobench.3dneweraai.com";
 const PUBLIC = "https://protobench-mcp.3dneweraai.com";
@@ -207,6 +207,7 @@ try {
     const left = inside("ls -A /tmp");
     check(!left.includes("protobench-compile"), `no folder of a compile is left: ${left}`);
     check(inside("ls /var/run/docker.sock 2>&1 || true").includes("No such file"), "there is no Docker socket in it");
+    check(inside("command -v docker || echo none") === "none", "and no command that talks to Docker");
     check(inside("id -u") === "10001", "it runs as a user of its own");
     check(inside("touch /usr/x 2>&1 || true").includes("Read-only"), "its root is only read");
 

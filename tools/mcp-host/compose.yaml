@@ -4,8 +4,7 @@
 #     docker compose up --build
 #
 # The bench is then at http://127.0.0.1:8787/mcp. It compiles in processes of
-# its own, shut in by the kernel, and is given no Docker socket. To have a
-# container for each compile instead, see compose.container.yaml. How the
+# its own, shut in by the kernel, and is given no Docker socket. How the
 # bench of the house is started is `deploy/compose.yml`, not this.
 services:
   bench:
@@ -18,7 +17,7 @@ services:
       - 0.0.0.0:8787
       - --hosted
       - --compiler
-      - ${PROTOBENCH_COMPILER:-here}
+      - here
       - --root
       - /sessions
       - --page

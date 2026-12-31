@@ -6,8 +6,8 @@ name: Hosted bench, tried
 # the image took to make, how large it is, and how much memory compiling took.
 #
 # It pushes nothing and puts nothing to run: `mcp-host.yml` does that, on a
-# tag. This one runs when a pull request changes how the image is made or how
-# a compile is shut in, and by hand.
+# tag. This one runs when a pull request changes how the image is made, how
+# it is started or the server in it, and by hand.
 on:
   workflow_dispatch:
   pull_request:
@@ -15,9 +15,8 @@ on:
       - tools/mcp-host/**
       - tools/avr-tools/**
       - deploy/**
+      - crates/app/src/mcp/**
       - .github/workflows/mcp-host-check.yml
-      - crates/app/src/mcp/sandbox.rs
-      - crates/app/src/mcp/sandbox/**
 
 concurrency:
   group: mcp-host-check-${{ github.ref }}
@@ -42,8 +41,8 @@ jobs:
           took=$(( $(date +%s) - began ))
           echo "Making the image took $(( took / 60 )) min $(( took % 60 )) s, with nothing kept from a build before." >> "$GITHUB_STEP_SUMMARY"
       - name: A stranger tries it, with 1 GB
-        run: node tools/mcp-host/check.mjs protobench-mcp:tried 1g
+        run: node tools/mcp-host/check.mjs protobench-mcp:tried 1g 64m
       # What it takes is not what it needs: with half of that it still has to
       # compile, the kernel giving back the files it keeps in memory.
       - name: And with 512 MB
-        run: node tools/mcp-host/check.mjs protobench-mcp:tried 512m
+        run: node tools/mcp-host/check.mjs protobench-mcp:tried 512m 64m

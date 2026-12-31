@@ -6,10 +6,11 @@
 # With `--compiler here` it compiles the code of a stranger in a process of
 # its own, shut in by the kernel, and asks nothing of Docker: no socket is
 # given to it. It is made to run as nobody, on a root that is only read, with
-# nothing it may ask the kernel for: `compose.yaml`, beside this file.
+# nothing it may ask the kernel for: `compose.yaml`, beside this file, and
+# `deploy/compose.yml`, which is how the bench of the house is started.
 #
-# The command that talks to Docker is in it too, for whoever would rather have
-# a container for each compile and gives it a socket: `compose.container.yaml`.
+# The command that talks to Docker is not in it: a container for each compile
+# is for the command run on a computer itself, where there is a Docker to ask.
 
 FROM rust:1-trixie AS build
 # The sound of the bench is linked against ALSA, though a server plays none.
@@ -137,11 +138,11 @@ WORKDIR /work
 FROM debian:trixie-slim
 # avr-gcc for plain C; `enosys`, which gives a compile no socket (`setpriv`
 # and `prlimit`, which shut it in, are in every Debian); the library of ALSA
-# the command is linked to; Mesa's lavapipe, which draws the pictures of `run`
-# with no graphics card; and the command that talks to Docker.
+# the command is linked to; and Mesa's lavapipe, which draws the pictures of
+# `run` with no graphics card.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc-avr avr-libc binutils-avr util-linux-extra \
-    libasound2t64 mesa-vulkan-drivers docker-cli \
+    libasound2t64 mesa-vulkan-drivers \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin bench
 COPY --from=tools /opt/arduino /opt/arduino
@@ -156,7 +157,7 @@ COPY deploy/ /deploy/
 ENV ARDUINO_DIRECTORIES_DATA=/opt/arduino/data \
     ARDUINO_DIRECTORIES_USER=/opt/arduino/user \
     ARDUINO_UPDATER_ENABLE_NOTIFICATION=false \
-    HOME=/tmp DOCKER_CONFIG=/tmp/.docker XDG_CACHE_HOME=/tmp/.cache
+    HOME=/tmp XDG_CACHE_HOME=/tmp/.cache
 USER 10001:10001
 EXPOSE 8787
 # Up when it answers. There is no curl in here: the shell asks.
