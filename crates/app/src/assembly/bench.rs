@@ -130,7 +130,7 @@ impl App {
         if let What::Wire(n) = step.what {
             points.extend(scene.wire_path(n).unwrap_or_default());
         }
-        if step.what == What::Breadboard && !scene.board.is_on_breadboard() {
+        if step.what == What::Breadboard && !self.sim.opened.project.board.is_on_breadboard() {
             // It goes beside the board, which is seen with it.
             let board = scene.body(Thing::Board);
             points.extend(board.into_iter().flat_map(|body| [body.min, body.max]));
