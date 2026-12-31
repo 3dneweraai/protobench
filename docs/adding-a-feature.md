@@ -10,22 +10,19 @@ No other file changes: no test, no document and no list elsewhere names it. Two
 features added by two pull requests at once only meet when they are neighbors in
 the alphabet.
 
-This is being built in four steps, each one a pull request. What is marked
-_(step 4)_ is the design it is going to, and not there yet; the rest is.
-
 ## A whole one
 
 ```rust
 //! The ruler: how far two holes are from each other.
 
-use eframe::egui::{Key, Modifiers, Ui, Vec2};
+use eframe::egui::{Color32, Key, Modifiers, Painter, Pos2, Ui, Vec2};
 
 use crate::{
     app::App,
     bars::{Bar, OnBar},
     column::Column,
     feature::{Action, Feature, Section, Sign},
-    theme::{Glass, icon},
+    theme::Glass,
 };
 
 /// What it adds to the window.
@@ -43,11 +40,16 @@ const ACTIONS: &[Action] = &[Action::new(
     Section::Panels,
     ["Ruler", "Régua"],
     "measure distance holes medir distancia furos",
-    Sign::Icon(icon::RULER),
+    Sign::Drawn(ruler),
     |app, _| app.toggle_column(&COLUMN),
 )
 .key(Modifiers::NONE, Key::M)
 .on(|app| app.shows_in_column(&COLUMN))];
+
+/// Its sign: a rule with its marks.
+fn ruler(painter: &Painter, middle: Pos2, ink: Color32) {
+    ..
+}
 
 /// What it keeps.
 #[derive(Debug, Default)]
@@ -77,7 +79,9 @@ a key does it, a button of a bar does it. It has:
   `.at`, it comes after the ones that have it, by its id;
 - a **name** in English and in Portuguese, that no other action has;
 - **other words** for it in both, with no accents;
-- a **sign**: an icon, a picture drawn around a point, or a word;
+- a **sign**: drawn around a point by a function in the feature's own file. The
+  font of icons has only the ones already in use, and a new one in it is a file
+  two features would both change;
 - what it **does**.
 
 And, when it needs them:
@@ -194,7 +198,7 @@ is lit, whether it can be pressed and what it does come from the action. Leave
 room between the numbers, as the others do.
 
 **Say when it leaves.** With `.leaves(step)`, it goes to the "more" menu where
-the bars have no room, the lowest step first. Those there are now:
+the bars have no room, the lowest step first. To choose one by, and not to be added to:
 
 | Step | What leaves |
 | --- | --- |
@@ -287,16 +291,55 @@ tests what is its own:
   `#[ignore = "needs a GPU, or lavapipe"]` and run in the CI, which keeps their
   pictures.
 
-## Document and browser test _(step 4)_
+## Documents
 
-What the feature is goes in `docs/<feature>.md`, with a section for each of its
-tools, and what is checked of it in a browser in
-`scripts/web-tests/<feature>.mjs`.
+What the feature is goes in `docs/<feature>.md`. The folder is the index: do not
+add it to the README.
+
+Each tool has a page, `docs/tools/<tool>.md`: its name as the title, what it is
+for, and what its answer means. A tool that strangers are not given ends with
+this line, and a test holds the pages to what the tools say:
+
+```
+On a server for strangers it is not there.
+```
+
+## Browser test
+
+What is checked of it in the page goes in `scripts/web-tests/<feature>.mjs`,
+which `scripts/web-test.mjs` finds by itself:
+
+```js
+// The ruler comes up beside the bench, and asks GitHub for nothing.
+
+export const order = 65;
+
+export const test = async (web) => {
+  await web.open();
+  await web.press("ruler");
+  await web.save("ruler", await web.settled());
+  if (web.asked.length) throw new Error("GitHub was asked for something");
+};
+```
+
+`open` begins a visit with an account and nothing else kept, or with what it is
+told. `press` is a click on the button of the bars that has this name, wherever it
+stands, `type` a key, `save` a picture of the window beside the others, and
+`asked` what the page wanted from GitHub, which never leaves: `answer` says what
+it gets. An error the page logs fails the test. All of it is in
+`scripts/web-page.mjs`. Nothing is left for the next test to find, so the order
+only says when it runs. With the page built,
+`node scripts/web-test.mjs ruler.png ruler` runs that one.
 
 ## What the CI runs
 
-A pull request that adds a feature touches `lib.rs` and gets the whole of it:
-see [ci.md](ci.md).
+A pull request that adds a feature gets the unit tests, its own window tests
+and those of what holds for every feature: see [ci.md](ci.md).
+
+Two pull requests can each be green and not compile together: one moves
+something, the other reads it where it was, and no line of the two clashes. A
+green check is of the `main` there was when it ran. So before merging one that
+touches `crates/app`, join it to the `main` of now and compile that.
 
 ## What not to do
 

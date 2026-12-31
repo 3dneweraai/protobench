@@ -4,6 +4,31 @@ Hexagonal, one crate per module. `contracts` defines what an engine is; `core`
 only knows that trait. An engine in Rust, a C library behind FFI and a separate
 process are adapters, and swapping one does not touch the rest.
 
+## The crates
+
+| Crate | What it does |
+| --- | --- |
+| `contracts` | Time, signals, units, and the `Engine` and `Circuit` traits. No dependencies. |
+| `core` | The bench: event scheduler, a circuit solver, and the power in every part. |
+| `conformance` | The checks every engine has to pass. |
+| `accuracy` | How close to a reference something comes, as the numbers a run found. |
+| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. |
+| `engine-simavr` | The same chip run by simavr, in a separate process. Checks the Rust one. |
+| `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
+| `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. |
+| `arrange` | Where each part of a circuit goes on the breadboard, and how the wires are laid, for it to be easy to follow. |
+| `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
+| `project` | The project file, and the bench it describes. |
+| `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |
+| `publish` | A project in a public repository on GitHub: putting it there, opening one, and its versions, there and on this computer. |
+| `page` | What the public page of a project shows of its file, read by what reads it everywhere else. |
+| `scenario` | What a person does on the bench and what must then be true, read from a file and tried. |
+| `instruments` | What is measured of the lines, what is found in it, and the files it is saved as. |
+| `selftest` | What is wired to a real Uno, felt from its pins, and the same program on it and on the simulated one. |
+| `report` | What a report of a fault says, what is taken out of it, and how it is sent. |
+| `view` | The bench in 3D, with wgpu. |
+| `app` | The window, on a desktop and in a browser, and the MCP server. |
+
 ## Time
 
 An integer count of picoseconds. A `Clock` converts from its cycle count every
@@ -485,7 +510,7 @@ tests plug in what they like, and what is sent arrives at `Fake`. On a desktop
 listing and sending go on a thread each, and the listing opens nothing: opening
 the port of an Uno resets it. A page is told of no port until the person picks
 it, and has to ask for that in the click itself. `scripts/web-test.mjs` gives the
-page a `navigator.serial` with a bootloader behind it, `scripts/fake-uno.js`, and
+page a `navigator.serial` with a bootloader behind it, `scripts/web-tests/fake-uno.js`, and
 compares its flash with the program.
 
 The serial monitor listens to the real board through the same trait. A port has
@@ -618,9 +643,16 @@ palette, the keys and what a report calls things are read from there, and
 nothing else names a feature. How to add one is in
 [adding-a-feature.md](adding-a-feature.md).
 
-The keys are read in one place, `app::keys`. Of the actions whose shortcut a
-press is, the one with more keys held is meant; one that means nothing now
-leaves the key where it is.
+A key that does something on the bench is the shortcut of an action, and all of
+those are read in one place, `app::keys`, which hears none of them while a sheet
+or the palette is over the bench. Of the actions whose shortcut a press is, the
+one with more keys held is meant; one that means nothing now leaves the key
+where it is.
+
+What else reads a key does it for what has the keyboard then, and nothing else:
+a field that is typed in, a list or a menu that is gone through with the arrows,
+what is in the hand, which turns with R and is given up with Escape, and the
+clipboard, which a system tells of as such and not as keys.
 
 ## The palette
 
@@ -875,6 +907,19 @@ color for each thing that is hot, and one draw of at most 256 instances that fac
 the eye: smoke, glows and marks. With nothing hot there is no draw, no buffer and
 no mesh, and a test counts them. `is_calm` puts a mark and a color in the place of
 all that moves. Portraits and snapshots never show any of it.
+
+## What is done of the first phase
+
+- [x] Contracts, scheduler, nets and power
+- [x] Conformance checks
+- [x] An AVR engine in Rust that passes them
+- [x] simavr, a separate process, behind the same trait
+- [x] A contract for circuit solvers, and one in Rust for resistors, diodes,
+      transistors and capacitors
+- [x] ngspice, a C library, behind that contract
+- [ ] Contracts 1.0
+
+The contracts stay open to change until all three kinds of engine pass.
 
 ## Not decided yet
 

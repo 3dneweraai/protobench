@@ -46,6 +46,8 @@ pressed meanwhile, and says when what it waits for came.
 
 ## `capture`
 
+An assistant asks for it by the tool [`capture`](tools/capture.md):
+
 ```json
 {"path": "example:thermometer", "decode": [{"i2c": ["A4", "A5"]}],
  "trigger": "address 0x27", "ms": 5}
