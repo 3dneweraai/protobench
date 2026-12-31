@@ -187,7 +187,7 @@ jobs:
       # What a page runs goes in a folder named after what is in it, and those of
       # the last day stay: see scripts/publish.mjs. From here on `web` is as it
       # goes to the site, and is tested so.
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@v6
         with:
           path: versions
           key: site-versions-${{ github.run_id }}-${{ github.run_attempt }}
@@ -198,7 +198,7 @@ jobs:
           rm -r web
           mv published web
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: versions
           key: site-versions-${{ github.run_id }}-${{ github.run_attempt }}
