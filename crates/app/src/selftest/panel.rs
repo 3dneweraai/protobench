@@ -847,7 +847,7 @@ impl App {
                 self.selftest_ask(ui.ctx(), Asked::Twin, port);
             }
         }
-        self.selftest_shown(ui, t);
+        self.selftest_shown(ui, t, None);
     }
 
     /// For a circuit that is only built up to here: whether that much of it is
@@ -872,11 +872,12 @@ impl App {
                 self.selftest_begin(ui.ctx(), Asked::Wiring, so_far, port);
             }
         }
-        self.selftest_shown(ui, t);
+        self.selftest_shown(ui, t, Some(&so_far.project));
     }
 
-    /// How far it is, or what came of it.
-    pub(crate) fn selftest_shown(&mut self, ui: &mut Ui, t: Tokens) {
+    /// How far it is, or what came of it. It is about `project`, or else about
+    /// what is on the bench.
+    pub(crate) fn selftest_shown(&mut self, ui: &mut Ui, t: Tokens, project: Option<&Project>) {
         let state = self.states.get_mut::<Selftest>();
         if state.job.is_none() && state.came.is_none() {
             return;
@@ -892,7 +893,7 @@ impl App {
             way(ui, t, part, words);
         } else if let Some(came) = &state.came {
             came.draw(ui, t);
-            if came.project != self.sim.opened.project && !self.is_checking() {
+            if came.project != *project.unwrap_or(&self.sim.opened.project) {
                 let words = tr(
                     "The project changed after that.",
                     "O projeto mudou depois disso.",
