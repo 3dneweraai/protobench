@@ -352,6 +352,29 @@ fn the_schematic_comes_as_data_and_as_a_drawing() {
 
     let told = ask(json!({"path": "example:dimmer", "svg": false}));
     assert_eq!(told["content"].as_array().unwrap().len(), 1);
+
+    let told = ask(json!({"path": "example:dimmer", "format": "kicad"}));
+    assert_eq!(told["isError"], false, "{told}");
+    let texts = told["content"].as_array().unwrap();
+    let texts: Vec<&str> = texts.iter().map(|t| t["text"].as_str().unwrap()).collect();
+    let [_, names, files @ ..] = &texts[..] else {
+        panic!("{texts:?}");
+    };
+    let names: Value = serde_json::from_str(names).unwrap();
+    assert!(names["folder"].as_str().unwrap().ends_with("-kicad"));
+    let names = names["files"].as_array().unwrap();
+    assert_eq!(names.len(), files.len());
+    let sheet = names
+        .iter()
+        .position(|name| name.as_str().unwrap().ends_with(".kicad_sch"));
+    let sheet = files[sheet.unwrap()];
+    assert!(sheet.starts_with("(kicad_sch") && sheet.ends_with(')'));
+    assert!(sheet.contains("Device:LED"), "{sheet}");
+    let (told, wrong) = call(
+        "schematic",
+        &json!({"path": "example:dimmer", "format": "gerber"}),
+    );
+    assert!(wrong && told.contains("gerber"), "{told}");
     let (told, wrong) = call("schematic", &json!({"path": "example:toaster"}));
     assert!(wrong && told.contains("no example"), "{told}");
 }
