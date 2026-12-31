@@ -230,6 +230,11 @@ When it needs more:
 - `OnBar::own(..)` for what is not a button: it says how wide it is and draws
   itself.
 
+What measures goes beside the oscilloscope and not on a bar: `Bar::Instruments`
+puts its button in the head of that panel, with its name where there is room for
+words. It is always its action that is done there: the rest of an `OnBar` but
+`.lit(..)` is not for it.
+
 ## A side panel
 
 It shows where the inspector is, and comes from below on a phone:
@@ -273,6 +278,14 @@ app.states.get_mut::<Ruler>()
 
 What has to be done in every frame, with nothing of it showing, goes in
 `.each_frame(App::ruler_frame)`.
+
+## In the place of the bench
+
+What takes the window for a while, with another bench in the place of the
+person's and no bars, says `.stands_in(App::ruler_frame)`: it draws, and answers
+whether it did. The circuit put in order, the one that is being built and an
+older version are such. `app.look_around(..)` draws the bench that is only
+shown, and `app.history.stand_in(..)` keeps it from being saved as theirs.
 
 ## Tests
 

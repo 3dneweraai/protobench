@@ -92,6 +92,9 @@ impl Channel {
 pub(crate) struct Sim {
     pub(crate) opened: Opened,
     pub(crate) built: Built,
+    /// How often another bench took the place of the first one: a probe on one
+    /// is on no other.
+    pub(crate) epoch: u64,
     pub(crate) scene: Scene,
     pub(crate) running: bool,
     /// Simulated seconds in a real one: what was asked for.
@@ -244,6 +247,7 @@ impl Sim {
             recorder: None,
             opened,
             built,
+            epoch: 0,
             scene,
         };
         sim.counted.push_back(sim.count());
@@ -266,6 +270,18 @@ impl Sim {
             self.opened = opened;
             return Ok(());
         }
+        // A generator that is turned plays something else from now on, as one
+        // on a table does.
+        if opened != *was
+            && opened.program == was.program
+            && let Some(tuned) = opened.project.tuned(&was.project)
+        {
+            for n in tuned {
+                self.built.set_generator(n, &opened.project.generators[n]);
+            }
+            self.opened = opened;
+            return Ok(());
+        }
         let mut fresh = Self::new(opened)?;
         fresh.lets_burn = self.lets_burn;
         for (part, by) in self.burnt_in(&fresh.opened) {
@@ -283,6 +299,7 @@ impl Sim {
             speed,
             budget,
             debug: debug.kept(same),
+            epoch: self.epoch + 1,
             ..fresh
         };
         self.watch(&watched);

@@ -26,6 +26,7 @@ pub(crate) const FEATURE: Feature = Feature::new("scenarios")
         ("the recording of a scenario", App::is_recording),
     ])
     .each_frame(App::scenarios_watch)
+    .stands_in(App::scenarios_frame)
     .tools(on_desk!(crate::mcp::scenarios::TOOLS));
 
 const ACTIONS: &[Action] = &[
@@ -104,7 +105,7 @@ impl App {
     /// The scenarios of what is on the bench: those beside the file that is
     /// followed, or those that came with an example.
     #[cfg_attr(target_arch = "wasm32", allow(clippy::unnecessary_wraps))] // No file to read there.
-    fn scenario_texts(&self) -> Result<Texts, String> {
+    pub(crate) fn scenario_texts(&self) -> Result<Texts, String> {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = self.file.as_ref().and_then(crate::follow::File::path) {
             return crate::trials::beside(path);

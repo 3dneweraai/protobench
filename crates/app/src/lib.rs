@@ -5,6 +5,7 @@ mod accuracy;
 mod analyzer;
 mod app;
 mod arrange;
+mod assembly;
 mod assistant;
 mod bars;
 mod bench;

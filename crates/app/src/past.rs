@@ -40,7 +40,8 @@ pub(crate) const FEATURE: Feature = Feature::new("past")
         ("the version looked at", "the version looked at"),
         ("the clock of the version", "the bar of the run"),
     ])
-    .shows(&[("an older version", |app| app.history.looked_at().is_some())]);
+    .shows(&[("an older version", |app| app.history.looked_at().is_some())])
+    .stands_in(App::look_back);
 
 /// How long the bench is waited for to be saved before it goes back to a
 /// version, in seconds. After that it is kept on this computer.

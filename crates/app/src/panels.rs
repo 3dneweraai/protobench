@@ -260,6 +260,7 @@ impl App {
                 None => {
                     self.measurements(ui);
                     self.paste_button(ui);
+                    self.assembly_button(ui);
                     ui.add_space(5.0);
                     ui.horizontal_wrapped(|ui| {
                         self.above_button(ui);

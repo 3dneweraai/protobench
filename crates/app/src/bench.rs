@@ -65,7 +65,7 @@ const ACTIONS: &[Action] = &[
 ];
 
 /// A breadboard from above.
-fn board(painter: &Painter, middle: Pos2, ink: Color32) {
+pub(crate) fn board(painter: &Painter, middle: Pos2, ink: Color32) {
     let body = Rect::from_center_size(middle, vec2(17.0, 12.0));
     let stroke = Stroke::new(1.4, ink);
     painter.rect_stroke(body, 2.0, stroke, StrokeKind::Middle);

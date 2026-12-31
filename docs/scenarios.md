@@ -33,6 +33,10 @@ nothing to be seen, as `protobench test` does.
 What a scenario does stays there: your bench is as you left it. The files are
 read again as they are written, so they can be edited beside the window.
 
+They are among the files of the project too (F): typed in there, a scenario
+goes in its file, and what is wrong is told on its line as you type. Those that
+came with an example are only read.
+
 "Record" turns the board on again and takes note of what you press, turn, flip
 and type, with its times, until "Stop". It becomes `tests/recorded.yaml` beside
 the project, or, where the project is not a file of this computer, a text that

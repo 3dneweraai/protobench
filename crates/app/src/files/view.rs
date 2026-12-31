@@ -40,6 +40,8 @@ pub(crate) enum Language {
     Hex,
     /// A README.
     Markdown,
+    /// A scenario.
+    Yaml,
     /// Anything else.
     Plain,
 }
@@ -53,6 +55,7 @@ impl Language {
             Some("c" | "h" | "cpp" | "hpp" | "ino") => Self::C,
             Some("hex") => Self::Hex,
             Some("md") => Self::Markdown,
+            Some("yaml" | "yml") => Self::Yaml,
             _ => Self::Plain,
         }
     }
@@ -326,6 +329,60 @@ fn markdown(line: &str, put: &mut dyn FnMut(&str, Ink)) {
     }
 }
 
+/// A line of a scenario: names before a colon, and what they are.
+fn yaml(line: &str, put: &mut dyn FnMut(&str, Ink)) {
+    let bytes = line.as_bytes();
+    let is_blank = |at: usize| bytes.get(at).is_none_or(|byte| *byte == b' ');
+    // Whether nothing but blanks and dashes came before.
+    let mut first = true;
+    let mut at = 0;
+    while at < bytes.len() {
+        let from = at;
+        let ink = match bytes[at] {
+            b'#' if at == 0 || is_blank(at - 1) => {
+                at = bytes.len();
+                Ink::Faint
+            }
+            b' ' => {
+                at = run(bytes, at, |b| b == b' ');
+                put(&line[from..at], Ink::Plain);
+                continue;
+            }
+            b'-' if first && is_blank(at + 1) => {
+                put("-", Ink::Dim);
+                at += 1;
+                continue;
+            }
+            b'"' | b'\'' => {
+                at = quoted(bytes, at);
+                Ink::Quoted
+            }
+            b'{' | b'}' | b'[' | b']' | b',' | b':' => {
+                at += 1;
+                Ink::Dim
+            }
+            byte => {
+                // Up to what ends it: a colon with a blank after it, a mark, or
+                // a comment.
+                let ends = |n: usize| match bytes[n] {
+                    b':' => is_blank(n + 1),
+                    b'#' => is_blank(n - 1),
+                    mark => b"{}[],".contains(&mark),
+                };
+                let end = (from + 1..bytes.len()).find(|n| ends(*n));
+                at = end.unwrap_or(bytes.len());
+                match bytes.get(at) {
+                    Some(b':') => Ink::Key,
+                    _ if byte.is_ascii_digit() => Ink::Number,
+                    _ => Ink::Plain,
+                }
+            }
+        };
+        first = false;
+        put(&line[from..at], ink);
+    }
+}
+
 /// Gives the pieces of a line, each with what it is: together they are the
 /// line. Answers whether it ends inside a comment that goes on.
 fn pieces(line: &str, language: Language, inside: bool, put: &mut dyn FnMut(&str, Ink)) -> bool {
@@ -334,6 +391,7 @@ fn pieces(line: &str, language: Language, inside: bool, put: &mut dyn FnMut(&str
         Language::C => return c(line, inside, put),
         Language::Hex => hex(line, put),
         Language::Markdown => markdown(line, put),
+        Language::Yaml => yaml(line, put),
         Language::Plain => put(line, Ink::Plain),
     }
     false
@@ -942,6 +1000,46 @@ mod tests {
         assert_eq!(Language::of("blink.hex"), Language::Hex);
         assert_eq!(Language::of("README.md"), Language::Markdown);
         assert_eq!(Language::of("LICENSE"), Language::Plain);
+    }
+
+    #[test]
+    fn a_scenario_has_its_names_its_values_and_its_comments_told_apart() {
+        assert_eq!(Language::of("tests/blink.yaml"), Language::Yaml);
+        assert_eq!(
+            inks(
+                "  - expect: { pin 2: high, D1: \"a\" } # it's on",
+                Language::Yaml
+            ),
+            [
+                piece("-", Ink::Dim),
+                piece("expect", Ink::Key),
+                piece(":", Ink::Dim),
+                piece("{", Ink::Dim),
+                piece("pin 2", Ink::Key),
+                piece(":", Ink::Dim),
+                piece("high", Ink::Plain),
+                piece(",", Ink::Dim),
+                piece("D1", Ink::Key),
+                piece(":", Ink::Dim),
+                piece("\"a\"", Ink::Quoted),
+                piece("}", Ink::Dim),
+                piece("# it's on", Ink::Faint),
+            ]
+        );
+        assert_eq!(
+            inks("    within: 50 ms", Language::Yaml),
+            [
+                piece("within", Ink::Key),
+                piece(":", Ink::Dim),
+                piece("50 ms", Ink::Number),
+            ]
+        );
+        // Whatever is half typed, nothing of it is lost.
+        for line in ["-", "'", "a:", ":b", "é: ção#", "\"\\é", "- - #", "a: b:c"] {
+            let (all, _) = cut(line, Language::Yaml, false);
+            let whole: String = all.into_iter().map(|(piece, _)| piece).collect();
+            assert_eq!(whole, line);
+        }
     }
 
     #[test]

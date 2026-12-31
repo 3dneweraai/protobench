@@ -55,6 +55,7 @@ pub(crate) mod kept {
         static REPORTS: Cell<bool> = const { Cell::new(false) };
         static REGION: Cell<Option<Region>> = const { Cell::new(None) };
         static FLAGS: RefCell<Vec<(&'static str, bool)>> = const { RefCell::new(Vec::new()) };
+        static TEXTS: RefCell<Vec<(&'static str, String)>> = const { RefCell::new(Vec::new()) };
     }
 
     pub(crate) fn keep_region(region: Region) {
@@ -76,6 +77,20 @@ pub(crate) mod kept {
             let kept = kept.borrow();
             let mut last = kept.iter().rev();
             last.find(|(known, _)| *known == name).map(|(_, on)| *on)
+        })
+    }
+
+    pub(crate) fn keep_text(name: &'static str, text: &str) {
+        TEXTS.with(|kept| kept.borrow_mut().push((name, text.to_owned())));
+    }
+
+    /// The words of that name, as they were kept last.
+    pub(crate) fn text(name: &str) -> Option<String> {
+        TEXTS.with(|kept| {
+            let kept = kept.borrow();
+            let mut last = kept.iter().rev();
+            let last = last.find(|(known, _)| *known == name);
+            last.map(|(_, text)| text.clone())
         })
     }
 
@@ -383,6 +398,46 @@ pub(crate) fn load_flag(name: &'static str) -> Option<bool> {
 #[cfg(test)]
 pub(crate) fn save_flag(name: &'static str, on: bool) {
     kept::keep_flag(name, on);
+}
+
+/// Something a feature keeps in words of its own, by the name it has in the
+/// settings.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn load_text(name: &'static str) -> Option<String> {
+    let file = protobench_publish::native::folder()?.join(SETTINGS);
+    let settings = std::fs::read_to_string(file).ok()?;
+    let settings: serde_json::Value = serde_json::from_str(&settings).ok()?;
+    settings.get(name)?.as_str().map(str::to_owned)
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn save_text(name: &'static str, text: &str) {
+    let kept = write_settings(|before| with_setting(before, name, text.into()));
+    if let Err(error) = kept {
+        eprintln!("protobench: the setting {name} was not kept: {error}");
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_text(name: &'static str) -> Option<String> {
+    storage()?.get_item(&format!("protobench.{name}")).ok()?
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn save_text(name: &'static str, text: &str) {
+    if let Some(storage) = storage() {
+        let _ = storage.set_item(&format!("protobench.{name}"), text);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn load_text(name: &'static str) -> Option<String> {
+    kept::text(name)
+}
+
+#[cfg(test)]
+pub(crate) fn save_text(name: &'static str, text: &str) {
+    kept::keep_text(name, text);
 }
 
 /// Under what name it is that reports of faults go without asking.
