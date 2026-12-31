@@ -186,10 +186,34 @@ jobs:
           SENDS_REPORTS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.PROTOBENCH_REPORTS_DSN != '' && 'yes' || '' }}
       # What a person saves from the page comes down whole.
       - run: node scripts/saves-test.mjs web-test-saves
+      # What a page runs goes in a folder named after what is in it, and those of
+      # the last day stay: see scripts/publish.mjs. From here on `web` is as it
+      # goes to the site, and is tested so.
+      - uses: actions/cache/restore@v6
+        with:
+          path: versions
+          key: site-versions-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: site-versions-
+      - run: node --test scripts/publish.test.mjs
+      - run: |
+          node scripts/publish.mjs web published versions
+          rm -r web
+          mv published web
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: versions
+          key: site-versions-${{ github.run_id }}-${{ github.run_attempt }}
       # The public page of a project, over a GitHub that is played here.
       - run: node scripts/page-test.mjs web-test-page
+      # Its bench, in a page of another site.
+      - run: node scripts/embed-test.mjs web-test-embed
+      # A project opened by its link, by somebody with no account.
+      - run: node scripts/visit-test.mjs web-test-visit
       # What lets a page connect a GitHub account with a code.
       - run: node --test services/github-relay/worker.test.mjs
+      # What a link to a project shows where it is shared.
+      - run: node --test services/project-preview/worker.test.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:

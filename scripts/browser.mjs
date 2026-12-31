@@ -44,7 +44,7 @@ export const serve = async (folder, stands = new Map(), headers = {}) => {
 export const browser = async (answer) => {
   const chrome = spawn(process.env.CHROME ?? "google-chrome", [
     "--headless=new", "--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader",
-    "--window-size=1280,800", "--remote-debugging-port=0", "--hide-scrollbars",
+    "--window-size=1280,800", "--remote-debugging-port=0", "--hide-scrollbars", "--accept-lang=en-US",
     "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
     `--user-data-dir=${await mkdtemp(join(tmpdir(), "protobench-"))}`, "about:blank",
   ]);
@@ -65,6 +65,8 @@ export const browser = async (answer) => {
 
   const it = { errors: [], asked: [], strays: [], dialogs: [] };
   const waiting = new Map();
+  // Where the script of each frame runs, by the frame.
+  const frames = new Map();
   let last = 0;
   it.call = (method, params = {}, sessionId = undefined) => new Promise((done, failed) => {
     waiting.set(++last, ({ result, error }) => (error ? failed(new Error(`${method}: ${error.message}`)) : done(result)));
@@ -94,6 +96,10 @@ export const browser = async (answer) => {
       // A page that was left does not hear the answer.
       done.catch(() => {});
     }
+    if (method === "Runtime.executionContextCreated") {
+      const { id: context, auxData } = params.context;
+      if (auxData?.isDefault) frames.set(auxData.frameId, context);
+    }
     if (method === "Page.javascriptDialogOpening") {
       it.dialogs.push(params.message);
       it.call("Page.handleJavaScriptDialog", { accept: true }, sessionId).catch(() => {});
@@ -110,22 +116,34 @@ export const browser = async (answer) => {
   for (const domain of ["Runtime", "Page", "Log"]) await it.call(`${domain}.enable`);
   await it.call("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
 
-  it.evaluate = async (expression) => {
+  /// Runs in the page, or in a frame of it: the `inside`-th one whose address
+  /// has that in it.
+  it.evaluate = async (expression, inside = null, nth = 0) => {
+    let contextId;
+    if (inside) {
+      const all = [];
+      const look = ({ frame, childFrames = [] }) => { all.push(frame); childFrames.forEach(look); };
+      look((await it.call("Page.getFrameTree")).frameTree);
+      const found = all.slice(1).filter(({ url }) => url.includes(inside))[nth];
+      contextId = found && frames.get(found.id);
+      if (!contextId) throw new Error(`no frame of ${inside}`);
+    }
     const { result, exceptionDetails } = await it.call("Runtime.evaluate",
-      { expression, awaitPromise: true, returnByValue: true });
+      { expression, awaitPromise: true, returnByValue: true, contextId });
     if (exceptionDetails) throw new Error(`${expression.slice(0, 120)}: ${exceptionDetails.exception?.description}`);
     return result.value;
   };
-  it.until = async (expression, why, seconds = 20) => {
+  it.until = async (expression, why, seconds = 20, inside = null, nth = 0) => {
     for (const end = Date.now() + seconds * 1000; ;) {
-      if (await it.evaluate(expression).catch(() => false)) return;
+      if (await it.evaluate(expression, inside, nth).catch(() => false)) return;
       if (Date.now() > end) throw new Error(`${why} (${expression})`);
       await wait(100);
     }
   };
+  /// `null` for the colors leaves each page and each frame with its own.
   it.size = (width, height, scheme = "dark") => Promise.all([
     it.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }),
-    it.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] }),
+    it.call("Emulation.setEmulatedMedia", { features: scheme ? [{ name: "prefers-color-scheme", value: scheme }] : [] }),
   ]);
   it.shoot = async (path, whole = true) => {
     const [width, height, all] = await it.evaluate(

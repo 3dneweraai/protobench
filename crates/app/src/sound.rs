@@ -236,6 +236,9 @@ mod out {
         stream: Option<cpal::Stream>,
         /// It was tried, and there is none.
         is_missing: bool,
+        /// Only a browser holds a sound back. A test says that one does.
+        #[cfg(test)]
+        pub(crate) is_held_back: bool,
     }
 
     impl std::fmt::Debug for Speaker {
@@ -245,7 +248,7 @@ mod out {
                 .field("open", &self.stream.is_some())
                 .field("missing", &self.is_missing)
                 .field("made", &self.made.load(Ordering::Relaxed))
-                .finish()
+                .finish_non_exhaustive()
         }
     }
 
@@ -262,6 +265,12 @@ mod out {
             }
             self.stream = open(&self.told, &self.made);
             self.is_missing = self.stream.is_none();
+        }
+
+        /// Whether something is to be heard and is not, for want of a click.
+        #[cfg(test)]
+        pub(crate) fn is_held_back(&self) -> bool {
+            self.is_held_back
         }
 
         /// What it was last told to play.
@@ -322,6 +331,10 @@ mod out {
 
     use super::{GLIDE, Slots, VOICES, VOLUME, Voice};
 
+    /// How many pictures in a row a sound is held back for, before it is said
+    /// to be: one that may start takes a moment to.
+    const HELD: u8 = 30;
+
     /// The sound of the browser, made the first time something sounds: a
     /// browser lets a page be heard only after a person has clicked on it.
     #[derive(Debug, Default)]
@@ -332,6 +345,8 @@ mod out {
         is_missing: bool,
         /// Whether something sounded when last told.
         was_heard: bool,
+        /// For how many pictures something was to be heard, and was not.
+        held: u8,
     }
 
     #[derive(Debug)]
@@ -408,8 +423,13 @@ mod out {
             // starts once there has been one.
             let begins = !voices.is_empty() && !self.was_heard;
             self.was_heard = !voices.is_empty();
-            if begins && nodes.context.state() == AudioContextState::Suspended {
-                let _ = nodes.context.resume();
+            if nodes.context.state() == AudioContextState::Suspended {
+                if begins {
+                    let _ = nodes.context.resume();
+                }
+                self.held = self.held.saturating_add(u8::from(self.was_heard));
+            } else {
+                self.held = 0;
             }
             self.slots.assign(voices);
             let now = nodes.context.current_time();
@@ -420,6 +440,11 @@ mod out {
                 let loud = slot.wanted * VOLUME;
                 let _ = gain.gain().set_target_at_time(loud, now, f64::from(GLIDE));
             }
+        }
+
+        /// Whether something is to be heard and is not, for want of a click.
+        pub(crate) fn is_held_back(&self) -> bool {
+            self.held >= HELD
         }
     }
 }

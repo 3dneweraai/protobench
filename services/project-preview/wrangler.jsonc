@@ -1,0 +1,8 @@
+// What a link to a project shows where it is shared, as a Cloudflare Worker.
+// It has no secret, no storage and no binding: `npx wrangler deploy` in this
+// folder is all there is to it. See docs/project-page.md.
+{
+  "name": "protobench-project",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01"
+}
