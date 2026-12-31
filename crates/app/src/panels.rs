@@ -261,6 +261,7 @@ impl App {
                     self.measurements(ui);
                     self.paste_button(ui);
                     self.arrange_button(ui);
+                    self.record_button(ui);
                 }
             });
         });
