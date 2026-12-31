@@ -3,6 +3,7 @@
 //! shows as there or as missing, with what was measured there. The first that
 //! is missing has what to do about it, and does it where that is certain.
 
+mod since;
 #[cfg(not(target_arch = "wasm32"))]
 mod tools;
 
@@ -10,7 +11,9 @@ use eframe::egui::{
     self, Align, Color32, Context, Id, Key, LayerId, Layout, Modifiers, Painter, Pos2, Rect,
     Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
-use protobench_project::{Answer, Check, Deed, Kind, Part, Project, State, Step, Told, Wish};
+use protobench_project::{
+    Answer, Check, Deed, Kind, Part, Project, Search, State, Step, Told, Wish,
+};
 use protobench_view::Thing;
 
 use crate::{
@@ -75,6 +78,8 @@ struct Asking {
     part: Option<String>,
     deed: Option<Deed>,
     when: Option<String>,
+    /// A search for when it stopped that did not get there yet.
+    search: Option<(Wish, Search)>,
     /// The step that was clicked, to be seen on the bench.
     step: Option<usize>,
     /// What was asked when where it stops was last brought into view.
@@ -103,6 +108,8 @@ impl<T> Looked<T> {
     /// Whether it still says how the bench is, or did a moment ago.
     fn holds(&self, sim: &Sim, each: f64) -> bool {
         let since = sim.seconds() - self.seconds;
+        // Of an earlier instant, what is told is of that one and no other.
+        let each = if sim.is_back() { f64::EPSILON } else { each };
         (0.0..each).contains(&since) && self.project == sim.opened.project
     }
 }
@@ -356,13 +363,21 @@ impl App {
         Some(Wish { part, deed, when })
     }
 
+    /// Whether the hand is going along the run: what each instant tells is
+    /// looked at where it stops.
+    fn goes_by(&self, ui: &Ui) -> bool {
+        self.sim.is_back() && ui.input(|input| input.pointer.any_down())
+    }
+
     /// Looks again at the way to what is asked, when it is another or the run
     /// went on.
-    fn look_why(&mut self, wish: Wish) {
+    fn look_why(&mut self, ui: &Ui, wish: Wish) {
         let known = self.states.get::<Asking>().told.as_ref();
-        if known.is_some_and(|it| it.found.0.wish == wish && it.holds(&self.sim, EACH)) {
+        let known = known.filter(|it| it.found.0.wish == wish);
+        if known.is_some_and(|it| self.goes_by(ui) || it.holds(&self.sim, EACH)) {
             return;
         }
+        self.sim.recall_the_last_seconds();
         let told = self.sim.why(wish).map(|answer| {
             let project = &self.sim.opened.project;
             let finding = answer.stop().and_then(|step| step.finding.as_ref());
@@ -376,11 +391,12 @@ impl App {
     }
 
     /// Looks again at whether each part does what it is for.
-    fn look_at_all(&mut self) {
+    fn look_at_all(&mut self, ui: &Ui) {
         let known = self.states.get::<Asking>().all.as_ref();
-        if known.is_some_and(|it| it.holds(&self.sim, EACH_OF_ALL)) {
+        if known.is_some_and(|it| self.goes_by(ui) || it.holds(&self.sim, EACH_OF_ALL)) {
             return;
         }
+        self.sim.recall_the_last_seconds();
         let project = &self.sim.opened.project;
         let wishes = (0..project.parts.len()).filter_map(|part| Wish::usual(project, part));
         let all = wishes.filter_map(|wish| {
@@ -425,7 +441,7 @@ impl App {
 
     /// Every part there is, and whether it does what it is for, to pick one.
     fn why_any(&mut self, ui: &mut Ui) {
-        self.look_at_all();
+        self.look_at_all(ui);
         let t = theme::of(ui);
         let point = tr(
             "Point at the part on the bench, or pick it here.",
@@ -466,7 +482,7 @@ impl App {
 
     /// What was expected of a part, and the way to it.
     fn why_one(&mut self, ui: &mut Ui, wish: Wish) {
-        self.look_why(wish);
+        self.look_why(ui, wish);
         let t = theme::of(ui);
         ui.spacing_mut().item_spacing.y = BETWEEN;
         self.why_question(ui, wish);
@@ -510,6 +526,8 @@ impl App {
                 ui.scroll_to_rect(Rect::from_min_max(top, end), None);
             }
         }
+        let is_recorded = self.sim.remembers().is_some();
+        let since = since::button(ui, t, answer, is_recorded).then(|| answer.clone());
         self.why_from(ui, t);
         let fix = fix.clone();
         self.states.get_mut::<Asking>().seen = Some(wish);
@@ -530,6 +548,9 @@ impl App {
                 self.frame_places(&places);
             }
             None => {}
+        }
+        if let Some(answer) = since {
+            self.go_to_since(&answer);
         }
     }
 

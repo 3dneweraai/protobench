@@ -567,14 +567,57 @@ impl Built {
         self.play_on(tape, to)
     }
 
+    /// Does what came right before where it is again, and ends there. What
+    /// each step of them counted is handed over with the instant they began
+    /// at: it may be a little sooner than was asked, or later when no more is
+    /// remembered.
+    pub(crate) fn retrace(
+        &mut self,
+        back: Span,
+        mut each: impl FnMut(&Self, Time, &Did),
+    ) -> Result<(), BenchError> {
+        let now = self.bench.now();
+        let Some(mut tape) = self.tape.take() else {
+            return Ok(());
+        };
+        let from = Time::from_ps(now.as_ps().saturating_sub(back.as_ps()));
+        self.unstopped(|built| {
+            let Some(kept) = tape.before(from) else {
+                return Ok(());
+            };
+            let from = kept.at;
+            built.rewind(&unpack(&kept.first, &kept.other))?;
+            (tape.place, tape.at) = (kept.place, from);
+            tape.spot = Spot::After;
+            built.play_telling(&mut tape, now, |built, did| each(built, from, did))
+        })?;
+        self.tape = Some(tape);
+        Ok(())
+    }
+
     /// Does again what comes next, up to an instant it got to, from right
     /// after an act.
     fn play_on(&mut self, tape: &mut Tape, to: Time) -> Result<(), BenchError> {
+        self.play_telling(tape, to, |_, _| {})
+    }
+
+    /// The same, and tells what is counted on the way.
+    fn play_telling(
+        &mut self,
+        tape: &mut Tape,
+        to: Time,
+        mut each: impl FnMut(&Self, &Did),
+    ) -> Result<(), BenchError> {
         while let Some(act) = tape.act(tape.place) {
             if matches!(act, Act::Run(end) if end > to) {
                 break;
             }
-            self.redo(act)?;
+            if act == Act::Count {
+                let did = self.count();
+                each(self, &did);
+            } else {
+                self.redo(act)?;
+            }
             (tape.place, tape.at) = (tape.place + 1, self.bench.now());
         }
         if tape.at < to {
