@@ -14,6 +14,7 @@ use eframe::egui::{
     Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 use protobench_flash::{Failure, Image, LARGEST, Problem, Progress, Sent, Transport};
+use protobench_project::Severity;
 
 use crate::{
     app::{App, NARROW},
@@ -1117,6 +1118,11 @@ impl App {
     /// What is plugged in, the button that sends, and what came of it.
     fn board_ports(&mut self, ui: &mut Ui, t: Tokens) {
         let Some(picked) = self.board_pick(ui, t) else {
+            if self.states.get::<Board>().found.is_none() {
+                // It is not known yet that there is none.
+                return;
+            }
+            self.board_none_yet(ui, t);
             // Of a board that is not there, only what went wrong matters.
             if matches!(self.states.get::<Board>().outcome, Some(Err(_))) {
                 self.board_outcome(ui, t);
@@ -1158,6 +1164,7 @@ impl App {
             let words = format!("{is} {name}: {only}");
             ui.label(RichText::new(words).color(t.ink_dim));
         } else {
+            self.board_harm(ui, t);
             let again = matches!(self.states.get::<Board>().outcome, Some(Err(_)));
             let name = if again {
                 tr("Send again", "Enviar de novo")
@@ -1178,6 +1185,59 @@ impl App {
         if !matches!(picked.what, What::Other(_)) {
             self.selftest_section(ui, t, &picked.name);
         }
+    }
+
+    /// Whoever has no board yet is told what one is for here, and is taken to
+    /// what this project takes.
+    fn board_none_yet(&mut self, ui: &mut Ui, t: Tokens) {
+        theme::rule(ui);
+        let title = tr("Nothing built yet?", "Ainda não montou?");
+        ui.label(RichText::new(title).font(theme::medium(13.0)).color(t.ink));
+        let words = tr(
+            "A real Uno runs this very program, tells you what is wired wrong, and is compared \
+             with this one. The list has the board, the parts, and where each wire goes.",
+            "Um Uno de verdade roda este mesmo programa, diz o que está mal ligado e é comparado \
+             com este. A lista tem a placa, os componentes e onde vai cada fio.",
+        );
+        ui.label(RichText::new(words).color(t.ink_dim));
+        ui.add_space(2.0);
+        let name = tr("What it takes", "O que é preciso");
+        let sign = crate::shopping::cart;
+        if theme::button_as_tall(ui, theme::FINGER, name, t.ink, sign).clicked() {
+            self.open_in_column(&crate::shopping::COLUMN);
+        }
+        self.assembly_button(ui);
+    }
+
+    /// Before a program goes to a real board: that what is on the bench would
+    /// break something on a real table, if it would.
+    fn board_harm(&mut self, ui: &mut Ui, t: Tokens) {
+        let mut findings = self.sim.findings().iter();
+        if !findings.any(|finding| finding.severity == Severity::Breaks) {
+            return;
+        }
+        let words = tr(
+            "Built like this, something would break",
+            "Montado assim, algo estragaria",
+        );
+        verdict(ui, words, t.ink, |painter, at| {
+            let center = egui::Align2::CENTER_CENTER;
+            painter.text(at, center, icon::WARNING, theme::icons(16.0), t.danger);
+        });
+        let words = tr(
+            "Put it right on the bench before you plug in the real one.",
+            "Arrume na bancada antes de plugar a de verdade.",
+        );
+        ui.label(RichText::new(words).color(t.ink_dim));
+        let name = tr("See what is wrong", "Ver o que está errado");
+        let see = theme::button_as_tall(ui, theme::FINGER, name, t.ink, |painter, at, ink| {
+            let center = egui::Align2::CENTER_CENTER;
+            painter.text(at, center, icon::NEXT, theme::icons(15.0), ink);
+        });
+        if see.clicked() {
+            self.open_in_column(&crate::problems::COLUMN);
+        }
+        ui.add_space(4.0);
     }
 
     /// The rate to listen at: the one that was picked, or the one the program
@@ -1855,12 +1915,55 @@ mod tests {
             open(&mut harness);
             fits(&harness, size, tr("No board found", "Nenhuma placa"));
             picture(&mut harness, &format!("board-{name}.png"));
+            // Who has none is taken to what the project takes, and back.
+            let takes = tr("What it takes", "O que é preciso");
+            harness.get_by_label(takes).scroll_to_me();
+            harness.run_steps(4);
+            fits(&harness, size, takes);
+            picture(&mut harness, &format!("board-{name}-below.png"));
+            harness.get_by_label(takes).click();
+            harness.run_steps(4);
+            assert!(harness.state().shows_shopping());
+            harness.state_mut().toggle_board();
+            harness.run_steps(4);
             // It shows by itself, with the panel open.
             bench.found.lock().unwrap().ports = vec![port("COM3", 0x2341, 0x0043)];
             until(&mut harness, |app| {
                 app.states.get::<Board>().port().is_some()
             });
             assert!(shows(&harness, "Arduino Uno"));
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_circuit_that_would_break_something_is_told_before_it_is_sent() {
+        for (size, theme, name) in [
+            (vec2(1360.0, 860.0), Theme::Light, "day"),
+            (vec2(390.0, 760.0), Theme::Dark, "night-phone"),
+        ] {
+            let uno = vec![port("COM3", 0x2341, 0x0043)];
+            let (mut harness, _bench) = bench(size, theme, uno);
+            open(&mut harness);
+            let would = tr("something would break", "algo estragaria");
+            assert!(!shows(&harness, would));
+            harness.state_mut().change(|project| {
+                let at = |name: &str| protobench_project::Terminal::parse(name).unwrap();
+                project.add_wire(at("5V"), at("GND2"));
+            });
+            harness.run_steps(6);
+            fits(&harness, size, would);
+            let see = tr("See what is wrong", "Ver o que está errado");
+            fits(&harness, size, see);
+            picture(&mut harness, &format!("board-harm-{name}.png"));
+            // It can still be sent: the table is the person's.
+            assert!(shows(
+                &harness,
+                tr("Send to the board", "Enviar para a placa")
+            ));
+            harness.get_by_label(see).click();
+            harness.run_steps(4);
+            assert!(harness.state().shows_problems());
         }
     }
 
@@ -1892,6 +1995,8 @@ mod tests {
         });
         let name = tr("Send to the board", "Enviar para a placa");
         is_at(&harness, name, 1124.0, 253.0);
+        let test = tr("Test the wiring", "Testar a montagem");
+        is_at(&harness, test, 1040.0, 366.0);
         let is_there = |(at, place): &(Pos2, Rect)| place.contains(*at);
         assert!(places.iter().all(is_there), "{places:?}");
         // Another one, and that is what is picked, for all that an Uno is
@@ -1924,6 +2029,7 @@ mod tests {
         let choose = tr("Choose the board…", "Escolher a placa…");
         assert!(harness.query_by_label(choose).is_none());
         picture(&mut harness, "board-no-way-phone.png");
+        assert!(shows(&harness, tr("What it takes", "O que é preciso")));
     }
 
     #[test]
