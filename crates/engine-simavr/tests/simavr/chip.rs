@@ -28,7 +28,8 @@ use super::asm::{
     TIMSK0, TIMSK1, WDR, WDTCSR, brne, cbi, inc, inp, ldi, lds, out, rjmp, sbi, sbic, sbiw, sbrc,
     sts, words,
 };
-use super::{PCIFR, Random, agreed, handled, on_both};
+use super::rig::{B, D, Rig, UNO};
+use super::{PCIFR, Random, agreed, handled, on_both, on_each};
 
 /// A cycle of the clock, in picoseconds.
 const CYCLE: u64 = 62_500;
@@ -44,20 +45,20 @@ fn volts(cycle: u64, pin: PinId, millivolts: u16) -> (Time, Input) {
 
 /// Ports B, C and D as the pins tell them, after each change of any, with
 /// the cycle it came in. A pin the chip pulls up counts as high.
-fn states(trace: &Trace) -> Vec<(u64, [u8; 3])> {
+fn states(rig: Rig, trace: &Trace) -> Vec<(u64, [u8; 3])> {
     let mut now = [0_u8; 3];
     let mut all = vec![(0, now)];
+    let pins = rig.pins();
     for (at, outputs) in trace {
         for output in outputs {
             let Output::Drive { pin, drive } = *output else {
                 continue;
             };
             let high = matches!(drive, Drive::Source { voltage, .. } if voltage.0 > 2.5);
-            let (port, bit) = match pin.0 {
-                0..8 => (0, pin.0),
-                8..15 => (1, pin.0 - 8),
-                _ => (2, pin.0 - 15),
+            let (port @ B..=D, bit) = pins[usize::from(pin.0)] else {
+                continue;
             };
+            let port = port - B;
             now[port] = now[port] & !(1 << bit) | u8::from(high) << bit;
         }
         if all.last().map(|last| last.1) != Some(now) {
@@ -68,13 +69,16 @@ fn states(trace: &Trace) -> Vec<(u64, [u8; 3])> {
 }
 
 /// The same without the cycles: what happened, and in which order.
-fn story(trace: &Trace) -> Vec<[u8; 3]> {
-    states(trace).into_iter().map(|(_, ports)| ports).collect()
+fn story(rig: Rig, trace: &Trace) -> Vec<[u8; 3]> {
+    states(rig, trace)
+        .into_iter()
+        .map(|(_, ports)| ports)
+        .collect()
 }
 
 /// The ports as they were at each of these cycles.
-fn seen_at(trace: &Trace, cycles: &[u64]) -> Vec<[u8; 3]> {
-    let states = states(trace);
+fn seen_at(rig: Rig, trace: &Trace, cycles: &[u64]) -> Vec<[u8; 3]> {
+    let states = states(rig, trace);
     cycles
         .iter()
         .map(|cycle| {
@@ -130,7 +134,7 @@ fn remembered(random: &mut Random) -> (Vec<u16>, u64, String) {
     let mut cells = Vec::new();
     let mut what = Vec::new();
     for _ in 0..count {
-        let (address, value) = (random.below(1_024), random.below(256));
+        let (address, value) = (random.below(random.rig.eeprom), random.below(256));
         // `EEMPE` stays up for four cycles. Whether the fourth is in time is
         // where simavr and the chip part, simavr writing a register as its
         // instruction begins: that one is counted by hand.
@@ -144,7 +148,7 @@ fn remembered(random: &mut Random) -> (Vec<u16>, u64, String) {
         ));
         cells.push(address);
     }
-    cells.push(random.below(1_024));
+    cells.push(random.below(random.rig.eeprom));
     for (n, address) in cells.iter().rev().enumerate() {
         main.extend(words![
             at(*address),
@@ -170,23 +174,27 @@ fn remembered(random: &mut Random) -> (Vec<u16>, u64, String) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_eeprom_keeps_what_it_keeps_in_simavr() {
+    on_each(eeprom_keeps);
+}
+
+fn eeprom_keeps(rig: Rig) {
     let mut compared = 0;
     for seed in 1..=150 {
-        let mut random = Random(0x3c6e_f372_fe94_f82b ^ seed);
+        let mut random = rig.random(0x3c6e_f372_fe94_f82b ^ seed);
         let (program, length, what) = remembered(&mut random);
         let scenario = Scenario {
             length: cycles(length),
             inputs: Vec::new(),
         };
         let what = format!("{what}, seed {seed}, program {program:04x?}");
-        let (ours, theirs) = on_both(&program, &scenario, &what);
-        let (ours, theirs) = (story(&ours), story(&theirs));
+        let (ours, theirs) = on_both(rig, &program, &scenario, &what);
+        let (ours, theirs) = (story(rig, &ours), story(rig, &theirs));
         assert_eq!(ours, theirs, "{what}");
         compared += ours.len();
     }
     assert!(compared > 150 * 6, "only {compared} changes compared");
     let name = "what the EEPROM keeps, not the time";
-    agreed("eeprom", name, 150, compared, 0);
+    agreed(rig, "eeprom", name, 150, compared, 0);
 }
 
 /// Three bytes written one after the other, the program asleep until the
@@ -205,7 +213,7 @@ fn written(random: &mut Random) -> (Vec<u16>, u64, String) {
     ];
     let mut what = Vec::new();
     for n in 1..=3 {
-        let (address, value) = (random.below(1_024), random.below(256));
+        let (address, value) = (random.below(random.rig.eeprom), random.below(256));
         let awake = usize::from(random.below(40));
         main.extend(vec![NOP; awake]);
         main.extend(words![at(address), ldi(16, value), out(EEDR, 16)]);
@@ -218,7 +226,7 @@ fn written(random: &mut Random) -> (Vec<u16>, u64, String) {
         what.push(format!("{value:#04x} at {address} after {awake} cycles"));
     }
     main.push(rjmp(-1));
-    let program = handled(main, PORTD, &[cbi(EECR, 3)]);
+    let program = handled(random.rig, main, PORTD, &[cbi(EECR, 3)]);
     (program, 3 * 54_400 + 1_000, what.join(", "))
 }
 
@@ -226,30 +234,35 @@ fn written(random: &mut Random) -> (Vec<u16>, u64, String) {
 /// from the same vector.
 ///
 /// Each write and each interrupt as long after the change before it, within
-/// ten cycles: simavr 1.6 is not exact about when an interrupt comes, as
+/// ten cycles, and two more on the larger chip, as [`Rig::later`] says:
+/// simavr 1.6 is not exact about when an interrupt comes, as
 /// [`timers_interrupt_as_often_as_in_simavr`] says.
 ///
 /// [`timers_interrupt_as_often_as_in_simavr`]: super::timers_interrupt_as_often_as_in_simavr
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_eeprom_is_ready_when_simavr_says() {
+    on_each(eeprom_is_ready);
+}
+
+fn eeprom_is_ready(rig: Rig) {
     let mut compared = 0;
     for seed in 1..=100 {
-        let mut random = Random(0x5be0_cd19_137e_2179 ^ seed);
+        let mut random = rig.random(0x5be0_cd19_137e_2179 ^ seed);
         let (program, length, what) = written(&mut random);
         let scenario = Scenario {
             length: cycles(length),
             inputs: Vec::new(),
         };
         let what = format!("{what}, seed {seed}, program {program:04x?}");
-        let (ours, theirs) = on_both(&program, &scenario, &what);
+        let (ours, theirs) = on_both(rig, &program, &scenario, &what);
         // The three ports made outputs; then a write begins and its
         // interrupt counts, three times, the first showing its vector.
         assert_eq!(ours.len(), 3 + 3 * 2 + 1, "{what}");
-        paced(&ours, &theirs, |_| 10, &what);
+        paced(&ours, &theirs, |_| 10 + rig.later(), &what);
         // And it is 3.4 ms: 54 400 cycles, and those of getting to the
         // handler and through it.
-        let states = states(&ours);
+        let states = states(rig, &ours);
         let took = states[2].0 - states[1].0;
         assert!((54_400..54_440).contains(&took), "{took} cycles, {what}");
         compared += ours.len();
@@ -309,7 +322,11 @@ fn watched(random: &mut Random) -> (Vec<u16>, u64, String) {
     // it back, and starts the watchdog over, which simavr does then.
     let again = words![ldi(17, 0x40), sts(WDTCSR, 17), WDR];
     let body = if mode == 0x40 { &again[..] } else { &[] };
-    (handled(main, PORTD, body), fed + period * 7 / 2, what)
+    (
+        handled(random.rig, main, PORTD, body),
+        fed + period * 7 / 2,
+        what,
+    )
 }
 
 /// The watchdog against simavr: it takes as long, `wdr` starts it over, it
@@ -333,22 +350,26 @@ fn watched(random: &mut Random) -> (Vec<u16>, u64, String) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_watchdog_bites_when_it_does_in_simavr() {
+    on_each(watchdog_bites);
+}
+
+fn watchdog_bites(rig: Rig) {
     let (mut compared, mut worst) = (0, 0);
     for seed in 1..=90 {
-        let mut random = Random(0x1f83_d9ab_fb41_bd6b ^ seed);
+        let mut random = rig.random(0x1f83_d9ab_fb41_bd6b ^ seed);
         let (program, length, what) = watched(&mut random);
         let scenario = Scenario {
             length: cycles(length),
             inputs: Vec::new(),
         };
         let what = format!("{what}, seed {seed}, program {program:04x?}");
-        let (ours, theirs) = on_both(&program, &scenario, &what);
-        assert_eq!(story(&ours), story(&theirs), "{what}");
+        let (ours, theirs) = on_both(rig, &program, &scenario, &what);
+        assert_eq!(story(rig, &ours), story(rig, &theirs), "{what}");
         worst = worst.max(paced(&ours, &theirs, |_| 12, &what));
         compared += ours.len();
     }
     assert!(compared > 90 * 8, "only {compared} changes compared");
-    agreed("watchdog", "the watchdog", 90, compared, worst);
+    agreed(rig, "watchdog", "the watchdog", 90, compared, worst);
 }
 
 /// Voltages on PC0 to PC5, half of them below the 1.1 V of the chip, and a
@@ -396,8 +417,8 @@ fn measured(random: &mut Random) -> (Vec<u16>, Scenario, String) {
 
 /// The numbers a program was shown, each with the cycle it was shown in:
 /// port B goes from the mark between two of them to the high bits of one.
-fn numbers(trace: &Trace) -> Vec<(u64, u16)> {
-    let states = states(trace);
+fn numbers(rig: Rig, trace: &Trace) -> Vec<(u64, u16)> {
+    let states = states(rig, trace);
     let shown = states.windows(2).filter(|pair| {
         let (before, after) = (pair[0].1, pair[1].1);
         before[0] == 0x80 && after[0] != 0x80
@@ -426,13 +447,14 @@ fn numbers(trace: &Trace) -> Vec<(u64, u16)> {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_converter_measures_what_simavr_measures() {
+    let rig = UNO;
     let (mut compared, mut worst) = (0, 0);
     for seed in 1..=200 {
-        let mut random = Random(0x6a09_e667_f3bc_c908 ^ seed);
+        let mut random = rig.random(0x6a09_e667_f3bc_c908 ^ seed);
         let (program, scenario, what) = measured(&mut random);
         let what = format!("{what}, seed {seed}, program {program:04x?}");
-        let (ours, theirs) = on_both(&program, &scenario, &what);
-        let (ours, theirs) = (numbers(&ours), numbers(&theirs));
+        let (ours, theirs) = on_both(rig, &program, &scenario, &what);
+        let (ours, theirs) = (numbers(rig, &ours), numbers(rig, &theirs));
         assert_eq!(ours.len(), 8, "{ours:?}, {what}");
         assert_eq!(theirs.len(), 8, "{theirs:?}, {what}");
         let mut last = (0, 0);
@@ -448,7 +470,7 @@ fn the_converter_measures_what_simavr_measures() {
     }
     assert_eq!(compared, 200 * 8);
     let name = "the numbers of the converter, to one step";
-    agreed("converter", name, 200, compared, worst);
+    agreed(rig, "converter", name, 200, compared, worst);
 }
 
 /// The converter running free on one input, the program asleep but for an
@@ -487,7 +509,7 @@ fn running_free(random: &mut Random) -> (Vec<u16>, Scenario, String) {
     };
     let what = format!("{on_pin} mV on PC{input}, the clock over {}", 1 << rate);
     let shows = words![lds(17, ADCH), out(PORTD, 17)];
-    (handled(main, PORTB, &shows), scenario, what)
+    (handled(random.rig, main, PORTB, &shows), scenario, what)
 }
 
 /// The converter running free against simavr: the first conversion takes 25
@@ -507,13 +529,14 @@ fn running_free(random: &mut Random) -> (Vec<u16>, Scenario, String) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_converter_runs_free_at_the_pace_of_simavr() {
+    let rig = UNO;
     let (mut compared, mut worst) = (0, 0);
     for seed in 1..=120 {
-        let mut random = Random(0xbb67_ae85_84ca_a73b ^ seed);
+        let mut random = rig.random(0xbb67_ae85_84ca_a73b ^ seed);
         let (program, scenario, what) = running_free(&mut random);
         let what = format!("{what}, seed {seed}, program {program:04x?}");
-        let (ours, theirs) = on_both(&program, &scenario, &what);
-        assert_eq!(story(&ours), story(&theirs), "{what}");
+        let (ours, theirs) = on_both(rig, &program, &scenario, &what);
+        assert_eq!(story(rig, &ours), story(rig, &theirs), "{what}");
         // Two ports made outputs, then the first interrupt.
         let slack = |n| if n == 2 { 10 } else { 2 };
         worst = worst.max(paced(&ours, &theirs, slack, &what));
@@ -521,7 +544,7 @@ fn the_converter_runs_free_at_the_pace_of_simavr() {
     }
     assert!(compared > 120 * 30, "only {compared} changes compared");
     let name = "the converter one number after the other";
-    agreed("converter-free", name, 120, compared, worst);
+    agreed(rig, "converter-free", name, 120, compared, worst);
 }
 
 /// A program asleep in any of the six ways, woken by the watchdog or not,
@@ -581,7 +604,7 @@ fn slept(random: &mut Random) -> (Vec<u16>, Scenario, String) {
     // The watchdog asks once: simavr 1.6 takes WDIE down after an interrupt,
     // and here the handler does.
     let once = words![ldi(17, 0x00), sts(WDTCSR, 17)];
-    (handled(main, PORTB, &once), scenario, what)
+    (handled(random.rig, main, PORTB, &once), scenario, what)
 }
 
 /// Every sleep against simavr, woken by what wakes them all: a pin that
@@ -595,19 +618,20 @@ fn slept(random: &mut Random) -> (Vec<u16>, Scenario, String) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn what_wakes_every_sleep_wakes_it_in_simavr() {
+    let rig = UNO;
     let mut compared = 0;
     for seed in 1..=120 {
-        let mut random = Random(0xa54f_f53a_5f1d_36f1 ^ seed);
+        let mut random = rig.random(0xa54f_f53a_5f1d_36f1 ^ seed);
         let (program, scenario, what) = slept(&mut random);
         let what = format!("{what}, seed {seed}, program {program:04x?}");
-        let (ours, theirs) = on_both(&program, &scenario, &what);
-        let (ours, theirs) = (story(&ours), story(&theirs));
+        let (ours, theirs) = on_both(rig, &program, &scenario, &what);
+        let (ours, theirs) = (story(rig, &ours), story(rig, &theirs));
         assert_eq!(ours, theirs, "{what}");
         compared += ours.len();
     }
     assert!(compared > 120 * 10, "only {compared} changes compared");
     let name = "what wakes each sleep, not the time";
-    agreed("sleeps", name, 120, compared, 0);
+    agreed(rig, "sleeps", name, 120, compared, 0);
 }
 
 /// The comparator told to interrupt at a rise, a fall or any change of its
@@ -668,7 +692,12 @@ fn compared(random: &mut Random) -> (Vec<u16>, Scenario, Vec<u64>, String) {
     };
     let what = format!("ACIS {sense}, ACBG {bandgap}, in the place of AIN1 {lent:?}");
     let shows = words![inp(17, ACSR), andi(17, 0x20), out(PORTD, 17)];
-    (handled(main, PORTB, &shows), scenario, looks, what)
+    (
+        handled(random.rig, main, PORTB, &shows),
+        scenario,
+        looks,
+        what,
+    )
 }
 
 /// The comparator against simavr: its output follows the two voltages, it
@@ -681,13 +710,14 @@ fn compared(random: &mut Random) -> (Vec<u16>, Scenario, Vec<u64>, String) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_comparator_compares_as_in_simavr() {
+    let rig = UNO;
     let mut interrupts = 0;
     for seed in 1..=200 {
-        let mut random = Random(0x510e_527f_ade6_82d1 ^ seed);
+        let mut random = rig.random(0x510e_527f_ade6_82d1 ^ seed);
         let (program, scenario, looks, what) = compared(&mut random);
         let what = format!("{what}, seed {seed}, program {program:04x?}");
-        let (ours, theirs) = on_both(&program, &scenario, &what);
-        let (ours, theirs) = (seen_at(&ours, &looks), seen_at(&theirs, &looks));
+        let (ours, theirs) = on_both(rig, &program, &scenario, &what);
+        let (ours, theirs) = (seen_at(rig, &ours, &looks), seen_at(rig, &theirs, &looks));
         assert_eq!(ours, theirs, "{what}");
         interrupts += u32::from(ours.last().unwrap()[0]);
     }
@@ -696,7 +726,14 @@ fn the_comparator_compares_as_in_simavr() {
         "only {interrupts} interrupts compared"
     );
     let name = "the interrupts of the comparator, not the time";
-    agreed("comparator", name, 200, interrupts.try_into().unwrap(), 0);
+    agreed(
+        rig,
+        "comparator",
+        name,
+        200,
+        interrupts.try_into().unwrap(),
+        0,
+    );
 }
 
 /// Timer 0 or timer 1 counting the rises or the falls of its pin, from a
@@ -766,7 +803,7 @@ fn counted(random: &mut Random) -> (Vec<u16>, Scenario, Vec<u64>, String) {
         "timer {timer} counting the {} of its pin, {short} short of going around",
         if select == 7 { "rises" } else { "falls" }
     );
-    (handled(main, PORTD, &[]), scenario, looks, what)
+    (handled(random.rig, main, PORTD, &[]), scenario, looks, what)
 }
 
 /// A timer counting its pin against simavr: one count for each rise, or for
@@ -781,17 +818,18 @@ fn counted(random: &mut Random) -> (Vec<u16>, Scenario, Vec<u64>, String) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn a_timer_counts_its_pin_as_in_simavr() {
+    let rig = UNO;
     let mut interrupts = 0;
     for seed in 1..=200 {
-        let mut random = Random(0x9b05_688c_2b3e_6c1f ^ seed);
+        let mut random = rig.random(0x9b05_688c_2b3e_6c1f ^ seed);
         let (program, scenario, looks, what) = counted(&mut random);
         let what = format!("{what}, seed {seed}, program {program:04x?}");
-        let (ours, theirs) = on_both(&program, &scenario, &what);
-        let (ours, theirs) = (seen_at(&ours, &looks), seen_at(&theirs, &looks));
+        let (ours, theirs) = on_both(rig, &program, &scenario, &what);
+        let (ours, theirs) = (seen_at(rig, &ours, &looks), seen_at(rig, &theirs, &looks));
         assert_eq!(ours, theirs, "{what}");
         interrupts += u32::from(ours.last().unwrap()[2] & 0x0f);
     }
     assert!(interrupts > 150, "only {interrupts} interrupts compared");
     let name = "the interrupts of a timer counting its pin, not the time";
-    agreed("counted", name, 200, interrupts.try_into().unwrap(), 0);
+    agreed(rig, "counted", name, 200, interrupts.try_into().unwrap(), 0);
 }

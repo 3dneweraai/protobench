@@ -229,4 +229,5 @@ impl From<Vec<u16>> for Words {
     }
 }
 
+pub(crate) mod mega;
 pub(crate) mod serial;

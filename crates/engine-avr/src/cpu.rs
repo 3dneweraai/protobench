@@ -35,6 +35,11 @@ const PCICR: u16 = 0x68;
 const EICR: u16 = 0x69;
 /// `PCMSK0`, and the two after it.
 const PCMSK: u16 = 0x6b;
+/// `RAMPZ` and `EIND`, of a chip with more flash than Z reaches: what goes
+/// before Z in ELPM and SPM, and in EIJMP and EICALL.
+const RAMPZ: u16 = 0x5b;
+const EIND: u16 = 0x5c;
+pub(crate) const RAMPZ_KEPT: u8 = 0x03;
 #[cfg(test)]
 pub(crate) const CELLS: [(u16, &str); 9] = [
     (EIMSK, "EIMSK"),
@@ -81,11 +86,6 @@ const GROUPS: usize = 3;
 /// BREAK, which stops the chip for a debugger.
 const BREAK: u16 = 0x9598;
 
-/// Cycles it takes to get to an interrupt's vector: the program counter goes
-/// on the stack on the way.
-const ENTRY: u64 = 4;
-/// And four more to wake up first.
-const WAKING: u64 = 8;
 /// A reset by the watchdog lasts one.
 const RESET: u64 = 1;
 /// Cycles the crystal of an Uno takes to be steady again, which the chip
@@ -192,7 +192,7 @@ pub(crate) struct Cpu<C: Chip> {
     /// from there, it does the instruction it stopped before.
     passed: u64,
     /// What a debugger looks for in what it does, if anything.
-    pub(crate) diary: Option<Box<Diary>>,
+    pub(crate) diary: Option<Box<Diary<C::Address>>>,
     /// Whether it is such a stop that ended the run.
     pub(crate) paused: bool,
     /// The lowest the stack pointer was when something was put on the stack.
@@ -261,13 +261,19 @@ impl Changed {
 }
 
 impl<C: Chip> Cpu<C> {
+    /// Cycles it takes to get to an interrupt's vector: the program counter
+    /// goes on the stack on the way.
+    const ENTRY: u64 = 2 + C::BACK as u64;
+    /// And as many more to wake up first.
+    const WAKING: u64 = 2 * Self::ENTRY;
+
     /// `program` fits in the flash; the rest of it stays erased.
     pub(crate) fn new(program: &[u16]) -> Self {
         let mut flash = vec![0xffff; C::FLASH];
         flash[..program.len()].copy_from_slice(program);
         let after = |at: usize| flash[(at + 1) % C::FLASH];
         let ops: Vec<_> = (0..C::FLASH)
-            .map(|at| decode(flash[at], after(at)))
+            .map(|at| decode::<C>(flash[at], after(at)))
             .collect();
         let mut cpu = Self {
             flash,
@@ -955,7 +961,8 @@ impl<C: Chip> Cpu<C> {
                 let timer = &self.timers[usize::from(n)];
                 timer.mask & flag != 0 && timer.is_up(flag, at)
             }
-            Vector::Serial(flag) => self.uart.is_asked(flag, at),
+            // Only the first is there yet.
+            Vector::Serial(n, flag) => n == 0 && self.uart.is_asked(flag, at),
             Vector::Spi => self.spi.asks() <= at,
             Vector::Converter => self.converter.asks() <= at,
             Vector::Bus => self.twi.asks() <= at,
@@ -1001,13 +1008,16 @@ impl<C: Chip> Cpu<C> {
     }
 
     /// The same in a sleep deeper than idle, where only a few things are
-    /// heard: an external interrupt by its level and not by an edge, a pin
+    /// heard: an external interrupt by its level, and by an edge only where
+    /// the chip finds one with no clock, a pin
     /// that changed, the watchdog; the converter and the EEPROM in the sleep
     /// that is for measuring in quiet; and timer 2 where it is left running.
     fn rouses(&self) -> u64 {
         let asks = self.watchdog.asks();
         let mut asks = (0..GROUPS).fold(asks, |asks, n| asks.min(self.asks_changed(n)));
-        if (0..C::OUTSIDE.len()).any(|n| self.is_let(n) && self.is_low(n)) {
+        let edges = self.outside & C::UNCLOCKED;
+        let is_heard = |n| self.is_low(n) || edges >> n & 1 == 1;
+        if (0..C::OUTSIDE.len()).any(|n| self.is_let(n) && is_heard(n)) {
             asks = 0;
         }
         if self.depth == QUIET {
@@ -1038,11 +1048,11 @@ impl<C: Chip> Cpu<C> {
         if self.bite <= self.cycles {
             RESET
         } else {
-            ENTRY
+            Self::ENTRY
         }
     }
 
-    /// Cycles from what wakes it to the four of waking, in the sleep it is
+    /// Cycles from what wakes it to those of waking, in the sleep it is
     /// in.
     fn starting(&self) -> u64 {
         match self.depth {
@@ -1066,16 +1076,20 @@ impl<C: Chip> Cpu<C> {
             return Ok(());
         }
         if asleep && self.depth != IDLE {
-            // The crystal is steady and the four cycles of waking are over.
+            // The crystal is steady and the cycles of waking are over.
             // It is awake, and what woke it is served from here like any
             // other, if it still asks: a level may be gone by now, and then
             // the program goes on after SLEEP with no interrupt.
-            self.thaw(end - (WAKING - ENTRY));
+            self.thaw(end - (Self::WAKING - Self::ENTRY));
             (self.asleep, self.cycles, self.roused) = (false, end, None);
             self.refresh();
             return Ok(());
         }
-        let at = if asleep { end - WAKING } else { self.cycles };
+        let at = if asleep {
+            end - Self::WAKING
+        } else {
+            self.cycles
+        };
         let Some((vector, asked)) = self.asked(at) else {
             self.roused = None;
             self.refresh();
@@ -1090,7 +1104,7 @@ impl<C: Chip> Cpu<C> {
                 timer.run_to(at);
                 timer.flags &= !flag;
             }
-            Vector::Serial(flag) => self.uart.served(flag, at),
+            Vector::Serial(_, flag) => self.uart.served(flag, at),
             Vector::Spi => {
                 self.spi.run_to(at);
                 self.spi.served();
@@ -1290,10 +1304,14 @@ impl<C: Chip> Cpu<C> {
 
     fn edges(&mut self) {
         let before = self.outside;
-        // An edge of an external interrupt needs the clock of the I/O to be
+        // Most edges of an external interrupt need the clock of the I/O to be
         // found, which a sleep deeper than idle stops.
-        if self.depth == IDLE {
+        let is_awake = self.depth == IDLE;
+        if is_awake || C::UNCLOCKED != 0 {
             for (n, (port, bit)) in C::OUTSIDE.iter().copied().enumerate() {
+                if !is_awake && C::UNCLOCKED >> n & 1 == 0 {
+                    continue;
+                }
                 let moved = |pins: &C::Ports<u8>| pins[port] >> bit & 1 == 1;
                 let (rose, fell) = (moved(&self.rose), moved(&self.fell));
                 let asks = match self.sense(n) {
@@ -1357,9 +1375,9 @@ impl<C: Chip> Cpu<C> {
         // From a deep sleep it only wakes there: the way to the vector
         // comes after, if something still asks.
         let waking = if self.depth == IDLE {
-            WAKING
+            Self::WAKING
         } else {
-            WAKING - ENTRY
+            Self::WAKING - Self::ENTRY
         };
         (from + self.starting() + waking).min(reset)
     }
@@ -1451,15 +1469,18 @@ impl<C: Chip> Cpu<C> {
     }
 
     fn push_pc(&mut self, at: usize) -> Result<(), Unsupported> {
-        // The flash is 16 K words: it fits.
-        let [low, high] = u16::try_from(at % C::FLASH).unwrap_or(0).to_le_bytes();
-        self.push(low)?;
-        self.push(high)
+        for byte in &(at % C::FLASH).to_le_bytes()[..usize::from(C::BACK)] {
+            self.push(*byte)?;
+        }
+        Ok(())
     }
 
     fn pop_pc(&mut self) -> Result<usize, Unsupported> {
-        let high = self.pop()?;
-        Ok(usize::from(u16::from_be_bytes([high, self.pop()?])))
+        let mut at = 0;
+        for _ in 0..C::BACK {
+            at = at << 8 | usize::from(self.pop()?);
+        }
+        Ok(at)
     }
 
     /// Whether a skip would skip.
@@ -1515,15 +1536,16 @@ impl<C: Chip> Cpu<C> {
             | Op::Mul { .. }
             | Op::Bit { .. }
             | Op::Rjmp { .. }
-            | Op::Ijmp
+            | Op::Ijmp { .. }
             | Op::Push { .. }
             | Op::Pop { .. }
             | Op::Load { .. }
             | Op::Store { .. }
             | Op::Lds { .. }
             | Op::Sts { .. } => 2,
-            Op::Jmp { .. } | Op::Rcall { .. } | Op::Icall | Op::Lpm { .. } => 3,
-            Op::Call { .. } | Op::Ret { .. } => 4,
+            Op::Jmp { .. } | Op::Lpm { .. } => 3,
+            Op::Rcall { .. } | Op::Icall { .. } => 1 + u64::from(C::BACK),
+            Op::Call { .. } | Op::Ret { .. } => 2 + u64::from(C::BACK),
             _ => 1,
         }
     }
@@ -1723,18 +1745,18 @@ impl<C: Chip> Cpu<C> {
     #[cold]
     fn burn(&mut self) -> Result<(), Unsupported> {
         if self.pc < C::BOOT {
-            return Err(
-                "SPM outside the last 512 bytes of the flash, where the chip of an Uno \
-                 ignores it"
-                    .into(),
-            );
+            return Err(format!(
+                "SPM outside the last {} bytes of the flash, where the chip of {} ignores it",
+                (C::FLASH - C::BOOT) * 2,
+                C::BOARD
+            ));
         }
         // EEPE.
         if self.eeprom.read(0, self.when) & 1 << 1 != 0 {
             return Err("SPM while the EEPROM is written".into());
         }
-        let (z, word) = (self.pair(30), self.pair(0));
-        let struck = self.burner.strike(z, word, self.when)?;
+        let (at, word) = (self.aimed(true), self.pair(0));
+        let struck = self.burner.strike(at, word, self.when)?;
         let page = match struck {
             Struck::Nothing => return Ok(()),
             Struck::Opened => {
@@ -1769,7 +1791,7 @@ impl<C: Chip> Cpu<C> {
     }
 
     fn decoded(&self, at: usize) -> Option<Op> {
-        decode(self.flash[at], self.flash[(at + 1) % C::FLASH])
+        decode::<C>(self.flash[at], self.flash[(at + 1) % C::FLASH])
     }
 
     /// Says which instruction did something that is not simulated.
@@ -1830,7 +1852,7 @@ impl<C: Chip> Cpu<C> {
                 }
             }
             Op::Spm => self.burn()?,
-            Op::Lpm { .. } if self.is_shut(usize::from(self.pair(30) >> 1) % C::FLASH) => {
+            Op::Lpm { far, .. } if self.is_shut(self.aimed(far) / 2 % C::FLASH) => {
                 return Err(
                     "a read of the flash it wrote to and did not open again (RWWSRE)".into(),
                 );
@@ -1877,15 +1899,15 @@ impl<C: Chip> Cpu<C> {
                 self.push_pc(next)?;
                 return Ok(Self::jump(next, k));
             }
-            Op::Jmp { k } => return Ok(usize::from(k)),
-            Op::Call { k } => {
+            Op::Jmp { page, k } => return Ok(Self::whole(page, k)),
+            Op::Call { page, k } => {
                 self.push_pc(next + 1)?;
-                return Ok(usize::from(k));
+                return Ok(Self::whole(page, k));
             }
-            Op::Ijmp => return Ok(usize::from(self.pair(30))),
-            Op::Icall => {
+            Op::Ijmp { far } => return Ok(self.pointed(far)),
+            Op::Icall { far } => {
                 self.push_pc(next)?;
-                return Ok(usize::from(self.pair(30)));
+                return Ok(self.pointed(far));
             }
             Op::Ret { interrupt } => {
                 if interrupt {
@@ -1985,15 +2007,54 @@ impl<C: Chip> Cpu<C> {
                 let on = u8::from(self.sreg & T != 0);
                 self.set(d, self.reg(d) & !(1 << bit) | on << bit);
             }
-            Op::Lpm { d, after } => {
-                let at = self.pair(30);
-                let word = self.flash[usize::from(at >> 1) % C::FLASH];
-                self.set(d, word.to_le_bytes()[usize::from(at & 1)]);
+            Op::Lpm { d, after, far } => {
+                let at = self.aimed(far);
+                let word = self.flash[at / 2 % C::FLASH];
+                self.set(d, word.to_le_bytes()[at % 2]);
                 if after {
-                    self.set_pair(30, at.wrapping_add(1));
+                    let old = self.pair(30);
+                    self.set_pair(30, old.wrapping_add(1));
+                    // ELPM goes on into the next 64 KB.
+                    if C::IS_FAR && far && old == u16::MAX {
+                        let page = &mut self.data[usize::from(RAMPZ)];
+                        *page = page.wrapping_add(1) & RAMPZ_KEPT;
+                    }
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The word a jump of two words goes to.
+    #[inline]
+    pub(crate) fn whole(page: u8, k: u16) -> usize {
+        if C::IS_FAR {
+            usize::from(page) << 16 | usize::from(k)
+        } else {
+            usize::from(k)
+        }
+    }
+
+    /// The word Z points at for a jump, after `EIND` when it goes `far`.
+    #[inline]
+    pub(crate) fn pointed(&self, far: bool) -> usize {
+        self.beyond(EIND, far) | usize::from(self.pair(30))
+    }
+
+    /// The byte of the flash Z points at, after `RAMPZ` when it reads `far`.
+    #[inline]
+    fn aimed(&self, far: bool) -> usize {
+        self.beyond(RAMPZ, far) | usize::from(self.pair(30))
+    }
+
+    /// What a register puts before the 16 bits of Z. A chip Z is enough for
+    /// has none.
+    #[inline]
+    fn beyond(&self, at: u16, far: bool) -> usize {
+        if C::IS_FAR && far {
+            usize::from(self.data[usize::from(at)]) << 16
+        } else {
+            0
         }
     }
 

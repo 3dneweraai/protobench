@@ -7,7 +7,8 @@ label says why.
 
 - A part lands in the holes under it when it fits, and in the nearest ones it
   fits in when it does not. A chip goes across the gap, and two legs do not go
-  where a wire already joins them, which would leave the part doing nothing.
+  where a wire already joins them, which would leave the part doing nothing. A
+  push button takes four holes, and all four are lit.
 - The end of a wire lands on the pin, the leg or the hole nearest to it. Where
   that hole is taken, it goes in a free one of the same column, which is the
   same point.

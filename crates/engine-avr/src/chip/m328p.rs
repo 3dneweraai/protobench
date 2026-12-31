@@ -2,7 +2,7 @@
 
 use super::{
     Chip, Group, Item, Measured, Reach, Reg, Register, SerialPins, Side, SpiPins, TwiPins, Vector,
-    registers::{CHANGES, COMMON, OUTSIDE, block, narrow, port, timer, wide},
+    registers::{CHANGES, COMMON, CONVERTING, OUTSIDE, block, narrow, port, timer, wide},
 };
 use crate::{
     timer::{ICF, OCF, TOV},
@@ -35,8 +35,10 @@ const OWN: &[Register] = &[
 
 impl Chip for M328p {
     const NAME: &'static str = "atmega328p";
+    const BOARD: &'static str = "an Uno";
 
     const FLASH: usize = 16 * 1024;
+    type Address = u16;
     const PAGE: usize = 64;
     type Page<T: Item> = [T; Self::PAGE];
     /// The last 4 KB.
@@ -62,6 +64,7 @@ impl Chip for M328p {
         wide!(1, 0x80),
         narrow!(2, 0xb0),
         COMMON,
+        CONVERTING,
         OWN,
     ];
     const VECTORS: &'static [Vector] = &[
@@ -83,9 +86,9 @@ impl Chip for M328p {
         Vector::Timer(0, OCF[1]),
         Vector::Timer(0, TOV),
         Vector::Spi,
-        Vector::Serial(RXC),
-        Vector::Serial(UDRE),
-        Vector::Serial(TXC),
+        Vector::Serial(0, RXC),
+        Vector::Serial(0, UDRE),
+        Vector::Serial(0, TXC),
         Vector::Converter,
         Vector::Eeprom,
         Vector::Comparator,
@@ -129,6 +132,7 @@ impl Chip for M328p {
 
     const OUTSIDE: &'static [(usize, u16)] = &[(D, 2), (D, 3)];
     /// Each port has a mask of its own.
+    const UNCLOCKED: u8 = 0;
     const CHANGES: &'static [Group] = &[
         Group {
             port: B,
