@@ -788,7 +788,8 @@ impl<C: Chip> Cpu<C> {
         }
         self.converter.run_to(self.when, &self.analog);
         let was = self.is_triggered();
-        self.converter.write(u16::from(which) - 2, value, self.cycles)?;
+        self.converter
+            .write(u16::from(which) - 2, value, self.cycles)?;
         let shown = self.converter.shown();
         if shown.on && (shown.busy || self.converter.source().is_some()) {
             self.uses.measured |= 1 << shown.input;
