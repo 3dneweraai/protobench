@@ -695,7 +695,7 @@ mod tests {
 
         // A leg in the column of a pin has nothing that can go between them.
         let mut lit = Project::empty("Test", "test.hex").on(nano);
-        lit.add_part(LED, vec![at("h8"), at("h9")]);
+        lit.add_part(*LED, vec![at("h8"), at("h9")]);
         assert_eq!(in_line(&lit, &[], at("h8")), None);
     }
 }
