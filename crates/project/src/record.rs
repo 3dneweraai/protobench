@@ -2,11 +2,13 @@
 //! board itself had to take lately, and what the program did with the pins.
 
 use protobench_contracts::Time;
-use protobench_core::Tally;
+use protobench_core::{BenchError, Tally};
 use protobench_engine_avr::PinUse;
 
 use crate::{
-    Built, CHIP_LIMIT, Did, Kind, Project, SUPPLY_LIMIT, Terminal, build::chip_pin, lately::History,
+    Built, CHIP_LIMIT, Did, Kind, Project, SUPPLY_LIMIT, Terminal,
+    build::chip_pin,
+    lately::{BACK, History},
 };
 
 /// Over its limit for less than this share of a step, nothing warms: it is
@@ -109,7 +111,7 @@ impl Record {
         self.now = (built.bench.now() - Time::ZERO).as_secs_f64();
         let now = self.now;
         self.history.note(built, did, now);
-        self.note_burnt(built);
+        self.note_now(built);
         self.parts.resize(project.parts.len(), Worst::default());
         self.reversed.resize(project.parts.len(), Worst::default());
         let worst = self.parts.iter_mut().zip(&mut self.reversed);
@@ -154,7 +156,15 @@ impl Record {
         self.heavy = if is_heavy { self.heavy + 1 } else { 0 };
         let over = (self.heavy >= HEAVY).then_some(supplied);
         self.supply.hold(over, now);
+    }
 
+    /// Takes note of what a bench itself knows at any instant, with nothing
+    /// having run: which parts are burnt and what burned them, and what the
+    /// program did with each pin so far.
+    pub fn note_now(&mut self, built: &Built) {
+        self.burnt.clear();
+        self.burnt
+            .extend((0..built.count_parts()).map(|part| built.burnt_by(part)));
         if let Some(chip) = built.avr() {
             self.uses = PINS.map(|pin| {
                 let pin = chip_pin(pin);
@@ -163,12 +173,22 @@ impl Record {
         }
     }
 
-    /// Takes note of which parts are burnt, and what burned them, with nothing
-    /// having run: one burned, or was replaced.
-    pub fn note_burnt(&mut self, built: &Built) {
-        self.burnt.clear();
-        self.burnt
-            .extend((0..built.count_parts()).map(|part| built.burnt_by(part)));
+    /// Knows again how the last seconds before where the bench is went, which
+    /// it does again for this: of an instant it went back to, there may be
+    /// nothing of them left. The bench stays where it is.
+    pub fn recall(&mut self, project: &Project, built: &mut Built) -> Result<(), BenchError> {
+        let mut again: Option<Self> = None;
+        built.retrace(BACK, |built, from, did| {
+            let again = again.get_or_insert_with(|| Self {
+                history: History::since((from - Time::ZERO).as_secs_f64()),
+                ..Self::default()
+            });
+            again.note(project, built, did);
+        })?;
+        if let Some(again) = again {
+            self.history = again.history;
+        }
+        Ok(())
     }
 
     /// The same with nothing of how the last seconds went, which is most of
