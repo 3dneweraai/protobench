@@ -7,35 +7,33 @@ pub use tape::{Act, Found, Look, Past, Search, Sought};
 use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{
-    Ampere, DiodeModel, Element, Engine, Farad, Hertz, NodeId, Ohm, PinId, Span, Time,
-    TransistorModel, Volt,
+    Ampere, DiodeModel, Element, Engine, Farad, NodeId, Ohm, PinId, Span, Time, TransistorModel,
+    Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
-use protobench_engine_avr::{Atmega328p, FlashError, pb, pc, pd};
+use protobench_engine_avr::{Atmega328p, FlashError};
 use protobench_parts::{
     Asked, Dht, Dial, Ear, Framing, I2c, Keys, Knob, Lcd, Line, Load, Motion, Oled, Panel, Pixels,
     Ranger, Screen, ServoEar, ShiftRegister, Sort, Strip, Tone, UsbSerial,
 };
 
-use crate::{Kind, LedColor, Part, Project, Terminal, harm::Harms, heed::Heeds, kind::SHIFTED};
+use crate::{
+    Board, Kind, LedColor, Part, Project, Terminal, harm::Harms, heed::Heeds, kind::SHIFTED,
+};
 
-/// The board's crystal.
-const CLOCK: u64 = 16_000_000;
+/// What parts are made for.
 const SUPPLY: Volt = Volt(5.0);
-/// From the regulator or the ground plane to a header.
-const RAIL: Ohm = Ohm(0.05);
 /// A button's contact, closed and open.
 const CLOSED: Ohm = Ohm(0.1);
 const OPEN: Ohm = Ohm(1e10);
-/// The board's own LED, on pin 13, and its resistor.
-const BOARD_LED: LedColor = LedColor::Yellow;
-const BOARD_LED_RESISTOR: Ohm = Ohm(1_000.0);
 
 /// A project ready to run.
 #[derive(Debug)]
 pub struct Built {
     /// The bench.
     pub bench: Bench,
+    /// The board on it.
+    pub board: Board,
     /// The board's microcontroller.
     pub chip: EngineId,
     /// The LED soldered to the board.
@@ -171,7 +169,7 @@ impl Built {
         if let Some(net) = self.net(terminal) {
             return self.bench.watch_net(net).ok();
         }
-        let pin = chip_pin(terminal)?;
+        let pin = self.board.chip_pin(terminal)?;
         self.bench.watch_pin(self.chip, pin).ok()
     }
 
@@ -185,7 +183,8 @@ impl Built {
     /// What a pin of the board gives now, in amperes: less than zero when it
     /// takes it in.
     pub(crate) fn given_by(&self, pin: Terminal) -> f64 {
-        let given = chip_pin(pin).and_then(|pin| self.bench.current(self.chip, pin));
+        let pin = self.board.chip_pin(pin);
+        let given = pin.and_then(|pin| self.bench.current(self.chip, pin));
         given.map_or(0.0, |i| i.0)
     }
 
@@ -688,16 +687,6 @@ pub(crate) fn strip(terminal: Terminal) -> Terminal {
     }
 }
 
-/// The chip's pin behind a pin of the board.
-pub(crate) fn chip_pin(terminal: Terminal) -> Option<PinId> {
-    match terminal {
-        Terminal::Digital(n @ 0..8) => Some(pd(u16::from(n))),
-        Terminal::Digital(n) => Some(pb(u16::from(n) - 8)),
-        Terminal::Analog(n) => Some(pc(u16::from(n))),
-        _ => None,
-    }
-}
-
 /// A buzzer with its own oscillator takes about 25 mA at 5 V.
 const BUZZER: Ohm = Ohm(200.0);
 /// The coil of a passive buzzer, as its datasheet has it.
@@ -837,7 +826,8 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
 pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Built, Problem> {
     project.check().map_err(Problem::Unsound)?;
     let mut joined = Joined::default();
-    for terminal in [Terminal::Ground, Terminal::Five, Terminal::Digital(13)] {
+    let board = project.board();
+    for terminal in [Terminal::Ground, Terminal::Five, board.light()] {
         joined.of(terminal);
     }
     for wire in &project.wires {
@@ -869,27 +859,25 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
     }
     let on = |terminal: Terminal| nets[&strip(terminal)];
 
-    // 16 MHz is not zero.
-    let clock = Hertz(std::num::NonZeroU64::new(CLOCK).unwrap_or(std::num::NonZeroU64::MIN));
-    let avr = Atmega328p::new(program, clock, SUPPLY).map_err(Problem::Flash)?;
+    let (volts, ohms) = board.supply();
+    let avr = Atmega328p::new(program, board.clock(), volts).map_err(Problem::Flash)?;
     let port = avr.serial();
     let chip = bench.add(avr);
     let mut rail = |terminal: Terminal, volts| {
-        let rail = bench.add(Load::new(volts, RAIL));
+        let rail = bench.add(Load::new(volts, ohms));
         bench.connect(on(terminal), rail, Load::PIN).map(|()| rail)
     };
     rail(Terminal::Ground, Volt(0.0))?;
-    let supply = rail(Terminal::Five, SUPPLY)?;
+    let supply = rail(Terminal::Five, volts)?;
     let mut pins = Vec::new();
     for &terminal in &terminals {
-        if let Some(pin) = chip_pin(terminal) {
+        if let Some(pin) = board.chip_pin(terminal) {
             bench.connect(nets[&terminal], chip, pin)?;
             pins.push((terminal, pin));
         }
     }
 
-    // The chip of the USB cable is on pins 0 and 1 of every board, whatever
-    // else is.
+    // The chip of the USB cable is on two pins of the board, whatever else is.
     let serial = Line::new(move || {
         let setup = port.setup();
         Framing {
@@ -901,26 +889,26 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
             listens: setup.listens,
         }
     });
-    let usb = bench.add(UsbSerial::new(serial.clone(), SUPPLY));
-    for (n, pin) in [(1, UsbSerial::RX), (0, UsbSerial::TX)] {
-        let terminal = Terminal::Digital(n);
+    let usb = bench.add(UsbSerial::new(serial.clone(), volts));
+    for (terminal, pin) in [
+        (board.prints(), UsbSerial::RX),
+        (board.listens(), UsbSerial::TX),
+    ] {
         let net = if let Some(net) = nets.get(&terminal) {
             *net
         } else {
             let net = bench.net(terminal.to_string());
-            bench.connect(net, chip, pd(u16::from(n)))?;
+            let of_chip = board.chip_pin(terminal).ok_or(BenchError::UnknownPin)?;
+            bench.connect(net, chip, of_chip)?;
             net
         };
         bench.connect(net, usb, pin)?;
     }
 
     let between = bench.net("board LED");
-    bench.part(
-        resistor(BOARD_LED_RESISTOR),
-        on(Terminal::Digital(13)),
-        between,
-    )?;
-    let board_led = bench.part(diode(led(BOARD_LED)), between, on(Terminal::Ground))?;
+    let (color, before) = board.lit();
+    bench.part(resistor(before), on(board.light()), between)?;
+    let board_led = bench.part(diode(led(color)), between, on(Terminal::Ground))?;
 
     let mut heeds = Heeds::of_chip(&mut bench, chip, &pins, &nets, board_led);
     let mut parts = Vec::new();
@@ -942,6 +930,7 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
     let harms = Harms::new(project, pins.iter().map(|(terminal, _)| *terminal));
     Ok(Built {
         bench,
+        board,
         chip,
         board_led,
         serial,
