@@ -1,0 +1,6 @@
+# What Cloudflare Pages says with each file: docs/ci.md, "The site".
+
+# A folder here is named after what is in it, and never changes: a browser
+# keeps it for good, and asks for nothing of it twice.
+/v/*
+  Cache-Control: public, max-age=31536000, immutable
