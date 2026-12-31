@@ -393,7 +393,7 @@ impl App {
                 .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -28.0))
                 .show(&ctx, |ui| self.visit_connects(ui, glass, wide, asked));
             panels.push(shown.response.rect);
-        } else if !(narrow && self.visit.sound.waits) {
+        } else if !(crate::guest::is_hosted() || narrow && self.visit.sound.waits) {
             // Its place is taken, and there is still a way to it. A sound that
             // waits for a click says so there, and there was none yet.
             let below = if narrow { tools } else { EDGE + BAR };
@@ -530,6 +530,10 @@ impl App {
         let t = theme::of(ui);
         glass.panel(ui, 18, if asked { 22 } else { 14 }, |ui| {
             ui.set_width(wide);
+            if crate::guest::is_hosted() {
+                crate::guest::hosted(ui);
+                return;
+            }
             if asked {
                 self.connecting(ui);
                 let look = tr("Keep looking", "Continuar olhando");

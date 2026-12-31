@@ -37,6 +37,7 @@ mod follow;
 mod gallery;
 mod generator;
 mod github;
+mod guest;
 mod guide;
 mod hands;
 mod history;
