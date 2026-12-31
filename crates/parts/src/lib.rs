@@ -18,6 +18,7 @@ mod serial;
 mod shift;
 mod spi;
 mod stepper;
+mod works;
 mod ws2812;
 
 pub use bus::{Device, I2c, Own};
@@ -38,4 +39,5 @@ pub use serial::{Framing, Line, UsbSerial};
 pub use shift::ShiftRegister;
 pub use spi::{Slave, Spi};
 pub use stepper::GearedStepper;
+pub use works::{Moves, Setting, Works, works};
 pub use ws2812::{Pixels, Strip};

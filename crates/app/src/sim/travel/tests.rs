@@ -1,11 +1,11 @@
-use protobench_project::{Project, Trouble};
+use protobench_project::{Kind, Project, Trouble};
 
 use super::*;
 use crate::Opened;
 
 const MOST: Option<usize> = Some(16_000_000);
 
-fn example(name: &str) -> Sim {
+pub(in crate::sim) fn example(name: &str) -> Sim {
     let example = crate::EXAMPLES
         .iter()
         .find(|e| e.firmware == format!("{name}.hex"))
@@ -15,13 +15,13 @@ fn example(name: &str) -> Sim {
     Sim::new(Opened { project, program }).unwrap()
 }
 
-fn part(sim: &Sim, id: &str) -> usize {
+pub(in crate::sim) fn part(sim: &Sim, id: &str) -> usize {
     let parts = &sim.opened.project.parts;
     parts.iter().position(|part| part.id == id).unwrap()
 }
 
 /// Picture by picture, as the window goes.
-fn run(sim: &mut Sim, pictures: u32) {
+pub(in crate::sim) fn run(sim: &mut Sim, pictures: u32) {
     for _ in 0..pictures {
         sim.frame(1.0 / 60.0);
     }
@@ -31,7 +31,7 @@ fn run(sim: &mut Sim, pictures: u32) {
 /// All that a person sees of the bench, but for what is evened out over the
 /// last pictures.
 #[derive(Debug, PartialEq)]
-struct Seen {
+pub(in crate::sim) struct Seen {
     at: Time,
     state: Vec<u8>,
     said: Vec<(String, bool)>,
@@ -43,7 +43,7 @@ struct Seen {
     found: Vec<String>,
 }
 
-fn seen(sim: &Sim) -> Seen {
+pub(in crate::sim) fn seen(sim: &Sim) -> Seen {
     let mut state = Vec::new();
     sim.built.snapshot(&mut state).unwrap();
     Seen {
@@ -85,7 +85,12 @@ fn all_of_the_window_goes_back_to_an_instant_and_forward_again() {
     assert!(sim.lamps[lamp] > 0.9);
     run(&mut sim, 1);
     let (ohms, turn) = (10_000.0, 0.8);
-    sim.set(knob, Kind::Potentiometer { ohms, turn });
+    sim.set(
+        knob,
+        Kind::ours("potentiometer")
+            .with("ohms", ohms)
+            .with("turn", turn),
+    );
     run(&mut sim, 12);
     sim.type_line("off");
     run(&mut sim, 12);
@@ -106,7 +111,12 @@ fn all_of_the_window_goes_back_to_an_instant_and_forward_again() {
     run(&mut other, 9);
     other.type_line("on");
     run(&mut other, 9);
-    other.set(knob, Kind::Potentiometer { ohms, turn });
+    other.set(
+        knob,
+        Kind::ours("potentiometer")
+            .with("ohms", ohms)
+            .with("turn", turn),
+    );
     run(&mut other, 12);
     other.type_line("off");
     run(&mut other, 12);
@@ -264,8 +274,8 @@ fn every_example_is_the_same_after_a_look_at_an_earlier_instant() {
 fn a_part_that_burned_is_whole_before_it_did_and_burnt_again_after() {
     let mut opened = Opened::blink().unwrap();
     let mut parts = opened.project.parts.iter_mut();
-    let resistor = parts.find(|part| matches!(part.kind, Kind::Resistor { .. }));
-    resistor.unwrap().kind = Kind::Resistor { ohms: 1.0 };
+    let resistor = parts.find(|part| part.kind.is("resistor"));
+    resistor.unwrap().kind = Kind::ours("resistor").with("ohms", 1.0);
     let mut sim = Sim::new(opened).unwrap();
     sim.let_burn(true);
     sim.remember(MOST);
@@ -292,10 +302,15 @@ fn what_a_scenario_took_note_of_is_left_when_the_run_goes_another_way() {
     sim.remember(MOST);
     sim.recorder = Some(protobench_scenario::Recorder::default());
     let knob = part(&sim, "R1");
-    let Kind::Potentiometer { ohms, .. } = sim.opened.project.parts[knob].kind else {
-        panic!("a knob");
+    let ohms = sim.opened.project.parts[knob]
+        .kind
+        .at("ohms")
+        .expect("a knob");
+    let turned = |turn| {
+        Kind::ours("potentiometer")
+            .with("ohms", ohms)
+            .with("turn", turn)
     };
-    let turned = |turn| Kind::Potentiometer { ohms, turn };
     run(&mut sim, 10);
     sim.set(knob, turned(0.9));
     run(&mut sim, 10);
@@ -314,4 +329,50 @@ fn what_a_scenario_took_note_of_is_left_when_the_run_goes_another_way() {
     sim.go_to(Time::from_ps(end.as_ps() / 2));
     sim.set(knob, turned(0.1));
     assert!(sim.recorder.is_none());
+}
+
+/// Blink, with next to nothing that holds the current of its light back.
+fn hungry() -> Sim {
+    let mut opened = Opened::blink().unwrap();
+    let parts = &mut opened.project.parts;
+    let is_resistor = |part: &&mut protobench_project::Part| part.kind.is("resistor");
+    parts.iter_mut().find(is_resistor).unwrap().kind = Kind::ours("resistor").with("ohms", 10.0);
+    Sim::new(opened).unwrap()
+}
+
+#[test]
+fn where_each_problem_began_is_marked_until_the_run_goes_another_way() {
+    let mut sim = hungry();
+    run(&mut sim, 1);
+    assert!(sim.marks().next().is_none(), "nothing is recorded");
+    let mut sim = hungry();
+    sim.remember(MOST);
+    run(&mut sim, 150);
+    let marks: Vec<(Time, Finding)> = sim.marks().map(|(at, it)| (at, it.clone())).collect();
+    assert!(marks.is_sorted_by_key(|(at, _)| *at));
+    // Each is there once, and is there when one goes to it, and not before.
+    let (at, danger) = marks.last().unwrap().clone();
+    assert!(at > Time::ZERO);
+    assert_eq!(
+        marks.iter().filter(|(_, it)| it.is_same(&danger)).count(),
+        1
+    );
+    sim.go_to(at);
+    assert!(sim.dangers().any(|it| it.is_same(&danger)));
+    let before = Time::from_ps(at.as_ps() - Span::from_ms(40).as_ps().min(at.as_ps()));
+    sim.go_to(before);
+    assert!(!sim.dangers().any(|it| it.is_same(&danger)));
+    // To look changes none of them.
+    assert_eq!(sim.marks().count(), marks.len());
+    // Going on from before it, it did not happen yet, and then it does again.
+    sim.built.go_on();
+    sim.goes_on();
+    assert!(!sim.marks().any(|(_, it)| it.is_same(&danger)));
+    sim.run_or_pause();
+    run(&mut sim, 150);
+    assert!(sim.marks().any(|(_, it)| it.is_same(&danger)));
+    // Of what was so before the recording nobody knows when it began.
+    sim.remember(MOST);
+    run(&mut sim, 60);
+    assert!(!sim.marks().any(|(_, it)| it.is_same(&danger)));
 }

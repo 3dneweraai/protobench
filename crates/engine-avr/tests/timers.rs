@@ -201,6 +201,35 @@ fn phase_correct_pwm_comes_out_on_the_pin() {
     changes_at(&mut bench, &nets, pd(3), &[425, 625, 935, 1_135]);
 }
 
+/// In mode 9 a compare value counts from when the count is next at zero. One
+/// that is the top itself, and was still zero, is under the count from the
+/// first clock on: it is at zero again after going around.
+#[test]
+fn a_top_written_after_the_timer_started_counts_from_when_it_is_back_at_zero() {
+    let main = words![
+        sbi(DDRB, 2),    // 3 to 5
+        ldi(16, 0x21),   // to 6: OC1B low on the way up, and mode 9
+        sts(TCCR1A, 16), // to 8
+        ldi(16, 0x11),   // to 9
+        sts(TCCR1B, 16), // to 11: the timer starts
+        ldi(16, 3),      // the top is 1000
+        sts(OCR1AH, 16),
+        ldi(16, 0xe8),
+        sts(OCR1AL, 16),
+        ldi(16, 0), // and OC1B is high for 250 of them
+        sts(OCR1AH + 2, 16),
+        ldi(16, 250),
+        sts(OCR1AL + 2, 16),
+        rjmp(-1),
+    ];
+    let (mut bench, nets) = bench(&program(&main, TIMER0_OVF, &[RETI]));
+    // At zero again 65 536 cycles after 11. Then as any phase correct wave:
+    // up to 1000, and down past 250 with the pin going up a cycle later.
+    let up = 11 + 65_536 + 1_000 + 750 + 1;
+    let changes = [up, up + 500, up + 2_000, up + 2_500];
+    changes_at(&mut bench, &nets, pb(2), &changes);
+}
+
 #[test]
 fn a_pin_the_program_holds_as_input_is_left_alone_by_its_timer() {
     // The same, without making PD3 an output.

@@ -135,9 +135,7 @@ fn program(random: &mut Random) -> Vec<u16> {
         words.push(0x2c00 | r << 4 | (random.below(16) + 16) & 0x0f | 0x0200);
     }
     for high in [27, 29, 31] {
-        // ldi r27, 2 or 3. The larger chip has no RAM yet just below 2.
-        let page = if random.rig.is_mega() { 4 } else { 2 };
-        words.push(0xe000 | page | (high - 16) << 4 | random.below(4));
+        words.push(0xe000 | random.rig.page() | (high - 16) << 4 | random.below(4));
     }
     let top = u16::try_from(words.len()).unwrap();
     while words.len() < usize::from(top + LENGTH) {
@@ -340,7 +338,8 @@ enum Top {
 ///
 /// Left out, and so checked against the datasheet alone: phase correct PWM,
 /// where the count goes up and down, which simavr does not have; and mode 12
-/// of timer 1, where simavr takes OCR1A for the top and the chip takes ICR1.
+/// of one of 16 bits, where simavr takes `OCRnA` for the top and the chip takes
+/// `ICRn`.
 fn modes(wide: bool) -> &'static [(u16, Top, bool)] {
     use Top::{Capture, CompareA, Fixed};
     if wide {
@@ -375,11 +374,12 @@ fn timed(random: &mut Random) -> (Vec<u16>, u64, String) {
     let below =
         |random: &mut Random, n: usize| usize::from(random.below(u16::try_from(n).unwrap()));
     loop {
-        let timer = random.below(3);
-        let wide = timer == 1;
+        let timers = random.rig.timers();
+        let timer = &timers[below(random, timers.len())];
+        let wide = timer.wide;
         let modes = modes(wide);
         let (mode, from, cleared) = modes[below(random, modes.len())];
-        let clocks: &[u64] = if timer == 2 {
+        let clocks: &[u64] = if timer.n == 2 {
             &[1, 8, 32, 64, 128, 256, 1_024]
         } else {
             &[1, 8, 64, 256, 1_024]
@@ -396,26 +396,21 @@ fn timed(random: &mut Random) -> (Vec<u16>, u64, String) {
         if !(600..=30_000).contains(&round) {
             continue;
         }
-        let mut compare = [random.below(top) + 1, random.below(top) + 1];
+        let outputs = 0..timer.outputs.len();
+        let mut compare: Vec<u16> = outputs.map(|_| random.below(top) + 1).collect();
         if from == Top::CompareA {
             compare[0] = top;
         }
-        // The overflow, or a match with A or with B. Not the overflow of a
+        // The overflow, or a match with A, B or C. Not the overflow of a
         // count that goes back at a match: it never gets to its end, but
         // simavr says it overflowed all the same. Nor the capture flag of the
         // count getting to ICR1, which simavr never raises.
-        let enable = match random.below(3) {
+        let enable = match below(random, 1 + compare.len()) {
             0 if cleared => continue,
             asks => 1 << asks,
         };
 
-        // The registers of the timer: control A and B, the mask, and the
-        // compare values, which timer 1 has in two bytes each.
-        let (a, b, mask, ocr) = [
-            (0x44, 0x45, 0x6e, 0x47),
-            (0x80, 0x81, 0x6f, 0x88),
-            (0xb0, 0xb1, 0x70, 0xb3),
-        ][usize::from(timer)];
+        let (a, b) = (timer.at, timer.at + 1);
         let set = |at: u16, value: u16| words![ldi(16, value), sts(at, 16)];
         let wide_set = |at: u16, value: u16| {
             words![
@@ -434,20 +429,19 @@ fn timed(random: &mut Random) -> (Vec<u16>, u64, String) {
             main.push(0x2c00 | r << 4 | (random.below(15) + 1) | 0x0200);
         }
         // The compare values first: outside PWM they count at once.
-        for (x, value) in compare.into_iter().enumerate() {
-            let x = u16::try_from(x).unwrap();
+        for (x, value) in compare.iter().enumerate() {
             main.extend(if wide {
-                wide_set(ocr + 2 * x, value)
+                wide_set(timer.compare(x), *value)
             } else {
-                set(ocr + x, value)
+                set(timer.compare(x), *value)
             });
         }
         main.extend(set(a, mode & 3));
         main.extend(set(b, mode >> 2 << 3));
         if from == Top::Capture {
-            main.extend(wide_set(0x86, top));
+            main.extend(wide_set(timer.capture(), top));
         }
-        main.extend(set(mask, enable));
+        main.extend(set(timer.mask(), enable));
         main.extend(words![ldi(16, 1), out(SMCR, 16)]);
         main.extend(set(b, mode >> 2 << 3 | select));
         main.extend([SEI, SLEEP, rjmp(-2)]);
@@ -456,14 +450,15 @@ fn timed(random: &mut Random) -> (Vec<u16>, u64, String) {
         // neither jumps nor leaves something on the stack.
         let mut body = Vec::new();
         for high in [27, 29, 31] {
-            body.push(ldi(high, 2 + random.below(2)));
+            body.push(ldi(high, random.rig.page() + random.below(2)));
         }
         for _ in 0..10 {
             instruction(random, 1, &mut body);
         }
         let what = format!(
-            "timer {timer} in mode {mode} on the clock over {divide}, top {top}, compared with \
-             {compare:?}, interrupts {enable:#04x}"
+            "timer {} in mode {mode} on the clock over {divide}, top {top}, compared with \
+             {compare:?}, interrupts {enable:#04x}",
+            timer.n
         );
         return (
             handled(random.rig, main, PORTD, &body),
@@ -524,7 +519,10 @@ fn alike(ours: &Trace, theirs: &Trace, slack: Span, what: &str) -> u64 {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn timers_interrupt_as_often_as_in_simavr() {
-    let rig = UNO;
+    on_each(timers_interrupt);
+}
+
+fn timers_interrupt(rig: Rig) {
     let (mut compared, mut worst) = (0, 0);
     for seed in 1..=600 {
         let mut random = rig.random(0x2545_f491_4f6c_dd1d ^ seed);
@@ -553,7 +551,11 @@ fn timers_interrupt_as_often_as_in_simavr() {
         compared += both;
     }
     assert!(compared > 600 * 10, "only {compared} changes compared");
-    let name = "the interrupts of the three timers, in any mode";
+    let name = if rig.is_mega() {
+        "the interrupts of the six timers, in any mode"
+    } else {
+        "the interrupts of the three timers, in any mode"
+    };
     agreed(rig, "timers", name, 600, compared, worst);
 }
 
@@ -683,13 +685,17 @@ fn pins_interrupt(rig: Rig) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn a_timer_turns_its_pins_over_as_in_simavr() {
-    let rig = UNO;
+    on_each(timer_turns);
+}
+
+fn timer_turns(rig: Rig) {
+    let timers = rig.timers();
     let (mut compared, mut worst) = (0, 0);
     for seed in 1..=200 {
         let mut random = rig.random(0x6a09_e667_f3bc_c908 ^ seed);
-        let timer = random.below(3);
-        let wide = timer == 1;
-        let clocks: &[u64] = if timer == 2 {
+        let timer = &timers[usize::from(random.below(timers.len().try_into().unwrap()))];
+        let wide = timer.wide;
+        let clocks: &[u64] = if timer.n == 2 {
             &[1, 8, 32, 64]
         } else {
             &[1, 8, 64]
@@ -697,23 +703,27 @@ fn a_timer_turns_its_pins_over_as_in_simavr() {
         let select = usize::from(random.below(u16::try_from(clocks.len()).unwrap()));
         let top = 2 + random.below(if wide { 2_000 } else { 254 });
         let other = random.below(top + 1);
-        // A, B or both.
-        let pins = 1 + random.below(3);
-        let (a, b, ocr) =
-            [(0x44, 0x45, 0x47), (0x80, 0x81, 0x88), (0xb0, 0xb1, 0xb3)][usize::from(timer)];
+        // Any of A, B and C, one at least.
+        let pins = 1 + random.below((1 << timer.outputs.len()) - 1);
         let set = |at: u16, value: u16| words![ldi(16, value), sts(at, 16)];
-        let mut main = words![ldi(16, 0xff), out(DDRB, 16), out(DDRD, 16)];
-        for (x, value) in [top, other].into_iter().enumerate() {
-            let at = ocr + u16::try_from(x).unwrap() * if wide { 2 } else { 1 };
+        let mut main = words![ldi(16, 0xff)];
+        let mut ports: Vec<usize> = timer.outputs.iter().map(|(port, _)| *port).collect();
+        ports.dedup();
+        for port in &ports {
+            main.extend(sts(Rig::ddr_at(*port), 16));
+        }
+        let compare = [top, other, top - other];
+        for (x, value) in compare.into_iter().enumerate().take(timer.outputs.len()) {
+            let at = timer.compare(x);
             if wide {
                 main.extend(set(at + 1, value >> 8));
             }
             main.extend(set(at, value & 0xff));
         }
-        let turns = (pins & 1) << 6 | (pins & 2) << 3;
+        let turns = (pins & 1) << 6 | (pins & 2) << 3 | (pins & 4);
         let select = u16::try_from(select + 1).unwrap();
-        main.extend(set(a, if wide { turns } else { turns | 2 }));
-        main.extend(set(b, if wide { 0x08 | select } else { select }));
+        main.extend(set(timer.at, if wide { turns } else { turns | 2 }));
+        main.extend(set(timer.at + 1, if wide { 0x08 | select } else { select }));
         main.push(rjmp(-1));
         let program = handled(random.rig, main, PORTC, &[]);
         let round = clocks[usize::from(select - 1)] * (u64::from(top) + 1);
@@ -722,14 +732,15 @@ fn a_timer_turns_its_pins_over_as_in_simavr() {
             inputs: Vec::new(),
         };
         let what = format!(
-            "timer {timer} on the clock over {}, top {top}, B at {other}, pins {pins:#04b}, \
+            "timer {} on the clock over {}, top {top}, B at {other}, pins {pins:#04b}, \
              seed {seed}, program {program:04x?}",
+            timer.n,
             clocks[usize::from(select - 1)]
         );
         let (ours, theirs) = on_both(rig, &program, &scenario, &what);
-        // The two ports made outputs come before any edge.
-        let (ours, ours_after) = from_the_first_interrupt(ours, 2);
-        let (theirs, theirs_after) = from_the_first_interrupt(theirs, 2);
+        // The ports made outputs come before any edge.
+        let (ours, ours_after) = from_the_first_interrupt(ours, ports.len());
+        let (theirs, theirs_after) = from_the_first_interrupt(theirs, ports.len());
         assert_eq!(ours, theirs, "{what}");
         let both = ours_after.len().min(theirs_after.len());
         assert!(ours_after.len().abs_diff(theirs_after.len()) <= 2, "{what}");

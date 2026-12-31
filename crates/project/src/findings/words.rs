@@ -1,6 +1,8 @@
 //! What is wrong, told to whoever builds the circuit: what it is, why it
 //! matters and what to do, for someone who never read a datasheet.
 
+use protobench_library::{Both, Words as Own};
+
 use super::{Finding, Trouble};
 use crate::{CHIP_LIMIT, Kind, PIN_LIMIT, Part, Project, SUPPLY_LIMIT, Terminal};
 
@@ -380,21 +382,25 @@ impl About {
         }
     }
 
-    fn backwards(&self) -> String {
-        match self.kind {
-            Some(Kind::Electrolytic { .. }) => self.say(
-                "{part} is the wrong way around, and bursts like that.",
-                "{part} está ao contrário, e assim estoura.",
-            ),
-            Some(Kind::Diode) => self.say(
-                "{part} is the wrong way around, and lets nothing through.",
-                "{part} está ao contrário, e não deixa passar nada.",
-            ),
-            _ => self.say(
-                "{part} is the wrong way around, and does not light.",
-                "{part} está ao contrário, e não acende.",
-            ),
+    /// What a part says of itself, or else what is said of most.
+    fn own(
+        &self,
+        of: impl Fn(&'static Own) -> Option<&'static Both>,
+        english: &'static str,
+        portuguese: &'static str,
+    ) -> String {
+        match self.kind.and_then(|kind| of(&kind.package().words)) {
+            Some([english, portuguese]) => self.say(english, portuguese),
+            None => self.say(english, portuguese),
         }
+    }
+
+    fn backwards(&self) -> String {
+        self.own(
+            |words| words.backwards.as_ref(),
+            "{part} is the wrong way around, and does not light.",
+            "{part} está ao contrário, e não acende.",
+        )
     }
 
     fn fight(&self) -> String {
@@ -573,24 +579,18 @@ impl About {
     }
 
     fn why_backwards(&self) -> &'static str {
-        let (english, portuguese) = match self.kind {
-            Some(Kind::Electrolytic { .. }) => (
-                "An electrolytic capacitor takes voltage one way only. The other way it heats up \
-                 until it bursts.",
-                "Um capacitor eletrolítico só aceita tensão num sentido. No outro ele esquenta até \
-                 estourar.",
-            ),
-            Some(Kind::Diode) => (
-                "Current goes through a diode one way only: toward its stripe.",
-                "A corrente só passa num diodo em um sentido: na direção da faixa.",
-            ),
-            _ => (
+        let own = self
+            .kind
+            .and_then(|kind| kind.package().words.why_backwards.as_ref());
+        let [english, portuguese] = own.map_or(
+            [
                 "Current goes through an LED one way only: in by its +, the longer leg, and out by \
                  its -.",
                 "A corrente só passa num LED em um sentido: entra pelo +, a perna mais comprida, e \
                  sai pelo -.",
-            ),
-        };
+            ],
+            |own| [own[0].as_str(), own[1].as_str()],
+        );
         (self.pick)(english, portuguese)
     }
 
@@ -604,41 +604,16 @@ impl About {
                 "Take one side of it to a pin, and only the other to 5V or to GND.",
                 "Leve um lado dele pra um pino, e só o outro pro 5V ou pro GND.",
             ),
-            Trouble::NoResistor { .. } => match self.kind {
-                Some(Kind::RgbLed) => self.say(
-                    "Put a 220 Ω resistor in line with each of its colors.",
-                    "Ponha um resistor de 220 Ω no caminho de cada cor.",
-                ),
-                Some(Kind::SevenSegment) => self.say(
-                    "Put a 220 Ω resistor in line with each of its segments.",
-                    "Ponha um resistor de 220 Ω no caminho de cada segmento.",
-                ),
-                _ => self.say(
-                    "Put a 220 Ω resistor in line with it, on either side.",
-                    "Ponha um resistor de 220 Ω no caminho dele, de um lado ou do outro.",
-                ),
-            },
-            Trouble::Backwards => match self.kind {
-                Some(Kind::RgbLed | Kind::SevenSegment) => self.say(
-                    "Take its - to GND, and each of its other legs to a pin, by a resistor.",
-                    "Leve o - dele pro GND, e cada uma das outras pernas pra um pino, com um \
-                     resistor.",
-                ),
-                Some(Kind::Diode) => self.say(
-                    "Turn it around: its stripe goes to the side of GND.",
-                    "Vire a peça: a faixa vai pro lado do GND.",
-                ),
-                Some(Kind::Electrolytic { .. }) => self.say(
-                    "Turn it around: its + goes to the higher voltage, and the leg by the stripe \
-                     to GND.",
-                    "Vire a peça: o + vai na tensão mais alta, e a perna do lado da faixa vai no \
-                     GND.",
-                ),
-                _ => self.say(
-                    "Turn it around: the longer leg goes to the side of 5V, or of the pin.",
-                    "Vire a peça: a perna mais comprida vai pro lado do 5V, ou do pino.",
-                ),
-            },
+            Trouble::NoResistor { .. } => self.own(
+                |words| words.resist_it.as_ref(),
+                "Put a 220 Ω resistor in line with it, on either side.",
+                "Ponha um resistor de 220 Ω no caminho dele, de um lado ou do outro.",
+            ),
+            Trouble::Backwards => self.own(
+                |words| words.turn_it.as_ref(),
+                "Turn it around: the longer leg goes to the side of 5V, or of the pin.",
+                "Vire a peça: a perna mais comprida vai pro lado do 5V, ou do pino.",
+            ),
             Trouble::Fight => self.say(
                 "Take away the wire that joins them: each output has a row of its own.",
                 "Tire o fio que junta as duas: cada saída tem a própria fileira.",
@@ -649,11 +624,8 @@ impl About {
                 "Desligue o gerador, ou coloque ele num ponto em que nada mais manda. Com 1 kΩ de \
                  resistência de saída ele cede pro pino.",
             ),
-            Trouble::DrivenStraight { .. } if self.kind == Some(Kind::Servo) => self.say(
-                "Take its VCC to 5V, and leave only SIG on a pin.",
-                "Leve o VCC dele pro 5V, e deixe só o SIG num pino.",
-            ),
-            Trouble::DrivenStraight { .. } => self.say(
+            Trouble::DrivenStraight { .. } => self.own(
+                |words| words.feed_it.as_ref(),
                 "Let a transistor feed it: the pin goes to its base by a 1 kΩ resistor, and the \
                  part goes between 5V and its collector.",
                 "Deixe um transistor alimentar a peça: o pino vai na base dele por um resistor de \
@@ -672,23 +644,11 @@ impl About {
                 "Put a resistor on its way, or a larger one.",
                 "Ponha um resistor no caminho, ou um maior.",
             ),
-            Trouble::Burnt { .. } => match self.kind {
-                Some(Kind::Electrolytic { .. }) => self.say(
-                    "Turn it around, with its + on the higher voltage, and put another in its \
-                     place.",
-                    "Vire a peça, com o + na tensão mais alta, e coloque outra no lugar.",
-                ),
-                Some(Kind::Resistor { .. }) => self.say(
-                    "Let less go through it, with more ohms, and put another in its place.",
-                    "Deixe passar menos corrente, com mais ohms, e coloque outra peça no lugar.",
-                ),
-                _ => self.say(
-                    "Put a resistor on its way, or a larger one, and then another part in its \
-                     place.",
-                    "Ponha um resistor no caminho, ou um maior, e depois coloque outra peça no \
-                     lugar.",
-                ),
-            },
+            Trouble::Burnt { .. } => self.own(
+                |words| words.replace_it.as_ref(),
+                "Put a resistor on its way, or a larger one, and then another part in its place.",
+                "Ponha um resistor no caminho, ou um maior, e depois coloque outra peça no lugar.",
+            ),
             Trouble::Sags { .. } => self.say(
                 "Give the motors and the strips of lights a supply of their own, with its GND \
                  joined to the one of the board.",

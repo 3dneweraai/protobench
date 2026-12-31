@@ -1,6 +1,7 @@
 //! What must be true, as it is written: `D1: lit`, `pin 9: { duty: 50% }`.
 
-use protobench_project::{Kind, Pick, Project, Terminal, fill};
+use protobench_library::Shows;
+use protobench_project::{Pick, Project, Terminal, fill};
 
 use crate::{
     Flaw,
@@ -131,9 +132,26 @@ impl Check {
     }
 }
 
+/// The states and the measures there are of what a part shows.
+fn seen(shows: Shows) -> (&'static [&'static str], &'static [&'static str]) {
+    match shows {
+        Shows::Light => (&["lit", "dark", "blinking"], &["blinks"]),
+        Shows::Color => (&[], &["color"]),
+        Shows::Text => (&["lit", "dark"], &["shows"]),
+        Shows::Dots => (&["lit", "dark"], &["dots"]),
+        Shows::Colors => (&["lit", "dark"], &["colors"]),
+        Shows::Angle => (&[], &["angle"]),
+        Shows::Speed => (&["turning", "stopped"], &["speed"]),
+        Shows::Pull => (&["pulled", "released"], &[]),
+        Shows::Sound => (&["sounding", "silent"], &[]),
+        Shows::Note => (&[], &["sounds"]),
+        Shows::Outputs => (&[], &["outputs"]),
+    }
+}
+
 /// The states and the measures there are of something, as they are written.
 fn offers(project: &Project, subject: Subject) -> (Vec<&'static str>, Vec<&'static str>) {
-    let (states, measures): (&[&'static str], &[&'static str]) = match subject {
+    let (states, measures): (Vec<&'static str>, Vec<&'static [&'static str]>) = match subject {
         Subject::Pin(_) => {
             let measures = &["voltage", "duty", "frequency", "current", "peak"];
             return (vec!["high", "low", "floating"], measures.to_vec());
@@ -141,21 +159,17 @@ fn offers(project: &Project, subject: Subject) -> (Vec<&'static str>, Vec<&'stat
         Subject::Led => return (vec!["lit", "dark", "blinking"], vec!["blinks"]),
         Subject::Serial => return (Vec::new(), vec!["prints", "does not print"]),
         Subject::Problems | Subject::Dangers => return (vec!["none"], vec!["found"]),
-        Subject::Part(part) => match project.parts[part].kind {
-            Kind::Led { .. } => (&["lit", "dark", "blinking"], &["blinks"]),
-            Kind::RgbLed => (&["lit", "dark", "blinking"], &["blinks", "color"]),
-            Kind::SevenSegment | Kind::Lcd => (&["lit", "dark"], &["shows"]),
-            Kind::Oled => (&["lit", "dark"], &["dots"]),
-            Kind::Ws2812 => (&["lit", "dark"], &["colors"]),
-            Kind::Servo => (&[], &["angle"]),
-            Kind::Motor => (&["turning", "stopped"], &["speed"]),
-            Kind::Relay => (&["pulled", "released"], &[]),
-            Kind::Buzzer => (&["sounding", "silent"], &[]),
-            Kind::PassiveBuzzer => (&["sounding", "silent"], &["sounds"]),
-            Kind::ShiftRegister => (&[], &["outputs"]),
-            _ => (&[], &[]),
-        },
+        Subject::Part(part) => {
+            let shows = &project.parts[part].kind.package().shows;
+            let all = || shows.iter().copied().map(seen);
+            let states = all().flat_map(|(states, _)| states);
+            (
+                states.copied().collect(),
+                all().map(|(_, one)| one).collect(),
+            )
+        }
     };
+    let measures: Vec<&'static str> = measures.into_iter().flatten().copied().collect();
     let states = states.iter().chain(&["burning"]).copied().collect();
     let common = &["current", "peak", "voltage"];
     let measures = measures.iter().chain(common).copied().collect();
@@ -471,7 +485,8 @@ fn measure(
             })
         }
         "shows" => {
-            let is_lcd = matches!(subject, Subject::Part(n) if project.parts[n].kind == Kind::Lcd);
+            let is_lcd =
+                matches!(subject, Subject::Part(n) if project.parts[n].kind.package().has_screen());
             if is_lcd && texts.len() <= protobench_project::Screen::LINES {
                 return Ok(Want::Shows(patterns()));
             }

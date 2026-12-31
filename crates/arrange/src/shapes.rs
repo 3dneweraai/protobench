@@ -2,9 +2,8 @@
 //! columns, all rows, both ways around, along a row or from the front to the
 //! back. And how well each reads by itself, whatever is around it.
 
-use std::mem::discriminant;
-
 use glam::Vec3;
+use protobench_library::RealLegs;
 use protobench_project::{Kind, Terminal};
 use protobench_view::{Ghost, fit_across, legs, place};
 
@@ -58,33 +57,6 @@ const CABLE_FAR: i64 = 3_000;
 const CABLE_SIDE: i32 = 140;
 const FRONT_EDGE: i32 = 5_390;
 const CABLE_TALL: i32 = 700;
-
-/// Whether one side of it is the one to look at.
-pub(crate) fn has_front(kind: Kind) -> bool {
-    kind.stands_apart()
-        || matches!(
-            kind,
-            Kind::DistanceSensor { .. }
-                | Kind::Dht11 { .. }
-                | Kind::Dht22 { .. }
-                | Kind::SevenSegment
-                | Kind::Transistor
-                | Kind::Relay
-                | Kind::ShiftRegister
-        )
-}
-
-/// Whether it has a + and a −.
-fn is_polar(kind: Kind) -> bool {
-    matches!(
-        kind,
-        Kind::Led { .. }
-            | Kind::Diode
-            | Kind::Electrolytic { .. }
-            | Kind::Buzzer
-            | Kind::PassiveBuzzer
-    )
-}
 
 /// Every choice of a kind of part.
 pub(crate) fn choices(kind: Kind) -> Vec<Choice> {
@@ -227,11 +199,15 @@ fn style(kind: Kind, holes: &[usize], points: &[Point], turn: u8) -> i64 {
     let line = holes[0] / WIDE;
     let is_along = holes.iter().all(|hole| hole / WIDE == line);
     let is_turned = turn >= 2;
+    let package = kind.package();
     let mut style = 0;
     if is_along {
         style += ROWS.get(line).copied().unwrap_or(0);
-        style += i64::from(is_turned && is_polar(kind)) * REVERSED;
-    } else if let ([a, b], false) = (points, kind == Kind::Button) {
+        style += i64::from(is_turned && package.is_polar()) * REVERSED;
+    } else if let ([a, b], false) = (
+        points,
+        package.stands.real_legs == Some(RealLegs::FourAcross),
+    ) {
         // How far apart its legs are when it lies along a row.
         let span = legs(kind, place(terminal(holes[0])), 0)
             .and_then(|legs| Some(point(*legs.first()?).far(point(*legs.last()?))))
@@ -243,8 +219,8 @@ fn style(kind: Kind, holes: &[usize], points: &[Point], turn: u8) -> i64 {
         style += i64::from(is_turned) * CABLE_REVERSED;
         style += CABLE_ROW * i64::from(steps(0, line));
         style += i64::from(line >= 5) * CABLE_FAR;
-    } else if is_turned && has_front(kind) {
-        style += if kind == Kind::SevenSegment {
+    } else if is_turned && package.has_front() {
+        style += if package.stands.read {
             UPSIDE_DOWN
         } else {
             BACK
@@ -286,18 +262,17 @@ pub(crate) fn stays(kind: Kind, legs: &[Terminal], body: Area) -> Choice {
 
 /// Whether two parts are of the same kind, whatever their values.
 pub(crate) fn is_alike(a: Kind, b: Kind) -> bool {
-    discriminant(&a) == discriminant(&b)
+    a.is_like(b)
 }
 
 #[cfg(test)]
 mod tests {
-    use protobench_project::LedColor;
 
     use super::*;
 
     #[test]
     fn a_part_goes_where_a_hand_puts_it_and_nowhere_else() {
-        let resistor = choices(Kind::Resistor { ohms: 220.0 });
+        let resistor = choices(Kind::ours("resistor").with("ohms", 220.0));
         // Along ten rows, both ways around, in 26 columns; the rest is from
         // the front to the back.
         let is_along = |choice: &&Choice| choice.holes[0] / WIDE == choice.holes[1] / WIDE;
@@ -309,18 +284,16 @@ mod tests {
         }
         // From any column that has another two to its right, and only over
         // the gap.
-        assert_eq!(choices(Kind::Button).len(), 2 * 28);
-        assert_eq!(choices(Kind::ShiftRegister).len(), 2 * 23);
+        assert_eq!(choices(Kind::ours("button")).len(), 2 * 28);
+        assert_eq!(choices(Kind::ours("shift_register")).len(), 2 * 23);
     }
 
     #[test]
     fn choices_that_only_differ_by_the_column_come_in_order() {
         for kind in [
-            Kind::Led {
-                color: LedColor::Red,
-            },
-            Kind::Transistor,
-            Kind::Keypad,
+            Kind::ours("led").with_chosen("color", "red"),
+            Kind::ours("transistor"),
+            Kind::ours("keypad"),
         ] {
             let all = choices(kind);
             for (one, next) in all.iter().zip(&all[1..]) {
@@ -344,8 +317,8 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let front = |kind: Kind| best(kind)[0].to_string();
-        assert_eq!(front(Kind::ShiftRegister), "e2");
-        assert_eq!(front(Kind::Lcd), "b2");
-        assert_eq!(front(Kind::SevenSegment), "d2");
+        assert_eq!(front(Kind::ours("shift_register")), "e2");
+        assert_eq!(front(Kind::ours("lcd")), "b2");
+        assert_eq!(front(Kind::ours("seven_segment")), "d2");
     }
 }

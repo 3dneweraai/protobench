@@ -2,54 +2,59 @@
 
 use std::sync::LazyLock;
 
-use crate::Package;
+use crate::{Files, Package};
 
 macro_rules! parts {
     ($($id:literal),* $(,)?) => {
         /// The parts of our library, by the name each has in a project.
         pub const OURS: &[&str] = &[$($id),*];
 
-        const FILES: &[&str] = &[
-            $(include_str!(concat!("../../../library/parts/", $id, "/part.json"))),*
-        ];
+        const FILES: &[Files<'_>] = &[$(Files {
+            part: include_str!(concat!("../../../library/parts/", $id, "/part.json")),
+            symbol: include_str!(concat!("../../../library/parts/", $id, "/symbol.json")),
+            drawing: include_str!(concat!("../../../library/parts/", $id, "/drawing.json")),
+            guide: include_str!(concat!("../../../library/parts/", $id, "/guide.json")),
+            practice: include_str!(concat!("../../../library/parts/", $id, "/practice.ino")),
+        }),*];
     };
 }
 
-// A part is added by its folder and by its line here.
+// A part is added by its folder and by its line here. This is the order the
+// parts are listed in.
 parts![
     "resistor",
-    "led",
-    "button",
-    "diode",
-    "switch",
-    "light_sensor",
-    "buzzer",
     "potentiometer",
     "capacitor",
     "electrolytic",
+    "diode",
     "transistor",
+    "button",
+    "switch",
+    "encoder",
+    "keypad",
+    "light_sensor",
     "temperature_sensor",
     "distance_sensor",
     "motion_sensor",
+    "dht11",
+    "dht22",
     "rgb_led",
     "seven_segment",
+    "lcd",
+    "oled",
+    "ws2812",
+    "buzzer",
+    "passive_buzzer",
     "servo",
     "motor",
     "relay",
-    "lcd",
     "shift_register",
-    "oled",
-    "dht11",
-    "dht22",
-    "encoder",
-    "keypad",
-    "ws2812",
-    "passive_buzzer",
+    "led",
 ];
 
 static PACKAGES: LazyLock<Vec<Package>> = LazyLock::new(|| {
-    let read = |(id, text): (&&str, &&str)| {
-        Package::read(text).unwrap_or_else(|wrong| panic!("the part `{id}` of ours: {wrong}"))
+    let read = |(id, files): (&&str, &Files)| {
+        Package::read(files).unwrap_or_else(|wrong| panic!("the part `{id}` of ours: {wrong}"))
     };
     OURS.iter().zip(FILES).map(read).collect()
 });
