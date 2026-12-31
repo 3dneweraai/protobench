@@ -24,6 +24,11 @@ const BUDGET: f64 = 0.011;
 /// The longest frame it makes up for, in seconds: after a longer one it goes
 /// on from where it was.
 const LONGEST: f64 = 0.1;
+/// The most it still owes after a frame, in seconds: what it could not do in
+/// time is done in the frames after, and what is more than this is lost. Twice
+/// as slow as a common computer, one note of a tune drawn on a display takes
+/// more than a tenth of a second to pay.
+const OWES: f64 = 0.2;
 /// Longer than this between two frames, once, the window was not being drawn,
 /// and that says nothing of how fast this computer is. Again right after, it
 /// is this slow.
@@ -571,7 +576,7 @@ impl Sim {
             return;
         }
         // The most it makes up for, at the speed it goes at now.
-        let most = LONGEST * self.speed;
+        let most = OWES * self.speed;
         // After a hiccup it goes on from here, rather than rushing to catch up.
         self.owed = self.owed.min(most) + seconds.min(LONGEST) * self.speed;
         let wanted = self.owed;
@@ -1113,11 +1118,11 @@ mod tests {
         assert!((sim.seconds() - 0.060).abs() < 1e-9, "{}", sim.seconds());
         let reached = sim.reached.unwrap();
         assert!((0.055..0.08).contains(&reached), "{reached}");
-        // It does not run to catch up with all it could not do: a tenth of a
-        // second of the clock, and no more.
+        // It does not run to catch up with all it could not do: what it may
+        // owe, and no more.
         sim.budget = f64::INFINITY;
         sim.frame(1.0 / 60.0);
-        let most = 0.061 + 4.0 * (LONGEST + 1.0 / 60.0);
+        let most = 0.061 + 4.0 * (OWES + 1.0 / 60.0);
         assert!(sim.seconds() < most, "{}", sim.seconds());
 
         // With time again, it stops saying so; and asked for another speed,
@@ -1140,16 +1145,20 @@ mod tests {
     #[test]
     fn a_burst_of_work_costs_no_time_when_the_frames_after_it_have_some_to_spare() {
         let mut sim = sim();
-        // Two frames in twelve have time for one step and no more, as around
-        // each note of a tune that is drawn on a display too.
+        // Some frames have time for one step and no more, as around each note
+        // of a tune that is drawn on a display too: two in twelve, and on a
+        // slower computer ten in forty, which is more than a tenth of a second.
         let mut real = 0.0;
-        for n in 0..600 {
-            sim.budget = if n % 12 < 2 { 0.0 } else { f64::INFINITY };
-            sim.frame(1.0 / 60.0);
-            real += 1.0 / 60.0;
-            assert_eq!(sim.reached, None, "it says it is behind at frame {n}");
+        for (busy, of) in [(2, 12), (10, 40)] {
+            for n in 0..600 {
+                sim.budget = if n % of < busy { 0.0 } else { f64::INFINITY };
+                sim.frame(1.0 / 60.0);
+                real += 1.0 / 60.0;
+                assert_eq!(sim.reached, None, "{busy} in {of}: behind at frame {n}");
+            }
+            let went = sim.seconds();
+            assert!((went - real).abs() < 0.002, "{busy} in {of}: {went}");
         }
-        assert!((sim.seconds() - real).abs() < 0.002, "{}", sim.seconds());
         // Stopped with some of it still to do, it goes on from where it was.
         sim.budget = 0.0;
         frames(&mut sim, &[1.0 / 60.0], 3);
