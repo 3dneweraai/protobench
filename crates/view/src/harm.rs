@@ -145,7 +145,7 @@ impl Shown {
                 };
                 (Thing::Wire(wire), path[path.len() / 2])
             }
-            Suffers::Pin(pin) => (Thing::Pin(pin), terminal(pin)),
+            Suffers::Pin(pin) => (Thing::Pin(pin), scene.place(pin)),
         };
         let number = item(thing, scene.bodies.len());
         if calm {

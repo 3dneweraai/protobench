@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 use protobench_library::Holes;
-use protobench_project::{COLUMNS, Kind, Terminal};
+use protobench_project::{Board, COLUMNS, Kind, Terminal};
 
 /// The board, as wide and as deep as an Uno.
 pub(crate) const BOARD: (f32, f32) = (68.6, 53.3);
@@ -70,6 +70,21 @@ pub fn terminal(terminal: Terminal) -> Vec3 {
             column: c,
         } => hole(column(c), rail(top, plus)),
     }
+}
+
+/// The same with this board: a pin of one that stands on the breadboard is where
+/// it goes through the board.
+pub fn place_on(board: Board, at: Terminal) -> Vec3 {
+    match board.seat(at) {
+        Some(hole) => terminal(hole) + Vec3::Y * top_of(board),
+        None => terminal(at),
+    }
+}
+
+/// How high the top of a board is over the holes it stands in.
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn top_of(board: Board) -> f32 {
+    board.package().top as f32
 }
 
 /// The hole of the breadboard nearest to a point on its top, if it is close.
@@ -211,7 +226,7 @@ pub fn fit_across(kind: Kind, column: u8) -> Option<Vec<Terminal>> {
     (reaches && inside).then(|| vec![hole(5, column), hole(4, column)])
 }
 
-/// The pins of the board for the legs of a part held over a point of the
+/// The pins of the Uno for the legs of a part held over a point of the
 /// headers: an LED fits in two of them, side by side.
 pub fn pins(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
     let (count, step) = match holes(kind) {
@@ -241,7 +256,7 @@ pub fn pins(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
     Some(legs)
 }
 
-/// Every pin of the board a project can use.
+/// Every pin of the Uno a project can use.
 pub(crate) fn board_pins() -> Vec<Terminal> {
     let digital = (0..14).map(Terminal::Digital);
     let analog = (0..6).map(Terminal::Analog);

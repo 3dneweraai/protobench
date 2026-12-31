@@ -299,7 +299,7 @@ impl App {
         let tall = (rect.height() - under).max(1.0);
         let aspect = free / tall;
         // Back as far as it takes when parts stand far out on the desk.
-        let mut camera = Camera::whole(aspect);
+        let mut camera = self.sim.scene.view(aspect);
         if is_above {
             camera = camera.from_above();
         }

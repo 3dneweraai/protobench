@@ -1,16 +1,18 @@
-//! A part, drawn from what its `drawing.json` says.
+//! A part, or a board that stands on the breadboard, drawn from what its
+//! `drawing.json` says.
 
 use glam::{Quat, Vec2, Vec3};
 use protobench_library::{
     Setting,
     drawing::{At, Color, Drawing, Glass, Light, Point, Rgb, Shape, Shine, Toward},
 };
-use protobench_project::{Kind, LedColor};
+use protobench_project::{Board, Kind, LedColor};
 
 use crate::{
     Body, Scene, decal, lcd,
     mesh::Paint,
     oled,
+    place::terminal,
     scene::{LEAD, Lamp, bands, light},
 };
 
@@ -51,7 +53,10 @@ impl Pen {
 
 /// A part being drawn: what it is, and where its legs are.
 struct Subject<'a> {
-    kind: Kind,
+    /// The name of its folder, which its labels are found by.
+    id: &'static str,
+    /// What it is at, when it is a choice of a color.
+    color: Option<LedColor>,
     drawing: &'a Drawing,
     settings: Vec<Setting>,
     /// The two that are only on a real table are among them.
@@ -71,6 +76,23 @@ pub(crate) fn packed([red, green, blue]: Rgb) -> u32 {
 }
 
 impl Subject<'_> {
+    /// The room it takes, drawn with this pen.
+    fn room(&self, pen: &Pen) -> Body {
+        let room = &self.drawing.body;
+        let center = pen.to(self.point(&room.at));
+        let [across, along] = room.half.each_ref().map(|half| self.number(half));
+        let [low, high] = room.tall.each_ref().map(|tall| self.number(tall));
+        let reach = if self.drawing.tilts {
+            pen.along.abs() * (across - along) + Vec3::new(along, 0.0, along)
+        } else {
+            pen.along.abs() * across + pen.front.abs() * along
+        };
+        Body {
+            min: center - reach + Vec3::Y * low,
+            max: center + reach + Vec3::Y * high,
+        }
+    }
+
     fn number(&self, formula: &protobench_library::Formula) -> f32 {
         near(formula.with(&self.settings))
     }
@@ -87,7 +109,7 @@ impl Subject<'_> {
         let color = match &paint.color {
             Color::Is(color) => packed(*color),
             Color::By { is, .. } => {
-                let color = self.kind.color().and_then(|color| is.get(color.word()));
+                let color = self.color.and_then(|color| is.get(color.word()));
                 color.copied().map_or(0, packed)
             }
             Color::Band { band, of } => {
@@ -118,7 +140,7 @@ impl Subject<'_> {
             Light::Is(Shine::Green) => LedColor::Green,
             Light::Is(Shine::Blue) => LedColor::Blue,
             Light::Is(Shine::White) => LedColor::White,
-            Light::By { .. } => self.kind.color().unwrap_or(LedColor::White),
+            Light::By { .. } => self.color.unwrap_or(LedColor::White),
         })
     }
 }
@@ -158,6 +180,37 @@ fn lies(drawing: &Drawing, legs: &[Vec3]) -> (Pen, Vec<Vec3>) {
     (pen, legs)
 }
 
+/// A board with its pins in the holes, and the pen it is drawn with.
+fn seated(board: Board) -> Option<(Subject<'static>, Pen)> {
+    let package = board.package();
+    let drawing = package.drawing.as_ref()?;
+    let legs: Vec<Vec3> = board.stands_in().map(|(_, hole)| terminal(hole)).collect();
+    if legs.is_empty() {
+        return None;
+    }
+    let (pen, legs) = lies(drawing, &legs);
+    let subject = Subject {
+        id: &package.id,
+        color: None,
+        drawing,
+        settings: Vec::new(),
+        legs,
+        level: pen.at.y,
+    };
+    Some((subject, pen))
+}
+
+/// The room a board takes over the breadboard, when it stands on it.
+pub fn standing(board: Board) -> Option<Body> {
+    seated(board).map(|(subject, pen)| subject.room(&pen))
+}
+
+/// A point of a board that stands on the breadboard, said from the middle of
+/// its pins as in its drawing.
+pub(crate) fn on_standing(board: Board, at: [f64; 3]) -> Option<Vec3> {
+    seated(board).map(|(_, pen)| pen.to(at.map(near)))
+}
+
 impl Scene {
     /// Draws a part with its legs at these places, or standing there on the
     /// desk at the end of its cable. Answers the space it takes.
@@ -171,26 +224,21 @@ impl Scene {
             lies(drawing, legs)
         };
         let subject = Subject {
-            kind,
+            id: &kind.package().id,
+            color: kind.color(),
             drawing,
             settings: kind.settings(),
             legs,
             level: pen.at.y,
         };
         self.shapes(&subject, &drawing.shapes, &pen);
+        subject.room(&pen)
+    }
 
-        let room = &drawing.body;
-        let center = pen.to(subject.point(&room.at));
-        let [across, along] = room.half.each_ref().map(|half| subject.number(half));
-        let [low, high] = room.tall.each_ref().map(|tall| subject.number(tall));
-        let reach = if drawing.tilts {
-            pen.along.abs() * (across - along) + Vec3::new(along, 0.0, along)
-        } else {
-            pen.along.abs() * across + pen.front.abs() * along
-        };
-        Body {
-            min: center - reach + Vec3::Y * low,
-            max: center + reach + Vec3::Y * high,
+    /// Draws a board with its pins in the holes, when it stands so.
+    pub(crate) fn seated(&mut self, board: Board) {
+        if let Some((subject, pen)) = seated(board) {
+            self.shapes(&subject, &subject.drawing.shapes, &pen);
         }
     }
 
@@ -305,7 +353,7 @@ impl Scene {
                 let corners = [corner, corner + down, corner + down + right, corner + right];
                 let mut ink = Paint::new(0xff_ff_ff, near(*rough));
                 (ink.spinner, ink.button) = (pen.spinner, pen.button);
-                let uvs = decal::label(subject.kind.package(), print, near(*inset));
+                let uvs = decal::label(subject.id, print, near(*inset));
                 self.mesh.face_with(&corners, &uvs, &ink);
             }
             Shape::Screen {
