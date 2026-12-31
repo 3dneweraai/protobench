@@ -510,6 +510,22 @@ fn a_circuit_that_is_not_safe_is_refused() {
 }
 
 #[test]
+fn a_circuit_with_no_ground_yet_is_right_as_far_as_it_goes() {
+    // Everything on its pins and nothing on GND or 5V: a digit, an LED of three
+    // colors and a buzzer hold each other through their leaks alone.
+    let parking = include_str!("../../../examples/parking/parking.json");
+    let mut project = Project::read(parking).unwrap();
+    let is_supply = |end: Terminal| end == at("GND") || end == at("5V");
+    let before = project.wires.len();
+    let wires = project.wires.iter();
+    let wires = wires.filter(|wire| !is_supply(wire.from) && !is_supply(wire.to));
+    project.wires = wires.cloned().collect();
+    assert_eq!(project.wires.len(), before - 2);
+    let verdict = judged(&project, &project);
+    assert!(matches!(verdict, Verdict::Right { .. }), "{verdict:?}");
+}
+
+#[test]
 fn a_part_that_drives_a_pin_is_not_driven_against() {
     let mut project = Project::empty("motion", "motion.hex");
     let legs = project.loose(3);
