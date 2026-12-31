@@ -3,17 +3,23 @@
 #
 #   scripts/ci-scope.sh <event> < the files that changed, one a line
 #
+# There are three answers.
+#
 # A pull request that keeps to its own files is checked in minutes: the lint,
 # the tests of the workspace, the page, and the window tests of the modules it
-# touches. All of it runs for what reaches main, for what is asked by hand, and
-# for a pull request that touches what everything else stands on. One that
-# changes what the workspace is built from also has its licenses and its oldest
+# touches. One that touches what every window stands on has every window test,
+# and so has what reaches main, where pull requests meet.
+#
+# Everything (Windows, the action, a real bootloader, KiCad, the oldest
+# compiler, the licenses) runs by the clock, when it is asked by hand, and for
+# a pull request that changes how things are built or checked. One that
+# changes what the workspace is built from has its licenses and its oldest
 # compiler checked, and no more of the window than its own files ask for.
 set -euo pipefail
 
 event=${1:?the event that began the run}
 
-# The six shards the whole of the window tests is dealt into.
+# Everything there is to check.
 whole() {
     echo "full=true"
     echo "deps=true"
@@ -22,20 +28,41 @@ whole() {
     echo "filter="
 }
 
-if [ "$event" != pull_request ]; then
-    whole
-    exit
-fi
+# Every window test, in six shards, and none of what only the whole has.
+windows() {
+    echo "full=false"
+    echo "deps=$1"
+    echo "shards=[1,2,3,4,5,6]"
+    echo "of=6"
+    echo "filter="
+}
 
-# The modules of the window that changed, whether anything wide did, and
-# whether what it is built from did.
+case "$event" in
+    pull_request) ;;
+    # Where pull requests meet: each was checked alone, the window says
+    # whether they hold together.
+    push)
+        windows false
+        exit
+        ;;
+    # By the clock and by hand.
+    *)
+        whole
+        exit
+        ;;
+esac
+
+# The modules of the window that changed, whether what every window stands on
+# did, whether how it is built or checked did, and whether what it is built
+# from did.
 modules=()
 wide=
+built=
 deps=false
 while IFS= read -r file; do
     case "$file" in
         # How it is built, what it is built from and how it is checked.
-        .github/* | action.yml | scripts/ci-* | scripts/web.sh | tools/* | deny.toml | rust-toolchain.toml) wide=yes ;;
+        .github/* | action.yml | scripts/ci-* | scripts/web.sh | tools/* | deny.toml | rust-toolchain.toml) built=yes ;;
         Cargo.toml | Cargo.lock | crates/*/Cargo.toml) deps=true ;;
         # What every window is drawn through.
         crates/app/src/app.rs | crates/app/src/main.rs) wide=yes ;;
@@ -51,8 +78,13 @@ while IFS= read -r file; do
     esac
 done
 
-if [ -n "$wide" ]; then
+if [ -n "$built" ]; then
     whole
+    exit
+fi
+
+if [ -n "$wide" ]; then
+    windows "$deps"
     exit
 fi
 
@@ -92,7 +124,7 @@ filter="^($(
 # Each takes some ten seconds. Past what two machines do in the time the page
 # takes to build, the whole is as quick, and says more.
 if [ "$tests" -gt 60 ]; then
-    whole
+    windows "$deps"
 elif [ "$tests" -gt 25 ]; then
     narrow "[1,2]" 2 "$filter"
 elif [ "$tests" -gt 0 ]; then
