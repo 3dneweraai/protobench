@@ -1,8 +1,8 @@
 # What is checked, and when
 
 Every pull request is checked by GitHub Actions (`.github/workflows/ci.yml`).
-The checks come at two speeds, so that a small change is answered in minutes
-and nothing reaches the site unchecked.
+The checks come in three sizes, so that a small change is answered in minutes
+and reaches `main` the same hour.
 
 ## The short one
 
@@ -19,22 +19,33 @@ A pull request that keeps to its own files gets:
   `palette/` runs `palette::`. A change that touches no module of the window
   runs none.
 
-## The whole
+When those are green it is merged. Nothing else is waited for.
 
-All of the above with every window test, in six shards, and also the tests on
-Windows, where every example has to run the same as on Linux to the last bit,
-the oldest Rust that is supported, the licenses and advisories of what it is
-built from, a program sent through a real bootloader, what is exported to
-KiCad opened by KiCad 9, and the action other repositories use, on a project
-that passes and on one that has to fail. It runs:
+## Every window
 
-- for every push to `main`, which is also what builds the site;
-- for a pull request that touches what the rest stands on: the workflows, the
-  scripts of the CI, `tools/`, or one of the files every window is drawn
+The short one with every window test, in six shards. It runs:
+
+- for every push to `main`, which is where pull requests meet: each was
+  checked alone, and this says whether they hold together;
+- for a pull request that touches one of the files every window is drawn
   through (`app.rs`, `main.rs`, `panels.rs`, `theme.rs`, `text.rs`,
   `trail.rs`);
 - for a pull request whose modules hold more than sixty window tests, where
-  the whole is as quick;
+  all of them are as quick.
+
+## Everything
+
+Every window, and also the tests on Windows, where every example has to run
+the same as on Linux to the last bit, the oldest Rust that is supported, the
+licenses and advisories of what it is built from, a program sent through a
+real bootloader, what is exported to KiCad opened by KiCad 9, and the action
+other repositories use, on a project that passes and on one that has to fail.
+It runs:
+
+- four times a day, by the clock, on `main`;
+- for a pull request that changes how things are built or checked: the
+  workflows, the scripts of the CI, `scripts/web.sh`, `tools/`, `action.yml`,
+  `deny.toml` or `rust-toolchain.toml`;
 - when it is asked for by hand, on any branch:
 
   ```sh
@@ -43,7 +54,7 @@ that passes and on one that has to fail. It runs:
 
   Its checks show on the pull request of that branch, beside the short ones.
 
-Which of the two a change gets is decided by `scripts/ci-scope.sh`, from the
+Which of the three a change gets is decided by `scripts/ci-scope.sh`, from the
 names of the files that changed, and `scripts/ci-scope.test.sh` says what it
 answers for each kind of change. To see what a change would get before
 pushing it:
@@ -55,9 +66,10 @@ git diff --name-only origin/main... | scripts/ci-scope.sh pull_request
 ## What follows from it
 
 A pull request that passed the short one can break a window test of another
-module, and the whole on `main` is what finds it. The site is only built from
-a `main` whose checks all passed, so a break does not reach people; it is
-mended by the next pull request.
+module, and the run of `main` is what finds it. A break on Windows, in the
+oldest Rust or in a license is found by the next run of the clock, some hours
+later at most. Either is mended by the next pull request: `main` is not held
+back for it, and neither is the site.
 
 A run on `main` is never stopped by the next thing that reaches it: that one
 waits, and when several are waiting only the newest runs.
@@ -68,7 +80,7 @@ or a machine that is not always free: simavr, ngspice and macOS.
 
 ## What it is built from
 
-A pull request that changes a `Cargo.toml` or `Cargo.lock` is not the whole:
+A pull request that changes a `Cargo.toml` or `Cargo.lock` does not get everything:
 it gets the short CI, and with it the oldest Rust that is supported and the
 licenses and advisories, which are what a new dependency can break. The line a
 new module adds to `crates/app/src/lib.rs` asks for nothing by itself: the
@@ -77,10 +89,18 @@ tests to run.
 
 ## The site
 
-What a push to `main` builds is published by the job "Publish the site" at
+What reaches `main` is published some minutes later at
 <https://3dneweraai.github.io/protobench/>, by GitHub Pages, for anyone with
-no account. The real tables of links to the stores and of prices are not in
-the repository: they are the secrets `PROTOBENCH_SHOP_LINKS` and
+no account. It has a workflow of its own, `.github/workflows/site.yml`, which
+builds the page and publishes it and runs no test: it waits for nothing, and
+the newest `main` is what is there. To publish again by hand:
+
+```sh
+gh workflow run Site --ref main
+```
+
+The real tables of links to the stores and of prices are not in the
+repository: they are the secrets `PROTOBENCH_SHOP_LINKS` and
 `PROTOBENCH_SHOP_PRICES`, each the JSON of its file, and go over the samples
 of `web/shop/` when they are set:
 
