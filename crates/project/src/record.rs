@@ -7,7 +7,6 @@ use protobench_engine_avr::PinUse;
 
 use crate::{
     Built, CHIP_LIMIT, Did, Project, Reversed, SUPPLY_LIMIT, Terminal,
-    build::chip_pin,
     lately::{BACK, History},
 };
 
@@ -66,24 +65,6 @@ impl Worst {
     }
 }
 
-/// The pins of the board that are pins of the chip.
-pub(crate) const PINS: [Terminal; 20] = {
-    let mut all = [Terminal::Digital(0); 20];
-    let mut n = 0;
-    while n < 20 {
-        // Below 20: it fits.
-        #[allow(clippy::cast_possible_truncation)]
-        let pin = n as u8;
-        all[n] = if n < 14 {
-            Terminal::Digital(pin)
-        } else {
-            Terminal::Analog(pin - 14)
-        };
-        n += 1;
-    }
-    all
-};
-
 /// What is kept of a run, step by step. A look at it at any time is
 /// [`Record::facts`].
 #[derive(Debug, Clone, Default)]
@@ -100,7 +81,9 @@ pub struct Record {
     burnt: Vec<Option<f64>>,
     /// Steps in a row in which the board gave more than it can.
     heavy: u32,
-    uses: [PinUse; 20],
+    /// What the program does with each pin of the board that is one of the
+    /// chip.
+    uses: Vec<(Terminal, PinUse)>,
     /// The last seconds, as they went.
     pub(crate) history: History,
 }
@@ -166,10 +149,10 @@ impl Record {
         self.burnt
             .extend((0..built.count_parts()).map(|part| built.burnt_by(part)));
         if let Some(chip) = built.avr() {
-            self.uses = PINS.map(|pin| {
-                let pin = chip_pin(pin);
-                pin.map(|pin| chip.pin_use(pin)).unwrap_or_default()
-            });
+            let pins = built.board.pins().iter();
+            self.uses.clear();
+            self.uses
+                .extend(pins.map(|(at, pin)| (*at, chip.pin_use(*pin))));
         }
     }
 
@@ -203,7 +186,7 @@ impl Record {
             chip: self.chip,
             supply: self.supply,
             heavy: self.heavy,
-            uses: self.uses,
+            uses: self.uses.clone(),
             burnt: self.burnt.clone(),
             history: History::default(),
         }
@@ -241,7 +224,7 @@ impl Record {
         let pins = self.pins.iter();
         Facts {
             is_awake: self.now >= AWAKE,
-            uses: self.uses,
+            uses: self.uses.clone(),
             parts: most(&self.parts),
             reversed: most(&self.reversed),
             pins: pins.filter_map(|(p, w)| Some((*p, w.most()?))).collect(),
@@ -258,7 +241,9 @@ impl Record {
 pub struct Facts {
     /// Whether the program ran for long enough to have got to every pin.
     pub(crate) is_awake: bool,
-    uses: [PinUse; 20],
+    /// What the program does with each pin of the board that is one of the
+    /// chip.
+    uses: Vec<(Terminal, PinUse)>,
     parts: Vec<Option<f64>>,
     reversed: Vec<Option<f64>>,
     /// Each pin that gave or took too much, and how much.
@@ -273,8 +258,8 @@ pub struct Facts {
 impl Facts {
     /// What the program does with a pin of the board.
     pub fn pin(&self, pin: Terminal) -> PinUse {
-        let place = PINS.iter().position(|known| *known == pin);
-        place.map(|place| self.uses[place]).unwrap_or_default()
+        let place = self.uses.iter().find(|(at, _)| *at == pin);
+        place.map(|(_, does)| *does).unwrap_or_default()
     }
 
     /// Only what the program does with the pins, and nothing that was measured:
@@ -283,7 +268,7 @@ impl Facts {
     pub fn of_the_program(&self) -> Self {
         Self {
             is_awake: self.is_awake,
-            uses: self.uses,
+            uses: self.uses.clone(),
             parts: Vec::new(),
             reversed: Vec::new(),
             pins: Vec::new(),

@@ -15,7 +15,7 @@ use std::mem::discriminant;
 
 use protobench_engine_avr::Reads;
 
-use crate::{Facts, Kind, Project, Reversed, SUPPLY_LIMIT, Terminal, record::PINS};
+use crate::{Facts, Kind, Project, Reversed, SUPPLY_LIMIT, Terminal};
 use wiring::{How, Way, Wiring};
 
 /// How much a finding matters, the worst first.
@@ -657,7 +657,8 @@ impl Search<'_> {
     fn pins(&mut self, facts: &Facts) {
         let (mut bare, mut led) = (Vec::new(), Vec::new());
         let (mut untouched, mut parts_untouched) = (Vec::new(), Vec::new());
-        for pin in PINS {
+        let board = self.wiring.project.board();
+        for &(pin, _) in board.pins() {
             let does = facts.pin(pin);
             let net = self.wiring.pins.iter().find(|(at, _)| *at == pin);
             let net = net.map(|(_, net)| *net);
@@ -668,9 +669,9 @@ impl Search<'_> {
                     self.wiring.pins_on(net).count() > 1 || self.wiring.has_generator(net)
                 });
                 let uses = does.was_output || does.reads == Reads::Yes || does.is_measured;
-                // The board has an LED on pin 13. The SPI takes four pins and
-                // most of what is on it needs fewer.
-                let is_own = pin == Terminal::Digital(13) || does.is_on_bus;
+                // The board has an LED on one. The SPI takes four pins and most
+                // of what is on it needs fewer.
+                let is_own = pin == board.light() || does.is_on_bus;
                 let is_wire = matches!(pin, Terminal::Analog(4 | 5)) && does.is_on_bus;
                 let ends = net.filter(|_| !joins);
                 let ends = ends.map_or(Vec::new(), |net| self.wiring.dead_ends(net));

@@ -11,7 +11,6 @@ use crate::{
     Terminal, Trouble,
     findings::wiring::{How, Way, Wiring},
     lately::{Lately, share},
-    record::PINS,
 };
 
 /// More than this often a second, a light that goes on and off looks as if it
@@ -283,8 +282,10 @@ impl<'a> Trace<'a> {
             let mut nets = self.wiring.pins.iter().filter(|(at, _)| at == pin);
             is_used && !does.is_on_bus && nets.all(|(_, net)| self.wiring.parts_on(*net).is_empty())
         };
-        let own = Terminal::Digital(13);
-        let mut pins = PINS.into_iter().filter(|pin| *pin != own);
+        let board = self.project.board();
+        let own = board.light();
+        let pins = board.pins().iter().map(|(at, _)| *at);
+        let mut pins = pins.filter(|pin| *pin != own);
         let pin = pins.find(is_astray).or(Some(own).filter(is_astray))?;
         let hole = self.project.wires.iter().find_map(|wire| {
             let ends = [(wire.from, wire.to), (wire.to, wire.from)];
