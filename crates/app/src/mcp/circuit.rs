@@ -887,8 +887,8 @@ fn board_of(told: &Value) -> Result<Board, String> {
 }
 
 /// What to say of the holes that were named and that nothing else uses, when a
-/// pin is called the same in upper case: `d9` was meant as `D9`.
-pub(crate) fn mistaken(told: &Value) -> String {
+/// pin of the board is called the same in upper case: `d9` was meant as `D9`.
+pub(crate) fn mistaken(board: Board, told: &Value) -> String {
     let lists = |key: &str| told[key].as_array().into_iter().flatten();
     let parts = lists("parts").filter_map(|part| part["legs"].as_array());
     let ends = lists("nets")
@@ -909,10 +909,12 @@ pub(crate) fn mistaken(told: &Value) -> String {
     for hole in named.iter().filter(|end| is_hole(**end)) {
         let name = hole.to_string();
         let pin = name.to_ascii_uppercase();
-        let is_shared = named
-            .iter()
-            .any(|other| other != hole && other.strip() == hole.strip());
-        if pin != name && !is_shared && Terminal::parse(&pin).is_some_and(is_pin) {
+        let is_shared = board.pin_by(*hole).is_some()
+            || named
+                .iter()
+                .any(|other| other != hole && other.strip() == hole.strip());
+        let is_pin = Terminal::parse(&pin).is_some_and(|pin| board.has(pin));
+        if pin != name && !is_shared && is_pin {
             let _ = writeln!(
                 said,
                 "{name} is a hole of the breadboard, and nothing else that was told is joined to \
