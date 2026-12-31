@@ -451,3 +451,15 @@ fn what_a_board_says_is_read_on_a_phone() {
     harness.run_steps(8);
     chooses(&mut harness, "UART", "scope-uart-phone.png");
 }
+
+#[test]
+fn on_a_nano_the_pins_in_use_are_offered_though_no_wire_ends_in_them() {
+    let sim = crate::explain::tests::on_a_nano();
+    let project = &sim.opened.project;
+    let (pins, legs) = points(&sim);
+    assert_eq!(pins, [pin("D2"), pin("D8")]);
+    // A leg in the column of a pin is that pin, and is not offered twice.
+    let is_on_pin = |leg: &Terminal| project.board.pin_by(*leg).is_some();
+    assert!(!legs.iter().any(is_on_pin), "{legs:?}");
+    assert!(!legs.is_empty());
+}

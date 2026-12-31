@@ -378,11 +378,11 @@ pub(crate) fn how(kind: Kind) -> Words {
             "Each dot gives its own light, so there is no backlight, and black takes no power. \
              It is connected by I²C, a bus of two wires: SDA on A4 and SCL on A5. Its address is \
              0x3C and its chip is the SSD1306. The Adafruit SSD1306 library keeps the picture in \
-             1024 of the 2048 bytes of memory of the Uno; U8g2 can use less.",
+             1024 of the 2048 bytes of memory of the chip; U8g2 can use less.",
             "Cada ponto tem luz própria, então não há luz de fundo e o preto não gasta energia. \
              É ligada por I²C, um barramento de dois fios: SDA no A4 e SCL no A5. O endereço é \
              0x3C e o chip é o SSD1306. A biblioteca Adafruit SSD1306 guarda a imagem em 1024 \
-             dos 2048 bytes de memória do Uno; a U8g2 pode usar menos.",
+             dos 2048 bytes de memória do chip; a U8g2 pode usar menos.",
         ],
         Kind::Ws2812 => [
             "Each light has a WS2812B chip that takes its own color from DIN and passes the rest \

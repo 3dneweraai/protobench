@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use protobench_project::{Kind, LedColor};
+use protobench_project::{Board, Kind, LedColor};
 pub(crate) use protobench_project::{capacitance, nominal, quantity};
 
 /// A language the window speaks.
@@ -112,6 +112,12 @@ pub(crate) fn short(name: &str, most: usize) -> String {
     }
     let start: String = name.chars().take(most.saturating_sub(1)).collect();
     format!("{}…", start.trim_end())
+}
+
+/// What a board is called.
+pub(crate) fn board_name(board: Board) -> &'static str {
+    let [english, portuguese] = board.called();
+    tr(english, portuguese)
 }
 
 /// What a part is, in a few words.
