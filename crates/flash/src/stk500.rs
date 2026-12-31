@@ -1,5 +1,5 @@
 //! What is said to the bootloader: the STK500 protocol, version 1, as far as
-//! optiboot has it.
+//! optiboot has it. That of a Mega speaks version 2, which is in `version2`.
 //!
 //! Every command ends in a space, and every answer is between two bytes, one
 //! that says it is in step and one that says it is done. A command that does
@@ -19,7 +19,9 @@
 
 use std::time::Duration;
 
-use crate::{BAUD, Chip, Failure, Image, Problem, Transport, Way, image::PAGE};
+use crate::{BAUD, Chip, Failure, Image, Problem, Transport, Way, way::Speech};
+
+pub(crate) mod version2;
 
 /// What ends a command, and what is around an answer.
 const END: u8 = b' ';
@@ -102,7 +104,7 @@ pub async fn send(
     image: &Image,
     mut tell: impl FnMut(Progress),
 ) -> Result<Sent, Failure> {
-    let mut link = Link::new(port);
+    let mut link = Link::new(port, image.way());
     let sent = link.send(image, &mut tell).await;
     link.settle().await;
     sent.map_err(|problem| Failure {
@@ -115,8 +117,8 @@ pub async fn send(
 /// and changes nothing in it. The program it has starts again, as it does after
 /// any reset.
 pub async fn identify(port: &mut impl Transport, way: Way) -> Result<Board, Problem> {
-    let mut link = Link::new(port);
-    let board = link.meet(way, &mut |_| {}).await;
+    let mut link = Link::new(port, way);
+    let board = link.meet(&mut |_| {}).await;
     if board.is_ok() {
         link.leave().await;
     }
@@ -138,14 +140,19 @@ struct Link<'a, T> {
     has_begun: bool,
     /// The speed of the port.
     baud: u32,
+    way: Way,
+    /// Of the last message, in version 2.
+    number: u8,
 }
 
 impl<'a, T: Transport> Link<'a, T> {
-    fn new(port: &'a mut T) -> Self {
+    fn new(port: &'a mut T, way: Way) -> Self {
         Self {
             port,
             has_begun: false,
             baud: BAUD,
+            way,
+            number: 0,
         }
     }
 
@@ -169,10 +176,13 @@ impl<'a, T: Transport> Link<'a, T> {
         image: &Image,
         tell: &mut impl FnMut(Progress),
     ) -> Result<Sent, Problem> {
-        let board = self.meet(image.way(), tell).await?;
-        if board.chip != Chip::UNO {
+        let board = self.meet(tell).await?;
+        if board.chip != self.way.chip {
             self.leave().await;
-            return Err(Problem::OtherChip(board.chip));
+            return Err(Problem::OtherChip {
+                chip: board.chip,
+                way: self.way,
+            });
         }
         self.put(image, tell).await?;
         self.leave().await;
@@ -183,7 +193,8 @@ impl<'a, T: Transport> Link<'a, T> {
     }
 
     /// Resets the board until its bootloader answers, and asks what it is.
-    async fn meet(&mut self, way: Way, tell: &mut impl FnMut(Progress)) -> Result<Board, Problem> {
+    async fn meet(&mut self, tell: &mut impl FnMut(Progress)) -> Result<Board, Problem> {
+        let way = self.way;
         let mut heard = false;
         let (resets, asks) = match way.bauds {
             [_] => (RESETS, ASKS),
@@ -195,8 +206,7 @@ impl<'a, T: Transport> Link<'a, T> {
             self.rate(*baud).await?;
             self.reset().await?;
             for _ in 0..asks {
-                self.port.write(&[HELLO, END]).await?;
-                match self.reply().await? {
+                match self.greet().await? {
                     Reply::InStep => {
                         // The answer to a word before this one may be on its
                         // way still.
@@ -245,8 +255,13 @@ impl<'a, T: Transport> Link<'a, T> {
         Ok(self.port.read(into, left).await?)
     }
 
-    /// Waits for the answer to the first word, over what else may come.
-    async fn reply(&mut self) -> Result<Reply, Problem> {
+    /// Says the first word, and waits for the answer to it over what else may
+    /// come.
+    async fn greet(&mut self) -> Result<Reply, Problem> {
+        if self.way.speech == Speech::Second {
+            return self.sign_on().await;
+        }
+        self.port.write(&[HELLO, END]).await?;
         let end = self.port.clock() + HEARD;
         let (mut last, mut byte) = (None, [0]);
         while self.read(&mut byte, end).await? > 0 {
@@ -263,6 +278,14 @@ impl<'a, T: Transport> Link<'a, T> {
     }
 
     async fn ask_what_it_is(&mut self) -> Result<Board, Problem> {
+        if self.way.speech == Speech::Second {
+            let (chip, bootloader) = self.who().await?;
+            return Ok(Board {
+                chip,
+                bootloader,
+                baud: self.baud,
+            });
+        }
         let mut chip = [0; 3];
         self.ask(&[SIGNATURE], &mut chip).await?;
         let (mut major, mut minor) = ([0], [0]);
@@ -278,45 +301,72 @@ impl<'a, T: Transport> Link<'a, T> {
     /// Writes the program and reads it back.
     async fn put(&mut self, image: &Image, tell: &mut impl FnMut(Progress)) -> Result<(), Problem> {
         let of = image.size();
+        let mut done = 0;
         tell(Progress::Writing(0, of));
         for (at, page) in image.pages() {
             self.go_to(at).await?;
-            let mut command = vec![WRITE];
-            command.extend(LENGTH);
-            command.push(FLASH);
-            command.extend(page);
             self.has_begun = true;
-            self.ask(&command, &mut []).await?;
-            tell(Progress::Writing((usize::from(at) + PAGE).min(of), of));
+            self.write(&page).await?;
+            done += page.len();
+            tell(Progress::Writing(done.min(of), of));
         }
+        let mut done = 0;
         tell(Progress::Checking(0, of));
         for (at, page) in image.pages() {
             self.go_to(at).await?;
-            let [high, low] = LENGTH;
-            let mut there = [0; PAGE];
-            self.ask(&[READ, high, low, FLASH], &mut there).await?;
+            let there = self.read_back(page.len()).await?;
             let other = page.iter().zip(&there).position(|(a, b)| a != b);
             if let Some(place) = other {
-                // A place in a page: below 128.
-                let place = u16::try_from(place).unwrap_or(0);
+                // A place in a page: below 256.
+                let place = u32::try_from(place).unwrap_or(0);
                 return Err(Problem::Differs { at: at + place });
             }
-            tell(Progress::Checking((usize::from(at) + PAGE).min(of), of));
+            done += page.len();
+            tell(Progress::Checking(done.min(of), of));
         }
         Ok(())
     }
 
     /// Says which page comes next, by the address of its first byte.
-    async fn go_to(&mut self, at: u16) -> Result<(), Problem> {
-        // The bootloader counts in words.
-        let [low, high] = (at / 2).to_le_bytes();
+    async fn go_to(&mut self, at: u32) -> Result<(), Problem> {
+        if self.way.speech == Speech::Second {
+            return self.point_at(at).await;
+        }
+        // The bootloader counts in words, and its chip has 16 K of them.
+        let [low, high, ..] = (at / 2).to_le_bytes();
         self.ask(&[ADDRESS, low, high], &mut []).await
+    }
+
+    /// Writes the page it is at.
+    async fn write(&mut self, page: &[u8]) -> Result<(), Problem> {
+        if self.way.speech == Speech::Second {
+            return self.write_page(page).await;
+        }
+        let [high, low] = length(page.len());
+        let mut command = vec![WRITE, high, low, FLASH];
+        command.extend(page);
+        self.ask(&command, &mut []).await
+    }
+
+    /// Reads the page it is at, of this many bytes.
+    async fn read_back(&mut self, bytes: usize) -> Result<Vec<u8>, Problem> {
+        let mut there = vec![0; bytes];
+        if self.way.speech == Speech::Second {
+            self.read_page(&mut there).await?;
+        } else {
+            let [high, low] = length(bytes);
+            self.ask(&[READ, high, low, FLASH], &mut there).await?;
+        }
+        Ok(there)
     }
 
     /// Lets the program run. The bootloader does so by itself a second after
     /// the last word, so there is nothing to say if it does not answer.
     async fn leave(&mut self) {
-        let _ = self.ask(&[LEAVE], &mut []).await;
+        let _ = match self.way.speech {
+            Speech::First => self.ask(&[LEAVE], &mut []).await,
+            Speech::Second => self.let_go().await,
+        };
     }
 
     /// Sends a command and takes its answer.
@@ -346,5 +396,6 @@ impl<'a, T: Transport> Link<'a, T> {
 }
 
 /// The bytes of a page, as a command says them: the high one first.
-const LENGTH: [u8; 2] = [0, 128];
-const _: () = assert!(PAGE == 128);
+fn length(bytes: usize) -> [u8; 2] {
+    u16::try_from(bytes).unwrap_or(0).to_be_bytes()
+}
