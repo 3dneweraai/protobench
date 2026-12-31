@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn the_filter_of_the_example_is_measured() {
         let args =
-            json!({"path": "example:filter", "into": "D9", "out": "C1.+", "from": 0.3, "to": 100});
+            json!({"path": "example:filter", "into": "D9", "out": "C1.+", "from": 0.1, "to": 100});
         let (told, wrong) = call("sweep", &args);
         assert!(!wrong, "{told}");
         // 10 kΩ and 10 µF.
