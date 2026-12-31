@@ -21,7 +21,7 @@ process are adapters, and swapping one does not touch the rest.
 | `assembly` | The steps that build a project on a real table, one part or one wire at a time, and what each says. |
 | `air` | What is around an antenna: an access point, and behind it a network with addresses, names, the time, a web server and an MQTT broker, all inside the simulation. |
 | `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
-| `library` | What each part says of itself, from its folder in [`library`](../library/): its legs, what is between them, how much it takes. See [parts as packages](part-packages.md). |
+| `library` | What each part says of itself, from its folder in [`library`](../library/): its legs, what is between them, how much it takes, what is said of it, its symbol and its drawing. See [parts as packages](part-packages.md). |
 | `project` | The project file, and the bench it describes. |
 | `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |
 | `publish` | A project in a public repository on GitHub: putting it there, opening one, and its versions, there and on this computer. |

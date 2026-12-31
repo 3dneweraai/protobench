@@ -3068,6 +3068,7 @@ name = "protobench-arrange"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "protobench-library",
  "protobench-project",
  "protobench-view",
 ]
@@ -3078,6 +3079,7 @@ version = "0.1.0"
 dependencies = [
  "libm",
  "protobench-arrange",
+ "protobench-library",
  "protobench-project",
  "protobench-selftest",
 ]
@@ -3244,6 +3246,7 @@ dependencies = [
  "protobench-core",
  "protobench-engine-avr",
  "protobench-instruments",
+ "protobench-library",
  "protobench-parts",
  "protobench-project",
  "saphyr-parser",
@@ -3255,6 +3258,7 @@ dependencies = [
 name = "protobench-schematic"
 version = "0.1.0"
 dependencies = [
+ "protobench-library",
  "protobench-project",
 ]
 
@@ -3279,6 +3283,7 @@ dependencies = [
  "glam",
  "image",
  "pollster",
+ "protobench-library",
  "protobench-project",
  "wgpu",
 ]
