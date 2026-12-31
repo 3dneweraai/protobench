@@ -868,16 +868,16 @@ fn an_example_goes_on_a_nano_and_back() {
 #[test]
 fn a_leg_goes_in_the_column_of_its_pin_with_no_wire() {
     let mut project = Project::empty("one", "one.hex").on(nano());
-    // From pin 9, in `g4`, to the ground in `g12`, by three wires and a row.
+    // From pin 5, in `g8`, to the ground in `g12`, by three wires and a row.
     project.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("b20"), at("b24")]);
-    project.add_wire(at("h4"), at("a20"));
+    project.add_wire(at("h8"), at("a20"));
     project.add_wire(at("a24"), at("a26"));
     project.add_wire(at("c26"), at("h12"));
     let after = arrange(&project, Way::Breadboard).unwrap().project;
     assert_eq!(after.wires, []);
     let pins = after.parts[0].legs.iter().map(|leg| nano().pin_by(*leg));
     let pins: Vec<_> = pins.map(|pin| pin.unwrap().strip().to_string()).collect();
-    assert_eq!(pins, ["D9", "GND"]);
+    assert_eq!(pins, ["D5", "GND"]);
 }
 
 #[test]
