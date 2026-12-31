@@ -305,7 +305,7 @@ mod tests {
             (50 * US + near, 50 * US - near),
         ] {
             let mut capture = Capture::new(vec!["A0".to_owned()], us(0));
-            capture.take(&[vec![low.clone(), rise(first)]], us(100));
+            capture.take(&[vec![low, rise(first)]], us(100));
             capture.along_to(us(20));
             let mut again = vec![still(20, 0.0).remove(0)];
             again.extend((second <= 50 * US).then(|| rise(second)));
