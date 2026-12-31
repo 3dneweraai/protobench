@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 
 use super::*;
 
+/// A circuit on another board than an Uno.
+mod boards;
 /// What is wrong with a circuit is told as data, and cured by its name.
 mod problems;
 /// What is of a person is not lost, and what is wrong is said.
