@@ -20,7 +20,7 @@ mod zip;
 
 use std::collections::BTreeSet;
 
-use protobench_project::{Board, NetKind, Netlist, Part, Project, Terminal};
+use protobench_project::{Board, NetKind, Netlist, Part, Project};
 
 use crate::{
     PinOf, Schematic,
