@@ -14,9 +14,50 @@ pub(crate) const PORTS: usize = 11;
 pub(crate) const B: usize = 1;
 pub(crate) const C: usize = 2;
 pub(crate) const D: usize = 3;
+const E: usize = 4;
+const G: usize = 6;
+const H: usize = 7;
+const L: usize = 10;
 const LETTERS: [char; PORTS] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K', 'L'];
 
 const SUPPLY: Volt = Volt(5.0);
+
+/// A timer, by where it is on the chip.
+#[derive(Debug, Clone)]
+pub(crate) struct Timer {
+    pub(crate) n: u16,
+    /// `TCCRnA`, from which the others are counted.
+    pub(crate) at: u16,
+    /// Whether it is of 16 bits, and not of 8.
+    pub(crate) wide: bool,
+    /// The pins of its outputs.
+    pub(crate) outputs: Vec<(usize, u16)>,
+    /// `Tn`, whose edges it counts.
+    pub(crate) clock: Option<(usize, u16)>,
+}
+
+impl Timer {
+    /// `TIMSKn`.
+    pub(crate) fn mask(&self) -> u16 {
+        0x6e + self.n
+    }
+
+    /// `TCNTn`.
+    pub(crate) fn count(&self) -> u16 {
+        self.at + if self.wide { 4 } else { 2 }
+    }
+
+    /// `ICRn`, of one of 16 bits.
+    pub(crate) fn capture(&self) -> u16 {
+        self.at + 6
+    }
+
+    /// `OCRnA`, for 0, and those after it.
+    pub(crate) fn compare(&self, x: usize) -> u16 {
+        let x = u16::try_from(x).unwrap();
+        self.at + if self.wide { 8 + 2 * x } else { 3 + x }
+    }
+}
 
 /// A chip.
 #[derive(Debug, Clone, Copy)]
@@ -114,6 +155,47 @@ impl Rig {
     /// `DDRx` of a port, as OUT names it. `PORTx` is after it.
     pub(crate) fn ddr(port: usize) -> u16 {
         3 * u16::try_from(port).unwrap() + 1
+    }
+
+    /// The same, as STS names it.
+    pub(crate) fn ddr_at(port: usize) -> u16 {
+        // The ports from H on are past those the short instructions reach.
+        let far = if port < 7 { 0x21 } else { 0x101 - 3 * 7 };
+        far + 3 * u16::try_from(port).unwrap()
+    }
+
+    /// Its timers.
+    pub(crate) fn timers(self) -> Vec<Timer> {
+        let timer = |n, at, outputs: &[(usize, u16)], clock| Timer {
+            n,
+            at,
+            wide: !matches!(n, 0 | 2),
+            outputs: outputs.to_vec(),
+            clock,
+        };
+        if self.is_mega() {
+            vec![
+                timer(0, 0x44, &[(B, 7), (G, 5)], Some((D, 7))),
+                timer(1, 0x80, &[(B, 5), (B, 6), (B, 7)], Some((D, 6))),
+                timer(2, 0xb0, &[(B, 4), (H, 6)], None),
+                timer(3, 0x90, &[(E, 3), (E, 4), (E, 5)], Some((E, 6))),
+                timer(4, 0xa0, &[(H, 3), (H, 4), (H, 5)], Some((H, 7))),
+                timer(5, 0x120, &[(L, 3), (L, 4), (L, 5)], Some((L, 2))),
+            ]
+        } else {
+            vec![
+                timer(0, 0x44, &[(D, 6), (D, 5)], Some((D, 4))),
+                timer(1, 0x80, &[(B, 1), (B, 2)], Some((D, 5))),
+                timer(2, 0xb0, &[(B, 3), (D, 3)], None),
+            ]
+        }
+    }
+
+    /// The high byte of an address of the RAM that a pointer may start from,
+    /// give or take the three after it.
+    pub(crate) fn page(self) -> u16 {
+        // The larger chip has no RAM yet at 0x100, and a pointer may go back.
+        if self.is_mega() { 4 } else { 2 }
     }
 
     /// Where the RAM ends, and a stack begins.

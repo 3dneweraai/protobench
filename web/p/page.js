@@ -341,6 +341,7 @@ const showCode = () => {
 const show = () => {
   document.documentElement.lang = portuguese ? "pt-BR" : "en";
   at("languages").setAttribute("aria-label", say("Language", "Idioma"));
+  at("gallery").textContent = say("Gallery", "Galeria");
   segments(at("languages"), portuguese ? "pt" : "en", (picked) => {
     portuguese = picked === "pt";
     translate();

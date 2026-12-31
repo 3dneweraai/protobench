@@ -14,6 +14,8 @@ use protobench_project::Project;
 use protobench_publish::Repository;
 use protobench_view::{Camera, Thing};
 
+#[cfg(any(test, target_arch = "wasm32"))]
+use crate::{EXAMPLES, Opened};
 use crate::{
     app::{App, NARROW},
     carry,
@@ -58,7 +60,10 @@ pub(crate) struct Visit {
     pub(crate) linked: Option<Project>,
     /// Whether that is what is on the bench, with nothing built on it.
     pub(crate) here: bool,
-    /// The repository the address of the page names.
+    /// What the project is asked for by, when it is one of ours.
+    #[cfg(target_arch = "wasm32")]
+    example: Option<String>,
+    /// The query the address of the page has for the project.
     #[cfg(target_arch = "wasm32")]
     addressed: Option<String>,
     /// The name of the project the page is called after.
@@ -106,6 +111,16 @@ pub(crate) fn asks_for_a_copy(query: &str) -> bool {
     query.split('&').any(|pair| pair == "remix")
 }
 
+/// The example of ours that a link names, as the public gallery does:
+/// `?example=crossing`.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) fn example_in(query: &str) -> Option<&str> {
+    let query = query.strip_prefix('?').unwrap_or(query);
+    query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("example="))
+}
+
 impl App {
     /// Shows how to have a copy of the project that a link asked to copy: an
     /// account first, and then the panel with what makes one. It is made only
@@ -146,17 +161,50 @@ impl App {
             self.tell_for(&format!("{opening} {at}…"), LONG);
             #[cfg(target_arch = "wasm32")]
             {
-                self.visit.addressed = Some(at.clone());
+                self.visit.addressed = Some(format!("?open={at}"));
             }
             self.visit.pending = Some(at);
         } else {
-            let none = tr(
-                "This link names no project. One that does ends in ?open=owner/name.",
-                "Este link não aponta para nenhum projeto. Um que aponta termina em \
-                 ?open=dono/nome.",
-            );
-            self.tell_for(none, LONG);
+            self.names_none();
         }
+    }
+
+    #[cfg(any(test, target_arch = "wasm32"))]
+    fn names_none(&mut self) {
+        let none = tr(
+            "This link names no project. One that does ends in ?open=owner/name.",
+            "Este link não aponta para nenhum projeto. Um que aponta termina em \
+             ?open=dono/nome.",
+        );
+        self.tell_for(none, LONG);
+    }
+
+    /// Opens one of ours that a link names, as it comes: whoever has no
+    /// account sees it run, and what the page kept is still what it keeps.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn open_ours(&mut self, name: &str) {
+        let example = EXAMPLES.iter().find(|example| example.slug() == name);
+        let opened = example.and_then(|example| {
+            let read = Opened::read(example.project, |_| Ok(example.hex.to_owned()));
+            let mut opened = read.ok()?;
+            tr(example.name[0], example.name[1]).clone_into(&mut opened.project.name);
+            Some(opened)
+        });
+        let Some(opened) = opened else {
+            self.names_none();
+            return;
+        };
+        self.asked = None;
+        self.leave_version();
+        self.versions_turn();
+        self.visit.linked = Some(opened.project.clone());
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.visit.example = Some(name.to_owned());
+        }
+        self.exchange(opened);
+        self.keep();
+        self.see_all();
     }
 
     /// What a link asked for did not come: that is said for longer, and the
@@ -241,7 +289,11 @@ impl App {
         if self.visit.pending.is_some() {
             return;
         }
-        let wanted = linked.repository.clone().filter(|_| self.visit.here);
+        let wanted = match (&linked.repository, &self.visit.example) {
+            _ if !self.visit.here => None,
+            (Some(at), _) => Some(format!("?open={at}")),
+            (None, example) => example.as_ref().map(|name| format!("?example={name}")),
+        };
         if wanted == self.visit.addressed {
             return;
         }
@@ -249,7 +301,7 @@ impl App {
             return;
         };
         let address = match &wanted {
-            Some(at) => format!("{path}?open={at}"),
+            Some(query) => format!("{path}{query}"),
             None => path,
         };
         let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&address));
@@ -645,7 +697,7 @@ mod tests {
     use protobench_project::Kind;
 
     use super::*;
-    use crate::{Opened, app::tests::picture};
+    use crate::app::tests::picture;
 
     type Window = Harness<'static, App>;
 
@@ -871,6 +923,84 @@ mod tests {
         ] {
             assert!(!asks_for_a_copy(query), "{query}");
         }
+    }
+
+    #[test]
+    fn a_link_names_one_of_ours() {
+        assert_eq!(example_in("?example=crossing"), Some("crossing"));
+        assert_eq!(example_in("lang=pt&example=dimmer&x"), Some("dimmer"));
+        for query in ["", "?", "?open=ada/lamp", "?examples=crossing", "?example"] {
+            assert_eq!(example_in(query), None, "{query}");
+        }
+    }
+
+    /// The gallery is built with no Protobench at hand, so it has a list of
+    /// its own of what ours are called and say: `scripts/gallery-ours.json`.
+    #[test]
+    fn the_gallery_has_each_example_as_it_is_here() {
+        let list = include_str!("../../../scripts/gallery-ours.json");
+        let list: serde_json::Value = serde_json::from_str(list).unwrap();
+        let there = list["examples"].as_array().unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        assert_eq!(there.len(), EXAMPLES.len());
+        for (there, example) in there.iter().zip(&EXAMPLES) {
+            let called = example.slug();
+            assert_eq!(there["example"], called);
+            assert_eq!(there["name"], serde_json::json!(example.name), "{called}");
+            assert_eq!(there["about"], serde_json::json!(example.about), "{called}");
+            let file = there["file"].as_str().unwrap();
+            let file = root.join(file);
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text == example.project, "{called} is not {file:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn one_of_ours_opens_by_a_link_to_anyone_until_something_is_built_on_it() {
+        let gate = tr("Connect your GitHub", "Conecte seu GitHub");
+        let build_on_it = tr("Connect to build", "Conectar para montar");
+        let mut harness = crate::app::tests::window(vec2(1360.0, 860.0), Theme::Dark);
+        harness.run_steps(4);
+        harness.state_mut().github.disconnect();
+        // On any computer it gets as far.
+        harness.state_mut().sim.budget = f64::INFINITY;
+        harness.run_steps(4);
+        assert!(shows(&harness, gate));
+        let kept = store::kept::project();
+        let before = harness.state().sim.opened.clone();
+
+        // One that is not there says so, and the bench stays as it was.
+        harness.state_mut().open_ours("toaster");
+        harness.run_steps(3);
+        let said = harness.state().said.clone().unwrap().0;
+        assert!(shows(&harness, &said) && shows(&harness, gate), "{said}");
+        assert_eq!(harness.state().sim.opened, before);
+
+        // One that is shows whole and runs, with no account.
+        harness.state_mut().open_ours("parking-sensor");
+        harness.run_steps(10);
+        picture(&mut harness, "visit-ours.png");
+        let app = harness.state();
+        assert_eq!(app.sim.opened.project.parts.len(), parking().parts.len());
+        assert_eq!(app.sim.error, None);
+        assert!(app.visit.here);
+        assert!(shows(&harness, build_on_it) && !shows(&harness, gate));
+        let whose = harness.query_all_by_label_contains("· 3D New Era AI");
+        assert_eq!(whose.count(), 1);
+        assert_eq!(store::kept::project(), kept);
+
+        // What is built on it is the person's, and is kept.
+        let mut mine = harness.state().sim.opened.clone();
+        mine.project.name = "Mine now".to_owned();
+        harness.state_mut().exchange(mine);
+        harness.state_mut().keep();
+        assert!(!harness.state().visit.here);
+        assert_ne!(store::kept::project(), kept);
+    }
+
+    fn parking() -> Project {
+        Project::read(include_str!("../../../examples/parking/parking.json")).unwrap()
     }
 
     #[test]

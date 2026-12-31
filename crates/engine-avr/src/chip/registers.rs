@@ -74,6 +74,16 @@ macro_rules! wide {
     };
 }
 
+/// The third output of a timer of 16 bits, on a chip whose timers have three.
+macro_rules! third {
+    ($n:literal, $at:literal) => {
+        block!(concat!("timer ", $n), from $at, {
+            0: concat!("OCR", $n, "CL") => Reg::Timer($n, 12),
+            1: concat!("OCR", $n, "CH") => Reg::Timer($n, 13),
+        })
+    };
+}
+
 /// A serial port, whose fourth address is empty.
 macro_rules! serial {
     ($n:literal, $at:literal) => {
@@ -88,7 +98,7 @@ macro_rules! serial {
     };
 }
 
-pub(super) use {block, narrow, port, serial, timer, wide};
+pub(super) use {block, narrow, port, serial, third, timer, wide};
 
 /// Registers a chip has that nothing here simulates yet: using one stops the
 /// program, which is told its name. `N` is how many there are.
