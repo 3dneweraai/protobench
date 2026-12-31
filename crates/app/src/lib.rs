@@ -36,6 +36,8 @@ mod features;
 mod files;
 mod firmware;
 #[cfg(not(target_arch = "wasm32"))]
+mod fits;
+#[cfg(not(target_arch = "wasm32"))]
 mod follow;
 mod gallery;
 mod generator;
@@ -63,6 +65,7 @@ mod motion;
 mod net;
 #[cfg(test)]
 mod newcomers;
+mod newer;
 mod notes;
 mod overlay;
 mod palette;
@@ -529,7 +532,7 @@ fn window(opened: Opened, then: impl FnOnce(&mut App) + 'static) -> eframe::Resu
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Protobench")
             .with_app_id("com.3dneweraai.protobench")
-            .with_inner_size([1360.0, 860.0])
+            .with_inner_size(fits::SIZE)
             .with_min_inner_size([480.0, 420.0]),
         ..Default::default()
     };

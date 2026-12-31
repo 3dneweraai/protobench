@@ -249,7 +249,7 @@ fn every_kind_is_told_with_a_note() {
             .lines()
             .find(|line| line.starts_with(&format!("  {name}: ")));
         let line = line.unwrap_or_else(|| panic!("{name} is not told"));
-        assert!(line.contains(" — "), "{name} has no note in NOTES");
+        assert!(line.contains(" — "), "{name} has no note in its guide.json");
         assert!(line.contains(&circuit::legs_of(kind)), "{line}");
     }
     for example in &EXAMPLES {

@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, Key, Layout, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, TextureId, Ui, Vec2, pos2, vec2,
 };
-use protobench_project::{Board, Kind, LedColor, Part, Project, WIRE_COLORS};
+use protobench_project::{Board, Choice, Hand, Kind, Part, Project, Range, Unit, WIRE_COLORS};
 use protobench_view::Thing;
 
 use crate::{
@@ -14,6 +14,7 @@ use crate::{
     boards, card, explain,
     feature::{Action, Feature, Section, Sign},
     files::one_line,
+    guide::{say, words_of},
     keys, library, menu,
     select::row_name,
     text::{board_name, capacitance, describe, nominal, quantity, tr},
@@ -65,8 +66,6 @@ const ACTIONS: &[Action] = &[
     .unlisted(),
 ];
 
-const CERAMICS: [f64; 5] = [22e-12, 1e-9, 10e-9, 100e-9, 1e-6];
-const ELECTROLYTICS: [f64; 6] = [1e-6, 10e-6, 47e-6, 100e-6, 470e-6, 1_000e-6];
 /// What the colors of a wire are called, in the order of [`WIRE_COLORS`].
 const WIRE_NAMES: [[&str; 2]; 7] = [
     ["Yellow", "Amarelo"],
@@ -77,7 +76,6 @@ const WIRE_NAMES: [[&str; 2]; 7] = [
     ["Teal", "Verde-água"],
     ["Pink", "Rosa"],
 ];
-const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
 impl App {
     /// An empty bench takes the place of what is there, which undo brings
     /// back.
@@ -406,111 +404,7 @@ impl App {
             let Some(kind) = self.sim.opened.project.parts.get(n).map(|p| p.kind) else {
                 return;
             };
-            match kind {
-                Kind::Resistor { ohms } => self.resistance(ui, n, ohms),
-                Kind::Led { color } => {
-                    let colors = LedColor::ALL.map(|c| (c, swatch(Kind::Led { color: c }, t)));
-                    let named = |color: &LedColor| describe(Kind::Led { color: *color });
-                    if let Some(color) = swatches(ui, t, &colors, |c| *c == color, named) {
-                        self.change(|project| project.parts[n].kind = Kind::Led { color });
-                    }
-                }
-                Kind::Switch { closed } => {
-                    let choices = [(false, tr("Off", "Desligada")), (true, tr("On", "Ligada"))];
-                    if let Some(closed) = theme::segmented(ui, &choices, closed) {
-                        self.set(n, Kind::Switch { closed });
-                    }
-                }
-                Kind::LightSensor { light } => {
-                    let ends = [tr("Dark", "Escuro"), tr("Bright", "Claro")];
-                    if let Some(light) = slider(ui, light, 0.0..=1.0, ends) {
-                        self.set(n, Kind::LightSensor { light });
-                    }
-                }
-                Kind::Potentiometer { ohms, turn } => {
-                    if let Some(turn) = slider(ui, turn, 0.0..=1.0, ["0%", "100%"]) {
-                        self.set(n, Kind::Potentiometer { ohms, turn });
-                    }
-                }
-                Kind::TemperatureSensor { celsius } => {
-                    let ends = ["-10 °C", "60 °C"];
-                    if let Some(celsius) = slider(ui, celsius, -10.0..=60.0, ends) {
-                        self.set(n, Kind::TemperatureSensor { celsius });
-                    }
-                }
-                Kind::DistanceSensor { cm } => {
-                    if let Some(cm) = slider(ui, cm, 2.0..=150.0, ["2 cm", tr("1.5 m", "1,5 m")]) {
-                        self.set(n, Kind::DistanceSensor { cm });
-                    }
-                }
-                Kind::Dht11 { celsius, humidity } => {
-                    let set = |celsius, humidity| Kind::Dht11 { celsius, humidity };
-                    if let Some(celsius) = slider(ui, celsius, 0.0..=50.0, ["0 °C", "50 °C"]) {
-                        self.set(n, set(celsius, humidity));
-                    }
-                    if let Some(humidity) = slider(ui, humidity, 20.0..=90.0, ["20%", "90%"]) {
-                        self.set(n, set(celsius, humidity));
-                    }
-                }
-                Kind::Dht22 { celsius, humidity } => {
-                    let set = |celsius, humidity| Kind::Dht22 { celsius, humidity };
-                    if let Some(celsius) = slider(ui, celsius, -40.0..=80.0, ["-40 °C", "80 °C"])
-                    {
-                        self.set(n, set(celsius, humidity));
-                    }
-                    if let Some(humidity) = slider(ui, humidity, 0.0..=100.0, ["0%", "100%"]) {
-                        self.set(n, set(celsius, humidity));
-                    }
-                }
-                Kind::Encoder { position } => {
-                    ui.horizontal(|ui| {
-                        let back = tr("− 1 click", "− 1 clique");
-                        if theme::button(ui, icon::UNDO, back, t.ink).clicked() {
-                            let position = position.saturating_sub(1);
-                            self.set(n, Kind::Encoder { position });
-                        }
-                        let on = tr("+ 1 click", "+ 1 clique");
-                        if theme::button(ui, icon::REDO, on, t.ink).clicked() {
-                            let position = position.saturating_add(1);
-                            self.set(n, Kind::Encoder { position });
-                        }
-                    });
-                }
-                Kind::MotionSensor { moving } => {
-                    let choices = [
-                        (false, tr("Nobody", "Ninguém")),
-                        (true, tr("Someone moves", "Alguém passando")),
-                    ];
-                    if let Some(moving) = theme::segmented(ui, &choices, moving) {
-                        self.set(n, Kind::MotionSensor { moving });
-                    }
-                }
-                Kind::Capacitor { farads } => {
-                    if let Some(farads) = farads_of(ui, &CERAMICS, farads) {
-                        self.change(|p| p.parts[n].kind = Kind::Capacitor { farads });
-                    }
-                }
-                Kind::Electrolytic { farads } => {
-                    if let Some(farads) = farads_of(ui, &ELECTROLYTICS, farads) {
-                        self.change(|p| p.parts[n].kind = Kind::Electrolytic { farads });
-                    }
-                }
-                Kind::Button
-                | Kind::Keypad
-                | Kind::Ws2812
-                | Kind::Diode
-                | Kind::Buzzer
-                | Kind::PassiveBuzzer
-                | Kind::Transistor
-                | Kind::RgbLed
-                | Kind::SevenSegment
-                | Kind::Servo
-                | Kind::Motor
-                | Kind::Relay
-                | Kind::Lcd
-                | Kind::Oled
-                | Kind::ShiftRegister => {}
-            }
+            self.controls(ui, n, kind);
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -541,30 +435,85 @@ impl App {
         }
     }
 
-    fn resistance(&mut self, ui: &mut Ui, part: usize, ohms: f64) {
+    /// What can be set on a part: what was chosen of it, and then what a hand
+    /// or the weather does to it.
+    fn controls(&mut self, ui: &mut Ui, part: usize, kind: Kind) {
+        let package = kind.package();
+        for choice in &package.choices {
+            self.choice(ui, part, kind, choice);
+        }
+        for (range, (_, at)) in package.settings.iter().zip(kind.settings()) {
+            if let Some(hand) = &range.hand {
+                if let Some(to) = by_hand(ui, range, hand, at) {
+                    self.set(part, kind.with(&range.name, to));
+                }
+            } else if !range.values.is_empty() {
+                self.values(ui, part, range, at);
+            }
+        }
+    }
+
+    /// One of a few, by its color where that shows it.
+    fn choice(&mut self, ui: &mut Ui, part: usize, kind: Kind, choice: &'static Choice) {
         let t = theme::of(ui);
-        let mut wanted = values(ui, &PRESETS, ohms, |ohms| nominal(ohms, "Ω"));
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(tr("Other", "Outro")).color(t.ink_dim));
-            let field = egui::TextEdit::singleline(&mut self.typed)
-                .hint_text(egui::RichText::new(nominal(ohms, "Ω")).color(t.ink_faint))
-                .desired_width(90.0)
-                .margin(egui::Margin::symmetric(8, 5));
-            let field = ui.add(field);
-            let done = field.lost_focus();
-            if field.has_focus() {
-                self.typed_for = Some(part);
-            }
-            if done && let Some(value) = library::ohms(&self.typed) {
-                wanted = Some(value);
-            }
-            if done {
-                self.typed.clear();
-                self.typed_for = None;
-            }
-        });
-        if let Some(ohms) = wanted {
-            self.change(|project| project.parts[part].kind = Kind::Resistor { ohms });
+        let Some(now) = kind.chosen(&choice.name) else {
+            return;
+        };
+        let with = |is: &str| kind.with_chosen(&choice.name, is);
+        let colors: Vec<(&str, Color32)> = choice
+            .of
+            .iter()
+            .filter_map(|one| {
+                let [red, green, blue] = one.swatch?;
+                Some((one.is.as_str(), Color32::from_rgb(red, green, blue)))
+            })
+            .collect();
+        let picked = if colors.len() == choice.of.len() {
+            let named = |is: &&str| describe(with(is));
+            swatches(ui, t, &colors, |is| *is == now, named)
+        } else {
+            let all = choice.of.iter();
+            let all: Vec<_> = all
+                .map(|one| (&*one.is, say(words_of(&one.told))))
+                .collect();
+            theme::segmented(ui, &all, now)
+        };
+        if let Some(is) = picked {
+            self.change(|project| project.parts[part].kind = with(is));
+        }
+    }
+
+    /// A value out of a few, and any other beside them where it is made in
+    /// more.
+    fn values(&mut self, ui: &mut Ui, part: usize, range: &'static Range, now: f64) {
+        let t = theme::of(ui);
+        let mut wanted = values(ui, &range.values, now, |at| measured(range, at));
+        if range.typed {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(tr("Other", "Outro")).color(t.ink_dim));
+                let field = egui::TextEdit::singleline(&mut self.typed)
+                    .hint_text(egui::RichText::new(measured(range, now)).color(t.ink_faint))
+                    .desired_width(90.0)
+                    .margin(egui::Margin::symmetric(8, 5));
+                let field = ui.add(field);
+                let done = field.lost_focus();
+                if field.has_focus() {
+                    self.typed_for = Some(part);
+                }
+                if done && let Some(value) = library::ohms(&self.typed) {
+                    wanted = Some(value);
+                }
+                if done {
+                    self.typed.clear();
+                    self.typed_for = None;
+                }
+            });
+        }
+        if let Some(to) = wanted {
+            self.change(|project| {
+                let kind = &mut project.parts[part].kind;
+                *kind = kind.with(&range.name, to);
+            });
         }
     }
 
@@ -580,10 +529,15 @@ impl App {
         self.typed_for = None;
         let typed = std::mem::take(&mut self.typed);
         let parts = &self.sim.opened.project.parts;
-        let is_resistor = matches!(parts.get(part).map(|p| p.kind), Some(Kind::Resistor { .. }));
-        if is_resistor && let Some(ohms) = library::ohms(&typed) {
+        let Some(kind) = parts.get(part).map(|part| part.kind) else {
+            return;
+        };
+        let range = kind.package().settings.iter().find(|range| range.typed);
+        if let Some(range) = range
+            && let Some(to) = library::ohms(&typed)
+        {
             let asked = self.asked;
-            self.change(|project| project.parts[part].kind = Kind::Resistor { ohms });
+            self.change(|project| project.parts[part].kind = kind.with(&range.name, to));
             self.asked = asked;
         }
     }
@@ -854,8 +808,52 @@ fn values(ui: &mut Ui, all: &[f64], chosen: f64, name: impl Fn(f64) -> String) -
     clicked
 }
 
-fn farads_of(ui: &mut Ui, all: &[f64], chosen: f64) -> Option<f64> {
-    values(ui, all, chosen, capacitance)
+/// A value of a setting as it is chosen: `220 Ω`, `100 nF`.
+fn measured(range: &Range, at: f64) -> String {
+    match range.unit {
+        Some(Unit::Farad) => capacitance(at),
+        Some(Unit::Ohm) => nominal(at, "Ω"),
+        _ => format!("{at}"),
+    }
+}
+
+/// What a hand sets a part with. Answers what it was set to.
+fn by_hand(ui: &mut Ui, range: &'static Range, hand: &'static Hand, at: f64) -> Option<f64> {
+    let t = theme::of(ui);
+    match range.unit {
+        Some(Unit::YesOrNo) => {
+            let [off, on] = range.ends()?.each_ref().map(|end| say(words_of(end)));
+            let to = theme::segmented(ui, &[(false, off), (true, on)], at != 0.0)?;
+            Some(f64::from(u8::from(to)))
+        }
+        Some(Unit::Clicks) => {
+            let mut to = None;
+            ui.horizontal(|ui| {
+                let back = tr("− 1 click", "− 1 clique");
+                if theme::button(ui, icon::UNDO, back, t.ink).clicked() {
+                    to = Some(at - 1.0);
+                }
+                let on = tr("+ 1 click", "+ 1 clique");
+                if theme::button(ui, icon::REDO, on, t.ink).clicked() {
+                    to = Some(at + 1.0);
+                }
+            });
+            to
+        }
+        unit => {
+            let [from, to] = range.reach()?;
+            let end = |n: usize, at: f64| match (&hand.ends, unit) {
+                (Some(ends), _) => say(words_of(&ends[n])).to_owned(),
+                (None, Some(Unit::Share)) => format!("{:.0}%", at * 100.0),
+                (None, Some(Unit::Percent)) => format!("{at}%"),
+                (None, Some(Unit::Celsius)) => format!("{at} °C"),
+                (None, Some(Unit::Centimeters)) => format!("{at} cm"),
+                (None, _) => format!("{at}"),
+            };
+            let ends = [end(0, from), end(1, to)];
+            slider(ui, at, from..=to, ends.each_ref().map(String::as_str))
+        }
+    }
 }
 
 /// A slider between two words. Answers where it was moved to.
@@ -944,19 +942,6 @@ fn swatches<T: Copy>(
 pub(crate) fn portrait(painter: &egui::Painter, id: TextureId, rect: Rect, tint: Color32) {
     let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     painter.image(id, rect, whole, tint);
-}
-
-fn swatch(kind: Kind, t: Tokens) -> Color32 {
-    match kind {
-        Kind::Led { color } => match color {
-            LedColor::Red => Color32::from_rgb(255, 69, 58),
-            LedColor::Yellow => Color32::from_rgb(255, 204, 0),
-            LedColor::Green => Color32::from_rgb(48, 209, 88),
-            LedColor::Blue => Color32::from_rgb(40, 110, 255),
-            LedColor::White => Color32::from_rgb(242, 244, 248),
-        },
-        _ => t.ink_faint,
-    }
 }
 
 #[cfg(test)]

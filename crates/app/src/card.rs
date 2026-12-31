@@ -6,11 +6,11 @@ use eframe::egui::{
     self, Align, Align2, CursorIcon, Rect, Response, Sense, Stroke, StrokeKind, TextureId, Ui,
     Vec2, pos2, text::LayoutJob, vec2,
 };
-use protobench_project::Kind;
+use protobench_project::{Kind, guide::Tie};
 
 use crate::{
     Example, files,
-    guide::{self, Related, Tie, say},
+    guide::{self, Related, say},
     library,
     shelf::{held, plate, words},
     text::tr,
@@ -394,7 +394,7 @@ fn relatives(ui: &mut Ui, kind: Kind, portraits: &[TextureId]) -> Option<Wish> {
         if those.peek().is_none() {
             continue;
         }
-        heading(ui, t, tie.title());
+        heading(ui, t, guide::title(tie));
         for related in those {
             if relative(ui, t, *related, portraits).clicked() {
                 wish = Some(Wish::Go(related.kind));
