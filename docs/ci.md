@@ -12,7 +12,8 @@ A pull request that keeps to its own files gets:
   documentation.
 - **Test (ubuntu-latest)**: the tests of the whole workspace.
 - **Build for WebAssembly**: Clippy for the browser, the page built, and the
-  page opened in Chrome and used.
+  page opened in Chrome and used. Every example is also run on Linux and in
+  WebAssembly, and has to be the same to the last bit (`scripts/same.sh`).
 - **Window (n of m)**: the window tests of the modules of `crates/app/src` it
   touches, and only those. A change to `shelf.rs` runs `shelf::`; one inside
   `palette/` runs `palette::`. A change that touches no module of the window
@@ -21,8 +22,9 @@ A pull request that keeps to its own files gets:
 ## The whole
 
 All of the above with every window test, in six shards, and also the tests on
-Windows, the oldest Rust that is supported, the licenses and advisories of what
-it is built from, a program sent through a real bootloader, what is exported to
+Windows, where every example has to run the same as on Linux to the last bit,
+the oldest Rust that is supported, the licenses and advisories of what it is
+built from, a program sent through a real bootloader, what is exported to
 KiCad opened by KiCad 9, and the action other repositories use, on a project
 that passes and on one that has to fail. It runs:
 

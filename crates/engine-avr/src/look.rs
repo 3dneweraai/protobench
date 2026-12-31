@@ -103,6 +103,11 @@ impl Atmega328p {
         self.cpu.stop_at(words);
     }
 
+    /// Where it stops, as [`Atmega328p::stop_at`] was told.
+    pub fn stops(&self) -> Vec<u16> {
+        self.cpu.stops().map(bytes).collect()
+    }
+
     /// Does not stop where the program is now, only when it comes back there.
     pub fn pass_stop(&mut self) {
         self.cpu.pass();

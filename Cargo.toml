@@ -37,6 +37,7 @@ epaint_default_fonts = "0.38.0"
 glam = { version = "0.34.1", features = ["bytemuck"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 libloading = "0.9"
+libm = "0.2.16"
 png = "0.18.1"
 pollster = "1.0"
 saphyr-parser = "0.5.0"
