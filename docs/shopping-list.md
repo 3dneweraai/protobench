@@ -6,8 +6,12 @@ the inspector, and puts it away; in a window barely wide, or on a phone, it is i
 the examples. A part that is selected comes over it, and Escape goes back to the
 list. `Copy` copies both tables as text, for a message or a sheet of paper. An
 assistant gets the same two tables as data, from the tool `shopping` of
-[`protobench mcp`](mcp.md). `Where to buy` opens [the page](#where-to-buy) where
-each thing is bought.
+[`protobench mcp`](mcp.md). `Buy the kit` opens [the page](#where-to-buy) where
+all of it is bought: see [the kit in one click](buy-the-kit.md).
+
+A click on a line says that you already have it: it leaves the sum and the kit,
+and is remembered for the next project. In a browser, the page where the parts
+are bought and the page of a project know it too.
 
 The README of a [published project](open-projects.md#the-readme) has both tables
 too, and the link to that page.
@@ -47,8 +51,8 @@ up.
 
 ## Where to buy
 
-`Where to buy` opens a page of ours, `shop/` beside the bench in the browser,
-with the list after the `#` of its address:
+`Buy the kit` opens a page of ours, `shop/` beside the bench in the browser,
+with what is left of the list after the `#` of its address:
 
 ```
 https://protobench.3dneweraai.com/shop/#uno=1&resistor:220%20%CE%A9=5&led:red=2
@@ -109,6 +113,9 @@ is kept out of it, and goes over the sample when the page is put online.
   whether buying through it pays a commission. It is seldom needed, for the
   page knows most links by their address: see below.
 
+- **`cart`**, on a store, and **`products`** are what fills the cart of a store in
+  one click: see [the kit in one click](buy-the-kit.md#the-table).
+
 A link has to begin with `https://`. What is wrong in the table is left out, and
 a region with no store left, or a table that is missing or cannot be read, gets
 the plain searches: a line always has somewhere to go.
@@ -121,7 +128,8 @@ the plain searches: a line always has somewhere to go.
   `ad` in the buttons of Amazon outside Brazil. The price of a store is never
   shown: it changes it, and does not want an old one told. What a thing costs
   is told as [an estimate](#what-it-costs), of no store in particular.
-- **No link to a store goes in the program**, nor in what an assistant is told.
+- **No link to a store goes in the program**, nor in what an assistant is told,
+  which is the address of our page.
   Amazon does not take links from inside a program that runs on a computer, nor
   ones that go through another site on the way. So the program opens the page,
   and there the person clicks the final address of the store. A test looks for
