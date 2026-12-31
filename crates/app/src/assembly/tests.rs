@@ -482,6 +482,18 @@ fn a_wire_in_the_wrong_hole_is_told_and_the_step_is_a_click_away() {
     harness.run_steps(60);
     assert_ne!(harness.state().camera, was);
     picture(&mut harness, "assembly-wrong-there.png");
+    // It can be told from here, and the keys are of what is being told.
+    let was = step(&harness);
+    press(&mut harness, tr("Report this", "Relatar isto"));
+    harness.run_steps(6);
+    assert!(harness.state().offers.is_asking());
+    picture(&mut harness, "assembly-wrong-told.png");
+    for key in [Key::ArrowRight, Key::Escape] {
+        harness.key_press(key);
+        harness.run_steps(3);
+        assert_eq!(step(&harness), was);
+    }
+    assert!(!harness.state().offers.is_asking());
     harness.get_by_label(tr("Back", "Voltar")).click();
     harness.run_steps(3);
     harness.get_by_label(so_far());
