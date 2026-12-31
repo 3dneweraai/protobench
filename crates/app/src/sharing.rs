@@ -1380,7 +1380,7 @@ pub(crate) mod tests {
             .get_by_label(tr("Copy the link", "Copiar o link"))
             .click();
         harness.step();
-        let link = format!("{}p/?{at}", protobench_publish::PAGE);
+        let link = format!("{}s/{at}", protobench_publish::PAGE);
         let copied = egui::OutputCommand::CopyText(link.clone());
         let commands = &harness.output().platform_output.commands;
         assert!(commands.contains(&copied), "{commands:?}");
