@@ -18,8 +18,9 @@ ou para invadir.
 
 Na primeira vez a página busca o compilador no mesmo site: @C@ para um
 programa em C, @INO@ para um sketch, mais o que pesa cada biblioteca. O painel
-diz quanto já veio. O navegador guarda, e o que foi buscado não é buscado de
-novo enquanto a página está aberta. Depois disso, um programa pequeno leva
+diz quanto já veio. Nada disso vem antes de você compilar algo pela primeira
+vez, ou marcar uma linha para o programa parar nela. O navegador guarda para as próximas visitas, até haver um mais novo. Depois
+disso, um programa pequeno leva
 @FAST@ num computador comum, e um sketch, @SLOW@.
 
 Duas bibliotecas vêm de outro lugar. As licenças da NewPing e da LiquidCrystal
@@ -79,12 +80,20 @@ o guarda como um pré-lançamento deste repositório, chamado `browser-compiler-
 um número. O `scripts/web.sh` busca o que `web/compiler/kept.js` nomeia, pela
 soma de verificação, e o põe em `web/avr/`.
 
-O GCC e o binutils estão sob a GPL, versão 3 ou posterior, e são programas
-separados do Protobench, que só os executa, como faz num computador. Os fontes
-estão nos endereços daquele Dockerfile. A licença de cada biblioteca está em
-`files.json`, ao lado do compilador.
+## As licenças
 
-Para mudá-lo: mude o que está em `tools/avr-web`, dê ao `kept.js` o número
+O GCC e o binutils estão sob a GPL, versão 3 ou posterior, e são programas
+separados do Protobench, que só os executa, como faz num computador. A avr-libc
+está sob uma licença BSD, o núcleo do Arduino sob a LGPL, e cada biblioteca sob
+a sua. O `NOTICE.txt`, ao lado do compilador no site e nas notas do seu
+pré-lançamento, nomeia cada um com a versão, a licença, o endereço dos fontes
+exatos e a soma de verificação deles, e os textos das licenças estão ao lado.
+Nada nos fontes é mudado, então não há modificações a fornecer: as opções com
+que são compilados estão todas em `tools/avr-web`.
+
+## Para mudá-lo
+
+Mude o que está em `tools/avr-web`, dê ao `kept.js` o número
 seguinte e faça o merge. Quando o pré-lançamento existir, ponha também no
 `kept.js` a soma de verificação, que está nas notas dele.
 

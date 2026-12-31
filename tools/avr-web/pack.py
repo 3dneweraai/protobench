@@ -6,7 +6,9 @@ built to WebAssembly, and leaves in a folder:
 - `c.tar.gz`: the headers and the C library of the chip;
 - `arduino.tar.gz`: the Arduino core, compiled, and its headers;
 - one of these for each library, so that a sketch asks only for its own;
-- `files.json`: what each holds, and which library needs which.
+- `files.json`: what each holds, which library needs which, and where the
+  sources of all of it are;
+- `LICENSE-*.txt`: what all of it is given under.
 
 A library whose author lets nobody give it to others is not packed. The index
 says where the Arduino library index keeps it, and the browser of the person
@@ -39,6 +41,15 @@ ELSEWHERE = {
     "LiquidCrystal_I2C.h": "https://downloads.arduino.cc/libraries/github.com/marcoschwartz/LiquidCrystal_I2C-1.1.2.zip",
     "NewPing.h": "https://downloads.arduino.cc/libraries/bitbucket.org/teckel12/NewPing-1.9.7.zip",
 }
+
+# The texts of what is packed, and of the compiler itself. The one of a library
+# goes in its pack too.
+COMMON = Path("/usr/share/common-licenses")
+LICENSES = {"GPL-2": COMMON / "GPL-2", "GPL-3": COMMON / "GPL-3", "LGPL-2.1": COMMON / "LGPL-2.1",
+            "LGPL-3": COMMON / "LGPL-3", "avr-libc": Path("/usr/share/doc/avr-libc/copyright"),
+            "gcc-avr": Path("/usr/share/doc/gcc-avr/copyright"), "emscripten": Path("/licenses/emscripten")}
+ARDUINO = "https://downloads.arduino.cc/libraries/library_index.json.gz"
+IS_LICENSE = re.compile(r"(licen[sc]e|copying)", re.IGNORECASE)
 
 # As the Arduino IDE compiles for an Uno, but for the optimization at link
 # time, which needs one program to start another, and for the lines of files
@@ -134,6 +145,24 @@ def c_files():
     return files
 
 
+def fetched(address):
+    return subprocess.run(["curl", "-fsSL", "--retry", "5", "--retry-all-errors", address],
+                          capture_output=True, check=True).stdout
+
+
+def debian(package, what, license):
+    version = run("dpkg-query", "-W", "-f", "${source:Version}", package)
+    return {"name": what, "version": version, "license": license,
+            "url": f"https://snapshot.debian.org/package/{package}/{version}/"}
+
+
+def source(name, version, license, entry):
+    kind, sha256 = entry["checksum"].split(":")
+    if kind != "SHA-256":
+        sys.exit(f"{name} is told by {kind}")
+    return {"name": name, "version": version, "license": license, "url": entry["url"], "sha256": sha256}
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True)
@@ -149,6 +178,17 @@ def main():
         files |= under(CORE / "variants/standard", "variant")
         files["lib/libcore.a"] = archive
         index["packs"]["arduino"] = pack("arduino", files)
+
+        platforms = [platform for package in json.loads(Path("/opt/arduino/data/package_index.json").read_text())["packages"]
+                     for platform in package["platforms"]]
+        entry = next(one for one in platforms if (one["architecture"], one["version"]) == ("avr", CORE.name))
+        index["sources"] = [
+            debian("gcc-avr", "libgcc, and the headers of GCC", "GPL-3.0-or-later WITH GCC-exception-3.1"),
+            debian("avr-libc", "avr-libc", "BSD-3-Clause"),
+            source("Arduino AVR Boards, with EEPROM, SPI, SoftwareSerial and Wire", CORE.name, "LGPL-2.1-or-later", entry),
+        ]
+        published = {(one["name"], one["version"]): one
+                     for one in json.loads(gzip.decompress(fetched(ARDUINO)))["libraries"]}
 
         kept = [line.split("|") for line in Path("/opt/arduino/libraries").read_text().splitlines()]
         every = {folder.name: folder for folder in (CORE / "libraries").iterdir() if folder.name != "HID"}
@@ -180,22 +220,25 @@ def main():
                                      if path.suffix in HEADERS and path.parent.resolve() == roots[name]),
                    "needs": needs}
             if header in ELSEWHERE:
-                body = subprocess.run(["curl", "-fsSL", "--retry", "5", ELSEWHERE[header]],
-                                      capture_output=True, check=True).stdout
+                body = fetched(ELSEWHERE[header])
                 one["from"] = {"url": ELSEWHERE[header], "size": len(body), "sha256": hashlib.sha256(body).hexdigest()}
             else:
                 packed = {f"libraries/{name}/{path.resolve().relative_to(roots[name])}": path
                           for path in files if path.suffix in HEADERS}
                 # Who made it and under what, with it.
                 for path in folder.iterdir():
-                    if re.match(r"(licen[sc]e|copying)", path.name, re.IGNORECASE):
-                        packed[f"libraries/{name}/{path.name}"] = path
+                    if IS_LICENSE.match(path.name):
+                        packed[f"libraries/{name}/{path.name}"] = LICENSES[name] = path
+                if (title, version) in published:
+                    index["sources"].append(source(title, version, license, published[title, version]))
                 if archive:
                     packed[f"lib/lib{name}.a"] = archive
                 one["archive"] = bool(archive)
                 one["pack"] = pack(f"library-{name}", packed)
             index["libraries"].append(one)
             print(name, needs, one.get("pack", one.get("from")), flush=True)
+    for name, path in LICENSES.items():
+        (OUT / f"LICENSE-{name}.txt").write_bytes(path.read_bytes())
     (OUT / "files.json").write_text(json.dumps(index, indent=1) + "\n")
 
 

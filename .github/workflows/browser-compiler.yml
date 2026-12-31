@@ -8,8 +8,8 @@ on:
   pull_request:
     paths: ["tools/avr-web/**", ".github/workflows/browser-compiler.yml"]
   push:
-    branches: [main, "claude/browser-compiler*"]
-    paths: ["tools/avr-web/**", ".github/workflows/browser-compiler.yml"]
+    branches: [main]
+    paths: ["tools/avr-web/**"]
   workflow_dispatch:
 
 concurrency:
@@ -109,6 +109,22 @@ jobs:
             echo "$tag is there already: a change needs a new version" >&2
             exit 1
           fi
-          gh release create "$tag" browser-compiler.tar --prerelease --target "$GITHUB_SHA" \
-            --title "The compiler of the page, $tag" \
-            --notes "avr-gcc and its binutils built to WebAssembly, for the page to compile with. It is no release of Protobench: scripts/web.sh fetches it. It is made by tools/avr-web/Dockerfile, which names the sources of GCC, GMP, MPFR, MPC and binutils (GPL and LGPL) and their checksums. sha256: $(sha256sum browser-compiler.tar | cut -d' ' -f1)"
+          version=${tag#browser-compiler-}
+          mkdir made && tar -xf browser-compiler.tar -C made
+          {
+            echo "A tool the site of Protobench downloads, so that a page compiles by itself. It is not Protobench, and there is nothing in it to install."
+            echo
+            echo "sha256 of \`browser-compiler.tar\`: \`$(sha256sum browser-compiler.tar | cut -d' ' -f1)\`"
+            echo
+            echo '```'
+            cat made/NOTICE.txt
+            echo '```'
+          } > notes.md
+          gh release create "$tag" browser-compiler.tar made/NOTICE.txt --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Browser compiler, build $version: a tool the site downloads, not Protobench itself" --notes-file notes.md
+          # The newest two stay: the one a page asks for, and the one before.
+          gh release list --limit 100 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease) | .tagName | select(test("^browser-compiler-[0-9]+$")) | ltrimstr("browser-compiler-")' \
+            | sort -rn | tail -n +3 | while read -r old; do
+              gh release delete "browser-compiler-$old" --yes --cleanup-tag
+            done

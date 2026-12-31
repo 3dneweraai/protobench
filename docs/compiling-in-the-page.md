@@ -18,8 +18,9 @@ or to break into.
 
 The first time, the page fetches the compiler from the same site: @C@ for
 a program in C, @INO@ for a sketch, and what each library weighs. The
-panel says how much came. The browser keeps it, and what is fetched is not
-fetched again while the page is open. After that a small program takes @FAST@
+panel says how much came. Nothing of it comes before you first build something,
+or mark a line for the program to stop at.
+The browser keeps it for the next visits, until there is a newer one. After that a small program takes @FAST@
 on a common computer, and a sketch @SLOW@.
 
 Two libraries come from somewhere else. The licenses of NewPing and of
@@ -78,12 +79,20 @@ out, and keeps it as a prerelease of this repository called
 `browser-compiler-` and a number. `scripts/web.sh` fetches the one that
 `web/compiler/kept.js` names, by its checksum, into `web/avr/`.
 
-GCC and binutils are under the GPL, version 3 or later, and are programs
-apart from Protobench, which only runs them, as it does on a computer. Their
-sources are at the addresses in that Dockerfile. What each library is under is
-in `files.json`, beside the compiler.
+## Its licenses
 
-To change it: change what is in `tools/avr-web`, give `kept.js` the next
+GCC and binutils are under the GPL, version 3 or later, and are programs
+apart from Protobench, which only runs them, as it does on a computer. avr-libc
+is under a BSD license, the Arduino core under the LGPL, and each library under
+its own. `NOTICE.txt`, beside the compiler on the site and in the notes of its
+prerelease, names each of them with its version, its license, the address of the
+exact sources and their checksum, and the texts of the licenses are next to it.
+Nothing in the sources is changed, so there are no patches to give: the options
+they are built with are all in `tools/avr-web`.
+
+## Changing it
+
+Change what is in `tools/avr-web`, give `kept.js` the next
 number, and merge. Once the prerelease is there, put its checksum, which is in
 its notes, in `kept.js` too.
 

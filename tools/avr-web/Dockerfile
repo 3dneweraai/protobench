@@ -110,6 +110,7 @@ COPY --from=gcc-built /out /
 FROM protobench-avr-tools AS files-built
 RUN apt-get update && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=emsdk /emsdk/upstream/emscripten/LICENSE /licenses/emscripten
 COPY pack.py /pack.py
 RUN python3 -I /pack.py /out && ls -l /out
 

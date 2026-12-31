@@ -103,8 +103,8 @@ export const compiler = ({ get, script, tell = () => {} }) => {
     try {
       return await stream;
     } catch (error) {
-      // It stopped on the way.
-      throw new Unreachable(`${what}: ${error.message}`);
+      // It stopped on the way, or what came is not what it should be.
+      throw Object.assign(new Unreachable(`${what}: ${error.message}`), { isBroken: true });
     }
   };
 
