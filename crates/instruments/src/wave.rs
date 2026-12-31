@@ -151,6 +151,16 @@ impl Wave {
         }
     }
 
+    /// How many bytes it holds besides itself, for who has a limit to keep to.
+    pub fn size(&self) -> usize {
+        match self {
+            Self::Serial { text, .. } => text.len(),
+            Self::I2c { write: bytes, .. } | Self::Spi { bytes, .. } => bytes.len(),
+            Self::Table { steps, .. } => size_of_val(&steps[..]),
+            Self::Square { .. } | Self::Pulses { .. } | Self::Sine { .. } | Self::Ramp { .. } => 0,
+        }
+    }
+
     /// After how long it begins again, for one that is told that.
     fn every(&self) -> Option<f64> {
         match self {

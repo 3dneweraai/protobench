@@ -1,7 +1,7 @@
 //! Generators on the bench: what they put on a line goes through the circuit
 //! as all else does, and they are kept with the project.
 
-use protobench_contracts::Span;
+use protobench_contracts::{Span, Time};
 use protobench_engine_avr::parse_hex;
 use protobench_instruments::{Decoder, Level, What};
 use protobench_project::{
@@ -297,6 +297,62 @@ fn a_recording_shows_what_was_done_since_the_run_went_back_and_not_before() {
     recording.collect(&mut built);
     let line = &recording.capture().lines()[0];
     assert_eq!((line.from(), line.edges().len()), (10_000_000_000, 0));
+}
+
+/// What went another way looks the same here: the recording is not to be
+/// fooled, for the bench says so.
+#[test]
+fn a_recording_asks_the_bench_whether_the_run_went_another_way() {
+    let project = alone(square(1_000.0), &["D2"]);
+    let ms = |ms: u64| Time::ZERO + Span::from_ms(ms);
+    let points = [("D2".to_owned(), at("D2"))];
+    let begun = |most: usize| {
+        let mut built = build(&project, &IDLE).unwrap();
+        built.remember(most);
+        let recording = Recording::new(&mut built, &points).unwrap();
+        (built, recording)
+    };
+    let range = |recording: &Recording| {
+        let (from, until) = recording.capture().range();
+        (from / 1_000_000_000, until / 1_000_000_000)
+    };
+    let (mut built, mut recording) = begun(1 << 24);
+    for n in 1..=400 {
+        built.run_until(ms(n)).unwrap();
+        recording.collect(&mut built);
+    }
+    let whole = recording.capture().lines().to_vec();
+
+    // Back, and on again, and it is all there: none of it is read twice.
+    for to in [333, 150, 151, 20, 400] {
+        built.seek(ms(to)).unwrap();
+        recording.collect(&mut built);
+        assert_eq!(range(&recording), (0, to));
+    }
+    assert_eq!(recording.capture().lines(), whole);
+
+    // The same is done to it from there, and it is another run all the same.
+    built.seek(ms(150)).unwrap();
+    recording.collect(&mut built);
+    built.set_generator(0, &project.generators[0]);
+    built.run_until(ms(180)).unwrap();
+    recording.collect(&mut built);
+    assert_eq!(range(&recording), (0, 180));
+    built.seek(ms(400)).unwrap();
+    recording.collect(&mut built);
+    assert_eq!((built.bench.now(), range(&recording)), (ms(180), (0, 180)));
+
+    // Asked late, after it went back twice and another way at the first: what
+    // it has after that is of a run that is no more, and none of it is shown.
+    built.seek(ms(60)).unwrap();
+    built.set_generator(0, &project.generators[0]);
+    for n in 61..=290 {
+        built.run_until(ms(n)).unwrap();
+    }
+    built.seek(ms(250)).unwrap();
+    recording.collect(&mut built);
+    let (from, until) = range(&recording);
+    assert!(from > 60 && until == 250, "{from} to {until}");
 }
 
 #[test]

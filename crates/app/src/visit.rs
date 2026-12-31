@@ -356,6 +356,10 @@ impl App {
             .show(&ctx, |ui| {
                 glass.panel(ui, 18, if asked { 22 } else { 14 }, |ui| {
                     ui.set_width(wide);
+                    if crate::guest::is_hosted() {
+                        crate::guest::hosted(ui);
+                        return;
+                    }
                     if asked {
                         self.connecting(ui);
                         let look = tr("Keep looking", "Continuar olhando");
