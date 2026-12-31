@@ -877,11 +877,12 @@ wrong.
 Ten seconds do not say when something stopped. Where the step that broke is a pin
 that stands still, `Answer::sought` is what to look for with `Built::search`, in a
 bench that remembers its run: the last change of that pin.
+`Answer::worked_until` says of what was found whether the pin was until then as it
+has to be, or never was.
+
 Of an instant the bench went back to, nothing may be left of the ten seconds
 before it. `Record::recall` knows them again: the bench does them once more, and
 what each step counted is noted as it was the first time.
-`Answer::worked_until` says of what was found whether the pin was until then as it
-has to be, or never was.
 
 ## The scenarios
 
