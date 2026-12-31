@@ -1,11 +1,13 @@
 // Opens somebody's project by its link, with no account, in a headless
 // Chrome, and fails unless all of the bench is in the window, whatever the
-// site puts over it. GitHub is played here.
+// site puts over it, and unless its buzzer is heard after the first click,
+// wherever that is, and until the loudspeaker is clicked. GitHub is played
+// here.
 // Usage: node scripts/visit-test.mjs pictures-begin-with-this
 
 import { readFile } from "node:fs/promises";
 
-import { browser, same, serve } from "./browser.mjs";
+import { browser, same, serve, wait } from "./browser.mjs";
 
 const picture = process.argv[2] ?? "web-test-visit";
 const root = new URL("../", import.meta.url);
@@ -39,6 +41,32 @@ const stands = new Map([["/bar.js", bar],
 const site = await serve(new URL("web/", root).pathname, stands);
 const tab = await browser(github);
 const { evaluate, until } = tab;
+// Takes note of the sound the page asks the browser for: each note, and how
+// loud.
+await tab.call("Page.addScriptToEvaluateOnNewDocument", { source: `
+  window.sound = { contexts: [], notes: [], loud: [] };
+  window.AudioContext = class extends AudioContext { constructor(...given) { super(...given); sound.contexts.push(this); } };
+  for (const [name, kept] of [["setValueAtTime", "notes"], ["setTargetAtTime", "loud"]]) {
+    const real = AudioParam.prototype[name];
+    AudioParam.prototype[name] = function (value, ...rest) { sound[kept].push(value); return real.call(this, value, ...rest); };
+  }` });
+const click = async (x, y) => {
+  await tab.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  await tab.drawn(2);
+  // One held for long is no click, and a slow machine draws little meanwhile.
+  await Promise.all(["mousePressed", "mouseReleased"].map((type) =>
+    tab.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 })));
+  await tab.drawn(4);
+};
+// The notes of the tune, a little under their names: a beat of the chip is not
+// quite a millionth of a second.
+const HEARD = `sound.contexts.length === 1 && sound.contexts[0].state === "running" && sound.loud.some((loud) => loud > 0)
+  && sound.notes.some((note) => [261.6, 293.7, 329.6, 349.2, 392.0].some((one) => Math.abs(note - one) < 1))`;
+const sounds = async () => {
+  await evaluate("sound.loud.length = 0");
+  await wait(1500);
+  return evaluate("sound.loud.some((loud) => loud > 0)");
+};
 
 let failed = null;
 try {
@@ -53,12 +81,27 @@ try {
     // It is drawn for the room it has, and not made smaller or larger.
     const drawn = `(() => { const { width, height } = document.querySelector("canvas"); return [width, height]; })()`;
     await until(`${drawn}.join() === "${width},${height - BAR}"`, "it is drawn for another room");
-    await tab.drawn(10);
+    // Until it says that a click is what it waits for.
+    await tab.drawn(45);
+    // Nobody clicked, and the browser lets nothing be heard: it says so.
+    same(await evaluate("sound.contexts.some(({ state }) => state === 'running')"), false, "whether it is heard before a click");
     await tab.shoot(`${picture}-${width}.png`, false);
+    // On the desk, where there is nothing.
+    await click(30, height - 30);
+    await until(HEARD, "no tune after a click", 30);
+    // The loudspeaker is the last of the tools: 23 from their edges, which are
+    // 10 from those of the bench and, in a narrow window, under two bars.
+    const loudspeaker = [width - 33, BAR + 33 + (width < 980 ? 2 * 54 : 0)];
+    await tab.drawn(10);
+    await tab.shoot(`${picture}-${width}-heard.png`, false);
+    await click(...loudspeaker);
+    same(await sounds(), false, "whether it is heard when it is muted");
+    await click(...loudspeaker);
+    same(await sounds(), true, "whether it is heard again");
   }
   same(tab.strays, [], "what was asked of other places");
   same(tab.errors, [], "what the page logged");
-  console.log(`a visit has all of its window: ${picture}-*.png`);
+  console.log(`a visit has all of its window, and is heard: ${picture}-*.png`);
 } catch (error) {
   failed = error;
   await tab.shoot(`${picture}-failed.png`, false).catch(() => {});

@@ -237,7 +237,6 @@ mod out {
         /// It was tried, and there is none.
         is_missing: bool,
         /// Only a browser holds a sound back. A test says that one does.
-        #[cfg(test)]
         pub(crate) is_held_back: bool,
     }
 
@@ -268,7 +267,6 @@ mod out {
         }
 
         /// Whether something is to be heard and is not, for want of a click.
-        #[cfg(test)]
         pub(crate) fn is_held_back(&self) -> bool {
             self.is_held_back
         }

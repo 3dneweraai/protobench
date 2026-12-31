@@ -247,6 +247,11 @@ mod tests {
                 put(TALK[0], TALK[1], false).unwrap();
             }
             assert!(all.starts_with("Hello."), "{name}: {all:?}");
+
+            // Nor is there with the monitor in the place of what says so.
+            harness.state_mut().talk.open = true;
+            go(&mut harness, 2);
+            assert!(harness.query_by_label(connect).is_none(), "{name}");
         }
     }
 }
