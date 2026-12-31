@@ -76,7 +76,7 @@ fn main() {
         let mut chip = Esp32c3::new(Esp32c3::ROM, program, Volt(3.3)).expect("it fits");
         chip.set_air(air());
         let mut state = Vec::new();
-        for ms in (EVERY..=lasts).step_by(EVERY as usize) {
+        for ms in (1..=lasts / EVERY).map(|n| n * EVERY) {
             run(&mut chip, Time::ZERO + Span::from_ms(ms));
             state.clear();
             chip.snapshot(&mut state).expect("it says what it is at");

@@ -166,7 +166,7 @@ impl Ear {
                 self.count += 1;
             }
             if self.count == 10 {
-                byte = (self.bits >> 9 & 1 == 1).then_some((self.bits >> 1) as u8);
+                byte = (self.bits >> 9 & 1 == 1).then_some((self.bits >> 1 & 0xff) as u8);
                 self.began = None;
             }
         }

@@ -28,7 +28,7 @@ fn run(chip: &mut Esp32c3, end: Time, step: Span) -> Moves {
             moves.push((chip.now(), pin, drive));
             let voltage = match drive {
                 Drive::Source { voltage, .. } => Some(voltage),
-                _ => None,
+                Drive::HighZ => None,
             };
             let now = chip.now();
             chip.apply(now, Input::Pin { pin, voltage }).unwrap();

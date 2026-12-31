@@ -542,8 +542,6 @@ impl Soc {
         ] {
             self.look_at(who, now);
         }
-        let calls = self.clocks.calls();
-        self.ask(source::CALLS, 4, calls.into());
         Some(())
     }
 
@@ -707,11 +705,16 @@ impl Soc {
             0x40 => self.touch(Who::Adc, now, |adc| adc.write(at, value, now)),
             0x43 => self.touch(Who::Usb, now, |usb| usb.write(at, value, now)),
             0xc0 => {
-                let was = self.clocks.held();
+                let (held, ticks) = (self.clocks.held(), self.clocks.ticks());
                 self.clocks.write(at, value, now)?;
-                self.set_clocks(cycle)?;
-                let is = self.clocks.held();
-                self.start_blocks(is & !was, cycle)
+                // A program calls itself through here all the time, to go from
+                // one of its tasks to another, and no clock changes for that.
+                if self.clocks.ticks() != ticks {
+                    self.set_clocks(cycle)?;
+                }
+                let calls = self.clocks.calls();
+                self.ask(source::CALLS, 4, calls.into());
+                self.start_blocks(self.clocks.held() & !held, cycle)
             }
             0xc1 => self.guard.write(at, value, now),
             0xc2 => {

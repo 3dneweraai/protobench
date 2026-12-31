@@ -169,7 +169,7 @@ fn pwm_has_the_frequency_and_the_share_it_is_told() {
 
 #[test]
 fn the_converter_reads_what_is_on_the_pin() {
-    for (volts, within) in [(0.1, 4), (0.5, 4), (1.2, 4), (2.4, 4)] {
+    for (volts, within) in [(0.1, 4.0), (0.5, 4.0), (1.2, 4.0), (2.4, 4.0)] {
         let mut rig = parts();
         let sensor = rig.wire("sensor", 0);
         let source = rig.rail("source", volts * 2.0);
@@ -179,9 +179,11 @@ fn the_converter_reads_what_is_on_the_pin() {
         ready(&mut rig);
         let said = rig.ask("a");
         let words: Vec<&str> = said.split(' ').collect();
-        let read: i32 = words[2].parse().unwrap();
-        let expected = (volts * 1_000.0).round() as i32;
-        assert!((read - expected).abs() <= within, "{said} at {volts} V");
+        let read: f64 = words[2].parse().unwrap();
+        assert!(
+            (read - volts * 1_000.0).abs() <= within,
+            "{said} at {volts} V"
+        );
     }
 }
 
@@ -243,6 +245,8 @@ impl Device for Bytes {
     }
 }
 
+type Memory = I2c<Bytes>;
+
 #[test]
 fn a_part_on_the_two_wires_is_written_and_read() {
     let mut rig = parts();
@@ -252,7 +256,6 @@ fn a_part_on_the_two_wires_is_written_and_read() {
     // At 5 V it would want 3.5 V for a high level, which this chip has not.
     let feed = rig.rail("feed", 4.5);
     let ground = rig.rail("ground", 0.0);
-    type Memory = I2c<Bytes>;
     rig.bench.connect(feed, memory, Memory::VCC).unwrap();
     rig.bench.connect(ground, memory, Memory::GND).unwrap();
     let up = rig.rail("up", 3.3);
@@ -351,11 +354,7 @@ fn it_joins_a_network_and_talks_to_a_page_and_to_a_broker() {
         });
     });
     rig.run(ms(3_000));
-    assert!(
-        rig.said.ends_with("board/light is 64\n"),
-        "{:?}",
-        rig.said
-    );
+    assert!(rig.said.ends_with("board/light is 64\n"), "{:?}", rig.said);
     // A quarter of the time up.
     let edges = rig.edges(light);
     let last = &edges[edges.len() - 3..];
