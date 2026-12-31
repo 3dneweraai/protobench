@@ -22,7 +22,10 @@ use web_sys::{
 };
 use web_time::Instant;
 
-use crate::board::{Ear, Found, Hint, News, Port, Ports, Post, Trouble, What, converse};
+use crate::{
+    board::{Ear, Found, Hint, News, Port, Ports, Post, Trouble, What, converse, unplugged},
+    selftest::errand::{self, At, Brought, Errand, Next, Word},
+};
 
 /// The makers of what has a serial port of an Arduino in it: Arduino, WCH
 /// (CH340), FTDI, Silicon Labs (CP2102), Prolific, `SparkFun` and Adafruit.
@@ -184,6 +187,17 @@ impl Ports for Page {
         });
     }
 
+    fn visit(&self, port: &str, errand: Errand, word: Post<Word>) {
+        let port = self.port(port);
+        spawn_local(async move {
+            let brought = match port {
+                Some(port) => visit_to(port, &errand, &|at| word.say(Word::At(at))).await,
+                None => Err(Trouble::Gone),
+            };
+            word.say(Word::Over(brought));
+        });
+    }
+
     fn listen(&self, port: &str, baud: u32, typed: Receiver<Vec<u8>>, ear: Ear) {
         let port = self.port(port);
         spawn_local(async move {
@@ -217,6 +231,25 @@ async fn send_to(
     let sent = send(&mut cable, image, tell).await;
     cable.close().await;
     sent.map_err(Trouble::Failed)
+}
+
+async fn visit_to(
+    port: SerialPort,
+    errand: &Errand,
+    tell: &impl Fn(At),
+) -> Result<Brought, Trouble> {
+    let mut cable = Cable::open(port.clone(), BAUD).await?;
+    let next = errand::run(&mut cable, errand, tell).await;
+    cable.close().await;
+    match next? {
+        Next::Over(brought) => Ok(brought),
+        Next::Hear { baud, time } => {
+            let mut cable = Cable::open(port, baud).await?;
+            let said = errand::hear(&mut cable, time, tell).await;
+            cable.close().await;
+            said.map(Brought::Said).map_err(unplugged)
+        }
+    }
 }
 
 /// Why a port did not open.

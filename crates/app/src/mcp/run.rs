@@ -2,7 +2,9 @@
 //! what was seen.
 
 use protobench_contracts::Span;
-use protobench_project::{Did, Finding, Keys, Kind, Knob, Part, Project, Tally, Terminal, build};
+use protobench_project::{
+    Did, Finding, Harm, Hurt, Keys, Kind, Knob, Part, Project, Suffers, Tally, Terminal, build,
+};
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -10,9 +12,10 @@ use std::time::{Duration, Instant};
 use super::circuit::{kind_of, no_part, no_setting, settings, settings_of, tag, whole_of};
 use super::hosted::{STEPS, WATCHED};
 use super::inside::{self, Look, Source};
-use super::tool::{Done, Effect, Given, PATH_TOO, Takes, Tool};
+use super::tool::{Call, Done, Effect, Given, PATH_TOO, Takes, Tool};
 use super::watch::Watch;
 use crate::{
+    Opened,
     explain::LOUD,
     live::Act,
     sim::Sim,
@@ -26,7 +29,8 @@ pub(crate) const TOOLS: &[Tool] = &[Tool::new(
     "Runs a project, or `example:<name>`, with no window and tells \
                 what happened in each stretch of time: the average current and voltage of each \
                 part, what pulsed or blinked, what moved, the voltage at the pins, and what a \
-                real table would not forgive (a short, a burnt LED, an overloaded pin). It is \
+                real table would not forgive (a short, a burnt LED, an overloaded pin), and how \
+                near an overloaded part is to being lost. It is \
                 how to know that a circuit does what was asked. A call starts from power-on, \
                 unless it says `continue`, and runs two minutes of the circuit's time at most, \
                 and 40 seconds of the clock: a busy circuit stops before that, and says where.",
@@ -190,6 +194,29 @@ pub(super) fn run(
     }
     told += &drawn(sim);
     Ok(told)
+}
+
+/// A project that ran from power-on with that done to it, for a tool that looks
+/// at how it ended. The steps are those of `run` but for the ones that look
+/// inside the program.
+pub(crate) fn after(call: &mut Call, opened: Opened, steps: &[Value]) -> Result<Sim, String> {
+    if inside::is_asked(steps) {
+        return Err(
+            "a step here is `ms`, `press`, `release`, `set` or `type`: `run` looks inside the \
+             program"
+                .to_owned(),
+        );
+    }
+    let _turn = call.place.turn()?;
+    let mut sim = Sim::new(opened)?;
+    let source = Source::default();
+    run(&mut sim, steps, &source, &Value::Null, super::PATIENCE)?;
+    // Never less than nothing, and two minutes at most.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let ran = (sim.seconds().max(0.0) * 1e3).round() as u64;
+    call.act.ran = Some(ran);
+    call.act.danger = sim.danger().is_some();
+    Ok(sim)
 }
 
 /// What each display of dots shows at the end, drawn: once in a call, for it
@@ -455,6 +482,7 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant, watch: &mut Watch) -> (String
     let mut charge = charges(sim);
     sim.did = Did::default();
     let mut dangers: Vec<Finding> = Vec::new();
+    let mut harms: Vec<Harm> = Vec::new();
     let last = (ms / 2).clamp(1, LAST);
     let mut end = Count::now(sim);
     let (mut asked, mut done) = (ms, 0);
@@ -479,6 +507,9 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant, watch: &mut Watch) -> (String
         if done.is_multiple_of(LOOK) || done >= asked {
             for danger in sim.dangers() {
                 worst(&mut dangers, danger);
+            }
+            for harm in sim.harms() {
+                hottest(&mut harms, harm);
             }
         }
         if asked - done > last && Instant::now() >= until {
@@ -549,6 +580,9 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant, watch: &mut Watch) -> (String
     for danger in &dangers {
         let _ = writeln!(told, "  {}", warning(&sim.opened.project, danger));
     }
+    for harm in &harms {
+        let _ = writeln!(told, "  {}", hot(&sim.opened.project, harm));
+    }
     (told, ran)
 }
 
@@ -578,6 +612,39 @@ pub(super) fn worst(dangers: &mut Vec<Finding>, danger: &Finding) {
 pub(super) fn warning(project: &Project, danger: &Finding) -> String {
     let words = danger.words(project, |english, _| english, |part| &part.id);
     format!("DANGER: {} {}", words.what, words.cure)
+}
+
+/// Keeps each thing that is hot once: at the hottest it was.
+fn hottest(harms: &mut Vec<Harm>, harm: Harm) {
+    match harms.iter_mut().find(|known| known.what == harm.what) {
+        Some(known) if harm.heat > known.heat => *known = harm,
+        Some(_) => {}
+        None => harms.push(harm),
+    }
+}
+
+/// What got hot for taking too much, and how far that went.
+fn hot(project: &Project, harm: &Harm) -> String {
+    let what = match harm.what {
+        Suffers::Part(part) => project.parts[part].id.clone(),
+        Suffers::Wire(wire) => {
+            let wire = &project.wires[wire];
+            format!("the wire from {} to {}", wire.from, wire.to)
+        }
+        Suffers::Pin(pin) => format!("pin {pin}"),
+    };
+    let does = match harm.hurt {
+        Hurt::Glares => "glares",
+        Hurt::Chars => "chars",
+        Hurt::Swells => "swells",
+        // How long a real one would stand it is not known.
+        Hurt::Glows => return format!("HOT: {what} glows"),
+    };
+    if harm.heat >= 1.0 {
+        return format!("HOT: {what} {does}, and a real one would be lost by now");
+    }
+    let share = harm.heat * 100.0;
+    format!("HOT: {what} {does}, {share:.0}% of the way to a real one being lost")
 }
 
 /// What was counted of a part in a stretch.
@@ -927,9 +994,40 @@ fn pins(sim: &Sim) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn anybody_may_run_a_project() {
         use super::super::tool::tests::has;
         has("run", true);
+    }
+
+    /// What the first project says of a run with that for its resistor.
+    fn with(ohms: f64, ms: u64) -> String {
+        let mut opened = Opened::blink().unwrap();
+        opened.project.parts[0].kind = Kind::Resistor { ohms };
+        let mut sim = Sim::new(opened).unwrap();
+        let steps = [json!({"ms": ms})];
+        let source = Source::default();
+        run(
+            &mut sim,
+            &steps,
+            &source,
+            &Value::Null,
+            Duration::from_secs(40),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn what_takes_too_much_says_how_near_it_is_to_being_lost() {
+        let told = with(22.0, 1_000);
+        assert!(told.contains("HOT: D1 glares, "), "{told}");
+        assert!(told.contains("% of the way to a real one being lost"));
+        assert!(told.contains("HOT: pin D8 glows\n"), "{told}");
+        let told = with(22.0, 8_000);
+        let lost = "HOT: D1 glares, and a real one would be lost by now";
+        assert!(told.contains(lost), "{told}");
+        assert!(!with(220.0, 2_000).contains("HOT"));
     }
 }

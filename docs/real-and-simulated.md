@@ -5,6 +5,11 @@ shows where they part. Where they do is either something on the table that is
 not on the bench, or something the simulator gets wrong, and both are worth
 knowing. The engine is `crates/selftest/src/compare.rs`; it opens no port.
 
+To ask for it, press **U** for the panel of the real board, pick the port, and
+press **Compare with the simulated one**: five seconds of the pins, or eight of
+what is printed. The board is left with the program of the project. An assistant
+has the tool `compare`.
+
 ## A program that talks
 
 What each board says is broken in lines and put side by side. Two lines are the

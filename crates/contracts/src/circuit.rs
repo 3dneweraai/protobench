@@ -136,6 +136,14 @@ pub enum Change {
         /// Its resistance from now on.
         resistance: Ohm,
     },
+    /// An element lets nothing through, as one that burned, or is whole again.
+    /// What it was is not forgotten: a capacitor comes back with its charge.
+    Open {
+        /// The element.
+        element: ElementId,
+        /// Whether it is open from now on.
+        is_open: bool,
+    },
 }
 
 /// Something that solves circuits.
