@@ -58,8 +58,22 @@ pub(super) fn places(assembly: &Assembly, step: Step) -> Vec<(Option<String>, Te
 }
 
 /// A place in the letters there is room for on the bench.
-fn short(at: Terminal) -> String {
+fn short(assembly: &Assembly, at: Terminal) -> String {
     match at {
+        // By the pin of its part that it is.
+        Terminal::Loose(_) => {
+            let mut parts = assembly.project().parts.iter();
+            let own = parts.find_map(|part| {
+                let leg = part.legs.iter().position(|leg| *leg == at)?;
+                let name = part.kind.legs().get(leg).copied().unwrap_or_default();
+                Some(match name {
+                    "" => (leg + 1).to_string(),
+                    "-" => "−".to_owned(),
+                    name => name.to_owned(),
+                })
+            });
+            own.unwrap_or_default()
+        }
         Terminal::Digital(n) => format!("{} {n}", tr("pin", "pino")),
         Terminal::Rail { plus, .. } => if plus { "+" } else { "−" }.to_owned(),
         at => pin_name(at),
@@ -86,11 +100,12 @@ impl App {
         if let What::Wire(n) = step.what {
             points.extend(scene.wire_path(n).unwrap_or_default());
         }
-        let around = match step.what {
-            What::Board | What::Breadboard => 0.0,
-            _ => AROUND,
-        };
-        let around = glam::Vec3::new(around, 0.0, around);
+        if step.what == What::Breadboard {
+            // It goes beside the board, which is seen with it.
+            let board = scene.body(Thing::Board);
+            points.extend(board.into_iter().flat_map(|body| [body.min, body.max]));
+        }
+        let around = glam::Vec3::new(AROUND, 0.0, AROUND);
         let low = points.iter().copied().reduce(glam::Vec3::min);
         let high = points.iter().copied().reduce(glam::Vec3::max);
         match (low, high) {
@@ -144,11 +159,14 @@ impl App {
             let wide = (scale * 4.2).clamp(9.0, 26.0);
             let glow = t.accent.gamma_multiply(0.26);
             painter.add(Shape::line(line, Stroke::new(wide, glow)));
-        } else {
+        }
+        let places = places(assembly, step);
+        // With a ring on each hole it goes in there is no need of more, and
+        // the bands of a resistor are seen.
+        if places.is_empty() && step.what != What::Board {
             self.outline(ui, thing(step), Stroke::new(1.8, t.accent));
         }
 
-        let places = places(assembly, step);
         let mut names: Vec<Named> = Vec::new();
         let mut around: Option<Body> = scene.body(thing(step));
         for (leg, at) in places {
@@ -168,7 +186,7 @@ impl App {
             let leg = leg.filter(|_| whole.width() >= NARROW);
             // What is in brackets after the name of a leg is in the panel.
             let leg = leg.map(|leg| leg.split(" (").next().unwrap_or(&leg).to_owned());
-            names.push((short(at), leg, point));
+            names.push((short(assembly, at), leg, point));
         }
         if let Some(body) = around {
             self.names_beside(ui, names, body);
