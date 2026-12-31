@@ -1,6 +1,6 @@
 # `selftest`
 
-Feels what is wired to the real Uno at a port, and tells what is not as the
+Feels what is wired to the real board at a port, and tells what is not as the
 project says.
 
 It takes a `path` and a `port`, as [`send`](send.md) does:
