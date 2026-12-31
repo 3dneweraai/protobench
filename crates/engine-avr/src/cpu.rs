@@ -309,6 +309,7 @@ struct Changed {
     first: u64,
     last: u64,
 }
+state!(value Changed { first, last });
 
 impl Changed {
     const NOT: Self = Self {

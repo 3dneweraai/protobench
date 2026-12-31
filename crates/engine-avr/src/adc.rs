@@ -101,7 +101,7 @@ pub(crate) struct Converter {
 }
 state!(value Converter {
     mux, control, source, data, locked, busy, using, samples, taken, ends,
-    flagged, warm, trigger, free, stopped,
+    flagged, warm, since, trigger, free, stopped,
 });
 
 impl Converter {
