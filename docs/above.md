@@ -1,6 +1,6 @@
 # The bench from above
 
-`T`, or "From above" in the palette, looks straight down on the bench with no
+`T`, its button in the bar at the right, or "From above" in the palette, looks straight down on the bench with no
 perspective, as the drawings in a book do: rows and columns are straight, the
 letters and the numbers of the holes are written large enough to be read, and
 each wire has an edge, to be told from the one it goes over. `T` again goes back

@@ -1,6 +1,6 @@
 # Notes on the bench
 
-`M`, or "Write a note" in the palette, puts a note on the part that is selected,
+`M`, or "New note" in the panel at the side, puts a note on the part that is selected,
 or on the bench with none. It has one of four colors, and up to 280 letters.
 One on the bench may point at a pin, a hole or a leg, with an arrow. A note is
 moved by hand, and one of a part goes where the part goes: when it is moved,

@@ -21,7 +21,7 @@ use crate::{
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("above")
     .actions(ACTIONS)
-    .bar(&[OnBar::new("from above", Bar::Views, 33).leaves(20)])
+    .bar(&[OnBar::new("from above", Bar::Views, 33).leaves(3)])
     .shows(&[("the bench from above", App::is_above)]);
 
 const ACTIONS: &[Action] = &[Action::new(
