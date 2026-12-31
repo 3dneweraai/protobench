@@ -359,7 +359,7 @@ mod tests {
         // be made from the image of tools/avr-tools: it has its lines.
         const HOST: &str = include_str!("../../../../../tools/mcp-host/Dockerfile");
         let from = "FROM debian:trixie-slim\n";
-        let tools = crate::toolchain::DOCKERFILE.replace("\r\n", "\n");
+        let tools = crate::libraries::DOCKERFILE.replace("\r\n", "\n");
         let (_, tools) = tools.split_once(from).unwrap();
         let copied = format!("FROM debian:trixie-slim AS tools\n{tools}\n{from}");
         assert!(
