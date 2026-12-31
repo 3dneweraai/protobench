@@ -282,9 +282,9 @@ impl App {
         let is_on = framing.sends || framing.listens;
         let real = self.talk.real;
         self.heard_mut().fresh = false;
-        // Where it is narrow, which board it is has a line of its own.
         // A visitor hears the one on the bench, and is asked nothing.
         let alone = self.is_visitor();
+        // Where it is narrow, which board it is has a line of its own.
         let folded = size.x < FOLDED && !alone;
         ui.set_max_height(size.y);
         glass.panel(ui, 16, 12, |ui| {
