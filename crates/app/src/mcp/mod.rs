@@ -442,7 +442,7 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
 
 /// What an example is asked for by.
 pub(crate) fn slug(example: &Example) -> String {
-    example.name[0].to_lowercase().replace(' ', "-")
+    example.slug()
 }
 
 fn parts() -> String {
