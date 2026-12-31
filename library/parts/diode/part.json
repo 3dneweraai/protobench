@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "diode",
+  "letter": "D",
+  "legs": [
+    {"name": "+"},
+    {"name": "-"}
+  ],
+  "branches": [
+    {"between": ["+", "-"], "how": "diode", "strong": true}
+  ],
+  "limits": {"amperes": 0.2},
+  "stands": {"placed": 2}
+}

@@ -24,8 +24,6 @@ use crate::{
     op::{Imm, Mode, One, Op},
 };
 
-/// The most cycles an instruction takes.
-const LONGEST: u64 = 4;
 /// Where no program is.
 const NOWHERE: usize = usize::MAX;
 /// Jumps back of other loops inside one before it is given up for lost.
@@ -166,6 +164,9 @@ pub(crate) fn countdowns(ops: &[Option<Op>]) -> Vec<u8> {
 }
 
 impl<C: Chip> Cpu<C> {
+    /// The most cycles an instruction takes: a CALL.
+    const LONGEST: u64 = 2 + C::BACK as u64;
+
     /// Runs the program for as long as nothing else can happen: up to `last`,
     /// and until the cycle before `edge`, when something moves a pin. What it
     /// leaves undone, and it may be all of it, is for [`Cpu::step`].
@@ -188,7 +189,7 @@ impl<C: Chip> Cpu<C> {
             }
             // An instruction that begins by then is over in time, whichever
             // it is.
-            let Some(until) = stop.checked_sub(LONGEST) else {
+            let Some(until) = stop.checked_sub(Self::LONGEST) else {
                 return Ok(());
             };
             if self.cycles > until {
@@ -237,16 +238,16 @@ impl<C: Chip> Cpu<C> {
                         cycles = self.turn(next, cycles, until);
                     }
                 }
-                Op::Jmp { k } => {
+                Op::Jmp { page, k } => {
                     cycles += 3;
-                    next = usize::from(k) % C::FLASH;
+                    next = Self::whole(page, k) % C::FLASH;
                     if next <= pc {
                         cycles = self.turn(next, cycles, until);
                     }
                 }
-                Op::Ijmp => {
+                Op::Ijmp { far } => {
                     cycles += 2;
-                    next = usize::from(self.pair(30)) % C::FLASH;
+                    next = self.pointed(far) % C::FLASH;
                 }
                 Op::SkipReg { .. } | Op::Cpse { .. } => {
                     self.pc = pc;
@@ -275,32 +276,33 @@ impl<C: Chip> Cpu<C> {
                         next = (next + words) % C::FLASH;
                     }
                 }
-                Op::Rcall { .. } | Op::Icall | Op::Call { .. } => {
-                    if !(C::RAM + 1..C::END).contains(&self.sp) {
+                Op::Rcall { .. } | Op::Icall { .. } | Op::Call { .. } => {
+                    if !(C::RAM + C::BACK - 1..C::END).contains(&self.sp) {
                         break Next::Step;
                     }
                     let (to, back, cost) = match op {
-                        Op::Rcall { k } => (Self::jump(next, k), next, 3),
-                        Op::Call { k } => (usize::from(k), next + 1, 4),
-                        _ => (usize::from(self.pair(30)), next, 3),
+                        Op::Rcall { k } => (Self::jump(next, k), next, 1),
+                        Op::Call { page, k } => (Self::whole(page, k), next + 1, 2),
+                        Op::Icall { far } => (self.pointed(far), next, 1),
+                        _ => break Next::Step,
                     };
-                    // The flash is 16 K words: it fits.
-                    let back = u16::try_from(back % C::FLASH).unwrap_or(0);
-                    for byte in back.to_le_bytes() {
-                        self.stack(byte);
+                    for byte in &(back % C::FLASH).to_le_bytes()[..usize::from(C::BACK)] {
+                        self.stack(*byte);
                     }
-                    cycles += cost;
+                    cycles += cost + u64::from(C::BACK);
                     next = to % C::FLASH;
                 }
                 Op::Ret { interrupt: false } => {
-                    if !(C::RAM - 1..C::END - 2).contains(&self.sp) {
+                    if !(C::RAM - 1..C::END - C::BACK).contains(&self.sp) {
                         break Next::Step;
                     }
-                    let at = usize::from(self.sp);
-                    let back = u16::from_be_bytes([self.data[at + 1], self.data[at + 2]]);
-                    self.sp += 2;
-                    cycles += 4;
-                    next = usize::from(back) % C::FLASH;
+                    let mut back = 0;
+                    for _ in 0..C::BACK {
+                        self.sp += 1;
+                        back = back << 8 | usize::from(self.data[usize::from(self.sp)]);
+                    }
+                    cycles += 2 + u64::from(C::BACK);
+                    next = back % C::FLASH;
                 }
                 Op::Push { r } => {
                     if !(C::RAM..C::END).contains(&self.sp) {
@@ -593,7 +595,10 @@ mod tests {
         Drive, Engine, EngineError, Hertz, Input, Output, PinId, Stop, Time, Volt,
     };
 
-    use crate::Atmega328p;
+    use crate::{
+        chip::{Chip, M328p, M2560, Many, Reg},
+        engine::Avr,
+    };
 
     /// One cycle at 16 MHz, in picoseconds.
     const CYCLE: u64 = 62_500;
@@ -644,24 +649,51 @@ mod tests {
         program.extend(sts(at, 16));
     }
 
+    /// Where the handler of every interrupt is, past the vectors, and where
+    /// the program begins after it.
+    fn handler<C: Chip>() -> usize {
+        2 * C::VECTORS.len()
+    }
+
+    fn main<C: Chip>() -> usize {
+        handler::<C>() + 28
+    }
+
+    /// Whether the chip simulates what is at these addresses.
+    fn has<C: Chip>(all: &[u16]) -> bool {
+        let is_missing = |at: &u16| matches!(C::reg(*at), Reg::Nothing | Reg::Unknown);
+        !all.iter().any(is_missing)
+    }
+
     /// A program with interrupts that count in the RAM, and a loop of pieces
     /// taken at random: sums, delays, waits for a flag, writes to the I/O.
-    fn program(random: &mut Random) -> Vec<u16> {
+    fn program<C: Chip>(random: &mut Random) -> Vec<u16> {
+        let count = C::RAM + 0x80;
+        let set = |program: &mut Vec<u16>, at, value| {
+            if has::<C>(&[at]) {
+                set(program, at, value);
+            }
+        };
         let mut program = Vec::new();
         // A vector is two words; each goes to a handler past them all.
-        for vector in 0..26_u16 {
-            program.extend([0x940c, if vector == 0 { 80 } else { 52 }]);
+        for vector in 0..C::VECTORS.len() {
+            let to = if vector == 0 {
+                main::<C>()
+            } else {
+                handler::<C>()
+            };
+            program.extend([0x940c, u16::try_from(to).unwrap()]);
         }
         // push r16; in r16, SREG; push r16; inc of a byte of the RAM; maybe
         // a pin flips; then all of it back.
         program.extend([0x930f, 0xb70f, 0x930f]);
-        program.extend(lds(16, 0x0180));
+        program.extend(lds(16, count));
         program.push(0x9503);
-        program.extend(sts(0x0180, 16));
+        program.extend(sts(count, 16));
         // sbi PINB, 5
         program.push(random.of(&[0x9a1d, 0]));
         program.extend([0x910f, 0xbf0f, 0x910f, 0x9518]);
-        program.resize(80, 0);
+        program.resize(main::<C>(), 0);
         // Pins, timers 0 and 1, the serial port and the converter, some of
         // them asking for interrupts.
         set(&mut program, 0x24, random.of(&[0xff, 0xeb]));
@@ -692,7 +724,7 @@ mod tests {
         program.push(random.of(&[0x9478, 0x9478, 0]));
         let top = program.len();
         for _ in 0..5 + random.below(20) {
-            piece(random, &mut program);
+            piece::<C>(random, &mut program);
         }
         if random.below(3) == 0 {
             // rjmp .
@@ -702,14 +734,26 @@ mod tests {
         program
     }
 
-    fn piece(random: &mut Random, program: &mut Vec<u16>) {
+    fn piece<C: Chip>(random: &mut Random, program: &mut Vec<u16>) {
         let (d, r) = (17 + random.below(9), random.below(32));
-        match random.below(21) {
+        let (ram, count) = (C::RAM, C::RAM + 0x80);
+        let kind = random.below(21);
+        // The registers each kind goes by.
+        let goes_by: &[u16] = match kind {
+            9 => &[0xc0, 0xc6],
+            10 | 18 => &[0x7a],
+            11 | 14 | 17 => &[0x35, 0x46],
+            _ => &[],
+        };
+        if !has::<C>(goes_by) {
+            return;
+        }
+        match kind {
             // Anything between two registers, down to CPSE and MUL.
             0..=2 => program.push((random.below(0x2400) + 0x0400) & !0x01f0 | d << 4),
             3 => program.push(imm(random.of(&[0x3000, 0x5000, 0x7000]), d, r * 7)),
-            4 => program.extend(sts(0x0100 + random.below(0x100), r)),
-            5 => program.extend(lds(d, 0x0100 + random.below(0x100))),
+            4 => program.extend(sts(ram + random.below(0x100), r)),
+            5 => program.extend(lds(d, ram + random.below(0x100))),
             // dec, brne
             6 => program.extend([0x940a | d << 4, brne(2)]),
             // sbiw r24, 1; brne
@@ -758,19 +802,19 @@ mod tests {
             // Waits for an interrupt to count, which it lets in for a moment
             // on each turn: lds; sei; nop; cli; lds; cp; breq; sei.
             15 if random.below(3) == 0 => {
-                program.extend(lds(20, 0x0180));
+                program.extend(lds(20, count));
                 program.extend([0x9478, 0, 0x94f8]);
-                program.extend(lds(21, 0x0180));
+                program.extend(lds(21, count));
                 program.extend([0x1754, brne(7) & !0x0400, 0x9478]);
             }
             // Counts in the RAM, with every register the same at the top:
             // lds; inc; breq out; sts; ldi; cp; rjmp.
             16 => {
-                program.extend(lds(20, 0x0190));
+                program.extend(lds(20, count + 0x10));
                 program.extend([0x9543, 0xf029]);
-                program.extend(sts(0x0190, 20));
+                program.extend(sts(count + 0x10, 20));
                 program.extend([ldi(20, 0), 0x1744, rjmp(9)]);
-                program.extend(sts(0x0190, 20));
+                program.extend(sts(count + 0x10, 20));
             }
             // Waits for a count of timer 0: in; cpi; brne.
             17 => program.extend([0xb546, imm(0x3000, 20, random.below(256)), brne(3)]),
@@ -819,29 +863,39 @@ mod tests {
     }
 
     /// The same with no burst: every instruction the slow way.
-    fn step(program: &[u16], cycles: u64, seed: u64) -> Seen {
-        let mut chip = chip(program);
-        chip.cpu_mut().is_slow = true;
+    fn step<C: Chip>(program: &[u16], cycles: u64, seed: u64) -> Seen {
+        let mut chip = chip::<C>(program);
+        chip.cpu.is_slow = true;
         go(chip, cycles, seed, || cycles)
     }
 
-    fn run(program: &[u16], cycles: u64, seed: u64, long: impl FnMut() -> u64) -> Seen {
-        go(chip(program), cycles, seed, long)
+    fn run<C: Chip>(program: &[u16], cycles: u64, seed: u64, long: impl FnMut() -> u64) -> Seen {
+        go(chip::<C>(program), cycles, seed, long)
     }
 
-    fn chip(program: &[u16]) -> Atmega328p {
+    fn chip<C: Chip>(program: &[u16]) -> Avr<C> {
         let clock = Hertz::new(16_000_000).unwrap();
-        Atmega328p::new(program, clock, Volt(5.0)).unwrap()
+        Avr::new(program, clock, Volt(5.0)).unwrap()
     }
 
     /// Runs a chip for `cycles`, each time for as long as `long` says, with a
     /// pin that moves every now and then.
-    fn go(mut chip: Atmega328p, cycles: u64, seed: u64, mut long: impl FnMut() -> u64) -> Seen {
+    fn go<C: Chip>(
+        mut chip: Avr<C>,
+        cycles: u64,
+        seed: u64,
+        mut long: impl FnMut() -> u64,
+    ) -> Seen {
+        let ss = u16::try_from(C::SPI.ss.trailing_zeros()).unwrap();
+        let ss = PinId(C::first(C::SPI.port) + ss);
+        let ports = C::PORTS;
+        let port_d = ports.all().iter().position(|port| port.letter == 'D');
+        let port_d = C::first(port_d.unwrap());
         let mut random = Random(seed);
         let (mut out, mut stops, mut error) = (Vec::new(), Vec::new(), None);
         let mut moves = 500 * CYCLE;
         // SS begins high, or the SPI is never the master.
-        let (pin, voltage) = (PinId(2), Some(Volt(5.0)));
+        let (pin, voltage) = (ss, Some(Volt(5.0)));
         chip.apply(Time::ZERO, Input::Pin { pin, voltage }).unwrap();
         let mut puts = Vec::new();
         while chip.now().as_ps() < cycles * CYCLE && error.is_none() {
@@ -868,15 +922,17 @@ mod tests {
                 }
                 Ok(_) => {}
                 Err(EngineError::Paused) => {
-                    let cpu = chip.cpu_mut();
+                    let cpu = &chip.cpu;
                     stops.push((cpu.pc, cpu.cycles));
                 }
                 Err(what) => error = Some(what.to_string()),
             }
             if chip.now().as_ps() == moves && error.is_none() {
                 // One of port D, or SS, between two cycles too.
-                let pin = PinId(15 + random.below(9));
-                let pin = if pin.0 == 23 { PinId(2) } else { pin };
+                let pin = match random.below(9) {
+                    8 => ss,
+                    bit => PinId(port_d + bit),
+                };
                 let voltage = Some(Volt(f64::from(random.below(2)) * 5.0));
                 let at = chip.now();
                 let heard = chip.apply(at, Input::Pin { pin, voltage });
@@ -884,7 +940,7 @@ mod tests {
                 moves += u64::from(random.below(3_000)) * CYCLE + u64::from(random.below(9));
             }
         }
-        let cpu = chip.cpu_mut();
+        let cpu = &chip.cpu;
         let when = cpu.cycles;
         Seen {
             out,
@@ -892,40 +948,45 @@ mod tests {
             at: (cpu.pc, when, cpu.sreg, cpu.sp),
             deepest: cpu.deepest,
             stops,
-            data: (0..0x900).map(|at| cpu.peek(at, when).ok()).collect(),
+            data: (0..C::END).map(|at| cpu.peek(at, when).ok()).collect(),
         }
     }
 
     #[test]
     fn a_program_run_in_bursts_does_what_it_does_step_by_step() {
+        in_bursts_as_step_by_step::<M328p>(300);
+        in_bursts_as_step_by_step::<M2560>(100);
+    }
+
+    fn in_bursts_as_step_by_step<C: Chip>(seeds: u64) {
         let mut errors = 0;
-        for seed in 1..=300 {
-            let program = program(&mut Random(seed * 0x9e37_79b9));
-            let slow = step(&program, 40_000, seed);
-            let fast = run(&program, 40_000, seed, || 40_000);
+        for seed in 1..=seeds {
+            let program = program::<C>(&mut Random(seed * 0x9e37_79b9));
+            let slow = step::<C>(&program, 40_000, seed);
+            let fast = run::<C>(&program, 40_000, seed, || 40_000);
             assert!(slow == fast, "{seed}: {:?} {:?}", slow.at, fast.at);
             // And cut anywhere, it stops and goes on in the middle of things.
             let mut random = Random(seed);
-            let cut = run(&program, 40_000, seed, || 1 + u64::from(random.below(200)));
+            let cut = run::<C>(&program, 40_000, seed, || 1 + u64::from(random.below(200)));
             assert!(slow == cut, "{seed}, cut: {:?} {:?}", slow.at, cut.at);
             errors += usize::from(slow.error.is_some());
         }
         // Most run to the end: a pin may stop the SPI where the chip would
         // be a slave.
-        assert!(errors < 150, "{errors}");
+        assert!(errors < usize::try_from(seeds).unwrap() / 2, "{errors}");
     }
 
     #[test]
     fn a_debugger_stops_it_in_the_same_places_either_way_and_changes_nothing() {
         let mut times = 0;
         for seed in 1..=100 {
-            let program = program(&mut Random(seed * 0x9e37_79b9));
+            let program = program::<M328p>(&mut Random(seed * 0x9e37_79b9));
             let long = u16::try_from(program.len()).unwrap();
             let mut random = Random(seed);
             let stops = [(); 3].map(|()| 2 * (80 + random.below(long - 80)));
             let stopped = |is_slow: bool| {
-                let mut chip = chip(&program);
-                chip.cpu_mut().is_slow = is_slow;
+                let mut chip = chip::<M328p>(&program);
+                chip.cpu.is_slow = is_slow;
                 chip.stop_at(&stops);
                 go(chip, 40_000, seed, || 40_000)
             };
@@ -934,7 +995,7 @@ mod tests {
             times += fast.stops.len();
             // And with nowhere to stop, it is all the same.
             fast.stops.clear();
-            let free = step(&program, 40_000, seed);
+            let free = step::<M328p>(&program, 40_000, seed);
             assert!(free == fast, "{seed}: {:?} {:?}", free.at, fast.at);
         }
         assert!(times > 1_000, "{times}");
@@ -942,13 +1003,18 @@ mod tests {
 
     #[test]
     fn words_that_mean_nothing_stop_it_in_the_same_place_either_way() {
+        stops_in_the_same_place::<M328p>();
+        stops_in_the_same_place::<M2560>();
+    }
+
+    fn stops_in_the_same_place<C: Chip>() {
         for seed in 1..=2_000 {
             let mut random = Random(seed * 0x9e37_79b9);
             let program: Vec<_> = (0..64)
                 .map(|_| random.below(0xf800) + random.below(0x0800))
                 .collect();
-            let slow = step(&program, 2_000, seed);
-            let fast = run(&program, 2_000, seed, || 2_000);
+            let slow = step::<C>(&program, 2_000, seed);
+            let fast = run::<C>(&program, 2_000, seed, || 2_000);
             assert!(slow == fast, "{seed}: {slow:?} {fast:?}");
         }
     }
@@ -989,22 +1055,22 @@ mod tests {
     }
 
     fn compare(program: &[u16]) {
-        let slow = step(program, 40_000, 7);
+        let slow = step::<M328p>(program, 40_000, 7);
         assert!(slow.out.len() > 20, "{:?}", slow.out);
-        assert_eq!(slow, run(program, 40_000, 7, || 40_000));
+        assert_eq!(slow, run::<M328p>(program, 40_000, 7, || 40_000));
     }
 
     #[test]
     fn a_loop_with_an_instruction_taken_out_is_not_counted_down() {
         // ldi r18, 200; dec; brne; and a jump to itself.
         let program = [ldi(18, 200), 0x952a, brne(2), rjmp(1)];
-        let mut chip = chip(&program);
+        let mut chip = chip::<M328p>(&program);
         chip.advance(Time::from_ps(20 * CYCLE), &mut Vec::new())
             .unwrap();
-        chip.cpu_mut().ops[1] = None;
+        chip.cpu.ops[1] = None;
         let end = Time::from_ps(1_000 * CYCLE);
         chip.advance(end, &mut Vec::new()).unwrap_err();
-        let cpu = chip.cpu_mut();
+        let cpu = &chip.cpu;
         assert_eq!(cpu.pc, 1);
         assert!(cpu.cycles <= 22, "{}", cpu.cycles);
     }
@@ -1017,8 +1083,8 @@ mod tests {
         set(&mut program, 0x24, 1);
         set(&mut program, 0x45, 5);
         program.extend([0x9ba8, rjmp(2), 0x9a28, rjmp(1)]);
-        let slow = step(&program, 600_000, 1);
-        let fast = run(&program, 600_000, 1, || 600_000);
+        let slow = step::<M328p>(&program, 600_000, 1);
+        let fast = run::<M328p>(&program, 600_000, 1, || 600_000);
         assert_eq!(slow, fast);
         // The output, then its level.
         let [_, (up, _)] = slow.out[..] else {

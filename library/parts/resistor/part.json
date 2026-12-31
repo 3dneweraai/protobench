@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "id": "resistor",
+  "letter": "R",
+  "alike": true,
+  "legs": [
+    {},
+    {}
+  ],
+  "branches": [
+    {"between": [1, 2], "how": "resists", "strong": "ohms < 200"}
+  ],
+  "limits": {"amperes": "sqrt(0.25 / ohms)"},
+  "stands": {"placed": 2}
+}

@@ -1,5 +1,4 @@
-//! Every instruction of the `ATmega328P`, in each way it can be written, with
-//! the cycles the instruction set manual gives it and all the words it is
+//! Every instruction of a chip, in each way it can be written, with the cycles the instruction set manual gives it and all the words it is
 //! written as.
 //!
 //! What the manual leaves undefined is no case here: a pointer that moves
@@ -10,10 +9,13 @@ use super::{
     Random,
     asm::inc,
     layout::{Case, Goes, LEVELS},
+    rig::{MEGA, Rig, UNO},
 };
 
 /// GPIOR2, which nothing else here writes.
 const GPIOR2: u16 = 0x4b;
+/// `RAMPZ`, which goes before Z in ELPM.
+pub(crate) const RAMPZ: u16 = 0x5b;
 /// Where the I/O registers begin among the data.
 const IO: u16 = 0x20;
 
@@ -105,7 +107,7 @@ fn plain(word: u16, random: &mut Random) -> Case {
         goes: Goes::On,
         registers: [0; 32].map(|_: u8| byte(random)),
         flags: byte(random),
-        stack: 0x200 + random.below(0x6e0),
+        stack: random.rig.ram + 0x100 + random.below(random.rig.room - 0xc0),
         memory: Vec::new(),
         looks: Vec::new(),
     }
@@ -133,7 +135,7 @@ fn around(case: &mut Case, at: u16, random: &mut Random) {
 /// LDD and STD, which reach past it.
 fn indirect(word: u16, random: &mut Random) -> Case {
     let mut case = plain(word, random);
-    let at = 0x140 + random.below(0x7a0);
+    let at = random.rig.ram + 0x40 + random.below(random.rig.room);
     let (pointer, value) = if word & 0xd000 == 0x8000 {
         let past = word >> 8 & 0x20 | word >> 7 & 0x18 | word & 7;
         (if word & 8 == 0 { 30 } else { 28 }, at - past)
@@ -164,7 +166,7 @@ fn is_undefined(word: u16) -> bool {
 /// LDS and STS.
 fn direct(word: u16, random: &mut Random) -> Case {
     let mut case = plain(word, random);
-    let at = 0x140 + random.below(0x7a0);
+    let at = random.rig.ram + 0x40 + random.below(random.rig.room);
     case.words.push(at);
     around(&mut case, at, random);
     case
@@ -183,15 +185,49 @@ fn flash(word: u16, random: &mut Random) -> Case {
     let mut case = plain(word, random);
     let [low, high] = random.below(20_000).to_le_bytes();
     (case.registers[30], case.registers[31]) = (low, high);
+    // Z alone, whatever is in the register that goes before it.
+    if random.rig.is_mega() {
+        case.memory.push((RAMPZ, page(random)));
+    }
     case
+}
+
+/// ELPM, from anywhere, and more often from where one 64 KB end and the next
+/// begin.
+fn far_flash(word: u16, random: &mut Random) -> Case {
+    let mut case = plain(word, random);
+    let z = match random.below(3) {
+        0 => 0xfffe + random.below(2),
+        1 => random.below(2),
+        _ => random.below(u16::MAX),
+    };
+    let [low, high] = z.to_le_bytes();
+    (case.registers[30], case.registers[31]) = (low, high);
+    // Going on past the last byte of the flash is not tried: `RAMPZ` has two
+    // bits, and simavr 1.6 leaves a third one in it.
+    let goes_on = word & 0xfe0f == 0x9007;
+    let page = if goes_on && z == 0xffff {
+        u8::try_from(random.below(3)).unwrap()
+    } else {
+        page(random)
+    };
+    case.memory.push((RAMPZ, page));
+    case.looks.push(RAMPZ);
+    case
+}
+
+/// One of the four 64 KB of the flash.
+fn page(random: &mut Random) -> u8 {
+    u8::try_from(random.below(4)).unwrap()
 }
 
 /// SBI and CBI, on a register that held anything.
 fn bit(word: u16, random: &mut Random) -> Case {
     let mut case = plain(word, random);
     let at = IO + low_address(word);
-    // GPIOR0, DDRC and PORTC: the rest show on the pins by themselves.
-    if matches!(at, 0x3e | 0x27 | 0x28) {
+    // GPIOR0, DDRC, PORTC and those of the ports only the larger chip has:
+    // the rest show on the pins by themselves.
+    if at == 0x3e || is_plain_port(at) {
         case.memory.push((at, byte(random)));
     }
     case.looks.push(at);
@@ -202,10 +238,19 @@ fn bit(word: u16, random: &mut Random) -> Case {
 fn input(word: u16, random: &mut Random) -> Case {
     let mut case = plain(word, random);
     let at = IO + address(word);
-    if matches!(at, 0x3e | 0x4a | 0x4b | 0x27 | 0x28) {
+    if matches!(at, 0x3e | 0x4a | 0x4b) || is_plain_port(at) {
         case.memory.push((at, byte(random)));
     }
+    if at == RAMPZ {
+        case.memory.push((at, page(random)));
+    }
     case
+}
+
+/// `DDRx` and `PORTx` of a port that says nothing of the case: C, and on the
+/// larger chip A and E to G.
+fn is_plain_port(at: u16) -> bool {
+    matches!(at, 0x21 | 0x22 | 0x27 | 0x28 | 0x2d..=0x34) && !is_pin(at - IO)
 }
 
 /// OUT. What it writes leaves PB0 up, PB1 down, and port D out.
@@ -222,7 +267,10 @@ fn output(word: u16, random: &mut Random) -> Case {
         // the datasheet of the stack pointer, and its two tables of SPH do not
         // agree. Ours has the 12 the RAM needs and simavr has 16: nobody can
         // tell who is right, nor a program whose stack is in the RAM.
-        0x3e => *value &= 0x0f,
+        0x3e if !random.rig.is_mega() => *value &= 0x0f,
+        // And of these two, how many the flash needs.
+        0x3b => *value &= 0x03,
+        0x3c => *value &= 0x01,
         _ => {}
     }
     // The stack pointer and the flags are put out anyway. And a pin is read
@@ -288,23 +336,35 @@ fn port_bit(word: u16, random: &mut Random, skips: bool) -> Case {
     case
 }
 
+/// `PINx`, the first of the three registers of each port, from A to G.
 fn is_pin(address: u16) -> bool {
-    matches!(address, 0x03 | 0x06 | 0x09)
+    address <= 0x12 && address.is_multiple_of(3)
+}
+
+/// Whether the chip has the port one of the lower registers belongs to, and
+/// that pin of it.
+fn has(rig: Rig, address: u16, bit: u16) -> bool {
+    match address / 3 {
+        6 => rig.is_mega() && bit < 6,
+        2 => rig.is_mega() || bit < 7,
+        1 | 3 => true,
+        port => rig.is_mega() && port < 6,
+    }
 }
 
 /// Whether SBIC or SBIS can be made to skip, or not to. What a pin reads is
-/// the level outside, and bit 7 of port C is no pin and reads as zero. Ports B
-/// and D are left alone: they say when a case runs, and what it did.
-fn can(word: u16, skips: bool) -> bool {
+/// the level outside, and a bit that is no pin reads as zero. Ports B and D
+/// are left alone: they say when a case runs, and what it did.
+fn can(rig: Rig, word: u16, skips: bool) -> bool {
     let bit = word & 7;
     match low_address(word) {
+        at if at <= 0x14 && !has(rig, at, bit) => false,
         at if is_pin(at) => {
-            let is_up = LEVELS[usize::from(at / 3 - 1)] >> bit & 1 == 1;
-            bit < 6 && ((word & 0x0200 != 0) == is_up) == skips
+            let is_up = LEVELS[usize::from(at / 3)] >> bit & 1 == 1;
+            (bit < 6 || rig.is_mega()) && ((word & 0x0200 != 0) == is_up) == skips
         }
-        0x07 | 0x08 => bit != 7,
         0x1e => true,
-        _ => false,
+        at => is_plain_port(IO + at),
     }
 }
 
@@ -328,7 +388,7 @@ fn far(word: u16, random: &mut Random, goes: Goes) -> Case {
     if goes == Goes::ToWord {
         case.words.push(0);
     }
-    case.looks = vec![case.stack, case.stack - 1];
+    case.looks = (0..random.rig.back).map(|n| case.stack - n).collect();
     case
 }
 
@@ -339,8 +399,9 @@ fn relative(word: u16, random: &mut Random) -> Case {
 /// The registers IN and OUT are tried on: the ports, those for the program's
 /// own use, the stack pointer and the flags. What the others do when written
 /// is of the peripheral they belong to.
-fn is_tried(address: u16) -> bool {
-    matches!(address, 0x03..=0x0b | 0x1e | 0x2a | 0x2b | 0x3d..=0x3f)
+fn is_tried(rig: Rig, address: u16) -> bool {
+    let is_shared = matches!(address, 0x03..=0x0b | 0x1e | 0x2a | 0x2b | 0x3d..=0x3f);
+    is_shared || rig.is_mega() && matches!(address, 0..=0x02 | 0x0c..=0x14 | 0x3b | 0x3c)
 }
 
 /// The instructions that go on to the next one and take every word with these
@@ -400,8 +461,8 @@ const WHOLE: &[(&str, u64, u16, u16, Make)] = &[
     ("LPM Rd, Z", 3, 0xfe0f, 0x9004, flash),
 ];
 
-/// Every form there is.
-pub(crate) fn all() -> Vec<Form> {
+/// Every form there is on a chip.
+pub(crate) fn all(rig: Rig) -> Vec<Form> {
     let mut all: Vec<Form> = WHOLE
         .iter()
         .map(|&(name, cycles, mask, bits, make)| form(name, cycles, written(mask, bits), make))
@@ -427,34 +488,42 @@ pub(crate) fn all() -> Vec<Form> {
     }
     let words = written(0xfe0f, 0x9005).filter(|w| !is_undefined(*w));
     all.push(form("LPM Rd, Z+", 3, words, flash));
+    if rig.is_mega() {
+        let words = written(0xfe0f, 0x9007).filter(|w| !is_undefined(*w));
+        all.extend([
+            form("ELPM", 3, written(0xffff, 0x95d8), far_flash),
+            form("ELPM Rd, Z", 3, written(0xfe0f, 0x9006), far_flash),
+            form("ELPM Rd, Z+", 3, words, far_flash),
+        ]);
+    }
 
     // Bits 0 and 1 of port B say when a case runs, and port D is read all
     // along, so its direction stays.
     let turns = |word: &u16| match low_address(*word) {
         0x04 | 0x05 => word & 7 > 1,
         0x07 | 0x08 | 0x0b | 0x1e => true,
-        _ => false,
+        at => rig.is_mega() && is_plain_port(IO + at),
     };
     let words = written(0xff00, 0x9a00).filter(turns);
     all.push(form("SBI A, b", 2, words, bit).of(256));
     let words = written(0xff00, 0x9800).filter(turns);
     all.push(form("CBI A, b", 2, words, bit).of(256));
-    let words = written(0xf800, 0xb000).filter(|w| is_tried(address(*w)));
+    let words = written(0xf800, 0xb000).filter(|w| is_tried(rig, address(*w)));
     all.push(form("IN Rd, A", 1, words, input).of(2_048));
-    let words = written(0xf800, 0xb800).filter(|w| is_tried(address(*w)));
+    let words = written(0xf800, 0xb800).filter(|w| is_tried(rig, address(*w)));
     all.push(form("OUT A, Rr", 1, words, output).of(2_048));
 
-    all.extend(skips());
-    all.extend(jumps());
+    all.extend(skips(rig));
+    all.extend(jumps(rig));
     all
 }
 
 /// The skips, with the next instruction run, or skipped.
-fn skips() -> Vec<Form> {
+fn skips(rig: Rig) -> Vec<Form> {
     let different = |word: &u16| first(*word) != second(*word);
     let compares = || written(0xfc00, 0x1000);
     let registers = |bits| written(0xfe08, bits);
-    let ports = |bits, skips| written(0xff00, bits).filter(move |w| can(*w, skips));
+    let ports = |bits, skips| written(0xff00, bits).filter(move |w| can(rig, *w, skips));
     let mut all = vec![
         form(
             "CPSE Rd, Rr, no skip",
@@ -538,7 +607,7 @@ fn skips() -> Vec<Form> {
 }
 
 /// What goes somewhere else. By -1 is to itself, and never ends.
-fn jumps() -> Vec<Form> {
+fn jumps(rig: Rig) -> Vec<Form> {
     let mut all = Vec::new();
     for (bits, taken, not) in [
         (0xf000, "BRBS s, k, taken", "BRBS s, k, not taken"),
@@ -551,16 +620,36 @@ fn jumps() -> Vec<Form> {
     }
     let elsewhere = |bits| written(0xf000, bits).filter(|w| w & 0xfff != 0xfff);
     let one = std::iter::once;
+    // Both halves of a flash of 128 K words.
+    let to_word = |bits: u16| bits..=bits + u16::from(rig.is_mega());
+    // Each byte of the program counter takes a cycle to go on the stack, or to
+    // come back.
+    let back = u64::from(rig.back);
     all.extend([
         form("RJMP k", 2, elsewhere(0xc000), relative).far(),
-        form("RCALL k", 3, elsewhere(0xd000), relative).far(),
-        form("JMP k", 3, one(0x940c), |w, r| far(w, r, Goes::ToWord)).far(),
-        form("CALL k", 4, one(0x940e), |w, r| far(w, r, Goes::ToWord)).far(),
+        form("RCALL k", 1 + back, elsewhere(0xd000), relative).far(),
+        form("JMP k", 3, to_word(0x940c), |w, r| far(w, r, Goes::ToWord)).far(),
+        form("CALL k", 2 + back, to_word(0x940e), |w, r| {
+            far(w, r, Goes::ToWord)
+        })
+        .far(),
         form("IJMP", 2, one(0x9409), |w, r| far(w, r, Goes::ToZ)).far(),
-        form("ICALL", 3, one(0x9509), |w, r| far(w, r, Goes::ToZ)).far(),
-        form("RET", 4, one(0x9508), |w, r| far(w, r, Goes::ToStack)).far(),
-        form("RETI", 4, one(0x9518), |w, r| far(w, r, Goes::ToStack)).far(),
+        form("ICALL", 1 + back, one(0x9509), |w, r| far(w, r, Goes::ToZ)).far(),
+        form("RET", 2 + back, one(0x9508), |w, r| {
+            far(w, r, Goes::ToStack)
+        })
+        .far(),
+        form("RETI", 2 + back, one(0x9518), |w, r| {
+            far(w, r, Goes::ToStack)
+        })
+        .far(),
     ]);
+    if rig.is_mega() {
+        all.extend([
+            form("EIJMP", 2, one(0x9419), |w, r| far(w, r, Goes::ToFarZ)).far(),
+            form("EICALL", 4, one(0x9519), |w, r| far(w, r, Goes::ToFarZ)).far(),
+        ]);
+    }
     all
 }
 
@@ -572,7 +661,13 @@ fn what_a_skip_skips_is_what_it_says() {
 
 #[test]
 fn every_word_is_of_one_instruction() {
-    let forms = all();
+    for rig in [UNO, MEGA] {
+        each_word_is_of_one(rig);
+    }
+}
+
+fn each_word_is_of_one(rig: Rig) {
+    let forms = all(rig);
     // Each word, and the instruction whose it is, by its first name.
     let mut whose = std::collections::BTreeMap::new();
     for form in &forms {
@@ -588,7 +683,7 @@ fn every_word_is_of_one_instruction() {
     let names = ["IN", "OUT", "SBI", "CBI", "SBIC", "SBIS"];
     let left_out: Vec<String> = (0..=u16::MAX)
         .filter(|word| !whose.contains_key(word))
-        .map(|word| protobench_engine_avr::disassemble(word, 0, 0).0)
+        .map(|word| rig.text(word, 0))
         .filter(|text| !text.starts_with(".word"))
         .filter(|text| {
             let name = text.split(' ').next().unwrap().to_uppercase();
@@ -596,7 +691,7 @@ fn every_word_is_of_one_instruction() {
         })
         .collect();
     // LD, ST and LPM of the pointer they move, two registers each, the jumps
-    // to themselves, SPM, SLEEP and BREAK.
-    let known = 13 * 2 + 2 + 3;
+    // to themselves, SPM, SLEEP and BREAK. The larger chip has ELPM too.
+    let known = (13 + usize::from(rig.is_mega())) * 2 + 2 + 3;
     assert_eq!(left_out.len(), known, "{left_out:?}");
 }

@@ -251,10 +251,12 @@ pub(crate) fn how(kind: Kind) -> Words {
         Kind::Button => [
             "Connect one leg to a pin and the other to GND, and set the pin as INPUT_PULLUP: a \
              resistor inside the chip holds it HIGH. Pressed, it reads LOW; released, it reads \
-             HIGH. No other part is needed.",
+             HIGH. No other part is needed. It has four legs: the two that face each other across \
+             the gap are always joined, so wire opposite corners.",
             "Ligue uma perna num pino e a outra no GND, e configure o pino como INPUT_PULLUP: um \
              resistor dentro do chip segura ele em HIGH. Apertado, lê LOW; solto, lê HIGH. Não \
-             precisa de mais nada.",
+             precisa de mais nada. São quatro pernas: as duas de frente uma pra outra, por cima \
+             do vão, estão sempre juntas, então use cantos opostos.",
         ],
         Kind::Switch { .. } => [
             "In line with a circuit, it cuts the current or lets it pass. A program can read it \
@@ -544,6 +546,7 @@ pub(crate) fn facts(kind: Kind) -> Vec<Words> {
         ],
         Kind::Button => vec![
             ["Pressed: LOW", "Apertado: LOW"],
+            ["4 legs, 2 contacts", "4 pernas, 2 contatos"],
             ["No polarity", "Sem polaridade"],
             ["1 digital pin", "1 pino digital"],
         ],

@@ -201,6 +201,11 @@ impl Board {
                 return false;
             }
         }
+        let is_held =
+            |(hole, strip): &(usize, usize)| self.is_taken[*hole] || self.legs_on[*strip] > 0;
+        if choice.twins.iter().any(is_held) {
+            return false;
+        }
         choice.is_cable
             || !(0..self.at.len()).any(|other| {
                 other != piece
@@ -223,6 +228,11 @@ impl Board {
                 self.legs_on[*strip] += 1;
             }
         }
+        for (hole, strip) in &choice.twins {
+            self.is_taken[*hole] = true;
+            self.strip_of[*strip] = None;
+            self.legs_on[*strip] += 1;
+        }
     }
 
     fn unplug(&mut self, piece: usize) {
@@ -235,6 +245,10 @@ impl Board {
                 self.is_taken[*hole] = false;
                 self.legs_on[*strip] -= 1;
             }
+        }
+        for (hole, strip) in &choice.twins {
+            self.is_taken[*hole] = false;
+            self.legs_on[*strip] -= 1;
         }
     }
 

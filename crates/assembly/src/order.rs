@@ -97,17 +97,5 @@ fn place(at: Terminal) -> (u8, u8) {
 /// are placed around; then from the lowest to the tallest, for a hand to reach
 /// the holes; and last what stands beside the breadboard.
 fn rank(kind: Kind) -> u8 {
-    match kind {
-        _ if kind.stands_apart() => 5,
-        Kind::ShiftRegister | Kind::SevenSegment | Kind::Relay => 0,
-        Kind::Button | Kind::Switch { .. } | Kind::Potentiometer { .. } => 1,
-        Kind::Resistor { .. } | Kind::Diode => 2,
-        Kind::Buzzer
-        | Kind::PassiveBuzzer
-        | Kind::Electrolytic { .. }
-        | Kind::DistanceSensor { .. }
-        | Kind::Dht11 { .. }
-        | Kind::Dht22 { .. } => 4,
-        _ => 3,
-    }
+    kind.package().stands.placed
 }

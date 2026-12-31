@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "motor",
+  "letter": "M",
+  "alike": true,
+  "legs": [
+    {},
+    {}
+  ],
+  "branches": [
+    {"between": [1, 2], "how": "resists", "strong": true}
+  ],
+  "stands": {"apart": true, "placed": 5}
+}
