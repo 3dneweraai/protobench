@@ -17,7 +17,7 @@ use std::{collections::VecDeque, sync::Arc};
 
 use protobench_contracts::{Span, Time};
 use protobench_core::BenchError;
-use protobench_engine_avr::Atmega328p;
+use protobench_engine_avr::AnyAvr;
 
 use super::Built;
 use crate::{Did, Generator, Kind};
@@ -539,7 +539,7 @@ impl Built {
     /// Does something again: where a debugger stops was not there then, and
     /// what the board says was already said.
     fn unstopped<T>(&mut self, act: impl FnOnce(&mut Self) -> T) -> T {
-        let stops = self.avr().map(Atmega328p::stops).unwrap_or_default();
+        let stops = self.avr().map(AnyAvr::stops).unwrap_or_default();
         self.stop_at(&[]);
         let done = act(self);
         self.stop_at(&stops);
@@ -547,7 +547,7 @@ impl Built {
         done
     }
 
-    fn stop_at(&mut self, stops: &[u16]) {
+    fn stop_at(&mut self, stops: &[u32]) {
         if let Some(chip) = self.avr_mut() {
             chip.stop_at(stops);
         }

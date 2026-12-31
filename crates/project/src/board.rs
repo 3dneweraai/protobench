@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use protobench_contracts::{Hertz, Ohm, PinId, Volt};
-use protobench_engine_avr::{ADC6, ADC7, pb, pc, pd};
+use protobench_engine_avr::Model;
 use protobench_library::{Gives, OUR_BOARDS, OnDesk, our_boards};
 use serde::{Deserialize, Serialize, de};
 
@@ -16,6 +16,7 @@ pub struct Board(usize);
 /// What the program asks of a board all the time, found once.
 #[derive(Debug)]
 struct Known {
+    chip: Model,
     /// The pins that are pins of the chip, `D0` first, and which each is.
     pins: Vec<(Terminal, PinId)>,
     light: (Terminal, LedColor),
@@ -55,9 +56,8 @@ static KNOWN: LazyLock<Vec<Known>> = LazyLock::new(|| {
 
 /// Reads what is said in names.
 fn known(board: &protobench_library::Board) -> Result<Known, String> {
-    if board.chip != "atmega328p" {
-        return Err(format!("the program has no chip called `{}`", board.chip));
-    }
+    let chip = Model::named(&board.chip)
+        .ok_or_else(|| format!("the program has no chip called `{}`", board.chip))?;
     let terminal =
         |name: &str| Terminal::parse(name).ok_or_else(|| format!("no terminal is called `{name}`"));
     let (mut pins, mut takes, mut others) = (Vec::new(), Vec::new(), Vec::new());
@@ -71,8 +71,9 @@ fn known(board: &protobench_library::Board) -> Result<Known, String> {
             others.push((at, Volt(volts)));
         }
         if let Some(name) = &pin.chip {
-            let of_chip =
-                chip_pin(name).ok_or_else(|| format!("the chip has no pin called `{name}`"))?;
+            let of_chip = chip
+                .pin_named(name)
+                .ok_or_else(|| format!("the chip has no pin called `{name}`"))?;
             pins.push((at, of_chip));
         }
     }
@@ -82,6 +83,7 @@ fn known(board: &protobench_library::Board) -> Result<Known, String> {
     let color = serde_json::from_value(color.as_str().into());
     let color: LedColor = color.map_err(|_| format!("no light is `{}`", board.light.color))?;
     Ok(Known {
+        chip,
         pins,
         light: (terminal(&board.light.pin)?, color),
         hears: terminal(&board.usb.hears)?,
@@ -154,25 +156,6 @@ fn seat(board: &protobench_library::Board, front: char) -> Result<Seat, String> 
         }
     }
     Ok(seat)
-}
-
-/// A pin of the chip by its name, such as `PB5`, or `ADC6`, which is of no port.
-fn chip_pin(name: &str) -> Option<PinId> {
-    match name {
-        "ADC6" => return Some(ADC6),
-        "ADC7" => return Some(ADC7),
-        _ => {}
-    }
-    let &[b'P', port, bit @ b'0'..=b'7'] = name.as_bytes() else {
-        return None;
-    };
-    let bit = u16::from(bit - b'0');
-    match port {
-        b'B' if bit < 6 => Some(pb(bit)),
-        b'C' if bit < 7 => Some(pc(bit)),
-        b'D' => Some(pd(bit)),
-        _ => None,
-    }
 }
 
 impl Board {
@@ -278,6 +261,17 @@ impl Board {
 
     fn known(self) -> &'static Known {
         &KNOWN[self.0]
+    }
+
+    /// The chip it has.
+    pub fn chip(self) -> Model {
+        self.known().chip
+    }
+
+    /// What it has written at a pin of the chip: the terminal it goes to.
+    pub fn at(self, pin: PinId) -> Option<Terminal> {
+        let found = self.pins().iter().find(|(_, its)| *its == pin);
+        found.map(|(at, _)| *at)
     }
 
     /// Its pins that are pins of the chip, `D0` first, and which each is.
@@ -427,6 +421,9 @@ mod tests {
         for at in ["GND", "5V", "a1", "T+1", "~1"] {
             assert_eq!(uno.chip_pin(Terminal::parse(at).unwrap()), None);
         }
+        assert_eq!(uno.chip(), Model::Atmega328p);
+        assert_eq!(uno.at(pc(5)), Some(Terminal::Analog(5)));
+        assert_eq!(uno.at(pc(6)), None, "the reset is on no pin of the bench");
         assert_eq!(uno.light(), Terminal::Digital(13));
         assert_eq!(uno.lit(), (LedColor::Yellow, Ohm(1_000.0)));
         assert_eq!(uno.prints(), Terminal::Digital(1));
@@ -437,9 +434,11 @@ mod tests {
 
     #[test]
     fn a_pin_the_chip_has_not_is_no_pin() {
-        assert_eq!(chip_pin("PC6"), Some(pc(6)));
-        for name in ["PB6", "PC7", "PD8", "PA0", "B5", "PB55", ""] {
-            assert_eq!(chip_pin(name), None, "{name}");
+        let [uno, mega] = [Model::Atmega328p, Model::Atmega2560];
+        assert_eq!(chip_pin(uno, "PC6"), Some(pc(6)));
+        assert_eq!(chip_pin(mega, "PL3"), mega.pin('L', 3));
+        for name in ["PL3", "PC7", "PD8", "PA0", "B5", "PB55", ""] {
+            assert_eq!(chip_pin(uno, name), None, "{name}");
         }
         let text = r#"{
             "format": 1, "is": "board", "id": "odd", "name": ["Odd", "Estranha"],

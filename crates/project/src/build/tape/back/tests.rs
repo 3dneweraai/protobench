@@ -46,7 +46,7 @@ fn writes(from: u16) -> Sought {
     Sought::Chip(Trail::Write { from, count: 1 })
 }
 
-fn mark(found: Option<Found>) -> Mark {
+fn mark(found: Option<Found>) -> Mark<u32> {
     match found {
         Some(Found::Chip(mark)) => mark,
         other => panic!("{other:?}"),

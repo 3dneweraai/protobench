@@ -114,7 +114,7 @@ fn plain_c_has_its_lines_its_functions_and_its_variables() {
     assert_eq!(found, line(C, "calls++"));
     assert_eq!(map.stops_of(1_000), None);
     assert_eq!(map.stops_of_function("twice").len(), 1);
-    assert_eq!(map.stops_of_function("nothing"), [] as [u16; 0]);
+    assert_eq!(map.stops_of_function("nothing"), [] as [u32; 0]);
 
     let variable = |name: &str| map.variables.iter().find(|v| v.name == name).unwrap();
     assert_eq!(variable("count").kind.name(), "uint16_t");
