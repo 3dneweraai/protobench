@@ -1,0 +1,136 @@
+name: The compiler of the page
+
+# avr-gcc built to WebAssembly, which a browser compiles with by itself:
+# tools/avr-web/Dockerfile. It is made only when what makes it changes, and it
+# is kept as a prerelease of this repository, where scripts/web.sh fetches it.
+# GCC takes some twenty minutes, so its parts are made side by side.
+on:
+  pull_request:
+    paths: ["tools/avr-web/**", ".github/workflows/browser-compiler.yml"]
+  push:
+    branches: [main]
+    paths: ["tools/avr-web/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: browser-compiler-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [gcc, binutils, files, native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      # The headers and the libraries come from the container of the compilers.
+      - if: matrix.part == 'files'
+        run: docker build -t protobench-avr-tools tools/avr-tools
+      - run: docker build --progress plain --target ${{ matrix.part }} --output out tools/avr-web
+      - run: ls -l out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: browser-compiler-${{ matrix.part }}
+          path: out
+
+  # The parts put together, and tried: a program in C has to be the one that the
+  # same GCC makes on a computer, byte for byte, and every sketch has to compile.
+  whole:
+    name: Try it whole
+    needs: part
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: browser-compiler-*
+          path: parts
+      # It is only to compare with, and goes nowhere.
+      - run: mv parts/browser-compiler-native native && chmod +x native/cc1
+      - run: |
+          version=$(sed -n 's/.*version: "\([^"]*\)".*/\1/p' web/compiler/kept.js)
+          node tools/avr-web/join.mjs parts "web/avr/$version"
+          tar --sort=name --owner=0 --group=0 --mtime=@0 -cf browser-compiler.tar -C "web/avr/$version" .
+          sha256sum browser-compiler.tar | tee -a "$GITHUB_STEP_SUMMARY"
+      # Its assembler and its linker, with the compiler that is compared.
+      - run: docker build -t protobench-avr-tools tools/avr-tools
+      - run: node --test scripts/compiler.test.mjs
+        env:
+          PROTOBENCH_NATIVE: ${{ github.workspace }}/native
+      - uses: actions/upload-artifact@v7
+        with:
+          name: whole-browser-compiler
+          path: browser-compiler.tar
+
+  # The sketches on the bench: the tests the ones of arduino-cli pass.
+  bench:
+    name: Its sketches on the bench
+    needs: whole
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: window
+          save-if: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      - uses: actions/download-artifact@v8
+        with:
+          name: whole-browser-compiler
+      - run: |
+          version=$(sed -n 's/.*version: "\([^"]*\)".*/\1/p' web/compiler/kept.js)
+          mkdir -p "web/avr/$version" && tar -xf browser-compiler.tar -C "web/avr/$version"
+      - run: |
+          cargo test -p protobench --lib --locked sketches:: -- --ignored
+        env:
+          PROTOBENCH_ARDUINO_CLI: ${{ github.workspace }}/scripts/page-compiler.mjs
+
+  # What scripts/web-compiler.sh fetches. One that is there is never replaced:
+  # a change asks for a new version in web/compiler/kept.js.
+  keep:
+    name: Keep it
+    if: github.ref == 'refs/heads/main'
+    needs: [whole, bench]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: whole-browser-compiler
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=browser-compiler-$(sed -n 's/.*version: "\([^"]*\)".*/\1/p' web/compiler/kept.js)
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag is there already: a change needs a new version" >&2
+            exit 1
+          fi
+          version=${tag#browser-compiler-}
+          mkdir made && tar -xf browser-compiler.tar -C made
+          {
+            echo "A tool the site of Protobench downloads, so that a page compiles by itself. It is not Protobench, and there is nothing in it to install."
+            echo
+            echo "sha256 of \`browser-compiler.tar\`: \`$(sha256sum browser-compiler.tar | cut -d' ' -f1)\`"
+            echo
+            echo '```'
+            cat made/NOTICE.txt
+            echo '```'
+          } > notes.md
+          gh release create "$tag" browser-compiler.tar made/NOTICE.txt --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Browser compiler, build $version: a tool the site downloads, not Protobench itself" --notes-file notes.md
+          # The newest two stay: the one a page asks for, and the one before.
+          gh release list --limit 100 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease) | .tagName | select(test("^browser-compiler-[0-9]+$")) | ltrimstr("browser-compiler-")' \
+            | sort -rn | tail -n +3 | while read -r old; do
+              gh release delete "browser-compiler-$old" --yes --cleanup-tag
+            done

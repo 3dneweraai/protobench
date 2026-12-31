@@ -12,7 +12,7 @@
 # a container for each compile and gives it a socket: `compose.container.yaml`.
 
 FROM rust:1-trixie AS build
-# The window is heard through ALSA, and the command is the window too.
+# The sound of the bench is linked against ALSA, though a server plays none.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libasound2-dev pkg-config \
     && rm -rf /var/lib/apt/lists/*
@@ -147,6 +147,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=tools /opt/arduino /opt/arduino
 COPY --from=tools /usr/local/bin/arduino-cli /usr/local/bin/arduino-cli
 COPY --from=build /src/target/release/protobench /usr/local/bin/protobench
+# How the house's server starts it: the server takes this folder out of the
+# image of a release, so the program and its start are one thing.
+COPY deploy/ /deploy/
 # Where arduino-cli keeps what it compiles with. The root is only read: what
 # wants to write a file has /tmp, and so has each compile, in a folder of its
 # own there.

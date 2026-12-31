@@ -299,7 +299,9 @@ const live = (canvas) => {
   // No key is of the bench, and Tab does not stop at it: all that is on it to
   // press and to turn is in a list too.
   around.addEventListener("keydown", (event) => event.stopImmediatePropagation(), { capture: true });
-  canvas.tabIndex = -1;
+  // Neither does it at the field that is not seen, where text would be written
+  // on the canvas: that gives the focus to the canvas, which keeps it.
+  for (const one of [canvas, ...around.querySelectorAll("input")]) one.tabIndex = -1;
   // With nobody looking at it, it stands still.
   let isSeen = true;
   const rest = () => bench?.rest(!isSeen || document.hidden);

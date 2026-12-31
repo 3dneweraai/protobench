@@ -7,6 +7,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 
+import { goesToo } from "./chrome.mjs";
+
 const folder = resolve(process.argv[2] ?? "target/pace");
 const types = { ".js": "text/javascript", ".wasm": "application/wasm" };
 const page = `<!doctype html><script type="module">
@@ -34,10 +36,10 @@ const server = createServer(async (request, response) => {
 await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
 
 const profile = await mkdtemp(join(tmpdir(), "protobench-pace-"));
-const chrome = spawn(process.env.CHROME ?? "google-chrome", [
+const chrome = goesToo(spawn(process.env.CHROME ?? "google-chrome", [
   "--headless=new", "--no-sandbox", "--remote-debugging-port=0",
   `--user-data-dir=${profile}`, "about:blank",
-]);
+]));
 let failed;
 try {
   const address = await new Promise((found, lost) => {
