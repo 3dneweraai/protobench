@@ -413,7 +413,9 @@ fn numbers(trace: &Trace) -> Vec<(u64, u16)> {
 /// One conversion after the other against simavr, each started by the
 /// program: the same number, give or take one, from any input, against the
 /// supply and against the 1.1 V, and ready as long after the one before it,
-/// give or take five cycles, which is one round of the loop that waits.
+/// give or take five cycles, which is one round of the loop that waits, and a
+/// clock of the converter, up to 128 cycles: on the chip a conversion waits for
+/// an edge of that clock, and in simavr 1.6 it does not (23.4).
 ///
 /// Give or take one, because simavr 1.6 has the supply at 1023 where the
 /// chip has it at 1024 (datasheet, "ADC Conversion Result").
@@ -437,7 +439,7 @@ fn the_converter_measures_what_simavr_measures() {
         for (ours, theirs) in ours.iter().zip(&theirs) {
             let apart = (ours.0 - last.0).abs_diff(theirs.0 - last.1);
             assert!(
-                ours.1.abs_diff(theirs.1) <= 1 && apart <= 5,
+                ours.1.abs_diff(theirs.1) <= 1 && apart <= 5 + 128,
                 "{ours:?} and {theirs:?}, {what}"
             );
             (last, worst) = ((ours.0, theirs.0), worst.max(apart));

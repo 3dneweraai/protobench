@@ -18,6 +18,10 @@ fn what_is_not_simulated_says_so_and_stops() {
             "I2C turned off in PRR",
             with(put(PRR, 0x80), put(TWCR, 0x04)),
         ),
+        (
+            "the converter turned off in PRR",
+            with(put(ADCSRA, 0x80), put(PRR, 0x01)),
+        ),
         ("the interrupt vectors moved", put(0x55, 0x02)),
         (
             "a conversion started by the comparator",

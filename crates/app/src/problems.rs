@@ -15,7 +15,7 @@ use crate::{
     column::Column,
     cures::{self, Cure, Fix},
     explain,
-    feature::{Action, Feature, Section, Sign, on_desk},
+    feature::{self, Action, Feature, Section, Sign, on_desk},
     text::tr,
     theme::{self, Glass, Tokens, icon},
     why,

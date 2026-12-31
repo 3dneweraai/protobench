@@ -109,6 +109,9 @@ version: nothing is lost by it. The name of the project, its license, who made
 it and its repository stay as they are. The versions a project has on GitHub are
 seen in the window only.
 
+[The logic analyzer](analyzer.md#capture) tells of the one that records the lines and
+reads what is said on them.
+
 The window that `show` opens follows the project file. Each time `build`
 writes it again, the bench changes within about a second to what it holds now,
 with its new program: the person watches the circuit being made, and touches

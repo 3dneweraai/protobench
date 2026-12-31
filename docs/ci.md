@@ -71,3 +71,18 @@ licenses and advisories, which are what a new dependency can break. The line a
 new module adds to `crates/app/src/lib.rs` asks for nothing by itself: the
 files of the module come in the same pull request, and they say which window
 tests to run.
+
+## The site
+
+What a push to `main` builds is published by the job "Publish the site" at
+<https://3dneweraai.github.io/protobench/>, by GitHub Pages, for anyone with
+no account. The real tables of links to the stores and of prices are not in
+the repository: they are the secrets `PROTOBENCH_SHOP_LINKS` and
+`PROTOBENCH_SHOP_PRICES`, each the JSON of its file, and go over the samples
+of `web/shop/` when they are set:
+
+```sh
+gh secret set PROTOBENCH_SHOP_LINKS -R 3dneweraai/protobench < links.json
+gh secret set PROTOBENCH_SHOP_PRICES -R 3dneweraai/protobench < prices.json
+```
+
