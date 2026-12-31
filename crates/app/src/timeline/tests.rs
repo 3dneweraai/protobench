@@ -11,6 +11,7 @@ fn the_line_of_the_run_is_found_by_its_words() {
         ("rewind", "timeline"),
         ("linha do tempo", "timeline"),
         ("voltar no tempo", "timeline"),
+        ("onde o problema comecou", "first problem"),
     ]);
 }
 
@@ -36,6 +37,8 @@ fn a_place_of_the_line_is_a_whole_millisecond_or_the_end() {
 
 #[test]
 fn memory_is_said_as_people_read_it() {
+    assert_eq!(megabytes(0), "0 kB");
+    assert_eq!(megabytes(12_345), "13 kB");
     assert_eq!(megabytes(1_440_000), "1.4 MB");
     assert_eq!(megabytes(MOST), "64.0 MB");
 }
@@ -153,5 +156,51 @@ fn the_line_is_under_the_instruments_and_over_none_of_them() {
         let line = harness.get_by_label(line).rect();
         let monitor = harness.get_by_label(tr("Clear", "Limpar")).rect();
         assert!(monitor.bottom() < line.top(), "{monitor:?} {line:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_mark_takes_the_bench_to_where_the_problem_began() {
+    use protobench_project::Kind;
+    for (size, theme) in [
+        (vec2(1360.0, 860.0), egui::Theme::Light),
+        (vec2(1024.0, 700.0), egui::Theme::Dark),
+        (vec2(390.0, 760.0), egui::Theme::Dark),
+    ] {
+        let mut harness = window(size, theme);
+        harness.run_steps(4);
+        let mut opened = harness.state().sim.opened.clone();
+        for part in &mut opened.project.parts {
+            if matches!(part.kind, Kind::Resistor { .. }) {
+                part.kind = Kind::Resistor { ohms: 10.0 };
+            }
+        }
+        harness.state_mut().exchange(opened);
+        harness.state_mut().record();
+        harness.run_steps(120);
+        let sim = &harness.state().sim;
+        let (at, finding) = sim.marks().last().unwrap();
+        let words = finding.words(&sim.opened.project, tr, Part::called);
+        let label = format!("{:.3} s: {}", seconds(at), words.what);
+        assert!(at < sim.past().unwrap().to);
+        picture(&mut harness, &format!("timeline-mark-{}.png", size.x));
+        let mark = harness.get_by_label(&label).rect();
+        let line = tr("Instant of the run", "Instante da execução");
+        let line = harness.get_by_label(line).rect();
+        assert!(line.expand(MARK).contains_rect(mark), "{mark:?} {line:?}");
+        harness.get_by_label(&label).click();
+        harness.run_steps(3);
+        let sim = &harness.state().sim;
+        assert!(sim.is_back());
+        assert_eq!(sim.past().unwrap().now, at);
+
+        // A drag that begins on it is of the line.
+        let from = harness.get_by_label(&label).rect().center();
+        let to = egui::pos2(line.right() - 30.0, line.center().y);
+        drag(&mut harness, from, to);
+        harness.drop_at(to);
+        harness.run_steps(3);
+        assert!(harness.state().sim.past().unwrap().now > at);
     }
 }

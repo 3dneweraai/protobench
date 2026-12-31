@@ -139,6 +139,13 @@ macro_rules! chip {
                 self.0.cycles()
             }
 
+            /// The instant the last instruction was over. It may be past the
+            /// bench's, for the chip goes ahead while nobody is told of
+            /// anything.
+            pub fn time(&self) -> Time {
+                self.0.time()
+            }
+
             /// Whether it is asleep, waiting for something to wake it.
             pub fn is_asleep(&self) -> bool {
                 self.0.is_asleep()
