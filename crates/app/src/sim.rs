@@ -253,6 +253,18 @@ impl Sim {
             self.opened = opened;
             return Ok(());
         }
+        // A generator that is turned plays something else from now on, as one
+        // on a table does.
+        if opened != *was
+            && opened.program == was.program
+            && let Some(tuned) = opened.project.tuned(&was.project)
+        {
+            for n in tuned {
+                self.built.set_generator(n, &opened.project.generators[n]);
+            }
+            self.opened = opened;
+            return Ok(());
+        }
         let mut fresh = Self::new(opened)?;
         fresh.lets_burn = self.lets_burn;
         for part in self.burnt_in(&fresh.opened) {

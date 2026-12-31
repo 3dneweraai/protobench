@@ -644,7 +644,7 @@ pub(super) fn length_of(text: &str) -> Option<u64> {
 }
 
 /// A number as a program writes it: `0x3C` or `60`.
-pub(super) fn number(text: &str) -> Option<u16> {
+pub(crate) fn number(text: &str) -> Option<u16> {
     let text = text.trim();
     let hex = text.strip_prefix("0x").or(text.strip_prefix("0X"));
     hex.map_or_else(

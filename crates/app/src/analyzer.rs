@@ -24,6 +24,7 @@ mod tape;
 #[cfg(not(target_arch = "wasm32"))]
 mod tools;
 
+pub(crate) use tape::number;
 use tape::{Analyzer, Stage};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use tools::{ms, run, too_long};

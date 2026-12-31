@@ -22,3 +22,9 @@ steady voltage.
 For more than four points, or more than an oscilloscope waits for, there is a
 [logic analyzer](analyzer.md): the key C, or its button in the head of the
 oscilloscope.
+
+## The generators
+
+To put a wave or a message on a pin with no program for it, there are
+[generators](generator.md): the key G, or their button beside the one of the
+analyzer.

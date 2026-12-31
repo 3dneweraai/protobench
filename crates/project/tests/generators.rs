@@ -378,6 +378,30 @@ fn a_recording_asks_the_bench_whether_the_run_went_another_way() {
 }
 
 #[test]
+fn only_what_a_generator_plays_is_changed_with_the_bench_going_on() {
+    let was = alone(square(50.0), &["D2"]);
+    let changed = |change: fn(&mut Project)| {
+        let mut now = was.clone();
+        change(&mut now);
+        now.tuned(&was)
+    };
+    assert_eq!(changed(|_| {}), Some(vec![]));
+    assert_eq!(
+        changed(|now| now.generators[0].wave = square(60.0)),
+        Some(vec![0])
+    );
+    assert_eq!(changed(|now| now.generators[0].on = false), Some(vec![0]));
+    // On another point, one more of them, another wire, or what none plays.
+    assert_eq!(changed(|now| now.generators[0].to = vec![None]), None);
+    assert_eq!(changed(|now| now.generators.clear()), None);
+    assert_eq!(
+        changed(|now| put(now, Kind::Resistor { ohms: 220.0 }, &["D3", "D4"])),
+        None
+    );
+    assert_eq!(changed(|now| now.generators[0].volts = 9.0), None);
+}
+
+#[test]
 fn it_is_kept_in_the_file_and_so_is_what_a_later_version_writes() {
     let project = alone(square(50.0), &["D2"]);
     let text = project.write().unwrap();
