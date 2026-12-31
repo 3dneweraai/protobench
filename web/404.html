@@ -2,8 +2,17 @@
 <html lang="en"><head><meta charset="utf-8"><title>Protobench</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>body { font: 16px/1.5 system-ui, sans-serif; margin: 15vh auto; max-width: 30em; padding: 0 1em; color-scheme: light dark }</style>
 </head><body>
 <p>There is nothing at this address. <a href="/">Open Protobench</a>.</p>
 <p lang="pt">Não há nada neste endereço. <a href="/">Abrir o Protobench</a>.</p>
+<script>
+// Where a shared link goes when what draws its card has no more to give today:
+// functions/s/ of the repository.
+const [, project] = location.pathname.match(/^\/s\/([\w-]+\/[\w.-]+)\/?$/) ?? [];
+if (project) location.replace(`/p/?${project}`);
+</script>
 </body></html>
