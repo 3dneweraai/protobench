@@ -188,9 +188,8 @@ impl Project {
 }
 
 impl Built {
-    /// Has a generator play what it now says, from now on, or turns it off,
-    /// with everything running. Where its outputs go is as it was built.
-    pub fn set_generator(&mut self, generator: usize, now: &Generator) {
+    /// See [`Built::set_generator`], which writes it down too.
+    pub(crate) fn generate(&mut self, generator: usize, now: &Generator) {
         let at = self.bench.now();
         let player = self.generators.get(generator).copied();
         let player = player.and_then(|id| self.bench.engine_mut::<Player>(id));

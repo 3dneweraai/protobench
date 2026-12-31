@@ -1,6 +1,7 @@
 # The spectrum, and what a filter does
 
-An assistant asks for them. The window does not draw them yet.
+An assistant asks for them, by the tools [`spectrum`](tools/spectrum.md) and
+[`sweep`](tools/sweep.md). The window does not draw them yet.
 
 ## `spectrum`
 
