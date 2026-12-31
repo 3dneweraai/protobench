@@ -714,7 +714,7 @@ mod tests {
             mut project,
             program,
         } = Opened::blink().unwrap();
-        project.parts[0].kind = Kind::Resistor { ohms };
+        project.parts[0].kind = Kind::ours("resistor").with("ohms", ohms);
         Fetched {
             project,
             program,
@@ -833,7 +833,10 @@ mod tests {
         let newest = &world.reader.rows()[0];
         assert_eq!(newest.when, Some(4_000));
         let kind = world.reader.work(&newest.which).unwrap().unwrap();
-        assert_eq!(kind.project.parts[0].kind, Kind::Resistor { ohms: 400.0 });
+        assert_eq!(
+            kind.project.parts[0].kind,
+            Kind::ours("resistor").with("ohms", 400.0)
+        );
     }
 
     #[test]

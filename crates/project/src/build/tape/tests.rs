@@ -251,7 +251,7 @@ fn a_debugger_does_not_stop_it_on_the_way_and_what_it_stopped_goes_the_same() {
 #[test]
 fn a_part_burns_again_at_its_instant_and_is_whole_before_it() {
     let (project, program) = example("blink");
-    let is_led = |part: &Part| matches!(part.kind, Kind::Led { .. });
+    let is_led = |part: &Part| part.kind.is("led");
     let led = project.parts.iter().position(is_led).unwrap();
     let mut run = Run::new(&project, &program, LEAST);
     run.steps(140);
@@ -330,12 +330,17 @@ fn what_went_wrong_is_gone_back_from() {
         last = run.built.run_until(good + MS);
     }
     let error = last.unwrap_err();
-    assert_eq!(run.built.past().unwrap().to, good);
+    // Up to the instruction that is none, which is the last of the program.
+    let past = run.built.past().unwrap();
+    assert!(good < past.to && past.to < good + MS);
+    assert_eq!(past.now, past.to);
     run.sees(5);
     run.built.seek(at(1_000)).unwrap();
-    assert_eq!(run.built.bench.now(), good);
+    assert_eq!(run.built.bench.now(), past.to);
+    assert_eq!(run.built.avr().unwrap().program_counter(), 12);
     // Nothing changed: it goes wrong again, in the same way.
     assert_eq!(run.built.run_until(good + MS), Err(error));
+    assert_eq!(run.built.past().unwrap().to, past.to);
 }
 
 #[test]

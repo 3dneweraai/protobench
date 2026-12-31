@@ -6,7 +6,7 @@ use eframe::{
     egui_wgpu::RenderState,
     wgpu,
 };
-use protobench_project::{Along, Copied, Kind, Terminal};
+use protobench_project::{Along, Copied, Terminal};
 use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
 pub(crate) use crate::carry::{Carry, Shown};
@@ -204,9 +204,7 @@ impl App {
             })
             .collect();
         let parts = &sim.opened.project.parts;
-        let led = parts
-            .iter()
-            .position(|p| matches!(p.kind, Kind::Led { .. }));
+        let led = parts.iter().position(|p| p.kind.package().is_one_light());
         Ok(Self {
             trail: crate::trail::Trail::new(&gpu),
             offers: crate::reports::Offers::new(&cc.egui_ctx),
@@ -1096,7 +1094,7 @@ impl eframe::App for App {
 #[cfg(test)]
 pub(crate) mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
-    use protobench_project::Project;
+    use protobench_project::{Kind, Project};
 
     use protobench_project::Keys;
 
@@ -1437,7 +1435,7 @@ pub(crate) mod tests {
         // A switch put down with a click is not flipped by that same click.
         harness
             .state_mut()
-            .pick_up(Kind::Switch { closed: false }, true);
+            .pick_up(Kind::ours("switch").with("closed", 0.0), true);
         let hole = at(&harness, "c20", size);
         harness.hover_at(hole);
         harness.run_steps(2);
@@ -1448,7 +1446,7 @@ pub(crate) mod tests {
         let app = harness.state();
         let parts = &app.sim.opened.project.parts;
         assert_eq!(parts.len(), 2);
-        assert_eq!(parts[1].kind, Kind::Switch { closed: false });
+        assert_eq!(parts[1].kind, Kind::ours("switch").with("closed", 0.0));
         assert_eq!(app.asked, Some(Thing::Part(1)));
         assert!(app.fresh);
 
@@ -1749,7 +1747,10 @@ pub(crate) mod tests {
         let app = harness.state();
         assert_eq!(app.sim.error, None);
         let parts = &app.sim.opened.project.parts;
-        let lcd = parts.iter().position(|p| p.kind == Kind::Lcd).unwrap();
+        let lcd = parts
+            .iter()
+            .position(|p| p.kind == Kind::ours("lcd"))
+            .unwrap();
         let [glass] = app.sim.screens()[..] else {
             panic!("one display");
         };
@@ -2021,7 +2022,7 @@ pub(crate) mod tests {
             harness.run_steps(3);
         }
         harness.run_steps(6);
-        let turned = Kind::Encoder { position: 3 };
+        let turned = Kind::ours("encoder").with("position", 3.0);
         assert_eq!(harness.state().sim.opened.project.parts[knob].kind, turned);
         assert_eq!(lit(&harness), 3);
         assert!(harness.query_all_by_label("+3").next().is_some());
@@ -2148,7 +2149,10 @@ pub(crate) mod tests {
         let app = harness.state();
         assert_eq!(app.sim.error, None);
         let parts = &app.sim.opened.project.parts;
-        let oled = parts.iter().position(|p| p.kind == Kind::Oled).unwrap();
+        let oled = parts
+            .iter()
+            .position(|p| p.kind == Kind::ours("oled"))
+            .unwrap();
         let [glass] = app.sim.panels()[..] else {
             panic!("one display");
         };
@@ -2231,13 +2235,13 @@ pub(crate) mod tests {
             .state_mut()
             .swap(Project::empty("Desk", "blink.hex"));
         harness.run_steps(2);
-        let motion = Kind::MotionSensor { moving: false };
+        let motion = Kind::ours("motion_sensor").with("moving", 0.0);
         // Plugged side by side: on the desk there is no room for that.
         for (kind, first, last) in [
-            (Kind::Motor, "c10", "c11"),
-            (Kind::Servo, "c12", "c14"),
+            (Kind::ours("motor"), "c10", "c11"),
+            (Kind::ours("servo"), "c12", "c14"),
             (motion, "c15", "c17"),
-            (Kind::Servo, "c18", "c20"),
+            (Kind::ours("servo"), "c18", "c20"),
         ] {
             let middle = at(&harness, first, size).lerp(at(&harness, last, size), 0.5);
             harness.state_mut().query = library::title(kind);
@@ -2279,7 +2283,7 @@ pub(crate) mod tests {
             let at = at.unwrap();
             pos2(at.x * size.x, at.y * size.y)
         };
-        let servo = library::title(Kind::Servo);
+        let servo = library::title(Kind::ours("servo"));
         for (name, x, z) in [
             ("Resistor", 95.0, 10.0),
             ("LED", 125.0, 25.0),

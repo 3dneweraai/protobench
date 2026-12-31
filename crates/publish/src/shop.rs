@@ -47,7 +47,7 @@ pub fn shop(list: &[Buy]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use protobench_project::{Good, Jumper, Kind, LedColor};
+    use protobench_project::{Board, Good, Jumper, Kind};
 
     use super::*;
 
@@ -60,16 +60,14 @@ mod tests {
             colors: vec![(1, 2)],
         };
         let list = [
-            line(Good::Board, 1),
-            line(Good::Part(Kind::Resistor { ohms: 220.0 }), 5),
-            line(Good::Part(Kind::Capacitor { farads: 100e-6 }), 1),
+            line(Good::Board(Board::default()), 1),
+            line(Good::Part(Kind::ours("resistor").with("ohms", 220.0)), 5),
             line(
-                Good::Part(Kind::Led {
-                    color: LedColor::Red,
-                }),
-                2,
+                Good::Part(Kind::ours("capacitor").with("farads", 100e-6)),
+                1,
             ),
-            line(Good::Part(Kind::Lcd), 1),
+            line(Good::Part(Kind::ours("led").with_chosen("color", "red")), 2),
+            line(Good::Part(Kind::ours("lcd")), 1),
             line(Good::Jumpers(Jumper::MaleMale), 5_000),
         ];
         assert_eq!(

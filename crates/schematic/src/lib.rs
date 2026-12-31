@@ -38,6 +38,7 @@ mod tests;
 
 use std::collections::BTreeSet;
 
+use protobench_library::Unit;
 use protobench_project::{Kind, LedColor, Netlist, Project, Terminal};
 
 use look::Look;
@@ -418,35 +419,18 @@ impl Area {
 /// What a part is or measures, in English: `220 Ω`, `red`, `HC-SR04`. Nothing
 /// for what its symbol already tells.
 pub fn value(kind: Kind) -> String {
-    let text = match kind {
-        Kind::Resistor { ohms } | Kind::Potentiometer { ohms, .. } => return size::ohms(ohms),
-        Kind::Capacitor { farads } | Kind::Electrolytic { farads } => return size::farads(farads),
-        Kind::Led { color } => match color {
-            LedColor::Red => "red",
-            LedColor::Yellow => "yellow",
-            LedColor::Green => "green",
-            LedColor::Blue => "blue",
-            LedColor::White => "white",
-        },
-        Kind::Diode => "1N4148",
-        Kind::Transistor => "2N2222",
-        Kind::LightSensor { .. } => "LDR",
-        Kind::TemperatureSensor { .. } => "NTC 10 kΩ",
-        Kind::DistanceSensor { .. } => "HC-SR04",
-        Kind::MotionSensor { .. } => "HC-SR501",
-        Kind::RgbLed => "RGB LED",
-        Kind::SevenSegment => "7 segments",
-        Kind::Servo => "Servo",
-        Kind::Relay => "5 V",
-        Kind::Lcd => "LCD 16 × 2",
-        Kind::ShiftRegister => "74HC595",
-        Kind::Oled => "OLED 128 × 64",
-        Kind::Dht11 { .. } => "DHT11",
-        Kind::Dht22 { .. } => "DHT22",
-        Kind::Encoder { .. } => "KY-040",
-        Kind::Keypad => "Keypad 4 × 4",
-        Kind::Ws2812 => "8 × WS2812B",
-        Kind::Button | Kind::Switch { .. } | Kind::Buzzer | Kind::PassiveBuzzer | Kind::Motor => "",
-    };
-    text.to_owned()
+    let package = kind.package();
+    let mut text = package.symbol.value.clone();
+    for (range, (name, at)) in package.settings.iter().zip(kind.settings()) {
+        let told = match range.unit {
+            Some(Unit::Ohm) => size::ohms(at),
+            Some(Unit::Farad) => size::farads(at),
+            _ => continue,
+        };
+        text = text.replace(&format!("{{{name}}}"), &told);
+    }
+    match kind.color() {
+        Some(color) => text.replace("{color}", color.word()),
+        None => text,
+    }
 }

@@ -17,8 +17,9 @@ project is published in.
 It is `web/p/`, with nothing to build but one small WebAssembly, and the bench
 in it is [the one other sites have in theirs](#in-another-page).
 
-From it a person goes on to the window, with "Open in Protobench", or to a copy
-of their own, with [Remix](open-projects.md#a-link).
+From it a person goes on to the window, with "Open in Protobench", to a copy
+of their own, with [Remix](open-projects.md#a-link), or to [the
+gallery](gallery.md).
 
 ## The address
 
@@ -116,7 +117,8 @@ node scripts/page-test.mjs web-test-page
 The stores, their links and what is said of the ones that pay are those of
 [the page where parts are bought](shopping-list.md#where-to-buy): the table is
 `shop/links.json`, and what reads it is `web/shop/stores.js`, which both pages
-use.
+use. So is what fills the cart of a store with all of it: [the kit in one
+click](buy-the-kit.md).
 
 ## In another page
 

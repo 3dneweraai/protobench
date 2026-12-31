@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="dark light">
 <!-- The store links, as in web/shop/: see docs/shopping-list.md. -->
 <meta name="protobench-links" content="../shop/links.json">
+<meta name="protobench-prices" content="../shop/prices.json">
 <!-- What a shared link goes through to have a picture and words where it is
      shared: functions/s/, with the site. With nothing in it, the link is of
      this page. -->
@@ -34,12 +35,13 @@
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="../shop/card.css">
 <link rel="modulepreload" href="github.js">
 <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
 </head>
 <body>
 <header class="bar">
-  <a class="brand" href="../">Protobench</a>
+  <nav><a class="brand" href="../">Protobench</a><a id="gallery" href="../gallery/"></a></nav>
   <div class="segments" id="languages" role="group">
     <button type="button" data-language="en" lang="en" aria-label="English">EN</button>
     <button type="button" data-language="pt" lang="pt" aria-label="Português">PT</button>
@@ -57,6 +59,7 @@
         <div class="ways">
           <a class="button main" id="open"></a>
           <a class="button" id="remix"></a>
+          <a class="button" id="to-kit" href="#buy" hidden></a>
           <button type="button" class="button" id="copy"></button>
           <button type="button" class="button" id="share"></button>
         </div>
@@ -71,6 +74,7 @@
     </section>
     <section id="buy" hidden>
       <div class="head"><h2></h2><div class="segments" id="regions" role="group"></div></div>
+      <div id="kit" hidden></div>
       <p id="paid" hidden></p>
       <ul id="list"></ul>
       <div id="foot"></div>
