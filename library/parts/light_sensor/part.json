@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "light_sensor",
+  "letter": "R",
+  "alike": true,
+  "legs": [
+    {},
+    {}
+  ],
+  "branches": [
+    {"between": [1, 2], "how": "resists"}
+  ],
+  "stands": {"placed": 3}
+}

@@ -41,7 +41,7 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     with it, and cure what is, with `fix` where it names one; `run` it with steps that wait, press, set and type, and read what happened; fix and `build` again (with no `parts`, only the firmware changes) \
     until a `run` shows it doing what was asked; then `show` it, which answers a link: give the \
     link to the person, it opens the project in the Protobench page, in their browser, in 3D \
-    and running. This server keeps a project by its name, for this session only, and forgets it \
+    and running, and the page follows what you `build` next by itself. This server keeps a project by its name, for this session only, and forgets it \
     after a while with no call: what the person wants to keep, they keep from the page. Say \
     that it works only after a `run` showed it. When they want to make it for real, `shopping` \
     tells what to buy and how to wire it by hand.";
@@ -108,6 +108,8 @@ pub(crate) struct Hosted {
     /// The address this server is reached at, by the page.
     public: String,
     limits: Limits,
+    /// Where the code of a session is compiled.
+    shut: sandbox::Shut,
     sessions: Mutex<Sessions>,
     /// How the last runs ended, each by the id of its session.
     runs: Runs,
@@ -343,11 +345,18 @@ impl Hosted {
                 .trim_end_matches('/')
                 .to_owned(),
             limits,
+            shut: sandbox::Shut::default(),
             sessions: Mutex::default(),
             runs: Runs::new(RUNS),
             working: Mutex::new(0),
             freed: Condvar::new(),
         })
+    }
+
+    /// The same server, compiling where it is told to.
+    pub(super) fn compiling(mut self, shut: sandbox::Shut) -> Self {
+        self.shut = shut;
+        self
     }
 
     /// Starts a session for somebody at an address, when there is room for one
@@ -709,13 +718,13 @@ impl Place<'_> {
     }
 
     /// Compiles firmware: here with the compiler there is, and for a stranger
-    /// shut in a container, when it is its turn.
+    /// shut in, in a container or in a process, when it is its turn.
     pub(super) fn compile(&self, code: &str) -> Result<(String, String), String> {
         match self {
             Self::Local => firmware::compile(code),
             Self::Hosted(host, session) => {
                 let _turn = host.turn(session)?;
-                sandbox::compile(code)
+                sandbox::compile(host.shut, code)
             }
         }
     }
@@ -730,9 +739,10 @@ impl Place<'_> {
         let asks = if host.page.contains('?') { '&' } else { '?' };
         Some(format!(
             "{name} opens in the Protobench page, in 3D and running, at this link. Give it to \
-             the person:\n{}{asks}from={}\nIt shows the project as the last `build` left it: \
-             after another `build`, they open it again. The link works for as long as this \
-             session does.",
+             the person, once:\n{}{asks}from={}\nThe page follows by itself: while they only \
+             look at it and play with it, what another `build` makes is on their bench within \
+             seconds, with no other link. Once they change the circuit or the program there, it \
+             is theirs and follows no more. The link works for as long as this session does.",
             host.page,
             in_query(&from)
         ))

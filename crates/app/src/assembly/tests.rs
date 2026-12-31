@@ -308,7 +308,7 @@ fn it_fits_any_window_in_either_language() {
 
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
-fn a_chip_and_a_display_are_led_too() {
+fn a_chip_a_button_and_a_display_are_led_too() {
     for (size, tag) in [(WIDE, "wide"), (PHONE, "phone")] {
         let mut harness = with(size, Theme::Light, read(CHASER));
         store::save_text("assembly", "");
@@ -318,6 +318,15 @@ fn a_chip_and_a_display_are_led_too() {
             |of, what| matches!(what, What::Part(n) if of.project().parts[n].kind == Kind::ShiftRegister),
         );
         picture(&mut harness, &format!("assembly-chip-{tag}.png"));
+
+        let mut harness = with(size, Theme::Light, read(DIMMER));
+        store::save_text("assembly", "");
+        opens(&mut harness);
+        on_to(
+            &mut harness,
+            |of, what| matches!(what, What::Part(n) if of.project().parts[n].kind == Kind::Button),
+        );
+        picture(&mut harness, &format!("assembly-button-{tag}.png"));
 
         let mut harness = with(size, Theme::Light, read(THERMOMETER));
         opens(&mut harness);

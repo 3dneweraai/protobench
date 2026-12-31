@@ -194,7 +194,7 @@ fn the_dimmer_is_told_as_it_is_built() {
         "Blue wire. pin 2; hole a22.",
         "Black wire. hole a3; − rail beside row a, near column 3. Any hole of that rail will do",
         "Black wire. hole a15; − rail beside row a, near column 15.",
-        "Black wire. hole j24; − rail beside row j, near column 22.",
+        "Black wire. hole j24; − rail beside row j, near column 24.",
         "Black wire. − rail beside row j, near column 30; − rail beside row a, near column 30.",
         "Black wire. GND, beside 5V; − rail beside row a, near column 1.",
         "Red wire. hole a5; + rail beside row a, near column 5.",
@@ -269,6 +269,21 @@ fn a_button_with_no_room_for_four_legs_says_so() {
         "{}",
         told[2]
     );
+
+    // One that stands on four already is built as it stands, wires and all,
+    // whatever is beside it.
+    let mut project = build(&["b13", "g8"]);
+    project.parts[0].legs[1] = at("f12");
+    project.wires[1].from = at("j12");
+    let assembly = holds("four legs", &project);
+    let built = assembly.project();
+    assert_eq!(built.parts[0].legs, project.parts[0].legs);
+    assert_eq!(assembly.spare(0), ["f10", "e12"].map(at));
+    let ends = |project: &Project| -> Vec<[Terminal; 2]> {
+        let wires = project.wires.iter();
+        wires.map(|wire| [wire.from, wire.to]).collect()
+    };
+    assert_eq!(ends(built), ends(&project));
 
     // With a leg of something else on that side, the other side moves.
     let mut project = build(&[]);

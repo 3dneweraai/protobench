@@ -1,0 +1,356 @@
+//! A board as its `board.json` tells it.
+//!
+//! A board has no code: its chip is in the program, and a board names it. What
+//! is here is what is around the chip: which pin of it is behind which pin of
+//! the headers and where that one is, what feeds it, and what is soldered to
+//! it.
+
+use serde::Deserialize;
+
+use crate::FORMAT;
+
+/// The most pins a board has.
+const PINS: usize = 120;
+/// The longest a name in it is, in letters.
+const NAME: usize = 40;
+/// The widest it is, in mils: half a meter.
+const WIDEST: u16 = 20_000;
+
+/// What a board says of itself.
+#[derive(Debug, Clone)]
+pub struct Board {
+    /// Its name in a project, such as `uno`.
+    pub id: String,
+    /// What it is called, in English and in Portuguese.
+    pub name: [String; 2],
+    /// The chip on it, by the name the program has for it.
+    pub chip: String,
+    /// How fast its crystal goes, in hertz.
+    pub clock: u64,
+    /// What feeds what is joined to it.
+    pub supply: Supply,
+    /// The light on it that a program can turn on.
+    pub light: Light,
+    /// The pins the chip of its USB cable is on.
+    pub usb: Usb,
+    /// How wide and how deep it is, in mils: thousandths of an inch.
+    pub size: [u16; 2],
+    /// Where it is on the desk.
+    pub stands: OnDesk,
+    /// Its pins, header by header, each from the left to the right.
+    pub pins: Vec<BoardPin>,
+}
+
+/// What feeds what is joined to a board.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Supply {
+    /// Its voltage.
+    pub volts: f64,
+    /// What is between it and a pin of the headers.
+    pub ohms: f64,
+}
+
+/// The light on a board.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Light {
+    /// The pin that turns it on.
+    pub pin: String,
+    /// Its color, by the name an LED has it by.
+    pub color: String,
+    /// The resistor before it.
+    pub ohms: f64,
+}
+
+/// The pins the chip of the USB cable is on.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Usb {
+    /// The pin it hears the board by, where the program prints.
+    pub hears: String,
+    /// The pin it tells the board by, where the program reads.
+    pub tells: String,
+}
+
+/// Where a board is on the desk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnDesk {
+    /// Beside the breadboard, with wires that go into its headers.
+    Beside,
+}
+
+/// A pin of the headers of a board.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoardPin {
+    /// Its name in a project, such as `D13`.
+    pub name: String,
+    /// What is printed beside it.
+    pub print: String,
+    /// The pin of the chip behind it, such as `PB5`.
+    pub chip: Option<String>,
+    /// What it gives, where it is one of those that feed.
+    pub gives: Option<Gives>,
+    /// Where it is, in mils from the corner of the board at its left and to its
+    /// front.
+    pub at: [u16; 2],
+}
+
+/// What a pin that feeds gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gives {
+    /// The ground.
+    Ground,
+    /// The voltage of the supply.
+    Supply,
+}
+
+/// The file as it is written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Written {
+    format: u32,
+    #[serde(rename = "is")]
+    what: String,
+    id: String,
+    name: [String; 2],
+    chip: String,
+    clock: u64,
+    supply: Supply,
+    light: Light,
+    usb: Usb,
+    size: [u16; 2],
+    stands: OnDesk,
+    headers: Vec<Header>,
+}
+
+/// Pins in a row, a tenth of an inch from each other.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Header {
+    /// Where the first of them is.
+    at: [u16; 2],
+    pins: Vec<WrittenPin>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenPin {
+    name: String,
+    /// Left out, its name.
+    print: Option<String>,
+    chip: Option<String>,
+    gives: Option<Gives>,
+}
+
+/// From a pin of a header to the next, in mils.
+const PITCH: usize = 100;
+
+impl Board {
+    /// Reads a `board.json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns what is wrong with it, for whoever wrote it.
+    pub fn read(text: &str) -> Result<Self, String> {
+        let written: Written = serde_json::from_str(text).map_err(|wrong| wrong.to_string())?;
+        if written.format != FORMAT {
+            return Err(format!(
+                "it is in the format {}, and this reads {FORMAT}",
+                written.format
+            ));
+        }
+        if written.what != "board" {
+            return Err(format!("`is` is `board`, not `{}`", written.what));
+        }
+        let is_plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+        for (key, name) in [("id", &written.id), ("chip", &written.chip)] {
+            if !(1..=NAME).contains(&name.len()) || !name.chars().all(is_plain) {
+                return Err(format!(
+                    "`{key}` is up to {NAME} small letters, digits and `_`, not `{name}`"
+                ));
+            }
+        }
+        if written.clock == 0 {
+            return Err("`clock` is above 0".into());
+        }
+        for (key, value) in [
+            ("supply.volts", written.supply.volts),
+            ("supply.ohms", written.supply.ohms),
+            ("light.ohms", written.light.ohms),
+        ] {
+            if !value.is_finite() || value <= 0.0 {
+                return Err(format!("`{key}` is above 0, not {value}"));
+            }
+        }
+        if written.size.iter().any(|side| !(1..=WIDEST).contains(side)) {
+            return Err(format!("`size` is from 1 to {WIDEST} mils each way"));
+        }
+        let pins = laid(written.headers, written.size)?;
+        let board = Self {
+            id: written.id,
+            name: written.name,
+            chip: written.chip,
+            clock: written.clock,
+            supply: written.supply,
+            light: written.light,
+            usb: written.usb,
+            size: written.size,
+            stands: written.stands,
+            pins,
+        };
+        let is_long = |name: &String| !(1..=NAME).contains(&name.chars().count());
+        if board.name.iter().any(is_long) {
+            return Err(format!("`name` is up to {NAME} letters in each language"));
+        }
+        for (key, name) in [
+            ("light.pin", &board.light.pin),
+            ("usb.hears", &board.usb.hears),
+            ("usb.tells", &board.usb.tells),
+        ] {
+            if board.pin(name).is_none_or(|pin| pin.chip.is_none()) {
+                return Err(format!("`{key}` is a pin of the chip, not `{name}`"));
+            }
+        }
+        for gives in [Gives::Ground, Gives::Supply] {
+            if !board.pins.iter().any(|pin| pin.gives == Some(gives)) {
+                return Err(format!("no pin gives the {gives:?}").to_lowercase());
+            }
+        }
+        Ok(board)
+    }
+
+    /// The pin with this name.
+    pub fn pin(&self, name: &str) -> Option<&BoardPin> {
+        self.pins.iter().find(|pin| pin.name == name)
+    }
+}
+
+impl BoardPin {
+    /// Whether anything can be plugged into it: one that is there and does
+    /// nothing on the bench is only to be seen.
+    pub fn is_used(&self) -> bool {
+        self.chip.is_some() || self.gives.is_some()
+    }
+}
+
+/// Each pin of the headers of a board of this size, where it is.
+fn laid(headers: Vec<Header>, size: [u16; 2]) -> Result<Vec<BoardPin>, String> {
+    let mut pins: Vec<BoardPin> = Vec::new();
+    for header in headers {
+        for (n, pin) in header.pins.into_iter().enumerate() {
+            let name = pin.name;
+            if !(1..=NAME).contains(&name.chars().count()) {
+                return Err(format!("the name of a pin is up to {NAME} letters"));
+            }
+            let print = pin.print.unwrap_or_else(|| name.clone());
+            if print.chars().count() > NAME {
+                return Err(format!("{name}: `print` is up to {NAME} letters"));
+            }
+            if pins.iter().any(|other| other.name == name) {
+                return Err(format!("two pins are called `{name}`"));
+            }
+            if let Some(chip) = &pin.chip {
+                if pin.gives.is_some() {
+                    return Err(format!("{name} is a pin of the chip, or gives, not both"));
+                }
+                if pins.iter().any(|other| other.chip.as_ref() == Some(chip)) {
+                    return Err(format!("two pins are `{chip}` of the chip"));
+                }
+            }
+            let across = u16::try_from(usize::from(header.at[0]) + n * PITCH);
+            let at = [across.unwrap_or(u16::MAX), header.at[1]];
+            if at[0] > size[0] || at[1] > size[1] {
+                return Err(format!("{name} is off the board"));
+            }
+            pins.push(BoardPin {
+                name,
+                print,
+                chip: pin.chip,
+                gives: pin.gives,
+                at,
+            });
+            if pins.len() > PINS {
+                return Err(format!("a board has up to {PINS} pins"));
+            }
+        }
+    }
+    Ok(pins)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GOOD: &str = r#"{
+            "format": 1, "is": "board", "id": "tiny", "name": ["Tiny", "Pequena"],
+            "chip": "atmega328p", "clock": 8000000,
+            "supply": {"volts": 3.3, "ohms": 0.05},
+            "light": {"pin": "D2", "color": "red", "ohms": 470},
+            "usb": {"hears": "D1", "tells": "D0"},
+            "size": [500, 400], "stands": "beside",
+            "headers": [
+                {"at": [100, 50], "pins": [
+                    {"name": "D0", "chip": "PD0"},
+                    {"name": "D1", "chip": "PD1", "print": "TX"},
+                    {"name": "D2", "chip": "PD2"}
+                ]},
+                {"at": [100, 350], "pins": [
+                    {"name": "GND", "gives": "ground"},
+                    {"name": "NC"},
+                    {"name": "3V", "gives": "supply"}
+                ]}
+            ]
+        }"#;
+
+    fn with(changed: &str, to: &str) -> Result<Board, String> {
+        assert!(GOOD.contains(changed), "{changed}");
+        Board::read(&GOOD.replacen(changed, to, 1))
+    }
+
+    #[test]
+    fn each_pin_is_a_tenth_of_an_inch_from_the_one_before_it() {
+        let tiny = Board::read(GOOD).unwrap();
+        let at: Vec<_> = tiny.pins.iter().map(|pin| (&*pin.name, pin.at)).collect();
+        assert_eq!(at[0], ("D0", [100, 50]));
+        assert_eq!(at[2], ("D2", [300, 50]));
+        assert_eq!(at[5], ("3V", [300, 350]));
+        assert_eq!(tiny.pin("D1").unwrap().print, "TX");
+        assert_eq!(tiny.pin("D2").unwrap().print, "D2");
+        assert_eq!(tiny.pin("D2").unwrap().chip.as_deref(), Some("PD2"));
+        assert!(tiny.pin("D3").is_none());
+        // One that does nothing is there to be seen, and takes no wire.
+        let used: Vec<_> = tiny.pins.iter().map(BoardPin::is_used).collect();
+        assert_eq!(used, [true, true, true, true, false, true]);
+    }
+
+    #[test]
+    fn what_is_wrong_with_a_board_is_told_to_whoever_wrote_it() {
+        for (changed, to, told) in [
+            ("\"format\": 1", "\"format\": 9", "format 9"),
+            ("\"board\"", "\"part\"", "`is` is `board`"),
+            ("tiny", "Tiny!", "`id`"),
+            ("atmega328p", "ATmega328P", "`chip`"),
+            ("8000000", "0", "`clock`"),
+            ("3.3", "0", "`supply.volts`"),
+            ("470", "-1", "`light.ohms`"),
+            ("[500, 400]", "[500, 0]", "`size`"),
+            ("[500, 400]", "[250, 400]", "D2 is off the board"),
+            ("\"beside\"", "\"above\"", "above"),
+            ("Pequena", "", "`name`"),
+            ("{\"pin\": \"D2\"", "{\"pin\": \"D9\"", "`light.pin`"),
+            ("\"hears\": \"D1\"", "\"hears\": \"GND\"", "`usb.hears`"),
+            ("\"NC\"", "\"D1\"", "two pins are called `D1`"),
+            ("\"PD2\"", "\"PD1\"", "two pins are `PD1`"),
+            ("\"PD2\"", "\"PD2\", \"gives\": \"ground\"", "not both"),
+            (", \"gives\": \"ground\"", "", "gives the ground"),
+            (", \"gives\": \"supply\"", "", "gives the supply"),
+            ("\"clock\"", "\"clocks\"", "clocks"),
+        ] {
+            let wrong = with(changed, to).unwrap_err();
+            assert!(wrong.contains(told), "{to}: {wrong}");
+        }
+    }
+}
