@@ -24,6 +24,7 @@ pub(crate) const FEATURE: Feature = Feature::new("arrange")
     .places(&[("arrange", "arranging the circuit")])
     .shows(&[("arranging the circuit", App::is_arranging)])
     .each_frame(App::arrange_watch)
+    .stands_in(App::arrange_frame)
     // It is the first button to leave, once words are told in a sign: in the
     // window of a laptop the bar is full, and it is in the panel beside the
     // bench.

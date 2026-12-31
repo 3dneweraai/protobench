@@ -795,10 +795,10 @@ impl eframe::App for App {
             return;
         }
         self.versions_frame(ui.ctx());
-        if self.arrange_frame(ui) || self.scenarios_frame(ui) || self.look_back(ui) {
+        if feature::stands_in(self, ui) {
             // Another bench stands where this one does, only to be seen: the
-            // circuit in order, one that a scenario goes through, or an older
-            // version.
+            // circuit in order, one that is being built or that a scenario goes
+            // through, or an older version.
             self.forget_what_was_said(ui.ctx());
             return;
         }
@@ -863,6 +863,20 @@ impl eframe::App for App {
         // the list of parts gives them its place.
         let files = self.files.open;
         let schematic = self.has_schematic(narrow);
+        // What was recorded is under all that comes from below.
+        let lane = self.timeline_lane(whole);
+        if lane > 0.0 {
+            let (wide, place) = if narrow {
+                let above = vec2(0.0, -EDGE - BAR - 8.0);
+                (whole.width() - 2.0 * EDGE, above)
+            } else {
+                let (free, aside) = self.instrument(whole);
+                (free.clamp(320.0, 760.0), vec2(aside, -EDGE))
+            };
+            panel("timeline", Align2::CENTER_BOTTOM, place, &mut |ui| {
+                self.timeline_bar(ui, glass, wide);
+            });
+        }
         // What comes from below in a narrow window.
         let mut low = None;
         if files {
@@ -880,7 +894,7 @@ impl eframe::App for App {
             // They take the window: nothing else comes from below.
         } else if narrow {
             let wide = whole.width() - 2.0 * EDGE;
-            let above = vec2(0.0, -EDGE - BAR - 8.0);
+            let above = vec2(0.0, -EDGE - BAR - 8.0 - lane);
             let part = matches!(
                 self.carry,
                 Some(Carry::Part { .. } | Carry::Several(_) | Carry::Copies(_))
@@ -933,6 +947,7 @@ impl eframe::App for App {
             }
         } else {
             let under = self.under(whole);
+            let raised = under + lane;
             let beside = files || schematic;
             if self.listed && !beside {
                 // Never a tower: what does not fit scrolls.
@@ -950,8 +965,8 @@ impl eframe::App for App {
             let is_asked = self.inspecting && self.asked.is_some();
             is_beside = is_asked || column.is_some() || self.inspecting && !beside;
             if is_beside {
-                let under = if beside && under > 0.0 {
-                    under + 8.0
+                let under = if beside && raised > 0.0 {
+                    raised + 8.0
                 } else {
                     0.0
                 };
@@ -974,7 +989,7 @@ impl eframe::App for App {
                 });
             }
             let (free, aside) = self.instrument(whole);
-            let place = vec2(aside, -EDGE);
+            let place = vec2(aside, -EDGE - lane);
             if self.scope.open {
                 let size = vec2(free.clamp(320.0, 760.0), under);
                 panel("scope", Align2::CENTER_BOTTOM, place, &mut |ui| {
@@ -1036,7 +1051,7 @@ impl eframe::App for App {
             } else {
                 0.0
             };
-            let at = (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - above));
+            let at = (Align2::CENTER_BOTTOM, vec2(middle, -EDGE - above - lane));
             (at, right - left + 2.0 * EDGE)
         };
         let chooses = self.group.choosing && self.carry.is_none();
