@@ -285,6 +285,19 @@ fn say(why: &Why, way: Way, project: &Project) -> String {
             );
             format!("{} {joined}", pins.join(", "))
         }
+        Why::Stands => tr(
+            "The board of this project stands on the breadboard, so there is no way without one.",
+            "A placa deste projeto fica em pé na protoboard, então não dá pra ficar sem ela.",
+        )
+        .to_owned(),
+        Why::NoPin { pin } => {
+            let start = tr("Something is joined to", "Tem coisa ligada em");
+            let end = tr(
+                "a pin that board has not.",
+                "um pino que essa placa não tem.",
+            );
+            format!("{start} {pin}, {end}")
+        }
         Why::NotTheSame | Why::Worse => tr(
             "No arrangement was found that keeps this circuit just as it is, so nothing changes.",
             "Não achei um jeito que mantenha este circuito igual, então nada muda.",

@@ -199,6 +199,11 @@ impl Board {
         self.known().takes.binary_search(&pin).is_ok()
     }
 
+    /// Every pin of it that something can be joined to, in order.
+    pub fn takes(self) -> &'static [Terminal] {
+        &self.known().takes
+    }
+
     /// The pins that give a voltage that is not the supply's, and which.
     pub(crate) fn others(self) -> &'static [(Terminal, Volt)] {
         &self.known().others

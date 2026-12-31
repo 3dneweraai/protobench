@@ -4,12 +4,11 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use glam::Vec3;
 use protobench_project::{
     Board, COLUMNS, Kind, License, Net, NetKind, Netlist, Note, Part, Project, Refusal, Terminal,
     WIRE_COLORS, Wire,
 };
-use protobench_view::{Body, Camera, Ghost, Scene, fit, fit_across, legs, place};
+use protobench_view::{Body, Camera, Ghost, Scene, fit, fit_across, legs, place, standing};
 use serde_json::{Map, Value, json};
 
 use crate::{
@@ -261,7 +260,7 @@ impl Laying {
     /// the board joins.
     fn new(project: Project) -> Self {
         let mut bodies = vec![None; project.parts.len()];
-        bodies.push(under(project.board));
+        bodies.push(standing(project.board));
         let mut laying = Self {
             project,
             joined: HashMap::new(),
@@ -811,28 +810,6 @@ fn is_hole(end: Terminal) -> bool {
 
 fn is_pin(end: Terminal) -> bool {
     !is_hole(end) && !matches!(end, Terminal::Loose(_))
-}
-
-/// The room over the breadboard that a board takes, when it stands on it.
-fn under(board: Board) -> Option<Body> {
-    let holes = (0..10).flat_map(|row| (1..=COLUMNS).map(move |column| leg_at(row, column)));
-    let is_seat = |hole: &Terminal| board.seats().iter().any(|(_, seat)| seat == hole);
-    let mut at = holes.filter(is_seat).map(place);
-    let first = at.next()?;
-    let body = Body {
-        min: first,
-        max: first,
-    };
-    let pins = at.fold(body, |body, hole| Body {
-        min: body.min.min(hole),
-        max: body.max.max(hole),
-    });
-    // How far a small board goes past its pins, and how high, in millimeters.
-    let past = Vec3::new(3.81, 0.0, 1.27);
-    Some(Body {
-        min: pins.min - past,
-        max: pins.max + past.with_y(10.0),
-    })
 }
 
 /// Where a terminal is from left to right, by itself.
