@@ -53,6 +53,11 @@ Random numbers come from a fixed seed, and the address of the chip is fixed.
 | Wi-Fi, HTTP and MQTT | the library of Espressif in the program on one side, and what the server and the broker were told on the other | `tests/bench.rs`, in the CI |
 | The same run on Linux and in WebAssembly | each other, by all of the state | `scripts/same.sh`, in the CI |
 
+The programs of the tests are built with the core 4.0.0 of the Arduino. The same
+sketches built with the core 3.3.13 run too and say the same, which was seen by
+hand and is not in the CI: that core joins a Wi-Fi network through the DMA, and
+4.0.0 does not.
+
 The QEMU of Espressif has no pins, PWM, I²C, SPI, converter or radio. For those
 there is the manual and what the driver of Espressif expects, and no real board
 yet. That is weaker than what the Uno has.
@@ -82,6 +87,8 @@ as the chip has it.
 
 - A block works before its clock is on, and memory is read while the cache is
   off, where the chip would stop.
+- The cipher, the hash and the DMA that serves them are done at once, where the
+  chip takes some microseconds.
 - The protection of the memory, the watch on the stack and what is told apart
   as safe and unsafe keep what they are told and do nothing.
 - The converter has no noise, and bends away from a straight line as much as the
