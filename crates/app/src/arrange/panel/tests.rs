@@ -151,6 +151,42 @@ fn its_button_takes_the_place_of_no_other_and_is_there_in_any_window() {
 
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
+fn who_looks_from_above_goes_on_doing_so() {
+    for size in [WIDE, PHONE] {
+        let mut harness = with(size, Theme::Light, read(DIMMER));
+        harness.state_mut().toggle_above();
+        harness.run_steps(90);
+        let from = harness.state().camera.unwrap();
+        assert!(from.is_from_above());
+        let is_above = |harness: &Window| harness.state().camera.unwrap().is_from_above();
+
+        opens(&mut harness);
+        harness.run_steps(45);
+        assert!(is_above(&harness), "{size} opened");
+        for way in WAYS {
+            pick(&mut harness, way);
+            harness.run_steps(45);
+            assert!(is_above(&harness), "{size} {way:?}");
+            picture(
+                &mut harness,
+                &format!("arrange-above-{}-{way:?}.png", size.x),
+            );
+        }
+        // Left as it was, it is where it was, and used, it is from above too.
+        harness.key_press(Key::Escape);
+        harness.run_steps(90);
+        assert!(harness.state().camera.unwrap().is_at(&from), "{size}");
+        opens(&mut harness);
+        pick(&mut harness, Way::Breadboard);
+        harness.get_by_label(use_it()).click();
+        harness.run_steps(90);
+        assert!(!harness.state().is_arranging());
+        assert!(is_above(&harness), "{size} used");
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
 fn escape_and_the_buttons_leave_the_bench_as_it_was() {
     let mut harness = with(WIDE, Theme::Dark, read(DIMMER));
     let was = harness.state().sim.opened.clone();

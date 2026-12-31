@@ -106,6 +106,7 @@ of the three dots on a phone. It opens a panel with the two ways, and picking
 one changes nothing yet. The bench shows how the circuit would be, running, and
 the panel tells how many wires, how many crossings and how much wire there were
 and there would be. The other way is one click from there, to compare them.
+Who looks at the bench from above goes on seeing it from there.
 
 **Use this** puts it on the bench, as one change: one undo brings back all that
 was there. **Keep it as it was**, or Escape, goes back to the bench with nothing

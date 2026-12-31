@@ -396,21 +396,32 @@ impl App {
         self.tell_for(done, 8.0);
     }
 
-    /// All of the bench, in what the panel leaves free.
+    /// All of the bench, in what the panel leaves free. Who looks from straight
+    /// above goes on doing so.
     fn view_to_arrange(&self) -> Camera {
         let whole = self.whole_rect;
         let (tall, taken) = (whole.height().max(1.0), room(whole) + Vec2::splat(EDGE));
         let extent = self.sim.scene.extent();
+        let is_above = self.is_above();
+        let all = |aspect: f32| {
+            let camera = Camera::whole(aspect);
+            let camera = if is_above {
+                camera.from_above()
+            } else {
+                camera
+            };
+            camera.holding(&extent, aspect)
+        };
         if whole.width() < NARROW {
             let free = (tall - taken.y).max(1.0);
             let aspect = whole.width() / free;
-            let mut camera = Camera::whole(aspect).holding(&extent, aspect);
+            let mut camera = all(aspect);
             camera.distance *= tall / free;
             camera.pan(glam::Vec2::new(0.0, -taken.y / 2.0), tall);
             camera
         } else {
             let aspect = (whole.width() - taken.x) / tall;
-            let mut camera = Camera::whole(aspect).holding(&extent, aspect);
+            let mut camera = all(aspect);
             camera.pan(glam::Vec2::new(-taken.x / 2.0, 0.0), tall);
             camera
         }
