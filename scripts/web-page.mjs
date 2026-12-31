@@ -232,14 +232,15 @@ export const launch = async (picture) => {
   web.shoot = async (clip) =>
     (await call("Page.captureScreenshot", { format: "png", ...clip && { clip: { scale: 1, ...clip } } })).data;
 
-  /// The same, once it is done moving, which a bench that runs never is.
-  web.settled = async () => {
+  /// The same, or only this much of it, once it is done moving, which a
+  /// bench that runs never is.
+  web.settled = async (clip) => {
     await web.drawn(5);
-    let shot = await web.shoot();
+    let shot = await web.shoot(clip);
     for (let same = 0, tries = 0; same < 2; tries++) {
       if (tries > 40) throw new Error("what the window shows does not stand still");
       await web.drawn(5);
-      const next = await web.shoot();
+      const next = await web.shoot(clip);
       same = next === shot ? same + 1 : 0;
       shot = next;
     }
