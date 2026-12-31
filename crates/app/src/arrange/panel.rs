@@ -303,6 +303,21 @@ impl App {
         self.states.get::<Order>().open.is_some()
     }
 
+    /// The button that opens it, in the panel beside the bench, when it has
+    /// no room on its bar.
+    pub(crate) fn arrange_button(&mut self, ui: &mut Ui) {
+        if !self.has_left("arrange") {
+            return;
+        }
+        let ink = theme::of(ui).ink;
+        let name = tr("Arrange the circuit", "Organizar o circuito");
+        ui.add_space(5.0);
+        let button = theme::button_as_tall(ui, FINGER, name, ink, in_order);
+        if button.on_hover_text(tr("Key A", "Tecla A")).clicked() {
+            self.open_arrange();
+        }
+    }
+
     /// Opens it, with nothing in hand.
     pub(super) fn open_arrange(&mut self) {
         self.stop_choosing();

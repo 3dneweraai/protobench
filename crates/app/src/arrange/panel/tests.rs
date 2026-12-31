@@ -121,6 +121,35 @@ fn each_way_is_shown_before_anything_changes_and_one_undo_brings_it_back() {
 
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
+fn its_button_takes_the_place_of_no_other_and_is_there_in_any_window() {
+    let on_bar = format!("{} (A)", feature::action("arrange").unwrap().called().0);
+    let in_panel = tr("Arrange the circuit", "Organizar o circuito");
+    let sound = tr("Turn the sound off", "Desligar o som");
+    // In the window of a laptop, the others stay and it is in the panel.
+    let mut harness = with(vec2(1280.0, 800.0), Theme::Light, read(DIMMER));
+    harness.get_by_label(sound);
+    assert!(harness.query_by_label(&on_bar).is_none());
+    picture(&mut harness, "arrange-button-1280.png");
+    harness.get_by_label(in_panel).click();
+    harness.run_steps(3);
+    assert!(harness.state().is_arranging());
+
+    // With room for it, it is on the bar and nowhere else.
+    let mut harness = with(WIDE, Theme::Light, read(DIMMER));
+    harness.get_by_label(sound);
+    assert!(harness.query_by_label(in_panel).is_none());
+    harness.get_by_label(&on_bar).click();
+    harness.run_steps(3);
+    assert!(harness.state().is_arranging());
+
+    // On a phone, on the bar or in the menu of what left.
+    let mut harness = with(PHONE, Theme::Light, read(DIMMER));
+    press(&mut harness, &on_bar);
+    assert!(harness.state().is_arranging());
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
 fn escape_and_the_buttons_leave_the_bench_as_it_was() {
     let mut harness = with(WIDE, Theme::Dark, read(DIMMER));
     let was = harness.state().sim.opened.clone();

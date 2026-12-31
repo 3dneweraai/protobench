@@ -23,7 +23,16 @@ pub(crate) const FEATURE: Feature = Feature::new("arrange")
     .places(&[("arrange", "arranging the circuit")])
     .shows(&[("arranging the circuit", App::is_arranging)])
     .each_frame(App::arrange_watch)
-    .bar(&[OnBar::new("arrange", Bar::Views, 22).leaves(22)])
+    // It is the first to leave: in the window of a laptop the bar is full, and
+    // it is in the panel beside the bench.
+    .bar(&[
+        OnBar::new("arrange", Bar::Views, 22)
+            .when_wide()
+            .leaves_to_another(1),
+        OnBar::new("arrange", Bar::Views, 22)
+            .when_narrow()
+            .leaves(1),
+    ])
     .tools(on_desk!(tools::TOOLS));
 
 const ACTIONS: &[Action] = &[Action::new(
