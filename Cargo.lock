@@ -3175,6 +3175,7 @@ dependencies = [
 name = "protobench-parts"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "protobench-conformance",
  "protobench-contracts",
  "protobench-core",
