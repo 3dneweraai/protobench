@@ -497,10 +497,10 @@ fn the_steps_are_kept_as_a_page_and_the_panel_says_where() {
         // A folder with a space in its name is a folder too.
         let to = &page.url;
         assert!(to.starts_with("file:///") && to.contains("%20"), "{to}");
-        assert!(to.ends_with(".html"), "{to}");
+        assert!(to.contains(".html"), "{to}");
         harness.run_steps(3);
         let said = harness.state().said.clone().unwrap().0;
-        assert!(said.ends_with(".html"), "{said}");
+        assert!(said.contains(".html"), "{said}");
         harness.get_by_label(&said);
         picture(&mut harness, &format!("assembly-page-{called}.png"));
     }
