@@ -43,6 +43,8 @@ pub(crate) static FEATURES: &[&Feature] = &[
     &crate::scope::FEATURE,
     &crate::select::FEATURE,
     &crate::selftest::FEATURE,
+    #[cfg(target_arch = "wasm32")]
+    &crate::sent::FEATURE,
     &crate::sharing::FEATURE,
     &crate::shelf::FEATURE,
     &crate::shopping::FEATURE,
