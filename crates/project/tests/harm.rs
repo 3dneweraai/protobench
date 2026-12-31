@@ -155,14 +155,14 @@ fn a_short_circuit_heats_the_wires_that_carry_it_and_no_other() {
 fn a_part_that_burns_opens_the_circuit_until_another_takes_its_place() {
     let mut run = Run::new(lamp(47.0), &forever(&[], &[]));
     let lights = |run: &Run| run.built.current(0) > 0.001;
-    assert_eq!(run.built.lost(), []);
+    assert_eq!(run.built.lost(), [0; 0]);
     run.run(8_000);
     assert!(lights(&run));
     assert_eq!(run.built.lost(), [0]);
     assert!(run.built.burn(0).unwrap() && run.built.is_burnt(0));
     run.run(4_000);
     assert!(!lights(&run));
-    assert_eq!(run.built.lost(), []);
+    assert_eq!(run.built.lost(), [0; 0]);
     // Cold, it is still burnt.
     let all = run.all();
     assert!(
