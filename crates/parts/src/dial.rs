@@ -3,6 +3,8 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
+use protobench_contracts::{State, Unfit, Value};
+
 /// A number shared with a part: what a person sets on it, such as how far the
 /// wall in front of a sensor is, or what it shows, such as where a servo wants
 /// to go.
@@ -25,5 +27,17 @@ impl Dial {
     /// Turns it.
     pub fn set(&self, value: f64) {
         self.0.store(value.to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// Kept and put back in place: whoever holds one goes on seeing this.
+impl State for Dial {
+    fn save(&self, to: &mut Vec<u8>) {
+        self.get().to_state(to);
+    }
+
+    fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
+        self.set(f64::from_state(from)?);
+        Ok(())
     }
 }

@@ -1,3 +1,5 @@
+mod rewind;
+
 use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{
@@ -221,7 +223,9 @@ impl Built {
                     | Kind::Ws2812
             )
         };
-        if !self.parts.iter().any(moves) {
+        // At the instant it is at already nothing moves, and what there is to
+        // do there is done all the same.
+        if deadline <= self.bench.now() || !self.parts.iter().any(moves) {
             return self.bench.run_until(deadline);
         }
         while self.bench.now() < deadline {
@@ -233,6 +237,9 @@ impl Built {
             }
             // What moves went on for as long as there was.
             let to = self.bench.now();
+            if to == from {
+                return ran;
+            }
             for part in 0..self.parts.len() {
                 self.tick(part, to - from)?;
             }

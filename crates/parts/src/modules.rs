@@ -2,7 +2,7 @@
 
 use protobench_contracts::{
     Descriptor, Drive, Engine, EngineError, Fidelity, Input, Ohm, Output, PinId, PinInfo, Span,
-    Stop, Time, Volt,
+    Stop, Time, Volt, snapshots, state,
 };
 
 use crate::Dial;
@@ -47,6 +47,9 @@ pub struct Ranger {
     shown: Drive,
     now: Time,
 }
+state!(struct Ranger {
+    distance, volts, rose, echo, shown, now,
+} leaves { descriptor });
 
 impl Ranger {
     /// Supply, 5 V.
@@ -170,6 +173,8 @@ impl Engine for Ranger {
     fn reset(&mut self) {
         *self = Self::new(self.distance.clone());
     }
+
+    snapshots!();
 }
 
 /// A motion sensor, an HC-SR501: its output goes high as something warm moves
@@ -187,6 +192,9 @@ pub struct Motion {
     shown: Drive,
     now: Time,
 }
+state!(struct Motion {
+    moving, volts, look, until, shown, now,
+} leaves { descriptor });
 
 impl Motion {
     /// Supply, 5 V.
@@ -267,6 +275,8 @@ impl Engine for Motion {
     fn reset(&mut self) {
         *self = Self::new(self.moving.clone());
     }
+
+    snapshots!();
 }
 
 /// The ear of a hobby servo: how long each pulse on its signal is says where to
@@ -280,6 +290,9 @@ pub struct ServoEar {
     rose: Option<Time>,
     now: Time,
 }
+state!(struct ServoEar {
+    target, volts, rose, now,
+} leaves { descriptor });
 
 impl ServoEar {
     /// Ground, the brown wire.
@@ -342,4 +355,6 @@ impl Engine for ServoEar {
     fn reset(&mut self) {
         *self = Self::new(self.target.clone());
     }
+
+    snapshots!();
 }

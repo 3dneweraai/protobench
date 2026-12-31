@@ -5,6 +5,8 @@
 //! is told a cycle and catches up, from one clock that does something to the
 //! next.
 
+use protobench_contracts::{Unfit, Value, state};
+
 use crate::cpu::Unsupported;
 
 /// The count went around: `TOVn`.
@@ -41,6 +43,14 @@ enum Shape {
     /// Up to the top and down again: phase correct PWM.
     Phase,
 }
+state!(
+    enum Shape {
+        Normal,
+        Ctc,
+        Fast,
+        Phase,
+    }
+);
 
 /// Where the count turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +58,25 @@ enum Top {
     Fixed(u16),
     CompareA,
     Capture,
+}
+impl Value for Top {
+    fn to_state(&self, to: &mut Vec<u8>) {
+        match *self {
+            Self::Fixed(top) => (0_u8, top),
+            Self::CompareA => (1, 0),
+            Self::Capture => (2, 0),
+        }
+        .to_state(to);
+    }
+
+    fn from_state(from: &mut &[u8]) -> Result<Self, Unfit> {
+        match <(u8, u16)>::from_state(from)? {
+            (0, top) => Ok(Self::Fixed(top)),
+            (1, _) => Ok(Self::CompareA),
+            (2, _) => Ok(Self::Capture),
+            _ => Err(Unfit),
+        }
+    }
 }
 
 /// When a number written to a compare register starts to be compared with.
@@ -57,6 +86,13 @@ enum Taken {
     AtTop,
     AtBottom,
 }
+state!(
+    enum Taken {
+        Now,
+        AtTop,
+        AtBottom,
+    }
+);
 
 /// What `WGM` asks for, on the timer of 16 bits or on one of 8.
 fn wave(wide: bool, mode: u8) -> Option<(Shape, Top, Taken)> {
@@ -194,6 +230,11 @@ pub(crate) struct Timer {
     /// The cycle its prescaler started from zero.
     since: u64,
 }
+state!(value Timer {
+    number, wide, control, mode, shape, top, taken, shift, outside, due,
+    last, parked, count, down, compare, written, capture, flags, mask, out,
+    blocked, at, since,
+});
 
 impl Timer {
     pub(crate) fn new(number: u8) -> Self {

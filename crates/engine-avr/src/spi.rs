@@ -26,6 +26,8 @@
 //! low, not only as it falls, and the byte under way is lost: the datasheet
 //! says neither, and this is the reading that fits what it does say.
 
+use protobench_contracts::state;
+
 use crate::{Port, cpu::Unsupported};
 
 /// `SPCR`: the interrupt, the SPI itself, the last bit first, master, the
@@ -82,6 +84,10 @@ pub(crate) struct Spi {
     /// Which of MISO and SS their input buffers read high now.
     high: u8,
 }
+state!(value Spi {
+    control, double, flags, seen, shift, received, taken, mosi, edges,
+    since, high,
+});
 
 impl Spi {
     pub(crate) fn new() -> Self {

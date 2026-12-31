@@ -1,8 +1,11 @@
+mod rewind;
+
 use std::{any::Any, fmt};
 
 use protobench_contracts::{
     Ampere, Change, Circuit, Coulomb, Drive, Element, ElementId, Engine, EngineError, Input, Joule,
-    Netlist, NodeId, Ohm, Output, PinId, PortId, Span, Stop, Time, TransistorModel, Volt, Watt,
+    Netlist, NodeId, Ohm, Output, PinId, PortId, Span, Stop, Time, TransistorModel, Unfit, Volt,
+    Watt,
 };
 
 use crate::{
@@ -82,6 +85,9 @@ pub enum BenchError {
     UnknownPin,
     /// The pin is already on a net.
     AlreadyConnected,
+    /// What the bench was to go back to is not a state of it. It is fit for
+    /// nothing now but another one.
+    Unfit,
 }
 
 impl fmt::Display for BenchError {
@@ -94,6 +100,7 @@ impl fmt::Display for BenchError {
             Self::Paused => f.write_str("stopped where it was asked to"),
             Self::UnknownPin => f.write_str("no such engine, net or pin"),
             Self::AlreadyConnected => f.write_str("the pin is already on a net"),
+            Self::Unfit => write!(f, "{Unfit}"),
         }
     }
 }
@@ -558,7 +565,13 @@ impl Bench {
     }
 
     /// Runs everything until `deadline`, inclusive.
+    ///
+    /// An engine that was told to stop somewhere before ends it there, with
+    /// [`BenchError::Paused`]. All the others then got as far, as if that
+    /// instant had been the deadline: what comes after is the same as after
+    /// a run until then.
     pub fn run_until(&mut self, deadline: Time) -> Result<(), BenchError> {
+        let (mut deadline, mut is_paused) = (deadline, false);
         if !self.wired {
             self.wire()?;
         }
@@ -595,7 +608,11 @@ impl Bench {
                 let moved = self.metered < self.now && self.circuit.next_event().is_some();
                 self.meter()?;
                 if !moved {
-                    return Ok(());
+                    return if is_paused {
+                        Err(BenchError::Paused)
+                    } else {
+                        Ok(())
+                    };
                 }
                 self.tell_all()?;
                 continue;
@@ -609,9 +626,10 @@ impl Bench {
             let stop = match stop {
                 Ok(stop) => stop,
                 Err(EngineError::Paused) => {
-                    self.now = self.now.max(at.min(limit));
-                    self.meter()?;
-                    return Err(BenchError::Paused);
+                    // It goes no further, and the rest gets there too.
+                    deadline = self.now.max(at.min(limit));
+                    is_paused = true;
+                    continue;
                 }
                 Err(error) => return Err(self.failed(index, error)),
             };

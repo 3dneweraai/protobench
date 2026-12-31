@@ -95,6 +95,27 @@ The window asks for no more than the pace that was picked, and takes 11 ms of
 each of its pictures at most. When that is not enough it says the pace it does
 reach: simulated time over the time that went by on the clock.
 
+## Going back
+
+An engine, a circuit and the whole bench give their state at an instant as
+bytes, `snapshot`, and go back to it, `rewind`, whether it is before or after
+where they are, or in another bench built the same way. The bytes are all that
+decides what comes next and all that was added up, and nothing else: what is
+only there to be fast, such as the solutions the solver knows, is left out and
+found again. From there the same runs, with the same done to it in between, go
+the same way to the last bit.
+
+A struct names every field it has in `state!`, those it keeps and those it
+leaves, so one that is added later does not compile until somebody says which
+it is. The conformance checks hold every engine that gives its state to going
+back to it exactly, and tests do the same with every example and every kind of
+part. The state is of a bench in memory and is no format for a file.
+
+Where a run is cut is part of what it did: a capacitor ends a step there, and
+what moves is looked at every millisecond from there on. So to do a run again
+is to cut it at the same instants. A run that a debugger stopped is one that
+was cut there.
+
 ## Fidelity
 
 Each engine declares how close to the chip it is (`Behaviour`, `Instruction` or
@@ -107,7 +128,7 @@ never guesses.
 ## Instruments
 
 `instruments` is what a bench has beside the board, with no window: it takes
-what the probes of the core saw and says what is in it. A real logic analyser
+what the probes of the core saw and says what is in it. A real logic analyzer
 looks at a line so many times a second, and what comes and goes between two
 looks it never sees. Here nothing is sampled: a line is the list of instants at
 which it changed, in picoseconds, and a glitch of one cycle is as sure to be
@@ -119,6 +140,18 @@ GTKWave and PulseView open. A VCD file is exact too, but for a long one:
 PulseView makes a sample of every step of the file, so past a thousand million
 of them the times are rounded, a comment in the file says so, and two edges
 that round to the same step are kept apart.
+
+A decoder reads those instants as a device on the bus reads the wires: a serial
+port, I²C, SPI, 1-Wire, the frame of a DHT, the colors of a WS2812, a duty and
+the angle of a servo. It answers with what was said, from when to when, and with
+what is wrong with it, in words that say what that usually means. It also says
+how much of the answer nothing that comes later can change, so a recording that
+grows is read once: what is read a little at a time is what is read of the whole
+at once, and the tests hold every decoder to that. The rate of a serial port is
+found from its shortest pulse. When no bit is alone, as in a row of 0xF0, that
+pulse is several bits long, and the rate is the usual one that breaks the fewest
+frames. Who answers at an address of I²C comes from the project, by the parts
+that are on those two wires.
 
 ## A bus on two wires
 

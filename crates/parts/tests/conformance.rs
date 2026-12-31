@@ -1,10 +1,10 @@
 //! Every part passes the engine checks.
 
-use protobench_conformance::{Scenario, check};
-use protobench_contracts::{Engine, Input, Ohm, PinId, Span, Time, Volt};
+use protobench_conformance::{Scenario, check, trace};
+use protobench_contracts::{Engine, EngineError, Input, Ohm, PinId, Span, State, Time, Volt};
 use protobench_parts::{
-    Button, Dht, Dial, I2c, Lcd, Load, Motion, Oled, Panel, Pixels, Ranger, Screen, ServoEar, Sort,
-    Strip,
+    Button, Dht, Dial, Ear, I2c, Lcd, Load, Motion, Oled, Panel, Pixels, Ranger, Screen, ServoEar,
+    Sort, Strip, Tone,
 };
 
 mod wires;
@@ -83,6 +83,80 @@ fn a_pulse_says_where_a_servo_goes() {
     assert!((target.get() - 135.0).abs() < 1e-6);
 }
 
+/// What an engine is at.
+fn state(engine: &dyn Engine) -> Vec<u8> {
+    let mut kept = Vec::new();
+    engine.snapshot(&mut kept).unwrap();
+    kept
+}
+
+/// For those that say nothing on their pins, so that the checks above have
+/// nothing to go by: every instant of a script is gone back to from its end,
+/// in another engine too, and done again from there.
+fn goes_back(make: impl Fn() -> Box<dyn Engine>, inputs: &[(Time, Input)]) {
+    let mut engine = make();
+    let mut kept = vec![state(&*engine)];
+    for (at, input) in inputs {
+        let mut out = Vec::new();
+        engine.advance(*at, &mut out).unwrap();
+        assert_eq!(out, []);
+        engine.apply(*at, *input).unwrap();
+        kept.push(state(&*engine));
+    }
+    for (done, before) in kept.iter().enumerate() {
+        for engine in [&mut engine, &mut make()] {
+            engine.rewind(&mut &before[..]).unwrap();
+            assert_eq!(&state(&**engine), before, "after {done} inputs");
+            for (n, (at, input)) in inputs.iter().enumerate().skip(done) {
+                engine.advance(*at, &mut Vec::new()).unwrap();
+                engine.apply(*at, *input).unwrap();
+                assert_eq!(state(&**engine), kept[n + 1], "{n} from {done}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_servo_and_a_coil_go_back_to_where_they_were() {
+    let us = |us| Time::ZERO + Span::from_us(us);
+    let mut inputs = vec![volts(ServoEar::VCC, us(10), 5.0)];
+    for (n, width) in [(1, 700), (2, 1_500), (3, 2_100)] {
+        let rises = n * 20_000;
+        inputs.push(volts(ServoEar::SIGNAL, us(rises), 5.0));
+        inputs.push(volts(ServoEar::SIGNAL, us(rises + width), 0.0));
+    }
+    let target = Dial::new(0.0);
+    goes_back(|| Box::new(ServoEar::new(target.clone())), &inputs);
+    assert!(target.get() > 100.0, "{}", target.get());
+
+    let mut inputs = vec![volts(PinId(1), us(5), 0.0)];
+    for n in 1..9 {
+        let up = if n % 2 == 1 { 5.0 } else { 0.0 };
+        inputs.push(volts(PinId(0), us(n * n * 300), up));
+    }
+    let tone = Tone::new();
+    goes_back(|| Box::new(Ear::new(tone.clone())), &inputs);
+    assert_eq!(tone.rises(), 4);
+}
+
+#[test]
+fn a_state_is_put_back_where_it_is_looked_at() {
+    // Whoever holds the dial of a sensor goes on turning that sensor.
+    let dial = Dial::new(20.0);
+    let mut sensor = Ranger::new(dial.clone());
+    let kept = state(&sensor);
+    dial.set(300.0);
+    sensor.rewind(&mut &kept[..]).unwrap();
+    assert!((dial.get() - 20.0).abs() < 1e-9);
+    // Of another part it is refused, and so is half of one.
+    let unfit = EngineError::from(protobench_contracts::Unfit);
+    let half = &kept[..kept.len() / 2];
+    assert_eq!(sensor.rewind(&mut &half[..]), Err(unfit));
+    let mut out = Vec::new();
+    dial.save(&mut out);
+    assert_eq!(out, 20.0_f64.to_le_bytes());
+}
+
 #[test]
 fn usb_serial() {
     use protobench_parts::{Framing, Line, UsbSerial};
@@ -110,15 +184,15 @@ fn usb_serial() {
         inputs: levels.collect(),
     };
     // It holds its own line high from the start, which is all it does by
-    // itself with nothing typed. What it heard is on the line.
+    // itself with nothing typed.
     let line = Line::new(move || framing);
     let heard = line.clone();
-    check(
-        move || Box::new(UsbSerial::new(line.clone(), Volt(5.0))),
-        &scenario,
-    )
-    .unwrap();
-    assert_eq!(heard.take(), b"U".repeat(6));
+    let make = || Box::new(UsbSerial::new(line.clone(), Volt(5.0))) as Box<dyn Engine>;
+    check(make, &scenario).unwrap();
+    // What it hears is on the line.
+    drop(heard.take());
+    trace(make().as_mut(), &scenario, scenario.length).unwrap();
+    assert_eq!(heard.take(), b"U");
 }
 
 #[test]
@@ -298,4 +372,6 @@ fn strip() {
     for slice in [Span::from_us(7), Span::from_ns(333)] {
         assert_eq!(seen(slice), whole);
     }
+    let pixels = Pixels::new();
+    goes_back(|| Box::new(Strip::new(pixels.clone())), &inputs);
 }

@@ -1,9 +1,12 @@
-//! The logic analyser, on lines that real firmware moves.
+//! The logic analyzer, on lines that real firmware moves.
 
 use protobench_contracts::{Span, Time};
 use protobench_engine_avr::parse_hex;
 use protobench_instruments::{Capture, Level, Limit, Line, Look, Trigger, Way, csv, vcd};
 use protobench_project::{Built, Project, Terminal, build};
+
+mod recorded;
+use recorded::record_by;
 
 /// The shift register of the chaser: its clock, its data and its latch.
 const LINES: [Terminal; 3] = [
@@ -20,17 +23,7 @@ fn chaser() -> Built {
 
 /// Records some points for a time, a slice of it at once.
 fn record(built: &mut Built, points: &[Terminal], span: Span, slice: Span) -> Capture {
-    let names = points.iter().map(Terminal::to_string).collect();
-    let probes: Vec<_> = points.iter().map(|at| built.watch(*at).unwrap()).collect();
-    let mut capture = Capture::new(names, built.bench.now());
-    let end = built.bench.now() + span;
-    while built.bench.now() < end {
-        let next = (built.bench.now() + slice).min(end);
-        built.run_until(next).unwrap();
-        let seen: Vec<_> = probes.iter().map(|p| built.bench.seen(*p)).collect();
-        capture.take(&seen, next);
-    }
-    capture
+    record_by(built, points, span, slice, |_| {})
 }
 
 #[test]

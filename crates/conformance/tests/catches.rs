@@ -3,7 +3,7 @@
 use protobench_conformance::{Scenario, check};
 use protobench_contracts::{
     Descriptor, Drive, Engine, EngineError, Fidelity, Input, Ohm, Output, PinId, PinInfo, Span,
-    Stop, Time, Volt,
+    State, Stop, Time, Volt,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -15,6 +15,7 @@ enum Bug {
     HidesItsEvent,
     WrongPin,
     ShortCircuit,
+    KeepsTooLittle,
 }
 
 /// Flips its pin every microsecond, with a bug of choice.
@@ -100,6 +101,23 @@ impl Engine for Blinker {
             self.flips = 0;
         }
     }
+
+    fn snapshot(&self, to: &mut Vec<u8>) -> Result<(), EngineError> {
+        (self.now, self.calls).save(to);
+        if self.bug != Bug::KeepsTooLittle {
+            self.flips.save(to);
+        }
+        Ok(())
+    }
+
+    fn rewind(&mut self, from: &mut &[u8]) -> Result<(), EngineError> {
+        self.now.restore(from)?;
+        self.calls.restore(from)?;
+        if self.bug != Bug::KeepsTooLittle {
+            self.flips.restore(from)?;
+        }
+        Ok(())
+    }
 }
 
 fn verdict(bug: Bug) -> Result<(), &'static str> {
@@ -127,6 +145,7 @@ fn each_bug_breaks_its_rule() {
         (Bug::HidesItsEvent, "next_event announces the output"),
         (Bug::WrongPin, "output only on declared pins"),
         (Bug::ShortCircuit, "a drive makes physical sense"),
+        (Bug::KeepsTooLittle, "a state is gone back to exactly"),
     ] {
         assert_eq!(verdict(bug), Err(rule), "{bug:?}");
     }

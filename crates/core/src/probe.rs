@@ -60,6 +60,11 @@ impl Probe {
         std::mem::take(&mut self.seen)
     }
 
+    /// As a new one: what it saw is of a time that is not this one.
+    pub(crate) fn forget(&mut self) {
+        (self.last, self.seen) = (None, Vec::new());
+    }
+
     /// The voltage at once after something changed.
     pub(crate) fn jump(&mut self, at: Time, now: Option<Volt>) {
         let before = self.last.map_or(now, |last| last.after);

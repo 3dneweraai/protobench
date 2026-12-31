@@ -11,7 +11,8 @@ use std::sync::{
 };
 
 use protobench_contracts::{
-    Descriptor, Engine, EngineError, Input, Output, PinId, Span, Stop, Time,
+    Descriptor, Engine, EngineError, Input, Output, PinId, Span, State, Stop, Time, Unfit, Value,
+    snapshots, state,
 };
 
 use crate::modules::{describe, hear};
@@ -30,6 +31,13 @@ struct Lit {
     /// long the last of them was, in nanoseconds.
     strays: AtomicU32,
     stray: AtomicU32,
+}
+
+impl Lit {
+    fn all(&self) -> impl Iterator<Item = &AtomicU32> {
+        let counts = [&self.shows, &self.strays, &self.stray];
+        self.colors.iter().chain(counts)
+    }
 }
 
 impl Pixels {
@@ -100,12 +108,25 @@ impl Pixels {
     }
 
     fn forget(&self) {
-        for color in &self.0.colors {
-            color.store(0, Ordering::Relaxed);
+        for kept in self.0.all() {
+            kept.store(0, Ordering::Relaxed);
         }
-        for count in [&self.0.shows, &self.0.strays, &self.0.stray] {
-            count.store(0, Ordering::Relaxed);
+    }
+}
+
+/// Kept and put back in place: whoever holds one goes on seeing this.
+impl State for Pixels {
+    fn save(&self, to: &mut Vec<u8>) {
+        for kept in self.0.all() {
+            kept.load(Ordering::Relaxed).to_state(to);
         }
+    }
+
+    fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
+        for kept in self.0.all() {
+            kept.store(u32::from_state(from)?, Ordering::Relaxed);
+        }
+        Ok(())
     }
 }
 
@@ -128,6 +149,9 @@ pub struct Strip {
     next: [[u8; 3]; Pixels::COUNT],
     now: Time,
 }
+state!(struct Strip {
+    pixels, volts, high, since, word, bits, sent, next, now,
+} leaves { descriptor });
 
 impl Strip {
     /// Supply, 3.5 to 5.3 V.
@@ -268,6 +292,8 @@ impl Engine for Strip {
         pixels.forget();
         *self = Self::new(pixels);
     }
+
+    snapshots!();
 }
 
 #[cfg(test)]
