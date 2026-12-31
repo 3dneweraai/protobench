@@ -5,19 +5,19 @@
   "shopping": {"name": ["RGB LED, common cathode", "LED RGB, catodo comum"]},
   "shows": ["light", "color"],
   "legs": [
-    {"name": "R"},
+    {"name": "R", "wants": "+"},
     {"name": "-", "told": ["longest leg", "perna mais comprida"]},
-    {"name": "G"},
-    {"name": "B"}
+    {"name": "G", "wants": "+"},
+    {"name": "B", "wants": "+"}
   ],
   "must_join": [
     {"all": ["-"]},
     {"any": ["R", "G", "B"]}
   ],
   "branches": [
-    {"between": ["R", "-"], "how": "light", "strong": true},
-    {"between": ["G", "-"], "how": "light", "strong": true},
-    {"between": ["B", "-"], "how": "light", "strong": true}
+    {"between": ["R", "-"], "how": "light", "junction": {"volts": 1.8, "ohms": 5}, "strong": true},
+    {"between": ["G", "-"], "how": "light", "junction": {"volts": 2.1, "ohms": 6}, "strong": true},
+    {"between": ["B", "-"], "how": "light", "junction": {"volts": 3.0, "ohms": 8}, "strong": true}
   ],
   "reversed": "dark",
   "limits": {"amperes": 0.03},

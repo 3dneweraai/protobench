@@ -20,8 +20,8 @@ process are adapters, and swapping one does not touch the rest.
 | `arrange` | Where each part of a circuit goes on the breadboard, and how the wires are laid, for it to be easy to follow. |
 | `assembly` | The steps that build a project on a real table, one part or one wire at a time, and what each says. |
 | `air` | What is around an antenna: an access point, and behind it a network with addresses, names, the time, a web server and an MQTT broker, all inside the simulation. |
-| `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
-| `library` | What each part says of itself, from its folder in [`library`](../library/): its legs, what is between them, how much it takes, what is said of it, its symbol and its drawing. See [parts as packages](part-packages.md). |
+| `parts` | What a part does in time, behind one trait, `Works`: a servo, a relay, a display, a sensor that answers. A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. |
+| `library` | What each part says of itself, from its folder in [`library`](../library/): its legs, what is between them, how much it takes, how a hand sets it, all that is told of it, its symbol and its drawing. See [parts as packages](part-packages.md). |
 | `project` | The project file, and the bench it describes. |
 | `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |
 | `publish` | A project in a public repository on GitHub: putting it there, opening one, and its versions, there and on this computer. |
@@ -872,10 +872,10 @@ second, or the bit of the register that makes a pin an output. `Step::words`
 puts it in words, and a step that broke on something `findings` knows of carries
 that finding, so that its fix is one click away here too.
 
-What each part is there to do and what it needs for that is a table, in
-`needs.rs`: a servo wants its legs joined, 4 V, a pin that sends it pulses of the
-right length, and to have moved. The table is a `match` with an arm for every
-kind of part, so one that is added does not compile until it says what it needs.
+What each part is there to do and what it needs for that is in its folder, under
+`deeds`: a servo wants its legs joined, 4 V, a pin that sends it pulses of the
+right length, and to have moved. A folder that says nothing it is there to do is
+no part, so one that is added cannot be without it.
 
 Where the current of a part comes from and where it goes is found in the wiring,
 through resistors, contacts, transistors and relays, and each of those that is on

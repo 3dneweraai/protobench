@@ -19,7 +19,8 @@ use crate::{
 
 /// The commit this was built from, when whoever built it said so. GitHub
 /// Actions says it by itself.
-const COMMIT: &str = match (option_env!("PROTOBENCH_COMMIT"), option_env!("GITHUB_SHA")) {
+pub(crate) const COMMIT: &str = match (option_env!("PROTOBENCH_COMMIT"), option_env!("GITHUB_SHA"))
+{
     (Some(commit), _) | (None, Some(commit)) => commit,
     (None, None) => "",
 };
@@ -219,36 +220,7 @@ fn own() -> Vec<String> {
 
 /// What a kind of part is called in a report, and in a project file.
 fn word(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Resistor { .. } => "resistor",
-        Kind::Led { .. } => "led",
-        Kind::Button => "button",
-        Kind::Diode => "diode",
-        Kind::Switch { .. } => "switch",
-        Kind::LightSensor { .. } => "light_sensor",
-        Kind::Buzzer => "buzzer",
-        Kind::PassiveBuzzer => "passive_buzzer",
-        Kind::Potentiometer { .. } => "potentiometer",
-        Kind::Capacitor { .. } => "capacitor",
-        Kind::Electrolytic { .. } => "electrolytic",
-        Kind::Transistor => "transistor",
-        Kind::TemperatureSensor { .. } => "temperature_sensor",
-        Kind::DistanceSensor { .. } => "distance_sensor",
-        Kind::MotionSensor { .. } => "motion_sensor",
-        Kind::RgbLed => "rgb_led",
-        Kind::SevenSegment => "seven_segment",
-        Kind::Servo => "servo",
-        Kind::Motor => "motor",
-        Kind::Relay => "relay",
-        Kind::Lcd => "lcd",
-        Kind::ShiftRegister => "shift_register",
-        Kind::Oled => "oled",
-        Kind::Encoder { .. } => "encoder",
-        Kind::Keypad => "keypad",
-        Kind::Ws2812 => "ws2812",
-        Kind::Dht11 { .. } => "dht11",
-        Kind::Dht22 { .. } => "dht22",
-    }
+    &kind.package().id
 }
 
 /// What was done to a project to make it the other, each thing as what was

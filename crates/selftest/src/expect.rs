@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use protobench_project::{Kind, Part, Project, Terminal};
+use protobench_project::{Kind, Part, Project, Terminal, Unit};
 
 use crate::{
     Answer, Heard, Plan, Simulated, Step,
@@ -123,12 +123,7 @@ impl Forecast {
         let mut all: Option<Self> = None;
         // What fills takes in more the longer the cable takes to hand things
         // over.
-        let is_filled = |part: &Part| {
-            matches!(
-                part.kind,
-                Kind::Capacitor { .. } | Kind::Electrolytic { .. }
-            )
-        };
+        let is_filled = |part: &Part| part.kind.package().is_store();
         let late = plan.later(LATE);
         for (n, variant) in variants(project, care).iter().enumerate() {
             let is_late = n % 2 == 1 && project.parts.iter().any(is_filled);
@@ -523,17 +518,21 @@ fn variants(project: &Project, care: Care) -> Vec<Project> {
 
 /// A part a hand or the air changes, all the way to one side.
 pub(crate) fn set(kind: Kind, side: bool) -> Kind {
-    let share = if side { 0.98 } else { 0.02 };
-    match kind {
-        Kind::Switch { .. } => Kind::Switch { closed: side },
-        Kind::Potentiometer { ohms, .. } => Kind::Potentiometer { ohms, turn: share },
-        Kind::LightSensor { .. } => Kind::LightSensor { light: share },
-        Kind::TemperatureSensor { .. } => Kind::TemperatureSensor {
-            celsius: if side { 60.0 } else { -10.0 },
-        },
-        Kind::MotionSensor { .. } => Kind::MotionSensor { moving: side },
-        other => other,
-    }
+    let package = kind.package();
+    let by_hand = package.settings.iter().filter(|range| range.hand.is_some());
+    by_hand.fold(kind, |kind, range| {
+        let is_felt = package.is_felt(&range.name);
+        let to = match range.unit {
+            Some(Unit::YesOrNo) => f64::from(u8::from(side)),
+            Some(Unit::Share) if is_felt => [0.02, 0.98][usize::from(side)],
+            _ if is_felt => match range.reach() {
+                Some(ends) => ends[usize::from(side)],
+                None => return kind,
+            },
+            _ => return kind,
+        };
+        kind.with(&range.name, to)
+    })
 }
 
 /// The parts as a pull-up that is `scale` times stronger feels them: a
@@ -541,18 +540,10 @@ pub(crate) fn set(kind: Kind, side: bool) -> Kind {
 /// are off by.
 pub(crate) fn scaled(kind: Kind, scale: f64) -> Kind {
     let farads = |farads: f64| farads / scale * if scale > 1.0 { 0.8 } else { 1.2 };
-    match kind {
-        Kind::Capacitor { farads: some } => Kind::Capacitor {
-            farads: farads(some),
-        },
-        Kind::Electrolytic { farads: some } => Kind::Electrolytic {
-            farads: farads(some),
-        },
-        Kind::Resistor { ohms } => Kind::Resistor { ohms: ohms * scale },
-        Kind::Potentiometer { ohms, turn } => Kind::Potentiometer {
-            ohms: ohms * scale,
-            turn,
-        },
-        other => other,
-    }
+    let settings = kind.package().settings.iter().zip(kind.settings());
+    settings.fold(kind, |kind, (range, (name, at))| match range.unit {
+        Some(Unit::Farad) => kind.with(name, farads(at)),
+        Some(Unit::Ohm) => kind.with(name, at * scale),
+        _ => kind,
+    })
 }

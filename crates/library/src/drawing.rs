@@ -5,7 +5,10 @@
 //! where its legs go in, and so much to its front. A number may be a formula of
 //! the settings, as in the rest of a part.
 
-use std::collections::BTreeMap;
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use serde::{Deserialize, Deserializer, de::Error as _};
 
@@ -21,6 +24,10 @@ pub type Rgb = [u8; 3];
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Drawing {
+    /// The settings its shapes go by: with one of them at another, it is
+    /// drawn again.
+    #[serde(skip)]
+    pub follows: Vec<String>,
     /// The legs its right goes from and to, counted from 1. Left out, the
     /// first and the last.
     pub along: Option<[usize; 2]>,
@@ -106,19 +113,15 @@ pub struct Paint {
 
 /// A color, or how it comes from a setting.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(
-    untagged,
-    expecting = "a color is written as in `1c58a8`, or is `by` a setting, or a `band` of one"
-)]
+#[serde(try_from = "WrittenColor")]
 pub enum Color {
     /// Always the same.
-    Is(#[serde(deserialize_with = "color")] Rgb),
+    Is(Rgb),
     /// By what a setting that is a choice is at.
     By {
         /// The setting.
         by: String,
         /// The color for each thing it can be.
-        #[serde(deserialize_with = "each_color")]
         is: BTreeMap<String, Rgb>,
     },
     /// That of a band of the code of colors that resistors are read by.
@@ -128,6 +131,40 @@ pub enum Color {
         /// The setting that is read.
         of: String,
     },
+}
+
+/// The same with its colors as they are written, so that what is wrong with
+/// one of them is told.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum WrittenColor {
+    Is(String),
+    By {
+        by: String,
+        is: BTreeMap<String, String>,
+    },
+    Band {
+        band: u8,
+        of: String,
+    },
+}
+
+impl TryFrom<WrittenColor> for Color {
+    type Error = String;
+
+    fn try_from(written: WrittenColor) -> Result<Self, String> {
+        Ok(match written {
+            WrittenColor::Is(text) => Self::Is(hex(&text)?),
+            WrittenColor::By { by, is } => {
+                let is = is.into_iter().map(|(name, text)| Ok((name, hex(&text)?)));
+                Self::By {
+                    by,
+                    is: is.collect::<Result<_, String>>()?,
+                }
+            }
+            WrittenColor::Band { band, of } => Self::Band { band, of },
+        })
+    }
 }
 
 /// The light of a lamp: one of the colors LEDs come in.
@@ -327,6 +364,10 @@ pub enum Shape {
     Turns {
         /// The point.
         at: At,
+        /// How far it is, in degrees and seen from below: by what the part
+        /// is set to, and by its `angle`, which is how far it turned.
+        #[serde(default = "with_the_hands")]
+        by: Formula,
         /// What turns.
         shapes: Vec<Shape>,
     },
@@ -584,7 +625,7 @@ fn color<'de, D: Deserializer<'de>>(from: D) -> Result<Rgb, D::Error> {
     hex(&String::deserialize(from)?).map_err(D::Error::custom)
 }
 
-fn maybe_color<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Rgb>, D::Error> {
+pub(crate) fn maybe_color<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Rgb>, D::Error> {
     color(from).map(Some)
 }
 
@@ -594,10 +635,9 @@ fn colors<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Rgb>, D::Error> {
     all.collect::<Result<_, _>>().map_err(D::Error::custom)
 }
 
-fn each_color<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<String, Rgb>, D::Error> {
-    let all = BTreeMap::<String, String>::deserialize(from)?;
-    let all = all.into_iter().map(|(name, text)| Ok((name, hex(&text)?)));
-    all.collect::<Result<_, String>>().map_err(D::Error::custom)
+/// As the hands of a clock do, by how far the part turned.
+fn with_the_hands() -> Formula {
+    Formula::read("-angle").expect("it is one")
 }
 
 /// The most corners a part has, the shapes of all it repeats among them, so
@@ -623,12 +663,29 @@ pub(crate) struct Known<'a> {
     pub(crate) is_number: &'a dyn Fn(&str) -> bool,
     /// What a setting that is a choice can be.
     pub(crate) choice: &'a dyn Fn(&str) -> Option<Vec<String>>,
+    /// The settings its shapes were found to go by.
+    pub(crate) seen: RefCell<BTreeSet<String>>,
 }
 
 impl Drawing {
+    /// How far what turns on it is, where something does.
+    pub fn turns(&self) -> Option<&Formula> {
+        fn first(shapes: &[Shape]) -> Option<&Formula> {
+            shapes.iter().find_map(|shape| match shape {
+                Shape::Turns { by, .. } => Some(by),
+                Shape::Pressed { shapes, .. }
+                | Shape::Still { shapes, .. }
+                | Shape::Each { shapes, .. }
+                | Shape::Legs { shapes, .. } => first(shapes),
+                _ => None,
+            })
+        }
+        first(&self.shapes)
+    }
+
     /// Reads a `drawing.json`.
     pub(crate) fn read(text: &str, known: &Known) -> Result<Self, String> {
-        let drawing: Self = serde_json::from_str(text).map_err(|wrong| wrong.to_string())?;
+        let mut drawing: Self = serde_json::from_str(text).map_err(|wrong| wrong.to_string())?;
         let legs = [drawing.along, drawing.middle].into_iter().flatten();
         for leg in legs.flatten() {
             known.leg(leg, known.legs)?;
@@ -691,6 +748,7 @@ impl Drawing {
         if corners > CORNERS {
             return Err(format!("it has {corners} corners, over {CORNERS}"));
         }
+        drawing.follows = known.seen.take().into_iter().collect();
         Ok(drawing)
     }
 
@@ -796,9 +854,17 @@ impl Drawing {
                     }
                     0
                 }
-                Shape::Turns { at, shapes }
-                | Shape::Pressed { at, shapes, .. }
-                | Shape::Still { at, shapes } => {
+                Shape::Turns { at, by, shapes } => {
+                    known.numbers(at)?;
+                    let is_known = |name: &&str| *name == "angle" || (known.is_number)(name);
+                    if let Some(name) = by.names().find(|name| !is_known(name)) {
+                        return Err(format!(
+                            "it turns `by` its settings and `angle`, not `{name}`"
+                        ));
+                    }
+                    self.corners_of(shapes, known)?
+                }
+                Shape::Pressed { at, shapes, .. } | Shape::Still { at, shapes } => {
                     known.numbers(at)?;
                     self.corners_of(shapes, known)?
                 }
@@ -848,6 +914,9 @@ impl Known<'_> {
 
     fn numbers<'f>(&self, all: impl IntoIterator<Item = &'f Formula>) -> Result<(), String> {
         for formula in all {
+            let mut seen = self.seen.borrow_mut();
+            seen.extend(formula.names().map(str::to_owned));
+            drop(seen);
             if let Some(name) = formula.names().find(|name| !(self.is_number)(name)) {
                 return Err(format!("no setting that is a number is `{name}`"));
             }
@@ -884,6 +953,7 @@ mod tests {
             is_apart: false,
             is_number: &|name| name == "size",
             choice: &choice,
+            seen: RefCell::default(),
         };
         Drawing::read(text, &known)
     }

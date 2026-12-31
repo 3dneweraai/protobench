@@ -3,7 +3,7 @@
 
 use eframe::egui::{Color32, Pos2, Rect, Shape, Stroke, Ui, vec2};
 use protobench_assembly::{Assembly, Step, What};
-use protobench_project::{Kind, Part, Terminal};
+use protobench_project::{Part, Terminal};
 use protobench_view::{Body, Camera, Thing};
 
 use super::panel::{Guide, room};
@@ -77,7 +77,10 @@ pub(super) fn places(assembly: &Assembly, step: Step) -> Vec<(Option<String>, Te
         .map(|spot| (spot.leg.map(text::of), spot.at))
         .collect();
     if let What::Part(n) = step.what {
-        let is_button = matches!(assembly.project().parts[n].kind, Kind::Button);
+        let is_button = assembly.project().parts[n]
+            .kind
+            .package()
+            .is_the_same_around();
         let more = assembly.spare(n).iter().filter(|_| is_button);
         places.extend(more.map(|at| (None, *at)));
         if is_button {
