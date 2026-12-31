@@ -131,6 +131,7 @@ impl State for Resistive {
             bases,
             held,
             goals,
+            open,
             work: _,
         } = self;
         now.save(to);
@@ -147,6 +148,7 @@ impl State for Resistive {
         State::save(&bases[..], to);
         State::save(&held[..], to);
         State::save(&goals[..], to);
+        State::save(&open[..], to);
     }
 
     fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
@@ -164,6 +166,7 @@ impl State for Resistive {
         State::restore(&mut self.bases[..], from)?;
         State::restore(&mut self.held[..], from)?;
         State::restore(&mut self.goals[..], from)?;
+        State::restore(&mut self.open[..], from)?;
         self.dirty.clear();
         for piece in &mut self.pieces {
             piece.dirty = false;
