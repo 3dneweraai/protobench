@@ -15,9 +15,10 @@ use web_time::{SystemTime, UNIX_EPOCH};
 use crate::{
     Opened,
     app::App,
+    bars::{Bar, Menu, OnBar, Own},
     feature::{Action, Feature, Section, Sign},
     github::{Event, Github, Standing},
-    palette::Door,
+    shopping::Shopping,
     store,
     text::tr,
     theme::{self, icon},
@@ -26,7 +27,24 @@ use crate::{
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("sharing")
     .actions(ACTIONS)
-    .places(&[("gate", "the gate")]);
+    .places(&[("gate", "the gate")])
+    .bar(&[
+        OnBar::own(
+            "name",
+            Bar::Project,
+            30,
+            Own::new(App::name_with_standing, App::name_of_project)
+                .short(7, |_, _| NAME)
+                .grows(App::name_wide),
+        ),
+        OnBar::new("github", Bar::Project, 80)
+            .called(|_| "GitHub")
+            .menu(Menu::new(12, |app, ui, _, _| app.sharing(ui)).stays()),
+    ]);
+
+/// How wide the name of the project is at least, with where it is kept, and
+/// no room for how that stands.
+const NAME: f32 = 98.0;
 
 const ACTIONS: &[Action] = &[
     Action::new(
@@ -36,7 +54,7 @@ const ACTIONS: &[Action] = &[
         "github save account repository license salvar guardar conta repositorio licenca nome \
          rename project",
         Sign::Icon(icon::SHARE),
-        |app, _| app.palette.open_door(Door::Github),
+        |app, _| app.open_menu("github"),
     )
     .at(50),
     Action::new(
@@ -306,6 +324,17 @@ pub(crate) fn one_line(
 }
 
 /// Words that open a page when clicked.
+fn owed() -> &'static str {
+    tr(
+        "It changed. It goes to your GitHub in a moment, by itself.",
+        "Mudou. Vai para o seu GitHub daqui a pouco, sozinho.",
+    )
+}
+
+fn kept() -> &'static str {
+    tr("Kept, public, at", "Guardado, público, em")
+}
+
 fn link(ui: &mut Ui, text: &str, page: &str) {
     if ui.link(text).on_hover_text(page).clicked() {
         ui.ctx().open_url(OpenUrl::new_tab(page));
@@ -327,11 +356,12 @@ impl App {
     pub(crate) fn hear(&mut self, ctx: &egui::Context) {
         let clock = SystemTime::now().duration_since(UNIX_EPOCH);
         let clock = clock.map_or(0, |since| since.as_secs());
+        let costs = &mut self.states.get_mut::<Shopping>().costs;
         if self.github.owes() {
-            self.shopping.costs.want();
+            costs.want();
         }
-        self.shopping.costs.keep_up(ctx, self.now);
-        self.github.prices = self.shopping.costs.prices();
+        costs.keep_up(ctx, self.now);
+        self.github.prices = costs.prices();
         let (project, program) = (&self.sim.opened.project, &self.sim.opened.program);
         for event in self.github.frame(self.now, clock, project, program) {
             match event {
@@ -456,7 +486,7 @@ impl App {
             .rect_filled(rect, 0.0, Color32::from_black_alpha(96));
         (self.carry, self.held, self.asked) = (None, None, None);
         self.projects.open = false;
-        self.diagram.open = false;
+        self.states.get_mut::<crate::schematic::Diagram>().open = false;
         // The files can be read behind the glass, and leave it less room.
         let room = self.files.free(rect);
         let wide = (room.width() - 64.0).min(400.0);
@@ -689,14 +719,58 @@ impl App {
                 });
             });
         });
+        self.unlinking(ui);
     }
 
-    /// How the project on the bench stands with GitHub.
+    /// How the project on the bench stands with GitHub, and what can be done
+    /// about it. A save begins and ends by itself with the panel open: what is
+    /// said has the room of the longest of what a save says, and what waits
+    /// for it is there and cannot be pressed, so that nothing under it moves.
     fn standing(&mut self, ui: &mut Ui) {
         let t = theme::of(ui);
+        let standing = self.github.standing(&self.sim.opened.project);
+        if standing == Standing::Apart {
+            self.apart(ui);
+            return;
+        }
+        let tall = self.tallest_of_a_save(ui);
+        let room = vec2(ui.available_width(), tall);
+        let ragged = Layout::top_down(egui::Align::Min);
+        ui.allocate_ui_with_layout(room, ragged, |ui| {
+            ui.set_min_height(tall);
+            Self::said_of(ui, &standing);
+        });
+        ui.horizontal(|ui| {
+            let at = match &standing {
+                Standing::Kept(at) | Standing::Theirs(at) => Some(at),
+                _ => None,
+            };
+            self.share(ui, at);
+            let again = match standing {
+                Standing::Owed => Some((icon::SHARE, tr("Send it now", "Enviar agora"))),
+                Standing::Failed(_) => Some((icon::RESTART, tr("Try again", "Tentar de novo"))),
+                _ => None,
+            };
+            if let Some((sign, name)) = again
+                && theme::button(ui, sign, name, t.ink).clicked()
+            {
+                self.github.send_now();
+            }
+        });
+    }
+
+    /// What is said of a project that stands so.
+    fn said_of(ui: &mut Ui, standing: &Standing) {
+        let t = theme::of(ui);
         let dim = |text: &str| RichText::new(text).color(t.ink_dim);
-        let page = |ui: &mut Ui, at: &Repository| link(ui, &at.to_string(), &at.page());
-        match self.github.standing(&self.sim.opened.project) {
+        let from = |ui: &mut Ui, text: &str, at: &Repository| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(dim(text));
+                link(ui, &at.to_string(), &at.page());
+            });
+        };
+        match standing {
             Standing::Nothing => {
                 ui.label(dim(tr(
                     "Nothing to keep yet. An example becomes yours when you build on it.",
@@ -707,32 +781,12 @@ impl App {
                 ui.label(dim(tr("Going to your GitHub…", "Indo para o seu GitHub…")));
             }
             Standing::Owed => {
-                ui.label(dim(tr(
-                    "It changed. It goes to your GitHub in a moment, by itself.",
-                    "Mudou. Vai para o seu GitHub daqui a pouco, sozinho.",
-                )));
-                let now = tr("Send it now", "Enviar agora");
-                if theme::button(ui, icon::SHARE, now, t.ink).clicked() {
-                    self.github.send_now();
-                }
+                ui.label(dim(owed()));
             }
             Standing::Failed(problem) => {
-                ui.label(RichText::new(say(&problem)).color(t.warn));
-                let again = tr("Try again", "Tentar de novo");
-                if theme::button(ui, icon::RESTART, again, t.ink).clicked() {
-                    self.github.send_now();
-                }
+                ui.label(RichText::new(say(problem)).color(t.warn));
             }
-            Standing::Kept(at) => {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.label(dim(tr("Kept, public, at", "Guardado, público, em")));
-                    page(ui, &at);
-                });
-                self.share(ui, &at);
-                self.unlinking(ui, &at);
-            }
-            Standing::Apart => self.apart(ui),
+            Standing::Kept(at) => from(ui, kept(), at),
             Standing::Leaving => {
                 ui.label(dim(tr(
                     "Unlinking it from Protobench…",
@@ -740,26 +794,43 @@ impl App {
                 )));
             }
             Standing::Theirs(at) => {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.label(dim(tr("From", "Veio de")));
-                    page(ui, &at);
-                });
+                from(ui, tr("From", "Veio de"), at);
                 ui.label(dim(tr(
                     "Change it and a copy goes to a repository of yours.",
                     "Mude algo e uma cópia vai para um repositório seu.",
                 )));
-                self.share(ui, &at);
             }
+            // It has words of its own, with what can be done.
+            Standing::Apart => {}
         }
+    }
+
+    /// How tall the longest is of what is said while a project is kept, while
+    /// it waits to go and while it goes.
+    fn tallest_of_a_save(&self, ui: &Ui) -> f32 {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let at = self.place_to_say();
+        let said = [owed().to_owned(), format!("{} {at}", kept())];
+        let tall = said.map(|text| {
+            let wide = ui.available_width();
+            let laid = ui
+                .painter()
+                .layout(text, font.clone(), egui::Color32::WHITE, wide);
+            laid.size().y
+        });
+        tall.into_iter().fold(0.0, f32::max)
     }
 
     /// A project that is on GitHub has a link that opens it in a browser,
     /// for anyone, with nothing to install: this copies it.
-    fn share(&mut self, ui: &mut Ui, at: &Repository) {
+    fn share(&mut self, ui: &mut Ui, at: Option<&Repository>) {
         let t = theme::of(ui);
         let copy = tr("Copy the link", "Copiar o link");
-        let button = theme::button(ui, icon::SHARE, copy, t.ink);
+        let button = |ui: &mut Ui| theme::button(ui, icon::SHARE, copy, t.ink);
+        let button = ui.add_enabled_ui(at.is_some(), button).inner;
+        let Some(at) = at else {
+            return;
+        };
         if button.on_hover_text(at.link()).clicked() {
             self.copy_link(ui.ctx(), at);
         }

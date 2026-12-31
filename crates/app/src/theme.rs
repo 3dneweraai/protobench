@@ -474,8 +474,21 @@ pub(crate) fn drawn_button_of(
     on: bool,
     draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
 ) -> Response {
+    bar_button(ui, Vec2::splat(side), name, on, draw)
+}
+
+/// The same, in a place of that size: it is drawn as a square in the middle,
+/// and all of the place is pressed.
+pub(crate) fn bar_button(
+    ui: &mut Ui,
+    place: Vec2,
+    name: &str,
+    on: bool,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, Color32),
+) -> Response {
     let t = of(ui);
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+    let (place, response) = ui.allocate_exact_size(place, Sense::click());
+    let rect = Rect::from_center_size(place.center(), Vec2::splat(place.width()));
     let enabled = ui.is_enabled();
     let (fill, ink) = match (on, response.hovered() && enabled) {
         (true, _) => (t.accent_soft, t.accent),
@@ -682,26 +695,48 @@ pub(crate) fn segmented<T: Copy + PartialEq>(
     choices: &[(T, &str)],
     chosen: T,
 ) -> Option<T> {
+    segmented_as_tall(ui, 28.0, choices, chosen)
+}
+
+/// How wide each of those choices is.
+fn segments<T>(ui: &Ui, choices: &[(T, &str)]) -> Vec<f32> {
+    let wide = |name: &str| {
+        let text = ui
+            .painter()
+            .layout_no_wrap(name.to_owned(), medium(12.0), Color32::WHITE);
+        text.size().x + 18.0
+    };
+    choices.iter().map(|(_, name)| wide(name)).collect()
+}
+
+/// How wide all of them are.
+pub(crate) fn segmented_wide<T>(ui: &Ui, choices: &[(T, &str)]) -> f32 {
+    segments(ui, choices).iter().sum::<f32>() + 4.0
+}
+
+/// The same choices, in a place that tall: the track is in its middle, and
+/// all of the place is pressed.
+pub(crate) fn segmented_as_tall<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    tall: f32,
+    choices: &[(T, &str)],
+    chosen: T,
+) -> Option<T> {
     let t = of(ui);
     let mut clicked = None;
-    let widths: Vec<f32> = choices
-        .iter()
-        .map(|(_, name)| {
-            let text = ui
-                .painter()
-                .layout_no_wrap((*name).to_owned(), medium(12.0), t.ink);
-            text.size().x + 18.0
-        })
-        .collect();
-    let size = vec2(widths.iter().sum::<f32>() + 4.0, 28.0);
-    let (track, _) = ui.allocate_exact_size(size, Sense::hover());
+    let widths = segments(ui, choices);
+    let size = vec2(segmented_wide(ui, choices), tall);
+    let (room, _) = ui.allocate_exact_size(size, Sense::hover());
+    let track = Rect::from_center_size(room.center(), vec2(size.x, 28.0));
     ui.painter().rect_filled(track, 8.0, t.inset);
     let mut left = track.left() + 2.0;
     for ((value, name), width) in choices.iter().zip(widths) {
         let place = Rect::from_min_size(pos2(left, track.top() + 2.0), vec2(width, 24.0));
         left += width;
         let id = ui.scope_id().with(("segment", *name));
-        let response = ui.interact(place, id, Sense::click());
+        // As much over and under it as there is of the place.
+        let pressed = place.expand2(vec2(0.0, (tall - 28.0) / 2.0));
+        let response = ui.interact(pressed, id, Sense::click());
         let on = *value == chosen;
         if on {
             let shadow = Shadow {

@@ -4,6 +4,7 @@ mod above;
 mod app;
 mod arrange;
 mod assistant;
+mod bars;
 mod bench;
 mod board;
 mod bundle;
@@ -12,6 +13,7 @@ mod card;
 mod carry;
 mod choose;
 mod code;
+mod column;
 #[cfg(not(target_arch = "wasm32"))]
 mod company;
 mod copies;
@@ -78,6 +80,7 @@ mod sim;
 #[cfg(not(target_arch = "wasm32"))]
 mod sketches;
 mod sound;
+mod states;
 mod store;
 mod text;
 mod theme;
@@ -596,5 +599,15 @@ mod web {
     #[allow(unreachable_pub)]
     pub fn break_for_a_test() {
         panic!("broken on purpose, for a test");
+    }
+
+    /// Where a button of the bars is, across and down, for
+    /// `scripts/web-test.mjs` to press it: by the name it has in the source.
+    /// Nothing when it does not show.
+    #[wasm_bindgen]
+    #[allow(unreachable_pub)]
+    pub fn place_of_a_button(name: &str) -> Vec<f32> {
+        let place = crate::bars::place_of(name);
+        place.map_or(Vec::new(), |at| vec![at.x, at.y])
     }
 }

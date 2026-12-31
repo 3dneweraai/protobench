@@ -648,6 +648,19 @@ impl App {
         });
         ask
     }
+
+    /// The button of the inspector that writes one on what is selected, or on
+    /// the bench.
+    pub(crate) fn note_button(&mut self, ui: &mut Ui) {
+        let t = theme::of(ui);
+        let is_touched = ui.input(egui::InputState::has_touch_screen);
+        let tall = if is_touched { theme::FINGER } else { 28.0 };
+        let name = tr("New note", "Nova nota");
+        let button = theme::button_as_tall(ui, tall, name, t.ink, paper);
+        if button.on_hover_text(tr("Key M", "Tecla M")).clicked() {
+            self.start_note();
+        }
+    }
 }
 
 /// What is asked for about the note being written.

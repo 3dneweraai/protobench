@@ -9,12 +9,12 @@ use protobench_view::Thing;
 
 use crate::{
     EXAMPLES, Example,
-    app::{App, Carry, EDGE, NARROW, SCOPE},
+    app::{App, Carry, NARROW, SCOPE},
+    bars::{Bar, OnBar, Under},
     card, explain,
     feature::{Action, Feature, Section, Sign},
     files::one_line,
     keys, library, menu,
-    palette::Door,
     select::row_name,
     text::{capacitance, describe, nominal, quantity, tr},
     theme::{self, Glass, Tokens, icon},
@@ -28,7 +28,8 @@ pub(crate) const FEATURE: Feature = Feature::new("panels")
         ("tools", "the tools"),
         ("inspector", "the inspector"),
     ])
-    .shows(&[("the inspector", |app| app.inspecting)]);
+    .shows(&[("the inspector", |app| app.inspecting)])
+    .bar(&[OnBar::new("inspector", Bar::Views, 90).when_wide()]);
 
 const ACTIONS: &[Action] = &[
     Action::new(
@@ -77,166 +78,7 @@ const WIRE_NAMES: [[&str; 2]; 7] = [
     ["Pink", "Rosa"],
 ];
 const PRESETS: [f64; 8] = [100.0, 220.0, 330.0, 470.0, 1e3, 4.7e3, 10e3, 100e3];
-/// How wide a window is before the title bar has a button of its own to
-/// start a new project: under it, that is in the menu of the examples.
-const FOLDED: f32 = 1248.0;
-/// How wide a window is before the bar of the tools has air between its
-/// buttons.
-const AIRY: f32 = 1444.0;
-/// And before it has lines between its groups of them.
-const LINED: f32 = 1332.0;
-/// And before what shows over the bench has a button each there, and not one
-/// for all of it.
-const TOOLS_APART: f32 = 1240.0;
-/// And before the search of everything has one: under it, it is with those.
-const SEARCH_APART: f32 = 1050.0;
-/// How wide a phone is before the bar of the tools has the margin of the others.
-const SMALL_PHONE: f32 = 396.0;
-/// And how wide before what shows over the bench has a button each.
-const TINY_PHONE: f32 = 390.0;
-/// And before the bar in the middle has room for the pace beside the clock:
-/// under it, that shows under the time.
-const CLOSE: f32 = 1300.0;
-/// What the button of the real board takes of a bar, and the line before it
-/// where there is room for one.
-const BOARD: f32 = 34.0;
-const LINE: f32 = 13.0;
-/// How wide a window is before the bar at its bottom has room for that button:
-/// under it, that is beside the name of the project.
-const PHONE: f32 = 440.0;
-/// How fast time can be made to go, and what each pace is called.
-pub(crate) const SPEEDS: [(f64, &str); 5] = [
-    (0.01, "1/100×"),
-    (0.1, "1/10×"),
-    (1.0, "1×"),
-    (2.0, "2×"),
-    (4.0, "4×"),
-];
-
-/// What stands in the place of the inspector, one at a time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Column {
-    Inside,
-    Problems,
-    Board,
-    Shopping,
-}
-
 impl App {
-    /// What is open, and starting another.
-    pub(crate) fn title(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
-        let t = theme::of(ui);
-        glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
-            ui.horizontal(|ui| {
-                ui.set_height(34.0);
-                let wide = self.whole_rect.width();
-                // A window barely wide has no room for every button and a
-                // name that can be read: there, starting a new project and
-                // the shopping list are in with the examples.
-                let folded = wide < FOLDED;
-                ui.spacing_mut().item_spacing.x = if folded { 0.0 } else { 4.0 };
-                self.files_switch(ui);
-                if !narrow {
-                    let name = tr("List of parts", "Lista de componentes");
-                    if theme::icon_button(ui, icon::SIDEBAR, name, self.listed).clicked() {
-                        self.listed = !self.listed;
-                    }
-                }
-                ui.add_space(if folded { 2.0 } else { 4.0 });
-                // What it is called ends where the bar in the middle starts,
-                // or where the window does: the rest of a long name is cut.
-                let mut by_name = false;
-                let room = if narrow {
-                    wide - 134.0
-                        - self.problems_beside_title()
-                        - if wide < PHONE { BOARD } else { 0.0 }
-                } else {
-                    // The bar in the middle is wider while it says the pace
-                    // it really goes at, and has a smaller clock where that
-                    // goes under the time.
-                    let slow = match self.sim.reached {
-                        _ if wide < CLOSE => -6.0,
-                        Some(_) => 25.0 + LINE / 2.0,
-                        None => LINE / 2.0,
-                    };
-                    let taken = if folded { 390.0 } else { 484.0 };
-                    wide / 2.0 - taken - BOARD / 2.0 - slow
-                };
-                ui.vertical(|ui| {
-                    // The title ends before the clock begins, down to where the
-                    // window turns narrow.
-                    ui.set_max_width(room.max(if narrow { 60.0 } else { 40.0 }));
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.add_space(1.0);
-                    let project = &self.sim.opened.project;
-                    let name = egui::RichText::new(&project.name).font(theme::bold(13.0));
-                    ui.add(egui::Label::new(name.color(t.ink)).truncate());
-                    // Who is connected and where this is kept, in the room
-                    // the name has. A click shows all of it.
-                    by_name = self.kept_line(ui, room);
-                });
-                ui.add_space(if folded { 2.0 } else { 6.0 });
-                let open = if folded {
-                    let name = tr("New project or an example", "Projeto novo ou um exemplo");
-                    theme::icon_button(ui, icon::NEW, name, false)
-                } else {
-                    let name = tr("New project", "Projeto novo");
-                    if theme::icon_button(ui, icon::NEW, name, false).clicked() {
-                        self.start_empty();
-                    }
-                    let name = tr("Examples", "Exemplos");
-                    theme::icon_button(ui, icon::EXAMPLE, name, false)
-                };
-                // Asked for from the palette, each opens as if it was pressed.
-                let asked = self.palette.asks_for(Door::Examples) || open.clicked();
-                // From under the bar to the end of the window.
-                let below = self.whole_rect.bottom() - open.rect.bottom() - 14.0;
-                let tall = (below - 2.0 * 8.0 - EDGE).max(120.0);
-                let by_key = asked && !ui.input(|i| i.pointer.any_released());
-                egui::Popup::menu(&open)
-                    .open_memory(asked.then_some(egui::SetOpenCommand::Toggle))
-                    .gap(14.0)
-                    .frame(egui::Frame::NONE)
-                    .show(|ui| {
-                        glass.panel(ui, 14, 8, |ui| {
-                            self.examples(ui, glass, folded, tall, by_key);
-                        });
-                    });
-                if !folded {
-                    self.shopping_switch(ui);
-                }
-                let open = theme::icon_button(ui, icon::SHARE, "GitHub", false);
-                let asked = self.palette.asks_for(Door::Github) || open.clicked() || by_name;
-                egui::Popup::menu(&open)
-                    .open_memory(asked.then_some(egui::SetOpenCommand::Toggle))
-                    .gap(14.0)
-                    .frame(egui::Frame::NONE)
-                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                    .show(|ui| glass.panel(ui, 14, 12, |ui| self.sharing(ui)));
-                // On a phone the bar with the clock has no room for it.
-                if wide < PHONE {
-                    self.board_button(ui);
-                }
-                if !narrow {
-                    // A phone has no assistant to give the bench to.
-                    let name = tr("Build with AI", "Criar com IA");
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let connected = self.has_company();
-                    #[cfg(target_arch = "wasm32")]
-                    let connected = false;
-                    let open = crate::assistant::button(ui, name, connected);
-                    let asked = self.palette.asks_for(Door::Assistant) || open.clicked();
-                    egui::Popup::menu(&open)
-                        .open_memory(asked.then_some(egui::SetOpenCommand::Toggle))
-                        .gap(14.0)
-                        .frame(egui::Frame::NONE)
-                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                        .show(|ui| glass.panel(ui, 14, 12, |ui| self.assistant(ui)));
-                }
-            });
-        });
-    }
-
     /// An empty bench takes the place of what is there, which undo brings
     /// back.
     pub(crate) fn start_empty(&mut self) {
@@ -249,15 +91,14 @@ impl App {
         ));
     }
 
-    /// The projects that come with it, and before them, where the title bar
-    /// has no button for it, a bench with nothing on it and
-    /// the shopping list. No taller than
-    /// `tall`: what does not fit scrolls. `by_key` when it was only just
-    /// opened by the keyboard.
-    fn examples(&mut self, ui: &mut Ui, glass: Glass, with_new: bool, tall: f32, by_key: bool) {
+    /// The projects that come with it, and before them, where the bar has no
+    /// button for it, a bench with nothing on it. No taller than there is room
+    /// for: what does not fit scrolls.
+    pub(crate) fn examples(&mut self, ui: &mut Ui, glass: Glass, under: Under) {
         ui.set_width(300.0);
-        ui.set_max_height(tall);
-        let (first, picked) = glass.scroll(ui, "examples", tall, |ui| {
+        ui.set_max_height(under.tall);
+        let with_new = self.has_left("new");
+        let picked = glass.scroll(ui, "examples", under.tall, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             let mut rows = Vec::new();
             if with_new {
@@ -267,29 +108,22 @@ impl App {
                     "Uma bancada vazia, para montar do zero.",
                 );
                 rows.push(menu::row(ui, 46.0, name, about));
-                let about = tr(
-                    "What to buy for this project, and how to wire it.",
-                    "O que comprar pra este projeto, e como ligar.",
-                );
-                rows.push(menu::row(ui, 46.0, crate::shopping::title(), about));
                 theme::rule(ui);
             }
-            let first = rows.len();
             for Example { name, about, .. } in &EXAMPLES {
                 let (name, about) = (tr(name[0], name[1]), tr(about[0], about[1]));
                 rows.push(menu::row(ui, 58.0, name, about));
             }
-            menu::walk(ui, &rows, by_key);
-            let picked = rows.iter().position(egui::Response::clicked);
-            (first, picked)
+            menu::walk(ui, &rows, under.by_key);
+            rows.iter().position(egui::Response::clicked)
         });
         let Some(row) = picked else {
             return;
         };
-        match row.checked_sub(first).and_then(|row| EXAMPLES.get(row)) {
+        let example = row.checked_sub(usize::from(with_new));
+        match example.and_then(|row| EXAMPLES.get(row)) {
             Some(example) => self.open_example(example),
-            None if row == 0 => self.start_empty(),
-            None => self.open_shopping(),
+            None => self.start_empty(),
         }
         ui.close();
     }
@@ -304,17 +138,6 @@ impl App {
         }
     }
 
-    /// Runs what is on the bench, or pauses it.
-    pub(crate) fn press_run(&mut self) {
-        if self.sim.error.is_some() {
-            // What stopped it is gone with a start from power-on.
-            self.sim.restart();
-            self.sim.running = true;
-        } else {
-            self.sim.run_or_pause();
-        }
-    }
-
     /// Opens the serial monitor, or puts it away.
     pub(crate) fn press_monitor(&mut self, narrow: bool) {
         self.talk.open = !self.talk.open;
@@ -326,24 +149,6 @@ impl App {
             self.listed = false;
             self.clear_column();
             self.stop_choosing();
-        }
-    }
-
-    /// Shows this where the inspector is, or from below in a narrow window,
-    /// in the place of whatever else was there.
-    pub(crate) fn open_in_column(&mut self, which: Column) {
-        self.stop_choosing();
-        self.inside.open = which == Column::Inside;
-        self.problems.open = which == Column::Problems;
-        self.board.open = which == Column::Board;
-        self.shopping.open = which == Column::Shopping;
-        if self.whole_rect.width() < NARROW {
-            // They share the bottom of a narrow window.
-            self.listed = false;
-            self.talk.open = false;
-            if self.scope.open {
-                self.toggle_scope();
-            }
         }
     }
 
@@ -363,7 +168,7 @@ impl App {
         if self.files.open {
             self.toggle_files();
         }
-        if self.diagram.open {
+        if self.states.get::<crate::schematic::Diagram>().open {
             self.toggle_schematic();
         }
     }
@@ -394,21 +199,13 @@ impl App {
             // A guide that stays is over the panels.
         } else if self.scope.picking.take().is_some() {
             // Only the point that was being picked for it.
-        } else if self.asked.is_none() && self.shopping.open {
-            self.shopping.open = false;
-        } else {
-            // What is asked about is over the real board, and goes first.
-            self.board.open &= self.asked.is_some();
+        } else if self.asked.is_some() || self.group.choosing {
+            // What is asked about is over what stands where it is told.
             self.stop_choosing();
+        } else {
+            self.stop_choosing();
+            self.clear_column();
         }
-    }
-
-    /// Puts away whatever stands in the place of the inspector.
-    pub(crate) fn clear_column(&mut self) {
-        self.inside.open = false;
-        self.problems.open = false;
-        self.board.open = false;
-        self.shopping.open = false;
     }
 
     /// Shows the inspector, in the place of what stands there, or puts it
@@ -418,76 +215,6 @@ impl App {
         if self.inspecting {
             self.clear_column();
         }
-    }
-
-    /// Run, pause, start over, and how fast.
-    pub(crate) fn transport(&mut self, ui: &mut Ui, glass: Glass) {
-        let t = theme::of(ui);
-        glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
-            ui.horizontal(|ui| {
-                ui.set_height(34.0);
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let name = tr("Start over", "Recomeçar");
-                if theme::icon_button(ui, icon::RESTART, name, false).clicked() {
-                    self.sim.restart();
-                }
-                let running = self.sim.running && self.sim.error.is_none();
-                let (name, picture) = if running {
-                    (tr("Pause", "Pausar"), icon::PAUSE)
-                } else {
-                    (tr("Run", "Rodar"), icon::PLAY)
-                };
-                if theme::icon_button(ui, picture, name, !running).clicked() {
-                    self.press_run();
-                }
-                ui.add_space(4.0);
-                // The clock, in a screen of its own. A narrow window has
-                // room for all of the bar and no more.
-                let whole = self.whole_rect.width();
-                let narrow = whole < CLOSE;
-                let slow = self.sim.reached.filter(|_| running);
-                let wide = if narrow { 80.0 } else { 92.0 };
-                let (screen, _) = ui.allocate_exact_size(vec2(wide, 28.0), Sense::hover());
-                ui.painter().rect_filled(screen, 8.0, t.inset);
-                let clock = format!("{:.3} s", self.sim.seconds());
-                // There the pace it really goes at shows under the time.
-                let under = slow.filter(|_| narrow);
-                let (at, size) = match under {
-                    Some(_) => (screen.right_top() + vec2(-8.0, 8.5), 11.0),
-                    None => (screen.right_center() - vec2(10.0, 0.0), 13.0),
-                };
-                ui.painter().text(
-                    at,
-                    Align2::RIGHT_CENTER,
-                    clock,
-                    egui::FontId::monospace(size),
-                    if running { t.ink } else { t.ink_dim },
-                );
-                if let Some(reached) = under {
-                    let place = Rect::from_min_max(screen.left_center(), screen.max);
-                    self.pace(
-                        ui,
-                        place.shrink2(vec2(8.0, 0.0)),
-                        Align2::RIGHT_CENTER,
-                        reached,
-                    );
-                }
-                ui.add_space(4.0);
-                if let Some(speed) = theme::segmented(ui, &SPEEDS, self.sim.speed) {
-                    self.sim.speed = speed;
-                }
-                if let Some(reached) = slow.filter(|_| !narrow) {
-                    let (place, _) = ui.allocate_exact_size(vec2(46.0, 28.0), Sense::hover());
-                    self.pace(ui, place, Align2::CENTER_CENTER, reached);
-                }
-                if whole >= PHONE && self.has_its_panels() {
-                    if !narrow {
-                        theme::divider(ui);
-                    }
-                    self.board_button(ui);
-                }
-            });
-        });
     }
 }
 
@@ -522,162 +249,6 @@ pub(crate) fn speaker(
 }
 
 impl App {
-    /// The pace the bench really goes at, when this computer does not keep
-    /// up with the one that was asked for.
-    fn pace(&self, ui: &Ui, place: Rect, side: Align2, reached: f64) {
-        let t = theme::of(ui);
-        let digits = if reached < 0.995 { 2 } else { 1 };
-        let pace = format!("{reached:.digits$}×");
-        let size = if place.height() < 20.0 { 10.5 } else { 12.0 };
-        let font = egui::FontId::monospace(size);
-        let at = side.pos_in_rect(&place);
-        ui.painter().text(at, side, &pace, font, t.warn);
-        let response = ui.interact(place, ui.scope_id().with("real pace"), Sense::hover());
-        let name = format!("{} {pace}", tr("Real pace:", "Ritmo real:"));
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &name));
-        let asked = self.sim.speed;
-        response.on_hover_text(format!(
-            "{} {pace}, {} {asked}×.",
-            tr(
-                "This computer does not keep up. The bench goes at",
-                "Este computador não dá conta. A bancada anda a",
-            ),
-            tr("not at the", "e não aos"),
-        ));
-    }
-
-    /// The search of everything, undo, redo, what shows over the bench and
-    /// whether it is heard, and the inspector.
-    pub(crate) fn tools(&mut self, ui: &mut Ui, glass: Glass, narrow: bool) {
-        // In a window that is barely wide the bar in the middle is close, and
-        // what shows over the bench is behind one button.
-        let wide = self.whole_rect.width();
-        let tight = wide < if narrow { TINY_PHONE } else { TOOLS_APART };
-        let has_search = narrow || wide >= SEARCH_APART;
-        // On a phone all of it has to go across.
-        let is_close = narrow || wide < LINED;
-        let side = if wide < SMALL_PHONE { 5 } else { 8 };
-        glass.panel(ui, 14, egui::Margin::symmetric(side, 6), |ui| {
-            ui.horizontal(|ui| {
-                ui.set_height(34.0);
-                ui.spacing_mut().item_spacing.x = if wide < AIRY { 0.0 } else { 4.0 };
-                if has_search {
-                    self.palette_button(ui);
-                    if !is_close {
-                        theme::divider(ui);
-                    }
-                }
-                ui.add_enabled_ui(!self.past.is_empty(), |ui| {
-                    if theme::icon_button(ui, icon::UNDO, tr("Undo", "Desfazer"), false).clicked() {
-                        self.undo();
-                    }
-                });
-                ui.add_enabled_ui(!self.future.is_empty(), |ui| {
-                    if theme::icon_button(ui, icon::REDO, tr("Redo", "Refazer"), false).clicked() {
-                        self.redo();
-                    }
-                });
-                if !is_close {
-                    theme::divider(ui);
-                }
-                if tight {
-                    let name = tr(
-                        "More: what shows and is heard",
-                        "Mais: o que aparece e se ouve",
-                    );
-                    let open = theme::drawn_button(ui, name, false, |painter, middle, ink| {
-                        for x in [-5.5, 0.0, 5.5] {
-                            painter.circle_filled(middle + vec2(x, 0.0), 1.6, ink);
-                        }
-                    });
-                    egui::Popup::menu(&open)
-                        .gap(14.0)
-                        .frame(egui::Frame::NONE)
-                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                        .show(|ui| {
-                            glass.panel(ui, 14, 8, |ui| {
-                                ui.horizontal(|ui| {
-                                    if !has_search {
-                                        self.palette_button(ui);
-                                        theme::divider(ui);
-                                    }
-                                    self.over_the_bench(ui);
-                                    self.schematic_switch(ui);
-                                });
-                            });
-                        });
-                } else {
-                    self.over_the_bench(ui);
-                }
-                crate::language::button(ui, glass, |ui| self.offers.choice(ui));
-                if !is_close {
-                    theme::divider(ui);
-                }
-                let name = tr("Serial monitor", "Monitor serial");
-                let monitor = theme::icon_button(ui, icon::SERIAL, name, self.talk.open);
-                if monitor.clicked() {
-                    self.press_monitor(narrow);
-                }
-                if (self.sim.heard.fresh || self.board.heard.fresh) && !self.talk.open {
-                    // The board said something nobody has read.
-                    let at = monitor.rect.right_top() + vec2(-7.0, 7.0);
-                    ui.painter().circle_filled(at, 3.0, theme::of(ui).accent);
-                }
-                let name = tr("Oscilloscope (O)", "Osciloscópio (O)");
-                let open = self.scope.open;
-                if theme::drawn_button(ui, name, open, crate::scope::wave).clicked() {
-                    self.toggle_scope();
-                }
-                if !tight {
-                    self.schematic_switch(ui);
-                }
-                let name = tr("Inside the chip (I)", "Dentro do chip (I)");
-                let draw = crate::inspect::drawn_chip;
-                if theme::drawn_button(ui, name, self.inside.open, draw).clicked() {
-                    self.look_inside();
-                }
-                if narrow {
-                    let name = tr("List of parts", "Lista de componentes");
-                    if theme::icon_button(ui, icon::PLUS, name, self.listed).clicked() {
-                        self.listed = !self.listed;
-                        self.asked = None;
-                        if self.listed {
-                            self.clear_column();
-                        }
-                    }
-                } else {
-                    let name = tr("Inspector", "Inspetor");
-                    if theme::icon_button(ui, icon::INSPECTOR, name, self.inspecting).clicked() {
-                        self.toggle_inspector();
-                    }
-                }
-            });
-        });
-    }
-
-    /// What shows over the bench, and whether it is heard.
-    fn over_the_bench(&mut self, ui: &mut Ui) {
-        let name = tr("Labels (L)", "Legendas (L)");
-        if theme::icon_button(ui, icon::LABELS, name, self.shown.labels).clicked() {
-            self.show(|shown| shown.labels ^= true);
-        }
-        let name = tr("Current moving (E)", "Energia passando (E)");
-        if theme::icon_button(ui, icon::CURRENT, name, self.shown.current).clicked() {
-            self.show(|shown| shown.current ^= true);
-        }
-        // What is heard of the bench, beside what is seen of it.
-        let name = if self.muted {
-            tr("Turn the sound on", "Ligar o som")
-        } else {
-            tr("Turn the sound off", "Desligar o som")
-        };
-        let muted = self.muted;
-        let draw = |painter: &egui::Painter, middle, ink| speaker(painter, middle, ink, muted);
-        if theme::drawn_button(ui, name, !muted, draw).clicked() {
-            self.muted = !self.muted;
-        }
-    }
-
     /// What is selected, or everything there is to measure.
     pub(crate) fn inspector(&mut self, ui: &mut Ui, glass: Glass, size: Vec2) {
         ui.set_max_height(size.y);
@@ -689,6 +260,8 @@ impl App {
                 None => {
                     self.measurements(ui);
                     self.paste_button(ui);
+                    ui.add_space(5.0);
+                    self.note_button(ui);
                 }
             });
         });
@@ -948,6 +521,11 @@ impl App {
         if matches!(thing, Thing::Part(_)) {
             self.copy_buttons(ui);
             self.choose_button(ui);
+            ui.add_space(5.0);
+            ui.horizontal_wrapped(|ui| {
+                self.names_button(ui);
+                self.note_button(ui);
+            });
         }
     }
 
@@ -1516,9 +1094,9 @@ mod tests {
             assert_eq!(edges, [false, true], "{name}");
 
             // The arrows go down to the last one, which comes into view.
-            // The two rows before them, where the title has no room.
+            // And the row before them, where the bar has no room for it.
             let is_folded = harness.query_by_label(folded).is_some();
-            let new = if is_folded { 2 } else { 0 };
+            let new = usize::from(is_folded);
             for _ in 0..EXAMPLES.len() + new {
                 harness.key_press(egui::Key::ArrowDown);
                 harness.run_steps(2);

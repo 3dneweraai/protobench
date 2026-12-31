@@ -7,6 +7,7 @@ use protobench_view::{Ghost, Ray, Scene, Thing, legs, pins};
 use crate::{
     Opened,
     app::App,
+    bars::{Bar, OnBar},
     copies::Copies,
     facing::Over,
     feature::{Action, Feature, Section, Sign},
@@ -20,7 +21,10 @@ use crate::{
 };
 
 /// What it adds to the window.
-pub(crate) const FEATURE: Feature = Feature::new("carry").actions(ACTIONS);
+pub(crate) const FEATURE: Feature = Feature::new("carry").actions(ACTIONS).bar(&[
+    OnBar::new("undo", Bar::Views, 20).after_a_line(),
+    OnBar::new("redo", Bar::Views, 21),
+]);
 
 const ACTIONS: &[Action] = &[
     Action::new(

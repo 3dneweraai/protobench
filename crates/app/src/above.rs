@@ -14,13 +14,14 @@ use protobench_view::Camera;
 
 use crate::{
     app::App,
-    feature::{Action, Feature, Section, Sign},
+    feature::{Action, Bar, Feature, OnBar, Section, Sign},
     theme,
 };
 
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("above")
     .actions(ACTIONS)
+    .bar(&[OnBar::new("from above", Bar::Views, 33).leaves(20)])
     .shows(&[("the bench from above", App::is_above)]);
 
 const ACTIONS: &[Action] = &[Action::new(

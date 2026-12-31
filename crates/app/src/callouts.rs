@@ -9,7 +9,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    Color32, Galley, Key, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Color32, Galley, InputState, Key, Modifiers, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2,
+    pos2, vec2,
 };
 use protobench_project::Terminal;
 use protobench_view::Thing;
@@ -19,6 +20,7 @@ use crate::{
     explain::pin_name,
     feature::{Action, Feature, Section, Sign},
     select::select_a_part,
+    text::tr,
     theme,
 };
 
@@ -355,12 +357,27 @@ impl App {
         paint(ui, &points, &names, texts);
         names
     }
+
+    /// The button of the inspector that shows them and puts them away.
+    pub(crate) fn names_button(&mut self, ui: &mut Ui) {
+        let t = theme::of(ui);
+        let is_touched = ui.input(InputState::has_touch_screen);
+        let tall = if is_touched { theme::FINGER } else { 28.0 };
+        let ink = if self.names_pins { t.accent } else { t.ink };
+        let name = tr("Pin names", "Nomes dos pinos");
+        let button = theme::button_as_tall(ui, tall, name, ink, named_legs);
+        if button.on_hover_text(tr("Key N", "Tecla N")).clicked() {
+            self.names_pins ^= true;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use eframe::egui::Theme;
     use protobench_project::Project;
+
+    use egui_kittest::kittest::Queryable;
 
     use super::*;
     use crate::{
@@ -520,6 +537,22 @@ mod tests {
                 harness.key_press(Key::N);
                 harness.run_steps(2);
                 assert_eq!(harness.state().named_around(), None);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn the_button_of_the_inspector_names_them_too() {
+        let blink = include_str!("../../../examples/blink/blink.json");
+        for (size, theme) in [(vec2(1360.0, 860.0), Theme::Light), (PHONE, Theme::Dark)] {
+            let mut harness = named(size, theme, blink, 1);
+            picture(&mut harness, &format!("names-button-{}.png", size.x));
+            for is_named in [false, true] {
+                let name = tr("Pin names", "Nomes dos pinos");
+                harness.get_by_label(name).click();
+                harness.run_steps(2);
+                assert_eq!(harness.state().names_pins, is_named);
             }
         }
     }
