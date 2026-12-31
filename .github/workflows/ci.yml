@@ -210,6 +210,8 @@ jobs:
       - run: node scripts/embed-test.mjs web-test-embed
       # A project opened by its link, by somebody with no account.
       - run: node scripts/visit-test.mjs web-test-visit
+      # The page that tells how accurate it is, with numbers made up.
+      - run: node scripts/accuracy-test.mjs web-test.png
       # What lets a page connect a GitHub account with a code.
       - run: node --test services/github-relay/worker.test.mjs
       # What a link to a project shows where it is shared.
