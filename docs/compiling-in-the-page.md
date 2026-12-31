@@ -23,7 +23,8 @@ line for the program to stop at. The browser keeps it for the next visits,
 until there is a newer one.
 
 How long it takes, measured in Chrome with the blink and with a sketch that
-moves a servo:
+moves a servo. It is the compiler alone, with no bench drawn beside it: with one,
+on a busy computer with no graphics card, the first time took from 2 to 14 s.
 
 | | First time | After that, C | After that, sketch |
 | --- | --- | --- | --- |

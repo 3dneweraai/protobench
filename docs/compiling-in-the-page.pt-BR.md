@@ -22,7 +22,9 @@ diz quanto já veio. Nada disso vem antes de você compilar algo pela primeira
 vez, ou marcar uma linha para o programa parar nela. O navegador guarda tudo
 para as próximas visitas, até haver um mais novo.
 
-Quanto demora, medido no Chrome com o blink e com um sketch que move um servo:
+Quanto demora, medido no Chrome com o blink e com um sketch que move um servo. É
+o compilador sozinho, sem uma bancada desenhada ao lado: com ela, num computador
+ocupado e sem placa de vídeo, a primeira vez levou de 2 a 14 s.
 
 | | Primeira vez | Depois, C | Depois, sketch |
 | --- | --- | --- | --- |
