@@ -342,6 +342,12 @@ impl Kind {
         }
     }
 
+    /// Whether each leg of it goes in a breadboard by a wire of its own, and not
+    /// by the leg itself: a display, a servo, a keypad.
+    pub fn takes_a_wire_a_leg(self) -> bool {
+        self.cable().is_some()
+    }
+
     /// What each leg of it is plugged in a breadboard with, when it is not by
     /// the leg itself.
     fn cable(self) -> Option<Jumper> {
@@ -430,14 +436,30 @@ impl Project {
         list
     }
 
-    /// The wires to buy, by what they have at their ends.
-    fn jumpers(&self) -> Vec<Buy> {
-        let mut tips: HashMap<Terminal, Tip> = HashMap::new();
+    /// What a wire needs at its end to hold on to each leg that is loose.
+    fn tips(&self) -> HashMap<Terminal, Tip> {
+        let mut tips = HashMap::new();
         for part in &self.parts {
             let loose = |leg: &&Terminal| matches!(leg, Terminal::Loose(_));
             let ends = part.legs.iter().filter(loose);
             tips.extend(ends.map(|leg| (*leg, part.kind.tip())));
         }
+        tips
+    }
+
+    /// What each wire of it has at its ends, in their order.
+    pub fn wire_ends(&self) -> Vec<Jumper> {
+        let tips = self.tips();
+        let tip = |end: Terminal| tips.get(&end).copied().unwrap_or(Tip::Pin);
+        let wires = self.wires.iter();
+        wires
+            .map(|wire| Jumper::between(tip(wire.from), tip(wire.to)))
+            .collect()
+    }
+
+    /// The wires to buy, by what they have at their ends.
+    fn jumpers(&self) -> Vec<Buy> {
+        let tips = self.tips();
         let tip = |end: Terminal| tips.get(&end).copied().unwrap_or(Tip::Pin);
         let mut lines: Vec<(Jumper, Buy)> = Vec::new();
         let mut line = |jumper: Jumper, add: &mut dyn FnMut(&mut Buy)| {

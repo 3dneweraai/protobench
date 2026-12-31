@@ -206,6 +206,8 @@ jobs:
           key: site-versions-none
           restore-keys: site-versions-
       - run: node --test scripts/publish.test.mjs
+      # What stays at the address the site had before.
+      - run: node --test scripts/moved.test.mjs
       - run: |
           node scripts/publish.mjs web published versions
           rm -r web

@@ -7,7 +7,11 @@ opens a port, and it runs in the desktop app and in a browser alike.
 
 To ask for it, press **U** for the panel of the real board, pick the port, and
 press **Test the wiring**. The board gets the program of the project at the end.
-An assistant has the tool `selftest`.
+What it finds is
+marked on the bench with the sign of USB, and stays there with the panel put
+away: a click on the mark tells what the board said, a click on what it said
+goes to the place, and **Clear the marks** takes them off. They also go when the
+project changes. An assistant has the tool `selftest`.
 
 ## How it works
 

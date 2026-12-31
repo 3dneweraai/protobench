@@ -7,6 +7,8 @@ use super::{
     parts, read, show,
     tool::{Done, Effect, Given, PATH, PATH_OR_EXAMPLE, Takes, Tool, say, words},
 };
+use protobench_project::BENCH_NOTES;
+
 use crate::feature::Feature;
 
 /// What it adds to the server.
@@ -77,7 +79,9 @@ const TOOLS: &[Tool] = &[
                             goes on the side it reads best from. `name`, such as \"Red light\", \
                             is what the person sees it called, 40 letters at most, and \"\" \
                             takes it away; `locked`, true or false, whether it stays where it \
-                            is. Left out, both stay as they are. A locked part is not moved or \
+                            is; `notes`, a list of {\"text\": \"The long leg is +\", \
+                            \"color\": \"pink\"}, what is written beside it, 8 at most. Left \
+                            out, they all stay as they are. A locked part is not moved or \
                             taken away: tell it with \"locked\": false first, only if the \
                             person wants that. With no `parts`, the project keeps the circuit \
                             it has.",
@@ -111,6 +115,17 @@ const TOOLS: &[Tool] = &[
             "Where parts with no `legs` go: in a breadboard (the \
                             default), or loose on the desk with wires from leg to leg.",
         ),
+        Takes::new(
+            "notes",
+            Given::Objects,
+            "Notes on the bench, for people to read: each {\"text\": \
+                            \"PWM comes from here\", \"color\": \"blue\", \"to\": \"D9\"}. \
+                            `text` is 280 letters at most, `color` is yellow, blue, green or \
+                            pink, and `to`, a pin or a hole, is what an arrow points at. `at`, \
+                            where it is on the desk in millimeters, only to keep it there. \
+                            Left out, the ones there are stay; [] takes them away.",
+        )
+        .at_most(BENCH_NOTES),
         Takes::new("author", Given::Text, "Who made it, if they say."),
         Takes::new(
             "license",

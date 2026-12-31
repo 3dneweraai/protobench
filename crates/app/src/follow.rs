@@ -357,6 +357,11 @@ impl File {
         (!self.apart).then(|| (folder.unwrap_or_default(), self.name()))
     }
 
+    /// Where the file is, while the project on the bench is the one of it.
+    pub(crate) fn path(&self) -> Option<&Path> {
+        (!self.apart).then_some(self.path.as_path())
+    }
+
     /// The source of the program that was read with it.
     pub(crate) fn source(&self) -> Option<(String, String)> {
         source(&self.path, &self.firmware)
