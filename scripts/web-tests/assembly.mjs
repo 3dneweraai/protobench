@@ -17,7 +17,7 @@ export const test = async (web) => {
     }
   };
   const before = await web.shoot();
-  await web.type("m", "KeyM", 77);
+  await web.type("d", "KeyD", 68);
   await web.drawn(5);
   const first = await web.settled();
   await web.save("", first);
@@ -34,7 +34,7 @@ export const test = async (web) => {
   await web.call("Emulation.setDeviceMetricsOverride",
     { width: 390, height: 760, deviceScaleFactor: 2, mobile: true });
   await web.reload();
-  await web.type("m", "KeyM", 77);
+  await web.type("d", "KeyD", 68);
   await web.drawn(5);
   await steps(1, "ArrowRight", "ArrowRight", 39);
   await web.until(`${AT} === 9`, "it did not go on from where it was left", { tell: AT });
