@@ -2,7 +2,7 @@
 //! reads it in the window of a report, and it goes only if they say so. It is
 //! in English, like the rest of a report.
 
-use std::{fmt::Write, time::Duration};
+use std::fmt::Write;
 
 use protobench_project::{Part, Pick, Project, Terminal};
 use protobench_selftest::{
@@ -159,6 +159,8 @@ pub(super) fn halted(why: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use protobench_selftest::Seen;
 
     use super::*;
