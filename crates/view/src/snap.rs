@@ -309,11 +309,11 @@ mod tests {
         snap.end(ray, at(from), 2.0 * PITCH)
     }
 
-    fn lands(name: &str) -> Option<End> {
-        Some(End {
+    fn lands(name: &str) -> End {
+        End {
             at: at(name),
             blocked: None,
-        })
+        }
     }
 
     #[test]
@@ -410,14 +410,14 @@ mod tests {
         let project = Project::empty("Bare", "blink.hex");
         for name in ["D13", "D2", "A0", "5V", "GND3", "e5", "T-9", "j30"] {
             let there = terminal(at(name));
-            assert_eq!(end(&project, false, &on(there), "a20"), lands(name));
+            assert_eq!(end(&project, false, &on(there), "a20"), Some(lands(name)));
         }
         // Off the pins by a little more than a hole.
         let beside = terminal(at("D5")) + Vec3::new(0.0, 0.0, -1.4 * PITCH);
-        assert_eq!(end(&project, false, &on(beside), "a20"), lands("D5"));
+        assert_eq!(end(&project, false, &on(beside), "a20"), Some(lands("D5")));
         // In the gap of the breadboard, a little to the front.
         let gap = middle(&all(&["e7", "f7"])) + Vec3::new(0.0, 0.0, 0.3);
-        assert_eq!(end(&project, false, &on(gap), "a20"), lands("e7"));
+        assert_eq!(end(&project, false, &on(gap), "a20"), Some(lands("e7")));
         assert_eq!(end(&project, true, &on(gap), "a20"), None);
         // Back where it came from, it goes nowhere.
         assert_eq!(end(&project, false, &on(terminal(at("a20"))), "a20"), None);
@@ -432,10 +432,16 @@ mod tests {
         project.add_wire(at("D13"), at("a30"));
         let held = |name: &str| on(terminal(at(name)));
         // The hole of the leg and the one in front of it are taken.
-        assert_eq!(end(&project, false, &held("c8"), "D7"), lands("d8"));
-        assert_eq!(end(&project, false, &held("B-1"), "a20"), lands("B-2"));
+        assert_eq!(end(&project, false, &held("c8"), "D7"), Some(lands("d8")));
+        assert_eq!(
+            end(&project, false, &held("B-1"), "a20"),
+            Some(lands("B-2"))
+        );
         // Any ground of the board is the same.
-        assert_eq!(end(&project, false, &held("GND"), "a20"), lands("GND2"));
+        assert_eq!(
+            end(&project, false, &held("GND"), "a20"),
+            Some(lands("GND2"))
+        );
         // There is one D13.
         let taken = |name| {
             Some(End {
