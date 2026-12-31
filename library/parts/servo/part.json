@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "servo",
+  "letter": "M",
+  "legs": [
+    {"name": "GND"},
+    {"name": "VCC"},
+    {"name": "SIG"}
+  ],
+  "branches": [
+    {"between": ["VCC", "GND"], "how": "supply", "strong": true}
+  ],
+  "stands": {"apart": true, "placed": 5}
+}

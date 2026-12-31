@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "transistor",
+  "letter": "Q",
+  "legs": [
+    {"name": "C"},
+    {"name": "B"},
+    {"name": "E"}
+  ],
+  "branches": [
+    {"between": ["C", "E"], "how": "channel", "strong": true},
+    {"between": ["B", "E"], "how": "diode", "strong": true}
+  ],
+  "limits": {"amperes": 0.6},
+  "stands": {"placed": 3}
+}

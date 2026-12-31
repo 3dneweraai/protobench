@@ -7,8 +7,8 @@ of such folders. Protobench comes with one,
 `3dneweraai/protobench-parts`, and opens any other from the name of its
 repository. This is how that is designed, and why.
 
-**It is a design: none of it is in the program yet.** [The order](#the-order)
-says what comes first, and each step will say here what is in place.
+**It is a design, and little of it is in the program yet.** [The order](#the-order)
+says what comes first, and [where it stands](#where-it-stands) what is in place.
 
 ## What a package has to say
 
@@ -254,6 +254,14 @@ to them, its limits, and which chip it carries, by a name from a list the progra
 has. The chip itself stays in the program: at 16 million instructions a second it
 cannot be interpreted twice. Nothing of this is built, and nothing above is in
 its way.
+
+## Where it stands
+
+The folders of our parts are in [`library/parts`](../library/parts/), inside the
+main repository, and the crate `library` reads them. A `part.json` has the legs of
+a part and which of them push, what is between them, the current it takes, and
+how it stands on the table. Everything else is still where it was, in the crates,
+and moves here a kind of fact at a time.
 
 ## The order
 

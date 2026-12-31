@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "capacitor",
+  "letter": "C",
+  "alike": true,
+  "legs": [
+    {},
+    {}
+  ],
+  "branches": [
+    {"between": [1, 2], "how": "holds"}
+  ],
+  "stands": {"placed": 3}
+}
