@@ -7,7 +7,7 @@
 
 use std::fmt::Write as _;
 
-use protobench_project::{Edit, FORMAT, Project, Side, Story, diff};
+use protobench_project::{Edit, Project, Side, Story, diff};
 use protobench_publish::{Fetched, Problem, Saves, Version, write_hex};
 use serde_json::Value;
 
@@ -311,7 +311,7 @@ pub(super) fn restore(place: Place, args: &Value, act: &mut Act) -> Result<Strin
         author: was.author.clone(),
         repository: was.repository.clone(),
         apart: was.apart,
-        format: FORMAT,
+        format: work.project.format_now(),
         firmware: if is_same_program {
             was.firmware.clone()
         } else {

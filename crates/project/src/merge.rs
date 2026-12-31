@@ -42,6 +42,8 @@ pub struct Changes {
     pub unwired: Vec<[Terminal; 2]>,
     /// Whether what is written on the bench is another thing.
     pub noted: bool,
+    /// Whether it is on another board.
+    pub boarded: bool,
 }
 
 impl Changes {
@@ -124,6 +126,7 @@ impl Project {
         changes.wired = only(after, self);
         changes.unwired = only(self, after);
         changes.noted = self.notes != after.notes;
+        changes.boarded = self.board != after.board;
         changes
     }
 
@@ -152,6 +155,7 @@ impl Project {
         whole.source = pick(&base.source, &ours.source, &theirs.source, last);
         whole.repository = pick(&base.repository, &ours.repository, &theirs.repository, last);
         whole.apart = pick(&base.apart, &ours.apart, &theirs.apart, last);
+        whole = whole.on(pick(&base.board, &ours.board, &theirs.board, last));
         whole.breadboard = pick(&base.breadboard, &ours.breadboard, &theirs.breadboard, last);
         whole.rest = pick(&base.rest, &ours.rest, &theirs.rest, last);
         let three = [base, ours, theirs];
@@ -161,7 +165,19 @@ impl Project {
         whole.notes = both(&base.notes, &ours.notes, &theirs.notes, BENCH_NOTES);
         let circuit = |project: &Self| (project.parts.clone(), project.wires.clone());
         let mut lost = Vec::new();
-        if circuit(ours) != circuit(base) {
+        if ours.board != theirs.board {
+            // On another board everything is somewhere else, so the circuit is
+            // that of whoever has the board that stays.
+            let (kept, other) = if whole.board == ours.board {
+                (ours, theirs)
+            } else {
+                (theirs, ours)
+            };
+            (whole.parts, whole.wires) = circuit(kept);
+            let added = base.changes(other).added;
+            lost = added;
+            lost.retain(|id| kept.part(id).is_none());
+        } else if circuit(ours) != circuit(base) {
             if circuit(theirs) == circuit(base) {
                 (whole.parts, whole.wires) = circuit(ours);
             } else {
@@ -169,6 +185,7 @@ impl Project {
             }
         }
         whole.breadboard |= whole.uses_breadboard();
+        whole.unclip();
         Merged {
             project: whole,
             lost,
