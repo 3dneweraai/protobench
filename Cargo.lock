@@ -3026,6 +3026,7 @@ dependencies = [
  "protobench-project",
  "protobench-publish",
  "protobench-report",
+ "protobench-scenario",
  "protobench-schematic",
  "protobench-selftest",
  "protobench-view",
@@ -3205,6 +3206,7 @@ dependencies = [
  "protobench-parts",
  "protobench-project",
  "saphyr-parser",
+ "serde_json",
  "web-time",
 ]
 
