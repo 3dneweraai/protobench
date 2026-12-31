@@ -83,6 +83,7 @@ impl App {
         let project = &self.sim.opened.project;
         let (what, why) = match &self.carry {
             Some(Carry::Part {
+                kind,
                 legs: Some(legs),
                 refused,
                 ..
@@ -93,7 +94,8 @@ impl App {
                     t.accent
                 };
                 let seen = self.projection(rect);
-                for (at, scale) in legs
+                for (at, scale) in kind
+                    .holes(legs)
                     .iter()
                     .filter_map(|leg| seen(self.sim.scene.place(*leg)))
                 {

@@ -7,8 +7,8 @@ dessas pastas. O Protobench vem com uma, `3dneweraai/protobench-parts`, e abre
 qualquer outra pelo nome do repositório. Aqui está como isso foi desenhado, e por
 quê.
 
-**É um desenho: nada disso está no programa ainda.** [A ordem](#a-ordem) diz o
-que vem primeiro, e cada passo vai dizer aqui o que já está no lugar.
+**É um desenho, e pouco dele está no programa ainda.** [A ordem](#a-ordem) diz o
+que vem primeiro, e [em que pé está](#em-que-pé-está), o que já está no lugar.
 
 ## O que um pacote tem de dizer
 
@@ -255,6 +255,14 @@ acrescenta: os nomes dos pinos e onde ficam, o que já vem soldado neles, os
 limites, e qual chip ela leva, por um nome de uma lista que o programa tem. O chip
 em si fica no programa: a 16 milhões de instruções por segundo, não dá para
 interpretá-lo duas vezes. Nada disso está feito, e nada acima atrapalha.
+
+## Em que pé está
+
+As pastas das nossas peças estão em [`library/parts`](../library/parts/), dentro do
+repositório principal, e a crate `library` as lê. Um `part.json` tem as pernas de
+uma peça e quais delas empurram, o que há entre elas, a corrente que ela aguenta,
+e como ela fica na mesa. Todo o resto continua onde estava, nas crates, e vem para
+cá um tipo de fato por vez.
 
 ## A ordem
 

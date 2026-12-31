@@ -1536,7 +1536,7 @@ pub(crate) mod tests {
         drag(&mut harness, from, to);
         harness.drop_at(to);
         harness.run_steps(2);
-        assert_eq!(legs(&harness), ["e26", "f26"]);
+        assert_eq!(legs(&harness), ["e25", "f27"]);
         // Onto the legs of the LED, held free: it goes back, and says why.
         let from = place(&harness, Thing::Part(0), size);
         let to = at(&harness, "d12", size).lerp(at(&harness, "d16", size), 0.5);

@@ -51,12 +51,12 @@ same circuit, net by net, with three things that a hand finds different:
 - **A display, a servo or a keypad** goes to its holes by a cable on the bench.
   On a table it takes a wire for each leg, so each one is a step. They are the
   wires the [shopping list](shopping-list.md) counts.
-- **A button has four legs**, and on the bench it is told by two, in one column
-  with the gap between them. On a real one those two may be the same contact: it
-  would be pressed all the time. Legs that are across from each other, corner to
-  corner, never are. So it takes two columns, and what was wired to one of its
-  sides goes to the other column. When there is no room for that the step says
-  that the place is for a button with two legs.
+- **A button of an older project** may have both legs in one column, with the gap
+  between them. On a real one with four legs [those two are the same
+  contact](parts.md#the-push-button): it would be pressed all the time. So one of
+  its sides goes two columns away, with what was wired to it. When there is no
+  room for that the step says that the place is for a button with two legs. A
+  button that stands on its four legs already is built as it stands.
 - **A slide switch has three legs**, side by side. It gets the one in the middle
   and one at an end, and the third is in a column with nothing in it.
 

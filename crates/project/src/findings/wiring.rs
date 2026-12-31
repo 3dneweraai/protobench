@@ -6,26 +6,7 @@ use crate::{
     build::{Joined, chip_pin, strip},
 };
 use protobench_engine_avr::Reads;
-
-/// What a way through a part does to a current.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum How {
-    /// The same metal.
-    Metal,
-    /// A contact that opens and closes.
-    Contact,
-    /// A transistor, from its collector to its emitter: open or closed, and
-    /// one way only.
-    Channel,
-    /// One way only, and as much as there is.
-    Diode,
-    /// The same, and it burns with it: an LED.
-    Light,
-    /// Holds it back.
-    Resists,
-    /// What a module takes for itself. It holds nothing up.
-    Supply,
-}
+pub(crate) use protobench_library::How;
 
 /// A way through a part, from a net to another.
 #[derive(Debug, Clone, Copy)]
@@ -38,57 +19,17 @@ pub(crate) struct Way {
     pub(crate) how: How,
 }
 
-/// What a branch of a part is, by its place in [`Kind::branches`].
+/// What a branch of a part is, by its place in [`Kind::branches`]. `None`
+/// where nothing goes through: direct current does not go through a capacitor,
+/// and what a shift register gives and takes is told by its outputs.
 fn how(kind: Kind, branch: usize) -> Option<How> {
-    Some(match (kind, branch) {
-        (
-            Kind::Resistor { .. }
-            | Kind::LightSensor { .. }
-            | Kind::TemperatureSensor { .. }
-            | Kind::Potentiometer { .. }
-            | Kind::Buzzer
-            | Kind::PassiveBuzzer
-            | Kind::Motor,
-            _,
-        )
-        | (Kind::Relay, 0)
-        | (Kind::Lcd | Kind::Oled, 1..)
-        | (Kind::Encoder { .. }, 0..2) => How::Resists,
-        (Kind::SevenSegment, 8) => How::Metal,
-        (Kind::Led { .. } | Kind::RgbLed | Kind::SevenSegment, _) => How::Light,
-        // The second of a transistor is its base.
-        (Kind::Diode, _) | (Kind::Transistor, 1..) => How::Diode,
-        (Kind::Transistor, 0) => How::Channel,
-        (Kind::Button | Kind::Switch { .. } | Kind::Keypad, _)
-        | (Kind::Relay, 1..)
-        | (Kind::Encoder { .. }, 2..) => How::Contact,
-        // Direct current does not go through a capacitor, and what a shift
-        // register gives and takes is told by its outputs.
-        (Kind::Capacitor { .. } | Kind::Electrolytic { .. }, _) | (Kind::ShiftRegister, 1..) => {
-            return None;
-        }
-        (
-            Kind::DistanceSensor { .. }
-            | Kind::MotionSensor { .. }
-            | Kind::Servo
-            | Kind::Dht11 { .. }
-            | Kind::Dht22 { .. }
-            | Kind::Ws2812,
-            _,
-        )
-        | (Kind::Lcd | Kind::Oled | Kind::ShiftRegister, 0) => How::Supply,
-    })
+    let how = kind.package().branches.get(branch)?.how;
+    (!matches!(how, How::Holds | How::Pushes)).then_some(how)
 }
 
 /// The legs of a part that push a voltage by themselves.
 fn outputs(kind: Kind) -> &'static [usize] {
-    match kind {
-        Kind::DistanceSensor { .. } => &[2],
-        Kind::MotionSensor { .. } => &[1],
-        // Q1 to Q7, Q7S and Q0.
-        Kind::ShiftRegister => &[0, 1, 2, 3, 4, 5, 6, 8, 14],
-        _ => &[],
-    }
+    &kind.package().outputs
 }
 
 /// A project as its wiring makes it, with what is known of its program.
