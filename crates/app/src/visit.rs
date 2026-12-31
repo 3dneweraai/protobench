@@ -941,14 +941,17 @@ mod tests {
         let list = include_str!("../../../scripts/gallery-ours.json");
         let list: serde_json::Value = serde_json::from_str(list).unwrap();
         let there = list["examples"].as_array().unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         assert_eq!(there.len(), EXAMPLES.len());
         for (there, example) in there.iter().zip(&EXAMPLES) {
-            let called = example.called();
-            assert_eq!(there["example"], example.slug());
+            let called = example.slug();
+            assert_eq!(there["example"], called);
             assert_eq!(there["name"], serde_json::json!(example.name), "{called}");
             assert_eq!(there["about"], serde_json::json!(example.about), "{called}");
-            let file = format!("examples/{called}/{called}.json");
-            assert_eq!(there["file"], file);
+            let file = there["file"].as_str().unwrap();
+            let file = root.join(file);
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text == example.project, "{called} is not {file:?}");
         }
     }
 
