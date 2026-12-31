@@ -890,6 +890,10 @@ pub(crate) mod tests {
                 let rows = |harness: &Harness<'static, App>| {
                     [
                         tr("Copy the link", "Copiar o link"),
+                        tr(
+                            "Copy the code to embed it",
+                            "Copiar o código para incorporar",
+                        ),
                         tr("History", "Histórico"),
                         tr("Browse projects", "Ver os projetos"),
                         tr("Disconnect", "Desconectar"),
@@ -1098,7 +1102,7 @@ pub(crate) mod tests {
             .get_by_label(tr("Copy the link", "Copiar o link"))
             .click();
         harness.step();
-        let link = format!("{}?open={there}", protobench_publish::PAGE);
+        let link = format!("{}p/?{there}", protobench_publish::PAGE);
         let copied = egui::OutputCommand::CopyText(link);
         let commands = &harness.output().platform_output.commands;
         assert!(commands.contains(&copied), "{commands:?}");

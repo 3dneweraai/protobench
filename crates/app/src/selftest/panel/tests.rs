@@ -11,6 +11,7 @@ use super::*;
 use crate::{
     app::tests::{picture, window},
     board::{Ear, Found, News, Port, Ports, Post, What},
+    reports,
     selftest::errand::{self, Next},
 };
 
@@ -328,6 +329,46 @@ fn a_pin_that_does_not_follow_the_program_is_told() {
         harness.state_mut().change(backwards);
         harness.run_steps(3);
         assert!(harness.query_by_label(&mark("D8")).is_none());
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn what_the_board_did_is_reported_only_when_the_person_sends_it() {
+    let with = tr(
+        "With what the real board did",
+        "Com o que a placa de verdade fez",
+    );
+    for (size, theme, goes, called) in [
+        (vec2(1360.0, 860.0), Theme::Light, true, "day-1360"),
+        (vec2(390.0, 760.0), Theme::Dark, false, "night-phone"),
+    ] {
+        let (mut harness, _desk) = desk(size, theme, |there| {
+            there.add_wire(at("D8"), at("GND2"));
+        });
+        let line = reports::tests::sends(&mut harness);
+        compare_it(&mut harness);
+        wait(&mut harness);
+        press(&mut harness, tr("Report this", "Relatar isto"));
+        harness.run_steps(6);
+        harness.get_by_label(with).scroll_to_me();
+        harness.run_steps(4);
+        fits(&harness, size, with);
+        // It is there to be read before anything goes.
+        assert!(shows(&harness, "D8 (driven)"));
+        picture(&mut harness, &format!("report-board-{called}.png"));
+        assert_eq!(reports::tests::sent(&line), [] as [&str; 0]);
+        if !goes {
+            harness.get_by_label(with).click();
+            harness.run_steps(3);
+        }
+        harness.get_by_label(tr("Send", "Enviar")).click();
+        harness.run_steps(4);
+        // With neither that nor a word of theirs there is nothing to send.
+        let sent = reports::tests::sent(&line);
+        assert_eq!(sent.len(), usize::from(goes));
+        assert!(sent.iter().all(|sent| sent.contains("D8 (driven)")));
+        assert!(sent.iter().all(|sent| !sent.contains("project.json")));
     }
 }
 

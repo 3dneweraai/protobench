@@ -194,6 +194,7 @@ try {
   same(await evaluate("document.querySelectorAll('#source .comment').length > 5 && document.querySelectorAll('#source .type').length > 5"),
     true, "whether the code has its colors");
   same(await evaluate("document.querySelector('#open').getAttribute('href')"), "../?open=grace/crossing", "where it opens");
+  same(await evaluate("document.querySelector('#remix').getAttribute('href')"), "../?open=grace/crossing&remix", "where a copy is made");
   same(asked.filter(({ url }) => url.includes("api.github.com")).length, 1, "how many times the API was asked");
   if (asked.some(({ headers }) => Object.keys(headers).some((name) => /^(authorization|cookie|referer)$/i.test(name)))) {
     throw new Error("GitHub was told who asks, or from where");

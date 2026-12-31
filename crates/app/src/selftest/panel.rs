@@ -11,7 +11,7 @@ use eframe::egui::{self, Align, Align2, Label, RichText, Stroke, Ui, vec2};
 use protobench_flash::{Failure as Unsent, Image, Problem};
 use protobench_project::{Project, Terminal};
 use protobench_selftest::{
-    Failure, Judge, Left, Plan, Refusal, Verdict,
+    Failure, Heard, Judge, Left, Plan, Refusal, Verdict,
     compare::{
         Levels, Likely, Line, Lines, NoShadow, Parting, Pin, Twin, Used, by_levels, by_text,
         first_apart, pairs, pins, shadow,
@@ -21,6 +21,7 @@ use protobench_selftest::{
 
 use super::{
     errand::{At, Brought, Errand, HANDFUL, STARTS, Word},
+    letter,
     marks::{Spot, among, named, row, spots},
     name, parting, waves,
 };
@@ -79,13 +80,19 @@ enum Told {
         verdict: Verdict,
         /// The pins that were only half tested.
         left: Vec<(Terminal, Left)>,
+        /// What the board said, to be told on.
+        heard: Heard,
     },
     Pins {
         likely: Likely,
         pins: Vec<Pin>,
+        /// How the pins of the real one and of the simulated one went.
+        went: Box<[Levels; 2]>,
     },
     Words {
         likely: Likely,
+        /// All that the real one and the simulated one printed.
+        said: [Vec<Line>; 2],
         /// The line of the real board and that of the simulated one, where
         /// they part.
         apart: Option<[Option<String>; 2]>,
@@ -130,6 +137,7 @@ enum Does {
         plan: Plan,
         /// Once the board said what it feels.
         judge: Option<Box<Judge>>,
+        heard: Heard,
         /// How many things it tried. It goes round more than once, and nobody
         /// knows how often before the end.
         tried: usize,
@@ -271,6 +279,7 @@ impl Race {
                 Ok(Told::Pins {
                     likely: by_levels(&pins),
                     pins,
+                    went: Box::new([real.clone(), levels.clone()]),
                 })
             }
             (Real::Lines(real), Said::Words { lines, .. }) => {
@@ -288,7 +297,11 @@ impl Race {
                         text(lines.all(), pair.simulated),
                     ]
                 });
-                Ok(Told::Words { likely, apart })
+                Ok(Told::Words {
+                    likely,
+                    said: [real.all().to_vec(), lines.all().to_vec()],
+                    apart,
+                })
             }
             _ => Err(Halt::Halted),
         }
@@ -311,6 +324,7 @@ impl Job {
                     Does::Wiring {
                         plan,
                         judge: None,
+                        heard: Heard::default(),
                         tried: 0,
                     },
                     Some(errand),
@@ -349,9 +363,15 @@ impl Job {
     /// Keeps what a visit brought.
     fn keep(&mut self, brought: Brought) -> Result<(), Halt> {
         match (brought, &mut self.does) {
-            (Brought::Felt(visit), Does::Wiring { plan, judge, .. }) => {
+            (
+                Brought::Felt(visit),
+                Does::Wiring {
+                    plan, judge, heard, ..
+                },
+            ) => {
                 self.after = Some(visit.left);
-                let made = Judge::new(&self.project, plan, visit.heard?);
+                *heard = visit.heard?;
+                let made = Judge::new(&self.project, plan, heard.clone());
                 *judge = Some(Box::new(made.ok_or(Halt::Halted)?));
             }
             (Brought::Seen(visit), Does::Twin(race)) => {
@@ -376,14 +396,24 @@ impl Job {
             }
         }
         let told = match &mut self.does {
-            Does::Wiring { plan, judge, tried } => {
+            Does::Wiring {
+                plan,
+                judge,
+                heard,
+                tried,
+            } => {
                 let verdict = judge.as_mut().and_then(|judge| {
                     *tried += 1;
                     judge.step()
                 });
                 verdict.map(|verdict| {
                     let left = plan.left().to_vec();
-                    Ok(Told::Wiring { verdict, left })
+                    let heard = std::mem::take(heard);
+                    Ok(Told::Wiring {
+                        verdict,
+                        left,
+                        heard,
+                    })
                 })
             }
             Does::Twin(race) => {
@@ -605,6 +635,24 @@ impl Came {
         }
     }
 
+    /// All that the real board did, for who makes Protobench. Nothing where no
+    /// board was asked.
+    fn letter(&self) -> Option<String> {
+        Some(match &self.what {
+            Ok(Told::Wiring { verdict, heard, .. }) => {
+                letter::wiring(&self.project, verdict, heard)
+            }
+            Ok(Told::Pins {
+                likely, pins, went, ..
+            }) => letter::pins(*likely, pins, &went[0], &went[1]),
+            Ok(Told::Words { likely, said, .. }) => letter::words(*likely, &said[0], &said[1]),
+            Err(Halt::Mute) => letter::halted("the board told nothing of its pins"),
+            Err(Halt::Unheard(failure)) => letter::halted(&format!("{failure:?}")),
+            Err(Halt::Trouble(trouble)) => letter::trouble(trouble),
+            Err(Halt::Refused(_) | Halt::NoShadow(_) | Halt::Halted) => return None,
+        })
+    }
+
     /// Answers the place that is asked to be shown on the bench.
     fn draw(&self, ui: &mut Ui, t: Tokens) -> Option<Vec<Spot>> {
         let mut asked = None;
@@ -625,7 +673,7 @@ impl Came {
             });
         }
         match &self.what {
-            Ok(Told::Wiring { verdict, left }) => {
+            Ok(Told::Wiring { verdict, left, .. }) => {
                 asked = self.wiring(ui, t, verdict);
                 for (pin, why) in left {
                     let half = tr(
@@ -825,9 +873,24 @@ fn card(ui: &mut Ui, t: Tokens, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// The button that tells of it: what is right on the table and said to be
+/// wrong is for us to mend.
+fn tells(ui: &mut Ui, t: Tokens) -> bool {
+    ui.add_space(4.0);
+    let name = tr("Report this", "Relatar isto");
+    let tell = theme::button_as_tall(ui, theme::FINGER, name, t.ink, |painter, at, ink| {
+        let center = Align2::CENTER_CENTER;
+        painter.text(at, center, icon::INFO, theme::icons(15.0), ink);
+    });
+    let about = tr(
+        "If all is right on the table, the fault may be ours. You see what goes before it does",
+        "Se está tudo certo na mesa, a falha pode ser nossa. Você vê o que vai antes de ir",
+    );
+    tell.on_hover_text(about).clicked()
+}
+
 /// The button that takes the marks off the bench, once all was put right.
 fn forget(ui: &mut Ui, t: Tokens) -> bool {
-    ui.add_space(4.0);
     let name = tr("Clear the marks", "Limpar as marcas");
     let clear = theme::button_as_tall(ui, theme::FINGER, name, t.ink_dim, |painter, at, ink| {
         let center = Align2::CENTER_CENTER;
@@ -940,6 +1003,13 @@ impl App {
         self.selftest_shown(ui, t, None);
     }
 
+    /// What the real board did the last time it was asked something, for a
+    /// report. Nothing if it was not.
+    pub(crate) fn selftest_letter(&self) -> Option<String> {
+        let came = self.states.get::<Selftest>().came.as_ref();
+        came.and_then(Came::letter)
+    }
+
     /// For a circuit that is only built up to here: whether that much of it is
     /// right on the board of this port. The program is the one that is left
     /// there. Answers whether it is being asked now.
@@ -983,6 +1053,11 @@ impl App {
             way(ui, t, part, words);
         } else if let Some(came) = &state.came {
             let asked = came.draw(ui, t);
+            let is_told = !came.is_right() && came.letter().is_some();
+            if is_told && tells(ui, t) {
+                self.ask_to_tell_of_board();
+                return;
+            }
             let whole = &self.sim.opened.project;
             if came.project == *project.unwrap_or(whole) {
                 let is_marked = !came.places().is_empty();

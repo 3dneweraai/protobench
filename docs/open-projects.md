@@ -287,17 +287,31 @@ has a `project.json` that opens, not all that the search answers.
 ### A link
 
 `https://protobench.3dneweraai.com/?open=owner/name` opens that
-project in a browser, with nothing to install. The README of a published
-project carries it, as "Open in Protobench", and the panel of a project that
-is on GitHub copies it. The address of the page is `PAGE`, in
-`crates/publish/src/address.rs`, and nowhere else.
+project in a browser, with nothing to install. "Open in Protobench", in
+[the public page of the project](project-page.md), is it. That page is what
+people give each other: the README of a published project leads to it, and the
+panel of a project that is on GitHub copies its link, and the code that puts the
+bench in another page. A README from before there was such a page has the link
+above, and gets the new one the next time the project is saved, if nobody wrote
+in it. The address of the place is `PAGE`, in
+`crates/publish/src/address.rs`.
+
+With `&remix` after it, which is "Remix" in that page, the window offers a copy
+in a repository of the person's: it asks for an account, if there is none, and
+opens the panel of GitHub, where "Make my copy now" is. It makes none by itself,
+for anyone can send a link.
 
 - **It takes no account to look.** Whoever has the link sees the project,
   whose it is and its license, and it runs: paused, restarted, slower or
-  faster, looked at from any side. A switch is flipped and a button is held,
-  which is not building. Nothing is picked up, put down or wired. To build on
+  faster, looked at from any side. A switch is flipped, a button is held, a
+  knob is turned and a sensor is warmed, on the bench or in "Controls", which
+  is not building. What the board says is read, as text or as curves, and it is
+  written to. Nothing is picked up, put down or wired. To build on
   it the person connects an account, as for anything else, and the project is
   still there when they have.
+- **It is heard.** A browser lets a page sound only after a click, so a buzzer
+  is heard from the first one, wherever it is, and until then the loudspeaker
+  says that it waits. It mutes it, too.
 - **What the page kept is not lost.** A project that came by a link is a
   visit. It takes the place of what the person had on the bench only when
   they build on it; until then the page keeps what it kept, and opened again
@@ -425,9 +439,7 @@ is public is read with nothing signed.
   documents.
 - **A link opens a project in a browser only.** A desktop takes the address,
   `protobench owner/name`, and no link.
-- **Whoever only looks cannot turn a knob or set what a sensor reads.** That
-  is done in the panel of a part, which opens when a part is picked, and
-  nothing is picked with no account.
+- **Whoever only looks has no oscilloscope**, nor the inside of the chip.
 - **A link shows the project as it is now.** It cannot name a commit, so what
   was sent on changes when the project does.
 - **The window is in two languages**, and the README of a published project

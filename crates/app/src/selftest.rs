@@ -11,6 +11,7 @@ use crate::{
 };
 
 pub(crate) mod errand;
+mod letter;
 mod marks;
 mod panel;
 #[cfg(test)]

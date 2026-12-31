@@ -152,6 +152,9 @@ const showTop = () => {
   at("picture").alt = say(`The bench of ${name}`, `A bancada de ${name}`);
   at("open").href = open;
   at("open").textContent = say("Open in Protobench", "Abrir no Protobench");
+  at("remix").href = `${open}&remix`;
+  at("remix").textContent = "Remix";
+  at("remix").title = say("A copy in your GitHub, to change", "Uma cópia no seu GitHub, pra mudar");
   copies(at("copy"), say("Copy the link", "Copiar o link"), () => shared(address));
   at("share").textContent = say("Embed", "Incorporar");
   at("share").onclick = () => { showEmbed(); at("embed").showModal(); };
