@@ -22,17 +22,16 @@ fn listed(names: &[String], pick: Pick) -> String {
 
 /// A leg as a person tells it from the others.
 fn leg_of(kind: Kind, leg: usize, pick: Pick) -> String {
-    match (kind, leg) {
-        (Kind::Led { .. }, 0) => pick("The long leg", "A perna comprida").to_owned(),
-        (Kind::Led { .. }, _) => pick("The short leg", "A perna curta").to_owned(),
-        (Kind::Diode, 0) => pick("The leg with no band", "A perna sem a faixa").to_owned(),
-        (Kind::Diode, _) => pick("The leg by the band", "A perna do lado da faixa").to_owned(),
-        _ => match kind.legs().get(leg) {
-            Some(name) if !name.is_empty() => {
-                pick("The {leg} leg", "A perna {leg}").replace("{leg}", name)
-            }
-            _ => pick("A leg", "Uma perna").to_owned(),
-        },
+    let package = kind.package();
+    let own = package.words.legs.get(leg);
+    if let Some([english, portuguese]) = own {
+        return pick(english, portuguese).to_owned();
+    }
+    match package.legs.get(leg).map(|leg| leg.name.as_str()) {
+        Some(name) if !name.is_empty() => {
+            pick("The {leg} leg", "A perna {leg}").replace("{leg}", name)
+        }
+        _ => pick("A leg", "Uma perna").to_owned(),
     }
 }
 
@@ -54,24 +53,22 @@ impl Fault {
             (wire.from.to_string(), wire.to.to_string())
         });
         match self {
-            Self::Backwards { .. } => match kind {
-                Some(Kind::Led { .. }) => say(
-                    "{part} is the wrong way round: its long leg goes in {at}.",
-                    "{part} está ao contrário: a perna comprida vai em {at}.",
-                    &[("part", called), ("at", &place(0))],
-                ),
-                Some(Kind::Diode) => say(
-                    "{part} is the wrong way round: the leg by the band goes in {at}.",
-                    "{part} está ao contrário: a perna do lado da faixa vai em {at}.",
-                    &[("part", called), ("at", &place(1))],
-                ),
-                _ => say(
+            Self::Backwards { .. } => {
+                let words = kind.and_then(|kind| kind.package().words.turned.as_ref());
+                let usual = [
                     "{part} is the wrong way round: turn it by half a turn, with its first leg in \
-                     {at}.",
-                    "{part} está ao contrário: gire meia volta, com a primeira perna em {at}.",
-                    &[("part", called), ("at", &place(0))],
-                ),
-            },
+                     {1}.",
+                    "{part} está ao contrário: gire meia volta, com a primeira perna em {1}.",
+                ];
+                let [english, portuguese] =
+                    words.map_or(usual, |words| words.each_ref().map(String::as_str));
+                let [first, second] = [place(0), place(1)];
+                say(
+                    english,
+                    portuguese,
+                    &[("part", called), ("1", &first), ("2", &second)],
+                )
+            }
             Self::Leg { leg, to, .. } => {
                 let which = kind.map(|kind| leg_of(kind, *leg, pick));
                 say(

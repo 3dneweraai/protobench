@@ -1,0 +1,25 @@
+[package]
+name = "protobench-engine-esp"
+description = "ESP32 engine, in Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+protobench-air.workspace = true
+protobench-contracts.workspace = true
+
+[dev-dependencies]
+protobench-conformance.workspace = true
+protobench-core.workspace = true
+protobench-parts.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+web-sys = { version = "0.3", features = ["console"] }
+
+[lints]
+workspace = true

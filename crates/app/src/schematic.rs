@@ -5,13 +5,11 @@
 mod kicad;
 mod still;
 
-use std::mem::{Discriminant, discriminant};
-
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Key, Layout, Modifiers, Painter, Pos2, Rect, Sense,
     Shape, Stroke, Ui, Vec2, epaint::PathShape, vec2,
 };
-use protobench_project::{Kind, LedColor, NetKind, Netlist, Project, Terminal};
+use protobench_project::{Kind, LedColor, NetKind, Netlist, Project, Terminal, Unit};
 use protobench_schematic::{
     self as drawing, Area, Fill, NOTE, Notes, Point, Schematic, Tone, What,
 };
@@ -23,6 +21,7 @@ use crate::{
     explain,
     feature::{Action, Feature, Section, Sign, on_desk},
     files,
+    guide::{say, words_of},
     notes::margin::margin,
     select::row_name,
     sim::Sim,
@@ -160,39 +159,34 @@ impl Made {
 }
 
 /// What of a part changes how it is drawn: what it is called, its value, what
-/// it is, and whether it is a switch that is closed.
-type Fact = (String, String, Discriminant<Kind>, bool);
+/// it is, and whether each yes or no of it is one, as a switch is closed.
+type Fact = (String, String, &'static str, Vec<bool>);
 
 fn facts(project: &Project) -> Vec<Fact> {
     let fact = |part: &protobench_project::Part| {
-        let is_closed = matches!(part.kind, Kind::Switch { closed: true });
+        let package = part.kind.package();
+        let settings = package.settings.iter().zip(part.kind.settings());
+        let set = settings.filter(|(range, _)| range.unit == Some(Unit::YesOrNo));
+        let set = set.map(|(_, (_, at))| at != 0.0).collect();
         let called = part.called().to_owned();
-        (
-            called,
-            value(part.kind),
-            discriminant(&part.kind),
-            is_closed,
-        )
+        (called, value(part.kind), package.id.as_str(), set)
     };
     project.parts.iter().map(fact).collect()
 }
 
 /// What a part is or measures, in the language of the window.
 fn value(kind: Kind) -> String {
-    match kind {
-        Kind::Led { color } => match color {
-            LedColor::Red => tr("red", "vermelho"),
-            LedColor::Yellow => tr("yellow", "amarelo"),
-            LedColor::Green => tr("green", "verde"),
-            LedColor::Blue => tr("blue", "azul"),
-            LedColor::White => tr("white", "branco"),
-        }
-        .to_owned(),
-        Kind::RgbLed => tr("RGB LED", "LED RGB").to_owned(),
-        Kind::SevenSegment => tr("7 segments", "7 segmentos").to_owned(),
-        Kind::Keypad => tr("Keypad 4 × 4", "Teclado 4 × 4").to_owned(),
-        kind => drawing::value(kind),
-    }
+    let package = kind.package();
+    let mut choices = package.choices.iter();
+    let chosen = choices.find_map(|choice| {
+        let is = kind.chosen(&choice.name)?;
+        choice.of.iter().find(|one| one.is == is)
+    });
+    let told = chosen.map(|one| &one.told).or(package.guide.drawn.as_ref());
+    told.map_or_else(
+        || drawing::value(kind),
+        |told| say(words_of(told)).to_owned(),
+    )
 }
 
 /// Where the drawing is looked at from: what is in the middle, and how many
@@ -1162,7 +1156,9 @@ mod tests {
         let mut opened = Opened::blink().unwrap();
         let legs = opened.project.loose(2);
         let color = LedColor::Red;
-        opened.project.add_part(Kind::Led { color }, legs);
+        opened
+            .project
+            .add_part(Kind::ours("led").with_chosen("color", color.word()), legs);
         let sim = Sim::new(opened).unwrap();
         let netlist = Netlist::new(&sim.opened.project);
         let part = sim.opened.project.parts.len() - 1;
@@ -1571,7 +1567,7 @@ mod tests {
         let mut project = harness.state().sim.opened.project.clone();
         let legs = project.loose(2);
         project.add_wire(Terminal::Digital(5), legs[0]);
-        project.add_part(Kind::Button, legs);
+        project.add_part(Kind::ours("button"), legs);
         harness.state_mut().turn_to(project);
         harness.run_steps(3);
         let id = harness.state().sim.opened.project.parts[parts].id.clone();

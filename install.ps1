@@ -45,6 +45,7 @@ function Install-Protobench {
     $file = "$name.zip"
     if ($version -eq 'latest') { $from = "$releases/latest/download" } else { $from = "$releases/download/$version" }
 
+    $why = ''
     $work = Join-Path ([IO.Path]::GetTempPath()) ("protobench-" + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work | Out-Null
     try {
@@ -70,35 +71,52 @@ function Install-Protobench {
         Expand-Archive -Path $archive -DestinationPath $work
         New-Item -ItemType Directory -Force -Path $folder | Out-Null
         $program = Join-Path $folder 'protobench.exe'
+        # Beside the one that is there, and seen to start before it takes its
+        # place: one that works is not lost to one that does not.
+        $new = Join-Path $folder 'protobench.new.exe'
+        Copy-Item -Force (Join-Path (Join-Path $work $name) 'protobench.exe') $new
+        $said = $null
+        try { $said = & $new --version } catch { $why = $_.Exception.Message }
+        if (-not $said) {
+            Remove-Item -Force $new -ErrorAction SilentlyContinue
+            throw "protobench does not start on this computer, and nothing was changed on it. $why
+It is not signed. Where Smart App Control is on, Windows starts no program it does not know: Windows Security, App & browser control, says whether it is.
+With Rust installed, build it here: cargo install --locked --git $source protobench"
+        }
         # Windows does not write over a program that is running, and lets it
-        # be moved aside.
+        # be moved aside. One that was left so by the last update goes now.
+        Get-ChildItem -Path $folder -Filter 'protobench.exe.old*' | Remove-Item -Force -ErrorAction SilentlyContinue
         if (Test-Path $program) {
-            $old = "$program.old"
-            Remove-Item -Force $old -ErrorAction SilentlyContinue
+            $old = "$program.old" + [Guid]::NewGuid().ToString('N').Substring(0, 8)
             Move-Item -Force $program $old
         }
-        Copy-Item (Join-Path (Join-Path $work $name) 'protobench.exe') $program
-        Remove-Item -Force "$program.old" -ErrorAction SilentlyContinue
+        Move-Item -Force $new $program
+        Get-ChildItem -Path $folder -Filter 'protobench.exe.old*' | Remove-Item -Force -ErrorAction SilentlyContinue
     }
     finally {
         Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
     }
 
-    $said = & $program --version
-    if ($LASTEXITCODE -ne 0) { throw "$program was installed and does not run here" }
     Write-Host "Installed $said in $folder"
 
-    # For the terminals opened from now on, and for this one.
-    $kept = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if (-not $kept) { $kept = '' }
+    # For the terminals opened from now on, and for this one. It is read and
+    # written as it is kept, with the names of folders that are in it.
+    $environment = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    $kept = [string]$environment.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
     if (($kept -split ';') -notcontains $folder) {
-        [Environment]::SetEnvironmentVariable('Path', ($kept.TrimEnd(';') + ';' + $folder).TrimStart(';'), 'User')
+        $environment.SetValue('Path', ($kept.TrimEnd(';') + ';' + $folder).TrimStart(';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        # Setting any name, and here one that is not there, tells the programs
+        # that are open to read them again.
+        [Environment]::SetEnvironmentVariable('PROTOBENCH_NOT_THERE', $null, 'User')
         Write-Host "Added $folder to your PATH: a terminal opened from now on finds protobench by its name."
     }
+    $environment.Close()
     if (($env:Path -split ';') -notcontains $folder) { $env:Path = "$env:Path;$folder" }
 
     Write-Host ''
     if ($env:PROTOBENCH_NO_COMPILER) { & $program doctor } else { & $program doctor --fix }
+    Write-Host ''
+    Write-Host 'To open the window: protobench'
     # The doctor says what is missing; the command is installed either way.
     $global:LASTEXITCODE = 0
 }

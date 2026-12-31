@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use protobench_engine_avr::parse_hex;
-use protobench_project::{Day, FORMAT, Prices, Project};
+use protobench_project::{Day, Prices, Project};
 use serde_json::{Value, json};
 
 use crate::{
@@ -215,7 +215,7 @@ impl Publish {
         self.back = Some(version.to_owned());
         self = self.told_back_to(version);
         // One written long ago is written now as any other.
-        self.work.project.format = FORMAT;
+        self.work.project.format = self.work.project.format_now();
         self
     }
 
@@ -1079,7 +1079,7 @@ mod tests {
         let hole = |text: &str| Terminal::parse(text).unwrap();
         work.project.parts.push(Part {
             id: "R9".to_owned(),
-            kind: Kind::Resistor { ohms: 330.0 },
+            kind: Kind::ours("resistor").with("ohms", 330.0),
             legs: vec![hole("a20"), hole("a24")],
             stand: None,
             turn: 0,

@@ -343,7 +343,11 @@ impl App {
     /// does not take the place of what the page kept, and it is nobody's to
     /// send to GitHub until something is built on it.
     fn put_sent(&mut self, bundle: Bundle, is_first: bool) {
-        let Bundle { mut opened, code } = bundle;
+        // What a link shows follows what is built elsewhere: a run that is in
+        // it is not done again.
+        let Bundle {
+            mut opened, code, ..
+        } = bundle;
         // Whatever it says of itself, it came from no repository: named
         // after one of the person's, the next change would be written there.
         opened.project.repository = None;
@@ -853,7 +857,7 @@ mod tests {
             // Playing with it is still looking, and the same again changes
             // nothing: it goes on running from where it was.
             let sensor = opened.project.parts.iter().position(|part| part.id == "R6");
-            let dark = Kind::LightSensor { light: 0.1 };
+            let dark = Kind::ours("light_sensor").with("light", 0.1);
             harness.state_mut().set(sensor.unwrap(), dark);
             harness.run_steps(20);
             let seconds = harness.state().sim.seconds();

@@ -80,6 +80,28 @@ sum() {
   fi
 }
 
+# What is said when the program does not start here, by what the system said.
+cannot_start() {
+  echo "protobench does not start on this computer, and nothing was changed on it. It says:"
+  echo "    ${1:-nothing at all}"
+  case $1 in
+    *libasound.so.2*)
+      echo "The library that plays sound is not here. Install it, and run this again:"
+      echo "    Debian, Ubuntu, Mint: sudo apt install libasound2t64   (libasound2 on older ones)"
+      echo "    Fedora:               sudo dnf install alsa-lib"
+      echo "    Arch:                 sudo pacman -S alsa-lib"
+      ;;
+    *GLIBC_*)
+      echo "It needs glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later."
+      echo "With Rust installed, build it here: cargo install --locked --git $source protobench"
+      ;;
+    *)
+      echo "It is built for Linux with glibc 2.35 or newer, and for macOS 11 or newer."
+      echo "With Rust installed, build it here: cargo install --locked --git $source protobench"
+      ;;
+  esac
+}
+
 main() {
   compiler=yes
   for option in "$@"; do
@@ -115,15 +137,18 @@ its SHA-256 is $got, and not $expected. Nothing was installed."
 
   tar -xzf "$work/$file" -C "$work"
   mkdir -p "$folder"
-  # Written beside it and moved over it, so that one that is running is not
-  # written into.
-  cp "$work/protobench-$target/protobench" "$folder/protobench.new"
-  chmod 755 "$folder/protobench.new"
-  mv -f "$folder/protobench.new" "$folder/protobench"
-
-  said=$("$folder/protobench" --version) || fail "$folder/protobench was installed and does not run here.
-On Linux it needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36).
-With Rust installed, build it: cargo install --locked --git $source protobench"
+  # Written beside the one that is there, seen to start, and only then moved
+  # over it: one that runs is not written into, and one that works is not lost
+  # to one that does not.
+  new=$folder/protobench.new
+  cp "$work/protobench-$target/protobench" "$new"
+  chmod 755 "$new"
+  if ! said=$("$new" --version 2>"$work/why"); then
+    why=$(cat "$work/why")
+    rm -f "$new"
+    fail "$(cannot_start "$why")"
+  fi
+  mv -f "$new" "$folder/protobench"
   echo "Installed $said in $folder"
 
   case :$PATH: in
@@ -150,6 +175,8 @@ With Rust installed, build it: cargo install --locked --git $source protobench"
     echo "Until $folder is on your PATH, give the assistant the whole of it:"
     echo "    claude mcp add protobench -- $call mcp"
   fi
+  echo
+  echo "To open the window: $call"
 }
 
 # Called at the end, so that a script that arrived in part does nothing.

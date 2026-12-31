@@ -6,11 +6,11 @@ use eframe::egui::{
     self, Align, Align2, CursorIcon, Rect, Response, Sense, Stroke, StrokeKind, TextureId, Ui,
     Vec2, pos2, text::LayoutJob, vec2,
 };
-use protobench_project::Kind;
+use protobench_project::{Kind, guide::Tie};
 
 use crate::{
     Example, files,
-    guide::{self, Related, Tie, say},
+    guide::{self, Related, say},
     library,
     shelf::{held, plate, words},
     text::tr,
@@ -394,7 +394,7 @@ fn relatives(ui: &mut Ui, kind: Kind, portraits: &[TextureId]) -> Option<Wish> {
         if those.peek().is_none() {
             continue;
         }
-        heading(ui, t, tie.title());
+        heading(ui, t, guide::title(tie));
         for related in those {
             if relative(ui, t, *related, portraits).clicked() {
                 wish = Some(Wish::Go(related.kind));
@@ -528,7 +528,7 @@ mod tests {
     #[ignore = "speaks another language, which the tests beside it would hear"]
     fn no_text_leaves_a_guide_at_any_width_in_either_language() {
         let system = text::language();
-        let mut harness = alone(Kind::Servo, Page::About);
+        let mut harness = alone(Kind::ours("servo"), Page::About);
         for language in Language::ALL {
             text::speak(language);
             for kind in library::kinds() {
@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn a_click_on_a_page_turns_to_it() {
-        let mut harness = alone(Kind::Servo, Page::About);
+        let mut harness = alone(Kind::ours("servo"), Page::About);
         for page in [Page::Wiring, Page::Example, Page::Related, Page::About] {
             harness.get_by_label(page.title()).click();
             harness.run_steps(2);
@@ -573,23 +573,28 @@ mod tests {
     #[test]
     fn a_click_on_a_related_part_asks_for_its_guide() {
         for page in [Page::About, Page::Related] {
-            let mut harness = alone(Kind::Relay, page);
+            let mut harness = alone(Kind::ours("relay"), page);
             harness.run_steps(1);
-            harness.get_by_label(&label(Kind::Transistor)).click();
+            harness
+                .get_by_label(&label(Kind::ours("transistor")))
+                .click();
             harness.run_steps(2);
             let wish = harness.state().wish;
-            assert!(matches!(wish, Some(Wish::Go(Kind::Transistor))), "{wish:?}");
+            assert!(
+                matches!(&wish, Some(Wish::Go(kind)) if kind.is("transistor")),
+                "{wish:?}"
+            );
         }
     }
 
     #[test]
     fn the_sketch_is_copied_whole() {
-        let mut harness = alone(Kind::Servo, Page::Example);
+        let mut harness = alone(Kind::ours("servo"), Page::Example);
         harness.run_steps(1);
         let copy = tr("Copy the sketch", "Copiar o sketch");
         harness.get_by_label(copy).click();
         harness.step();
-        let code = guide::practice(Kind::Servo).code.to_owned();
+        let code = guide::practice(Kind::ours("servo")).code.to_owned();
         let commands = &harness.output().platform_output.commands;
         let copied = egui::OutputCommand::CopyText(code);
         assert!(commands.contains(&copied), "{commands:?}");
@@ -598,9 +603,9 @@ mod tests {
 
     #[test]
     fn the_example_of_a_part_is_asked_for_by_its_button() {
-        let mut harness = alone(Kind::Servo, Page::Example);
+        let mut harness = alone(Kind::ours("servo"), Page::Example);
         harness.run_steps(1);
-        let example = guide::practice(Kind::Servo).example().unwrap();
+        let example = guide::practice(Kind::ours("servo")).example().unwrap();
         let name = tr(example.name[0], example.name[1]);
         let open = format!("{} {name}", tr("Open the example", "Abrir o exemplo"));
         harness.get_by_label(&open).click();
@@ -613,13 +618,13 @@ mod tests {
 
     #[test]
     fn the_drawing_is_told_in_words_and_how_it_works_waits_on_the_bench() {
-        let mut harness = alone(Kind::Servo, Page::Wiring);
+        let mut harness = alone(Kind::ours("servo"), Page::Wiring);
         harness.run_steps(1);
-        harness.get_by_label(&wiring::told(Kind::Servo));
+        harness.get_by_label(&wiring::told(Kind::ours("servo")));
         let alone = harness.state_mut();
         (alone.page, alone.placed) = (Page::About, true);
         harness.run_steps(2);
-        let how = held(say(guide::how(Kind::Servo)));
+        let how = held(say(guide::how(Kind::ours("servo"))));
         assert!(harness.query_all_by_label(&how).next().is_none());
         let more = tr("How it works", "Como funciona");
         harness.get_by_label(more).click();

@@ -123,12 +123,10 @@ impl Ways {
             all.extend(part.kind.branches().iter().copied().filter_map(both));
             straight.extend(opens(part.kind).into_iter().filter_map(both));
             pushed.extend(outputs(part.kind).iter().copied().filter_map(net));
-            match part.kind {
-                Kind::DistanceSensor { .. } => asking.extend(net(1)),
-                Kind::ShiftRegister => {
-                    fickle.extend(outputs(part.kind).iter().copied().filter_map(net));
-                }
-                _ => {}
+            let package = part.kind.package();
+            asking.extend(package.asked_by.and_then(net));
+            if package.remembers {
+                fickle.extend(outputs(part.kind).iter().copied().filter_map(net));
             }
         }
         let used = (0..PINS)

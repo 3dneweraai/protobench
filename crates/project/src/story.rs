@@ -7,7 +7,9 @@
 
 use std::mem::discriminant;
 
-use crate::{Kind, LedColor, License, Part, Pick, Project, Terminal, Wire};
+use protobench_library::Unit;
+
+use crate::{Board, Kind, License, Part, Pick, Project, Terminal, Wire};
 
 /// How many edits of a program are counted one by one. One with more than
 /// that is another program.
@@ -50,6 +52,8 @@ pub enum Change {
     Licensed(License),
     /// It says someone else made it, or nobody.
     Signed(Option<String>),
+    /// It is on another board: this.
+    Board(Board),
     /// There is a breadboard now, or there is none any more.
     Breadboard(bool),
     /// A part that was not there.
@@ -93,21 +97,18 @@ pub struct Story {
 impl Kind {
     /// The value it was picked with, for one that has any.
     fn value(self, pick: Pick) -> Option<String> {
-        match self {
-            Self::Resistor { ohms } | Self::Potentiometer { ohms, .. } => Some(resistance(ohms)),
-            Self::Capacitor { farads } | Self::Electrolytic { farads } => Some(capacitance(farads)),
-            Self::Led { color } => {
-                let color = match color {
-                    LedColor::Red => pick("red", "vermelho"),
-                    LedColor::Yellow => pick("yellow", "amarelo"),
-                    LedColor::Green => pick("green", "verde"),
-                    LedColor::Blue => pick("blue", "azul"),
-                    LedColor::White => pick("white", "branco"),
-                };
-                Some(color.to_owned())
-            }
-            _ => None,
+        let package = self.package();
+        if let Some(color) = self.color() {
+            let mut all = package.choices.iter().flat_map(|choice| &choice.of);
+            let told = &all.find(|one| one.is == color.word())?.told;
+            return Some(pick(&told[0], &told[1]).to_owned());
         }
+        let mut settings = package.settings.iter().zip(self.settings());
+        settings.find_map(|(range, (_, at))| match range.unit {
+            Some(Unit::Ohm) => Some(resistance(at)),
+            Some(Unit::Farad) => Some(capacitance(at)),
+            _ => None,
+        })
     }
 }
 
@@ -434,6 +435,10 @@ impl Change {
                 pick("the note “{}” taken away", "saiu a nota “{}”"),
                 &[&short(text)],
             ),
+            Self::Board(board) => fill(
+                pick("the board is now {}", "a placa agora é {}"),
+                &[pick(&board.package().name[0], &board.package().name[1])],
+            ),
             Self::Breadboard(true) => pick("breadboard added", "entrou a protoboard").to_owned(),
             Self::Breadboard(false) => pick("breadboard removed", "saiu a protoboard").to_owned(),
             Self::Program(lines) => {
@@ -556,7 +561,7 @@ fn parts(before: &Project, after: &Project, changes: &mut Vec<Change>) {
     // called.
     let same = |one: &Part, all: &Project| {
         let twin = all.part(&one.id)?;
-        (discriminant(&twin.kind) == discriminant(&one.kind)).then(|| twin.clone())
+        twin.kind.is_like(one.kind).then(|| twin.clone())
     };
     let new = after.parts.iter();
     let new = new.filter(|part| same(part, before).is_none());
@@ -640,6 +645,9 @@ impl Story {
         parts(before, after, &mut changes);
         wires(before, after, &mut changes);
         notes(before, after, &mut changes);
+        if before.board != after.board {
+            changes.push(Change::Board(after.board));
+        }
         if before.breadboard != after.breadboard {
             changes.push(Change::Breadboard(after.breadboard));
         }
@@ -705,6 +713,7 @@ impl Story {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LedColor;
 
     const ENGLISH: Pick = |english, _| english;
     const PORTUGUESE: Pick = |_, portuguese| portuguese;
@@ -716,9 +725,15 @@ mod tests {
     /// A light with its resistor.
     fn blink() -> Project {
         let mut project = Project::empty("Blink", "blink.hex");
-        project.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("a5"), at("a9")]);
+        project.add_part(
+            Kind::ours("resistor").with("ohms", 220.0),
+            vec![at("a5"), at("a9")],
+        );
         let color = LedColor::Red;
-        project.add_part(Kind::Led { color }, vec![at("b9"), at("b10")]);
+        project.add_part(
+            Kind::ours("led").with_chosen("color", color.word()),
+            vec![at("b9"), at("b10")],
+        );
         project.add_wire(at("D13"), at("c5"));
         project.add_wire(at("GND"), at("c10"));
         project
@@ -744,7 +759,10 @@ mod tests {
     fn led(project: &mut Project, column: u8) {
         let legs = [column, column + 1].map(|column| Terminal::Hole { row: 7, column });
         let color = LedColor::Green;
-        project.add_part(Kind::Led { color }, legs.to_vec());
+        project.add_part(
+            Kind::ours("led").with_chosen("color", color.word()),
+            legs.to_vec(),
+        );
     }
 
     #[test]
@@ -761,11 +779,9 @@ mod tests {
 
     #[test]
     fn a_value_is_told_with_what_it_was() {
-        let said = told(|project| project.parts[0].kind = Kind::Resistor { ohms: 1e3 });
+        let said = told(|project| project.parts[0].kind = Kind::ours("resistor").with("ohms", 1e3));
         assert_eq!(said, ["R1 from 220 Ω to 1 kΩ", "R1 de 220 Ω para 1 kΩ"]);
-        let blue = Kind::Led {
-            color: LedColor::Blue,
-        };
+        let blue = Kind::ours("led").with_chosen("color", "blue");
         let said = told(|project| project.parts[1].kind = blue);
         assert_eq!(said, ["D1 from red to blue", "D1 de vermelho para azul"]);
     }
@@ -818,7 +834,7 @@ mod tests {
 
     #[test]
     fn a_part_of_another_kind_under_the_same_name_is_another_part() {
-        let said = told(|project| project.parts[0].kind = Kind::Button);
+        let said = told(|project| project.parts[0].kind = Kind::ours("button"));
         assert_eq!(said, ["R1 added, R1 removed", "entrou R1, saiu R1"]);
     }
 
@@ -843,7 +859,12 @@ mod tests {
         let knob = |ohms, turn| {
             let mut project = Project::empty("Dimmer", "dimmer.hex");
             let legs = vec![at("a5"), at("a6"), at("a7")];
-            project.add_part(Kind::Potentiometer { ohms, turn }, legs);
+            project.add_part(
+                Kind::ours("potentiometer")
+                    .with("ohms", ohms)
+                    .with("turn", turn),
+                legs,
+            );
             project
         };
         let was = knob(10e3, 0.2);
@@ -876,7 +897,7 @@ mod tests {
         let desk = |first: u16| {
             let mut project = Project::empty("Beep", "beep.hex");
             let legs = vec![Terminal::Loose(first), Terminal::Loose(first + 1)];
-            project.add_part(Kind::Buzzer, legs);
+            project.add_part(Kind::ours("buzzer"), legs);
             project.add_wire(at("D8"), Terminal::Loose(first));
             project
         };
@@ -914,7 +935,7 @@ mod tests {
         let mut was = Project::empty("Two", "two.hex");
         for other in [2, 3] {
             let legs = vec![Terminal::Loose(1), Terminal::Loose(other)];
-            was.add_part(Kind::Buzzer, legs);
+            was.add_part(Kind::ours("buzzer"), legs);
         }
         was.add_wire(at("D2"), Terminal::Loose(1));
         let mut now = was.clone();
@@ -1087,14 +1108,11 @@ mod tests {
             };
             assert_eq!(kind.at_rest().at_rest(), kind.at_rest());
             // What has a value says it.
-            let differs = matches!(
-                kind,
-                Kind::Resistor { .. }
-                    | Kind::Led { .. }
-                    | Kind::Potentiometer { .. }
-                    | Kind::Capacitor { .. }
-                    | Kind::Electrolytic { .. }
-            );
+            let differs = kind.is("resistor")
+                || kind.is("led")
+                || kind.is("potentiometer")
+                || kind.is("capacitor")
+                || kind.is("electrolytic");
             assert_eq!(kind.value(ENGLISH).is_some(), differs, "{kind:?}");
             assert_eq!(Change::Added(part).told(PORTUGUESE), "entrou R1");
         }

@@ -17,16 +17,9 @@ AI**.
 
 ## Installing
 
-There is no release to download yet. With [Rust](https://rustup.rs), it is
-built on your computer:
-
-```sh
-cargo install --locked --git https://github.com/3dneweraai/protobench protobench
-```
-
-Then `protobench doctor --fix` gets a compiler when there is none: see
-[Compiling](#compiling). `protobench doctor` tells what an assistant needs and
-whether it is there:
+[install.md](install.md) has the line that puts `protobench` on a computer, with a
+compiler. `protobench doctor` tells what an assistant needs and whether it is
+there:
 
 ```
 protobench 0.1.0
@@ -45,44 +38,6 @@ being there. It asks arduino-cli which libraries it has, and says how to get
 the ones that are missing. It ends in failure when firmware cannot be
 compiled, and only then: a computer with nothing to draw the window with still
 builds and tests, and gets no pictures.
-
-### Once there is a release
-
-These two are ready for the first one, and until it is out their addresses
-answer nothing.
-
-On Linux and macOS, in a terminal:
-
-```sh
-curl -fsSL https://github.com/3dneweraai/protobench/releases/latest/download/install.sh | sh
-```
-
-On Windows, in PowerShell:
-
-```powershell
-irm https://github.com/3dneweraai/protobench/releases/latest/download/install.ps1 | iex
-```
-
-Neither asks for a password. Each fetches the release for the computer,
-checks it against the `SHA256SUMS` published with it, and puts `protobench`
-in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\protobench`, which it adds
-to the `PATH` of the person. Then it runs `protobench doctor --fix`, which
-gets a compiler when there is none: see [Compiling](#compiling).
-
-| To | Linux and macOS | Windows |
-| --- | --- | --- |
-| leave the compiler for later | `… \| sh -s -- --no-compiler` | `$env:PROTOBENCH_NO_COMPILER = '1'` |
-| install one release, and not the newest | `PROTOBENCH_VERSION=v0.1.0` | `$env:PROTOBENCH_VERSION = 'v0.1.0'` |
-| put the command in another folder | `PROTOBENCH_INSTALL_DIR=…` | `$env:PROTOBENCH_INSTALL_DIR = '…'` |
-
-The checksum tells that what arrived is what was published, and not who
-published it. To take it all away, remove the command, and the folder
-`protobench doctor --fix` names when it gets a compiler.
-
-A release has a build for Linux on x86-64 with glibc 2.35 or newer, for Windows
-on x86-64, and for macOS on Apple silicon and on Intel. They are not signed by
-Apple or Microsoft: one fetched with a browser, and not with the script, is
-stopped by the system until you allow it.
 
 ## What it can do
 

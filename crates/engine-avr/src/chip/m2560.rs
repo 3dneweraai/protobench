@@ -1,14 +1,16 @@
 //! The `ATmega2560`, the chip of an Arduino Mega 2560.
 
 use super::{
-    Chip, Group, Item, Measured, Reach, Reg, Register, SerialPins, Side, SpiPins, TwiPins, Vector,
+    Chip, Group, Item, Measured, Reach, Reg, Register, SerialPins, Side, SpiPins, Spot, TwiPins,
+    Vector,
     registers::{
-        CHANGES, COMMON, CONVERTING, OUTSIDE, block, later, narrow, port, serial, timer, wide,
+        CHANGES, COMMON, CONVERTING, OUTSIDE, block, later, narrow, port, serial, third, timer,
+        wide,
     },
 };
 use crate::{
     cpu::RAMPZ_KEPT,
-    timer::{ICF, OCF, OCFC, TOV},
+    timer::{ICF, OCF, TOV},
     uart::{RXC, TXC, UDRE},
 };
 
@@ -45,7 +47,7 @@ const OWN: &[Register] = &[
         Reg::Kept(0x01),
     ),
     (0x64, "PRR0", "power reduction", Reg::Savings),
-    (0x65, "PRR1", "power reduction", Reg::Unknown),
+    (0x65, "PRR1", "power reduction", Reg::MoreSavings),
     (0x69, "EICRA", OUTSIDE, Reg::Kept(0xff)),
     (0x6a, "EICRB", OUTSIDE, Reg::Kept(0xff)),
     (0x6c, "PCMSK1", CHANGES, Reg::Kept(0xff)),
@@ -55,30 +57,8 @@ const OWN: &[Register] = &[
 ];
 
 /// What it has that is not simulated yet.
-const LATER: &[Register] = &later::<103>(&[
-    timer!(0),
-    timer!(1),
-    timer!(2),
-    timer!(3),
-    timer!(4),
-    timer!(5),
-    narrow!(0, 0x44),
-    wide!(1, 0x80),
-    narrow!(2, 0xb0),
-    wide!(3, 0x90),
-    wide!(4, 0xa0),
-    wide!(5, 0x120),
+const LATER: &[Register] = &later::<29>(&[
     CONVERTING,
-    &[
-        (0x8c, "OCR1CL", "timer 1", Reg::Unknown),
-        (0x8d, "OCR1CH", "timer 1", Reg::Unknown),
-        (0x9c, "OCR3CL", "timer 3", Reg::Unknown),
-        (0x9d, "OCR3CH", "timer 3", Reg::Unknown),
-        (0xac, "OCR4CL", "timer 4", Reg::Unknown),
-        (0xad, "OCR4CH", "timer 4", Reg::Unknown),
-        (0x12c, "OCR5CL", "timer 5", Reg::Unknown),
-        (0x12d, "OCR5CH", "timer 5", Reg::Unknown),
-    ],
     serial!(0, 0xc0),
     serial!(1, 0xc8),
     serial!(2, 0xd0),
@@ -122,6 +102,22 @@ impl Chip for M2560 {
         port!("J", 0x103, 8),
         port!("K", 0x106, 9),
         port!("L", 0x109, 10),
+        timer!(0),
+        timer!(1),
+        timer!(2),
+        timer!(3),
+        timer!(4),
+        timer!(5),
+        narrow!(0, 0x44),
+        wide!(1, 0x80),
+        narrow!(2, 0xb0),
+        wide!(3, 0x90),
+        wide!(4, 0xa0),
+        wide!(5, 0x120),
+        third!(1, 0x8c),
+        third!(3, 0x9c),
+        third!(4, 0xac),
+        third!(5, 0x12c),
         COMMON,
         OWN,
         LATER,
@@ -146,7 +142,7 @@ impl Chip for M2560 {
         Vector::Timer(1, ICF),
         Vector::Timer(1, OCF[0]),
         Vector::Timer(1, OCF[1]),
-        Vector::Timer(1, OCFC),
+        Vector::Timer(1, OCF[2]),
         Vector::Timer(1, TOV),
         Vector::Timer(0, OCF[0]),
         Vector::Timer(0, OCF[1]),
@@ -161,7 +157,7 @@ impl Chip for M2560 {
         Vector::Timer(3, ICF),
         Vector::Timer(3, OCF[0]),
         Vector::Timer(3, OCF[1]),
-        Vector::Timer(3, OCFC),
+        Vector::Timer(3, OCF[2]),
         Vector::Timer(3, TOV),
         Vector::Serial(1, RXC),
         Vector::Serial(1, UDRE),
@@ -171,12 +167,12 @@ impl Chip for M2560 {
         Vector::Timer(4, ICF),
         Vector::Timer(4, OCF[0]),
         Vector::Timer(4, OCF[1]),
-        Vector::Timer(4, OCFC),
+        Vector::Timer(4, OCF[2]),
         Vector::Timer(4, TOV),
         Vector::Timer(5, ICF),
         Vector::Timer(5, OCF[0]),
         Vector::Timer(5, OCF[1]),
-        Vector::Timer(5, OCFC),
+        Vector::Timer(5, OCF[2]),
         Vector::Timer(5, TOV),
         Vector::Serial(2, RXC),
         Vector::Serial(2, UDRE),
@@ -201,34 +197,37 @@ impl Chip for M2560 {
         side('L', 0xff),
     ];
     type Timers<T: Item> = [T; 6];
+    type Outputs<T: Item> = [T; 3];
+    const OUTPUTS: usize = 3;
+    const MODULATED: Option<Spot> = Some((B, 7));
     const TIMERS: [Reach; 6] = [
         Reach {
-            outputs: [(B, 7), (G, 5)],
+            outputs: &[(B, 7), (G, 5)],
             clock: Some((D, 7)),
             capture: None,
         },
         Reach {
-            outputs: [(B, 5), (B, 6)],
+            outputs: &[(B, 5), (B, 6), (B, 7)],
             clock: Some((D, 6)),
             capture: Some((D, 4)),
         },
         Reach {
-            outputs: [(B, 4), (H, 6)],
+            outputs: &[(B, 4), (H, 6)],
             clock: None,
             capture: None,
         },
         Reach {
-            outputs: [(E, 3), (E, 4)],
+            outputs: &[(E, 3), (E, 4), (E, 5)],
             clock: Some((E, 6)),
             capture: Some((E, 7)),
         },
         Reach {
-            outputs: [(H, 3), (H, 4)],
+            outputs: &[(H, 3), (H, 4), (H, 5)],
             clock: Some((H, 7)),
             capture: Some((L, 0)),
         },
         Reach {
-            outputs: [(L, 3), (L, 4)],
+            outputs: &[(L, 3), (L, 4), (L, 5)],
             clock: Some((L, 2)),
             capture: Some((L, 1)),
         },

@@ -8,7 +8,7 @@
 use std::{collections::BTreeMap, fmt::Debug, fs::File};
 
 use protobench_engine_avr::parse_hex;
-use protobench_project::{FORMAT, Project};
+use protobench_project::Project;
 use serde::{Deserialize, Serialize};
 
 use crate::{Fetched, History, Problem, Version, slug, tidy, write_hex};
@@ -382,7 +382,7 @@ impl Saves {
             work.project.license = last.license;
             work.project.author = last.author;
         }
-        work.project.format = FORMAT;
+        work.project.format = work.project.format_now();
         let saved = self.add(of, &work, when, back(version));
         Ok((work, saved))
     }
@@ -583,7 +583,8 @@ mod tests {
     /// The blink with a resistor of that many ohms.
     fn with(ohms: u32) -> Fetched {
         let mut work = blink();
-        work.project.parts[0].kind = protobench_project::Kind::Resistor { ohms: ohms.into() };
+        work.project.parts[0].kind =
+            protobench_project::Kind::ours("resistor").with("ohms", ohms.into());
         work
     }
 
@@ -938,7 +939,7 @@ mod tests {
         assert_eq!(saves.open("lamp", "6").unwrap().program, blink().program);
         assert!(matches!(saves.save("lamp", &with(1), 8), Saved::New(_)));
         let (work, _) = saves.restore("lamp", "6", 9).unwrap();
-        assert_eq!((work.project.format, FORMAT), (2, 2));
+        assert_eq!((work.project.format, protobench_project::FORMAT), (2, 2));
         // One that is broken is listed and says why it does not open.
         saves.drawer.write(&place, &old(1, &texts("{"), line));
         assert_eq!(ids(&saves, "lamp"), ["6"]);

@@ -104,6 +104,12 @@ goes up whole or not at all. To publish again by hand:
 gh workflow run Site --ref main
 ```
 
+It is published every two hours too, with nothing new on `main`, for [the public
+gallery](gallery.md): its list is made there, by `scripts/gallery.mjs`, with the
+token GitHub gives the workflow. When GitHub does not answer, the last list is
+used for a day, and the site goes up all the same. GitHub stops the clock of a
+repository where nothing happened for sixty days, and says so by mail.
+
 The workflow publishes with two more secrets, `CLOUDFLARE_API_TOKEN` (a token
 that may write Cloudflare Pages, and nothing else) and `CLOUDFLARE_ACCOUNT_ID`.
 `functions/` goes up with the site: `/login/…`, through which a page connects
@@ -135,6 +141,33 @@ of `web/shop/` when they are set:
 gh secret set PROTOBENCH_SHOP_LINKS -R 3dneweraai/protobench < links.json
 gh secret set PROTOBENCH_SHOP_PRICES -R 3dneweraai/protobench < prices.json
 ```
+
+## A release
+
+A tag `vX.Y.Z`, on a commit whose `Cargo.toml` has that version and whose
+`docs/releases/vX.Y.Z.md` is what its page will say, in both languages, runs
+`.github/workflows/release.yml`:
+
+1. the command is built and packed for each computer it is given out for, with
+   the notices of all that is inside of it (`scripts/notices.py`);
+2. the release is put together once, with its checksums (`scripts/release.sh`);
+3. it is installed from those very files, by the lines the README has, on
+   Ubuntu, Debian and Fedora with nothing in them, on Windows in both
+   PowerShells, and on macOS with each chip: `scripts/try-release.sh` says all
+   that is asked of it, and `scripts/try-window.sh` opens the window and keeps a
+   picture of the screen;
+4. only if all of that passed, those files are published;
+5. it is installed once more, from where everybody gets it.
+
+By hand it does the same but for 4 and 5, and nothing of it is public. Do that
+before a tag, on the commit it will be on:
+
+```sh
+gh workflow run Release --ref main
+```
+
+A tag with a hyphen, `v0.2.0-rc1`, is published as one to try: the install
+scripts and the window go on answering with the one before it.
 
 ## The hosted bench
 

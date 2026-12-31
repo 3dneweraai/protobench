@@ -6,7 +6,7 @@ use protobench_core::{BenchError, Tally};
 use protobench_engine_avr::PinUse;
 
 use crate::{
-    Built, CHIP_LIMIT, Did, Kind, Project, SUPPLY_LIMIT, Terminal,
+    Built, CHIP_LIMIT, Did, Project, Reversed, SUPPLY_LIMIT, Terminal,
     lately::{BACK, History},
 };
 
@@ -102,7 +102,7 @@ impl Record {
             let has_limit = part.kind.limit().is_some();
             let share = if has_limit { RUSH } else { SHORTS };
             for way in did.parts.get(n).into_iter().flat_map(|did| &did.ways) {
-                if matches!(part.kind, Kind::Resistor { .. }) {
+                if part.kind.package().limits.by_heat {
                     let steady = steady(way);
                     let is_over = part.kind.limit().is_some_and(|limit| steady > limit);
                     worst.hold(is_over.then_some(steady), now);
@@ -110,7 +110,7 @@ impl Record {
                     worst.note(way, share, now);
                 }
             }
-            if matches!(part.kind, Kind::Electrolytic { .. }) {
+            if part.kind.package().reversed == Some(Reversed::Bursts) {
                 let volts = -built.voltage(n);
                 reversed.hold((volts > REVERSED).then_some(volts), now);
             }
