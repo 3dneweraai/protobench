@@ -380,6 +380,7 @@ impl Board {
             is_apart: false,
             is_number: &|_| false,
             choice: &|_| None,
+            seen: std::cell::RefCell::default(),
         };
         let drawing = Drawing::read(text, &known);
         self.drawing = Some(drawing.map_err(|wrong| format!("drawing.json: {wrong}"))?);
