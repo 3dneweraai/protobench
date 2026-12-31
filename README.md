@@ -1,5 +1,7 @@
 # Protobench
 
+**English** · [Português](README.pt-BR.md)
+
 Prototype electronics with AI: it builds the circuit, writes the firmware and
 tests everything in an emulator, in 3D, before any board exists. A native app in
 Rust, running on your machine, and
@@ -15,6 +17,16 @@ Rust, running on your machine, and
 > `.hex` you give it. All of it runs on an emulated ATmega328P. An assistant
 > builds, programs and tests a project through `protobench mcp`; there is no
 > assistant inside the window yet.
+
+## How accurate it is
+
+It is compared, over and over, with the datasheet of the chip, with
+[simavr](https://github.com/buserror/simavr) and with
+[ngspice](https://ngspice.sourceforge.io).
+[A page has the numbers](https://3dneweraai.github.io/protobench/accuracy/):
+what was compared, how much of it came out the same, what differs and why, and
+what is not simulated. They are written by a run, never by hand, and one command
+makes them again on your computer: [docs/accuracy.md](docs/accuracy.md).
 
 ## Made with it
 

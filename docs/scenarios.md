@@ -182,6 +182,9 @@ is an error, with the line and what may go there.
 
 ## In GitHub Actions
 
+[Test your firmware in GitHub Actions](github-actions.md) goes through it step
+by step, [em português](github-actions.pt-BR.md) too.
+
 ```yaml
 - uses: actions/checkout@v7
 - uses: 3dneweraai/protobench@COMMIT

@@ -18,6 +18,7 @@ use crate::{
     column::Column,
     cures::{self, Fix},
     feature::{Action, Feature, Section, Sign, on_desk},
+    hurts,
     problems::checked,
     sim::Sim,
     text::tr,
@@ -489,7 +490,7 @@ impl App {
             let is_stop = step.state != State::Passed;
             let cure = match fix {
                 Some(fix) if is_stop => Some(fix.cure.name(tr)),
-                _ if replaces(step).is_some() => Some(tr("Replace it", "Trocar a peça")),
+                _ if replaces(step).is_some() => Some(hurts::replace_it()),
                 _ => None,
             };
             let drawn = Row {
