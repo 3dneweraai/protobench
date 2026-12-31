@@ -8,8 +8,8 @@ use protobench_contracts::{Element, Engine, Hertz, NodeId, Ohm, PinId, Span, Vol
 use protobench_core::{Bench, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, parse_hex, pb, pc, pd};
 use protobench_parts::{
-    Card, Clock, ClockChip, Disk, Eye, Framing, GearedStepper, Hand, I2c, Line, Load, Moment,
-    Mpu6050, Remote, Spi, UsbSerial,
+    Card, Clock, ClockChip, Disk, Eye, Framing, GearedStepper, Glass, Hand, I2c, Line, Load,
+    Moment, Mpu6050, Remote, Spi, Tft, TftChip, UsbSerial,
 };
 
 use crate::firmware;
@@ -420,4 +420,67 @@ fn irremote_tells_the_buttons_of_the_remote() {
     remote.release();
     table.wait(200);
     assert_eq!(printed(&line), "15\r\n15 still\r\n15 still\r\n");
+}
+
+/// The displays of 1.8 inches with a black tab and of 2.4, on the pins of the
+/// bus of an Uno and three more, as the libraries' own examples wire them.
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn the_colour_displays_show_what_adafruit_gfx_draws() {
+    type Bus = Spi<Tft>;
+    const BLUE: [u8; 3] = [0, 0, 0xff];
+    const YELLOW: [u8; 3] = [0xff, 0xff, 0];
+    let small = (
+        TftChip::St7735,
+        "#include <Adafruit_ST7735.h>\nAdafruit_ST7735 tft(10, 9, 8);\n#define BEGIN \
+         initR(INITR_BLACKTAB)\n",
+    );
+    let large = (
+        TftChip::Ili9341,
+        "#include <Adafruit_ILI9341.h>\nAdafruit_ILI9341 tft(10, 9, 8);\n#define BEGIN begin()\n",
+    );
+    for (chip, begins) in [small, large] {
+        let code = format!(
+            "#include <SPI.h>\n#include <Adafruit_GFX.h>\n{begins}void setup() {{\n  \
+             tft.BEGIN;\n  tft.fillScreen(0x001F);\n  \
+             tft.fillRect(10, 20, 30, 40, 0xFFE0);\n  tft.setRotation(1);\n  \
+             tft.drawPixel(0, 0, 0xFFE0);\n  tft.setTextColor(0xFFE0);\n  \
+             tft.setCursor(100, 100);\n  tft.print(\"L\");\n}}\nvoid loop() {{}}\n"
+        );
+        let mut table = Table::new(&code);
+        let glass = Glass::new(chip);
+        let display = Bus::new("tft", Tft::new(glass.clone()));
+        let wires = [
+            (Bus::CS, pb(2)),
+            (Bus::MORE, pb(1)),
+            (PinId(Bus::MORE.0 + 1), pb(0)),
+            (Bus::MOSI, pb(3)),
+            (Bus::SCK, pb(5)),
+        ];
+        table.put(display, [Bus::GND, Bus::VCC], &wires);
+        table.wait(200);
+        assert!(!glass.is_on());
+        table.wait(1_800);
+        assert!(glass.is_on());
+        let last = glass.across() - 1;
+        let mut seen = Vec::new();
+        for y in 0..glass.down() {
+            for x in 0..=last {
+                let is_filled = (10..40).contains(&x) && (20..60).contains(&y);
+                match glass.dot(x, y) {
+                    BLUE => assert!(!is_filled, "{x} {y}"),
+                    YELLOW if !is_filled => seen.push((x, y)),
+                    other => assert_eq!((other, is_filled), (YELLOW, true), "{x} {y}"),
+                }
+            }
+        }
+        // Lying on its side, its first dot is the one at the top right, and an
+        // L lies with it: seven dots down its back and four more along its
+        // foot.
+        let mut told = vec![(last, 0)];
+        told.extend((0..7).map(|n| (last - 100 - n, 100)));
+        told.extend((1..5).map(|n| (last - 106, 100 + n)));
+        told.sort_by_key(|(x, y)| (*y, *x));
+        assert_eq!(seen, told, "{chip:?}");
+    }
 }
