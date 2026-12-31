@@ -238,10 +238,11 @@ impl Sheet {
             });
             // The two supplies are side by side, and their signs would touch:
             // that of the 3.3 V goes over the other.
-            let is_beside = terminal == Terminal::Three && net_of(Terminal::Five).is_some();
-            let stub = if is_beside && tip.face.0 == 0 {
-                over = look::beyond(Some(sign), "") * 2 + 2;
-                look::beyond(Some(sign), "")
+            let beside = net_of(Terminal::Five).filter(|_| terminal == Terminal::Three);
+            let stub = if let Some(other) = beside.filter(|_| tip.face.0 == 0) {
+                let past = look::beyond(draft.sign(other), draft.name(other));
+                over = past + look::beyond(Some(sign), draft.name(net)) + 2;
+                past
             } else {
                 stub
             };

@@ -10,7 +10,7 @@ use protobench_scenario::{Mark, read, run};
 const ENGLISH: Pick = |english, _| english;
 
 /// Those with more on the breadboard than fits beside a Nano.
-const TOO_LARGE: [&str; 2] = ["chaser", "crossing"];
+const TOO_LARGE: [&str; 1] = ["chaser"];
 
 fn holds(name: &str, project: &str, firmware: &str, scenarios: &str) {
     let project = Project::read(project).unwrap();
