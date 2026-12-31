@@ -227,13 +227,15 @@ mod tests {
     fn noted() -> Project {
         let mut project = Project::empty("Noted", "blink.hex");
         let color = LedColor::Red;
-        project.add_part(Kind::Button, vec![at("e4"), at("f4")]);
-        project.add_part(Kind::Led { color }, vec![at("c8"), at("c9")]);
+        project.add_part(Kind::ours("button"), vec![at("e4"), at("f4")]);
+        project.add_part(
+            Kind::ours("led").with_chosen("color", color.word()),
+            vec![at("c8"), at("c9")],
+        );
         let ends = project.loose(3);
-        let knob = Kind::Potentiometer {
-            ohms: 10_000.0,
-            turn: 0.25,
-        };
+        let knob = Kind::ours("potentiometer")
+            .with("ohms", 10_000.0)
+            .with("turn", 0.25);
         project.add_part(knob, ends.clone());
         project.parts[2].stand = Some([12.5, 90.0]);
         project.parts[2].turn = 1;

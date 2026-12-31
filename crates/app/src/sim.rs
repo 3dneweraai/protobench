@@ -1478,10 +1478,9 @@ mod tests {
         // Turned up, the line goes up where it is drawn next.
         sim.set(
             knob,
-            Kind::Potentiometer {
-                ohms: 10e3,
-                turn: 1.0,
-            },
+            Kind::ours("potentiometer")
+                .with("ohms", 10e3)
+                .with("turn", 1.0),
         );
         sim.run_for(Span::from_ms(300));
         assert_eq!(sim.error, None);
@@ -1691,20 +1690,20 @@ mod tests {
         assert_eq!(said(&sim), "0");
 
         // Three clicks clockwise: 16 ms each, and a light for each.
-        sim.set(knob, Kind::Encoder { position: 3 });
+        sim.set(knob, Kind::ours("encoder").with("position", 3.0));
         sim.run_for(Span::from_ms(20));
         assert_eq!(said(&sim), "0 1");
         sim.run_for(Span::from_ms(40));
         assert_eq!(said(&sim), "0 1 2 3");
         assert_eq!(lit(&mut sim), 3);
         // One back.
-        sim.set(knob, Kind::Encoder { position: 2 });
+        sim.set(knob, Kind::ours("encoder").with("position", 2.0));
         assert_eq!(lit(&mut sim), 2);
         // Far on: the level stops at its end, and comes back from there.
-        sim.set(knob, Kind::Encoder { position: 12 });
+        sim.set(knob, Kind::ours("encoder").with("position", 12.0));
         sim.run_for(Span::from_ms(200));
         assert_eq!(lit(&mut sim), 4);
-        sim.set(knob, Kind::Encoder { position: 11 });
+        sim.set(knob, Kind::ours("encoder").with("position", 11.0));
         assert_eq!(lit(&mut sim), 3);
         assert_eq!(said(&sim), "0 1 2 3 2 3 4 3");
 
@@ -1750,10 +1749,9 @@ mod tests {
         // and the light comes on.
         sim.set(
             sensor,
-            Kind::Dht11 {
-                celsius: 31.4,
-                humidity: 97.0,
-            },
+            Kind::ours("dht11")
+                .with("celsius", 31.4)
+                .with("humidity", 97.0),
         );
         sim.run_for(Span::from_ms(2_100));
         assert_eq!(sim.error, None);
@@ -1806,7 +1804,10 @@ mod tests {
         assert!((30..35).all(|x| dot(x, 7) == 0));
 
         // Warmer, and it follows.
-        sim.set(sensor, Kind::TemperatureSensor { celsius: 31.0 });
+        sim.set(
+            sensor,
+            Kind::ours("temperature_sensor").with("celsius", 31.0),
+        );
         sim.run_for(Span::from_ms(300));
         assert_eq!(sim.error, None);
         let lines = sim.built.screen(lcd).unwrap().lines();
@@ -1888,10 +1889,16 @@ mod tests {
         // A fifth of a second, for the eye to get used to it.
         let settled = |sim: &mut Sim| (0..4).map(|_| shines(sim)).last().unwrap();
         let dim = settled(&mut sim);
-        let Kind::Potentiometer { ohms, .. } = sim.opened.project.parts[knob].kind else {
-            panic!("R1 is the knob");
-        };
-        sim.set(knob, Kind::Potentiometer { ohms, turn: 0.9 });
+        let ohms = sim.opened.project.parts[knob]
+            .kind
+            .at("ohms")
+            .expect("a knob");
+        sim.set(
+            knob,
+            Kind::ours("potentiometer")
+                .with("ohms", ohms)
+                .with("turn", 0.9),
+        );
         let bright = settled(&mut sim);
         assert!(dim > 0.2 && bright > dim * 1.5, "{dim} and then {bright}");
         // It stays as it is: PWM does not show as a flicker.
@@ -2085,7 +2092,12 @@ mod tests {
         };
         assert!(number(last(&sim)).abs_diff(307) < 16);
         let (ohms, turn) = (10_000.0, 0.8);
-        sim.set(knob, Kind::Potentiometer { ohms, turn });
+        sim.set(
+            knob,
+            Kind::ours("potentiometer")
+                .with("ohms", ohms)
+                .with("turn", turn),
+        );
         run(&mut sim, 12);
         assert!(number(last(&sim)).abs_diff(818) < 16);
 

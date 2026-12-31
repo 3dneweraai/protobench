@@ -3,8 +3,8 @@
 use protobench_conformance::{Scenario, check, trace};
 use protobench_contracts::{Engine, EngineError, Input, Ohm, PinId, Span, State, Time, Volt};
 use protobench_parts::{
-    Button, Dht, Dial, Ear, I2c, Lcd, Load, Motion, Oled, Panel, Pixels, Ranger, Screen, ServoEar,
-    Sort, Strip, Tone,
+    Button, Clock, ClockChip, Dht, Dial, Ear, I2c, Lcd, Load, Moment, Motion, Oled, Panel, Pixels,
+    Ranger, Screen, ServoEar, Sort, Strip, Tone,
 };
 
 mod wires;
@@ -284,6 +284,55 @@ fn oled() {
     // It ended fed and as power leaves it: off, whatever is in its memory.
     assert!(!panel.is_on());
     assert_eq!(panel.count(), 0);
+}
+
+#[test]
+fn clocks() {
+    type Bus = I2c<Clock>;
+    let start = Moment {
+        year: 2026,
+        month: 12,
+        day: 31,
+        hour: 23,
+        minute: 59,
+        second: 58,
+    };
+    // Where each keeps what makes its pin move: 1,024 times a second, and
+    // 4,096.
+    for (chip, control) in [
+        (ClockChip::Ds3231, [0x0e, 0x08]),
+        (ClockChip::Ds1307, [0x07, 0x11]),
+    ] {
+        let us = |us| Time::ZERO + Span::from_us(us);
+        let mut script = wires::Script::default();
+        script.wait(Span::from_ms(2));
+        script.write(Clock::ADDRESS, &[0x00]);
+        script.read(Clock::ADDRESS, 7);
+        script.write(Clock::ADDRESS, &control);
+        script.wait(Span::from_ms(5));
+        // Power goes in the middle of a byte, and it goes on by its battery.
+        let cut = script.at + wires::quarters(35);
+        script.write(Clock::ADDRESS, &[0x00, 0x30]);
+        script.wait(Span::from_ms(20));
+        script.write(Clock::ADDRESS, &[0x00]);
+        script.read(Clock::ADDRESS, 3);
+        let mut inputs = vec![
+            volts(Bus::GND, us(5), 0.0),
+            volts(Bus::VCC, us(10), 5.0),
+            volts(Bus::SDA, us(20), 5.0),
+            volts(Bus::SCL, us(20), 5.0),
+            volts(Bus::VCC, cut, 0.0),
+            volts(Bus::VCC, cut + Span::from_ms(10), 5.0),
+        ];
+        inputs.extend(script.inputs(Bus::SDA, Bus::SCL));
+        inputs.sort_by_key(|(at, _)| *at);
+        let scenario = Scenario {
+            length: script.at - Time::ZERO,
+            inputs,
+        };
+        let make = || Box::new(Bus::new("clock", Clock::new(chip, Some(start)))) as Box<_>;
+        check(make, &scenario).unwrap();
+    }
 }
 
 #[test]

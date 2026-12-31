@@ -1,119 +1,227 @@
-//! What each kind of part has: legs, what is between them, and how much it
-//! takes, as its folder in the library says.
+//! A part as a project has it: which one it is, by its package, and what each
+//! of its settings is at.
 
-use protobench_library::{Package, Setting, ours};
-use protobench_parts::Sort;
+use std::fmt;
 
-use crate::{Kind, LedColor};
+use protobench_library::{MOST_CHOICES, MOST_SETTINGS, OURS, Package, Setting, Unit, ours};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error, ser::SerializeMap};
+use serde_json::{Map, Value};
+
+use crate::LedColor;
+
+/// What a part is, and what it is set to.
+///
+/// In a project it is `kind`, the name of its package, and each setting by its
+/// name. It is small and copied freely: what its package says is kept once,
+/// for as long as the program runs.
+#[derive(Clone, Copy)]
+pub struct Kind {
+    package: &'static Package,
+    /// What each setting that is a number is at, in the order of the package.
+    /// One that is on or off is 1 or 0.
+    at: [f64; MOST_SETTINGS],
+    /// Which of what it can be each choice is, in the order of the package.
+    chosen: [u8; MOST_CHOICES],
+}
+
+impl PartialEq for Kind {
+    fn eq(&self, other: &Self) -> bool {
+        self.is_like(*other) && self.at == other.at && self.chosen == other.chosen
+    }
+}
+
+/// As `resistor { ohms: 220.0 }`: not the whole of its package.
+// Its name stands for the package.
+#[allow(clippy::missing_fields_in_debug)]
+impl fmt::Debug for Kind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut told = f.debug_struct(&self.package.id);
+        for (name, at) in self.settings() {
+            told.field(name, &at);
+        }
+        for choice in &self.package.choices {
+            told.field(&choice.name, &self.chosen(&choice.name));
+        }
+        told.finish()
+    }
+}
+
+/// A setting as a project has it.
+fn told(unit: Option<Unit>, at: f64) -> Value {
+    match unit {
+        Some(Unit::YesOrNo) => Value::from(at != 0.0),
+        // Whole clicks, as they are kept.
+        #[allow(clippy::cast_possible_truncation)]
+        Some(Unit::Clicks) => Value::from(at as i32),
+        _ => Value::from(at),
+    }
+}
+
+/// What a project says a setting is at.
+fn read(unit: Option<Unit>, told: Value) -> Result<f64, serde_json::Error> {
+    Ok(match unit {
+        Some(Unit::YesOrNo) => f64::from(u8::from(bool::deserialize(told)?)),
+        Some(Unit::Clicks) => f64::from(i32::deserialize(told)?),
+        _ => f64::deserialize(told)?,
+    })
+}
+
+impl Serialize for Kind {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        let package = self.package;
+        let many = 1 + package.settings.len() + package.choices.len();
+        let mut map = to.serialize_map(Some(many))?;
+        map.serialize_entry("kind", &package.id)?;
+        for (range, (name, at)) in package.settings.iter().zip(self.settings()) {
+            map.serialize_entry(name, &told(range.unit, at))?;
+        }
+        for choice in &package.choices {
+            map.serialize_entry(&choice.name, &self.chosen(&choice.name))?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Kind {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let mut said = Map::deserialize(from)?;
+        let id = said.remove("kind");
+        let id = id.ok_or_else(|| D::Error::missing_field("kind"))?;
+        let id = String::deserialize(id).map_err(D::Error::custom)?;
+        let mut kind = Self::new(&id).ok_or_else(|| D::Error::unknown_variant(&id, OURS))?;
+        let package = kind.package;
+        for (range, at) in package.settings.iter().zip(&mut kind.at) {
+            let one = said.remove(&range.name);
+            let one = one.ok_or_else(|| D::Error::missing_field(&range.name))?;
+            *at = read(range.unit, one).map_err(D::Error::custom)?;
+        }
+        for (choice, nth) in package.choices.iter().zip(&mut kind.chosen) {
+            let one = said.remove(&choice.name);
+            let one = one.ok_or_else(|| D::Error::missing_field(&choice.name))?;
+            let one = String::deserialize(one).map_err(D::Error::custom)?;
+            *nth = place_of(choice.of.iter().position(|can| can.is == one)).ok_or_else(|| {
+                let all: Vec<_> = choice
+                    .of
+                    .iter()
+                    .map(|can| format!("`{}`", can.is))
+                    .collect();
+                let all = all.join(", ");
+                D::Error::custom(format!("unknown variant `{one}`, expected one of {all}"))
+            })?;
+        }
+        Ok(kind)
+    }
+}
+
+fn place_of(nth: Option<usize>) -> Option<u8> {
+    u8::try_from(nth?).ok()
+}
 
 impl Kind {
-    /// What it says of itself, in its folder of the library.
-    pub fn package(self) -> &'static Package {
-        &ours()[self.place()]
+    /// The part of a package as it comes out of the box.
+    pub fn of(package: &'static Package) -> Self {
+        let mut at = [0.0; MOST_SETTINGS];
+        for (at, range) in at.iter_mut().zip(&package.settings) {
+            *at = range.new;
+        }
+        let chosen = [0; MOST_CHOICES];
+        Self {
+            package,
+            at,
+            chosen,
+        }
     }
 
-    /// Its place in [`protobench_library::OURS`].
-    const fn place(self) -> usize {
-        match self {
-            Self::Resistor { .. } => 0,
-            Self::Led { .. } => 27,
-            Self::Button => 6,
-            Self::Diode => 4,
-            Self::Switch { .. } => 7,
-            Self::LightSensor { .. } => 10,
-            Self::Buzzer => 21,
-            Self::Potentiometer { .. } => 1,
-            Self::Capacitor { .. } => 2,
-            Self::Electrolytic { .. } => 3,
-            Self::Transistor => 5,
-            Self::TemperatureSensor { .. } => 11,
-            Self::DistanceSensor { .. } => 12,
-            Self::MotionSensor { .. } => 13,
-            Self::RgbLed => 16,
-            Self::SevenSegment => 17,
-            Self::Servo => 23,
-            Self::Motor => 24,
-            Self::Relay => 25,
-            Self::Lcd => 18,
-            Self::ShiftRegister => 26,
-            Self::Oled => 19,
-            Self::Dht11 { .. } => 14,
-            Self::Dht22 { .. } => 15,
-            Self::Encoder { .. } => 8,
-            Self::Keypad => 9,
-            Self::Ws2812 => 20,
-            Self::PassiveBuzzer => 22,
-        }
+    /// The part with this name in a project, as it comes out of the box.
+    pub fn new(id: &str) -> Option<Self> {
+        let package = ours().iter().find(|package| package.id == id)?;
+        Some(Self::of(package))
+    }
+
+    /// One of ours, by its name, for whoever writes it out: a test, or a
+    /// circuit that is made up on the spot.
+    ///
+    /// # Panics
+    ///
+    /// When there is none by that name.
+    pub fn ours(id: &str) -> Self {
+        Self::new(id).unwrap_or_else(|| panic!("no part of ours is a `{id}`"))
+    }
+
+    /// Whether it is this part, whatever it is set to.
+    pub fn is(self, id: &str) -> bool {
+        self.package.id == id
+    }
+
+    /// Whether it is the same part as another, whatever each is set to.
+    pub fn is_like(self, other: Self) -> bool {
+        std::ptr::eq(self.package, other.package)
+    }
+
+    /// What it says of itself, in its folder of the library.
+    pub fn package(self) -> &'static Package {
+        self.package
     }
 
     /// What each of its settings that is a number is at, for the formulas of
     /// its package.
     pub fn settings(self) -> Vec<Setting> {
-        match self {
-            Self::Resistor { ohms } => vec![("ohms", ohms)],
-            Self::Switch { closed } => vec![("closed", f64::from(u8::from(closed)))],
-            Self::LightSensor { light } => vec![("light", light)],
-            Self::Potentiometer { ohms, turn } => vec![("ohms", ohms), ("turn", turn)],
-            Self::Capacitor { farads } | Self::Electrolytic { farads } => vec![("farads", farads)],
-            Self::TemperatureSensor { celsius } => vec![("celsius", celsius)],
-            Self::DistanceSensor { cm } => vec![("cm", cm)],
-            Self::MotionSensor { moving } => vec![("moving", f64::from(u8::from(moving)))],
-            Self::Dht11 { celsius, humidity } | Self::Dht22 { celsius, humidity } => {
-                vec![("celsius", celsius), ("humidity", humidity)]
-            }
-            Self::Encoder { position } => vec![("position", f64::from(position))],
-            _ => Vec::new(),
-        }
+        let names = self.package.settings.iter().map(|range| &*range.name);
+        names.zip(self.at).collect()
+    }
+
+    /// What a setting that is a number is at. `None` for one it does not have.
+    pub fn at(self, name: &str) -> Option<f64> {
+        let nth = self.package.settings.iter().position(|r| r.name == name)?;
+        self.at.get(nth).copied()
     }
 
     /// It as it is when nobody touches it: how a switch was left or what a
     /// sensor feels is not part of what was built.
     #[must_use]
     pub fn at_rest(self) -> Self {
-        let ranges = self.package().settings.iter();
+        let ranges = self.package.settings.iter();
         let rests = ranges.filter_map(|range| Some((range.name.as_str(), range.rest?)));
         rests.fold(self, |kind, (name, rest)| kind.with(name, rest))
     }
 
     /// The color it shines in, where that is chosen.
     pub fn color(self) -> Option<LedColor> {
-        match self {
-            Self::Led { color } => Some(color),
-            _ => None,
-        }
+        let is = self.chosen("color")?;
+        LedColor::ALL.into_iter().find(|color| color.word() == is)
     }
 
     /// What a setting that is one of a few is, by its name in a project.
     pub fn chosen(self, name: &str) -> Option<&'static str> {
-        (name == "color").then(|| self.color().map(LedColor::word))?
+        let mut choices = self.package.choices.iter().zip(self.chosen);
+        let (choice, nth) = choices.find(|(choice, _)| choice.name == name)?;
+        choice.of.get(usize::from(nth)).map(|one| &*one.is)
     }
 
     /// The same part with a setting that is a number at another. One it does
     /// not have changes nothing.
     #[must_use]
     pub fn with(mut self, name: &str, to: f64) -> Self {
-        let is_on = to != 0.0;
-        match (&mut self, name) {
-            (Self::Resistor { ohms } | Self::Potentiometer { ohms, .. }, "ohms") => *ohms = to,
-            (Self::Potentiometer { turn, .. }, "turn") => *turn = to,
-            (Self::Capacitor { farads } | Self::Electrolytic { farads }, "farads") => *farads = to,
-            (Self::Switch { closed }, "closed") => *closed = is_on,
-            (Self::MotionSensor { moving }, "moving") => *moving = is_on,
-            (Self::LightSensor { light }, "light") => *light = to,
-            (Self::DistanceSensor { cm }, "cm") => *cm = to,
-            (
-                Self::TemperatureSensor { celsius }
-                | Self::Dht11 { celsius, .. }
-                | Self::Dht22 { celsius, .. },
-                "celsius",
-            ) => *celsius = to,
-            (Self::Dht11 { humidity, .. } | Self::Dht22 { humidity, .. }, "humidity") => {
-                *humidity = to;
-            }
-            // Whole clicks, and far fewer than would not fit.
-            #[allow(clippy::cast_possible_truncation)]
-            (Self::Encoder { position }, "position") => *position = to as i32,
-            _ => {}
+        let mut all = self.package.settings.iter().zip(&mut self.at);
+        if let Some((range, at)) = all.find(|(range, _)| range.name == name) {
+            *at = match range.unit {
+                Some(Unit::YesOrNo) => f64::from(u8::from(to != 0.0)),
+                // Whole clicks, and far fewer than would not fit.
+                #[allow(clippy::cast_possible_truncation)]
+                Some(Unit::Clicks) => f64::from(to as i32),
+                _ => to,
+            };
+        }
+        self
+    }
+
+    /// The same part with a setting that is one of a few at another. One it
+    /// cannot be changes nothing.
+    #[must_use]
+    pub fn with_chosen(mut self, name: &str, is: &str) -> Self {
+        let mut all = self.package.choices.iter().zip(&mut self.chosen);
+        if let Some((choice, nth)) = all.find(|(choice, _)| choice.name == name) {
+            *nth = place_of(choice.of.iter().position(|one| one.is == is)).unwrap_or(*nth);
         }
         self
     }
@@ -126,7 +234,7 @@ impl Kind {
             one.to_bits() == two.to_bits() || !package.is_drawn_by(name)
         };
         let mut choices = package.choices.iter();
-        std::ptr::eq(package, other.package())
+        self.is_like(other)
             && choices.all(|choice| self.chosen(&choice.name) == other.chosen(&choice.name))
             && self
                 .settings()
@@ -148,17 +256,6 @@ impl Kind {
     pub fn capacitance(self) -> Option<f64> {
         let mut branches = self.package().branches.iter();
         branches.find_map(|branch| branch.is.farads(&self.settings()))
-    }
-
-    /// The same part with a setting that is one of a few at another. One it
-    /// cannot be changes nothing.
-    #[must_use]
-    pub fn with_chosen(mut self, name: &str, is: &str) -> Self {
-        if let (Self::Led { color }, "color") = (&mut self, name) {
-            let mut all = LedColor::ALL.into_iter();
-            *color = all.find(|one| one.word() == is).unwrap_or(*color);
-        }
-        self
     }
 
     /// The letter parts like it are named with, as schematics do.
@@ -183,15 +280,14 @@ impl Kind {
         self.package().stands.apart
     }
 
-    /// What a sensor of temperature and humidity tells of the air it is in,
-    /// in degrees and in percent: as coarse as it measures, and no further
-    /// than it goes.
-    pub fn tells(self) -> Option<(f64, f64)> {
-        match self {
-            Self::Dht11 { celsius, humidity } => Some(Sort::Dht11.tells(celsius, humidity)),
-            Self::Dht22 { celsius, humidity } => Some(Sort::Dht22.tells(celsius, humidity)),
-            _ => None,
-        }
+    /// What a setting is told as by what measures it: as coarse as it is
+    /// written, and no further than it goes. `None` for one it does not have.
+    pub fn told(self, name: &str) -> Option<f64> {
+        let range = self.package.settings.iter().find(|r| r.name == name)?;
+        let fine = (0..range.decimals).fold(1.0, |fine, _| fine * 10.0);
+        let least = range.from.unwrap_or(f64::NEG_INFINITY);
+        let most = range.to.unwrap_or(f64::INFINITY);
+        Some((self.at(name)?.clamp(least, most) * fine).round() / fine)
     }
 
     /// How many of its branches shine.
@@ -216,48 +312,41 @@ impl Kind {
 /// One of each kind.
 #[cfg(test)]
 pub(crate) fn every() -> Vec<Kind> {
-    use crate::LedColor;
-
     vec![
-        Kind::Resistor { ohms: 470.0 },
-        Kind::Led {
-            color: LedColor::White,
-        },
-        Kind::Diode,
-        Kind::Button,
-        Kind::Switch { closed: true },
-        Kind::LightSensor { light: 0.25 },
-        Kind::Buzzer,
-        Kind::Potentiometer {
-            ohms: 10e3,
-            turn: 0.5,
-        },
-        Kind::Capacitor { farads: 100e-9 },
-        Kind::Electrolytic { farads: 100e-6 },
-        Kind::Transistor,
-        Kind::TemperatureSensor { celsius: 25.0 },
-        Kind::DistanceSensor { cm: 20.0 },
-        Kind::MotionSensor { moving: false },
-        Kind::RgbLed,
-        Kind::SevenSegment,
-        Kind::Servo,
-        Kind::Motor,
-        Kind::Relay,
-        Kind::Lcd,
-        Kind::ShiftRegister,
-        Kind::Oled,
-        Kind::Dht11 {
-            celsius: 24.0,
-            humidity: 40.0,
-        },
-        Kind::Dht22 {
-            celsius: -3.5,
-            humidity: 71.2,
-        },
-        Kind::Encoder { position: 3 },
-        Kind::Keypad,
-        Kind::Ws2812,
-        Kind::PassiveBuzzer,
+        Kind::ours("resistor").with("ohms", 470.0),
+        Kind::ours("led").with_chosen("color", "white"),
+        Kind::ours("diode"),
+        Kind::ours("button"),
+        Kind::ours("switch").with("closed", 1.0),
+        Kind::ours("light_sensor").with("light", 0.25),
+        Kind::ours("buzzer"),
+        Kind::ours("potentiometer")
+            .with("ohms", 10e3)
+            .with("turn", 0.5),
+        Kind::ours("capacitor").with("farads", 100e-9),
+        Kind::ours("electrolytic").with("farads", 100e-6),
+        Kind::ours("transistor"),
+        Kind::ours("temperature_sensor").with("celsius", 25.0),
+        Kind::ours("distance_sensor").with("cm", 20.0),
+        Kind::ours("motion_sensor").with("moving", 0.0),
+        Kind::ours("rgb_led"),
+        Kind::ours("seven_segment"),
+        Kind::ours("servo"),
+        Kind::ours("motor"),
+        Kind::ours("relay"),
+        Kind::ours("lcd"),
+        Kind::ours("shift_register"),
+        Kind::ours("oled"),
+        Kind::ours("dht11")
+            .with("celsius", 24.0)
+            .with("humidity", 40.0),
+        Kind::ours("dht22")
+            .with("celsius", -3.5)
+            .with("humidity", 71.2),
+        Kind::ours("encoder").with("position", 3.0),
+        Kind::ours("keypad"),
+        Kind::ours("ws2812"),
+        Kind::ours("passive_buzzer"),
     ]
 }
 
