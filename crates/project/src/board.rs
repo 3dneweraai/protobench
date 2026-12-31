@@ -339,6 +339,8 @@ impl<'de> Deserialize<'de> for Board {
 
 #[cfg(test)]
 mod tests {
+    use protobench_engine_avr::{pb, pc, pd};
+
     use super::*;
 
     fn at(name: &str) -> Terminal {
