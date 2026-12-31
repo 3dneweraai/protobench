@@ -249,13 +249,16 @@ impl Arranging {
     /// What is found by looking once more, from what costs the least.
     fn look(&mut self) -> Result<Vec<(i64, Project)>, Why> {
         let project = &self.project;
-        let netlist = Netlist::new(project);
         if self.looks == 0 {
             // A bench with nothing on it can be on any board.
             if project.parts.is_empty() && self.board == project.board {
                 return Err(Why::Empty);
             }
+            // What is joined to what is only known of a sound one.
             project.check().map_err(Why::Broken)?;
+        }
+        let netlist = Netlist::new(project);
+        if self.looks == 0 {
             if self.way == Way::Direct && self.board.is_on_breadboard() {
                 return Err(Why::Stands);
             }
