@@ -3,15 +3,23 @@
 //! waited for.
 //!
 //! What it keeps to was read from optiboot 4.4, the one Arduino puts in an
-//! Uno. The real one is run in the tests of this crate, inside the simulated
-//! chip.
+//! Uno. That of an older Nano, [`Fake::older`], is as the source of
+//! `ATmegaBOOT` has it. The real ones are run in the tests of this crate, inside
+//! the simulated chip.
 
 use std::{collections::VecDeque, time::Duration};
 
-use crate::{Chip, Lost, Transport};
+use crate::{BAUD, Chip, Lost, Transport};
 
-/// A byte at 115200 baud.
-const BYTE: Duration = Duration::from_micros(87);
+/// How long a byte takes at this speed.
+fn byte_at(baud: u32) -> Duration {
+    Duration::from_micros(10_000_000 / u64::from(baud) + 1)
+}
+/// The speed of the older bootloader, and how long it blinks the LED for.
+const OLDER: u32 = 57_600;
+const OLDER_BLINKS: Duration = Duration::from_millis(200);
+/// How many words it does not understand it takes before it starts the program.
+const PATIENCE: u32 = 5;
 /// From the reset to the bootloader, and how long it then blinks the LED for
 /// before it looks at what came.
 const STARTS: Duration = Duration::from_millis(65);
@@ -63,6 +71,11 @@ enum Doing {
 #[derive(Debug, Clone)]
 pub struct Fake {
     chip: Chip,
+    /// The speed of its bootloader, and the one the port is at.
+    speaks: u32,
+    baud: u32,
+    /// How many words it did not understand since the reset.
+    mistakes: u32,
     trouble: Option<Trouble>,
     flash: Vec<u8>,
     /// What optiboot keeps a page in on its way.
@@ -95,6 +108,9 @@ impl Fake {
     pub fn new() -> Self {
         Self {
             chip: Chip::UNO,
+            speaks: BAUD,
+            baud: BAUD,
+            mistakes: 0,
             trouble: None,
             flash: vec![0xa5; FLASH],
             buffer: [0; PAGE],
@@ -117,6 +133,32 @@ impl Fake {
     pub fn with(mut self, trouble: Trouble) -> Self {
         self.trouble = Some(trouble);
         self
+    }
+
+    /// A Nano with the bootloader they came with until 2018.
+    pub fn older() -> Self {
+        Self {
+            speaks: OLDER,
+            ..Self::new()
+        }
+    }
+
+    fn is_older(&self) -> bool {
+        self.speaks == OLDER
+    }
+
+    /// How long it blinks the LED for before it looks at what came.
+    fn blinks(&self) -> Duration {
+        if self.is_older() {
+            OLDER_BLINKS
+        } else {
+            BLINKS
+        }
+    }
+
+    /// The speed its port was left at.
+    pub fn baud(&self) -> u32 {
+        self.baud
     }
 
     /// The same with another chip on it.
@@ -154,7 +196,7 @@ impl Fake {
     /// what came meanwhile.
     fn look(&mut self, to: Duration) {
         if let Doing::Booting(from) = self.doing {
-            let looks = from + BLINKS;
+            let looks = from + self.blinks();
             if to >= looks {
                 self.heard = self.heard.max(looks);
                 while let Some(byte) = self.waiting.pop_front() {
@@ -191,7 +233,13 @@ impl Fake {
         if is_deaf || self.now < from {
             return;
         }
-        if self.now >= from + BLINKS {
+        // At another speed it hears other bytes, and none it knows.
+        let byte = if self.baud == self.speaks {
+            byte
+        } else {
+            !byte | 0x80
+        };
+        if self.now >= from + self.blinks() {
             self.take(byte, self.now);
             return;
         }
@@ -209,6 +257,12 @@ impl Fake {
         }
         self.heard = self.heard.max(at);
         self.command.push(byte);
+        if self.is_older() && byte >= 0x80 && self.command.len() == 1 {
+            // It waits for a word it knows, but not for ever.
+            self.command.clear();
+            self.mistake(at);
+            return;
+        }
         // How long the command is, with the space that ends it.
         let length = match self.command[..] {
             [b'A', ..] => 3,
@@ -225,18 +279,34 @@ impl Fake {
         }
         let command = std::mem::take(&mut self.command);
         if command.last() != Some(&b' ') {
+            if self.is_older() {
+                self.mistake(at);
+                return;
+            }
             self.doing = Doing::Leaving(at + LEAVES);
             return;
         }
         self.answer(&command, at);
     }
 
+    /// The older one starts the program after some words it does not know.
+    fn mistake(&mut self, at: Duration) {
+        self.mistakes += 1;
+        if self.mistakes == PATIENCE {
+            self.doing = Doing::Leaving(at);
+        }
+    }
+
     fn answer(&mut self, command: &[u8], at: Duration) {
         let mut said = vec![0x14];
         let mut takes = Duration::ZERO;
         match *command {
+            [b'A', 0x81, _] if self.is_older() => said.push(1),
+            [b'A', 0x82, _] if self.is_older() => said.push(16),
             [b'A', 0x81 | 0x82, _] => said.push(4),
             [b'A', ..] => said.push(3),
+            // It answers, and goes on waiting for more.
+            [b'Q', _] if self.is_older() => {}
             [b'Q', _] => self.doing = Doing::Leaving(at + LEAVES),
             [b'U', low, high, _] => {
                 self.address = usize::from(u16::from_le_bytes([low, high])) * 2;
@@ -262,7 +332,7 @@ impl Fake {
         said.push(0x10);
         let mut when = at + takes;
         for byte in said {
-            when += BYTE;
+            when += byte_at(self.speaks);
             self.answers.push_back((when, byte));
         }
     }
@@ -289,7 +359,7 @@ impl Transport for Fake {
             if self.is_lost() {
                 return Err(Lost);
             }
-            self.now += BYTE;
+            self.now += byte_at(self.baud);
             self.hear(*byte);
         }
         Ok(())
@@ -303,7 +373,8 @@ impl Transport for Fake {
         self.look(end);
         if self.trouble == Some(Trouble::Chatty) && self.answers.is_empty() {
             for (n, byte) in (1..).zip(*b"hello\n") {
-                self.answers.push_back((self.now + BYTE * n, byte));
+                self.answers
+                    .push_back((self.now + byte_at(self.baud) * n, byte));
             }
         }
         let first = self.answers.front().map(|(at, _)| *at);
@@ -340,10 +411,20 @@ impl Transport for Fake {
             if !missed {
                 self.doing = Doing::Booting(self.now + STARTS);
                 self.heard = self.now;
+                self.mistakes = 0;
                 self.waiting.clear();
                 self.command.clear();
             }
         }
+        Ok(())
+    }
+
+    async fn rate(&mut self, baud: u32) -> Result<(), Lost> {
+        if self.is_lost() {
+            return Err(Lost);
+        }
+        self.baud = baud;
+        self.answers.clear();
         Ok(())
     }
 

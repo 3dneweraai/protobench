@@ -340,9 +340,17 @@ impl<C: Chip> Cpu<C> {
     }
 
     /// Every reset starts in the boot section from now on, and so does the
-    /// program, which has not begun.
-    pub(crate) fn boot(&mut self) {
-        (self.first, self.pc) = (C::BOOT, C::BOOT);
+    /// program, which has not begun. The section is this many bytes of the end
+    /// of the flash, as the fuses say.
+    pub(crate) fn boot(&mut self, bytes: usize) {
+        let first = C::FLASH - bytes / 2;
+        (self.first, self.pc) = (first, first);
+    }
+
+    /// Where the boot section starts, in words: as the board comes, unless it
+    /// was told.
+    fn boot_section(&self) -> usize {
+        if self.first == 0 { C::BOOT } else { self.first }
     }
 
     /// Power comes on: nothing is left of what was before, the EEPROM is as it
@@ -1737,10 +1745,10 @@ impl<C: Chip> Cpu<C> {
     /// SPM: the program writes to its own flash.
     #[cold]
     fn burn(&mut self) -> Result<(), Unsupported> {
-        if self.pc < C::BOOT {
+        if self.pc < self.boot_section() {
             return Err(format!(
                 "SPM outside the last {} bytes of the flash, where the chip of {} ignores it",
-                (C::FLASH - C::BOOT) * 2,
+                (C::FLASH - self.boot_section()) * 2,
                 C::BOARD
             ));
         }

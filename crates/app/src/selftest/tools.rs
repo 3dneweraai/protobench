@@ -22,7 +22,7 @@ use super::{
 };
 use crate::{
     Opened,
-    board::Port,
+    board::{Port, way_to},
     mcp::{
         real::{PORT, Reach, Usb, told, uno},
         tool::{Done, Effect, Given, PATH, Takes, Tool, say},
@@ -112,7 +112,8 @@ const LETTERS: usize = 100;
 
 /// The program of a project as it goes to a board.
 fn image(opened: &Opened) -> Result<Image, String> {
-    Image::from_words(&opened.program).map_err(|problem| problem.to_string())
+    Image::from_words(way_to(opened.project.board), &opened.program)
+        .map_err(|problem| problem.to_string())
 }
 
 /// What the board was left with, as the end of an answer.
@@ -157,7 +158,7 @@ fn selftest(reach: &impl Reach, opened: &Opened, args: &Value) -> Result<String,
     let visit = {
         let cable = reach.open(&port.name, BAUD);
         let mut cable = cable.map_err(|trouble| told(&port, trouble))?;
-        block_on(feel(&mut cable, &plan, Some(&own), |_| {}))
+        block_on(feel(&mut cable, own.way(), &plan, Some(&own), |_| {}))
     };
     let heard = visit.heard.map_err(|why| stopped(why, &visit.left))?;
     let judge = Judge::new(project, &plan, heard);
@@ -263,7 +264,8 @@ fn by_pins(
     shadow: &Shadow,
     time: Duration,
 ) -> Result<String, String> {
-    let with_shadow = Image::from_words(&shadow.program).map_err(|problem| problem.to_string())?;
+    let with_shadow =
+        Image::from_words(own.way(), &shadow.program).map_err(|problem| problem.to_string())?;
     let mut twin = Twin::new(&opened.project, &shadow.program);
     let said = twin.as_mut().and_then(|twin| twin.go(time));
     let mut simulated = Levels::default();
@@ -452,6 +454,10 @@ mod tests {
 
         async fn lines(&mut self, on: bool) -> Result<(), Lost> {
             self.board.lines(on).await
+        }
+
+        async fn rate(&mut self, baud: u32) -> Result<(), Lost> {
+            self.board.rate(baud).await
         }
 
         fn clock(&self) -> Duration {
