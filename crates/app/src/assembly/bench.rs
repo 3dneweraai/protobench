@@ -166,7 +166,10 @@ impl App {
                 && let Ok(own) = Color32::from_hex(&wire.color)
             {
                 let wide = (scale * WIRE).clamp(2.0, 14.0);
-                painter.add(Shape::line(line, Stroke::new(wide, own.gamma_multiply(0.8))));
+                painter.add(Shape::line(
+                    line,
+                    Stroke::new(wide, own.gamma_multiply(0.8)),
+                ));
             }
         }
         let places = places(assembly, step);
