@@ -81,9 +81,15 @@ fn blink() -> Project {
 /// A red LED behind 220 Ω on a pin, with the middle on A0.
 fn seen_by_the_converter() -> Project {
     let mut project = Project::empty("seen", "seen.hex");
-    project.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("a5"), at("a9")]);
+    project.add_part(
+        Kind::ours("resistor").with("ohms", 220.0),
+        vec![at("a5"), at("a9")],
+    );
     let red = LedColor::Red;
-    project.add_part(Kind::Led { color: red }, vec![at("b9"), at("b10")]);
+    project.add_part(
+        Kind::ours("led").with_chosen("color", red.word()),
+        vec![at("b9"), at("b10")],
+    );
     for (from, to) in [("D8", "b5"), ("A0", "c9"), ("GND", "c10")] {
         project.add_wire(at(from), at(to));
     }
@@ -346,9 +352,9 @@ fn a_table_is_no_simulation_and_is_still_right() {
     // which takes a tenth of a volt more.
     let project = seen_by_the_converter();
     let mut there = project.clone();
-    there.parts[0].kind = Kind::Resistor { ohms: 242.0 * 1.5 };
+    there.parts[0].kind = Kind::ours("resistor").with("ohms", 242.0 * 1.5);
     let yellow = LedColor::Yellow;
-    there.parts[1].kind = Kind::Led { color: yellow };
+    there.parts[1].kind = Kind::ours("led").with_chosen("color", yellow.word());
     assert!(matches!(judged(&project, &there), Verdict::Right { .. }));
 }
 
@@ -441,8 +447,11 @@ fn no_pin_works_hard_whatever_is_wrong_on_the_table() {
 #[test]
 fn a_pin_a_button_puts_on_5v_is_never_held_low() {
     let mut project = Project::empty("button", "button.hex");
-    project.add_part(Kind::Button, vec![at("a5"), at("a8")]);
-    project.add_part(Kind::Resistor { ohms: 10e3 }, vec![at("b8"), at("b14")]);
+    project.add_part(Kind::ours("button"), vec![at("a5"), at("a8")]);
+    project.add_part(
+        Kind::ours("resistor").with("ohms", 10e3),
+        vec![at("b8"), at("b14")],
+    );
     for (from, to) in [("5V", "c5"), ("D4", "c8"), ("GND", "c14")] {
         project.add_wire(at(from), at(to));
     }
@@ -481,9 +490,18 @@ fn a_pin_a_button_puts_on_5v_is_never_held_low() {
 fn a_pin_that_5v_gets_to_through_an_led_alone_is_never_held_low() {
     let mut project = Project::empty("lights", "lights.hex");
     let red = LedColor::Red;
-    project.add_part(Kind::Led { color: red }, vec![at("a3"), at("a4")]);
-    project.add_part(Kind::Led { color: red }, vec![at("a8"), at("a9")]);
-    project.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("b9"), at("b13")]);
+    project.add_part(
+        Kind::ours("led").with_chosen("color", red.word()),
+        vec![at("a3"), at("a4")],
+    );
+    project.add_part(
+        Kind::ours("led").with_chosen("color", red.word()),
+        vec![at("a8"), at("a9")],
+    );
+    project.add_part(
+        Kind::ours("resistor").with("ohms", 220.0),
+        vec![at("b9"), at("b13")],
+    );
     for (from, to) in [
         ("5V", "B+1"),
         ("B+3", "c3"),
@@ -504,7 +522,7 @@ fn a_circuit_that_is_not_safe_is_refused() {
     assert_eq!(Plan::new(&project), Err(Refusal::Short));
 
     let mut project = blink();
-    let part = project.add_part(Kind::Button, vec![at("a24"), at("a27")]);
+    let part = project.add_part(Kind::ours("button"), vec![at("a24"), at("a27")]);
     project.add_wire(at("D1"), at("b24"));
     assert_eq!(Plan::new(&project), Err(Refusal::Cable(vec![part])));
 }
@@ -529,7 +547,7 @@ fn a_circuit_with_no_ground_yet_is_right_as_far_as_it_goes() {
 fn a_part_that_drives_a_pin_is_not_driven_against() {
     let mut project = Project::empty("motion", "motion.hex");
     let legs = project.loose(3);
-    let kind = Kind::MotionSensor { moving: false };
+    let kind = Kind::ours("motion_sensor").with("moving", 0.0);
     project.add_part(kind, legs.clone());
     for (from, to) in [
         (at("5V"), legs[0]),
@@ -541,7 +559,7 @@ fn a_part_that_drives_a_pin_is_not_driven_against() {
     let plan = Plan::new(&project).unwrap();
     assert_eq!(plan.left(), [(at("D7"), Left::Pushed)]);
     let mut there = project.clone();
-    there.parts[0].kind = Kind::MotionSensor { moving: true };
+    there.parts[0].kind = Kind::ours("motion_sensor").with("moving", 1.0);
     // Moving or not, it is as it should be.
     for there in [&project, &there] {
         let judge = Judge::new(&project, &plan, heard(&project, there)).unwrap();
@@ -598,7 +616,7 @@ fn the_uno_of_the_page_says_what_this_table_does() {
     // The first of its LEDs is the wrong way round there.
     let mut there = project.clone();
     let mut parts = there.parts.iter_mut();
-    let led = parts.find(|part| matches!(part.kind, Kind::Led { .. }));
+    let led = parts.find(|part| part.kind.is("led"));
     led.unwrap().legs.reverse();
     let plan = Plan::new(&project).unwrap();
     let mut board = Heeds {

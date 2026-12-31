@@ -760,7 +760,10 @@ mod tests {
         project.add_wire(from, to);
         let color = LedColor::Green;
         let legs = [28, 29].map(|column| Terminal::Hole { row: 7, column });
-        project.add_part(Kind::Led { color }, legs.to_vec());
+        project.add_part(
+            Kind::ours("led").with_chosen("color", color.word()),
+            legs.to_vec(),
+        );
         harness.state_mut().sim.open(opened).unwrap();
         // The picture follows it.
         harness.state_mut().settle();
@@ -799,7 +802,7 @@ mod tests {
             let mut harness = window(size, theme);
             harness.run_steps(4);
             let mut opened = harness.state().sim.opened.clone();
-            opened.project.parts[RESISTOR].kind = Kind::Resistor { ohms: 22.0 };
+            opened.project.parts[RESISTOR].kind = Kind::ours("resistor").with("ohms", 22.0);
             harness.state_mut().sim.open(opened).unwrap();
             harness.state_mut().settle();
             let burn = feature::action("burn").unwrap();

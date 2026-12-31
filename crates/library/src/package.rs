@@ -18,6 +18,12 @@ pub const FORMAT: u32 = 1;
 
 /// The most legs a part has.
 const LEGS: usize = 40;
+
+/// The most settings that are numbers a part has.
+pub const MOST_SETTINGS: usize = 8;
+
+/// The most settings that are one of a few a part has.
+pub const MOST_CHOICES: usize = 4;
 /// The longest a name in it is, in letters.
 const NAME: usize = 40;
 
@@ -852,6 +858,13 @@ impl Package {
         let is_long = |name: &str| name.chars().count() > NAME;
         if is_long(&written.letter) || legs.iter().any(|leg| is_long(&leg.name)) {
             return Err(format!("a name is up to {NAME} letters"));
+        }
+        let (settings, choices) = (written.settings.len(), written.choices.len());
+        if settings > MOST_SETTINGS || choices > MOST_CHOICES {
+            return Err(format!(
+                "a part has up to {MOST_SETTINGS} `settings` and {MOST_CHOICES} `choices`, not \
+                 {settings} and {choices}"
+            ));
         }
         if written.branches.is_empty() {
             return Err("nothing is between its legs: `branches` is empty".into());

@@ -1146,8 +1146,8 @@ mod tests {
         };
         for is_loose in [false, true] {
             for turn in 0..4_u8 {
-                let was = on_cable(Kind::Keypad, 0, is_loose);
-                let now = on_cable(Kind::Keypad, turn, is_loose);
+                let was = on_cable(Kind::ours("keypad"), 0, is_loose);
+                let now = on_cable(Kind::ours("keypad"), turn, is_loose);
                 let (from, to) = (stood(&was), stood(&now));
                 // Each key is where the turn takes it, under its picture.
                 assert_eq!(was.key_bodies.len(), now.key_bodies.len());
@@ -1166,7 +1166,7 @@ mod tests {
         // The cable ends at the side its connector is on, and goes over nothing
         // of the face on its way there.
         for turn in 1..4_u8 {
-            let scene = on_cable(Kind::Lcd, turn, false);
+            let scene = on_cable(Kind::ours("lcd"), turn, false);
             let way = scene.part_path(0, 0).unwrap();
             let start = terminal(Terminal::Hole { row: 0, column: 13 });
             assert!(way[0].distance(start) < 10.0, "{:?}", way[0]);

@@ -433,7 +433,7 @@ fn what_would_burn_is_told_and_leads_to_the_list_of_problems() {
 #[ignore = "needs a GPU, or lavapipe"]
 fn what_is_played_with_while_it_is_shown_is_not_kept() {
     let mut project = read(DIMMER);
-    project.parts[3].kind = Kind::Switch { closed: false };
+    project.parts[3].kind = Kind::ours("switch").with("closed", 0.0);
     project.parts[3].legs = ["c22", "c24"]
         .map(|leg| Terminal::parse(leg).unwrap())
         .into();
@@ -459,7 +459,7 @@ fn what_is_played_with_while_it_is_shown_is_not_kept() {
     harness.run_steps(1);
     harness.drop_at(at);
     harness.run_steps(3);
-    assert_eq!(switch(&harness).0, Kind::Switch { closed: true });
+    assert_eq!(switch(&harness).0, Kind::ours("switch").with("closed", 1.0));
     assert_eq!(harness.state().sim.opened, was);
     assert_eq!(kept::project(), Some(was.project));
 }

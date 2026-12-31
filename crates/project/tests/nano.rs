@@ -148,7 +148,7 @@ fn nothing_goes_under_the_board_or_on_its_own_holes() {
             .contains("stands on the breadboard")
     );
     let mut wrong = project;
-    wrong.add_part(Kind::Diode, vec![at("e2"), at("e20")]);
+    wrong.add_part(Kind::ours("diode"), vec![at("e2"), at("e20")]);
     assert!(
         wrong
             .check()
@@ -169,7 +169,10 @@ fn nothing_goes_under_the_board_or_on_its_own_holes() {
 #[test]
 fn its_3v3_pin_gives_that_voltage() {
     let mut project = Project::empty("Low", "blink.hex").on(nano());
-    let resistor = project.add_part(Kind::Resistor { ohms: 330.0 }, vec![at("b2"), at("b20")]);
+    let resistor = project.add_part(
+        Kind::ours("resistor").with("ohms", 330.0),
+        vec![at("b2"), at("b20")],
+    );
     project.add_wire(at("a20"), at("b14"));
     let current = run(&project, 1).current(resistor).abs();
     assert!((current - 0.01).abs() < 1e-4, "{current}");
@@ -221,7 +224,10 @@ fn two_hands_agree_on_one_board() {
     }
     // What they put where the board goes now has no place, and is told.
     let color = LedColor::Red;
-    theirs.add_part(Kind::Led { color }, vec![at("e1"), at("e2")]);
+    theirs.add_part(
+        Kind::ours("led").with_chosen("color", color.word()),
+        vec![at("e1"), at("e2")],
+    );
     let merged = Project::merge(&base, &ours, &theirs, Last::Ours);
     assert_eq!(merged.project.check(), Ok(()));
     assert_eq!(

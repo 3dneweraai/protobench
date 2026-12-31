@@ -49,7 +49,12 @@ fn a_pwm_pin_is_told_to_the_cycle() {
     let knob = project.parts.iter().position(|p| p.id == "R1").unwrap();
     let ohms = 10_000.0;
     built
-        .set(knob, Kind::Potentiometer { ohms, turn: 0.25 })
+        .set(
+            knob,
+            Kind::ours("potentiometer")
+                .with("ohms", ohms)
+                .with("turn", 0.25),
+        )
         .unwrap();
     run(&mut built, Span::from_ms(50));
     let probe = built.watch(Terminal::Digital(9)).unwrap();
@@ -74,7 +79,7 @@ fn a_pwm_pin_is_told_to_the_cycle() {
 fn a_capacitor_that_fills_is_told_along_its_curve() {
     let (project, mut built) = example!("stored", "blink/blink.hex");
     let part = |id: &str| project.parts.iter().position(|p| p.id == id).unwrap();
-    let is_capacitor = |k: &Kind| matches!(k, Kind::Electrolytic { .. });
+    let is_capacitor = |k: &Kind| k.is("electrolytic");
     let store = project.parts.iter().find(|p| is_capacitor(&p.kind));
     let probe = built.watch(store.unwrap().legs[0]).unwrap();
     // Long still before it starts to fill.
