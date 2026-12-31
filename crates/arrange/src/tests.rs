@@ -50,6 +50,13 @@ fn at(name: &str) -> Terminal {
     Terminal::parse(name).unwrap()
 }
 
+/// That of 220 Ω, as an example has it.
+fn resistor() -> Kind {
+    let blink = example("blink");
+    let mut parts = blink.parts.iter();
+    parts.find(|part| part.id == "R1").unwrap().kind
+}
+
 /// Said where the log of the CI shows it even when all is well.
 fn say(text: &str) {
     let _ = writeln!(std::io::stderr(), "{text}");
@@ -869,7 +876,7 @@ fn an_example_goes_on_a_nano_and_back() {
 fn a_leg_goes_in_the_column_of_its_pin_with_no_wire() {
     let mut project = Project::empty("one", "one.hex").on(nano());
     // From pin 5, in `g8`, to the ground in `g12`, by three wires and a row.
-    project.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("b20"), at("b24")]);
+    project.add_part(resistor(), vec![at("b20"), at("b24")]);
     project.add_wire(at("h8"), at("a20"));
     project.add_wire(at("a24"), at("a26"));
     project.add_wire(at("c26"), at("h12"));
@@ -891,13 +898,13 @@ fn what_another_board_has_no_place_for_is_told() {
 
     // A pin it has not.
     let mut low = there;
-    low.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("b2"), at("b20")]);
+    low.add_part(resistor(), vec![at("b2"), at("b20")]);
     let pin = Terminal::Three;
     assert_eq!(change_board(&low, uno), Err(Why::NoPin { pin }));
 
     // A locked part where it goes, and one that is not in its way.
     let mut held = empty;
-    held.add_part(Kind::Resistor { ohms: 220.0 }, vec![at("c2"), at("c6")]);
+    held.add_part(resistor(), vec![at("c2"), at("c6")]);
     held.parts[0].locked = true;
     assert_eq!(change_board(&held, nano), Err(Why::Held { part: 0 }));
     held.parts[0].legs = vec![at("c20"), at("c24")];
