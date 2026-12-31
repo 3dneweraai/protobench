@@ -117,7 +117,12 @@ impl Ground {
 
     /// Puts something on it. Passing over costs `cost` a step.
     pub(crate) fn cover(&mut self, body: &Body, margin: f32, cost: f32) {
-        for cell in 0..self.height.len() {
+        // Those it can be over, and one more all around.
+        let corner = |x: f32, z: f32| cell_at(Vec2::new(x, z));
+        let low = corner(body.min.x - margin - CELL, body.min.z - margin - CELL);
+        let high = corner(body.max.x + margin + CELL, body.max.z + margin + CELL);
+        let lines = (low / WIDE..=high / WIDE).map(|z| z * WIDE);
+        for cell in lines.flat_map(|line| line + low % WIDE..=line + high % WIDE) {
             let at = middle(cell);
             let inside = at.x > body.min.x - margin
                 && at.x < body.max.x + margin
@@ -140,135 +145,176 @@ impl Ground {
     }
 }
 
+/// How many wires there are in a cell and around it. Those that go sideways are
+/// counted first, and then those that go to the front or to the back.
+#[derive(Clone, Copy, Default)]
+struct Near {
+    here: [u16; 2],
+    /// Two and three cells to a side of one that goes that way.
+    two_off: [u16; 2],
+    three_off: [u16; 2],
+    /// In the eight cells that touch it.
+    around: u16,
+}
+
 /// Which wires go through each cell, and which way.
 struct Traffic {
     /// How much of the cost of meeting them counts.
     weight: f32,
-    cells: Vec<Vec<(usize, usize)>>,
+    cells: Vec<Near>,
 }
 
 impl Traffic {
     fn new() -> Self {
         Self {
             weight: 1.0,
-            cells: vec![Vec::new(); WIDE * DEEP],
+            cells: vec![Near::default(); WIDE * DEEP],
         }
     }
 
-    fn add(&mut self, wire: usize, path: &[usize]) {
+    /// Puts a wire there, or takes it away.
+    fn count(&mut self, path: &[usize], is_there: bool) {
+        let by = |count: &mut u16| {
+            *count = if is_there { *count + 1 } else { *count - 1 };
+        };
         for (n, &cell) in path.iter().enumerate() {
             let way = |a: usize, b: usize| (0..4).find(|w| step(a, *w) == Some(b));
             let next = path.get(n + 1).and_then(|next| way(cell, *next));
             let last = n.checked_sub(1).and_then(|p| way(path[p], cell));
-            self.cells[cell].push((wire, next.or(last).unwrap_or(0)));
-        }
-    }
-
-    fn remove(&mut self, wire: usize) {
-        for cell in &mut self.cells {
-            cell.retain(|(w, _)| *w != wire);
-        }
-    }
-
-    /// What it costs to step into `to`, going `way`, for the wires already
-    /// there.
-    fn cost(&self, to: usize, way: usize) -> f32 {
-        let there = self.cells[to].iter();
-        let cost = there.map(|(_, other)| match turn(way, *other) {
-            1 => CROSS,
-            _ => LIE_ON,
-        });
-        cost.sum()
-    }
-
-    /// Whether another wire is in a cell that touches this one.
-    fn near(&self, cell: usize) -> bool {
-        let taken = |c: usize| !self.cells[c].is_empty();
-        (0..4).any(|way| {
-            let side = step(cell, way);
-            let corner = side.and_then(|c| step(c, (way + 1) % 4));
-            side.is_some_and(taken) || corner.is_some_and(taken)
-        })
-    }
-
-    /// Whether another wire is `distance` cells to a side, along `way`.
-    fn beside(&self, cell: usize, way: usize, distance: usize) -> bool {
-        [(way + 1) % 4, (way + 3) % 4].into_iter().any(|side| {
-            let mut at = Some(cell);
-            for _ in 0..distance {
-                at = at.and_then(|c| step(c, side));
+            let way = next.or(last).unwrap_or(0);
+            by(&mut self.cells[cell].here[way % 2]);
+            for side in [(way + 1) % 4, (way + 3) % 4] {
+                let two = step(cell, side).and_then(|c| step(c, side));
+                if let Some(two) = two {
+                    by(&mut self.cells[two].two_off[way % 2]);
+                }
+                if let Some(three) = two.and_then(|c| step(c, side)) {
+                    by(&mut self.cells[three].three_off[way % 2]);
+                }
             }
-            at.is_some_and(|c| {
-                let along = |(_, other): &(usize, usize)| turn(way, *other) != 1;
-                self.cells[c].iter().any(along)
-            })
-        })
+            for way in 0..4 {
+                let side = step(cell, way);
+                let corner = side.and_then(|c| step(c, (way + 1) % 4));
+                for touched in [side, corner].into_iter().flatten() {
+                    by(&mut self.cells[touched].around);
+                }
+            }
+        }
     }
 }
 
-/// The cheapest way from one cell to another.
-fn search(ground: &Ground, traffic: &Traffic, from: usize, to: usize) -> (Vec<usize>, f32) {
-    // In thousandths, so they sort.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let key = |cost: f32| (cost * 1e3) as u64;
-    let far = |cell: usize| {
-        let apart = (middle(cell) - middle(to)).abs() / CELL;
-        (apart.x + apart.y) * CHEAPEST
-    };
-    let mut best = vec![f32::INFINITY; WIDE * DEEP * 4];
-    let mut before = vec![usize::MAX; WIDE * DEEP * 4];
-    let mut queue = BinaryHeap::new();
-    for way in 0..4 {
-        best[from * 4 + way] = 0.0;
-        queue.push(Reverse((key(far(from)), from * 4 + way)));
+/// A state that no way got to yet.
+const NOBODY: u32 = u32::MAX;
+
+/// Looks for ways, one after another, over the same desk.
+struct Search<'a> {
+    ground: &'a Ground,
+    /// The middle of every cell.
+    middles: Vec<Vec2>,
+    /// What it costs to be in a cell having come by each of the four ways, and
+    /// from where: a state is four times the cell, and the way.
+    best: Vec<f32>,
+    before: Vec<u32>,
+    /// The states with something in them, to be emptied after.
+    seen: Vec<u32>,
+    /// By what it costs at best, in thousandths, and then by state.
+    queue: BinaryHeap<Reverse<(u64, u32)>>,
+}
+
+impl<'a> Search<'a> {
+    fn new(ground: &'a Ground) -> Self {
+        Self {
+            ground,
+            middles: (0..WIDE * DEEP).map(middle).collect(),
+            best: vec![f32::INFINITY; WIDE * DEEP * 4],
+            before: vec![NOBODY; WIDE * DEEP * 4],
+            seen: Vec::new(),
+            queue: BinaryHeap::new(),
+        }
     }
-    let mut end = None;
-    while let Some(Reverse((reached, state))) = queue.pop() {
-        let (cell, way) = (state / 4, state % 4);
-        if cell == to {
-            end = Some(state);
-            break;
+
+    fn reach(&mut self, state: usize, cost: f32, before: u32, at_best: f32) {
+        // In thousandths, so they sort. There are fewer than a hundred
+        // thousand states.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let (key, own) = ((at_best * 1e3) as u64, state as u32);
+        if self.best[state].is_infinite() {
+            self.seen.push(own);
         }
-        if reached > key(best[state] + far(cell)) {
-            continue;
+        self.best[state] = cost;
+        self.before[state] = before;
+        self.queue.push(Reverse((key, own)));
+    }
+
+    /// The cheapest way from one cell to another.
+    fn way(&mut self, traffic: &Traffic, from: usize, to: usize) -> Vec<usize> {
+        for state in self.seen.drain(..) {
+            self.best[state as usize] = f32::INFINITY;
+            self.before[state as usize] = NOBODY;
         }
-        for next_way in 0..4 {
-            let Some(next) = step(cell, next_way) else {
-                continue;
-            };
-            let mut here = if next == to { 1.0 } else { ground.cost[next] };
-            if traffic.beside(next, next_way, 3) && ground.cost[next] < 2.0 {
-                here *= CHEAPEST;
+        self.queue.clear();
+        let goal = self.middles[to];
+        let far = |at: Vec2| {
+            let apart = (at - goal).abs() / CELL;
+            (apart.x + apart.y) * CHEAPEST
+        };
+        let start = far(self.middles[from]);
+        for way in 0..4 {
+            self.reach(from * 4 + way, 0.0, NOBODY, start);
+        }
+        let mut end = None;
+        while let Some(Reverse((reached, own))) = self.queue.pop() {
+            let state = own as usize;
+            let (cell, way) = (state / 4, state % 4);
+            if cell == to {
+                end = Some(state);
+                break;
             }
-            let mut cost = best[state] + here + TURN[turn(way, next_way)];
-            if next != to {
-                cost += traffic.cost(next, next_way) * traffic.weight;
-                if traffic.near(next) {
-                    cost += TOO_CLOSE;
-                } else if traffic.beside(next, next_way, 2) {
-                    cost += CLOSE;
+            let so_far = self.best[state];
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let is_old = reached > ((so_far + far(self.middles[cell])) * 1e3) as u64;
+            if is_old {
+                continue;
+            }
+            for next_way in 0..4 {
+                let Some(next) = step(cell, next_way) else {
+                    continue;
+                };
+                let (near, along) = (&traffic.cells[next], next_way % 2);
+                let bare = self.ground.cost[next];
+                let mut here = if next == to { 1.0 } else { bare };
+                if near.three_off[along] > 0 && bare < 2.0 {
+                    here *= CHEAPEST;
+                }
+                let mut cost = so_far + here + TURN[turn(way, next_way)];
+                if next != to {
+                    let met = f32::from(near.here[1 - along]) * CROSS
+                        + f32::from(near.here[along]) * LIE_ON;
+                    cost += met * traffic.weight;
+                    if near.around > 0 {
+                        cost += TOO_CLOSE;
+                    } else if near.two_off[along] > 0 {
+                        cost += CLOSE;
+                    }
+                }
+                let there = next * 4 + next_way;
+                if cost < self.best[there] {
+                    self.reach(there, cost, own, cost + far(self.middles[next]));
                 }
             }
-            let there = next * 4 + next_way;
-            if cost < best[there] {
-                best[there] = cost;
-                before[there] = state;
-                queue.push(Reverse((key(cost + far(next)), there)));
-            }
         }
+        // Every cell can be reached: at worst the way is expensive.
+        let Some(mut state) = end else {
+            return vec![from, to];
+        };
+        let mut path = vec![state / 4];
+        while self.before[state] != NOBODY {
+            state = self.before[state] as usize;
+            path.push(state / 4);
+        }
+        path.reverse();
+        path
     }
-    // Every cell can be reached: at worst the way is expensive.
-    let Some(mut state) = end else {
-        return (vec![from, to], f32::INFINITY);
-    };
-    let cost = best[state];
-    let mut path = vec![state / 4];
-    while before[state] != usize::MAX {
-        state = before[state];
-        path.push(state / 4);
-    }
-    path.reverse();
-    (path, cost)
 }
 
 /// The path of every wire, from the top of one hole to the top of the other.
@@ -286,27 +332,34 @@ pub(crate) fn route(ground: &mut Ground, ends: &[(Vec3, Vec3)]) -> Vec<Vec<Vec3>
     order.sort_by(|a, b| length(*a).total_cmp(&length(*b)));
 
     let mut traffic = Traffic::new();
-    let mut paths = vec![Vec::new(); ends.len()];
-    for (round, weight) in ROUNDS.into_iter().enumerate() {
+    let mut search = Search::new(ground);
+    let mut paths: Vec<Vec<usize>> = vec![Vec::new(); ends.len()];
+    // How many wires in a row found again the way they had, with the cost of
+    // meeting others at its whole: once all did, none would find another.
+    let mut settled = 0;
+    'rounds: for weight in ROUNDS {
+        let is_whole = weight >= 1.0 && traffic.weight >= 1.0;
         traffic.weight = weight;
-        let mut settled = true;
         for &wire in &order {
-            traffic.remove(wire);
+            traffic.count(&paths[wire], false);
             let (from, to) = ends[wire];
-            let (path, _) = search(ground, &traffic, cell_at(flat(from)), cell_at(flat(to)));
-            settled &= path == paths[wire];
-            traffic.add(wire, &path);
+            let path = search.way(&traffic, cell_at(flat(from)), cell_at(flat(to)));
+            let is_same = path == paths[wire];
+            traffic.count(&path, true);
             paths[wire] = path;
-        }
-        if settled && round > 0 && weight >= 1.0 {
-            break;
+            settled = if is_same { settled + 1 } else { 0 };
+            if is_whole && settled >= order.len() {
+                break 'rounds;
+            }
         }
     }
 
     let mut done: Vec<Vec<Vec3>> = vec![Vec::new(); ends.len()];
+    let mut laid = Laid(vec![Vec::new(); WIDE * DEEP]);
     for &wire in &order {
         let corners = corners(&paths[wire], ends[wire]);
-        done[wire] = lay(ground, &rounded(&corners), ends[wire], &done);
+        done[wire] = lay(ground, &rounded(&corners), ends[wire], &laid);
+        laid.add(&done[wire]);
     }
     done
 }
@@ -377,9 +430,34 @@ fn rounded(corners: &[Vec2]) -> Vec<Vec2> {
     points
 }
 
+/// The points of the wires that are there already, by cell.
+struct Laid(Vec<Vec<Vec3>>);
+
+impl Laid {
+    fn add(&mut self, path: &[Vec3]) {
+        for at in path {
+            self.0[cell_at(Vec2::new(at.x, at.z))].push(*at);
+        }
+    }
+
+    /// How high a wire has to be to go over those at a point.
+    fn over(&self, point: Vec2) -> f32 {
+        let cell = cell_at(point);
+        let (x, z) = (cell % WIDE, cell / WIDE);
+        let lines = z.saturating_sub(2)..=(z + 2).min(DEEP - 1);
+        let cells = lines.flat_map(|z| {
+            let line = x.saturating_sub(2)..=(x + 2).min(WIDE - 1);
+            line.map(move |x| z * WIDE + x)
+        });
+        let there = cells.flat_map(|cell| &self.0[cell]);
+        let met = there.filter(|at| Vec2::new(at.x, at.z).distance(point) < 2.2 * RADIUS);
+        met.fold(0.0, |top, at| top.max(at.y + 2.15 * RADIUS))
+    }
+}
+
 /// Lays a wire on what is under it: out of one hole, down to rest, over what
 /// it has to cross, and up into the other.
-fn lay(ground: &Ground, way: &[Vec2], (from, to): (Vec3, Vec3), others: &[Vec<Vec3>]) -> Vec<Vec3> {
+fn lay(ground: &Ground, way: &[Vec2], (from, to): (Vec3, Vec3), others: &Laid) -> Vec<Vec3> {
     let mut along = vec![0.0];
     for pair in way.windows(2) {
         along.push(along[along.len() - 1] + pair[0].distance(pair[1]));
@@ -392,12 +470,7 @@ fn lay(ground: &Ground, way: &[Vec2], (from, to): (Vec3, Vec3), others: &[Vec<Ve
         .iter()
         .zip(&along)
         .map(|(point, &s)| {
-            let mut rest = ground.under(*point) + RADIUS + 0.12;
-            for other in others.iter().flatten() {
-                if Vec2::new(other.x, other.z).distance(*point) < 2.2 * RADIUS {
-                    rest = rest.max(other.y + 2.15 * RADIUS);
-                }
-            }
+            let mut rest = (ground.under(*point) + RADIUS + 0.12).max(others.over(*point));
             // The ends have a part of their own under them: their header.
             let near = s.min(length - s);
             if near < 2.0 {
@@ -547,6 +620,41 @@ mod tests {
         }
         let top = wire.iter().fold(0.0_f32, |top, p| top.max(p.y));
         assert!(top < part.max.y, "over it, at {top}, and not around");
+    }
+
+    #[test]
+    fn a_wire_is_counted_where_it_goes_and_beside_it_until_it_is_taken_away() {
+        let cell = |x: usize, z: usize| z * WIDE + x;
+        // In the corner of the desk, where there is less around it.
+        let path: Vec<usize> = (0..6).map(|x| cell(x, 1)).collect();
+        let mut traffic = Traffic::new();
+        traffic.count(&path, true);
+        assert_eq!(traffic.cells[cell(3, 1)].here, [1, 0]);
+        assert_eq!(traffic.cells[cell(3, 3)].two_off, [1, 0]);
+        assert_eq!(traffic.cells[cell(3, 4)].three_off, [1, 0]);
+        assert_eq!(traffic.cells[cell(3, 0)].around, 3);
+        assert_eq!(traffic.cells[cell(3, 5)].around, 0);
+        traffic.count(&path, false);
+        let is_empty = |near: &Near| near.here == [0; 2] && near.around == 0;
+        assert!(traffic.cells.iter().all(is_empty));
+    }
+
+    #[test]
+    fn a_wire_over_another_is_as_high_as_looking_at_all_of_them_tells() {
+        let wire = &wires(&[("a3", "j28")])[0];
+        let mut laid = Laid(vec![Vec::new(); WIDE * DEEP]);
+        laid.add(wire);
+        let start = hole("a1");
+        for n in 0..400_u16 {
+            let (x, z) = (f32::from(n % 20) * 3.7, f32::from(n / 20) * -1.3);
+            let point = Vec2::new(start.x + x, start.z + z);
+            let met = wire.iter().filter(|at| {
+                let at = Vec2::new(at.x, at.z);
+                at.distance(point) < 2.2 * RADIUS
+            });
+            let top = met.fold(0.0_f32, |top, at| top.max(at.y + 2.15 * RADIUS));
+            assert!((laid.over(point) - top).abs() < 1e-6, "{point}");
+        }
     }
 
     #[test]

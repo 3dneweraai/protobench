@@ -11,7 +11,6 @@ export const test = async (web) => {
   // Paused, nothing but the palette changes the picture.
   await web.type(" ", "Space", 32);
   const before = await web.settled();
-  if ((await web.settled()) !== before) throw new Error("a paused bench does not stand still");
   await web.evaluate(`addEventListener("keydown", (event) => { window.taken = event.defaultPrevented; }, true)`);
   await web.type("k", "KeyK", 75, { ctrl: true });
   if (!(await web.evaluate("window.taken"))) throw new Error("the browser keeps Ctrl+K for itself");

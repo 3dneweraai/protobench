@@ -2,27 +2,31 @@ name: CI
 
 # Three sizes. A pull request that keeps to its own files is answered in a few
 # minutes: the lint, the tests of the workspace, the page in a browser, and the
-# window tests of the modules it touches. What reaches main has every window
-# test besides, since that is where pull requests meet. Everything (Windows,
-# the action, a real bootloader, KiCad, the oldest compiler, the licenses)
-# runs by the clock, when it is asked by hand (`gh workflow run CI --ref
-# <branch>`), and for a pull request that changes how things are built or
-# checked. `scripts/ci-scope.sh` is where that is decided, and `docs/ci.md`
-# tells it to a person. The site is not built here: see `site.yml`.
+# window tests of the modules it touches. What reaches main has the same with
+# no window, and every window test once an hour, since that is where pull
+# requests meet. Everything (Windows, the action, a real bootloader, KiCad, the
+# oldest compiler, the licenses) runs four times a day, when it is asked by
+# hand (`gh workflow run CI --ref <branch>`), and for a pull request that
+# changes how things are built or checked. `scripts/ci-scope.sh` is where that
+# is decided, and `docs/ci.md` tells it to a person. The site is not built
+# here: see `site.yml`.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
   schedule:
+    # Everything.
     - cron: "23 1,7,13,19 * * *"
+    # Every window test, on main.
+    - cron: "47 * * * *"
 
 # A pull request that is pushed again is checked anew, and what was running for
 # it is stopped. What reaches main is never stopped: one more thing reaching
 # main waits for it, the newest one alone. The run of the clock waits for none
 # of them.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.schedule }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -52,12 +56,14 @@ jobs:
       - id: scope
         env:
           EVENT: ${{ github.event_name }}
+          CLOCK: ${{ github.event.schedule }}
         run: |
           if [ "$EVENT" = pull_request ]; then
             git diff --name-only HEAD^1 HEAD > changed
           else
             : > changed
           fi
+          if [ "$CLOCK" = "47 * * * *" ]; then EVENT=hourly; fi
           scripts/ci-scope.sh "$EVENT" < changed | tee -a "$GITHUB_OUTPUT"
 
   lint:

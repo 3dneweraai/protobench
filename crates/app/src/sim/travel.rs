@@ -215,6 +215,8 @@ impl Sim {
         let short = told.checked_sub(1).map(|last| &self.travel.told[last].1);
         let short = short.unwrap_or(&none);
         self.record = ahead.record.again(short, self.seconds());
+        // Which parts are burnt is of the bench, that is there already.
+        self.record.note_burnt(&self.built);
         self.did = Did::default();
         self.heard.go_to(now.as_ps());
         self.unsent = if self.built.is_behind() {
