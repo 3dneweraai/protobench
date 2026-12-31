@@ -87,6 +87,26 @@ const ACTIONS: &[Action] = &[
         },
     )
     .unless(is_nowhere),
+    Action::new(
+        "remix",
+        Section::Project,
+        ["Make my copy", "Fazer minha cópia"],
+        "remix fork duplicate github copiar duplicar",
+        Sign::Icon(icon::PLUS),
+        |app, _| {
+            if is_theirs(app) {
+                app.copy_theirs();
+            }
+        },
+    )
+    .unless(|app| {
+        (!is_theirs(app)).then(|| {
+            tr(
+                "It is for a project of someone else",
+                "É para um projeto de outra pessoa",
+            )
+        })
+    }),
 ];
 
 /// Two links of a chain.
@@ -100,6 +120,12 @@ fn chain(painter: &Painter, middle: Pos2, ink: Color32) {
 
 fn standing(app: &App) -> Standing {
     app.github.standing(&app.sim.opened.project)
+}
+
+/// Whether what is on the bench is as someone else published it, and there is
+/// an account for a copy to go to.
+fn is_theirs(app: &App) -> bool {
+    app.github.account.is_some() && matches!(standing(app), Standing::Theirs(_))
 }
 
 /// Why what is on the bench has no page to give anyone, when it has none.
@@ -397,6 +423,7 @@ impl App {
                 Event::Connected(login) => {
                     let connected = tr("Connected to GitHub as", "Conectado ao GitHub como");
                     self.tell(&format!("{connected} @{login}."));
+                    self.offer_copy();
                 }
                 Event::Published {
                     published,
@@ -474,6 +501,7 @@ impl App {
             let opened = tr("Opened from GitHub:", "Aberto do GitHub:");
             self.tell(&format!("{opened} {}.", at.unwrap_or_default()));
         }
+        self.offer_copy();
     }
 
     /// Gives the project another name. Nothing restarts, and there is nothing
@@ -769,6 +797,12 @@ impl App {
             ui.set_min_height(tall);
             Self::said_of(ui, &standing);
         });
+        if matches!(standing, Standing::Theirs(_)) {
+            let copy = tr("Make my copy now", "Fazer minha cópia agora");
+            if theme::button(ui, icon::PLUS, copy, t.ink).clicked() {
+                self.copy_theirs();
+            }
+        }
         ui.horizontal(|ui| {
             let at = match &standing {
                 Standing::Kept(at) | Standing::Theirs(at) => Some(at),
@@ -951,6 +985,7 @@ pub(crate) mod tests {
             ("publicar", "github"),
             ("iframe", "embed"),
             ("incorporar", "embed"),
+            ("remix", "remix"),
         ]);
     }
 
@@ -1361,6 +1396,46 @@ pub(crate) mod tests {
         let copied = egui::OutputCommand::CopyText(code);
         let commands = &harness.output().platform_output.commands;
         assert!(commands.contains(&copied), "{commands:?}");
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_link_that_asks_for_a_copy_makes_one_only_when_told_to() {
+        let copy = tr("Make my copy now", "Fazer minha cópia agora");
+        for (size, name) in [(SIZE, "remix"), (vec2(390.0, 760.0), "phone-remix")] {
+            let mut harness = window(size, egui::Theme::Light);
+            harness.run_steps(4);
+            let theirs = grace_publishes();
+            // With no account it says how to connect one.
+            harness.state_mut().github.disconnect();
+            harness.run_steps(2);
+            harness.state_mut().visit.copies = true;
+            harness.state_mut().open_link(link(&theirs));
+            harness.run_steps(10);
+            assert!(shows(
+                &harness,
+                tr("Connect your GitHub", "Conecte seu GitHub")
+            ));
+            picture(&mut harness, &format!("{name}-connect.png"));
+
+            // Connected, the panel offers the copy, and nothing was made yet.
+            harness.state_mut().github.token = github().borrow_mut().connect("bob");
+            harness.state_mut().github.connect();
+            harness.run_steps(8);
+            picture(&mut harness, &format!("{name}.png"));
+            assert!(shows(&harness, copy));
+            assert_eq!(github().borrow().repositories(), [theirs.as_str()]);
+
+            harness.get_by_label(copy).click();
+            harness.run_steps(24);
+            let at = harness.state().sim.opened.project.repository.clone();
+            assert_eq!(at.as_deref(), Some("bob/crossing-of-grace"));
+            assert!(!harness.state().visit.here);
+            let github = github();
+            let github = github.borrow();
+            assert_eq!(github.repositories().len(), 2);
+            assert!(github.files("bob/crossing-of-grace").is_some());
+        }
     }
 
     #[test]

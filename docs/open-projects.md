@@ -294,6 +294,11 @@ project that is on GitHub copies its link, and the code that puts the bench in
 another page. The address of the place is `PAGE`, in
 `crates/publish/src/address.rs`.
 
+With `&remix` after it, which is "Remix" in that page, the window offers a copy
+in a repository of the person's: it asks for an account, if there is none, and
+opens the panel of GitHub, where "Make my copy now" is. It makes none by itself,
+for anyone can send a link.
+
 - **It takes no account to look.** Whoever has the link sees the project,
   whose it is and its license, and it runs: paused, restarted, slower or
   faster, looked at from any side. A switch is flipped, a button is held, a

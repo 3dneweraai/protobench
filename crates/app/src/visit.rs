@@ -66,6 +66,9 @@ pub(crate) struct Visit {
     titled: String,
     /// Whether the person, with no account, asked how to connect one.
     connecting: bool,
+    /// Whether the link asked for a copy of the project it names, which is
+    /// still to be offered.
+    pub(crate) copies: bool,
     /// Whether the controls show. Until that is said, where they have room.
     pub(crate) hands: Option<bool>,
     /// The part held down from its control, and which key of it.
@@ -95,7 +98,37 @@ pub(crate) fn is_as_it_came(linked: Option<&Project>, bench: &Project) -> bool {
     })
 }
 
+/// Whether a link asks for a copy of the project it names, as "Remix" does in
+/// the public page of one: `?open=owner/name&remix`.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) fn asks_for_a_copy(query: &str) -> bool {
+    let query = query.strip_prefix('?').unwrap_or(query);
+    query.split('&').any(|pair| pair == "remix")
+}
+
 impl App {
+    /// Shows how to have a copy of the project that a link asked to copy: an
+    /// account first, and then the panel with what makes one. It is made only
+    /// when the person says so there, for anyone can send a link.
+    pub(crate) fn offer_copy(&mut self) {
+        if !self.visit.copies || !self.visit.here {
+            return;
+        }
+        if self.github.account.is_none() {
+            self.visit.connecting = true;
+            return;
+        }
+        self.visit.copies = false;
+        self.open_menu("github");
+    }
+
+    /// Puts a copy of someone else's project in a repository of the person's,
+    /// with nothing built on it yet.
+    pub(crate) fn copy_theirs(&mut self) {
+        let project = self.sim.opened.project.clone();
+        self.github.keep_it(&project, self.now);
+    }
+
     /// Says something that stays for that many seconds.
     pub(crate) fn tell_for(&mut self, text: &str, seconds: f64) {
         self.said = Some((text.to_owned(), self.now + seconds));
@@ -130,6 +163,7 @@ impl App {
     /// bench stays as it was.
     pub(crate) fn trouble(&mut self, text: &str) {
         if self.visit.pending.take().is_some() {
+            self.visit.copies = false;
             self.tell_for(text, LONG);
         } else {
             self.tell(text);
@@ -145,6 +179,8 @@ impl App {
             .is_some_and(|(asked, at)| asked.eq_ignore_ascii_case(at));
         if is_it {
             self.visit.linked = Some(project.clone());
+        } else {
+            self.visit.copies = false;
         }
         is_it
     }
@@ -789,6 +825,22 @@ mod tests {
             Project::read(include_str!("../../../examples/crossing/crossing.json")).unwrap();
         project.repository = Some("grace/crossing".to_owned());
         project
+    }
+
+    #[test]
+    fn a_link_asks_for_a_copy_only_in_so_many_words() {
+        for query in ["?open=ada/lamp&remix", "open=ada/lamp&remix&x=1"] {
+            assert!(asks_for_a_copy(query), "{query}");
+        }
+        for query in [
+            "",
+            "?",
+            "?open=ada/remix",
+            "?open=ada/lamp&remixed",
+            "?x=remix",
+        ] {
+            assert!(!asks_for_a_copy(query), "{query}");
+        }
     }
 
     #[test]
