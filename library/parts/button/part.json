@@ -6,8 +6,8 @@
   "alike": true,
   "presses": 1,
   "legs": [
-    {"heavy": true},
-    {"heavy": true}
+    {},
+    {}
   ],
   "branches": [
     {"between": [1, 2], "how": "contact", "strong": true}

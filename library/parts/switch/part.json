@@ -8,8 +8,8 @@
     {"name": "closed", "rest": 0, "unit": "yes_or_no"}
   ],
   "legs": [
-    {"heavy": true},
-    {"heavy": true}
+    {},
+    {}
   ],
   "branches": [
     {"between": [1, 2], "how": "contact", "closed": "closed", "strong": true}

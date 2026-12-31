@@ -8,8 +8,8 @@
     {"name": "celsius", "from": -55, "to": 150, "rest": 0, "unit": "celsius"}
   ],
   "legs": [
-    {"heavy": true},
-    {"heavy": true}
+    {},
+    {}
   ],
   "branches": [
     {"between": [1, 2], "how": "resists"}

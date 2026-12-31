@@ -8,8 +8,8 @@
     {"name": "ohms", "above": 0, "unit": "ohm"}
   ],
   "legs": [
-    {"heavy": true},
-    {"heavy": true}
+    {},
+    {}
   ],
   "branches": [
     {"between": [1, 2], "how": "resists", "strong": "ohms < 200"}
