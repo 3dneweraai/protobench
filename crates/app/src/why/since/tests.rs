@@ -35,11 +35,11 @@ fn wish(deed: Deed) -> Wish {
     }
 }
 
-fn find(sim: &mut Sim, deed: Deed, at_once: Duration) -> Since {
+fn find(sim: &mut Sim, deed: Deed) -> Since {
     sim.recall_the_last_seconds();
     let answer = sim.why(wish(deed)).unwrap();
-    let sought = answer.sought().unwrap();
-    Since::find(&mut sim.built, &answer, sought, at_once).unwrap()
+    let mut search = sim.built.search(answer.sought().unwrap());
+    Since::find(&mut sim.built, &answer, &mut search, LONG).unwrap()
 }
 
 fn ms(at: Time) -> u64 {
@@ -54,7 +54,7 @@ fn when_a_light_went_off_is_found_however_long_ago() {
     sim.remember(MOST);
     sim.run_for(Span::from_ms(13_000));
     let end = sim.built.bench.now();
-    let Since::Worked(at) = find(&mut sim, Deed::Lights, LONG) else {
+    let Since::Worked(at) = find(&mut sim, Deed::Lights) else {
         panic!("it was lit");
     };
     assert!((450..550).contains(&ms(at)), "{at:?}");
@@ -66,20 +66,26 @@ fn when_a_light_went_off_is_found_however_long_ago() {
     let answer = sim.why(wish(Deed::Lights)).unwrap();
     assert!(answer.works(), "{:?}", answer.stop());
 
-    // In no time at all it gets a piece back, and from there the next.
+    // In no time at all it gets a piece back, and the next goes on from it,
+    // with the bench at the end again meanwhile.
     sim.go_to(end);
-    let mut left = 200;
-    let mut last = end;
+    sim.recall_the_last_seconds();
+    let answer = sim.why(wish(Deed::Lights)).unwrap();
+    let mut search = sim.built.search(answer.sought().unwrap());
+    let (mut left, mut last) = (200, end);
     let found = loop {
-        match find(&mut sim, Deed::Lights, Duration::ZERO) {
+        let since = Since::find(&mut sim.built, &answer, &mut search, Duration::ZERO);
+        match since.unwrap() {
             Since::Further(at) => {
                 assert!(at < last && left > 0, "{at:?} {left}");
                 (last, left) = (at, left - 1);
-                sim.go_to(at);
+                sim.go_to(end);
+                assert!(!sim.is_back());
             }
             other => break other,
         }
     };
+    assert!(left < 199, "it took more than one");
     assert_eq!(found, Since::Worked(at));
 }
 
@@ -90,7 +96,7 @@ fn what_never_worked_is_not_said_to_have_stopped() {
     // Recorded only once it was off.
     sim.remember(MOST);
     sim.run_for(Span::from_ms(11_000));
-    let since = find(&mut sim, Deed::Lights, LONG);
+    let since = find(&mut sim, Deed::Lights);
     assert!(
         matches!(since, Since::Never(from) if ms(from) == 1_000),
         "{since:?}"

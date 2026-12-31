@@ -11,7 +11,9 @@ use eframe::egui::{
     self, Align, Color32, Context, Id, Key, LayerId, Layout, Modifiers, Painter, Pos2, Rect,
     Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
-use protobench_project::{Answer, Check, Deed, Kind, Part, Project, State, Step, Told, Wish};
+use protobench_project::{
+    Answer, Check, Deed, Kind, Part, Project, Search, State, Step, Told, Wish,
+};
 use protobench_view::Thing;
 
 use crate::{
@@ -76,6 +78,8 @@ struct Asking {
     part: Option<String>,
     deed: Option<Deed>,
     when: Option<String>,
+    /// A search for when it stopped that did not get there yet.
+    search: Option<(Wish, Search)>,
     /// The step that was clicked, to be seen on the bench.
     step: Option<usize>,
     /// What was asked when where it stops was last brought into view.

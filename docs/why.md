@@ -27,8 +27,8 @@ Ten seconds do not tell when something stopped. With the run being
 **When did it stop?** under it. It looks back in the recording for the last change
 of that pin, takes the whole bench to that instant and says whether it worked until
 then. From there the run can be stepped, looked at or gone on from, as from any
-other place of the line. What is too far back for one click is looked for with
-another, from where the first got to.
+other place of the line. A long recording takes more than one click:
+the bench stays where it is, and each looks further back than the one before.
 
 ## For an assistant
 

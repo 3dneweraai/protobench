@@ -7,9 +7,10 @@ use std::time::Duration;
 use eframe::egui::{Color32, Label, Painter, Pos2, RichText, Stroke, Ui, vec2};
 use protobench_contracts::Time;
 use protobench_core::BenchError;
-use protobench_project::{Answer, Built, Check, Look, Sought};
+use protobench_project::{Answer, Built, Check, Look, Search, Sought};
 use web_time::Instant;
 
+use super::Asking;
 use crate::{
     app::App,
     text::tr,
@@ -17,7 +18,7 @@ use crate::{
 };
 
 /// For how long it is looked for at one click: the window stands still
-/// meanwhile. What is further back is looked for from there, with another.
+/// meanwhile. The next click goes on from where that one got to.
 const AT_ONCE: Duration = Duration::from_millis(1_500);
 
 /// What came of it.
@@ -35,18 +36,18 @@ enum Since {
 }
 
 impl Since {
-    /// Looks for it in what the bench remembers. The bench is left anywhere.
+    /// Goes on with a search in what the bench remembers. The bench is left
+    /// anywhere.
     fn find(
         built: &mut Built,
         answer: &Answer,
-        sought: Sought,
+        search: &mut Search,
         at_once: Duration,
     ) -> Result<Self, BenchError> {
         let began = Instant::now();
         let first = built.past().map_or(Time::ZERO, |past| past.from);
-        let mut search = built.search(sought);
         loop {
-            match built.look(&mut search)? {
+            match built.look(search)? {
                 Look::Found(found) => {
                     let until = answer.worked_until(&found);
                     return Ok(until.map_or(Self::Changed(found.at()), Self::Worked));
@@ -136,14 +137,21 @@ impl App {
         let Sought::Pin(pin) = &sought else { return };
         let pin = pin.to_string();
         let now = self.sim.built.bench.now();
-        match Since::find(&mut self.sim.built, answer, sought, AT_ONCE) {
+        let begun = self.states.get_mut::<Asking>().search.take();
+        // One that was begun here, for the same, is gone on with.
+        let begun = begun.filter(|(wish, search)| *wish == answer.wish && search.from() == now);
+        let mut search = begun.map_or_else(|| self.sim.built.search(sought), |(_, search)| search);
+        match Since::find(&mut self.sim.built, answer, &mut search, AT_ONCE) {
             Ok(since) => {
                 // Where the bench was left, and what the window shows of it,
                 // are one again from here.
                 self.go_to(match since {
-                    Since::Worked(at) | Since::Changed(at) | Since::Further(at) => at,
-                    Since::Never(_) => now,
+                    Since::Worked(at) | Since::Changed(at) => at,
+                    Since::Further(_) | Since::Never(_) => now,
                 });
+                if matches!(since, Since::Further(_)) {
+                    self.states.get_mut::<Asking>().search = Some((answer.wish, search));
+                }
                 self.tell(&since.words(&pin));
             }
             Err(error) => self.sim.error = Some(error.to_string()),
