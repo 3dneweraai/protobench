@@ -18,6 +18,7 @@ use protobench_publish::{PROJECT, Repository, Scenarios, native};
 use protobench_scenario::{Act, Outcome, Report, Scenario, Table, Tried, read, run, waves};
 use serde_json::{Value, json};
 
+pub(crate) use crate::scenarios::stem;
 use crate::{IDLE, Opened, firmware, follow, picture, sim::Sim};
 
 /// Something was not as it should be.
@@ -262,6 +263,27 @@ pub(crate) fn beside(project: &Path) -> Result<Vec<(String, String)>, String> {
     Ok(all)
 }
 
+/// Keeps a scenario that was recorded beside its project, in a file of its own
+/// that was not there. Answers what it is called.
+pub(crate) fn keep(project: &Path, text: &str) -> Result<String, String> {
+    let folder = project.with_file_name(FOLDER);
+    let said = |e: std::io::Error| format!("{}: {e}", folder.display());
+    fs::create_dir_all(&folder).map_err(said)?;
+    for count in 1.. {
+        let name = crate::scenarios::recorded(count);
+        let there = project.with_file_name(&name);
+        match fs::File::options().write(true).create_new(true).open(there) {
+            Ok(mut file) => {
+                file.write_all(text.as_bytes()).map_err(said)?;
+                return Ok(name);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(said(e)),
+        }
+    }
+    Err(format!("{}: it is full", folder.display()))
+}
+
 /// Whether a source was written after the program made from it.
 fn is_newer(source: &Path, program: &Path) -> bool {
     let written = |path: &Path| fs::metadata(path).and_then(|file| file.modified()).ok();
@@ -352,12 +374,6 @@ fn print(text: &[u8]) -> bool {
 
 /// The scenarios of a file, or what is wrong with it.
 type Scenes = Result<Vec<Scenario>, Vec<protobench_scenario::Flaw>>;
-
-/// What a file is called with no folder and no ending.
-pub(crate) fn stem(file: &str) -> &str {
-    let name = file.rsplit('/').next().unwrap_or(file);
-    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
-}
 
 /// Keeps the scenarios that were asked for, by their names, by their files or
 /// by the line each begins on, as `tests/button.yaml:12`.

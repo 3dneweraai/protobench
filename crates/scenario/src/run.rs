@@ -11,15 +11,12 @@ use protobench_project::{
 };
 use web_time::Instant;
 
-use crate::{Act, End, Mark, Player, Scenario, View};
+use crate::{Act, End, Mark, Play, Scenario, Stage, View};
 
 /// The bench goes, and is looked at, this much at a time, as in the window.
 const STEP: Span = Span::from_ms(1);
 /// How often what is wrong with the circuit is looked for, in milliseconds.
 const LOOK: u64 = 20;
-/// How much further it goes to see whether what was not true was only late,
-/// in milliseconds.
-const LATE: u64 = 2_000;
 /// How often the clock of whoever waits is looked at, in milliseconds.
 const CLOCK: u64 = 64;
 
@@ -178,86 +175,37 @@ pub fn run(
     pick: Pick,
     most: Option<Duration>,
 ) -> Outcome {
-    let mut player = Player::new(Arc::clone(scenario), pick);
-    let mut done = Vec::new();
+    let mut play = Play::new(Arc::clone(scenario), pick);
     match Table::new(project.clone(), program) {
         Ok(mut table) => {
             let until = most.and_then(|most| Instant::now().checked_add(most));
-            if let Err(why) = play(&mut table, &mut player, &mut done, until, pick) {
-                player.stop(why);
-            }
-        }
-        Err(problem) => player.stop(problem.to_string()),
-    }
-    let marks = player.marks().iter();
-    let steps = scenario.steps.iter().zip(marks);
-    let end = player.end().cloned();
-    Outcome {
-        name: scenario.name.clone(),
-        line: scenario.line,
-        steps: steps
-            .map(|(step, mark)| (step.line, step.text.clone(), *mark))
-            .collect(),
-        ms: match &end {
-            Some(End::Failed(failure)) => failure.ms,
-            _ => player.ms(),
-        },
-        // It goes until there is one.
-        end: end.unwrap_or(End::Passed),
-        said: player.said(),
-        done,
-    }
-}
-
-fn play(
-    table: &mut Table,
-    player: &mut Player,
-    done: &mut Vec<(u64, Act)>,
-    until: Option<Instant>,
-    pick: Pick,
-) -> Result<(), String> {
-    let is_late = |ms: u64| ms.is_multiple_of(CLOCK) && until.is_some_and(|at| Instant::now() > at);
-    loop {
-        let acts = player.turn(&table.view());
-        // What is done last is done too, though no time goes by after it.
-        for act in acts {
-            table.act(&act).map_err(|error| error.to_string())?;
-            done.push((player.ms(), act));
-        }
-        if player.end().is_some() {
-            break;
-        }
-        pass(table, player)?;
-        if is_late(player.ms()) {
-            let said = pick(
-                "it was stopped after {ms} ms of the bench: simulating it took too long",
-                "foi parado depois de {ms} ms da bancada: simular estava demorando demais",
-            );
-            return Err(fill(said, &[("ms", &player.ms().to_string())]));
-        }
-    }
-    let ended = player.ms();
-    while player.ms() - ended < LATE && !is_late(player.ms()) {
-        match player.came_true(&table.view()) {
-            None => break,
-            Some(true) => {
-                player.tell_late(player.ms() - ended);
-                break;
-            }
-            // What breaks from here on is of nobody's scenario.
-            Some(false) => {
-                if pass(table, player).is_err() {
-                    break;
+            while !play.is_over() {
+                play.go(&mut table);
+                let ms = play.player().ms();
+                if ms.is_multiple_of(CLOCK) && until.is_some_and(|at| Instant::now() > at) {
+                    let said = pick(
+                        "it was stopped after {ms} ms of the bench: simulating it took too long",
+                        "foi parado depois de {ms} ms da bancada: simular estava demorando demais",
+                    );
+                    play.stop(fill(said, &[("ms", &ms.to_string())]));
                 }
             }
         }
+        Err(problem) => play.stop(problem.to_string()),
     }
-    Ok(())
+    play.outcome()
 }
 
-/// Lets a millisecond go by, and tells the player of it.
-fn pass(table: &mut Table, player: &mut Player) -> Result<(), String> {
-    let (did, said) = table.pass().map_err(|error| error.to_string())?;
-    player.note(&table.view(), &did, &said);
-    Ok(())
+impl Stage for Table {
+    fn view(&self) -> View<'_> {
+        Table::view(self)
+    }
+
+    fn act(&mut self, act: &Act) -> Result<(), String> {
+        Table::act(self, act).map_err(|error| error.to_string())
+    }
+
+    fn pass(&mut self) -> Result<(Did, Vec<u8>), String> {
+        Table::pass(self).map_err(|error| error.to_string())
+    }
 }

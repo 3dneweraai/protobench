@@ -275,7 +275,7 @@ server for one to ask:
    address, `description` says what it is called.
 2. The picture of each is at the address above, and may be put in an `<img>`
    as it is. One that answers 404 has no picture yet.
-3. `https://3dneweraai.github.io/protobench/?open={owner}/{name}` opens
+3. `https://protobench.3dneweraai.com/?open={owner}/{name}` opens
    it.
 
 `explore`, `sheet` and `preview` in `crates/publish` are the first two, with
@@ -286,7 +286,7 @@ has a `project.json` that opens, not all that the search answers.
 
 ### A link
 
-`https://3dneweraai.github.io/protobench/?open=owner/name` opens that
+`https://protobench.3dneweraai.com/?open=owner/name` opens that
 project in a browser, with nothing to install. The README of a published
 project carries it, as "Open in Protobench", and the panel of a project that
 is on GitHub copies it. The address of the page is `PAGE`, in
@@ -335,9 +335,10 @@ token for the person to make, keep or lose:
   --release`.
 - **With a code, in a browser**, the same way, by a relay. GitHub does not
   answer a page that asks for a code, so the page asks a relay, and the relay
-  asks GitHub. `services/github-relay` is it, a Cloudflare Worker: it knows
-  no secret, keeps nothing, speaks only for Protobench and only to the two
-  addresses of this. What signs a request never goes by it. A build that is
+  asks GitHub. `services/github-relay` is it: it knows no secret, keeps
+  nothing, speaks only for Protobench and only to the two addresses of this.
+  For Protobench it runs at the site's own address, `/login/…`, as a function
+  of Cloudflare Pages (`functions/login`), and goes up with the site. What signs a request never goes by it. A build that is
   not ours names its own relay, `PROTOBENCH_GITHUB_RELAY=… scripts/web.sh`,
   or none by leaving that empty, and then a page connects with a token.
 - **With a personal access token** the person makes on GitHub and pastes in.
@@ -381,8 +382,8 @@ is public is read with nothing signed.
   giving the same answer for that long to whoever does not say who they are.
   A window with an account says who; a link opened with none and
   `protobench owner/name` do not.
-- **The relay answers a page at any address.** The page has none of its own
-  yet to keep it to.
+- **The relay answers a page at any address.** It could be kept to the
+  site's own, and is not: a build on one's own computer asks it too.
 - **The list of one's own projects is GitHub's search**, which takes a while
   to learn of a new repository. The window adds what it sent itself.
 - **By name, only what already came is in order.** GitHub does not sort by
