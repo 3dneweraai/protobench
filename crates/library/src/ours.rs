@@ -2,16 +2,18 @@
 
 use std::sync::LazyLock;
 
-use crate::Package;
+use crate::{Files, Package};
 
 macro_rules! parts {
     ($($id:literal),* $(,)?) => {
         /// The parts of our library, by the name each has in a project.
         pub const OURS: &[&str] = &[$($id),*];
 
-        const FILES: &[&str] = &[
-            $(include_str!(concat!("../../../library/parts/", $id, "/part.json"))),*
-        ];
+        const FILES: &[Files<'_>] = &[$(Files {
+            part: include_str!(concat!("../../../library/parts/", $id, "/part.json")),
+            symbol: include_str!(concat!("../../../library/parts/", $id, "/symbol.json")),
+            drawing: include_str!(concat!("../../../library/parts/", $id, "/drawing.json")),
+        }),*];
     };
 }
 
@@ -48,8 +50,8 @@ parts![
 ];
 
 static PACKAGES: LazyLock<Vec<Package>> = LazyLock::new(|| {
-    let read = |(id, text): (&&str, &&str)| {
-        Package::read(text).unwrap_or_else(|wrong| panic!("the part `{id}` of ours: {wrong}"))
+    let read = |(id, files): (&&str, &Files)| {
+        Package::read(files).unwrap_or_else(|wrong| panic!("the part `{id}` of ours: {wrong}"))
     };
     OURS.iter().zip(FILES).map(read).collect()
 });

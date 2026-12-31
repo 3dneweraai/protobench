@@ -4,7 +4,7 @@
 use protobench_library::{Package, Setting, ours};
 use protobench_parts::{ShiftRegister, Sort};
 
-use crate::Kind;
+use crate::{Kind, LedColor};
 
 /// The pins a shift register drives, in the order of its branches: `Q0` to
 /// `Q7`, then the one that goes to the next chip.
@@ -82,24 +82,47 @@ impl Kind {
     /// sensor feels is not part of what was built.
     #[must_use]
     pub fn at_rest(self) -> Self {
+        let ranges = self.package().settings.iter();
+        let rests = ranges.filter_map(|range| Some((range.name.as_str(), range.rest?)));
+        rests.fold(self, |kind, (name, rest)| kind.with(name, rest))
+    }
+
+    /// The color it shines in, where that is chosen.
+    pub fn color(self) -> Option<LedColor> {
         match self {
-            Self::Switch { .. } => Self::Switch { closed: false },
-            Self::LightSensor { .. } => Self::LightSensor { light: 0.0 },
-            Self::Potentiometer { ohms, .. } => Self::Potentiometer { ohms, turn: 0.0 },
-            Self::TemperatureSensor { .. } => Self::TemperatureSensor { celsius: 0.0 },
-            Self::DistanceSensor { .. } => Self::DistanceSensor { cm: 0.0 },
-            Self::MotionSensor { .. } => Self::MotionSensor { moving: false },
-            Self::Encoder { .. } => Self::Encoder { position: 0 },
-            Self::Dht11 { .. } => Self::Dht11 {
-                celsius: 0.0,
-                humidity: 0.0,
-            },
-            Self::Dht22 { .. } => Self::Dht22 {
-                celsius: 0.0,
-                humidity: 0.0,
-            },
-            other => other,
+            Self::Led { color } => Some(color),
+            _ => None,
         }
+    }
+
+    /// The same part with a setting that is a number at another. One it does
+    /// not have changes nothing.
+    #[must_use]
+    pub fn with(mut self, name: &str, to: f64) -> Self {
+        let is_on = to != 0.0;
+        match (&mut self, name) {
+            (Self::Resistor { ohms } | Self::Potentiometer { ohms, .. }, "ohms") => *ohms = to,
+            (Self::Potentiometer { turn, .. }, "turn") => *turn = to,
+            (Self::Capacitor { farads } | Self::Electrolytic { farads }, "farads") => *farads = to,
+            (Self::Switch { closed }, "closed") => *closed = is_on,
+            (Self::MotionSensor { moving }, "moving") => *moving = is_on,
+            (Self::LightSensor { light }, "light") => *light = to,
+            (Self::DistanceSensor { cm }, "cm") => *cm = to,
+            (
+                Self::TemperatureSensor { celsius }
+                | Self::Dht11 { celsius, .. }
+                | Self::Dht22 { celsius, .. },
+                "celsius",
+            ) => *celsius = to,
+            (Self::Dht11 { humidity, .. } | Self::Dht22 { humidity, .. }, "humidity") => {
+                *humidity = to;
+            }
+            // Whole clicks, and far fewer than would not fit.
+            #[allow(clippy::cast_possible_truncation)]
+            (Self::Encoder { position }, "position") => *position = to as i32,
+            _ => {}
+        }
+        self
     }
 
     /// The letter parts like it are named with, as schematics do.
@@ -209,6 +232,20 @@ mod tests {
         for kind in super::every() {
             let written = serde_json::to_value(kind).unwrap();
             assert_eq!(written["kind"], kind.package().id);
+        }
+    }
+
+    #[test]
+    fn its_settings_are_the_ones_its_folder_tells_and_can_be_set() {
+        for kind in super::every() {
+            let settings = kind.settings();
+            let told = kind.package().settings.iter();
+            let told: Vec<&str> = told.map(|range| range.name.as_str()).collect();
+            let has: Vec<&str> = settings.iter().map(|(name, _)| *name).collect();
+            assert_eq!(told, has, "{kind:?}");
+            for (n, (name, _)) in settings.iter().enumerate() {
+                assert!((kind.with(name, 1.0).settings()[n].1 - 1.0).abs() < 1e-9);
+            }
         }
     }
 

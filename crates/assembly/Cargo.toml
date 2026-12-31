@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 libm.workspace = true
+protobench-library.workspace = true
 protobench-project.workspace = true
 
 [dev-dependencies]

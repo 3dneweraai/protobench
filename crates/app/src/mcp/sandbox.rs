@@ -444,10 +444,10 @@ mod tests {
             assert!(hex.trim_end().ends_with(":00000001FF"), "{with}: {hex}");
         }
         // One that is not there is told with the ones that are.
-        let wrong = compile("#include <IRremote.h>\nvoid setup() {}\nvoid loop() {}\n");
+        let wrong = compile("#include <PubSubClient.h>\nvoid setup() {}\nvoid loop() {}\n");
         let wrong = wrong.unwrap_err();
         assert!(
-            wrong.starts_with("There is no library with IRremote.h") && wrong.contains("DHT.h"),
+            wrong.starts_with("There is no library with PubSubClient.h") && wrong.contains("DHT.h"),
             "{wrong}"
         );
         // What does not compile is told by the name of its file, not by a folder.

@@ -2,44 +2,28 @@
 //! asked of a file that is opened, of what an assistant builds and of what is
 //! put on the bench.
 
+use protobench_library::Range;
+
 use crate::{Kind, NAME_LIMIT, Part, Project, Terminal};
 
 impl Kind {
     /// Whether each setting is one the part can have, and what it takes when
     /// one is not.
     pub fn check(self) -> Result<(), String> {
-        let above = |key: &str, value: f64| {
-            if value.is_finite() && value > 0.0 {
-                Ok(())
-            } else {
-                Err(format!("`{key}` is above 0, not {value}"))
-            }
-        };
-        let from = |key: &str, value: f64, low: f64, high: f64| {
-            if (low..=high).contains(&value) {
-                Ok(())
-            } else {
-                Err(format!("`{key}` is from {low} to {high}, not {value}"))
-            }
-        };
-        match self {
-            Self::Resistor { ohms } => above("ohms", ohms),
-            Self::Potentiometer { ohms, turn } => {
-                above("ohms", ohms).and(from("turn", turn, 0.0, 1.0))
-            }
-            Self::Capacitor { farads } | Self::Electrolytic { farads } => above("farads", farads),
-            Self::LightSensor { light } => from("light", light, 0.0, 1.0),
-            Self::TemperatureSensor { celsius } => from("celsius", celsius, -55.0, 150.0),
-            // Fifty turns either way: more than a hand does, and a run is short.
-            Self::Encoder { position } => from("position", f64::from(position), -1_000.0, 1_000.0),
-            Self::Dht11 { celsius, humidity } => {
-                from("celsius", celsius, 0.0, 50.0).and(from("humidity", humidity, 20.0, 90.0))
-            }
-            Self::Dht22 { celsius, humidity } => {
-                from("celsius", celsius, -40.0, 80.0).and(from("humidity", humidity, 0.0, 100.0))
-            }
-            _ => Ok(()),
+        self.held(|range| !range.only_told)
+    }
+
+    /// The same, as strict as an assistant is held to it.
+    pub fn check_strictly(self) -> Result<(), String> {
+        self.held(|_| true)
+    }
+
+    fn held(self, is_asked: impl Fn(&Range) -> bool) -> Result<(), String> {
+        let ranges = self.package().settings.iter().zip(self.settings());
+        for (range, (_, value)) in ranges.filter(|(range, _)| is_asked(range)) {
+            range.check(value)?;
         }
+        Ok(())
     }
 }
 

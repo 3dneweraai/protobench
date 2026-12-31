@@ -105,6 +105,7 @@ web-sys = { version = "0.3", features = [
 wgpu = { workspace = true, features = ["webgl"] }
 
 [dev-dependencies]
+protobench-parts.workspace = true
 protobench-flash = { workspace = true, features = ["fake"] }
 protobench-publish = { workspace = true, features = ["fake"] }
 protobench-report = { workspace = true, features = ["fake"] }
