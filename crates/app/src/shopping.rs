@@ -14,12 +14,14 @@ use protobench_project::{Both, Buy, Good, Project, WIRE_NAMES, wire_color};
 use protobench_publish::shop;
 
 use crate::{
-    app::{App, NARROW},
+    app::App,
+    bars::{Bar, OnBar},
+    column::Column,
     feature::{Action, Feature, Section, Sign, on_desk},
     files::copy_sign,
     keys::hands_free,
     library,
-    panels::{Column, portrait},
+    panels::portrait,
     text::{Language, language, of, tr},
     theme::{self, Glass, Tokens, icon},
 };
@@ -33,7 +35,14 @@ pub(crate) const FEATURE: Feature = Feature::new("shopping")
     .actions(ACTIONS)
     .tools(on_desk!(crate::mcp::shopping::TOOLS))
     .places(&[("shopping", "the shopping list")])
-    .shows(&[("the shopping list", |app| app.shopping.open)]);
+    .shows(&[("the shopping list", |app| app.is_in_column(&COLUMN))])
+    .column(&COLUMN)
+    .bar(&[OnBar::new("shopping", Bar::Project, 70)
+        .lit(App::shows_shopping)
+        .leaves(10)]);
+
+/// The list, where the inspector is.
+pub(crate) const COLUMN: Column = Column::new("shopping", App::shopping);
 
 const ACTIONS: &[Action] = &[Action::new(
     "shopping",
@@ -69,7 +78,6 @@ enum Page {
 /// The panel, and how it was left.
 #[derive(Debug, Default)]
 pub(crate) struct Shopping {
-    pub(crate) open: bool,
     page: Page,
     pub(crate) costs: Costs,
     /// Until when it is said that it was copied.
@@ -492,34 +500,25 @@ impl App {
     /// Shows the shopping list, from what to buy, in the place of what is
     /// asked about, of the problems and of the chip.
     pub(crate) fn open_shopping(&mut self) {
-        self.open_in_column(Column::Shopping);
-        self.shopping.page = Page::Buy;
-        self.shopping.copied = None;
-        self.shopping.costs.want();
+        self.open_in_column(&COLUMN);
+        let shopping = self.states.get_mut::<Shopping>();
+        shopping.page = Page::Buy;
+        shopping.copied = None;
+        shopping.costs.want();
     }
 
     /// Whether it is what shows: something that is asked about comes over it,
     /// until that is closed.
     pub(crate) fn shows_shopping(&self) -> bool {
-        // With the inspector put away there is nothing to come over it.
-        let is_alone = !self.inspecting && self.whole_rect.width() >= NARROW;
-        self.shopping.open && (self.asked.is_none() || is_alone)
+        self.shows_in_column(&COLUMN)
     }
 
     /// Shows it, or puts it away when it is what shows.
     pub(crate) fn toggle_shopping(&mut self) {
         if self.shows_shopping() {
-            self.shopping.open = false;
+            self.clear_column();
         } else {
             self.open_shopping();
-        }
-    }
-
-    /// The button that shows it, for a bar.
-    pub(crate) fn shopping_switch(&mut self, ui: &mut Ui) {
-        let name = format!("{} (B)", title());
-        if theme::drawn_button(ui, &name, self.shows_shopping(), cart).clicked() {
-            self.toggle_shopping();
         }
     }
 
@@ -539,7 +538,7 @@ impl App {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let close = tr("Close the shopping list", "Fechar a lista de compras");
                     if theme::icon_button(ui, icon::CLOSE, close, false).clicked() {
-                        self.shopping.open = false;
+                        self.clear_column();
                     }
                 });
             });
@@ -550,13 +549,14 @@ impl App {
                 (Page::Buy, tr("What to buy", "O que comprar")),
                 (Page::Wire, tr("How to wire it", "Como ligar")),
             ];
-            if let Some(page) = theme::segmented(ui, &pages, self.shopping.page) {
-                self.shopping.page = page;
+            if let Some(page) = theme::segmented(ui, &pages, self.states.get::<Shopping>().page) {
+                self.states.get_mut::<Shopping>().page = page;
             }
             ui.add_space(8.0);
-            let page = self.shopping.page;
             let project = &self.sim.opened.project;
-            let told = self.shopping.costs.of(&project.shopping());
+            let shopping = self.states.get::<Shopping>();
+            let page = shopping.page;
+            let told = shopping.costs.of(&project.shopping());
             let told = told.filter(|_| page == Page::Buy);
             let foot = told.as_ref().map_or(0.0, |_| FOOT);
             let mut tables = Tables {
@@ -579,23 +579,24 @@ impl App {
             body.max.y = body.max.y.min(body.min.y + shown.content_size.y);
             #[cfg(test)]
             {
-                self.shopping.drawn = (Some(body), std::mem::take(&mut tables.texts));
+                self.states.get_mut::<Shopping>().drawn =
+                    (Some(body), std::mem::take(&mut tables.texts));
             }
             let across = Stroke::new(1.0, t.rule);
             ui.painter().hline(body.x_range(), body.bottom(), across);
             #[cfg(test)]
             {
-                self.shopping.foot = None;
+                self.states.get_mut::<Shopping>().foot = None;
             }
             if let Some(told) = tables.told.take() {
-                self.shopping.costs.foot(ui, &told);
+                self.states.get_mut::<Shopping>().costs.foot(ui, &told);
                 #[cfg(test)]
                 {
                     let below = Rect::from_x_y_ranges(
                         body.x_range(),
                         body.bottom()..=ui.min_rect().bottom(),
                     );
-                    self.shopping.foot = Some(below);
+                    self.states.get_mut::<Shopping>().foot = Some(below);
                 }
             }
             ui.add_space(12.0);
@@ -625,7 +626,11 @@ impl App {
                 let page = shop(&self.sim.opened.project.shopping());
                 ui.ctx().open_url(OpenUrl::new_tab(page));
             }
-            let is_copied = self.shopping.copied.is_some_and(|until| until > self.now);
+            let is_copied = self
+                .states
+                .get::<Shopping>()
+                .copied
+                .is_some_and(|until| until > self.now);
             let (name, ink) = if is_copied {
                 (tr("Copied", "Copiado"), t.ok)
             } else {
@@ -643,7 +648,7 @@ impl App {
             if copy.clicked() {
                 let text = as_text(&self.sim.opened.project, language());
                 ui.ctx().copy_text(text);
-                self.shopping.copied = Some(self.now + COPIED);
+                self.states.get_mut::<Shopping>().copied = Some(self.now + COPIED);
                 let after = std::time::Duration::from_secs_f64(COPIED);
                 ui.ctx().request_repaint_after(after);
             }
@@ -786,6 +791,7 @@ mod window_tests {
     use super::*;
     use crate::{
         app::tests::{picture, window},
+        bars::tests::press,
         sharing::tests::shows,
         text,
     };
@@ -806,7 +812,7 @@ mod window_tests {
     /// Every text is inside the panel from side to side, and none is over
     /// another; the panel is inside the window, down to its buttons.
     fn nothing_collides(harness: &Window, tag: &str) {
-        let (body, texts) = &harness.state().shopping.drawn;
+        let (body, texts) = &harness.state().states.get::<Shopping>().drawn;
         let body = body.unwrap();
         assert!(!texts.is_empty(), "{tag}");
         assert!(body.height() > 150.0, "{tag}: {body:?}");
@@ -820,7 +826,7 @@ mod window_tests {
         }
         assert!(!buy.rect().intersects(copy.rect()), "{tag}");
         // The sum is all under the list and over the buttons.
-        if let Some(foot) = harness.state().shopping.foot {
+        if let Some(foot) = harness.state().states.get::<Shopping>().foot {
             assert!(foot.height() <= FOOT + 0.5, "{tag}: {foot:?}");
             assert!(foot.bottom() <= buy.rect().top(), "{tag}: {foot:?}");
         }
@@ -861,7 +867,10 @@ mod window_tests {
                     harness.state_mut().open_shopping();
                     harness.run_steps(4);
                     nothing_collides(&harness, &tag);
-                    assert!(harness.state().shopping.foot.is_some(), "{tag}");
+                    assert!(
+                        harness.state().states.get::<Shopping>().foot.is_some(),
+                        "{tag}"
+                    );
                     picture(&mut harness, &format!("shopping-{called}-{tag}.png"));
                     click(&mut harness, tr("How to wire it", "Como ligar"));
                     nothing_collides(&harness, &tag);
@@ -870,7 +879,7 @@ mod window_tests {
                         &mut harness,
                         tr("Close the shopping list", "Fechar a lista de compras"),
                     );
-                    assert!(!harness.state().shopping.open);
+                    assert!(!harness.state().is_in_column(&COLUMN));
                 }
             }
         }
@@ -888,21 +897,9 @@ mod window_tests {
             let mut harness = window(size, egui::Theme::Dark);
             harness.run_steps(4);
             turn_to(&mut harness, "Crossing");
-            if tag == "1360" {
-                click(&mut harness, &format!("{} (B)", title()));
-            } else {
-                // Barely wide, and on a phone, it is in the menu of the
-                // examples.
-                let menu = tr("New project or an example", "Projeto novo ou um exemplo");
-                click(&mut harness, menu);
-                picture(&mut harness, &format!("shopping-menu-{tag}.png"));
-                // The menu hangs from the title bar, however many examples
-                // there are, and ends inside the window.
-                let first = tr("New project", "Projeto novo");
-                assert!(harness.get_by_label(first).rect().top() > 50.0);
-                click(&mut harness, title());
-            }
-            assert!(harness.state().shopping.open, "{tag}");
+            // On the bar, or with what has no room there.
+            press(&mut harness, &format!("{} (B)", title()));
+            assert!(harness.state().is_in_column(&COLUMN), "{tag}");
             harness.run_steps(2);
             let resistors = "5 × Resistor 220 Ω";
             assert!(shows(&harness, resistors), "{tag}");
@@ -942,11 +939,11 @@ mod window_tests {
             assert_ne!(harness.state().shown.labels, labels);
             harness.key_press(Key::Escape);
             harness.run_steps(2);
-            assert!(!harness.state().shopping.open, "{tag}");
+            assert!(!harness.state().is_in_column(&COLUMN), "{tag}");
             for is_open in [true, false] {
                 harness.key_press(Key::B);
                 harness.run_steps(2);
-                assert_eq!(harness.state().shopping.open, is_open, "{tag}");
+                assert_eq!(harness.state().is_in_column(&COLUMN), is_open, "{tag}");
             }
         }
     }
@@ -978,7 +975,10 @@ mod window_tests {
             harness.key_press(Key::B);
             harness.run_steps(3);
             assert!(shows(&harness, close), "{tag}");
-            assert!(!harness.state().inside.open, "{tag}");
+            assert!(
+                !harness.state().is_in_column(&crate::inspect::COLUMN),
+                "{tag}"
+            );
             harness.key_press(Key::P);
             harness.run_steps(3);
             assert!(!shows(&harness, close), "{tag}");
@@ -986,7 +986,10 @@ mod window_tests {
             harness.key_press(Key::B);
             harness.run_steps(3);
             assert!(shows(&harness, close), "{tag}");
-            assert!(!harness.state().problems.open, "{tag}");
+            assert!(
+                !harness.state().is_in_column(&crate::problems::COLUMN),
+                "{tag}"
+            );
         }
     }
 

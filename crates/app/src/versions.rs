@@ -27,6 +27,11 @@ use crate::{
 pub(crate) const FEATURE: Feature = Feature::new("versions")
     .actions(ACTIONS)
     .tools(on_desk!(crate::mcp::past::TOOLS))
+    .sheet(feature::Sheet::new(
+        |app| app.history.sheet.open,
+        App::close_versions,
+        App::versions,
+    ))
     .places(&[
         ("versions", "the history"),
         ("asking the name of a version", "the history"),

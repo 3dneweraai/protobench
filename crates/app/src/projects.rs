@@ -12,12 +12,11 @@ use web_time::{SystemTime, UNIX_EPOCH};
 
 use crate::{
     app::{App, NARROW},
-    feature::{self, Feature, Section, Sign},
+    bars::{Bar, Menu, OnBar},
+    feature::{self, Feature, Section, Sheet, Sign},
     gallery::{Card, Sort, View, Whose},
     github::{Doing, Standing},
-    kept,
-    palette::Door,
-    sharing,
+    kept, sharing,
     text::tr,
     theme::{self, Glass, Tokens, icon},
 };
@@ -25,7 +24,29 @@ use crate::{
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("projects")
     .actions(ACTIONS)
-    .shows(&[("the projects", |app| app.projects.open)]);
+    .shows(&[("the projects", |app| app.projects.open)])
+    .sheet(Sheet::new(
+        |app| app.projects.open,
+        |app| app.projects.open = false,
+        App::projects,
+    ))
+    .bar(&[
+        // Where it has no room it is in the menu of the examples.
+        OnBar::new("new", Bar::Project, 50).leaves_to_another(10),
+        OnBar::new("examples", Bar::Project, 60)
+            .called(|app| {
+                if app.has_left("new") {
+                    tr("New project or an example", "Projeto novo ou um exemplo")
+                } else {
+                    tr("Examples", "Exemplos")
+                }
+            })
+            .signed(|app| {
+                let both = app.has_left("new");
+                Sign::Icon(if both { icon::NEW } else { icon::EXAMPLE })
+            })
+            .menu(Menu::new(8, App::examples)),
+    ]);
 
 const ACTIONS: &[feature::Action] = &[
     feature::Action::new(
@@ -43,7 +64,7 @@ const ACTIONS: &[feature::Action] = &[
         ["Examples", "Exemplos"],
         "samples demo learn projects aprender prontos projetos",
         Sign::Icon(icon::EXAMPLE),
-        |app, _| app.palette.open_door(Door::Examples),
+        |app, _| app.open_menu("examples"),
     )
     .at(20)
     .suggested(80),

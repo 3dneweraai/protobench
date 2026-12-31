@@ -10,6 +10,7 @@ use protobench_view::{Camera, Thing};
 
 use crate::{
     app::{App, Carry, NARROW},
+    bars::{Bar, OnBar},
     explain,
     feature::{Action, Feature, Section, Sign},
     files::one_line,
@@ -19,10 +20,18 @@ use crate::{
 };
 
 /// What it adds to the window.
-pub(crate) const FEATURE: Feature = Feature::new("overlay").actions(ACTIONS).shows(&[
-    ("the labels", |app| app.shown.labels),
-    ("the current", |app| app.shown.current),
-]);
+pub(crate) const FEATURE: Feature = Feature::new("overlay")
+    .actions(ACTIONS)
+    .shows(&[
+        ("the labels", |app| app.shown.labels),
+        ("the current", |app| app.shown.current),
+    ])
+    .bar(&[
+        OnBar::new("labels", Bar::Views, 30)
+            .after_a_line()
+            .leaves(20),
+        OnBar::new("current", Bar::Views, 31).leaves(20),
+    ]);
 
 const ACTIONS: &[Action] = &[
     Action::new(

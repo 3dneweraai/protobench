@@ -336,7 +336,7 @@ impl App {
         let below = if narrow { EDGE + BAR } else { EDGE };
         egui::Area::new(Id::unique("visit transport"))
             .anchor(Align2::CENTER_TOP, vec2(0.0, below))
-            .show(&ctx, |ui| self.transport(ui, glass));
+            .show(&ctx, |ui| self.run_alone(ui, glass));
         egui::Area::new(Id::unique("visit status"))
             .anchor(Align2::CENTER_TOP, vec2(0.0, below + BAR))
             .interactable(false)
