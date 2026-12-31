@@ -78,6 +78,7 @@ fn a_pin_of_a_nano_is_its_column() {
         net.retain(|name| !name.contains('.'));
     }
     told.retain(|net| !net.is_empty());
+    told.sort_unstable();
     assert_eq!(told, [["3V3"], ["D9"], ["GND"]]);
     // As `read` tells it, it is laid the same.
     let again = circuit::lay(&circuit::told(&project), "nano", "nano.hex").unwrap();
