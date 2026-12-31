@@ -159,6 +159,9 @@ enum Spot {
 #[derive(Debug)]
 pub(super) struct Tape {
     most: usize,
+    /// How many bytes may still be written before all of it is measured
+    /// again.
+    room: usize,
     acts: VecDeque<Stretch>,
     kept: VecDeque<Kept>,
     spot: Spot,
@@ -179,6 +182,7 @@ impl Tape {
     fn new(most: usize, now: Time) -> Self {
         Self {
             most,
+            room: 0,
             acts: VecDeque::new(),
             kept: VecDeque::new(),
             spot: Spot::After,
@@ -228,8 +232,29 @@ impl Tape {
             }
             return;
         }
+        let bytes = size_of::<Stretch>() + typed(&act);
         let acts = Acts::One(act);
         self.acts.push_back(Stretch { place, from, acts });
+        match self.room.checked_sub(bytes) {
+            Some(room) => self.room = room,
+            None => self.trim(),
+        }
+    }
+
+    /// Lets go of the oldest while it takes more than it may. It leaves some
+    /// room, not to be measured at every step.
+    fn trim(&mut self) {
+        let (all, spare) = (self.bytes(), self.most / 32);
+        if all + spare > self.most {
+            while self.bytes() + 2 * spare > self.most && self.kept.len() > 2 {
+                self.kept.pop_front();
+                let from = self.kept[0].place;
+                while self.acts.front().is_some_and(|acts| acts.end() <= from) {
+                    self.acts.pop_front();
+                }
+            }
+        }
+        self.room = self.most.saturating_sub(self.bytes());
     }
 
     /// Forgets what came after where it is.
@@ -274,13 +299,7 @@ impl Tape {
             other,
         });
         self.thin(at);
-        while self.bytes() > self.most && self.kept.len() > 2 {
-            self.kept.pop_front();
-            let from = self.kept[0].place;
-            while self.acts.front().is_some_and(|acts| acts.end() <= from) {
-                self.acts.pop_front();
-            }
-        }
+        self.trim();
     }
 
     /// Lets go of states that are nearer to each other than their age asks
@@ -305,8 +324,8 @@ impl Tape {
         let mut before: Option<&Arc<[u8]>> = None;
         let mut all = self.acts.len() * size_of::<Stretch>();
         for acts in &self.acts {
-            if let Acts::One(Act::Type(bytes)) = &acts.acts {
-                all += bytes.len();
+            if let Acts::One(act) = &acts.acts {
+                all += typed(act);
             }
         }
         for kept in &self.kept {
@@ -324,6 +343,14 @@ impl Tape {
     fn before(&self, at: Time) -> Option<&Kept> {
         let after = self.kept.partition_point(|kept| kept.at <= at);
         self.kept.get(after.saturating_sub(1))
+    }
+}
+
+/// The bytes an act has besides itself.
+fn typed(act: &Act) -> usize {
+    match act {
+        Act::Type(bytes) => bytes.len(),
+        _ => 0,
     }
 }
 

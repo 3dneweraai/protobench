@@ -244,7 +244,7 @@ fn what_went_wrong_is_gone_back_from() {
 #[test]
 fn it_takes_no_more_than_it_may_and_still_goes_back_to_all_it_says() {
     let (project, program) = example("blink");
-    let most = 30_000;
+    let most = 40_000;
     let mut run = Run::new(&project, &program, most);
     let mut froms = Vec::new();
     for _ in 0..30 {

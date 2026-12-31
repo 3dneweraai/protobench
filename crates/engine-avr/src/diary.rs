@@ -84,11 +84,11 @@ impl Cpu {
         });
     }
 
-    /// Does what comes next, as [`Cpu::go`] does, and takes note of it.
+    /// Does what comes next, as [`Cpu::do_next`] does, and takes note of it.
     #[cold]
     pub(crate) fn go_noted(&mut self, end: u64) -> Result<(), Unsupported> {
         let Some(mut diary) = self.diary.take() else {
-            return self.go(end);
+            return self.do_next(end);
         };
         let (began, at) = (self.cycles, self.pc);
         // Asleep, it does no instruction: it wakes.
@@ -100,7 +100,7 @@ impl Cpu {
                 .is_some_and(|(low, high)| low < range.end && high >= range.start),
             _ => false,
         };
-        let done = self.go(end);
+        let done = self.do_next(end);
         // What takes no time is on the way to something that does.
         if done.is_ok() && self.cycles > began {
             let is_it = match &diary.trail {

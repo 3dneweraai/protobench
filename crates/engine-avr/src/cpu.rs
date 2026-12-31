@@ -1518,7 +1518,7 @@ impl Cpu {
         if self.diary.is_some() {
             return self.go_noted(end);
         }
-        self.go(end)
+        self.do_next(end)
     }
 
     /// Whether what comes next is no instruction, but the way into an
@@ -1529,7 +1529,7 @@ impl Cpu {
 
     /// [`Cpu::step`], with nobody looking.
     #[inline]
-    pub(crate) fn go(&mut self, end: u64) -> Result<(), Unsupported> {
+    pub(crate) fn do_next(&mut self, end: u64) -> Result<(), Unsupported> {
         if self.enters() {
             return self.enter(end);
         }
