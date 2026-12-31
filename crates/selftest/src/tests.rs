@@ -188,17 +188,30 @@ fn a_nano_is_right_and_what_is_wrong_on_it_is_found() {
     for (from, to) in [("D13", "b5"), ("GND", "c10")] {
         on_its_light.add_wire(at(from), at(to));
     }
-    for project in [blink(), seen_by_the_converter(), on_its_light] {
+    let turned = |project: &Project| Fault::Backwards {
+        part: project
+            .parts
+            .iter()
+            .position(|part| part.id == "D1")
+            .unwrap(),
+    };
+    for project in [blink(), seen_by_the_converter(), on_its_light.clone()] {
         let project = onto(&project);
         assert_eq!(project.board, nano);
         let verdict = judged(&project, &project);
         let is_right = matches!(verdict, Verdict::Right { .. });
         assert!(is_right, "{}", told(&verdict, &project));
-        let light = project.parts.iter().position(|part| part.id == "D1");
-        let turned = Fault::Backwards {
-            part: light.unwrap(),
-        };
-        catches(&project, turned);
+    }
+    for project in [blink(), seen_by_the_converter()] {
+        let project = onto(&project);
+        catches(&project, turned(&project));
+    }
+    // The light of the board holds its pin low with the LED or without it: one
+    // that is backwards there is not seen on either board.
+    for project in [onto(&on_its_light), on_its_light] {
+        let there = with(&project, &[turned(&project)]).unwrap();
+        let verdict = judged(&project, &there);
+        assert!(matches!(verdict, Verdict::Right { .. }), "{verdict:?}");
     }
 }
 
