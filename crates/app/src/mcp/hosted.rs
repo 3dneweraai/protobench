@@ -26,7 +26,7 @@ use crate::bundle::Bundle;
 
 /// Where a call is answered.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Place<'a> {
+pub(crate) enum Place<'a> {
     /// On this computer, for who sits at it: with its files and its window.
     Local,
     /// On a server, for a session of somebody it does not know.
@@ -46,25 +46,18 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     that it works only after a `run` showed it. When they want to make it for real, `shopping` \
     tells what to buy and how to wire it by hand.";
 
-const NAME: &str = "The name of the project, such as night-light: letters, digits, - and _. It \
-    is kept on this server by that name, for this session.";
-
-const SHOW: &str = "Answers a link that opens the project in the Protobench page, in a browser, \
-    in 3D and running, for the person to look at and touch: give them the link. It shows the \
-    project as the last `build` left it, and works for as long as this session does.";
-
 /// How the last run on this computer ended.
 static HERE: Runs = Runs::new(1);
 /// How many runs a server keeps, of all its sessions, to go on from.
 const RUNS: usize = 8;
 
 /// Parts, nets, wires and steps a call may name: a breadboard holds far less.
-const PARTS: usize = 80;
-const NETS: usize = 200;
-const WIRES: usize = 400;
-const STEPS: usize = 64;
+pub(super) const PARTS: usize = 80;
+pub(super) const NETS: usize = 200;
+pub(super) const WIRES: usize = 400;
+pub(super) const STEPS: usize = 64;
 /// Points and buses to watch in a call.
-const WATCHED: usize = 16;
+pub(super) const WATCHED: usize = 16;
 
 /// What a server gives each session, and all of them together.
 #[derive(Debug, Clone)]
@@ -107,7 +100,7 @@ impl Default for Limits {
 
 /// A server for strangers: its sessions, and what they share.
 #[derive(Debug)]
-pub(super) struct Hosted {
+pub(crate) struct Hosted {
     /// The folder the folders of the sessions are in, as the system names it.
     root: PathBuf,
     /// The address of the page that shows a project.
@@ -132,7 +125,7 @@ struct Sessions {
 
 /// One client, from its `initialize` until it ends or is forgotten.
 #[derive(Debug)]
-pub(super) struct Session {
+pub(crate) struct Session {
     /// What the client proves itself with: `Mcp-Session-Id`.
     pub(super) id: String,
     /// What is in its links: it reads the projects, and proves nothing.
@@ -546,15 +539,6 @@ impl Session {
     }
 }
 
-/// The tools that reach the ports of the computer.
-const USB: [&str; 3] = ["ports", "send", "hear"];
-
-/// Whether a tool is about how a project was, which is kept only on the
-/// computer of the person.
-fn is_of_history(tool: &str) -> bool {
-    matches!(tool, "history" | "restore")
-}
-
 impl Place<'_> {
     /// Whether it is this computer, where a person may be at the window on
     /// the same project.
@@ -570,68 +554,11 @@ impl Place<'_> {
         }
     }
 
-    /// The tools, as they are at this place.
-    pub(super) fn tools(&self) -> Value {
-        let mut tools = super::tools();
-        if matches!(self, Self::Local) {
-            return tools;
-        }
-        if let Some(tools) = tools.as_array_mut() {
-            tools.retain(|tool| {
-                let name = tool["name"].as_str();
-                name.is_some_and(|name| self.has(name) && !is_of_history(name))
-            });
-        }
-        for tool in tools.as_array_mut().into_iter().flatten() {
-            let name = tool["name"].as_str().unwrap_or_default().to_owned();
-            // Only where there is one: asking for it by its name would make it.
-            if let Some(path) = tool.pointer_mut("/inputSchema/properties/path") {
-                let example = " Or `example:<name>`, with a name `parts` lists.";
-                let also = matches!(
-                    name.as_str(),
-                    "read" | "check" | "run" | "shopping" | "schematic"
-                );
-                path["description"] = json!(format!("{NAME}{}", if also { example } else { "" }));
-            }
-            if name == "show" {
-                tool["title"] = json!("Show a project in the page");
-                tool["description"] = json!(SHOW);
-            }
-        }
-        tools
-    }
-
-    /// Whether there is a tool of this name here. A stranger is given none
-    /// that reaches what is plugged into the server, and has nothing to report
-    /// of this computer, nor of what others did on it.
-    pub(super) fn has(&self, tool: &str) -> bool {
-        self.is_here() || !(USB.contains(&tool) || tool == "report")
-    }
-
-    /// Refuses a call that asks for more than a stranger is given.
-    pub(super) fn allows(&self, tool: &str, args: &Value) -> Result<(), String> {
-        if matches!(self, Self::Local) {
+    /// Refuses a call that asks for more than a stranger is given, whatever
+    /// the tool.
+    pub(super) fn allows(&self, args: &Value) -> Result<(), String> {
+        if self.is_here() {
             return Ok(());
-        }
-        if is_of_history(tool) {
-            return Err(format!(
-                "`{tool}` is not on this server, which keeps no versions: `read` a project before \
-                 you change it, and `build` what it answered to go back"
-            ));
-        }
-        let most: &[(&str, usize)] = match tool {
-            "build" => &[("parts", PARTS), ("nets", NETS), ("wires", WIRES)],
-            "duplicate" => &[("parts", PARTS)],
-            "run" => &[("steps", STEPS), ("watch", WATCHED)],
-            _ => &[],
-        };
-        for (key, most) in most {
-            let given = args[*key].as_array().map_or(0, Vec::len);
-            if given > *most {
-                return Err(format!(
-                    "`{key}` has {given}, and {most} is the most a call takes on this server"
-                ));
-            }
         }
         match args["code"].as_str() {
             Some(code) if code.len() > sandbox::SOURCE => Err(format!(

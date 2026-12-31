@@ -95,6 +95,27 @@ The window asks for no more than the pace that was picked, and takes 11 ms of
 each of its pictures at most. When that is not enough it says the pace it does
 reach: simulated time over the time that went by on the clock.
 
+## Going back
+
+An engine, a circuit and the whole bench give their state at an instant as
+bytes, `snapshot`, and go back to it, `rewind`, whether it is before or after
+where they are, or in another bench built the same way. The bytes are all that
+decides what comes next and all that was added up, and nothing else: what is
+only there to be fast, such as the solutions the solver knows, is left out and
+found again. From there the same runs, with the same done to it in between, go
+the same way to the last bit.
+
+A struct names every field it has in `state!`, those it keeps and those it
+leaves, so one that is added later does not compile until somebody says which
+it is. The conformance checks hold every engine that gives its state to going
+back to it exactly, and tests do the same with every example and every kind of
+part. The state is of a bench in memory and is no format for a file.
+
+Where a run is cut is part of what it did: a capacitor ends a step there, and
+what moves is looked at every millisecond from there on. So to do a run again
+is to cut it at the same instants. A run that a debugger stopped is one that
+was cut there.
+
 ## Fidelity
 
 Each engine declares how close to the chip it is (`Behaviour`, `Instruction` or
@@ -103,6 +124,34 @@ Each engine declares how close to the chip it is (`Behaviour`, `Instruction` or
 
 An engine that meets something it does not simulate stops with an error. It
 never guesses.
+
+## Instruments
+
+`instruments` is what a bench has beside the board, with no window: it takes
+what the probes of the core saw and says what is in it. A real logic analyzer
+looks at a line so many times a second, and what comes and goes between two
+looks it never sees. Here nothing is sampled: a line is the list of instants at
+which it changed, in picoseconds, and a glitch of one cycle is as sure to be
+there as a pulse of a second. What is found, a trigger or a frame, is the same
+however the run was cut.
+
+A recording is written as CSV, with every instant exact, and as VCD, which
+GTKWave and PulseView open. A VCD file is exact too, but for a long one:
+PulseView makes a sample of every step of the file, so past a thousand million
+of them the times are rounded, a comment in the file says so, and two edges
+that round to the same step are kept apart.
+
+A decoder reads those instants as a device on the bus reads the wires: a serial
+port, I²C, SPI, 1-Wire, the frame of a DHT, the colors of a WS2812, a duty and
+the angle of a servo. It answers with what was said, from when to when, and with
+what is wrong with it, in words that say what that usually means. It also says
+how much of the answer nothing that comes later can change, so a recording that
+grows is read once: what is read a little at a time is what is read of the whole
+at once, and the tests hold every decoder to that. The rate of a serial port is
+found from its shortest pulse. When no bit is alone, as in a row of 0xF0, that
+pulse is several bits long, and the rate is the usual one that breaks the fewest
+frames. Who answers at an address of I²C comes from the project, by the parts
+that are on those two wires.
 
 ## A bus on two wires
 
@@ -385,6 +434,18 @@ picks. On
 Linux the way through the system is tested too, with `Fake` at the other end of
 a pseudo-terminal. The words of the panel for what went wrong are its own, in
 both languages, and those of `flash` are for a terminal.
+
+`selftest` feels what is wired to a real board. A small program of ours goes to
+it, pulls each pin up or holds it low, and tells which others felt it; the same
+program in the simulated chip, wired as the project, tells what that should have
+been. Where the two part, faults are put into the project one at a time until
+the simulated board says the same. `docs/wiring-test.md` has what is safe to do
+to which part, and what an Uno alone cannot tell.
+
+Its `compare` runs the same program on both boards and tells where they part:
+what they say, line against line, or, when the program says nothing, the levels
+of the pins, which a few instructions put behind the program send as it runs.
+`docs/real-and-simulated.md` has how, and what it cannot see.
 
 ## The oscilloscope
 
@@ -704,6 +765,20 @@ was lit an hour ago does not count as working, and what the circuit does with a
 button held can be told from what it does without. When what is missing is only
 that nobody pressed the button, the step says that, and not that something is
 wrong.
+
+## The scenarios
+
+`scenario` reads what a person does on the bench and what must then be true,
+and tries it: [scenarios.md](scenarios.md) says how it is written. A file is
+read against the project it is about, so a part nobody has is told by its line
+before anything runs.
+
+A `Player` is what goes through one. It has no bench: at each millisecond it
+says what is to be done, and is told what the bench counted in it, the same
+tallies the findings are made of. So whoever has a bench plays it, a window
+with one that is running or `run()` with one of its own, and both judge alike.
+What came of it has nothing of the computer it was tried on: two goes are
+compared for being equal, and a test does so for each example.
 
 ## Not decided yet
 

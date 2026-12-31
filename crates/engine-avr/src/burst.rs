@@ -16,6 +16,8 @@
 //!   does, or one that waits for a flag: it does the same again until what it
 //!   reads is something else, and when that is can be asked.
 
+use protobench_contracts::state;
+
 use crate::{
     cpu::{
         ADCSRA, ADCSRB, ADMUX, Cpu, DATA, EEPROM, EEPROM_END, EICRA, EIMSK, FLASH_WORDS, GPIOR0,
@@ -62,6 +64,12 @@ pub(crate) struct Watch {
     patience: u32,
     last: u32,
 }
+// Kept, though a run goes the same way without it: what it skips decides how
+// far a timer that nobody asked has caught up.
+state!(value Watch {
+    top, cycles, registers, sreg, sp, is_same, reads, count, others, patience,
+    last,
+});
 
 impl Watch {
     pub(crate) const NEW: Self = Self {

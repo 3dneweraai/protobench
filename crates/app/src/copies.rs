@@ -18,7 +18,7 @@ use crate::{
     app::{App, NARROW},
     carry::{Carry, PINS, TOP, at_height, in_the_way, middle, reason},
     choose::TOUCH,
-    feature::{Action, Feature, Heard, Section, Sign},
+    feature::{Action, Feature, Heard, Section, Sign, on_desk},
     keys::hands_free,
     select::{no_move, select_a_part},
     text::tr,
@@ -27,7 +27,9 @@ use crate::{
 };
 
 /// What it adds to the window.
-pub(crate) const FEATURE: Feature = Feature::new("copies").actions(ACTIONS);
+pub(crate) const FEATURE: Feature = Feature::new("copies")
+    .actions(ACTIONS)
+    .tools(on_desk!(crate::mcp::copy::TOOLS));
 
 const ACTIONS: &[Action] = &[
     Action::new(

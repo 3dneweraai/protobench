@@ -1,0 +1,22 @@
+name: It opens with 1 2 3 4
+steps:
+  - press: KP1
+    keys: 1234
+  - expect:
+      D1: lit
+      D2: dark
+      serial: { prints: "1234" }
+    within: 100 ms
+---
+name: Any other code lights the red one, and the star starts over
+steps:
+  - press: KP1
+    keys: 1243
+  - expect: { D1: dark, D2: lit }
+    within: 100 ms
+  - press: KP1
+    key: "*"
+  - expect: { D1: dark, D2: dark }
+    within: 100 ms
+  - release: KP1
+    key: "*"

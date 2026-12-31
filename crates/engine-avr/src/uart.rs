@@ -11,6 +11,8 @@
 //! is written. And the overrun flag travels with the frame that came after
 //! the lost ones, as the other two error flags travel with theirs.
 
+use protobench_contracts::state;
+
 use crate::cpu::Unsupported;
 
 /// A frame came in and was not read: `RXC0`, and `RXCIE0` in `UCSR0B`.
@@ -48,6 +50,7 @@ struct Ticks {
     first: u64,
     period: u64,
 }
+state!(value Ticks { first, period });
 
 impl Ticks {
     /// Ticks up to `cycle`, with it.
@@ -81,6 +84,7 @@ struct Got {
     /// Frames before it found no room and were lost.
     after_loss: bool,
 }
+state!(value Got { data, broken, odd, after_loss });
 
 /// A frame on its way in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +100,7 @@ struct Shift {
     /// The bits so far, the parity after the data.
     data: u16,
 }
+state!(value Shift { bit, taken, high, level, data });
 
 /// `USART0` of the `ATmega328P`, in asynchronous mode.
 // Six things that are so or not, and none says anything of another.
@@ -141,6 +146,11 @@ pub(crate) struct Uart {
     /// A frame was dropped since the last one that found room.
     lost: bool,
 }
+state!(value Uart {
+    control, format, double, divisor, samples, bits, at, sending, next,
+    busy, levels, left, out, sent, line, before, shift, buffer, held, spare,
+    lost,
+});
 
 fn flag(on: bool, mask: u8) -> u8 {
     if on { mask } else { 0 }

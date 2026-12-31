@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<!-- The store links, as in web/shop/: see docs/shopping-list.md. -->
+<meta name="protobench-links" content="../shop/links.json">
+<!-- Nothing of a project is of this site: it is read from GitHub, shown as
+     text, and can run nothing. See docs/project-page.md. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<title>Protobench</title>
+<meta name="description" content="A circuit made with Protobench: see it run, what it takes and how it is wired.">
+<link rel="stylesheet" href="page.css">
+<link rel="modulepreload" href="github.js">
+<link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="../">Protobench</a>
+  <div class="segments" id="languages" role="group">
+    <button type="button" data-language="en" lang="en" aria-label="English">EN</button>
+    <button type="button" data-language="pt" lang="pt" aria-label="Português">PT</button>
+  </div>
+</header>
+<main>
+  <p id="stale" role="status" hidden></p>
+  <div id="project" hidden>
+    <section class="top">
+      <a class="stage" id="stage"><img id="picture" alt="" hidden><span class="play" id="run"></span></a>
+      <div class="about">
+        <h1 id="name" dir="auto"></h1>
+        <p id="author"></p>
+        <p id="lead" dir="auto" hidden></p>
+        <div class="ways">
+          <a class="button main" id="open"></a>
+          <button type="button" class="button" id="copy"></button>
+        </div>
+        <dl id="facts"></dl>
+      </div>
+    </section>
+    <section id="words" dir="auto" hidden></section>
+    <section id="schematic" hidden><h2></h2><a class="paper" target="_blank"><img alt=""></a><p class="note" hidden></p></section>
+    <section id="code" hidden>
+      <div class="head"><h2></h2><button type="button" class="button small" id="copy-code"></button></div>
+      <pre id="source" tabindex="0"></pre><p class="note" hidden></p>
+    </section>
+    <section id="buy" hidden>
+      <div class="head"><h2></h2><div class="segments" id="regions" role="group"></div></div>
+      <p id="paid" hidden></p>
+      <ul id="list"></ul>
+      <div id="foot"></div>
+    </section>
+    <section id="wiring" hidden><h2></h2><div class="sheet"><table id="legs"></table></div>
+      <div class="sheet"><table id="wires"></table></div></section>
+  </div>
+  <div id="nothing" hidden><h1></h1><p></p><p class="why" dir="auto" hidden></p>
+    <div class="ways"><button type="button" class="button main" id="again" hidden></button><a class="button" id="else"></a></div></div>
+  <div id="loading" role="status"></div>
+</main>
+<noscript><p class="note">This page needs JavaScript. Esta página precisa de JavaScript.</p></noscript>
+<script type="module" src="page.js"></script>
+</body>
+</html>

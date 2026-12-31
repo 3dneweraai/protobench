@@ -1,0 +1,5 @@
+use protobench_contracts::state;
+
+struct Lamp { is_lit: bool }
+struct Board { lamp: Lamp, now: u64 }
+state!(struct Board { lamp, now });

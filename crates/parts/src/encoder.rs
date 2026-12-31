@@ -6,7 +6,7 @@
 //! turned clockwise A goes first, and the other way B does. That is all a
 //! program has to tell which way it went. At rest in a click both are open.
 
-use protobench_contracts::Span;
+use protobench_contracts::{Span, state};
 
 /// The knob of an encoder: where it is, and where a hand is taking it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,7 @@ pub struct Knob {
     /// How long since it last moved a quarter, in picoseconds.
     waited: u64,
 }
+state!(value Knob { quarters, told, waited });
 
 impl Knob {
     /// Clicks in a whole turn.

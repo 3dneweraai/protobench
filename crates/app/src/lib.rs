@@ -2,6 +2,7 @@
 
 mod above;
 mod app;
+mod arrange;
 mod assistant;
 mod bench;
 mod board;
@@ -65,6 +66,7 @@ mod saves;
 mod schematic;
 mod scope;
 mod select;
+mod selftest;
 mod sharing;
 mod shelf;
 mod shopping;

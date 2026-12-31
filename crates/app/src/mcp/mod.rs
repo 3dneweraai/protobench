@@ -1,29 +1,27 @@
 //! `protobench mcp`: the bench as tools for an assistant, by the Model Context
 //! Protocol on standard input and output, or over HTTP.
 //!
-//! The tools make a whole project with nobody at the window: `parts` tells
-//! what there is, `build` puts parts in holes, lays the wires and compiles the
-//! firmware, `duplicate` copies some of them, `check` tells what is wrong with
-//! the circuit and `fix` does what surely cures it, `run` plays with it and
-//! tells what happened, `read` gives back a project, `show` opens the window
-//! for whoever asked, `shopping` tells what to buy to make it on a real table,
-//! `schematic` draws the circuit, and `history` and `restore` go back on what
-//! turned out worse. `ports`, `send` and `hear` are for a real Uno on this
-//! computer, and `report` is for when Protobench itself goes wrong.
+//! The tools make a whole project with nobody at the window. Each is said by
+//! the feature it is of, as a [`Tool`]; the ones of the server itself are in
+//! `tools`.
 
-mod check;
+pub(crate) mod check;
 mod circuit;
+pub(crate) mod copy;
 mod hosted;
 mod http;
 mod inside;
 mod kept;
-mod past;
-mod real;
-mod report;
-mod run;
+pub(crate) mod past;
+pub(crate) mod real;
+pub(crate) mod report;
+pub(crate) mod run;
 mod sandbox;
+pub(crate) mod schematic;
 mod shared;
-mod shopping;
+pub(crate) mod shopping;
+pub(crate) mod tool;
+mod tools;
 mod watch;
 
 use std::fmt::Write as _;
@@ -37,19 +35,18 @@ use std::{
 };
 
 use protobench_engine_avr::parse_hex;
-use protobench_project::{Part, Project, Severity, findings};
-use protobench_view::Scene;
-use serde_json::{Map, Value, json};
+use protobench_project::{Project, Severity, findings};
+use serde_json::{Value, json};
 
 use crate::{
-    EXAMPLES, Example, FLASH, IDLE, Opened, SOURCES,
-    copies::Copies,
-    firmware, follow, libraries, library,
+    EXAMPLES, Example, FLASH, IDLE, Opened, SOURCES, firmware, follow, libraries, library,
     live::{self, Act},
     sim::Sim,
     sketches,
 };
 use hosted::Place;
+use tool::{Answer, Call, words};
+pub(crate) use tools::FEATURE;
 
 /// The versions of the protocol this speaks, the newest first.
 const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -343,7 +340,7 @@ fn answer(message: &Value) -> Option<Value> {
 
 /// Does what a call asks. A defect that stops it in the middle ends that call
 /// and no other: it is told as an error, and the next one is answered.
-fn shielded(call: impl FnOnce() -> Result<Vec<Value>, String>) -> Result<Vec<Value>, String> {
+fn shielded(call: impl FnOnce() -> Answer) -> Answer {
     // What a call leaves behind is on file, or behind a lock.
     catch_unwind(AssertUnwindSafe(call)).unwrap_or_else(|cause| {
         let text = cause.downcast_ref::<&str>().map(|text| (*text).to_owned());
@@ -395,48 +392,31 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
             })
         }
         "ping" => json!({}),
-        "tools/list" => json!({"tools": place.tools()}),
+        "tools/list" => {
+            let told = tool::all().iter().filter(|tool| tool.is_told(&place));
+            let told = told.map(|tool| tool.told(place.is_here()));
+            json!({"tools": told.collect::<Vec<_>>()})
+        }
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or_default();
             let args = params.get("arguments").unwrap_or(&Value::Null);
-            let known = TAKES.iter().find(|(tool, _)| *tool == name);
-            let Some((tool, takes)) = known.filter(|(tool, _)| place.has(tool)) else {
+            let Some(tool) = tool::tool(name).filter(|tool| tool.is_there(&place)) else {
                 return Some(failed(id, -32602, &format!("no tool called {name}")));
             };
-            report::called(tool);
-            let allowed = only(name, args, takes).and_then(|()| place.allows(name, args));
+            report::called(tool.name);
+            let allowed = tool.allows(&place, args);
             // Whoever is at the window sees what is being done, and to what.
             let of = files(place, args).ok().filter(|_| place.is_here());
             if place.is_here() {
                 live::begin(name, of.as_ref().map(|files| &*files.project));
             }
             let mut act = Act::default();
-            let done = allowed.and_then(|()| {
-                shielded(|| match name {
-                    "parts" => Ok(vec![words(&parts())]),
-                    "read" => read(place, args).map(|told| vec![words(&told)]),
-                    "build" => build(place, args, &mut act).map(|told| vec![words(&told)]),
-                    "duplicate" => duplicate(place, args, &mut act).map(|told| vec![words(&told)]),
-                    "check" => check::check(place, args, &mut act).map(|told| vec![words(&told)]),
-                    "fix" => check::fix(place, args, &mut act).map(|told| vec![words(&told)]),
-                    "run" => run(place, args, &mut act),
-                    "schematic" => schematic(place, args),
-                    "shopping" => shop(place, args).map(|told| vec![words(&told)]),
-                    "ports" => Ok(vec![words(&real::list(&real::Usb))]),
-                    "send" => {
-                        let (opened, _) = open(place, args)?;
-                        let sent = real::send(&real::Usb, &opened.program, args);
-                        sent.map(|told| vec![words(&told)])
-                    }
-                    "hear" => real::hear(&real::Usb, args).map(|told| vec![words(&told)]),
-                    "history" => past::history(place, args).map(|told| vec![words(&told)]),
-                    "restore" => {
-                        past::restore(place, args, &mut act).map(|told| vec![words(&told)])
-                    }
-                    "report" => report::report(args).map(|told| vec![words(&told)]),
-                    _ => show(place, args).map(|told| vec![words(&told)]),
-                })
-            });
+            let mut call = Call {
+                place,
+                args,
+                act: &mut act,
+            };
+            let done = allowed.and_then(|()| shielded(|| (tool.answer)(&mut call)));
             if place.is_here() {
                 name.clone_into(&mut act.tool);
                 act.refused = done.as_ref().err().cloned();
@@ -454,459 +434,6 @@ fn answer_at(place: Place, message: &Value) -> Option<Value> {
         _ => return Some(failed(id, -32601, &format!("no method called {method}"))),
     };
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
-}
-
-/// Each tool, and the arguments it takes.
-const TAKES: [(&str, &[&str]); 16] = [
-    ("parts", &[]),
-    ("read", &["path"]),
-    (
-        "build",
-        &[
-            "path", "name", "parts", "nets", "wires", "code", "layout", "author", "license",
-        ],
-    ),
-    ("duplicate", &["path", "parts"]),
-    ("check", &["path"]),
-    ("fix", &["path", "id"]),
-    ("run", &["path", "steps", "watch", "picture", "continue"]),
-    ("show", &["path"]),
-    ("shopping", &["path"]),
-    ("schematic", &["path", "svg"]),
-    ("ports", &[]),
-    ("send", &["path", "port"]),
-    ("hear", &["port", "ms", "baud", "type"]),
-    ("report", &["saw"]),
-    ("history", &["path", "version", "to"]),
-    ("restore", &["path", "version"]),
-];
-
-/// Refuses an argument a tool does not have: one that was misspelled would
-/// otherwise be left out with no word of it.
-fn only(tool: &str, args: &Value, takes: &[&str]) -> Result<(), String> {
-    let given = match args {
-        Value::Object(given) => given,
-        Value::Null => return Ok(()),
-        _ => return Err(format!("the arguments of `{tool}` are an object")),
-    };
-    let takes_told = if takes.is_empty() {
-        "none".to_owned()
-    } else {
-        takes.join(", ")
-    };
-    match given.keys().find(|key| !takes.contains(&key.as_str())) {
-        Some(key) => Err(format!(
-            "`{tool}` has no argument called `{key}`: it takes {takes_told}"
-        )),
-        None => typed(tool, given),
-    }
-}
-
-/// Refuses an argument of another type than its tool says it takes.
-fn typed(tool: &str, given: &Map<String, Value>) -> Result<(), String> {
-    let tools = tools();
-    let mut tools = tools.as_array().into_iter().flatten();
-    let Some(takes) = tools.find(|told| told["name"] == tool) else {
-        return Ok(());
-    };
-    // One that is null is as one left out.
-    for (key, value) in given.iter().filter(|(_, value)| !value.is_null()) {
-        let kind = &takes["inputSchema"]["properties"][key]["type"];
-        let (is_right, is) = match kind.as_str() {
-            Some("string") => (value.is_string(), "a text"),
-            Some("array") => (value.is_array(), "a list"),
-            Some("boolean") => (value.is_boolean(), "true or false"),
-            Some("integer") => (value.is_u64(), "a whole number"),
-            _ => (true, ""),
-        };
-        if !is_right {
-            let value: String = value.to_string().chars().take(80).collect();
-            return Err(format!("`{key}` is {is}, not {value}"));
-        }
-    }
-    Ok(())
-}
-
-fn words(text: &str) -> Value {
-    json!({"type": "text", "text": text.trim_end()})
-}
-
-fn tools() -> Value {
-    let path = json!({
-        "type": "string",
-        "description": "The project file, with its whole path, such as \
-                        /home/me/bench/lamp.json or ~/bench/lamp.json. Its firmware and the \
-                        source of it are kept beside it, with the same name: lamp.hex, and \
-                        lamp.ino for a sketch or lamp.c for plain C.",
-    });
-    let port = json!({
-        "type": "string",
-        "description": "The port of the board, as `ports` names it, such as /dev/ttyACM0 or \
-                        COM3. No other is touched.",
-    });
-    // What changes nothing: a client may let these go with no asking.
-    let reads = json!({"readOnlyHint": true, "openWorldHint": false});
-    let mut tools = json!([
-        {
-            "name": "parts",
-            "title": "What can go on the bench",
-            "annotations": reads,
-            "description": "What can go on the bench: every kind of part with its legs and \
-                settings, the pins of the board, how a breadboard joins its holes, how firmware \
-                is written, as an Arduino sketch or in plain C, and the examples that come with \
-                Protobench. Read it once, before the first `build`.",
-            "inputSchema": {"type": "object", "properties": {}},
-        },
-        {
-            "name": "read",
-            "title": "Read a project",
-            "annotations": reads,
-            "description": "A project as `build` takes it: its parts with their legs, its \
-                wires, the source of its firmware when that is beside it, and what is joined \
-                to what. Also reads the examples, which show how circuits and firmware are \
-                written here.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"path": {
-                    "type": "string",
-                    "description": "A project file, or `example:<name>` with a name `parts` \
-                                    lists.",
-                }},
-                "required": ["path"],
-            },
-        },
-        {
-            "name": "build",
-            "title": "Build a circuit and its firmware",
-            "annotations": {"readOnlyHint": false, "idempotentHint": true, "openWorldHint": false},
-            "description": "Makes or replaces a project. Name the parts and what is joined \
-                (`nets`), the whole circuit each time; parts with no `legs` are put on the \
-                breadboard and every wire is laid for you. With `code`, compiles the firmware, \
-                an Arduino sketch or plain C. \
-                With no `parts`, the circuit in the file stays as it is and only what is given \
-                changes: that is how to change the firmware alone. Answers where everything \
-                went and what ended up joined. When something is wrong it says what, and \
-                writes nothing.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": path,
-                    "name": {"type": "string", "description": "What the project is called. Left out, as it \
-                        is, or as the file."},
-                    "parts": {
-                        "type": "array",
-                        "description": "Each {\"id\": \"R1\", \"kind\": \"resistor\", \
-                            \"ohms\": 220}: an `id` of its own, a `kind` and its settings as \
-                            `parts` lists them. `legs`, holes in the order of its legs, only \
-                            to keep it where it is. `quarters`, 0 to 3, only to ask for a \
-                            side: 0 as it is seen from the front, 2 from behind. Left out, it \
-                            goes on the side it reads best from. `name`, such as \"Red light\", \
-                            is what the person sees it called, 40 letters at most, and \"\" \
-                            takes it away; `locked`, true or false, whether it stays where it \
-                            is. Left out, both stay as they are. A locked part is not moved or \
-                            taken away: tell it with \"locked\": false first, only if the \
-                            person wants that. With no `parts`, the project keeps the circuit \
-                            it has.",
-                        "items": {"type": "object"},
-                    },
-                    "nets": {
-                        "type": "array",
-                        "description": "What is joined: each a list of ends that are one \
-                            point, such as [\"D9\", \"R1.1\"] or [\"GND\", \"D1.-\", \"S1.2\"].",
-                        "items": {"type": "array", "items": {"type": "string"}},
-                    },
-                    "wires": {
-                        "type": "array",
-                        "description": "Wires to keep as they are, each [from, to] or [from, \
-                            to, color], as `read` gives them. Leave out to have them all laid \
-                            again from `nets`.",
-                        "items": {"type": "array", "items": {"type": "string"}},
-                    },
-                    "code": {
-                        "type": "string",
-                        "description": "The firmware: an Arduino sketch, with setup() and \
-                            loop(), or plain C for avr-gcc, with main(). Left out, the project \
-                            keeps the firmware it has, or gets one that does nothing.",
-                    },
-                    "layout": {
-                        "type": "string",
-                        "enum": ["breadboard", "loose"],
-                        "description": "Where parts with no `legs` go: in a breadboard (the \
-                            default), or loose on the desk with wires from leg to leg.",
-                    },
-                    "author": {"type": "string", "description": "Who made it, if they say."},
-                    "license": {
-                        "type": "string",
-                        "description": "An open license. Left out, the one the project has, or \
-                            CERN-OHL-P-2.0.",
-                    },
-                },
-                "required": ["path"],
-            },
-        },
-        {
-            "name": "duplicate",
-            "title": "Copy parts of a circuit",
-            "annotations": {"readOnlyHint": false, "idempotentHint": false, "openWorldHint": false},
-            "description": "Puts a copy of some parts beside them, in the nearest free place of \
-                the breadboard or of the desk: with their values, their sides and the wires \
-                among them, and joined to nothing else but the rails they were in. Each copy \
-                gets an `id` of its own, which the answer tells, and nothing that is there \
-                moves. To join the copies to the rest, `read` the project and `build` it with \
-                more nets.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": path,
-                    "parts": {
-                        "type": "array",
-                        "description": "The `id` of each part to copy, such as [\"R1\", \"D1\"].",
-                        "items": {"type": "string"},
-                    },
-                },
-                "required": ["path", "parts"],
-            },
-        },
-        {
-            "name": "check",
-            "title": "Look for what is wrong with a circuit",
-            "annotations": reads,
-            "description": "Everything that is wrong with the circuit of a project, or will not \
-                work, the worst first: an LED with no resistor, a part the wrong way around, a \
-                short, a leg that is loose, a button with nothing that holds its pin, a pin that \
-                gives too much, one the program never touches. It looks at the wiring, and at \
-                what 3 seconds of the program do, with nobody touching anything. Answers \
-                `problems`, each with its `id`, its `severity` (`breaks`: on a real table \
-                something is damaged; `fails`: it does not work; `note`: worth knowing, and it \
-                may be meant), `what` is wrong, `why`, the `cure`, and the `parts`, the `wires` \
-                and the points, `at`, it is about. `fix` is there when a change surely cures it, \
-                and `fix` does it; with none, the cure is yours to `build`. No problems means \
-                the circuit looks right, and not that the program does what was asked: `run` \
-                shows that.",
-            "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
-        },
-        {
-            "name": "fix",
-            "title": "Cure what is wrong with a circuit",
-            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
-            "description": "Does what surely cures one problem of a project and writes it: turns \
-                a part around, puts 220 Ω in line with an LED, or 10 kΩ that hold the pin of a \
-                button. Only for a problem that `check` told with a `fix`. All else stays where \
-                it is, but for the wires that have to go to the new part. Answers how the \
-                circuit is after it, and what is left.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": path,
-                    "id": {
-                        "type": "string",
-                        "description": "The `id` of the problem, as `check` tells it, such as \
-                            \"no-resistor:D1\".",
-                    },
-                },
-                "required": ["path", "id"],
-            },
-        },
-        {
-            "name": "run",
-            "title": "Run a project and tell what happened",
-            "annotations": reads,
-            "description": "Runs a project, or `example:<name>`, with no window and tells \
-                what happened in each stretch of time: the average current and voltage of each \
-                part, what pulsed or blinked, what moved, the voltage at the pins, and what a \
-                real table would not forgive (a short, a burnt LED, an overloaded pin). It is \
-                how to know that a circuit does what was asked. A call starts from power-on, \
-                unless it says `continue`, and runs two minutes of the circuit's time at most, \
-                and 40 seconds of the clock: a busy circuit stops before that, and says where.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": path,
-                    "steps": {
-                        "type": "array",
-                        "description": "Done in order, each doing one thing: {\"ms\": 500} \
-                            runs and reports; {\"press\": \"S1\"} and {\"release\": \"S1\"} \
-                            hold and let go of a button, and with \"key\": \"5\" of a key of \
-                            a keypad; {\"set\": \"R1\", \"turn\": 0.8} \
-                            changes settings of a part; {\"type\": \"on\"} types a line to \
-                            the serial port. To find out why a program misbehaves, look \
-                            inside it: {\"until\": 24} runs until it is about to do line 24 \
-                            of its source, or a function, \"loop\", or an address, \
-                            \"0x1a4\"; with \"times\": 3 for the third time it gets there, \
-                            and \"ms\": 5000 to wait more than the usual 1000. \
-                            {\"step\": \"line\"} goes on to the next line, over what it \
-                            calls; also \"into\", \"out\" and \"instruction\", with \
-                            \"times\". {\"read\": [\"count\", \"buf[2]\", \"PORTB\", \
-                            \"0x100:16\"]} tells variables, registers and memory as they \
-                            are there; also the groups \"variables\", \"registers\", \
-                            \"stack\", \"pins\", \"timers\", \"peripherals\" and \
-                            \"program\". The last is one of these or an `ms` step, which \
-                            tells what the ones before it did. Left out, it runs one second.",
-                        "items": {"type": "object"},
-                    },
-                    "watch": {
-                        "type": "array",
-                        "description": "Points to measure in each stretch, as an oscilloscope \
-                            would: \"D9\", \"R1.1\" or \"c10\" tells its edges, frequency, \
-                            duty, and shortest and longest pulse. Or a bus, and what it said: \
-                            {\"uart\": \"D1\"}, with \"baud\" when it is not found; {\"i2c\": \
-                            [\"A4\", \"A5\"]}; {\"spi\": [\"D13\", \"D11\"], \"select\": \
-                            \"D10\", \"mode\": 0}.",
-                        "items": {"type": ["string", "object"]},
-                    },
-                    "picture": {
-                        "type": "boolean",
-                        "description": "Also answer a picture of the bench as it ends up, \
-                            960 by 600.",
-                    },
-                    "continue": {
-                        "type": "boolean",
-                        "description": "Go on from where the last `run` of this project ended, \
-                            or was stopped, with its time, its knobs and its program as they \
-                            were. Only the last run is kept, and only while the project stays \
-                            as it was.",
-                    },
-                },
-                "required": ["path"],
-            },
-        },
-        {
-            "name": "show",
-            "title": "Show a project in the window",
-            "annotations": {
-                "readOnlyHint": false,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": false,
-            },
-            "description": "Opens a project in the Protobench window, in 3D and running, for \
-                the person to look at and touch. Once is enough: the window follows the file, \
-                and shows every later `build` by itself.",
-            "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
-        },
-        {
-            "name": "shopping",
-            "title": "What to buy, and how to wire it by hand",
-            "annotations": reads,
-            "description": "For someone who wants the circuit on a real table: what there is to \
-                buy (`buy`: the board, the breadboard, each kind of part with its value and how \
-                many, and the jumper wires by their ends and colors), and how it is wired \
-                (`wiring`: the hole each leg goes in and what that joins it to, and each wire \
-                from end to end). It names no shop: the person has `Where to buy` for that, in the \
-                shopping list of the window. Also takes `example:<name>`.",
-            "inputSchema": {"type": "object", "properties": {"path": path}, "required": ["path"]},
-        },
-        {
-            "name": "schematic",
-            "title": "Draw the schematic of a project",
-            "annotations": reads,
-            "description": "The circuit of a project as data and as a drawing: first its \
-                netlist, in JSON, with every net, the pins of the board and the legs on it, and \
-                then its schematic as an SVG, laid out by itself with the symbols of the IEC. \
-                The window shows the same drawing with the key S.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "A project file, or `example:<name>` with a name `parts` \
-                                        lists.",
-                    },
-                    "svg": {
-                        "type": "boolean",
-                        "description": "Give `false` for the netlist alone, which is shorter.",
-                    },
-                },
-                "required": ["path"],
-            },
-        },
-        {
-            "name": "ports",
-            "title": "See which boards are plugged in",
-            "annotations": reads,
-            "description": "The USB serial ports of this computer, with what is on each: an \
-                Arduino Uno, a clone by its chip, or something else. It opens none of them.",
-            "inputSchema": {"type": "object", "properties": {}},
-        },
-        {
-            "name": "send",
-            "title": "Send a project's program to a real Uno",
-            "annotations": {
-                "readOnlyHint": false,
-                "destructiveHint": true,
-                "idempotentHint": true,
-                "openWorldHint": false,
-            },
-            "description": "Puts the program of a project, or of `example:<name>`, on the real \
-                Arduino Uno at a port, in place of the one it has, and reads it back to be \
-                sure. Only when the person asks for it: the program it had is gone, and the \
-                wiring on their desk is not seen from here. `run` the project first.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"path": path, "port": port},
-                "required": ["path", "port"],
-            },
-        },
-        {
-            "name": "hear",
-            "title": "Hear what a real Uno prints",
-            "annotations": {
-                "readOnlyHint": false,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": false,
-            },
-            "description": "Starts the program of the real board at a port over, and tells what \
-                it prints on its serial port for a while. The port is given back at the end.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "port": port,
-                    "ms": {
-                        "type": "integer",
-                        "description": "For how long, 30000 at most. Left out, 3000. The \
-                            bootloader takes the first second or two.",
-                    },
-                    "baud": {
-                        "type": "integer",
-                        "description": "The number the program gives to Serial.begin(). Left \
-                            out, 9600.",
-                    },
-                    "type": {
-                        "type": "string",
-                        "description": "A line to type to it, 2 seconds after it starts over.",
-                    },
-                },
-                "required": ["port"],
-            },
-        },
-        {
-            "name": "report",
-            "title": "Write down a fault of Protobench",
-            "annotations": reads,
-            "description": "For when Protobench itself goes wrong: a part that does not behave \
-                as the real one, a call that failed in the middle, a simulation that stopped at \
-                something it should do. Not for a circuit or a program that is wrong. Answers a \
-                report with what you saw, the version and the system, what broke if something \
-                did, and the tools that were called, by name; and a link that opens an issue \
-                with it on GitHub. It sends nothing: show both to the person, who decides. Do \
-                not open the link or post the report for them.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"saw": {
-                    "type": "string",
-                    "description": "What went wrong, what was expected instead, and the \
-                                    shortest steps that lead there, in 4000 letters at most. \
-                                    Nothing private: anyone may read it.",
-                }},
-                "required": ["saw"],
-            },
-        },
-    ]);
-    if let Some(tools) = tools.as_array_mut() {
-        tools.extend(past::tools(&path, &reads));
-    }
-    tools
 }
 
 /// What an example is asked for by.
@@ -1101,27 +628,6 @@ fn read(place: Place, args: &Value) -> Result<String, String> {
             "\n\nThe same circuit with an Arduino sketch, by {}:\n\n{}",
             sketch.with, sketch.code
         );
-    }
-    Ok(told)
-}
-
-/// What to buy for a project, and how to wire it by hand.
-fn shop(place: Place, args: &Value) -> Result<String, String> {
-    let (opened, _) = open(place, args)?;
-    serde_json::to_string(&shopping::tables(&opened.project)).map_err(|e| e.to_string())
-}
-
-/// The netlist of a project as data, and its schematic as an SVG.
-fn schematic(place: Place, args: &Value) -> Result<Vec<Value>, String> {
-    let (opened, _) = open(place, args)?;
-    let netlist = circuit::netlist(&opened.project);
-    let mut told = vec![words(&netlist.to_string())];
-    if args["svg"] != json!(false) {
-        let drawing = protobench_schematic::Schematic::of(&opened.project);
-        told.push(match drawing {
-            Some(drawing) => words(&drawing.svg()),
-            None => words("There is nothing on the bench to draw."),
-        });
     }
     Ok(told)
 }
@@ -1474,72 +980,7 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     Ok(told)
 }
 
-/// Puts copies of some parts of a project beside them. All else, the program
-/// too, is as it was.
-fn duplicate(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
-    let files = files(place, args)?;
-    let asked = args["parts"].as_array().filter(|asked| !asked.is_empty());
-    let asked = asked
-        .ok_or("`parts` is a list with the `id` of each part to copy, such as [\"R1\", \"D1\"]")?;
-    // The person may be changing it: nobody else writes it meanwhile.
-    let _alone = place.is_here().then(|| live::hold(&files.project));
-    let was = there(&files.project)?.ok_or_else(|| {
-        format!(
-            "there is no project at {} to copy parts of: `build` it first",
-            files.project.display()
-        )
-    })?;
-    let mut parts = Vec::new();
-    for id in asked {
-        let id = id.as_str().unwrap_or_default();
-        let found = was.parts.iter().position(|part| part.id == id);
-        parts.push(found.ok_or_else(|| circuit::no_part(&was, id))?);
-    }
-    parts.sort_unstable();
-    parts.dedup();
-    let scene = Scene::new(&was);
-    let copied = was.copied(&parts, |part| scene.stand(part));
-    let laid = copied.and_then(|copied| Copies::new(copied).beside(&was, &scene));
-    let laid = laid.ok_or(
-        "there is no free place where copies of them fit as they are: `build` the circuit with \
-         more parts, and all of it is laid again",
-    )?;
-    let project = laid.project;
-    place.takes(project.parts.len())?;
-    project.check()?;
-    let text = project.write().map_err(|e| e.to_string())?;
-    // What is beside it stays, and counts where room is counted.
-    let sources = follow::ENDINGS.map(|ending| files.project.with_extension(ending));
-    let beside = sources.iter().chain([&files.firmware]);
-    let beside = beside.filter_map(|path| path.metadata().ok());
-    let beside: u64 = beside.map(|file| file.len()).sum();
-    let _held = place.room(&files, text.len() as u64 + beside)?;
-    // As with `build`, how it was and how it is now are versions to go back to.
-    past::keep(place, args);
-    follow::stage(&files.project, &text)?.put()?;
-    past::keep(place, args);
-    place.built();
-    act.changes = was.changes(&project);
-    let mut told = format!("Wrote {}.\n", files.project.display());
-    if place.is_here() {
-        if let Some(news) = shared::news(&files.project, &was) {
-            let _ = writeln!(told, "{news}");
-        }
-        let new = |n: &usize| project.parts.get(*n).cloned();
-        let new: Vec<Part> = laid.parts.iter().filter_map(new).collect();
-        let wires = laid.wires.iter().filter_map(|n| project.wires.get(*n));
-        shared::added(&files.project, new, wires.cloned().collect());
-    }
-    for (from, to) in parts.iter().zip(&laid.parts) {
-        if let (Some(from), Some(to)) = (was.parts.get(*from), project.parts.get(*to)) {
-            let _ = writeln!(told, "{} is a copy of {}.", to.id, from.id);
-        }
-    }
-    told += &circuit::joined(&project);
-    Ok(told)
-}
-
-fn run(place: Place, args: &Value, act: &mut Act) -> Result<Vec<Value>, String> {
+fn run(place: Place, args: &Value, act: &mut Act) -> Answer {
     let (opened, code) = open(place, args)?;
     let second = [json!({"ms": 1000})];
     let steps = match &args["steps"] {

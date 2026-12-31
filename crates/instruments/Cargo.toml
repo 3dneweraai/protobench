@@ -1,0 +1,17 @@
+[package]
+name = "protobench-instruments"
+description = "The instruments of the bench: a logic analyzer, what drives a line, and the spectrum of a signal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+protobench-contracts.workspace = true
+protobench-core.workspace = true
+
+[lints]
+workspace = true

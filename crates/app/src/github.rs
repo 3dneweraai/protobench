@@ -6,9 +6,9 @@
 //! Nothing here draws or sends: it is told the time and what is on the bench
 //! on every frame, and answers what happened.
 
-use std::sync::OnceLock;
+use std::{rc::Rc, sync::OnceLock};
 
-use protobench_project::Project;
+use protobench_project::{Prices, Project};
 use protobench_publish::{
     Account, Fetch, Fetched, Problem, Publish, Published, Release, Rename, Repository, Request,
     Response, Step, Work,
@@ -22,6 +22,7 @@ use crate::{
     EXAMPLES, IDLE, Opened,
     gallery::{Shelf, Thumb},
     net::Net,
+    shopping::costs::today,
 };
 
 /// How long the bench has to be still before it is sent, in seconds.
@@ -216,6 +217,8 @@ pub(crate) struct Github {
     back: Option<(Project, String)>,
     /// Where the last picture went, and the circuit it shows.
     pictured: Option<(String, Project)>,
+    /// What things cost, for the README of what is published, when known.
+    pub(crate) prices: Option<Rc<Prices>>,
 }
 
 impl std::fmt::Debug for Github {
@@ -309,6 +312,22 @@ impl Github {
             shot: Shot::Never,
             back: None,
             pictured: None,
+            prices: None,
+        }
+    }
+
+    /// Whether the project on the bench goes to GitHub in a while.
+    pub(crate) fn owes(&self) -> bool {
+        self.account.is_some() && self.owed.is_some()
+    }
+
+    /// What publishes a project, with about what it costs in its README when
+    /// prices are known.
+    fn publication(&self, account: &Account, work: Work) -> Publish {
+        let flow = Publish::new(account, work);
+        match &self.prices {
+            Some(prices) => flow.priced(prices, today()),
+            None => flow,
         }
     }
 
@@ -788,7 +807,7 @@ impl Github {
                 drawn: picture.is_some().then(|| bare(project)),
             };
             work.picture = picture;
-            let mut flow = Publish::new(&account, work);
+            let mut flow = self.publication(&account, work);
             if let Some((_, version)) = self.back.take().filter(|(of, _)| *of == bare(project)) {
                 flow = flow.told_back_to(&version);
             }
@@ -1009,7 +1028,7 @@ impl Github {
                         // The bench is the same, and so is its picture.
                         picture: None,
                     };
-                    let mut flow = Publish::new(&account, work);
+                    let mut flow = self.publication(&account, work);
                     let first = flow.start();
                     self.start(Job::Rename(Box::new(flow), Box::new(renaming)), first);
                 }

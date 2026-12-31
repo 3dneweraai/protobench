@@ -11,20 +11,31 @@ use crate::{
 
 /// Over its limit for less than this share of a step, nothing warms: it is
 /// the rush that fills a capacitor.
-const RUSH: f64 = 0.02;
+pub(crate) const RUSH: f64 = 0.02;
 /// What has no limit of its own shorts the supply when it does for as good
 /// as all of a step.
-const SHORTS: f64 = 0.9;
+pub(crate) const SHORTS: f64 = 0.9;
 /// How long the most something took is told, in simulated seconds.
 const HELD: f64 = 1.0;
 /// The board gives more than it can only when it does for this many steps in
 /// a row: what fills a capacitor is over before.
 const HEAVY: u32 = 5;
 /// An electrolytic capacitor takes this much the wrong way, in volts.
-const REVERSED: f64 = 0.8;
+pub(crate) const REVERSED: f64 = 0.8;
 /// How long a program is given to get to a pin before it is said that it does
 /// not use it, in simulated seconds: some wait for a sensor to wake first.
 const AWAKE: f64 = 3.0;
+
+/// The current that would warm a resistor as much as what went through it did.
+/// For one that goes on and off it is exact, and that is what pins make.
+pub(crate) fn steady(did: &Tally) -> f64 {
+    let seconds = did.span.as_secs_f64();
+    if seconds > 0.0 {
+        (did.most * did.sum / seconds).sqrt()
+    } else {
+        0.0
+    }
+}
 
 /// The most something took while it was over its limit, and when.
 #[derive(Debug, Clone, Copy, Default)]
@@ -103,7 +114,13 @@ impl Record {
             let has_limit = part.kind.limit().is_some();
             let share = if has_limit { RUSH } else { SHORTS };
             for way in did.parts.get(n).into_iter().flat_map(|did| &did.ways) {
-                worst.note(way, share, now);
+                if matches!(part.kind, Kind::Resistor { .. }) {
+                    let steady = steady(way);
+                    let is_over = part.kind.limit().is_some_and(|limit| steady > limit);
+                    worst.hold(is_over.then_some(steady), now);
+                } else {
+                    worst.note(way, share, now);
+                }
             }
             if matches!(part.kind, Kind::Electrolytic { .. }) {
                 let volts = -built.voltage(n);

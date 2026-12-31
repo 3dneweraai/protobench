@@ -5,6 +5,8 @@
 //! then finds shows in `ACO` two cycles later, the time its synchronizer
 //! takes, and a change that does not last that long is never seen.
 
+use protobench_contracts::state;
+
 use crate::{
     adc::{Analog, BANDGAP},
     cpu::Unsupported,
@@ -37,6 +39,7 @@ pub(crate) struct Comparator {
     flagged: bool,
     since: u64,
 }
+state!(value Comparator { control, out, raw, due, flagged, since });
 
 impl Comparator {
     pub(crate) fn new() -> Self {

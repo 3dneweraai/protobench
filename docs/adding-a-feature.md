@@ -11,7 +11,7 @@ features added by two pull requests at once only meet when they are neighbors in
 the alphabet.
 
 This is being built in four steps, each one a pull request. What is marked
-_(step 2)_, _(step 3)_ or _(step 4)_ is the design it is going to, and not there
+_(step 3)_ or _(step 4)_ is the design it is going to, and not there
 yet; the rest is.
 
 ## A whole one
@@ -102,16 +102,65 @@ names written in the source and never in words of theirs.
 - The keys of the actions are told by themselves. `.untold()` is for one that
   says nothing.
 
-## Tools of the MCP server _(step 2)_
+## Tools of the MCP server
 
-`tools` has one `Tool` for each thing an assistant can ask for: its name, its
-title, its description, the schema of its arguments, whether it only reads, and
-the function that answers. The arguments it takes are the ones of its schema,
-and any other is refused.
+A `Tool` is one thing an assistant can ask for. The server only runs on a
+desktop, so a feature says its tools inside of `on_desk!`, and the code of them
+is not in the page:
+
+```rust
+pub(crate) const FEATURE: Feature = Feature::new("ruler")
+    .actions(ACTIONS)
+    .tools(on_desk!(tools::TOOLS));
+
+#[cfg(not(target_arch = "wasm32"))]
+mod tools;
+```
+
+```rust
+//! What an assistant can ask of the ruler, in `ruler/tools.rs`.
+
+use crate::mcp::tool::{Call, Effect, Given, PATH_TOO, Takes, Tool, say};
+
+pub(super) const TOOLS: &[Tool] = &[Tool::new(
+    "measure",
+    "Measure between two holes",
+    "How far two holes of a project are from each other, in millimeters. Also takes \
+     `example:<name>`.",
+    Effect::Reads,
+    |call| say(measure(call)),
+)
+.takes(&[
+    PATH_TOO,
+    Takes::new("from", Given::Text, "The hole to start from, such as \"c10\".").needed(),
+    Takes::new("to", Given::Text, "The hole to end at, such as \"c14\".").needed(),
+])
+.for_strangers()];
+
+fn measure(call: &Call) -> Result<String, String> {
+    let opened = call.opened()?;
+    ..
+}
+```
+
+- The arguments it `takes` are its schema. Any other, or one of another kind, is
+  refused before the tool is called. `PATH` is the project, `PATH_TOO` the
+  project of a tool that also takes an example.
+- `Effect` says what it does to what is there: `Reads`, `Adds` or `Replaces`.
+  A client asks the person before the last two.
+- One that changes a project does it by `call.rewrite(|was| ..)`, which is given
+  the project there is and answers the one to write. A version is kept before
+  and after, and nothing is written over what the person did meanwhile.
+- `.at(n)` is its place in the list. With none it comes after the ones that say.
+- `.doing(..)` and `.did(..)` are what the window says while an assistant is at
+  it, and after. One that writes the project is `Done::Changed`.
 
 **A stranger does not get a tool unless it says so.** The hosted server is open
-to anybody, and shows only the tools marked `.for_strangers()`. A tool that
-touches this computer, its files, its ports or its network is not marked.
+to anybody, and lists only the tools marked `.for_strangers()`: the others are
+not there. A tool that touches this computer, its files, its ports or its
+network is not marked. One that is marked reaches a project only by its `Call`,
+and says with `.at_most(n)` how long a list may be. `.not_for_strangers(why)` is
+for one that a stranger may expect, and is told why it is missing.
 
 ## A button in a bar _(step 3)_
 
@@ -145,6 +194,8 @@ the registry, and there is nothing to add there: ids and names that are its own,
 both languages, a key that no other has, a report that can name it. The feature
 tests what is its own:
 
+- that its tools are there, and whether a stranger gets them:
+  `has("measure", true)`, from `mcp::tool::tests`;
 - that its words find it: `finds(&[("measure", "ruler"), ("régua", "ruler")])`,
   from `palette::tests`;
 - what it does, and how it looks, in a window test. These are

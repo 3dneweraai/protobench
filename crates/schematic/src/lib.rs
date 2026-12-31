@@ -24,6 +24,8 @@
 
 mod cluster;
 mod draft;
+pub mod kicad;
+mod look;
 mod notes;
 mod route;
 mod rows;
@@ -38,6 +40,7 @@ use std::collections::BTreeSet;
 
 use protobench_project::{Kind, LedColor, Netlist, Project, Terminal};
 
+use look::Look;
 pub use notes::{NOTE, Notes};
 pub use size::width;
 
@@ -280,6 +283,16 @@ impl Schematic {
     /// With a netlist that is not of this project, one with no net for a leg
     /// that is in it, there is nothing on the drawing.
     pub fn new(project: &Project, netlist: &Netlist, value: &dyn Fn(Kind) -> String) -> Self {
+        Self::with(project, netlist, value, Look::Own)
+    }
+
+    /// The same, with the symbols it is told to use.
+    fn with(
+        project: &Project,
+        netlist: &Netlist,
+        value: &dyn Fn(Kind) -> String,
+        look: Look,
+    ) -> Self {
         let legs = |part: usize| project.parts[part].kind.legs().len();
         let is_whole = |part| (0..legs(part)).all(|leg| netlist.of_leg(part, leg).is_some());
         if !(0..project.parts.len()).all(is_whole) {
@@ -289,7 +302,7 @@ impl Schematic {
         // with all of them there is no wire left to draw.
         let mut named: BTreeSet<usize> = BTreeSet::new();
         loop {
-            let draft = draft::Draft::new(project, netlist, &named, value);
+            let draft = draft::Draft::new(project, netlist, &named, value, look);
             let sheet = sheet::Sheet::new(&draft);
             let routed = route::route(&sheet, &draft);
             if routed.failed.iter().all(|net| named.contains(net)) {

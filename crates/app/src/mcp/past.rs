@@ -9,15 +9,45 @@ use std::fmt::Write as _;
 
 use protobench_project::{Edit, FORMAT, Project, Side, Story, diff};
 use protobench_publish::{Fetched, Problem, Saves, Version, write_hex};
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::{Files, Place, Written, aside, circuit, file_name, files, open, shared, there};
+use super::{
+    Files, Place, Written, aside, circuit, file_name, files, open, shared, there,
+    tool::{Done, Effect, Given, PATH, Takes, Tool, say},
+};
 use crate::{
     follow,
     live::{self, Act},
     saves::Whose,
     store, when,
 };
+
+/// Why a stranger is not given them: the versions are on the computer of the
+/// person.
+const NOT_THERE: &str = "is not on this server, which keeps no versions: `read` a project before \
+    you change it, and `build` what it answered to go back";
+
+/// What the history adds to the server.
+pub(crate) const TOOLS: &[Tool] = &[
+Tool::new("history", "How a project was", "The versions of a project on this computer, the newest first, each \
+                with its number, when it was, and what changed in it: one is kept before and \
+                after each `build`, `duplicate` and `fix`, and as the person works in the \
+                window. With `version`, what changed from that one to now, or to another one, with the lines \
+                of the program.", Effect::Reads, |call| say(history(call.place, call.args)))
+.at(150)
+.takes(&[PATH, Takes::new("version", Given::Text, "Tell what changed since this one, by its number."), Takes::new("to", Given::Text, "Tell what changed until this one, and not until now.")])
+.not_for_strangers(NOT_THERE),
+Tool::new("restore", "Go back to a version", "Puts the circuit and the program of a project back as they were in a \
+                version, by the number `history` tells: the way out of a change that made it \
+                worse. Nothing is lost: how it is now is kept as a version first, and going back \
+                is a new one. It takes back what the person did since, too: ask them first when \
+                they did something.", Effect::Adds, |call| say(restore(call.place, call.args, call.act)))
+.at(160)
+.takes(&[PATH, Takes::new("version", Given::Text, "The version to go back to, by its number.").needed()]).same_again()
+.not_for_strangers(NOT_THERE)
+.doing(["going back to a version…", "voltando a uma versão…"])
+.did(Done::Changed),
+];
 
 /// How many versions are told at most, the newest ones.
 const TOLD: usize = 40;
@@ -346,55 +376,6 @@ pub(super) fn restore(place: Place, args: &Value, act: &mut Act) -> Result<Strin
     ))
 }
 
-/// The two tools, as they are told to an assistant.
-pub(super) fn tools(path: &Value, reads: &Value) -> [Value; 2] {
-    let version = |description: &str| json!({"type": "string", "description": description});
-    [
-        json!({
-            "name": "history",
-            "title": "How a project was",
-            "annotations": reads,
-            "description": "The versions of a project on this computer, the newest first, each \
-                with its number, when it was, and what changed in it: one is kept before and \
-                after each `build`, `duplicate` and `fix`, and as the person works in the \
-                window. With `version`, what changed from that one to now, or to another one, with the lines \
-                of the program.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": path,
-                    "version": version("Tell what changed since this one, by its number."),
-                    "to": version("Tell what changed until this one, and not until now."),
-                },
-                "required": ["path"],
-            },
-        }),
-        json!({
-            "name": "restore",
-            "title": "Go back to a version",
-            "annotations": {
-                "readOnlyHint": false,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": false,
-            },
-            "description": "Puts the circuit and the program of a project back as they were in a \
-                version, by the number `history` tells: the way out of a change that made it \
-                worse. Nothing is lost: how it is now is kept as a version first, and going back \
-                is a new one. It takes back what the person did since, too: ask them first when \
-                they did something.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": path,
-                    "version": version("The version to go back to, by its number."),
-                },
-                "required": ["path", "version"],
-            },
-        }),
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
@@ -508,5 +489,12 @@ mod tests {
         assert_eq!(told, "- 2: b\n+ 2: x\n+ 4: d\n");
         let many = "x\n".repeat(super::LINES + 5);
         assert!(super::changed("", &many).ends_with("and 5 more lines\n"));
+    }
+
+    #[test]
+    fn the_versions_of_this_computer_are_for_no_stranger() {
+        use super::super::tool::tests::has;
+        has("history", false);
+        has("restore", false);
     }
 }

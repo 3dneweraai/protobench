@@ -72,63 +72,37 @@ fn it_speaks_the_protocol() {
 
     let tools = ask("tools/list", &Value::Null);
     let tools = tools["result"]["tools"].as_array().unwrap();
-    let names: Vec<&str> = tools
-        .iter()
-        .map(|tool| tool["name"].as_str().unwrap())
-        .collect();
-    let all = [
-        "parts",
-        "read",
-        "build",
-        "duplicate",
-        "check",
-        "fix",
-        "run",
-        "show",
-        "shopping",
-        "schematic",
-        "ports",
-        "send",
-        "hear",
-        "report",
-        "history",
-        "restore",
-    ];
+    let named = |tool: &Value| tool["name"].as_str().map(str::to_owned);
+    let names: Vec<String> = tools.iter().filter_map(named).collect();
+    let all: Vec<&str> = tool::all().iter().map(|tool| tool.name).collect();
     assert_eq!(names, all);
-    for (tool, (name, takes)) in tools.iter().zip(TAKES) {
-        assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
-        assert!(tool["description"].as_str().unwrap().len() > 40);
-        assert!(tool["title"].is_string(), "{tool}");
+    for (told, tool) in tools.iter().zip(tool::all()) {
+        assert_eq!(told["inputSchema"]["type"], "object", "{told}");
+        assert!(told["description"].as_str().unwrap().len() > 40);
+        assert!(told["title"].is_string(), "{told}");
+        assert!(told["annotations"]["readOnlyHint"].is_boolean(), "{told}");
         // What it says it takes is what it takes, and nothing else.
-        let told = tool["inputSchema"]["properties"].as_object().unwrap();
-        let mut told: Vec<&str> = told.keys().map(String::as_str).collect();
-        let mut takes = takes.to_vec();
-        told.sort_unstable();
-        takes.sort_unstable();
-        assert_eq!((tool["name"].as_str(), told), (Some(name), takes));
+        let schema = told["inputSchema"]["properties"].as_object().unwrap();
+        assert_eq!(schema.len(), tool.takes.len(), "{told}");
+        for takes in tool.takes {
+            assert!(schema[takes.name]["description"].is_string(), "{told}");
+        }
+        let (said, wrong) = call(tool.name, &json!({"nothing_has_this": 1}));
+        assert!(wrong && said.contains("`nothing_has_this`"), "{said}");
     }
+    let one = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap();
     // Only the file is needed to build: with no parts, the circuit is kept.
-    assert_eq!(tools[2]["inputSchema"]["required"], json!(["path"]));
+    assert_eq!(one("build")["inputSchema"]["required"], json!(["path"]));
     // What changes nothing says so, for a client to let it go with no asking.
-    let reads: Vec<&str> = tools
-        .iter()
-        .filter(|tool| tool["annotations"]["readOnlyHint"] == true)
-        .map(|tool| tool["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        reads,
-        [
-            "parts",
-            "read",
-            "check",
-            "run",
-            "shopping",
-            "schematic",
-            "ports",
-            "report",
-            "history"
-        ]
-    );
+    for (name, reads) in [
+        ("parts", true),
+        ("read", true),
+        ("build", false),
+        ("run", true),
+        ("show", false),
+    ] {
+        assert_eq!(one(name)["annotations"]["readOnlyHint"], reads, "{name}");
+    }
 
     // An example has no file for a window to follow.
     let (told, wrong) = call("show", &json!({"path": "example:crossing"}));

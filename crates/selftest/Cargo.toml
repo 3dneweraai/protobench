@@ -1,0 +1,28 @@
+[package]
+name = "protobench-selftest"
+description = "Feeling what is wired to a real Uno, and telling where it is not what the project says"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# A real board with no board, for the tests of whoever uses this.
+fake = ["protobench-flash/fake"]
+
+[dependencies]
+protobench-contracts.workspace = true
+protobench-engine-avr.workspace = true
+# How a port is spoken to.
+protobench-flash.workspace = true
+protobench-project.workspace = true
+
+[dev-dependencies]
+# A bootloader that is not there.
+protobench-flash = { workspace = true, features = ["fake"] }
+
+[lints]
+workspace = true

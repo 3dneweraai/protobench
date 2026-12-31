@@ -9,10 +9,84 @@ use pollster::block_on;
 use protobench_flash::{BAUD, Image, Lost, Transport};
 use serde_json::Value;
 
+use super::tool::{Done, Effect, Given, PATH, Takes, Tool, say, words};
 use crate::{
     board::{Port, Trouble, What, start_over},
     ports,
 };
+
+/// The port of the board.
+pub(crate) const PORT: Takes = Takes::new(
+    "port",
+    Given::Text,
+    "The port of the board, as `ports` names it, such as /dev/ttyACM0 or \
+                        COM3. No other is touched.",
+)
+.needed();
+
+/// What the real board adds to the server.
+pub(crate) const TOOLS: &[Tool] = &[
+    Tool::new(
+        "ports",
+        "See which boards are plugged in",
+        "The USB serial ports of this computer, with what is on each: an \
+                Arduino Uno, a clone by its chip, or something else. It opens none of them.",
+        Effect::Reads,
+        |_| Ok(vec![words(&list(&Usb))]),
+    )
+    .at(110),
+    Tool::new(
+        "send",
+        "Send a project's program to a real Uno",
+        "Puts the program of a project, or of `example:<name>`, on the real \
+                Arduino Uno at a port, in place of the one it has, and reads it back to be \
+                sure. Only when the person asks for it: the program it had is gone, and the \
+                wiring on their desk is not seen from here. `run` the project first.",
+        Effect::Replaces,
+        |call| {
+            let opened = call.opened()?;
+            say(send(&Usb, &opened.program, call.args))
+        },
+    )
+    .at(120)
+    .takes(&[PATH, PORT])
+    .same_again()
+    .doing(["sending it to the board…", "enviando para a placa…"])
+    .did(Done::Said([
+        "sent it to the real board",
+        "enviou para a placa de verdade",
+    ])),
+    Tool::new(
+        "hear",
+        "Hear what a real Uno prints",
+        "Starts the program of the real board at a port over, and tells what \
+                it prints on its serial port for a while. The port is given back at the end.",
+        Effect::Adds,
+        |call| say(hear(&Usb, call.args)),
+    )
+    .at(130)
+    .takes(&[
+        PORT,
+        Takes::new(
+            "ms",
+            Given::Whole,
+            "For how long, 30000 at most. Left out, 3000. The \
+                            bootloader takes the first second or two.",
+        ),
+        Takes::new(
+            "baud",
+            Given::Whole,
+            "The number the program gives to Serial.begin(). Left \
+                            out, 9600.",
+        ),
+        Takes::new(
+            "type",
+            Given::Text,
+            "A line to type to it, 2 seconds after it starts over.",
+        ),
+    ])
+    .same_again(),
+];
 
 /// How long the board is heard for, in milliseconds: as it comes, and at most.
 const USUAL: u64 = 3_000;
@@ -23,14 +97,14 @@ const TYPES: Duration = Duration::from_secs(2);
 const KEPT: usize = 8_000;
 
 /// The ports of this computer, or those of a test.
-pub(super) trait Reach {
+pub(crate) trait Reach {
     type Cable: Transport;
     fn list(&self) -> Vec<Port>;
     fn open(&self, port: &str, baud: u32) -> Result<Self::Cable, Trouble>;
 }
 
 /// Those of this computer.
-pub(super) struct Usb;
+pub(crate) struct Usb;
 
 impl Reach for Usb {
     type Cable = ports::Cable;
@@ -85,7 +159,7 @@ fn named(reach: &impl Reach, args: &Value) -> Result<Port, String> {
 }
 
 /// Why a port did not serve, and what to do about it.
-fn told(port: &Port, trouble: Trouble) -> String {
+pub(crate) fn told(port: &Port, trouble: Trouble) -> String {
     let name = &port.name;
     match trouble {
         Trouble::NotAllowed(Some(group)) => format!(
@@ -104,8 +178,8 @@ fn told(port: &Port, trouble: Trouble) -> String {
     }
 }
 
-/// Sends a program to the board on the port that was named.
-pub(super) fn send(reach: &impl Reach, program: &[u16], args: &Value) -> Result<String, String> {
+/// The same, when a program can be sent to what is there.
+pub(crate) fn uno(reach: &impl Reach, args: &Value) -> Result<Port, String> {
     let port = named(reach, args)?;
     if let What::Other(name) = port.what {
         return Err(format!(
@@ -113,6 +187,12 @@ pub(super) fn send(reach: &impl Reach, program: &[u16], args: &Value) -> Result<
             port.name
         ));
     }
+    Ok(port)
+}
+
+/// Sends a program to the board on the port that was named.
+pub(super) fn send(reach: &impl Reach, program: &[u16], args: &Value) -> Result<String, String> {
+    let port = uno(reach, args)?;
     let image = Image::from_words(program).map_err(|problem| problem.to_string())?;
     let mut cable = reach
         .open(&port.name, BAUD)
@@ -346,5 +426,13 @@ mod tests {
         let hasty = json!({"port": "/dev/ttyACM0", "ms": 500, "type": "on"});
         assert!(hear(&quiet, &hasty).unwrap_err().contains("2000"));
         assert_eq!(quiet.opened.borrow().len(), 1);
+    }
+
+    #[test]
+    fn what_is_plugged_in_is_for_no_stranger() {
+        use super::super::tool::tests::has;
+        has("ports", false);
+        has("send", false);
+        has("hear", false);
     }
 }

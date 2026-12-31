@@ -11,7 +11,7 @@
 
 use protobench_contracts::{
     Ampere, Change, Circuit, Drive, Element, ElementId, EngineError, Netlist, NodeId, PortId, Span,
-    Time, TransistorModel, Volt,
+    State, Time, TransistorModel, Unfit, Volt, state,
 };
 
 /// kT/q at 27 °C.
@@ -105,6 +105,71 @@ struct Piece {
     known: Vec<Known>,
     /// The one of those a new one takes the place of.
     oldest: usize,
+}
+
+// What is known is only there to be fast, and nothing is dirty once settled.
+state!(struct Piece { next } leaves {
+    nodes, elements, ports, capacitors, bends, dirty, known, oldest,
+});
+
+impl State for Resistive {
+    fn save(&self, to: &mut Vec<u8>) {
+        let Self {
+            now,
+            netlist,
+            drives,
+            piece_of: _,
+            row_of: _,
+            pieces,
+            dirty: _,
+            moving: _,
+            voltages,
+            junctions,
+            currents,
+            bases,
+            held,
+            goals,
+            work: _,
+        } = self;
+        now.save(to);
+        for element in &netlist.elements {
+            if let Element::Resistor { resistance, .. } = element {
+                resistance.save(to);
+            }
+        }
+        State::save(&drives[..], to);
+        State::save(&pieces[..], to);
+        State::save(&voltages[..], to);
+        State::save(&junctions[..], to);
+        State::save(&currents[..], to);
+        State::save(&bases[..], to);
+        State::save(&held[..], to);
+        State::save(&goals[..], to);
+    }
+
+    fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
+        self.now.restore(from)?;
+        for element in &mut self.netlist.elements {
+            if let Element::Resistor { resistance, .. } = element {
+                resistance.restore(from)?;
+            }
+        }
+        State::restore(&mut self.drives[..], from)?;
+        State::restore(&mut self.pieces[..], from)?;
+        State::restore(&mut self.voltages[..], from)?;
+        State::restore(&mut self.junctions[..], from)?;
+        State::restore(&mut self.currents[..], from)?;
+        State::restore(&mut self.bases[..], from)?;
+        State::restore(&mut self.held[..], from)?;
+        State::restore(&mut self.goals[..], from)?;
+        self.dirty.clear();
+        for piece in &mut self.pieces {
+            piece.dirty = false;
+            // The resistances may be others.
+            (piece.known, piece.oldest) = (Vec::new(), 0);
+        }
+        Ok(())
+    }
 }
 
 /// What capacitors are while the rest is solved.
@@ -760,6 +825,18 @@ impl Circuit for Resistive {
             ) => (voltage - node) / resistance,
             _ => Ampere(0.0),
         }
+    }
+
+    fn snapshot(&self, to: &mut Vec<u8>) -> Result<(), EngineError> {
+        if !self.dirty.is_empty() {
+            return Err(EngineError::Failed("the circuit is not settled".into()));
+        }
+        self.save(to);
+        Ok(())
+    }
+
+    fn rewind(&mut self, from: &mut &[u8]) -> Result<(), EngineError> {
+        Ok(self.restore(from)?)
     }
 }
 

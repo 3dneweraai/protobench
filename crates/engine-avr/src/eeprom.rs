@@ -6,6 +6,8 @@
 //! until it is over, and from then on `EE_READY` asks for as long as `EERIE`
 //! lets it.
 
+use protobench_contracts::state;
+
 use crate::cpu::Unsupported;
 
 /// Bytes it holds.
@@ -42,6 +44,7 @@ pub(crate) struct Eeprom {
     /// Cycles of the clock in a second.
     hertz: u64,
 }
+state!(value Eeprom { bytes, address, data, control, armed, busy, hertz });
 
 impl Eeprom {
     /// Erased, as it leaves the factory.

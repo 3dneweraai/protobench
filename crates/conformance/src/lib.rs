@@ -150,12 +150,80 @@ pub fn check(make: impl Fn() -> Box<dyn Engine>, scenario: &Scenario) -> Result<
         return broke("reset forgets everything", "the run after it differs");
     }
 
+    for tenth in [0, 3, 7] {
+        let at = Time::ZERO + Span::from_ps(whole.as_ps() / 10 * tenth);
+        goes_back(&make, scenario, at)?;
+    }
+
     // Odd sizes on purpose, so the cuts fall in the middle of things.
     for parts in [7, 101, 1_009] {
         let slice = Span::from_ps((whole.as_ps() / parts).max(1));
         if trace(make().as_mut(), scenario, slice)? != reference {
             let detail = format!("differs when cut in {parts}");
             return broke("deadlines do not change the run", detail);
+        }
+    }
+    Ok(())
+}
+
+/// Keeps the state of an engine at an instant and goes back to it, from later
+/// on and in another engine: what it does from there is the same again. One
+/// that does not give its state has nothing to hold to.
+fn goes_back(
+    make: &impl Fn() -> Box<dyn Engine>,
+    scenario: &Scenario,
+    at: Time,
+) -> Result<(), Violation> {
+    const RULE: &str = "a state is gone back to exactly";
+    let whole = scenario.length;
+    let inputs = scenario.inputs.iter().copied();
+    let (before, after) = inputs.partition(|(when, _)| *when <= at);
+    let before = Scenario {
+        length: at - Time::ZERO,
+        inputs: before,
+    };
+    let rest = Scenario {
+        length: whole,
+        inputs: after,
+    };
+    let mut engine = make();
+    trace(engine.as_mut(), &before, whole)?;
+    let mut kept = Vec::new();
+    match engine.snapshot(&mut kept) {
+        Err(EngineError::Unsupported(_)) => return Ok(()),
+        taken => works(taken)?,
+    }
+    let once = trace(engine.as_mut(), &rest, whole)?;
+    let mut end = Vec::new();
+    works(engine.snapshot(&mut end))?;
+
+    for (which, mut engine) in [("the same engine", engine), ("another engine", make())] {
+        let mut from = &kept[..];
+        works(engine.rewind(&mut from))?;
+        if !from.is_empty() {
+            return broke(RULE, format!("{} bytes too many", from.len()));
+        }
+        if engine.now() > at {
+            return broke(RULE, format!("{which} is at {:?}", engine.now()));
+        }
+        let mut again = Vec::new();
+        works(engine.snapshot(&mut again))?;
+        if again != kept {
+            return broke(RULE, format!("{which} is in another state at {at:?}"));
+        }
+        if trace(engine.as_mut(), &rest, whole)? != once {
+            return broke(RULE, format!("{which} does something else from {at:?}"));
+        }
+        again.clear();
+        works(engine.snapshot(&mut again))?;
+        if again != end {
+            return broke(RULE, format!("{which} ends in another state from {at:?}"));
+        }
+        // Cut short, it is refused.
+        for part in 0..16 {
+            if engine.rewind(&mut &kept[..kept.len() * part / 16]).is_ok() {
+                return broke(RULE, format!("{which} takes a part of a state"));
+            }
         }
     }
     Ok(())

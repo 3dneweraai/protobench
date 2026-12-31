@@ -4,7 +4,7 @@ use eframe::egui::{Key, Modifiers};
 
 use crate::{
     app::App,
-    feature::{Action, Feature, Heard, Section, Sign},
+    feature::{Action, Feature, Heard, Section, Sign, on_desk},
     panels::SPEEDS,
     text::tr,
     theme::icon,
@@ -13,6 +13,7 @@ use crate::{
 /// What it adds to the window.
 pub(crate) const FEATURE: Feature = Feature::new("run")
     .actions(ACTIONS)
+    .tools(on_desk!(crate::mcp::run::TOOLS))
     .places(&[("transport", "the bar of the run")]);
 
 const ACTIONS: &[Action] = &[

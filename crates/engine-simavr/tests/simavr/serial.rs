@@ -24,7 +24,7 @@ use super::asm::serial::{
 use super::asm::{
     DDRB, DDRC, NOP, PORTB, PORTC, SEI, SLEEP, SMCR, ldi, lds, out, rjmp, sts, words,
 };
-use super::{Random, SUPPLY, alike, clock, handled, simavr};
+use super::{Random, SUPPLY, agreed, alike, clock, handled, simavr};
 
 /// Any way of making frames, and any rate: the divisor, whether the rate is
 /// doubled, and the cycles a bit takes.
@@ -48,7 +48,7 @@ fn framing(random: &mut Random, most: u16) -> (Format, u16, bool, u64) {
 
 /// What the Rust engine did to its pins but for the two of the serial port,
 /// and the frames it sent on TXD.
-fn ours(
+pub(super) fn ours(
     program: &[u16],
     inputs: Vec<(Time, Input)>,
     cycles: u64,
@@ -78,7 +78,12 @@ fn ours(
 
 /// What simavr did to its pins, given each of these bytes at its cycle, and
 /// the bytes it was told to send.
-fn theirs(program: &[u16], comes: &[(u64, u8)], cycles: u64, what: &str) -> (Trace, Vec<u8>) {
+pub(super) fn theirs(
+    program: &[u16],
+    comes: &[(u64, u8)],
+    cycles: u64,
+    what: &str,
+) -> (Trace, Vec<u8>) {
     let mut chip = simavr(program);
     let mut all = Trace::new();
     let mut run = |chip: &mut protobench_engine_simavr::Simavr, until: u64| {
@@ -194,7 +199,7 @@ fn sender(random: &mut Random) -> Sender {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_serial_port_sends_as_in_simavr() {
-    let (mut bytes, mut timed) = (0, 0);
+    let (mut bytes, mut timed, mut worst) = (0, 0, 0);
     for seed in 1..=400 {
         let mut random = Random(0xbb67_ae85_84ca_a73b ^ seed);
         let Sender {
@@ -259,12 +264,17 @@ fn the_serial_port_sends_as_in_simavr() {
                     .collect::<Trace>()
             };
             let (ours, theirs) = (rebased(&ours), rebased(&theirs));
-            alike(&ours, &theirs, Span::from_ps(2 * 62_500), &what);
+            let slack = Span::from_ps(2 * 62_500);
+            worst = worst.max(alike(&ours, &theirs, slack, &what));
             timed += ours.len().min(theirs.len());
         }
     }
     assert!(bytes > 400 * 10, "only {bytes} bytes compared");
     assert!(timed > 300, "only {timed} changes compared in time");
+    let name = "the bytes the serial port sends, not the time";
+    agreed("sent", name, 400, bytes, 0);
+    let name = "when the serial port has room for the next byte";
+    agreed("sent-time", name, 400, timed, worst);
 }
 
 /// A program that takes each byte that comes and shows it, with the flags
@@ -336,7 +346,7 @@ fn receiver(random: &mut Random) -> (Vec<u16>, (u64, Format), (bool, bool), Stri
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_serial_port_receives_as_in_simavr() {
-    let (mut compared, mut back) = (0, 0);
+    let (mut compared, mut back, mut worst) = (0, 0, 0);
     for seed in 1..=400 {
         let mut random = Random(0x3c6e_f372_fe94_f82b ^ seed);
         let (program, (bit, format), (interrupts, echo), what) = receiver(&mut random);
@@ -382,7 +392,7 @@ fn the_serial_port_receives_as_in_simavr() {
             assert_eq!(shown(&ours[2].1), USART_RX, "{what}");
         }
         let slack = Span::from_ps((3 * bit + 12) * 62_500);
-        alike(&ours, &theirs, slack, &what);
+        worst = worst.max(alike(&ours, &theirs, slack, &what));
         compared += ours.len();
         if echo {
             let told: Vec<u16> = told
@@ -398,4 +408,11 @@ fn the_serial_port_receives_as_in_simavr() {
     }
     assert!(compared > 400 * 25, "only {compared} changes compared");
     assert!(back > 100 * 8, "only {back} bytes sent back");
+    agreed(
+        "received",
+        "the bytes the serial port takes",
+        400,
+        compared,
+        worst,
+    );
 }

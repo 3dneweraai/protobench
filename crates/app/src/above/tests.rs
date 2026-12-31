@@ -191,7 +191,8 @@ fn a_full_bench_draws_no_more_for_what_is_not_asked_for() {
     harness.state_mut().names_pins = true;
     let after = shapes(&mut harness);
     assert!(after.abs_diff(before) < 20, "{before} {after}");
-    // What is selected has a name for each leg, and only that.
+    // What is selected has a name for each leg, and only that. What they
+    // cover of the rest is not drawn.
     harness.state_mut().asked = Some(Thing::Part(3));
     let without = {
         harness.state_mut().names_pins = false;
@@ -199,7 +200,8 @@ fn a_full_bench_draws_no_more_for_what_is_not_asked_for() {
     };
     harness.state_mut().names_pins = true;
     let with = shapes(&mut harness);
-    assert!(with > without && with - without < 30, "{without} {with}");
+    assert_eq!(harness.state().named_around(), Some(Thing::Part(3)));
+    assert!(with < without + 30, "{without} {with}");
 }
 
 #[test]

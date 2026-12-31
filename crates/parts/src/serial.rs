@@ -12,7 +12,7 @@ use std::{
 
 use protobench_contracts::{
     Descriptor, Drive, Engine, EngineError, Fidelity, Input, Ohm, Output, PinId, PinInfo, Span,
-    Stop, Time, Volt,
+    State, Stop, Time, Unfit, Value, Volt, snapshots, state,
 };
 
 /// How a chip makes the frames of its serial port, and how fast.
@@ -32,6 +32,7 @@ pub struct Framing {
     /// Whether it has its receiver on.
     pub listens: bool,
 }
+state!(value Framing { bit, bits, odd, stops, sends, listens });
 
 impl Framing {
     /// Bits a second.
@@ -177,6 +178,27 @@ impl Line {
     }
 }
 
+/// Kept and put back in place: whoever holds one goes on seeing this. What the
+/// chip said is not in it: that is for who listens to keep.
+impl State for Line {
+    fn save(&self, to: &mut Vec<u8>) {
+        lock(&self.0.typed).to_state(to);
+        self.broken().to_state(to);
+    }
+
+    fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
+        let typed = VecDeque::<(Time, u8)>::from_state(from)?;
+        self.0.waiting.store(typed.len(), Ordering::Relaxed);
+        *lock(&self.0.typed) = typed;
+        self.0
+            .broken
+            .store(u64::from_state(from)?, Ordering::Relaxed);
+        // What it said and nobody took is of a run that is not this one.
+        lock(&self.0.said).clear();
+        Ok(())
+    }
+}
+
 /// A frame on its way to the chip.
 #[derive(Debug, Clone, Copy)]
 struct Out {
@@ -186,6 +208,7 @@ struct Out {
     levels: u16,
     count: u8,
 }
+state!(value Out { start, bit, levels, count });
 
 impl Out {
     fn at(&self, bit: u64) -> Time {
@@ -228,6 +251,7 @@ struct Come {
     start: Time,
     framing: Framing,
 }
+state!(value Come { start, framing });
 
 impl Come {
     /// The middle of bit `n`, where it is read.
@@ -268,6 +292,9 @@ pub struct UsbSerial {
     come: Option<Come>,
     edges: Vec<(Time, bool)>,
 }
+state!(struct UsbSerial {
+    line, now, shown, out, free, high, come, edges,
+} leaves { descriptor, supply });
 
 impl UsbSerial {
     /// Where it listens: on the chip's `TXD`, pin 1 of an Uno.
@@ -443,6 +470,8 @@ impl Engine for UsbSerial {
         self.line.forget();
         *self = Self::new(self.line.clone(), self.supply);
     }
+
+    snapshots!();
 }
 
 #[cfg(test)]

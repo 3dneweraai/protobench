@@ -1,0 +1,33 @@
+//! Every example, for the tests that run them all: its name, the project and
+//! the program.
+
+macro_rules! examples {
+    ($($project:literal $program:literal),* $(,)?) => {
+        [$((
+            $project,
+            include_str!(concat!("../../../../examples/", $project, "/", $project, ".json")),
+            include_str!(concat!("../../../../examples/", $program, "/", $program, ".hex")),
+        )),*]
+    };
+}
+
+pub(crate) const EXAMPLES: [(&str, &str, &str); 18] = examples![
+    "blink" "blink",
+    "chaser" "chaser",
+    "crossing" "crossing",
+    "dimmer" "dimmer",
+    "fan" "fan",
+    "filter" "filter",
+    "loose" "blink",
+    "melody" "melody",
+    "nightlight" "nightlight",
+    "parking" "parking",
+    "plotter" "plotter",
+    "rainbow" "rainbow",
+    "safe" "safe",
+    "stored" "blink",
+    "talk" "talk",
+    "thermometer" "thermometer",
+    "volume" "volume",
+    "weather" "weather",
+];

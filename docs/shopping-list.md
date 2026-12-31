@@ -186,6 +186,25 @@ What is wrong in a table is left out, and one that is missing, that cannot be
 read or that does not say its `months` shows no price: the list and the stores
 are as they were.
 
+#### In the app, and in a README
+
+The panel tells the same under each thing and at its foot, from the same table:
+the app asks our page for `prices.json` when the list is opened or a project is
+about to be published, and says nothing of the project or of who asks. The
+desktop app keeps the last table it read, in `prices.json` beside its settings,
+for when there is no network. With no table, the list is as if there were no
+prices: no error, and no empty place. The money goes by the language until
+another is picked.
+
+A project that is published has one line of it in its README, under what to
+buy, in both moneys and with the month the prices were looked at. It is written
+again only when something else in the README changes: a project nobody touched
+gets no commit because a price moved.
+
+The page does its sums in `web/shop/prices.js` and the app in
+`crates/project/src/cost.rs`. `scripts/price-cases.json` holds both to the same
+answers.
+
 #### To fill it by hand
 
 ```sh
@@ -220,7 +239,7 @@ a real table online: they are what counts, and they change.
 
 ### How a link that pays is known
 
-By its address, in `LOOKS` of `web/shop/shop.js`:
+By its address, in `LOOKS` of `web/shop/stores.js`:
 
 1. One with the mark of an affiliate pays, even if the table says that it does
    not: `tag` on Amazon, a short address such as `amzn.to`, `meli.la`,
