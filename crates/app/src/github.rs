@@ -603,6 +603,22 @@ impl Github {
         });
     }
 
+    /// A project came to the bench from somewhere that is not GitHub, to be
+    /// looked at: a link sent it, with its program and what that was made
+    /// from. As one opened from a repository of someone else, it is nobody's
+    /// to send until something is built on it.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn shown(
+        &mut self,
+        project: &Project,
+        program: &[u16],
+        source: Option<(String, String)>,
+    ) {
+        self.kept = Some(project.clone());
+        self.kept_program = program.to_vec();
+        self.came_with(program, source);
+    }
+
     /// Takes note of what a program was made from, when that is known: the
     /// file beside the one it was read from, or what was built in the window.
     /// It goes to GitHub with the program.

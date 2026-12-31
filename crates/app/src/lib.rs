@@ -79,6 +79,8 @@ mod schematic;
 mod scope;
 mod select;
 mod selftest;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod sent;
 mod sharing;
 mod shelf;
 mod shopping;
@@ -592,6 +594,9 @@ mod web {
         let query = web_sys::window().and_then(|window| window.location().search().ok());
         let query = query.unwrap_or_default();
         let link = Repository::linked(&query);
+        // Or the address of one that an assistant built, `?from=https://…`,
+        // which is asked for the same way.
+        let sent = crate::sent::address(&query);
         eframe::WebRunner::new()
             .start(
                 canvas,
@@ -600,7 +605,9 @@ mod web {
                     let mut app = App::new(cc, opened)?;
                     let recorder = app.trail.recorder.clone();
                     crate::faults::watch(recorder, app.offers.ready.clone());
-                    if let Some(link) = link {
+                    if let Some(sent) = sent {
+                        app.open_sent(sent);
+                    } else if let Some(link) = link {
                         app.visit.copies = crate::visit::asks_for_a_copy(&query);
                         app.open_link(link);
                     }
