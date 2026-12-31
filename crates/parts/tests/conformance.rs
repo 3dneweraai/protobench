@@ -3,8 +3,8 @@
 use protobench_conformance::{Scenario, check, trace};
 use protobench_contracts::{Engine, EngineError, Input, Ohm, PinId, Span, State, Time, Volt};
 use protobench_parts::{
-    Button, Card, Clock, ClockChip, Dht, Dial, Disk, Ear, Hand, I2c, Lcd, Load, Moment, Motion,
-    Mpu6050, Oled, Panel, Pixels, Ranger, Screen, ServoEar, Sort, Spi, Strip, Tone,
+    Button, Card, Clock, ClockChip, Dht, Dial, Disk, Ear, Eye, Hand, I2c, Lcd, Load, Moment,
+    Motion, Mpu6050, Oled, Panel, Pixels, Ranger, Remote, Screen, ServoEar, Sort, Spi, Strip, Tone,
 };
 
 mod wires;
@@ -374,6 +374,28 @@ fn mpu6050() {
         let hand = Hand::default();
         hand.turns[0].set(30.0);
         Box::new(Bus::new("mpu6050", Mpu6050::new(hand))) as Box<_>
+    };
+    check(make, &scenario).unwrap();
+}
+
+#[test]
+fn infrared() {
+    let us = |us| Time::ZERO + Span::from_us(us);
+    let scenario = Scenario {
+        length: Span::from_ms(260),
+        inputs: vec![
+            volts(Eye::GND, us(5), 0.0),
+            volts(Eye::VCC, us(10), 5.0),
+            volts(Eye::VCC, us(150_000), 0.0),
+            volts(Eye::VCC, us(170_000), 3.3),
+        ],
+    };
+    // Held down from after it is made, so that each run has it anew.
+    let make = || {
+        let remote = Remote::default();
+        let eye = Eye::new(remote.clone());
+        remote.press(0x45);
+        Box::new(eye) as Box<_>
     };
     check(make, &scenario).unwrap();
 }

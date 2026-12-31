@@ -8,8 +8,8 @@ use protobench_contracts::{Element, Engine, Hertz, NodeId, Ohm, PinId, Span, Vol
 use protobench_core::{Bench, EngineId, NetId, PartId};
 use protobench_engine_avr::{Atmega328p, parse_hex, pb, pc, pd};
 use protobench_parts::{
-    Card, Clock, ClockChip, Disk, Framing, GearedStepper, Hand, I2c, Line, Load, Moment, Mpu6050,
-    Spi, UsbSerial,
+    Card, Clock, ClockChip, Disk, Eye, Framing, GearedStepper, Hand, I2c, Line, Load, Moment,
+    Mpu6050, Remote, Spi, UsbSerial,
 };
 
 use crate::firmware;
@@ -390,4 +390,34 @@ fn two_libraries_read_how_the_motion_sensor_is_held() {
     let (mut table, line) = held(&hand, code);
     table.wait(500);
     assert_eq!(printed(&line), "found\r\n0\r\n8192\r\n14189\r\n0\r\n");
+}
+
+/// The remote of the kits, as a sketch that turns things on with it reads it.
+#[test]
+#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+fn irremote_tells_the_buttons_of_the_remote() {
+    let code = "#include <IRremote.hpp>\nvoid setup() {\n  Serial.begin(9600);\n  \
+                IrReceiver.begin(2);\n}\nvoid loop() {\n  if (!IrReceiver.decode()) return;\n  if \
+                (IrReceiver.decodedIRData.protocol != NEC) Serial.print(\"other \");\n  \
+                Serial.print(IrReceiver.decodedIRData.command, HEX);\n  \
+                Serial.println(IrReceiver.decodedIRData.flags & IRDATA_FLAGS_IS_REPEAT ? \" \
+                still\" : \"\");\n  IrReceiver.resume();\n}\n";
+    let mut table = Table::new(code);
+    let remote = Remote::default();
+    let eye = Eye::new(remote.clone());
+    table.put(eye, [Eye::GND, Eye::VCC], &[(Eye::OUT, pd(2))]);
+    let line = table.cable();
+    table.wait(100);
+    for (name, command) in Remote::BUTTONS {
+        remote.press(command);
+        table.wait(30);
+        remote.release();
+        table.wait(170);
+        assert_eq!(printed(&line), format!("{command:X}\r\n"), "{name}");
+    }
+    remote.press(0x15);
+    table.wait(300);
+    remote.release();
+    table.wait(200);
+    assert_eq!(printed(&line), "15\r\n15 still\r\n15 still\r\n");
 }
