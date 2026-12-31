@@ -6,7 +6,7 @@
 use protobench_contracts::Time;
 
 use crate::{
-    chip::{Address, Chip, Many},
+    chip::{Address, Chip, Many, Reg},
     cpu::{Cpu, IO, Unsupported},
     engine::Avr,
     op::{Mode, Op},
@@ -22,6 +22,14 @@ pub enum Trail<A = u16> {
     /// on: a variable, a register of the I/O or one of the 32 of the
     /// processor. Of these 32, only what changes them.
     Write {
+        /// The first address.
+        from: u16,
+        /// How many bytes.
+        count: u16,
+    },
+    /// The same, but only what left them with another value: a program that
+    /// goes round a loop writes the same thing over and over.
+    Change {
         /// The first address.
         from: u16,
         /// How many bytes.
@@ -59,7 +67,7 @@ pub(crate) struct Diary<A> {
 impl<A> Diary<A> {
     /// Where the bytes looked for are, in a chip whose data ends at `end`.
     fn range(&self, end: u16) -> std::ops::Range<usize> {
-        let Trail::Write { from, count } = self.trail else {
+        let (Trail::Write { from, count } | Trail::Change { from, count }) = self.trail else {
             return 0..0;
         };
         let end = usize::from(end);
@@ -67,10 +75,31 @@ impl<A> Diary<A> {
         from..(from + usize::from(count)).min(end)
     }
 
+    /// The bytes looked for, as they are now. Those of the registers of the
+    /// I/O are not with the others: each device has its own.
+    fn bytes<C: Chip>(&self, cpu: &Cpu<C>) -> impl Iterator<Item = u8> {
+        self.range(C::END).map(|at| {
+            let of_io = usize::from(IO)..usize::from(C::RAM);
+            if of_io.contains(&at) {
+                let at = u16::try_from(at).ok();
+                at.and_then(|at| cpu.look(at)).unwrap_or(0)
+            } else {
+                cpu.data[at]
+            }
+        })
+    }
+
     fn hold<C: Chip>(&mut self, cpu: &Cpu<C>) {
+        self.held = self.bytes(cpu).collect();
+    }
+
+    fn is_other<C: Chip>(&self, cpu: &Cpu<C>) -> bool {
         let range = self.range(C::END);
-        self.held.clear();
-        self.held.extend_from_slice(&cpu.data.all()[range]);
+        if range.start >= usize::from(C::RAM) || range.end <= usize::from(IO) {
+            // This is asked after each instruction.
+            return cpu.data.all()[range] != self.held[..];
+        }
+        !self.bytes(cpu).eq(self.held.iter().copied())
     }
 }
 
@@ -98,19 +127,26 @@ impl<C: Chip> Cpu<C> {
         // Asleep, it does no instruction: it wakes.
         let op = (!self.enters()).then(|| self.op_at(at)).flatten();
         let range = diary.range(C::END);
-        let writes = match (&diary.trail, op) {
-            (Trail::Write { .. }, Some(op)) => self
-                .written(op)
-                .is_some_and(|(low, high)| low < range.end && high >= range.start),
-            _ => false,
+        let written = match (&diary.trail, op) {
+            (Trail::Write { .. }, Some(op)) => self.written(op),
+            _ => None,
         };
+        let writes = written.is_some_and(|(low, high)| low < range.end && high >= range.start);
+        // One in a pin's register turns the port over. What else changes in
+        // the I/O does so by itself.
+        let by_pin = written.is_some_and(|(low, _)| {
+            let reg = u16::try_from(low).map_or(Reg::Nothing, C::reg);
+            matches!(reg, Reg::Pins(_) | Reg::Direction(_) | Reg::Port(_))
+        });
+        let of_io = range.start < usize::from(C::RAM) && range.end > usize::from(IO);
         let done = self.do_next(end);
         // What takes no time is on the way to something that does.
         if done.is_ok() && self.cycles > began {
             let is_it = match &diary.trail {
                 Trail::Step => true,
                 Trail::At(all) => op.is_some() && all.iter().any(|to| to.byte() / 2 == at),
-                Trail::Write { .. } => writes || self.data.all()[range.clone()] != diary.held[..],
+                Trail::Change { .. } => diary.is_other(self),
+                Trail::Write { .. } => writes || (!of_io || by_pin) && diary.is_other(self),
             };
             if is_it {
                 let before = diary.held.clone();

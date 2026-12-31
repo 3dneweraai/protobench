@@ -6,8 +6,13 @@
 //! ```
 //!
 //! `project` is the project file as it is, `hex` the Intel HEX of its
-//! firmware, and `code` the C it was compiled from, when there is one.
+//! firmware, and `code` the C it was compiled from, when there is one. `run`,
+//! which is there when a run was saved with the project, is all that was done
+//! to the bench since the power came: a [`Replay`], with a version of its own.
+//! A Protobench that knows nothing of it opens the project all the same. The
+//! project is then as it was when the power came.
 
+use protobench_project::{Project, Replay};
 use serde_json::Value;
 
 use crate::Opened;
@@ -22,6 +27,8 @@ pub struct Bundle {
     pub opened: Opened,
     /// What the program was compiled from, when that came with it.
     pub code: Option<String>,
+    /// The run that was saved with it, or why there is no doing that one again.
+    pub run: Result<Option<Replay>, String>,
 }
 
 impl Bundle {
@@ -39,14 +46,34 @@ impl Bundle {
         }
         let hex = told["hex"].as_str().ok_or("the project has no firmware")?;
         let project = serde_json::to_string(&told["project"]).map_err(|e| e.to_string())?;
+        let opened = Opened::read(&project, |_| Ok(hex.to_owned()))?;
+        let run = told.get("run");
         Ok(Self {
-            opened: Opened::read(&project, |_| Ok(hex.to_owned()))?,
+            run: run
+                .map(|run| Replay::read(run, &opened.project))
+                .transpose(),
+            opened,
             code: told["code"].as_str().map(str::to_owned),
         })
     }
 
+    /// The text of a run: the project as it was when the power came, its
+    /// program, what that was made from, and all that was done.
+    pub(crate) fn write_run(
+        project: &Project,
+        program: &[u16],
+        code: Option<&str>,
+        run: &Replay,
+    ) -> Result<String, String> {
+        let project = project.write().map_err(|e| e.to_string())?;
+        let hex = protobench_publish::write_hex(program);
+        let text = Self::write(&project, &hex, code)?;
+        let mut told: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        told["run"] = run.write();
+        Ok(told.to_string())
+    }
+
     /// The text of a project file, its firmware and the source of it.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn write(project: &str, hex: &str, code: Option<&str>) -> Result<String, String> {
         let project: Value = serde_json::from_str(project).map_err(|e| e.to_string())?;
         let mut told = serde_json::json!({"format": FORMAT, "project": project, "hex": hex});

@@ -326,8 +326,10 @@ impl App {
         }
         if matches!(thing, Thing::Part(_)) {
             ui.add_space(10.0);
-            self.scope(ui, 84.0);
+            // As tall as leaves room for what it is, in the window of a laptop.
+            self.scope(ui, 68.0);
         }
+        self.before_button(ui, thing);
         theme::rule(ui);
         if let Thing::Part(part) = thing
             && let Some(part) = self.sim.opened.project.parts.get(part)
