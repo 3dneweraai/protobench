@@ -515,8 +515,11 @@ mod tests {
         assert_eq!(end(&project, false, &pin("D5"), "a20"), Some(lands("h8")));
         assert_eq!(end(&project, false, &pin("A0"), "a20"), Some(lands("b4")));
         // A part held over the board lands beside it, or not at all.
-        let (legs, blocked) = landing(&project, false, RESISTOR, &over(&["b6", "b10"]), None);
-        assert_eq!((legs[0].as_str(), blocked), ("b6", None));
+        let (legs, blocked) = landing(&project, false, RESISTOR, &over(&["b5", "b9"]), None);
+        assert_eq!((legs[0].as_str(), blocked), ("b5", None));
+        // Not where A6 is, which does nothing here and still is in its hole.
+        let (legs, _) = landing(&project, false, RESISTOR, &over(&["b6", "b10"]), None);
+        assert_eq!(legs, ["b5", "b9"]);
         let (_, blocked) = landing(&project, true, RESISTOR, &over(&["d6", "d10"]), None);
         assert!(matches!(
             blocked,
