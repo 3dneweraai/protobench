@@ -52,4 +52,4 @@ pub(crate) fn held(project: &Project, netlist: &Netlist) -> Vec<Option<Held>> {
 }
 
 /// The pins and the legs of a net.
-type Held = (Vec<Terminal>, Vec<(usize, usize)>);
+pub(crate) type Held = (Vec<Terminal>, Vec<(usize, usize)>);
