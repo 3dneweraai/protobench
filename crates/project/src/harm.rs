@@ -5,7 +5,7 @@ use protobench_contracts::{State, Unfit};
 use protobench_core::Tally;
 
 use crate::{
-    Built, Did, Kind, Project, Terminal,
+    Built, Did, Kind, Project, Reversed, Terminal,
     findings::{joining, shorting},
     record::{REVERSED, RUSH, SHORTS, steady},
 };
@@ -111,7 +111,7 @@ impl State for Harms {
 /// What too much does to a part, if anything does.
 fn hurts(kind: Kind) -> Option<Hurt> {
     Some(match kind {
-        Kind::Electrolytic { .. } => Hurt::Swells,
+        kind if kind.package().reversed == Some(Reversed::Bursts) => Hurt::Swells,
         kind if kind.lights() > 0 => Hurt::Glares,
         kind => return kind.limit().map(|_| Hurt::Chars),
     })
@@ -126,7 +126,7 @@ fn excess(kind: Kind, way: &Tally) -> f64 {
     if span <= 0.0 {
         return 0.0;
     }
-    if matches!(kind, Kind::Resistor { .. }) {
+    if kind.package().limits.by_heat {
         return (squared(steady(way) / limit) - 1.0).max(0.0);
     }
     // For as much of the time as it is over.
@@ -140,7 +140,7 @@ fn excess(kind: Kind, way: &Tally) -> f64 {
 
 /// What a part took that way, to tell against what it stands.
 fn takes(kind: Kind, way: &Tally) -> f64 {
-    if matches!(kind, Kind::Resistor { .. }) {
+    if kind.package().limits.by_heat {
         steady(way)
     } else {
         way.most
@@ -220,7 +220,7 @@ impl Harms {
             let Some(kind) = kind(n) else {
                 continue;
             };
-            let (rate, most) = if matches!(kind, Kind::Electrolytic { .. }) {
+            let (rate, most) = if kind.package().reversed == Some(Reversed::Bursts) {
                 let back = -volts(n);
                 (f64::from(u8::from(back > REVERSED)) / SWELLS, back)
             } else {

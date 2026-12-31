@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use protobench_library::symbol::{self, Faces, Fixed};
 use protobench_project::{Kind, Terminal};
 
 use crate::{
@@ -13,6 +14,7 @@ use crate::{
     look::{Look, Outline, Tip, Turn, moved},
     rows::{Row, Rows},
     size::{LABEL, LINE, PIN, Spot, count, down, up, width},
+    symbols,
 };
 
 /// A pin of the board something is joined to.
@@ -176,15 +178,7 @@ pub(crate) const LONG: i32 = 6;
 /// How far to each side of its line a part that lies takes, over and under
 /// it.
 pub(crate) fn girth(kind: Kind) -> (f64, f64) {
-    match kind {
-        Kind::Led { .. } => (2.2, 1.0),
-        Kind::Motor | Kind::Buzzer | Kind::PassiveBuzzer => (1.6, 1.5),
-        Kind::Button | Kind::Switch { .. } => (1.6, 0.9),
-        Kind::LightSensor { .. } => (2.0, 0.9),
-        Kind::TemperatureSensor { .. } => (1.3, 1.3),
-        Kind::Capacitor { .. } | Kind::Electrolytic { .. } => (1.2, 1.0),
-        _ => (1.0, 0.9),
-    }
+    symbols::lies(kind).map_or((1.0, 0.9), |lies| (lies.girth[0], lies.girth[1]))
 }
 
 impl<'a> Cluster<'a> {
@@ -761,11 +755,9 @@ impl Maker<'_> {
         if let Some(outline) = self.draft.outline(self.part) {
             return self.drawn(outline);
         }
-        match self.draft.kinds[self.part] {
-            Kind::Potentiometer { .. } => self.potentiometer(),
-            Kind::Transistor => self.transistor(),
-            Kind::Relay => self.relay(),
-            _ => self.block(),
+        match symbols::fixed(self.draft.kinds[self.part]) {
+            Some(fixed) => self.rigid(fixed),
+            None => self.block(),
         }
     }
 
@@ -851,58 +843,49 @@ impl Maker<'_> {
         self.node(form, ports, size)
     }
 
-    /// Its slider towards the board, and its two ends up and down.
-    fn potentiometer(&self) -> Node {
+    /// The legs of a symbol at their places, each with the way it looks: some
+    /// change places by what they are on, and some look the other way.
+    fn reaches(&self, fixed: &Fixed) -> Vec<Reach> {
         let ends = self.draft.ends(self.part);
-        // The end on the supply goes up, and the one on ground down.
-        let turned = !ends[0].is(Sign::Supply)
-            && !ends[2].is(Sign::Ground)
-            && (ends[0].is(Sign::Ground) || ends[2].is(Sign::Supply));
-        let (high, low) = if turned { (2, 0) } else { (0, 2) };
-        let legs = [
-            (1, (0, 0), (-1, 0)),
-            (high, (3, -3), UP),
-            (low, (3, 3), DOWN),
-        ];
-        self.rigid(&legs, 3.0 + 1.4)
+        let mut held: Vec<usize> = fixed.legs.iter().map(|slot| slot.leg).collect();
+        for swap in &fixed.swaps {
+            if symbols::holds(&swap.when, ends) {
+                for leg in &mut held {
+                    let [one, other] = swap.legs;
+                    *leg = match *leg {
+                        leg if leg == one => other,
+                        leg if leg == other => one,
+                        leg => leg,
+                    };
+                }
+            }
+        }
+        let slots = fixed.legs.iter().zip(held);
+        slots
+            .map(|(slot, leg)| {
+                let way = if symbols::holds(&slot.flips, ends) {
+                    -1
+                } else {
+                    1
+                };
+                let face = match slot.faces {
+                    Faces::Board => (-1, 0),
+                    Faces::Away => (1, 0),
+                    Faces::Up => (0, -way),
+                    Faces::Down => (0, way),
+                };
+                let at = (slot.at[0], slot.at[1] * way);
+                Reach { leg, at, face }
+            })
+            .collect()
     }
 
-    /// Its base towards the board, its collector up and its emitter down.
-    fn transistor(&self) -> Node {
-        let legs = [(1, (0, 0), (-1, 0)), (0, (3, -3), UP), (2, (3, 3), DOWN)];
-        self.rigid(&legs, 3.0 + 1.6)
-    }
-
-    /// Its coil up and down on the side of the board, and its contacts on the
-    /// other.
-    fn relay(&self) -> Node {
+    /// A symbol with its legs always at the same place, and what it is called
+    /// beside it or over it.
+    fn rigid(&self, fixed: &Fixed) -> Node {
         let ends = self.draft.ends(self.part);
-        let is = |leg: usize, sign| ends[leg].is(sign);
-        let turned = is(0, Sign::Ground) || is(1, Sign::Supply);
-        let (high, low) = if turned { (1, 0) } else { (0, 1) };
-        let common = if is(3, Sign::Ground) { DOWN } else { UP };
-        // The contact on the supply is the one at the top.
-        let swapped = is(2, Sign::Ground) && is(4, Sign::Supply);
-        let (first, second) = if swapped { (4, 2) } else { (2, 4) };
-        let legs = [
-            (high, (2, -4), UP),
-            (low, (2, 4), DOWN),
-            (3, (5, 4 * common.1), common),
-            (first, (9, -2), (1, 0)),
-            (second, (9, 2), (1, 0)),
-        ];
-        self.rigid(&legs, RELAY_LABEL)
-    }
-
-    /// A symbol with its legs always at the same place, and what is written on
-    /// it that far from its row.
-    fn rigid(&self, legs: &[(usize, Spot, Spot)], label: f64) -> Node {
-        let ends = self.draft.ends(self.part);
-        let legs: Vec<Reach> = legs
-            .iter()
-            .map(|&(leg, at, face)| Reach { leg, at, face })
-            .collect();
-        let label = up(label + self.draft.label_width(self.part));
+        let legs = self.reaches(fixed);
+        let label = up(fixed.label + self.draft.label_width(self.part));
         let [mut before, mut after] = [0.0_f64, 0.0];
         let [mut top, mut bottom] = [2, 2];
         let mut ports = Vec::new();
@@ -938,16 +921,16 @@ impl Maker<'_> {
             }
         }
         let mut lift = 0.0;
-        if self.draft.kinds[self.part] == Kind::Relay {
-            let named = |reach: &Reach| reach.face.1 < 0 && ends[reach.leg].is(Sign::Name);
-            let fed = |reach: &Reach| reach.at == (9, -2) && ends[reach.leg].is(Sign::Supply);
-            lift = if legs.iter().any(named) {
-                6.8
-            } else if legs.iter().any(fed) {
-                4.8
-            } else {
-                3.3
+        if fixed.is_over {
+            // Over its body, and over each sign that goes up from it.
+            let over = |reach: &Reach| {
+                let end = ends[reach.leg];
+                let is_named = reach.face.1 < 0 && end.is(Sign::Name);
+                let is_fed = reach.face.1 == 0 && reach.at.1 < 0 && end.is(Sign::Supply);
+                (is_named || is_fed).then(|| f64::from(-reach.at.1) + 2.8)
             };
+            let body = fixed.room[0][1].min(fixed.room[1][1]);
+            lift = legs.iter().filter_map(over).fold(0.3 - body, f64::max);
             let lines = f64::from(count(self.draft.label(self.part).len()));
             top = top.max(up(lift + LINE * lines));
         }
@@ -966,17 +949,10 @@ impl Maker<'_> {
     /// A symbol as KiCad has it, with what goes to the board towards it.
     fn drawn(&self, outline: &Outline) -> Node {
         let ends = self.draft.ends(self.part);
-        let is = |leg: usize, sign| ends.get(leg).is_some_and(|end| end.is(sign));
-        // The end on the supply goes up, and the one on ground down.
-        let is_over = match self.draft.kinds[self.part] {
-            Kind::Potentiometer { .. } => {
-                !is(0, Sign::Supply)
-                    && !is(2, Sign::Ground)
-                    && (is(0, Sign::Ground) || is(2, Sign::Supply))
-            }
-            Kind::Relay => is(0, Sign::Ground) || is(1, Sign::Supply),
-            _ => false,
-        };
+        // Turned over as our own symbol is, by what its legs are on.
+        let own = symbols::fixed(self.draft.kinds[self.part]);
+        let first = own.and_then(|fixed| fixed.swaps.first());
+        let is_over = first.is_some_and(|swap| symbols::holds(&swap.when, ends));
         let mut outline = outline.clone();
         if outline.is_backwards {
             outline = outline.turned(Turn::MIRRORED);
@@ -1123,24 +1099,15 @@ impl Maker<'_> {
     }
 }
 
-const UP: Spot = (0, -1);
-const DOWN: Spot = (0, 1);
 /// Between what a part is called and what it measures, in one line.
 pub(crate) const GAP: f64 = 0.5;
-/// From where a relay starts to what is written over it.
-pub(crate) const RELAY_LABEL: f64 = 6.2;
 
 /// The legs of a block in the order they are read in: what goes into it, and
 /// what comes out in the order it is counted.
 fn reading_order(kind: Kind) -> Vec<usize> {
-    match kind {
-        // DS, SHCP, STCP, OE, MR, Q0 to Q7, Q7S, GND, VCC.
-        Kind::ShiftRegister => vec![13, 10, 11, 12, 9, 14, 0, 1, 2, 3, 4, 5, 6, 8, 7, 15],
-        // A to G, the point, and the negatives.
-        Kind::SevenSegment => vec![8, 9, 3, 1, 0, 6, 5, 4, 2, 7],
-        // The negative last.
-        Kind::RgbLed => vec![0, 2, 3, 1],
-        kind => (0..kind.legs().len()).collect(),
+    match &kind.package().symbol.form {
+        symbol::Form::Block(order) => order.clone(),
+        _ => (0..kind.legs().len()).collect(),
     }
 }
 

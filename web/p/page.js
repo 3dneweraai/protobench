@@ -2,6 +2,8 @@
 // person's own repository on GitHub, and all of it is somebody else's: it is
 // written as text and never as HTML. See docs/project-page.md.
 
+import { card, had, haveBox } from "../shop/card.js";
+import { estimate, range, read as priced, today } from "../shop/prices.js";
 import { REGIONS, buttons, element, keep, kept, load, notices, read, regionOf, wanted } from "../shop/stores.js";
 import { colored, opening } from "./code.js";
 import { about, ask, file, isPlain, named, picture, repository, text } from "./github.js";
@@ -30,7 +32,7 @@ const inside = (id, tag) => at(id).querySelector(tag);
 // written again when the language changes.
 const known = {
   at: null, state: "loading", why: "", since: null, project: null, sheet: null, drawing: undefined,
-  repository: null, readme: null, translated: undefined, source: null, table: null, parts: null,
+  repository: null, readme: null, translated: undefined, source: null, table: null, prices: null, parts: null,
 };
 let region = regionOf(spoken);
 
@@ -235,6 +237,7 @@ const showList = () => {
     showList();
     at("regions").querySelector('[aria-pressed="true"]').focus();
   });
+  const have = had();
   const items = new Map(wanted(parts, sheet.list).map((item) => [item.id, item]));
   at("list").replaceChildren(...sheet.buy.slice(0, 200).map((buy) => {
     const item = items.get(buy.id);
@@ -246,15 +249,34 @@ const showList = () => {
       element("span", { className: "count", textContent: String(buy.count) }), ` ${of(buy.name)}`));
     const purpose = line(of(buy.purpose), 300);
     if (purpose) what.append(element("p", { textContent: purpose, dir: "auto" }));
-    const row = element("li", {}, picture, what, element("div", { className: "buy" },
+    const row = element("li", { className: have.has(buy.id) ? "had" : "" }, picture, what, element("div", { className: "buy" },
       ...(item ? buttons(table, item, region, language()) : [])));
+    if (item) what.append(haveBox(buy.id, language(), (isHere) => { row.classList.toggle("had", isHere); showKit(); }));
     row.dataset.id = buy.id;
     return row;
   }));
-  const { over, foot } = notices(at("list"), language());
+  showKit();
+};
+
+/// The kit in one click, of what the person does not have yet, and under the
+/// list what has to be said of the stores.
+const showKit = () => {
+  const { sheet, parts, table, prices } = known;
+  const have = had();
+  const left = wanted(parts, sheet.list).filter(({ id }) => !have.has(id));
+  const cost = estimate(prices, left, region, today());
+  const money = cost ? of(range(cost.total, region)) : "";
+  card(at("kit"), { table, list: left, region, language: language(), money, heading: "h3", drawn: showStores });
+  at("to-kit").hidden = at("kit").hidden;
+  at("to-kit").textContent = say("Buy the kit", "Comprar o kit");
+};
+
+const showStores = () => {
+  const { sheet } = known;
+  const { over, foot } = notices(at("buy"), language());
   at("paid").hidden = over === null;
   at("paid").textContent = over ?? "";
-  const list = element("a", { href: `../shop/#${sheet.list}`, textContent: say("Tick off what you have", "Marcar o que você já tem") });
+  const list = element("a", { href: `../shop/#${sheet.list}`, textContent: say("Only the list, in a page of its own", "Só a lista, em uma página própria") });
   at("foot").replaceChildren(
     element("p", { textContent: say(
       "The stores set the price, the stock and the delivery. Look at the value and the count before you buy.",
@@ -319,6 +341,7 @@ const showCode = () => {
 const show = () => {
   document.documentElement.lang = portuguese ? "pt-BR" : "en";
   at("languages").setAttribute("aria-label", say("Language", "Idioma"));
+  at("gallery").textContent = say("Gallery", "Galeria");
   segments(at("languages"), portuguese ? "pt" : "en", (picked) => {
     portuguese = picked === "pt";
     translate();
@@ -405,9 +428,9 @@ const open = async () => {
 
   const { at: address } = known;
   const stores = async () => {
-    const [parts, table] = await Promise.all([load("../shop/parts.json"),
-      load(document.querySelector('meta[name="protobench-links"]').content)]);
-    Object.assign(known, { parts: parts ?? {}, table: read(table) });
+    const beside = (name) => load(document.querySelector(`meta[name="protobench-${name}"]`).content);
+    const [parts, table, prices] = await Promise.all([load("../shop/parts.json"), beside("links"), beside("prices")]);
+    Object.assign(known, { parts: parts ?? {}, table: read(table), prices: priced(prices) });
     show();
   };
   const source = async (name) => {

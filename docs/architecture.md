@@ -12,15 +12,16 @@ process are adapters, and swapping one does not touch the rest.
 | `core` | The bench: event scheduler, a circuit solver, and the power in every part. |
 | `conformance` | The checks every engine has to pass. |
 | `accuracy` | How close to a reference something comes, as the numbers a run found. |
-| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. The `ATmega2560` is being made of the same parts: its instructions are there, and what is missing stops the program and says so. |
+| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. The `ATmega2560` is being made of the same parts: its instructions, its ports and its timers are there, and what is missing stops the program and says so. |
+| `engine-esp` | ESP32-C3 in Rust, from the ROM of the chip and the flash image of a build: the processor, the pins, the usual peripherals and Wi-Fi. By instruction, not by cycle, and not in the window yet: [ESP32](esp32.md). |
 | `engine-simavr` | The same chips run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
 | `flash` | Sending a program to a real Uno, by what its bootloader understands. It opens no port: whoever has one lends it. |
 | `arrange` | Where each part of a circuit goes on the breadboard, and how the wires are laid, for it to be easy to follow. |
 | `assembly` | The steps that build a project on a real table, one part or one wire at a time, and what each says. |
 | `air` | What is around an antenna: an access point, and behind it a network with addresses, names, the time, a web server and an MQTT broker, all inside the simulation. |
-| `parts` | A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. A device on an I²C bus, bit by bit, and the display that is one. |
-| `library` | What each part says of itself, from its folder in [`library`](../library/): its legs, what is between them, how much it takes. See [parts as packages](part-packages.md). |
+| `parts` | What a part does in time, behind one trait, `Works`: a servo, a relay, a display, a sensor that answers. A supply and a push button on a timer, for tests, and the chip between a board's serial port and its USB cable. |
+| `library` | What each part says of itself, from its folder in [`library`](../library/): its legs, what is between them, how much it takes, how a hand sets it, all that is told of it, its symbol and its drawing. See [parts as packages](part-packages.md). |
 | `project` | The project file, and the bench it describes. |
 | `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |
 | `publish` | A project in a public repository on GitHub: putting it there, opening one, and its versions, there and on this computer. |
@@ -866,10 +867,10 @@ second, or the bit of the register that makes a pin an output. `Step::words`
 puts it in words, and a step that broke on something `findings` knows of carries
 that finding, so that its fix is one click away here too.
 
-What each part is there to do and what it needs for that is a table, in
-`needs.rs`: a servo wants its legs joined, 4 V, a pin that sends it pulses of the
-right length, and to have moved. The table is a `match` with an arm for every
-kind of part, so one that is added does not compile until it says what it needs.
+What each part is there to do and what it needs for that is in its folder, under
+`deeds`: a servo wants its legs joined, 4 V, a pin that sends it pulses of the
+right length, and to have moved. A folder that says nothing it is there to do is
+no part, so one that is added cannot be without it.
 
 Where the current of a part comes from and where it goes is found in the wiring,
 through resistors, contacts, transistors and relays, and each of those that is on

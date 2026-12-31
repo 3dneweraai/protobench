@@ -1,7 +1,8 @@
 //! The `ATmega328P`, the chip of an Arduino Uno.
 
 use super::{
-    Chip, Group, Item, Measured, Reach, Reg, Register, SerialPins, Side, SpiPins, TwiPins, Vector,
+    Chip, Group, Item, Measured, Reach, Reg, Register, SerialPins, Side, SpiPins, Spot, TwiPins,
+    Vector,
     registers::{CHANGES, COMMON, CONVERTING, OUTSIDE, block, narrow, port, timer, wide},
 };
 use crate::{
@@ -112,19 +113,22 @@ impl Chip for M328p {
         },
     ];
     type Timers<T: Item> = [T; 3];
+    type Outputs<T: Item> = [T; 2];
+    const OUTPUTS: usize = 2;
+    const MODULATED: Option<Spot> = None;
     const TIMERS: [Reach; 3] = [
         Reach {
-            outputs: [(D, 6), (D, 5)],
+            outputs: &[(D, 6), (D, 5)],
             clock: Some((D, 4)),
             capture: None,
         },
         Reach {
-            outputs: [(B, 1), (B, 2)],
+            outputs: &[(B, 1), (B, 2)],
             clock: Some((D, 5)),
             capture: Some((B, 0)),
         },
         Reach {
-            outputs: [(B, 3), (D, 3)],
+            outputs: &[(B, 3), (D, 3)],
             clock: None,
             capture: None,
         },

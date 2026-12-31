@@ -2,21 +2,9 @@
 //! takes, as its folder in the library says.
 
 use protobench_library::{Package, Setting, ours};
-use protobench_parts::{ShiftRegister, Sort};
+use protobench_parts::Sort;
 
-use crate::Kind;
-
-/// The pins a shift register drives, in the order of its branches: `Q0` to
-/// `Q7`, then the one that goes to the next chip.
-pub(crate) const SHIFTED: [protobench_contracts::PinId; 9] = {
-    let mut all = [ShiftRegister::Q7S; 9];
-    let mut n = 0;
-    while n < 8 {
-        all[n] = ShiftRegister::Q[n];
-        n += 1;
-    }
-    all
-};
+use crate::{Kind, LedColor};
 
 impl Kind {
     /// What it says of itself, in its folder of the library.
@@ -28,33 +16,33 @@ impl Kind {
     const fn place(self) -> usize {
         match self {
             Self::Resistor { .. } => 0,
-            Self::Led { .. } => 1,
-            Self::Button => 2,
-            Self::Diode => 3,
-            Self::Switch { .. } => 4,
-            Self::LightSensor { .. } => 5,
-            Self::Buzzer => 6,
-            Self::Potentiometer { .. } => 7,
-            Self::Capacitor { .. } => 8,
-            Self::Electrolytic { .. } => 9,
-            Self::Transistor => 10,
+            Self::Led { .. } => 27,
+            Self::Button => 6,
+            Self::Diode => 4,
+            Self::Switch { .. } => 7,
+            Self::LightSensor { .. } => 10,
+            Self::Buzzer => 21,
+            Self::Potentiometer { .. } => 1,
+            Self::Capacitor { .. } => 2,
+            Self::Electrolytic { .. } => 3,
+            Self::Transistor => 5,
             Self::TemperatureSensor { .. } => 11,
             Self::DistanceSensor { .. } => 12,
             Self::MotionSensor { .. } => 13,
-            Self::RgbLed => 14,
-            Self::SevenSegment => 15,
-            Self::Servo => 16,
-            Self::Motor => 17,
-            Self::Relay => 18,
-            Self::Lcd => 19,
-            Self::ShiftRegister => 20,
-            Self::Oled => 21,
-            Self::Dht11 { .. } => 22,
-            Self::Dht22 { .. } => 23,
-            Self::Encoder { .. } => 24,
-            Self::Keypad => 25,
-            Self::Ws2812 => 26,
-            Self::PassiveBuzzer => 27,
+            Self::RgbLed => 16,
+            Self::SevenSegment => 17,
+            Self::Servo => 23,
+            Self::Motor => 24,
+            Self::Relay => 25,
+            Self::Lcd => 18,
+            Self::ShiftRegister => 26,
+            Self::Oled => 19,
+            Self::Dht11 { .. } => 14,
+            Self::Dht22 { .. } => 15,
+            Self::Encoder { .. } => 8,
+            Self::Keypad => 9,
+            Self::Ws2812 => 20,
+            Self::PassiveBuzzer => 22,
         }
     }
 
@@ -82,24 +70,95 @@ impl Kind {
     /// sensor feels is not part of what was built.
     #[must_use]
     pub fn at_rest(self) -> Self {
+        let ranges = self.package().settings.iter();
+        let rests = ranges.filter_map(|range| Some((range.name.as_str(), range.rest?)));
+        rests.fold(self, |kind, (name, rest)| kind.with(name, rest))
+    }
+
+    /// The color it shines in, where that is chosen.
+    pub fn color(self) -> Option<LedColor> {
         match self {
-            Self::Switch { .. } => Self::Switch { closed: false },
-            Self::LightSensor { .. } => Self::LightSensor { light: 0.0 },
-            Self::Potentiometer { ohms, .. } => Self::Potentiometer { ohms, turn: 0.0 },
-            Self::TemperatureSensor { .. } => Self::TemperatureSensor { celsius: 0.0 },
-            Self::DistanceSensor { .. } => Self::DistanceSensor { cm: 0.0 },
-            Self::MotionSensor { .. } => Self::MotionSensor { moving: false },
-            Self::Encoder { .. } => Self::Encoder { position: 0 },
-            Self::Dht11 { .. } => Self::Dht11 {
-                celsius: 0.0,
-                humidity: 0.0,
-            },
-            Self::Dht22 { .. } => Self::Dht22 {
-                celsius: 0.0,
-                humidity: 0.0,
-            },
-            other => other,
+            Self::Led { color } => Some(color),
+            _ => None,
         }
+    }
+
+    /// What a setting that is one of a few is, by its name in a project.
+    pub fn chosen(self, name: &str) -> Option<&'static str> {
+        (name == "color").then(|| self.color().map(LedColor::word))?
+    }
+
+    /// The same part with a setting that is a number at another. One it does
+    /// not have changes nothing.
+    #[must_use]
+    pub fn with(mut self, name: &str, to: f64) -> Self {
+        let is_on = to != 0.0;
+        match (&mut self, name) {
+            (Self::Resistor { ohms } | Self::Potentiometer { ohms, .. }, "ohms") => *ohms = to,
+            (Self::Potentiometer { turn, .. }, "turn") => *turn = to,
+            (Self::Capacitor { farads } | Self::Electrolytic { farads }, "farads") => *farads = to,
+            (Self::Switch { closed }, "closed") => *closed = is_on,
+            (Self::MotionSensor { moving }, "moving") => *moving = is_on,
+            (Self::LightSensor { light }, "light") => *light = to,
+            (Self::DistanceSensor { cm }, "cm") => *cm = to,
+            (
+                Self::TemperatureSensor { celsius }
+                | Self::Dht11 { celsius, .. }
+                | Self::Dht22 { celsius, .. },
+                "celsius",
+            ) => *celsius = to,
+            (Self::Dht11 { humidity, .. } | Self::Dht22 { humidity, .. }, "humidity") => {
+                *humidity = to;
+            }
+            // Whole clicks, and far fewer than would not fit.
+            #[allow(clippy::cast_possible_truncation)]
+            (Self::Encoder { position }, "position") => *position = to as i32,
+            _ => {}
+        }
+        self
+    }
+
+    /// Whether it looks the same as another: the same part, with all that it is
+    /// drawn by at the same.
+    pub fn looks_like(self, other: Self) -> bool {
+        let package = self.package();
+        let is_same = |((name, one), (_, two)): ((&str, f64), (&str, f64))| {
+            one.to_bits() == two.to_bits() || !package.is_drawn_by(name)
+        };
+        let mut choices = package.choices.iter();
+        std::ptr::eq(package, other.package())
+            && choices.all(|choice| self.chosen(&choice.name) == other.chosen(&choice.name))
+            && self
+                .settings()
+                .into_iter()
+                .zip(other.settings())
+                .all(is_same)
+    }
+
+    /// What is between its legs, in ohms, where it is a resistor and nothing
+    /// else.
+    pub fn resistance(self) -> Option<f64> {
+        let package = self.package();
+        let is_plain = package.is_plain_resistor();
+        let branch = package.branches.first().filter(|_| is_plain)?;
+        branch.is.ohms(&self.settings())
+    }
+
+    /// How much it holds for each volt, in farads, where it holds anything.
+    pub fn capacitance(self) -> Option<f64> {
+        let mut branches = self.package().branches.iter();
+        branches.find_map(|branch| branch.is.farads(&self.settings()))
+    }
+
+    /// The same part with a setting that is one of a few at another. One it
+    /// cannot be changes nothing.
+    #[must_use]
+    pub fn with_chosen(mut self, name: &str, is: &str) -> Self {
+        if let (Self::Led { color }, "color") = (&mut self, name) {
+            let mut all = LedColor::ALL.into_iter();
+            *color = all.find(|one| one.word() == is).unwrap_or(*color);
+        }
+        self
     }
 
     /// The letter parts like it are named with, as schematics do.
@@ -209,6 +268,20 @@ mod tests {
         for kind in super::every() {
             let written = serde_json::to_value(kind).unwrap();
             assert_eq!(written["kind"], kind.package().id);
+        }
+    }
+
+    #[test]
+    fn its_settings_are_the_ones_its_folder_tells_and_can_be_set() {
+        for kind in super::every() {
+            let settings = kind.settings();
+            let told = kind.package().settings.iter();
+            let told: Vec<&str> = told.map(|range| range.name.as_str()).collect();
+            let has: Vec<&str> = settings.iter().map(|(name, _)| *name).collect();
+            assert_eq!(told, has, "{kind:?}");
+            for (n, (name, _)) in settings.iter().enumerate() {
+                assert!((kind.with(name, 1.0).settings()[n].1 - 1.0).abs() < 1e-9);
+            }
         }
     }
 

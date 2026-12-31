@@ -6,10 +6,11 @@
 //! the bench alone makes its own of the same ones: see `stage.rs`.
 
 use eframe::egui::{self, Align2, Checkbox, Key, RichText, Sense, Slider, Ui, Vec2, vec2};
-use protobench_project::{Good, Keys, Kind, Project};
+use protobench_project::{Good, Hand, Keys, Kind, Project, Range, Shows, Unit};
 
 use crate::{
     app::App,
+    guide::words_of,
     text::{self, tr},
     theme::{self, FINGER, Glass, icon},
 };
@@ -45,49 +46,67 @@ pub(crate) enum Look {
 /// What of a part a visitor changes: what a hand or the weather would, and
 /// nothing of how it was built.
 pub(crate) fn ways(kind: Kind) -> Vec<Way> {
-    let way = |english, portuguese, look| Way {
-        name: [english, portuguese],
-        look,
-    };
-    let slide = |at, ends, step, unit| Look::Slide {
-        at,
-        ends,
-        step,
-        unit,
-    };
-    let warm = |at, ends| way("Temperature", "Temperatura", slide(at, ends, 0.5, "°C"));
-    let damp = |at, ends| way("Humidity", "Umidade", slide(at, ends, 1.0, "%"));
-    match kind {
-        Kind::Button => vec![way("Press", "Apertar", Look::Hold)],
-        Kind::Keypad => vec![way("Keys", "Teclas", Look::Keys)],
-        Kind::Switch { closed } => vec![way("On", "Ligada", Look::Tick(closed))],
-        Kind::MotionSensor { moving } => {
-            vec![way("Someone moves", "Alguém passando", Look::Tick(moving))]
+    let package = kind.package();
+    let set = settings(kind).map(|(range, hand, at)| {
+        let look = match range.unit {
+            Some(Unit::YesOrNo) => Look::Tick(at != 0.0),
+            // It is a whole number, and not a large one.
+            #[allow(clippy::cast_possible_truncation)]
+            Some(Unit::Clicks) => Look::Clicks(at as i32),
+            unit => {
+                let times = shown(range);
+                Look::Slide {
+                    at: at * times,
+                    ends: range.reach().unwrap_or_default().map(|end| end * times),
+                    step: hand.step,
+                    unit: sign(unit),
+                }
+            }
+        };
+        Way {
+            name: words_of(&hand.name),
+            look,
         }
-        Kind::LightSensor { light } => {
-            let look = slide(light * 100.0, [0.0, 100.0], 1.0, "%");
-            vec![way("Light", "Luz", look)]
-        }
-        Kind::Potentiometer { turn, .. } => {
-            let look = slide(turn * 100.0, [0.0, 100.0], 1.0, "%");
-            vec![way("Turned to", "Posição", look)]
-        }
-        Kind::TemperatureSensor { celsius } => vec![warm(celsius, [-10.0, 60.0])],
-        Kind::DistanceSensor { cm } => {
-            let look = slide(cm, [2.0, 150.0], 1.0, "cm");
-            vec![way("Distance", "Distância", look)]
-        }
-        Kind::Dht11 { celsius, humidity } => {
-            vec![warm(celsius, [0.0, 50.0]), damp(humidity, [20.0, 90.0])]
-        }
-        Kind::Dht22 { celsius, humidity } => {
-            vec![warm(celsius, [-40.0, 80.0]), damp(humidity, [0.0, 100.0])]
-        }
-        Kind::Encoder { position } => vec![
-            way("Turn", "Girar", Look::Clicks(position)),
-            way("Press", "Apertar", Look::Hold),
-        ],
-        _ => Vec::new(),
+    });
+    let mut all: Vec<Way> = set.collect();
+    if !package.keys.is_empty() {
+        all.push(Way {
+            name: ["Keys", "Teclas"],
+            look: Look::Keys,
+        });
+    } else if package.presses.is_some() {
+        all.push(Way {
+            name: ["Press", "Apertar"],
+            look: Look::Hold,
+        });
+    }
+    all
+}
+
+/// What of a part a hand sets, how, and what each is at.
+fn settings(kind: Kind) -> impl Iterator<Item = (&'static Range, &'static Hand, f64)> {
+    let all = kind.package().settings.iter().zip(kind.settings());
+    all.filter_map(|(range, (_, at))| Some((range, range.hand.as_ref()?, at)))
+}
+
+/// How many of what is read there are in one of what is set: a share is read in
+/// percent.
+fn shown(range: &Range) -> f64 {
+    match range.unit {
+        Some(Unit::Share) => 100.0,
+        _ => 1.0,
+    }
+}
+
+/// What is written after an amount of it.
+fn sign(unit: Option<Unit>) -> &'static str {
+    match unit {
+        Some(Unit::Share | Unit::Percent) => "%",
+        Some(Unit::Celsius) => "°C",
+        Some(Unit::Centimeters) => "cm",
+        Some(Unit::Ohm) => "Ω",
+        Some(Unit::Farad) => "F",
+        Some(Unit::YesOrNo | Unit::Clicks) | None => "",
     }
 }
 
@@ -99,48 +118,12 @@ pub(crate) fn changed(kind: Kind, way: usize, to: f64) -> Option<Kind> {
     }
     let to = match ways(kind).get(way)?.look {
         Look::Slide { ends, .. } => to.clamp(ends[0], ends[1]),
-        Look::Tick(_) => to,
-        Look::Clicks(_) => to.clamp(-1e6, 1e6),
+        Look::Tick(_) => f64::from(u8::from(to > 0.5)),
+        Look::Clicks(_) => to.clamp(-1e6, 1e6).round(),
         Look::Hold | Look::Keys => return None,
     };
-    let changed = match kind {
-        Kind::Switch { .. } => Kind::Switch { closed: to > 0.5 },
-        Kind::MotionSensor { .. } => Kind::MotionSensor { moving: to > 0.5 },
-        Kind::LightSensor { .. } => Kind::LightSensor { light: to / 100.0 },
-        Kind::Potentiometer { ohms, .. } => Kind::Potentiometer {
-            ohms,
-            turn: to / 100.0,
-        },
-        Kind::TemperatureSensor { .. } => Kind::TemperatureSensor { celsius: to },
-        Kind::DistanceSensor { .. } => Kind::DistanceSensor { cm: to },
-        Kind::Dht11 { celsius, humidity } => match way {
-            0 => Kind::Dht11 {
-                celsius: to,
-                humidity,
-            },
-            _ => Kind::Dht11 {
-                celsius,
-                humidity: to,
-            },
-        },
-        Kind::Dht22 { celsius, humidity } => match way {
-            0 => Kind::Dht22 {
-                celsius: to,
-                humidity,
-            },
-            _ => Kind::Dht22 {
-                celsius,
-                humidity: to,
-            },
-        },
-        // It is a whole number, and not a large one.
-        #[allow(clippy::cast_possible_truncation)]
-        Kind::Encoder { .. } => Kind::Encoder {
-            position: to.round() as i32,
-        },
-        _ => return None,
-    };
-    Some(changed)
+    let (range, ..) = settings(kind).nth(way)?;
+    Some(kind.with(&range.name, to / shown(range)))
 }
 
 /// Whether a visitor has anything to press or to turn in it.
@@ -151,7 +134,7 @@ pub(crate) fn has_any(project: &Project) -> bool {
 
 /// Whether something in it sounds.
 pub(crate) fn has_a_voice(project: &Project) -> bool {
-    let sounds = |kind| matches!(kind, Kind::Buzzer | Kind::PassiveBuzzer);
+    let sounds = |kind: Kind| kind.package().shows.contains(&Shows::Sound);
     project.parts.iter().any(|part| sounds(part.kind))
 }
 

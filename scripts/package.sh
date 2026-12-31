@@ -1,6 +1,7 @@
 #!/bin/sh
-# Packs the `protobench` command that was built for a target, with the README
-# and the licenses, into dist/: a .zip for Windows, a .tar.gz for the rest.
+# Packs the `protobench` command that was built for a target, with the README,
+# the licenses and the notices of what is inside of it (scripts/notices.py), into
+# dist/: a .zip for Windows, a .tar.gz for the rest.
 #
 #     cargo build --release -p protobench --locked --target <target>
 #     scripts/package.sh <target>
@@ -28,7 +29,9 @@ esac
 name=protobench-$target
 rm -rf "dist/$name" "dist/$name.zip" "dist/$name.tar.gz"
 mkdir -p "dist/$name"
-cp "$built/$program" README.md LICENSE-MIT LICENSE-APACHE "dist/$name/"
+cp "$built/$program" README.md README.pt-BR.md LICENSE-MIT LICENSE-APACHE "dist/$name/"
+python=$(command -v python3 || command -v python)
+"$python" scripts/notices.py "$target" > "dist/$name/THIRD-PARTY-NOTICES.txt"
 
 cd dist
 case $target in
