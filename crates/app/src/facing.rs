@@ -24,7 +24,7 @@
 //! holes, and other holes are for a hand to choose.
 
 use glam::Vec3;
-use protobench_project::{Kind, Project, Terminal};
+use protobench_project::{Kind, Pole, Project, Reversed, Terminal};
 use protobench_view::{Body, Ghost, legs, place};
 
 use crate::carry::{middle, turned};
@@ -116,7 +116,9 @@ pub(crate) fn best(
 /// from it was.
 pub(crate) fn flipped(kind: Kind, now: &[Terminal]) -> Vec<Terminal> {
     // Those with legs on two sides are not the same from both ends.
-    let half = matches!(kind, Kind::SevenSegment | Kind::Relay | Kind::ShiftRegister)
+    let half = kind
+        .package()
+        .is_two_sided()
         .then(|| legs(kind, middle(now), turned(kind, now) + 2))
         .flatten();
     half.unwrap_or_else(|| now.iter().rev().copied().collect())
@@ -125,7 +127,7 @@ pub(crate) fn flipped(kind: Kind, now: &[Terminal]) -> Vec<Terminal> {
 /// Whether a part looks and works the same from both ends, plugged where it
 /// is plugged: there is no side to choose.
 pub(crate) fn is_the_same_around(kind: Kind) -> bool {
-    matches!(kind, Kind::Button)
+    kind.package().is_the_same_around()
 }
 
 /// Every way a part goes there, the way it comes first.
@@ -178,18 +180,7 @@ fn in_the_way<'a>(bench: &Bench<'a>) -> impl Iterator<Item = &'a Body> {
 /// How much of the front of a part shows, from 1 when it faces the camera to
 /// -1 when its back does. Nothing for what is the same from every side.
 fn front(kind: Kind, turn: u8, yaw: f32) -> f32 {
-    let has_one = kind.stands_apart()
-        || matches!(
-            kind,
-            Kind::DistanceSensor { .. }
-                | Kind::Dht11 { .. }
-                | Kind::Dht22 { .. }
-                | Kind::SevenSegment
-                | Kind::Transistor
-                | Kind::Relay
-                | Kind::ShiftRegister
-        );
-    if has_one {
+    if kind.package().has_front() {
         (yaw - f32::from(turn) * std::f32::consts::FRAC_PI_2).cos()
     } else {
         0.0
@@ -232,9 +223,9 @@ fn polarity(bench: &Bench<'_>, kind: Kind, legs: &[Terminal]) -> f32 {
         want => f32::from(want) * level(bench, *at).unwrap_or(0.0),
     });
     let right = right.sum::<f32>();
-    // Across a coil a diode goes against the current: it is there for what
+    // Across a coil, what blocks goes against the current: it is there for what
     // comes back when the coil is let go.
-    if kind == Kind::Diode && is_across_a_coil(bench, legs) {
+    if kind.package().reversed == Some(Reversed::Blocks) && is_across_a_coil(bench, legs) {
         -right
     } else {
         right
@@ -243,15 +234,13 @@ fn polarity(bench: &Bench<'_>, kind: Kind, legs: &[Terminal]) -> f32 {
 
 /// Which side a leg wants: 1 the positive one, -1 the negative one, 0 any.
 fn want(kind: Kind, leg: usize) -> i8 {
-    match (kind, leg) {
-        // Turned up, it gives more.
-        (Kind::Potentiometer { .. }, 0) | (Kind::Transistor, 2) => -1,
-        (Kind::Potentiometer { .. }, 2) | (Kind::Transistor, 0) => 1,
-        _ => match kind.legs().get(leg).copied() {
+    let package = kind.package();
+    match package.legs.get(leg).and_then(|leg| leg.wants) {
+        Some(Pole::Plus) => 1,
+        Some(Pole::Minus) => -1,
+        None => match package.names.get(leg).copied() {
             Some("+" | "VCC") => 1,
             Some("-" | "GND") => -1,
-            // Their other legs are where the current comes in.
-            Some(_) if matches!(kind, Kind::RgbLed | Kind::SevenSegment) => 1,
             _ => 0,
         },
     }
@@ -267,17 +256,7 @@ fn level(bench: &Bench<'_>, at: Terminal) -> Option<f32> {
     }
     let parts = bench.project.parts.iter().enumerate();
     let past = parts
-        .filter(|(n, part)| {
-            Some(*n) != bench.moving
-                && matches!(
-                    part.kind,
-                    Kind::Resistor { .. }
-                        | Kind::Button
-                        | Kind::Switch { .. }
-                        | Kind::LightSensor { .. }
-                        | Kind::TemperatureSensor { .. }
-                )
-        })
+        .filter(|(n, part)| Some(*n) != bench.moving && part.kind.package().is_seen_through())
         .filter_map(|(_, part)| {
             let [a, b] = part.legs[..] else {
                 return None;
@@ -335,15 +314,13 @@ fn is_across_a_coil(bench: &Bench<'_>, legs: &[Terminal]) -> bool {
         return false;
     };
     let [a, b] = [a, b].map(|leg| tied(bench.project, *leg));
-    let parts = bench.project.parts.iter().enumerate();
-    let mut coils = parts.filter(|(n, part)| {
-        Some(*n) != bench.moving && matches!(part.kind, Kind::Motor | Kind::Relay)
-    });
-    coils.any(|(_, part)| {
-        let [from, to, ..] = part.legs[..] else {
+    let others = bench.project.parts.iter().enumerate();
+    let mut others = others.filter(|(n, _)| Some(*n) != bench.moving);
+    others.any(|(_, part)| {
+        let coil = part.kind.package().coil;
+        let Some([from, to]) = coil.map(|coil| coil.map(|leg| part.legs[leg].strip())) else {
             return false;
         };
-        let (from, to) = (from.strip(), to.strip());
         a.contains(&from) && b.contains(&to) || a.contains(&to) && b.contains(&from)
     })
 }

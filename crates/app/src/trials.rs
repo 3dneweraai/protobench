@@ -591,7 +591,9 @@ fn as_it_was(opened: &Opened, outcome: &Outcome) -> Result<Sim, String> {
                 down,
             } => sim.press_key(*part, *key, *down),
             Act::Hold { part, down, .. } => sim.press(*part, *down),
-            Act::Set { part, kind } => sim.set(*part, *kind),
+            Act::Set { part, kind } => {
+                sim.set(*part, *kind);
+            }
             Act::Type(line) => sim.type_line(line),
         }
     }

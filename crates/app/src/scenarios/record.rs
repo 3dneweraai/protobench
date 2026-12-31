@@ -6,7 +6,7 @@ use eframe::egui::{
     self, Align2, Color32, Context, CornerRadius, Frame, Id, Margin, Painter, Pos2, RichText,
     Stroke, vec2,
 };
-use protobench_project::{Kind, Project};
+use protobench_project::Project;
 use protobench_scenario::Recorder;
 
 use super::Texts;
@@ -34,7 +34,7 @@ pub(super) fn dot(painter: &Painter, middle: Pos2, ink: Color32) {
 /// project when it has one.
 fn hint(project: &Project) -> String {
     let mut parts = project.parts.iter();
-    let Some(light) = parts.find(|part| matches!(part.kind, Kind::Led { .. })) else {
+    let Some(light) = parts.find(|part| part.kind.package().is_one_light()) else {
         return String::new();
     };
     let say = tr(

@@ -10,7 +10,7 @@
     {"name": "SIG"}
   ],
   "branches": [
-    {"between": ["VCC", "GND"], "how": "supply", "strong": true}
+    {"between": ["VCC", "GND"], "how": "supply", "ohms": 500, "strong": true}
   ],
   "deeds": [
     {"does": "turns", "needs": ["joined", {"power": 4}, {"told": ["SIG", "place"]}, "does"]}

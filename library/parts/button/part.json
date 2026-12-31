@@ -5,6 +5,7 @@
   "shopping": {"name": ["Push button", "Botão de apertar"]},
   "alike": true,
   "presses": 1,
+  "unsigned": true,
   "legs": [
     {},
     {}

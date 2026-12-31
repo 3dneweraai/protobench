@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use protobench_contracts::PinId;
 use protobench_core::{Bench, EngineId, NetId, PartId, Tally, WatchId, Watched};
+use protobench_library::{Branch, Element};
 
-use crate::{Built, Kind, Terminal, kind::SHIFTED};
+use crate::{Built, Kind, Terminal, build::pin_of};
 
 /// What a pin of the chip takes, in amperes.
 pub const PIN_LIMIT: f64 = 0.040;
@@ -113,6 +114,7 @@ impl Heeds {
         branches: &[PartId],
         engine: Option<EngineId>,
     ) {
+        let is_pushed = |way: &Branch| way.is == Element::Pushes;
         let limit = kind.limit().unwrap_or(SUPPLY_LIMIT);
         let taking = branches.iter().take(kind.taking());
         let all = taking.map(|part| Watched::Part(*part)).collect();
@@ -122,9 +124,13 @@ impl Heeds {
             // The rush that fills it is over before anything warms.
             (kind, _) if kind.package().is_store() => Vec::new(),
             // Any of its outputs.
-            (Kind::ShiftRegister, Some(engine)) => {
-                let outputs = SHIFTED.iter().map(|pin| one(Watched::Pin(engine, *pin)));
-                outputs.collect()
+            (kind, Some(engine)) if kind.package().branches.iter().any(is_pushed) => {
+                // In the order of what they give, each once.
+                let package = kind.package();
+                let given = package.ways(is_pushed).into_iter().map(|(_, to)| to);
+                let given = given.filter(|leg| package.legs[*leg].pushes);
+                let pins = given.map(|leg| pin_of(kind, leg));
+                pins.map(|pin| one(Watched::Pin(engine, pin))).collect()
             }
             _ => {
                 let ways = branches.iter().take(kind.lights().max(1));

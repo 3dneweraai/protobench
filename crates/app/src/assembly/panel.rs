@@ -14,7 +14,7 @@ use eframe::egui::{
     vec2,
 };
 use protobench_assembly::{Assembly, Stage, Step, What, Words};
-use protobench_project::{Kind, Terminal, bands};
+use protobench_project::{Advice, Kind, Terminal, bands};
 use protobench_view::{BAND_COLORS, Camera, Thing};
 
 use super::{BACK, NEXT, bench, plugged, printer};
@@ -465,7 +465,7 @@ impl App {
         self.taken_in_hand(ui, assembly, step, &words);
         let project = assembly.project();
         if let What::Part(n) = step.what
-            && let Kind::Resistor { ohms } = project.parts[n].kind
+            && let Some(ohms) = banded(project.parts[n].kind)
         {
             resistor(ui, t, ohms);
         }
@@ -700,6 +700,17 @@ fn spot(ui: &mut Ui, t: Tokens, place: &str, leg: Option<&str>, wide: f32) -> Po
     let label = leg.map_or_else(|| place.to_owned(), |leg| format!("{leg}: {place}"));
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &label));
     pos2(rect.left() + 7.0, rect.center().y)
+}
+
+/// The value a part is told from others by the bands of.
+fn banded(kind: Kind) -> Option<f64> {
+    let mut notes = kind.package().assembly.iter();
+    let name = notes.find_map(|note| match note {
+        Advice::Bands(name) => Some(name),
+        _ => None,
+    })?;
+    let mut settings = kind.settings().into_iter();
+    settings.find_map(|(known, at)| (known == name).then_some(at))
 }
 
 /// A resistor with the bands of its value, to be told from the others.
