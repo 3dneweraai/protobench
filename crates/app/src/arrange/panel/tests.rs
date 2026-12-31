@@ -44,6 +44,18 @@ fn opens(harness: &mut Window) {
     assert!(harness.state().is_arranging());
 }
 
+/// Opens the panel by its button, on the bar or beside the bench. Which of the
+/// two depends on what else is on the bar.
+fn press_its_button(harness: &mut Window) {
+    let name = feature::action("arrange").unwrap().called().0;
+    let beside = harness.query_by_label(name).map(|button| button.click());
+    if beside.is_none() {
+        press(harness, &format!("{name} (A)"));
+    }
+    harness.run_steps(3);
+    assert!(harness.state().is_arranging());
+}
+
 fn table(harness: &Window) -> &Table {
     let order = harness.state().states.get::<Order>();
     order.open.as_ref().unwrap()
@@ -90,8 +102,7 @@ fn each_way_is_shown_before_anything_changes_and_one_undo_brings_it_back() {
             let undos = harness.state().past.len();
             picture(&mut harness, &format!("{name}-1-before.png"));
 
-            let button = feature::action("arrange").unwrap().called().0;
-            press(&mut harness, &format!("{button} (A)"));
+            press_its_button(&mut harness);
             pick(&mut harness, way);
             assert_eq!(harness.state().sim.opened, was, "it is only shown");
             assert_eq!(harness.state().past.len(), undos);
@@ -136,7 +147,7 @@ fn its_button_takes_the_place_of_no_other_and_is_there_in_any_window() {
     assert!(harness.state().is_arranging());
 
     // With room for it, it is on the bar and nowhere else.
-    let mut harness = with(WIDE, Theme::Light, read(DIMMER));
+    let mut harness = with(vec2(1920.0, 1080.0), Theme::Light, read(DIMMER));
     harness.get_by_label(sound);
     assert!(harness.query_by_label(in_panel).is_none());
     harness.get_by_label(&on_bar).click();
@@ -147,6 +158,61 @@ fn its_button_takes_the_place_of_no_other_and_is_there_in_any_window() {
     let mut harness = with(PHONE, Theme::Light, read(DIMMER));
     press(&mut harness, &on_bar);
     assert!(harness.state().is_arranging());
+}
+
+/// Opens something beside the bench, or puts it away.
+type Opens = fn(&mut App);
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_click_reaches_it_at_every_width_whatever_else_is_open() {
+    let on_bar = format!("{} (A)", feature::action("arrange").unwrap().called().0);
+    let in_panel = tr("Arrange the circuit", "Organizar o circuito");
+    let states: [(&str, Opens); 6] = [
+        ("measures", |_| {}),
+        ("closed", |app| app.inspecting = false),
+        ("part", |app| app.asked = Some(Thing::Part(0))),
+        ("problems", |app| app.open_in_column(&problems::COLUMN)),
+        ("schematic", |app| {
+            (feature::action("schematic").unwrap().act)(app, &Context::default());
+        }),
+        ("scope", |app| app.toggle_scope()),
+    ];
+    for wide in [820.0, 1000.0, 1180.0, 1280.0, 1340.0, 1440.0] {
+        let mut harness = with(vec2(wide, 760.0), Theme::Light, read(DIMMER));
+        for (name, open) in &states {
+            let app = harness.state_mut();
+            (app.inspecting, app.asked) = (true, None);
+            app.clear_column();
+            open(app);
+            harness.run_steps(8);
+            let alone = harness.query_all_by_label(&on_bar);
+            let buttons = alone.chain(harness.query_all_by_label(in_panel));
+            let places: Vec<Rect> = buttons.map(|button| button.rect()).collect();
+            let [place] = places[..] else {
+                panic!("{wide} {name}: there is one of it, not {places:?}");
+            };
+            let over = |panel: &&Rect| panel.contains(place.center());
+            let app = harness.state();
+            let count = app.panels.iter().filter(over).count();
+            assert_eq!(count, 1, "{wide} {name}: something is over it");
+            picture(&mut harness, &format!("arrange-reach-{wide}-{name}.png"));
+
+            harness.hover_at(place.center());
+            for is_down in [true, false] {
+                harness.event(egui::Event::PointerButton {
+                    pos: place.center(),
+                    button: egui::PointerButton::Primary,
+                    pressed: is_down,
+                    modifiers: Modifiers::NONE,
+                });
+                harness.run_steps(2);
+            }
+            assert!(harness.state().is_arranging(), "{wide} {name}");
+            harness.state_mut().close_arrange();
+            harness.run_steps(3);
+        }
+    }
 }
 
 #[test]

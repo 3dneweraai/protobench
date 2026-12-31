@@ -17,6 +17,9 @@ project is published in.
 It is `web/p/`, with nothing to build but one small WebAssembly, and the bench
 in it is [the one other sites have in theirs](#in-another-page).
 
+From it a person goes on to the window, with "Open in Protobench", or to a copy
+of their own, with [Remix](open-projects.md#a-link).
+
 ## The address
 
 The repository goes right after the `?`. The place is a static host, which knows
@@ -112,7 +115,8 @@ use.
 ## In another page
 
 `web/embed/` is the bench alone, for an `iframe`. "Embed", in the page of a
-project, gives the code and shows how it looks:
+project, gives the code and shows how it looks, and the panel of GitHub in the
+window copies it:
 
 ```html
 <iframe src="https://protobench.3dneweraai.com/embed/?owner/name&amp;inputs"

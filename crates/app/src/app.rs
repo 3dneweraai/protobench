@@ -785,11 +785,9 @@ impl eframe::App for App {
         let seconds = ui.input(|i| i.stable_dt);
         if self.github.account.is_none() {
             self.leave_version();
-            // Nothing is built before an account is connected. A button of a
-            // project that is being visited can still be pressed.
-            self.sim.hold(self.held);
-            self.sim.frame(f64::from(seconds));
-            self.speaker.play(&[]);
+            // Nothing is built before an account is connected. A project that
+            // is being visited can still be played with, and heard.
+            self.time_of_a_visit(f64::from(seconds));
             self.gate(ui);
             if self.sim.running {
                 ui.ctx().request_repaint();
@@ -967,6 +965,13 @@ impl eframe::App for App {
                         None => self.inspector(ui, glass, size),
                     },
                 );
+            }
+            if self.arranges_alone(is_beside) {
+                let (_, right) = self.between_panels(whole, is_beside);
+                let place = vec2(right - whole.right(), below);
+                panel("arranges", Align2::RIGHT_TOP, place, &mut |ui| {
+                    self.arrange_alone(ui, glass);
+                });
             }
             let (free, aside) = self.instrument(whole);
             let place = vec2(aside, -EDGE);
