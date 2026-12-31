@@ -1,5 +1,16 @@
 {
   "stores": {
+    "instituto-digital": {
+      "name": "Instituto Digital",
+      "region": "br",
+      "paid": false,
+      "search": "https://institutodigital.com.br/?s={query}&post_type=product",
+      "cart": {
+        "url": "https://institutodigital.com.br/checkout-link/?products={items}&utm_source=protobench",
+        "item": "{id}:{count}",
+        "between": ","
+      }
+    },
     "amazon-br": {
       "name": "Amazon",
       "region": "br",
@@ -17,6 +28,17 @@
       "region": "br",
       "search": "https://shopee.com.br/search?keyword={query}",
       "paid": false
+    },
+    "arduino-us": {
+      "name": "Arduino Store (US)",
+      "region": "world",
+      "paid": false,
+      "search": "https://store-usa.arduino.cc/search?q={query}",
+      "cart": {
+        "url": "https://store-usa.arduino.cc/cart/{items}?storefront=true&utm_source=protobench",
+        "item": "{id}:{count}",
+        "between": ","
+      }
     },
     "amazon-us": {
       "name": "Amazon",
@@ -38,5 +60,69 @@
     "resistor:220 Ω": {
       "mercado-livre": "https://lista.mercadolivre.com.br/resistor-220r"
     }
+  },
+  "products": {
+    "uno": { "instituto-digital": "1511", "arduino-us": { "id": "40391997587663", "also": ["42839295099087"] } },
+    "breadboard": { "instituto-digital": "862", "arduino-us": "42822091047119" },
+    "resistor:10 Ω": { "instituto-digital": "2344" },
+    "resistor:47 Ω": { "instituto-digital": "2172" },
+    "resistor:100 Ω": { "instituto-digital": "1346" },
+    "resistor:120 Ω": { "instituto-digital": "2076" },
+    "resistor:220 Ω": { "instituto-digital": "2075" },
+    "resistor:270 Ω": { "instituto-digital": "1525" },
+    "resistor:330 Ω": { "instituto-digital": "1819" },
+    "resistor:470 Ω": { "instituto-digital": "1818" },
+    "resistor:560 Ω": { "instituto-digital": "1738" },
+    "resistor:680 Ω": { "instituto-digital": "2170" },
+    "resistor:820 Ω": { "instituto-digital": "2173" },
+    "resistor:1 kΩ": { "instituto-digital": "1528" },
+    "resistor:2 kΩ": { "instituto-digital": "1529" },
+    "resistor:3.3 kΩ": { "instituto-digital": "2166" },
+    "resistor:4.7 kΩ": { "instituto-digital": "2299" },
+    "resistor:5.1 kΩ": { "instituto-digital": "2345" },
+    "resistor:10 kΩ": { "instituto-digital": "1817" },
+    "resistor:22 kΩ": { "instituto-digital": "2167" },
+    "resistor:47 kΩ": { "instituto-digital": "2165" },
+    "resistor:100 kΩ": { "instituto-digital": "2169" },
+    "resistor:470 kΩ": { "instituto-digital": "2045" },
+    "resistor:1 MΩ": { "instituto-digital": "2346" },
+    "potentiometer:10 kΩ": { "instituto-digital": "1350" },
+    "capacitor:100 nF": { "instituto-digital": "2615" },
+    "led:red": { "instituto-digital": { "id": "2636", "pack": 10 } },
+    "led:yellow": { "instituto-digital": { "id": "2638", "pack": 10 } },
+    "led:green": { "instituto-digital": { "id": "2637", "pack": 10 } },
+    "led:blue": { "instituto-digital": { "id": "2656", "pack": 10 } },
+    "button": { "instituto-digital": "2177", "arduino-us": { "id": "42819211690191", "pack": 180 } },
+    "switch": { "instituto-digital": "1519" },
+    "light_sensor": { "instituto-digital": "944" },
+    "buzzer": { "instituto-digital": "1037" },
+    "passive_buzzer": { "instituto-digital": "1530" },
+    "temperature_sensor": { "instituto-digital": "1660" },
+    "distance_sensor": { "instituto-digital": "1643" },
+    "motion_sensor": { "instituto-digital": "865" },
+    "rgb_led": { "instituto-digital": "1741" },
+    "seven_segment": { "instituto-digital": "1351" },
+    "servo": { "instituto-digital": "1591" },
+    "motor": { "instituto-digital": "937" },
+    "shift_register": { "instituto-digital": "1749" },
+    "oled": { "instituto-digital": "1646" },
+    "dht11": { "instituto-digital": "840" },
+    "dht22": { "instituto-digital": "951" },
+    "keypad": { "instituto-digital": "2301" },
+    "resistor:1.2 kΩ": { "arduino-us": { "id": "39277220954319", "pack": 10 } },
+    "led": { "arduino-us": { "id": "42819757801679", "pack": 10 } },
+    "lcd": { "arduino-us": "42819757244623" },
+    "electrolytic:1 µF": { "arduino-us": { "id": "42819214934223", "pack": 20, "mixed": true } },
+    "electrolytic:2.2 µF": { "arduino-us": { "id": "42819214934223", "pack": 30, "mixed": true } },
+    "electrolytic:4.7 µF": { "arduino-us": { "id": "42819214934223", "pack": 30, "mixed": true } },
+    "electrolytic:10 µF": { "arduino-us": { "id": "42819214934223", "pack": 50, "mixed": true } },
+    "electrolytic:22 µF": { "arduino-us": { "id": "42819214934223", "pack": 60, "mixed": true } },
+    "electrolytic:47 µF": { "arduino-us": { "id": "42819214934223", "pack": 65, "mixed": true } },
+    "electrolytic:100 µF": { "arduino-us": { "id": "42819214934223", "pack": 35, "mixed": true } },
+    "electrolytic:220 µF": { "arduino-us": { "id": "42819214934223", "pack": 30, "mixed": true } },
+    "jumper:male-male": { "instituto-digital": { "id": "1104", "pack": 40 }, "arduino-us": { "id": "42819757179087", "pack": 40 } },
+    "jumper:male-female": { "instituto-digital": { "id": "1101", "pack": 40 }, "arduino-us": { "id": "42819684860111", "pack": 40 } },
+    "jumper:female-female": { "instituto-digital": { "id": "1670", "pack": 20 }, "arduino-us": { "id": "42819682664655", "pack": 40 } },
+    "jumper:clip-clip": { "instituto-digital": { "id": "2080", "pack": 10 } }
   }
 }
