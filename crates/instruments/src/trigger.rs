@@ -269,10 +269,10 @@ mod tests {
         };
         // Where it ended, which is when it is known to be short.
         assert_eq!(on(Level::High, Limit::Narrower(4)), [13, 96]);
-        assert_eq!(on(Level::High, Limit::Narrower(3)), []);
+        assert_eq!(on(Level::High, Limit::Narrower(3)).first(), None);
         // Where it got to be too long.
         assert_eq!(on(Level::High, Limit::Wider(39)), [72]);
-        assert_eq!(on(Level::High, Limit::Wider(40)), []);
+        assert_eq!(on(Level::High, Limit::Wider(40)).first(), None);
         assert_eq!(on(Level::Open, Limit::Narrower(21)), [13, 33, 93, 96]);
         // The last one is not over, and is too long by now.
         assert_eq!(on(Level::Low, Limit::Wider(100)), [196]);
