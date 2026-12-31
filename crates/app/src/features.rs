@@ -13,6 +13,7 @@ pub(crate) static FEATURES: &[&Feature] = &[
     &crate::bars::FEATURE,
     &crate::bench::FEATURE,
     &crate::board::FEATURE,
+    &crate::boards::FEATURE,
     &crate::callouts::FEATURE,
     &crate::carry::FEATURE,
     &crate::code::FEATURE,

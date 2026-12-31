@@ -10,6 +10,7 @@ mod assistant;
 mod bars;
 mod bench;
 mod board;
+mod boards;
 mod bundle;
 mod callouts;
 mod card;

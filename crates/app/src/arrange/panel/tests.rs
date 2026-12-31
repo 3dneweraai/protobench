@@ -61,9 +61,19 @@ fn table(harness: &Window) -> &Table {
     order.open.as_ref().unwrap()
 }
 
+/// A way on the board every project had.
+fn on_uno(way: Way) -> Pick {
+    let board = Board::default();
+    Pick { way, board }
+}
+
 /// Picks a way, and waits for what comes of it however long that takes.
 fn pick(harness: &mut Window, way: Way) {
-    harness.get_by_label(words_of(way).0).click();
+    pick_called(harness, words_of(way).0);
+}
+
+fn pick_called(harness: &mut Window, name: &str) {
+    harness.get_by_label(name).click();
     harness.run_steps(2);
     while table(harness).job.is_some() {
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -106,7 +116,7 @@ fn each_way_is_shown_before_anything_changes_and_one_undo_brings_it_back() {
             pick(&mut harness, way);
             assert_eq!(harness.state().sim.opened, was, "it is only shown");
             assert_eq!(harness.state().past.len(), undos);
-            assert_eq!(table(&harness).drawn, Some(way));
+            assert_eq!(table(&harness).drawn, Some(on_uno(way)));
             let found = table(&harness).found().unwrap();
             let done = found.project.clone();
             let (before, after) = (was.project.wires.len(), done.wires.len());
@@ -323,7 +333,7 @@ fn why_not_is_said_and_there_is_nothing_to_use() {
     let was = harness.state().sim.opened.clone();
     opens(&mut harness);
     pick(&mut harness, Way::Direct);
-    let why = say(&Why::Held { part: 0 }, Way::Direct, &was.project);
+    let why = say(&Why::Held { part: 0 }, on_uno(Way::Direct), &was.project);
     harness.get_by_label(&why);
     assert!(harness.query_by_label(use_it()).is_none());
     assert_eq!(table(&harness).drawn, None);
@@ -333,7 +343,11 @@ fn why_not_is_said_and_there_is_nothing_to_use() {
     // An empty bench has no way to pick.
     let mut harness = with(WIDE, Theme::Light, Project::empty("one", "blink.hex"));
     opens(&mut harness);
-    let why = say(&Why::Empty, Way::Direct, &Project::empty("one", "one.hex"));
+    let why = say(
+        &Why::Empty,
+        on_uno(Way::Direct),
+        &Project::empty("one", "one.hex"),
+    );
     harness.get_by_label(&why);
     assert!(harness.query_by_label(words_of(Way::Direct).0).is_none());
     picture(&mut harness, "arrange-empty.png");
@@ -362,7 +376,7 @@ fn one_where_wires_cross_more_is_told_and_is_no_gain() {
         is_better,
         sim,
     }));
-    open.answers.push((Way::Breadboard, found));
+    open.answers.push((on_uno(Way::Breadboard), found));
     pick(&mut harness, Way::Breadboard);
     harness.get_by_label(&crossed(before, after));
     assert!(harness.query_by_label(use_it()).is_none());
@@ -475,7 +489,7 @@ fn when_the_bench_changes_under_it_what_was_found_is_let_go() {
         .state_mut()
         .change(|project| "Other".clone_into(&mut project.name));
     harness.run_steps(3);
-    assert_eq!(table(&harness).way, None);
+    assert_eq!(table(&harness).picked, None);
     assert_eq!(table(&harness).drawn, None);
     assert_eq!(table(&harness).of, harness.state().sim.opened);
     assert!(harness.query_by_label(use_it()).is_none());
@@ -494,13 +508,77 @@ fn every_reason_is_told_in_words() {
             Why::NoRoom { part: Some(9) },
             Why::Held { part: 9 },
             Why::Pins { pins: pins.clone() },
+            Why::Stands,
+            Why::NoPin { pin: pins[0] },
             Why::NotTheSame,
             Why::Worse,
         ] {
-            let told = say(&why, way, &project);
+            let told = say(&why, on_uno(way), &project);
             assert!(told.ends_with('.') && told.len() > 20, "{told}");
         }
     }
-    let told = say(&Why::Pins { pins }, Way::Direct, &project);
+    let told = say(&Why::Pins { pins }, on_uno(Way::Direct), &project);
     assert!(told.starts_with("D3, D5 "), "{told}");
+}
+
+/// The board there is beside the Uno, and the project of an example on it.
+fn nano() -> Board {
+    Board::named("nano").unwrap()
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn another_board_is_shown_before_anything_changes_and_one_undo_brings_it_back() {
+    for (size, text) in [(WIDE, DIMMER), (PHONE, VOLUME)] {
+        let mut harness = with(size, Theme::Light, read(text));
+        let was = harness.state().sim.opened.clone();
+        let undos = harness.state().past.len();
+        let act = feature::action("change board").unwrap().act;
+        act(harness.state_mut(), &Context::default());
+        harness.run_steps(45);
+        // Its own board is not one to pick.
+        assert!(
+            harness
+                .query_by_label(boards::called(was.project.board))
+                .is_none()
+        );
+        pick_called(&mut harness, boards::called(nano()));
+        assert_eq!(harness.state().sim.opened, was, "it is only shown");
+        let found = table(&harness).found().unwrap().project.clone();
+        assert_eq!(found.board, nano());
+        picture(&mut harness, &format!("board-shown-{}.png", size.x));
+
+        harness.get_by_label(use_it()).click();
+        harness.run_steps(45);
+        let app = harness.state();
+        assert_eq!(app.sim.opened.project, found);
+        assert_eq!(app.sim.opened.program, was.program, "the chip is the same");
+        assert_eq!(app.past.len(), undos + 1, "one step");
+        picture(&mut harness, &format!("board-after-{}.png", size.x));
+
+        // There, a circuit is arranged in one way only.
+        opens(&mut harness);
+        assert!(harness.query_by_label(words_of(Way::Direct).0).is_none());
+        harness.get_by_label(words_of(Way::Breadboard).0);
+        harness.key_press(Key::Escape);
+        harness.run_steps(3);
+
+        harness.state_mut().undo();
+        harness.run_steps(2);
+        assert_eq!(harness.state().sim.opened, was);
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn an_empty_bench_goes_on_another_board() {
+    let mut harness = with(WIDE, Theme::Light, Project::empty("one", "blink.hex"));
+    harness.state_mut().open_boards();
+    harness.run_steps(45);
+    pick_called(&mut harness, boards::called(nano()));
+    harness.get_by_label(use_it()).click();
+    harness.run_steps(45);
+    let project = &harness.state().sim.opened.project;
+    assert_eq!(*project, Project::empty("one", "blink.hex").on(nano()));
+    picture(&mut harness, "board-empty.png");
 }
