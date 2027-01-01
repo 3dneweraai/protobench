@@ -10,37 +10,61 @@ use protobench_contracts::state;
 use super::{Block, bit};
 use crate::pace::{NEVER, TICKS};
 
-/// Queues that send. The register of the first is at 0xd08, and each of the
-/// others 8 below the one before.
-const QUEUES: u32 = 11;
-const FIRST_QUEUE: u32 = 0xd08;
-
-/// Offsets from the first of its three pages.
+/// Offsets from the first of its three pages, which are the same in each chip.
 const RECEIVE_RELOAD: u32 = 0x084;
 const RECEIVE_FIRST: u32 = 0x088;
 const RECEIVE_NEXT: u32 = 0x08c;
 const RECEIVE_LAST: u32 = 0x090;
-const EVENTS: u32 = 0xc3c;
-const CLEAR_EVENTS: u32 = 0xc40;
-const CLEAR_ERRORS: u32 = 0xca4;
-const ERRORS: u32 = 0xca8;
-const CLEAR_DONE: u32 = 0xcac;
-const DONE: u32 = 0xcb0;
-const START: u32 = 0xd14;
-const CLOCK_DOES: u32 = 0x200c;
-const CLOCK_LOAD: u32 = 0x2010;
-const CLOCK_TOLD: u32 = 0x2018;
-const POWER_EVENTS: u32 = 0x2118;
-const CLEAR_POWER: u32 = 0x211c;
-/// What became of the frame of a queue; that of each other is 76 below.
-const RESULT: u32 = 0x2320;
+
+/// One of the clocks of the part of the Wi-Fi that takes frames.
+#[derive(Debug)]
+pub(crate) struct Clock {
+    /// Bits of the register of all clocks that make it tell what it is at, and
+    /// that set it.
+    pub(crate) tells: u32,
+    pub(crate) sets: u32,
+    /// Where it tells it, and where what it is set to is.
+    pub(crate) told: u32,
+    pub(crate) from: u32,
+}
+
+/// What differs between the chips that have it: offsets from the first of its
+/// pages, and bits.
+#[derive(Debug)]
+pub(crate) struct Shape {
+    /// Queues that send, the register of the first, 8 above that of the next,
+    /// and what became of its frame, as far above that of the next.
+    pub(crate) queues: u32,
+    pub(crate) first: u32,
+    pub(crate) result: (u32, u32),
+    /// What happened, and where that is cleared.
+    pub(crate) events: (u32, u32),
+    /// Which of it asks, where a register says so.
+    pub(crate) let_through: Option<u32>,
+    pub(crate) errors: (u32, u32),
+    pub(crate) done: (u32, u32),
+    pub(crate) power: Option<(u32, u32)>,
+    /// Where it says that it is ready.
+    pub(crate) ready: u32,
+    /// Where the microseconds are, where a register has them.
+    pub(crate) now: Option<u32>,
+    pub(crate) clock: u32,
+    pub(crate) clocks: &'static [Clock],
+    /// What happens when a frame came.
+    pub(crate) received: u32,
+    /// Whether it only takes frames when it is told to.
+    pub(crate) is_told: bool,
+    /// What the addresses of its lists begin with: only their low 20 bits are
+    /// in its registers.
+    pub(crate) memory: u32,
+    /// The words in front of a frame that came: of the channel, the
+    /// microsecond, and how many bytes it has.
+    pub(crate) header: fn(u32, u32, u32) -> Vec<u32>,
+}
 
 const SENT: u32 = 7;
-const RECEIVED: u32 = 1 << 14 | 1 << 24;
 
-/// The addresses of its lists have only their low 20 bits in its registers.
 const PLACE: u32 = 0xf_ffff;
-const MEMORY: u32 = 0x3fc0_0000;
 
 /// Bytes of the three pages.
 const LEN: usize = 0x3000;
@@ -50,14 +74,16 @@ const MICROSECOND: u64 = TICKS / 1_000_000;
 /// The part of the Wi-Fi that takes frames from memory and puts them there.
 #[derive(Debug)]
 pub(crate) struct Wifi {
+    pub(crate) shape: &'static Shape,
     words: Vec<u32>,
     events: u32,
     power: u32,
     done: u32,
     errors: u32,
-    /// Its clock: microseconds away from those of the chip.
-    apart: u64,
-    told: u64,
+    /// Its clocks: microseconds away from those of the chip, and what each
+    /// last told.
+    apart: [u64; 3],
+    told: [u64; 3],
     /// The list of places for what comes.
     first: u32,
     next: u32,
@@ -70,26 +96,25 @@ pub(crate) struct Wifi {
 
 state!(struct Wifi {
     words, events, power, done, errors, apart, told, first, next, last, is_given, sending,
-} leaves {});
+} leaves { shape });
 
-const fn queue(at: u32) -> Option<u32> {
-    if at <= FIRST_QUEUE && at > FIRST_QUEUE - 8 * QUEUES && (FIRST_QUEUE - at).is_multiple_of(8) {
-        Some((FIRST_QUEUE - at) / 8)
-    } else {
-        None
+impl Shape {
+    fn queue(&self, at: u32) -> Option<u32> {
+        (0..self.queues).find(|n| self.first - 8 * n == at)
     }
 }
 
 impl Wifi {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(shape: &'static Shape) -> Self {
         Self {
+            shape,
             words: vec![0; LEN / 4],
             events: 0,
             power: 0,
             done: 0,
             errors: 0,
-            apart: 0,
-            told: 0,
+            apart: [0; 3],
+            told: [0; 3],
             first: 0,
             next: 0,
             last: 0,
@@ -109,16 +134,18 @@ impl Wifi {
     pub(crate) fn sent(&mut self, queue: u32) {
         self.done |= 1 << queue;
         self.events |= 1 << SENT;
-        self.words[((FIRST_QUEUE - 8 * queue) / 4) as usize] &= !(3 << 30);
-        self.words[((RESULT - 76 * queue) / 4) as usize] &= !(0xf << 12);
+        self.words[((self.shape.first - 8 * queue) / 4) as usize] &= !(3 << 30);
+        let (result, apart) = self.shape.result;
+        self.words[((result - apart * queue) / 4) as usize] &= !(0xf << 12);
     }
 
     /// Where the next frame goes, if the program gave a place.
-    pub(crate) const fn place(&self) -> Option<u32> {
-        if self.next == 0 {
+    pub(crate) fn place(&self) -> Option<u32> {
+        let is_deaf = self.shape.is_told && !bit(self.words[RECEIVE_RELOAD as usize / 4], 31);
+        if self.next == 0 || is_deaf {
             None
         } else {
-            Some(MEMORY | self.next)
+            Some(self.shape.memory | self.next)
         }
     }
 
@@ -138,38 +165,70 @@ impl Wifi {
         self.last = place & PLACE | 1 << 24;
         self.next = next & PLACE;
         self.is_given = false;
-        self.events |= RECEIVED;
+        self.events |= self.shape.received;
     }
 
-    const fn clock(&self, now: u64) -> u64 {
-        (now / MICROSECOND).wrapping_add(self.apart)
+    /// The register of a list: the whole address on the chips that have it.
+    const fn list(&self, place: u32) -> u32 {
+        if self.shape.is_told {
+            self.shape.memory | place
+        } else {
+            place
+        }
+    }
+
+    /// Its clocks tell what they are at, or are set.
+    fn turn_clocks(&mut self, value: u32, now: u64) {
+        let now = now / MICROSECOND;
+        for (n, clock) in self.shape.clocks.iter().enumerate() {
+            if value & clock.tells != 0 {
+                self.told[n] = now.wrapping_add(self.apart[n]);
+            }
+            if value & clock.sets != 0 {
+                let at = clock.from as usize / 4;
+                let to = u64::from(self.words[at]) | u64::from(self.words[at + 1]) << 32;
+                self.apart[n] = to.wrapping_sub(now);
+            }
+        }
+    }
+
+    /// The registers that are not only what was written there.
+    fn own(&self, at: u32, now: u64) -> Option<u32> {
+        let shape = self.shape;
+        let told = shape
+            .clocks
+            .iter()
+            .zip(self.told)
+            .find_map(|(clock, told)| {
+                let word = at.wrapping_sub(clock.told);
+                (word == 0 || word == 4).then(|| (told >> (8 * word)) as u32)
+            });
+        Some(match at {
+            _ if told.is_some() => return told,
+            RECEIVE_FIRST => self.list(self.first),
+            RECEIVE_NEXT => self.list(self.next),
+            RECEIVE_LAST => self.list(self.last),
+            _ if at == shape.ready => self.words[at as usize / 4] | 1,
+            _ if at == shape.events.0 => self.events,
+            _ if at == shape.errors.0 => self.errors,
+            _ if at == shape.done.0 => self.done & 0x1f,
+            _ if Some(at) == shape.power.map(|power| power.0) => self.power,
+            _ if Some(at) == shape.now => (now / MICROSECOND) as u32,
+            _ => return None,
+        })
     }
 }
 
 impl Block for Wifi {
-    fn read(&mut self, at: u32, _: u64) -> Option<u32> {
-        Some(match at {
-            START => self.words[at as usize / 4] | 1,
-            EVENTS => self.events,
-            RECEIVE_FIRST => self.first,
-            RECEIVE_NEXT => self.next,
-            RECEIVE_LAST => self.last,
-            ERRORS => self.errors,
-            DONE => self.done & 0xf,
-            POWER_EVENTS => self.power,
-            CLOCK_TOLD => self.told as u32,
-            0x201c => (self.told >> 32) as u32,
-            _ => *self.words.get(at as usize / 4)?,
-        })
+    fn read(&mut self, at: u32, now: u64) -> Option<u32> {
+        let word = *self.words.get(at as usize / 4)?;
+        Some(self.own(at, now).unwrap_or(word))
     }
 
     fn write(&mut self, at: u32, value: u32, now: u64) -> Option<()> {
         let mut kept = value;
+        let shape = self.shape;
         match at {
-            CLEAR_EVENTS => self.events &= !value,
-            CLEAR_POWER => self.power &= !value,
-            CLEAR_ERRORS => self.errors &= !value,
-            CLEAR_DONE => self.done &= !value,
             RECEIVE_FIRST => {
                 // One that receives goes on where it is until its list ends.
                 self.first = value & PLACE;
@@ -184,21 +243,16 @@ impl Block for Wifi {
                 }
                 kept &= !1;
             }
-            CLOCK_DOES => {
-                if value & 3 != 0 {
-                    self.told = self.clock(now);
-                }
-                if bit(value, 4) {
-                    let at = CLOCK_LOAD as usize / 4;
-                    let to = u64::from(self.words[at]) | u64::from(self.words[at + 1]) << 32;
-                    self.apart = to.wrapping_sub(now / MICROSECOND);
-                }
-            }
+            _ if at == shape.events.1 => self.events &= !value,
+            _ if at == shape.errors.1 => self.errors &= !value,
+            _ if at == shape.done.1 => self.done &= !value,
+            _ if Some(at) == shape.power.map(|power| power.1) => self.power &= !value,
+            _ if at == shape.clock => self.turn_clocks(value, now),
             _ => {
-                if let Some(queue) = queue(at)
+                if let Some(queue) = shape.queue(at)
                     && bit(value, 31)
                 {
-                    self.sending.push((queue, MEMORY | value & PLACE));
+                    self.sending.push((queue, shape.memory | value & PLACE));
                 }
             }
         }
@@ -207,7 +261,9 @@ impl Block for Wifi {
     }
 
     fn asks(&self) -> bool {
-        self.events != 0 || self.power != 0
+        let let_through = self.shape.let_through;
+        let let_through = let_through.map_or(!0, |at| self.words[at as usize / 4]);
+        self.events & let_through != 0 || self.power != 0
     }
 }
 
@@ -215,18 +271,26 @@ impl Block for Wifi {
 /// that is started ends a microsecond later, and finds nothing to correct.
 #[derive(Debug)]
 pub(crate) struct Front {
+    shape: &'static FrontShape,
     words: Vec<u32>,
     ends: u64,
 }
 
-state!(struct Front { words, ends } leaves {});
+state!(struct Front { words, ends } leaves { shape });
 
-const MEASURE: u32 = 0x144;
-const MEASURED: u32 = 0x174;
+/// Where a measurement is started, and where and with which bit it says that
+/// it is over.
+#[derive(Debug)]
+pub(crate) struct FrontShape {
+    pub(crate) measure: u32,
+    pub(crate) measured: u32,
+    pub(crate) over: u32,
+}
 
 impl Front {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(shape: &'static FrontShape) -> Self {
         Self {
+            shape,
             words: vec![0; 0x400],
             ends: NEVER,
         }
@@ -236,16 +300,23 @@ impl Front {
 impl Block for Front {
     fn read(&mut self, at: u32, now: u64) -> Option<u32> {
         let word = *self.words.get(at as usize / 4)?;
-        let is_over = at == MEASURED && now >= self.ends;
-        Some(word | u32::from(is_over) << 16)
+        let is_over = at == self.shape.measured && now >= self.ends;
+        Some(word | u32::from(is_over) << self.shape.over)
     }
 
     fn write(&mut self, at: u32, value: u32, now: u64) -> Option<()> {
+        let FrontShape {
+            measure,
+            measured,
+            over,
+        } = *self.shape;
         let word = self.words.get_mut(at as usize / 4)?;
-        if at == MEASURE && value & 3 == 3 && *word & 3 != 3 {
+        if at == measure && value & 3 == 3 && *word & 3 != 3 {
             self.ends = now + MICROSECOND;
         }
-        if at != MEASURED {
+        if at == measured && measure == measured {
+            *word = value & !(1 << over);
+        } else if at != measured {
             *word = value;
         }
         Some(())

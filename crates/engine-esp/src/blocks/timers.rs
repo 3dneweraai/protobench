@@ -30,6 +30,8 @@ pub(crate) struct Timers {
     measured: u32,
     ready: u64,
     timeout: u32,
+    /// The clocks it measures, in hertz: the slow one, and the fast one.
+    clocks: (u64, u64),
 }
 
 protobench_contracts::state!(
@@ -43,7 +45,7 @@ protobench_contracts::state!(
 state!(struct Timers {
     bus, conf, count, since, told, target, load, flags, watch, key, dog, bite, measure,
     measured, ready, timeout,
-} leaves {});
+} leaves { clocks });
 
 const COUNT: u64 = (1 << 54) - 1;
 
@@ -75,6 +77,7 @@ impl Timers {
             measured: 0,
             ready: 0,
             timeout: 0xffff_ff98,
+            clocks: (136_000, 17_500_000),
         };
         timers.dog.feed(now);
         if watches {
@@ -83,6 +86,15 @@ impl Timers {
             timers.watch[0] &= !(1 << 14);
         }
         timers
+    }
+
+    /// The clocks it measures are of other frequencies. It measured the one it
+    /// is set to after a reset already: a ROM looks at that for its crystal.
+    pub(crate) fn that_measures(mut self, clocks: (u64, u64), now: u64) -> Self {
+        self.clocks = clocks;
+        self.start_measuring(now);
+        self.ready = now;
+        self
     }
 
     /// The clock of the peripherals is another from `now` on.
@@ -185,11 +197,11 @@ impl Timers {
     /// last.
     fn start_measuring(&mut self, now: u64) -> Option<()> {
         let turns = u64::from(bits(self.measure, 16, 15));
-        // The slow clock is of 136 kHz, and the fast one, of 17.5 MHz, is
-        // measured divided by 256. No crystal of 32 kHz is there.
+        // The fast clock is measured divided by 256. No crystal of 32 kHz is
+        // there.
         let crystal = match bits(self.measure, 13, 2) {
-            0 => turns * 40_000 / 136,
-            1 => turns * 4_096 / 7,
+            0 => turns * 40_000_000 / self.clocks.0,
+            1 => turns * 256 * 40_000_000 / self.clocks.1,
             _ => return None,
         };
         self.measured = u32::try_from(crystal).ok()? << 7;

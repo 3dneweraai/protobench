@@ -1,4 +1,4 @@
-//! Runs a program for the ESP32-C3 and prints what it says on its serial
+//! Runs a program for a chip of the ESP32 family and prints what it says on its serial
 //! port: what is on the bench is also here, to be repeated by hand.
 
 use std::{
@@ -8,13 +8,14 @@ use std::{
 };
 
 use protobench_air::{AccessPoint, Air, Network, NetworkSettings, Page, PointSettings};
-use protobench_contracts::{Drive, Engine as _, Input, Output, PinId, Span, Time, Volt};
-use protobench_engine_esp::Esp32c3;
+use protobench_contracts::{Drive, Input, Output, PinId, Span, Time, Volt};
+use protobench_engine_esp::{Chip, Esp32, Esp32c3};
 
 const HELP: &str = "\
-Runs a program for the ESP32-C3 and prints what it says on its serial port.
+Runs a program for an ESP32 or an ESP32-C3 and prints what it says on its serial
+port. Which of them it is for is in the program.
 
-    esp32c3 <image> [options]
+    esp <image> [options]
 
 <image> is the whole flash, as `arduino-cli compile --output-dir` leaves it in
 <sketch>.ino.merged.bin.
@@ -28,11 +29,10 @@ Runs a program for the ESP32-C3 and prints what it says on its serial port.
     --name <name>            a name that leads to the server of that network
     --page <path>=<text>     a page the server has
     --pins                   prints each change of a pin too
-    --usb                    prints what comes out of the USB port instead";
+    --usb                    prints what comes out of the USB port of an
+                             ESP32-C3 instead";
 
-/// The serial port of the chip, as a computer sees it, at 115200 8N1.
-const SENDS: PinId = PinId(21);
-const HEARS: PinId = PinId(20);
+/// The serial port of the chip, as a computer sees it, is at 115200 8N1.
 const BIT: u64 = 1_000_000_000_000 / 115_200;
 
 /// Something that happens to a pin.
@@ -134,13 +134,13 @@ fn air(asked: &Asked) -> Result<Option<Air>, String> {
 }
 
 /// What typing a text does to the wire, bit by bit.
-fn typing(at: u64, text: &str, events: &mut Vec<Event>) {
+fn typing(at: u64, text: &str, hears: PinId, events: &mut Vec<Event>) {
     let first = ms(at).as_ps();
     for (n, byte) in (0..).zip(text.bytes()) {
         let frame = u32::from(byte) << 1 | 1 << 9;
         events.extend((0..10).map(|bit| Event {
             at: Time::from_ps(first + (n * 10 + bit) * BIT),
-            pin: HEARS,
+            pin: hears,
             level: Some(frame >> bit & 1 == 1),
         }));
     }
@@ -178,16 +178,40 @@ impl Ear {
     }
 }
 
-fn run() -> Result<(), String> {
+/// Bytes that came out of the USB port of a chip that has one.
+type Usb<C> = fn(&mut C) -> Vec<u8>;
+
+/// The number of the chip a program is for, if it begins at `at`.
+fn is_for(image: &[u8], at: usize) -> Option<u8> {
+    let header = image.get(at..at + 24)?;
+    (header[0] == 0xe9).then_some(header[12])
+}
+
+fn start() -> Result<(), String> {
     let asked = asked()?;
     let image = std::fs::read(&asked.image).map_err(|why| format!("{}: {why}", asked.image))?;
-    let mut chip = Esp32c3::new(Esp32c3::ROM, &image, Volt(3.3)).map_err(|why| why.to_string())?;
+    // The bootloader of each chip is where its ROM looks for it.
+    match (is_for(&image, 0), is_for(&image, 0x1000)) {
+        (Some(5), _) => run::<Esp32c3>(asked, &image, |chip| {
+            let told = chip.take_usb();
+            told.into_iter().map(|(_, byte)| byte).collect()
+        }),
+        (_, Some(0)) => run::<Esp32>(asked, &image, |_| Vec::new()),
+        _ => Err(format!(
+            "{} is no whole flash of an ESP32 or an ESP32-C3",
+            asked.image
+        )),
+    }
+}
+
+fn run<C: Chip>(asked: Asked, image: &[u8], usb: Usb<C>) -> Result<(), String> {
+    let mut chip = C::new(C::ROM, image, Volt(3.3)).map_err(|why| why.to_string())?;
     if let Some(air) = air(&asked)? {
         chip.set_air(air);
     }
     let mut events = asked.events;
     for (at, text) in &asked.typed {
-        typing(*at, text, &mut events);
+        typing(*at, text, C::TALKS[1], &mut events);
     }
     events.sort_by_key(|event| event.at);
     let mut events = events.into_iter().peekable();
@@ -201,8 +225,8 @@ fn run() -> Result<(), String> {
         count: 0,
     };
     // What the chip does to each pin, and what the outside does.
-    let mut inside = [None; 32];
-    let mut outside = [None; 32];
+    let mut inside = [None; 40];
+    let mut outside = [None; 40];
     let (end, begun, mut out) = (ms(asked.until), Instant::now(), Vec::new());
     let mut stopped = Ok(());
     while chip.now() < end {
@@ -246,14 +270,14 @@ fn run() -> Result<(), String> {
             let voltage = held.or(inside[place]);
             chip.apply(now, Input::Pin { pin, voltage })
                 .map_err(|why| why.to_string())?;
-            if pin == SENDS && !asked.usb {
+            if pin == C::TALKS[0] && !asked.usb {
                 let up = voltage.is_none_or(|voltage| voltage.0 > 1.65);
                 if let Some(byte) = ear.hear(now.as_ps(), up) {
                     say(&[byte]).map_err(|why| why.to_string())?;
                 }
             }
         }
-        for (_, byte) in chip.take_usb() {
+        for byte in usb(&mut chip) {
             if asked.usb {
                 say(&[byte]).map_err(|why| why.to_string())?;
             }
@@ -284,7 +308,7 @@ fn in_ms(at: Time) -> f64 {
 }
 
 fn main() -> ExitCode {
-    match run() {
+    match start() {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("{why}");

@@ -3,8 +3,8 @@
 # last bit: a `digest` example says what each is at, here and compiled to
 # WebAssembly, and the lines have to be the same. There is one of the examples
 # of the bench, left in target/digest.txt, and one of the programs of the
-# ESP32-C3, left in target/digest-esp.txt. Needs what scripts/web.sh needs, and
-# Node. WASM_BINDGEN names another wasm-bindgen.
+# ESP32 and the ESP32-C3, left in target/digest-esp.txt. Needs what
+# scripts/web.sh needs, and Node. WASM_BINDGEN names another wasm-bindgen.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p target
@@ -24,4 +24,4 @@ same() {
 }
 
 same protobench-project digest 200
-same protobench-engine-esp digest-esp 90
+same protobench-engine-esp digest-esp 180
