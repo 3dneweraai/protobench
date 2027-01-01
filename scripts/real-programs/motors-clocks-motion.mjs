@@ -1,4 +1,4 @@
-// The examples of the libraries of stepper motors and of clocks.
+// The examples of the libraries of stepper motors, of clocks and of motion.
 
 import { all, in_place, knob, nothing, says, SCL, SDA, see, shelf, turn, wait, wired } from "./with.mjs";
 
@@ -70,5 +70,20 @@ for (const name of ["pcf8563_interrupt", "pcf8563"]) rtc.lacks(name, ...less("PC
 rtc("softrtc", nothing, [says(["<2026 to 2099>/<1 to 12>/<1 to 31> <0 to 23>:<0 to 59>:<0 to 59>", " seconds since 1970: <number>", " now + 7d + 30s: 20*"])]);
 rtc("timestamp", old, [says(["DateTime::TIMESTAMP_FULL:\t2027-01-01T08:30:0*", "DateTime::TIMESTAMP_DATE:\t2027-01-01", "DateTime::TIMESTAMP_TIME:\t08:30:0*"])]);
 rtc("toString", old, [says(["08:30", "270101-08:30:0*", "Today is Fri, Jan 01 2027", "01-01-2027"])]);
+
+const mpu = library("mpu6050", "Adafruit MPU6050", "https://github.com/adafruit/Adafruit_MPU6050", "502a7caccda630a151dfb03ecbdd4b8452809ef7", "BSD-3-Clause");
+const motion = wired("mpu6050");
+const G = "<9.7 to 9.9>", still = "<-0.1 to 0.1>";
+const onItsSide = { set: "U1", roll: 90 };
+mpu("basic_readings", motion, [says(["Adafruit MPU6050 test!", "MPU6050 Found!", "Accelerometer range set to: +-8G", "Gyro range set to: +- 500 deg/s", "Filter bandwidth set to: 21 Hz",
+  `Acceleration X: ${still}, Y: ${still}, Z: ${G} m/s^2`, `Rotation X: ${still}, Y: ${still}, Z: ${still} rad/s`, "Temperature: <24.5 to 25.5> degC"]), onItsSide, says(`Acceleration X: ${still}, Y: ${G}, Z: ${still} m/s^2`)]);
+// It only tells of it once it is moved.
+mpu("motion_detection", motion, [says("MPU6050 Found!"), wait("500 ms"), see({ serial: { "does not print": "AccelX" } }), { set: "U1", push_x: 1 }, says(`AccelX:${G},AccelY:${still},AccelZ:${G}, *`)]);
+mpu("MPU6050_oled", (board) => all(motion(board), wired("oled", "U2")(board)), [says("Found a MPU-6050 sensor"), see({ U2: { dots: "above 300" } })], { gap: { all: { en: "the bench has no OLED of 128 × 32", pt: "a bancada não tem OLED de 128 × 32" } } });
+mpu("mpu6050_unifiedsensors", motion, [says(["MPU6050 Found!", "Sensor:*MPU6050_T", "Sensor:*MPU6050_A", "Sensor:*MPU6050_G", "\t\tTemperature <24.5 to 25.5> deg C", `\t\tAccel X: ${still} \tY: ${still} \tZ: ${G} m/s^2 `])]);
+mpu("plotter", motion, [says(`AccelX:${still},AccelY:${still},AccelZ:${G}, GyroX:*`), onItsSide, says(`AccelX:${still},AccelY:${G},AccelZ:${still}, GyroX:*`)]);
+// Asleep, it goes on telling the last it measured.
+mpu("sleep_demo", motion, [says(`${still},${still},${G}`), onItsSide, says(`${still},${G},${still}`), wait("7 s"), { set: "U1", roll: 0 }, wait("200 ms"), says(`${still},${G},${still}`), says(`${still},${still},${G}`, "4 s")],
+  { gap: { all: { en: "asks the sensor to sleep and wake by itself, which it does from the next version of the parts on", pt: "pede para o sensor dormir e acordar sozinho, o que ele faz a partir da próxima versão das peças" } } });
 
 export default lists;

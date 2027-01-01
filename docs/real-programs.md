@@ -20,11 +20,11 @@ and those who use them say. What the chip itself does is
   there. The program does not know.
 
 <!-- told -->
-**Uno: 105 of 126, Nano: 105 of 126, Mega 2560: 108 of 129**
+**Uno: 155 of 190, Nano: 155 of 190, Mega 2560: 158 of 193**
 
-20 of those that run do it with another part in the place of one the bench has not, which is told of each.
+40 of those that run do it with another part in the place of one the bench has not, which is told of each.
 
-4 do nothing that is seen: of those it is only known that they compile, run and raise no problem.
+5 do nothing that is seen: of those it is only known that they compile, run and raise no problem.
 
 ## The examples of the Arduino IDE
 
@@ -57,6 +57,44 @@ and those who use them say. What the chip itself does is
 | [p13_TouchSensorLamp.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/10.StarterKit_BasicKit/p13_TouchSensorLamp/p13_TouchSensorLamp.ino) | **no** | **no** | **no** | its library, CapacitiveSensor, is not among those of the bench |
 | [p15_HackingButtons.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/10.StarterKit_BasicKit/p15_HackingButtons/p15_HackingButtons.ino) | yes | yes | yes | with an LED in the place of the one inside the optocoupler |
 | [ArduinoISP.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/11.ArduinoISP/ArduinoISP/ArduinoISP.ino) | **no** | **no** | **no** | the bench has no second chip to be programmed |
+
+## FastLED
+
+[FastLED/FastLED](https://github.com/FastLED/FastLED/tree/de02bc1829df15a13babe88f457e2316fb3e2e39), MIT. Uno: 23 of 27, Nano: 23 of 27, Mega 2560: 23 of 27.
+
+| Program | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [Apa102HD.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Apa102HD/Apa102HD.ino) | **no** | **no** | **no** | the bench has no lights with a wire for the clock, as the APA102 |
+| [Apa102HDOverride.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Apa102HDOverride/Apa102HDOverride.ino) | **no** | **no** | **no** | the bench has no lights with a wire for the clock, as the APA102 |
+| [1653_S3_Apa102_Hardware_Pins.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/_bugs/1653_S3_Apa102_Hardware_Pins/1653_S3_Apa102_Hardware_Pins.ino) | not for it | not for it | not for it | is for an ESP32-S3 |
+| [ColorPalette.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/ColorPalette/ColorPalette.ino) | yes | yes | yes | with eight lights in the place of 50 |
+| [ColorTemperature.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/ColorTemperature/ColorTemperature.ino) | yes | yes | yes | with eight lights in the place of 60 |
+| [Cylon.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Cylon/Cylon.ino) | yes | yes | yes | with eight lights in the place of 64 |
+| [DemoReel100.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/DemoReel100/DemoReel100.ino) | yes | yes | yes | with eight lights in the place of 64 |
+| [Esp32Rmt51.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Esp32Rmt51/Esp32Rmt51.ino) | not for it | not for it | not for it | is for an ESP32 |
+| [EspI2SDemo.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/EspI2SDemo/EspI2SDemo.ino) | not for it | not for it | not for it | is for an ESP32 |
+| [Fire2012.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Fire2012/Fire2012.ino) | yes | yes | yes | with eight lights in the place of 30 |
+| [Fire2012WithPalette.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Fire2012WithPalette/Fire2012WithPalette.ino) | yes | yes | yes | with eight lights in the place of 30 |
+| [FirstLight.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/FirstLight/FirstLight.ino) | yes | yes | yes | with eight lights in the place of 60 |
+| [ArrayOfLedArrays.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/ArrayOfLedArrays/ArrayOfLedArrays.ino) | yes | yes | yes | with eight lights in the place of 60 |
+| [MirroringSample.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/MirroringSample/MirroringSample.ino) | yes | yes | yes | with eight lights in the place of 60 |
+| [MultiArrays.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/MultiArrays/MultiArrays.ino) | yes | yes | yes | with eight lights in the place of 60 |
+| [MultipleStripsInOneArray.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/MultipleStripsInOneArray/MultipleStripsInOneArray.ino) | yes | yes | yes | with eight lights in the place of 60 |
+| [OctoWS2811Demo.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/OctoWS2811Demo/OctoWS2811Demo.ino) | not for it | not for it | not for it | is for a Teensy |
+| [OctoWS2811.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/OctoWS2811/OctoWS2811.ino) | not for it | not for it | not for it | is for a Teensy |
+| [PJRCSpectrumAnalyzer.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Ports/PJRCSpectrumAnalyzer/PJRCSpectrumAnalyzer.ino) | not for it | not for it | not for it | is for a Teensy |
+| [SmartMatrix.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/SmartMatrix/SmartMatrix.ino) | not for it | not for it | not for it | is for a Teensy |
+| [ParallelOutputDemo.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/ParallelOutputDemo/ParallelOutputDemo.ino) | not for it | not for it | not for it | is for an Arduino Due or a Teensy |
+| [Noise.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Noise/Noise.ino) | yes | yes | yes | with eight lights in the place of 256 |
+| [NoisePlayground.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/NoisePlayground/NoisePlayground.ino) | yes | yes | yes | with eight lights in the place of 256 |
+| [NoisePlusPalette.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/NoisePlusPalette/NoisePlusPalette.ino) | yes | yes | yes | with eight lights in the place of 256 |
+| [Pacifica.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Pacifica/Pacifica.ino) | yes | yes | yes | with eight lights in the place of 60 |
+| [Pride2015.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Pride2015/Pride2015.ino) | yes | yes | yes | with eight lights in the place of 200 |
+| [RGBSetDemo.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/RGBSetDemo/RGBSetDemo.ino) | yes | yes | yes | with eight lights in the place of 40 |
+| [RGBWEmulated.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/RGBWEmulated/RGBWEmulated.ino) | **no** | **no** | **no** | the bench has no lights with a white of their own |
+| [RGBW.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/RGBW/RGBW.ino) | **no** | **no** | **no** | the bench has no lights with a white of their own |
+| [TwinkleFox.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/TwinkleFox/TwinkleFox.ino) | yes | yes | yes | with eight lights in the place of 100 |
+| [XYMatrix.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/XYMatrix/XYMatrix.ino) | yes | yes | yes | with eight lights in the place of 256 |
 
 ## EEPROM, SoftwareSerial, SPI, Wire
 
@@ -139,6 +177,43 @@ and those who use them say. What the chip itself does is
 | [ssd1306_128x64_i2c.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/ssd1306_128x64_i2c/ssd1306_128x64_i2c.ino) | **no** | **no** | **no** | asks for an OLED at the address 0x3D, and the one of the bench is at 0x3C |
 | [ssd1306_128x64_spi.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/ssd1306_128x64_spi/ssd1306_128x64_spi.ino) | **no** | **no** | **no** | the OLED of the bench is one of I²C |
 | [ssd1306_64x32_i2c.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/ssd1306_64x32_i2c/ssd1306_64x32_i2c.ino) | **no** | **no** | **no** | the bench has no OLED of 64 × 32 |
+
+## Stepper
+
+[arduino-libraries/Stepper](https://github.com/arduino-libraries/Stepper/tree/cee62bb4de4519f05b68f2a5732cd20e2f324568), LGPL-2.1. Uno: 4 of 4, Nano: 4 of 4, Mega 2560: 4 of 4.
+
+## AccelStepper
+
+[waspinator/AccelStepper](https://github.com/waspinator/AccelStepper/tree/1255ab56820746137aba3d5d788f5d0b9baf6d4a), GPL-3.0. Uno: 10 of 13, Nano: 10 of 13, Mega 2560: 10 of 13.
+
+| Program | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [AFMotor_ConstantSpeed.pde](https://github.com/waspinator/AccelStepper/blob/1255ab56820746137aba3d5d788f5d0b9baf6d4a/examples/AFMotor_ConstantSpeed/AFMotor_ConstantSpeed.pde) | **no** | **no** | **no** | asks for the library AFMotor, of a shield the bench has not |
+| [AFMotor_MultiStepper.pde](https://github.com/waspinator/AccelStepper/blob/1255ab56820746137aba3d5d788f5d0b9baf6d4a/examples/AFMotor_MultiStepper/AFMotor_MultiStepper.pde) | **no** | **no** | **no** | asks for the library AFMotor, of a shield the bench has not |
+| [MotorShield.pde](https://github.com/waspinator/AccelStepper/blob/1255ab56820746137aba3d5d788f5d0b9baf6d4a/examples/MotorShield/MotorShield.pde) | **no** | **no** | **no** | asks for the motor shield of Adafruit, with a motor of three wires |
+| [MultipleSteppers.pde](https://github.com/waspinator/AccelStepper/blob/1255ab56820746137aba3d5d788f5d0b9baf6d4a/examples/MultipleSteppers/MultipleSteppers.pde) | yes | yes | yes | with two of its three motors: the third has two wires only |
+
+## RTClib
+
+[adafruit/RTClib](https://github.com/adafruit/RTClib/tree/5298434167b770c4602661d682e3b340d565073f), MIT. Uno: 9 of 14, Nano: 9 of 14, Mega 2560: 9 of 14.
+
+| Program | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [customWire_DS3231onSAMD21.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/customWire_DS3231onSAMD21/customWire_DS3231onSAMD21.ino) | not for it | not for it | not for it | is for another chip, the SAMD21 |
+| [interrupts1Hz.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/interrupts1Hz/interrupts1Hz.ino) | **no** | **no** | **no** | the bench has no PCF8523 |
+| [pcf8523Countdown.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/pcf8523Countdown/pcf8523Countdown.ino) | **no** | **no** | **no** | the bench has no PCF8523 |
+| [pcf8523.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/pcf8523/pcf8523.ino) | **no** | **no** | **no** | the bench has no PCF8523 |
+| [pcf8563_interrupt.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/pcf8563_interrupt/pcf8563_interrupt.ino) | **no** | **no** | **no** | the bench has no PCF8563 |
+| [pcf8563.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/pcf8563/pcf8563.ino) | **no** | **no** | **no** | the bench has no PCF8563 |
+
+## Adafruit MPU6050
+
+[adafruit/Adafruit_MPU6050](https://github.com/adafruit/Adafruit_MPU6050/tree/502a7caccda630a151dfb03ecbdd4b8452809ef7), BSD-3-Clause. Uno: 4 of 6, Nano: 4 of 6, Mega 2560: 4 of 6.
+
+| Program | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [MPU6050_oled.ino](https://github.com/adafruit/Adafruit_MPU6050/blob/502a7caccda630a151dfb03ecbdd4b8452809ef7/examples/MPU6050_oled/MPU6050_oled.ino) | **no** | **no** | **no** | the bench has no OLED of 128 × 32 |
+| [sleep_demo.ino](https://github.com/adafruit/Adafruit_MPU6050/blob/502a7caccda630a151dfb03ecbdd4b8452809ef7/examples/sleep_demo/sleep_demo.ino) | **no** | **no** | **no** | asks the sensor to sleep and wake by itself, which it does from the next version of the parts on |
 <!-- /told -->
 
 ## Try them
