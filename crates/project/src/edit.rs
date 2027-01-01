@@ -64,6 +64,7 @@ impl Project {
             wires: Vec::new(),
             libraries: Vec::new(),
             generators: Vec::new(),
+            network: None,
             notes: Vec::new(),
             rest: serde_json::Map::new(),
         }

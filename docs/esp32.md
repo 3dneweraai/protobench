@@ -36,6 +36,42 @@ the program alone is refused. What only looks inside an AVR is not there on this
 board: the debugger, its steps and its marks, and what talks to a real board by
 the bootloader of an Arduino. Nothing is compiled for it here yet.
 
+## The Wi-Fi around the bench
+
+A board with a radio has an access point near it, called `Protobench` and open.
+A project that wants another says so:
+
+```json
+"network": {
+  "name": "home",
+  "password": "a good password",
+  "pages": [{"path": "/weather", "content": "{\"celsius\": 21}"}]
+}
+```
+
+It is the network the program of the sketch asks for, and a real password has no
+place in it: who opens the project reads it. Behind it there is one server, which
+has the time of day, an MQTT broker with no password on 1883, and web pages on 80.
+
+- **Every name leads to that server.** A program that asks
+  `http://api.example.com/weather` for something gets the page `/weather`, and
+  one that publishes on a broker of the Internet does it on the one of the bench.
+  Nothing leaves the computer.
+- `/echo` answers with what it was sent, and a path with no page answers 404.
+  `status` has a page answer another number.
+- A page the program serves is opened from the bench, as by a browser on the same
+  network: it goes where it is sent when that is the same program, and keeps
+  neither cookies nor what it opened before.
+- There is no HTTPS: a connection to the port 443 is refused. Neither are there
+  WebSockets on that server, nor a second station.
+- An access point that the program itself makes (`WiFi.softAP()`) has nobody to
+  join it.
+
+Networks of other names that a program looks for are kept, so that what is wrong
+with a program that never joins can be told. What is done on the network is in
+the recording of the run as any other thing a person does, so going back in it
+and doing it again bring the same.
+
 ## Running a program by hand
 
 ```sh

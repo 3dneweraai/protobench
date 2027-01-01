@@ -120,6 +120,7 @@ impl Project {
             }
         }
         self.check_generators()?;
+        self.network.as_ref().map_or(Ok(()), Wireless::check)?;
         self.check_notes()
     }
 

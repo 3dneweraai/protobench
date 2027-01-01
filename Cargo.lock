@@ -3278,6 +3278,7 @@ name = "protobench-project"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "protobench-air",
  "protobench-contracts",
  "protobench-core",
  "protobench-engine-avr",
