@@ -159,7 +159,7 @@ enum Section {
 }
 
 /// The inside of the chip in the window.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Inside {
     /// Which sections a person opened or closed.
     sections: [Option<bool>; 9],
@@ -175,20 +175,6 @@ pub(crate) struct Inside {
     pages: [u16; 2],
     /// An address being typed for the listing of the RAM.
     address: String,
-}
-
-impl Default for Inside {
-    fn default() -> Self {
-        Self {
-            sections: [None; 9],
-            now: None,
-            before: None,
-            typed: String::new(),
-            libraries: false,
-            pages: [0, 0],
-            address: String::new(),
-        }
-    }
 }
 
 /// Whether something is not what it was at the stop before.

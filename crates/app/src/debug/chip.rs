@@ -28,12 +28,12 @@ pub(crate) fn ports(board: Board) -> Vec<Port> {
     let port = |letter: char| {
         let name = format!("PIN{letter}");
         let (at, _) = model.registers().find(|(_, its)| *its == name)?;
-        let pins = [0, 1, 2, 3, 4, 5, 6, 7].map(|bit| match (model, letter, bit) {
-            (Model::Atmega328p, 'C', 6) => RESET.to_owned(),
-            _ => {
-                let pin = model.pin(letter, bit);
-                pin.map_or_else(String::new, |pin| number(board, pin))
+        let pins = [0, 1, 2, 3, 4, 5, 6, 7].map(|bit| {
+            if (model, letter, bit) == (Model::Atmega328p, 'C', 6) {
+                return RESET.to_owned();
             }
+            let pin = model.pin(letter, bit);
+            pin.map_or_else(String::new, |pin| number(board, pin))
         });
         Some(Port { letter, pins, at })
     };
