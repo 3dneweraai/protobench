@@ -71,6 +71,10 @@ impl Built {
     pub fn snapshot(&self, to: &mut Vec<u8>) -> Result<(), BenchError> {
         State::save(&self.parts[..], to);
         self.harms.save(to);
+        if self.board.is_usb_inside() {
+            // What was typed and the chip has not: nothing on the bench has it.
+            self.serial.save(to);
+        }
         self.bench.snapshot(to)
     }
 
@@ -84,6 +88,9 @@ impl Built {
         let (parts, had_run) = (from, self.bench.is_wired());
         State::restore(&mut self.parts[..], &mut from)?;
         self.harms.restore(&mut from)?;
+        if self.board.is_usb_inside() {
+            self.serial.restore(&mut from)?;
+        }
         self.bench.rewind(&mut from)?;
         if !had_run {
             // A bench that never ran was joined on the way, and its parts heard

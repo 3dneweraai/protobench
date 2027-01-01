@@ -12,6 +12,7 @@ mod kept;
 mod signal;
 mod time;
 mod units;
+mod uses;
 
 pub use circuit::{
     Change, Circuit, DiodeModel, Element, ElementId, Netlist, NodeId, PortId, TransistorModel,
@@ -24,6 +25,7 @@ pub use kept::{State, Unfit, Value};
 pub use signal::{Drive, Level, Thresholds};
 pub use time::{Clock, Span, Time};
 pub use units::{Ampere, Coulomb, Farad, Hertz, Joule, Ohm, Volt, Watt};
+pub use uses::{PinUse, Reads};
 
 /// Version of these contracts, `(major, minor)`. While major is 0 they may
 /// still change; 1.0 freezes them.

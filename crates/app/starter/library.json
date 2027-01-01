@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": ["NAME", "NAME"],
+  "what": [
+    "Parts of mine for Protobench.",
+    "Peças minhas para o Protobench."
+  ],
+  "license": "MIT OR Apache-2.0",
+  "parts": [
+    "touch_sensor"
+  ]
+}

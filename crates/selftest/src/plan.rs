@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use protobench_project::{Netlist, Project, Terminal};
+use protobench_project::{Chip, Netlist, Project, Terminal};
 
 use crate::{
     OURS,
@@ -57,7 +57,7 @@ impl Plan {
     /// What to do to the pins of `project`, or why it is not tested.
     pub fn new(project: &Project) -> Result<Self, Refusal> {
         project.check().map_err(Refusal::Unsound)?;
-        if project.board.chip() != OURS {
+        if project.board.chip() != Chip::Avr(OURS) {
             return Err(Refusal::Chip);
         }
         let ways = Ways::new(project);
