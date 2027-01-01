@@ -8,7 +8,7 @@
 // It knows only how `crates/app/src/firmware/here.rs` calls arduino-cli, and
 // needs `web/avr/`, which scripts/web-compiler.sh fetches.
 
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -63,7 +63,17 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.log(`the compiler of the page, ${KEPT.version}`);
   } else if (asked === "compile") {
     const out = given[given.indexOf("--output-dir") + 1];
-    const { elf, said } = await here().compile(await readFile("sketch/sketch.ino", "utf8"), true);
+    const fqbn = given[given.indexOf("--fqbn") + 1];
+    // Which board that is, as the folder of each says.
+    const boards = new URL("../library/boards/", import.meta.url);
+    const all = await Promise.all((await readdir(boards)).map(async (id) =>
+      JSON.parse(await readFile(new URL(`${id}/board.json`, boards), "utf8")).program));
+    const board = all.find((one) => one.fqbn === fqbn);
+    if (!board) {
+      console.error(`the compiler of the page knows no board called ${fqbn}`);
+      process.exit(1);
+    }
+    const { elf, said } = await here().compile(await readFile("sketch/sketch.ino", "utf8"), true, board.define, board.variant);
     if (said) console.error(said);
     if (!elf) process.exit(1);
     await mkdir(out, { recursive: true });

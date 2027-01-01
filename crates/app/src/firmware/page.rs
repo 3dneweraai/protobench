@@ -6,9 +6,10 @@
 use std::{cell::Cell, path::Path, rc::Rc, sync::mpsc::Sender};
 
 use eframe::wasm_bindgen::{self, JsCast, JsValue, prelude::*};
+use protobench_project::Board;
 use protobench_publish::write_hex;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
-use web_sys::js_sys::{Function, Promise, Uint8Array};
+use web_sys::js_sys::{Array, Function, Promise, Uint8Array};
 
 use super::{Written, brief, plain, refused, remember};
 use crate::{
@@ -68,6 +69,7 @@ impl Page {
     /// is none. `wake` is called when there is something new to show.
     pub(crate) fn compile(
         &self,
+        board: Board,
         code: String,
         answer: Sender<Result<(String, String), String>>,
         wake: impl Fn() + 'static,
@@ -79,10 +81,15 @@ impl Page {
             seen();
         });
         let is_sketch = Written::of(&code) == Written::Sketch;
-        let (this, is_sketch) = (JsValue::NULL, JsValue::from_bool(is_sketch));
-        let asked = self
-            .compile
-            .call3(&this, &JsValue::from_str(&code), &is_sketch, tell.as_ref());
+        let of = &board.package().program;
+        let given = Array::of5(
+            &JsValue::from_str(&code),
+            &JsValue::from_bool(is_sketch),
+            tell.as_ref(),
+            &JsValue::from_str(&of.define),
+            &JsValue::from_str(&of.variant),
+        );
+        let asked = self.compile.apply(&JsValue::NULL, &given);
         let coming = self.coming.clone();
         spawn_local(async move {
             let made = match asked.map(JsCast::dyn_into::<Promise>) {
@@ -94,7 +101,7 @@ impl Page {
             drop(tell);
             coming.set(None);
             let made = match made {
-                Ok(made) => read(&code, &made.unchecked_into()),
+                Ok(made) => read(board, &code, &made.unchecked_into()),
                 Err(error) => Err(broke(&format!("{error:?}"))),
             };
             // Who asked may have gone.
@@ -105,7 +112,7 @@ impl Page {
 }
 
 /// What the page answered, as any compiler here answers.
-fn read(code: &str, made: &Made) -> Result<(String, String), String> {
+fn read(board: Board, code: &str, made: &Made) -> Result<(String, String), String> {
     // The folder it is compiled in, in a memory of its own.
     let folder = Path::new("/work");
     let said = made.said().unwrap_or_default();
@@ -124,11 +131,19 @@ fn read(code: &str, made: &Made) -> Result<(String, String), String> {
     let written = Written::of(code);
     let Some(elf) = made.elf().map(|elf| elf.to_vec()) else {
         let there = libraries::in_the_container;
-        return Err(refused(written, code, &said, folder, language(), there));
+        return Err(refused(
+            board,
+            written,
+            code,
+            &said,
+            folder,
+            language(),
+            there,
+        ));
     };
     let hex = program(&elf).map(|program| write_hex(&program));
     let hex = hex.ok_or_else(|| broke("the linker left no program"))?;
-    remember(code, &hex, &elf);
+    remember(board, code, &hex, &elf);
     Ok((hex, brief(&plain(&said, folder))))
 }
 

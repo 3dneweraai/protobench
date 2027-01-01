@@ -6,21 +6,15 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
+use protobench_project::Board;
+
 use super::{Written, brief, plain, refused, remember};
 use crate::{
     libraries::{There, listed},
     text::{self, Language},
 };
 
-/// For an Uno: its chip and its crystal. `-g` tells which line each
-/// instruction came from, beside the program, and changes none of it.
-const COMPILE: &str = "avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL -Os -g -std=gnu11 -Wall \
-                       -Wl,--print-memory-usage -o main.elf main.c";
 const COPY: &str = "avr-objcopy -O ihex -R .eeprom main.elf main.hex";
-/// A sketch, for an Uno, as the Arduino IDE compiles it: the Arduino core and
-/// the libraries the sketch includes come with arduino-cli.
-const SKETCH: &str = "arduino-cli compile --fqbn arduino:avr:uno --warnings more \
-                      --no-color --build-path build --output-dir out sketch";
 /// The image `tools/avr-tools/Dockerfile` makes.
 pub(crate) const IMAGE: &str = "protobench-avr-tools";
 
@@ -33,7 +27,7 @@ const NO_COMPILER: &str = "there is no avr-gcc on this computer to compile the f
 const NO_ARDUINO: &str = "there is no arduino-cli on this computer to compile a sketch. Make the \
     container that has it, with the libraries most sketches use: `protobench doctor --fix \
     --docker`, or from a checkout `docker build -t protobench-avr-tools tools/avr-tools`. Or \
-    install arduino-cli with what a sketch for the Uno needs: `arduino-cli core install \
+    install arduino-cli with what a sketch needs: `arduino-cli core install \
     arduino:avr`, and the libraries it includes. PROTOBENCH_ARDUINO_CLI names another one. \
     Firmware in plain C, with main(), needs none of it.";
 
@@ -45,11 +39,27 @@ const OLD_IMAGE: &str = "the container protobench-avr-tools was made before sket
     tools/avr-tools`. Firmware in plain C, with main(), compiles in it as it is.";
 
 impl Written {
-    /// What is run in that folder, in order.
-    pub(crate) fn steps(self) -> &'static [&'static str] {
+    /// What is run in that folder, in order, for this board: its chip and its
+    /// crystal. `-g` tells which line each instruction came from, beside the
+    /// program, and changes none of it. A sketch is compiled as the Arduino IDE
+    /// does: the Arduino core and the libraries it includes come with
+    /// arduino-cli.
+    pub(crate) fn steps(self, board: Board) -> Vec<String> {
+        let board = board.package();
         match self {
-            Self::C => &[COMPILE, COPY],
-            Self::Sketch => &[SKETCH],
+            Self::C => vec![
+                format!(
+                    "avr-gcc -mmcu={} -DF_CPU={}UL -Os -g -std=gnu11 -Wall \
+                     -Wl,--print-memory-usage -o main.elf main.c",
+                    board.chip, board.clock
+                ),
+                COPY.to_owned(),
+            ],
+            Self::Sketch => vec![format!(
+                "arduino-cli compile --fqbn {} --warnings more --no-color --build-path build \
+                 --output-dir out sketch",
+                board.program.fqbn
+            )],
         }
     }
 
@@ -87,16 +97,16 @@ pub(crate) fn libraries() -> Result<Vec<There>, String> {
     })
 }
 
-/// Compiles a program, in C or as a sketch, and answers its Intel HEX, and
-/// what the compiler had to say that was not an error.
-pub(crate) fn compile(code: &str) -> Result<(String, String), String> {
-    with_folder(|folder| within(folder, code, Language::English))
+/// Compiles a program for a board, in C or as a sketch, and answers its Intel
+/// HEX, and what the compiler had to say that was not an error.
+pub(crate) fn compile(board: Board, code: &str) -> Result<(String, String), String> {
+    with_folder(|folder| within(folder, board, code, Language::English))
 }
 
 /// The same for who reads it in the window: what is told of an error is in the
 /// language the window speaks.
-pub(crate) fn compile_for_the_window(code: &str) -> Result<(String, String), String> {
-    with_folder(|folder| within(folder, code, text::language()))
+pub(crate) fn compile_for_the_window(board: Board, code: &str) -> Result<(String, String), String> {
+    with_folder(|folder| within(folder, board, code, text::language()))
 }
 
 /// Does something with a folder of its own, of which nothing is kept.
@@ -114,7 +124,12 @@ fn with_folder<T>(does: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, St
     done
 }
 
-fn within(folder: &Path, code: &str, language: Language) -> Result<(String, String), String> {
+fn within(
+    folder: &Path,
+    board: Board,
+    code: &str,
+    language: Language,
+) -> Result<(String, String), String> {
     let written = Written::of(code);
     let source = folder.join(written.file());
     if let Some(inside) = source.parent() {
@@ -122,7 +137,7 @@ fn within(folder: &Path, code: &str, language: Language) -> Result<(String, Stri
     }
     std::fs::write(&source, code).map_err(|e| e.to_string())?;
     let mut said = String::new();
-    for step in written.steps() {
+    for step in written.steps(board) {
         let mut words = step.split_whitespace().map(str::to_owned);
         let tool = words.next().unwrap_or_default();
         let output = command(&compiler(&tool)?, &tool, folder)?
@@ -138,14 +153,20 @@ fn within(folder: &Path, code: &str, language: Language) -> Result<(String, Stri
             }
             // How much a program takes is no error, and is told apart.
             said = said + "\n" + &String::from_utf8_lossy(&output.stdout);
-            return Err(refused(written, code, &said, folder, language, || {
-                libraries().unwrap_or_default()
-            }));
+            return Err(refused(
+                board,
+                written,
+                code,
+                &said,
+                folder,
+                language,
+                || libraries().unwrap_or_default(),
+            ));
         }
     }
     let hex = std::fs::read_to_string(folder.join(written.hex())).map_err(|e| e.to_string())?;
     if let Ok(elf) = std::fs::read(folder.join(written.elf())) {
-        remember(code, &hex, &elf);
+        remember(board, code, &hex, &elf);
     }
     Ok((hex, brief(&plain(&said, folder))))
 }
@@ -310,14 +331,15 @@ mod tests {
     fn each_is_compiled_by_its_own_compiler() {
         let folder = std::env::temp_dir();
         // Plain C, as ever: avr-gcc for the chip of the Uno, then its HEX.
-        let steps = Written::C.steps();
+        let uno = Board::default();
+        let steps = Written::C.steps(uno);
         assert_eq!(steps.len(), 2);
         assert!(steps[0].starts_with("avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL "));
         assert!(steps[0].ends_with(Written::C.file()));
         assert!(steps[1].starts_with("avr-objcopy -O ihex ") && steps[1].ends_with("main.hex"));
         assert_eq!(Written::C.hex(), "main.hex");
         // A sketch: arduino-cli, for the Uno, on a folder with the name of its file.
-        let steps = Written::Sketch.steps();
+        let steps = Written::Sketch.steps(uno);
         assert_eq!(steps.len(), 1);
         assert!(steps[0].starts_with("arduino-cli compile --fqbn arduino:avr:uno "));
         let sketch = steps[0].split_whitespace().next_back().unwrap();
@@ -327,6 +349,12 @@ mod tests {
             .skip_while(|w| *w != "--output-dir");
         let out = after.nth(1).unwrap();
         assert_eq!(Written::Sketch.hex(), format!("{out}/{sketch}.ino.hex"));
+
+        // For another board, that one: the chip of a Nano is the same.
+        let nano = Board::named("nano").unwrap();
+        assert_eq!(Written::C.steps(nano), Written::C.steps(uno));
+        let step = Written::Sketch.steps(nano).concat();
+        assert!(step.starts_with("arduino-cli compile --fqbn arduino:avr:nano "));
 
         // The one of this computer is run by its name.
         let here = command(&Compiler::OnPath, "arduino-cli", &folder).unwrap();

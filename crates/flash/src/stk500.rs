@@ -10,10 +10,16 @@
 //! optiboot blinks the LED for 0.4 s before it looks at what came, of which
 //! the chip keeps three bytes: a command asked twice by then comes out as
 //! one and a half.
+//!
+//! The older bootloader of a Nano, `ATmegaBOOT`, takes the same commands, at
+//! another speed. It blinks for 0.2 s, and starts the program after five words
+//! it does not understand, so the board is reset again before it is asked at
+//! its own speed. It answers when it is told to leave, and starts the program
+//! only a while later.
 
 use std::time::Duration;
 
-use crate::{Chip, Failure, Image, Problem, Transport, image::PAGE};
+use crate::{BAUD, Chip, Failure, Image, Problem, Transport, Way, image::PAGE};
 
 /// What ends a command, and what is around an answer.
 const END: u8 = b' ';
@@ -52,6 +58,10 @@ const TALKING: Duration = Duration::from_millis(100);
 /// How many times the board is reset, and asked after each.
 const RESETS: u32 = 3;
 const ASKS: u32 = 3;
+/// The same for each speed, of a board that may be at one of two: a silent port
+/// is given up as soon.
+const RESETS_OF_EACH: u32 = 2;
+const ASKS_OF_EACH: u32 = 2;
 
 /// A board that answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +70,8 @@ pub struct Board {
     pub chip: Chip,
     /// The version of its bootloader.
     pub bootloader: (u8, u8),
+    /// The speed it answered at, in bits a second.
+    pub baud: u32,
 }
 
 /// How far it is.
@@ -82,9 +94,9 @@ pub struct Sent {
     pub bytes: usize,
 }
 
-/// Sends a program to the board: resets it, sees that it is an Uno, writes the
-/// program page by page, reads all of it back, and lets it run. Tells how far
-/// it is on the way.
+/// Sends a program to the board: resets it, sees that it has the chip the
+/// program is for, writes the program page by page, reads all of it back, and
+/// lets it run. Tells how far it is on the way.
 pub async fn send(
     port: &mut impl Transport,
     image: &Image,
@@ -92,19 +104,24 @@ pub async fn send(
 ) -> Result<Sent, Failure> {
     let mut link = Link::new(port);
     let sent = link.send(image, &mut tell).await;
+    link.settle().await;
     sent.map_err(|problem| Failure {
         problem,
         is_halfway: link.has_begun,
     })
 }
 
-/// Asks the board on this port what it is, and changes nothing in it. The
-/// program it has starts again, as it does after any reset.
-pub async fn identify(port: &mut impl Transport) -> Result<Board, Problem> {
+/// Asks the board on this port what it is, as a board of this kind is asked,
+/// and changes nothing in it. The program it has starts again, as it does after
+/// any reset.
+pub async fn identify(port: &mut impl Transport, way: Way) -> Result<Board, Problem> {
     let mut link = Link::new(port);
-    let board = link.meet(&mut |_| {}).await?;
-    link.leave().await;
-    Ok(board)
+    let board = link.meet(way, &mut |_| {}).await;
+    if board.is_ok() {
+        link.leave().await;
+    }
+    link.settle().await;
+    board
 }
 
 /// What came back to the first word.
@@ -119,6 +136,8 @@ struct Link<'a, T> {
     /// Whether a page of the program was sent, and so the one that was there
     /// is gone.
     has_begun: bool,
+    /// The speed of the port.
+    baud: u32,
 }
 
 impl<'a, T: Transport> Link<'a, T> {
@@ -126,7 +145,23 @@ impl<'a, T: Transport> Link<'a, T> {
         Self {
             port,
             has_begun: false,
+            baud: BAUD,
         }
+    }
+
+    /// Has the port at a speed.
+    async fn rate(&mut self, baud: u32) -> Result<(), Problem> {
+        if self.baud != baud {
+            self.port.rate(baud).await?;
+            self.baud = baud;
+        }
+        Ok(())
+    }
+
+    /// Leaves the port as it came, for whoever talks to the program next.
+    async fn settle(&mut self) {
+        // One that is gone is told by whoever uses it next.
+        let _ = self.rate(BAUD).await;
     }
 
     async fn send(
@@ -134,7 +169,7 @@ impl<'a, T: Transport> Link<'a, T> {
         image: &Image,
         tell: &mut impl FnMut(Progress),
     ) -> Result<Sent, Problem> {
-        let board = self.meet(tell).await?;
+        let board = self.meet(image.way(), tell).await?;
         if board.chip != Chip::UNO {
             self.leave().await;
             return Err(Problem::OtherChip(board.chip));
@@ -148,12 +183,18 @@ impl<'a, T: Transport> Link<'a, T> {
     }
 
     /// Resets the board until its bootloader answers, and asks what it is.
-    async fn meet(&mut self, tell: &mut impl FnMut(Progress)) -> Result<Board, Problem> {
+    async fn meet(&mut self, way: Way, tell: &mut impl FnMut(Progress)) -> Result<Board, Problem> {
         let mut heard = false;
-        for time in 1..=RESETS {
+        let (resets, asks) = match way.bauds {
+            [_] => (RESETS, ASKS),
+            _ => (RESETS_OF_EACH, ASKS_OF_EACH),
+        };
+        let bauds = (0..resets).flat_map(|_| way.bauds);
+        for (time, baud) in (1..).zip(bauds) {
             tell(Progress::Calling(time));
+            self.rate(*baud).await?;
             self.reset().await?;
-            for _ in 0..ASKS {
+            for _ in 0..asks {
                 self.port.write(&[HELLO, END]).await?;
                 match self.reply().await? {
                     Reply::InStep => {
@@ -230,6 +271,7 @@ impl<'a, T: Transport> Link<'a, T> {
         Ok(Board {
             chip: Chip(chip),
             bootloader: (major[0], minor[0]),
+            baud: self.baud,
         })
     }
 

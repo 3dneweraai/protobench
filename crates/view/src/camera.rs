@@ -53,6 +53,15 @@ impl Camera {
         }
     }
 
+    /// The same when the breadboard is all there is on the desk.
+    pub fn on_breadboard(aspect: f32) -> Self {
+        Self {
+            target: Vec3::new(125.0, 4.0, 29.0),
+            distance: 150.0 * (1.6 / aspect.max(0.2)).max(1.0),
+            ..Self::whole(aspect)
+        }
+    }
+
     /// This view, moved back as far as it takes for all of `room` to show
     /// with some air around it: nothing changes when it already does.
     #[must_use]

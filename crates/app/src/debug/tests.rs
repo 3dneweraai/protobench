@@ -73,8 +73,13 @@ pub(crate) fn line(code: &str, what: &str) -> u32 {
 
 /// Compiles a source, and answers its HEX and the way back to it.
 pub(crate) fn made(code: &str) -> (String, Arc<Map>) {
-    let (hex, _) = firmware::compile(code).unwrap();
-    (hex, firmware::way_back(code).unwrap().1)
+    let (hex, _) = firmware::compile(protobench_project::Board::default(), code).unwrap();
+    (
+        hex,
+        firmware::way_back(protobench_project::Board::default(), code)
+            .unwrap()
+            .1,
+    )
 }
 
 #[test]
