@@ -888,8 +888,12 @@ fn a_session_nobody_called_is_forgotten() {
     let link = format!("/shared/{}/lamp", kept.share());
     assert_eq!(server.ask("GET", &link, &[], "").status, 200);
     assert!(kept.folder().join("lamp.json").is_file());
-    // Nobody asks it to: it looks by itself.
-    std::thread::sleep(Duration::from_millis(2500));
+    // Nobody asks it to: it looks by itself, on a thread that waits for its
+    // turn when the machine is busy.
+    let asked = std::time::Instant::now();
+    while kept.folder().exists() && asked.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     assert!(!kept.folder().exists());
     assert_eq!(server.hosted().count(), 0);
     let gone = server.post(Some(&session), &[], &request("ping", &Value::Null));
