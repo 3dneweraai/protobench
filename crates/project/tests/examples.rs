@@ -268,15 +268,15 @@ fn the_rainbow_reaches_the_strip_bit_by_bit_and_goes_around() {
     // µs after the last.
     table.wait(1);
     let pixels = table.built.pixels(strip).unwrap().clone();
-    assert_eq!(pixels.colors().to_vec(), meant(0));
+    assert_eq!(pixels.colors(), meant(0));
     // Every pulse was a 0 or a 1 by the datasheet, through the resistor.
     assert_eq!((pixels.shows(), pixels.strays()), (1, 0));
     // One every two turns of the timer, 32.768 ms, each a little further.
     table.wait(33);
-    assert_eq!(pixels.colors().to_vec(), meant(2));
+    assert_eq!(pixels.colors(), meant(2));
     table.wait(1_000);
     assert_eq!((pixels.shows(), pixels.strays()), (32, 0));
-    assert_eq!(pixels.colors().to_vec(), meant(62));
+    assert_eq!(pixels.colors(), meant(62));
     // A third of the light they could give: 8 mA for the chips, and 120 of
     // 255 of 20 mA for each light, less the little that 5 V sag under it.
     let takes = 8.0 + 8.0 * 20.0 * 120.0 / 255.0;

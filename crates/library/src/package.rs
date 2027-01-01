@@ -975,11 +975,14 @@ impl Package {
             let choice = choices.iter().find(|choice| choice.name == name)?;
             Some(choice.of.iter().map(|one| one.is.clone()).collect())
         };
+        let lights = written.code.as_ref().map_or(Ok(0), |code| code.lights());
+        let shown = lights.map_err(|wrong| format!("`code`: {wrong}"))?;
         let known = Known {
             legs: legs.len(),
             is_apart: written.stands.apart,
             is_number: &|name| settings.iter().any(|range| range.name == name),
             choice: &choice,
+            lights: shown,
             seen: std::cell::RefCell::default(),
         };
         let drawing = Drawing::read(files.drawing, &known)

@@ -8,13 +8,13 @@ use std::sync::{
 use protobench_contracts::{Span, State, Unfit, Value};
 
 /// What the lights of a strip show, for whoever draws them or reads them.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Pixels(Arc<Lit>);
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Lit {
     /// The color of each, as `0xRRGGBB`.
-    colors: [AtomicU32; Pixels::COUNT],
+    colors: Box<[AtomicU32]>,
     /// How many times it was told to show.
     shows: AtomicU32,
     /// The pulses that were neither a 0 nor a 1 by the datasheet, and how
@@ -31,25 +31,35 @@ impl Lit {
 }
 
 impl Pixels {
-    /// Lights on the strip.
-    pub const COUNT: usize = 8;
     /// What each light takes with nothing lit, in amperes: its chip.
     pub const ASLEEP: f64 = 1e-3;
     /// What each color of a light takes at its brightest, in amperes.
     pub const EACH: f64 = 20e-3;
 
-    /// A strip that is dark.
-    pub fn new() -> Self {
-        Self::default()
+    /// So many lights, all dark.
+    pub fn new(lights: usize) -> Self {
+        let dark = || AtomicU32::new(0);
+        Self(Arc::new(Lit {
+            colors: std::iter::repeat_with(dark).take(lights).collect(),
+            shows: dark(),
+            strays: dark(),
+            stray: dark(),
+        }))
+    }
+
+    /// How many lights there are.
+    pub fn count(&self) -> usize {
+        self.0.colors.len()
     }
 
     /// The red, the green and the blue of each light, from the one the wire
     /// comes to.
-    pub fn colors(&self) -> [[u8; 3]; Self::COUNT] {
-        std::array::from_fn(|light| {
-            let [_, red, green, blue] = self.0.colors[light].load(Ordering::Relaxed).to_be_bytes();
+    pub fn colors(&self) -> Vec<[u8; 3]> {
+        let color = |light: &AtomicU32| {
+            let [_, red, green, blue] = light.load(Ordering::Relaxed).to_be_bytes();
             [red, green, blue]
-        })
+        };
+        self.0.colors.iter().map(color).collect()
     }
 
     /// How many times it was told to show what it was sent.
@@ -77,7 +87,7 @@ impl Pixels {
             .map(|c| u32::from(*c))
             .sum();
         #[allow(clippy::cast_precision_loss)]
-        let chips = Self::COUNT as f64 * Self::ASLEEP;
+        let chips = self.count() as f64 * Self::ASLEEP;
         chips + f64::from(lit) / 255.0 * Self::EACH
     }
 }

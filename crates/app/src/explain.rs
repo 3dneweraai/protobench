@@ -547,7 +547,13 @@ fn pixels_now(n: usize, sim: &Sim) -> Vec<Line> {
         ["Light 7", "Luz 7"],
         ["Light 8", "Luz 8"],
     ];
-    for ([english, portuguese], [red, green, blue]) in names.into_iter().zip(colors) {
+    // Of many, how many are on says enough: the bench shows which.
+    let few = if colors.len() > names.len() {
+        Vec::new()
+    } else {
+        colors
+    };
+    for ([english, portuguese], [red, green, blue]) in names.into_iter().zip(few) {
         let color = format!("#{red:02x}{green:02x}{blue:02x}");
         now.push((tr(english, portuguese), color));
     }

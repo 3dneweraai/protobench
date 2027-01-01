@@ -56,6 +56,13 @@ Only `interface` has to be there.
 - `told_as`: what a run that it stops calls it, where that is not its `id`.
 - `shows`: what it has to be looked at or listened to: `characters`, `dots`,
   `lights`, `tone`, `asked`, `knob`, `steps` or `hours`.
+- `lights`: how many there are, in one that `shows` its `lights`: up to 256, and
+  8 when it is not told. In `drawing.json` a paint with `"shine": {"light": 0}`
+  is lit by the first of them. In an `each` that is at the first place, and at
+  each place after it, it is by the light after: a row of 64 is one shape. A
+  `lamp` that is `"of": [0, 64]` throws on what is around it what those give
+  together. There is room for 64 lamps on a whole bench, so a part has one or
+  two of these and not one to a light.
 
 ## What it exports
 
@@ -119,7 +126,7 @@ stops.
 | --- | --- |
 | `characters` | 40 `u32`, a bit for each of 80 by 16 dots; 32 bytes, the character in each place; a byte, whether the light behind it is on |
 | `dots` | 256 `u32`, a bit for each of 128 by 64 dots; a `u32`, how bright, up to 256, or 0 for off |
-| `lights` | 8 `u32`, `0xRRGGBB`; three `u32`, how many times they were shown, how many pulses were no bit, and how long the last of those was, in nanoseconds |
+| `lights` | A `u32` for each, `0xRRGGBB`, 8 when `lights` does not say how many; three `u32`, how many times they were shown, how many pulses were no bit, and how long the last of those was, in nanoseconds |
 | `tone` | Three `u64`, how many times the voltage went up, when it last did and how long after the time before; a `u32`, by how many millivolts |
 | `asked` | Three `u32`: how many times it answered, was asked too shortly, and too soon |
 | `knob` | Two `i64`, where it is in quarters of a click and the click it is turned to; a `u64`, for how long it waited |

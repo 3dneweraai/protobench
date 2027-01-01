@@ -58,6 +58,13 @@ Só `interface` é obrigatório.
   pelo `id`.
 - `shows`: o que ela tem para se ver ou ouvir: `characters`, `dots`, `lights`,
   `tone`, `asked`, `knob`, `steps` ou `hours`.
+- `lights`: quantas são, numa que tem `lights` em `shows`: até 256, e 8 quando
+  não é dito. No `drawing.json`, uma tinta com `"shine": {"light": 0}` é acesa
+  pela primeira delas. Num `each` isso vale para o primeiro lugar, e em cada
+  lugar depois dele é a luz seguinte: uma fileira de 64 é uma forma só. Uma
+  `lamp` que é `"of": [0, 64]` joga no que está em volta o que essas dão juntas.
+  Cabem 64 lâmpadas numa bancada inteira, então uma peça tem uma ou duas dessas,
+  e não uma para cada luz.
 
 ## O que ele exporta
 
@@ -121,7 +128,7 @@ qualquer outra coisa a simulação para.
 | --- | --- |
 | `characters` | 40 `u32`, um bit para cada um de 80 por 16 pontos; 32 bytes, o caractere de cada lugar; um byte, se a luz de trás está acesa |
 | `dots` | 256 `u32`, um bit para cada um de 128 por 64 pontos; um `u32`, o brilho, até 256, ou 0 para apagado |
-| `lights` | 8 `u32`, `0xRRGGBB`; três `u32`, quantas vezes foram mostradas, quantos pulsos não eram bit nenhum, e quanto durou o último desses, em nanossegundos |
+| `lights` | Um `u32` para cada uma, `0xRRGGBB`, 8 quando `lights` não diz quantas; três `u32`, quantas vezes foram mostradas, quantos pulsos não eram bit nenhum, e quanto durou o último desses, em nanossegundos |
 | `tone` | Três `u64`, quantas vezes a tensão subiu, quando subiu por último e quanto depois da vez anterior; um `u32`, em quantos milivolts |
 | `asked` | Três `u32`: quantas vezes respondeu, foi perguntada rápido demais, e cedo demais |
 | `knob` | Dois `i64`, onde está em quartos de clique e o clique para onde é girado; um `u64`, há quanto tempo espera |

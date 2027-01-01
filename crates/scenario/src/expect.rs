@@ -477,15 +477,20 @@ fn measure(
         }),
         "colors" => {
             let colors: Option<Vec<_>> = texts.iter().map(|text| shade(text)).collect();
-            let colors = colors.filter(|colors| colors.len() <= protobench_project::Pixels::COUNT);
+            let most = match subject {
+                Subject::Part(n) => project.parts[n].kind.package().code.as_ref(),
+                _ => None,
+            };
+            let most = most.map_or(0, |code| code.lights);
+            let colors = colors.filter(|colors| colors.len() <= most);
             colors.map(Want::Colors).ok_or_else(|| {
-                pick(
+                let said = pick(
                     "each light is a color as \"#ff8000\", between quotes, a name such as `red`, \
-                     or `any`, eight at most",
+                     or `any`, {most} at most",
                     "cada luz é uma cor como \"#ff8000\", entre aspas, um nome como `red`, ou \
-                     `any`, oito no máximo",
-                )
-                .to_owned()
+                     `any`, {most} no máximo",
+                );
+                fill(said, &[("most", &most.to_string())])
             })
         }
         "shows" => {

@@ -2,7 +2,9 @@
 
 use protobench_contracts::Time;
 use protobench_library::Shows;
-use protobench_project::{Built, Finding, Kind, Pick, Project, Record, Severity, Terminal, fill};
+use protobench_project::{
+    Built, Finding, Kind, Pick, Pixels, Project, Record, Severity, Terminal, fill,
+};
 
 use crate::{
     amount::Unit,
@@ -181,7 +183,7 @@ impl Sight<'_> {
     /// The colors of a strip, from its first light.
     fn colors(&self) -> Vec<[u8; 3]> {
         let pixels = self.part().and_then(|part| self.view.built.pixels(part));
-        pixels.map_or_else(Vec::new, |pixels| pixels.colors().to_vec())
+        pixels.map_or_else(Vec::new, Pixels::colors)
     }
 
     fn lines(&self) -> Vec<String> {

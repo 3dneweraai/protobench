@@ -802,6 +802,22 @@ fn pointed(angle: f64, steps: Steps) -> String {
     told
 }
 
+/// The colors of these lights, in order. Where there are many, those that are
+/// the same one after another are told once, with how many they are.
+fn in_a_row(colors: &[[u8; 3]]) -> String {
+    let told = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
+    if colors.len() <= 8 {
+        let all: Vec<String> = colors.iter().copied().map(told).collect();
+        return all.join(" ");
+    }
+    let rows = colors.chunk_by(|one, next| one == next);
+    let rows = rows.map(|row| match row.len() {
+        1 => told(row[0]),
+        many => format!("{many}x{}", told(row[0])),
+    });
+    rows.collect::<Vec<String>>().join(" ")
+}
+
 /// What each light of a strip shows, and what reached it that was no bit.
 fn colored(sim: &Sim, part: usize) -> String {
     let Some(pixels) = sim.built.pixels(part) else {
@@ -810,12 +826,9 @@ fn colored(sim: &Sim, part: usize) -> String {
     let mut told = if pixels.shows() == 0 {
         ", dark: it was never told to show".to_owned()
     } else {
-        let colors = pixels
-            .colors()
-            .map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"));
         format!(
             ", showing {} from its first light, told to show {} times",
-            colors.join(" "),
+            in_a_row(&pixels.colors()),
             pixels.shows()
         )
     };

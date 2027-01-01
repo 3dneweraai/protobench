@@ -26,6 +26,7 @@ fn code(body: &str, hears: Vec<Ear>, passes: bool) -> &'static Code {
         hair: 0.0,
         told_as: None,
         shows: None,
+        lights: 0,
     }))
 }
 
@@ -276,6 +277,7 @@ fn what_it_must_not_do_is_refused_before_it_runs() {
             hair: 0.0,
             told_as: None,
             shows: None,
+            lights: 0,
         }));
         Coded::with("one", code, 2, &[], 0).unwrap_err()
     };
@@ -308,6 +310,7 @@ fn a_module_that_is_none_or_is_too_large_is_refused() {
             hair: 0.0,
             told_as: None,
             shows: None,
+            lights: 0,
         }))
     };
     let none = super::check("one", code(b"not a module".to_vec())).unwrap_err();
@@ -378,6 +381,31 @@ fn it_is_told_its_numbers_and_then_its_choices() {
     assert!(is_at(&runs(engine, 10).unwrap(), 2.5));
     coded.set(&set(2.0)).unwrap();
     assert!(is_at(&runs(engine, 20).unwrap(), 3.0));
+}
+
+/// As many lights as it says it has, and no more.
+#[test]
+fn it_shows_as_many_lights_as_it_says() {
+    // Each time it passes it lights the last of twelve, and then shows them.
+    let lights = "
+        (func (export \"pass\") (param i64 f64)
+          (i32.store (i32.const 4140) (i32.const 0xff8001))
+          (i32.store (i32.const 4144) (i32.const 1))
+          (i32.store (i32.const 2952) (i32.const 4096))
+          (i32.store (i32.const 2956) (i32.const 1)))";
+    let code: &'static Code = Box::leak(Box::new(Code {
+        fed: None,
+        shows: Some(Face::Lights),
+        lights: 12,
+        ..code(lights, Vec::new(), true).clone()
+    }));
+    let mut coded = Coded::with("one", code, 2, &[], 0).unwrap();
+    let pixels = coded.pixels().unwrap().clone();
+    assert_eq!(pixels.colors(), [[0; 3]; 12]);
+    coded.pass(Span::from_ms(1), 0.0, &mut Vec::new()).unwrap();
+    let mut lit = vec![[0; 3]; 12];
+    lit[11] = [0xff, 0x80, 1];
+    assert_eq!((pixels.colors(), pixels.shows()), (lit, 1));
 }
 
 /// Something lets go of a leg, and that is not for it to go to 0 V.
@@ -565,6 +593,7 @@ fn shows(face: Face, data: &str) -> Result<Coded, String> {
     );
     let code: &'static Code = Box::leak(Box::new(Code {
         shows: Some(face),
+        lights: 0,
         ..code(&body, Vec::new(), true).clone()
     }));
     Coded::with("one", code, 4, &[], 0)
