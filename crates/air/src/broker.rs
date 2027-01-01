@@ -251,6 +251,8 @@ impl Broker {
                     }
                 }
             }
+            // It asks for none: who comes to it does.
+            Did::Refuse | Did::Miss => {}
         }
         out
     }
