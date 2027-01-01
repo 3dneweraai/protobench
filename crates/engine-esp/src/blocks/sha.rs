@@ -85,7 +85,8 @@ const ROUNDS: [u32; 64] = [
     0xc671_78f2,
 ];
 
-const FIRST: [[u32; 8]; 3] = [
+/// What each hash begins with: SHA-1, SHA-224 and SHA-256.
+pub(crate) const FIRST: [[u32; 8]; 3] = [
     [
         0x6745_2301,
         0xefcd_ab89,
@@ -119,7 +120,7 @@ const FIRST: [[u32; 8]; 3] = [
 ];
 
 #[allow(clippy::many_single_char_names)] // They are those of the standard.
-fn sha1(hash: &mut [u32; 8], text: [u32; 16]) {
+pub(crate) fn sha1(hash: &mut [u32; 8], text: [u32; 16]) {
     let mut w = [0; 80];
     w[..16].copy_from_slice(&text);
     for t in 16..80 {
@@ -147,7 +148,7 @@ fn sha1(hash: &mut [u32; 8], text: [u32; 16]) {
 }
 
 #[allow(clippy::many_single_char_names)]
-fn sha256(hash: &mut [u32; 8], text: [u32; 16]) {
+pub(crate) fn sha256(hash: &mut [u32; 8], text: [u32; 16]) {
     let mut w = [0_u32; 64];
     w[..16].copy_from_slice(&text);
     for t in 16..64 {

@@ -874,9 +874,19 @@ impl<C: Chip> Cpu<C> {
     pub(crate) fn volt(&mut self, cycle: u64, spot: Spot, volts: f64) {
         let measured = measured::<C>(spot);
         let compared = C::COMPARED.iter().position(|pin| *pin == spot);
-        if measured.is_none() && compared.is_none() {
-            return;
+        if measured.is_some() || compared.is_some() {
+            self.volt_in(cycle, measured, compared, volts);
         }
+    }
+
+    /// The same, on an input of the converter, of the comparator, or of both.
+    pub(crate) fn volt_in(
+        &mut self,
+        cycle: u64,
+        measured: Option<usize>,
+        compared: Option<usize>,
+        volts: f64,
+    ) {
         // What was measured up to here was the voltage before this one.
         self.converter.run_to(cycle, &self.analog);
         if let Some(input) = measured {

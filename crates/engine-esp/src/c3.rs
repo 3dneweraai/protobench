@@ -1,27 +1,23 @@
 //! The ESP32-C3: what is where, and the engine.
 
-use std::{
-    fmt,
-    ops::{Deref, DerefMut},
-};
-
 use protobench_air::Air;
 use protobench_contracts::{
     Capability, Descriptor, Drive, Engine, EngineError, Fidelity, Input, Output, PinId, PinInfo,
-    State, Stop, Time, Unfit, Volt, state,
+    State, Stop, Time, Volt, state,
 };
 
 use crate::{
     blocks::{
-        self, Adc, Aes, Analog, Bite, Block, CLOCK, Cause, Clocks, DATA, Dma, Efuse, Flash, Front,
-        I2c, IN, Interrupts, Kept, Ledc, MOST, Map, Pins, Rmt, Rtc, Sha, Signals, Spi, Systimer,
-        Timers, Uart, Usb, Wifi,
+        self, Adc, Aes, Analog, Bite, Block, Cause, Clocks, Dma, Each, Efuse, Flash, Front, I2c,
+        Interrupts, Kept, Ledc, MOST, Map, Pins, Rmt, Rtc, Sha, Signals, Spi, Systimer, Timers,
+        Uart, Usb, Wifi, i2c, ledc, spi, wifi,
     },
+    chip::{self, Chip, ChipError},
     memory::Memory,
     pace::{self, CRYSTAL, NEVER, Pace},
     radio::Radio,
     riscv::{Bus, Cpu, Left, Pieces, Refused},
-    rom::{self, RomError},
+    rom,
 };
 
 /// How many pins it has, with those its flash is on.
@@ -129,6 +125,71 @@ const WHO: [Who; 13] = [
     Who::Wifi,
 ];
 
+/// Where the Wi-Fi of this chip has its things.
+static WIFI: wifi::Shape = wifi::Shape {
+    queues: 11,
+    first: 0xd08,
+    result: (0x2320, 76),
+    events: (0xc3c, 0xc40),
+    let_through: None,
+    errors: (0xca8, 0xca4),
+    done: (0xcb0, 0xcac),
+    power: Some((0x2118, 0x211c)),
+    ready: 0xd14,
+    now: None,
+    clock: 0x200c,
+    clocks: &[wifi::Clock {
+        tells: 3,
+        sets: 1 << 4,
+        told: 0x2018,
+        from: 0x2010,
+    }],
+    received: 1 << 14 | 1 << 24,
+    is_told: false,
+    memory: 0x3fc0_0000,
+    header,
+};
+
+static FRONT: wifi::FrontShape = wifi::FrontShape {
+    measure: 0x144,
+    measured: 0x174,
+    over: 16,
+};
+
+/// It is for the station; the signal is -40 dBm and the noise -90; the channel,
+/// twice; when it came; how long it is.
+fn header(channel: u32, now: u32, len: u32) -> Vec<u32> {
+    let mut words = vec![0; 12];
+    words[0] = 1 << 28 | u32::from((-40_i8).cast_unsigned());
+    words[2] = channel << 16 | channel << 20;
+    words[3] = now;
+    words[5] = 0xa6;
+    words[11] = len;
+    words
+}
+
+/// What the PWM, the I²C and the SPI of this chip have that those of others
+/// do not.
+static LEDC: ledc::Shape = ledc::Shape {
+    signal: 45,
+    limit: 4,
+    most: 14,
+};
+
+static I2C: i2c::Shape = i2c::Shape {
+    clock: 53,
+    data: 54,
+    commands: 8,
+    calls: [6, 1, 3, 2, 4],
+};
+
+static SPI: spi::Shape = spi::Shape {
+    clock: 63,
+    comes: 64,
+    goes: 65,
+    chooses: &[68, 69, 70, 71, 72, 73],
+};
+
 /// All that is on the bus of the processor.
 #[derive(Debug)]
 struct Soc {
@@ -137,22 +198,22 @@ struct Soc {
     clocks: Clocks,
     interrupts: Interrupts,
     systimer: Systimer,
-    timers: Pair<Timers>,
+    timers: Each<Timers, 2>,
     rtc: Rtc,
     efuse: Efuse,
     flash: Flash,
     cache_flash: Kept,
     pins: Pins,
-    uarts: Pair<Uart>,
+    uarts: Each<Uart, 2>,
     usb: Usb,
-    ledc: Ledc,
+    ledc: Ledc<6>,
     adc: Adc,
     i2c: I2c,
     rmt: Rmt,
     spi: Spi,
     wifi: Wifi,
     radio: Radio,
-    fronts: Pair<Front>,
+    fronts: Each<Front, 2>,
     /// The base band of the radio, of which nothing is known here.
     base: Kept,
     /// Two settings of the Bluetooth, which the library of the Wi-Fi makes.
@@ -178,34 +239,6 @@ struct Soc {
     /// A pin may be driven in another way.
     is_moved: bool,
     signals: Signals,
-}
-
-/// Two of the same.
-#[derive(Debug)]
-struct Pair<T>([T; 2]);
-
-impl<T> Deref for Pair<T> {
-    type Target = [T; 2];
-
-    fn deref(&self) -> &[T; 2] {
-        &self.0
-    }
-}
-
-impl<T> DerefMut for Pair<T> {
-    fn deref_mut(&mut self) -> &mut [T; 2] {
-        &mut self.0
-    }
-}
-
-impl<T: State> State for Pair<T> {
-    fn save(&self, to: &mut Vec<u8>) {
-        self.0.as_slice().save(to);
-    }
-
-    fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
-        self.0.as_mut_slice().restore(from)
-    }
 }
 
 state!(struct Soc {
@@ -238,23 +271,23 @@ impl Soc {
             clocks: Clocks::new(),
             interrupts: Interrupts::new(),
             systimer: Systimer::new(),
-            timers: Pair([0, 1].map(|n| Timers::new(0, 2 * CRYSTAL, n == 0))),
+            timers: Each([0, 1].map(|n| Timers::new(0, 2 * CRYSTAL, n == 0))),
             rtc: Rtc::new(),
             efuse: Efuse::new([0x02, 0x00, 0x00, 0x00, 0x00, 0x01]),
             flash: Flash::new(),
             cache_flash: Kept::new(&[(0, 0xe0), (0x3fc, 0x3fc)], &[]),
             // Its button is up: it starts from its flash.
             pins: Pins::new(&MAP, supply, 0x08),
-            uarts: Pair([0, 1].map(|_| Uart::new(2 * CRYSTAL))),
+            uarts: Each([0, 1].map(|_| Uart::new(2 * CRYSTAL))),
             usb: Usb::new(true),
-            ledc: Ledc::new(2 * CRYSTAL),
+            ledc: Ledc::new(2 * CRYSTAL, &LEDC),
             adc: Adc::new(),
-            i2c: I2c::new(),
+            i2c: I2c::new(&I2C),
             rmt: Rmt::new(2 * CRYSTAL),
-            spi: Spi::new(2 * CRYSTAL),
-            wifi: Wifi::new(),
+            spi: Spi::new(2 * CRYSTAL, &SPI),
+            wifi: Wifi::new(&WIFI),
             radio: Radio::default(),
-            fronts: Pair([0, 1].map(|_| Front::new())),
+            fronts: Each([0, 1].map(|_| Front::new(&FRONT))),
             base: Kept::new(&[(0, 0x1ffc)], &[]),
             blue: Kept::new(&[(0x4c, 0x4c), (0x848, 0x848)], &[]),
             sha: Sha::default(),
@@ -287,20 +320,20 @@ impl Soc {
         self.clocks.reset();
         self.interrupts = Interrupts::new();
         self.systimer.reset(now);
-        self.timers = Pair([0, 1].map(|n| Timers::new(now, 2 * CRYSTAL, n == 0)));
+        self.timers = Each([0, 1].map(|n| Timers::new(now, 2 * CRYSTAL, n == 0)));
         self.flash.reset();
         self.cache_flash.reset();
         self.pins.reset();
-        self.uarts = Pair([0, 1].map(|_| Uart::new(2 * CRYSTAL)));
+        self.uarts = Each([0, 1].map(|_| Uart::new(2 * CRYSTAL)));
         self.usb.reset(now);
-        self.ledc = Ledc::new(2 * CRYSTAL);
+        self.ledc = Ledc::new(2 * CRYSTAL, &LEDC);
         self.adc.reset();
-        self.i2c = I2c::new();
+        self.i2c = I2c::new(&I2C);
         self.rmt = Rmt::new(2 * CRYSTAL);
-        self.spi = Spi::new(2 * CRYSTAL);
-        self.wifi = Wifi::new();
+        self.spi = Spi::new(2 * CRYSTAL, &SPI);
+        self.wifi = Wifi::new(&WIFI);
         self.radio.restart();
-        self.fronts = Pair([0, 1].map(|_| Front::new()));
+        self.fronts = Each([0, 1].map(|_| Front::new(&FRONT)));
         self.base.reset();
         self.blue.reset();
         self.signals = Signals::default();
@@ -525,9 +558,9 @@ impl Soc {
             self.uarts[n].hears(self.pins.heard(signal), now);
             self.look_at(who, now);
         }
-        self.spi.hears(self.pins.heard(IN));
+        self.spi.hears(self.pins.heard(SPI.comes));
         self.i2c
-            .hears(self.pins.heard(CLOCK), self.pins.heard(DATA), now);
+            .hears(self.pins.heard(I2C.clock), self.pins.heard(I2C.data), now);
         self.look_at(Who::I2c, now);
     }
 
@@ -580,10 +613,10 @@ impl Soc {
                 soc.timers[n] = Timers::new(now, bus, false);
             });
         }
-        resets(&[6], &mut |soc| soc.spi = Spi::new(bus));
-        resets(&[7], &mut |soc| soc.i2c = I2c::new());
+        resets(&[6], &mut |soc| soc.spi = Spi::new(bus, &SPI));
+        resets(&[7], &mut |soc| soc.i2c = I2c::new(&I2C));
         resets(&[9], &mut |soc| soc.rmt = Rmt::new(bus));
-        resets(&[11], &mut |soc| soc.ledc = Ledc::new(bus));
+        resets(&[11], &mut |soc| soc.ledc = Ledc::new(bus, &LEDC));
         resets(&[28], &mut |soc| soc.adc.reset());
         resets(&[29], &mut |soc| soc.systimer.reset(now));
         resets(&[33], &mut |soc| soc.aes = Aes::default());
@@ -917,35 +950,6 @@ impl Bus for Soc {
     }
 }
 
-/// Why a chip could not be made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ChipError {
-    /// The ROM is no ROM of this chip.
-    Rom(RomError),
-    /// The image is longer than the flash.
-    TooLong {
-        /// Its bytes.
-        bytes: usize,
-    },
-}
-
-impl fmt::Display for ChipError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Rom(why) => why.fmt(f),
-            Self::TooLong { bytes } => {
-                write!(f, "an image of {bytes} bytes does not fit in {FLASH}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for ChipError {}
-
-/// Bytes of the flash inside the chip.
-const FLASH: usize = 4 << 20;
-
 /// An ESP32-C3 with 4 MB of flash inside, as on nearly every board.
 #[derive(Debug)]
 pub struct Esp32c3 {
@@ -960,22 +964,13 @@ pub struct Esp32c3 {
 
 state!(struct Esp32c3 { cpu, soc, shown, now } leaves { descriptor, pieces });
 
-impl Esp32c3 {
-    /// How many bytes are surely kept for [`Esp32c3::take_usb`].
-    pub const TOLD: usize = MOST / 2;
+impl Chip for Esp32c3 {
+    const ROM: &[u8] = include_bytes!("../rom/esp32c3_rev3_rom.elf");
 
-    /// The ROM of the chip, as Espressif publishes it.
-    pub const ROM: &[u8] = include_bytes!("../rom/esp32c3_rev3_rom.elf");
+    const TALKS: [PinId; 2] = [PinId(21), PinId(20)];
 
-    /// A chip with `image` in its flash from address 0, and the ROM of the
-    /// file Espressif publishes, supplied with `supply`.
-    pub fn new(rom: &[u8], image: &[u8], supply: Volt) -> Result<Self, ChipError> {
-        if image.len() > FLASH {
-            return Err(ChipError::TooLong { bytes: image.len() });
-        }
+    fn new(rom: &[u8], image: &[u8], supply: Volt) -> Result<Self, ChipError> {
         let rom = rom::read(rom, ROM).map_err(ChipError::Rom)?;
-        let mut flash = image.to_vec();
-        flash.resize(FLASH, 0xff);
         Ok(Self {
             descriptor: Descriptor {
                 name: "esp32c3".into(),
@@ -998,43 +993,40 @@ impl Esp32c3 {
             },
             cpu: Cpu::new(ROM.code),
             pieces: Pieces::new(),
-            soc: Soc::new(&rom, &flash, supply),
+            soc: Soc::new(&rom, &chip::flash(image)?, supply),
             shown: [Drive::HighZ; PINS],
             now: Time::ZERO,
         })
     }
 
-    /// The processor, to look at.
-    pub const fn cpu(&self) -> &Cpu {
-        &self.cpu
-    }
-
-    /// Puts something in the air around its antenna. Without it the chip
-    /// sends and nobody hears.
-    pub fn set_air(&mut self, air: Air) {
+    fn set_air(&mut self, air: Air) {
         self.soc.radio.set_air(air);
         self.soc.look_at_radio(pace::clock().cycles_at(self.now));
     }
 
-    /// What is in the air around it.
-    pub const fn air(&self) -> Option<&Air> {
+    fn air(&self) -> Option<&Air> {
         self.soc.radio.air()
     }
 
-    /// Changes something in the air.
-    ///
-    /// `at` is the instant of the bench: a chip that sleeps may not have been
-    /// taken so far.
-    pub fn change_air<T>(&mut self, at: Time, how: impl FnOnce(&mut Air) -> T) -> Option<T> {
+    fn change_air<T>(&mut self, at: Time, how: impl FnOnce(&mut Air) -> T) -> Option<T> {
         self.come(at);
         let done = self.soc.radio.air_mut().map(how);
         self.soc.look_at_radio(pace::clock().cycles_at(self.now));
         done
     }
 
-    /// How many frames came with no room for them in the program's memory.
-    pub const fn frames_lost(&self) -> u32 {
+    fn frames_lost(&self) -> u32 {
         self.soc.radio.lost
+    }
+}
+
+impl Esp32c3 {
+    /// How many bytes are surely kept for [`Esp32c3::take_usb`].
+    pub const TOLD: usize = MOST / 2;
+
+    /// The processor, to look at.
+    pub const fn cpu(&self) -> &Cpu {
+        &self.cpu
     }
 
     /// Types on the computer at the other end of the USB cable, at an instant
@@ -1117,7 +1109,7 @@ impl Esp32c3 {
             return;
         }
         for (pin, shown) in self.shown.iter_mut().enumerate() {
-            let drive = self.soc.pins.drive(pin, self.soc.signals);
+            let drive = self.soc.pins.drive(pin, &self.soc.signals);
             if drive != *shown {
                 *shown = drive;
                 out.push(Output::Drive {
