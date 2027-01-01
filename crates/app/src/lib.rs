@@ -12,6 +12,7 @@ mod bars;
 mod before;
 mod bench;
 mod board;
+mod boards;
 mod bundle;
 mod callouts;
 mod card;
