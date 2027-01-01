@@ -33,7 +33,9 @@ impl State for Made {
     fn save(&self, to: &mut Vec<u8>) {
         let Self {
             kind,
+            // The same for as long as there is a bench.
             branches: _,
+            ways: _,
             engine: _,
             // On what it is wired to for as long as there is a bench.
             legs: _,
