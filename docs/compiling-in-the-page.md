@@ -76,7 +76,7 @@ file, and any other chip.
 
 ## What it costs
 
-Nothing by the month. The files are part of the site, 22 MB of it on Cloudflare
+Nothing by the month. The files are part of the site, 26 MB of it on Cloudflare
 Pages, whose free plan charges nothing for the files a page fetches. The largest
 has 7.6 MB, and one may have 25. A visit that builds nothing fetches none of
 them. In the browser it takes some 700 MB of memory while it compiles.

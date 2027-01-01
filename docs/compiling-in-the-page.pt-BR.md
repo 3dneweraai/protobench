@@ -74,7 +74,7 @@ qualquer outro chip.
 
 ## Quanto custa
 
-Nada por mês. Os arquivos são parte do site, 22 MB dele no Cloudflare Pages, cujo
+Nada por mês. Os arquivos são parte do site, 26 MB dele no Cloudflare Pages, cujo
 plano gratuito não cobra pelos arquivos que uma página busca. O maior tem 7,6 MB,
 e cada um pode ter 25. Uma visita que não compila nada não busca nenhum deles. No navegador, ele ocupa uns 700 MB de memória enquanto
 compila. Dois minutos depois da última compilação ele sai da memória, e a
