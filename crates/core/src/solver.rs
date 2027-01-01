@@ -1791,7 +1791,7 @@ mod tests {
         ];
         let mut circuit = solved(5, elements, &drives);
         let amps = |c: &Resistive| c.current(ElementId(1)).0;
-        let mut go = |circuit: &mut Resistive, drive, nanos: u64| {
+        let go = |circuit: &mut Resistive, drive, nanos: u64| {
             circuit
                 .change(Change::Drive {
                     port: PortId(2),
@@ -1805,9 +1805,9 @@ mod tests {
             }
             circuit.advance(end).unwrap();
         };
-        go(&mut circuit, source(5.0, 25.0), 50);
-        assert!(amps(&circuit) < 1e-6);
         go(&mut circuit, source(5.0, 25.0), 30);
+        assert!(amps(&circuit) < 1e-6);
+        go(&mut circuit, source(5.0, 25.0), 50);
         assert!(amps(&circuit) > 0.04, "{} A", amps(&circuit));
         go(&mut circuit, source(5.0, 25.0), 5_000);
         go(&mut circuit, Drive::HighZ, 10_000_000);
