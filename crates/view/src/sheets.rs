@@ -1,7 +1,7 @@
-//! What is printed on the parts of libraries that are not ours. Ours are known
-//! before anything is drawn and are in the one picture of `decal`. Others come
-//! as the program runs: each of their labels gets a place on a sheet the first
-//! time it is drawn, and keeps it.
+//! What is printed on the parts of libraries that are not ours, and on those of
+//! ours that there is no room for in the one picture of `decal`, which is made
+//! before anything is drawn. Each of these labels gets a place on a sheet the
+//! first time it is drawn, and keeps it.
 
 use std::{
     collections::HashMap,
