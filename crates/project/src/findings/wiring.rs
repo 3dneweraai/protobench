@@ -207,8 +207,31 @@ impl<'a> Wiring<'a> {
 
     /// The parts with a leg on a net, each once.
     pub(crate) fn parts_on(&self, net: usize) -> Vec<usize> {
+        self.parts_with(|at| at == net)
+    }
+
+    /// The parts that are fed by a supply of their own, and not by the board,
+    /// each with the most that supply gives, in amperes.
+    pub(crate) fn fed_apart(&self) -> Vec<(usize, f64)> {
+        let mut found = Vec::new();
+        for (supply, part) in self.project.parts.iter().enumerate() {
+            let Some((plus, _)) = part.kind.package().feeds() else {
+                continue;
+            };
+            let passes = |way: &Way, _| way.part != supply;
+            let is_end = |net| self.is_power(net) || self.pins_on(net).next().is_some();
+            let mut nets = self.reach(self.legs[supply][plus], is_end, passes);
+            nets.retain(|net| !is_end(*net));
+            let fed = self.parts_with(|at| nets.contains(&at));
+            let gives = part.kind.limit().unwrap_or(f64::INFINITY);
+            found.extend(fed.into_iter().map(|part| (part, gives)));
+        }
+        found
+    }
+
+    fn parts_with(&self, is_it: impl Fn(usize) -> bool) -> Vec<usize> {
         let parts = self.legs.iter().enumerate();
-        let on = parts.filter(|(_, legs)| legs.contains(&net));
+        let on = parts.filter(|(_, legs)| legs.iter().any(|net| is_it(*net)));
         on.map(|(part, _)| part).collect()
     }
 

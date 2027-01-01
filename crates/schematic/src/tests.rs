@@ -12,9 +12,11 @@ macro_rules! examples {
     };
 }
 
-pub(crate) const EXAMPLES: [(&str, &str); 18] = examples!(
+pub(crate) const EXAMPLES: [(&str, &str); 21] = examples!(
+    "alarm",
     "blink",
     "chaser",
+    "conveyor",
     "crossing",
     "dimmer",
     "fan",
@@ -29,6 +31,7 @@ pub(crate) const EXAMPLES: [(&str, &str); 18] = examples!(
     "stored",
     "talk",
     "thermometer",
+    "turntable",
     "volume",
     "weather"
 );

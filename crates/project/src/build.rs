@@ -15,12 +15,15 @@ use protobench_engine_avr::{AnyAvr, FlashError};
 use protobench_engine_esp::ChipError;
 use protobench_library::{Element as Is, How, OPEN};
 use protobench_parts::{
-    Asked, Keys, Knob, Line, Load, Panel, Pixels, Screen, Tone, UsbSerial, Works,
+    Asked, Hours, Keys, Knob, Line, Load, Panel, Pixels, Screen, Steps, Tone, UsbSerial, Works,
 };
 
 pub use protobench_parts::Moves;
 
-use crate::{Board, Chip, Kind, LedColor, Part, Project, Terminal, chip, harm::Harms, heed::Heeds};
+use crate::{
+    Board, Chip, Kind, LedColor, Part, Project, Terminal, chip, findings::given, harm::Harms,
+    heed::Heeds,
+};
 
 /// A project ready to run.
 #[derive(Debug)]
@@ -413,6 +416,16 @@ impl Built {
         self.works(part)?.asked()
     }
 
+    /// How the steps of a motor go, where it goes by steps.
+    pub fn steps(&self, part: usize) -> Option<Steps> {
+        self.works(part)?.steps()
+    }
+
+    /// The clock in a part, where it keeps the time.
+    pub fn clock(&self, part: usize) -> Option<&Hours> {
+        self.works(part)?.clock()
+    }
+
     /// The keys of a keypad that are held down.
     pub fn keys(&self, part: usize) -> Option<Keys> {
         self.parts.get(part)?.keys
@@ -517,9 +530,11 @@ impl Built {
     }
 
     fn turn(&mut self, part: usize, kind: Kind) -> Result<(), BenchError> {
+        let now = self.bench.now();
         let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
         made.kind = kind;
         if let Some(works) = &mut made.works {
+            works.reach(now);
             let set = works.set(&kind.for_code());
             set.map_err(|error| broken(made.kind, error))?;
         }
@@ -754,10 +769,10 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
 
     let mut heeds = Heeds::of_chip(&mut bench, chip, &pins, &nets, board_led);
     let mut parts = Vec::new();
-    for part in &project.parts {
+    for (part, gives) in project.parts.iter().zip(given(project)) {
         let legs: Vec<NetId> = part.legs.iter().map(|leg| on(*leg)).collect();
         let made = make(&mut bench, part, &legs)?;
-        heeds.part(&mut bench, part.kind, &made.branches, made.engine);
+        heeds.part(&mut bench, part.kind, &made.branches, made.engine, gives);
         parts.push(made);
     }
     // After all else, so that a bench with none is the one it always was.

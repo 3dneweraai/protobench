@@ -107,6 +107,7 @@ impl Kind {
         settings.find_map(|(range, (_, at))| match range.unit {
             Some(Unit::Ohm) => Some(resistance(at)),
             Some(Unit::Farad) => Some(capacitance(at)),
+            Some(Unit::Volt) => Some(format!("{} V", plain(at))),
             _ => None,
         })
     }
@@ -1112,7 +1113,8 @@ mod tests {
                 || kind.is("led")
                 || kind.is("potentiometer")
                 || kind.is("capacitor")
-                || kind.is("electrolytic");
+                || kind.is("electrolytic")
+                || kind.is("supply");
             assert_eq!(kind.value(ENGLISH).is_some(), differs, "{kind:?}");
             assert_eq!(Change::Added(part).told(PORTUGUESE), "entrou R1");
         }

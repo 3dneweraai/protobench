@@ -1,0 +1,17 @@
+{
+  "format": 2,
+  "name": "Touch",
+  "license": "MIT",
+  "firmware": "touch.hex",
+  "libraries": [
+    {"from": "this/library", "commit": "0000000000000000000000000000000000000000", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"}
+  ],
+  "parts": [
+    {"id": "U1", "kind": "this/library:touch_sensor", "touched": false, "legs": ["c10", "c11", "c12"]}
+  ],
+  "wires": [
+    {"from": "GND", "to": "a10", "color": "#2b2d31"},
+    {"from": "D2", "to": "a11", "color": "#e0a526"},
+    {"from": "5V", "to": "a12", "color": "#d83a34"}
+  ]
+}

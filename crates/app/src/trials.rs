@@ -287,7 +287,7 @@ pub(crate) fn keep(project: &Path, text: &str) -> Result<String, String> {
 }
 
 /// Whether a source was written after the program made from it.
-fn is_newer(source: &Path, program: &Path) -> bool {
+pub(crate) fn is_newer(source: &Path, program: &Path) -> bool {
     let written = |path: &Path| fs::metadata(path).and_then(|file| file.modified()).ok();
     match (written(source), written(program)) {
         (_, None) => true,
