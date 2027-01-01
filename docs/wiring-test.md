@@ -1,6 +1,6 @@
 # Testing the wiring of a real board
 
-With an Uno on the cable and the circuit built on a real breadboard, a small
+With an Uno or a Nano on the cable and the circuit built on a real breadboard, a small
 program of ours feels what is wired to each pin, and Protobench tells where it
 is not what the project says. The engine is `crates/selftest`; nothing in it
 opens a port, and it runs in the desktop app and in a browser alike.
@@ -77,7 +77,7 @@ pins 0 or 1.
 
 ## What it cannot tell
 
-An Uno feels only what is on its pins.
+A board feels only what is on its pins.
 
 - A wire between two holes that no pin reaches, a motor on its own supply, or
   anything else with no way to a pin.
