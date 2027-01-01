@@ -1,6 +1,6 @@
 # `send`
 
-Puts the program of a project on the real Uno or Nano at a port, and reads it back.
+Puts the program of a project on the real Uno, Nano or Mega at a port, and reads it back.
 
 With [`ports`](ports.md) and [`hear`](hear.md) it reaches an Arduino on the
 desk:

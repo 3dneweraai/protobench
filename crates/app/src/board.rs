@@ -90,6 +90,8 @@ const UNREAD: usize = 1 << 16;
 pub(crate) enum What {
     /// An Uno made by Arduino.
     Uno,
+    /// A Mega 2560 made by Arduino.
+    Mega,
     /// Another board, which no program can be sent to from here.
     Other(&'static str),
     /// A chip that only turns USB into a serial port. Most clones have one,
@@ -105,9 +107,7 @@ impl What {
     pub(crate) fn of(vendor: u16, product: u16, name: Option<&str>) -> Self {
         match (vendor, product) {
             (0x2341 | 0x2a03, 0x0043 | 0x0001 | 0x0243 | 0x006a) => Self::Uno,
-            (0x2341 | 0x2a03, 0x0010 | 0x0042 | 0x0242 | 0x0210) => {
-                Self::Other("Arduino Mega 2560")
-            }
+            (0x2341 | 0x2a03, 0x0010 | 0x0042 | 0x0242 | 0x0210) => Self::Mega,
             (0x2341 | 0x2a03, 0x0036 | 0x8036) => Self::Other("Arduino Leonardo"),
             (0x2341 | 0x2a03, 0x0037 | 0x8037) => Self::Other("Arduino Micro"),
             (0x2341, 0x0058) => Self::Other("Arduino Nano Every"),
@@ -125,15 +125,23 @@ impl What {
         }
     }
 
+    /// Whether it is the board of a project for sure.
+    fn is_of(&self, board: OfProject) -> bool {
+        match self {
+            Self::Uno => board.id() == "uno",
+            Self::Mega => board.id() == "mega",
+            _ => false,
+        }
+    }
+
     /// The most likely to be the board of the project first. A Nano has no name
     /// of its own on USB: it comes as the chip of its cable.
     fn rank(&self, board: OfProject) -> u8 {
         match self {
-            Self::Uno if board.is_on_breadboard() => 3,
-            Self::Uno => 0,
+            _ if self.is_of(board) => 0,
             Self::Bridge("CH340") => 1,
             Self::Bridge(_) => 2,
-            Self::Unknown(_) => 3,
+            Self::Uno | Self::Mega | Self::Unknown(_) => 3,
             Self::Other(_) => 4,
         }
     }
@@ -141,6 +149,7 @@ impl What {
     pub(crate) fn name(&self) -> String {
         match self {
             Self::Uno => "Arduino Uno".to_owned(),
+            Self::Mega => "Arduino Mega 2560".to_owned(),
             Self::Other(name) => (*name).to_owned(),
             Self::Bridge(chip) => tr("{chip} board", "Placa com {chip}").replace("{chip}", chip),
             Self::Unknown(Some(name)) => name.clone(),
@@ -156,7 +165,7 @@ impl What {
             }
             Self::Bridge(_) => Some(tr("some Nanos and clones", "alguns Nanos e clones")),
             Self::Other(_) => Some(tr("not supported yet", "ainda não dá")),
-            Self::Uno | Self::Unknown(_) => None,
+            Self::Uno | Self::Mega | Self::Unknown(_) => None,
         }
     }
 }
@@ -446,20 +455,17 @@ impl Board {
     }
 
     /// The port to listen to, which resets what is on it: the one that was
-    /// picked, an Uno when the project is on one, or the only one there is.
+    /// picked, the board of the project when it tells itself, or the only one there is.
     /// `None` when it would be a guess.
     fn sure(&self) -> Option<&Port> {
         let ports = &self.found.as_ref()?.ports;
         let picked = ports.iter().find(|p| Some(&p.name) == self.picked.as_ref());
-        let uno = || {
-            let mut ports = ports.iter().filter(|_| self.of.is_usual());
-            ports.find(|port| port.what == What::Uno)
-        };
+        let own = || ports.iter().find(|port| port.what.is_of(self.of));
         let only = || match &ports[..] {
             [only] if self.picked.is_none() => Some(only),
             _ => None,
         };
-        picked.or_else(uno).or_else(only)
+        picked.or_else(own).or_else(only)
     }
 
     /// Listens to the board at this rate, or to none, and keeps the port to
@@ -1197,8 +1203,8 @@ impl App {
         }
         if let What::Other(name) = picked.what {
             let only = tr(
-                "programs can only be sent to an Uno or a Nano from here, for now.",
-                "por enquanto, daqui só dá para enviar programas a um Uno ou a um Nano.",
+                "programs can only be sent to an Uno, a Nano or a Mega from here, for now.",
+                "por enquanto, daqui só dá para enviar programas a um Uno, um Nano ou um Mega.",
             );
             let is = tr("This is an", "Este é um");
             let words = format!("{is} {name}: {only}");
@@ -1720,10 +1726,9 @@ mod tests {
         assert_eq!(What::of(0x2341, 0x006a, None), What::Uno);
         assert_eq!(What::of(0x1a86, 0x7523, None), What::Bridge("CH340"));
         assert_eq!(What::of(0x0403, 0x6001, None), What::Bridge("FTDI"));
-        assert_eq!(
-            What::of(0x2341, 0x0042, None),
-            What::Other("Arduino Mega 2560")
-        );
+        assert_eq!(What::of(0x2341, 0x0042, None), What::Mega);
+        let leonardo = What::Other("Arduino Leonardo");
+        assert_eq!(What::of(0x2341, 0x8036, None), leonardo);
         let named = What::of(1, 2, Some(" A 3D printer "));
         assert_eq!(named.name(), "A 3D printer");
         assert_eq!(What::of(1, 2, Some(" ")), What::Unknown(None));
@@ -1742,13 +1747,18 @@ mod tests {
     #[test]
     fn the_port_a_program_goes_to_is_the_likeliest_for_the_board_of_the_project() {
         let nano = OfProject::named("nano").unwrap();
-        let [uno, bridge, other] = [(0x2341, 0x43), (0x1a86, 0x7523), (0x2341, 0x42)]
+        let [uno, bridge, other] = [(0x2341, 0x43), (0x1a86, 0x7523), (0x2341, 0x8036)]
             .map(|(vendor, product)| What::of(vendor, product, None));
         let ranks = |board| [&uno, &bridge, &other].map(|what| what.rank(board));
         let [uno_first, then, last] = ranks(OfProject::default());
         assert!(uno_first < then && then < last);
         let [uno_then, first, last] = ranks(nano);
         assert!(first < uno_then && uno_then < last);
+        // A Mega tells itself, and is the one only for a project on one.
+        let ports = [What::of(0x2341, 0x42, None), uno.clone(), bridge.clone()];
+        let first = |board| ports.iter().min_by_key(|what| what.rank(board)).unwrap();
+        assert_eq!(first(OfProject::named("mega").unwrap()), &What::Mega);
+        assert_eq!(first(OfProject::default()), &What::Uno);
     }
 
     #[test]
