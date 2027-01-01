@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use protobench_project::Board;
+use protobench_project::{Board, Terminal};
 
 use super::*;
 
