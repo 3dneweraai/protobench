@@ -1,11 +1,12 @@
 //! The `ATmega328P`, the chip of an Arduino Uno.
 
 use super::{
-    Chip, Group, Item, Measured, Reach, Reg, Register, SerialPins, Side, SpiPins, Spot, TwiPins,
-    Vector,
+    Channel, Chip, Group, Item, Measured, Reach, Reg, Register, Scale, SerialPins, Side, SpiPins,
+    Spot, TwiPins, Vector,
     registers::{CHANGES, COMMON, CONVERTING, OUTSIDE, block, narrow, port, timer, wide},
 };
 use crate::{
+    adc::BANDGAP,
     timer::{ICF, OCF, TOV},
     uart::{RXC, TXC, UDRE},
 };
@@ -163,6 +164,25 @@ impl Chip for M328p {
         pins: 0x3f,
         first: 0,
     }];
+    const MUX: u8 = 0xef;
+    const ADCSRB: u8 = 0x47;
+    const SCALES: [Scale; 4] = [
+        Scale::Outside,
+        Scale::Supply,
+        Scale::Nothing,
+        Scale::Own(BANDGAP),
+    ];
+
+    fn channel(mux: u8) -> Channel {
+        match mux {
+            0..=7 => Channel::Pin(mux),
+            8 => Channel::Thermometer,
+            14 => Channel::Bandgap,
+            15 => Channel::Ground,
+            _ => Channel::Nothing,
+        }
+    }
+
     const COMPARED: [(usize, u16); 2] = [(D, 6), (D, 7)];
     const SPI: SpiPins = SpiPins {
         port: B,

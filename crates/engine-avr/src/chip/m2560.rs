@@ -1,14 +1,14 @@
 //! The `ATmega2560`, the chip of an Arduino Mega 2560.
 
 use super::{
-    Chip, Group, Item, Measured, Reach, Reg, Register, SerialPins, Side, SpiPins, Spot, TwiPins,
-    Vector,
+    Channel, Chip, Group, Item, Measured, Reach, Reg, Register, Scale, SerialPins, Side, SpiPins,
+    Spot, TwiPins, Vector,
     registers::{
-        CHANGES, COMMON, CONVERTING, OUTSIDE, block, later, narrow, port, serial, third, timer,
-        wide,
+        CHANGES, COMMON, CONVERTING, OUTSIDE, block, narrow, port, serial, third, timer, wide,
     },
 };
 use crate::{
+    adc::BANDGAP,
     cpu::RAMPZ_KEPT,
     timer::{ICF, OCF, TOV},
     uart::{RXC, TXC, UDRE},
@@ -55,9 +55,6 @@ const OWN: &[Register] = &[
     (0x75, "XMCRB", MEMORY, Reg::Unknown),
     (0x7d, "DIDR2", "the analog converter", Reg::Kept(0xff)),
 ];
-
-/// What it has that is not simulated yet.
-const LATER: &[Register] = &later::<5>(&[CONVERTING]);
 
 /// A port, and which of its eight pins it has.
 const fn side(letter: char, pins: u8) -> Side {
@@ -118,7 +115,7 @@ impl Chip for M2560 {
         serial!(3, 0x130),
         COMMON,
         OWN,
-        LATER,
+        CONVERTING,
     ];
     const VECTORS: &'static [Vector] = &[
         Vector::Reset,
@@ -269,11 +266,39 @@ impl Chip for M2560 {
             shift: 0,
         },
     ];
-    const MEASURED: &'static [Measured] = &[Measured {
-        port: F,
-        pins: 0xff,
-        first: 0,
-    }];
+    const MEASURED: &'static [Measured] = &[
+        Measured {
+            port: F,
+            pins: 0xff,
+            first: 0,
+        },
+        Measured {
+            port: K,
+            pins: 0xff,
+            first: 8,
+        },
+    ];
+    const MUX: u8 = 0xff;
+    const ADCSRB: u8 = 0x4f;
+    const SCALES: [Scale; 4] = [
+        Scale::Outside,
+        Scale::Supply,
+        Scale::Own(BANDGAP),
+        Scale::Own(2.56),
+    ];
+
+    fn channel(mux: u8) -> Channel {
+        match mux {
+            0..=7 => Channel::Pin(mux),
+            // The other eight are where `MUX5` is up.
+            32..=39 => Channel::Pin(mux - 24),
+            30 => Channel::Bandgap,
+            31 => Channel::Ground,
+            8..=29 | 40..=61 => Channel::Difference,
+            _ => Channel::Nothing,
+        }
+    }
+
     const COMPARED: [(usize, u16); 2] = [(E, 2), (E, 3)];
     const SPI: SpiPins = SpiPins {
         port: B,
