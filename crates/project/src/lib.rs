@@ -8,6 +8,7 @@ mod board;
 mod build;
 mod bus;
 mod check;
+mod chip;
 mod copied;
 mod cost;
 mod edit;
@@ -44,6 +45,7 @@ pub use board::Board;
 pub use build::{
     Act, Built, Found, Look, Moves, Past, Problem, Search, Sought, build, build_on, build_to_see,
 };
+pub use chip::{Chip, program_of_image};
 pub use copied::{Copied, Pasted};
 pub use cost::{Cost, Day, Estimate, Offer, Prices, Region, Span};
 pub use edit::{Refusal, WIRE_COLORS};
@@ -57,8 +59,8 @@ pub use needs::{Deed, Need, Talk};
 pub use netlist::{Net, NetKind, Netlist};
 pub use note::{BENCH_NOTES, NOTE_LIMIT, Note, PART_NOTES, Paper};
 pub use paths::{Along, Link, Paths, Route};
+pub use protobench_contracts::{PinUse, Reads};
 pub use protobench_core::Tally;
-pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_instruments::Wave;
 pub use protobench_library::{
     Choice, Hand, Note as Advice, OUR_BOARDS, Pin, Range, Reversed, Shows, Side as Pole, Unit,

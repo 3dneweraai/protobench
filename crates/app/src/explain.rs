@@ -669,7 +669,7 @@ fn about_pin(board: Board, pin: Terminal) -> String {
     let Some(its) = board.chip_pin(pin) else {
         return general.to_owned();
     };
-    if chip.place(its).is_none() {
+    if !chip.is_digital(its) {
         return tr(
             "Measures a voltage from 0 to 5 V, as the other analog pins do, and nothing else: it \
              is no digital pin.",
@@ -701,19 +701,19 @@ fn also(board: Board, pin: Terminal, its: PinId) -> Vec<&'static str> {
             "This one is also the serial port, which talks to the computer: best left free.",
             "Este também é a porta serial, que conversa com o computador: melhor deixar livre.",
         ));
-    } else if chip.serials().concat().contains(&its) {
+    } else if chip.talks(its) {
         told.push(tr(
             "This one is also part of another serial port, for a module that talks by one.",
             "Este também faz parte de outra porta serial, pra um módulo que conversa por uma.",
         ));
     }
-    if chip.interrupts().contains(&its) {
+    if chip.interrupts(its) {
         told.push(tr(
             "This one can also interrupt the program the moment something changes.",
             "Este também pode interromper o programa na hora em que algo muda.",
         ));
     }
-    if (0..TIMERS).any(|timer| chip.outputs(timer).contains(&its)) {
+    if chip.dims(its) {
         told.push(tr(
             "This one can also dim an LED or set the speed of a motor, by switching very fast \
              (PWM).",
@@ -741,9 +741,6 @@ fn also(board: Board, pin: Terminal, its: PinId) -> Vec<&'static str> {
     }
     told
 }
-
-/// No chip of ours has more.
-const TIMERS: usize = 6;
 
 /// The name of a pin that does nothing here, as it is printed on the board.
 pub(crate) fn other_pin(name: &str) -> &str {
@@ -835,7 +832,7 @@ fn of_chip(board: Board, words: &str) -> String {
     words
         .replace("{chip}", &name)
         .replace("{flash}", &(chip.flash() / 1024).to_string())
-        .replace("{ram}", &(chip.ram().len() / 1024).to_string())
+        .replace("{ram}", &(chip.ram() / 1024).to_string())
 }
 
 /// The name and the explanation of what is always on the desk.
