@@ -1,11 +1,14 @@
 use eframe::egui::{self, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use protobench_library::{FILE, hash, pack_folder};
+use protobench_view::Thing;
 
 use super::*;
 use crate::{
     Opened,
     app::tests::{picture, window},
+    explain,
+    sim::Sim,
 };
 
 const SIZE: Vec2 = vec2(1360.0, 860.0);
@@ -82,6 +85,22 @@ fn flashing(owner: &str) -> Opened {
     }
 }
 
+#[test]
+fn a_part_that_did_not_come_is_shown_with_nothing_to_tell() {
+    let mut sim = Sim::new(flashing("ivo")).unwrap();
+    assert!(sim.waits());
+    for part in 0..2 {
+        assert_eq!((sim.voltage(part), sim.current(part)), (0.0, 0.0));
+        assert_eq!(sim.built.volt_seconds(part), 0.0);
+        let thing = Thing::Part(part);
+        assert!(!explain::name(thing, &sim).is_empty());
+        explain::explain(thing, &sim);
+    }
+    sim.running = true;
+    sim.frame(1.0);
+    assert_eq!((sim.seconds(), &sim.error), (0.0, &None));
+}
+
 /// Its owner publishes the library.
 fn published(harness: &Harness<'static, App>, owner: &str) {
     let _ = harness;
@@ -126,7 +145,7 @@ fn a_library_is_added_by_its_repository_and_its_parts_are_in_the_list() {
         for told in ["2 parts, 1 with code", "Nobody at Protobench checked it"] {
             assert!(shows(&harness, told), "{told}");
         }
-        picture(&mut harness, &format!("packs-asks-{n}"));
+        picture(&mut harness, &format!("packs-asks-{n}.png"));
         harness.get_by_label("Use it").click();
         harness.run_steps(4);
         let project = &harness.state().sim.opened.project;
@@ -143,7 +162,7 @@ fn a_library_is_added_by_its_repository_and_its_parts_are_in_the_list() {
             assert!(found.iter().any(is_its), "{words}");
         }
         assert!(shows(&harness, &format!("{owner}/lamps · v1.0.0")));
-        picture(&mut harness, &format!("packs-{n}"));
+        picture(&mut harness, &format!("packs-{n}.png"));
         // Undo takes it back, and its parts with it.
         harness.state_mut().undo();
         harness.run_steps(3);
@@ -169,7 +188,7 @@ fn a_project_waits_for_its_library_and_then_runs() {
     harness.state_mut().press_run();
     harness.run_steps(3);
     assert!(shows(&harness, "github_pat") || shows(&harness, "GitHub"));
-    picture(&mut harness, "packs-waits");
+    picture(&mut harness, "packs-waits.png");
 
     published(&harness, "hal");
     let past = harness.state().past.len();
@@ -193,5 +212,5 @@ fn a_project_waits_for_its_library_and_then_runs() {
     // It is the same project: nothing to take back, and written the same.
     assert_eq!(app.past.len(), past);
     assert_eq!(app.sim.opened.project.write().unwrap(), came);
-    picture(&mut harness, "packs-runs");
+    picture(&mut harness, "packs-runs.png");
 }

@@ -278,7 +278,10 @@ impl Built {
 
     /// The voltage across a part now: across its first branch.
     pub fn voltage(&self, part: usize) -> f64 {
-        let first = self.parts.get(part).map(|made| made.branches[0]);
+        let first = self
+            .parts
+            .get(part)
+            .and_then(|made| made.branches.first().copied());
         let volts = first.and_then(|first| self.bench.part_voltage(first));
         volts.map_or(0.0, |v| v.0)
     }
@@ -303,7 +306,10 @@ impl Built {
     /// seconds: over a stretch of time it gives the average of what
     /// [`Built::voltage`] tells of an instant.
     pub fn volt_seconds(&self, part: usize) -> f64 {
-        let first = self.parts.get(part).map(|made| made.branches[0]);
+        let first = self
+            .parts
+            .get(part)
+            .and_then(|made| made.branches.first().copied());
         let usage = first.and_then(|first| self.bench.usage(first));
         usage.map_or(0.0, |usage| usage.volt_seconds)
     }
