@@ -352,7 +352,8 @@ impl Built {
         let Some(made) = self.parts.get(part) else {
             return Vec::new();
         };
-        let lights = made.branches.iter().take(made.kind.lights());
+        let lights = made.kind.package().shining.clone();
+        let lights = made.branches.get(lights).unwrap_or_default().iter();
         let charge = |id: &PartId| self.bench.usage(*id).map_or(0.0, |u| u.charge.0);
         lights.map(charge).collect()
     }

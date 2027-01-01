@@ -352,7 +352,9 @@ The crate `library` reads it. In each folder there:
 - `part.json`: its settings and how a hand reaches each, its legs, what is
   between them and how much that takes, how it stands on the table, what it has
   to have to do its job, what the guide of assembly warns of, and how it is
-  called in the shopping list.
+  called in the shopping list. What shines comes first of what is between its
+  legs. A module has its `supply` there, and its lights right after it: they
+  shine on the bench, and the part is still no lamp for the checker.
 - `guide.json` and `practice.ino`: everything that is told of it to whoever
   builds with it, how it is wired for its first sketch, that sketch, what is read
   off it while it runs, and which parts it goes with.
