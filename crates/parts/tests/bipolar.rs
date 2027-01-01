@@ -5,7 +5,7 @@ use protobench_contracts::{
     PinInfo, Span, Stop, Time, Volt,
 };
 use protobench_core::{Bench, EngineId};
-use protobench_parts::{BipolarStepper, Dial, Load, StepDriver};
+use protobench_parts::{BipolarStepper, Dial, Load, Shaft, StepDriver};
 
 /// The pins of the driver a hand has, in the order it has them.
 const HELD: [PinId; 6] = [
@@ -83,6 +83,10 @@ struct Table {
 impl Table {
     /// A motor on a driver fed with so many volts, its screw at 1 A.
     fn new(volts: f64) -> Self {
+        Self::of(volts, StepDriver::new, BipolarStepper::new())
+    }
+
+    fn of(volts: f64, driver: impl Fn(Dial) -> StepDriver, motor: BipolarStepper) -> Self {
         let mut bench = Bench::new();
         let limit = Dial::new(1.0);
         let pins = HELD.map(|pin| PinInfo {
@@ -98,8 +102,8 @@ impl Table {
             todo: std::collections::VecDeque::new(),
             now: Time::ZERO,
         });
-        let driver = bench.add(StepDriver::new(limit.clone()));
-        let motor = bench.add(BipolarStepper::new());
+        let driver = bench.add(driver(limit.clone()));
+        let motor = bench.add(motor);
         for (n, pin) in (0..).zip(HELD) {
             let net = bench.net(format!("held {n}"));
             bench.connect(net, hand, PinId(n)).unwrap();
@@ -306,6 +310,26 @@ fn off_it_lets_go_of_the_motor_and_still_counts() {
     table.wait(100);
     let took = table.steps() - from;
     assert!(is_near(took, 1.0, 0.1), "{took}");
+}
+
+#[test]
+fn what_it_takes_and_what_the_motor_does_are_seen_from_outside() {
+    let (takes, shaft) = (Dial::new(0.0), Shaft::default());
+    let mut table = Table::of(
+        12.0,
+        |limit| StepDriver::taking(limit, takes.clone()),
+        BipolarStepper::turning(shaft.clone()),
+    );
+    table.set(DIR, true);
+    table.walk(100, SHORT, |_| 1.0 / 400.0);
+    assert!(is_near(shaft.degrees(), 180.9, 0.2), "{}", shaft.degrees());
+    assert!(is_near(takes.get(), table.driver().amperes(), 1e-9));
+    assert!(is_near(takes.get(), 0.18, 0.02), "{}", takes.get());
+    table.walk(400, SHORT, |_| 1.0 / 3_000.0);
+    assert!(is_near(shaft.steps().lost, table.motor().lost(), 1e-9));
+    assert!(shaft.lost() > 100.0 && !shaft.is_clashing());
+    table.set(ENABLE, true);
+    assert!(is_near(takes.get(), 0.0, 1e-9));
 }
 
 #[test]

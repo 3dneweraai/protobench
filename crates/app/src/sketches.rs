@@ -22,9 +22,10 @@ macro_rules! sketch {
     };
 }
 
-pub(crate) const SKETCHES: [Sketch; 14] = [
+pub(crate) const SKETCHES: [Sketch; 15] = [
     sketch!("fan", "fan", "Servo"),
     sketch!("turntable", "turntable", "Stepper"),
+    sketch!("conveyor", "conveyor", "AccelStepper"),
     sketch!("parking", "parking", "NewPing"),
     sketch!("weather", "weather", "DHT sensor library"),
     sketch!("volume", "volume", "Encoder"),
@@ -218,6 +219,27 @@ mod tests {
             assert!((moves.angle - degrees).abs() < 0.5, "{}°", moves.angle);
             let steps = table.built.steps(motor).unwrap();
             assert!(steps.lost.abs() < 0.1 && !steps.is_clashing);
+        }
+        table.is_safe();
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn accelstepper_takes_the_conveyor_three_turns_on_for_each_press() {
+        let mut table = Table::of("conveyor", "AccelStepper");
+        let [motor, button] = ["M1", "S1"].map(|id| table.part(id));
+        table.wait(100);
+        for degrees in [1_080.0, 2_160.0] {
+            table.built.press(button, true).unwrap();
+            table.wait(100);
+            table.built.press(button, false).unwrap();
+            table.wait(1_500);
+            let angle = table.built.moves(motor).angle;
+            // The driver starts half a step from where the motor was.
+            assert!((angle - degrees).abs() < 1.0, "{angle}°");
+            assert!(table.built.steps(motor).unwrap().lost.abs() < 0.1);
+            // At rest the driver lets go of it.
+            assert!(table.milliamps("M1")[0] < 1.0);
         }
         table.is_safe();
     }

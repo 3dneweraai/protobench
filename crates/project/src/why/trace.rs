@@ -384,6 +384,7 @@ impl<'a> Trace<'a> {
                     | Trouble::Unjoined
                     | Trouble::Bypassed
                     | Trouble::NoCommonGround
+                    | Trouble::CrossedCoils
             );
             is_loose && f.parts.contains(&part)
         });
@@ -608,6 +609,12 @@ impl<'a> Trace<'a> {
                     return Some(());
                 };
                 let deed = *deed;
+                let bridges = self.kind(part).package().bridges();
+                let is_bridge = bridges.iter().any(|(a, b)| *a == leg || *b == leg);
+                // A coil with its current is only held: to turn, what gives it
+                // has to be told.
+                let before = self.is_proven;
+                self.is_proven &= !is_bridge;
                 // What it takes for its outputs to say anything.
                 let goes = self.meet_some(part, deed, needs, |need| {
                     matches!(
@@ -619,8 +626,14 @@ impl<'a> Trace<'a> {
                             | Need::Told(..)
                     )
                 });
-                if !self.is_proven {
+                self.is_proven = before;
+                if !self.is_proven || is_bridge {
                     goes?;
+                }
+                // Each end of a coil is high and low by turns, and by little:
+                // it is its current that is held.
+                if is_bridge {
+                    return Some(());
                 }
                 let range = self.lately.leg(part, leg);
                 let (is_so, volts) = if high {

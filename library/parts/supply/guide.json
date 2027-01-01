@@ -28,6 +28,7 @@
     ["Its + only on what takes that voltage", "O + dela só no que aguenta essa tensão"]
   ],
   "practice": ["Sweeps a servo that is fed by the supply, set to 5 V, and not by the board.", "Leva e traz um servo alimentado pela fonte, em 5 V, e não pela placa."],
+  "example": "Conveyor belt",
   "wiring": {
     "rows": [
       {"pin": "GND", "legs": ["-"]},
@@ -39,6 +40,7 @@
     ]
   },
   "goes_with": [
+    {"part": "a4988", "tie": "with", "why": ["Feeds the motor it drives, by VMOT", "Alimenta o motor que ele comanda, pelo VMOT"]},
     {"part": "electrolytic", "tie": "with", "why": ["Holds the voltage while the load changes", "Segura a tensão enquanto o consumo muda"]},
     {"part": "servo", "tie": "with", "why": ["More than one takes more than the board gives", "Mais de um puxa mais do que a placa dá"]},
     {"part": "relay", "tie": "with", "why": ["Turns on and off what it feeds", "Liga e desliga o que ela alimenta"]},

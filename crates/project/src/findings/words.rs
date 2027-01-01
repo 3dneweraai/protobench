@@ -311,6 +311,12 @@ impl About {
                 "The - of {part} is not joined to the GND of the board.",
                 "O - de {part} não está ligado no GND da placa.",
             ),
+            Trouble::CrossedCoils => self.say(
+                "The wires of {part} are mixed up: a coil has each of its ends on another pair of \
+                 its driver.",
+                "Os fios de {part} estão misturados: uma bobina está com cada ponta num par \
+                 diferente do driver.",
+            ),
             Trouble::PartOver { most, limit: None } => self.over(
                 "{part} took {most}, and the board gives {limit} at most: a short circuit \
                  through it.",
@@ -551,6 +557,14 @@ impl About {
                  dois separados, nada prende uma na outra, e o que elas dividem não entende nada \
                  direito. Nesta bancada ela não dá nada até os dois estarem juntos.",
             ),
+            Trouble::CrossedCoils => (
+                "The driver gives each pair of its legs a current of its own, first one way and \
+                 then the other. With a coil between two pairs the field goes back and forth in \
+                 place of around, and the motor hums and does not turn.",
+                "O driver dá a cada par de pernas uma corrente só dele, ora num sentido, ora no \
+                 outro. Com uma bobina entre dois pares, o campo vai e volta em vez de girar, e o \
+                 motor zumbe e não sai do lugar.",
+            ),
             Trouble::PartOver { limit: Some(_), .. } if self.feeds() => (
                 "It turns itself off so as not to burn, and tries again after a while, over and \
                  over.",
@@ -705,6 +719,10 @@ impl About {
             Trouble::NoCommonGround => self.say(
                 "Take a wire from the - of {part} to a GND of the board.",
                 "Leve um fio do - de {part} até um GND da placa.",
+            ),
+            Trouble::CrossedCoils => self.say(
+                "Take the two ends of one coil to 1A and 1B, and those of the other to 2A and 2B.",
+                "Leve as duas pontas de uma bobina em 1A e 1B, e as da outra em 2A e 2B.",
             ),
             Trouble::PartOver { .. } if self.feeds() => self.say(
                 "Look for what takes that much on its +, or for a + joined to a -.",
@@ -873,6 +891,7 @@ mod tests {
                 limit: 5.5,
             },
             Trouble::NoCommonGround,
+            Trouble::CrossedCoils,
             Trouble::NothingOn,
             Trouble::WireToNothing,
             Trouble::OffBus { is_swapped: true },

@@ -22,7 +22,7 @@ consegue dizer é defeito do formato, e é o formato que muda.
 | Palavras que a encontram, e o grupo em que fica | `guide.json`, `search` e `shelf` |
 | Como se chama numa loja, por valor; pacotes; em que termina o cabo dela; como se reconhece cada perna | `part.json`, `shopping` |
 | Ajustes: faixa, valor de fábrica e em repouso, unidade, como se escreve; se a mão mexe nele com tudo andando, até onde e com que palavras, ou os valores entre os quais se escolhe | `part.json`, `settings` |
-| Pernas: nome, para que serve cada uma, seu lugar no símbolo e na pegada do KiCad, quais têm de estar ligadas | `part.json`, `legs` |
+| Pernas: nome, para que serve cada uma, seu lugar no símbolo e na pegada do KiCad, quais têm de estar ligadas, ao resto do circuito ou uma na outra | `part.json`, `legs` |
 | O que há entre as pernas: resistência, capacitor, diodo, transistor, contato, por fórmulas dos ajustes | `part.json`, `branches` |
 | O máximo que aguenta, como se tira a média disso, o que acontece com ela além disso, e a maior tensão que um módulo aguenta | `part.json`, `limits` |
 | O que precisam o verificador, o "por que não funciona" e o teste de ligação: por onde conduz, que perna empurra, escuta, responde ou é de um barramento, e o que ela está ali para fazer | `part.json`, `legs`, `branches` e `deeds` |

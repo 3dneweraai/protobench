@@ -22,7 +22,7 @@ say is a fault of the format, and the format is what changes.
 | Words it is found by, and the group it is in | `guide.json`, `search` and `shelf` |
 | What it is called in a shop, by value; packs; what its cable ends in; how a leg is told from the others | `part.json`, `shopping` |
 | Settings: range, value out of the box and at rest, unit, how it is written; whether a hand moves it while it runs, how far and in what words, or the values it is chosen from | `part.json`, `settings` |
-| Legs: name, what each is for, its place on the KiCad symbol and footprint, which have to be joined | `part.json`, `legs` |
+| Legs: name, what each is for, its place on the KiCad symbol and footprint, which have to be joined, to the rest of the circuit or to each other | `part.json`, `legs` |
 | What is between the legs: resistance, capacitor, diode, transistor, contact, by formulas of the settings | `part.json`, `branches` |
 | The most it takes, how that is averaged, what happens to it past that, and the most volts a module stands | `part.json`, `limits` |
 | What the checker, "why does it not work" and the wiring test need: which way conducts, which leg pushes, listens, answers, or is of a bus, and the deeds it is there to do | `part.json`, `legs`, `branches` and `deeds` |

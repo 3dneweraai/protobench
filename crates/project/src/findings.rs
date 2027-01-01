@@ -130,6 +130,9 @@ pub enum Trouble {
     },
     /// A supply of its own whose − does not get to the ground of the board.
     NoCommonGround,
+    /// The coils of a motor are mixed up on what drives it: the two ends of one
+    /// are not on the two legs that go together.
+    CrossedCoils,
     /// A rail of the breadboard that is used and gets no voltage.
     UnfedRail {
         /// Whether it is a red one.
@@ -170,6 +173,7 @@ impl Trouble {
             Self::OffBus { .. } => "off-bus",
             Self::TooManyVolts { .. } => "too-many-volts",
             Self::NoCommonGround => "no-common-ground",
+            Self::CrossedCoils => "crossed-coils",
             Self::UnfedRail { .. } => "unfed-rail",
             Self::GeneratorFights { .. } => "generator-fights",
         }
@@ -227,6 +231,7 @@ impl Finding {
             | Trouble::Unjoined
             | Trouble::Bypassed
             | Trouble::NoCommonGround
+            | Trouble::CrossedCoils
             | Trouble::OffBus { .. } => (&self.parts, &[]),
             _ => (&[], &self.at),
         }
@@ -356,6 +361,7 @@ impl Search<'_> {
         if let Some((_, minus)) = package.feeds() {
             self.grounded(part, minus);
         }
+        self.coils(part, &package.bridges());
         if let Some(bus) = package.i2c {
             self.bus(part, bus.sda, bus.scl);
         }
@@ -374,7 +380,7 @@ impl Search<'_> {
             self.add(Severity::Note, Trouble::Unjoined, vec![part], at);
             return true;
         }
-        let missing = missing(kind, &joined);
+        let missing = missing(kind, &joined, legs);
         if missing.is_empty() {
             return false;
         }
@@ -552,6 +558,25 @@ impl Search<'_> {
         }
         let at = vec![wiring.project.parts[part].legs[minus]];
         self.add(Severity::Fails, Trouble::NoCommonGround, vec![part], at);
+    }
+
+    /// The coils on what gives each of them its current by two legs of its own.
+    fn coils(&mut self, driver: usize, bridges: &[(usize, usize)]) {
+        let own = |leg: usize| self.wiring.legs[driver][leg];
+        let ends: Vec<(usize, usize)> = bridges.iter().map(|(a, b)| (own(*a), own(*b))).collect();
+        let on = |net: usize| ends.iter().position(|(a, b)| *a == net || *b == net);
+        let is_mixed = |way: &&Way| {
+            let ends = on(way.from).zip(on(way.to));
+            way.how == How::Resists && ends.is_some_and(|(one, other)| one != other)
+        };
+        let mixed = self.wiring.ways.iter().filter(is_mixed);
+        let mut motors: Vec<usize> = mixed.map(|way| way.part).collect();
+        motors.dedup();
+        for motor in motors {
+            let at = self.legs_of(motor);
+            let parts = vec![motor, driver];
+            self.add(Severity::Fails, Trouble::CrossedCoils, parts, at);
+        }
     }
 
     /// A part of the I²C bus, which the board has on A4 and A5.
@@ -896,11 +921,16 @@ impl Ends {
 
 /// The legs that a part needs joined to do anything, of those that are not.
 /// Of some it takes any one: with none of them, all are told.
-fn missing(kind: Kind, joined: &[bool]) -> Vec<usize> {
-    let is_joined = |leg: &usize| joined.get(*leg).copied().unwrap_or(false);
+fn missing(kind: Kind, joined: &[bool], nets: &[usize]) -> Vec<usize> {
     let groups = kind.package().must_join.iter();
     groups
-        .flat_map(|group| group.missing(|leg| is_joined(&leg)))
+        .flat_map(|group| {
+            let is_same = |leg: usize, own: usize| leg != own && nets.get(leg) == nets.get(own);
+            group.missing(|leg| {
+                joined.get(leg).copied().unwrap_or(false)
+                    || group.or_to.iter().any(|own| is_same(leg, *own))
+            })
+        })
         .collect()
 }
 

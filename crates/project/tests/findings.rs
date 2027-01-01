@@ -783,6 +783,7 @@ fn nothing_serious_is_wrong_with_any_example() {
     let examples = examples![
         "blink" "blink",
         "chaser" "chaser",
+        "conveyor" "conveyor",
         "crossing" "crossing",
         "dimmer" "dimmer",
         "fan" "fan",
@@ -918,4 +919,80 @@ fn a_supply_that_gives_too_much_is_told_and_the_rush_of_a_capacitor_is_not() {
         supply.trouble,
         Trouble::PartOver { most, limit: Some(limit) } if most > 3.0 && limit < 2.1
     ));
+}
+
+/// A motor of four wires on its driver, wired as it should be but for what is
+/// in the place of some of the wires.
+fn driven(instead: &[([&str; 2], Option<[&str; 2]>)]) -> Project {
+    let parts = [
+        ("PS1", Kind::ours("supply")),
+        ("U1", Kind::ours("a4988")),
+        ("M1", Kind::ours("nema17")),
+    ];
+    let mut wires: Vec<[&str; 2]> = vec![
+        ["PS1.-", "GND"],
+        ["PS1.+", "U1.VMOT"],
+        ["5V", "U1.VDD"],
+        ["GND", "U1.GND"],
+        ["U1.RESET", "U1.SLEEP"],
+        ["D3", "U1.STEP"],
+        ["D4", "U1.DIR"],
+        ["U1.1A", "M1.A+"],
+        ["U1.1B", "M1.A-"],
+        ["U1.2A", "M1.B+"],
+        ["U1.2B", "M1.B-"],
+    ];
+    for (was, is) in instead {
+        let at = wires.iter().position(|wire| wire == was).unwrap();
+        match is {
+            Some(is) => wires[at] = *is,
+            None => drop(wires.remove(at)),
+        }
+    }
+    table(&parts, &wires)
+}
+
+#[test]
+fn a_motor_of_four_wires_is_right_on_its_driver_with_reset_on_sleep() {
+    let project = driven(&[]);
+    let steps = [output(3), output(4), high(4), high(3)];
+    is_right(&project, Some(&ran(&project, &steps, 50)));
+    // Joined to nothing at all, RESET is as good as low.
+    let found = only(&driven(&[(["U1.RESET", "U1.SLEEP"], None)]), None);
+    assert_eq!(found.trouble, Trouble::LooseLegs { legs: 1 << 4 });
+    assert_eq!(found.severity, Severity::Fails);
+}
+
+#[test]
+fn coils_mixed_up_on_their_driver_are_told_and_turned_around_are_not() {
+    let turned = driven(&[
+        (["U1.1A", "M1.A+"], Some(["U1.1A", "M1.A-"])),
+        (["U1.1B", "M1.A-"], Some(["U1.1B", "M1.A+"])),
+    ]);
+    is_right(&turned, None);
+    let project = driven(&[
+        (["U1.1B", "M1.A-"], Some(["U1.1B", "M1.B+"])),
+        (["U1.2A", "M1.B+"], Some(["U1.2A", "M1.A-"])),
+    ]);
+    let found = only(&project, None);
+    assert_eq!(
+        (found.trouble, found.severity),
+        (Trouble::CrossedCoils, Severity::Fails)
+    );
+    assert_eq!(found.parts, [2, 1]);
+    assert_eq!(found.id(&project), "crossed-coils:M1+U1");
+}
+
+#[test]
+fn a_motor_of_four_wires_with_no_driver_is_told() {
+    let parts = [("M1", Kind::ours("nema17"))];
+    let wires = [
+        ["D8", "M1.A+"],
+        ["D9", "M1.A-"],
+        ["D10", "M1.B+"],
+        ["D11", "M1.B-"],
+    ];
+    let found = findings(&table(&parts, &wires), None);
+    let is_it = |f: &Finding| matches!(f.trouble, Trouble::DrivenStraight { .. });
+    assert!(found.iter().any(is_it), "{found:?}");
 }

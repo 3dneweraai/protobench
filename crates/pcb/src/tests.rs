@@ -4,11 +4,15 @@ use protobench_project::Project;
 
 use super::*;
 
-const EXAMPLES: [(&str, &str); 19] = [
+const EXAMPLES: [(&str, &str); 20] = [
     ("blink", include_str!("../../../examples/blink/blink.json")),
     (
         "chaser",
         include_str!("../../../examples/chaser/chaser.json"),
+    ),
+    (
+        "conveyor",
+        include_str!("../../../examples/conveyor/conveyor.json"),
     ),
     (
         "crossing",

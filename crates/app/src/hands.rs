@@ -105,6 +105,7 @@ fn sign(unit: Option<Unit>) -> &'static str {
         Some(Unit::Celsius) => "°C",
         Some(Unit::Centimeters) => "cm",
         Some(Unit::Volt) => "V",
+        Some(Unit::Ampere) => "A",
         Some(Unit::Ohm) => "Ω",
         Some(Unit::Farad) => "F",
         Some(Unit::YesOrNo | Unit::Clicks) | None => "",

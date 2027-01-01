@@ -444,8 +444,9 @@ mod tests {
         assert_eq!(found("capacitor").len(), 2);
         assert_eq!(found("hc-sr04").len(), 1);
         assert_eq!(found("registrador"), [Kind::ours("shift_register")]);
-        // The one that spins, the one with an arm and the one that takes steps.
-        assert_eq!(found("motor").len(), 3);
+        // The one that spins, the one with an arm, the two that take steps and
+        // what drives the larger of them.
+        assert_eq!(found("motor").len(), 5);
         assert_eq!(found("28byj-48"), [Kind::ours("stepper")]);
         let blue = Kind::ours("led").with_chosen("color", "blue");
         assert_eq!(found(&plain(&describe(blue)))[0], blue);

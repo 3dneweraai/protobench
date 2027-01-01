@@ -855,3 +855,55 @@ fn a_motor_on_a_supply_of_its_own_wants_its_ground_on_that_of_the_board() {
     let found = step.finding.unwrap().trouble;
     assert_eq!(found, Trouble::NoCommonGround);
 }
+
+#[test]
+fn a_motor_of_four_wires_wants_its_driver_awake_fed_and_told_to_step() {
+    let parts = |volts| {
+        [
+            ("PS1", Kind::ours("supply").with("volts", volts)),
+            ("U1", Kind::ours("a4988")),
+            ("M1", Kind::ours("nema17")),
+        ]
+    };
+    let wires = [
+        ["PS1.-", "GND"],
+        ["PS1.+", "U1.VMOT"],
+        ["5V", "U1.VDD"],
+        ["GND", "U1.GND"],
+        ["D3", "U1.STEP"],
+        ["D4", "U1.DIR"],
+        ["U1.1A", "M1.A+"],
+        ["U1.1B", "M1.A-"],
+        ["U1.2A", "M1.B+"],
+        ["U1.2B", "M1.B-"],
+    ];
+    let on = |volts, more: &[[&str; 2]], does: &[Vec<u16>]| {
+        let project = table(&parts(volts), &[&wires[..], more].concat());
+        Run::new(project, &forever(&[output(3), output(4)], does)).after(300)
+    };
+    let steps = [toggle(3), wait(HALF)];
+    let awake = [["U1.RESET", "U1.SLEEP"]];
+    let run = on(12.0, &awake, &steps);
+    run.works("M1", Deed::Turns);
+    run.works("U1", Deed::Outputs);
+
+    // A forgotten wire between RESET and SLEEP, and RESET held low.
+    let step = on(12.0, &[], &steps).stops("M1", Deed::Turns);
+    assert!(matches!(
+        step.finding.unwrap().trouble,
+        Trouble::LooseLegs { .. }
+    ));
+    let low = [["U1.RESET", "GND"]];
+    let step = on(12.0, &low, &steps).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::High);
+    // ENABLE held high.
+    let off = [awake[0], ["U1.ENABLE", "5V"]];
+    let step = on(12.0, &off, &steps).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::Low);
+    // Too few volts for the motor.
+    let step = on(5.0, &awake, &steps).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::Powered { least: 8.0 });
+    // Held still by its driver, nobody told it to step.
+    let step = on(12.0, &awake, &[]).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::Told(Talk::Bits));
+}

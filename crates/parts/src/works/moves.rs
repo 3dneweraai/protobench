@@ -3,7 +3,7 @@
 use protobench_contracts::{Engine, Span, State, Unfit, state};
 
 use super::{Moves, Setting, Works, at, contact};
-use crate::{Dial, GearedStepper, Knob, ServoEar, Shaft, Steps};
+use crate::{BipolarStepper, Dial, GearedStepper, Knob, ServoEar, Shaft, StepDriver, Steps};
 
 /// What a servo takes holding still, and moving, in ohms.
 const HOLDING: f64 = 500.0;
@@ -62,6 +62,18 @@ impl Works for Servo {
 /// What the board of a stepper takes with no coil on, in ohms.
 const IDLE: f64 = 1e5;
 
+/// What a board that takes so many amperes is, in ohms, where it `was` so many:
+/// told in `now` when it is another.
+fn taken(amperes: f64, volts: f64, was: f64, now: &mut Vec<(usize, f64)>) -> f64 {
+    let ohms = if amperes > 0.0 { volts / amperes } else { IDLE };
+    // Not for a hair of a change: each one solves the circuit.
+    if ohms > 0.0 && (ohms - was).abs() > 0.02 * was {
+        now.push((0, ohms));
+        return ohms;
+    }
+    was
+}
+
 /// A 28BYJ-48 on its ULN2003.
 #[derive(Debug, Default)]
 pub(super) struct Stepper {
@@ -82,13 +94,76 @@ impl Works for Stepper {
     }
 
     fn pass(&mut self, _: Span, volts: f64, now: &mut Vec<(usize, f64)>) {
-        let takes = self.shaft.amperes();
-        let ohms = if takes > 0.0 { volts / takes } else { IDLE };
-        // Not for a hair of a change: each one solves the circuit.
-        if ohms > 0.0 && (ohms - self.ohms).abs() > 0.02 * self.ohms {
-            self.ohms = ohms;
-            now.push((0, ohms));
+        self.ohms = taken(self.shaft.amperes(), volts, self.ohms, now);
+    }
+
+    fn moves(&self) -> Moves {
+        Moves {
+            angle: self.shaft.degrees(),
+            ..Moves::default()
         }
+    }
+
+    fn steps(&self) -> Option<Steps> {
+        Some(self.shaft.steps())
+    }
+}
+
+/// An A4988 on its board.
+#[derive(Debug)]
+pub(super) struct Driver {
+    /// What its screw is set to, in amperes.
+    limit: Dial,
+    /// What it takes for the motor, which is kept with what drives its legs.
+    takes: Dial,
+    /// What it was last said to take, in ohms.
+    ohms: f64,
+}
+state!(struct Driver { ohms } leaves { limit, takes });
+
+impl Driver {
+    pub(super) fn new(settings: &[Setting]) -> Self {
+        Self {
+            limit: Dial::new(at(settings, "limit")),
+            takes: Dial::new(0.0),
+            ohms: 0.0,
+        }
+    }
+}
+
+impl Works for Driver {
+    fn engine(&self) -> Option<Box<dyn Engine>> {
+        let driver = StepDriver::taking(self.limit.clone(), self.takes.clone());
+        Some(Box::new(driver))
+    }
+
+    fn is_restless(&self) -> bool {
+        true
+    }
+
+    fn pass(&mut self, _: Span, volts: f64, now: &mut Vec<(usize, f64)>) {
+        self.ohms = taken(self.takes.get(), volts, self.ohms, now);
+    }
+}
+
+/// A motor of four wires, whose coils are all there is of it in the circuit.
+#[derive(Debug, Default)]
+pub(super) struct FourWires {
+    /// What it shows, which is kept with what its legs hear.
+    shaft: Shaft,
+}
+
+impl State for FourWires {
+    fn save(&self, _: &mut Vec<u8>) {}
+
+    fn restore(&mut self, _: &mut &[u8]) -> Result<(), Unfit> {
+        Ok(())
+    }
+}
+
+impl Works for FourWires {
+    fn engine(&self) -> Option<Box<dyn Engine>> {
+        Some(Box::new(BipolarStepper::turning(self.shaft.clone())))
     }
 
     fn moves(&self) -> Moves {

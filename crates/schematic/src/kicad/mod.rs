@@ -74,6 +74,8 @@ pub struct Pad {
     pub is_joined: bool,
     /// What a person calls the leg that goes in it, or nothing.
     pub leg: String,
+    /// Whether that leg takes more than a pin of the chip gives.
+    pub is_heavy: bool,
 }
 
 /// Something that is soldered on a board.
@@ -184,6 +186,7 @@ fn pieces(sheet: &write::Sheet<'_>) -> Vec<Piece> {
                  value: String,
                  (entry, drawing): (&Entry, &Drawing)| {
         let legs = part.and_then(|n| sheet.project.parts.get(n));
+        let heavy = legs.map_or(&[][..], |part| &part.kind.package().heavy);
         let legs = legs.map_or(&[][..], |part| part.kind.legs());
         let pad = |pin: &LibraryPin| {
             let is_it =
@@ -204,6 +207,7 @@ fn pieces(sheet: &write::Sheet<'_>) -> Vec<Piece> {
                     |(name, _)| name.clone(),
                 ),
                 is_joined: net.is_some(),
+                is_heavy: part.and(leg).is_some_and(|leg| heavy.contains(&leg)),
                 leg: match part {
                     Some(_) => leg.and_then(|n| legs.get(n)).map_or("", |leg| *leg),
                     None => &pin.name,

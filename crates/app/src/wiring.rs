@@ -450,6 +450,7 @@ mod tests {
                 "dht11" | "dht22" | "relay" => &["NC"],
                 "seven_segment" => &["DP"],
                 "shift_register" => &["Q7S"],
+                "a4988" => &["ENABLE", "MS1", "MS2", "MS3"],
                 _ => &[],
             };
             assert_eq!(free(kind), expected, "{kind:?}");

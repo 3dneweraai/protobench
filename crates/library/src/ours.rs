@@ -47,6 +47,8 @@ parts![
     "passive_buzzer",
     "servo",
     "stepper",
+    "nema17",
+    "a4988",
     "supply",
     "motor",
     "relay",

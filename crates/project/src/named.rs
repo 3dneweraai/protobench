@@ -41,6 +41,7 @@ impl Kind {
             Some(Unit::Farad) => capacitance(at),
             Some(Unit::Share) => format!("{:.digits$}%", at * 100.0),
             Some(Unit::Volt) => nominal(at, "V"),
+            Some(Unit::Ampere) => nominal(at, "A"),
             Some(Unit::Celsius) => format!("{at:.digits$} °C"),
             Some(Unit::Centimeters) => format!("{at:.digits$} cm"),
             Some(Unit::Percent) => format!("{at:.digits$}%"),

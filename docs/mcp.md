@@ -222,7 +222,7 @@ with the part it drives:
 | LiquidCrystal | `LiquidCrystal.h` | | the display with no I²C on its back, which is not on the bench |
 | SPI | `SPI.h` | `shift_register` | |
 | Stepper | `Stepper.h` | `stepper` | `Stepper(2048, IN1, IN3, IN2, IN4)`: the two in the middle swapped, and `setSpeed(15)` at most |
-| AccelStepper | `AccelStepper.h` | `stepper` | `AccelStepper(AccelStepper::FULL4WIRE, IN1, IN3, IN2, IN4)` |
+| AccelStepper | `AccelStepper.h` | `stepper`, or `nema17` on an `a4988` | `AccelStepper(AccelStepper::FULL4WIRE, IN1, IN3, IN2, IN4)`, or `AccelStepper(AccelStepper::DRIVER, STEP, DIR)` |
 | Wire, EEPROM, SoftwareSerial | `Wire.h`, `EEPROM.h`, `SoftwareSerial.h` | | |
 
 These are there too, and a sketch with them builds, but what they talk to is not

@@ -161,7 +161,7 @@ impl Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 19] = [
+pub(crate) const EXAMPLES: [Example; 20] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -201,6 +201,16 @@ pub(crate) const EXAMPLES: [Example; 19] = [
         project: include_str!("../../../examples/turntable/turntable.json"),
         firmware: "turntable.hex",
         hex: include_str!("../../../examples/turntable/turntable.hex"),
+    },
+    Example {
+        name: ["Conveyor belt", "Esteira"],
+        about: [
+            "Each press of a button takes a belt 12 cm on, slowly at first and slowly at the end",
+            "Cada toque num botão leva a esteira 12 cm adiante, começando e parando devagar",
+        ],
+        project: include_str!("../../../examples/conveyor/conveyor.json"),
+        firmware: "conveyor.hex",
+        hex: include_str!("../../../examples/conveyor/conveyor.hex"),
     },
     Example {
         name: ["Automatic light", "Luz automática"],
@@ -356,7 +366,7 @@ pub(crate) const EXAMPLES: [Example; 19] = [
 
 /// What each program that comes with Protobench was made from, by the name
 /// of what it compiles to.
-pub(crate) const SOURCES: [(&str, &str); 17] = [
+pub(crate) const SOURCES: [(&str, &str); 18] = [
     ("blink.hex", include_str!("../../../examples/blink/blink.c")),
     (
         "crossing.hex",
@@ -374,6 +384,10 @@ pub(crate) const SOURCES: [(&str, &str); 17] = [
     (
         "turntable.hex",
         include_str!("../../../examples/turntable/turntable.c"),
+    ),
+    (
+        "conveyor.hex",
+        include_str!("../../../examples/conveyor/conveyor.c"),
     ),
     (
         "nightlight.hex",

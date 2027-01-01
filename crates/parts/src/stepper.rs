@@ -161,7 +161,7 @@ pub struct Steps {
 }
 state!(struct Steps { lost, is_clashing });
 
-/// What is seen of a geared motor by whoever draws it, or asks how it goes.
+/// What is seen of a stepper motor by whoever draws it, or asks how it goes.
 /// Cloned, it is the same one.
 #[derive(Debug, Clone, Default)]
 pub struct Shaft {
@@ -192,6 +192,12 @@ impl Shaft {
     /// longer than a program takes from one pin to the next.
     pub fn is_clashing(&self) -> bool {
         self.clash.get() != 0.0
+    }
+
+    /// Tells how far it turned, and how many steps it did not take.
+    pub(crate) fn tell(&self, degrees: f64, lost: f64) {
+        self.degrees.set(degrees);
+        self.lost.set(lost);
     }
 
     /// How its steps go.

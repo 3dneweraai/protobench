@@ -196,6 +196,9 @@ pub struct Group {
     pub all: Vec<usize>,
     /// Any one of these.
     pub any: Vec<usize>,
+    /// Legs of the part itself that one of `all` is joined by too, as RESET of
+    /// a driver is to its SLEEP. Joined to any other it is still loose.
+    pub or_to: Vec<usize>,
 }
 
 impl Group {
@@ -243,6 +246,8 @@ pub enum Unit {
     Share,
     /// V.
     Volt,
+    /// A.
+    Ampere,
     /// °C.
     Celsius,
     /// cm.
@@ -791,6 +796,8 @@ struct WrittenGroup {
     all: Vec<Which>,
     #[serde(default)]
     any: Vec<Which>,
+    #[serde(default)]
+    or_to: Vec<Which>,
 }
 
 impl WrittenGroup {
@@ -802,6 +809,7 @@ impl WrittenGroup {
             when: read(&self.when)?,
             all: read(&self.all)?,
             any: read(&self.any)?,
+            or_to: read(&self.or_to)?,
         })
     }
 }
@@ -1203,6 +1211,14 @@ impl Package {
         is_fed.then(|| self.limits.volts.unwrap_or(FED))
     }
 
+    /// The legs it gives a current between, one way or the other, as what
+    /// drives a motor does to each of its coils.
+    pub fn bridges(&self) -> Vec<(usize, usize)> {
+        let mut all = self.ways(|branch| branch.is == Element::Pushes);
+        all.retain(|(one, other)| self.legs[*one].pushes && self.legs[*other].pushes);
+        all
+    }
+
     /// Whether what goes through it first is what it takes for itself.
     fn is_module(&self) -> bool {
         self.branches.first().is_some_and(|b| b.how == How::Supply)
@@ -1331,6 +1347,7 @@ mod tests {
             when: vec![2, 4],
             all: vec![3],
             any: vec![5, 6],
+            or_to: vec![],
         };
         assert_eq!(relay.missing(|leg| leg == 0), [0_usize; 0]);
         assert_eq!(relay.missing(|leg| leg == 4), [3, 5, 6]);

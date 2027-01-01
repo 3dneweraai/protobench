@@ -70,8 +70,8 @@ macro_rules! own {
 
 /// The scenarios that come with the examples: the program of each, what the
 /// file is called, and its text.
-const OWN: [(&str, &str, &str); 16] = own!(
-    "blink" "chaser" "crossing" "dimmer" "fan" "melody" "nightlight" "parking" "plotter"
+const OWN: [(&str, &str, &str); 17] = own!(
+    "blink" "chaser" "conveyor" "crossing" "dimmer" "fan" "melody" "nightlight" "parking" "plotter"
     "rainbow" "safe" "talk" "thermometer" "turntable" "volume" "weather"
 );
 

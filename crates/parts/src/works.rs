@@ -125,6 +125,8 @@ pub fn works(id: &str, settings: &[Setting]) -> Option<Box<dyn Works>> {
         "shift_register" => Box::new(answers::Shifts),
         "servo" => Box::new(moves::Servo::default()),
         "stepper" => Box::new(moves::Stepper::default()),
+        "nema17" => Box::new(moves::FourWires::default()),
+        "a4988" => Box::new(moves::Driver::new(settings)),
         "motor" => Box::new(moves::Motor::default()),
         "relay" => Box::new(moves::Relay::default()),
         "supply" => Box::new(gives::Supply::new(settings)),

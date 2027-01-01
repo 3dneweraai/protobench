@@ -15,7 +15,7 @@ use protobench_contracts::{
 use crate::{
     Dial,
     modules::{describe, hear},
-    stepper::{Make, Rotor},
+    stepper::{Make, Rotor, Shaft},
 };
 
 /// A motor of 200 steps a turn and two coils of 1.7 A, a NEMA 17 as most
@@ -37,10 +37,11 @@ pub struct BipolarStepper {
     /// it does.
     look: Option<Time>,
     is_told: bool,
+    shaft: Shaft,
     now: Time,
 }
 state!(struct BipolarStepper {
-    volts, rotor, field, look, is_told, now,
+    volts, rotor, field, look, is_told, shaft, now,
 } leaves { descriptor });
 
 impl BipolarStepper {
@@ -64,6 +65,12 @@ impl BipolarStepper {
 
     /// A motor at rest.
     pub fn new() -> Self {
+        Self::turning(Shaft::default())
+    }
+
+    /// The same, seen by whoever holds `shaft`.
+    pub fn turning(shaft: Shaft) -> Self {
+        shaft.tell(0.0, 0.0);
         Self {
             descriptor: describe("nema17", &["A+", "A-", "B+", "B-"]),
             volts: [0.0; 4],
@@ -71,6 +78,7 @@ impl BipolarStepper {
             field: [0.0; 2],
             look: None,
             is_told: false,
+            shaft,
             now: Time::ZERO,
         }
     }
@@ -131,6 +139,7 @@ impl Engine for BipolarStepper {
             self.rotor.pass(at);
             self.look = (!self.rotor.is_still).then(|| at + Self::LOOK);
         }
+        self.shaft.tell(self.degrees(), self.lost());
         self.now = deadline;
         Ok(Stop::Deadline)
     }
@@ -143,7 +152,7 @@ impl Engine for BipolarStepper {
     }
 
     fn reset(&mut self) {
-        *self = Self::new();
+        *self = Self::turning(self.shaft.clone());
     }
 
     snapshots!();
@@ -156,7 +165,9 @@ pub struct StepDriver {
     descriptor: Descriptor,
     /// What its screw is set to, in amperes.
     limit: Dial,
-    volts: [f64; 15],
+    /// What it takes from the supply of the motor, for whoever asks.
+    takes: Dial,
+    volts: [f64; 16],
     /// Its inputs, by the pins they are: whether each is high.
     high: [bool; 8],
     /// Where it is in the turn of the field, in sixteenths of a step, 64 of
@@ -174,7 +185,7 @@ pub struct StepDriver {
     now: Time,
 }
 state!(struct StepDriver {
-    limit, volts, high, place, edge, wakes, ohms, given, shown, is_told, now,
+    limit, takes, volts, high, place, edge, wakes, ohms, given, shown, is_told, now,
 } leaves { descriptor });
 
 /// Its inputs, by their place among its pins.
@@ -184,12 +195,17 @@ const RESET: usize = 4;
 const SLEEP: usize = 5;
 const STEP: usize = 6;
 const DIR: usize = 7;
+const GROUND: usize = 8;
+const LOGIC: usize = 9;
+const MOTOR: usize = 15;
+/// Where each coil goes, from which to which its current is counted.
+const COILS: [[usize; 2]; 2] = [[11, 10], [12, 13]];
 
 impl StepDriver {
     /// Its pins, in the order of the board: down one side and up the other.
-    pub const PINS: [&'static str; 15] = [
-        "ENABLE", "MS1", "MS2", "MS3", "RESET", "SLEEP", "STEP", "DIR", "VDD", "GND", "1A", "1B",
-        "2A", "2B", "VMOT",
+    pub const PINS: [&'static str; 16] = [
+        "ENABLE", "MS1", "MS2", "MS3", "RESET", "SLEEP", "STEP", "DIR", "GND", "VDD", "1B", "1A",
+        "2A", "2B", "GND", "VMOT",
     ];
     /// Off while it is high. With nothing on it, it is low.
     pub const ENABLE: PinId = PinId(0);
@@ -205,15 +221,15 @@ impl StepDriver {
     /// Which way.
     pub const DIR: PinId = PinId(7);
     /// What feeds its logic, 3 to 5.5 V.
-    pub const VDD: PinId = PinId(8);
-    /// Ground.
-    pub const GND: PinId = PinId(9);
+    pub const VDD: PinId = PinId(9);
+    /// Ground. The board joins it to the other one, beside VMOT.
+    pub const GND: PinId = PinId(8);
     /// The first coil.
-    pub const COIL_1: [PinId; 2] = [PinId(10), PinId(11)];
+    pub const COIL_1: [PinId; 2] = [PinId(11), PinId(10)];
     /// The second.
     pub const COIL_2: [PinId; 2] = [PinId(12), PinId(13)];
     /// What feeds the motor, 8 to 35 V.
-    pub const VMOT: PinId = PinId(14);
+    pub const VMOT: PinId = PinId(15);
 
     /// What each of its switches keeps for itself.
     const SWITCH: f64 = 0.32;
@@ -228,10 +244,17 @@ impl StepDriver {
 
     /// A driver, and what its screw is set to, in amperes.
     pub fn new(limit: Dial) -> Self {
+        Self::taking(limit, Dial::new(0.0))
+    }
+
+    /// The same, which tells in `takes` how much it takes from the supply of
+    /// the motor, in amperes.
+    pub fn taking(limit: Dial, takes: Dial) -> Self {
         Self {
             descriptor: describe("a4988", &Self::PINS),
             limit,
-            volts: [0.0; 15],
+            takes,
+            volts: [0.0; 16],
             high: [false; 8],
             place: Self::HOME,
             edge: Time::ZERO,
@@ -246,12 +269,12 @@ impl StepDriver {
 
     /// Whether its logic has power.
     fn is_fed(&self) -> bool {
-        self.volts[8] - self.volts[9] >= 3.0
+        self.volts[LOGIC] - self.volts[GROUND] >= 3.0
     }
 
     /// What feeds the motor.
     fn motor(&self) -> f64 {
-        self.volts[14] - self.volts[9]
+        self.volts[MOTOR] - self.volts[GROUND]
     }
 
     /// Whether it holds the motor.
@@ -299,18 +322,20 @@ impl StepDriver {
             / self.motor()
     }
 
+    /// The voltage across each coil.
+    fn across(&self) -> [f64; 2] {
+        COILS.map(|[a, b]| self.volts[a] - self.volts[b])
+    }
+
     /// The current in each coil, by what is left of what it was given.
     fn flows(&self) -> [f64; 2] {
-        [0, 1].map(|n| {
-            let [a, b] = [self.volts[10 + 2 * n], self.volts[11 + 2 * n]];
-            let rest = self.given[n] - (a - b);
-            rest / (2.0 * Self::SWITCH)
-        })
+        let across = self.across();
+        [0, 1].map(|n| (self.given[n] - across[n]) / (2.0 * Self::SWITCH))
     }
 
     /// Its inputs, as its pins say.
     fn read(&mut self, at: Time) {
-        let [logic, ground] = [self.volts[8], self.volts[9]];
+        let [logic, ground] = [self.volts[LOGIC], self.volts[GROUND]];
         let before = self.high;
         if self.is_fed() {
             for (high, volts) in self.high.iter_mut().zip(self.volts) {
@@ -358,16 +383,15 @@ impl StepDriver {
             self.given = [0.0; 2];
             return [Drive::HighZ; 4];
         }
-        let (most, ground) = (self.motor(), self.volts[9]);
-        let flows = self.flows();
+        let (most, ground) = (self.motor(), self.volts[GROUND]);
+        let (flows, across) = (self.flows(), self.across());
         for (n, wants) in self.wants().into_iter().enumerate() {
             let given = self.given[n];
             if given != 0.0 {
-                let across = self.volts[10 + 2 * n] - self.volts[11 + 2 * n];
                 self.ohms[n] = if flows[n].abs() < Self::NOTHING {
                     f64::INFINITY
                 } else {
-                    (across / flows[n]).max(0.0)
+                    (across[n] / flows[n]).max(0.0)
                 };
             }
             let needs = if wants.abs() < Self::NOTHING {
@@ -385,7 +409,7 @@ impl StepDriver {
             resistance: Ohm(Self::SWITCH),
         };
         let [one, two] = self.given;
-        [at(one), at(-one), at(two), at(-two)]
+        [at(-one), at(one), at(two), at(-two)]
     }
 }
 
@@ -426,11 +450,12 @@ impl Engine for StepDriver {
         hear(&mut self.volts, input)?;
         self.read(at);
         self.is_told = true;
+        self.takes.set(self.amperes());
         Ok(())
     }
 
     fn reset(&mut self) {
-        *self = Self::new(self.limit.clone());
+        *self = Self::taking(self.limit.clone(), self.takes.clone());
     }
 
     snapshots!();
