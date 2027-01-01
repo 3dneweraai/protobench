@@ -43,6 +43,10 @@ pub(crate) fn settings(kind: Kind) -> Map<String, Value> {
     told
 }
 
+/// Where the libraries of the project go beside what an assistant told. It is
+/// no argument of a tool: see [`super::lending`].
+pub(crate) const LIBRARIES: &str = "libraries";
+
 /// What a part is told that is no setting of its kind.
 const PLACED: [&str; 8] = [
     "id", "kind", "legs", "stand", "quarters", "name", "locked", "notes",
@@ -50,9 +54,11 @@ const PLACED: [&str; 8] = [
 
 /// A kind from what was told of the part called `id`: what is left out is as
 /// it comes out of the box, and what its kind does not have is refused.
-pub(crate) fn kind_of(id: &str, told: &Map<String, Value>) -> Result<Kind, String> {
+/// `lent` are those of the libraries of the project.
+pub(crate) fn kind_of(id: &str, told: &Map<String, Value>, lent: &[Kind]) -> Result<Kind, String> {
     let name = told.get("kind").and_then(Value::as_str).unwrap_or_default();
-    let kinds = library::kinds();
+    let mut kinds = library::kinds();
+    kinds.extend(lent);
     let Some(usual) = kinds.iter().find(|kind| tag(**kind) == name) else {
         let mut all: Vec<String> = kinds.iter().map(|kind| tag(*kind)).collect();
         all.dedup();
@@ -97,9 +103,8 @@ pub(crate) fn kind_of(id: &str, told: &Map<String, Value>) -> Result<Kind, Strin
         let value = whole_number.map_or_else(|| value.clone(), |number| json!(number));
         whole.insert(key.clone(), value);
     }
-    whole.insert("kind".to_owned(), json!(name));
-    let kind: Kind =
-        serde_json::from_value(Value::Object(whole)).map_err(|e| format!("{id}: a {name}: {e}"))?;
+    let kind = usual.read_as(whole);
+    let kind = kind.map_err(|e| format!("{id}: a {name}: {e}"))?;
     kind.check_strictly().map_err(|e| format!("{id}: {e}"))?;
     Ok(kind)
 }
@@ -901,6 +906,11 @@ pub(crate) fn keep(told: &Value, was: &Project, laid: &mut Project) -> Result<()
 /// The project of what was told: parts in their holes and every wire.
 pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, String> {
     let mut project = Project::empty(name, firmware).on(board_of(told)?);
+    if !told[LIBRARIES].is_null() {
+        let named = serde_json::from_value(told[LIBRARIES].clone());
+        project.libraries = named.map_err(|e| e.to_string())?;
+    }
+    let lent = project.lent();
     sign(&mut project, told)?;
     let is_loose = match text(told, "layout") {
         None | Some("breadboard") => false,
@@ -930,7 +940,7 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
                 "every part needs an `id` of its own: two are called {id:?}"
             ));
         }
-        let kind = kind_of(id, part)?;
+        let kind = kind_of(id, part, &lent)?;
         let wrong = |e: serde_json::Error| format!("{id}: {e}");
         let field = |key: &str| part.get(key).filter(|value| !value.is_null()).cloned();
         let legs = field("legs").map(serde_json::from_value::<Vec<Terminal>>);
