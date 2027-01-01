@@ -541,21 +541,37 @@ mod tests {
         assert_eq!(Shut::Container.ready(), Ok(()));
     }
 
+    /// How long a command that is to be late is given, in milliseconds, one
+    /// try after the other: short where the computer has time, and longer
+    /// where the first was stopped before it did anything.
+    #[cfg(target_os = "linux")]
+    const LATE: [u64; 4] = [500, 4_000, 16_000, 60_000];
+
     #[cfg(target_os = "linux")]
     #[test]
     fn all_that_a_late_command_started_is_stopped_with_it() {
         use std::os::unix::process::CommandExt;
-        let kept = std::env::temp_dir().join(format!("{}-started", next()));
         // It starts another, tells its number, and waits for it.
-        let mut shell = Command::new("sh");
-        shell.args(["-c", "sleep 30 & echo $! > \"$0\"; wait"]);
-        shell.arg(&kept).process_group(0);
-        let short = Duration::from_millis(500);
-        let (ended, ..) = within(shell, "", Rest::Group, short).unwrap();
-        assert_eq!(ended, Ended::Late);
-        let started = std::fs::read_to_string(&kept).unwrap();
-        let _ = std::fs::remove_file(&kept);
-        let state = format!("/proc/{}/stat", started.trim());
+        const SCRIPT: &str = "sleep 600 & echo $! > \"$0\"; wait";
+        // On a full computer it is stopped before it started anything: then
+        // it has no number to tell, and the next one is given longer.
+        let mut started = None;
+        for patience in LATE {
+            let kept = std::env::temp_dir().join(format!("{}-started", next()));
+            let mut shell = Command::new("sh");
+            shell.args(["-c", SCRIPT]).arg(&kept).process_group(0);
+            let patience = Duration::from_millis(patience);
+            let (ended, ..) = within(shell, "", Rest::Group, patience).unwrap();
+            assert_eq!(ended, Ended::Late);
+            let told = std::fs::read_to_string(&kept).unwrap_or_default();
+            let _ = std::fs::remove_file(&kept);
+            started = told.trim().parse::<u32>().ok();
+            if started.is_some() {
+                break;
+            }
+        }
+        let started = started.expect("nothing was started, with a minute to");
+        let state = format!("/proc/{started}/stat");
         // Gone, or ended and waiting for whoever takes it away.
         let is_over = || match std::fs::read_to_string(&state) {
             Ok(state) => state
@@ -563,11 +579,11 @@ mod tests {
                 .is_some_and(|(_, is)| is.starts_with('Z')),
             Err(_) => true,
         };
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + Duration::from_secs(60);
         while !is_over() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(is_over(), "the process {} goes on", started.trim());
+        assert!(is_over(), "the process {started} goes on");
     }
 
     #[cfg(unix)]
