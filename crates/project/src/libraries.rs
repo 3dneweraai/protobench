@@ -297,4 +297,67 @@ mod tests {
         assert_eq!(project.libraries, []);
         assert!(project.is_whole());
     }
+
+    /// A flasher of the library of the tests, seen by the board on D2.
+    fn flashing() -> (Project, Pin) {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../library/tests/lamps");
+        let file = protobench_library::pack_folder(folder.as_ref()).unwrap();
+        let (sha256, _) = protobench_library::shelve("bea/lamps", &file).unwrap();
+        let text = r##"{
+            "format": 2, "name": "Flash", "license": "MIT", "firmware": "a.hex",
+            "libraries": [{"from": "bea/lamps", "commit": "COMMIT", "sha256": "HASH"}],
+            "parts": [
+                {"id": "U1", "kind": "bea/lamps:flasher", "ms": 20.0, "legs": ["a10", "a11", "a12"]},
+                {"id": "E1", "kind": "bea/lamps:lamp", "ohms": 470.0, "legs": ["c11", "c16"]}
+            ],
+            "wires": [
+                {"from": "5V", "to": "b10", "color": "#ff0000"},
+                {"from": "GND", "to": "b12", "color": "#000000"},
+                {"from": "GND2", "to": "d16", "color": "#000000"}
+            ]
+        }"##;
+        let text = text
+            .replace("COMMIT", &"1".repeat(40))
+            .replace("HASH", &sha256);
+        let project = Project::read(&text).unwrap();
+        let pin = project.libraries[0].clone();
+        (project, pin)
+    }
+
+    #[test]
+    fn a_part_of_a_library_that_is_here_runs_as_ours_do() {
+        let (project, _) = flashing();
+        assert!(project.is_whole() && project.missing().is_empty());
+        // A program that jumps to itself.
+        let mut built = crate::build(&project, &[0xcfff]).unwrap();
+        // Through the lamp, 470 ohms: nothing for 20 ms, and then what 5 V push
+        // through it and the 100 of the leg.
+        let through = |built: &crate::Built| built.currents(1)[0].abs();
+        for (ms, amperes) in [(15, 0.0), (35, 5.0 / 570.0), (55, 0.0), (75, 5.0 / 570.0)] {
+            let at = protobench_contracts::Time::ZERO + protobench_contracts::Span::from_ms(ms);
+            built.run_until(at).unwrap();
+            let got = through(&built);
+            assert!((got - amperes).abs() < 1e-4, "at {ms} ms: {got}");
+        }
+    }
+
+    #[test]
+    fn it_is_written_as_it_came_and_offered_beside_ours() {
+        let (project, pin) = flashing();
+        let again = Project::read(&serde_json::to_string(&project).unwrap()).unwrap();
+        assert_eq!(again, project);
+        let kinds = project.at_hand();
+        let ours = Kind::all_new().len();
+        let ids: Vec<_> = kinds[ours..]
+            .iter()
+            .map(|kind| &kind.package().id[..])
+            .collect();
+        assert_eq!(ids, ["bea/lamps:lamp", "bea/lamps:flasher"]);
+        // It is the library that was fixed, and not another under its name.
+        let other = Pin {
+            sha256: "0".repeat(64),
+            ..pin
+        };
+        assert!(shelved(&other).is_none());
+    }
 }

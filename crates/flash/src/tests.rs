@@ -7,6 +7,7 @@ use pollster::block_on;
 use crate::{
     BAUD, Board, Chip, Failure, Image, Lost, Problem, Progress, Sent, Transport, Way,
     fake::{Fake, Trouble},
+    fake_mega::FakeMega,
     identify, send,
 };
 
@@ -161,7 +162,11 @@ fn the_chip_of_another_board_is_refused_and_keeps_its_program() {
     let chip = Chip([0x1e, 0x95, 0x16]);
     let mut board = Fake::new().of(chip);
     let (result, _) = sent(&mut board, &image(200));
-    assert_eq!(result.unwrap_err().problem, Problem::OtherChip(chip));
+    let way = Way::UNO;
+    assert_eq!(
+        result.unwrap_err().problem,
+        Problem::OtherChip { chip, way }
+    );
     assert!(is_untouched(&board));
     block_on(board.pause(Duration::from_millis(20)));
     assert!(board.is_running());
@@ -222,7 +227,7 @@ fn a_page_that_reads_back_different_is_found_at_its_address() {
     let at = (300..1_000).find(|at| bytes.bytes()[*at] & 1 == 1).unwrap();
     let at = u16::try_from(at).unwrap();
     let (failure, _) = failure(Trouble::Worn(at));
-    assert_eq!(failure.problem, Problem::Differs { at });
+    assert_eq!(failure.problem, Problem::Differs { at: at.into() });
     assert!(failure.is_halfway);
 }
 
@@ -260,6 +265,70 @@ fn a_byte_lost_anywhere_never_passes_for_a_program_that_got_there() {
             sent(&mut board, &image).0.unwrap();
         }
         assert_eq!(&board.flash()[..300], image.bytes(), "byte {lost}");
+    }
+}
+
+/// A program for a Mega, past what 16 bits count when it is this large.
+fn for_mega(bytes: usize) -> Image {
+    let words: Vec<u16> = (0..bytes / 2)
+        .map(|n| u16::try_from(n * 7919 % 0xfff1).unwrap())
+        .collect();
+    Image::from_words(Way::MEGA, &words).unwrap()
+}
+
+#[test]
+fn a_program_for_a_mega_gets_there_whole_and_runs() {
+    // A few bytes, more than 64 KB, more than 128 KB, and all there is room for.
+    for bytes in [924, 0x1_0100, 0x2_0102, Way::MEGA.largest] {
+        let mut board = FakeMega::new();
+        let image = for_mega(bytes);
+        let mut told = Vec::new();
+        let sent = block_on(send(&mut board, &image, |at| told.push(at))).unwrap();
+        let is = Board {
+            chip: Chip::MEGA,
+            bootloader: (2, 10),
+            baud: BAUD,
+        };
+        assert_eq!((sent.board, sent.bytes), (is, bytes));
+        assert!(board.flash()[..bytes] == *image.bytes(), "{bytes}");
+        let page = bytes.next_multiple_of(256);
+        assert!(board.flash()[bytes..page].iter().all(|byte| *byte == 0xff));
+        assert!(board.flash()[page..].iter().all(|byte| *byte == 0xa5));
+        assert!(board.is_running());
+        assert_eq!(told.last(), Some(&Progress::Checking(bytes, bytes)));
+    }
+}
+
+#[test]
+fn an_uno_and_a_mega_are_told_from_one_another() {
+    let mut mega = FakeMega::new();
+    let board = block_on(identify(&mut mega, Way::MEGA)).unwrap();
+    assert_eq!(board.chip, Chip::MEGA);
+    assert!(mega.is_running() && mega.flash().iter().all(|byte| *byte == 0xa5));
+    // Neither takes what is for the other, and neither is changed.
+    let failure = block_on(send(&mut mega, &image(200), |_| {})).unwrap_err();
+    assert_eq!(failure.problem, Problem::NoAnswer);
+    assert!(mega.flash().iter().all(|byte| *byte == 0xa5));
+    let mut uno = Fake::new();
+    let failure = block_on(send(&mut uno, &for_mega(200), |_| {})).unwrap_err();
+    assert!(!failure.is_halfway && is_untouched(&uno));
+}
+
+#[test]
+fn a_byte_a_mega_loses_never_passes_for_a_program_that_got_there() {
+    let image = for_mega(300);
+    let mut board = FakeMega::new();
+    block_on(send(&mut board, &image, |_| {})).unwrap();
+    let whole = board.received();
+    for lost in 0..whole {
+        let mut board = FakeMega::new().losing(lost);
+        let sent = block_on(send(&mut board, &image, |_| {}));
+        if sent.is_ok() {
+            assert_eq!(&board.flash()[..300], image.bytes(), "byte {lost}");
+        } else {
+            block_on(send(&mut board, &image, |_| {})).unwrap();
+        }
+        assert_eq!(&board.flash()[..300], image.bytes(), "byte {lost}, again");
     }
 }
 
