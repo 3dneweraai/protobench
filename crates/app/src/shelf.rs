@@ -1629,12 +1629,14 @@ mod tests {
 
             harness.get_by_label(Group::Power.title()).click();
             harness.run_steps(3);
-            let power = [
-                Kind::ours("servo"),
-                Kind::ours("motor"),
-                Kind::ours("relay"),
-            ]
-            .map(library::title);
+            let power: Vec<Kind> = library::kinds()
+                .into_iter()
+                .filter(|kind| library::group(*kind) == Group::Power)
+                .collect();
+            for id in ["servo", "motor", "relay"] {
+                assert!(power.contains(&Kind::ours(id)), "{id}");
+            }
+            let power: Vec<String> = power.into_iter().map(library::title).collect();
             assert_eq!(names(&harness), power);
             picture(&mut harness, &format!("parts-group-{night}.png"));
             // Something looked for is looked for everywhere.
