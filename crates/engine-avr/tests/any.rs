@@ -113,6 +113,14 @@ fn either_stops_where_it_is_told_and_marks_what_is_looked_for() {
 }
 
 #[test]
+fn either_starts_in_a_bootloader_of_the_size_it_is_given() {
+    for (name, end) in AnyAvr::NAMES.into_iter().zip([0x8000, 0x4_0000]) {
+        let chip = any(name, &blinking()).with_bootloader_of(2_048);
+        assert_eq!(chip.program_counter(), end - 2_048, "{name}");
+    }
+}
+
+#[test]
 fn either_goes_back_to_where_it_was() {
     for name in AnyAvr::NAMES {
         let mut chip = any(name, &blinking());

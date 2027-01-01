@@ -101,6 +101,19 @@ impl AnyAvr {
         }
     }
 
+    /// As [`Atmega328p::with_bootloader_of`].
+    ///
+    /// # Panics
+    ///
+    /// When no fuse of the chip says so many.
+    #[must_use]
+    pub fn with_bootloader_of(self, bytes: usize) -> Self {
+        match self {
+            Self::Atmega328p(chip) => Self::Atmega328p(chip.with_bootloader_of(bytes)),
+            Self::Atmega2560(chip) => Self::Atmega2560(chip.with_bootloader_of(bytes)),
+        }
+    }
+
     /// How many bytes of flash it has.
     pub fn flash_size(&self) -> u32 {
         match self {
