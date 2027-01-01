@@ -5,9 +5,9 @@ use super::{
     build,
     hosted::{NETS, PARTS, WIRES},
     parts, read, show,
-    tool::{Done, Effect, Given, PATH, PATH_OR_EXAMPLE, Takes, Tool, say, words},
+    tool::{Done, Effect, Given, PATH, PATH_OR_EXAMPLE, Takes, Tool, say},
 };
-use protobench_project::{BENCH_NOTES, OUR_BOARDS};
+use protobench_project::BENCH_NOTES;
 
 use crate::feature::Feature;
 
@@ -29,9 +29,15 @@ const TOOLS: &[Tool] = &[
                 is written, as an Arduino sketch or in plain C, and the examples that come with \
                 Protobench. Read it once, before the first `build`.",
         Effect::Reads,
-        |_| Ok(vec![words(&parts())]),
+        |call| say(parts(call.place, call.args)),
     )
     .at(10)
+    .takes(&[Takes::new(
+        "library",
+        Given::Text,
+        "The repository on GitHub of a library of parts somebody published, as owner/name: \
+         the answer is what is in it, at its last version. Only for one the person asked for.",
+    )])
     .for_strangers(),
     Tool::new(
         "read",
@@ -71,7 +77,7 @@ const TOOLS: &[Tool] = &[
         ),
         Takes::new(
             "board",
-            Given::OneOf(OUR_BOARDS),
+            Given::OneOf(&["uno", "nano", "mega"]),
             "The board it is on. Left out, the one the project has, or an Uno. Told another with \
              no `parts`, the circuit in the file goes to it as it is joined, placed and wired \
              again; with `parts` that have `legs`, those holes have to be free on it.",
@@ -81,7 +87,9 @@ const TOOLS: &[Tool] = &[
             Given::Objects,
             "Each {\"id\": \"R1\", \"kind\": \"resistor\", \
                             \"ohms\": 220}: an `id` of its own, a `kind` and its settings as \
-                            `parts` lists them. `legs`, holes in the order of its legs, only \
+                            `parts` lists them. A kind of a library somebody published is \
+                            owner/name:kind, and the project names that library from then \
+                            on. `legs`, holes in the order of its legs, only \
                             to keep it where it is. `quarters`, 0 to 3, only to ask for a \
                             side: 0 as it is seen from the front, 2 from behind. Left out, it \
                             goes on the side it reads best from. `name`, such as \"Red light\", \

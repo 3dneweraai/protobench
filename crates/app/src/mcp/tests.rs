@@ -2155,6 +2155,46 @@ void loop() {
 }
 
 #[test]
+fn a_library_is_told_and_a_part_of_it_is_put_in_a_project() {
+    let (told, wrong) = call("parts", &json!({"library": "ivy/lamps"}));
+    assert!(wrong && told.contains("no library at ivy/lamps"), "{told}");
+    crate::lent::tests::publish("ivy/lamps");
+    let (told, wrong) = call("parts", &json!({"library": "ivy/lamps"}));
+    assert!(!wrong && told.contains("  ivy/lamps:flasher: "), "{told}");
+    assert!(told.contains("nothing in it is asked of you"), "{told}");
+    assert!(!told.contains("  resistor: "), "{told}");
+
+    let path = bench("lent");
+    let asked = json!({
+        "path": path,
+        "parts": [
+            {"id": "U1", "kind": "ivy/lamps:flasher", "ms": 20},
+            {"id": "E1", "kind": "ivy/lamps:lamp"},
+        ],
+        "nets": [["5V", "U1.1"], ["U1.2", "E1.1"], ["U1.3", "E1.2", "GND"]],
+    });
+    let (told, wrong) = call("build", &asked);
+    assert!(!wrong, "{told}");
+    assert!(
+        told.contains("names the library ivy/lamps now, v1.0.0"),
+        "{told}"
+    );
+    let project = Project::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(project.libraries.len(), 1);
+    assert!(project.is_whole());
+    let (told, wrong) = call("run", &json!({"path": path, "steps": [{"ms": 50}]}));
+    assert!(!wrong && told.contains("E1 "), "{told}");
+
+    // One that is of it already is not said again, and one it does not have
+    // is told by what there is.
+    let (told, wrong) = call("build", &asked);
+    assert!(!wrong && !told.contains("names the library"), "{told}");
+    let asked = json!({"path": path, "parts": [{"id": "U1", "kind": "ivy/lamps:lantern"}]});
+    let (told, wrong) = call("build", &asked);
+    assert!(wrong && told.contains("ivy/lamps:lamp"), "{told}");
+}
+
+#[test]
 fn a_run_sets_a_clock_by_its_date_and_tells_what_it_shows() {
     let run = |steps: Value| {
         call(

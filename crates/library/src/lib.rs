@@ -27,7 +27,7 @@ pub mod symbol;
 
 pub use blank::Placed;
 pub use board::{
-    Board, BoardPin, Gives, InKicad, Light, OnDesk, Piece, PieceKind, Program, Supply, Usb,
+    Board, BoardPin, Buses, Gives, InKicad, Light, OnDesk, Piece, PieceKind, Program, Supply, Usb,
 };
 pub use boards::{OUR_BOARDS, our_boards};
 pub use circuit::{Diode, Element, Junction, Lit, Model, Npn};

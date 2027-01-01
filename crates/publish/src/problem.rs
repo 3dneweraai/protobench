@@ -1,5 +1,7 @@
 use std::fmt;
 
+use protobench_library::NotThis;
+
 use crate::http::Response;
 
 /// Why something could not be done on GitHub.
@@ -24,6 +26,9 @@ pub enum Problem {
     NoLibrary(String),
     /// What is there is not a library, or not the one that was named, and why.
     NotALibrary(String),
+    /// That library says something that is not known here, as one for a newer
+    /// Protobench does, in words.
+    ANewerLibrary(String),
     /// That is not the address of a repository.
     NotAnAddress(String),
     /// Every name tried for the repository was taken.
@@ -76,6 +81,15 @@ fn said(response: &Response) -> String {
     message.chars().take(160).collect()
 }
 
+impl From<NotThis> for Problem {
+    fn from(wrong: NotThis) -> Self {
+        match wrong {
+            NotThis::Newer(why) => Self::ANewerLibrary(why),
+            wrong => Self::NotALibrary(wrong.to_string()),
+        }
+    }
+}
+
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -92,6 +106,10 @@ impl fmt::Display for Problem {
                 "there is no library at {at}, or it is private and this has no key that reads it"
             ),
             Self::NotALibrary(why) => write!(f, "that library cannot be used: {why}"),
+            Self::ANewerLibrary(why) => write!(
+                f,
+                "that library may be for a newer Protobench than this one: {why}"
+            ),
             Self::NotAnAddress(text) => {
                 write!(f, "{text} is not a repository: write it as owner/name")
             }

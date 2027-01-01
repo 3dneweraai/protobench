@@ -1,0 +1,228 @@
+//! The chip of a board, of whichever family: what it has is told here with no
+//! program and no chip.
+
+use protobench_contracts::{PinId, PinUse, Span, Time};
+use protobench_core::{Bench, EngineId};
+use protobench_engine_avr::{AnyAvr, Model};
+use protobench_engine_esp::{Chip as _, Esp32c3};
+use protobench_parts::{Framing, Line};
+
+use crate::{Board, Problem};
+
+/// A chip the program simulates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chip {
+    /// One of the AVR, which the debugger and the panels look inside.
+    Avr(Model),
+    /// The ESP32-C3 of Espressif, with its flash beside it.
+    Esp32c3,
+}
+
+/// The timers of an AVR: none of them has more.
+const TIMERS: usize = 6;
+/// The pins of an ESP32-C3 that its flash is on.
+const ITS_FLASH: std::ops::RangeInclusive<u16> = 12..=17;
+/// The last of its pins.
+const LAST: u16 = 21;
+/// Those its first converter measures. The second has one more, which the
+/// maker of the chip says not to use.
+const MEASURED: std::ops::RangeInclusive<u16> = 0..=4;
+
+impl Chip {
+    /// The chip with this name, as a board has it: `atmega328p`, `esp32c3`.
+    pub fn named(name: &str) -> Option<Self> {
+        if name == "esp32c3" {
+            return Some(Self::Esp32c3);
+        }
+        Model::named(name).map(Self::Avr)
+    }
+
+    /// The one of the AVR it is, if it is one.
+    pub fn avr(self) -> Option<Model> {
+        match self {
+            Self::Avr(model) => Some(model),
+            Self::Esp32c3 => None,
+        }
+    }
+
+    /// A pin by its name in the datasheet: `PB5`, `GPIO8`. `None` when the chip
+    /// has not that one, or needs it for itself.
+    pub fn pin_named(self, name: &str) -> Option<PinId> {
+        match self {
+            Self::Avr(model) => model.pin_named(name),
+            Self::Esp32c3 => {
+                let digits = name.strip_prefix("GPIO")?;
+                let is_plain = digits.len() == 1 || !digits.starts_with('0');
+                let pin: u16 = digits.parse().ok().filter(|_| is_plain)?;
+                (pin <= LAST && !ITS_FLASH.contains(&pin)).then_some(PinId(pin))
+            }
+        }
+    }
+
+    /// The pins of its I²C, `SDA` and `SCL`, and of its SPI, `SCK`, `MOSI`,
+    /// `MISO` and `SS`. `None` of one that has them wherever a program says.
+    pub(crate) fn buses(self) -> Option<([PinId; 2], [PinId; 4])> {
+        self.avr().map(|model| (model.two_wire(), model.spi()))
+    }
+
+    /// The bytes of its flash.
+    pub fn flash(self) -> u32 {
+        match self {
+            Self::Avr(model) => model.flash(),
+            Self::Esp32c3 => 4 << 20,
+        }
+    }
+
+    /// The bytes of memory it has.
+    pub fn ram(self) -> usize {
+        match self {
+            Self::Avr(model) => model.ram().len(),
+            Self::Esp32c3 => 400 << 10,
+        }
+    }
+
+    /// Whether a pin does more than measure.
+    pub fn is_digital(self, pin: PinId) -> bool {
+        self.avr().is_none_or(|model| model.place(pin).is_some())
+    }
+
+    /// Whether the voltage of a pin can be measured, where it is a fact of the
+    /// chip and not of its name on a board.
+    pub(crate) fn measures(self, pin: PinId) -> bool {
+        self == Self::Esp32c3 && MEASURED.contains(&pin.0)
+    }
+
+    /// Whether a pin is of one of its serial ports, when each has pins of its
+    /// own.
+    pub fn talks(self, pin: PinId) -> bool {
+        self.avr()
+            .is_some_and(|model| model.serials().concat().contains(&pin))
+    }
+
+    /// Whether a pin can interrupt the program.
+    pub fn interrupts(self, pin: PinId) -> bool {
+        self.avr()
+            .is_none_or(|model| model.interrupts().contains(&pin))
+    }
+
+    /// Whether a timer can have a pin up for a share of the time.
+    pub fn dims(self, pin: PinId) -> bool {
+        self.avr().is_none_or(|model| {
+            let mut timers = 0..TIMERS;
+            timers.any(|timer| model.outputs(timer).contains(&pin))
+        })
+    }
+
+    /// Puts the chip of a board on a bench with a program in its flash, and
+    /// gives the line to its serial port.
+    pub(crate) fn put(
+        bench: &mut Bench,
+        board: Board,
+        program: &[u16],
+    ) -> Result<(EngineId, Line), Problem> {
+        match board.chip() {
+            Self::Avr(model) => {
+                let avr = model.with(program, board.clock(), board.logic());
+                let avr = avr.map_err(Problem::Flash)?;
+                let port = avr.serial();
+                let line = Line::new(move || {
+                    let setup = port.setup();
+                    Framing {
+                        bit: setup.bit,
+                        bits: setup.bits,
+                        odd: setup.odd,
+                        stops: setup.stops,
+                        sends: setup.sends,
+                        listens: setup.listens,
+                    }
+                });
+                Ok((bench.add(avr), line))
+            }
+            Self::Esp32c3 => {
+                let image: Vec<u8> = program.iter().flat_map(|word| word.to_le_bytes()).collect();
+                let chip = Esp32c3::new(Esp32c3::ROM, &image, board.logic());
+                let chip = chip.map_err(Problem::Chip)?;
+                Ok((bench.add(chip), Line::new(|| USUAL)))
+            }
+        }
+    }
+
+    /// What the program of a chip on a bench does with a pin.
+    pub(crate) fn pin_use(self, bench: &Bench, id: EngineId, pin: PinId) -> PinUse {
+        let does = match self {
+            Self::Avr(_) => bench.engine::<AnyAvr>(id).map(|chip| chip.pin_use(pin)),
+            Self::Esp32c3 => bench.engine::<Esp32c3>(id).map(|chip| chip.pin_use(pin)),
+        };
+        does.unwrap_or_default()
+    }
+
+    /// The instant a chip on a bench got to.
+    pub(crate) fn time(self, bench: &Bench, id: EngineId) -> Option<Time> {
+        match self {
+            Self::Avr(_) => bench.engine(id).map(AnyAvr::time),
+            Self::Esp32c3 => bench
+                .engine::<Esp32c3>(id)
+                .map(protobench_contracts::Engine::now),
+        }
+    }
+}
+
+/// How the frames of a chip with the USB inside are, which nobody sees: the
+/// bytes go by the cable as they are, and this is what programs ask for.
+const USUAL: Framing = Framing {
+    bit: Span::from_ps(1_000_000_000_000 / 115_200),
+    bits: 8,
+    odd: None,
+    stops: 1,
+    sends: true,
+    listens: true,
+};
+
+/// A flash as its bytes, as a build of the ESP32 makes it, in the words a
+/// project has its program in. What is erased at its end is left out.
+pub fn program_of_image(image: &[u8]) -> Vec<u16> {
+    let end = image.iter().rposition(|byte| *byte != 0xff);
+    let image = &image[..end.map_or(0, |last| last + 1)];
+    let words = image.chunks(2);
+    words
+        .map(|two| u16::from_le_bytes([two[0], two.get(1).copied().unwrap_or(0xff)]))
+        .collect()
+}
+
+/// What the USB inside a chip sent and was sent since the last time, between
+/// it and the line.
+pub(crate) fn carry(bench: &mut Bench, id: EngineId, line: &Line) {
+    let now = bench.now();
+    let is_typed = line.next().is_some_and(|at| at <= now);
+    let Some(chip) = bench.engine_mut::<Esp32c3>(id) else {
+        return;
+    };
+    if is_typed {
+        chip.type_usb(now, &line.typed(now));
+    }
+    line.hear(chip.take_usb().into_iter().map(|(_, byte)| byte));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pin_of_a_c3_is_one_its_flash_is_not_on() {
+        let chip = Chip::named("esp32c3").unwrap();
+        assert_eq!(chip.pin_named("GPIO8"), Some(PinId(8)));
+        assert_eq!(chip.pin_named("GPIO21"), Some(PinId(21)));
+        for not in ["GPIO12", "GPIO17", "GPIO22", "GPIO08", "GPIO", "PB5", "8"] {
+            assert_eq!(chip.pin_named(not), None, "{not}");
+        }
+        assert!(chip.measures(PinId(4)) && !chip.measures(PinId(5)));
+        assert_eq!(Chip::named("esp8266"), None);
+    }
+
+    #[test]
+    fn an_image_is_words_with_nothing_erased_at_its_end() {
+        assert_eq!(program_of_image(&[1, 2, 3, 0xff, 0xff]), [0x0201, 0xff03]);
+        assert_eq!(program_of_image(&[1, 2, 0xff, 3]), [0x0201, 0x03ff]);
+        assert_eq!(program_of_image(&[0xff; 9]), [0_u16; 0]);
+    }
+}

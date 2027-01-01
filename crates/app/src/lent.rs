@@ -56,6 +56,26 @@ pub(crate) fn whole(project: Project) -> Result<Project, String> {
     whole_by(project, folder().as_deref(), from_github)
 }
 
+/// The last version of the library in a repository, at hand from here on.
+///
+/// # Errors
+///
+/// Returns why there is none to have.
+pub(crate) fn newest(from: &str) -> Result<Pin, String> {
+    #[cfg(test)]
+    let Brought { pin, file } = tests::published(from)?;
+    #[cfg(not(test))]
+    let Brought { pin, file } = {
+        let key = key_of(from);
+        let bring = Bring::new(from, None, key.as_deref().map(str::trim));
+        ask(bring, key.is_some())?
+    };
+    let told = |wrong: String| format!("the library {from}: {wrong}");
+    shelve_pinned(&pin, &file).map_err(|wrong| told(wrong.to_string()))?;
+    remember(&pin, &file);
+    Ok(pin)
+}
+
 /// The key that reads a library: that of the terminal, when there is one, or
 /// the one that was given in the window, for this library alone.
 fn key_of(from: &str) -> Option<String> {
@@ -123,8 +143,8 @@ fn keep(kept: &Path, file: &[u8]) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::cell::Cell;
+pub(crate) mod tests {
+    use std::cell::{Cell, RefCell};
 
     use protobench_library::pack_folder;
 
@@ -149,6 +169,30 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    thread_local! {
+        /// The repositories a test has a library in.
+        static PUBLISHED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Whoever asks on this thread finds the library of the tests in there.
+    pub(crate) fn publish(from: &str) {
+        PUBLISHED.with_borrow_mut(|all| all.push(from.to_owned()));
+    }
+
+    pub(super) fn published(from: &str) -> Result<Brought, String> {
+        if !PUBLISHED.with_borrow(|all| all.iter().any(|one| one == from)) {
+            return Err(format!("there is no library at {from}"));
+        }
+        let (file, _) = lamps(from);
+        let pin = Pin {
+            from: from.to_owned(),
+            version: Some("v1.0.0".to_owned()),
+            commit: "1".repeat(40),
+            sha256: hash(&file),
+        };
+        Ok(Brought { pin, file })
     }
 
     /// A library nobody has, and a project with a part of it.

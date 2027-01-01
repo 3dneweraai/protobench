@@ -24,7 +24,7 @@ macro_rules! boards {
 
 // A board is added by its folder and by its line here. One that stands on the
 // breadboard is `drawn` from its folder.
-boards!["uno", "nano" drawn, "mega" drawn];
+boards!["uno", "nano" drawn, "mega" drawn, "esp32c3_supermini" drawn];
 
 static BOARDS: LazyLock<Vec<Board>> = LazyLock::new(|| {
     let read = |(id, (text, drawing)): (&&str, &(&str, Option<&str>))| {
