@@ -42,7 +42,7 @@ pub enum Stage {
 /// [`Assembly::project`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum What {
-    /// The Arduino Uno.
+    /// The Arduino.
     Board,
     /// The breadboard.
     Breadboard,
@@ -102,7 +102,8 @@ impl Assembly {
         let mut built = Project {
             parts: Vec::new(),
             wires: Vec::new(),
-            breadboard: false,
+            // One that stands on it is nowhere without it.
+            breadboard: self.project.board.is_on_breadboard(),
             ..self.project.clone()
         };
         let done = self.steps.iter().take(done).map(|step| step.what);

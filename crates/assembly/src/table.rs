@@ -2,7 +2,9 @@
 //! makes of them.
 
 use protobench_library::RealLegs;
-use protobench_project::{COLUMNS, NetKind, Netlist, Part, Project, Terminal, WIRE_COLORS, Wire};
+use protobench_project::{
+    Board, COLUMNS, NetKind, Netlist, Part, Project, Terminal, WIRE_COLORS, Wire,
+};
 
 /// The colors of ground and of the 5 V, which the bench shows them in whatever
 /// their wires say.
@@ -35,8 +37,11 @@ pub(crate) fn as_built(project: &Project) -> (Project, Vec<Vec<Terminal>>) {
 /// Every hole something is in.
 fn taken(project: &Project) -> Vec<Terminal> {
     let wires = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
+    // The pins of a board that stands there too.
+    let board = project.board.stands_in().map(|(_, hole)| hole);
     wires
         .chain(project.parts.iter().flat_map(Part::holes))
+        .chain(board)
         .collect()
 }
 
@@ -47,9 +52,10 @@ fn hole(row: u8, column: i16) -> Option<Terminal> {
         .then_some(Terminal::Hole { row, column })
 }
 
-/// Whether nothing at all is in the five holes this one is of.
-fn is_free(taken: &[Terminal], hole: Terminal) -> bool {
-    !taken.iter().any(|other| other.is_joined_to(hole))
+/// Whether nothing at all is in the five holes this one is of, and nothing is
+/// over it.
+fn is_free(board: Board, taken: &[Terminal], hole: Terminal) -> bool {
+    !board.is_over(hole) && !taken.iter().any(|other| other.is_joined_to(hole))
 }
 
 /// Takes the ends of wires that are on the strip of one hole to that of
@@ -95,7 +101,7 @@ fn four_legs(project: &mut Project, part: usize) {
     if column != c || a.min(b) != 4 || a.max(b) != 5 {
         return;
     }
-    let taken = taken(project);
+    let (board, taken) = (project.board, taken(project));
     for by in [APART, -APART] {
         let there = |row: u8, by: i16| hole(row, i16::from(column) + by);
         let (Some(near), Some(far)) = (there(a, by), there(b, by)) else {
@@ -103,8 +109,10 @@ fn four_legs(project: &mut Project, part: usize) {
         };
         // What it covers between its legs has to be free too.
         let under = [there(a, by / 2), there(b, by / 2)];
-        let is_covered = under.iter().flatten().any(|hole| taken.contains(hole));
-        if is_covered || !is_free(&taken, near) || !is_free(&taken, far) {
+        let mut under = under.iter().flatten();
+        let is_covered = under.any(|hole| taken.contains(hole) || board.is_over(*hole));
+        let has_room = [near, far].iter().all(|hole| is_free(board, &taken, *hole));
+        if is_covered || !has_room {
             continue;
         }
         // The second leg moves, or the first when that one is held.
@@ -132,16 +140,16 @@ fn three_legs(project: &mut Project, part: usize) -> Option<Vec<Terminal>> {
     if row != r || (a - b).abs() != 2 {
         return None;
     }
-    let taken = taken(project);
+    let (board, taken) = (project.board, taken(project));
     let between = hole(row, i16::midpoint(a, b))?;
-    if !is_free(&taken, between) {
+    if !is_free(board, &taken, between) {
         return None;
     }
     for (moves, stays, from) in [(1, a, other), (0, b, one)] {
         let gone = if moves == 1 { b } else { a };
         // On the other side of the leg that stays.
         let third = hole(row, stays + (stays - gone) / 2);
-        let Some(third) = third.filter(|third| is_free(&taken, *third)) else {
+        let Some(third) = third.filter(|third| is_free(board, &taken, *third)) else {
             continue;
         };
         if take_along(project, part, from, between) {

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use protobench_library::{Note as Told, RealLegs};
 use protobench_project::{
-    BANDS, Both, Good, Jumper, Kind, Part, Terminal, WIRE_NAMES, bands, wire_color,
+    BANDS, Board, Both, Good, Jumper, Kind, Part, Terminal, WIRE_NAMES, bands, wire_color,
 };
 
 use crate::{Assembly, Stage, Step, What};
@@ -106,8 +106,9 @@ impl Assembly {
     /// What a step says.
     pub fn words(&self, step: Step) -> Words {
         match step.what {
+            What::Board if self.project.board.is_on_breadboard() => self.standing_words(),
             What::Board => Words {
-                title: both("Arduino Uno", "Arduino Uno"),
+                title: self.project.board.called().map(str::to_owned),
                 name: None,
                 spots: Vec::new(),
                 notes: vec![
@@ -126,11 +127,19 @@ impl Assembly {
                 name: None,
                 spots: Vec::new(),
                 notes: vec![
-                    note(
-                        "To the right of the Arduino, with column 1 on the left and row a on your \
-                         side.",
-                        "À direita do Arduino, com a coluna 1 na esquerda e a linha a do seu lado.",
-                    ),
+                    if self.project.board.is_on_breadboard() {
+                        note(
+                            "With column 1 on the left and row a on your side.",
+                            "Com a coluna 1 na esquerda e a linha a do seu lado.",
+                        )
+                    } else {
+                        note(
+                            "To the right of the Arduino, with column 1 on the left and row a on \
+                             your side.",
+                            "À direita do Arduino, com a coluna 1 na esquerda e a linha a do seu \
+                             lado.",
+                        )
+                    },
                     note(
                         "The rails go by their lines: red is +, and blue or black is −.",
                         "Os trilhos vão pela cor da linha: vermelha é +, e azul ou preta é −.",
@@ -158,13 +167,42 @@ impl Assembly {
         }
     }
 
+    /// The step of a board that goes in the breadboard, with the holes of the
+    /// four pins at its corners.
+    fn standing_words(&self) -> Words {
+        let board = self.project.board;
+        let spots = corners(board).into_iter().map(|(name, at)| Spot {
+            leg: Some([format!("pin {name}"), format!("pino {name}")]),
+            at,
+            words: [format!("hole {at}"), format!("furo {at}")],
+        });
+        Words {
+            title: board.called().map(str::to_owned),
+            name: None,
+            spots: spots.collect(),
+            notes: vec![
+                care(
+                    "Keep the USB cable out until the last step.",
+                    "Deixe o cabo USB fora até o último passo.",
+                ),
+                note(
+                    "It goes across the gap, with the USB socket to the left. See that every pin \
+                     is over its hole, and press it down by both ends, a little at a time.",
+                    "Ela atravessa o vão, com a entrada USB pra esquerda. Veja se cada pino está \
+                     em cima do seu furo, e aperte pelas duas pontas, um pouco de cada vez.",
+                ),
+            ],
+        }
+    }
+
     fn wire_words(&self, n: usize) -> Words {
         let Some(wire) = self.project.wires.get(n) else {
             return nothing();
         };
         // The end on the board first, where the eye starts from.
         let mut ends = [wire.from, wire.to];
-        ends.sort_by_key(|end| !end.is_on_board());
+        let board = self.project.board;
+        ends.sort_by_key(|end| !end.is_on_board() && board.pin_by(*end).is_none());
         let spots = ends.map(|at| Spot {
             leg: None,
             at,
@@ -354,9 +392,49 @@ impl Assembly {
                 });
                 legs.next().unwrap_or_else(|| self.project.place_words(at))
             }
-            at => self.project.place_words(at),
+            at => {
+                let [english, portuguese] = self.project.place_words(at);
+                // By its number and by the pin it is in line with, to be sure.
+                match self.printed(at) {
+                    Some(pin) => [
+                        format!("{english}, in line with pin {pin}"),
+                        format!("{portuguese}, alinhado com o pino {pin}"),
+                    ],
+                    None => [english, portuguese],
+                }
+            }
         }
     }
+
+    /// What is printed on the board that stands there, by the pin that is
+    /// joined to a hole.
+    fn printed(&self, at: Terminal) -> Option<&'static str> {
+        let mut pins = self.project.board.stands_in();
+        let (pin, _) = pins.find(|(_, hole)| hole.is_joined_to(at))?;
+        Some(pin.print.as_str())
+    }
+}
+
+/// The pins at the corners of a board that stands on the breadboard, by what is
+/// printed beside each, and their holes: the first and the last of each row.
+pub(crate) fn corners(board: Board) -> Vec<(&'static str, Terminal)> {
+    let all: Vec<_> = board.stands_in().collect();
+    let row = |at: Terminal| match at {
+        Terminal::Hole { row, .. } => Some(row),
+        _ => None,
+    };
+    let is_end = |n: usize| {
+        let own = row(all[n].1);
+        let before = n.checked_sub(1).map(|n| row(all[n].1));
+        let after = all.get(n + 1).map(|(_, at)| row(*at));
+        before != Some(own) || after != Some(own)
+    };
+    let ends = (0..all.len()).filter(|n| is_end(*n));
+    ends.map(|n| {
+        let (pin, at) = all[n];
+        (pin.print.as_str(), at)
+    })
+    .collect()
 }
 
 /// A step of something that is not there. No step is.
