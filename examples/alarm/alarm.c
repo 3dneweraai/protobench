@@ -131,19 +131,25 @@ static void set(unsigned char from, const unsigned char *bytes, unsigned char co
 }
 
 // Reads them. The clock answers with the time as it was when it was asked: a
-// second that passes half way does not mix two times.
-static void get(unsigned char from, unsigned char *bytes, unsigned char count) {
+// second that passes half way does not mix two times. If nobody answers there is
+// nothing to read, and it says so.
+static unsigned char get(unsigned char from, unsigned char *bytes, unsigned char count) {
     bus(1 << TWSTA);
     send(CLOCK << 1);
     send(from);
     bus(1 << TWSTA);
     send(CLOCK << 1 | 1);
+    if ((TWSR & 0xf8) != 0x40) {
+        stop();
+        return 0;
+    }
     while (count--) {
         // The last one is refused, which is how the clock knows it is over.
         bus(count ? 1 << TWEA : 0);
         *bytes++ = TWDR;
     }
     stop();
+    return 1;
 }
 
 // Its numbers have a decimal digit in each half.
@@ -201,8 +207,14 @@ int main(void) {
     unsigned char shown = 0xff, told = 0xff;
     for (;;) {
         unsigned char now[7], status;
-        get(0, now, 7);
-        get(STATUS, &status, 1);
+        if (!get(0, now, 7) || !get(STATUS, &status, 1)) {
+            PORTB &= ~(1 << PB0);
+            command(0x80 | 0x40 | 1);
+            print("   No clock   ");
+            shown = 0xff;
+            wait(50);
+            continue;
+        }
         if (!(PIND & 1 << PD4) && status & RANG) {
             // Written as a zero, a flag goes out; the others are left alone.
             status &= ~RANG;

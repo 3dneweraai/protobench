@@ -929,17 +929,38 @@ fn a_clock_is_heard_once_the_program_asks_it_the_time() {
 fn the_older_clock_is_not_heard_on_three_volts() {
     let hex = include_str!("../../../examples/alarm/alarm.hex");
     let program = parse_hex(hex).unwrap();
-    let on = |kind, feeds| {
+    let on = |kind, volts| {
+        let parts = [
+            ("PS1", Kind::ours("supply").with("volts", volts)),
+            ("U1", Kind::ours(kind)),
+        ];
         let wires = [
+            ["GND", "PS1.-"],
             ["GND", "U1.GND"],
-            [feeds, "U1.VCC"],
+            ["PS1.+", "U1.VCC"],
             ["A4", "U1.SDA"],
             ["A5", "U1.SCL"],
         ];
-        Run::new(table(&[("U1", Kind::ours(kind))], &wires), &program).after(300)
+        Run::new(table(&parts, &wires), &program).after(300)
     };
-    on("ds1307", "5V").works("U1", Deed::IsHeard);
-    on("ds3231", "3V3").works("U1", Deed::IsHeard);
-    let step = on("ds1307", "3V3").stops("U1", Deed::IsHeard);
+    on("ds1307", 5.0).works("U1", Deed::IsHeard);
+    on("ds3231", 3.3).works("U1", Deed::IsHeard);
+    let step = on("ds1307", 3.3).stops("U1", Deed::IsHeard);
     assert_eq!(step.check, Check::Powered { least: 4.5 });
+}
+
+/// The example goes on when its clock is not there, and says it.
+#[test]
+fn the_alarm_clock_says_that_no_clock_answers() {
+    let text = include_str!("../../../examples/alarm/alarm.json");
+    let hex = include_str!("../../../examples/alarm/alarm.hex");
+    let mut project = Project::read(text).unwrap();
+    // The two wires of its bus.
+    let bus = ["e23", "d24"].map(|hole| Terminal::parse(hole).unwrap());
+    let wires = project.wires.len();
+    project.wires.retain(|wire| !bus.contains(&wire.to));
+    assert_eq!(project.wires.len(), wires - 2);
+    let run = Run::new(project, &parse_hex(hex).unwrap()).after(600);
+    let [_, second] = run.built.screen(run.part("LCD1")).unwrap().lines();
+    assert_eq!(second, "    No clock    ");
 }
