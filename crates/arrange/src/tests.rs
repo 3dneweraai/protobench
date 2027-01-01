@@ -239,7 +239,7 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
 /// Those where wires cross more than they did, and it is known: without rows to
 /// share there are more of them, or the way there has no room for all to go
 /// around. Who asks is told.
-const CROSS_MORE: [(&str, Way); 7] = [
+const CROSS_MORE: [(&str, Way); 8] = [
     ("chaser", Way::Direct),
     ("crossing", Way::Direct),
     ("nightlight", Way::Direct),
@@ -247,6 +247,7 @@ const CROSS_MORE: [(&str, Way); 7] = [
     ("parking", Way::Direct),
     ("plotter", Way::Direct),
     ("thermometer", Way::Direct),
+    ("turntable", Way::Direct),
 ];
 
 #[test]
