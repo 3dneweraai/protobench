@@ -1,10 +1,10 @@
 //! What has to be joined, as a list of things to do: for each net, the pins of
 //! the board it can take, those it has to reach, and the legs.
 
-use protobench_project::{NetKind, Netlist, Project, Terminal};
+use protobench_project::{Board, NetKind, Netlist, Project, Terminal};
 use protobench_view::Scene;
 
-use crate::place::{Point, flat, point};
+use crate::place::{Point, flat, hole, holes_of, point, strip, terminal};
 
 /// Somewhere a wire can end, and where that is.
 pub(crate) type Port = (Terminal, Point);
@@ -16,6 +16,9 @@ pub(crate) struct Joint {
     /// Groups of pins that are joined inside the board, and which of each are
     /// free. Power is the first, and only the grounds are more than one.
     pub(crate) pins: Vec<Vec<Port>>,
+    /// The strips of the breadboard those pins are in, for a board that stands
+    /// on it: a leg there needs no wire.
+    pub(crate) own: Vec<usize>,
     /// The legs to give a place, or that have one in a hole.
     pub(crate) legs: Vec<(usize, usize)>,
     /// The ends of legs that lie on the desk and stay there. Any number of
@@ -39,22 +42,25 @@ pub(crate) enum Stuck {
     Pins(Vec<Terminal>),
 }
 
-/// The three grounds of the board are one pin, and all others are one each.
-fn ports(pin: Terminal) -> Vec<Terminal> {
-    match pin {
-        Terminal::Ground => vec![
-            Terminal::Ground,
-            Terminal::GroundAlso(2),
-            Terminal::GroundAlso(3),
-        ],
-        pin => vec![pin],
+/// Where a wire to a pin can go: in it, or in any other that is the same inside
+/// the board, as the grounds are. Of a board that stands on the breadboard, in
+/// the holes that are joined to those.
+fn ports(board: Board, pin: Terminal) -> Vec<Terminal> {
+    let same = |other: &&Terminal| other.is_joined_to(pin);
+    let same = board.takes().iter().filter(same).copied();
+    if !board.is_on_breadboard() {
+        return same.collect();
     }
+    let holes = same.filter_map(|pin| hole(board.seat(pin)?));
+    let holes = holes.flat_map(|seat| holes_of(strip(seat))).map(terminal);
+    holes.filter(|hole| !board.is_over(*hole)).collect()
 }
 
 /// Every net with something to join. `stays` is whether each part keeps its
 /// legs where they are.
 pub(crate) fn joints(
     project: &Project,
+    board: Board,
     netlist: &Netlist,
     scene: &Scene,
     stays: &[bool],
@@ -64,6 +70,7 @@ pub(crate) fn joints(
         let mut joint = Joint {
             kind: net.kind,
             pins: Vec::new(),
+            own: Vec::new(),
             legs: Vec::new(),
             loose: Vec::new(),
         };
@@ -84,11 +91,17 @@ pub(crate) fn joints(
             }
         }
         for pin in &net.pins {
-            let free = ports(*pin).into_iter();
+            let free = ports(board, *pin).into_iter();
             let free = free.filter(|port| !plugged.iter().any(|(_, end)| end == port));
             joint
                 .pins
                 .push(free.map(|port| (port, point(port))).collect());
+        }
+        if board.is_on_breadboard() {
+            let holes = joint.pins.iter().flatten().filter_map(|(at, _)| hole(*at));
+            joint.own = holes.map(strip).collect();
+            joint.own.sort_unstable();
+            joint.own.dedup();
         }
         // The pins power comes from go first.
         let is_main = |pins: &Vec<Port>| {

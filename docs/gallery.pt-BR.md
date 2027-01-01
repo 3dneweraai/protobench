@@ -14,17 +14,21 @@ projetos da nossa própria conta.
 
 ## Quem está nela
 
-Só quem disse sim. Um projeto não entra na galeria só por ser público no GitHub:
-o repositório dele tem um tópico a mais, `protobench-gallery`, que ninguém põe lá
-além do autor. Por enquanto isso se faz no GitHub, ao lado de "About" na página
-do repositório, em "Topics".
+Só quem disse sim. Um projeto não entra na galeria só por ser público no GitHub. A
+janela pergunta, no painel do GitHub, e até você ligar a resposta é não.
 
-- **Para entrar**: o tópico, num repositório público que tenha um projeto. Ele
-  aparece em cerca de duas horas.
-- **Para sair**: tire o tópico, deixe o repositório privado ou apague-o. Ele some
-  também em cerca de duas horas. Não guardamos cópia de projeto nenhum: o que a
+- **Para entrar**: ligue **Mostrar na galeria pública**, quando o projeto já
+  estiver no seu GitHub. Ele aparece em cerca de duas horas. Uma cópia que alguém
+  faça dele não entra por causa disso, nem o seu próximo projeto.
+- **Para sair**: desligue, desvincule o projeto, deixe o repositório privado ou
+  apague-o. Ele some também em cerca de duas horas. Não guardamos cópia de projeto nenhum: o que a
   galeria tem dele é uma linha de uma lista, refeita a cada vez.
 - **No máximo 24 projetos de cada conta**, os mais novos.
+
+A resposta fica no GitHub e em nenhum outro lugar, como um tópico a mais do
+repositório, `protobench-gallery`. Dá para pôr e tirar por lá também, ao lado de
+"About" na página do repositório, e a janela mostra como está cada vez que o
+painel é aberto.
 
 ## O que ela mostra de você
 

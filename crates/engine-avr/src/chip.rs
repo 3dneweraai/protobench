@@ -241,7 +241,8 @@ pub(crate) enum Reg {
     Spi(u8),
     Bus(u8),
     Converter(u8),
-    Serial(u8),
+    /// One of the registers of a serial port.
+    Serial(u8, u8),
     Comparator,
     Watchdog,
     /// `MCUSR`, `MCUCR` and `SPMCSR`.
@@ -273,7 +274,7 @@ impl Reg {
                 | Self::Spi(1)
                 | Self::Bus(_)
                 | Self::Converter(2..)
-                | Self::Serial(0)
+                | Self::Serial(_, 0)
                 | Self::StackLow
                 | Self::StackHigh
                 | Self::Flags
@@ -372,7 +373,8 @@ pub(crate) trait Chip: Item {
     const COMPARED: [Spot; 2];
     const SPI: SpiPins;
     const TWI: TwiPins;
-    const SERIAL: SerialPins;
+    type Serials<T: Item>: Many<T>;
+    const SERIALS: Self::Serials<SerialPins>;
 
     /// What is at an address of the I/O.
     #[inline]
