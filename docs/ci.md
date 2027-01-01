@@ -85,7 +85,10 @@ reads, machines the next pull request waits for: twenty run at a time, and no
 more.
 
 Each nightly run (`.github/workflows/nightly.yml`) adds what needs C libraries
-or a machine that is not always free: simavr, ngspice and macOS.
+or a machine that is not always free: simavr, ngspice and macOS. Another
+(`.github/workflows/real-programs.yml`) fetches
+[programs of other people](real-programs.md) and runs them unchanged. It is no
+gate, and a pull request gets it only when it changes their lists.
 
 
 ## What it is built from

@@ -147,8 +147,25 @@ impl Line {
         self.0.broken.load(Ordering::Relaxed)
     }
 
+    /// Takes what was typed up to an instant: for who has no wire between the
+    /// chip and the cable, and gives it the bytes.
+    pub fn typed(&self, until: Time) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        while self.next().is_some_and(|at| at <= until) {
+            bytes.extend(self.pop());
+        }
+        bytes
+    }
+
+    /// The chip said these, with no wire in between.
+    pub fn hear(&self, bytes: impl IntoIterator<Item = u8>) {
+        for byte in bytes {
+            self.say(byte);
+        }
+    }
+
     /// The instant the next byte to send was typed at.
-    fn next(&self) -> Option<Time> {
+    pub fn next(&self) -> Option<Time> {
         if self.waiting() == 0 {
             return None;
         }

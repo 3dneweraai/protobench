@@ -96,8 +96,9 @@ try {
     await tab.shoot(`${picture}-${width}-heard.png`, false);
     await click(...loudspeaker);
     same(await sounds(), false, "whether it is heard when it is muted");
+    await evaluate("sound.loud.length = 0");
     await click(...loudspeaker);
-    same(await sounds(), true, "whether it is heard again");
+    await until("sound.loud.some((loud) => loud > 0)", "it is not heard again", 30);
   }
   same(tab.strays, [], "what was asked of other places");
   same(tab.errors, [], "what the page logged");

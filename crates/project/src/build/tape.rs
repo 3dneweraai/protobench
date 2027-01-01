@@ -719,7 +719,7 @@ impl Built {
         if !matches!(ran, Ok(()) | Err(BenchError::Paused)) {
             // It is done again up to the instruction that went wrong, which
             // is not. Of what else goes wrong, nothing is.
-            let chip = self.avr().map(AnyAvr::time);
+            let chip = self.board.chip().time(&self.bench, self.chip);
             let is_chip = matches!(ran, Err(BenchError::Engine { .. }));
             let good = chip.filter(|to| is_chip && (from..=deadline).contains(to));
             if let Some(to) = good.filter(|to| *to > from) {

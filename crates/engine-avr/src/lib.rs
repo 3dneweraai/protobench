@@ -103,6 +103,6 @@ pub use engine::{FlashError, HexError, parse_hex};
 pub use look::{ConverterLook, register_name};
 pub use model::Model;
 pub use pads::{ADC6, ADC7, PINS, Pads, Port, pb, pc, pd};
+pub use protobench_contracts::{PinUse, Reads};
 pub use serial::{Serial, SerialSetup};
 pub use timer::{Counts, Look as TimerLook, OutputLook, Wave};
-pub use uses::{PinUse, Reads};
