@@ -7,7 +7,7 @@ coisa em qualquer um dos dois. O Mega tem um maior, um ATmega2560 nos mesmos 16 
 | | Uno | Nano | Mega |
 | --- | --- | --- | --- |
 | Onde fica | ao lado da protoboard | em pé nela, por cima do vão | ao lado da protoboard |
-| Pinos | D0 a D13, A0 a A5 | os mesmos, com A6, A7 e 3V3 | D0 a D53, A0 a A15 |
+| Pinos | D0 a D13, A0 a A5 | os mesmos, com A6 e A7 | D0 a D53, A0 a A15 |
 | Com PWM | 3, 5, 6, 9, 10, 11 | os mesmos | 2 a 13, 44, 45, 46 |
 | I²C: SDA e SCL | A4 e A5 | A4 e A5 | 20 e 21 |
 | SPI: SCK, MOSI, MISO, SS | 13, 11, 12, 10 | 13, 11, 12, 10 | 52, 51, 50, 53 |
@@ -49,6 +49,12 @@ Um sketch que diz `digitalWrite(13, HIGH)` é o mesmo nas três. Um programa em 
 que chama as portas do chip pelo nome, como `PORTB`, compila pro Mega e mexe em outros
 pinos: o pino 13 é o `PB5` no Uno e o `PB7` no Mega. O programa avisa quando o seu faz
 isso.
+
+## Os 3,3 V de uma placa
+
+Cada uma das três tem um pino 3V3, pra peça que o 5 V queimaria. Ele dá até 50 mA pra
+tudo o que está nele junto, que é o que a Arduino diz de cada placa. Se pedirem mais do
+que isso, você fica sabendo, e também se ele for ligado no GND ou no 5V.
 
 ## Um Nano na protoboard
 

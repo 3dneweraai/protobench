@@ -171,7 +171,7 @@ fn is_held_back(project: &Project, facts: &Facts, part: usize) -> bool {
     !findings(&made, Some(facts))
         .iter()
         .any(|found| match found.trouble {
-            Trouble::Short => true,
+            Trouble::Short | Trouble::LowShort { .. } => true,
             Trouble::NoResistor { .. } => found.parts.contains(&part),
             _ => false,
         })

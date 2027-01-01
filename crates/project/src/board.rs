@@ -255,6 +255,13 @@ impl Board {
         &self.known().others
     }
 
+    /// The most a pin that gives a voltage of its own gives, in amperes, where
+    /// that is known.
+    pub fn most_from(self, at: Terminal) -> Option<f64> {
+        let name = at.to_string();
+        self.package().pin(&name)?.amps
+    }
+
     /// Whether it stands on the breadboard, with its pins in the holes, and not
     /// beside it.
     pub fn is_on_breadboard(self) -> bool {
@@ -482,11 +489,17 @@ mod tests {
         assert_eq!(nano.chip_pin(at("A7")), Some(protobench_engine_avr::ADC7));
         assert_eq!(nano.others(), [(at("3V3"), Volt(3.3))]);
 
+        for board in Board::all() {
+            assert_eq!(board.others(), [(at("3V3"), Volt(3.3))], "{}", board.id());
+            assert_eq!(board.most_from(at("3V3")), Some(0.05));
+            assert_eq!(board.most_from(at("5V")), None);
+        }
+
         let uno = Board::default();
         assert!(!uno.is_on_breadboard() && uno.seats().is_empty());
         assert!(!uno.is_over(at("c1")) && !uno.is_over(at("D5")));
         assert_eq!((uno.seat(at("D5")), uno.pin_by(at("g8"))), (None, None));
-        assert!(uno.has(at("GND3")) && !uno.has(at("D14")) && !uno.has(at("3V3")));
+        assert!(uno.has(at("GND3")) && !uno.has(at("D14")) && uno.has(at("3V3")));
         assert!(!uno.has(at("A6")) && !uno.has(at("A7")));
     }
 

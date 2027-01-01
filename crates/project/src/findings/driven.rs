@@ -26,11 +26,7 @@ impl Search<'_> {
             ends.extend(
                 legs.filter_map(|(part, leg)| project.parts[*part].legs.get(*leg).copied()),
             );
-            if net == wiring.five {
-                ends.push(Terminal::Five);
-            } else if net == wiring.ground {
-                ends.push(Terminal::Ground);
-            }
+            ends.extend(wiring.power_at(net));
             // Of two generators the first tells of both.
             let mut later = wiring.generators[n + 1..].iter();
             let other = later.find(|(on, other, _)| *on == net && *other != generator);

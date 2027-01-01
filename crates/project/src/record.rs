@@ -80,6 +80,9 @@ pub struct Record {
     pins: Vec<(Terminal, Worst)>,
     chip: Worst,
     supply: Worst,
+    /// What its 3.3 V gave, over what it can, and for how many steps in a row.
+    low: Worst,
+    low_heavy: u32,
     /// What burned each part that did.
     burnt: Vec<Option<f64>>,
     /// Steps in a row in which the board gave more than it can.
@@ -156,6 +159,11 @@ impl Record {
         self.heavy = if is_heavy { self.heavy + 1 } else { 0 };
         let over = (self.heavy >= HEAVY).then_some(supplied);
         self.supply.hold(over, now);
+
+        let low = built.supplied_low().filter(|(now, most)| now > most);
+        self.low_heavy = low.map_or(0, |_| self.low_heavy + 1);
+        let over = low.filter(|_| self.low_heavy >= HEAVY);
+        self.low.hold(over.map(|(low, _)| low), now);
     }
 
     /// Takes note of what a bench itself knows at any instant, with nothing
@@ -202,6 +210,8 @@ impl Record {
             pins: self.pins.clone(),
             chip: self.chip,
             supply: self.supply,
+            low: self.low,
+            low_heavy: self.low_heavy,
             heavy: self.heavy,
             uses: self.uses.clone(),
             burnt: self.burnt.clone(),
@@ -223,7 +233,9 @@ impl Record {
         let both = both.chain(&mut then.fed);
         let pins = then.pins.iter_mut().chain(&mut then.volts);
         let pins = pins.map(|(_, worst)| worst);
-        let all = both.chain(pins).chain([&mut then.chip, &mut then.supply]);
+        let all = both
+            .chain(pins)
+            .chain([&mut then.chip, &mut then.supply, &mut then.low]);
         for worst in all {
             worst.hold(None, now);
         }
@@ -255,6 +267,7 @@ impl Record {
             pins: over(&self.pins),
             chip: self.chip.most(),
             supply: self.supply.most(),
+            low: self.low.most(),
             burnt: self.burnt.clone(),
         }
     }
@@ -280,6 +293,8 @@ pub struct Facts {
     pub(crate) chip: Option<f64>,
     /// What everything on 5 V took together.
     pub(crate) supply: Option<f64>,
+    /// What everything on 3.3 V took together.
+    pub(crate) low: Option<f64>,
     burnt: Vec<Option<f64>>,
 }
 
@@ -304,6 +319,7 @@ impl Facts {
             pins: Vec::new(),
             chip: None,
             supply: None,
+            low: None,
             burnt: Vec::new(),
         }
     }

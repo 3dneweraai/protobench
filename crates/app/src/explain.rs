@@ -3,6 +3,7 @@
 use protobench_contracts::PinId;
 use protobench_project::{
     Along, Asked, Board, Keys, Kind, Panel, Range, Screen, Terminal, Unit, date, guide::Now,
+    nominal,
 };
 use protobench_view::Thing;
 
@@ -683,13 +684,22 @@ fn about_pin(board: Board, pin: Terminal) -> String {
             .to_owned();
         }
         Terminal::Three => {
-            return tr(
-                "3.3 V all the time, for the parts that 5 V would burn. It gives much less \
-                 current than the 5 V does.",
-                "3,3 V o tempo todo, para as peças que o 5 V queimaria. Dá bem menos corrente do \
-                 que o 5 V.",
-            )
-            .to_owned();
+            let Some(most) = board.most_from(Terminal::Three) else {
+                return tr(
+                    "3.3 V all the time, for the parts that 5 V would burn. It gives much less \
+                     current than the 5 V does.",
+                    "3,3 V o tempo todo, para as peças que o 5 V queimaria. Dá bem menos corrente \
+                     do que o 5 V.",
+                )
+                .to_owned();
+            };
+            let told = tr(
+                "3.3 V all the time, for the parts that 5 V would burn. It gives up to {most} in \
+                 all, much less than the 5 V does.",
+                "3,3 V o tempo todo, para as peças que o 5 V queimaria. Dá até {most} no total, \
+                 bem menos do que o 5 V.",
+            );
+            return told.replace("{most}", &nominal(most, "A"));
         }
         _ => {}
     }
@@ -785,10 +795,6 @@ fn about_other_pin(board: Board, name: &str) -> String {
              joined to the power jack on a board that has one.",
             "Por onde a energia entra sem o USB, de 7 a 12 V. Passa pelo regulador, e está ligado \
              ao conector de energia na placa que tem um.",
-        ),
-        "3V3" => tr(
-            "3.3 V, for parts that 5 V would damage. It gives little current, about 50 mA.",
-            "3,3 V, pra peças que o 5 V estragaria. Dá pouca corrente, uns 50 mA.",
         ),
         "RST" | "RST2" => tr(
             "Joined to GND, it restarts the program, as the button does.",
@@ -1161,10 +1167,10 @@ pub(crate) mod tests {
         let pins = (0..14).map(Terminal::Digital);
         let pins = pins.chain((0..6).map(Terminal::Analog));
         things.extend(
-            pins.chain([Terminal::Ground, Terminal::Five])
+            pins.chain([Terminal::Ground, Terminal::Five, Terminal::Three])
                 .map(Thing::Pin),
         );
-        let others = ["SCL", "SDA", "AREF", "NC", "IOREF", "RST", "3V3", "VIN"];
+        let others = ["SCL", "SDA", "AREF", "NC", "IOREF", "RST", "VIN"];
         things.extend(others.map(Thing::OtherPin));
         things.extend(["a1", "j30", "T+3", "B-9"].map(|h| Thing::Hole(terminal(h))));
         for thing in things {

@@ -28,7 +28,7 @@
   "headers": [
     {"at": [150, 50], "pins": [
       {"name": "D13", "chip": "PB5"},
-      {"name": "3V3", "gives": {"volts": 3.3}},
+      {"name": "3V3", "gives": {"volts": 3.3}, "amps": 0.05},
       {"name": "AREF", "print": "REF"},
       {"name": "A0", "chip": "PC0"},
       {"name": "A1", "chip": "PC1"},
