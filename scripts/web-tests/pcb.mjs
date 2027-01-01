@@ -57,8 +57,13 @@ const ordered = async ({ call, evaluate, page, served }) => {
 
 export const test = async (web) => {
   await ordered(web);
+  // With the bench paused the picture stands still, but for the board.
   await web.open();
+  await web.type(" ", "Space", 32);
+  const before = await web.settled();
   await web.press("pcb");
-  await web.save("pcb", await web.settled());
+  const board = await web.settled();
+  await web.save("pcb", board);
+  if (board === before) throw new Error("the button opened no board");
   if (web.asked.length) throw new Error("GitHub was asked for something");
 };
