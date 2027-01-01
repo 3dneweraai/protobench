@@ -32,7 +32,10 @@ they are the circuit of the project, and a test does that for every example.
 ## The order
 
 1. **The boards.** The Arduino with its USB cable out, and the breadboard beside
-   it. All else is placed from them.
+   it. All else is placed from them. An Arduino Nano goes in the breadboard, so
+   that one is laid first, and the step tells the holes of the four pins at the
+   corners of the Nano. From there on a hole in line with one of its pins is told
+   with the pin.
 2. **The parts.** First what only fits across the gap, such as a chip or a
    digit; then buttons and knobs; then from the lowest to the tallest, for a hand
    to reach the holes; and last what stands beside the breadboard. Those of a

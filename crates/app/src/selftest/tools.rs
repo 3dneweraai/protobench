@@ -34,8 +34,8 @@ use crate::{
 pub(super) const TOOLS: &[Tool] = &[
     Tool::new(
         "selftest",
-        "Test the wiring of a real Uno",
-        "Feels what is wired to the pins of the real Arduino Uno at a port, and tells where it \
+        "Test the wiring of a real board",
+        "Feels what is wired to the pins of the real Arduino at a port, and tells where it \
          is not what a project, or `example:<name>`, says: a part the wrong way round, a leg or \
          a wire one row over, one that is missing, two rows that touch. Only when the person \
          asks for it: a test program takes the place of the one on the board for some seconds, \
@@ -57,8 +57,8 @@ pub(super) const TOOLS: &[Tool] = &[
     ])),
     Tool::new(
         "compare",
-        "Compare a real Uno with the simulated one",
-        "Runs the program of a project, or of `example:<name>`, on the real Arduino Uno at a \
+        "Compare a real board with the simulated one",
+        "Runs the program of a project, or of `example:<name>`, on the real Arduino at a \
          port and on the simulated one, and tells where they part and what most likely makes \
          them: by what they print, when the program talks on its serial port, and by the levels \
          of its pins when it does not. Only when the person asks for it: the program the board \

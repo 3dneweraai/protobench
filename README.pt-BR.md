@@ -125,6 +125,7 @@ Cada coisa que o Protobench faz tem uma página, em inglês, em [docs](docs/).
 Para começar:
 
 - [As peças](docs/parts.md) que existem, e todas funcionam.
+- [A placa](docs/boards.pt-BR.md) de um projeto: um Arduino Uno ou um Nano.
 - [Os arquivos e o código](docs/code.md), em C ou como sketch de Arduino,
   escritos e compilados também na página,
   [sem nada instalado](docs/compiling-in-the-page.pt-BR.md).

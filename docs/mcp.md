@@ -147,7 +147,7 @@ code has. A sketch has `setup()` and `loop()` and no `main()`, or includes
 the chip. The source is kept beside the project, `<name>.ino` for a sketch and
 `<name>.c` for C, and goes to GitHub with it.
 
-A sketch is compiled for the Uno by arduino-cli, as the Arduino IDE does it,
+A sketch is compiled for the board of the project by arduino-cli, as the Arduino IDE does it,
 with the Arduino core for AVR. The server looks for it in this order:
 
 1. the program named by `PROTOBENCH_ARDUINO_CLI`;
@@ -239,8 +239,8 @@ program knows it from that.
 
 What of the Arduino world is not there:
 
-- Another board. There is the Uno, and its chip starts the sketch at once,
-  with no bootloader before it.
+- A board that is not an Uno or a Nano. The chip of either starts the sketch at
+  once, with no bootloader before it.
 - Another library. The image fetches none when a sketch asks for one, and
   `build` then names it and says which ones there are. With an arduino-cli of
   your own, a sketch has the libraries installed in it; a part that is not on

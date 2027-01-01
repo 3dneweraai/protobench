@@ -21,7 +21,8 @@ Click on the empty bench, and then on **Build it for real** in the panel beside
 it. Or press **D**. On a phone it is on the bar, or in the menu at its end.
 
 The bench is now empty but for the Arduino, and the panel says what to do with
-it. When it is done, press **Next**, or the key **→**.
+it. An Arduino Nano goes in the breadboard: there you begin with the breadboard,
+and the Nano is the step after it. When it is done, press **Next**, or the key **→**.
 
 ## One step
 
