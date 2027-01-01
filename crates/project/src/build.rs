@@ -734,11 +734,11 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
     };
     rail(Terminal::Ground, Volt(0.0))?;
     let supply = rail(Terminal::Five, volts)?;
-    let mut low = None;
+    let mut low_from = None;
     for (at, volts) in board.others() {
         if nets.contains_key(at) {
             let from = rail(*at, *volts)?;
-            low = low.or(board.most_from(*at).map(|most| (from, most)));
+            low_from = low_from.or(board.most_from(*at).map(|most| (from, most)));
         }
     }
     let mut pins = Vec::new();
@@ -810,7 +810,7 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
         heeds,
         harms,
         supply,
-        low,
+        low: low_from,
         tape: None,
         log: None,
         generators,
