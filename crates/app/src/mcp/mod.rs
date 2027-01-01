@@ -88,8 +88,8 @@ Boards, told to `build` as `board`: `uno`, an Arduino Uno beside the breadboard,
 there is when none is told; and `nano`, an Arduino Nano, which stands on the breadboard: when the \
 person has one, or wants it small. Each is an ATmega328P at 16 MHz and 5 V. Pins: D0 to D13, A0 \
 to A5, 5V, GND (GND2 and GND3 are the same ground, at the other holes the board has for it). The \
-Nano has 3V3 as well. There is no VIN or AREF here, nor A6 and A7 of the Nano, nor 3.3V of the Uno.
-  D0-D7 are PD0-PD7, D8-D13 are PB0-PB5, A0-A5 are PC0-PC5 (ADC0-5). PWM comes out of D6 D5 \
+Nano has 3V3 as well, and A6 and A7, which only analogRead: no pinMode, no digital use. There is no VIN or AREF here, nor 3.3V of the Uno.
+  D0-D7 are PD0-PD7, D8-D13 are PB0-PB5, A0-A5 are PC0-PC5 (ADC0-5), and A6 and A7 of a Nano are ADC6 and ADC7. PWM comes out of D6 D5 \
 (timer 0), D9 D10 (timer 1), D11 D3 (timer 2). INT0 is D2, INT1 is D3. D13 has the board's own \
 LED. A pin gives 40 mA at most.
 Breadboard: columns 1 to 30, rows a to j, in lower case: d13 is a hole and D13 is a pin. In a \
