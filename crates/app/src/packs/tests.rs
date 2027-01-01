@@ -62,14 +62,20 @@ fn lamps() -> Vec<u8> {
     pack_folder(folder.as_ref()).unwrap()
 }
 
-/// A project with a flasher and a lamp of a library of `owner`.
-fn flashing(owner: &str) -> Opened {
+/// A project with a flasher and a lamp of this library.
+fn flashing(pin: &Pin) -> Opened {
+    let Pin {
+        from,
+        version,
+        commit,
+        sha256,
+    } = pin;
     let text = serde_json::json!({
         "format": 2, "name": "Flash", "license": "MIT", "firmware": "blink.hex",
-        "libraries": [{"from": format!("{owner}/lamps"), "commit": "1".repeat(40), "sha256": hash(&lamps())}],
+        "libraries": [{"from": from, "version": version, "commit": commit, "sha256": sha256}],
         "parts": [
-            {"id": "U1", "kind": format!("{owner}/lamps:flasher"), "ms": 20.0, "legs": ["a10", "a11", "a12"]},
-            {"id": "E1", "kind": format!("{owner}/lamps:lamp"), "ohms": 470.0, "legs": ["c11", "c16"]},
+            {"id": "U1", "kind": format!("{from}:flasher"), "ms": 20.0, "legs": ["a10", "a11", "a12"]},
+            {"id": "E1", "kind": format!("{from}:lamp"), "ohms": 470.0, "legs": ["c11", "c16"]},
         ],
         "wires": [
             {"from": "5V", "to": "b10", "color": "#ff0000"},
@@ -87,8 +93,14 @@ fn flashing(owner: &str) -> Opened {
 
 #[test]
 fn a_part_that_did_not_come_is_shown_with_nothing_to_tell() {
-    assert!(Sim::new(flashing("ivo")).is_err());
-    let mut sim = Sim::to_see(flashing("ivo")).unwrap();
+    let nobody = Pin {
+        from: "ivo/lamps".to_owned(),
+        version: Some("v1.0.0".to_owned()),
+        commit: "1".repeat(40),
+        sha256: hash(&lamps()),
+    };
+    assert!(Sim::new(flashing(&nobody)).is_err());
+    let mut sim = Sim::to_see(flashing(&nobody)).unwrap();
     assert!(sim.waits());
     for part in 0..2 {
         assert_eq!((sim.voltage(part), sim.current(part)), (0.0, 0.0));
@@ -102,15 +114,19 @@ fn a_part_that_did_not_come_is_shown_with_nothing_to_tell() {
     assert_eq!((sim.seconds(), &sim.error), (0.0, &None));
 }
 
-/// Its owner publishes the library.
-fn published(harness: &Harness<'static, App>, owner: &str) {
-    let _ = harness;
+/// Its owner publishes the library: what names it from then on.
+fn published(owner: &str) -> Pin {
+    let from = format!("{owner}/lamps");
+    let mut brought = None;
     sharing::with_github(|github| {
         github.connect(owner);
         github.hold_up(owner, "lamps", None);
-        github.push_bytes(&format!("{owner}/lamps"), FILE, &lamps());
-        github.release(&format!("{owner}/lamps"), "v1.0.0");
+        github.push_bytes(&from, FILE, &lamps());
+        github.release(&from, "v1.0.0");
+        let mut bring = Bring::new(&from, None, None).unwrap();
+        brought = Some(github.run(bring.start(), |answer| bring.answer(answer)).0);
     });
+    brought.unwrap().unwrap().pin
 }
 
 fn shows(harness: &Harness<'static, App>, text: &str) -> bool {
@@ -131,7 +147,7 @@ fn a_library_is_added_by_its_repository_and_its_parts_are_in_the_list() {
         let owner = format!("gil{n}");
         let mut harness = window(size, theme);
         harness.run_steps(4);
-        published(&harness, &owner);
+        published(&owner);
         let ours = library::kinds().len();
         harness.state_mut().show_packs();
         harness.state_mut().states.get_mut::<Packs>().from = format!("{owner}/lamps");
@@ -177,7 +193,14 @@ fn a_library_is_added_by_its_repository_and_its_parts_are_in_the_list() {
 fn a_project_waits_for_its_library_and_then_runs() {
     let mut harness = window(SIZE, egui::Theme::Dark);
     harness.run_steps(4);
-    let opened = flashing("hal");
+    // A private one, of somebody else.
+    let pin = published("hal");
+    let mut key = String::new();
+    sharing::with_github(|github| {
+        github.hide(&pin.from);
+        key = github.connect_to_read("hal");
+    });
+    let opened = flashing(&pin);
     let came = opened.project.write().unwrap();
     harness.state_mut().exchange(opened);
     harness.run_steps(6);
@@ -188,12 +211,15 @@ fn a_project_waits_for_its_library_and_then_runs() {
     // It did not come, and what to do is told where it is asked.
     harness.state_mut().press_run();
     harness.run_steps(3);
-    assert!(shows(&harness, "github_pat") || shows(&harness, "GitHub"));
+    assert!(shows(
+        &harness,
+        "If it is private, it takes a key that reads it."
+    ));
     picture(&mut harness, "packs-waits.png");
 
-    published(&harness, "hal");
     let past = harness.state().past.len();
-    harness.state_mut().states.get_mut::<Packs>().failed.clear();
+    harness.state_mut().states.get_mut::<Packs>().key = key;
+    harness.get_by_label("Use it").click();
     harness.run_steps(20);
     let asks = harness.state().waits_for().unwrap();
     assert!(asks.contains("let in the library hal/lamps"), "{asks}");
