@@ -64,9 +64,10 @@ Random numbers come from a fixed seed, and the address of the chip is fixed.
 | The same run on Linux and in WebAssembly | each other, by all of the state | `scripts/same.sh`, in the CI |
 
 The programs of the tests are built with the core 4.0.0 of the Arduino. The same
-sketches built with the core 3.3.13 run too in the ESP32-C3 and say the same,
-which was seen by hand and is not in the CI: that core joins a Wi-Fi network
-through the DMA, and 4.0.0 does not. In the ESP32 it was not tried.
+sketches built with the core 3.3.13 run in both chips too, which was seen by hand
+and is not in the CI. In the ESP32-C3 that core joins a Wi-Fi network through the
+DMA, and 4.0.0 does not. It also takes the last step of a duty for always up, so
+that a fade to the top ends with no pulses at all.
 
 The QEMU of Espressif has no pins, PWM, I²C, SPI, converter or radio. For those
 there is the manual and what the driver of Espressif expects, and no real board
@@ -80,6 +81,14 @@ In the ESP32, code that is not in the cache takes 1.9 µs a line to come from th
 flash, which is counted from what goes on the wires at the speed the Arduino IDE
 sets, and was not measured. Data read from the flash does not wait, and in the
 ESP32-C3 nothing does.
+
+## How long it takes
+
+A program that waits with `delay()` takes much less than the time it simulates:
+four seconds of the one with Wi-Fi take about one in the ESP32. One whose
+`loop()` never waits has every cycle done, and in the ESP32 may take longer than
+the time it simulates: on the computer this was written on, busy with other work,
+1.3 s for each second, and 0.6 s in the ESP32-C3. A browser was not measured.
 
 ## What stops a run
 
