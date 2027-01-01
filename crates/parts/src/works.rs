@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use protobench_contracts::{Engine, EngineError, Span, State};
+use protobench_contracts::{Engine, EngineError, Span, State, Time};
 use protobench_library::Package;
 
 use crate::{Asked, Hours, Knob, Panel, Pixels, Screen, Steps, Tone, code::Coded};
@@ -32,6 +32,12 @@ pub trait Works: State + fmt::Debug + Send {
     fn set(&mut self, settings: &[Setting]) -> Result<(), EngineError> {
         let _ = settings;
         Ok(())
+    }
+
+    /// What time it is on the bench, before a hand does something to it: what has
+    /// nothing to do is not told of time that goes by.
+    fn reach(&mut self, at: Time) {
+        let _ = at;
     }
 
     /// Whether [`Works::pass`] has anything to do.
