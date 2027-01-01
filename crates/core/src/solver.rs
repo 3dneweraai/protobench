@@ -816,12 +816,13 @@ impl Resistive {
     fn steer(&mut self, index: usize, capacitors: Capacitors) -> Result<(), EngineError> {
         let now = self.solve(index, capacitors, Aims::Held)?;
         self.take(index, now, capacitors, Aims::Held);
-        self.seek(index, capacitors)
+        self.seek(index, capacitors);
+        Ok(())
     }
 
     /// Finds where the steered legs of a piece are going, puts them there if
     /// they are as good as there, and plans the next step.
-    fn seek(&mut self, index: usize, capacitors: Capacitors) -> Result<(), EngineError> {
+    fn seek(&mut self, index: usize, capacitors: Capacitors) {
         let before = self.kept_junctions(index);
         let found = self.solve(index, capacitors, Aims::There);
         let is_found = found.is_ok();
@@ -850,7 +851,6 @@ impl Resistive {
             self.pieces[index].is_going = true;
         }
         self.plan(index);
-        Ok(())
     }
 
     /// Whether the steered legs of a piece are not where they aim yet.
@@ -909,7 +909,7 @@ impl Resistive {
         let steered = self.pieces[index].steered.iter();
         let meets = steered.filter_map(|&leg| {
             let Way { past, closing, .. } = self.ways[leg];
-            (past > 0.0 && closing > 0.0).then(|| past / closing)
+            (past > 0.0 && closing > 0.0).then_some(past / closing)
         });
         let first = steps.min_by(f64::total_cmp);
         let first = strides.chain(first).min_by(f64::total_cmp);
@@ -951,7 +951,8 @@ impl Resistive {
         }
         if self.is_on_its_way(index) {
             self.work.seconds = 0.0;
-            return self.seek(index, Capacitors::Held);
+            self.seek(index, Capacitors::Held);
+            return Ok(());
         }
         self.go_on(index)
     }

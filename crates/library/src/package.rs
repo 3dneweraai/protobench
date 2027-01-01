@@ -898,9 +898,9 @@ struct Around<'a> {
 }
 
 /// A point inside a part, as if it were a leg.
-fn point(name: &String) -> Leg {
+fn point(name: &str) -> Leg {
     Leg {
-        name: name.clone(),
+        name: name.to_owned(),
         pushes: true,
         ..Leg::default()
     }
@@ -917,7 +917,7 @@ impl Around<'_> {
             .legs
             .iter()
             .cloned()
-            .chain(self.points.iter().map(point))
+            .chain(self.points.iter().map(|name| point(name)))
             .collect();
         let places = Places {
             find: &|which| which.among(&all),
@@ -993,7 +993,7 @@ impl Around<'_> {
             .legs
             .iter()
             .cloned()
-            .chain(self.points.iter().map(point))
+            .chain(self.points.iter().map(|name| point(name)))
             .collect();
         if self.points.len() > INSIDE || all.len() > LEGS {
             return Err(wrong(format!(
@@ -1205,7 +1205,7 @@ impl Package {
         let code = code.map(|code| {
             // It reaches what is inside as it does a leg.
             let mut all = legs.clone();
-            all.extend(inside.points.iter().map(point));
+            all.extend(inside.points.iter().map(|name| point(name)));
             code.read(files.code, &all, i2c)
         });
         let code = code
