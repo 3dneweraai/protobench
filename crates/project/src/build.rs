@@ -14,8 +14,8 @@ use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
 use protobench_engine_avr::{Atmega328p, FlashError};
 use protobench_library::{Element as Is, How, OPEN};
 use protobench_parts::{
-    Asked, Framing, I2c, Keys, Knob, Line, Load, Oled, Panel, Pixels, Screen, Steps, Tone,
-    UsbSerial, Works,
+    Asked, ClockHand, Framing, I2c, Keys, Knob, Line, Load, Oled, Panel, Pixels, Screen, Steps,
+    Tone, UsbSerial, Works,
 };
 
 pub use protobench_parts::Moves;
@@ -407,6 +407,11 @@ impl Built {
     /// How the steps of a motor go, where it goes by steps.
     pub fn steps(&self, part: usize) -> Option<Steps> {
         self.works(part)?.steps()
+    }
+
+    /// The clock in a part, where it keeps the time.
+    pub fn clock(&self, part: usize) -> Option<&ClockHand> {
+        self.works(part)?.clock()
     }
 
     /// The keys of a keypad that are held down.

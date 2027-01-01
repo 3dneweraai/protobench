@@ -40,6 +40,7 @@ parts![
     "motion_sensor",
     "dht11",
     "dht22",
+    "ds3231",
     "rgb_led",
     "seven_segment",
     "lcd",

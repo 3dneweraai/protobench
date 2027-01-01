@@ -121,8 +121,8 @@ fn a_project_run_at_once_or_in_small_steps_ends_the_same() {
         // so there a step is a whole number of them.
         let moves = has(|k| {
             let moving = [
-                "a4988", "encoder", "lcd", "motor", "nema17", "oled", "relay", "servo", "stepper",
-                "ws2812",
+                "a4988", "ds3231", "encoder", "lcd", "motor", "nema17", "oled", "relay", "servo",
+                "stepper", "ws2812",
             ];
             moving.contains(&k.package().id.as_str())
         });

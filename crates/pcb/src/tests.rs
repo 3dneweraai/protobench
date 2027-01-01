@@ -4,7 +4,8 @@ use protobench_project::Project;
 
 use super::*;
 
-const EXAMPLES: [(&str, &str); 20] = [
+const EXAMPLES: [(&str, &str); 21] = [
+    ("alarm", include_str!("../../../examples/alarm/alarm.json")),
     ("blink", include_str!("../../../examples/blink/blink.json")),
     (
         "chaser",
@@ -223,7 +224,8 @@ fn copper_that_is_too_near_or_out_of_the_board_is_a_problem() {
 /// Its headers would be over nothing on a Nano.
 #[test]
 fn no_board_is_made_for_what_is_not_on_an_uno() {
-    let mut project = Project::read(EXAMPLES[0].1).unwrap();
+    let (_, blink) = EXAMPLES.iter().find(|(name, _)| *name == "blink").unwrap();
+    let mut project = Project::read(blink).unwrap();
     // The button alone, which is beside a Nano and not under it.
     project.parts.drain(..2);
     project.wires.clear();

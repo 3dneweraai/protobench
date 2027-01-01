@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use protobench_project::{
     Board, COLUMNS, Kind, License, Net, NetKind, Netlist, Note, Part, Project, Refusal, Terminal,
-    WIRE_COLORS, Wire,
+    Unit, WIRE_COLORS, Wire,
 };
 use protobench_view::{Body, Camera, Ghost, Scene, fit, fit_across, legs, place, standing};
 use serde_json::{Map, Value, json};
@@ -60,7 +60,8 @@ pub(crate) fn kind_of(id: &str, told: &Map<String, Value>) -> Result<Kind, Strin
             all.join(", ")
         ));
     };
-    let mut whole = settings(*usual);
+    let usual_kind = *usual;
+    let mut whole = settings(usual_kind);
     let given = told
         .iter()
         .filter(|(key, _)| !PLACED.contains(&key.as_str()));
@@ -74,7 +75,12 @@ pub(crate) fn kind_of(id: &str, told: &Map<String, Value>) -> Result<Kind, Strin
             .filter_map(|other| settings(*other).get(key)?.as_str().map(str::to_owned))
             .collect();
         sorts.dedup();
+        let mut ranges = usual_kind.package().settings.iter();
+        let is_date = ranges.any(|range| range.name == *key && range.unit == Some(Unit::Date));
         let takes = match usual {
+            // What is no date is told of as it is read.
+            Value::String(_) if is_date && value.is_string() => None,
+            Value::String(_) if is_date => Some(format!("a date, such as {usual}")),
             Value::Bool(_) if !value.is_boolean() => Some("true or false".to_owned()),
             Value::Number(_) if !value.is_number() => Some(format!("a number, such as {usual}")),
             Value::String(_) if !value.as_str().is_some_and(|v| sorts.iter().any(|s| s == v)) => {

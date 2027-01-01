@@ -59,9 +59,11 @@ pub use protobench_core::Tally;
 pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_instruments::Wave;
 pub use protobench_library::{
-    Choice, Hand, Note as Advice, Pin, Range, Reversed, Shows, Side as Pole, Unit, guide,
+    Choice, Hand, Note as Advice, Pin, Range, Reversed, Shows, Side as Pole, Unit, date, guide,
 };
-pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Steps, Tone};
+pub use protobench_parts::{
+    Asked, ClockHand, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Steps, Tone,
+};
 pub use record::{Facts, Record};
 pub use recording::Recording;
 pub use replay::Replay;

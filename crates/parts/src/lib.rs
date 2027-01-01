@@ -32,7 +32,7 @@ pub use bus::{Device, I2c, Own};
 pub use button::Button;
 pub use buzzer::{Ear, Tone};
 pub use card::Card;
-pub use clock::{Clock, ClockChip, Moment};
+pub use clock::{Clock, ClockChip, ClockHand, Moment};
 pub use dht::{Asked, Dht, Sort};
 pub use dial::Dial;
 pub use disk::{Disk, DiskError, Entry};

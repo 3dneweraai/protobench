@@ -173,7 +173,7 @@ a antiga continua como era.
 
 ### Lugar para o que vem depois
 
-Nada disto está feito. Está aqui para que a interface 1 tenha onde pôr, e cada um é
+Fora a data, nada disto está feito. Está aqui para que a interface 1 tenha onde pôr, e cada um é
 uma soma.
 
 | O quê | Como entra |
@@ -181,7 +181,7 @@ uma soma.
 | SPI | Um ouvido, `spi`: a peça é escolhida, chegou um byte com o nível da perna que separa comando de dado, e o byte que volta; ela é solta. Bytes que não pedem resposta chegam muitos de uma vez, como os pulsos. |
 | Uma tela colorida, de 240 por 320, desenhada depressa | Uma imagem na memória da própria peça, 150 KiB do 1 MiB, dois bytes por ponto. O bloco diz onde ela está e quantas vezes mudou, e a janela a lê uma vez por imagem que desenha, nunca a cada byte. |
 | O que dura sem energia, como a hora de um relógio | Um pedaço de memória que a peça aponta, e que não se apaga quando a energia vai embora. Faz parte da execução e volta no tempo com ela. |
-| A data | Um ajuste da peça, guardado no projeto. O relógio do computador nunca entra, ou a execução não seria a mesma duas vezes. |
+| A data | Feito: um ajuste da peça com `"unit": "date"`, guardado no projeto, em segundos inteiros desde 2000 pra quem o lê numa fórmula ou no código. O relógio do computador nunca entra, ou a execução não seria a mesma duas vezes. |
 | Um cartão de memória | A imagem dele é um arquivo do projeto. A peça pede ao bloco um setor pelo número e é chamada quando ele está lá; o que ela grava fica com a execução, e só vira arquivo quando alguém pede. |
 
 ### A mesma execução toda vez

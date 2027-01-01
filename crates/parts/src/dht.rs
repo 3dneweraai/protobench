@@ -124,6 +124,11 @@ impl Asked {
         self.0[2].load(Ordering::Relaxed)
     }
 
+    /// It answered once more.
+    pub(crate) fn answers(&self) {
+        self.count(0);
+    }
+
     fn count(&self, which: usize) {
         self.0[which].fetch_add(1, Ordering::Relaxed);
     }

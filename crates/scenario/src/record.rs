@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use protobench_library::Unit;
+use protobench_library::{Unit, date};
 use protobench_parts::Keys;
 use protobench_project::{Kind, Project};
 
@@ -142,6 +142,7 @@ fn settings(was: Kind, now: Kind) -> Vec<(&'static str, String)> {
                 Some(Unit::Percent) => format!("{}%", tenths(at)),
                 Some(Unit::YesOrNo) => yes(at != 0.0),
                 Some(Unit::Clicks) => at.to_string(),
+                Some(Unit::Date) => date::written(at),
                 _ => tenths(at),
             };
             (name, told)
@@ -304,5 +305,24 @@ steps:
         let text = recorder.write("Star", &project, 60);
         assert!(text.contains("key: \"*\"\n    for: 50 ms\n"), "{text}");
         assert_eq!(played(&project, &text), (done.to_vec(), 60));
+    }
+
+    #[test]
+    fn a_clock_that_is_set_is_written_with_its_date() {
+        let project = project(include_str!("../../../examples/alarm/alarm.json"));
+        let clock = part(&project, "U1");
+        let was = project.parts[clock].kind;
+        let at = was.at("time").unwrap();
+        let set = |ms, kind| (ms, Act::Set { part: clock, kind });
+        let later = was.with("time", at + 3_600.0);
+        let done = [set(100, later), set(2_100, later.with("battery", 0.0))];
+        let mut recorder = Recorder::default();
+        for (ms, act) in done.clone() {
+            recorder.note(ms, act);
+        }
+        let text = recorder.write("Set", &project, 2_100);
+        assert!(text.contains("\n    time: 2027-01-01T07:59:55\n"), "{text}");
+        assert!(text.contains("\n    battery: no\n"), "{text}");
+        assert_eq!(played(&project, &text), (done.to_vec(), 2_100));
     }
 }

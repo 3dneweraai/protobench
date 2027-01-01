@@ -223,10 +223,11 @@ with the part it drives:
 | SPI | `SPI.h` | `shift_register` | |
 | Stepper | `Stepper.h` | `stepper` | `Stepper(2048, IN1, IN3, IN2, IN4)`: the two in the middle swapped, and `setSpeed(15)` at most |
 | AccelStepper | `AccelStepper.h` | `stepper`, or `nema17` on an `a4988` | `AccelStepper(AccelStepper::FULL4WIRE, IN1, IN3, IN2, IN4)`, or `AccelStepper(AccelStepper::DRIVER, STEP, DIR)` |
+| RTClib | `RTClib.h` | `ds3231` | `RTC_DS3231`. The bench sets it to its `time`, never to that of the computer |
 | Wire, EEPROM, SoftwareSerial | `Wire.h`, `EEPROM.h`, `SoftwareSerial.h` | | |
 
 These are there too, and a sketch with them builds, but what they talk to is not
-on the bench yet: RTClib (`RTClib.h`), SD (`SD.h`), Adafruit ST7735
+on the bench yet: SD (`SD.h`), Adafruit ST7735
 (`Adafruit_ST7735.h`), Adafruit ILI9341 (`Adafruit_ILI9341.h`), Adafruit MPU6050
 (`Adafruit_MPU6050.h`), MPU6050 (`MPU6050.h`) and IRremote (`IRremote.hpp`).
 

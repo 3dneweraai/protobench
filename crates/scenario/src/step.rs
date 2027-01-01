@@ -1,6 +1,6 @@
 //! What is done, as it is written: `press: S1`, `wait: 500 ms`.
 
-use protobench_library::{Range, Unit};
+use protobench_library::{Range, Unit, date};
 use protobench_parts::Keys;
 use protobench_project::{Kind, Pick, Project, build, fill};
 
@@ -333,7 +333,7 @@ impl<'a> Written<'a> {
         let known = settings(from);
         let id = project.parts[part].id.clone();
         let mut to = from;
-        let mut count = 0;
+        let (mut count, mut is_smooth) = (0, false);
         for entry in self.entries {
             if entry.key == self.does.key || entry.key == "over" {
                 continue;
@@ -344,6 +344,8 @@ impl<'a> Written<'a> {
                 return Err(at(self.no_setting(&id, &entry.key, &known)));
             }
             to = setting(to, &entry.key, self.text(entry)?, self.pick).map_err(at)?;
+            let mut ranges = from.package().settings.iter();
+            is_smooth |= ranges.any(|range| range.name == entry.key && is_moved(range));
         }
         let at = |said: String| Flaw::new(self.does.line, said);
         if count == 0 {
@@ -356,7 +358,7 @@ impl<'a> Written<'a> {
         let Some(over) = self.get("over") else {
             return Ok(vec![Move::Act(Act::Set { part, kind: to })]);
         };
-        if between(from, to, 0.5).is_none() {
+        if !is_smooth {
             let said = (self.pick)(
                 "this goes from one to the other at once, with nothing in between: leave `over` \
                  out",
@@ -427,9 +429,21 @@ fn setting(kind: Kind, key: &str, text: &str, pick: Pick) -> Result<Kind, String
                 fill(said, &[("key", key)])
             })?)
         }
+        Some(Unit::Date) => date::typed(text).ok_or_else(|| {
+            let said = pick(
+                "`{key}` is a date and a time, such as {date}",
+                "`{key}` é uma data com hora, como {date}",
+            );
+            fill(said, &[("key", key), ("date", date::DATE)])
+        })?,
         Some(Unit::Ohm | Unit::Farad | Unit::Volt | Unit::Ampere) | None => return Ok(kind),
     };
     Ok(kind.with(key, to))
+}
+
+/// Whether a hand takes it from one value to another by all between them.
+fn is_moved(range: &Range) -> bool {
+    range.rest.is_some() && range.unit.is_some_and(Unit::is_smooth)
 }
 
 /// A setting on the way from one to another, `part` of the way there. `None`
@@ -439,7 +453,6 @@ pub(crate) fn between(from: Kind, to: Kind, part: f64) -> Option<Kind> {
         return Some(to);
     }
     let package = to.package();
-    let is_moved = |range: &Range| range.rest.is_some() && range.unit.is_some_and(Unit::is_smooth);
     let moved: Vec<bool> = package.settings.iter().map(is_moved).collect();
     if from.package().id != package.id || !moved.contains(&true) {
         return None;

@@ -11,7 +11,7 @@ use crate::{
     EXAMPLES, Example,
     app::{App, Carry, NARROW, SCOPE},
     bars::{Bar, OnBar, Under},
-    card, explain,
+    card, dated, explain,
     feature::{Action, Feature, Section, Sign},
     files::one_line,
     guide::{say, words_of},
@@ -832,6 +832,11 @@ fn by_hand(ui: &mut Ui, range: &'static Range, hand: &'static Hand, at: f64) -> 
                 }
             });
             to
+        }
+        Some(Unit::Date) => {
+            let name = say(words_of(&hand.name));
+            ui.label(egui::RichText::new(name).small().color(t.ink_dim));
+            dated::field(ui, name, at, range.reach()?)
         }
         unit => {
             let [from, to] = range.reach()?;

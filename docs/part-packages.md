@@ -173,7 +173,7 @@ the old one goes on as it was.
 
 ### Room for what comes next
 
-None of this is built. It is here so that interface 1 has where to put it, and
+But for the date, none of this is built. It is here so that interface 1 has where to put it, and
 each is an addition.
 
 | What | How it goes in |
@@ -181,7 +181,7 @@ each is an addition.
 | SPI | An ear, `spi`: the part is chosen, a byte came with the level of the leg that tells a command from data, and the byte that goes back; it is let go. Bytes that need no answer come many at a time, as pulses do. |
 | A color screen, 240 by 320, drawn fast | A picture in the part's own memory, 150 KiB of the 1 MiB, two bytes a dot. The block says where it is and how many times it changed, and the window reads it once for each picture it draws, never for each byte. |
 | What lasts with no power, such as the time of a clock | A piece of memory the part names, which is not wiped when power goes. It is part of the run and goes back in time with it. |
-| The date | A setting of the part, kept in the project. The clock of the computer never enters, or a run would not be the same twice. |
+| The date | Built: a setting of the part with `"unit": "date"`, kept in the project, whole seconds since 2000 for who reads it in a formula or in code. The clock of the computer never enters, or a run would not be the same twice. |
 | A memory card | Its image is a file of the project. The part asks the block for a sector by its number and is called when it is there; what it writes is kept by the run, and becomes a file only when somebody asks for it. |
 
 ### The same run every time

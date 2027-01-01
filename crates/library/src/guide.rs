@@ -140,6 +140,8 @@ pub enum Now {
     Dots,
     /// Which of its lights are on, by the names of their legs.
     Segments,
+    /// The date and the time it keeps, and how often it was asked.
+    Time,
     /// What it keeps, and whether it fills or gives back.
     Stored,
     /// What it tells whoever asks, and how often it did.

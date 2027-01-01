@@ -3,9 +3,9 @@
 mod wires;
 
 use protobench_contracts::{
-    Drive, Engine, EngineError, Input, Output, PinId, Span, Stop, Time, Volt,
+    Drive, Engine, EngineError, Input, Output, PinId, Span, State, Stop, Time, Volt,
 };
-use protobench_parts::{Clock, ClockChip, Device, I2c, Moment};
+use protobench_parts::{Clock, ClockChip, ClockHand, Device, I2c, Moment};
 use wires::Script;
 
 const DS3231: ClockChip = ClockChip::Ds3231;
@@ -307,4 +307,98 @@ fn a_state_is_gone_back_to_exactly() {
     assert_eq!(read::<19>(&mut other, ms(20_000), 0), once);
     clock.reset();
     assert_eq!(clock.shows(ms(0)), START);
+}
+
+/// The time a hand sees on it, to the second.
+fn shown(hand: &ClockHand) -> Option<Moment> {
+    hand.shown().map(Moment::after)
+}
+
+#[test]
+fn a_moment_is_its_seconds_since_2000_and_back() {
+    for at in [0.0, 86_399.0, 852_107_400.0, 3_155_759_999.0] {
+        let moment = Moment::after(at);
+        assert!(moment.is_real());
+        assert_eq!(moment.seconds().to_bits(), at.to_bits());
+    }
+    assert_eq!(Moment::after(START.seconds()), START);
+    // Past its ends it is the nearest there is.
+    assert_eq!(Moment::after(-5.0), Moment::after(0.0));
+    assert_eq!(Moment::after(1e12).year, 2099);
+}
+
+#[test]
+fn a_hand_sets_it_and_the_program_reads_that() {
+    let hand = ClockHand::new(START.seconds(), true, 20.5);
+    let mut clock = Clock::held(DS3231, hand.clone());
+    clock.powered(Time::ZERO);
+    assert_eq!(read(&mut clock, ms(100), 0x11), [20, 0x80]);
+    assert_eq!(hand.asked().answered(), 1);
+    // It shows the time by itself, with nobody asking.
+    assert_eq!(clock.next(), Some(ms(1_000)));
+    clock.wake(ms(1_000));
+    assert_eq!(shown(&hand).unwrap().second, 51);
+
+    let other = Moment { hour: 7, ..START };
+    hand.set(other.seconds());
+    assert_eq!(read(&mut clock, ms(1_300), 0), [0x50, 0x59, 0x07]);
+    // The second begins as it is set.
+    assert_eq!(read(&mut clock, ms(2_299), 0), [0x50]);
+    assert_eq!(read(&mut clock, ms(2_300), 0), [0x51]);
+    // To be told the same once more sets nothing.
+    hand.set(other.seconds());
+    assert_eq!(read(&mut clock, ms(2_400), 0), [0x51]);
+}
+
+/// With the board off it goes on by its battery, and with none it forgets.
+#[test]
+fn without_its_battery_it_forgets_as_the_power_goes() {
+    let status = |clock: &mut Clock, at| read::<1>(clock, at, 0x0f)[0] & 0x80;
+    for (out, forgot) in [(None, false), (Some(500), true), (Some(1_500), true)] {
+        let hand = ClockHand::new(START.seconds(), true, 25.0);
+        let mut clock = Clock::held(DS3231, hand.clone());
+        clock.powered(Time::ZERO);
+        assert_eq!(status(&mut clock, ms(10)), 0);
+        if out == Some(500) {
+            hand.set_battery(false);
+            // For as long as the board feeds it, it goes on.
+            assert_eq!(read(&mut clock, ms(900), 0), [0x50]);
+        }
+        clock.unpowered(ms(1_000));
+        if out == Some(1_500) {
+            // Out for no more than a moment, and in again.
+            hand.set_battery(false);
+            hand.set_battery(true);
+        }
+        clock.powered(ms(3_000));
+        let second = read::<1>(&mut clock, ms(3_010), 0)[0];
+        assert_eq!(second, if forgot { 0x00 } else { 0x53 });
+        assert_eq!(status(&mut clock, ms(3_020)) != 0, forgot, "{out:?}");
+    }
+    // One that never had any was never set.
+    let none = ClockHand::new(START.seconds(), false, 25.0);
+    let mut clock = Clock::held(DS3231, none.clone());
+    assert_eq!(shown(&none), None);
+    clock.powered(Time::ZERO);
+    assert_ne!(status(&mut clock, ms(10)), 0);
+    // Set by a hand, it no longer says that it stopped.
+    none.set(START.seconds() + 60.0);
+    assert_eq!(status(&mut clock, ms(20)), 0);
+}
+
+#[test]
+fn a_clock_goes_back_to_a_state_with_what_a_hand_did() {
+    let hand = ClockHand::new(START.seconds(), true, 25.0);
+    let mut clock = Clock::held(DS3231, hand.clone());
+    clock.powered(Time::ZERO);
+    clock.wake(ms(1_000));
+    let mut of_hand = Vec::new();
+    hand.save(&mut of_hand);
+    let mut of_clock = Vec::new();
+    clock.snapshot(&mut of_clock).unwrap();
+    hand.set(0.0);
+    assert_eq!(read(&mut clock, ms(1_200), 6), [0x00]);
+    hand.clone().restore(&mut &of_hand[..]).unwrap();
+    clock.rewind(&mut &of_clock[..]).unwrap();
+    assert_eq!(read(&mut clock, ms(1_200), 6), [0x28]);
 }

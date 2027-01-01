@@ -8,6 +8,7 @@ use crate::{
     Deed, Element, Formula, Need, Setting,
     circuit::{Junction, Npn, Told},
     code::{self, Code},
+    date,
     drawing::{Drawing, Known, Rgb, maybe_color},
     guide::{self, Guide, check_filled},
     needs::WrittenDeed,
@@ -271,12 +272,14 @@ pub enum Unit {
     YesOrNo,
     /// Whole clicks, to one side or the other.
     Clicks,
+    /// A date and a time of no zone: see [`date`].
+    Date,
 }
 
 impl Unit {
     /// Whether there is anything between one of it and another.
     pub fn is_smooth(self) -> bool {
-        !matches!(self, Self::YesOrNo | Self::Clicks)
+        !matches!(self, Self::YesOrNo | Self::Clicks | Self::Date)
     }
 }
 
@@ -367,10 +370,10 @@ pub struct Range {
     /// Its name in a project.
     pub name: String,
     /// The least and the most it can be.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "date::maybe")]
     pub from: Option<f64>,
     /// See [`Range::from`].
-    #[serde(default)]
+    #[serde(default, deserialize_with = "date::maybe")]
     pub to: Option<f64>,
     /// What it is above, where there is no most.
     #[serde(default)]
@@ -384,10 +387,11 @@ pub struct Range {
     #[serde(default)]
     pub made: Option<[f64; 2]>,
     /// What it is at when the part comes out of the box.
+    #[serde(deserialize_with = "date::amount")]
     pub new: f64,
     /// What it is at when nobody touches it, where a hand sets it while it
     /// runs. That is not part of what was built.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "date::maybe")]
     pub rest: Option<f64>,
     /// What it is measured in, by which it is written and read.
     #[serde(default)]
@@ -513,11 +517,20 @@ impl Range {
         Ok(())
     }
 
+    /// A value of it, as a file has it.
+    fn written(&self, at: f64) -> String {
+        match self.unit {
+            Some(Unit::Date) => date::written(at),
+            _ => at.to_string(),
+        }
+    }
+
     /// What it takes, in words: `from 0 to 1`, `above 0`. `None` where it takes
     /// anything.
     pub fn told(&self) -> Option<String> {
+        let written = |at| self.written(at);
         match (self.from, self.to, self.above) {
-            (Some(from), Some(to), _) => Some(format!("from {from} to {to}")),
+            (Some(from), Some(to), _) => Some(format!("from {} to {}", written(from), written(to))),
             (.., Some(above)) => Some(format!("above {above}")),
             _ => None,
         }
@@ -538,7 +551,8 @@ impl Range {
             return Ok(());
         }
         let takes = self.told().unwrap_or_default();
-        Err(format!("`{}` is {takes}, not {value}", self.name))
+        let not = self.written(value);
+        Err(format!("`{}` is {takes}, not {not}", self.name))
     }
 }
 

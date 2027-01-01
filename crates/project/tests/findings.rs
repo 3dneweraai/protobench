@@ -702,7 +702,7 @@ fn a_display_goes_on_the_two_pins_of_its_bus() {
             ],
         )
     };
-    for kind in [Kind::ours("lcd"), Kind::ours("oled")] {
+    for kind in ["lcd", "oled", "ds3231"].map(Kind::ours) {
         is_right(&on(kind, "A4", "A5"), None);
         let found = only(&on(kind, "A5", "A4"), None);
         let is_swapped = true;
@@ -781,6 +781,7 @@ macro_rules! examples {
 #[test]
 fn nothing_serious_is_wrong_with_any_example() {
     let examples = examples![
+        "alarm" "alarm",
         "blink" "blink",
         "chaser" "chaser",
         "conveyor" "conveyor",

@@ -5,6 +5,7 @@
 
 mod answers;
 mod gives;
+mod keeps;
 mod moves;
 mod shows;
 
@@ -13,7 +14,7 @@ use std::fmt;
 use protobench_contracts::{Engine, EngineError, Span, State};
 use protobench_library::Package;
 
-use crate::{Asked, Knob, Panel, Pixels, Screen, Steps, Tone, code::Coded};
+use crate::{Asked, ClockChip, ClockHand, Knob, Panel, Pixels, Screen, Steps, Tone, code::Coded};
 
 /// A setting of a part and what it is at. One that is on or off is 1 or 0, and
 /// a choice is the place of what was chosen, from 0: those come after the rest.
@@ -87,6 +88,11 @@ pub trait Works: State + fmt::Debug + Send {
 
     /// What went on on its wire, where it is asked.
     fn asked(&self) -> Option<&Asked> {
+        None
+    }
+
+    /// The clock in it, where it keeps the time.
+    fn clock(&self) -> Option<&ClockHand> {
         None
     }
 
@@ -169,6 +175,7 @@ fn ours(id: &str, settings: &[Setting]) -> Option<Box<dyn Works>> {
         "motor" => Box::new(moves::Motor::default()),
         "relay" => Box::new(moves::Relay::default()),
         "supply" => Box::new(gives::Supply::new(settings)),
+        "ds3231" => Box::new(keeps::Hours::new(ClockChip::Ds3231, settings)),
         "encoder" => Box::new(moves::Encoder::new(settings)),
         "lcd" => Box::new(shows::Characters::new()),
         "oled" => Box::new(shows::Dots::new()),

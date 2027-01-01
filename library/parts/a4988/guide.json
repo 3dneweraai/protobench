@@ -43,7 +43,8 @@
       {"pin": "5V", "legs": ["VDD"]},
       {"pin": "GND", "legs": ["GND"]},
       {"other": ["+ of a 12 V supply", "+ da fonte de 12 V"], "legs": ["VMOT"]},
-      {"other": ["a wire between them", "um fio entre os dois"], "legs": ["RESET", "SLEEP"]},
+      {"other": ["the SLEEP beside it", "o SLEEP, ao lado"], "legs": ["RESET"]},
+      {"other": ["the RESET beside it", "o RESET, ao lado"], "legs": ["SLEEP"]},
       {"other": ["one coil of the motor", "uma bobina do motor"], "legs": ["1A", "1B"]},
       {"other": ["its other coil", "a outra bobina"], "legs": ["2A", "2B"]}
     ],

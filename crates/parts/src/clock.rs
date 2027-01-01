@@ -12,7 +12,7 @@
 
 use protobench_contracts::{EngineError, Span, Time, snapshots, state};
 
-use crate::{Device, Own};
+use crate::{Asked, Device, Dial, Own};
 
 /// Which of the two it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,15 +62,50 @@ impl Moment {
             && self.second < 60
     }
 
+    /// The one that is so many seconds after the year 2000 began. One that is
+    /// not from 2000 to 2099 is the nearest of them.
+    pub fn after(seconds: f64) -> Self {
+        const DAY: u32 = 86_400;
+        // A hundred years are under 2³² seconds.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let seconds = seconds.clamp(0.0, 3_155_759_999.0) as u32;
+        let (mut left, mut moment) = (seconds / DAY, FORGOT);
+        let all = |year| if days(2, year) == 29 { 366 } else { 365 };
+        while left >= all(moment.year) {
+            left -= all(moment.year);
+            moment.year += 1;
+        }
+        while left >= u32::from(days(moment.month, moment.year)) {
+            left -= u32::from(days(moment.month, moment.year));
+            moment.month += 1;
+        }
+        // Each is under 60.
+        let small = |number: u32| u8::try_from(number).unwrap_or(0);
+        moment.day += small(left);
+        moment.hour = small(seconds % DAY / 3_600);
+        moment.minute = small(seconds / 60 % 60);
+        moment.second = small(seconds % 60);
+        moment
+    }
+
+    /// How many days of its year went by before it.
+    fn passed(self) -> u16 {
+        let before = |month| u16::from(days(month, self.year));
+        (1..self.month).map(before).sum::<u16>() + u16::from(self.day) - 1
+    }
+
+    /// How many seconds after the year 2000 began it is.
+    pub fn seconds(&self) -> f64 {
+        let years = u32::from(self.year.saturating_sub(2000));
+        let days = years * 365 + years.div_ceil(4) + u32::from(self.passed());
+        let hours = days * 24 + u32::from(self.hour);
+        f64::from(hours * 3_600 + u32::from(self.minute) * 60 + u32::from(self.second))
+    }
+
     /// The day of the week, from 1 for Monday to 7 for Sunday.
     pub fn weekday(&self) -> u8 {
         let years = self.year.saturating_sub(2000);
-        let before = |month| u16::from(days(month, self.year));
-        let passed = years * 365
-            + years.div_ceil(4)
-            + (1..self.month).map(before).sum::<u16>()
-            + u16::from(self.day)
-            - 1;
+        let passed = years * 365 + years.div_ceil(4) + self.passed();
         // The first of January of 2000 was a Saturday.
         u8::try_from((passed + 5) % 7).unwrap_or(0) + 1
     }
@@ -113,6 +148,72 @@ const FORGOT: Moment = Moment {
     second: 0,
 };
 
+/// What a person does to a clock on the bench, and what it shows. Cloned, it is
+/// the same clock.
+#[derive(Debug, Clone, Default)]
+pub struct ClockHand {
+    /// What it was last set to, in seconds since 2000, and how many times.
+    date: Dial,
+    sets: Dial,
+    /// Whether its battery is in, and how many times it was taken out.
+    battery: Dial,
+    outs: Dial,
+    celsius: Dial,
+    /// What it shows, in seconds since 2000, and whether it is counting.
+    shown: Dial,
+    runs: Dial,
+    asked: Asked,
+}
+state!(struct ClockHand { date, sets, battery, outs, celsius, shown, runs, asked } leaves {});
+
+impl ClockHand {
+    /// A clock set to so many seconds since 2000, with a good battery or with
+    /// none, and so warm around it.
+    pub fn new(date: f64, battery: bool, celsius: f64) -> Self {
+        let hand = Self::default();
+        hand.date.set(date);
+        hand.battery.set(f64::from(u8::from(battery)));
+        hand.celsius.set(celsius);
+        hand
+    }
+
+    /// Sets it, when that is another date than the last.
+    pub fn set(&self, date: f64) {
+        if date.to_bits() != self.date.get().to_bits() {
+            self.date.set(date);
+            self.sets.set(self.sets.get() + 1.0);
+        }
+    }
+
+    /// Puts its battery in, or takes it out.
+    pub fn set_battery(&self, is_in: bool) {
+        if self.has_battery() && !is_in {
+            self.outs.set(self.outs.get() + 1.0);
+        }
+        self.battery.set(f64::from(u8::from(is_in)));
+    }
+
+    /// How warm it is around it.
+    pub fn set_celsius(&self, celsius: f64) {
+        self.celsius.set(celsius);
+    }
+
+    fn has_battery(&self) -> bool {
+        self.battery.get() != 0.0
+    }
+
+    /// How often it was read.
+    pub fn asked(&self) -> &Asked {
+        &self.asked
+    }
+
+    /// What it shows, in seconds since 2000, to the second. `None` while it
+    /// stands still.
+    pub fn shown(&self) -> Option<f64> {
+        (self.runs.get() != 0.0).then(|| self.shown.get())
+    }
+}
+
 /// Two decimal digits in a byte.
 fn digits(number: u8) -> u8 {
     ((number / 10) << 4) | (number % 10)
@@ -133,6 +234,7 @@ fn number(byte: u8, from: u8, to: u8) -> Result<u8, EngineError> {
 
 /// The chip. On a bus it is an [`I2c`](crate::I2c) of this.
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Clock {
     chip: ClockChip,
     /// What it is set to as the run starts, if it is.
@@ -161,11 +263,17 @@ pub struct Clock {
     /// how many seconds it looks again.
     felt: i32,
     looks: u8,
+    /// Who sets it, where a person does, and how many times that was minded.
+    hand: Option<ClockHand>,
+    sets: f64,
+    outs: f64,
+    /// Whether the board feeds it.
+    fed: bool,
 }
 state!(struct Clock {
     shows, weekday, is_twelve, since, at, kept, pointer, is_told, latched,
-    battery, celsius, felt, looks,
-} leaves { chip, start });
+    battery, celsius, felt, looks, sets, outs, fed,
+} leaves { chip, start, hand });
 
 const SECOND: Span = Span::from_ms(1_000);
 
@@ -206,12 +314,49 @@ impl Clock {
             celsius: 25.0,
             felt: 100,
             looks: Self::LOOKS,
+            hand: None,
+            sets: 0.0,
+            outs: 0.0,
+            fed: false,
         };
         clock.forget();
         if let Some(start) = start {
             clock.set(Time::ZERO, start);
         }
         clock
+    }
+
+    /// A chip as a hand left it: with no battery nothing was kept of what it
+    /// was set to.
+    pub fn held(chip: ClockChip, hand: ClockHand) -> Self {
+        let start = hand.has_battery().then(|| Moment::after(hand.date.get()));
+        let mut clock = Self::new(chip, start);
+        (clock.sets, clock.outs) = (hand.sets.get(), hand.outs.get());
+        clock.battery = hand.has_battery();
+        clock.hand = Some(hand);
+        clock.mind(Time::ZERO);
+        clock.look();
+        clock
+    }
+
+    /// Does what a hand did to it since it last looked, and shows it the time.
+    fn mind(&mut self, at: Time) {
+        let Some(hand) = self.hand.clone() else {
+            return;
+        };
+        self.set_celsius(hand.celsius.get());
+        self.battery = hand.has_battery();
+        let (sets, outs) = (hand.sets.get(), hand.outs.get());
+        // Out for a moment with the board off, it forgets for good.
+        if outs > self.outs && !self.fed {
+            self.forget();
+        }
+        if sets > self.sets && (self.fed || self.battery) {
+            self.set(at, Moment::after(hand.date.get()));
+        }
+        (self.sets, self.outs) = (sets, outs);
+        hand.shown.set(self.shows.seconds());
+        hand.runs.set(f64::from(u8::from(self.since.is_some())));
     }
 
     /// Somebody sets it, at `at`, to a moment there is.
@@ -329,6 +474,7 @@ impl Clock {
                 }
             }
         }
+        self.mind(at);
     }
 
     fn look(&mut self) {
@@ -452,6 +598,8 @@ impl Clock {
 
 impl Device for Clock {
     const OWN: Option<&'static str> = Some("SQW");
+    /// Its other wave, of 32 768 a second, is not simulated.
+    const STILL: Option<&'static str> = Some("32K");
 
     fn answers(&self, address: u8) -> bool {
         address == Self::ADDRESS
@@ -461,6 +609,9 @@ impl Device for Clock {
         self.pass(at);
         self.latched = self.time();
         self.is_told = reads;
+        if let Some(hand) = self.hand.as_ref().filter(|_| reads) {
+            hand.asked.answers();
+        }
         Ok(())
     }
 
@@ -495,7 +646,13 @@ impl Device for Clock {
     /// makes a square wave, each side of it. All the rest it works out when it
     /// is asked.
     fn next(&self) -> Option<Time> {
-        let since = self.since?;
+        // And once a second, for a hand: what one does is minded by the next
+        // second, or sooner if somebody asks.
+        let hand = self.hand.as_ref();
+        let minds = hand.map(|_| self.since.unwrap_or(self.at) + SECOND);
+        let Some(since) = self.since else {
+            return minds;
+        };
         if let Some(rate) = self.rate() {
             let second = u128::from(SECOND.as_ps());
             let half = halves(self.at - since, rate) + 1;
@@ -505,7 +662,7 @@ impl Device for Clock {
                 .map(|ps| since + Span::from_ps(ps));
         }
         let may_ring = self.is_interrupt() && self.control() & 0b11 != 0;
-        may_ring.then(|| since + SECOND)
+        may_ring.then(|| since + SECOND).or(minds)
     }
 
     fn own(&self, at: Time) -> Own {
@@ -518,6 +675,7 @@ impl Device for Clock {
 
     fn powered(&mut self, at: Time) {
         self.pass(at);
+        self.fed = true;
         // It starts to count by itself, and says that it had stopped.
         if self.since.is_none() && self.chip == ClockChip::Ds3231 {
             self.since = Some(at);
@@ -525,14 +683,16 @@ impl Device for Clock {
         if self.chip == ClockChip::Ds3231 {
             self.look();
         }
+        self.mind(at);
     }
 
     fn unpowered(&mut self, at: Time) {
         self.pass(at);
-        (self.pointer, self.is_told) = (0, false);
+        (self.pointer, self.is_told, self.fed) = (0, false, false);
         if !self.battery {
             self.forget();
         }
+        self.mind(at);
     }
 
     fn least(&self) -> f64 {
@@ -544,7 +704,10 @@ impl Device for Clock {
     }
 
     fn reset(&mut self) {
-        *self = Self::new(self.chip, self.start);
+        *self = match self.hand.take() {
+            Some(hand) => Self::held(self.chip, hand),
+            None => Self::new(self.chip, self.start),
+        };
     }
 
     snapshots!();

@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use protobench_library::{MOST_CHOICES, MOST_SETTINGS, OURS, Package, Setting, Unit, ours};
+use protobench_library::{MOST_CHOICES, MOST_SETTINGS, OURS, Package, Setting, Unit, date, ours};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error, ser::SerializeMap};
 use serde_json::{Map, Value};
 
@@ -53,6 +53,7 @@ fn told(unit: Option<Unit>, at: f64) -> Value {
         // Whole clicks, as they are kept.
         #[allow(clippy::cast_possible_truncation)]
         Some(Unit::Clicks) => Value::from(at as i32),
+        Some(Unit::Date) => Value::from(date::written(at)),
         _ => Value::from(at),
     }
 }
@@ -62,6 +63,13 @@ fn read(unit: Option<Unit>, told: Value) -> Result<f64, serde_json::Error> {
     Ok(match unit {
         Some(Unit::YesOrNo) => f64::from(u8::from(bool::deserialize(told)?)),
         Some(Unit::Clicks) => f64::from(i32::deserialize(told)?),
+        Some(Unit::Date) => {
+            let text = String::deserialize(told)?;
+            date::read(&text).ok_or_else(|| {
+                let wrong = format!("`{text}` is no date: one goes as {}", date::DATE);
+                serde_json::Error::custom(wrong)
+            })?
+        }
         _ => f64::deserialize(told)?,
     })
 }
@@ -224,6 +232,7 @@ impl Kind {
                 // Whole clicks, and far fewer than would not fit.
                 #[allow(clippy::cast_possible_truncation)]
                 Some(Unit::Clicks) => f64::from(to as i32),
+                Some(Unit::Date) => libm::floor(to),
                 _ => to,
             };
         }
@@ -369,6 +378,8 @@ pub(crate) fn every() -> Vec<Kind> {
 
 #[cfg(test)]
 mod tests {
+    use crate::Kind;
+
     #[test]
     fn each_kind_finds_its_own_folder() {
         for kind in super::every() {
@@ -400,5 +411,29 @@ mod tests {
                 assert!(from != to && *from < legs && *to < legs, "{kind:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_date_is_written_as_one_and_what_is_none_is_refused() {
+        let text =
+            r#"{"kind":"ds3231","time":"2027-03-14T15:09:26","battery":true,"celsius":25.0}"#;
+        let kind: Kind = serde_json::from_str(text).unwrap();
+        assert_eq!(serde_json::to_string(&kind).unwrap(), text);
+        assert_eq!(kind.written("time").unwrap(), "2027-03-14 15:09:26");
+        // To the second, and no less.
+        let at = kind.at("time").unwrap();
+        assert_eq!(kind.with("time", at + 0.7), kind);
+        for wrong in ["\"2027-02-30T00:00:00\"", "\"today\"", "852107400"] {
+            let told = text.replace("\"2027-03-14T15:09:26\"", wrong);
+            let error = serde_json::from_str::<Kind>(&told).unwrap_err();
+            assert_ne!(error.to_string(), "");
+        }
+        let range = &kind.package().settings[0];
+        assert_eq!(
+            range.told().unwrap(),
+            "from 2000-01-01T00:00:00 to 2099-12-31T23:59:59"
+        );
+        let past = range.check(at + 3e9).unwrap_err();
+        assert!(past.ends_with("not 2122-04-07T20:29:26"), "{past}");
     }
 }

@@ -14,6 +14,7 @@ mod board;
 mod boards;
 mod circuit;
 mod code;
+pub mod date;
 pub mod drawing;
 mod formula;
 pub mod guide;

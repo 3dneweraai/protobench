@@ -18,7 +18,8 @@ macro_rules! examples {
     };
 }
 
-const EXAMPLES: [(&str, &str); 20] = examples!(
+const EXAMPLES: [(&str, &str); 21] = examples!(
+    "alarm",
     "blink",
     "chaser",
     "conveyor",

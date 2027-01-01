@@ -1,6 +1,6 @@
 //! What a part is called, and what it is set to in words.
 
-use protobench_library::{Named, Package, Unit, guide, ours};
+use protobench_library::{Named, Package, Unit, date, guide, ours};
 
 use crate::{Kind, amount::capacitance, nominal, shopping::Both};
 
@@ -46,6 +46,7 @@ impl Kind {
             Some(Unit::Centimeters) => format!("{at:.digits$} cm"),
             Some(Unit::Percent) => format!("{at:.digits$}%"),
             Some(Unit::Clicks) => format!("{at:+.0}"),
+            Some(Unit::Date) => date::told(at),
             Some(Unit::YesOrNo) | None => format!("{at:.digits$}"),
         })
     }

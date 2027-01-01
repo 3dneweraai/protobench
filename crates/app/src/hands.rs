@@ -10,6 +10,7 @@ use protobench_project::{Good, Hand, Keys, Kind, Project, Range, Shows, Unit};
 
 use crate::{
     app::App,
+    dated,
     guide::words_of,
     text::{self, tr},
     theme::{self, FINGER, Glass, icon},
@@ -41,6 +42,8 @@ pub(crate) enum Look {
     },
     /// A click at a time, for ever, to either side.
     Clicks(i32),
+    /// A date and a time, in seconds since 2000.
+    Date { at: f64, ends: [f64; 2] },
 }
 
 /// What of a part a visitor changes: what a hand or the weather would, and
@@ -53,6 +56,10 @@ pub(crate) fn ways(kind: Kind) -> Vec<Way> {
             // It is a whole number, and not a large one.
             #[allow(clippy::cast_possible_truncation)]
             Some(Unit::Clicks) => Look::Clicks(at as i32),
+            Some(Unit::Date) => Look::Date {
+                at,
+                ends: range.reach().unwrap_or_default(),
+            },
             unit => {
                 let times = shown(range);
                 Look::Slide {
@@ -108,7 +115,7 @@ fn sign(unit: Option<Unit>) -> &'static str {
         Some(Unit::Ampere) => "A",
         Some(Unit::Ohm) => "Ω",
         Some(Unit::Farad) => "F",
-        Some(Unit::YesOrNo | Unit::Clicks) | None => "",
+        Some(Unit::YesOrNo | Unit::Clicks | Unit::Date) | None => "",
     }
 }
 
@@ -119,7 +126,7 @@ pub(crate) fn changed(kind: Kind, way: usize, to: f64) -> Option<Kind> {
         return None;
     }
     let to = match ways(kind).get(way)?.look {
-        Look::Slide { ends, .. } => to.clamp(ends[0], ends[1]),
+        Look::Slide { ends, .. } | Look::Date { ends, .. } => to.clamp(ends[0], ends[1]),
         Look::Tick(_) => f64::from(u8::from(to > 0.5)),
         Look::Clicks(_) => to.clamp(-1e6, 1e6).round(),
         Look::Hold | Look::Keys => return None,
@@ -323,6 +330,10 @@ impl App {
                         to = Some(now);
                     }
                 }
+                Look::Date { at, ends } => {
+                    value(ui, String::new());
+                    to = dated::field(ui, &called, at, ends);
+                }
                 Look::Clicks(at) => {
                     value(ui, at.to_string());
                     ui.horizontal(|ui| {
@@ -413,5 +424,19 @@ mod tests {
         assert_eq!(amount(80.4, 1.0, "%"), "80%");
         assert_eq!(amount(23.5, 0.5, "°C"), tr("23.5 °C", "23,5 °C"));
         assert_eq!(amount(-10.0, 1.0, "cm"), "-10 cm");
+    }
+
+    #[test]
+    fn a_clock_is_set_to_a_date_and_never_past_its_ends() {
+        let clock = Kind::ours("ds3231");
+        let at = clock.at("time").unwrap();
+        let Look::Date { at: now, ends } = ways(clock)[0].look else {
+            panic!("no date in {clock:?}");
+        };
+        assert_eq!(now.to_bits(), at.to_bits());
+        let set = |to| changed(clock, 0, to).unwrap().written("time").unwrap();
+        assert_eq!(set(at + 60.0), "2027-01-01 08:31:00");
+        assert_eq!(set(-1e12), "2000-01-01 00:00:00");
+        assert_eq!(set(ends[1] + 1.0), "2099-12-31 23:59:59");
     }
 }

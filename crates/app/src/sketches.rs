@@ -22,10 +22,11 @@ macro_rules! sketch {
     };
 }
 
-pub(crate) const SKETCHES: [Sketch; 15] = [
+pub(crate) const SKETCHES: [Sketch; 16] = [
     sketch!("fan", "fan", "Servo"),
     sketch!("turntable", "turntable", "Stepper"),
     sketch!("conveyor", "conveyor", "AccelStepper"),
+    sketch!("alarm", "alarm", "RTClib and LiquidCrystal I2C"),
     sketch!("parking", "parking", "NewPing"),
     sketch!("weather", "weather", "DHT sensor library"),
     sketch!("volume", "volume", "Encoder"),
@@ -802,5 +803,43 @@ mod tests {
         }
         assert_eq!(heard, b"PING");
         assert_eq!(table.said(), ["ping"]);
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn rtclib_reads_the_clock_and_is_told_of_its_alarm() {
+        let mut table = Table::of("alarm", "RTClib and LiquidCrystal I2C");
+        let [clock, lcd, button] = ["U1", "LCD1", "S1"].map(|id| table.part(id));
+        let lines = |table: &Table| table.built.screen(lcd).unwrap().lines();
+        table.wait(1_500);
+        assert_eq!(lines(&table), ["    06:59:56    ", "   2027-01-01   "]);
+        assert!(table.milliamps("B1")[0] < 0.1);
+        table.wait(4_000);
+        assert_eq!(lines(&table), ["    07:00:00    ", "  Good morning! "]);
+        assert!(table.milliamps("B1")[0] > 10.0);
+        table.built.press(button, true).unwrap();
+        table.wait(200);
+        table.built.press(button, false).unwrap();
+        table.wait(200);
+        assert!(table.milliamps("B1")[0] < 0.1);
+        // And of what a hand sets.
+        let kind = table.project.parts[clock].kind;
+        let hours = 86_400.0 * 59.0 + 3_600.0 * 12.0;
+        table.set("U1", kind.with("time", kind.at("time").unwrap() + hours));
+        table.wait(300);
+        assert_eq!(lines(&table), ["    18:59:55    ", "   2027-03-01   "]);
+        table.is_safe();
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn rtclib_knows_a_clock_that_has_no_battery() {
+        let sketch = of("alarm").next().unwrap();
+        let text = circuit("alarm").replace("\"battery\": true", "\"battery\": false");
+        let mut table = Table::new(&text, sketch.code);
+        let lcd = table.part("LCD1");
+        table.wait(1_500);
+        let [_, second] = table.built.screen(lcd).unwrap().lines();
+        assert_eq!(second, " Set the clock  ");
     }
 }

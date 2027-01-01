@@ -1,7 +1,7 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
 use protobench_project::{
-    Along, Asked, Keys, Kind, Panel, Range, Screen, Terminal, Unit, guide::Now,
+    Along, Asked, Keys, Kind, Panel, Range, Screen, Terminal, Unit, date, guide::Now,
 };
 use protobench_view::Thing;
 
@@ -375,6 +375,7 @@ fn read_now(read: &'static Now, n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
             now
         }
         Now::Answers { .. } => answers_now(n, kind, sim),
+        Now::Time => time_now(n, sim),
         Now::Pixels => pixels_now(n, sim),
         Now::Dots => dots_now(n, sim),
         Now::Outputs { let_go_by } => {
@@ -493,6 +494,23 @@ fn answers_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
         now.push((why, refused.to_string()));
     }
     now
+}
+
+fn time_now(n: usize, sim: &Sim) -> Vec<Line> {
+    let Some(clock) = sim.built.clock(n) else {
+        return Vec::new();
+    };
+    let stands = || tr("it stands still", "está parado").to_owned();
+    vec![
+        (
+            tr("It shows", "Ele marca"),
+            clock.shown().map_or_else(stands, date::told),
+        ),
+        (
+            tr("Times read", "Vezes lido"),
+            clock.asked().answered().to_string(),
+        ),
+    ]
 }
 
 fn pixels_now(n: usize, sim: &Sim) -> Vec<Line> {

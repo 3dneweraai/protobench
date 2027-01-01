@@ -907,3 +907,20 @@ fn a_motor_of_four_wires_wants_its_driver_awake_fed_and_told_to_step() {
     let step = on(12.0, &awake, &[]).stops("M1", Deed::Turns);
     assert_eq!(step.check, Check::Told(Talk::Bits));
 }
+
+#[test]
+fn a_clock_is_heard_once_the_program_asks_it_the_time() {
+    let text = include_str!("../../../examples/alarm/alarm.json");
+    let hex = include_str!("../../../examples/alarm/alarm.hex");
+    let project = Project::read(text).unwrap();
+    let program = parse_hex(hex).unwrap();
+    let mut run = Run::new(project.clone(), &program);
+    run = run.after(300);
+    run.works("U1", Deed::IsHeard);
+
+    // A program that talks to the display alone never asks it.
+    let hex = include_str!("../../../examples/thermometer/thermometer.hex");
+    let run = Run::new(project, &parse_hex(hex).unwrap()).after(300);
+    let step = run.stops("U1", Deed::IsHeard);
+    assert_eq!(step.check, Check::Answers);
+}

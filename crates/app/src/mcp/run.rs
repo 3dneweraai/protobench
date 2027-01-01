@@ -4,7 +4,7 @@
 use protobench_contracts::Span;
 use protobench_project::{
     Did, Finding, Harm, Hurt, Keys, Kind, Part, Project, Steps, Suffers, Tally, Terminal, build,
-    guide::Now,
+    date, guide::Now,
 };
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
@@ -760,6 +760,7 @@ fn did(sim: &Sim, part: usize, read: &Now, all: f64, counted: &Counted) -> Strin
             None => format!(", its outputs let go by {let_go_by}"),
         },
         Now::Dots => shining(sim, part),
+        Now::Time => keeping(sim, part),
         Now::Pixels => colored(sim, part),
         Now::Answers { after } => answered(sim, part, after),
         Now::Lit
@@ -770,6 +771,18 @@ fn did(sim: &Sim, part: usize, read: &Now, all: f64, counted: &Counted) -> Strin
         | Now::Amps { .. }
         | Now::Volts { .. } => String::new(),
     }
+}
+
+/// The time a clock shows, and how often it was read.
+fn keeping(sim: &Sim, part: usize) -> String {
+    let Some(clock) = sim.built.clock(part) else {
+        return String::new();
+    };
+    let shown = clock.shown().map_or_else(
+        || ", it stands still".to_owned(),
+        |at| format!(", it shows {}", date::written(at)),
+    );
+    format!("{shown}, read {} times", clock.asked().answered())
 }
 
 /// Where it points, and what kept it from going where it was told.
