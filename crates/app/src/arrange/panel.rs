@@ -470,7 +470,7 @@ impl App {
     }
 
     /// Puts the circuit in order on the bench.
-    fn use_arrangement(&mut self) {
+    fn use_arrangement(&mut self, ctx: &Context) {
         let table = self.states.get_mut::<Order>().open.take();
         let Some((table, found)) = table.and_then(|table| {
             let found = table.found()?.project.clone();
@@ -480,6 +480,9 @@ impl App {
         };
         self.held = None;
         self.bench_is_back(&table);
+        if found.board.chip() != self.sim.opened.project.board.chip() {
+            return self.go_to_chip(ctx, found);
+        }
         self.swap(found.clone());
         self.see_all();
         if self.sim.opened.project != found {
@@ -590,7 +593,7 @@ impl App {
         }
         self.states.get_mut::<Order>().open = Some(table);
         match asked {
-            Some(Asked::Use) => self.use_arrangement(),
+            Some(Asked::Use) => self.use_arrangement(&ctx),
             Some(Asked::Keep) => self.close_arrange(),
             Some(Asked::Problems) => {
                 self.close_arrange();
