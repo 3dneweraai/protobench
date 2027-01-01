@@ -27,6 +27,9 @@ pub const MOST_CHOICES: usize = 4;
 /// The longest a name in it is, in letters.
 const NAME: usize = 40;
 
+/// The most volts what works at 5 V is fed with.
+const FED: f64 = 5.5;
+
 /// A contact that is open, in ohms.
 pub const OPEN: f64 = 1e10;
 
@@ -238,6 +241,8 @@ pub enum Unit {
     Farad,
     /// From nothing to all of it, written in percent.
     Share,
+    /// V.
+    Volt,
     /// °C.
     Celsius,
     /// cm.
@@ -444,7 +449,7 @@ impl Named {
 impl Range {
     /// Whether it is a value the part is picked with, such as its resistance.
     pub fn is_measured(&self) -> bool {
-        matches!(self.unit, Some(Unit::Ohm | Unit::Farad))
+        matches!(self.unit, Some(Unit::Ohm | Unit::Farad | Unit::Volt))
     }
 
     /// From where to where a hand takes it, where it goes little by little.
@@ -543,6 +548,9 @@ pub struct Limits {
     /// Whether it stands that all the time and more for a moment: what burns
     /// it is the heat, and not a peak.
     pub by_heat: bool,
+    /// The most it is fed with, in volts, where it is a module that stands
+    /// more than what works at 5 V does.
+    pub volts: Option<f64>,
 }
 
 /// How a part stands on the table.
@@ -1179,6 +1187,25 @@ impl Package {
             && self.legs.len() == 2
             && self.coil.is_none()
             && self.branches.iter().all(lets_by)
+    }
+
+    /// The legs it feeds others by, its + and its −, where that is what it is
+    /// there for.
+    pub fn feeds(&self) -> Option<(usize, usize)> {
+        let ends = self.ends.first().copied();
+        ends.filter(|(plus, _)| self.is_module() && self.legs[*plus].pushes)
+    }
+
+    /// The most volts a module is fed with. `None` for what is no module, or
+    /// feeds itself.
+    pub fn most_volts(&self) -> Option<f64> {
+        let is_fed = self.is_module() && self.feeds().is_none();
+        is_fed.then(|| self.limits.volts.unwrap_or(FED))
+    }
+
+    /// Whether what goes through it first is what it takes for itself.
+    fn is_module(&self) -> bool {
+        self.branches.first().is_some_and(|b| b.how == How::Supply)
     }
 
     /// The most current a branch of it takes, with these settings. `None`

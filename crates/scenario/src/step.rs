@@ -427,7 +427,7 @@ fn setting(kind: Kind, key: &str, text: &str, pick: Pick) -> Result<Kind, String
                 fill(said, &[("key", key)])
             })?)
         }
-        Some(Unit::Ohm | Unit::Farad) | None => return Ok(kind),
+        Some(Unit::Ohm | Unit::Farad | Unit::Volt) | None => return Ok(kind),
     };
     Ok(kind.with(key, to))
 }

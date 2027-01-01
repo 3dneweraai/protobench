@@ -804,6 +804,7 @@ fn measured(range: &Range, at: f64) -> String {
     match range.unit {
         Some(Unit::Farad) => capacitance(at),
         Some(Unit::Ohm) => nominal(at, "Ω"),
+        Some(Unit::Volt) => nominal(at, "V"),
         _ => format!("{at}"),
     }
 }

@@ -47,7 +47,7 @@ pub use edit::{Refusal, WIRE_COLORS};
 pub use findings::{Finding, Pick, Severity, Trouble, Words, fill, findings, nominal, quantity};
 pub use generators::Generator;
 pub use harm::{Harm, Hurt, Suffers};
-pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
+pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PIN_VOLTS, PartDid, PinDid, SUPPLY_LIMIT};
 pub use kind::Kind;
 pub use merge::{Changes, Last, Merged};
 pub use needs::{Deed, Need, Talk};

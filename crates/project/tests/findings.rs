@@ -821,3 +821,101 @@ fn nothing_serious_is_wrong_with_any_example() {
     });
     assert_eq!(wrong, []);
 }
+
+/// A supply of so many volts, and what is between it and the rest.
+fn fed(volts: f64, more: &[(&str, Kind)], wires: &[[&str; 2]]) -> Project {
+    let supply = [("PS1", Kind::ours("supply").with("volts", volts))];
+    table(&[&supply, more].concat(), wires)
+}
+
+#[test]
+fn a_supply_feeds_what_takes_its_volts_and_shares_its_ground() {
+    let motor = [("M1", Kind::ours("motor"))];
+    let on = |ground: &[[&str; 2]]| {
+        let around = [["PS1.+", "M1.1"], ["PS1.-", "M1.2"]];
+        fed(12.0, &motor, &[&around[..], ground].concat())
+    };
+    let project = on(&[["PS1.-", "GND"]]);
+    is_right(&project, Some(&ran(&project, &[], 50)));
+    // With the two grounds apart it gives nothing.
+    let project = on(&[]);
+    for facts in [None, Some(&ran(&project, &[], 50))] {
+        let found = only(&project, facts);
+        assert_eq!(
+            (found.trouble, found.severity),
+            (Trouble::NoCommonGround, Severity::Fails)
+        );
+        assert_eq!(found.id(&project), "no-common-ground:PS1");
+    }
+}
+
+#[test]
+fn more_volts_than_a_pin_or_a_module_stands_burn_it() {
+    let ground = ["PS1.-", "GND"];
+    let on = |volts| fed(volts, &[], &[ground, ["PS1.+", "D4"]]);
+    let project = on(12.0);
+    let found = only(&project, Some(&ran(&project, &[], 5)));
+    assert_eq!(found.severity, Severity::Breaks);
+    assert!(
+        matches!(found.trouble, Trouble::TooManyVolts { most, .. } if (most - 12.0).abs() < 0.1)
+    );
+    assert_eq!(found.at, [Terminal::Digital(4)]);
+    // As many as the board has do nothing to it.
+    let project = on(5.0);
+    is_right(&project, Some(&ran(&project, &[], 5)));
+
+    let feeds = |kind, volts| {
+        let wires = [
+            ground,
+            ["PS1.+", "U1.VCC"],
+            ["U1.GND", "GND"],
+            ["U1.OUT", "D7"],
+        ];
+        fed(volts, &[("U1", kind)], &wires)
+    };
+    // The motion sensor has a regulator of its own, and the servo has not.
+    let project = feeds(Kind::ours("motion_sensor"), 12.0);
+    is_right(&project, Some(&ran(&project, &[reads(7)], 5)));
+    let wires = [
+        ground,
+        ["PS1.+", "M1.VCC"],
+        ["M1.GND", "GND"],
+        ["M1.SIG", "D9"],
+    ];
+    let project = fed(12.0, &[("M1", Kind::ours("servo"))], &wires);
+    let found = only(&project, Some(&ran(&project, &[output(9)], 5)));
+    assert!(matches!(found.trouble, Trouble::TooManyVolts { .. }));
+    assert_eq!(found.parts, [1]);
+}
+
+#[test]
+fn a_supply_on_the_five_volts_of_the_board_pushes_against_it() {
+    let project = fed(12.0, &[], &[["PS1.-", "GND"], ["PS1.+", "5V"]]);
+    let found = only(&project, None);
+    assert_eq!(
+        (found.trouble, found.severity),
+        (Trouble::Fight, Severity::Breaks)
+    );
+}
+
+#[test]
+fn a_supply_that_gives_too_much_is_told_and_the_rush_of_a_capacitor_is_not() {
+    let across = |kind: Kind| {
+        let legs = if kind.is("resistor") {
+            ["X1.1", "X1.2"]
+        } else {
+            ["X1.+", "X1.-"]
+        };
+        let wires = [["PS1.-", "GND"], ["PS1.+", legs[0]], ["GND", legs[1]]];
+        fed(12.0, &[("X1", kind)], &wires)
+    };
+    let project = across(Kind::ours("electrolytic").with("farads", 1e-3));
+    is_right(&project, Some(&ran(&project, &[], 50)));
+    let project = across(ohms(3.0));
+    let found = findings(&project, Some(&ran(&project, &[], 50)));
+    let supply = found.iter().find(|one| one.parts == [0]).unwrap();
+    assert!(matches!(
+        supply.trouble,
+        Trouble::PartOver { most, limit: Some(limit) } if most > 3.0 && limit < 2.1
+    ));
+}

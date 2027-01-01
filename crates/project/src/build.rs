@@ -20,7 +20,9 @@ use protobench_parts::{
 
 pub use protobench_parts::Moves;
 
-use crate::{Board, Kind, LedColor, Part, Project, Terminal, harm::Harms, heed::Heeds};
+use crate::{
+    Board, Kind, LedColor, Part, Project, Terminal, findings::given, harm::Harms, heed::Heeds,
+};
 
 /// A project ready to run.
 #[derive(Debug)]
@@ -708,10 +710,10 @@ pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<
 
     let mut heeds = Heeds::of_chip(&mut bench, chip, &pins, &nets, board_led);
     let mut parts = Vec::new();
-    for part in &project.parts {
+    for (part, gives) in project.parts.iter().zip(given(project)) {
         let legs: Vec<NetId> = part.legs.iter().map(|leg| on(*leg)).collect();
         let made = make(&mut bench, part, &legs)?;
-        heeds.part(&mut bench, part.kind, &made.branches, made.engine);
+        heeds.part(&mut bench, part.kind, &made.branches, made.engine, gives);
         parts.push(made);
     }
     // After all else, so that a bench with none is the one it always was.

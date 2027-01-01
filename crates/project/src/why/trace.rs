@@ -380,7 +380,10 @@ impl<'a> Trace<'a> {
         let known = self.known(|f| {
             let is_loose = matches!(
                 f.trouble,
-                Trouble::LooseLegs { .. } | Trouble::Unjoined | Trouble::Bypassed
+                Trouble::LooseLegs { .. }
+                    | Trouble::Unjoined
+                    | Trouble::Bypassed
+                    | Trouble::NoCommonGround
             );
             is_loose && f.parts.contains(&part)
         });

@@ -15,7 +15,7 @@ use std::mem::discriminant;
 
 use protobench_engine_avr::Reads;
 
-use crate::{Facts, Kind, Project, Reversed, SUPPLY_LIMIT, Terminal};
+use crate::{Facts, Kind, PIN_VOLTS, Project, Reversed, SUPPLY_LIMIT, Terminal};
 use wiring::{How, Way, Wiring};
 
 /// How much a finding matters, the worst first.
@@ -121,6 +121,15 @@ pub enum Trouble {
         /// Whether it is on them the other way around.
         is_swapped: bool,
     },
+    /// More volts on a pin, or on what feeds a module, than it stands.
+    TooManyVolts {
+        /// The most there was.
+        most: f64,
+        /// The most it stands.
+        limit: f64,
+    },
+    /// A supply of its own whose − does not get to the ground of the board.
+    NoCommonGround,
     /// A rail of the breadboard that is used and gets no voltage.
     UnfedRail {
         /// Whether it is a red one.
@@ -159,6 +168,8 @@ impl Trouble {
             Self::NothingOn => "nothing-on",
             Self::WireToNothing => "wire-to-nothing",
             Self::OffBus { .. } => "off-bus",
+            Self::TooManyVolts { .. } => "too-many-volts",
+            Self::NoCommonGround => "no-common-ground",
             Self::UnfedRail { .. } => "unfed-rail",
             Self::GeneratorFights { .. } => "generator-fights",
         }
@@ -215,6 +226,7 @@ impl Finding {
             | Trouble::LooseLegs { .. }
             | Trouble::Unjoined
             | Trouble::Bypassed
+            | Trouble::NoCommonGround
             | Trouble::OffBus { .. } => (&self.parts, &[]),
             _ => (&[], &self.at),
         }
@@ -341,6 +353,9 @@ impl Search<'_> {
             self.shorts(part);
         }
         self.straight(part, &package.heavy);
+        if let Some((_, minus)) = package.feeds() {
+            self.grounded(part, minus);
+        }
         if let Some(bus) = package.i2c {
             self.bus(part, bus.sda, bus.scl);
         }
@@ -522,6 +537,21 @@ impl Search<'_> {
         let most = wiring.facts.and_then(|facts| facts.over(pin));
         let trouble = Trouble::DrivenStraight { pin, most };
         self.add(Severity::Breaks, trouble, vec![part], vec![pin]);
+    }
+
+    /// What feeds others, whose − has to get to the ground of the board.
+    fn grounded(&mut self, part: usize, minus: usize) {
+        let wiring = &self.wiring;
+        let passes = |way: &Way, _| matches!(way.how, How::Metal | How::Contact | How::Channel);
+        let from = wiring.legs[part][minus];
+        if wiring
+            .reach(from, |net| wiring.is_end(net), passes)
+            .contains(&wiring.ground)
+        {
+            return;
+        }
+        let at = vec![wiring.project.parts[part].legs[minus]];
+        self.add(Severity::Fails, Trouble::NoCommonGround, vec![part], at);
     }
 
     /// A part of the I²C bus, which the board has on A4 and A5.
@@ -765,12 +795,17 @@ impl Search<'_> {
                 .any(|f| f.severity == Severity::Breaks && is_it(f))
         };
         let mut is_short = false;
+        let apart = self.wiring.fed_apart();
         for (n, part) in self.wiring.project.parts.iter().enumerate() {
             let Some(most) = facts.part(n) else { continue };
             // A resistor that takes more than the board gives is a short
             // circuit first of all.
             let is_all = part.kind.package().limits.by_heat && most > SUPPLY_LIMIT;
             let limit = part.kind.limit().filter(|_| !is_all);
+            // What a supply of its own gives too much of is told of it.
+            if limit.is_none() && apart.iter().any(|(fed, _)| *fed == n) {
+                continue;
+            }
             is_short |= limit.is_none();
             let is_told = |f: &Finding| {
                 let takes_it = matches!(
@@ -800,6 +835,20 @@ impl Search<'_> {
             let parts = on.map_or(Vec::new(), |(_, net)| self.wiring.parts_on(*net));
             let trouble = Trouble::PinOver { pin, most };
             self.add(Severity::Breaks, trouble, parts, vec![pin]);
+        }
+        for &(pin, most) in &facts.volts {
+            let on = self.wiring.pins.iter().find(|(at, _)| *at == pin);
+            let parts = on.map_or(Vec::new(), |(_, net)| self.wiring.parts_on(*net));
+            let limit = PIN_VOLTS;
+            let trouble = Trouble::TooManyVolts { most, limit };
+            self.add(Severity::Breaks, trouble, parts, vec![pin]);
+        }
+        for (part, most) in facts.overfed() {
+            let kind = self.wiring.project.parts[part].kind;
+            let limit = kind.package().most_volts().unwrap_or(PIN_VOLTS);
+            let trouble = Trouble::TooManyVolts { most, limit };
+            let at = self.legs_of(part);
+            self.add(Severity::Breaks, trouble, vec![part], at);
         }
         // Each pin within its limit, and all of them over that of the chip.
         if let Some(most) = facts.chip.filter(|_| facts.pins.is_empty()) {
@@ -853,6 +902,20 @@ fn missing(kind: Kind, joined: &[bool]) -> Vec<usize> {
     groups
         .flat_map(|group| group.missing(|leg| is_joined(&leg)))
         .collect()
+}
+
+/// The most current there is for each part, in amperes, for those that have no
+/// limit of their own: what the board gives, or what a supply that feeds them
+/// does.
+pub(crate) fn given(project: &Project) -> Vec<f64> {
+    let mut all = vec![SUPPLY_LIMIT; project.parts.len()];
+    let is_there = |part: &crate::Part| part.kind.package().feeds().is_some();
+    if project.parts.iter().any(is_there) {
+        for (part, gives) in Wiring::new(project, None).fed_apart() {
+            all[part] = all[part].max(gives);
+        }
+    }
+    all
 }
 
 /// The wires that take 5 V to ground, by the shortest way.

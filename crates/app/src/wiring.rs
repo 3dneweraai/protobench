@@ -15,7 +15,7 @@ use protobench_project::{
 };
 
 use crate::{
-    guide::{Words, words_of},
+    guide::{Words, say, words_of},
     panels::portrait,
     text::tr,
     theme::{self, Tokens},
@@ -131,12 +131,13 @@ pub(crate) fn told(kind: Kind) -> String {
     let scheme = scheme(kind);
     let mut told = Vec::new();
     for row in &scheme.rows {
-        let from = match (row.way, row.pin) {
-            (Way::Collector, _) => {
+        let from = match (row.way, row.pin, &row.other) {
+            (Way::Collector, ..) => {
                 tr("collector of a transistor", "coletor de um transistor").to_owned()
             }
-            (_, Some(pin)) => label(pin),
-            (_, None) => continue,
+            (_, Some(pin), _) => label(pin),
+            (_, None, Some(other)) => say(words_of(other)).to_owned(),
+            (_, None, None) => continue,
         };
         let mut line = vec![from];
         line.extend(row.through.iter().map(bit_told));
@@ -376,6 +377,14 @@ pub(crate) fn draw(ui: &mut Ui, kind: Kind, picture: TextureId) -> Response {
             to
         };
         let mut x = from;
+        if let Some(other) = &row.other {
+            // What is beside the board is written beside it.
+            let at = pos2(left + 10.0, y);
+            let (align, font) = (Align2::LEFT_CENTER, theme::medium(9.5));
+            let written = painter.text(at, align, say(words_of(other)), font, t.ink);
+            x = written.right() + 6.0;
+            painter.circle_filled(pos2(x, y), 3.0, ink);
+        }
         let mut place = 0.0;
         for bit in &row.through {
             place += 1.0;

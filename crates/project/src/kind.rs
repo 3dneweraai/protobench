@@ -332,6 +332,8 @@ pub(crate) fn every() -> Vec<Kind> {
         Kind::ours("rgb_led"),
         Kind::ours("seven_segment"),
         Kind::ours("servo"),
+        Kind::ours("stepper"),
+        Kind::ours("supply").with("volts", 9.0),
         Kind::ours("motor"),
         Kind::ours("relay"),
         Kind::ours("lcd"),

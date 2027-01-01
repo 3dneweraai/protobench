@@ -248,8 +248,10 @@ pub struct Row {
     /// Which way it goes.
     pub way: Way,
     /// Where it comes from on the board. None from the collector of a
-    /// transistor.
+    /// transistor, and from another part.
     pub pin: Option<Pin>,
+    /// What it comes from, where that is another part.
+    pub other: Option<Both>,
     /// What it goes through.
     pub through: Vec<Bit>,
     /// The legs it goes to, by their names, or by their places from 1 where
@@ -436,6 +438,8 @@ struct WrittenRow {
     #[serde(default)]
     way: Way,
     pin: Option<String>,
+    #[serde(default, deserialize_with = "maybe")]
+    other: Option<Both>,
     #[serde(default)]
     through: Vec<String>,
     #[serde(default)]
@@ -445,8 +449,20 @@ struct WrittenRow {
 
 impl WrittenRow {
     fn read(self, legs: &[Leg]) -> Result<Row, String> {
-        if self.pin.is_none() != (self.way == Way::Collector) {
-            return Err("a wire comes from a `pin`, or from a `collector`".into());
+        let sources = [
+            self.pin.is_some(),
+            self.way == Way::Collector,
+            self.other.is_some(),
+        ];
+        if sources.into_iter().filter(|is| *is).count() != 1 {
+            return Err(
+                "a wire comes from a `pin`, from a `collector`, or from an `other` part".into(),
+            );
+        }
+        // Its name is written along the wire, where the rest would be.
+        let is_plain = self.through.is_empty() && self.to_next.is_none();
+        if self.other.is_some() && !(is_plain && self.way == Way::Straight) {
+            return Err("a wire from an `other` part goes straight to its legs".into());
         }
         let named = |leg: Which| {
             // Any of those that share a name does: they are one inside.
@@ -465,6 +481,7 @@ impl WrittenRow {
         Ok(Row {
             way: self.way,
             pin: self.pin.as_deref().map(Pin::read).transpose()?,
+            other: self.other,
             through: read_all(&self.through)?,
             legs: self
                 .legs
@@ -669,6 +686,16 @@ mod tests {
             ("\"shows\"", "\"toys\"", "toys"),
             ("\"tie\": \"needs\"", "\"tie\": \"likes\"", "likes"),
             ("\"pin\": \"GND\", ", "", "comes from a `pin`"),
+            (
+                "\"pin\": \"GND\", ",
+                "\"pin\": \"GND\", \"other\": \"1A\", ",
+                "comes from a `pin`",
+            ),
+            (
+                "\"pin\": \"GND\", ",
+                "\"other\": \"1A\", \"through\": [\"led\"], ",
+                "goes straight",
+            ),
             (
                 "\"legs\": [2]",
                 "\"legs\": [2], \"to_next\": \"wire\"",

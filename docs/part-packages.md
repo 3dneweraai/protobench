@@ -24,7 +24,7 @@ say is a fault of the format, and the format is what changes.
 | Settings: range, value out of the box and at rest, unit, how it is written; whether a hand moves it while it runs, how far and in what words, or the values it is chosen from | `part.json`, `settings` |
 | Legs: name, what each is for, its place on the KiCad symbol and footprint, which have to be joined | `part.json`, `legs` |
 | What is between the legs: resistance, capacitor, diode, transistor, contact, by formulas of the settings | `part.json`, `branches` |
-| The most it takes, how that is averaged, and what happens to it past that | `part.json`, `limits` |
+| The most it takes, how that is averaged, what happens to it past that, and the most volts a module stands | `part.json`, `limits` |
 | What the checker, "why does it not work" and the wiring test need: which way conducts, which leg pushes, listens, answers, or is of a bus, and the deeds it is there to do | `part.json`, `legs`, `branches` and `deeds` |
 | What it does in time | `behaviour.wasm`, and what it hears in `part.json`, `hears` |
 | What a scenario can see of it: light, color, text, dots, angle, speed, note, outputs | `part.json`, `shows` |

@@ -27,6 +27,7 @@
   "servo": {"name": ["Servo motor SG90", "Servo motor SG90"], "search": ["servo motor sg90", "servo motor sg90"], "picture": "servo.png"},
   "motor": {"name": ["Small DC motor, 5 V", "Motor DC pequeno de 5 V"], "search": ["small dc motor 5v", "mini motor dc 5v"], "picture": "motor.png"},
   "stepper": {"name": ["Stepper motor 28BYJ-48 with its ULN2003 board", "Motor de passo 28BYJ-48 com a placa ULN2003"], "search": ["28byj-48 stepper motor uln2003", "motor de passo 28byj-48 uln2003"], "picture": "stepper.png"},
+  "supply": {"name": ["Wall supply {value}, 2 A, with a screw terminal plug", "Fonte de parede {value}, 2 A, com plugue de borne"], "search": ["{value} 2a dc power supply adapter screw terminal", "fonte {value} 2a com plugue borne"], "picture": "supply.png"},
   "relay": {"name": ["Relay, 5 V coil", "Relé com bobina de 5 V"], "search": ["5v relay 5 pin srd-05vdc", "relé 5v 5 pinos srd-05vdc"], "picture": "relay.png"},
   "lcd": {"name": ["LCD display 16 × 2, with I²C adapter", "Display LCD 16 × 2, com adaptador I²C"], "search": ["lcd 16x2 i2c", "display lcd 16x2 i2c"], "picture": "lcd.png"},
   "shift_register": {"name": ["Shift register 74HC595", "Registrador de deslocamento 74HC595"], "search": ["74hc595 dip", "74hc595 dip"], "picture": "shift_register.png"},

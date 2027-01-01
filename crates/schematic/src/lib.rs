@@ -425,6 +425,7 @@ pub fn value(kind: Kind) -> String {
         let told = match range.unit {
             Some(Unit::Ohm) => size::ohms(at),
             Some(Unit::Farad) => size::farads(at),
+            Some(Unit::Volt) => format!("{at} V"),
             _ => continue,
         };
         text = text.replace(&format!("{{{name}}}"), &told);

@@ -839,3 +839,19 @@ fn two_blue_lights_in_line_are_too_much_for_five_volts() {
     let step = Run::once(table(&parts, &wires), &[]).stops("D1", Deed::Lights);
     assert!(matches!(step.check, Check::Carries { .. }));
 }
+
+#[test]
+fn a_motor_on_a_supply_of_its_own_wants_its_ground_on_that_of_the_board() {
+    let parts = [("PS1", Kind::ours("supply")), ("M1", Kind::ours("motor"))];
+    let around = [["PS1.+", "M1.1"], ["PS1.-", "M1.2"]];
+    let on = |more: &[[&str; 2]]| {
+        let project = table(&parts, &[&around[..], more].concat());
+        Run::once(project, &[])
+    };
+    let run = on(&[["PS1.-", "GND"]]);
+    run.works("M1", Deed::Turns);
+    run.works("PS1", Deed::Outputs);
+    let step = on(&[]).stops("PS1", Deed::Outputs);
+    let found = step.finding.unwrap().trouble;
+    assert_eq!(found, Trouble::NoCommonGround);
+}

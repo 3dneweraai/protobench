@@ -47,6 +47,7 @@ parts![
     "passive_buzzer",
     "servo",
     "stepper",
+    "supply",
     "motor",
     "relay",
     "shift_register",

@@ -3,8 +3,9 @@
 use protobench_conformance::{Scenario, check, trace};
 use protobench_contracts::{Engine, EngineError, Input, Ohm, PinId, Span, State, Time, Volt};
 use protobench_parts::{
-    Button, Card, Clock, ClockChip, Dht, Dial, Disk, Ear, Eye, Hand, I2c, Lcd, Load, Moment,
-    Motion, Mpu6050, Oled, Panel, Pixels, Ranger, Remote, Screen, ServoEar, Sort, Spi, Strip, Tone,
+    Adapter, Button, Card, Clock, ClockChip, Dht, Dial, Disk, Ear, Eye, Hand, I2c, Lcd, Load,
+    Moment, Motion, Mpu6050, Oled, Panel, Pixels, Ranger, Remote, Screen, ServoEar, Sort, Spi,
+    Strip, Tone,
 };
 
 mod wires;
@@ -38,6 +39,21 @@ fn button() {
 fn volts(pin: PinId, at: Time, volts: f64) -> (Time, Input) {
     let voltage = Some(Volt(volts));
     (at, Input::Pin { pin, voltage })
+}
+
+#[test]
+fn supply() {
+    // Joined to the ground, then with too much on it, then with nothing.
+    let scenario = Scenario {
+        length: Span::from_ms(1_500),
+        inputs: vec![
+            volts(Adapter::MINUS, at_ms(2), 0.0),
+            volts(Adapter::PLUS, at_ms(2), 11.8),
+            volts(Adapter::PLUS, at_ms(30), 0.0),
+            volts(Adapter::PLUS, at_ms(1_100), 12.0),
+        ],
+    };
+    check(|| Box::new(Adapter::new(12.0)), &scenario).unwrap();
 }
 
 #[test]

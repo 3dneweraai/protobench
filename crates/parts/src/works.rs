@@ -4,6 +4,7 @@
 //! The bench asks every part the same things, and names none.
 
 mod answers;
+mod gives;
 mod moves;
 mod shows;
 
@@ -126,6 +127,7 @@ pub fn works(id: &str, settings: &[Setting]) -> Option<Box<dyn Works>> {
         "stepper" => Box::new(moves::Stepper::default()),
         "motor" => Box::new(moves::Motor::default()),
         "relay" => Box::new(moves::Relay::default()),
+        "supply" => Box::new(gives::Supply::new(settings)),
         "encoder" => Box::new(moves::Encoder::new(settings)),
         "lcd" => Box::new(shows::Characters::new()),
         "oled" => Box::new(shows::Dots::new()),
