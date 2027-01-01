@@ -10,19 +10,19 @@ fn ms(ms: u64) -> Time {
 }
 
 fn write(sensor: &mut Mpu6050, at: Time, bytes: &[u8]) -> Result<(), EngineError> {
-    sensor.called(at, false);
+    sensor.called(at, false).unwrap();
     for byte in bytes {
         assert!(sensor.take(at, *byte)?);
     }
-    sensor.released(at);
+    sensor.released(at).unwrap();
     Ok(())
 }
 
 fn read<const N: usize>(sensor: &mut Mpu6050, at: Time, register: u8) -> [u8; N] {
     write(sensor, at, &[register]).unwrap();
-    sensor.called(at, true);
+    sensor.called(at, true).unwrap();
     let bytes = [(); N].map(|()| sensor.give(at).unwrap());
-    sensor.released(at);
+    sensor.released(at).unwrap();
     bytes
 }
 

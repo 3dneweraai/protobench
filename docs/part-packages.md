@@ -26,7 +26,7 @@ say is a fault of the format, and the format is what changes.
 | What is between the legs: resistance, capacitor, diode, transistor, contact, by formulas of the settings | `part.json`, `branches` |
 | The most it takes, how that is averaged, and what happens to it past that | `part.json`, `limits` |
 | What the checker, "why does it not work" and the wiring test need: which way conducts, which leg pushes, listens, answers, or is of a bus, and the deeds it is there to do | `part.json`, `legs`, `branches` and `deeds` |
-| What it does in time | `behaviour.wasm`, and what it hears in `part.json`, `hears` |
+| What it does in time | `code.wasm`, and what it hears and shows in `part.json`, `code` |
 | What a scenario can see of it: light, color, text, dots, angle, speed, note, outputs | `part.json`, `shows` |
 | What is read off it while it runs, in the window and by an assistant | `guide.json`, `now` and `reading` |
 | How it looks, what moves, shines or is pressed | `drawing.json` |
@@ -61,18 +61,16 @@ code in the page and on the desktop.
 
 The module imports nothing. A module that asks for anything is refused before
 it runs, so there is no call by which it could reach a file, the network, a
-clock or another part. It has one memory, and exports:
+clock or another part. It has one memory, and exports, besides it:
 
-| Export | When it is called |
-| --- | --- |
-| `exchange() -> i32` | Once: where the block is by which both sides talk: settings, voltages, drives, what it shows. |
-| `start()` | At power-on, and when the run starts over. |
-| `heard(at, leg)` | What it asked to hear happened. |
-| `wake(at)` | The moment it asked for came. |
+- `protobench_1`, which says where the block is by which both sides talk:
+  settings, voltages, what each leg does, what it shows. The number is the
+  version of the interface: a module for another is refused, by its name;
+- what it wants to be called for, such as `fed`, `heard`, `take`, `wake`, `pass`.
 
-`at` is in picoseconds. The last two answer when it next wants to be woken. It
-writes what each leg does into the block, and the bench tells the circuit only
-what changed.
+Times are in picoseconds. A leg is pulled to another leg, by so many ohms, and
+the bench tells the circuit only what changed. [The code of a part](part-code.md)
+has all of it.
 
 ### What it hears
 
@@ -86,10 +84,9 @@ calls the module with something whole:
 | `volts` | Every change: the raw ear, for what the others cannot say |
 | `i2c` | A byte of a talk at its address, and its start and end |
 | `pulses` | All the pulses of a burst, once the wire rests |
-| `supply` | Power came or went |
 
-A new protocol is a new ear, in the program. Until there is one, a part can
-follow the wire edge by edge.
+Power that comes and goes is always told. A new protocol is a new ear, in the
+program. Until there is one, a part can follow the wire edge by edge.
 
 ### The number of the interface, and what it promises
 

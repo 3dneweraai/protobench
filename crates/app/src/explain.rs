@@ -1,7 +1,7 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
 use protobench_project::{
-    Along, Asked, Keys, Kind, Knob, Panel, Range, Screen, Terminal, Unit, guide::Now,
+    Along, Asked, Keys, Kind, Panel, Range, Screen, Terminal, Unit, guide::Now,
 };
 use protobench_view::Thing;
 
@@ -11,7 +11,7 @@ use crate::{
     select::row_name,
     sim::{STILL, Sim},
     sound::Voice,
-    text::{describe, quantity, short, tr},
+    text::{board_name, describe, quantity, short, tr},
 };
 /// How many letters of the name of a part are said along with something else.
 const LETTERS: usize = 18;
@@ -172,7 +172,8 @@ pub(crate) fn name(thing: Thing, sim: &Sim) -> String {
             end.map_or_else(String::new, |end| points::told(*end, sim))
         }
         Thing::Pin(at) | Thing::Hole(at) => points::told(at, sim),
-        Thing::OtherPin(name) => name.to_owned(),
+        Thing::OtherPin(name) => other_pin(name).to_owned(),
+        Thing::Board => board_name(project.board).to_owned(),
         _ => fixed(thing).0.to_owned(),
     }
 }
@@ -210,7 +211,17 @@ pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
         }
         Thing::Pin(pin) => (about_pin(pin), net_now(pin, sim)),
         Thing::OtherPin(name) => (about_other_pin(name).to_owned(), Vec::new()),
-        Thing::Hole(hole) => (about_hole(hole), net_now(hole, sim)),
+        Thing::Hole(hole) => {
+            let mut about = about_hole(hole);
+            if let Some(pin) = project.board.pin_by(hole) {
+                let on = tr(
+                    "The board stands in this column, so all of them are its pin",
+                    "A placa está em pé nesta coluna, então todos eles são o pino",
+                );
+                about = format!("{about} {on} {}.", pin_name(pin));
+            }
+            (about, net_now(hole, sim))
+        }
         Thing::BoardLed | Thing::Tiny(0) => {
             let part = sim.built.board_led;
             let bench = &sim.built.bench;
@@ -423,9 +434,9 @@ pub(crate) fn turned_to(kind: Kind) -> i64 {
 fn clicks_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
     let position = turned_to(kind);
     let knob = sim.built.knob(n);
-    let at = knob.map_or(position, Knob::click);
-    let is_turning = knob.is_some_and(Knob::is_turning);
-    let [a, b] = knob.map_or([false; 2], Knob::contacts);
+    let at = knob.map_or(position, |knob| knob.click());
+    let is_turning = knob.is_some_and(|knob| knob.is_turning());
+    let [a, b] = knob.map_or([false; 2], |knob| knob.contacts());
     let wire = |is_closed| {
         let low = tr("low", "em baixo");
         let level = if is_closed {
@@ -596,6 +607,7 @@ fn net_now(terminal: Terminal, sim: &Sim) -> Vec<(&'static str, String)> {
     let parts = project.parts.iter().filter(|p| p.legs.iter().any(reaches));
     let mut names: Vec<String> = parts.map(|p| p.id.clone()).collect();
     let ends = project.wires.iter().flat_map(|w| [w.from, w.to]);
+    let ends = ends.chain(project.seats_in_use().map(|(pin, _)| pin));
     let mut pins: Vec<Terminal> = ends
         .filter(|end| {
             !matches!(
@@ -699,19 +711,32 @@ fn about_pin(pin: Terminal) -> String {
     format!("{general}{special}")
 }
 
+/// The name of a pin that does nothing here, as it is printed on the board.
+pub(crate) fn other_pin(name: &str) -> &str {
+    // Its second one on a Nano.
+    let name = if name == "RST2" { "RST" } else { name };
+    name.split(' ').next().unwrap_or(name)
+}
+
 fn about_other_pin(name: &str) -> &'static str {
     match name {
+        "A6" | "A7" => tr(
+            "Measures a voltage from 0 to 5 V, as the other analog pins do, and nothing else: it \
+             is no digital pin.",
+            "Mede uma tensão de 0 a 5 V, como os outros pinos analógicos, e mais nada: não \
+             funciona como pino digital.",
+        ),
         "VIN" => tr(
-            "What comes in through the power jack, before the regulator. It can also be where \
-             power comes in, 7 to 12 V.",
-            "O que entra pelo conector de energia, antes do regulador. Também pode ser por onde a \
-             energia entra, de 7 a 12 V.",
+            "Where power comes in with no USB, 7 to 12 V. It goes through the regulator, and is \
+             joined to the power jack on a board that has one.",
+            "Por onde a energia entra sem o USB, de 7 a 12 V. Passa pelo regulador, e está ligado \
+             ao conector de energia na placa que tem um.",
         ),
         "3V3" => tr(
             "3.3 V, for parts that 5 V would damage. It gives little current, about 50 mA.",
             "3,3 V, pra peças que o 5 V estragaria. Dá pouca corrente, uns 50 mA.",
         ),
-        "RST" => tr(
+        "RST" | "RST2" => tr(
             "Joined to GND, it restarts the program, as the button does.",
             "Ligado no GND, reinicia o programa, igual ao botão.",
         ),
@@ -1021,11 +1046,21 @@ fn tiny(n: usize) -> (&'static str, &'static str) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use protobench_contracts::Span;
+    use protobench_project::Board;
 
     use super::*;
     use crate::Opened;
+
+    /// The blink of the examples, on a Nano.
+    pub(crate) fn on_a_nano() -> Sim {
+        let mut opened = Opened::blink().unwrap();
+        let nano = Board::named("nano").unwrap();
+        let there = protobench_arrange::change_board(&opened.project, nano);
+        opened.project = there.unwrap().project;
+        Sim::new(opened).unwrap()
+    }
 
     fn terminal(name: &str) -> Terminal {
         Terminal::parse(name).unwrap()
@@ -1116,5 +1151,26 @@ mod tests {
             tags[..5],
             ["D11 – DS", "D13 – SHCP", "D10 – STCP", "Q0", "Q1"]
         );
+    }
+
+    #[test]
+    fn a_nano_is_told_by_its_name_its_pins_and_their_columns() {
+        let sim = on_a_nano();
+        let project = &sim.opened.project;
+        assert_eq!(name(Thing::Board, &sim), "Arduino Nano");
+        for (thing, _) in sim.scene.board_pins() {
+            let explained = explain(thing, &sim);
+            assert!(!explained.name.is_empty(), "{thing:?}");
+            assert!(explained.about.len() > 20, "{thing:?}");
+        }
+        assert_eq!(name(Thing::OtherPin("RST2"), &sim), "RST");
+        // A hole of the column of a pin is that pin, with nothing in it too.
+        let beside = project.plug(terminal("D9")).unwrap();
+        let told = explain(Thing::Hole(beside), &sim).about;
+        assert!(told.ends_with("D9."), "{told}");
+        // And what is on it reaches the pin.
+        let beside = project.plug(terminal("D8")).unwrap();
+        let now = explain(Thing::Hole(beside), &sim).now;
+        assert_eq!(now[1].1, "R1, D8");
     }
 }
