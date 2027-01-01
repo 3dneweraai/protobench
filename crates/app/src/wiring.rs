@@ -38,6 +38,7 @@ const OVER: f32 = 14.0;
 fn label(pin: Pin) -> String {
     match pin {
         Pin::Five => "5V".to_owned(),
+        Pin::Three => "3V3".to_owned(),
         Pin::Ground => "GND".to_owned(),
         Pin::Digital(n) => n.to_string(),
         Pin::Pwm(n) => format!("~{n}"),
@@ -50,7 +51,7 @@ fn label(pin: Pin) -> String {
 /// Which sort of pin it is, when that matters.
 fn sort(pin: Pin) -> &'static str {
     match pin {
-        Pin::Five | Pin::Ground => "",
+        Pin::Five | Pin::Three | Pin::Ground => "",
         Pin::Digital(_) => "digital",
         Pin::Pwm(_) => "PWM",
         Pin::Analog(_) => tr("analog", "analógico"),
@@ -61,7 +62,7 @@ fn sort(pin: Pin) -> &'static str {
 
 fn ink(pin: Option<Pin>, t: Tokens) -> Color32 {
     match pin {
-        Some(Pin::Five) => t.danger,
+        Some(Pin::Five | Pin::Three) => t.danger,
         None | Some(Pin::Ground) => t.ink_dim,
         Some(_) => t.accent,
     }
@@ -467,12 +468,17 @@ mod tests {
                 if let Pin::Pwm(n) = pin {
                     assert!([3, 5, 6, 9, 10, 11].contains(&n), "{kind:?}");
                 }
-                if !matches!(pin, Pin::Five | Pin::Ground) {
+                if !matches!(pin, Pin::Five | Pin::Three | Pin::Ground) {
                     assert!(!seen.contains(&pin), "{kind:?}: {pin:?}");
                     seen.push(pin);
                 }
             }
         }
+    }
+
+    #[test]
+    fn what_gives_3_3_volts_is_written_as_on_the_board_and_is_no_signal() {
+        assert_eq!((&*label(Pin::Three), sort(Pin::Three)), ("3V3", ""));
     }
 
     #[test]

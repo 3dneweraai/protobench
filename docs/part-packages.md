@@ -33,7 +33,7 @@ say is a fault of the format, and the format is what changes.
 | Its symbol, how big it is, which way it reads | `symbol.json` |
 | How it stands: across the gap, on its own cable, which side is the front, in what order it is placed | `part.json`, `stands` |
 | What the assembly guide warns of, by how it was placed | `part.json`, `assembly` |
-| The first circuit to try, and its sketch | `guide.json`, `wiring`, and `practice.ino` |
+| The first circuit to try, and its sketch. A wire of it comes from `5V`, `3V3`, `GND`, a pin (`2`, `~9`, `A0`), `SDA` or `SCL` | `guide.json`, `wiring`, and `practice.ino` |
 | What an assistant is told of it | `guide.json`, `note` |
 | Proof that it works | `tests/`, projects with [scenarios](scenarios.md) |
 
