@@ -22,7 +22,7 @@ use crate::{
 
 const API: &str = "https://api.github.com";
 pub(crate) const JSON: &str = "application/vnd.github+json";
-const RAW: &str = "application/vnd.github.raw+json";
+pub(crate) const RAW: &str = "application/vnd.github.raw+json";
 /// How many names are tried for a new repository: `dimmer`, `dimmer-2`, …
 const NAMES: u32 = 20;
 /// How many times a repository just made is asked for its branch.
@@ -64,7 +64,7 @@ pub(crate) fn unexpected(response: &Response) -> Problem {
 }
 
 /// A text some way into an answer.
-fn text(value: &Value, path: &[&str], response: &Response) -> Result<String, Problem> {
+pub(crate) fn text(value: &Value, path: &[&str], response: &Response) -> Result<String, Problem> {
     let found = path.iter().try_fold(value, |value, key| value.get(key));
     let found = found.and_then(Value::as_str);
     found.map(str::to_owned).ok_or_else(|| unexpected(response))

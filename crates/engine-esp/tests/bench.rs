@@ -369,10 +369,11 @@ impl Device for Bytes {
         address == 0x50
     }
 
-    fn called(&mut self, _: Time, reads: bool) {
+    fn called(&mut self, _: Time, reads: bool) -> Result<(), EngineError> {
         if !reads {
             self.at = None;
         }
+        Ok(())
     }
 
     fn take(&mut self, _: Time, byte: u8) -> Result<bool, EngineError> {

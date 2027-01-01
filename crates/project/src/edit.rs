@@ -59,6 +59,7 @@ impl Project {
             breadboard: true,
             parts: Vec::new(),
             wires: Vec::new(),
+            libraries: Vec::new(),
             generators: Vec::new(),
             notes: Vec::new(),
             rest: serde_json::Map::new(),

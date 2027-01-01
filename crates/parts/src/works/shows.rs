@@ -1,6 +1,6 @@
 //! Parts that show or sound what they are told.
 
-use protobench_contracts::{Engine, Span, State, Unfit, state};
+use protobench_contracts::{Engine, EngineError, Span, State, Unfit, state};
 
 use super::Works;
 use crate::{Ear, Lcd, Oled, Panel, Pixels, Screen, Strip, Tone};
@@ -48,11 +48,12 @@ impl Works for Characters {
         true
     }
 
-    fn pass(&mut self, _: Span, _: f64, now: &mut Vec<(usize, f64)>) {
+    fn pass(&mut self, _: Span, _: f64, now: &mut Vec<(usize, f64)>) -> Result<(), EngineError> {
         let is_lit = self.screen.is_lit();
         if is_lit != std::mem::replace(&mut self.was_lit, is_lit) {
             now.push((0, if is_lit { LCD_LIT } else { LCD_DARK }));
         }
+        Ok(())
     }
 
     fn screen(&self) -> Option<&Screen> {
@@ -99,12 +100,13 @@ impl Works for Dots {
         true
     }
 
-    fn pass(&mut self, _: Span, _: f64, now: &mut Vec<(usize, f64)>) {
+    fn pass(&mut self, _: Span, _: f64, now: &mut Vec<(usize, f64)>) -> Result<(), EngineError> {
         let takes = self.takes();
         if (takes - self.took).abs() >= HAIR {
             self.took = takes;
             now.push((0, SUPPLY / takes));
         }
+        Ok(())
     }
 
     fn panel(&self) -> Option<&Panel> {
@@ -142,12 +144,13 @@ impl Works for Colors {
         true
     }
 
-    fn pass(&mut self, _: Span, _: f64, now: &mut Vec<(usize, f64)>) {
+    fn pass(&mut self, _: Span, _: f64, now: &mut Vec<(usize, f64)>) -> Result<(), EngineError> {
         let takes = self.pixels.amperes();
         if (takes - self.took).abs() >= HAIR {
             self.took = takes;
             now.push((0, SUPPLY / takes));
         }
+        Ok(())
     }
 
     fn pixels(&self) -> Option<&Pixels> {

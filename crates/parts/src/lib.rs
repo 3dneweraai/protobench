@@ -6,6 +6,7 @@ mod button;
 mod buzzer;
 mod card;
 mod clock;
+pub mod code;
 mod dht;
 mod dial;
 mod disk;
