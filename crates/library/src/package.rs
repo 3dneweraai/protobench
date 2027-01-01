@@ -965,8 +965,9 @@ impl Package {
         let (settings, choices) = (written.settings, written.choices);
         settings.iter().try_for_each(Range::check_hand)?;
         let is_written = |name: &str| {
-            let mut measured = settings.iter().filter(|range| range.is_measured());
-            measured.any(|range| range.name == name)
+            let is_told = |range: &Range| range.is_measured() || range.unit == Some(Unit::Ampere);
+            let mut told = settings.iter().filter(|range| is_told(range));
+            told.any(|range| range.name == name)
                 || choices.iter().any(|choice| choice.name == name)
         };
         let symbol = Symbol::read(files.symbol, &legs, &is_written)
