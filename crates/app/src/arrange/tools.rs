@@ -127,6 +127,10 @@ fn refusal(why: &Why, way: Way, project: &Project) -> String {
                 pins.join(", ")
             )
         }
+        Why::Stands => "the board of this project stands on the breadboard, so the only way is \
+                        `breadboard`"
+            .to_owned(),
+        Why::NoPin { pin } => format!("something is joined to {pin}, which that board has not"),
         Why::NotTheSame | Why::Worse => {
             "no arrangement was found that keeps the circuit just as it is".to_owned()
         }
@@ -312,6 +316,13 @@ mod tests {
             (Why::NoRoom { part: None }, "one breadboard"),
             (Why::Held { part: 0 }, "R1 is locked"),
             (Why::Pins { pins }, "D5, D6, D7"),
+            (Why::Stands, "stands on the breadboard"),
+            (
+                Why::NoPin {
+                    pin: Terminal::Three,
+                },
+                "joined to 3V3",
+            ),
             (Why::Worse, "no arrangement"),
         ] {
             let told = refusal(&why, Way::Breadboard, &project);

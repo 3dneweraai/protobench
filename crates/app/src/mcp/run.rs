@@ -981,14 +981,13 @@ pub(super) fn pulse(did: &Tally) -> String {
 
 /// The voltage at each pin of the board something is plugged into.
 fn pins(sim: &Sim) -> Vec<String> {
-    let project = &sim.opened.project;
-    let ends = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
-    let legs = project
-        .parts
-        .iter()
-        .flat_map(|part| part.legs.iter().copied());
     let is_pin = |end: &Terminal| matches!(end, Terminal::Digital(_) | Terminal::Analog(_));
-    let mut all: Vec<Terminal> = ends.chain(legs).filter(is_pin).collect();
+    let netlist = protobench_project::Netlist::of(&sim.opened.project, &sim.paths);
+    let pins = netlist
+        .nets()
+        .iter()
+        .flat_map(|net| net.pins.iter().copied());
+    let mut all: Vec<Terminal> = pins.filter(is_pin).collect();
     all.sort_unstable();
     all.dedup();
     let volts = |pin: Terminal| {

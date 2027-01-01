@@ -80,7 +80,7 @@ impl Project {
 
     /// Takes off the clips of generators and the arrows of notes that are where
     /// the board leaves nothing, or on a pin it has not.
-    pub(crate) fn unclip(&mut self) {
+    pub fn unclip(&mut self) {
         let mut ends = Vec::new();
         ends.extend(self.generators.iter().flat_map(|one| &one.to).flatten());
         ends.extend(self.notes.iter().filter_map(|note| note.to.as_ref()));

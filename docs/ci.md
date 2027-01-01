@@ -78,6 +78,12 @@ held back for it, and neither is the site.
 A run on `main` is never stopped by the next thing that reaches it: that one
 waits, and when several are waiting only the newest runs.
 
+What was still running for a pull request stops when it is merged or closed
+(`.github/workflows/closed.yml`). A pull request may be merged on its three
+checks while its window tests run, and those would hold, for a result nobody
+reads, machines the next pull request waits for: twenty run at a time, and no
+more.
+
 Each nightly run (`.github/workflows/nightly.yml`) adds what needs C libraries
 or a machine that is not always free: simavr, ngspice and macOS.
 

@@ -25,6 +25,7 @@ pub mod device;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 mod files;
+mod gallery;
 mod github;
 mod hex;
 mod history;
@@ -42,6 +43,7 @@ mod shop;
 pub use account::Account;
 pub use address::{PAGE, Repository, slug};
 pub use files::{File, LARGEST_PICTURE, PREVIEW, PROJECT, SCHEMATIC, TOPIC, Work};
+pub use gallery::{GALLERY, InGallery};
 pub use github::{
     Fetch, Fetched, Found, Listing, PER_PAGE, Publish, Published, Release, Rename, Search, Sheet,
     explore, preview, read_found, read_preview, read_sheet, read_who, sheet, who,
