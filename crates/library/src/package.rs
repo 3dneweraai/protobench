@@ -967,8 +967,7 @@ impl Package {
         let is_written = |name: &str| {
             let is_told = |range: &Range| range.is_measured() || range.unit == Some(Unit::Ampere);
             let mut told = settings.iter().filter(|range| is_told(range));
-            told.any(|range| range.name == name)
-                || choices.iter().any(|choice| choice.name == name)
+            told.any(|range| range.name == name) || choices.iter().any(|choice| choice.name == name)
         };
         let symbol = Symbol::read(files.symbol, &legs, &is_written)
             .map_err(|wrong| format!("symbol.json: {wrong}"))?;
