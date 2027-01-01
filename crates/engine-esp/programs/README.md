@@ -8,6 +8,7 @@ are the same but for the pins they use.
 | Program | What it is for |
 | --- | --- |
 | `blink` | starts, blinks and talks on the serial port |
+| `first` | the same by the USB of an ESP32-C3 SuperMini, with a button: what a project on that board is tested with |
 | `parts` | PWM, converter, interrupt of a pin, I²C, SPI and a strip of lights, one at a time |
 | `connected` | joins a Wi-Fi network with a password, fetches a page over HTTP, and talks to a broker over MQTT |
 
@@ -24,7 +25,8 @@ arduino-cli lib install "Adafruit NeoPixel@1.16.0" "PubSubClient@2.8"
 arduino-cli compile -b esp32:esp32:esp32c3 --output-dir out blink
 ```
 
-For those in `esp32`, the board is `esp32:esp32:esp32`.
+For those in `esp32`, the board is `esp32:esp32:esp32`, and for `first` it is
+`esp32:esp32:nologo_esp32c3_super_mini`.
 
 The flash is `out/blink.ino.merged.bin`, without the `ff` at its end. To run one
 by hand:

@@ -1,0 +1,39 @@
+{
+  "name": {"name": ["Touch sensor", "Sensor de toque"]},
+  "short": "TTP",
+  "tag": ["touch", "toque"],
+  "search": "touch toque capacitivo capacitive ttp223 sensor button botao",
+  "shelf": "inputs",
+  "hint": [
+    "A button with nothing to press",
+    "Um botão sem nada para apertar"
+  ],
+  "what": [
+    "Feels a finger on it, or through a sheet of paper or thin plastic. Use it as a button that does not wear out.",
+    "Sente um dedo em cima dele, ou através de papel ou plástico fino. Use como um botão que não gasta."
+  ],
+  "how": [
+    "A finger changes how much charge the copper of it holds, and the chip, a TTP223, notices. IO goes high, to the voltage of VCC, while it is touched, some 60 ms after the finger comes, and low as it leaves. It runs on 2 to 5.5 V.",
+    "Um dedo muda quanta carga o cobre dele guarda, e o chip, um TTP223, percebe. O IO liga, na tensão do VCC, enquanto ele é tocado, uns 60 ms depois que o dedo chega, e desliga quando ele sai. Funciona de 2 a 5,5 V."
+  ],
+  "note": "TTP223: IO is at the voltage of VCC while `touched`, and at 0 V else",
+  "facts": [
+    "TTP223",
+    ["Answers in 60 ms", "Responde em 60 ms"],
+    "2 - 5.5 V",
+    ["1 digital pin", "1 pino digital"]
+  ],
+  "needs": [
+    ["5 V or 3.3 V on VCC, and GND", "5 V ou 3,3 V no VCC, e GND"],
+    ["A pin for IO", "Um pino pro IO"]
+  ],
+  "reading": {"says": ["touched", "tocado"], "when": "touched"},
+  "practice": ["Lights up the board while a finger is on it.", "Acende a luz da placa enquanto há um dedo nele."],
+  "wiring": {
+    "rows": [
+      {"pin": "GND", "legs": ["GND"]},
+      {"pin": "2", "legs": ["IO"]},
+      {"pin": "5V", "legs": ["VCC"]}
+    ]
+  }
+}

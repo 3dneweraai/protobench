@@ -796,6 +796,7 @@ fn nothing_serious_is_wrong_with_any_example() {
         "parking" "parking",
         "plotter" "plotter",
         "rainbow" "rainbow",
+        "remote" "remote",
         "safe" "safe",
         "stored" "blink",
         "talk" "talk",

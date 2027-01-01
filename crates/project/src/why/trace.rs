@@ -1,8 +1,8 @@
 //! Follows what a part needs, one thing after the other, and stops at the
 //! first that is missing.
 
+use protobench_contracts::{PinUse, Reads};
 use protobench_core::Tally;
-use protobench_engine_avr::{PinUse, Reads};
 use protobench_library::Shows;
 
 use super::{Answer, Check, Proof, State, Step, Stray, Wish};

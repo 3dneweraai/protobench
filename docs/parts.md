@@ -2,7 +2,8 @@
 
 All of them work, not only look right: resistor, potentiometer, ceramic and
 electrolytic capacitors, diode, NPN transistor, push button, switch, rotary
-encoder with its button (KY-040), membrane keypad of 4 × 4 keys, light,
+encoder with its button (KY-040), membrane keypad of 4 × 4 keys, infrared
+receiver with its remote control of 21 buttons (VS1838B, NEC), light,
 temperature, distance (HC-SR04) and motion (HC-SR501) sensors, a sensor of tilt,
 turning and pushes (MPU6050) on I²C, temperature and humidity on one wire (DHT11
 and DHT22), a clock with its battery and its alarms (DS3231), an older one

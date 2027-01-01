@@ -263,14 +263,14 @@ fn glow(uv: vec2<f32>, wide: vec2<f32>) -> f32 {
 /// edge of a thing a point may be a little outside of it, and so a little below
 /// 0. The glass of a display has no print.
 fn printed(uv: vec2<f32>) -> vec4<f32> {
-    let right = dpdx(uv);
-    let down = dpdy(uv);
     let is_other = uv.x < -0.5;
     let is_ours = !is_other && uv.x < 2.0;
     let ours = textureSample(decals, smooth_sampler, select(vec2(0.999), uv, is_ours));
     let sheet = floor(uv.x);
     let at = vec2(uv.x - sheet, uv.y);
-    let other = textureSampleGrad(sheets, smooth_sampler, at, i32(max(-2.0 - sheet, 0.0)), right, down);
+    // Read as ours is: told how far it is between two points, some drivers blur
+    // what they would not by themselves. A label is never on two sheets.
+    let other = textureSample(sheets, smooth_sampler, at, i32(max(-2.0 - sheet, 0.0)));
     return select(ours, other, is_other);
 }
 
